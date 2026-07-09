@@ -61,7 +61,7 @@ describe('universal top-level one-shot creators', () => {
     const { backend, committed, nodes } = fakeBackend();
     const u = createUniversal(backend);
 
-    const textRef = await u.createText({ characters: 'hi' });
+    const textRef = await u.createText();
     const lineRef = await u.createLine();
 
     expect(nodes.get(textRef)!.kind).toBe('text');

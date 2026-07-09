@@ -393,17 +393,27 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
           const r = await surface.updateComponent({ nodeId: id, key: component, patch });
           if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'updateComponent failed');
         }
+        // `set-fills` / `set-strokes` mean REPLACE the whole collection — that's the
+        // semantic everywhere else in the SDK. The injected surface exposes only
+        // `insertCollectionItem` (APPEND) — no clear / replace / remove primitive —
+        // so looping it on an EXISTING node would silently yield `existing + new`
+        // (the wrong result). Degrade HONESTLY (mirrors the existing-node rename
+        // just above) rather than appending silently. A NEW node is unaffected:
+        // its fills/strokes ride the `insertNode` component bag, which IS a replace
+        // onto a freshly-created empty node.
         if (handle.fills) {
-          for (const item of handle.fills) {
-            const r = await surface.insertCollectionItem({ nodeId: id, collection: 'fills', item });
-            if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'insertCollectionItem failed');
-          }
+          throw new Unavailable(
+            'set-fills',
+            'glaze',
+            'replacing fills on an existing node is not yet wired (the surface exposes append only, which cannot express replace)',
+          );
         }
         if (handle.strokes) {
-          for (const item of handle.strokes) {
-            const r = await surface.insertCollectionItem({ nodeId: id, collection: 'strokes', item });
-            if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'insertCollectionItem failed');
-          }
+          throw new Unavailable(
+            'set-strokes',
+            'glaze',
+            'replacing strokes on an existing node is not yet wired (the surface exposes append only, which cannot express replace)',
+          );
         }
         await drainComponentProperties(id, handle);
       }

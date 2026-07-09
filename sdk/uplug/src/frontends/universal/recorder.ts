@@ -55,8 +55,11 @@ interface StagedBase {
    * Stage a `set-component-property` op for one component/variant property on this
    * node (`defId` = the property's stable host key). NOT a settable field (it has
    * no create-config route) — a dedicated emit method, so it lives on the handle
-   * for the façade's `setProperties`/`setVariantProperty` to call. On a non-instance
-   * node the op simply no-ops at the host (only instances carry the carriers).
+   * for the façade's `setProperties`/`setVariantProperty` to call. The op is ALWAYS
+   * staged here; whether the TARGET is a valid carrier is a HOST-adapter decision at
+   * commit — only an instance carries these properties, so figma / glaze reject a
+   * non-instance target with a typed `Unavailable`, and penpot rejects typed props
+   * outright (penpot#7518). It is NEVER a silent no-op at the host.
    */
   setComponentProperty(defId: string, value: string | boolean): void;
 }

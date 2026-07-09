@@ -42,9 +42,12 @@ describe('configToOps', () => {
     expect(ops.slice(1)).toEqual([{ kind: 'set-scalar', ref: nodeId('n4'), prop: 'clipContent', value: true }]);
   });
 
-  it('routes text characters to set-scalar (create is a write of the content)', () => {
-    const ops = configToOps('text', nodeId('n5'), { characters: 'hi' });
-    expect(ops.slice(1)).toEqual([{ kind: 'set-scalar', ref: nodeId('n5'), prop: 'characters', value: 'hi' }]);
+  it('refuses text characters as a create field (READ-ONLY getter; no host writes it)', () => {
+    // `text.characters` is a getter-only capability — no adapter implements the
+    // write — so it is NOT a create-config field. Passing it is a never-silent
+    // throw at plan-build time, not a set-scalar op that would throw at commit.
+    // @ts-expect-error characters is not a TextConfig create field
+    expect(() => configToOps('text', nodeId('n5'), { characters: 'hi' })).toThrow(InvalidConfigFieldError);
   });
 
   it('skips undefined-valued fields', () => {
@@ -60,9 +63,8 @@ describe('configToOps', () => {
 
 describe('resolveCreateConfig', () => {
   it('merges a user config over its type defaults', () => {
-    expect(resolveCreateConfig('text', { characters: 'x', name: 'Heading' })).toMatchObject({
+    expect(resolveCreateConfig('text', { name: 'Heading' })).toMatchObject({
       ...DEFAULTS.text,
-      characters: 'x',
       name: 'Heading',
     });
   });

@@ -8,6 +8,8 @@ import {
   type CapabilityDescriptor,
 } from '../../src/capabilities/descriptor';
 import { HOST_IDS } from '../../src/host';
+import { InvalidConfigFieldError, routeSetOp } from '../../src/ir/route';
+import { nodeId } from '../../src/ir/operation';
 
 describe('capability descriptor SSOT', () => {
   it('is total (every row covers every host) and Core rows are map everywhere', () => {
@@ -169,6 +171,23 @@ describe('capability descriptor SSOT', () => {
     // a per-host `degrade` would violate.
     const d = CAPABILITIES.find((c) => c.method === 'node.solidStroke');
     expect(d?.tier).toBe('extended');
+  });
+
+  it('text.characters is a READ-ONLY getter — has() true, but NO settable-scalar write (no descriptor lie)', () => {
+    // The descriptor must NOT advertise a write the adapters throw on. `characters`
+    // is a rich-read getter (every host exposes text content → hosts all `map`, so
+    // has() is honestly true), but no adapter implements a WRITE, so the row carries
+    // neither an `op` nor a `configField`.
+    const d = CAPABILITIES.find((c) => c.method === 'text.characters');
+    expect(d?.op).toBeNull();
+    expect(d?.configField).toBeNull();
+    for (const h of HOST_IDS) expect(supportFor('text.characters', h)).toBe('map');
+
+    // Not a create-config field, and not routable to a write op — refused up front
+    // (never advertised as a settable scalar that would throw at commit).
+    expect(configFields().has('characters')).toBe(false);
+    expect(descriptorForConfigField('characters')).toBeUndefined();
+    expect(() => routeSetOp('characters', nodeId('n'), 'hi')).toThrow(InvalidConfigFieldError);
   });
 });
 

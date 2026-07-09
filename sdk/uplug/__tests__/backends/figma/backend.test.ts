@@ -189,4 +189,21 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     await backend.commit('Create then remove', ops);
     expect(page.children.length).toBe(0);
   });
+
+  it('rejects set-component-property on a NON-instance with a typed Unavailable (never a silent no-op)', async () => {
+    // A rect has no `setProperties`; the `in`-guard in the adapter refuses it with a
+    // typed Unavailable rather than figma's opaque runtime error — and never a
+    // silent no-op (correcting the old "no-ops at the host" claim).
+    const { figma, page } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
+    const rect = nodeId('r-1');
+    const ops: Operation[] = [
+      { kind: 'create', ref: rect, nodeKind: 'rect', config: {} },
+      { kind: 'set-component-property', ref: rect, defId: 'Size', value: 'Large' },
+    ];
+    // set-component-property is handle-FREE in pre-flight, so it only throws at
+    // apply — AFTER the rect materialized. The engine's rollback removes the orphan.
+    await expect(backend.commit('Set prop on a rect', ops)).rejects.toThrow(Unavailable);
+    expect(page.children.length).toBe(0);
+  });
 });

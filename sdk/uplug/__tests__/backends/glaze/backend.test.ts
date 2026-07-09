@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createGlazeBackend } from '../../../src/backends/glaze';
 import { createUniversal } from '../../../src/frontends/universal/universal';
-import { nodeId } from '../../../src/ir/operation';
+import { nodeId, type Operation } from '../../../src/ir/operation';
 import { solid, linearGradient, radialGradient } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
 import { Unavailable } from '../../../src/errors';
@@ -226,5 +226,64 @@ describe('createGlazeBackend — node name is carried through insertNode (never 
         return nodeId('a');
       }),
     ).rejects.toThrow(Unavailable);
+  });
+});
+
+describe('createGlazeBackend — set-fills / set-strokes on an EXISTING node is REPLACE, never a silent append', () => {
+  it('refuses set-fills on an existing node (append-only surface cannot express replace)', async () => {
+    // The surface exposes only insertCollectionItem (append). Looping it over the
+    // new fills on a node that already HAS fills would silently produce
+    // `existing + new` — the wrong result for replace semantics. So the adapter
+    // degrades honestly (throws) instead of appending.
+    const fake = createFakeGlaze();
+    fake.seed({ id: 'a', ...SEED_RECT });
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await expect(
+      universal.edit('Recolor', { hydrate: [nodeId('a')] }, (tx) => {
+        tx.node(nodeId('a')).fills = [solid('#00ff00')];
+        return nodeId('a');
+      }),
+    ).rejects.toThrow(Unavailable);
+  });
+
+  it('refuses set-strokes on an existing node for the same reason', async () => {
+    const fake = createFakeGlaze();
+    fake.seed({ id: 'a', ...SEED_RECT });
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await expect(
+      universal.edit('Restroke', { hydrate: [nodeId('a')] }, (tx) => {
+        tx.node(nodeId('a')).strokes = [stroke({ color: '#000000', width: 1 })];
+        return nodeId('a');
+      }),
+    ).rejects.toThrow(Unavailable);
+  });
+
+  it('still lands fills on a NEW node (insertNode component bag = replace on an empty node)', async () => {
+    // The regression guard: the honest existing-node refusal must NOT touch the
+    // common create path, where fills ride the insertNode bag (a clean replace).
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await universal.createRectangle({ fills: [solid('#00ff00')] });
+
+    const comps = componentsOf(fake.nodes[0]!);
+    expect(comps.fills).toHaveLength(1);
+    expect(comps.fills![0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } });
+  });
+});
+
+describe('createGlazeBackend — text.characters is a READ-ONLY getter (descriptor honesty)', () => {
+  it('rejects a hand-crafted set-scalar "characters" write (never a silent no-op)', async () => {
+    // `characters` has no entry in glaze's SCALAR_ROUTING allowlist, so the shared
+    // engine's atomic pre-flight (adapter.assertScalar) throws — proving the
+    // descriptor row does NOT advertise a settable scalar the adapter can't honour.
+    const fake = createFakeGlaze();
+    fake.seed({ id: 'a', ...SEED_RECT });
+    const backend = createGlazeBackend(fake.surface);
+    const ops: Operation[] = [{ kind: 'set-scalar', ref: nodeId('a'), prop: 'characters', value: 'hi' }];
+
+    await expect(backend.commit('set characters', ops)).rejects.toThrow(Unavailable);
   });
 });
