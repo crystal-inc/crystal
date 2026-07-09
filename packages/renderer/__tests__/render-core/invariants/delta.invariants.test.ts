@@ -140,6 +140,8 @@ function effectToDecoded(effect: Effect) {
   return {
     type: EFFECT_TYPES[effect.type],
     visible: effect.visible,
+    // Absent → normal (1), mirroring the encoder's `paintBlendByte`.
+    blendMode: BLEND_MODES[effect.blendMode ?? 'normal'],
     rgba: effect.color !== undefined ? packRgba(effect.color) : 0,
     offset: [effect.offset?.x ?? 0, effect.offset?.y ?? 0] as [number, number],
     radius: effect.radius,
@@ -349,6 +351,11 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
       image,
       text,
       instanceVariant,
+      // The forest arbitrary generates no component-property bindings, so these
+      // are always null here (the decode path returns null for a node without
+      // the componentProps section).
+      componentPropRefs: null,
+      componentProps: null,
     };
     pool.upsert(shape);
     for (const childId of graph.getChildIds(id)) visit(childId);

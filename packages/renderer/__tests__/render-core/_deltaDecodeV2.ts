@@ -83,6 +83,12 @@ const KNOWN_FIT_BYTES = new Set<number>([
 const IMAGE_FLAG_ADJUST = 1;
 const IMAGE_FLAG_CROP = 2;
 const IMAGE_FLAG_TILE = 4;
+
+// componentProps VALUE kind bytes (B.1a) — must match the Rust reader's
+// `PROP_VALUE_*` in apply_delta_v2.rs and the encoder's `PROP_VALUE_*`.
+const PROP_VALUE_BOOL = 0;
+const PROP_VALUE_TEXT = 1;
+const PROP_VALUE_REF = 2;
 const KNOWN_TEXT_ALIGN_BYTES = new Set<number>(Object.values(TEXT_ALIGNS));
 const KNOWN_TEXT_CASE_BYTES = new Set<number>(Object.values(TEXT_CASES));
 const KNOWN_TEXT_DECORATION_BYTES = new Set<number>(Object.values(TEXT_DECORATIONS));
@@ -154,6 +160,7 @@ export interface DecodedStrokeV2 {
 export interface DecodedEffectV2 {
   type: number;
   visible: boolean;
+  blendMode: number;
   rgba: number;
   offset: [number, number];
   radius: number;
@@ -228,6 +235,18 @@ export interface DecodedTextV2 {
   paragraphs: DecodedParagraphV2[];
 }
 
+/** One decoded componentProps VALUE (B.1a) — kind byte + payload (bool/text/ref). */
+export type DecodedPropValueV2 =
+  | { kind: typeof PROP_VALUE_BOOL; bool: boolean }
+  | { kind: typeof PROP_VALUE_TEXT; text: string }
+  | { kind: typeof PROP_VALUE_REF; ref: number };
+
+/** One decoded instance value pair (interned def-id → value). */
+export interface DecodedComponentPropV2 {
+  defId: number;
+  value: DecodedPropValueV2;
+}
+
 /** A decoded v2 shape — mirror of the Rust `Shape` struct (all v2 fields). */
 export interface DecodedShapeV2 {
   id: number;
@@ -255,6 +274,12 @@ export interface DecodedShapeV2 {
   /** C.7 — interned variant id an instance snapshots (null for every other
    *  kind, and for an instance whose `_reserved` was 0). */
   instanceVariant: number | null;
+  /** B.1a — interned `[visible, characters, mainComponent]` def-ids this node
+   *  binds; null when the node carries no componentProps section (each slot null
+   *  when unbound). */
+  componentPropRefs: (number | null)[] | null;
+  /** B.1a — an instance's resolved componentProps VALUES; null otherwise. */
+  componentProps: DecodedComponentPropV2[] | null;
 }
 
 /**
@@ -383,6 +408,12 @@ class Cursor {
     return this.view.getFloat32(this.take(4), true);
   }
 
+  /** Read `n` UTF-8 bytes and decode them (used by the componentProps text value). */
+  utf8(n: number): string {
+    const at = this.take(n);
+    return TEXT_BLOB_DECODER.decode(new Uint8Array(this.view.buffer, this.view.byteOffset + at, n));
+  }
+
   skip(n: number): void {
     this.take(n);
   }
@@ -467,10 +498,12 @@ function parseEffects(c: Cursor): DecodedEffectV2[] {
   for (let i = 0; i < count; i++) {
     const type = assertKnown(c.u8(), KNOWN_EFFECT_BYTES, 'effect');
     const visible = c.u8() !== 0;
-    c.skip(2); // pad
+    const blendMode = assertKnown(c.u8(), KNOWN_BLEND_BYTES, 'blend');
+    c.skip(1); // pad
     effects.push({
       type,
       visible,
+      blendMode,
       rgba: c.u32(),
       offset: [c.f32(), c.f32()],
       radius: c.f32(),
@@ -478,6 +511,51 @@ function parseEffects(c: Cursor): DecodedEffectV2[] {
     });
   }
   return effects;
+}
+
+/**
+ * Parse the COMPONENT-PROPS section (B.1a), dispatched on `kind`. Mirrors the
+ * Rust `parse_component_props`: both roles LEAD with three interned ref def-ids
+ * `[visible, characters, mainComponent] u32×3` (0 = unbound → the whole prefix
+ * decodes to null when all three are 0); an `instance` node then carries its
+ * `componentProperties` VALUES (`count u16`, then per value `defId u32 + kind u8
+ * + payload`).
+ */
+function parseComponentProps(
+  c: Cursor,
+  kind: string,
+): { refs: (number | null)[] | null; values: DecodedComponentPropV2[] | null } {
+  const visible = c.u32();
+  const characters = c.u32();
+  const mainComponent = c.u32();
+  const refsArr: (number | null)[] = [
+    visible !== 0 ? visible : null,
+    characters !== 0 ? characters : null,
+    mainComponent !== 0 ? mainComponent : null,
+  ];
+  const refs = refsArr.some((r) => r !== null) ? refsArr : null;
+
+  if (kind !== 'instance') return { refs, values: null };
+
+  const count = c.u16();
+  const values: DecodedComponentPropV2[] = [];
+  for (let i = 0; i < count; i++) {
+    const defId = c.u32();
+    const kindByte = c.u8();
+    let value: DecodedPropValueV2;
+    if (kindByte === PROP_VALUE_BOOL) {
+      value = { kind: PROP_VALUE_BOOL, bool: c.u8() !== 0 };
+    } else if (kindByte === PROP_VALUE_REF) {
+      value = { kind: PROP_VALUE_REF, ref: c.u32() };
+    } else if (kindByte === PROP_VALUE_TEXT) {
+      const len = c.u32();
+      value = { kind: PROP_VALUE_TEXT, text: c.utf8(len) };
+    } else {
+      throw new Error(`unknown componentProp value kind ${kindByte}`);
+    }
+    values.push({ defId, value });
+  }
+  return { refs, values };
 }
 
 function parsePoints(c: Cursor): DecodedPointsV2 {
@@ -651,6 +729,13 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
   const path = (sectionMask & SECTION_BITS.path) !== 0 ? parsePath(c) : null;
   const image = (sectionMask & SECTION_BITS.image) !== 0 ? parseImage(c) : null;
   const text = (sectionMask & SECTION_BITS.text) !== 0 ? parseText(c, view, TEXT_BLOB_DECODER) : null;
+  // B.1a — COMPONENT-PROPS section (bit 128), parsed LAST (fixed wire order),
+  // dispatched on `kind`: an instance carries its values, a variant-child its
+  // three ref def-ids.
+  const componentPropsSection =
+    (sectionMask & SECTION_BITS.componentProps) !== 0
+      ? parseComponentProps(c, kind)
+      : { refs: null, values: null };
   if (c.pos !== bodyEnd) {
     throw new Error(`bodyLen mismatch: parsed to ${c.pos}, declared end ${bodyEnd}`);
   }
@@ -690,6 +775,8 @@ function decodeUpsertV2(view: DataView, bodyOff: number, bodyEnd: number): Decod
     image,
     text,
     instanceVariant,
+    componentPropRefs: componentPropsSection.refs,
+    componentProps: componentPropsSection.values,
   };
 }
 
@@ -793,16 +880,20 @@ function fillJson(fill: DecodedFillV2): string {
 }
 
 function strokeJson(stroke: DecodedStrokeV2): string {
+  const dashBits = `[${stroke.dash.map(f32Bits).join(',')}]`;
   return (
     `{"visible":${stroke.visible},"blend_mode":${stroke.blendMode}` +
-    `,"position":${stroke.position},"opacity_bits":${f32Bits(stroke.opacity)}` +
-    `,"width_bits":${f32Bits(stroke.width)},"paint":${paintJson(stroke.paint)}}`
+    `,"position":${stroke.position},"cap":${stroke.cap}` +
+    `,"opacity_bits":${f32Bits(stroke.opacity)},"width_bits":${f32Bits(stroke.width)}` +
+    `,"dash_bits":${dashBits},"dash_phase_bits":${f32Bits(stroke.dashPhase)}` +
+    `,"paint":${paintJson(stroke.paint)}}`
   );
 }
 
 function effectJson(effect: DecodedEffectV2): string {
   return (
-    `{"type":${effect.type},"visible":${effect.visible},"rgba":${effect.rgba}` +
+    `{"type":${effect.type},"visible":${effect.visible},"blend_mode":${effect.blendMode}` +
+    `,"rgba":${effect.rgba}` +
     `,"offset_bits":${pairBitsJson(effect.offset)},"radius_bits":${f32Bits(effect.radius)}` +
     `,"spread_bits":${f32Bits(effect.spread)}}`
   );
@@ -877,6 +968,32 @@ function textJson(text: DecodedTextV2): string {
   );
 }
 
+/** `[<id|null>,…]` for the ref-def slots, or `null`. Mirrors dump.rs. */
+function componentPropRefsJson(refs: (number | null)[] | null): string {
+  if (refs === null) return 'null';
+  return `[${refs.map((r) => (r === null ? 'null' : `${r}`)).join(',')}]`;
+}
+
+/** One componentProps value `{"kind":<byte>,…}`. Mirrors `write_prop_value`. */
+function propValueJson(v: DecodedPropValueV2): string {
+  switch (v.kind) {
+    case PROP_VALUE_BOOL:
+      return `{"kind":${PROP_VALUE_BOOL},"bool":${v.bool}}`;
+    case PROP_VALUE_TEXT:
+      return `{"kind":${PROP_VALUE_TEXT},"text":${JSON.stringify(v.text)}}`;
+    default:
+      return `{"kind":${PROP_VALUE_REF},"ref":${v.ref}}`;
+  }
+}
+
+/** `[{"def_id":…,"value":…},…]` for an instance's values, or `null`. */
+function componentPropsJson(values: DecodedComponentPropV2[] | null): string {
+  if (values === null) return 'null';
+  return `[${values
+    .map((e) => `{"def_id":${e.defId},"value":${propValueJson(e.value)}}`)
+    .join(',')}]`;
+}
+
 /**
  * Canonical compact JSON for one v2 shape — CORE keys first, then the paint
  * sections and the ordered child list. Must byte-match Rust's
@@ -908,6 +1025,8 @@ function shapeToCanonicalJsonV2(pool: DecodedPoolV2, s: DecodedShapeV2): string 
     `,"image":${s.image !== null ? imageJson(s.image) : 'null'}` +
     `,"text":${s.text !== null ? textJson(s.text) : 'null'}` +
     `,"instance_variant":${s.instanceVariant !== null ? s.instanceVariant : 'null'}` +
+    `,"component_prop_refs":${componentPropRefsJson(s.componentPropRefs)}` +
+    `,"component_props":${componentPropsJson(s.componentProps)}` +
     `,"children":[${pool.childrenOf(s.id).join(',')}]}`
   );
 }

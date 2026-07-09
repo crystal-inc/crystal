@@ -18,10 +18,11 @@ use std::path::PathBuf;
 use render_core::scene::{
     apply_delta_v2, decode_chrome, dump_json_v2, ChromeCornerHandles, ChromeLayoutGrid,
     ChromeMeasureLine, ChromePathVertex, ChromePenGuide, ChromeRemoteSelection, ChromeStateBox,
-    Kind, ShapesPool, SnapLine,
+    Kind, PropValue, ShapesPool, SnapLine,
 };
 use render_core::scene::paint_data::{
-    AutoResize, LetterSpacingUnit, LineHeightUnit, TextAlign, TextDecoration, VerticalAlign,
+    AutoResize, BlendMode, ImageFit, LetterSpacingUnit, LineHeightUnit, StrokeCap, TextAlign,
+    TextDecoration, VerticalAlign,
 };
 
 fn fixtures_dir() -> PathBuf {
@@ -352,4 +353,66 @@ fn v2_instance_snapshot() {
     // CORE `_reserved` slot — this pins the Rust reader's `_reserved` →
     // `instance_variant` decode against the TS writer cross-language.
     assert_fixture_v2(&["v2-instance-snapshot.bin"], "v2-instance-snapshot");
+}
+
+#[test]
+fn v2_advanced_sections() {
+    // Closes the cross-language coverage gap for four wire fields that were
+    // previously verified on only ONE side (and passed the dump by mutual
+    // omission): a dashed stroke's `cap` / `dash` intervals / `dash_phase`, an
+    // effect's `blend_mode`, an image's `TILE`-flag `tile_scale`, and the
+    // componentProps section (bit 128) in BOTH roles (a variant-child's refs +
+    // an instance's bool/text/ref values). The Rust reader decodes each field
+    // and `dump_json_v2` now emits it, so this equality is a real TS-encode →
+    // Rust-decode proof for all four, not a mutual absence.
+    assert_fixture_v2(&["v2-advanced-sections.bin"], "v2-advanced-sections");
+
+    // Direct structural assertions on the decoded pool (independent of the dump).
+    let buf = std::fs::read(fixtures_dir().join("v2-advanced-sections.bin"))
+        .expect("read v2-advanced-sections.bin");
+    let mut pool = ShapesPool::new();
+    apply_delta_v2(&mut pool, &buf).expect("advanced-sections delta applies");
+
+    // The dashed rect: round cap, [6,3] dash, phase 2, on its single stroke.
+    let dashed = pool
+        .ids()
+        .filter_map(|id| pool.get(id))
+        .find(|s| !s.strokes.is_empty() && !s.strokes[0].dash.is_empty())
+        .expect("dashed stroke present");
+    let stroke = &dashed.strokes[0];
+    assert_eq!(stroke.cap, StrokeCap::Round);
+    assert_eq!(stroke.dash, vec![6.0, 3.0]);
+    assert_eq!(stroke.dash_phase, 2.0);
+    // Its dropShadow carries the linear-dodge blend.
+    assert_eq!(dashed.effects[0].blend_mode, BlendMode::LinearDodge);
+
+    // The tiled image: fit Tile + a non-default tile_scale reached the reader.
+    let tiled = pool
+        .ids()
+        .filter_map(|id| pool.get(id))
+        .find(|s| s.image.as_ref().is_some_and(|i| i.fit == ImageFit::Tile))
+        .expect("tiled image present");
+    assert_eq!(tiled.image.as_ref().unwrap().tile_scale, Some(2.5));
+
+    // The instance carries all three PropValue kinds (bool, text, ref).
+    let instance = pool
+        .ids()
+        .filter_map(|id| pool.get(id))
+        .find(|s| s.component_props.is_some())
+        .expect("instance with componentProps present");
+    let values = instance.component_props.as_ref().unwrap();
+    assert!(values.iter().any(|(_, v)| matches!(v, PropValue::Bool(false))));
+    assert!(values.iter().any(|(_, v)| matches!(v, PropValue::Text(t) if t == "Hi")));
+    assert!(values.iter().any(|(_, v)| matches!(v, PropValue::Ref(_))));
+
+    // A variant-child carries the componentProps REFS role (visible bound, others not).
+    let child = pool
+        .ids()
+        .filter_map(|id| pool.get(id))
+        .find(|s| s.component_prop_refs.is_some())
+        .expect("variant-child with component_prop_refs present");
+    let refs = child.component_prop_refs.unwrap();
+    assert!(refs[0].is_some(), "visible ref bound");
+    assert_eq!(refs[1], None, "characters ref unbound");
+    assert_eq!(refs[2], None, "mainComponent ref unbound");
 }
