@@ -47,8 +47,8 @@ describe('defaultTargetsForVariable', () => {
     };
     const targets = defaultTargetsForVariable(rect, 'borderWidth');
     expect(targets).toEqual([
-      { kind: 'stroke', strokeKey: 'stroke-A', field: 'width' },
-      { kind: 'stroke', strokeKey: 'stroke-B', field: 'width' },
+      { kind: 'stroke', strokeKey: 'stroke-A', field: 'width', itemIndex: 0 },
+      { kind: 'stroke', strokeKey: 'stroke-B', field: 'width', itemIndex: 1 },
     ]);
   });
 
@@ -57,7 +57,7 @@ describe('defaultTargetsForVariable', () => {
     rect.components.fills = { fills: [{ ...FILL, referenceId: 'fill-A' }] };
     rect.components.strokes = { strokes: [{ ...STROKE, referenceId: 'stroke-A' }] };
     const targets = defaultTargetsForVariable(rect, 'color');
-    expect(targets).toEqual([{ kind: 'fill', fillKey: 'fill-A', field: 'paint' }]);
+    expect(targets).toEqual([{ kind: 'fill', fillKey: 'fill-A', field: 'paint', itemIndex: 0 }]);
   });
 
   it('returns [] when no target exists (e.g. fontSize on a non-text node)', () => {

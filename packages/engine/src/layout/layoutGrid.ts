@@ -30,7 +30,7 @@ export interface GridLines {
  * Fixed-size (`min`/`max`/`center`) band placement along one axis. `count` bands
  * of `size`, separated by `gutter`, as one block placed against the start / end /
  * middle of the frame's `extent`. `min`/`max` respect `margin`; `center` ignores
- * it (matching Figma, whose `offset` is ignored when `alignment === CENTER`).
+ * it (matching the mainstream tool, whose `offset` is ignored when `alignment === CENTER`).
  */
 function fixedBands(
   count: number,
@@ -63,7 +63,7 @@ function fixedBands(
 /**
  * `stretch` band placement: distribute `count` equal bands across the available
  * extent (`extent - 2*margin`), separated by `gutter`. The band size is COMPUTED
- * (the grid's `size` is ignored, per Figma's STRETCH). The last band ends exactly
+ * (the grid's `size` is ignored, per the mainstream tool's STRETCH). The last band ends exactly
  * at `extent - margin`. A degenerate case (gutters/margins exceed the extent)
  * clamps each band length to `>= 0`.
  */
@@ -122,10 +122,12 @@ export function computeGridLines(
 }
 
 /**
- * The layout grids on a node, or `[]` when the component is absent. A FRESH array
- * each call so callers can iterate/spread without mutating the stored reference.
+ * The layout grids on a node, or `[]` when the component is absent. Returns an
+ * INDEPENDENT copy each call (fresh array + per-grid clone, incl. the nested
+ * `color`) so a caller mutating a returned grid can't leak into the stored
+ * reference — matching `getNodeConstraints`' fresh-object precedent.
  */
 export function getNodeLayoutGrids(node: BaseNode): LayoutGrid[] {
   const c = node.components.layoutGrids;
-  return c ? [...c.grids] : [];
+  return c ? c.grids.map((g) => ({ ...g, color: { ...g.color } })) : [];
 }

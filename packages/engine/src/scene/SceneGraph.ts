@@ -1296,9 +1296,23 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       const p = partial as Partial<ImageComponent>;
       if (p.src !== undefined) yNode.set(IMAGE_SRC, p.src);
       if (p.fit !== undefined) yNode.set(IMAGE_FIT, p.fit);
-      if (p.adjustments !== undefined) yNode.set(IMAGE_ADJUSTMENTS, deepClone(p.adjustments));
-      if (p.cropTransform !== undefined) yNode.set(IMAGE_CROP, [...p.cropTransform]);
-      if (p.tileScale !== undefined) yNode.set(IMAGE_TILE_SCALE, p.tileScale);
+      // Optional tone / crop / tile fields: keyed on PRESENCE, not value —
+      // a present-but-`undefined` field CLEARS (mirrors `writeImage`'s
+      // delete-when-absent), while a field ABSENT from the partial is left
+      // untouched. A single-field update like `{ fit }` therefore must never
+      // wipe the sibling sub-fields, yet `{ adjustments: undefined }` can unset.
+      if ('adjustments' in p) {
+        if (p.adjustments !== undefined) yNode.set(IMAGE_ADJUSTMENTS, deepClone(p.adjustments));
+        else yNode.delete(IMAGE_ADJUSTMENTS);
+      }
+      if ('cropTransform' in p) {
+        if (p.cropTransform !== undefined) yNode.set(IMAGE_CROP, [...p.cropTransform]);
+        else yNode.delete(IMAGE_CROP);
+      }
+      if ('tileScale' in p) {
+        if (p.tileScale !== undefined) yNode.set(IMAGE_TILE_SCALE, p.tileScale);
+        else yNode.delete(IMAGE_TILE_SCALE);
+      }
       return;
     }
     case 'points': {

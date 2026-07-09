@@ -16,6 +16,8 @@
  *  - `blend-mode-unsupported`      — a per-fill / per-stroke blend mode not applied.
  *  - `text-unpositioned`           — text emitted without a `TextGeometryProvider` (single block).
  *  - `arrowhead-unsupported`       — a line/arrow's arrowheads not emitted as geometry.
+ *  - `image-attributes-dropped`    — an image's fit / tone adjustments / crop / tile scale
+ *                                    not represented in the SVG `<image>` (only `src` + box).
  */
 export type SvgLossyKind =
   | 'gradient-unsupported'
@@ -24,7 +26,8 @@ export type SvgLossyKind =
   | 'stroke-alignment-approximated'
   | 'blend-mode-unsupported'
   | 'text-unpositioned'
-  | 'arrowhead-unsupported';
+  | 'arrowhead-unsupported'
+  | 'image-attributes-dropped';
 
 export interface SvgLossyEntry {
   kind: SvgLossyKind;

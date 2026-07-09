@@ -60,7 +60,7 @@ export interface ChildrenComponent {
 /**
  * Per-axis pin/scale behaviour for a child when its (non-auto-layout) parent
  * frame resizes — the classic design-tool constraints model. Glaze-neutral
- * superset that BOTH Figma (`MIN|CENTER|MAX|STRETCH|SCALE`) and Penpot
+ * superset that BOTH the mainstream tool (`MIN|CENTER|MAX|STRETCH|SCALE`) and Penpot
  * (`left/right/leftright/center/scale`) map to losslessly.
  */
 export type ConstraintValue = 'min' | 'max' | 'center' | 'stretch' | 'scale';
@@ -72,7 +72,7 @@ export interface ConstraintsComponent {
 
 /**
  * Column / row / uniform-grid overlay on a frame — a design aid (and future snap
- * target). Glaze-neutral superset that BOTH Figma
+ * target). Glaze-neutral superset that BOTH the mainstream tool
  * (`RowsColsLayoutGrid`/`GridLayoutGrid`) and Penpot (`GuideColumn`/`GuideRow`/
  * `GuideSquare`) map to losslessly.
  *
@@ -175,9 +175,9 @@ export type ImageFit = 'fill' | 'contain' | 'cover' | 'crop' | 'tile';
 /**
  * Crop transform: a row-major 2×3 affine matrix `[a, b, tx, c, d, ty]` mapping
  * the node box's unit square into the source image's normalized (0..1) space.
- * Identity (`IDENTITY_CROP_TRANSFORM`) selects the full image. Mirrors Figma's
- * `imageTransform` (used under its CROP scale mode) so an imported crop
- * round-trips losslessly. Only meaningful when `fit === 'crop'`.
+ * Identity (`IDENTITY_CROP_TRANSFORM`) selects the full image. Mirrors the
+ * mainstream tool's `imageTransform` (used under its CROP scale mode) so an
+ * imported crop round-trips losslessly. Only meaningful when `fit === 'crop'`.
  */
 export type ImageCropTransform = readonly [
   number,
@@ -256,8 +256,8 @@ export interface PathComponent {
 
 /**
  * A single export instruction: render this node to `format` at `scale`,
- * appending `suffix` to the filename. A vendor-neutral superset of Figma's
- * `ExportSettings` (`format` + `constraint {SCALE|WIDTH|HEIGHT, value}` +
+ * appending `suffix` to the filename. A vendor-neutral superset of the
+ * mainstream tool's `ExportSettings` (`format` + `constraint {SCALE|WIDTH|HEIGHT, value}` +
  * `suffix` + `contentsOnly`) and Penpot's `Export` (`type` + `scale` +
  * `suffix`). Purely data — never rendered; consumed by the future export
  * panel + `exportAsync`.
