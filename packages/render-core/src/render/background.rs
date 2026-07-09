@@ -136,33 +136,36 @@ fn rgb_color(rgb: u32) -> Color {
     )
 }
 
+/// Linear 0→1 ramp of `x` across the band [`lo`, `hi`], clamped to [0, 1]. The one
+/// place the crossfade math divides, so the one place that has to stay well-defined
+/// for EVERY tuning of the constants: the dividing branch is reached only for
+/// `lo < x < hi`, which forces `hi > lo`, so an empty or inverted band (`hi <= lo`)
+/// can't divide by zero — it degrades to a hard STEP at `hi` (a collapsed fade is a
+/// valid, NaN-free "instant" transition).
+fn ramp(x: f32, lo: f32, hi: f32) -> f32 {
+    if x <= lo {
+        0.0
+    } else if x >= hi {
+        1.0
+    } else {
+        (x - lo) / (hi - lo)
+    }
+}
+
 /// Pixel-grid presence at the given viewport scale: FULL (1) at/above
 /// `PIXEL_GRID_FULL`, fading IN linearly over the short band of width
 /// `PIXEL_GRID_FADE_SPAN` just below it, and 0 beneath that — a quick "appear"
 /// animation. The dot grid crossfades against this.
 fn pixel_grid_presence(scale: f32) -> f32 {
-    let fade_start = PIXEL_GRID_FULL - PIXEL_GRID_FADE_SPAN;
-    if scale >= PIXEL_GRID_FULL {
-        1.0
-    } else if scale <= fade_start {
-        0.0
-    } else {
-        (scale - fade_start) / PIXEL_GRID_FADE_SPAN
-    }
+    ramp(scale, PIXEL_GRID_FULL - PIXEL_GRID_FADE_SPAN, PIXEL_GRID_FULL)
 }
 
 /// The dot grid's fade multiplier: 1 (full) at/below `DOT_FADE_START`, ramping
-/// linearly to 0 at `DOT_FADE_END`, then 0 above. Where this band sits relative to
-/// `PIXEL_GRID_FULL` decides whether the dots dissolve over the grid or hand off to
-/// it (see the `DOT_FADE_END` constant).
+/// linearly DOWN to 0 at `DOT_FADE_END`, then 0 above (the inverse of a `ramp`).
+/// Where this band sits relative to `PIXEL_GRID_FULL` decides whether the dots
+/// dissolve over the grid or hand off to it (see the `DOT_FADE_END` constant).
 fn dot_crossfade(scale: f32) -> f32 {
-    if scale <= DOT_FADE_START {
-        1.0
-    } else if scale >= DOT_FADE_END {
-        0.0
-    } else {
-        1.0 - (scale - DOT_FADE_START) / (DOT_FADE_END - DOT_FADE_START)
-    }
+    1.0 - ramp(scale, DOT_FADE_START, DOT_FADE_END)
 }
 
 /// The dot grid's on-screen SPACING (device px) after the LOD doubling fold, and
@@ -240,8 +243,8 @@ pub fn paint_background(canvas: &Canvas, bg: &BackgroundState, viewport: &Viewpo
 /// The fine 1px pixel-grid PRECISION OVERLAY — drawn OVER the content (after the
 /// tile blit, before chrome) so at high zoom it reads on TOP of elements, not just
 /// over empty canvas. Screen-wide: one world-unit-spaced device lattice, faded in
-/// (`pixel_grid_presence`) over the short band below `PIXEL_GRID_FULL` (400%) and
-/// full above it. A no-op below the fade-in band, so at normal working zoom it
+/// (`pixel_grid_presence`) over the short band below `PIXEL_GRID_FULL` and full at
+/// or above it. A no-op below the fade-in band, so at normal working zoom it
 /// costs a single comparison. Pattern-independent (a precision aid, not the page
 /// pattern) — it appears even when the pattern is `Plain`. The line color is the
 /// document's `dot_color`; a non-finite/zero `dpr` clamps to 1.
@@ -252,17 +255,20 @@ pub fn paint_pixel_grid_overlay(canvas: &Canvas, bg: &BackgroundState, viewport:
         1.0
     };
     let presence = pixel_grid_presence(viewport.scale);
-    if presence <= 0.0 {
-        return;
+    // Draw only for a POSITIVE presence — `presence > 0.0`, the same shape the dot
+    // grid's `fade > 0.0` guard uses. This both skips the below-band no-op AND is
+    // NaN-safe: a non-finite scale yields a NaN presence, and `NaN > 0.0` is false,
+    // so nothing is drawn rather than feeding NaN into the alpha.
+    if presence > 0.0 {
+        draw_pixel_grid(
+            canvas,
+            viewport,
+            viewport.factor(),
+            rgb_color(bg.dot_color),
+            presence,
+            dpr,
+        );
     }
-    draw_pixel_grid(
-        canvas,
-        viewport,
-        viewport.factor(),
-        rgb_color(bg.dot_color),
-        presence,
-        dpr,
-    );
 }
 
 /// The fine 1-world-unit pixel grid — visible only when the on-screen gap between
@@ -483,6 +489,25 @@ mod tests {
         // Far out: grid fully in, dots fully out.
         assert_eq!(pixel_grid_presence(hi), 1.0);
         assert_eq!(dot_crossfade(hi), 0.0);
+    }
+
+    #[test]
+    fn ramp_stays_nan_free_when_the_band_collapses() {
+        // The one dividing helper must be well-defined for EVERY tuning of the
+        // constants: a zero-width or inverted band (hi <= lo) can't divide by zero —
+        // the dividing branch is reached only for lo < x < hi — so it degrades to a
+        // hard step, never NaN.
+        for &(x, lo, hi) in &[
+            (2.0_f32, 3.0, 3.0), // below a zero-width band
+            (5.0, 3.0, 3.0),     // above a zero-width band
+            (3.0, 4.0, 2.0),     // inside an inverted band
+            (5.0, 4.0, 2.0),     // above an inverted band
+        ] {
+            let r = ramp(x, lo, hi);
+            assert!(!r.is_nan() && (0.0..=1.0).contains(&r), "ramp({x}, {lo}, {hi}) = {r}");
+        }
+        // A normal band still ramps linearly through the middle.
+        assert!((ramp(3.5, 3.0, 4.0) - 0.5).abs() < 1e-6);
     }
 
     #[test]
