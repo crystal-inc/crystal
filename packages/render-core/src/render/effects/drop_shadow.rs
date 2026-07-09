@@ -29,7 +29,7 @@ enum ShadowGeometry {
     /// old image-filter route rasterized a silhouette offscreen and gaussian-
     /// blurred the bitmap for EVERY shadow (measured ~12× a plain fill on
     /// dense fields); the mask route deletes that for the dominant caster
-    /// class (the Figma/Skia analytic-shadow model — see madebyevan.com's
+    /// class (the mainstream-tool/Skia analytic-shadow model — see madebyevan.com's
     /// fast rounded-rectangle shadows; Skia implements the same idea).
     MaskRRect(RRect),
     /// Spread is baked into the path geometrically (rect/rrect/squircle/

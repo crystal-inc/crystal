@@ -13,7 +13,7 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{
     BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef, Paint as PaintData,
 };
-use crate::scene::shape::{Kind, Shape};
+use crate::scene::shape::{Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::testing::{assert_image_close, golden_update_requested};
 use crate::tiles::grid::TILE_SIZE;
@@ -2458,4 +2458,77 @@ use crate::tiles::grid::TILE_SIZE;
                 "the layer blur must bleed past the edge in the bake (fast={fast}, got {outside:?})"
             );
         }
+    }
+
+    // ── B.1a — bidirectional per-instance visibility override ────────────────
+    //
+    // An instance paints its variant subtree through the override lens. A variant
+    // child bound to a `visible` component-property resolves its EFFECTIVE
+    // visibility from the instance's value, in BOTH directions:
+    //   * a default-HIDDEN child (wire `visible == false`) is SHOWN when the
+    //     instance sets the prop TRUE — the regression this pins (the old
+    //     `if !s.visible { return }` short-circuited before the lens could un-hide);
+    //   * a default-SHOWN child is HIDDEN when the instance sets the prop FALSE.
+    //
+    // Below the snapshot promotion threshold (`EmptyInstanceProvider` → no baked
+    // snapshot) the instance paints the variant subtree INLINE through the lens —
+    // the exact production path for the bug.
+    #[test]
+    fn instance_visibility_override_is_bidirectional() {
+        const VISIBLE_DEF: u32 = 7;
+
+        // A variant root frame (transparent, at world (0,0)) with one child rect
+        // bound to VISIBLE_DEF, plus an instance of it at world (200,200) that
+        // overrides the prop. `child_default_visible` seeds the child's wire flag;
+        // `instance_prop` is the value the instance sets it to.
+        fn scene(child_default_visible: bool, instance_prop: bool) -> ShapesPool {
+            let mut pool = ShapesPool::new();
+            // Variant root: a fill-less 100×100 frame at world (0,0). Its own body
+            // paints nothing and its DIRECT walk (overrides = None) never touches
+            // the read pixel at (240,240).
+            pool.upsert(frame(10, ROOT_PARENT, 0.0, 0.0, 100.0, 100.0, 0));
+            // Variant child: a 40×40 red rect at LOCAL (20,20), bound to VISIBLE_DEF.
+            let mut child = rect(11, 10, 20.0, 20.0, 40.0, 40.0, 0xFF0000FF);
+            child.visible = child_default_visible;
+            child.component_prop_refs = Some([Some(VISIBLE_DEF), None, None]);
+            pool.upsert(child);
+            // Instance: 100×100 at world (200,200), variant = 10, prop override set.
+            let inst = Shape {
+                id: 20,
+                parent: ROOT_PARENT,
+                kind: Kind::Instance,
+                x: 200.0,
+                y: 200.0,
+                w: 100.0,
+                h: 100.0,
+                instance_variant: Some(10),
+                component_props: Some(vec![(VISIBLE_DEF, PropValue::Bool(instance_prop))]),
+                ..Shape::default()
+            };
+            pool.upsert(inst);
+            pool
+        }
+
+        let vp = test_viewport();
+        let modifiers = Modifiers::new();
+        // The instance blits the variant at its origin: the child's LOCAL (20,20)
+        // lands at world (220,220)..(260,260); read its centre.
+        let (px, py) = (240, 240);
+
+        // SHOW: default-hidden child (visible=false), instance sets TRUE → paints.
+        let mut shown = paint_to_surface(&scene(false, true), &modifiers, &vp);
+        assert_px_close(
+            read_px(&mut shown, px, py),
+            [255, 0, 0, 255],
+            2,
+            "default-hidden child must PAINT when the instance overrides visible=true",
+        );
+
+        // HIDE: default-shown child (visible=true), instance sets FALSE → skipped.
+        let mut hidden = paint_to_surface(&scene(true, false), &modifiers, &vp);
+        assert_eq!(
+            read_px(&mut hidden, px, py),
+            [0, 0, 0, 0],
+            "default-shown child must be HIDDEN when the instance overrides visible=false",
+        );
     }

@@ -53,7 +53,7 @@ pub enum BlendMode {
     Saturation,
     Color,
     Luminosity,
-    /// Additive ("Plus lighter" / Figma LINEAR_DODGE) — native Skia `Plus`.
+    /// Additive ("Plus lighter" / the mainstream tool's LINEAR_DODGE) — native Skia `Plus`.
     LinearDodge,
 }
 

@@ -150,16 +150,21 @@ impl<'a> OverrideContext<'a> {
         Self { values }
     }
 
-    /// Whether def `def_id` resolves to `Bool(false)` in this instance's values —
-    /// i.e. a variant-child whose `visible` ref binds to `def_id` must be SKIPPED.
-    /// A MISSING value (the instance didn't override this property) is NOT hidden:
-    /// the node keeps its own wire `visible` flag (the engine default lands there
-    /// via CP-C). A non-bool value never hides (defensive — only `boolean` defs
-    /// drive `visible`).
-    fn resolves_hidden(&self, def_id: u32) -> bool {
-        self.values
-            .iter()
-            .any(|(d, v)| *d == def_id && matches!(v, PropValue::Bool(false)))
+    /// This instance's EFFECTIVE value for a `visible` def bound by a variant-child,
+    /// as a tri-state: `Some(true)` / `Some(false)` when the instance carries an
+    /// explicit BOOLEAN for `def_id`, `None` otherwise. The paint walk uses it
+    /// BIDIRECTIONALLY — the override WINS over the child's own wire flag in both
+    /// directions: an explicit `true` SHOWS a default-hidden child (wire
+    /// `visible == false`, the CP-C-resolved default), a `false` HIDES a
+    /// default-shown one. `None` means the instance didn't override this property
+    /// (the child keeps its own wire `visible`) OR the value isn't a boolean
+    /// (defensive — only `boolean` defs drive `visible`); the caller falls back to
+    /// `s.visible` in that case, so ordinary/un-overridden nodes are unchanged.
+    fn resolve_visible(&self, def_id: u32) -> Option<bool> {
+        self.values.iter().find_map(|(d, v)| match v {
+            PropValue::Bool(b) if *d == def_id => Some(*b),
+            _ => None,
+        })
     }
 
     /// CP-D — TEXT (characters). Resolve the override STRING a variant-child's
@@ -168,7 +173,7 @@ impl<'a> OverrideContext<'a> {
     /// for `char_def` — a MISSING value (the instance didn't override this text
     /// property) yields `None`, so the text node keeps its OWN wire content (the
     /// variant's base string). A non-text value never overrides (defensive — only
-    /// `text` defs drive `characters`). This is the text twin of `resolves_hidden`
+    /// `text` defs drive `characters`). This is the text twin of `resolve_visible`
     /// / `resolve_swap`: a lens over the same values, never a materialized clone —
     /// the paint walk re-lays-out the returned string in the node's base style
     /// instead of mutating the mirror.
@@ -189,7 +194,7 @@ impl<'a> OverrideContext<'a> {
     /// didn't override this swap (keep the nested instance's own variant), the
     /// value isn't a ref, or the target is unresolvable (`0`) — so an un-swapped
     /// nested instance renders UNCHANGED. This is the swap twin of
-    /// `resolves_hidden`: a lens over the same values, never a materialized clone.
+    /// `resolve_visible`: a lens over the same values, never a materialized clone.
     fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
         self.values.iter().find_map(|(d, v)| match v {
             PropValue::Ref(target) if *d == swap_def && *target != 0 => Some(*target),

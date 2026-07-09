@@ -65,28 +65,33 @@ pub(super) fn paint_subtree(
     };
 
     // Skip invisible subtrees entirely (children inherit invisibility).
-    if !s.visible {
-        return;
-    }
-
-    // ── B.1a — PER-INSTANCE VISIBILITY OVERRIDE ──────────────────────────────
-    // When painting inside an instance's variant subtree (`pass.overrides` set),
-    // a node whose `componentPropertyRefs.visible` (slot 0) resolves FALSE against
-    // THIS instance's `componentProperties` is skipped — the SAME early-return as
-    // `!s.visible` above, but driven by the instance's per-property values instead
-    // of the node's own flag. This is the whole B.1a paint mechanism: no
-    // materialized override-applied clone, just a lens on the existing inline walk,
-    // so instance A can hide a child while instance B (same variant) shows it.
+    //
+    // ── B.1a — PER-INSTANCE VISIBILITY OVERRIDE (bidirectional) ───────────────
+    // EFFECTIVE visibility = the instance's override if it carries one, ELSE the
+    // node's own wire flag. When painting inside an instance's variant subtree
+    // (`pass.overrides` set) a node whose `componentPropertyRefs.visible` (slot 0)
+    // has an explicit boolean in THIS instance's `componentProperties` uses that
+    // value — in BOTH directions: an explicit `true` SHOWS a child whose wire
+    // `visible` is FALSE (the CP-C-resolved default-hidden case), and a `false`
+    // HIDES a default-shown one. (The old code short-circuited on `!s.visible`
+    // BEFORE the lens, so a default-hidden bound child could never be un-hidden.)
+    // A node with no visible ref, no override in scope, or a missing/non-bool
+    // value falls back to its own `s.visible`, so ordinary tile content and
+    // un-overridden instances paint byte-identically to before. This is a lens on
+    // the existing inline walk, never a materialized override-applied clone, so
+    // instance A can hide a child while instance B (same variant) shows it.
     // (characters / mainComponent refs ride the SAME `component_prop_refs`; their
     // PAINT resolution is CP-D / CP-E — decoded now, not acted on here.)
-    if let Some(ov) = pass.overrides {
-        if let Some(refs) = s.component_prop_refs {
-            if let Some(visible_def) = refs[0] {
-                if ov.resolves_hidden(visible_def) {
-                    return;
-                }
-            }
-        }
+    let effective_visible = pass
+        .overrides
+        .and_then(|ov| {
+            s.component_prop_refs
+                .and_then(|refs| refs[0])
+                .and_then(|visible_def| ov.resolve_visible(visible_def))
+        })
+        .unwrap_or(s.visible);
+    if !effective_visible {
+        return;
     }
 
     // Defense-in-depth cycle guard (P0 #13) — see `MAX_PAINT_DEPTH`. Bails out

@@ -232,7 +232,7 @@ pub fn snapshot_variant(
 ///     defers both), so an exported subtree's component instances and text paint
 ///     rather than dropping out;
 ///   * `clear` is caller-chosen — TRANSPARENT for PNG, WHITE for JPEG (JPEG has no
-///     alpha; flattening onto white matches the Figma/Penpot JPG convention).
+///     alpha; flattening onto white matches the mainstream tools' JPG convention).
 ///
 /// `factor` is the export device factor (= `scale`): it drives the pass's per-shape
 /// sub-pixel / gradient-perceptibility decisions so they stay scale-correct at the

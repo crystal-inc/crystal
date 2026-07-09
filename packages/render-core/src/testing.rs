@@ -1449,7 +1449,7 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// `paint_chrome` at dpr 2: a 2-COLUMN grid (two vertical red bands with a gap
 /// between them) and a single ROW band below it. The COMPUTE lives in the engine
 /// (`computeGridLines`) + the TS producer (`collectLayoutGridsChrome`, which walks
-/// EVERY frame-with-grids — Figma parity); here we feed the projected world bands
+/// EVERY frame-with-grids — mainstream-tool parity); here we feed the projected world bands
 /// directly. EXPECT: two translucent red vertical bands (with a white gap) + one
 /// translucent red horizontal band, all scaling with the world (not constant-px).
 pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {

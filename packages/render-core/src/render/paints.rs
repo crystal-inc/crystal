@@ -69,7 +69,7 @@ pub fn skia_blend(mode: BlendMode) -> skia_safe::BlendMode {
         BlendMode::Color => Sk::Color,
         BlendMode::Luminosity => Sk::Luminosity,
         // Additive compositing: Skia's native `Plus` clamps src+dst per channel
-        // — exactly "Plus lighter" / Figma's LINEAR_DODGE. (Its darkening twin,
+        // — exactly "Plus lighter" / the mainstream tool's LINEAR_DODGE. (Its darkening twin,
         // linear-burn, has no native Skia mode and is deferred to a custom SkSL
         // blender — roadmap P6.)
         BlendMode::LinearDodge => Sk::Plus,
@@ -591,7 +591,8 @@ mod tests {
         // t(p) = ((p − start) · dir) / 200 with dir = (0.70711, 0.70711).
         let data = PaintData::Linear {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
-            angle: 45.0,            transform: None,
+            angle: 45.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
 
@@ -611,7 +612,8 @@ mod tests {
         let data = PaintData::Radial {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
-            radius: (0.5, 0.25),            transform: None,
+            radius: (0.5, 0.25),
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
 
@@ -638,7 +640,8 @@ mod tests {
         let data = PaintData::Radial {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
-            radius: (0.5, 0.25),            transform: None,
+            radius: (0.5, 0.25),
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 100);
 
@@ -666,7 +669,8 @@ mod tests {
         let radial = PaintData::Radial {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
-            radius: (f32::NAN, f32::NAN),            transform: None,
+            radius: (f32::NAN, f32::NAN),
+            transform: None,
         };
         let mut s = paint_rect(&radial, 1.0, 16, 16);
         // rx → 0.001 → R = 0.016 px; (12,12) is ~6.4 px out → t ≫ 1 → blue.
@@ -675,7 +679,8 @@ mod tests {
         let diamond = PaintData::Diamond {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
-            radius: (f32::NAN, 0.5),            transform: None,
+            radius: (f32::NAN, 0.5),
+            transform: None,
         };
         let mut s = paint_rect(&diamond, 1.0, 16, 16);
         // rx·w = NaN → 1 px; (12,12): t = 4.5/1 + 4.5/8 = 5.06 → blue end.
@@ -690,7 +695,8 @@ mod tests {
         let data = PaintData::Angular {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
-            angle: 0.0,            transform: None,
+            angle: 0.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
 
@@ -709,7 +715,8 @@ mod tests {
         let rotated = PaintData::Angular {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
-            angle: 90.0,            transform: None,
+            angle: 90.0,
+            transform: None,
         };
         let mut s = paint_rect(&rotated, 1.0, 200, 200);
         assert_px_close(read_px(&mut s, 180, 100), [255, 0, 0, 255], 3, "rotated start");
@@ -723,7 +730,8 @@ mod tests {
         let data = PaintData::Diamond {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
-            radius: (0.5, 0.5),            transform: None,
+            radius: (0.5, 0.5),
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
 
@@ -766,7 +774,8 @@ mod tests {
         // the paint alpha halves the output everywhere.
         let data = PaintData::Linear {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
-            angle: 0.0,            transform: None,
+            angle: 0.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 0.5, 200, 200);
 
@@ -782,7 +791,8 @@ mod tests {
         // the (blue-first) input order must not matter (sorted by position).
         let data = PaintData::Linear {
             stops: stops(&[(1.5, BLUE), (f32::NAN, RED)]),
-            angle: 0.0,            transform: None,
+            angle: 0.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
         assert_px_close(read_px(&mut s, 1, 100), [253, 0, 2, 255], 3, "red @ guarded 0");
@@ -793,7 +803,8 @@ mod tests {
     fn empty_stop_list_paints_nothing() {
         let data = PaintData::Linear {
             stops: vec![],
-            angle: 0.0,            transform: None,
+            angle: 0.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 16, 16);
         assert_eq!(read_px(&mut s, 8, 8), [0, 0, 0, 0]);
@@ -806,7 +817,8 @@ mod tests {
         // folds into the alpha (0.5 → a = 128).
         let data = PaintData::Linear {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
-            angle: 0.0,            transform: None,
+            angle: 0.0,
+            transform: None,
         };
         let mut surface = surfaces::raster_n32_premul((200, 200)).expect("raster surface");
         let paint = skia_paint(&data, 0.5, 200.0, 200.0, true, true);
