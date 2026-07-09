@@ -1,7 +1,8 @@
-import type { Stroke, BlendMode, RGBA } from '@repo/paint';
+import { useState } from 'react';
+import type { Stroke, BlendMode, Paint, RGBA } from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
-import { PropertyInput, PaintRow } from '../inputs';
+import { PropertyInput, PaintRow, MixedPaintRow } from '../inputs';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
@@ -44,46 +45,69 @@ function dashStyleOf(stroke: Stroke): DashStyle {
   return 'custom';
 }
 
+// The stroke "+" seeds when collapsing a mixed selection — a black solid,
+// matching `useStroke`'s own `newStroke` paint.
+const DEFAULT_STROKE_PAINT: Paint = { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } };
+
 export function StrokeInputs({ ids }: { ids: readonly string[] }) {
-  const { strokes, addStroke, removeStroke, updateStroke, toggleStrokeVisibility } = useStroke(ids);
+  const { strokes, mixed, addStroke, removeStroke, updateStroke, toggleStrokeVisibility, collapseTo, clearAll } =
+    useStroke(ids);
   const nodeId = ids.length === 1 ? ids[0] : '';
+
+  // Keep the Mixed row mounted while its collapse picker is open (see FillInputs).
+  const [collapsing, setCollapsing] = useState(false);
+  const showMixed = mixed || collapsing;
 
   return (
     <Properties.Section
       label="Stroke"
       action={
         ids.length >= 1 ? (
-          <SectionAddButton label="Add stroke" onClick={addStroke} />
+          <SectionAddButton
+            label={mixed ? 'Replace mixed strokes' : 'Add stroke'}
+            onClick={mixed ? () => collapseTo(DEFAULT_STROKE_PAINT, 1) : addStroke}
+          />
         ) : null
       }
     >
       <Properties.Stack gap="1.5">
-        {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning as
-            FillInputs: a stroke gains a `referenceId` mid-session on the first
-            bind / color modifier from the OPEN picker, and a referenceId-derived
-            key would flip there → remount → close the popover. `referenceId` is
-            owned by the binding subsystem (not stable, not present at creation),
-            so it can't be the key. Trade-off: a middle removal briefly bleeds
-            transient row-local UI state onto the shifted item, never data. */}
-        {strokes.map((stroke, i) => (
-          <StrokeRow
-            key={i}
-            index={i}
-            nodeId={nodeId}
-            stroke={stroke}
-            onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
-            onOpacityChange={(opacity) => updateStroke(i, { opacity })}
-            onWidthChange={(width) => updateStroke(i, { width })}
-            onPositionChange={(position) => updateStroke(i, { position })}
-            onBlendModeChange={(blendMode) => updateStroke(i, { blendMode })}
-            onToggleVisibility={() => toggleStrokeVisibility(i)}
-            onRemove={() => removeStroke(i)}
-            onPickColor={(color) => updateStroke(i, { paint: { type: 'solid', color } })}
-            onPatch={(patch) => updateStroke(i, patch)}
+        {showMixed ? (
+          <MixedPaintRow
+            onCollapse={collapseTo}
+            onClearAll={clearAll}
+            onPickerOpenChange={setCollapsing}
+            extraPickerTabs={<DocumentColors onSelect={(color) => collapseTo({ type: 'solid', color }, 1)} />}
           />
-        ))}
-        {strokes.length === 0 && (
-          <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No strokes</div>
+        ) : (
+          <>
+            {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning as
+                FillInputs: a stroke gains a `referenceId` mid-session on the first
+                bind / color modifier from the OPEN picker, and a referenceId-derived
+                key would flip there → remount → close the popover. `referenceId` is
+                owned by the binding subsystem (not stable, not present at creation),
+                so it can't be the key. Trade-off: a middle removal briefly bleeds
+                transient row-local UI state onto the shifted item, never data. */}
+            {strokes.map((stroke, i) => (
+              <StrokeRow
+                key={i}
+                index={i}
+                nodeId={nodeId}
+                stroke={stroke}
+                onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
+                onOpacityChange={(opacity) => updateStroke(i, { opacity })}
+                onWidthChange={(width) => updateStroke(i, { width })}
+                onPositionChange={(position) => updateStroke(i, { position })}
+                onBlendModeChange={(blendMode) => updateStroke(i, { blendMode })}
+                onToggleVisibility={() => toggleStrokeVisibility(i)}
+                onRemove={() => removeStroke(i)}
+                onPickColor={(color) => updateStroke(i, { paint: { type: 'solid', color } })}
+                onPatch={(patch) => updateStroke(i, patch)}
+              />
+            ))}
+            {strokes.length === 0 && (
+              <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No strokes</div>
+            )}
+          </>
         )}
       </Properties.Stack>
     </Properties.Section>
