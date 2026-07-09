@@ -41,7 +41,7 @@ function FileView() {
 function AssetsView() {
   return (
     <div className='flex flex-1 min-h-0 items-center justify-center p-6'>
-      <span className='text-[11px] text-foreground-muted'>
+      <span className='text-label text-foreground-muted'>
         Assets — coming soon
       </span>
     </div>

@@ -32,7 +32,7 @@ export function ModeSelector() {
       <>
         <button
           type="button"
-          className="h-7 px-2 rounded-md text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+          className="h-7 px-2 rounded-md text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={() => setManageOpen(true)}
         >
           + Mode
@@ -56,7 +56,7 @@ export function ModeSelector() {
         <button
           ref={setTriggerEl}
           type="button"
-          className="flex items-center gap-1 h-7 px-2 rounded-md text-[11px] text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors"
+          className="flex items-center gap-1 h-7 px-2 rounded-md text-label text-[var(--foreground)] bg-[var(--panel-input-bg)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={() => setDropdownOpen((v) => !v)}
         >
           <span className="max-w-[120px] truncate">{label}</span>
@@ -68,7 +68,7 @@ export function ModeSelector() {
           <div ref={setFloating} {...getFloatingProps()} style={floatingStyles} className="w-48 rounded-lg bg-[var(--glass-bg)] border border-[var(--glass-border)] shadow-lg backdrop-blur-[var(--glass-blur)] z-10 py-1">
             {[...collections.values()].map((collection) => (
               <div key={collection.id}>
-                <div className="px-3 pt-2 pb-1 text-[10px] font-medium text-[var(--foreground-muted)]">
+                <div className="px-3 pt-2 pb-1 text-caption font-medium text-[var(--foreground-muted)]">
                   {collection.name}
                 </div>
                 {collection.modeIds.map((modeId) => {
@@ -79,7 +79,7 @@ export function ModeSelector() {
                     <button
                       type="button"
                       key={modeId}
-                      className={`w-full text-left px-3 py-1 text-[11px] transition-colors ${
+                      className={`w-full text-left px-3 py-1 text-label transition-colors ${
                         isActive
                           ? 'text-[var(--foreground)] bg-[var(--surface-hover)]'
                           : 'text-[var(--foreground)] hover:bg-[var(--surface-hover)]'
@@ -108,7 +108,7 @@ export function ModeSelector() {
             <div className="border-t border-[var(--panel-separator)] mt-1 pt-1">
               <button
                 type="button"
-                className="w-full text-left px-3 py-1 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+                className="w-full text-left px-3 py-1 text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
                 onClick={() => {
                   setDropdownOpen(false);
                   setManageOpen(true);

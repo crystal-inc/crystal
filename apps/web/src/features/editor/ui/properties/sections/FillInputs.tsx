@@ -80,7 +80,7 @@ export function FillInputs({ ids }: { ids: readonly string[] }) {
               />
             ))}
             {fills.length === 0 && (
-              <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No fills</div>
+              <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">No fills</div>
             )}
           </>
         )}
@@ -138,7 +138,7 @@ function FillRow({
             value={fill.blendMode}
             onChange={(v) => onBlendModeChange(v as BlendMode)}
             options={BLEND_OPTIONS}
-            className="text-[10px] flex-1"
+            className="text-caption flex-1"
           />
         </InputRow>
       )}

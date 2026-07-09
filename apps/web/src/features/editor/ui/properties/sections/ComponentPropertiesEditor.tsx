@@ -30,14 +30,14 @@ function TextField({
 }): ReactNode {
   return (
     <InputRow className={className}>
-      {label && <span className="shrink-0 text-[11px] text-foreground-muted">{label}</span>}
+      {label && <span className="shrink-0 text-label text-foreground-muted">{label}</span>}
       <input
         aria-label={ariaLabel}
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onKeyDown={onKeyDown}
         autoFocus={autoFocus}
-        className="min-w-0 flex-1 border-none bg-transparent text-[11px] text-foreground outline-none"
+        className="min-w-0 flex-1 border-none bg-transparent text-label text-foreground outline-none"
       />
     </InputRow>
   )
@@ -67,7 +67,7 @@ function DefaultTextField({
       <input
         aria-label={ariaLabel}
         {...bindings}
-        className="min-w-0 flex-1 border-none bg-transparent text-[11px] text-foreground outline-none"
+        className="min-w-0 flex-1 border-none bg-transparent text-label text-foreground outline-none"
       />
     </InputRow>
   )
@@ -127,7 +127,7 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
       <Properties.Stack>
         {data.properties.map((def) => (
           <div key={def.id} className="flex items-center gap-1.5">
-            <span className="flex-1 truncate text-[11px] text-foreground">{def.name}</span>
+            <span className="flex-1 truncate text-label text-foreground">{def.name}</span>
             {def.type === 'boolean' && (
               <Toggle
                 aria-label={`${def.name} default`}
@@ -144,7 +144,7 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
               />
             )}
             {def.type === 'instanceSwap' && (
-              <span className="truncate text-[11px] text-foreground-muted">
+              <span className="truncate text-label text-foreground-muted">
                 {typeof def.defaultValue === 'string'
                   ? (nameById.get(def.defaultValue) ?? 'Component')
                   : 'Component'}
@@ -172,7 +172,7 @@ export function ComponentPropertiesEditor({ setId }: { setId: string }) {
               }}
               autoFocus
             />
-            <label className="flex items-center gap-1.5 text-[11px] text-foreground-muted">
+            <label className="flex items-center gap-1.5 text-label text-foreground-muted">
               <Toggle
                 aria-label="Default value"
                 checked={defaultOn}

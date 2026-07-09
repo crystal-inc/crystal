@@ -19,7 +19,7 @@ interface ShortcutBadgeProps {
 export function ToolbarShortcutBadge({ keys, active }: ShortcutBadgeProps) {
   return (
     <span
-      className={`text-xs ml-auto flex items-center gap-0.5 ${active ? 'opacity-60' : 'text-foreground-muted'}`}
+      className={`text-section-label ml-auto flex items-center gap-0.5 ${active ? 'opacity-60' : 'text-foreground-muted'}`}
     >
       {keys.map((key) => (
         <kbd key={key} className="font-sans">

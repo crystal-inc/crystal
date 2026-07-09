@@ -97,14 +97,14 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
     <Properties.Section label="Path Edit">
       <div className="flex flex-col gap-2">
         <div className="flex items-center gap-2">
-          <span className="text-[10px] text-foreground-muted w-12">Vertex</span>
+          <span className="text-caption text-foreground-muted w-12">Vertex</span>
           <select
             value={sel ? `${sel.si}-${sel.vi}` : ''}
             onChange={(e) => {
               const [si, vi] = e.target.value.split('-').map(Number)
               setSelectedVertex({ si: si!, vi: vi! })
             }}
-            className="flex-1 h-7 text-[11px] rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
+            className="flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
             style={{ background: 'var(--panel-input-bg)' }}
           >
             {vertexOptions.map((opt) => (
@@ -123,11 +123,11 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
             </Properties.Grid>
 
             <div className="flex items-center gap-2">
-              <span className="text-[10px] text-foreground-muted w-12">Type</span>
+              <span className="text-caption text-foreground-muted w-12">Type</span>
               <select
                 value={currentVertex.vertexType}
                 onChange={(e) => updateVertex(sel.si, sel.vi, { vertexType: e.target.value as VertexType })}
-                className="flex-1 h-7 text-[11px] rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
+                className="flex-1 h-7 text-label rounded px-2 border-none focus:outline-none focus:ring-1 focus:ring-primary text-foreground"
                 style={{ background: 'var(--panel-input-bg)' }}
               >
                 {VERTEX_TYPES.map((vt) => (
@@ -140,7 +140,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
               <button
                 type="button"
                 onClick={() => toggleClosed(sel.si)}
-                className="h-7 text-[11px] rounded px-3 transition-colors cursor-pointer hover:bg-surface-hover text-foreground-secondary"
+                className="h-7 text-label rounded px-3 transition-colors cursor-pointer hover:bg-surface-hover text-foreground-secondary"
                 style={{ background: 'var(--panel-input-bg)' }}
               >
                 {currentSubPath.closed ? 'Open path' : 'Close path'}
@@ -150,7 +150,7 @@ function PathEditBody({ editingPathId }: { editingPathId: string }) {
             <button
               type="button"
               onClick={() => deleteVertex(sel.si, sel.vi)}
-              className="h-7 text-[11px] rounded px-3 transition-colors cursor-pointer hover:bg-red-500/20 text-red-400"
+              className="h-7 text-label rounded px-3 transition-colors cursor-pointer hover:bg-red-500/20 text-red-400"
               style={{ background: 'var(--panel-input-bg)' }}
             >
               Delete vertex

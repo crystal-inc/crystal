@@ -28,7 +28,7 @@ export function PanelTabs({ children }: PanelTabsProps) {
               key={tab.props.label}
               type="button"
               onClick={() => setActiveLabel(tab.props.label)}
-              className={`relative py-2 text-[12px] font-medium transition-colors cursor-pointer ${
+              className={`relative py-2 text-section-label font-medium transition-colors cursor-pointer ${
                 active
                   ? 'text-foreground'
                   : 'text-foreground-muted hover:text-foreground-secondary'

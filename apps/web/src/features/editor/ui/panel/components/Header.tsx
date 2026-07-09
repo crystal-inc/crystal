@@ -17,7 +17,7 @@ export function PanelHeader({ title, children }: PanelHeaderProps) {
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
       {title && (
-        <span className="text-xs font-medium text-foreground">{title}</span>
+        <span className="text-section-label font-medium text-foreground">{title}</span>
       )}
 
       <div className="flex items-center gap-1 ml-auto">

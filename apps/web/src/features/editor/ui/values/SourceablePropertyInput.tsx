@@ -223,13 +223,13 @@ export function SourceablePropertyInput({
             // (its parent is the block `relative` wrapper) and the input overflows
             // the cell to the right.
             containerClassName="flex-1 min-w-0"
-            className="w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] tabular-nums"
+            className="w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums"
           />
 
           {hasNonTrivialSource && !focused && (
             <span
               aria-hidden
-              className="shrink-0 text-[var(--foreground-muted)]/40 text-[10px] select-none"
+              className="shrink-0 text-[var(--foreground-muted)]/40 text-caption select-none"
             >
               =
             </span>
@@ -244,7 +244,7 @@ export function SourceablePropertyInput({
       {error && (
         <div
           role="alert"
-          className="absolute -bottom-4 left-0 text-[9px] truncate max-w-full text-red-400/70"
+          className="absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70"
         >
           Invalid value
         </div>

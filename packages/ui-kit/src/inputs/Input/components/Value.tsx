@@ -88,7 +88,7 @@ export function Value(props: ValueProps) {
               (e.currentTarget as HTMLInputElement).blur();
             }
           }}
-          className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] placeholder:text-foreground-muted"
+          className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label placeholder:text-foreground-muted"
         />
         {focused && meta.mixedDetails && inputEl ? (
           <Popover anchor={inputEl} onClose={() => setFocused(false)} focusTransparent>
@@ -126,7 +126,7 @@ export function Value(props: ValueProps) {
             setEditingDraft('');
           }
         }}
-        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] tabular-nums"
+        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums"
       />
     );
   }
@@ -148,7 +148,7 @@ export function Value(props: ValueProps) {
       onChange={() => {
         /* read-only — intercepted into edit-mode via onFocus */
       }}
-      className="flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-[11px] tabular-nums focus:outline-none"
+      className="flex-1 min-w-0 text-right text-foreground-secondary cursor-text truncate bg-transparent border-none text-label tabular-nums focus:outline-none"
     />
   );
 }

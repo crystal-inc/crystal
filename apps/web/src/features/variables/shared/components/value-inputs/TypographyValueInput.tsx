@@ -27,7 +27,7 @@ export function TypographyValueInput({ value, onChange }: Props) {
   if (hasSource(value)) {
     return (
       <input
-        className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
+        className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
         value={value.source}
         onChange={(e) => onChange({ type: 'typography', source: e.target.value })}
         placeholder="{variable.reference}"

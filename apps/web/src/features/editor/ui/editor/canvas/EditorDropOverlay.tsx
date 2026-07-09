@@ -14,7 +14,7 @@ export function EditorDropOverlay() {
         className="flex flex-col items-center gap-2 px-6 py-4 rounded-xl"
         style={{ background: 'color-mix(in srgb, var(--panel-bg) 90%, transparent)', backdropFilter: 'blur(8px)' }}
       >
-        <span className="text-sm font-medium text-foreground">Drop image</span>
+        <span className="text-title font-medium text-foreground">Drop image</span>
       </div>
     </div>
   );

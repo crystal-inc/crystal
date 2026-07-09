@@ -203,7 +203,7 @@ export function ValueSourceInput({
 
       {/* Resolved value hint */}
       {resolvedHint !== null && !showSuggestions && (
-        <div className={`absolute -bottom-4 left-0 text-[9px] truncate max-w-full ${resolvedHint.error ? 'text-red-400/70' : 'text-[var(--foreground-muted)]'}`}>
+        <div className={`absolute -bottom-4 left-0 text-caption truncate max-w-full ${resolvedHint.error ? 'text-red-400/70' : 'text-[var(--foreground-muted)]'}`}>
           = {resolvedHint.text}
         </div>
       )}
@@ -221,7 +221,7 @@ export function ValueSourceInput({
               <button
                 key={path}
                 type="button"
-                className="w-full text-left px-2 py-1 text-[10px] hover:bg-[var(--surface-hover)] flex items-center gap-2"
+                className="w-full text-left px-2 py-1 text-caption hover:bg-[var(--surface-hover)] flex items-center gap-2"
                 onPointerDown={(e) => {
                   e.preventDefault();
                   handleSelect(path);

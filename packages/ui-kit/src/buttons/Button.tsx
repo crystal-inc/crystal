@@ -20,7 +20,7 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 
 /**
  * The editor's text button — a label (optionally with a leading icon) sharing
- * the panel input metrics (`h-7 rounded-md px-2 text-[11px]`) and the same
+ * the panel input metrics (`h-7 rounded-md px-2 text-label`) and the same
  * hover/active treatment as the icon buttons. The single primitive behind every
  * Run / Close / Create / Cancel / Detach / "+ property" action, so no surface
  * hand-rolls its own `<button>`. Spreads arbitrary button props (`aria-label`,
@@ -38,7 +38,7 @@ export function Button({
     <button
       type={type}
       className={cn(
-        'inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-[11px] font-medium transition-colors cursor-pointer',
+        'inline-flex h-7 items-center justify-center gap-1 rounded-md px-2 text-label font-medium transition-colors cursor-pointer',
         'disabled:cursor-not-allowed disabled:opacity-40',
         VARIANT_CLASSES[variant],
         className,

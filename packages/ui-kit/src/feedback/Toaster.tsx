@@ -28,7 +28,7 @@ function ToastCard({ toast }: { toast: Toast }): React.JSX.Element {
       exit={{ opacity: 0, y: 8, scale: 0.96 }}
       transition={{ type: 'spring', stiffness: 520, damping: 34, mass: 0.7 }}
       className={cn(
-        'pointer-events-auto flex max-w-sm items-center gap-3 rounded-xl px-4 py-2.5 text-sm shadow-lg backdrop-blur-md',
+        'pointer-events-auto flex max-w-sm items-center gap-3 rounded-xl px-4 py-2.5 text-title shadow-lg backdrop-blur-md',
         'bg-[var(--color-surface-elevated)] text-[var(--foreground)]',
         'border border-[var(--glass-border)]',
         toast.error && 'border-l-2 border-l-[var(--color-danger)]',

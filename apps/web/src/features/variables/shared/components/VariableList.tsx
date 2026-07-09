@@ -137,7 +137,7 @@ export function VariableList({
 
   if (!setId || !set) {
     return (
-      <div className="flex items-center justify-center flex-1 text-[11px] text-[var(--foreground-muted)]">
+      <div className="flex items-center justify-center flex-1 text-label text-[var(--foreground-muted)]">
         No variable sets
       </div>
     );
@@ -179,12 +179,12 @@ export function VariableList({
   if (visibleTypes.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center h-full gap-2">
-        <span className="text-[11px] text-[var(--foreground-muted)]">No variables in this set</span>
+        <span className="text-label text-[var(--foreground-muted)]">No variables in this set</span>
         {!hideEmptyStateAdd && (
           <button
             type="button"
             onClick={(e) => onCreateVariable?.('color', anchorBesideTrigger(e.currentTarget))}
-            className="flex items-center gap-1 px-3 py-1.5 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+            className="flex items-center gap-1 px-3 py-1.5 text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
           >
             <Plus size={12} />
             Add Variable
@@ -381,7 +381,7 @@ function TreeRows({
                 type="button"
                 onClick={() => onToggleFolder(key)}
                 style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
-                className="flex items-center gap-1.5 w-full pr-3 py-1 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors text-left"
+                className="flex items-center gap-1.5 w-full pr-3 py-1 text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors text-left"
               >
                 <Chevron size={10} />
                 <span className="truncate">{node.label}</span>

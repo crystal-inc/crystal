@@ -105,7 +105,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
               />
             ))}
             {strokes.length === 0 && (
-              <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No strokes</div>
+              <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">No strokes</div>
             )}
           </>
         )}
@@ -254,7 +254,7 @@ function StrokeRow({
             value={stroke.blendMode}
             onChange={(v) => onBlendModeChange(v as BlendMode)}
             options={BLEND_OPTIONS}
-            className="text-[10px] flex-1"
+            className="text-caption flex-1"
           />
         </InputRow>
       )}

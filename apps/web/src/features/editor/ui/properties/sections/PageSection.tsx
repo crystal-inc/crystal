@@ -49,7 +49,7 @@ export function PageSection() {
               (e.currentTarget as HTMLElement).getBoundingClientRect(),
             )
           }
-          className='flex items-center gap-2 h-7 px-2 rounded-md cursor-pointer text-[11px] text-foreground hover:bg-[var(--surface-hover)] transition-colors'
+          className='flex items-center gap-2 h-7 px-2 rounded-md cursor-pointer text-label text-foreground hover:bg-[var(--surface-hover)] transition-colors'
           style={{
             background: 'var(--panel-input-bg)',
           }}

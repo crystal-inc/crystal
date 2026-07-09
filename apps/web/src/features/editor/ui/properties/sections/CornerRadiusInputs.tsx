@@ -127,8 +127,8 @@ function SmoothingSlider({
   return (
     <div className="px-1 pt-3">
       <div className="mb-2 flex items-center justify-between">
-        <span className="text-[11px] text-foreground-muted">Smoothing</span>
-        <span className="text-[11px] tabular-nums text-foreground">{value}%</span>
+        <span className="text-label text-foreground-muted">Smoothing</span>
+        <span className="text-label tabular-nums text-foreground">{value}%</span>
       </div>
 
       <div
@@ -159,7 +159,7 @@ function SmoothingSlider({
 
       <div className="relative mt-1 h-3">
         <span
-          className="absolute -translate-x-1/2 text-[9px] font-medium text-foreground-muted"
+          className="absolute -translate-x-1/2 text-caption font-medium text-foreground-muted"
           style={{ left: `${IOS_SMOOTHING}%` }}
         >
           iOS

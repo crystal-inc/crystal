@@ -67,7 +67,7 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
                     key={opt.value}
                     type="button"
                     onClick={() => { addGrid(opt.value); setShowPicker(false); }}
-                    className="w-full text-left px-3 py-1.5 text-[11px] text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                    className="w-full text-left px-3 py-1.5 text-label text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
                     style={{ background: 'transparent' }}
                   >
                     {opt.label}
@@ -90,7 +90,7 @@ export function LayoutGridSection({ ids }: { ids: readonly string[] }) {
           />
         ))}
         {grids.length === 0 && (
-          <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No grids</div>
+          <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">No grids</div>
         )}
       </Properties.Stack>
     </Properties.Section>

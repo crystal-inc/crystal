@@ -64,13 +64,13 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
         ) : (
           <span
             onClick={handleStartEdit}
-            className='cursor-text truncate text-[12px] font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
+            className='cursor-text truncate text-section-label font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
           >
             {nodeName}
           </span>
         )}
         {location && (
-          <span className='truncate text-[9px] font-[350] text-foreground-subtle'>
+          <span className='truncate text-caption font-[350] text-foreground-subtle'>
             {location}
           </span>
         )}
@@ -119,7 +119,7 @@ function NameInput({
       ref={inputRef}
       type='text'
       {...bindings}
-      className='min-w-0 bg-transparent border-none text-[12px] font-medium text-foreground focus:outline-none'
+      className='min-w-0 bg-transparent border-none text-section-label font-medium text-foreground focus:outline-none'
     />
   );
 }

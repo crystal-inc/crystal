@@ -65,7 +65,7 @@ export function ImageInputs({ ids }: { ids: readonly string[] }) {
           <button
             type="button"
             onClick={() => inputRef.current?.click()}
-            className="w-full text-[11px] py-1.5 px-3 rounded-md border border-dashed border-current text-foreground-secondary hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer text-center"
+            className="w-full text-label py-1.5 px-3 rounded-md border border-dashed border-current text-foreground-secondary hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer text-center"
           >
             {concreteSrc ? 'Replace image' : 'Upload image'}
           </button>
@@ -80,7 +80,7 @@ export function ImageInputs({ ids }: { ids: readonly string[] }) {
             <button
               type="button"
               onClick={removeImage}
-              className="w-full text-[11px] py-1 px-3 text-foreground-muted hover:text-foreground transition-colors cursor-pointer text-center"
+              className="w-full text-label py-1 px-3 text-foreground-muted hover:text-foreground transition-colors cursor-pointer text-center"
             >
               Remove image
             </button>

@@ -40,7 +40,7 @@ export function PageRow({
   return (
     <div
       className={cn(
-        'group relative flex items-center w-full text-left h-7 rounded-md text-[11px] text-foreground cursor-default transition-colors',
+        'group relative flex items-center w-full text-left h-7 rounded-md text-label text-foreground cursor-default transition-colors',
         !isActive && 'hover:bg-foreground/4',
       )}
       style={
@@ -102,7 +102,7 @@ function RenameInput({
       autoFocus
       onFocus={(e) => e.currentTarget.select()}
       {...bindings}
-      className="w-full h-7 pl-3 rounded-md text-[11px] bg-foreground/8 text-foreground outline-none"
+      className="w-full h-7 pl-3 rounded-md text-label bg-foreground/8 text-foreground outline-none"
     />
   );
 }

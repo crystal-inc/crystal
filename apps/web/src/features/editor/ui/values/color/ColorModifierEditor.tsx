@@ -65,20 +65,20 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
   return (
     <div className="flex flex-col gap-2 p-2 rounded-md border border-[var(--panel-separator)]">
       <div className="flex items-center justify-between">
-        <span className="text-[10px] font-medium text-[var(--foreground-muted)]">
+        <span className="text-caption font-medium text-[var(--foreground-muted)]">
           Modify
         </span>
         <button
           type="button"
           onClick={onRemove}
-          className="text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+          className="text-caption text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
           title="Remove modifier"
         >
           Remove
         </button>
       </div>
 
-      <label className="flex items-center gap-2 text-[11px]">
+      <label className="flex items-center gap-2 text-label">
         <span className="w-16 shrink-0 text-[var(--foreground-muted)]">Operation</span>
         <Select
           aria-label="Operation"
@@ -88,7 +88,7 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
         />
       </label>
 
-      <label className="flex items-center gap-2 text-[11px]">
+      <label className="flex items-center gap-2 text-label">
         <span className="w-16 shrink-0 text-[var(--foreground-muted)]">Amount</span>
         <VariableInput
           {...bindings}
@@ -98,7 +98,7 @@ export function ColorModifierEditor({ modifier, onChange, onRemove }: ColorModif
         />
       </label>
 
-      <label className="flex items-center gap-2 text-[11px]">
+      <label className="flex items-center gap-2 text-label">
         <span className="w-16 shrink-0 text-[var(--foreground-muted)]">Space</span>
         <Select
           aria-label="Space"
@@ -155,7 +155,7 @@ function MixWithField({
   }
 
   return (
-    <label className="flex items-center gap-2 text-[11px]">
+    <label className="flex items-center gap-2 text-label">
       <span className="w-16 shrink-0 text-[var(--foreground-muted)]">With</span>
       <ColorSwatch
         paint={paint}

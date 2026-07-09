@@ -70,7 +70,7 @@ export function MixedPaintRow({
             extraTabs={extraPickerTabs}
           />
         )}
-        <span className="flex-1 text-[11px] text-foreground-muted truncate">Mixed</span>
+        <span className="flex-1 text-label text-foreground-muted truncate">Mixed</span>
       </div>
       <IconButton icon={Minus} variant="compact" onClick={onClearAll} />
     </InputRow>

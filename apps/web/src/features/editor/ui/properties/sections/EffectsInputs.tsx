@@ -44,7 +44,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
                       key={type}
                       type="button"
                       onClick={() => { addEffect(type); setShowPicker(false); }}
-                      className="w-full text-left px-3 py-1.5 text-[11px] text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
+                      className="w-full text-left px-3 py-1.5 text-label text-foreground-secondary hover:text-foreground transition-colors cursor-pointer"
                       style={{ background: 'transparent' }}
                     >
                       {EFFECT_LABELS[type]}
@@ -68,7 +68,7 @@ export function EffectsInputs({ ids }: { ids: readonly string[] }) {
           />
         ))}
         {effects.length === 0 && (
-          <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No effects</div>
+          <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">No effects</div>
         )}
       </div>
     </Properties.Section>

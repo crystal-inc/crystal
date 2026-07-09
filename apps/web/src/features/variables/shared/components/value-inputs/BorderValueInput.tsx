@@ -28,7 +28,7 @@ export function BorderValueInput({ value, onChange }: Props) {
   if (hasSource(value)) {
     return (
       <input
-        className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
+        className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
         value={value.source}
         onChange={(e) => onChange({ type: 'border', source: e.target.value })}
         placeholder="{variable.reference}"
@@ -61,7 +61,7 @@ export function BorderValueInput({ value, onChange }: Props) {
         onChange={(t) => update({ width: (t as AnyVariableValue & { source: string }).source })}
       />
       <div className="flex items-center gap-2">
-        <span className="text-[10px] text-[var(--foreground-muted)] w-24 shrink-0">Style</span>
+        <span className="text-caption text-[var(--foreground-muted)] w-24 shrink-0">Style</span>
         <VariableSelect
           className="flex-1 min-w-0"
           value={parts.style ?? 'solid'}

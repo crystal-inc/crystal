@@ -68,7 +68,7 @@ export function PaddingShorthandInput({ layout, onCommit }: PaddingShorthandInpu
       title={error ?? 'Padding shorthand — 1/2/3/4 values like "16" or "16 8 4"'}
       aria-invalid={error !== null || undefined}
       {...bindings}
-      className={`flex items-center h-7 rounded-md px-2 text-[11px] text-foreground w-full focus:outline-none ${
+      className={`flex items-center h-7 rounded-md px-2 text-label text-foreground w-full focus:outline-none ${
         error
           ? 'ring-1 ring-red-400/60 focus:ring-red-400'
           : 'focus:ring-1 focus:ring-primary'

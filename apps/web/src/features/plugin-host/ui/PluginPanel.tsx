@@ -32,7 +32,7 @@ function PluginPanelRoot() {
               key={entry.id}
               className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-foreground/10"
             >
-              <span className="flex-1 truncate text-[12px] text-foreground">{entry.name}</span>
+              <span className="flex-1 truncate text-section-label text-foreground">{entry.name}</span>
               {running ? (
                 <Button
                   variant="ghost"
