@@ -30,6 +30,16 @@ export interface SceneGraphLike {
   /** Reference-stable id array; cached until the parent's child set changes.
    *  Pass `null` for the root list (equivalent to `getRootIds()`). */
   getChildIds(parentId: string | null): readonly string[];
+  /**
+   * LIVE child ids of `parentId` — correct even mid-write-batch, BEFORE the
+   * observer has rebuilt the `byParent` shadow index. Reads the authoritative
+   * parent-link state directly when inside an outer transaction, so a caller
+   * that just moved/removed a child within a coalescing `doc.atomic` sees the
+   * up-to-date set (the cached `getChildIds` would still show the stale list).
+   * Outside a write batch it matches `getChildIds`. Use ONLY when you must
+   * observe post-mutation membership mid-transaction (e.g. deciding whether a
+   * container was just emptied); prefer `getChildIds` for cached reads. */
+  getChildIdsLive(parentId: string | null): readonly string[];
   /** Sorted (id, fractional index) pairs for the children of `parentId`. */
   getChildEntries(parentId: string | null): readonly { readonly id: string; readonly index: string }[];
   getAncestors(id: string): BaseNode[];

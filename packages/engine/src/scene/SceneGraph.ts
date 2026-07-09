@@ -249,6 +249,27 @@ export class SceneGraph {
     return this.sortedChildIdsOf(parentId);
   }
 
+  /**
+   * LIVE child ids of `parentId`, correct even when called mid-write-batch.
+   *
+   * Outside a Yjs transaction the shadow `byParent` index is authoritative, so
+   * we delegate to the cached {@link getChildIds}. INSIDE an outer transaction
+   * (a coalescing `doc.atomic` / `batchUpdate`) the shadow hasn't rebuilt yet —
+   * a just-moved/removed child would still appear under its old parent — so we
+   * scan the authoritative parent-link state in `yNodes` directly. Order is not
+   * guaranteed (callers that need it use `getChildIds`); this exists for
+   * membership/emptiness questions that must reflect same-batch mutations, e.g.
+   * `pruneEmptyAncestors` deciding whether a container was just emptied.
+   */
+  getChildIdsLive(parentId: string | null): readonly string[] {
+    if (this.ydoc._transaction == null) return this.getChildIds(parentId);
+    const out: string[] = [];
+    for (const [id, yNode] of this.yNodes) {
+      if (((yNode.get(SYS_PARENT_ID) as string | null) ?? null) === parentId) out.push(id);
+    }
+    return out;
+  }
+
   /** Sorted (id, fractional index) pairs for the children of `parentId`. */
   getChildEntries(parentId: string | null): readonly { readonly id: string; readonly index: string }[] {
     const ids = this.sortedChildIdsOf(parentId);
