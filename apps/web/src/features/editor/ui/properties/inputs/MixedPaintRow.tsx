@@ -4,6 +4,7 @@ import type { Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { Properties } from '../index';
 
 /**
  * The paint the Mixed picker opens on — a neutral mid-gray. A mixed selection
@@ -57,22 +58,23 @@ export function MixedPaintRow({
   };
 
   return (
-    <InputRow>
-      <div className="flex items-center gap-1.5 flex-1 group min-w-0">
-        <ColorSwatch mixed paint={SEED_PAINT} size={18} onClick={openPicker} />
-        {anchorRect && (
-          <ColorPickerPopover
-            paint={SEED_PAINT}
-            opacity={1}
-            onChange={onCollapse}
-            onClose={closePicker}
-            anchorRect={anchorRect}
-            extraTabs={extraPickerTabs}
-          />
-        )}
-        <span className="flex-1 text-label text-foreground-muted truncate">Mixed</span>
-      </div>
-      <IconButton icon={Minus} variant="compact" onClick={onClearAll} />
-    </InputRow>
+    <Properties.Field gutter={<IconButton icon={Minus} variant="compact" onClick={onClearAll} />}>
+      <InputRow>
+        <div className="flex items-center gap-1.5 flex-1 group min-w-0">
+          <ColorSwatch mixed paint={SEED_PAINT} size={18} onClick={openPicker} />
+          {anchorRect && (
+            <ColorPickerPopover
+              paint={SEED_PAINT}
+              opacity={1}
+              onChange={onCollapse}
+              onClose={closePicker}
+              anchorRect={anchorRect}
+              extraTabs={extraPickerTabs}
+            />
+          )}
+          <span className="flex-1 text-label text-foreground-muted truncate">Mixed</span>
+        </div>
+      </InputRow>
+    </Properties.Field>
   );
 }
