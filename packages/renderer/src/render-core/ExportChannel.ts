@@ -51,7 +51,7 @@ export const EXPORT_FORMAT_CODE: Readonly<Record<ExportFormat, number>> = {
   jpg: 1,
 };
 
-/** JPEG quality when the caller doesn't specify one (Figma's default). PNG
+/** JPEG quality when the caller doesn't specify one (the mainstream tool's default). PNG
  * ignores quality (lossless). */
 export const DEFAULT_JPEG_QUALITY = 90;
 

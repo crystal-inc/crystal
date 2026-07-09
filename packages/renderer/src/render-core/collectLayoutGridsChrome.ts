@@ -5,11 +5,14 @@
  * PixiJS-side overlay renderer; there is no live PixiJS twin (grids ship on the
  * render-core path only).
  *
- * Figma parity: grids render on ALL frames that carry a grid, not just the
+ * The reference tool renders grids on ALL frames that carry a grid, not just the
  * selected ones — so this collector is O(scene), walking `graph.getAllNodes()`
  * rather than the selection. The per-frame band GEOMETRY only runs for frames
  * that actually carry a visible grid (rare — grids are opt-in), so the walk cost
- * is a Map iteration + a component check per node.
+ * is a Map iteration + a component check per node. That O(scene) walk is why the
+ * caller (`ChromeProducer`) CACHES this result and recomputes it only on a
+ * grid-relevant `DirtyFlags` change — grids are pan- AND zoom-invariant world
+ * rects, so a pure pan / zoom / non-grid edit never re-enters this function.
  *
  * The band geometry is the engine's single source of truth: `computeGridLines`
  * (also the future snap-target source) returns frame-LOCAL bands, which this

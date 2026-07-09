@@ -20,7 +20,7 @@ export interface Effect {
   /**
    * How the effect result composites onto what's beneath it. Shadow types
    * (drop / inner) honor this in the renderer; omitted defaults to `'normal'`
-   * (Skia `SrcOver`). Matches Figma's per-effect `DropShadowEffect.blendMode` /
+   * (Skia `SrcOver`). Matches the mainstream tool's per-effect `DropShadowEffect.blendMode` /
    * `InnerShadowEffect.blendMode` (Penpot has no per-shadow blend, so a Penpot
    * import/export degrades this to normal).
    */
