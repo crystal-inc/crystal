@@ -6,8 +6,13 @@ import type { SceneGraphLike } from './SceneGraphLike';
  * should target. Implements step-by-step drill navigation:
  *
  *   - A parent is "open" when it's in `selectedIds` OR it's a top-level
- *     container (`acceptsChildren` with no parent). Open means "its direct
- *     children are reachable".
+ *     CLICK-INTO container (`acceptsChildren` with no parent, and NOT a
+ *     `selectsAsUnit` container). Open means "its direct children are
+ *     reachable".
+ *   - A `selectsAsUnit` container (a group) is NEVER auto-open, even at the
+ *     document root: it is an atomic selection unit, so a hit on its
+ *     descendant bubbles up to the group. It opens ONLY once it's already in
+ *     `selectedIds` (you ENTER it), so nested groups drill one level per click.
  *   - The target is the first ancestor (including `rawHitId`) whose parent
  *     is open AND whose own `getHoverBehavior` is `'body'`.
  *   - Label-only nodes (sections at any depth, top-level frames with
@@ -40,8 +45,15 @@ export function findClickTarget(
     const parent = graph.getNode(parentId);
     if (!parent) return null;
 
+    // A top-level CLICK-INTO container (frame / section) is auto-open — its
+    // children are directly reachable. A `selectsAsUnit` container (a group) is
+    // NOT auto-open: it's an atomic selection unit that opens only once it (or
+    // an ancestor path) is in `selectedIds`, so a hit bubbles up to the group.
+    const parentParenting = getParentingConfig(parent);
     const parentIsTopLevelContainer =
-      parent.parentId === null && getParentingConfig(parent).acceptsChildren;
+      parent.parentId === null &&
+      parentParenting.acceptsChildren &&
+      !parentParenting.selectsAsUnit;
     const parentOpen = selectedIds.has(parentId) || parentIsTopLevelContainer;
 
     if (parentOpen) return current.id;
