@@ -1,5 +1,5 @@
-import { screenToWorld, screenDistanceToWorld, getNodeVisualBounds, type Point } from '@repo/engine/geometry';
-import { hitTest, findClickTarget } from '@repo/engine/scene';
+import { screenToWorld, type Point } from '@repo/engine/geometry';
+import { findClickTarget } from '@repo/engine/scene';
 import { hasComponent, isTextEditable } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
@@ -10,7 +10,8 @@ import { CornerRadiusInteraction } from '../gestures/CornerRadiusInteraction';
 import { TransformInteraction } from '../gestures/TransformInteraction';
 import { NodeDragInteraction } from '../gestures/NodeDragInteraction/_NodeDragInteraction';
 import { MarqueeInteraction, type MarqueeState } from '../gestures/MarqueeInteraction';
-import { DOUBLE_CLICK_THRESHOLD, MIN_DRAG_THRESHOLD, SLICE_OUTLINE_HIT_PX } from '../../config';
+import { hitTestGrab } from '../helpers/hitTestGrab';
+import { DOUBLE_CLICK_THRESHOLD, MIN_DRAG_THRESHOLD } from '../../config';
 
 /**
  * SelectionHandler — selection input dispatch.
@@ -80,28 +81,13 @@ export class SelectionHandler extends BaseInputHandler {
     const labels = this.context.getPlugin<{ hitTestLabel(x: number, y: number): string | null }>('containerLabels');
     const labelHitId = labels?.hitTestLabel(canvasX, canvasY) ?? null;
 
-    // 2. Engine hit-test (world-space, deepest visible). Pass the current
-    //    selection as `fullHitIds` so an already-selected slice counts as
-    //    fully hittable: a click anywhere inside its bounds keeps it selected
-    //    (and lets NodeDragInteraction grab it for a move) instead of
-    //    falling through to the underlying node.
+    // 2. Body grab resolver (world-space, deepest visible). Every element's hit
+    //    region is widened by GRAB_HIT_PADDING so anything is easy to grab; the
+    //    current selection is passed so an already-selected slice is grabbable
+    //    from its interior instead of falling through to the node underneath.
     const graph = this.context.state.getGraph();
-    const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, viewport);
     const { selectedIds } = this.context.state.getSelection();
-    // Candidate filtering: only nodes whose AABB contains the point can be the
-    // hit, so feed the spatial index's result for this point to skip per-node
-    // bounds work for everything else.
-    const candidateIds = new Set(
-      this.context.spatialIndex.search({ x: worldPoint.x, y: worldPoint.y, width: 0, height: 0 }),
-    );
-    const rawHitId = hitTest(
-      graph,
-      worldPoint,
-      (id) => getNodeVisualBounds(graph, id),
-      sliceTolerance,
-      selectedIds,
-      candidateIds,
-    );
+    const rawHitId = hitTestGrab(graph, worldPoint, viewport, this.context.spatialIndex, selectedIds);
 
     // 3. Label hit short-circuits drill: clicking a container's name label
     //    selects that container directly. The only way to select a top-level
@@ -273,18 +259,7 @@ export class SelectionHandler extends BaseInputHandler {
     //    walk up to the first ancestor whose parent is "open" (selected, or a
     //    top-level frame/section).
     const { selectedIds } = state.getSelection();
-    const sliceTolerance = screenDistanceToWorld(SLICE_OUTLINE_HIT_PX, state.getViewport());
-    const candidateIds = new Set(
-      this.context.spatialIndex.search({ x: worldPoint.x, y: worldPoint.y, width: 0, height: 0 }),
-    );
-    const rawId = hitTest(
-      graph,
-      worldPoint,
-      (id) => getNodeVisualBounds(graph, id),
-      sliceTolerance,
-      selectedIds,
-      candidateIds,
-    );
+    const rawId = hitTestGrab(graph, worldPoint, state.getViewport(), this.context.spatialIndex, selectedIds);
     const next = rawId ? findClickTarget(graph, rawId, selectedIds) : null;
     if (state.getSelection().hoveredId !== next) state.setHovered(next);
   }

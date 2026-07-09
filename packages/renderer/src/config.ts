@@ -14,6 +14,17 @@ export const SELECTION_ROTATE_ZONE = 20;
 /** Screen-space tolerance (px) for hit-testing a slice's dashed outline. */
 export const SLICE_OUTLINE_HIT_PX = 6;
 
+/**
+ * Screen-space padding (px) applied around EVERY grabbable surface — element
+ * bodies AND container name labels — when resolving a grab (select / drag /
+ * hover). A pointer within this reach still grabs the surface, so thin strokes,
+ * small shapes and short labels stay easy to hit at any zoom. THE single grab
+ * affordance knob: the body resolver (`hitTestGrab`) applies it in world units
+ * (÷ scale); the label resolver (`hitTestLabel`) in screen px (labels are
+ * screen-space). One constant, every surface.
+ */
+export const GRAB_HIT_PADDING = 8;
+
 // Hover outline — same color as selection, just thicker and no handles.
 export const HOVER_OUTLINE_WIDTH = 1;
 export const HOVER_OUTLINE_ALPHA = 1;
@@ -116,13 +127,6 @@ export const MASK_FILL_COLOR = 0xffffff;
 // selection aware, ellipsis truncation, collision avoidance).
 export const CONTAINER_LABEL_GAP_PX = 6;
 export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
-/**
- * Screen-px padding added around a container label's TEXT extent when hit-testing
- * it (hover + click-to-select), so pointing at the name is a touch more forgiving
- * than a pixel-exact glyph box — while staying well within the text, never the
- * frame's body.
- */
-export const CONTAINER_LABEL_HIT_PADDING_PX = 8;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
