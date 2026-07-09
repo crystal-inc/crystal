@@ -29,11 +29,35 @@
 //! swallow. `apply_deltas` is the one value call whose rejection the TS maps to
 //! render-core's `-100` status (then idles); the void calls just latch.
 
+use std::sync::{Arc, Mutex};
+
 use render_core::native_api::{HostDead, RenderHost};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{Manager, State};
 
 use crate::AppState;
+
+// ── integration-proof instrument (debug builds only) ─────────────────────────
+
+/// Log the FIRST time each command name is invoked. This is Task 5's headless
+/// integration proof: with the macOS session locked (no screenshots), a growing
+/// `[cmd] first …` stream on stderr is the evidence that the native backend was
+/// selected TS-side and its command flow is reaching the Rust host alive. Only in
+/// debug builds; a no-op in release.
+#[cfg(debug_assertions)]
+pub(crate) fn log_first_command(name: &'static str) {
+    use std::collections::HashSet;
+    use std::sync::OnceLock;
+    static SEEN: OnceLock<Mutex<HashSet<&'static str>>> = OnceLock::new();
+    let seen = SEEN.get_or_init(|| Mutex::new(HashSet::new()));
+    let mut set = seen.lock().unwrap_or_else(|e| e.into_inner());
+    if set.insert(name) {
+        eprintln!("[cmd] first {name}");
+    }
+}
+
+#[cfg(not(debug_assertions))]
+pub(crate) fn log_first_command(_name: &'static str) {}
 
 // ── pure header parsers (unit-tested; TS packs each scalar as a FULL u32 LE) ──
 
@@ -92,31 +116,57 @@ fn raw_body(request: &Request<'_>) -> Vec<u8> {
     }
 }
 
-/// Lock the host, run `f` against it, and normalise both "no host installed"
-/// (`None`) and "render thread gone" (`Err(HostDead)`) to `Err("host dead")` —
-/// the single rejection the TS host latches on.
+/// Lock the host `Arc`, run `f` against it, and normalise both "no host
+/// installed" (`None`) and "render thread gone" (`Err(HostDead)`) to
+/// `Err("host dead")` — the single rejection the TS host latches on. A poisoned
+/// lock is recovered (`into_inner`): a panic in one command must not brick the
+/// whole native path (the host itself is untouched by an unrelated panic).
+fn with_host_arc<T>(
+    host: &Arc<Mutex<Option<RenderHost>>>,
+    f: impl FnOnce(&RenderHost) -> Result<T, HostDead>,
+) -> Result<T, String> {
+    let guard = host.lock().unwrap_or_else(|e| e.into_inner());
+    let host = guard.as_ref().ok_or_else(|| "host dead".to_string())?;
+    f(host).map_err(|_| "host dead".to_string())
+}
+
+/// `with_host_arc` against the state's shared host handle — the sync path used by
+/// the fire-and-forget (channel-`send`-only) commands, which never block.
 fn with_host<T>(
     state: &AppState,
     f: impl FnOnce(&RenderHost) -> Result<T, HostDead>,
 ) -> Result<T, String> {
-    let guard = state.host.lock().unwrap();
-    let host = guard.as_ref().ok_or_else(|| "host dead".to_string())?;
-    f(host).map_err(|_| "host dead".to_string())
+    with_host_arc(&state.host, f)
 }
 
 // ── delta + chrome (raw body) ────────────────────────────────────────────────
 
 /// `apply_deltas` — the scene delta channel. Raw body in; returns render-core's
 /// i32 status as a JSON number (TS maps a rejection to `-100` + latch-dead).
+///
+/// BLOCKING: `apply_deltas` is a request/reply that blocks until the render
+/// thread answers (up to ~a frame of render-until-`Full`). Running it on Tauri's
+/// main thread would stall the UI, so the blocking round-trip is moved onto a
+/// blocking-pool thread via `spawn_blocking`. The host mutex still serialises
+/// commands (acceptable for v1 — one in-flight render command at a time).
 #[tauri::command]
-pub fn apply_deltas(state: State<AppState>, request: Request<'_>) -> Result<i32, String> {
+pub async fn apply_deltas(
+    state: State<'_, AppState>,
+    request: Request<'_>,
+) -> Result<i32, String> {
+    log_first_command("apply_deltas");
     let bytes = raw_body(&request);
-    with_host(state.inner(), |host| host.apply_deltas(bytes))
+    let host = state.host.clone();
+    tauri::async_runtime::spawn_blocking(move || with_host_arc(&host, |h| h.apply_deltas(bytes)))
+        .await
+        .map_err(|_| "host dead".to_string())?
 }
 
 /// `set_chrome` — screen-space chrome bytes (selection plan, labels). Raw body.
+/// Fire-and-forget (channel `send`), so it stays sync — no blocking round-trip.
 #[tauri::command]
 pub fn set_chrome(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
+    log_first_command("set_chrome");
     let bytes = raw_body(&request);
     with_host(state.inner(), |host| host.set_chrome(bytes))
 }
@@ -135,6 +185,7 @@ pub fn set_viewport(
     h: f32,
     dpr: f32,
 ) -> Result<(), String> {
+    log_first_command("set_viewport");
     with_host(state.inner(), |host| {
         host.set_viewport(x, y, scale, w, h, dpr)
     })
@@ -142,9 +193,22 @@ pub fn set_viewport(
 
 /// `resize_surface` — rebuild the drawable + screen surface at a new DEVICE-px
 /// size. `{ width, height }` are `Math.round`ed integers on the TS side.
+///
+/// BLOCKING: the surface rebuild is a request/reply (the render thread rebuilds
+/// the screen + drawable and replies), so it runs on the blocking pool.
 #[tauri::command]
-pub fn resize_surface(state: State<AppState>, width: i32, height: i32) -> Result<(), String> {
-    with_host(state.inner(), |host| host.resize_surface(width, height)).map(|_| ())
+pub async fn resize_surface(
+    state: State<'_, AppState>,
+    width: i32,
+    height: i32,
+) -> Result<(), String> {
+    log_first_command("resize_surface");
+    let host = state.host.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        with_host_arc(&host, |h| h.resize_surface(width, height)).map(|_| ())
+    })
+    .await
+    .map_err(|_| "host dead".to_string())?
 }
 
 /// `set_background` — pre/inter-scene canvas background. `{ bgColor, dotColor,
@@ -157,6 +221,7 @@ pub fn set_background(
     dot_color: u32,
     pattern: u32,
 ) -> Result<(), String> {
+    log_first_command("set_background");
     with_host(state.inner(), |host| {
         host.set_background(bg_color, dot_color, pattern)
     })
@@ -165,6 +230,7 @@ pub fn set_background(
 /// `set_modifier` — per-node drag translation overlay. `{ id, tx, ty }`.
 #[tauri::command]
 pub fn set_modifier(state: State<AppState>, id: u32, tx: f32, ty: f32) -> Result<(), String> {
+    log_first_command("set_modifier");
     with_host(state.inner(), |host| host.set_modifier(id, tx, ty))
 }
 
@@ -179,6 +245,7 @@ pub fn set_modifier_box(
     h: f32,
     rotation: f32,
 ) -> Result<(), String> {
+    log_first_command("set_modifier_box");
     with_host(state.inner(), |host| {
         host.set_modifier_box(id, x, y, w, h, rotation)
     })
@@ -195,6 +262,7 @@ pub fn set_modifier_corner(
     r2: f32,
     r3: f32,
 ) -> Result<(), String> {
+    log_first_command("set_modifier_corner");
     with_host(state.inner(), |host| {
         host.set_modifier_corner(id, [r0, r1, r2, r3])
     })
@@ -203,29 +271,42 @@ pub fn set_modifier_corner(
 /// `clean_modifiers` — drop every drag overlay (gesture end). No args.
 #[tauri::command]
 pub fn clean_modifiers(state: State<AppState>) -> Result<(), String> {
+    log_first_command("clean_modifiers");
     with_host(state.inner(), |host| host.clean_modifiers())
 }
 
 /// `set_debug_tiles` — tile-boundary debug overlay toggle. `{ on }`.
 #[tauri::command]
 pub fn set_debug_tiles(state: State<AppState>, on: bool) -> Result<(), String> {
+    log_first_command("set_debug_tiles");
     with_host(state.inner(), |host| host.set_debug_tiles(on))
 }
 
 /// `set_phantom_check` — phantom-tile self-check toggle. `{ on }`.
 #[tauri::command]
 pub fn set_phantom_check(state: State<AppState>, on: bool) -> Result<(), String> {
+    log_first_command("set_phantom_check");
     with_host(state.inner(), |host| host.set_phantom_check(on))
 }
 
 // ── binary registrations (raw body: LE u32 header ++ bytes) ──────────────────
 
+// A malformed (short-buffer) registration is a benign no-op, NOT a rejection:
+// the TS host latches DEAD on ANY rejection of a void call, so returning `Err`
+// here would kill the ENTIRE native path over one malformed font/asset. Warn and
+// return `Ok(())` — a missing glyph/image is a far smaller failure than dropping
+// to WASM for the whole session. (A well-formed registration whose HOST is dead
+// still surfaces `Err("host dead")` via `with_host` — that latch is intended.)
+
 /// `register_font` — 16-byte header `[id, weight, style, flags]` ++ TTF bytes.
 #[tauri::command]
 pub fn register_font(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
+    log_first_command("register_font");
     let body = raw_body(&request);
-    let (id, weight, style, flags, rest) =
-        parse_font_header(&body).ok_or_else(|| "register_font: short buffer (< 16B header)".to_string())?;
+    let Some((id, weight, style, flags, rest)) = parse_font_header(&body) else {
+        eprintln!("[glaze-native] register_font: short buffer (< 16B header); ignored");
+        return Ok(());
+    };
     let bytes = rest.to_vec();
     with_host(state.inner(), |host| {
         host.register_font(id, bytes, weight, style, flags)
@@ -235,9 +316,12 @@ pub fn register_font(state: State<AppState>, request: Request<'_>) -> Result<(),
 /// `register_asset` — 4-byte header `[id]` ++ encoded (PNG/JPEG/…) bytes.
 #[tauri::command]
 pub fn register_asset(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
+    log_first_command("register_asset");
     let body = raw_body(&request);
-    let (id, rest) =
-        parse_asset_header(&body).ok_or_else(|| "register_asset: short buffer (< 4B header)".to_string())?;
+    let Some((id, rest)) = parse_asset_header(&body) else {
+        eprintln!("[glaze-native] register_asset: short buffer (< 4B header); ignored");
+        return Ok(());
+    };
     let bytes = rest.to_vec();
     with_host(state.inner(), |host| host.register_asset(id, bytes))
 }
@@ -245,9 +329,12 @@ pub fn register_asset(state: State<AppState>, request: Request<'_>) -> Result<()
 /// `register_asset_rgba` — 12-byte header `[id, w, h]` ++ raw RGBA bytes.
 #[tauri::command]
 pub fn register_asset_rgba(state: State<AppState>, request: Request<'_>) -> Result<(), String> {
+    log_first_command("register_asset_rgba");
     let body = raw_body(&request);
-    let (id, w, h, rest) = parse_rgba_header(&body)
-        .ok_or_else(|| "register_asset_rgba: short buffer (< 12B header)".to_string())?;
+    let Some((id, w, h, rest)) = parse_rgba_header(&body) else {
+        eprintln!("[glaze-native] register_asset_rgba: short buffer (< 12B header); ignored");
+        return Ok(());
+    };
     let bytes = rest.to_vec();
     with_host(state.inner(), |host| {
         host.register_asset_rgba(id, bytes, w, h)
@@ -256,36 +343,67 @@ pub fn register_asset_rgba(state: State<AppState>, request: Request<'_>) -> Resu
 
 // ── value read-backs ─────────────────────────────────────────────────────────
 
+// All four read-backs are request/reply round-trips that block until the render
+// thread answers (a snapshot/metrics read renders until `Full` first), so each
+// runs on the blocking pool via `spawn_blocking` rather than Tauri's main thread.
+
 /// `text_extents` — `{ id }` → JSON `[w, h]`.
 #[tauri::command]
-pub fn text_extents(state: State<AppState>, id: u32) -> Result<[f32; 2], String> {
-    with_host(state.inner(), |host| host.text_extents(id))
+pub async fn text_extents(state: State<'_, AppState>, id: u32) -> Result<[f32; 2], String> {
+    log_first_command("text_extents");
+    let host = state.host.clone();
+    tauri::async_runtime::spawn_blocking(move || with_host_arc(&host, |h| h.text_extents(id)))
+        .await
+        .map_err(|_| "host dead".to_string())?
 }
 
 /// `text_layout_snapshot` — `{ id }` → the layout snapshot buffer.
 #[tauri::command]
-pub fn text_layout_snapshot(state: State<AppState>, id: u32) -> Result<Response, String> {
-    let bytes = with_host(state.inner(), |host| host.text_layout_snapshot(id))?;
+pub async fn text_layout_snapshot(
+    state: State<'_, AppState>,
+    id: u32,
+) -> Result<Response, String> {
+    log_first_command("text_layout_snapshot");
+    let host = state.host.clone();
+    let bytes =
+        tauri::async_runtime::spawn_blocking(move || {
+            with_host_arc(&host, |h| h.text_layout_snapshot(id))
+        })
+        .await
+        .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
 }
 
 /// `read_frame_metrics` — no args → the packed frame-metrics buffer (HUD).
 #[tauri::command]
-pub fn read_frame_metrics(state: State<AppState>) -> Result<Response, String> {
-    let bytes = with_host(state.inner(), |host| host.read_frame_metrics())?;
+pub async fn read_frame_metrics(state: State<'_, AppState>) -> Result<Response, String> {
+    log_first_command("read_frame_metrics");
+    let host = state.host.clone();
+    let bytes =
+        tauri::async_runtime::spawn_blocking(move || {
+            with_host_arc(&host, |h| h.read_frame_metrics())
+        })
+        .await
+        .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
 }
 
 /// `sample_pixels` — `{ x, y, w, h }` (eyedropper sends w=h=1) → RGBA bytes.
 #[tauri::command]
-pub fn sample_pixels(
-    state: State<AppState>,
+pub async fn sample_pixels(
+    state: State<'_, AppState>,
     x: i32,
     y: i32,
     w: i32,
     h: i32,
 ) -> Result<Response, String> {
-    let bytes = with_host(state.inner(), |host| host.sample_pixels(x, y, w, h))?;
+    log_first_command("sample_pixels");
+    let host = state.host.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        with_host_arc(&host, |rh| rh.sample_pixels(x, y, w, h))
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
 }
 
@@ -306,13 +424,14 @@ pub fn sample_pixels(
 /// `run_on_main_thread`.
 #[tauri::command]
 pub fn set_canvas_rect(app: tauri::AppHandle, x: f64, y: f64, w: f64, h: f64, dpr: f64) {
+    log_first_command("set_canvas_rect");
     let _ = dpr;
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
         #[cfg(target_os = "macos")]
         {
             let state = handle.state::<AppState>();
-            let guard = state.main_layer.lock().unwrap();
+            let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(layer) = guard.as_ref() {
                 // The content view's `CALayer` is bottom-left origin; the FLIP is
                 // done inside `set_layer_frame` against the superlayer height.
@@ -356,15 +475,18 @@ mod tests {
 
     #[test]
     fn parse_font_header_narrows_style_and_flags_to_u8() {
-        // Upper bits set in the u32 slots must truncate cleanly to the low byte.
+        // High bits set ABOVE the low byte must be truncated by the `as u8` cast:
+        // 0x0000_0101 → 1 (not 0x101), 0x0000_FF02 → 2 (not 0xFF02). A value whose
+        // low byte equals the whole value (e.g. 0x0000_0001) would NOT pin the
+        // truncation, so both slots carry non-zero upper bits here.
         let mut buf = Vec::new();
         buf.extend_from_slice(&1u32.to_le_bytes());
         buf.extend_from_slice(&400u32.to_le_bytes());
-        buf.extend_from_slice(&0x0000_0001u32.to_le_bytes());
-        buf.extend_from_slice(&0x0000_0002u32.to_le_bytes());
+        buf.extend_from_slice(&0x0000_0101u32.to_le_bytes());
+        buf.extend_from_slice(&0x0000_FF02u32.to_le_bytes());
         let (_, _, style, flags, rest) = parse_font_header(&buf).expect("valid header");
-        assert_eq!(style, 1);
-        assert_eq!(flags, 2);
+        assert_eq!(style, 1, "0x0000_0101 truncates to low byte 0x01");
+        assert_eq!(flags, 2, "0x0000_FF02 truncates to low byte 0x02");
         assert!(rest.is_empty(), "exactly-header buffer has empty body");
     }
 
