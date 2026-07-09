@@ -12,7 +12,15 @@ import {
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
 import { getParentingConfig, hasComponent, roundTransform } from '@repo/engine/nodes';
-import { getNodeAutoLayout } from '@repo/engine/layout';
+import {
+  getNodeAutoLayout,
+  hasAutoLayout,
+  getNodeConstraints,
+  resolveConstraints,
+  type ConstraintChildInput,
+  type ConstraintPatch,
+} from '@repo/engine/layout';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
@@ -23,6 +31,14 @@ import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
+
+/** One constraining frame's start-state, keyed by frame id in the reflow map. */
+interface ConstraintFrameSnapshot {
+  /** The frame's OLD inner size — the reflow basis (immutable, captured at start). */
+  oldSize: { width: number; height: number };
+  /** Direct children's committed LOCAL transforms + resolved constraints. */
+  children: ConstraintChildInput[];
+}
 
 interface TransformState {
   gestureId: string;
@@ -38,6 +54,63 @@ interface TransformState {
   lastUpdates: Map<string, Partial<TransformSnapshot>>;
   /** Stable set of node ids touched by this gesture (for presence.nodeIds). */
   nodeIds: string[];
+  /**
+   * Constraint-reflow snapshot for a single constraining, non-auto-layout
+   * container (frame/section) resize. Keyed by frame id: the root PLUS every
+   * nested constraining frame, so `applyTransform` can cascade the live reflow.
+   * Absent for every other gesture (group scale, multi-select, auto-layout,
+   * rotate).
+   */
+  constraintFrames?: Map<string, ConstraintFrameSnapshot>;
+}
+
+/**
+ * Walk a constraining frame subtree from `rootFrameId`, capturing each
+ * constraining (frame/section), non-auto-layout frame's OLD inner size + its
+ * direct children's committed LOCAL transforms + constraints. Keyed by frame
+ * id; the root plus every nested constraining frame are recorded so the gesture
+ * can cascade the reflow into grandchildren. A child that is itself a
+ * constraining frame is recorded BOTH as its parent's `ConstraintChildInput`
+ * AND as its own map entry; a group / auto-layout / leaf child is only an input
+ * (no map entry → the cascade stops there). Data-driven — reads
+ * `getParentingConfig`, never `node.type ===`.
+ */
+function captureConstraintFrames(
+  graph: SceneGraphLike,
+  rootFrameId: string,
+): Map<string, ConstraintFrameSnapshot> {
+  const frames = new Map<string, ConstraintFrameSnapshot>();
+
+  const visit = (frameId: string): void => {
+    const node = graph.getNode(frameId);
+    if (!node) return;
+    const cfg = getParentingConfig(node);
+    // Only a constraining, non-auto-layout container reflows children by
+    // per-child constraints. A group (constrainsChildren === false) scales; an
+    // auto-layout frame's children are owned by AutoLayoutSystem.
+    if (!cfg.acceptsChildren || !cfg.constrainsChildren || hasAutoLayout(node)) return;
+
+    const children: ConstraintChildInput[] = [];
+    for (const childId of graph.getChildIds(frameId)) {
+      const child = graph.getNode(childId);
+      if (!child) continue;
+      const t = child.components.transform;
+      children.push({
+        id: childId,
+        transform: { x: t.x, y: t.y, width: t.width, height: t.height },
+        constraints: getNodeConstraints(child),
+      });
+      visit(childId); // recurse — records nested constraining frames
+    }
+
+    frames.set(frameId, {
+      oldSize: { width: node.components.transform.width, height: node.components.transform.height },
+      children,
+    });
+  };
+
+  visit(rootFrameId);
+  return frames;
 }
 
 const HANDLE_CURSORS: Record<HandlePosition, string> = {
@@ -175,7 +248,34 @@ export class TransformInteraction implements CanvasInteraction {
       handle = hit.position;
     }
 
-    const nodeIds = [...startNodes.keys(), ...startDescendants.keys()];
+    // A single constraining (frame/section), non-auto-layout container resizes
+    // its OWN box but reflows its children by their per-child constraints.
+    // Snapshot the subtree at gesture start so `applyTransform` previews that
+    // reflow LIVE in presence — the SAME pure resolver `ConstraintsSystem` runs
+    // post-commit, so preview == commit. A group (forced to `scale` above) and
+    // an auto-layout frame are both excluded.
+    let constraintFrames: Map<string, ConstraintFrameSnapshot> | undefined;
+    if (mode === 'resize' && startNodes.size === 1) {
+      const [onlyId] = firstEntry(startNodes);
+      const only = graph.getNode(onlyId);
+      if (only) {
+        const cfg = getParentingConfig(only);
+        if (cfg.acceptsChildren && cfg.constrainsChildren && !hasAutoLayout(only)) {
+          constraintFrames = captureConstraintFrames(graph, onlyId);
+        }
+      }
+    }
+
+    // Presence covers the selection, any scaled descendants, AND every captured
+    // constraint child (a Set dedupes the frame case where descendants already
+    // list them; a section — `scalesDescendants: false` — relies on this union).
+    const nodeIdSet = new Set<string>([...startNodes.keys(), ...startDescendants.keys()]);
+    if (constraintFrames) {
+      for (const snap of constraintFrames.values()) {
+        for (const child of snap.children) nodeIdSet.add(child.id);
+      }
+    }
+    const nodeIds = [...nodeIdSet];
 
     this.state = {
       gestureId: newGestureId(mode),
@@ -189,6 +289,7 @@ export class TransformInteraction implements CanvasInteraction {
       startAngle,
       lastUpdates: new Map(),
       nodeIds,
+      constraintFrames,
     };
     this.lastWorldPoint = worldPoint;
     this.isActive = true;
@@ -372,12 +473,59 @@ export class TransformInteraction implements CanvasInteraction {
     }
     this.state.lastUpdates = roundedUpdates;
 
+    // --- Frame constraint reflow (PREVIEW ONLY) ---
+    // Resolve each constraining frame's children against its LIVE override size,
+    // cascading into nested constraining frames. The LOCAL patches feed the
+    // presence `overrides` map ONLY — never `lastUpdates` — so the commit path
+    // is untouched and `ConstraintsSystem` stays the single post-commit writer
+    // (same resolver, same inputs → preview == commit, one write, no double
+    // application).
+    const constraintPatches = new Map<string, ConstraintPatch>();
+    if (this.state.constraintFrames && startNodes.size === 1) {
+      const [rootId] = firstEntry(startNodes);
+      const frames = this.state.constraintFrames;
+      const cascade = (frameId: string, newSize: { width: number; height: number }): void => {
+        const snap = frames.get(frameId);
+        if (!snap) return;
+        const patches = resolveConstraints(snap.oldSize, newSize, snap.children);
+        for (const [childId, patch] of patches) {
+          constraintPatches.set(childId, patch);
+          // A nested constraining frame whose SIZE changed reflows its own
+          // children off its new box (mirrors ConstraintsSystem's cascade).
+          const childSnap = frames.get(childId);
+          if (childSnap && (patch.width !== undefined || patch.height !== undefined)) {
+            cascade(childId, {
+              width: patch.width ?? childSnap.oldSize.width,
+              height: patch.height ?? childSnap.oldSize.height,
+            });
+          }
+        }
+      };
+      const rootUpdate = roundedUpdates.get(rootId);
+      const rootSnap = frames.get(rootId);
+      if (rootUpdate && rootSnap) {
+        cascade(rootId, {
+          width: rootUpdate.width ?? rootSnap.oldSize.width,
+          height: rootUpdate.height ?? rootSnap.oldSize.height,
+        });
+      }
+    }
+
+    // Presence source = the frame's own box (from `lastUpdates`) PLUS the
+    // preview-only constraint child patches. Child patches are LOCAL partials
+    // for ids not in `startNodes`, so the world-lift below handles them
+    // identically to a scaled group descendant.
+    const presenceSource = new Map<string, Partial<TransformSnapshot>>(roundedUpdates);
+    for (const [id, patch] of constraintPatches) {
+      if (!presenceSource.has(id)) presenceSource.set(id, patch);
+    }
+
     // Write presence overrides (local x/y — subtract parent offset for selected
     // nodes whose updates are in world space; descendants' partials are already
     // in local space so no offset math). Round x/y/width/height so the live
     // preview shows integer values matching the committed result.
     const overrides = new Map<string, NodeTransformOverride>();
-    for (const [id, partial] of roundedUpdates) {
+    for (const [id, partial] of presenceSource) {
       const node = graph.getNode(id);
       if (!node) continue;
 
