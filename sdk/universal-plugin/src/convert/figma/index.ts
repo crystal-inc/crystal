@@ -8,6 +8,7 @@ import { gradientTransformToAngle, figmaTransformToFlat } from './gradientTransf
 
 export { figmaConstraintToNeutral, neutralConstraintToFigma } from './constraints';
 export { neutralLayoutGridsToFigma, figmaLayoutGridsToNeutral } from './layoutGrid';
+export { neutralBlendModeToFigma } from './blendMode';
 
 /**
  * The Figma {@link HostConverter} — TOTAL + BIDIRECTIONAL.

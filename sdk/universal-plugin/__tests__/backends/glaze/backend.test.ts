@@ -12,6 +12,7 @@ import { createFakeGlaze, type RecordedNode } from './_fakeGlaze';
 interface Components {
   transform?: Record<string, number>;
   appearance?: Record<string, unknown>;
+  children?: Record<string, unknown>;
   cornerRadius?: Record<string, number>;
   fills?: GlazeFill[];
   strokes?: GlazeStroke[];
@@ -132,16 +133,49 @@ describe('createGlazeBackend — op stream → deferred surface.* (buffer-then-f
     expect(fake.nodes[0]!.type).toBe('line');
   });
 
-  it('leaves NO node when a create degrades on an unmapped scalar (atomic buffer-then-flush → zero inserts)', async () => {
-    // `blendMode` has no faithful glaze COMPONENT route (only transform / appearance
-    // scalars do), so the adapter's assertScalar throws in the shared engine's
-    // read-only pre-flight — BEFORE the sync apply buffers anything and BEFORE
-    // flush sends a single surface call. So nothing is ever inserted.
+  it('carries blendMode onto the appearance component (identity string — neutral 16 ⊆ glaze set)', async () => {
+    // blendMode routes to the `appearance` component with no converter: the neutral
+    // 16 lowercase CSS modes are a subset of glaze's `AppearanceComponent.blendMode`
+    // set, so the string passes straight through and rides the insertNode bag.
     const fake = createFakeGlaze();
     const universal = createUniversal(createGlazeBackend(fake.surface));
 
-    await expect(universal.createRectangle({ blendMode: 'multiply' })).rejects.toThrow(Unavailable);
-    expect(fake.nodes.length).toBe(0);
+    await universal.createRectangle({ blendMode: 'multiply' });
+
+    expect(fake.nodes.length).toBe(1);
+    const comps = componentsOf(fake.nodes[0]!);
+    expect(comps.appearance!.blendMode).toBe('multiply');
+  });
+
+  it('carries clipContent onto the children component of a FRAME (container clip toggle)', async () => {
+    // clipContent routes to the `children` component — the container's clip toggle.
+    // A frame carries a `children` component, so the write is faithful and rides the
+    // insertNode bag.
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await universal.createFrame({ clipContent: true });
+
+    expect(fake.nodes.length).toBe(1);
+    const comps = componentsOf(fake.nodes[0]!);
+    expect(comps.children!.clipContent).toBe(true);
+  });
+
+  it('rejects a clipContent write on a NON-container (rect) with Unavailable — never a silent no-op', async () => {
+    // A hand-crafted set-scalar clipContent targeting a rect: the rect has no
+    // `children` component, so native glaze would drop the write. The adapter's
+    // container guard throws instead (fires at apply, since container-ness is a
+    // live-handle fact — assertScalar passes pre-flight).
+    const fake = createFakeGlaze();
+    const backend = createGlazeBackend(fake.surface);
+    const ref = nodeId('r-1');
+    const ops: Operation[] = [
+      { kind: 'create', ref, nodeKind: 'rect', config: {} },
+      { kind: 'set-scalar', ref, prop: 'clipContent', value: true },
+    ];
+
+    await expect(backend.commit('clip a rect', ops)).rejects.toThrow(Unavailable);
+    expect(fake.nodes.length).toBe(0); // buffer-then-flush → nothing inserted
   });
 
   it('carries visible:false / locked:true onto the appearance component', async () => {
