@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
 import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
+import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
 import { equalFill, type Fill, type Paint } from '@repo/paint';
 
@@ -22,16 +23,25 @@ const sameFillList = (a: readonly Fill[], b: readonly Fill[]): boolean =>
  * `fills` is the selection's COMMON fill list, or `[]` when the selection is
  * `mixed` (nodes carry different fill lists — the whole-section "Mixed" state).
  * A single selection is never mixed, so this collapses to "the node's fills".
- * Item-level updates (`updateFill(index, …)`) fan out to every selected id;
- * add / remove / collapse / clear also fan out via `useImperativeEdit`, so a
- * multi-selection edit is one live, undo-coalesced write across every node.
+ *
+ * Two write paths, split by whether the edit is DRAGGED:
+ * - **SCRUB / drag** (`updateFill`, `toggleFillVisibility`, `collapseTo` — the
+ *   opacity scrub AND the color-picker drag reach `updateFill`/`collapseTo`
+ *   every frame) → `useEditSelection`, which emits a FULL `fills` component patch
+ *   per node through the live gesture. During a gesture the patch PREVIEWS on the
+ *   `LocalScene` overlay (committed graph pristine) and the whole drag lands as
+ *   ONE undo entry on release; a one-shot call with no active gesture is a single
+ *   discrete atomic.
+ * - **DISCRETE structural** (`addFill`, `removeFill`, `clearAll` — one-shot
+ *   collection length changes, never dragged) → `useImperativeEdit`.
  */
 export function useFill(ids: readonly string[]) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
   const removeItem = useSceneStore((s) => s.removeCollectionItem);
-  const updateItem = useSceneStore((s) => s.updateCollectionItem);
-  const edit = useImperativeEdit(ids);
+  const editImperative = useImperativeEdit(ids);
+  const editPatch = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
+  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
   const fillsOrMixed = useMemo(
     () =>
@@ -45,8 +55,26 @@ export function useFill(ids: readonly string[]) {
   const mixed = isMixed(fillsOrMixed);
   const fills = mixed ? EMPTY_FILLS : fillsOrMixed;
 
+  /**
+   * Build the FULL `fills` component for `id` with item `index` patched
+   * (replace-semantics), or `undefined` to skip a node that has no such fill.
+   * Reads the COMMITTED node — pristine during a preview — so each frame's
+   * override is ABSOLUTE (committed base + this frame's patch), never
+   * incremental; `LocalScene.override` replaces the fills component wholesale.
+   */
+  const patchItem = (
+    id: string,
+    index: number,
+    patch: Partial<Fill>,
+  ): { fills: { fills: Fill[] } } | undefined => {
+    const cur = nodeById.get(id)?.components.fills?.fills;
+    if (!cur || !cur[index]) return undefined;
+    const next = cur.map((f, i) => (i === index ? { ...f, ...patch } : f));
+    return { fills: { fills: next } };
+  };
+
   const writeUpdate = (label: string, index: number, patch: Partial<Fill>) =>
-    edit(label, (id) => updateItem(id, 'fills', index, patch));
+    editPatch(label, (id) => patchItem(id, index, patch));
 
   /** Remove every fill on `id` (high→low so indices stay valid mid-loop). */
   const clearFillsOn = (id: string) => {
@@ -63,9 +91,9 @@ export function useFill(ids: readonly string[]) {
   return {
     fills,
     mixed,
-    addFill: () => edit('Add fill', (id) => insertItem(id, 'fills', newFill)),
+    addFill: () => editImperative('Add fill', (id) => insertItem(id, 'fills', newFill)),
     removeFill: (index: number) =>
-      edit('Remove fill', (id) => removeItem(id, 'fills', index)),
+      editImperative('Remove fill', (id) => removeItem(id, 'fills', index)),
     updateFill: (index: number, patch: Partial<Fill>) => {
       writeUpdate(EDIT_LABEL.fill, index, patch);
     },
@@ -76,15 +104,13 @@ export function useFill(ids: readonly string[]) {
     },
     /**
      * Collapse a mixed selection to ONE paint: replace every node's whole fill
-     * list with a single `{ paint, opacity }`. Fans out through `edit`, so the
-     * live-drag frames coalesce into one undo entry.
+     * list with a single `{ paint, opacity }`. Routes through the gesture patch
+     * path, so the Mixed-picker DRAG previews live and lands as one undo entry,
+     * while the one-click "Replace mixed fills" button is a single discrete atomic.
      */
     collapseTo: (paint: Paint, opacity: number) =>
-      edit('Replace fill', (id) => {
-        clearFillsOn(id);
-        insertItem(id, 'fills', { paint, opacity, visible: true });
-      }),
+      editPatch('Replace fill', () => ({ fills: { fills: [{ paint, opacity, visible: true }] } })),
     /** Remove every fill from every selected node. */
-    clearAll: () => edit('Clear fills', clearFillsOn),
+    clearAll: () => editImperative('Clear fills', clearFillsOn),
   };
 }

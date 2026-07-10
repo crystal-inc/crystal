@@ -3,9 +3,13 @@ import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { LocalScene } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useFill } from '@/features/editor/ui/properties/hooks/useFill';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { createNode } from '@repo/engine/nodes';
 import { createDefaultFill, type Fill } from '@repo/paint';
 
@@ -174,5 +178,115 @@ describe('useFill — mixed (whole-section)', () => {
     });
     expect(page.sceneGraph.getNode('a')?.components.fills?.fills ?? []).toHaveLength(0);
     expect(page.sceneGraph.getNode('b')?.components.fills?.fills ?? []).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Scrub — the fill color / opacity DRAG previews on the LocalScene overlay and
+// batches on release. A scrub is `begin → updateFill×N → commit`; every frame
+// previews (committed graph pristine), the whole drag lands as ONE undo entry.
+// Wires the module singletons (currentDoc + currentLocalScene) the gesture path
+// resolves at call time — mirrors `useEditSelection.dom.test.tsx`.
+// ---------------------------------------------------------------------------
+
+async function setupGesture(): Promise<{
+  doc: WorkspaceDoc;
+  localScene: LocalScene;
+  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+}> {
+  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const page = doc.getPages()[0];
+  page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [RED] } }), id: 'a' });
+  page.sceneGraph.addNode({ ...createNode('rect', { fills: { fills: [RED] } }), id: 'b' });
+  attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
+  const localScene = new LocalScene(page.sceneGraph);
+  setCurrentLocalScene(localScene);
+  // Close the seed's capture window so each edit is a fresh discrete action.
+  doc.undo.stopCapturing();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+  );
+  return { doc, localScene, wrapper };
+}
+
+const opacityOf = (doc: WorkspaceDoc, id: string) =>
+  doc.getPages()[0].sceneGraph.getNode(id)?.components.fills?.fills[0]?.opacity;
+
+/** renderHook value: both the fill setters and the gesture lifecycle. */
+const useFillHarness = (ids: readonly string[]) => ({
+  fill: useFill(ids),
+  gesture: useLiveGesture(),
+});
+
+describe('useFill — scrub (gesture preview batches on release)', () => {
+  it('previews on LocalScene, keeps the committed graph pristine, and lands ONE undo entry', async () => {
+    const { doc, localScene, wrapper } = await setupGesture();
+    const graph = doc.getPages()[0].sceneGraph;
+    const baseline = doc.undo.undoStackLength;
+    const version = graph.getVersion();
+    const { result } = renderHook(() => useFillHarness(['a', 'b']), { wrapper });
+
+    act(() => {
+      result.current.gesture.begin();
+      for (const o of [0.9, 0.8, 0.7, 0.6]) result.current.fill.updateFill(0, { opacity: o });
+    });
+
+    // Committed graph pristine — no value change, no version bump, no undo entry.
+    expect(opacityOf(doc, 'a')).toBe(1);
+    expect(opacityOf(doc, 'b')).toBe(1);
+    expect(graph.getVersion()).toBe(version);
+    expect(doc.undo.undoStackLength).toBe(baseline);
+    // Preview lands on the overlay — the render-side view shows the drag.
+    expect(localScene.getEffectiveNode('a')!.components.fills!.fills[0]!.opacity).toBe(0.6);
+    expect(localScene.getEffectiveNode('b')!.components.fills!.fills[0]!.opacity).toBe(0.6);
+
+    await act(async () => {
+      await result.current.gesture.commit();
+    });
+
+    // ONE entry carries the net final value on every id; the overlay is released.
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(opacityOf(doc, 'a')).toBe(0.6);
+    expect(opacityOf(doc, 'b')).toBe(0.6);
+    expect(localScene.isOverridden('a')).toBe(false);
+
+    act(() => doc.undo.undo());
+    expect(opacityOf(doc, 'a')).toBe(1);
+    expect(opacityOf(doc, 'b')).toBe(1);
+  });
+
+  it('a discrete addFill (no active gesture) is its OWN one undo entry', async () => {
+    const { doc, wrapper } = await setupGesture();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useFillHarness(['a', 'b']), { wrapper });
+
+    await act(async () => {
+      result.current.fill.addFill();
+    });
+
+    expect(doc.getPages()[0].sceneGraph.getNode('a')?.components.fills?.fills).toHaveLength(2);
+    expect(doc.getPages()[0].sceneGraph.getNode('b')?.components.fills?.fills).toHaveLength(2);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('cancel reverts the preview and commits nothing', async () => {
+    const { doc, localScene, wrapper } = await setupGesture();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useFillHarness(['a']), { wrapper });
+
+    act(() => {
+      result.current.gesture.begin();
+      result.current.fill.updateFill(0, { opacity: 0.3 });
+    });
+    expect(localScene.isOverridden('a')).toBe(true);
+
+    act(() => {
+      result.current.gesture.cancel();
+    });
+
+    expect(opacityOf(doc, 'a')).toBe(1);
+    expect(doc.undo.undoStackLength).toBe(baseline);
+    expect(localScene.isOverridden('a')).toBe(false);
   });
 });
