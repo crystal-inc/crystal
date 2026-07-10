@@ -215,8 +215,13 @@ export function TransformInputs({ ids }: { ids: readonly string[] }) {
               />
             </Properties.Grid>
           </Properties.Field>
-          {/* Revealed by the toggle beside X / Y — sits directly under them. */}
-          {constraintsOpen && <ConstraintsSection ids={ids} />}
+          {/* Revealed by the toggle beside X / Y — sits directly under them, and
+              reserves the same gutter margin as every other row (Field). */}
+          {constraintsOpen && (
+            <Properties.Field>
+              <ConstraintsSection ids={ids} />
+            </Properties.Field>
+          )}
           <Properties.Field>
             <Properties.Grid>
               <PropertyInput

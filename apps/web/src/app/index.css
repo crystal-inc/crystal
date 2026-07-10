@@ -67,12 +67,12 @@
   --text-display: 24px;
   --text-display-lg: 64px;
 
-  /* Properties-panel right gutter: the reserved column that holds ONLY the row's
-     auxiliary buttons (a constraints toggle, remove, add, run…). FIXED width so a
-     row's input is never resized by how many buttons it has — every input across
-     the panel ends on the same line (a fill input is exactly as wide as a
-     corner-radius one). Sized to hold two small icon buttons. */
-  --panel-gutter: 44px;
+  /* Properties-panel right gutter: the reserved column for a row's auxiliary
+     buttons (a constraints toggle, remove, add, run…). This is the MIN width —
+     one `size-5` icon slot, reserved whether a button is there or not. A second
+     button grows the gutter one more slot (Field's flex content shrinks to
+     match), so one-button rows all line up and two-button rows all line up. */
+  --panel-gutter: 20px;
 }
 
 @layer base {
