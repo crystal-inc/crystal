@@ -22,7 +22,7 @@ import type {
   NodeComponents,
   TransformComponent,
 } from '@repo/engine/nodes';
-import type { SceneGraph } from '@repo/engine/scene';
+import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { BlendMode, Fill, RGBA } from '@repo/paint';
 
@@ -97,17 +97,27 @@ export interface GestureHarness {
   graph: SceneGraph;
   gesture: LiveGesture;
   presence: InMemoryPresence;
+  localScene: LocalScene;
   /** How many times `state.commit(...)` actually ran (a bare click must be 0). */
   commitCount: () => number;
 }
 
+/** Which ephemeral overlay a gesture mirrors node previews to. */
+export type OverlayBackend = 'presence' | 'localScene';
+
 /**
  * Fresh graph seeded with {@link SEEDED_NODE_IDS} (each a rect at opacity
- * {@link SEED_DEFAULT_OPACITY}), a real `LiveGesture`, and a `commit` adapter
- * that lands the write in a single `batchUpdate` — one version bump per commit,
- * exactly like production `doc.atomic`.
+ * {@link SEED_DEFAULT_OPACITY}), a real `LiveGesture`, a real `LocalScene` bound
+ * to that graph, and a `commit` adapter that lands the write in a single
+ * `batchUpdate` — one version bump per commit, exactly like production
+ * `doc.atomic`.
+ *
+ * `overlay` selects the node-preview backend under test. The invariant is
+ * backend-agnostic: neither backend may touch the committed graph before commit,
+ * so the guardian runs for BOTH (LocalScene's `override` writes an overlay map,
+ * NOT `mainScene`).
  */
-export function setupGesture(): GestureHarness {
+export function setupGesture(overlay: OverlayBackend = 'localScene'): GestureHarness {
   const graph = createStandaloneSceneGraph();
   for (const id of SEEDED_NODE_IDS) {
     const base = createNode('rect', {
@@ -132,8 +142,9 @@ export function setupGesture(): GestureHarness {
   } as unknown as CanvasStateProvider;
 
   const presence = new InMemoryPresence();
-  const gesture = new LiveGesture({ presence, state });
-  return { graph, gesture, presence, commitCount: () => commits };
+  const localScene = new LocalScene(graph);
+  const gesture = new LiveGesture({ presence, state, localScene, overlay });
+  return { graph, gesture, presence, localScene, commitCount: () => commits };
 }
 
 // ---------------------------------------------------------------------------

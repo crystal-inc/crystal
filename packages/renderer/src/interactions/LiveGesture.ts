@@ -21,6 +21,25 @@ export type GestureTarget =
   | { kind: 'variable'; path: string; value: unknown };
 
 /**
+ * Which ephemeral overlay a gesture mirrors its node previews to.
+ *
+ * - `presence` — the presence modifier overlay. render-core's
+ *   `PresenceModifierBridge` renders it, but ONLY for transform + corner-radius.
+ *   Cheap per-frame FFI, so canvas transform gestures (large multi-node drags)
+ *   use it.
+ * - `localScene` — the generic component-override overlay. Rendered natively by
+ *   BOTH backends (PixiJS `getEffectiveNode`; render-core `mergeLocalScene`),
+ *   handles ANY component. The DEFAULT — everything that isn't a transform
+ *   gesture (opacity, fills, effects, path, …) previews here.
+ *
+ * BOTH are invariant-preserving (neither touches the committed graph), so
+ * `commit`/`cancel` are identical across the two — only the render channel a
+ * node preview lands on differs. The backend-agnostic override accumulator is
+ * the single source of truth for `commit`'s `writeOverridesToGraph`.
+ */
+export type OverlayBackend = 'presence' | 'localScene';
+
+/**
  * Framework-agnostic begin / preview / commit / cancel lifecycle shared by every
  * gesture (drag, resize, corner-radius, background-scrub, variable-scrub, …).
  *
@@ -38,6 +57,14 @@ export type GestureTarget =
 export class LiveGesture {
   private readonly presence: PresenceProvider;
   private readonly state: CanvasStateProvider;
+  private readonly localScene: LocalScene;
+  /**
+   * Which overlay node previews mirror to (see {@link OverlayBackend}). The
+   * override ACCUMULATOR is the same either way — only the render channel a
+   * preview lands on differs. Defaults to `'localScene'` (generic, any
+   * component); canvas transform gestures pass `'presence'`.
+   */
+  private readonly overlay: OverlayBackend;
   /** Stable across the whole gesture so presence frames are one continuous op. */
   private readonly gestureId: string;
   /**
@@ -45,6 +72,7 @@ export class LiveGesture {
    * the gesture's life (a gesture is one kind) and load-bearing: the render-core
    * backend's `PresenceModifierBridge` dispatches per kind (`corner-radius` →
    * `set_modifier_corner`, `drag` → translation, `resize`/`rotate`/`scale` → box).
+   * Only consulted on the `'presence'` backend.
    * Defaults to `'drag'` so the transform-move callers stay unchanged.
    */
   private readonly kind: GestureKind;
@@ -57,11 +85,15 @@ export class LiveGesture {
   constructor(deps: {
     presence: PresenceProvider;
     state: CanvasStateProvider;
+    localScene: LocalScene;
+    overlay?: OverlayBackend;
     gestureId?: string;
     kind?: GestureKind;
   }) {
     this.presence = deps.presence;
     this.state = deps.state;
+    this.localScene = deps.localScene;
+    this.overlay = deps.overlay ?? 'localScene';
     this.gestureId = deps.gestureId ?? generateId();
     this.kind = deps.kind ?? 'drag';
   }
@@ -70,6 +102,10 @@ export class LiveGesture {
   begin(): void {
     this.overrides = new Map();
     this.keyedSlots = new Set();
+    // A live user gesture must render even if a producer (e.g. an AI preview)
+    // soft-dismissed the overlay. Re-enable; commit/cancel release only THIS
+    // gesture's overrides, leaving any concurrent overlay state untouched.
+    if (this.overlay === 'localScene') this.localScene.setEnabled(true);
   }
 
   /** Preview one target on the ephemeral overlays — never touches the graph. */
@@ -77,12 +113,18 @@ export class LiveGesture {
     switch (target.kind) {
       case 'node': {
         this.overrides.set(target.id, target.patch);
-        this.presence.setLocalPresence({
-          gestureId: this.gestureId,
-          kind: this.kind,
-          nodeIds: [...this.overrides.keys()],
-          overrides: this.overrides,
-        });
+        if (this.overlay === 'presence') {
+          this.presence.setLocalPresence({
+            gestureId: this.gestureId,
+            kind: this.kind,
+            nodeIds: [...this.overrides.keys()],
+            overrides: this.overrides,
+          });
+        } else {
+          // LocalScene.override merges the patch over the committed node on READ
+          // (getEffectiveNode) — the committed SceneGraph is never mutated.
+          this.localScene.override(target.id, target.patch);
+        }
         return;
       }
       case 'docState': {
@@ -138,7 +180,15 @@ export class LiveGesture {
 
   /** Tear down all overlay state and reset accumulators. */
   private clear(): void {
-    this.presence.setLocalPresence(null);
+    if (this.overlay === 'presence') {
+      this.presence.setLocalPresence(null);
+    } else {
+      // Release ONLY this gesture's overrides — never a global LocalScene
+      // clear() (that would nuke a concurrent overlay, e.g. an AI preview). The
+      // accumulator holds exactly the ids we mirrored via `override`, so this is
+      // precise. `releaseOverride` is a no-op for ids never overridden.
+      for (const id of this.overrides.keys()) this.localScene.releaseOverride(id);
+    }
     for (const key of this.keyedSlots) this.presence.setLocalKey(key, null);
     this.overrides = new Map();
     this.keyedSlots = new Set();
