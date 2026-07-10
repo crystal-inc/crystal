@@ -1,20 +1,20 @@
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import type { NodeComponents, ImageFit } from '@repo/engine/nodes';
 import { NEUTRAL_IMAGE_ADJUSTMENTS, type ImageAdjustments } from '@repo/paint';
 
 /**
  * Reactive image bindings for a selection. Mirrors `useAppearance`'s
- * single/multi-id branching for writes via `useEditSelection`. Beyond the
+ * single/multi-id branching for writes via `useImperativeEdit`. Beyond the
  * upload/replace/remove src controls it exposes the P2/P3 fit, the 7 tone
  * adjustments, and the tile scale — each written back onto the `image`
  * component with a per-property undo label.
  */
 export function useImage(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 

@@ -104,6 +104,11 @@ export { PencilCreationHandler } from './interactions/handlers/PencilCreationHan
 // gestures AND the property panel's live-edit binding (apps/web `useLiveGesture`).
 export { LiveGesture } from './interactions/LiveGesture';
 export type { GestureTarget, OverlayBackend } from './interactions/LiveGesture';
+// The gesture's commit write path — a WORLD-space override map → committed graph
+// (transform x/y world→local, collections item-wise). Reused by apps/web's
+// `useLiveGesture` for the discrete typed-edit path so preview and typed edits
+// share ONE write model.
+export { writeOverridesToGraph } from './interactions/writeOverrides';
 
 // Shapes
 export { ShapeFactory } from './shapes/ShapeFactory';

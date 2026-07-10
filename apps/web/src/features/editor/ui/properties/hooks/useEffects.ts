@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { BLACK, type Effect } from '@repo/paint';
 
 function makeDefaultEffect(type: Effect['type']): Effect {
@@ -20,13 +20,13 @@ function makeDefaultEffect(type: Effect['type']): Effect {
 /**
  * Reactive effect bindings for a selection. See `useFill` for the
  * single/multi-id branching semantics — every mutator (add / remove / update)
- * fans out across `ids` via `useEditSelection`.
+ * fans out across `ids` via `useImperativeEdit`.
  */
 export function useEffects(ids: readonly string[]) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
   const removeItem = useSceneStore((s) => s.removeCollectionItem);
   const updateItem = useSceneStore((s) => s.updateCollectionItem);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
 
   const effects = useMemo(
