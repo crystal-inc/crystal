@@ -34,11 +34,6 @@
       "cache": false,
       "persistent": true,
       "dependsOn": ["//#ensure:links", "@repo/render-core#build:wasm"]
-    },
-    "desktop#dev": {
-      "cache": false,
-      "persistent": true,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#build:wasm"]
     }
   }
 }
