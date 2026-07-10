@@ -12,35 +12,34 @@ import {
   useSceneNodes,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 
 /**
  * Reactive transform bindings for a selection.
  *
- * Single-selection writes are direct `updateComponent` calls — same as main's
- * convention. Multi-selection writes use bbox-delta math from
- * `@repo/engine/geometry` so the UI matches what the canvas's drag/resize
- * gestures produce:
+ * Every write — single or multi — routes through `doc.liveEdit(label, …)`, the
+ * synchronous, undo-tracked, coalescing write path: a scrub-drag stays
+ * responsive on every id and collapses to ONE labeled undo entry (no async
+ * `doc.atomic`, no per-frame step boundary). Single-selection is a direct
+ * `updateComponent`; multi-selection uses bbox-delta math from
+ * `@repo/engine/geometry` so the UI matches the canvas's drag/resize gestures:
  *
  * - X/Y → translate the entire selection by `Δ = target - bbox.{x,y}`.
  * - W/H → `computeResize` from the east / south handle by the cursor delta.
  * - Rotation → `computeRotate` around the bbox center by the rotation delta.
  *
- * The bbox-delta paths read the graph snapshot once and apply per-id deltas
- * inside a single synchronous `graph.batchUpdate` — the SAME undo-tracked,
- * coalescing primitive `useEditSelection` uses. They don't go THROUGH
- * `useEditSelection` because that helper is for "same patch fan-out" cases,
- * not for one-shot graph-aware computations; but both route the live multi-
- * write through `batchUpdate` so a scrub-drag on a multi-selection stays
- * responsive on every id and collapses to one undo step (no async
- * `doc.atomic`, no per-frame step boundary).
+ * The multi paths don't go THROUGH `useEditSelection` (that helper is for
+ * "same patch fan-out", not one-shot graph-aware computations) but share the
+ * same `doc.liveEdit` primitive, so single/multi undo behavior is identical.
  *
  * Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) applies per-node
  * uniformly — there's no "flip the selection as a group" mode yet.
  */
 export function useTransform(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
+  const doc = useWorkspaceDoc();
   const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
@@ -60,19 +59,26 @@ export function useTransform(ids: readonly string[]) {
     return out;
   };
 
-  const writeMulti = (apply: (graph: ReturnType<typeof requireGraph>) => void) => {
+  const writeMulti = (
+    label: string,
+    apply: (graph: ReturnType<typeof requireGraph>) => void,
+  ) => {
     if (ids.length === 0) return;
     const graph = requireGraph();
-    graph.batchUpdate(() => apply(graph));
+    doc.liveEdit(label, () => apply(graph));
   };
+
+  /** Single-id transform patch — same labeled, coalescing path as multi. */
+  const writeOne = (label: string, patch: Partial<TransformSnapshot>) =>
+    doc.liveEdit(label, () => updateComponent(ids[0], 'transform', patch));
 
   const setX = (v: number) => {
     if (ids.length === 0) return;
     if (ids.length === 1) {
-      updateComponent(ids[0], 'transform', { x: v });
+      writeOne(EDIT_LABEL.x, { x: v });
       return;
     }
-    writeMulti((graph) => {
+    writeMulti(EDIT_LABEL.x, (graph) => {
       const bounds = computeCombinedBounds(graph, new Set(ids));
       const dx = v - bounds.x;
       for (const id of ids) {
@@ -86,10 +92,10 @@ export function useTransform(ids: readonly string[]) {
   const setY = (v: number) => {
     if (ids.length === 0) return;
     if (ids.length === 1) {
-      updateComponent(ids[0], 'transform', { y: v });
+      writeOne(EDIT_LABEL.y, { y: v });
       return;
     }
-    writeMulti((graph) => {
+    writeMulti(EDIT_LABEL.y, (graph) => {
       const bounds = computeCombinedBounds(graph, new Set(ids));
       const dy = v - bounds.y;
       for (const id of ids) {
@@ -103,10 +109,10 @@ export function useTransform(ids: readonly string[]) {
   const setWidth = (v: number) => {
     if (ids.length === 0) return;
     if (ids.length === 1) {
-      updateComponent(ids[0], 'transform', { width: v });
+      writeOne(EDIT_LABEL.width, { width: v });
       return;
     }
-    writeMulti((graph) => {
+    writeMulti(EDIT_LABEL.width, (graph) => {
       const snaps = snapshotIds();
       const bounds = computeCombinedBounds(graph, new Set(ids));
       // East handle: cursor moves by (v - bounds.width) horizontally.
@@ -120,10 +126,10 @@ export function useTransform(ids: readonly string[]) {
   const setHeight = (v: number) => {
     if (ids.length === 0) return;
     if (ids.length === 1) {
-      updateComponent(ids[0], 'transform', { height: v });
+      writeOne(EDIT_LABEL.height, { height: v });
       return;
     }
-    writeMulti((graph) => {
+    writeMulti(EDIT_LABEL.height, (graph) => {
       const snaps = snapshotIds();
       const bounds = computeCombinedBounds(graph, new Set(ids));
       const deltas = computeResize(snaps, bounds, 's', { x: 0, y: v - bounds.height }, { shift: false, alt: false });
@@ -136,10 +142,10 @@ export function useTransform(ids: readonly string[]) {
   const setRotation = (v: number) => {
     if (ids.length === 0) return;
     if (ids.length === 1) {
-      updateComponent(ids[0], 'transform', { rotation: v });
+      writeOne(EDIT_LABEL.rotation, { rotation: v });
       return;
     }
-    writeMulti((graph) => {
+    writeMulti(EDIT_LABEL.rotation, (graph) => {
       const snaps = snapshotIds();
       const bounds = computeCombinedBounds(graph, new Set(ids));
       // Pick a representative current rotation — when MIXED we still need a

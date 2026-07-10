@@ -1,38 +1,32 @@
 import { useCallback } from 'react';
-import { requireGraph } from '@/features/editor/core/stores/scene';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 
 /**
  * Returns a multi-id write fan-out helper.
  *
- * Fans `apply` out across every id in `ids` through the active SceneGraph's
- * synchronous `batchUpdate` — the SAME undo-tracked primitive the single-id
- * property path already writes through. All per-id writes land in ONE Yjs
- * transaction (one shadow rebuild), and because `batchUpdate` never calls
- * `stopCapturing`, consecutive edits inside the UndoManager's capture window
- * coalesce into a SINGLE undo entry.
+ * Fans `apply` out across every id in `ids` through `doc.liveEdit(label, …)` —
+ * the synchronous, undo-tracked, coalescing write path for live per-frame
+ * edits. All per-id writes land in ONE Yjs transaction (one shadow rebuild);
+ * consecutive edits inside the UndoManager's capture window coalesce into a
+ * SINGLE undo entry (so a live color-picker drag — `onChange` on every
+ * pointermove — is one undo step, not one-per-frame); and `label` is stamped
+ * onto that entry so the undo menu shows the action by name.
  *
- * That makes a live drag responsive on every id at once: the color picker
- * fires `onChange` on every pointermove, and each frame writes synchronously
- * to all ids (no async `doc.atomic`, no per-frame ActionQueue lag) while the
- * whole gesture collapses to one undo step (no per-frame `stopCapturing`
- * boundary). One id or many, the behavior is identical to the single-id path.
- *
- * `label` is kept for call-site intent but is NOT attached to the undo entry —
- * matching the single-id path, the coalesced fan-out is unlabeled. Empty ids:
- * no-op.
+ * One id or many, the behavior is identical. Empty ids: no-op.
  */
 export function useEditSelection(
   ids: readonly string[],
 ): (label: string, apply: (id: string) => void) => void {
+  const doc = useWorkspaceDoc();
   const key = ids.join(',');
   return useCallback(
-    (_label, apply) => {
+    (label, apply) => {
       if (ids.length === 0) return;
-      requireGraph().batchUpdate(() => {
+      doc.liveEdit(label, () => {
         for (const id of ids) apply(id);
       });
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
+    [key, doc],
   );
 }

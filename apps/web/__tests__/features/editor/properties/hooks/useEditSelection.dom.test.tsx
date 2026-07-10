@@ -68,6 +68,8 @@ describe('useEditSelection', () => {
     });
 
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    // The coalesced entry carries the passed label (undo menu shows the action).
+    expect(doc.undo.peekUndoLabel()).toBe('Set opacity');
 
     act(() => {
       doc.undo.undo();
@@ -93,6 +95,8 @@ describe('useEditSelection', () => {
 
     // Five edits → ONE undo entry (anti-spam), final value on every id.
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    // The coalesced burst keeps the label from its first frame.
+    expect(doc.undo.peekUndoLabel()).toBe('Set opacity');
     expect(page.sceneGraph.getNode('a')?.components.appearance.opacity).toBe(0.5);
     expect(page.sceneGraph.getNode('b')?.components.appearance.opacity).toBe(0.5);
 
