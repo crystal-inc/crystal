@@ -136,6 +136,23 @@ export class WorkspaceDoc {
     );
   };
 
+  /** Run a LIVE, labeled, coalescing edit — the synchronous, undo-tracked write
+   *  path for per-frame edits (property-panel scrubs, multi-select fan-out).
+   *  Unlike `atomic` it is SYNCHRONOUS (no `ActionQueue`) and does NOT force a
+   *  step boundary (`stopCapturing`), so consecutive calls within the
+   *  UndoManager's capture window coalesce into ONE undo entry — a whole drag is
+   *  a single step. Unlike a bare `SceneGraph.batchUpdate` it LABELS that entry:
+   *  the label is stamped on the stack item the first frame creates (the one
+   *  later frames merge into). Installed by `attachAtomic(this)`.
+   *
+   *  CONSTRAINT: like `ephemeral`, must not overlap an in-flight `atomic` (both
+   *  share the document origin); an overlap is warned once, not fatal. */
+  liveEdit: (label: string, fn: () => void) => void = () => {
+    throw new Error(
+      'WorkspaceDoc.liveEdit invoked before attachAtomic — likely a constructor-ordering bug',
+    );
+  };
+
   private _undo: Undo | null = null;
   /** Y.UndoManager wrapper. Available after the constructor returns; during
    *  bootstrap (before the manager is built), reads throw. */
