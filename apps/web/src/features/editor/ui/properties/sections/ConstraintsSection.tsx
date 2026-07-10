@@ -67,11 +67,13 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
   // Position rather than a nested section.
   return (
     <div>
-      {/* Heading lines up with the section title, not the body: the ui-kit
-          Section header is pl-5 (20px) and its body px-3 (12px), so the heading
-          container adds back that 8px (pl-2). The inset lives on the container;
-          the label text stays flush. Regular weight — a sub-level, not a title. */}
-      <div className='mb-1.5 pl-2 text-label text-foreground-secondary'>Constraints</div>
+      {/* The label lines up with the section title (8px past the body inset:
+          ui-kit Section header pl-5 vs body px-3). The inset is on this
+          container; the text itself carries NO padding, it just sits flush
+          inside. Regular weight — a sub-level, not a full section title. */}
+      <div className='mb-1.5 pl-2'>
+        <span className='text-label text-foreground-secondary'>Constraints</span>
+      </div>
       <div className='flex items-center gap-2'>
         {/* Interactive pin — the SAME crossing-arms glyph as the header toggle,
             enlarged, with a transparent hit target over each arm + the centre. */}
