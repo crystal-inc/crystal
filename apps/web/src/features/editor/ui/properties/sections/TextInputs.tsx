@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Settings2, Minus, Underline as UnderlineIcon, Strikethrough, List, ListOrdered } from 'lucide-react';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useText, type TextFieldValue } from '../hooks/useText';
 import { MIXED, isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../index';
@@ -221,13 +221,15 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
     <Properties.Section
       label="Text"
       action={
-        <IconButton
-          icon={Settings2}
-          variant="compact"
-          size={12}
-          onClick={() => setShowAdvanced((v) => !v)}
-          title={showAdvanced ? 'Hide advanced text options' : 'Show advanced text options'}
+        <ToolIconButton
+          icon={<Settings2 size={12} />}
           active={showAdvanced}
+          showIndicator={false}
+          aria-label={showAdvanced ? 'Hide advanced text options' : 'Show advanced text options'}
+          aria-pressed={showAdvanced}
+          title={showAdvanced ? 'Hide advanced text options' : 'Show advanced text options'}
+          className="h-5 w-5 rounded-md"
+          onClick={() => setShowAdvanced((v) => !v)}
         />
       }
     >
