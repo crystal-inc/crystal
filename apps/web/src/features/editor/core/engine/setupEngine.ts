@@ -117,7 +117,11 @@ export function createEngine(): CanvasEngine {
  * selects between this and `createEngine` at construction.
  */
 export function createRenderCoreEngine(
-  core: RenderCoreHandle & { samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null },
+  // Accept the FULL host boundary — `samplePixel` may return a Promise on an IPC
+  // (Tauri native) host. `EyedropperHandler`'s `PixelSampler` already accepts a
+  // `Promise<RGBA | null>`, so the sync WASM host and the async native host both
+  // fit; no per-handle narrowing needed.
+  core: RenderCoreHandle,
   canvas: HTMLCanvasElement,
 ): RenderCoreCanvasEngine {
   const engine = new RenderCoreCanvasEngine(core, canvas);

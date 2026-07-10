@@ -28,6 +28,23 @@ Two interfaces consumers must implement:
 
 The renderer reads both on every frame via the `DirtyTracker` poll loop.
 
+## Render-core host boundary (`src/render-core/`)
+
+The renderer-v2 shell (`RenderCoreCanvasEngine`) is a second, parallel engine that drives a **render-core backend** (Skia/Ganesh compiled to WASM or native Metal — `@repo/render-core`) instead of PixiJS. It talks to that backend through ONE dependency-inverted seam, `RenderCoreHost` (`src/render-core/RenderCoreHost.ts`), so this package stays free of the wasm import and the `@repo/render-core` dependency. apps/web loads a concrete backend and injects a handle that satisfies the interface — the same inversion pattern as `CanvasStateProvider`, one level down.
+
+```
+apps/web  (loads the backend, injects the handle)
+    └── RenderCoreHost              ← the transport-agnostic boundary
+            ├── WASM handle          (in-process, sync — spike/loadRenderCore.ts)
+            └── TauriRenderCoreHost  (IPC to native Metal — apps/web hosts/)
+```
+
+- **`RenderCoreHost`** is the structural subset of a backend the fork drives: `applyDeltas` (scene deltas → the Rust mirror), the fire-and-forget push channel (`setViewport` / `setChrome` / `setBackground` / `setModifier*` / `registerFont` / `registerAsset[Rgba]`), `render(now, budget)`, and the value read-backs (`textExtents` / `layoutSnapshot` / `readFrameMetrics` / `samplePixel`). `RenderCoreHandle` is a `@deprecated` alias kept so existing imports compile; prefer `RenderCoreHost` in new code (the boundary is transport-agnostic — no longer "a handle").
+- **Async-tolerance contract.** A host may be in-process (WASM: every method sync) OR across an IPC boundary (Tauri: reads round-trip). Only two members are Promise-tolerant: `applyDeltas(buf): number | Promise<number>` and `samplePixel(x, y): RGBA | null | Promise<…>`. The engine treats a pending `applyDeltas` Promise as OPTIMISTIC SUCCESS for the current frame (the frame proceeds, never blocks) and routes a LATE negative code — or a rejected round-trip (`DELTA_TRANSPORT_ERROR = -100`) — into the SAME recovery ladder the sync path uses, but on the NEXT frame (`recoverFromLateDeltaError`: arm a full re-BULK + `markDirty`). That late recovery is guarded against a destroyed engine — a `-100` that lands after `destroy()` (a live rejection drove backend fallback → teardown) is an inert no-op. The eyedropper `await`s its possibly-async sampler.
+- **Value reads are sync-or-cached.** On a WASM host they decode a static buffer inline; on an IPC host they answer from a background-warmed cache (a miss returns `null` — or a zero snapshot for metrics — AND fires one deduped background refresh for the next frame). Consumers tolerate a `null` via their in-thread fallback + per-frame re-poll, so the boundary never blocks a frame on a round-trip.
+
+The WASM path is the shipping web renderer today (guarded byte-for-byte by the e2e/SSIM gate); the Tauri path is Phase-3 native work. Both satisfy `RenderCoreHost`, so `RenderCoreCanvasEngine` is transport-blind.
+
 ## Folder layout
 
 ```

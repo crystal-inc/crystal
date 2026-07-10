@@ -20,7 +20,12 @@ export function LeftGlassTray() {
     <Glass>
       <div
         className='fixed z-30 rounded-2xl'
-        style={{ left: EDGE_INSET, top: EDGE_INSET, bottom: EDGE_INSET, width: RAIL_WIDTH + RAIL_GAP + state.width }}
+        style={{
+          left: EDGE_INSET,
+          top: `calc(${EDGE_INSET}px + var(--safe-top))`,
+          bottom: `calc(${EDGE_INSET}px + var(--safe-bottom))`,
+          width: RAIL_WIDTH + RAIL_GAP + state.width,
+        }}
       />
     </Glass>
   );

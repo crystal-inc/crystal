@@ -5,7 +5,6 @@ import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/app/router';
 import { importFigFile } from '@/features/figma-import';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
-import { WindowDragRegion } from '@/shared/components/WindowDragRegion';
 import { previewStyle } from '@/shared/utils/workspaceGradient';
 import blueLogo from '@/assets/icons/blue_logo.svg';
 
@@ -69,8 +68,7 @@ export function WorkspacePicker() {
   const workspaces = entries ?? [];
 
   return (
-    <div className="min-h-screen bg-background px-6 py-16">
-      <WindowDragRegion />
+    <div className="min-h-screen bg-bg px-6 py-16">
       <div className="mx-auto w-full max-w-5xl">
         {/* Brand + actions */}
         <header className="mb-9 flex items-end justify-between gap-4">

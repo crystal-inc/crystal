@@ -46,6 +46,35 @@ pub trait Clock {
     fn now_ms(&self) -> f64;
 }
 
+/// Monotonic `Clock` over `std::time::Instant` — the native counterpart of the
+/// wasm layer's emscripten-backed MonotonicClock. `now_ms` is relative to
+/// construction, which satisfies the trait's monotonic-non-decreasing
+/// obligation (the engine only diffs values).
+#[derive(Debug)]
+pub struct InstantClock {
+    start: std::time::Instant,
+}
+
+impl InstantClock {
+    pub fn new() -> Self {
+        Self {
+            start: std::time::Instant::now(),
+        }
+    }
+}
+
+impl Default for InstantClock {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Clock for InstantClock {
+    fn now_ms(&self) -> f64 {
+        self.start.elapsed().as_secs_f64() * 1000.0
+    }
+}
+
 /// Run one timesliced frame: paint tiles from `pending` until the budget is
 /// spent, then return.
 ///

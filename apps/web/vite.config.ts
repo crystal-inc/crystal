@@ -7,6 +7,12 @@ import { aiProxy } from '@repo/ai/vite'
 
 // https://vite.dev/config/
 export default defineConfig({
+  // Bind IPv4 explicitly: on this system a bare `localhost` bind lands on
+  // IPv6-only ([::1]), which the Tauri CLI's IPv4 devUrl poll never reaches
+  // (apps/native waits forever on "Waiting for your frontend dev server").
+  server: {
+    host: '127.0.0.1',
+  },
   resolve: {
     alias: {
       '@': resolve(__dirname, 'src'),
