@@ -21,10 +21,12 @@ interface PropertiesFieldProps {
  * holds only auxiliary buttons, so the side buttons line up in one column down
  * the panel and inputs never sprawl to the edge.
  *
- * The gutter is a FIXED `--panel-gutter` wide either way, so a row's input width
- * NEVER depends on how many buttons it has — every input across the panel ends
- * on the same line (a fill row's input is exactly as wide as a corner-radius
- * one). Its buttons right-align inside that fixed column.
+ * The gutter reserves at least ONE icon slot (`--panel-gutter`) whether a button
+ * is there or not, so a button-less row's input ends on the same line as a
+ * one-button row. A SECOND button grows the gutter by one more slot (+ the gap),
+ * and the flex-1 content shrinks by exactly that — so a two-button row's input
+ * is a touch narrower, and every two-button row matches every other because the
+ * gutter buttons are all one footprint (`size-5`).
  * - **With button(s)** → a flex row `[content flex-1][gutter]`.
  * - **Without** → NO empty gutter element (keeps the DOM clean); the reserved
  *   space is a plain `margin-right` on the content instead.
@@ -40,9 +42,11 @@ export function PropertiesField({ children, gutter, className }: PropertiesField
   return (
     <div className={`flex items-center gap-1.5 ${className ?? ''}`}>
       <div className="min-w-0 flex-1">{children}</div>
+      {/* `[&>button]:size-5` normalises every gutter button to one footprint, so
+          "two buttons" is the same width in every section (fill = corner). */}
       <div
-        className="flex shrink-0 items-center justify-end gap-0.5"
-        style={{ width: 'var(--panel-gutter)' }}
+        className="flex shrink-0 items-center justify-end gap-0.5 [&>button]:size-5"
+        style={{ minWidth: 'var(--panel-gutter)' }}
       >
         {gutter}
       </div>
