@@ -112,6 +112,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const gesture = new LiveGesture({
       presence: this.context.presence,
       state: this.context.state,
+      localScene: this.context.localScene,
+      // Corner-radius previews render through the presence modifier overlay
+      // (render-core's `set_modifier_corner`), not the generic LocalScene path.
+      overlay: 'presence',
       kind: 'corner-radius',
     });
     gesture.begin();
