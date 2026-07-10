@@ -51,7 +51,7 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
                 onClick={toggleSmoothing}
                 title={smoothingVisible ? 'Remove corner smoothing' : 'Corner smoothing'}
                 aria-pressed={smoothingVisible}
-                className={`flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer shrink-0 ${
+                className={`flex items-center justify-center w-5 h-5 rounded-md transition-colors cursor-pointer shrink-0 ${
                   smoothingVisible
                     ? 'text-foreground bg-surface-hover'
                     : 'text-foreground-muted hover:text-foreground hover:bg-surface-hover'
@@ -64,7 +64,7 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
               type="button"
               onClick={toggleMode}
               title={perCorner ? 'Uniform radius' : 'Per-corner radius'}
-              className="flex items-center justify-center w-7 h-7 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
+              className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
             >
               {perCorner ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
             </button>

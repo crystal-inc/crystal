@@ -59,7 +59,14 @@ export function EffectRow({
 
   return (
     <Properties.Stack gap="1.5">
-      <Properties.Field gutter={<IconButton icon={X} variant="compact" onClick={onRemove} />}>
+      <Properties.Field
+        gutter={
+          <>
+            <IconButton icon={effect.visible ? Eye : EyeOff} variant="compact" onClick={() => onUpdate({ visible: !effect.visible })} />
+            <IconButton icon={X} variant="compact" onClick={onRemove} />
+          </>
+        }
+      >
         <div className="flex items-center gap-1.5">
           <IconButton
             icon={ChevronDown}
@@ -71,11 +78,6 @@ export function EffectRow({
           <span className="flex-1 text-label text-foreground-secondary">
             {EFFECT_LABELS[effect.type]}
           </span>
-          <IconButton
-            icon={effect.visible ? Eye : EyeOff}
-            variant="compact"
-            onClick={() => onUpdate({ visible: !effect.visible })}
-          />
         </div>
       </Properties.Field>
 
