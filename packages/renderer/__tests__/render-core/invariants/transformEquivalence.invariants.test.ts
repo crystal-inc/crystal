@@ -69,7 +69,7 @@ import {
   getEffectiveWorldTransform,
   getEffectiveLocalSize,
 } from '../../../src/core/effectiveTransform';
-import type { PresenceProvider, NodeTransformOverride } from '../../../src/core/PresenceProvider';
+import type { PresenceProvider, NodeComponentOverride } from '../../../src/core/PresenceProvider';
 
 const CORPUS_DIR = resolve(
   dirname(fileURLToPath(import.meta.url)),
@@ -304,12 +304,14 @@ function buildGraph(inputs: CaseInputs): { graph: ReturnType<typeof createStanda
 
 /** A presence stub serving ONE box override for the leaf (resize-style gesture). */
 function makePresenceWithBox(leafId: string, m: ModifierSpec): PresenceProvider {
-  const override: NodeTransformOverride = {
-    x: m.x,
-    y: m.y,
-    width: m.w,
-    height: m.h,
-    rotation: m.rotation,
+  const override: NodeComponentOverride = {
+    transform: {
+      x: m.x,
+      y: m.y,
+      width: m.w,
+      height: m.h,
+      rotation: m.rotation,
+    },
   };
   const presence = {
     gestureId: 'g',
@@ -363,7 +365,7 @@ function computeExpected(inputs: CaseInputs): CaseExpected {
   const worldTranslation = { x: world.x, y: world.y };
 
   // Pair 5 — effective world AABB under a box override. Presence override x/y are
-  // now WORLD-space (see NodeTransformOverride), but `inputs.modifier` is the LOCAL
+  // now WORLD-space (see NodeComponentOverride), but `inputs.modifier` is the LOCAL
   // box the Rust `world_aabb(id, mods)` receives (mirroring production, where the
   // bridge sends render-core a committed-LOCAL box). So lift the local modifier to
   // world (+ parent offset) before feeding TS's getEffectiveWorldTransform — both
