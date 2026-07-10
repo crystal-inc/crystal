@@ -11,7 +11,7 @@ import {
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
-import { getParentingConfig, hasComponent, roundTransform } from '@repo/engine/nodes';
+import { getParentingConfig, hasComponent, roundTransform, type TransformComponent } from '@repo/engine/nodes';
 import {
   getNodeAutoLayout,
   hasAutoLayout,
@@ -22,7 +22,7 @@ import {
 } from '@repo/engine/layout';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import type { NodeTransformOverride } from '../../core/PresenceProvider';
+import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
@@ -528,12 +528,19 @@ export class TransformInteraction implements CanvasInteraction {
       }
     }
 
-    // Write presence overrides. Override x/y are WORLD (see NodeTransformOverride);
-    // the primary `startNodes` partials are already in world space, DESCENDANT
-    // partials are local to their parent so only those lift to world (+ parent
-    // offset, which is an integer in this world model — a sum of pixel-snapped
-    // local translations).
-    const overrides = new Map<string, NodeTransformOverride>();
+    // Write presence overrides. A transform override carries the FULL transform
+    // component (replace-semantics — see NodeComponentOverride): its x/y are WORLD,
+    // its width/height/rotation LOCAL. The base is the node's COMMITTED transform —
+    // WORLD x/y (from the transform cache) + LOCAL width/height/rotation — so any
+    // field the gesture doesn't touch resolves to the committed value in the space
+    // each reader expects. This matters for a `stretch` constraint child, whose
+    // patch carries only `width`: its x/y must still land at the committed WORLD
+    // position (the old sparse override achieved this via the reader's
+    // `override.x ?? world.x` fallback, which a full transform can't rely on).
+    // For the primary `startNodes` the partials are already in world space;
+    // DESCENDANT and constraint-child partials are local to their parent so only
+    // those lift to world (+ parent offset, an integer in this world model).
+    const overrides = new Map<string, NodeComponentOverride>();
     for (const [id, rawPartial] of presenceSource) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -554,13 +561,23 @@ export class TransformInteraction implements CanvasInteraction {
         ? getParentWorldOffset(graph, node.parentId)
         : { x: 0, y: 0 };
 
-      const override: NodeTransformOverride = {};
-      if (partial.x !== undefined) override.x = Math.round(partial.x + offset.x);
-      if (partial.y !== undefined) override.y = Math.round(partial.y + offset.y);
-      if (partial.width !== undefined) override.width = partial.width;
-      if (partial.height !== undefined) override.height = partial.height;
-      if (partial.rotation !== undefined) override.rotation = partial.rotation;
-      overrides.set(id, override);
+      // Base: committed WORLD x/y (transform cache) + committed LOCAL
+      // width/height/rotation/flipHorizontal (spread from the node). The gesture's
+      // changed fields overlay this base.
+      const committed = node.components.transform;
+      const world = this.context.worldTransformCache.get(graph, id);
+      const transform: TransformComponent = {
+        ...committed,
+        x: world.x,
+        y: world.y,
+        rotation: world.rotation,
+      };
+      if (partial.x !== undefined) transform.x = Math.round(partial.x + offset.x);
+      if (partial.y !== undefined) transform.y = Math.round(partial.y + offset.y);
+      if (partial.width !== undefined) transform.width = partial.width;
+      if (partial.height !== undefined) transform.height = partial.height;
+      if (partial.rotation !== undefined) transform.rotation = partial.rotation;
+      overrides.set(id, { transform });
     }
 
     this.context.presence.setLocalPresence({

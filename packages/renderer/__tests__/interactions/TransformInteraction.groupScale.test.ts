@@ -19,12 +19,16 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 
+interface TransformOverride {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  flipHorizontal?: boolean;
+}
 interface PresenceOverride {
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  rotation?: number;
+  transform?: TransformOverride;
 }
 interface Presence {
   kind: string;
@@ -98,11 +102,11 @@ describe('TransformInteraction — group scales its contents on a plain box-drag
     // Plain box-drag on a group is forced to SCALE (not resize).
     expect(p.kind).toBe('scale');
     // The group's own box scales 2× (100×80 → 200×160).
-    expect(p.overrides.get('c')!.width).toBe(200);
-    expect(p.overrides.get('c')!.height).toBe(160);
+    expect(p.overrides.get('c')!.transform!.width).toBe(200);
+    expect(p.overrides.get('c')!.transform!.height).toBe(160);
     // Its child scales 2× as well (50×40 → 100×80) — the whole subtree scales.
-    expect(p.overrides.get('k')!.width).toBe(100);
-    expect(p.overrides.get('k')!.height).toBe(80);
+    expect(p.overrides.get('k')!.transform!.width).toBe(100);
+    expect(p.overrides.get('k')!.transform!.height).toBe(80);
   });
 
   it('control: a frame stays a plain resize — child untouched during the drag', () => {

@@ -32,12 +32,16 @@ import type { EngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { ConstraintsSystem } from '../../src/systems/ConstraintsSystem';
 
+interface TransformOverride {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  flipHorizontal?: boolean;
+}
 interface PresenceOverride {
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  rotation?: number;
+  transform?: TransformOverride;
 }
 interface Presence {
   kind: string;
@@ -150,7 +154,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     // Frame stays a plain resize (NOT scale — it constrains its children).
     expect(p.kind).toBe('resize');
     // The frame's own box widened to 200.
-    expect(p.overrides.get('f')!.width).toBe(200);
+    expect(p.overrides.get('f')!.transform!.width).toBe(200);
 
     // Expected child patches computed by the SAME pure resolver the commit uses.
     const expected = resolveConstraints(
@@ -165,9 +169,13 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     expect(expected.get('a')).toEqual({ x: 160 });
     expect(expected.get('b')).toEqual({ width: 130 });
 
-    // Presence overrides match the resolver exactly (frame origin 0 → world == local).
-    expect(p.overrides.get('a')).toEqual({ x: 160 });
-    expect(p.overrides.get('b')).toEqual({ width: 130 });
+    // Presence overrides carry the FULL transform: the resolver's changed field
+    // over the committed base (frame origin 0 → world == local). 'a' (max) moves x
+    // to 160, keeps its committed y/size; 'b' (stretch) grows width to 130, keeps
+    // its committed LEFT edge x=10 (the world-anchored base makes the width-only
+    // patch land correctly).
+    expect(p.overrides.get('a')!.transform).toMatchObject({ x: 160, y: 10, width: 20, height: 20, rotation: 0 });
+    expect(p.overrides.get('b')!.transform).toMatchObject({ x: 10, y: 40, width: 130, height: 20, rotation: 0 });
   });
 
   it('center-constrained child tracks the frame center', () => {
@@ -180,7 +188,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     const t = new TransformInteraction(ctx);
     resizeFrameWide(t);
 
-    expect(getPresence()!.overrides.get('c')).toEqual({ x: 80 });
+    expect(getPresence()!.overrides.get('c')!.transform).toMatchObject({ x: 80, y: 10, width: 20, height: 20, rotation: 0 });
   });
 
   it('min-constrained child does NOT move (no override written)', () => {
@@ -213,9 +221,9 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
 
     const p = getPresence()!;
     // g stretches 100→200 wide (left+right margins 0).
-    expect(p.overrides.get('g')).toEqual({ width: 200 });
+    expect(p.overrides.get('g')!.transform).toMatchObject({ x: 0, y: 0, width: 200, height: 100, rotation: 0 });
     // h re-pins to g's new right edge: x' = 200 - (100-80) - 20 = 160.
-    expect(p.overrides.get('h')).toEqual({ x: 160 });
+    expect(p.overrides.get('h')!.transform).toMatchObject({ x: 160, y: 10, width: 20, height: 20, rotation: 0 });
   });
 
   it('control: a group still SCALES its children (constraint path not taken)', () => {
@@ -235,8 +243,8 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     expect(p.kind).toBe('scale');
     // Its child is scaled (a width override is written, not the committed 50).
     const gc = p.overrides.get('gc');
-    expect(gc?.width).toBeDefined();
-    expect(gc?.width).not.toBe(50);
+    expect(gc?.transform?.width).toBeDefined();
+    expect(gc?.transform?.width).not.toBe(50);
   });
 
   it('control: an auto-layout frame writes NO constraint child overrides', () => {
@@ -252,7 +260,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
 
     const p = getPresence()!;
     // The frame's own box still resizes…
-    expect(p.overrides.get('af')!.width).toBe(200);
+    expect(p.overrides.get('af')!.transform!.width).toBe(200);
     // …but the auto-layout frame's child gets NO constraint override
     // (AutoLayoutSystem owns those children — the guard excludes it).
     expect(p.overrides.get('ac')).toBeUndefined();
@@ -286,7 +294,7 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
 
     const p = getPresence()!;
     // Frame's own box: 150, unchanged behavior.
-    expect(p.overrides.get('f')!.width).toBe(150);
+    expect(p.overrides.get('f')!.transform!.width).toBe(150);
 
     // The raw resolver — the SAME pure function ConstraintsSystem feeds the
     // engine — yields a half-pixel width here.
@@ -297,7 +305,7 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     );
     expect(raw.get('c')).toEqual({ x: 15, width: 22.5 });
 
-    const override = p.overrides.get('c')!;
+    const override = p.overrides.get('c')!.transform!;
     // x scaled to an integer already (10×1.5 = 15) — unchanged.
     expect(override.x).toBe(15);
     // width is ROUNDED to what the engine will actually store — NOT the raw 22.5.
@@ -316,7 +324,7 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     const { ctx, getPresence } = makeCtx(previewGraph, new Set(['f']));
     const t = new TransformInteraction(ctx);
     resizeFrameTo(t, 150);
-    const preview = getPresence()!.overrides.get('c')!;
+    const preview = getPresence()!.overrides.get('c')!.transform!;
 
     // ---- Commit side: drive ConstraintsSystem exactly as it runs post-commit ----
     const commitGraph = createStandaloneSceneGraph();

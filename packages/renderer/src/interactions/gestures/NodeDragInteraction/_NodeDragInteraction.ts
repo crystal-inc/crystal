@@ -39,7 +39,7 @@ import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace, pruneEmptyAncestors } from '@repo/engine/operations';
 import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@repo/engine/layout';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
-import type { NodeTransformOverride } from '../../../core/PresenceProvider';
+import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import type { CanvasInteraction } from '../../CanvasInteraction';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
@@ -369,12 +369,13 @@ export class NodeDragInteraction implements CanvasInteraction {
       const node = graph.getNode(id);
       const t = node?.components.transform;
       if (!t) return true; // node gone — let the commit path handle it
-      // Override x/y are WORLD; compare against the node's WORLD position
-      // (committed-parent offset + local). A pure click leaves the world position
-      // unchanged → no commit. (Only the same-parent case matters here; a reparent
-      // already set `reparented` above.)
+      // A drag override carries the FULL transform; its x/y are WORLD. Compare
+      // against the node's WORLD position (committed-parent offset + local). A pure
+      // click leaves the world position unchanged → no commit. (Only the same-parent
+      // case matters here; a reparent already set `reparented` above.)
+      const ovT = ov.transform;
       const off = getParentWorldOffset(graph, node.parentId);
-      return (ov.x !== undefined && ov.x !== t.x + off.x) || (ov.y !== undefined && ov.y !== t.y + off.y);
+      return (ovT?.x !== undefined && ovT.x !== t.x + off.x) || (ovT?.y !== undefined && ovT.y !== t.y + off.y);
     });
     if (!reparented && !reorderIntent && !transformChanged) {
       // Pure select / no-op gesture: release the lock + clear overlays (presence,
@@ -402,9 +403,12 @@ export class NodeDragInteraction implements CanvasInteraction {
           const node = graph.getNode(id);
           if (!node) continue;
           const off = getParentWorldOffset(graph, node.parentId);
+          // Override x/y (on the full transform) are WORLD; convert to LOCAL
+          // relative to the now-committed parent before writing.
+          const ovT = override.transform;
           const partial: Partial<{ x: number; y: number }> = {};
-          if (override.x !== undefined) partial.x = override.x - off.x;
-          if (override.y !== undefined) partial.y = override.y - off.y;
+          if (ovT?.x !== undefined) partial.x = ovT.x - off.x;
+          if (ovT?.y !== undefined) partial.y = ovT.y - off.y;
           if (partial.x !== undefined || partial.y !== undefined) {
             state.updateComponent(id, 'transform', partial);
           }
@@ -603,29 +607,42 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   /**
-   * Build the per-node WORLD-space translation overrides for the current target
-   * position (see {@link NodeTransformOverride} — x/y are world, not parent-local).
-   * The body backends convert world → their own local frame; chrome reads it
-   * verbatim. Consumed by both `publishPresence` and the pointerup commit (which
-   * converts back to local relative to the FINAL parent before writing the graph).
+   * Build the per-node translation overrides for the current target position. A
+   * drag override carries the FULL transform component (see
+   * {@link NodeComponentOverride}): the node's committed width/height/rotation
+   * (unchanged by a translation) plus WORLD x/y (NOT parent-local). World x/y is
+   * unambiguous across the preview-reparent — the body lives under the preview
+   * parent while the graph still says the committed one, but world position
+   * doesn't depend on which parent owns the node. The body backends convert world
+   * → their own local frame; chrome reads it verbatim. Consumed by both
+   * `publishPresence` and the pointerup commit (which converts x/y back to local
+   * relative to the FINAL parent before writing the graph).
    */
-  private collectOverrides(): Map<string, NodeTransformOverride> {
-    const overrides = new Map<string, NodeTransformOverride>();
+  private collectOverrides(): Map<string, NodeComponentOverride> {
+    const overrides = new Map<string, NodeComponentOverride>();
     const ms = this.moveState;
     if (!ms) return overrides;
 
     const graph = this.context.state.getGraph();
 
-    // Primary — the WORLD target. Unambiguous across the preview-reparent: the
-    // body lives under the preview parent while the graph still says the committed
-    // one, but world position doesn't depend on which parent owns the node.
-    overrides.set(ms.nodeId, { x: ms.lastTargetX, y: ms.lastTargetY });
+    // Emit a full-transform translation override: committed transform (local
+    // width/height/rotation) with WORLD x/y overlaid. Skips a vanished node.
+    const setTranslation = (id: string, worldX: number, worldY: number): void => {
+      const node = graph.getNode(id);
+      if (!node) return;
+      overrides.set(id, {
+        transform: { ...node.components.transform, x: worldX, y: worldY },
+      });
+    };
+
+    // Primary — the WORLD target.
+    setTranslation(ms.nodeId, ms.lastTargetX, ms.lastTargetY);
 
     // Secondary selected nodes track the primary's world delta (they never reparent).
     const correctedDx = ms.lastTargetX - ms.nodeStartWorldX;
     const correctedDy = ms.lastTargetY - ms.nodeStartWorldY;
     for (const [id, startWorld] of this.multiSelect.getStartPositions()) {
-      overrides.set(id, { x: startWorld.x + correctedDx, y: startWorld.y + correctedDy });
+      setTranslation(id, startWorld.x + correctedDx, startWorld.y + correctedDy);
     }
 
     // Displaced-sibling reflow during an auto-layout reorder drag: resolved flow
@@ -636,7 +653,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       const node = graph.getNode(id);
       if (!node) continue;
       const offset = getParentWorldOffset(graph, node.parentId);
-      overrides.set(id, { x: pos.x + offset.x, y: pos.y + offset.y });
+      setTranslation(id, pos.x + offset.x, pos.y + offset.y);
     }
     return overrides;
   }
