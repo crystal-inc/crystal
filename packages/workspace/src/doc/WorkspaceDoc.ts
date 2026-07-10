@@ -110,7 +110,18 @@ export class WorkspaceDoc {
    *  constructor. The placeholder below catches the corner case where some
    *  subsystem set up earlier in the constructor (observer, listener, hook
    *  fan-out) tries to call `.atomic(...)` before `attachAtomic` ran —
-   *  surfacing a diagnosable error instead of `this.atomic is not a function`. */
+   *  surfacing a diagnosable error instead of `this.atomic is not a function`.
+   *
+   *  ISOLATE by default: `AtomicContext` brackets every action with
+   *  `stopCapturing()` (open + commit) → exactly one undo entry, never merged
+   *  with neighbours. COALESCE (time-adjacent tracked writes folding into one
+   *  entry inside `Undo.CAPTURE_TIMEOUT`) = this MINUS the stopCapturing
+   *  boundary. `atomicLive` is the sync per-frame coalescing sibling; the only
+   *  OTHER coalescing writer is per-keystroke text typing, via a tracked
+   *  `ySyncPlugin` origin (`currentDoc.ts`) — NOT this method. `atomic` need not
+   *  expose the choice; a first non-text, non-scrub coalesce caller ⇒ add an
+   *  optional `{ capture?: 'isolate' | 'coalesce' }` (default `'isolate'`),
+   *  non-breaking. */
   atomic: <T>(label: string, fn: () => T | Promise<T>) => Promise<T> = () => {
     throw new Error(
       'WorkspaceDoc.atomic invoked before attachAtomic — likely a constructor-ordering bug',
@@ -118,7 +129,7 @@ export class WorkspaceDoc {
   };
 
   /** Run an async write that should NOT appear in the undo stack — the async,
-   *  untracked counterpart of `ephemeralTransact` (which is sync-only). All
+   *  untracked counterpart of `ephemeralLive` (which is sync-only). All
    *  Yjs writes inside `fn` (including SceneGraph mutations that would
    *  normally route through the tracked WorkspaceDoc origin) are made
    *  untracked for the duration of the call, so `Y.UndoManager` records no
@@ -147,9 +158,9 @@ export class WorkspaceDoc {
    *
    *  CONSTRAINT: like `ephemeral`, must not overlap an in-flight `atomic` (both
    *  share the document origin); an overlap is warned once, not fatal. */
-  liveEdit: (label: string, fn: () => void) => void = () => {
+  atomicLive: (label: string, fn: () => void) => void = () => {
     throw new Error(
-      'WorkspaceDoc.liveEdit invoked before attachAtomic — likely a constructor-ordering bug',
+      'WorkspaceDoc.atomicLive invoked before attachAtomic — likely a constructor-ordering bug',
     );
   };
 
@@ -402,7 +413,7 @@ export class WorkspaceDoc {
    * polluting history — the `drag` origin is never added to UndoManager's
    * tracked set, so the manager skips these transactions.
    *
-   * On `pointerup`, the gesture pairs one `ephemeralTransact(revert)` with
+   * On `pointerup`, the gesture pairs one `ephemeralLive(revert)` with
    * one `doc.atomic('Move', reapply)` to land the whole gesture as a
    * single A→B stack item.
    *
@@ -410,7 +421,7 @@ export class WorkspaceDoc {
    * themselves call `transact(ydoc, workspaceDoc, …)`) inherit the outermost
    * origin, so the `drag` tag propagates without the engine needing to know.
    */
-  ephemeralTransact(fn: () => void): void {
+  ephemeralLive(fn: () => void): void {
     transact(this.ydoc, DRAG_ORIGIN, fn);
   }
 
@@ -620,7 +631,7 @@ export class WorkspaceDoc {
    * node removal) or where undoing wouldn't make sense (page switch).
    */
   setLocalEditingNodeIdSilently(nodeId: string | null): void {
-    this.ephemeralTransact(() => {
+    this.ephemeralLive(() => {
       this.yEditingSessions.set(String(this.ydoc.clientID), nodeId);
     });
   }
@@ -684,7 +695,7 @@ export class WorkspaceDoc {
     // run a periodic / on-connect sweep here that deletes slots from
     // clients not in `awareness.getStates()`. That covers crash-leaks
     // and stale entries from peers who dropped without clean disconnect.
-    this.ephemeralTransact(() => {
+    this.ephemeralLive(() => {
       this.yEditingSessions.delete(String(this.ydoc.clientID));
     });
     this.yPages.unobserve(this.pageObserver);

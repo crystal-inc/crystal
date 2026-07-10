@@ -753,7 +753,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
 
   // KNOWN-LIMITATION DOCUMENTATION (test left skipped — see comment below):
   //
-  // When ephemeralTransact writes interleave between two atomic Moves on the
+  // When ephemeralLive writes interleave between two atomic Moves on the
   // SAME field, Yjs's `popStackItem` may skip past the intended stack item.
   // Mechanism: each ephemeral write creates a Y.Map Item that "shadows" the
   // atomic's inserted Item. When undo tries to revert atomic-2, the inserted
@@ -767,7 +767,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
   // when fields are written many times during the live drag.
   //
   // Fix paths (none in scope here):
-  //   • Move drag preview from ephemeralTransact (Y.Map writes) to presence-
+  //   • Move drag preview from ephemeralLive (Y.Map writes) to presence-
   //     only overlays (no Y.Map writes during drag).
   //   • Patch Yjs to NOT skip empty undo items.
   //   • Snapshot+restore Y.Doc state at atomic boundaries (heavy).
@@ -780,13 +780,13 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     await doc.atomic('seed', () => g.addNode(rect('e1')));
 
     // Drag 1: x=0 → ephemeral 50, 80 → revert to 0 → atomic apply 100
-    doc.ephemeralTransact(() =>
+    doc.ephemeralLive(() =>
       g.updateComponent('e1', 'transform', { x: 50, y: 0, width: 10, height: 10, rotation: 0 }),
     );
-    doc.ephemeralTransact(() =>
+    doc.ephemeralLive(() =>
       g.updateComponent('e1', 'transform', { x: 80, y: 0, width: 10, height: 10, rotation: 0 }),
     );
-    doc.ephemeralTransact(() =>
+    doc.ephemeralLive(() =>
       g.updateComponent('e1', 'transform', { x: 0, y: 0, width: 10, height: 10, rotation: 0 }),
     );
     await doc.atomic('Move', () =>
@@ -794,13 +794,13 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
     );
 
     // Drag 2 immediately: x=100 → ephemeral 150, 180 → revert to 100 → atomic apply 200
-    doc.ephemeralTransact(() =>
+    doc.ephemeralLive(() =>
       g.updateComponent('e1', 'transform', { x: 150, y: 0, width: 10, height: 10, rotation: 0 }),
     );
-    doc.ephemeralTransact(() =>
+    doc.ephemeralLive(() =>
       g.updateComponent('e1', 'transform', { x: 180, y: 0, width: 10, height: 10, rotation: 0 }),
     );
-    doc.ephemeralTransact(() =>
+    doc.ephemeralLive(() =>
       g.updateComponent('e1', 'transform', { x: 100, y: 0, width: 10, height: 10, rotation: 0 }),
     );
     await doc.atomic('Move', () =>

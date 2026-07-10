@@ -58,7 +58,7 @@ async function setup(): Promise<{
 }
 
 function seedOneParagraph(doc: WorkspaceDoc, graph: SceneGraph, id: string, text: string) {
-  doc.ephemeralTransact(() => {
+  doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
     const docNode = textSchema.nodes.doc!.create(null, [
@@ -69,7 +69,7 @@ function seedOneParagraph(doc: WorkspaceDoc, graph: SceneGraph, id: string, text
 }
 
 function seedTwoParagraphs(doc: WorkspaceDoc, graph: SceneGraph, id: string, p1: string, p2: string) {
-  doc.ephemeralTransact(() => {
+  doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
     const docNode = textSchema.nodes.doc!.create(null, [
@@ -88,7 +88,7 @@ function applyMark(
   value: unknown,
   range?: { from: number; to: number },
 ) {
-  doc.ephemeralTransact(() => {
+  doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
     applyMarkToYFragment(node.components.text.doc, mark, value, range ? { range } : {});
@@ -103,7 +103,7 @@ function applyParaAttr(
   value: unknown,
   range?: { from: number; to: number },
 ) {
-  doc.ephemeralTransact(() => {
+  doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
     applyParagraphAttrToYFragment(node.components.text.doc, attr, value, range ? { range } : {});

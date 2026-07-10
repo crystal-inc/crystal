@@ -4,7 +4,7 @@ import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocCo
 /**
  * Returns a multi-id write fan-out helper.
  *
- * Fans `apply` out across every id in `ids` through `doc.liveEdit(label, …)` —
+ * Fans `apply` out across every id in `ids` through `doc.atomicLive(label, …)` —
  * the synchronous, undo-tracked, coalescing write path for live per-frame
  * edits. All per-id writes land in ONE Yjs transaction (one shadow rebuild);
  * consecutive edits inside the UndoManager's capture window coalesce into a
@@ -22,7 +22,7 @@ export function useEditSelection(
   return useCallback(
     (label, apply) => {
       if (ids.length === 0) return;
-      doc.liveEdit(label, () => {
+      doc.atomicLive(label, () => {
         for (const id of ids) apply(id);
       });
     },

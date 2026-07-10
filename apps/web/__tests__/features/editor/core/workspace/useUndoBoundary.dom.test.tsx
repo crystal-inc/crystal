@@ -30,9 +30,24 @@ describe('useUndoBoundary', () => {
     const base = doc.undo.undoStackLength;
 
     act(() => {
-      doc.liveEdit('X', () => graph.updateComponent('a', 'transform', { x: 10 }));
+      doc.atomicLive('X', () => graph.updateComponent('a', 'transform', { x: 10 }));
       window.dispatchEvent(new Event('pointerdown')); // a new interaction begins
-      doc.liveEdit('Width', () => graph.updateComponent('a', 'transform', { width: 200 }));
+      doc.atomicLive('Width', () => graph.updateComponent('a', 'transform', { width: 200 }));
+    });
+
+    expect(doc.undo.undoStackLength).toBe(base + 2);
+    expect(doc.undo.peekUndoLabel()).toBe('Width');
+  });
+
+  it('a FOCUSIN (Tab to another field, no pointer) also splits the two edits', async () => {
+    const { doc, graph, wrapper } = await setup();
+    renderHook(() => useUndoBoundary(doc), { wrapper });
+    const base = doc.undo.undoStackLength;
+
+    act(() => {
+      doc.atomicLive('X', () => graph.updateComponent('a', 'transform', { x: 10 }));
+      window.dispatchEvent(new Event('focusin')); // keyboard field switch — a new interaction
+      doc.atomicLive('Width', () => graph.updateComponent('a', 'transform', { width: 200 }));
     });
 
     expect(doc.undo.undoStackLength).toBe(base + 2);
@@ -45,8 +60,8 @@ describe('useUndoBoundary', () => {
     const base = doc.undo.undoStackLength;
 
     act(() => {
-      doc.liveEdit('X', () => graph.updateComponent('a', 'transform', { x: 10 }));
-      doc.liveEdit('Width', () => graph.updateComponent('a', 'transform', { width: 200 }));
+      doc.atomicLive('X', () => graph.updateComponent('a', 'transform', { x: 10 }));
+      doc.atomicLive('Width', () => graph.updateComponent('a', 'transform', { width: 200 }));
     });
 
     expect(doc.undo.undoStackLength).toBe(base + 1);
