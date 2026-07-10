@@ -100,6 +100,11 @@ export { EyedropperHandler } from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
 
+// Live-gesture primitive (begin / preview / commit / cancel) — shared by canvas
+// gestures AND the property panel's live-edit binding (apps/web `useLiveGesture`).
+export { LiveGesture } from './interactions/LiveGesture';
+export type { GestureTarget, OverlayBackend } from './interactions/LiveGesture';
+
 // Shapes
 export { ShapeFactory } from './shapes/ShapeFactory';
 export { BaseShape, clearPatternCache } from './shapes/BaseShape';

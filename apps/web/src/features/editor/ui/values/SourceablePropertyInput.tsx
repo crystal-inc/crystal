@@ -11,7 +11,7 @@ import {
 import { setValueSource } from '@/features/editor/core/operations/values';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useLiveScrub } from '@/features/editor/core/workspace/useLiveScrub';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -114,7 +114,7 @@ export function SourceablePropertyInput({
   affordance,
 }: SourceablePropertyInputProps) {
   const doc = useWorkspaceDoc();
-  const { begin, end, cancel } = useLiveScrub();
+  const { begin, end, cancel } = useLiveGesture();
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
   const entrySource = entry?.source ?? null;

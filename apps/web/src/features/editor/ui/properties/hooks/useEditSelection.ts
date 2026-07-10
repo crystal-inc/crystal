@@ -1,13 +1,13 @@
 import { useCallback } from 'react';
-import { useLiveScrub } from '@/features/editor/core/workspace/useLiveScrub';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 
 /**
  * Returns a multi-id write fan-out helper.
  *
  * Fans `apply` out across every id in `ids` through the live-scrub session
- * (`useLiveScrub`). All per-id writes land in ONE Yjs transaction (one shadow
+ * (`useLiveGesture`). All per-id writes land in ONE Yjs transaction (one shadow
  * rebuild). During a scrub the fan-out previews every frame and lands as a
- * SINGLE undo entry on pointer release (pause-proof — see `useLiveScrub`); a
+ * SINGLE undo entry on pointer release (pause-proof — see `useLiveGesture`); a
  * typed field commit writes one atomic directly. Either way `label` names the
  * undo entry.
  *
@@ -16,7 +16,7 @@ import { useLiveScrub } from '@/features/editor/core/workspace/useLiveScrub';
 export function useEditSelection(
   ids: readonly string[],
 ): (label: string, apply: (id: string) => void) => void {
-  const { run } = useLiveScrub();
+  const { run } = useLiveGesture();
   const key = ids.join(',');
   return useCallback(
     (label, apply) => {
