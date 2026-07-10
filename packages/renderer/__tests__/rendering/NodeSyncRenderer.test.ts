@@ -54,12 +54,15 @@ vi.mock('pixi.js', () => {
 
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { NodeSyncRenderer } from '../../src/rendering/NodeSyncRenderer';
+import { createDefaultFill } from '@repo/paint';
+import { NodeSyncRenderer, touchedFromOverride } from '../../src/rendering/NodeSyncRenderer';
+import type { NodeComponentOverride, PresenceProvider } from '../../src/core/PresenceProvider';
 import type { DirtyFlags } from '../../src/types';
 import {
   createFakeShapeFactory,
   type FakeShape,
   freshRendererHarness,
+  makeFrame,
   makeRect,
 } from './invariants/_rendererArbitraries';
 
@@ -197,6 +200,125 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     // The render-time view sees the override.
     const shape = renderer.getShape(real.id) as unknown as FakeShape;
     expect(shape.lastNode.components.transform.x).toBe(100);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Presence override merge (applyOverride) + touched derivation
+// ---------------------------------------------------------------------------
+//
+// Presence overrides carry FULL component values (NodeComponentOverride =
+// Partial<NodeComponents>). The renderer merge must apply ANY overridden
+// component wholesale onto the effective node — not just transform/cornerRadius
+// — and a `transform` override's WORLD x/y must still be converted to the
+// node's parent-local frame. These drive the merge through the public update
+// path (set local presence → update → read back `shape.lastNode`).
+
+function presenceUpdate(
+  renderer: NodeSyncRenderer,
+  presence: PresenceProvider,
+  nodeId: string,
+  override: NodeComponentOverride,
+): void {
+  presence.setLocalPresence({
+    gestureId: 'g',
+    kind: 'drag',
+    nodeIds: [nodeId],
+    overrides: new Map([[nodeId, override]]),
+  });
+  renderer.update({ ...emptyDirty(), isEmpty: false, presence: true });
+}
+
+describe('NodeSyncRenderer applyOverride (presence merge)', () => {
+  it('merges a non-transform scalar component (appearance opacity) verbatim', () => {
+    const { renderer, graph, presence } = mountRendererWithLocalScene();
+    const real = makeRect('r-appear');
+    graph.addNode(real);
+    flushAll(renderer);
+
+    presenceUpdate(renderer, presence, real.id, {
+      appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' },
+    });
+
+    const shape = renderer.getShape(real.id) as unknown as FakeShape;
+    expect(shape.lastNode.components.appearance.opacity).toBe(0.5);
+    // Graph untouched — the override is a render-side overlay.
+    expect(graph.getNode(real.id)!.components.appearance.opacity).toBe(1);
+  });
+
+  it('replaces a collection component (fills) wholesale', () => {
+    const { renderer, graph, presence } = mountRendererWithLocalScene();
+    const real = makeRect('r-fills');
+    graph.addNode(real);
+    flushAll(renderer);
+
+    const fill = createDefaultFill();
+    presenceUpdate(renderer, presence, real.id, { fills: { fills: [fill] } });
+
+    const shape = renderer.getShape(real.id) as unknown as FakeShape;
+    expect(shape.lastNode.components.fills).toEqual({ fills: [fill] });
+    // makeRect carries no committed fills — the override introduced them.
+    expect(graph.getNode(real.id)!.components.fills).toBeUndefined();
+  });
+
+  it('keeps the transform world→local x/y conversion (nested under a frame)', () => {
+    const { renderer, graph, presence } = mountRendererWithLocalScene();
+
+    const frame = makeFrame('f-parent');
+    frame.components.transform.x = 200;
+    frame.components.transform.y = 100;
+    graph.addNode(frame);
+
+    const child = makeRect('r-child', frame.id);
+    graph.addNode(child, frame.id);
+    flushAll(renderer);
+
+    // Override x/y are WORLD; the frame sits at (200,100) so local = world − offset.
+    presenceUpdate(renderer, presence, child.id, {
+      transform: { x: 300, y: 140, width: 100, height: 50, rotation: 0 },
+    });
+
+    const shape = renderer.getShape(child.id) as unknown as FakeShape;
+    expect(shape.lastNode.components.transform.x).toBe(100); // 300 − 200
+    expect(shape.lastNode.components.transform.y).toBe(40); //  140 − 100
+    expect(shape.lastNode.components.transform.width).toBe(100);
+    expect(shape.lastNode.components.transform.height).toBe(50);
+  });
+
+  it('merges transform AND a non-transform component in one override', () => {
+    const { renderer, graph, presence } = mountRendererWithLocalScene();
+    const real = makeRect('r-both'); // at root → parent offset {0,0}
+    graph.addNode(real);
+    flushAll(renderer);
+
+    presenceUpdate(renderer, presence, real.id, {
+      transform: { x: 25, y: 60, width: 100, height: 50, rotation: 0 },
+      appearance: { opacity: 0.2, visible: true, locked: false, blendMode: 'normal' },
+    });
+
+    const shape = renderer.getShape(real.id) as unknown as FakeShape;
+    expect(shape.lastNode.components.transform.x).toBe(25);
+    expect(shape.lastNode.components.transform.y).toBe(60);
+    expect(shape.lastNode.components.appearance.opacity).toBe(0.2);
+  });
+});
+
+describe('touchedFromOverride', () => {
+  it('returns EXACTLY the overridden component keys', () => {
+    const override: NodeComponentOverride = {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+      fills: { fills: [] },
+    };
+    expect(touchedFromOverride(override)).toEqual(new Set(['transform', 'fills']));
+  });
+
+  it('single-key override → single-element set', () => {
+    const override: NodeComponentOverride = { cornerRadius: { cornerRadius: 8 } };
+    expect(touchedFromOverride(override)).toEqual(new Set(['cornerRadius']));
+  });
+
+  it('empty override → empty set', () => {
+    expect(touchedFromOverride({})).toEqual(new Set());
   });
 });
 
