@@ -54,7 +54,7 @@ vi.mock('pixi.js', () => {
 
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { createDefaultFill } from '@repo/paint';
+import { createDefaultFill, createDefaultStroke } from '@repo/paint';
 import { NodeSyncRenderer, touchedFromOverride } from '../../src/rendering/NodeSyncRenderer';
 import type { NodeComponentOverride, PresenceProvider } from '../../src/core/PresenceProvider';
 import type { DirtyFlags } from '../../src/types';
@@ -200,6 +200,55 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     // The render-time view sees the override.
     const shape = renderer.getShape(real.id) as unknown as FakeShape;
     expect(shape.lastNode.components.transform.x).toBe(100);
+  });
+
+  // Phase-6 STEP-0 premise: a LocalScene COLLECTION override (fills / strokes /
+  // effects) — not just transform — must render live through
+  // `getEffectiveNodeForRender`. This is the gate for migrating the
+  // fill/stroke/effect property SCRUBS onto the gesture LocalScene preview: if
+  // the overlay dropped a collection override, a scrub whose preview didn't show
+  // would ship. It doesn't — `getEffectiveNode` merges the fills/strokes/effects
+  // component wholesale, and the renderer reads from it, so the shape paints the
+  // overridden collection while the committed graph stays pristine.
+  it('renders a LocalScene fills override live (collection component) — graph pristine', () => {
+    const { renderer, graph, localScene } = mountRendererWithLocalScene();
+
+    const real = makeRect('real-fills'); // makeRect carries NO committed fills
+    graph.addNode(real);
+    flushAll(renderer);
+
+    const fill = createDefaultFill();
+    localScene.override(real.id, { fills: { fills: [fill] } });
+    flushAll(renderer);
+
+    const shape = renderer.getShape(real.id) as unknown as FakeShape;
+    // The render-time node the shape drew carries the overridden fills.
+    expect(shape.lastNode.components.fills).toEqual({ fills: [fill] });
+    // The committed graph never gained fills — the overlay is read-side only.
+    expect(graph.getNode(real.id)!.components.fills).toBeUndefined();
+  });
+
+  it('renders LocalScene strokes AND effects overrides live — graph pristine', () => {
+    const { renderer, graph, localScene } = mountRendererWithLocalScene();
+
+    const real = makeRect('real-collections');
+    graph.addNode(real);
+    flushAll(renderer);
+
+    const stroke = createDefaultStroke();
+    const effect = { type: 'dropShadow', visible: true, radius: 6, spread: 0 } as const;
+    localScene.override(real.id, {
+      strokes: { strokes: [stroke] },
+      effects: { effects: [effect] },
+    });
+    flushAll(renderer);
+
+    const shape = renderer.getShape(real.id) as unknown as FakeShape;
+    expect(shape.lastNode.components.strokes).toEqual({ strokes: [stroke] });
+    expect(shape.lastNode.components.effects).toEqual({ effects: [effect] });
+    // Committed graph pristine on both collections.
+    expect(graph.getNode(real.id)!.components.strokes).toBeUndefined();
+    expect(graph.getNode(real.id)!.components.effects).toBeUndefined();
   });
 });
 
