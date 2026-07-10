@@ -38,7 +38,6 @@ Each package has a dedicated architecture rule (auto-generated from READMEs via 
 - `@repo/paint architecture` (`packages-paint-architecture.md`) — pure TypeScript color types, style definitions (Fill, Stroke, Effect), color space conversions (RGBA, HSVA, hex, PixiJS), Paint model (solid + gradient), shared across entire monorepo
 - `@repo/ui-kit architecture` (`packages-ui-kit-architecture.md`) — shared React component library, glass morphism containers, ScrubInput, color picker system (solid + gradients), framework-agnostic drag-and-drop, CSS variable theming
 - `web architecture` (`apps-web-architecture.md`) — Three-layer compound component architecture (hooks → compounds → templates), Zustand stores wrapped by core hooks, CanvasStateProvider bridge, swappable layout templates
-- `desktop architecture` (`apps-desktop-architecture.md`) — Electron application with React and TypeScript
 
 ## Stack
 

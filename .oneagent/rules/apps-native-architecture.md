@@ -29,7 +29,7 @@ The dev server is run **separately** — `tauri.conf.json`'s `beforeDevCommand` 
 intentionally empty so the Vite server and the native shell start independently:
 
 ```bash
-pnpm web:dev:only     # terminal 1 — Vite on http://localhost:5173
+pnpm web:dev:only     # terminal 1 — Vite on http://127.0.0.1:5173
 pnpm native:dev       # terminal 2 — cargo tauri dev (first build compiles skia)
 ```
 
@@ -80,7 +80,8 @@ apps/web (React shell, host-agnostic)
                                                     │
 apps/native/src-tauri/                              ▼
    ├── src/lib.rs        — Builder: managed AppState, setup (layer + host spawn),
-   │                        invoke_handler with all 19 commands
+   │                        invoke_handler with all 18 render-core protocol
+   │                        commands + set_canvas_rect
    ├── src/layer.rs      — CAMetalLayer creation + view injection at sublayer
    │                        index 0 (macOS NSView / iOS UIView), per-OS CSS→
    │                        CoreAnimation frame y handling; main thread only
