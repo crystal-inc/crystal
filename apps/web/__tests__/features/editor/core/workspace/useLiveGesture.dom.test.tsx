@@ -150,6 +150,49 @@ describe('useLiveGesture', () => {
     expect(localScene.isOverridden('a')).toBe(false);
   });
 
+  it('a nested-node transform scrub round-trips local→world→local to the correct committed x', async () => {
+    // A transform override's x/y are WORLD-space (the presence render + commit
+    // contract). The panel edits LOCAL x, so a transform patch adds the parent's
+    // world offset; the commit's writeOverridesToGraph subtracts it again. This
+    // round-trip must land the exact LOCAL value the panel intended, at depth.
+    const { doc, wrapper } = await setup();
+    const graph = graphOf(doc);
+    // Frame at world (200, 100); child at local (10, 20) → world (210, 120).
+    graph.addNode({ ...createNode('frame', { transform: { x: 200, y: 100, width: 400, height: 400 } }), id: 'f' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 20, width: 50, height: 50 } }), id: 'c' }, 'f');
+    doc.undo.stopCapturing();
+    const base = doc.undo.undoStackLength;
+
+    // Intent: move the child to LOCAL x = 55. The producer (mirroring useTransform)
+    // converts local→world by adding the parent's world offset (200).
+    const parentOffsetX = 200;
+    const localTargetX = 55;
+    const target: GestureTarget = {
+      kind: 'node',
+      id: 'c',
+      patch: {
+        transform: { x: localTargetX + parentOffsetX, y: 20 + 100, width: 50, height: 50, rotation: 0 },
+      },
+    };
+
+    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    act(() => {
+      result.current.begin();
+      result.current.preview(target);
+    });
+    // Committed graph is pristine during the preview.
+    expect(graph.getNode('c')?.components.transform.x).toBe(10);
+
+    await act(async () => {
+      await result.current.commit('Move');
+    });
+
+    // Commit subtracted the parent world offset → the intended LOCAL x lands.
+    expect(doc.undo.undoStackLength).toBe(base + 1);
+    expect(graph.getNode('c')?.components.transform.x).toBe(localTargetX);
+    expect(graph.getNode('c')?.components.transform.y).toBe(20);
+  });
+
   it('run (transitional) commits one isolated atomic entry', async () => {
     const { doc, wrapper } = await setup();
     const graph = graphOf(doc);
@@ -157,10 +200,8 @@ describe('useLiveGesture', () => {
     const { result } = renderHook(() => useLiveGesture(), { wrapper });
 
     await act(async () => {
-      result.current.run(
-        'Opacity',
-        () => graph.updateComponent('a', 'appearance', { opacity: 0.4 }),
-        ['a'],
+      result.current.run('Opacity', () =>
+        graph.updateComponent('a', 'appearance', { opacity: 0.4 }),
       );
     });
 

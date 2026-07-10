@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
 import { equalFill, type Fill, type Paint } from '@repo/paint';
 
@@ -23,14 +23,14 @@ const sameFillList = (a: readonly Fill[], b: readonly Fill[]): boolean =>
  * `mixed` (nodes carry different fill lists — the whole-section "Mixed" state).
  * A single selection is never mixed, so this collapses to "the node's fills".
  * Item-level updates (`updateFill(index, …)`) fan out to every selected id;
- * add / remove / collapse / clear also fan out via `useEditSelection`, so a
+ * add / remove / collapse / clear also fan out via `useImperativeEdit`, so a
  * multi-selection edit is one live, undo-coalesced write across every node.
  */
 export function useFill(ids: readonly string[]) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
   const removeItem = useSceneStore((s) => s.removeCollectionItem);
   const updateItem = useSceneStore((s) => s.updateCollectionItem);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
 
   const fillsOrMixed = useMemo(

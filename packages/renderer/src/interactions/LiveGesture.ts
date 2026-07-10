@@ -29,15 +29,28 @@ export type GestureTarget =
  *   use it.
  * - `localScene` — the generic component-override overlay. Rendered natively by
  *   BOTH backends (PixiJS `getEffectiveNode`; render-core `mergeLocalScene`),
- *   handles ANY component. The DEFAULT — everything that isn't a transform
- *   gesture (opacity, fills, effects, path, …) previews here.
+ *   handles ANY component. Everything that isn't a transform / corner-radius
+ *   preview (opacity, fills, effects, path, …) previews here.
  *
  * BOTH are invariant-preserving (neither touches the committed graph), so
  * `commit`/`cancel` are identical across the two — only the render channel a
  * node preview lands on differs. The backend-agnostic override accumulator is
  * the single source of truth for `commit`'s `writeOverridesToGraph`.
+ *
+ * When the constructor `overlay` option is omitted the gesture AUTO-ROUTES each
+ * node preview by patch content (see {@link LiveGesture.backendFor}): a patch
+ * carrying `transform` or `cornerRadius` lands on `presence` (its x/y are
+ * WORLD-space, and the presence render path is the one that converts world→local
+ * correctly — `LocalScene.override` would merge them as LOCAL and mis-place the
+ * node); every other patch lands on `localScene`. Passing an explicit `overlay`
+ * FORCES that backend regardless of patch (canvas gestures pass `'presence'`).
  */
 export type OverlayBackend = 'presence' | 'localScene';
+
+/** Component keys whose override MUST ride the presence backend when
+ *  auto-routing — their previews carry WORLD-space coordinates the presence
+ *  render path resolves, which `LocalScene.override` (a LOCAL merge) can't. */
+const PRESENCE_ROUTED_KEYS = ['transform', 'cornerRadius'] as const;
 
 /**
  * Framework-agnostic begin / preview / commit / cancel lifecycle shared by every
@@ -59,12 +72,20 @@ export class LiveGesture {
   private readonly state: CanvasStateProvider;
   private readonly localScene: LocalScene;
   /**
-   * Which overlay node previews mirror to (see {@link OverlayBackend}). The
-   * override ACCUMULATOR is the same either way — only the render channel a
-   * preview lands on differs. Defaults to `'localScene'` (generic, any
-   * component); canvas transform gestures pass `'presence'`.
+   * Forces which overlay node previews mirror to (see {@link OverlayBackend}).
+   * `undefined` = auto-route each preview by patch content (transform /
+   * cornerRadius → presence, else localScene). Canvas gestures pass `'presence'`
+   * to force it. The override ACCUMULATOR is the same either way — only the
+   * render channel a preview lands on differs.
    */
-  private readonly overlay: OverlayBackend;
+  private readonly overlay: OverlayBackend | undefined;
+  /** True once any preview this gesture landed on the presence backend, so
+   *  `clear` only nulls the presence slot when the gesture actually used it. */
+  private usedPresence = false;
+  /** True once any preview landed on the localScene backend, so `clear` only
+   *  touches `localScene` when the gesture used it — a forced-presence gesture
+   *  (canvas corner-radius / drag) may be constructed with no localScene at all. */
+  private usedLocalScene = false;
   /** Stable across the whole gesture so presence frames are one continuous op. */
   private readonly gestureId: string;
   /**
@@ -93,7 +114,7 @@ export class LiveGesture {
     this.presence = deps.presence;
     this.state = deps.state;
     this.localScene = deps.localScene;
-    this.overlay = deps.overlay ?? 'localScene';
+    this.overlay = deps.overlay;
     this.gestureId = deps.gestureId ?? generateId();
     this.kind = deps.kind ?? 'drag';
   }
@@ -102,25 +123,52 @@ export class LiveGesture {
   begin(): void {
     this.overrides = new Map();
     this.keyedSlots = new Set();
+    this.usedPresence = false;
+    this.usedLocalScene = false;
     // A live user gesture must render even if a producer (e.g. an AI preview)
-    // soft-dismissed the overlay. Re-enable; commit/cancel release only THIS
-    // gesture's overrides, leaving any concurrent overlay state untouched.
-    if (this.overlay === 'localScene') this.localScene.setEnabled(true);
+    // soft-dismissed the overlay. Re-enable whenever a preview COULD land on
+    // the localScene backend (forced-localScene OR auto-route); commit/cancel
+    // release only THIS gesture's overrides, leaving any concurrent overlay
+    // state untouched. A forced-presence gesture never touches localScene.
+    if (this.overlay !== 'presence') this.localScene.setEnabled(true);
+  }
+
+  /**
+   * The backend a node preview with `patch` lands on. An explicit constructor
+   * `overlay` forces it; otherwise auto-route by patch content — a transform /
+   * corner-radius patch must ride `presence` (WORLD coords), everything else
+   * rides `localScene`.
+   */
+  private backendFor(patch: NodeComponentOverride): OverlayBackend {
+    if (this.overlay) return this.overlay;
+    return PRESENCE_ROUTED_KEYS.some((k) => patch[k] !== undefined)
+      ? 'presence'
+      : 'localScene';
   }
 
   /** Preview one target on the ephemeral overlays — never touches the graph. */
   preview(target: GestureTarget): void {
     switch (target.kind) {
       case 'node': {
-        this.overrides.set(target.id, target.patch);
-        if (this.overlay === 'presence') {
+        // Merge per COMPONENT KEY (last write wins per key) so a gesture can
+        // accumulate previews from different producers onto the same id — e.g.
+        // a transform scrub (presence) plus a valueSources detach (localScene).
+        // The accumulator is the single source of truth `commit` writes back.
+        const prev = this.overrides.get(target.id);
+        this.overrides.set(target.id, prev ? { ...prev, ...target.patch } : target.patch);
+        if (this.backendFor(target.patch) === 'presence') {
+          this.usedPresence = true;
+          // Snapshot the accumulator — a later localScene-routed preview mutates
+          // `this.overrides` in place, and passing it by reference would leak
+          // those (non-presence) components into this frame's presence slot.
           this.presence.setLocalPresence({
             gestureId: this.gestureId,
             kind: this.kind,
             nodeIds: [...this.overrides.keys()],
-            overrides: this.overrides,
+            overrides: new Map(this.overrides),
           });
         } else {
+          this.usedLocalScene = true;
           // LocalScene.override merges the patch over the committed node on READ
           // (getEffectiveNode) — the committed SceneGraph is never mutated.
           this.localScene.override(target.id, target.patch);
@@ -180,17 +228,21 @@ export class LiveGesture {
 
   /** Tear down all overlay state and reset accumulators. */
   private clear(): void {
-    if (this.overlay === 'presence') {
-      this.presence.setLocalPresence(null);
-    } else {
-      // Release ONLY this gesture's overrides — never a global LocalScene
-      // clear() (that would nuke a concurrent overlay, e.g. an AI preview). The
-      // accumulator holds exactly the ids we mirrored via `override`, so this is
-      // precise. `releaseOverride` is a no-op for ids never overridden.
+    // Auto-routing means one gesture can have touched BOTH channels, so clear
+    // both — each precisely and no-op safe:
+    //  • setLocalPresence(null) clears only THIS client's single local slot,
+    //    and only when a preview actually landed on presence (usedPresence).
+    //  • releaseOverride is per-id and a no-op for ids never mirrored to
+    //    localScene, so it never nukes a concurrent overlay (e.g. an AI preview
+    //    on a different id).
+    if (this.usedPresence) this.presence.setLocalPresence(null);
+    if (this.usedLocalScene) {
       for (const id of this.overrides.keys()) this.localScene.releaseOverride(id);
     }
     for (const key of this.keyedSlots) this.presence.setLocalKey(key, null);
     this.overrides = new Map();
     this.keyedSlots = new Set();
+    this.usedPresence = false;
+    this.usedLocalScene = false;
   }
 }

@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
 import { BLACK, equalStroke, type Paint, type Stroke } from '@repo/paint';
 
@@ -17,7 +17,7 @@ const sameStrokeList = (a: readonly Stroke[], b: readonly Stroke[]): boolean =>
 
 /**
  * Reactive stroke bindings for a selection. Mirrors `useFill` exactly — every
- * mutator fans out across `ids` via `useEditSelection`, and `strokes` is the
+ * mutator fans out across `ids` via `useImperativeEdit`, and `strokes` is the
  * selection's COMMON stroke list or `[]` when `mixed` (the whole-section
  * "Mixed" state). Collapse seeds the surviving stroke's `width` / `position`
  * from the first existing stroke so a color pick doesn't also reset geometry.
@@ -26,7 +26,7 @@ export function useStroke(ids: readonly string[]) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
   const removeItem = useSceneStore((s) => s.removeCollectionItem);
   const updateItem = useSceneStore((s) => s.updateCollectionItem);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
 
   const strokesOrMixed = useMemo(

@@ -1,7 +1,7 @@
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import type { NodeComponents } from '@repo/engine/nodes';
 
@@ -20,11 +20,11 @@ function radiusEq(a: RadiusValue, b: RadiusValue): boolean {
  *
  * Multi-id behaviour: per-corner mode is reported only when every node carries
  * the same shape (uniform vs tuple). When shapes differ, callers treat the
- * read as MIXED. Writes fan out to every id via `useEditSelection`.
+ * read as MIXED. Writes fan out to every id via `useImperativeEdit`.
  */
 export function useCornerRadius(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 

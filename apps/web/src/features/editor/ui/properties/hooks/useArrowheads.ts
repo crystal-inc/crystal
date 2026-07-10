@@ -1,6 +1,6 @@
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import type { ArrowheadComponent, NodeComponents } from '@repo/engine/nodes';
 
@@ -10,7 +10,7 @@ import type { ArrowheadComponent, NodeComponents } from '@repo/engine/nodes';
  */
 export function useArrowheads(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 

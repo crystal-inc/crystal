@@ -256,3 +256,92 @@ describe('LiveGesture — localScene overlay backend (the default)', () => {
     expect(localScene.isEnabled()).toBe(true);
   });
 });
+
+describe('LiveGesture — auto-route by patch (no explicit overlay)', () => {
+  const fullAppearance = (opacity: number) => ({
+    opacity,
+    visible: true,
+    locked: false,
+    blendMode: 'normal' as const,
+  });
+
+  it('routes a transform patch to PRESENCE and a non-transform patch to LOCALSCENE', () => {
+    const { graph, presence, state, localScene } = makeSetup();
+    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'r1' });
+    graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'r2' });
+    const g = new LiveGesture({ presence, state, localScene }); // no overlay → auto
+
+    g.begin();
+    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(10, 20) } });
+    g.preview({ kind: 'node', id: 'r2', patch: { appearance: fullAppearance(0.4) } });
+
+    // transform → presence
+    expect(presence.getLocalPresence()?.overrides.get('r1')?.transform).toMatchObject({ x: 10, y: 20 });
+    expect(localScene.isOverridden('r1')).toBe(false);
+    // appearance → localScene
+    expect(localScene.getEffectiveNode('r2')?.components.appearance?.opacity).toBe(0.4);
+    expect(presence.getLocalPresence()?.overrides.has('r2')).toBe(false);
+  });
+
+  it('routes a cornerRadius patch to PRESENCE', () => {
+    const { graph, presence, state, localScene } = makeSetup();
+    graph.addNode({ ...createNode('rect'), id: 'r1' });
+    const g = new LiveGesture({ presence, state, localScene });
+
+    g.begin();
+    g.preview({ kind: 'node', id: 'r1', patch: { cornerRadius: { cornerRadius: 8 } } });
+
+    expect(presence.getLocalPresence()?.overrides.get('r1')?.cornerRadius).toMatchObject({ cornerRadius: 8 });
+    expect(localScene.isOverridden('r1')).toBe(false);
+  });
+
+  it('merges same-id previews across backends and commits BOTH components in one write', async () => {
+    const { graph, commit, presence, state, localScene } = makeSetup();
+    graph.addNode({
+      ...createNode('rect', {
+        transform: fullTransform(0, 0),
+        valueSources: { sources: { 'transform:width': { source: '1rem' } } },
+      }),
+      id: 'r1',
+    });
+    const g = new LiveGesture({ presence, state, localScene });
+
+    g.begin();
+    // A transform scrub (presence) …
+    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(50, 60) } });
+    // … plus a valueSources detach (localScene) on the SAME id.
+    g.preview({ kind: 'node', id: 'r1', patch: { valueSources: { sources: {} } } });
+
+    // Each landed on its own backend, neither touched the graph yet.
+    expect(presence.getLocalPresence()?.overrides.get('r1')?.transform).toMatchObject({ x: 50, y: 60 });
+    expect(localScene.getEffectiveNode('r1')?.components.valueSources?.sources).toEqual({});
+    expect(commit).not.toHaveBeenCalled();
+
+    await g.commit('Width');
+
+    // ONE commit wrote BOTH components: transform (world→local, offset 0) and
+    // the emptied valueSources.
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(graph.getNode('r1')?.components.transform).toMatchObject({ x: 50, y: 60 });
+    expect(graph.getNode('r1')?.components.valueSources?.sources['transform:width']).toBeUndefined();
+    // Both channels released.
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(localScene.isOverridden('r1')).toBe(false);
+  });
+
+  it('cancel after a mixed-backend gesture clears BOTH channels, graph untouched', () => {
+    const { graph, commit, presence, state, localScene } = makeSetup();
+    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'r1' });
+    const g = new LiveGesture({ presence, state, localScene });
+
+    g.begin();
+    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(5, 5) } });
+    g.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.2) } });
+    g.cancel();
+
+    expect(commit).not.toHaveBeenCalled();
+    expect(presence.getLocalPresence()).toBeNull();
+    expect(localScene.isOverridden('r1')).toBe(false);
+    expect(graph.getNode('r1')?.components.transform).toMatchObject({ x: 0, y: 0 });
+  });
+});

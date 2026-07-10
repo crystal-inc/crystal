@@ -5,7 +5,7 @@ import {
   useSceneNodes,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
@@ -35,12 +35,12 @@ function layoutEq(a: LayoutConfig | null, b: LayoutConfig | null): boolean {
  * `layout` is read via `useNodeReader` — when every selected node carries the
  * same `LayoutConfig` shape, the caller sees one config; otherwise `MIXED`.
  * Writes that touch the layout config fan out to all ids via
- * `useEditSelection`. ADD/REMOVE go through the canonical ops, which already
+ * `useImperativeEdit`. ADD/REMOVE go through the canonical ops, which already
  * handle the multi-id atomic boundary internally.
  */
 export function useAutoLayout(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
@@ -115,7 +115,7 @@ export function useAutoLayout(ids: readonly string[]) {
 
 export function useLayoutChild(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 

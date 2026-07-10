@@ -14,7 +14,7 @@ import { useNodeValueSources, useDetachOnEdit } from '@/features/editor/core/val
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useTextEditScope } from '@/features/editor/core/text/editScope';
 import {
   applyMarkAtScope,
@@ -141,7 +141,7 @@ const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
  *    placeholder/empty rendering and `valueOrFallback(...)` for the concrete
  *    value passed to inputs.
  *  - Writes fan out to all selected nodes via the canonical mark / paragraph
- *    ops (which accept `nodeIds[]`) and `useEditSelection` for container-field
+ *    ops (which accept `nodeIds[]`) and `useImperativeEdit` for container-field
  *    `updateComponent` calls.
  *  - Variable binding affordances target the first selected id — same
  *    convention as `TransformInputs` (single-node binding picker, multi-node
@@ -153,7 +153,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   const bindings = useNodeValueSources(firstId ?? '');
   const detach = useDetachOnEdit(firstId ?? '');
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   // Less-frequently-touched fields (paragraph spacing, decoration, case,
   // auto-resize) collapse behind the section-header toggle so the default
   // view stays focused on the most-edited typography knobs.
