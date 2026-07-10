@@ -4,6 +4,7 @@ import type { ConstraintValue } from '@repo/engine/nodes';
 import { Properties } from '../index';
 import { useConstraints } from '../hooks/useConstraints';
 import { constraintEdgeStates } from './constraintEdgeStates';
+import { ConstraintsGlyph } from './icons/ConstraintsGlyph';
 import { isMixed } from '@/features/editor/core/utils/mixed';
 
 const MIXED_SENTINEL = '__mixed__';
@@ -61,9 +62,6 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
     center: centerActive,
   } = constraintEdgeStates(hVal, vVal);
 
-  const edgeCls = (active: boolean) =>
-    `absolute transition-colors ${active ? 'bg-primary' : 'bg-[var(--panel-separator)] hover:bg-foreground-muted'}`;
-
   // Rendered inline (revealed by the Position toggle) directly under X / Y — a
   // light labelled block, NOT a bordered sub-section, so it reads as part of
   // Position rather than a nested section.
@@ -71,55 +69,56 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
     <div>
       <div className='mb-1.5 text-label font-medium text-foreground-secondary'>Constraints</div>
       <div className='flex items-center gap-2'>
-        {/* Pin widget — 3×3: 4 edge bars + a center dot. */}
+        {/* Interactive pin — the SAME crossing-arms glyph as the header toggle,
+            enlarged, with a transparent hit target over each arm + the centre. */}
         <div
           role='group'
           aria-label='Constraints pin'
           className='relative shrink-0 rounded-md border border-[var(--panel-separator)]'
           style={{ width: 56, height: 56, background: 'var(--panel-input-bg)' }}
         >
-          <button
-            type='button'
-            aria-label='Constrain top'
-            aria-pressed={startActiveV}
+          <div className='pointer-events-none absolute inset-0 grid place-items-center'>
+            <ConstraintsGlyph
+              startH={startActiveH}
+              endH={endActiveH}
+              startV={startActiveV}
+              endV={endActiveV}
+              center={centerActive}
+              size={54}
+            />
+          </div>
+          <EdgeHit
+            label='Constrain top'
+            pressed={startActiveV}
             onClick={() => setVertical(nextAxisValue('start', vVal))}
-            className={`${edgeCls(startActiveV)} left-1/2 top-1 -translate-x-1/2 rounded`}
-            style={{ width: 3, height: 14, cursor: 'pointer' }}
+            className='left-1/2 top-1 h-5 w-4 -translate-x-1/2'
           />
-          <button
-            type='button'
-            aria-label='Constrain bottom'
-            aria-pressed={endActiveV}
+          <EdgeHit
+            label='Constrain bottom'
+            pressed={endActiveV}
             onClick={() => setVertical(nextAxisValue('end', vVal))}
-            className={`${edgeCls(endActiveV)} left-1/2 bottom-1 -translate-x-1/2 rounded`}
-            style={{ width: 3, height: 14, cursor: 'pointer' }}
+            className='bottom-1 left-1/2 h-5 w-4 -translate-x-1/2'
           />
-          <button
-            type='button'
-            aria-label='Constrain left'
-            aria-pressed={startActiveH}
+          <EdgeHit
+            label='Constrain left'
+            pressed={startActiveH}
             onClick={() => setHorizontal(nextAxisValue('start', hVal))}
-            className={`${edgeCls(startActiveH)} top-1/2 left-1 -translate-y-1/2 rounded`}
-            style={{ width: 14, height: 3, cursor: 'pointer' }}
+            className='left-1 top-1/2 h-4 w-5 -translate-y-1/2'
           />
-          <button
-            type='button'
-            aria-label='Constrain right'
-            aria-pressed={endActiveH}
+          <EdgeHit
+            label='Constrain right'
+            pressed={endActiveH}
             onClick={() => setHorizontal(nextAxisValue('end', hVal))}
-            className={`${edgeCls(endActiveH)} top-1/2 right-1 -translate-y-1/2 rounded`}
-            style={{ width: 14, height: 3, cursor: 'pointer' }}
+            className='right-1 top-1/2 h-4 w-5 -translate-y-1/2'
           />
-          <button
-            type='button'
-            aria-label='Constrain center'
-            aria-pressed={centerActive}
+          <EdgeHit
+            label='Constrain center'
+            pressed={centerActive}
             onClick={() => {
               setHorizontal('center');
               setVertical('center');
             }}
-            className={`${edgeCls(centerActive)} left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full`}
-            style={{ width: 8, height: 8, cursor: 'pointer' }}
+            className='left-1/2 top-1/2 h-4 w-4 -translate-x-1/2 -translate-y-1/2'
           />
         </div>
 
@@ -144,6 +143,32 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
         </Properties.Stack>
       </div>
     </div>
+  );
+}
+
+/** A transparent, rounded hit target laid over one arm (or the centre) of the
+ *  constraints pin. The `ConstraintsGlyph` underneath shows state; this only
+ *  captures the click and washes a soft primary tint on hover (`.constraint-hit`
+ *  in index.css). Positioned via the passed `className`. */
+function EdgeHit({
+  label,
+  pressed,
+  onClick,
+  className,
+}: {
+  label: string;
+  pressed: boolean;
+  onClick: () => void;
+  className: string;
+}) {
+  return (
+    <button
+      type='button'
+      aria-label={label}
+      aria-pressed={pressed}
+      onClick={onClick}
+      className={`constraint-hit absolute cursor-pointer rounded-full ${className}`}
+    />
   );
 }
 
