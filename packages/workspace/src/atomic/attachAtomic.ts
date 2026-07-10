@@ -1,6 +1,4 @@
-import { transact } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
-import type { UndoStackItem } from '../undo/Undo';
 import { ActionQueue } from './ActionQueue';
 import { AtomicContext } from './AtomicContext';
 import { AtomicError } from './AtomicError';
@@ -114,50 +112,4 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   }
 
   doc.ephemeral = <T>(fn: () => T | Promise<T>): Promise<T> => runEphemeral(fn);
-
-  // --- atomicLive (sync, tracked, labeled, coalescing) -------------------------
-  // The write path for LIVE per-frame edits (property scrubs, multi-select
-  // fan-out). Synchronous (no ActionQueue lag) and undo-tracked like a bare
-  // `SceneGraph.batchUpdate`, but ALSO labeled and explicitly coalescing.
-  let warnedAtomicLiveOverlap = false;
-
-  function runAtomicLive(label: string, fn: () => void): void {
-    // Same latent hazard as ephemeral: atomicLive bypasses the ActionQueue, so a
-    // sync write firing inside an in-flight ASYNC atomic's await-gap would
-    // interleave into that action's coalescing window (wrong undo grouping).
-    // Unreachable today (property edits are the only caller and never run
-    // concurrently with async atomics); warned ONCE so it's diagnosable the
-    // moment AI streaming edits make it reachable. Non-fatal — a live edit must
-    // never break, and serializing through the queue would reintroduce the
-    // async per-frame lag atomicLive exists to avoid.
-    if (activeAtomic !== null && !warnedAtomicLiveOverlap) {
-      warnedAtomicLiveOverlap = true;
-      console.error(
-        '[workspace] atomicLive() ran while an atomic is in flight — undo grouping for this edit may be wrong',
-      );
-    }
-    // Stamp the label on the stack item this write CREATES. A live drag fires
-    // atomicLive per frame; every frame within the 500ms captureTimeout MERGES
-    // into the first frame's item (no stopCapturing), so only that first frame
-    // emits 'stack-item-added' — the label stamped there sticks for the whole
-    // coalesced entry. Mirrors AtomicContext's stamping, minus the
-    // async/queue/stopCapturing machinery. The built-in Undo listener runs
-    // first; we fill the label only if it left the item unlabeled (a plain
-    // WorkspaceDoc-origin write), never clobbering an undo/redo-replay label.
-    const manager = doc.undo.manager;
-    const stamp = (event: { stackItem: UndoStackItem; origin: unknown }): void => {
-      if (!event.stackItem.meta.has('label')) event.stackItem.meta.set('label', label);
-    };
-    manager.on('stack-item-added', stamp);
-    try {
-      // origin = the WorkspaceDoc (the single tracked origin every SceneGraph
-      // write uses), so this is undo-tracked and nested graph mutations flatten
-      // into one transaction / one shadow rebuild.
-      transact(doc.ydoc, doc, fn);
-    } finally {
-      manager.off('stack-item-added', stamp);
-    }
-  }
-
-  doc.atomicLive = (label: string, fn: () => void): void => runAtomicLive(label, fn);
 }

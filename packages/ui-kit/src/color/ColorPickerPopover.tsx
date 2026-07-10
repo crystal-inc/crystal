@@ -56,6 +56,16 @@ interface ColorPickerPopoverProps {
    * occlude it). Purely presentational.
    */
   className?: string;
+  /**
+   * Fired when a drag on ANY of the picker's drag surfaces (SB area / hue /
+   * alpha / gradient stop bar) begins — before the first `onChange`. One pair
+   * covers every surface. A consumer routing `onChange` to a scene write opens a
+   * batch-on-release write session here so the whole drag lands as ONE undo
+   * entry. Purely a callback out; the picker holds no session state.
+   */
+  onInteractionStart?: () => void;
+  /** Fired when the drag ends (pointer up / cancel) on any surface. */
+  onInteractionEnd?: () => void;
 }
 
 /**
@@ -119,6 +129,8 @@ export function ColorPickerPopover({
   extraTabs,
   advanced,
   className,
+  onInteractionStart,
+  onInteractionEnd,
 }: ColorPickerPopoverProps) {
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: true,
@@ -201,13 +213,30 @@ export function ColorPickerPopover({
             <SaturationBrightnessArea
               hsva={solidHsva}
               onChange={handleSolidChange}
+              onInteractionStart={onInteractionStart}
+              onInteractionEnd={onInteractionEnd}
             />
-            <HueSlider hsva={solidHsva} onChange={handleSolidChange} />
-            <AlphaSlider hsva={solidHsva} onChange={handleSolidChange} />
+            <HueSlider
+              hsva={solidHsva}
+              onChange={handleSolidChange}
+              onInteractionStart={onInteractionStart}
+              onInteractionEnd={onInteractionEnd}
+            />
+            <AlphaSlider
+              hsva={solidHsva}
+              onChange={handleSolidChange}
+              onInteractionStart={onInteractionStart}
+              onInteractionEnd={onInteractionEnd}
+            />
             <ColorInputs hsva={solidHsva} onChange={handleSolidChange} />
           </div>
         ) : (
-          <GradientPanel paint={paint} onChange={handleGradientChange} />
+          <GradientPanel
+            paint={paint}
+            onChange={handleGradientChange}
+            onInteractionStart={onInteractionStart}
+            onInteractionEnd={onInteractionEnd}
+          />
         )}
 
         {extraTabs}

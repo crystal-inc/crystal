@@ -2,7 +2,6 @@ import { type ReactNode, useMemo, useReducer } from 'react'
 import { EditorContext, type EditorContextValue } from '../context/EditorContext'
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext'
 import { useUndoKeyboard } from '@/features/editor/core/workspace/useUndoKeyboard'
-import { useUndoBoundary } from '@/features/editor/core/workspace/useUndoBoundary'
 import { useUndoSelectionSidecar } from '@/features/editor/core/workspace/useUndo'
 import { usePageChangeExitEditing } from '@/features/editor/core/workspace/usePageChangeExitEditing'
 import { useDuplicateKeyboard } from '@/features/editor/core/workspace/useDuplicateKeyboard'
@@ -31,7 +30,6 @@ function reducer(state: State, action: Action): State {
 export function EditorProvider({ children }: { children: ReactNode }) {
   const doc = useWorkspaceDoc()
   useUndoKeyboard(doc)
-  useUndoBoundary(doc)
   useUndoSelectionSidecar(doc)
   usePageChangeExitEditing()
   useDuplicateKeyboard()

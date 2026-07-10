@@ -1,12 +1,14 @@
 /**
- * `useEditSelection` is the multi-id property write fan-out. The fix under test:
- * ANY number of ids writes SYNCHRONOUSLY through the active SceneGraph's
- * undo-tracked `batchUpdate` (the SAME primitive the single-id path uses), so a
- * live drag (the color picker fires `onChange` on every pointermove) stays
- * responsive on every id at once AND the whole gesture collapses to ONE undo
- * entry — no async `doc.atomic`, no per-frame `stopCapturing` boundary.
+ * `useEditSelection` is the multi-id property write fan-out. It routes through
+ * the live-scrub session (`useLiveScrub`): OUTSIDE a scrub each call is one
+ * discrete `doc.atomic` — all per-id writes in ONE Yjs transaction (one shadow
+ * rebuild, one undo entry that reverts every id together). The batch-on-release
+ * coalescing of a live drag is the session's job and is covered by
+ * `useLiveScrub.test.ts`, not here.
  *
- * These assert against the real graph + undo stack (never callback spies).
+ * `doc.atomic` is async (serialized through the ActionQueue), so a discrete edit
+ * lands a microtask later — the tests `await act(async …)` to flush it. Asserts
+ * against the real graph + undo stack, never callback spies.
  */
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
@@ -42,78 +44,53 @@ const setOpacity =
     doc.getPages()[0].sceneGraph.updateComponent(id, 'appearance', { opacity: value });
 
 describe('useEditSelection', () => {
-  it('fans a multi-id edit out to EVERY id synchronously (no await)', async () => {
+  it('fans a discrete edit out to EVERY id in ONE undo entry; one undo reverts all', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
 
+    const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useEditSelection(['a', 'b']), { wrapper });
-    // `act` with a synchronous callback returns synchronously — so reading the
-    // graph immediately after proves the fan-out completed with no microtask.
-    act(() => {
+    await act(async () => {
       result.current('Set opacity', setOpacity(doc, 0.4));
     });
 
     expect(page.sceneGraph.getNode('a')?.components.appearance.opacity).toBe(0.4);
     expect(page.sceneGraph.getNode('b')?.components.appearance.opacity).toBe(0.4);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(doc.undo.peekUndoLabel()).toBe('Set opacity');
+
+    act(() => {
+      doc.undo.undo();
+    });
+    // A single undo reverts BOTH ids together — one atomic edit.
+    expect(page.sceneGraph.getNode('a')?.components.appearance.opacity).toBe(1);
+    expect(page.sceneGraph.getNode('b')?.components.appearance.opacity).toBe(1);
   });
 
-  it('produces ONE undo entry for a multi-id edit; one undo reverts every id', async () => {
+  it('two discrete edits are TWO isolated undo entries (no time-coalescing)', async () => {
     const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
 
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useEditSelection(['a', 'b']), { wrapper });
-    act(() => {
+    await act(async () => {
       result.current('Set opacity', setOpacity(doc, 0.4));
     });
-
-    expect(doc.undo.undoStackLength).toBe(baseline + 1);
-    // The coalesced entry carries the passed label (undo menu shows the action).
-    expect(doc.undo.peekUndoLabel()).toBe('Set opacity');
-
-    act(() => {
-      doc.undo.undo();
+    await act(async () => {
+      result.current('Set opacity', setOpacity(doc, 0.2));
     });
-    // A single undo reverts BOTH ids together — one atomic gesture.
-    expect(page.sceneGraph.getNode('a')?.components.appearance.opacity).toBe(1);
-    expect(page.sceneGraph.getNode('b')?.components.appearance.opacity).toBe(1);
+
+    // `doc.atomic` isolates (stopCapturing at open + commit), so back-to-back
+    // discrete edits never merge — undoing once returns to the first edit's value.
+    expect(doc.undo.undoStackLength).toBe(baseline + 2);
+    expect(doc.getPages()[0].sceneGraph.getNode('a')?.components.appearance.opacity).toBe(0.2);
   });
 
-  it('collapses a rapid successive-edit burst (a live drag) into ONE undo entry', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-
-    const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useEditSelection(['a', 'b']), { wrapper });
-    // A live color-picker drag: several onChange edits in one synchronous burst,
-    // no intervening discrete action. They must coalesce, not spam the stack.
-    act(() => {
-      for (const value of [0.9, 0.8, 0.7, 0.6, 0.5]) {
-        result.current('Set opacity', setOpacity(doc, value));
-      }
-    });
-
-    // Five edits → ONE undo entry (anti-spam), final value on every id.
-    expect(doc.undo.undoStackLength).toBe(baseline + 1);
-    // The coalesced burst keeps the label from its first frame.
-    expect(doc.undo.peekUndoLabel()).toBe('Set opacity');
-    expect(page.sceneGraph.getNode('a')?.components.appearance.opacity).toBe(0.5);
-    expect(page.sceneGraph.getNode('b')?.components.appearance.opacity).toBe(0.5);
-
-    act(() => {
-      doc.undo.undo();
-    });
-    // One undo unwinds the whole burst on both ids.
-    expect(page.sceneGraph.getNode('a')?.components.appearance.opacity).toBe(1);
-    expect(page.sceneGraph.getNode('b')?.components.appearance.opacity).toBe(1);
-  });
-
-  it('takes the same synchronous path for a single id', async () => {
+  it('takes the same fan-out path for a single id', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
 
     const { result } = renderHook(() => useEditSelection(['a']), { wrapper });
-    act(() => {
+    await act(async () => {
       result.current('Set opacity', setOpacity(doc, 0.2));
     });
 
@@ -125,7 +102,7 @@ describe('useEditSelection', () => {
     const baseline = doc.undo.undoStackLength;
 
     const { result } = renderHook(() => useEditSelection([]), { wrapper });
-    act(() => {
+    await act(async () => {
       result.current('Set opacity', setOpacity(doc, 0.4));
     });
 

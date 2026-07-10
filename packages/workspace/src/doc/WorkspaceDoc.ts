@@ -114,14 +114,17 @@ export class WorkspaceDoc {
    *
    *  ISOLATE by default: `AtomicContext` brackets every action with
    *  `stopCapturing()` (open + commit) → exactly one undo entry, never merged
-   *  with neighbours. COALESCE (time-adjacent tracked writes folding into one
-   *  entry inside `Undo.CAPTURE_TIMEOUT`) = this MINUS the stopCapturing
-   *  boundary. `atomicLive` is the sync per-frame coalescing sibling; the only
-   *  OTHER coalescing writer is per-keystroke text typing, via a tracked
-   *  `ySyncPlugin` origin (`currentDoc.ts`) — NOT this method. `atomic` need not
-   *  expose the choice; a first non-text, non-scrub coalesce caller ⇒ add an
-   *  optional `{ capture?: 'isolate' | 'coalesce' }` (default `'isolate'`),
-   *  non-breaking. */
+   *  with neighbours. This is the ONLY tracked write path for user actions —
+   *  discrete edits (typed field commits, menu actions) and, via the live-scrub
+   *  session (`apps/web` `useLiveScrub`), the single commit that lands a whole
+   *  drag gesture as one entry.
+   *
+   *  COALESCE (time-adjacent tracked writes folding into one entry inside
+   *  `Undo.CAPTURE_TIMEOUT`) = this MINUS the stopCapturing boundary. The only
+   *  coalescing writer is per-keystroke text typing, via a tracked `ySyncPlugin`
+   *  origin (`currentDoc.ts`) — NOT this method. `atomic` need not expose the
+   *  choice; a first non-text coalesce caller ⇒ add an optional
+   *  `{ capture?: 'isolate' | 'coalesce' }` (default `'isolate'`), non-breaking. */
   atomic: <T>(label: string, fn: () => T | Promise<T>) => Promise<T> = () => {
     throw new Error(
       'WorkspaceDoc.atomic invoked before attachAtomic — likely a constructor-ordering bug',
@@ -144,23 +147,6 @@ export class WorkspaceDoc {
   ephemeral: <T>(fn: () => T | Promise<T>) => Promise<T> = () => {
     throw new Error(
       'WorkspaceDoc.ephemeral invoked before attachAtomic — likely a constructor-ordering bug',
-    );
-  };
-
-  /** Run a LIVE, labeled, coalescing edit — the synchronous, undo-tracked write
-   *  path for per-frame edits (property-panel scrubs, multi-select fan-out).
-   *  Unlike `atomic` it is SYNCHRONOUS (no `ActionQueue`) and does NOT force a
-   *  step boundary (`stopCapturing`), so consecutive calls within the
-   *  UndoManager's capture window coalesce into ONE undo entry — a whole drag is
-   *  a single step. Unlike a bare `SceneGraph.batchUpdate` it LABELS that entry:
-   *  the label is stamped on the stack item the first frame creates (the one
-   *  later frames merge into). Installed by `attachAtomic(this)`.
-   *
-   *  CONSTRAINT: like `ephemeral`, must not overlap an in-flight `atomic` (both
-   *  share the document origin); an overlap is warned once, not fatal. */
-  atomicLive: (label: string, fn: () => void) => void = () => {
-    throw new Error(
-      'WorkspaceDoc.atomicLive invoked before attachAtomic — likely a constructor-ordering bug',
     );
   };
 

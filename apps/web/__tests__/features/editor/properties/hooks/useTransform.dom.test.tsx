@@ -6,6 +6,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useTransform } from '@/features/editor/ui/properties/hooks/useTransform';
+import { useLiveScrub } from '@/features/editor/core/workspace/useLiveScrub';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
 
@@ -57,22 +58,27 @@ describe('useTransform', () => {
     expect(result.current.width).toBe(10);
   });
 
-  it('single-id setX writes directly without an undo entry from doc.atomic', async () => {
+  it('single-id setX (typed edit) commits ONE isolated atomic undo entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
       ...createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } }),
       id: 'a',
     });
+    doc.undo.stopCapturing();
 
+    const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useTransform(['a']), { wrapper });
+    // Outside a scrub, a setter is a discrete `doc.atomic` — async (drained by
+    // `await act`), one undo entry.
     await act(async () => {
       result.current.setX(50);
     });
     expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(50);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
   });
 
-  it('multi-id setX translates the entire selection by bbox delta', async () => {
+  it('multi-id setX (typed edit) translates the whole selection by bbox delta in ONE entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
@@ -84,18 +90,11 @@ describe('useTransform', () => {
       id: 'b',
     });
     // bbox.x = 10 → setting X to 100 means dx = 90 → a.x=100, b.x=120.
-
-    // Close the capture window opened by the seed writes so the scrub below is
-    // a fresh discrete action — the >500ms gap a real user leaves between
-    // creating nodes and editing them. Without it the multi-write (now a plain
-    // synchronous, undo-tracked `graph.batchUpdate`, matching the single-id
-    // path) would coalesce into the seed's stack item.
     doc.undo.stopCapturing();
 
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useTransform(['a', 'b']), { wrapper });
-    // The multi-write is synchronous — no async atomic to drain.
-    act(() => {
+    await act(async () => {
       result.current.setX(100);
     });
 
@@ -110,7 +109,7 @@ describe('useTransform', () => {
     expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(30);
   });
 
-  it('collapses a rapid multi-id setX scrub burst into ONE undo entry', async () => {
+  it('a multi-id setX SCRUB (session bracket) lands ONE undo entry that reverts to the start', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
@@ -121,29 +120,34 @@ describe('useTransform', () => {
       ...createNode('rect', { transform: { x: 30, y: 0, width: 10, height: 10 } }),
       id: 'b',
     });
-    // Fresh discrete action after the seed (see the setX test above).
     doc.undo.stopCapturing();
 
     const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useTransform(['a', 'b']), { wrapper });
-    // A live scrub-drag on the X field: several bbox-delta writes in one
-    // synchronous burst. Each recomputes the bbox off the (synchronously
-    // committed) prior frame, so the deltas chain: 10→100→200→300.
+    const { result } = renderHook(
+      () => ({ t: useTransform(['a', 'b']), scrub: useLiveScrub() }),
+      { wrapper },
+    );
+    // A real scrub: begin → several bbox-delta preview frames (ephemeralLive,
+    // SYNCHRONOUS, so each recomputes off the prior frame: 10→100→200→300) →
+    // release. The whole gesture lands as ONE atomic on release.
     act(() => {
-      result.current.setX(100);
-      result.current.setX(200);
-      result.current.setX(300);
+      result.current.scrub.begin();
+      result.current.t.setX(100);
+      result.current.t.setX(200);
+      result.current.t.setX(300);
+    });
+    await act(async () => {
+      result.current.scrub.end();
     });
 
-    // Three scrub frames → ONE undo entry (anti-spam), final position on both.
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
     expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(300);
     expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(320);
 
-    act(() => {
+    await act(async () => {
       doc.undo.undo();
     });
-    // One undo unwinds the whole burst on both ids.
+    // One undo unwinds the whole gesture back to the pre-scrub position.
     expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(10);
     expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(30);
   });
