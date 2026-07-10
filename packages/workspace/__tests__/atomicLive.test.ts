@@ -1,5 +1,5 @@
 /**
- * `doc.liveEdit(label, fn)` — the synchronous, undo-tracked, coalescing, LABELED
+ * `doc.atomicLive(label, fn)` — the synchronous, undo-tracked, coalescing, LABELED
  * write path for live per-frame edits (property-panel scrubs, multi-select
  * fan-out). Asserts against the real graph + undo stack, never spies.
  *
@@ -35,12 +35,12 @@ async function setup() {
   return { doc, graph };
 }
 
-describe('doc.liveEdit', () => {
+describe('doc.atomicLive', () => {
   it('writes synchronously (no await) and is undo-tracked + labeled', async () => {
     const { doc, graph } = await setup();
     const base = doc.undo.undoStackLength;
 
-    doc.liveEdit('Opacity', () => graph.updateComponent('a', 'appearance', { opacity: 0.4 }));
+    doc.atomicLive('Opacity', () => graph.updateComponent('a', 'appearance', { opacity: 0.4 }));
 
     // Reading immediately after (no microtask) proves it was synchronous.
     expect(graph.getNode('a')?.components.appearance.opacity).toBe(0.4);
@@ -54,7 +54,7 @@ describe('doc.liveEdit', () => {
 
     // A live scrub: many frames, same label, no stopCapturing between them.
     for (const v of [0.9, 0.8, 0.7]) {
-      doc.liveEdit('Opacity', () => graph.updateComponent('a', 'appearance', { opacity: v }));
+      doc.atomicLive('Opacity', () => graph.updateComponent('a', 'appearance', { opacity: v }));
     }
 
     expect(doc.undo.undoStackLength).toBe(base + 1);
@@ -69,9 +69,9 @@ describe('doc.liveEdit', () => {
     const { doc, graph } = await setup();
     const base = doc.undo.undoStackLength;
 
-    doc.liveEdit('X', () => graph.updateComponent('a', 'transform', { x: 10 }));
+    doc.atomicLive('X', () => graph.updateComponent('a', 'transform', { x: 10 }));
     doc.undo.stopCapturing(); // the interaction boundary (a pointerdown, in the app)
-    doc.liveEdit('Width', () => graph.updateComponent('a', 'transform', { width: 200 }));
+    doc.atomicLive('Width', () => graph.updateComponent('a', 'transform', { width: 200 }));
 
     expect(doc.undo.undoStackLength).toBe(base + 2);
     expect(doc.undo.peekUndoLabel()).toBe('Width');
@@ -83,8 +83,8 @@ describe('doc.liveEdit', () => {
     const { doc, graph } = await setup();
     const base = doc.undo.undoStackLength;
 
-    doc.liveEdit('X', () => graph.updateComponent('a', 'transform', { x: 10 }));
-    doc.liveEdit('Width', () => graph.updateComponent('a', 'transform', { width: 200 }));
+    doc.atomicLive('X', () => graph.updateComponent('a', 'transform', { x: 10 }));
+    doc.atomicLive('Width', () => graph.updateComponent('a', 'transform', { width: 200 }));
 
     // No stopCapturing between → merged into ONE entry, labeled by the FIRST.
     expect(doc.undo.undoStackLength).toBe(base + 1);
@@ -95,7 +95,7 @@ describe('doc.liveEdit', () => {
     const { doc } = await setup();
     const base = doc.undo.undoStackLength;
 
-    doc.liveEdit('Nothing', () => {
+    doc.atomicLive('Nothing', () => {
       /* no write */
     });
 
@@ -109,11 +109,11 @@ describe('doc.liveEdit', () => {
     await doc.atomic('Outer', () => {
       // A live edit landing inside an open atomic — unreachable in the app today,
       // but the guard must surface it for the future (AI streaming edits).
-      doc.liveEdit('X', () => graph.updateComponent('a', 'transform', { x: 5 }));
+      doc.atomicLive('X', () => graph.updateComponent('a', 'transform', { x: 5 }));
     });
 
     expect(spy).toHaveBeenCalledWith(
-      expect.stringContaining('liveEdit() ran while an atomic is in flight'),
+      expect.stringContaining('atomicLive() ran while an atomic is in flight'),
     );
     spy.mockRestore();
   });

@@ -132,7 +132,7 @@ export function createStateProvider(): CanvasStateProvider {
     // directly in test setups where the doc hasn't mounted yet.
     commitEphemeral: (fn) => {
       const doc = getCurrentDoc();
-      if (doc) doc.ephemeralTransact(fn);
+      if (doc) doc.ephemeralLive(fn);
       else fn();
     },
 

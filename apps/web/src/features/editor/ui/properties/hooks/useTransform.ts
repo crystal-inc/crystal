@@ -19,7 +19,7 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
 /**
  * Reactive transform bindings for a selection.
  *
- * Every write — single or multi — routes through `doc.liveEdit(label, …)`, the
+ * Every write — single or multi — routes through `doc.atomicLive(label, …)`, the
  * synchronous, undo-tracked, coalescing write path: a scrub-drag stays
  * responsive on every id and collapses to ONE labeled undo entry (no async
  * `doc.atomic`, no per-frame step boundary). Single-selection is a direct
@@ -32,7 +32,7 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
  *
  * The multi paths don't go THROUGH `useEditSelection` (that helper is for
  * "same patch fan-out", not one-shot graph-aware computations) but share the
- * same `doc.liveEdit` primitive, so single/multi undo behavior is identical.
+ * same `doc.atomicLive` primitive, so single/multi undo behavior is identical.
  *
  * Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) applies per-node
  * uniformly — there's no "flip the selection as a group" mode yet.
@@ -65,12 +65,12 @@ export function useTransform(ids: readonly string[]) {
   ) => {
     if (ids.length === 0) return;
     const graph = requireGraph();
-    doc.liveEdit(label, () => apply(graph));
+    doc.atomicLive(label, () => apply(graph));
   };
 
   /** Single-id transform patch — same labeled, coalescing path as multi. */
   const writeOne = (label: string, patch: Partial<TransformSnapshot>) =>
-    doc.liveEdit(label, () => updateComponent(ids[0], 'transform', patch));
+    doc.atomicLive(label, () => updateComponent(ids[0], 'transform', patch));
 
   const setX = (v: number) => {
     if (ids.length === 0) return;

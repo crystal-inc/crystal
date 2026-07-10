@@ -67,7 +67,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   };
 
   // --- ephemeral (async, untracked) -----------------------------------------
-  // The async counterpart of `doc.ephemeralTransact`. SceneGraph mutations
+  // The async counterpart of `doc.ephemeralLive`. SceneGraph mutations
   // route through `transact(ydoc, workspaceDoc, …)` — i.e. the WorkspaceDoc
   // instance is the (single) tracked origin. To make an entire ASYNC body
   // untracked we can't keep one Yjs transaction open across `await`s; instead
@@ -115,29 +115,29 @@ export function attachAtomic(doc: WorkspaceDoc): void {
 
   doc.ephemeral = <T>(fn: () => T | Promise<T>): Promise<T> => runEphemeral(fn);
 
-  // --- liveEdit (sync, tracked, labeled, coalescing) -------------------------
+  // --- atomicLive (sync, tracked, labeled, coalescing) -------------------------
   // The write path for LIVE per-frame edits (property scrubs, multi-select
   // fan-out). Synchronous (no ActionQueue lag) and undo-tracked like a bare
   // `SceneGraph.batchUpdate`, but ALSO labeled and explicitly coalescing.
-  let warnedLiveEditOverlap = false;
+  let warnedAtomicLiveOverlap = false;
 
-  function runLiveEdit(label: string, fn: () => void): void {
-    // Same latent hazard as ephemeral: liveEdit bypasses the ActionQueue, so a
+  function runAtomicLive(label: string, fn: () => void): void {
+    // Same latent hazard as ephemeral: atomicLive bypasses the ActionQueue, so a
     // sync write firing inside an in-flight ASYNC atomic's await-gap would
     // interleave into that action's coalescing window (wrong undo grouping).
     // Unreachable today (property edits are the only caller and never run
     // concurrently with async atomics); warned ONCE so it's diagnosable the
     // moment AI streaming edits make it reachable. Non-fatal — a live edit must
     // never break, and serializing through the queue would reintroduce the
-    // async per-frame lag liveEdit exists to avoid.
-    if (activeAtomic !== null && !warnedLiveEditOverlap) {
-      warnedLiveEditOverlap = true;
+    // async per-frame lag atomicLive exists to avoid.
+    if (activeAtomic !== null && !warnedAtomicLiveOverlap) {
+      warnedAtomicLiveOverlap = true;
       console.error(
-        '[workspace] liveEdit() ran while an atomic is in flight — undo grouping for this edit may be wrong',
+        '[workspace] atomicLive() ran while an atomic is in flight — undo grouping for this edit may be wrong',
       );
     }
     // Stamp the label on the stack item this write CREATES. A live drag fires
-    // liveEdit per frame; every frame within the 500ms captureTimeout MERGES
+    // atomicLive per frame; every frame within the 500ms captureTimeout MERGES
     // into the first frame's item (no stopCapturing), so only that first frame
     // emits 'stack-item-added' — the label stamped there sticks for the whole
     // coalesced entry. Mirrors AtomicContext's stamping, minus the
@@ -159,5 +159,5 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     }
   }
 
-  doc.liveEdit = (label: string, fn: () => void): void => runLiveEdit(label, fn);
+  doc.atomicLive = (label: string, fn: () => void): void => runAtomicLive(label, fn);
 }
