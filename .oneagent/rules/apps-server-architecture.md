@@ -119,7 +119,7 @@ Structured pino, built for scale. The shape:
 
 ## Scripts
 
-The package is named `server` (an app, unscoped like `web` / `desktop` — not `@repo/*`), so run a package script directly with `pnpm --filter server <script>`, or use the root shortcut.
+The package is named `server` (an app, unscoped like `web` / `native` — not `@repo/*`), so run a package script directly with `pnpm --filter server <script>`, or use the root shortcut.
 
 | Direct (`pnpm --filter server …`) | Root shortcut | What |
 |---|---|---|
@@ -130,4 +130,4 @@ The package is named `server` (an app, unscoped like `web` / `desktop` — not `
 | `check-types` | `pnpm server:check-types` | `tsc --noEmit` |
 | `export:openapi` | `pnpm server:export:openapi` | emit `openapi.json` from the oRPC contracts |
 
-`pnpm web:dev` and `pnpm desktop:dev` start the server **alongside** the app (both run in parallel). To run the app without the backend, use `pnpm web:dev:only` / `pnpm desktop:dev:only`.
+`pnpm web:dev` starts the server **alongside** the web app (both run in parallel). To run the app without the backend, use `pnpm web:dev:only`.
