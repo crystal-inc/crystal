@@ -72,6 +72,55 @@ arbitrary matching UUID. Boot the exact device you want FIRST
 name. Screenshot the running app with
 `xcrun simctl io booted screenshot /tmp/shot.png`.
 
+## Building (production macOS `.app`)
+
+Production bundles the built `apps/web` dist into the webview and serves it over
+the custom scheme `tauri://localhost` — there is NO dev server. Two steps:
+
+```bash
+pnpm --filter web build                 # fresh dist → apps/web/dist (frontendDist)
+cd apps/native/src-tauri
+cargo tauri build --debug               # debug binary + bundled frontend (keeps logs)
+cargo tauri build                       # optimized release
+```
+
+The `.app` lands under `src-tauri/target/{debug,release}/bundle/macos/glaze.app`.
+Rebuild the web dist first whenever the frontend changed — the bundler copies
+whatever is in `apps/web/dist` at build time.
+
+**Unsigned / local only.** Distribution (Developer-ID signing, notarization,
+TestFlight) is out of scope here. `bundle.macOS.signingIdentity` is set to `"-"`
+so the bundler ad-hoc-signs the `.app` — enough for a local launch on the build
+machine (avoids Gatekeeper "damaged" refusals for an unsigned custom-scheme app);
+it is NOT a distributable signature. Notarization is skipped (a warning about
+missing `APPLE_ID`/`APPLE_API_KEY` env vars is expected and benign).
+
+**Debug-bundle trick for logs.** `cargo tauri build --debug` produces a bundled
+`.app` whose Rust stdout stays attached, so you can launch the binary directly
+and read the boot line:
+
+```bash
+target/debug/bundle/macos/glaze.app/Contents/MacOS/glaze-native
+# → [glaze-native] setup complete: render host spawned
+```
+
+The release `.app` runs the same bundled frontend but detaches stdout.
+
+### `tauri://` asset-serving constraint
+
+Under the custom scheme, the webview origin is `tauri://localhost` (not
+`http(s)://`). Browser-native URL resolution (fetch/XHR/axios, `new Worker(new
+URL(..., import.meta.url))`) resolves a root-relative URL against this origin
+CORRECTLY — `/fonts/x.json` → `tauri://localhost/fonts/x.json` (authority
+preserved). The one exception is **PixiJS's own `path.toAbsolute`**, whose
+`isUrl` check only recognizes `http(s):`, so it drops the authority and mangles
+a root-relative asset URL (`tauri://fonts/...`). Any asset handed to a PixiJS
+loader (`Assets.load`, `Texture.from`) must therefore be pre-absolutized via
+`new URL(url, document.baseURI).href` — see the MSDF atlas page loader in
+`packages/renderer/src/shapes/text/msdf/loadStaticMsdfAtlas.ts` for the pattern.
+Assets fetched with axios/fetch (the MSDF `.json`, the TTF `?url`, the
+msdfgen/harfbuzz WASM) need no change — native resolution already handles them.
+
 ## Architecture
 
 ```
