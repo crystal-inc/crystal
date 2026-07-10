@@ -157,6 +157,13 @@
   --panel-separator: rgba(0, 0, 0, 0.05);
   --panel-input-bg: rgba(0, 0, 0, 0.03);
 
+  /* Constraints glyph — cool-neutral idle tone: --foreground biased ~18% toward
+     --primary so inactive pins read as slate, not flat grey. The glyph tints
+     from this via color-mix at three strengths (arm 25 / cap 50 / dot 58%);
+     active pins use --primary. Flat hex per theme (light here, inverted in
+     .dark) so the icon needs only single-level color-mix, never nested. */
+  --constraint-idle: #171e3c;
+
   /* Scrollbar (light) */
   --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 32%, transparent);
@@ -293,6 +300,10 @@
     0 24px 48px rgba(0, 0, 0, 0.2);
   --panel-separator: rgba(255, 255, 255, 0.06);
   --panel-input-bg: rgba(255, 255, 255, 0.04);
+
+  /* See light block. Inverted to a light cool tone so inactive pins stay
+     visible on the dark panel; the same arm/cap/dot color-mix ratios apply. */
+  --constraint-idle: #d3dbf5;
 
   /* Scrollbar (dark) — same color-mix recipe, picks up dark --foreground. */
   --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);
