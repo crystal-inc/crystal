@@ -6,7 +6,7 @@ export type {
   PresenceProvider,
   GesturePresence,
   GestureKind,
-  NodeTransformOverride,
+  NodeComponentOverride,
   KeyedPresence,
 } from './core/PresenceProvider';
 export type { InputHandler } from './interactions/InteractionLayer';

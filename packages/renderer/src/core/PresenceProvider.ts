@@ -9,6 +9,8 @@
  * state into the SceneGraph via a single transact() and clears presence.
  */
 
+import type { NodeComponents } from '@repo/engine/nodes';
+
 export type GestureKind =
   | 'drag'        // moving one or more nodes
   | 'resize'      // width/height change via TransformInteraction handle
@@ -16,29 +18,24 @@ export type GestureKind =
   | 'scale'       // scale via TransformInteraction handle
   | 'corner-radius';
 
-/** Per-node override written during a gesture. */
-export interface NodeTransformOverride {
-  /**
-   * WORLD-space position of the node's top-left (NOT parent-local). This is the
-   * single source of truth for "where the node is during the gesture": chrome
-   * reads it verbatim, and each backend body renderer converts it to its own
-   * local frame (render-core: a translation delta off the committed parent;
-   * PixiJS: local within the reparented container). World-space is what keeps the
-   * override unambiguous across a `drag`'s preview-reparent (the body lives under
-   * the preview parent while the graph still says the committed one) AND
-   * multiplayer-ready (a remote peer renders the ghost from the world position
-   * directly, without the producer's local LocalScene state).
-   */
-  x?: number;
-  y?: number;
-  /** Local dimensions (parent-independent at scale 1). Overrides transform.(width,height). */
-  width?: number;
-  height?: number;
-  /** Rotation in degrees (matches TransformComponent). Overrides transform.rotation. */
-  rotation?: number;
-  /** Corner radius override — number or 4-tuple, same shape as CornerRadiusComponent. */
-  cornerRadius?: number | [number, number, number, number];
-}
+/**
+ * Per-node override written during a gesture — FULL component values to layer
+ * over the committed node. Replace-semantics: a component present here replaces
+ * the committed one wholesale (no field-merge), so a producer emits the ENTIRE
+ * component value, not a sparse patch.
+ *
+ * SPECIAL CASE — a `transform` override's `x`/`y` are WORLD-space (NOT
+ * parent-local), the single source of truth for "where the node is during the
+ * gesture": chrome reads it verbatim, and each backend body renderer converts it
+ * to its own local frame (render-core: a translation delta off the committed
+ * parent; PixiJS: local within the reparented container). World-space keeps the
+ * override unambiguous across a `drag`'s preview-reparent (the body lives under
+ * the preview parent while the graph still says the committed one) AND
+ * multiplayer-ready (a remote peer renders the ghost from the world position
+ * directly). `width`/`height`/`rotation` are local, as on `TransformComponent`.
+ * Every other component is verbatim its committed shape.
+ */
+export type NodeComponentOverride = Partial<NodeComponents>;
 
 export interface GesturePresence {
   /** Stable id for this gesture (for future multiplayer gesture tracking). */
@@ -47,7 +44,7 @@ export interface GesturePresence {
   /** Node ids whose transforms are being overridden by this gesture. */
   nodeIds: readonly string[];
   /** Sparse map of overrides. Only nodes in `nodeIds` may appear here. */
-  overrides: ReadonlyMap<string, NodeTransformOverride>;
+  overrides: ReadonlyMap<string, NodeComponentOverride>;
 }
 
 export interface PresenceProvider {

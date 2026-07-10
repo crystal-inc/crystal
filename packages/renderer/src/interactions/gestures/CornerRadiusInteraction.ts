@@ -1,6 +1,6 @@
 import { visualToStoredCorner, type Point } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import type { NodeTransformOverride } from '../../core/PresenceProvider';
+import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../helpers/chromeHitTest';
 import { hitTestCornerHandles } from '../helpers/chromeHitTest';
@@ -171,7 +171,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     this.state.lastRadius = nextRadius;
 
-    const override: NodeTransformOverride = { cornerRadius: nextRadius };
+    const override: NodeComponentOverride = { cornerRadius: { cornerRadius: nextRadius } };
     this.context.presence.setLocalPresence({
       gestureId: this.state.gestureId,
       kind: 'corner-radius',

@@ -294,12 +294,13 @@ describe('SelectionHandler — container label is a grab surface', () => {
     // the move gesture wrote a presence override that shifted 'f' right + down
     expect(presence.setLocalPresence).toHaveBeenCalled();
     const last = presence.setLocalPresence.mock.calls.at(-1)?.[0] as {
-      overrides: Map<string, { x: number; y: number }>;
+      overrides: Map<string, { transform?: { x: number; y: number } }>;
     };
     const override = last.overrides.get('f');
     expect(override).toBeDefined();
-    expect(override!.x).toBeGreaterThan(400);
-    expect(override!.y).toBeGreaterThan(400);
+    // A drag override carries the FULL transform; its x/y are WORLD.
+    expect(override!.transform!.x).toBeGreaterThan(400);
+    expect(override!.transform!.y).toBeGreaterThan(400);
   });
 
   it('a plain label click selects but does NOT move the container (zero-move = pure select)', async () => {
