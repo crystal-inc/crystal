@@ -21,10 +21,11 @@ interface PropertiesFieldProps {
  * holds only auxiliary buttons, so the side buttons line up in one column down
  * the panel and inputs never sprawl to the edge.
  *
- * The gutter width is reserved either way, so every row's inputs end on the
- * same line:
- * - **With button(s)** → a flex row `[content flex-1][gutter]`; the gutter is at
- *   least one `--panel-gutter` slot and grows to fit two buttons.
+ * The gutter is a FIXED `--panel-gutter` wide either way, so a row's input width
+ * NEVER depends on how many buttons it has — every input across the panel ends
+ * on the same line (a fill row's input is exactly as wide as a corner-radius
+ * one). Its buttons right-align inside that fixed column.
+ * - **With button(s)** → a flex row `[content flex-1][gutter]`.
  * - **Without** → NO empty gutter element (keeps the DOM clean); the reserved
  *   space is a plain `margin-right` on the content instead.
  */
@@ -41,7 +42,7 @@ export function PropertiesField({ children, gutter, className }: PropertiesField
       <div className="min-w-0 flex-1">{children}</div>
       <div
         className="flex shrink-0 items-center justify-end gap-0.5"
-        style={{ minWidth: 'var(--panel-gutter)' }}
+        style={{ width: 'var(--panel-gutter)' }}
       >
         {gutter}
       </div>

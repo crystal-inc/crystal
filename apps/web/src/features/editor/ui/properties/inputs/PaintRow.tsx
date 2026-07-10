@@ -27,11 +27,17 @@ export function PaintRow({
   onPaintChange, onOpacityChange, onToggleVisibility, onRemove,
   extraPickerTabs,
 }: PaintRowProps) {
-  // The remove (−) is the row's structural action → gutter. The visibility eye
-  // is a per-fill control that belongs WITH the input, so it stays inline inside
-  // the pill (matches the approved layout) rather than drifting into the gutter.
+  // The show/hide + remove are per-fill actions → the gutter, so the input pill
+  // holds only the color + opacity and every fill input ends on the same line.
   return (
-    <Properties.Field gutter={<IconButton icon={Minus} variant="compact" onClick={onRemove} />}>
+    <Properties.Field
+      gutter={
+        <>
+          <IconButton icon={visible ? Eye : EyeOff} variant="compact" onClick={onToggleVisibility} />
+          <IconButton icon={Minus} variant="compact" onClick={onRemove} />
+        </>
+      }
+    >
       <InputRow>
         <ColorInput
           paint={paint}
@@ -52,11 +58,6 @@ export function PaintRow({
           max={100}
           variant="inline"
           className="!w-[54px] !px-1"
-        />
-        <IconButton
-          icon={visible ? Eye : EyeOff}
-          variant="compact"
-          onClick={onToggleVisibility}
         />
       </InputRow>
     </Properties.Field>

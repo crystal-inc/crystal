@@ -2,11 +2,10 @@ import type { ConstraintValue } from '@repo/engine/nodes';
 import { constraintEdgeStates } from '../constraintEdgeStates';
 
 const ACTIVE = 'var(--primary)';
-// Idle ticks use the input-fill gray (the glyph sits on the white gutter, next
-// to the inputs, so they read as the same neutral). The big pin widget keeps
-// `--panel-separator` for its idle edges — those sit ON a `--panel-input-bg`
-// box, where this gray would vanish.
-const IDLE = 'var(--panel-input-bg)';
+// Idle ticks: a muted foreground grey. The glyph sits on the white gutter, so a
+// fill-alpha grey (`--panel-input-bg`) is invisible here — the ticks need a real
+// ink tone. Active ticks are the primary accent.
+const IDLE = 'var(--foreground-muted)';
 
 /**
  * A live miniature of the constraints pin widget — four edge ticks + a center

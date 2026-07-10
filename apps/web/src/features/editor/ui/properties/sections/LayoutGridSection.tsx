@@ -112,23 +112,25 @@ function GridRow({
 
   return (
     <Properties.Stack gap="1.5">
-      <Properties.Field gutter={<IconButton icon={X} variant="compact" title="Remove grid" onClick={onRemove} />}>
-        <div className="flex items-center gap-1.5">
-          <div className="min-w-0 flex-1">
-            <Select
-              aria-label="Grid pattern"
-              value={grid.pattern}
-              onChange={(v) => onUpdate({ pattern: v as LayoutGridPattern })}
-              options={PATTERN_OPTIONS}
+      <Properties.Field
+        gutter={
+          <>
+            <IconButton
+              icon={grid.visible ? Eye : EyeOff}
+              variant="compact"
+              title={grid.visible ? 'Hide grid' : 'Show grid'}
+              onClick={onToggleVisible}
             />
-          </div>
-          <IconButton
-            icon={grid.visible ? Eye : EyeOff}
-            variant="compact"
-            title={grid.visible ? 'Hide grid' : 'Show grid'}
-            onClick={onToggleVisible}
-          />
-        </div>
+            <IconButton icon={X} variant="compact" title="Remove grid" onClick={onRemove} />
+          </>
+        }
+      >
+        <Select
+          aria-label="Grid pattern"
+          value={grid.pattern}
+          onChange={(v) => onUpdate({ pattern: v as LayoutGridPattern })}
+          options={PATTERN_OPTIONS}
+        />
       </Properties.Field>
 
       {isUniform ? (
