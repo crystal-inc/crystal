@@ -38,7 +38,13 @@ describe('resolveCanvasBackend', () => {
     window.history.replaceState({}, '', originalSearch || '/');
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    delete (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__;
   });
+
+  /** Make `isTauri()` report true by installing the Tauri v2 internals marker. */
+  function enterTauri(): void {
+    (window as unknown as Record<string, unknown>).__TAURI_INTERNALS__ = {};
+  }
 
   it('defaults to render-core when nothing is set (the flip)', () => {
     expect(resolveCanvasBackend()).toBe('render-core');
@@ -90,5 +96,41 @@ describe('resolveCanvasBackend', () => {
     vi.stubEnv('VITE_RENDER_CORE', '1');
     setSearch('?renderer=bogus');
     expect(resolveCanvasBackend()).toBe('render-core');
+  });
+
+  it('defaults to render-core-native inside Tauri (the native default rung)', () => {
+    enterTauri();
+    expect(resolveCanvasBackend()).toBe('render-core-native');
+    // useRenderCoreEngine is `backend !== "pixi"` — native counts as render-core.
+    expect(useRenderCoreEngine()).toBe(true);
+  });
+
+  it('defaults to render-core (wasm) outside Tauri', () => {
+    expect(resolveCanvasBackend()).toBe('render-core');
+  });
+
+  it('?renderer=render-core forces wasm inside Tauri (the in-Tauri kill-switch)', () => {
+    enterTauri();
+    setSearch('?renderer=render-core');
+    expect(resolveCanvasBackend()).toBe('render-core');
+  });
+
+  it('?renderer=pixi still wins inside Tauri', () => {
+    enterTauri();
+    setSearch('?renderer=pixi');
+    expect(resolveCanvasBackend()).toBe('pixi');
+    expect(useRenderCoreEngine()).toBe(false);
+  });
+
+  it('?renderer=render-core-native override is accepted (junk still rejected)', () => {
+    setSearch('?renderer=render-core-native');
+    expect(resolveCanvasBackend()).toBe('render-core-native');
+    expect(useRenderCoreEngine()).toBe(true);
+  });
+
+  it('VITE_RENDER_CORE=0 forces pixi even inside Tauri', () => {
+    enterTauri();
+    vi.stubEnv('VITE_RENDER_CORE', '0');
+    expect(resolveCanvasBackend()).toBe('pixi');
   });
 });
