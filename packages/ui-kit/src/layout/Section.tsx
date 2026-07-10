@@ -46,7 +46,9 @@ export function Section({
       className='last:border-b-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
-      <div className='flex items-center w-full px-5 py-3'>
+      {/* Header right inset (pr-3) matches the body's, so a header action (+, a
+          toggle) lands in the SAME right column as the rows' gutter buttons. */}
+      <div className='flex items-center w-full pl-5 pr-3 py-3'>
         <button
           type='button'
           onClick={handleToggle}
