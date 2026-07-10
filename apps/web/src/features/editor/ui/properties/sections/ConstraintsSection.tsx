@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import type { ConstraintValue } from '@repo/engine/nodes';
 import { Properties } from '../index';
@@ -124,15 +125,17 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
 
         {/* Accessible dropdown fallback (full 5-value control incl. scale). */}
         <Properties.Stack className='flex-1' gap='1.5'>
-          <LabeledConstraint
-            label='Horizontal'
+          <AxisConstraint
+            icon={<HorizontalAxisIcon />}
+            ariaLabel='Horizontal'
             mixed={hMixed}
             value={hVal}
             options={H_OPTIONS}
             onChange={setHorizontal}
           />
-          <LabeledConstraint
-            label='Vertical'
+          <AxisConstraint
+            icon={<VerticalAxisIcon />}
+            ariaLabel='Vertical'
             mixed={vMixed}
             value={vVal}
             options={V_OPTIONS}
@@ -144,24 +147,48 @@ export function ConstraintsSection({ ids }: { ids: readonly string[] }) {
   );
 }
 
-interface LabeledConstraintProps {
-  label: string;
+interface AxisConstraintProps {
+  /** Fixed-width axis glyph — replaces a "Horizontal" / "Vertical" text label so
+   *  both rows are the same width and line up (mature-tool style). */
+  icon: ReactNode;
+  ariaLabel: string;
   mixed: boolean;
   value: ConstraintValue | undefined;
   options: { value: ConstraintValue; label: string }[];
   onChange: (v: ConstraintValue) => void;
 }
 
-function LabeledConstraint({ label, mixed, value, options, onChange }: LabeledConstraintProps) {
+function AxisConstraint({ icon, ariaLabel, mixed, value, options, onChange }: AxisConstraintProps) {
   return (
-    <Properties.Row label={label}>
+    <div className='flex items-center gap-2'>
+      <span className='flex w-4 shrink-0 justify-center text-foreground-muted' title={ariaLabel}>
+        {icon}
+      </span>
       <Select
-        aria-label={label}
+        aria-label={ariaLabel}
         value={mixed ? MIXED_SENTINEL : value ?? 'min'}
         onChange={(v) => onChange(v as ConstraintValue)}
         options={mixed ? [MIXED_OPTION, ...options] : options}
-        className='ml-2 flex-1'
+        className='flex-1'
       />
-    </Properties.Row>
+    </div>
+  );
+}
+
+/** Horizontal-axis glyph — a horizontal span with end caps. */
+function HorizontalAxisIcon() {
+  return (
+    <svg width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='currentColor' strokeWidth='1' strokeLinecap='round'>
+      <path d='M2 6 H10 M2 3.5 V8.5 M10 3.5 V8.5' />
+    </svg>
+  );
+}
+
+/** Vertical-axis glyph — a vertical span with end caps. */
+function VerticalAxisIcon() {
+  return (
+    <svg width='12' height='12' viewBox='0 0 12 12' fill='none' stroke='currentColor' strokeWidth='1' strokeLinecap='round'>
+      <path d='M6 2 V10 M3.5 2 H8.5 M3.5 10 H8.5' />
+    </svg>
   );
 }
