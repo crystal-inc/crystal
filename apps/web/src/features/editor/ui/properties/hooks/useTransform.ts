@@ -12,19 +12,19 @@ import {
   useSceneNodes,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useLiveScrub } from '@/features/editor/core/workspace/useLiveScrub';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 
 /**
  * Reactive transform bindings for a selection.
  *
- * Every write — single or multi — routes through `doc.atomicLive(label, …)`, the
- * synchronous, undo-tracked, coalescing write path: a scrub-drag stays
- * responsive on every id and collapses to ONE labeled undo entry (no async
- * `doc.atomic`, no per-frame step boundary). Single-selection is a direct
- * `updateComponent`; multi-selection uses bbox-delta math from
- * `@repo/engine/geometry` so the UI matches the canvas's drag/resize gestures:
+ * Every write — single or multi — routes through the live-scrub session
+ * (`useLiveScrub`): a scrub-drag previews on every id and collapses to ONE
+ * labeled undo entry on release (pause-proof), while a typed edit writes a
+ * single atomic. Single-selection is a direct `updateComponent`;
+ * multi-selection uses bbox-delta math from `@repo/engine/geometry` so the UI
+ * matches the canvas's drag/resize gestures:
  *
  * - X/Y → translate the entire selection by `Δ = target - bbox.{x,y}`.
  * - W/H → `computeResize` from the east / south handle by the cursor delta.
@@ -32,14 +32,16 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
  *
  * The multi paths don't go THROUGH `useEditSelection` (that helper is for
  * "same patch fan-out", not one-shot graph-aware computations) but share the
- * same `doc.atomicLive` primitive, so single/multi undo behavior is identical.
+ * same `run` primitive, so single/multi undo behavior is identical. Each mutate
+ * is absolute (reads the live graph, drives to the target) so the session can
+ * replay it after a revert on release.
  *
  * Flip (`toggleFlipHorizontal` / `toggleFlipVertical`) applies per-node
  * uniformly — there's no "flip the selection as a group" mode yet.
  */
 export function useTransform(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const doc = useWorkspaceDoc();
+  const { run } = useLiveScrub();
   const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
@@ -64,13 +66,15 @@ export function useTransform(ids: readonly string[]) {
     apply: (graph: ReturnType<typeof requireGraph>) => void,
   ) => {
     if (ids.length === 0) return;
-    const graph = requireGraph();
-    doc.atomicLive(label, () => apply(graph));
+    // Absolute mutate: re-reads the graph at call time (live during preview, the
+    // reverted start state on release) so replay after a revert lands the full
+    // delta from the pre-scrub bounds.
+    run(label, () => apply(requireGraph()), ids);
   };
 
-  /** Single-id transform patch — same labeled, coalescing path as multi. */
+  /** Single-id transform patch — same batch-on-release path as multi. */
   const writeOne = (label: string, patch: Partial<TransformSnapshot>) =>
-    doc.atomicLive(label, () => updateComponent(ids[0], 'transform', patch));
+    run(label, () => updateComponent(ids[0], 'transform', patch), ids);
 
   const setX = (v: number) => {
     if (ids.length === 0) return;

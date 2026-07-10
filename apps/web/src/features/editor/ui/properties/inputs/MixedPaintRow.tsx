@@ -4,6 +4,7 @@ import type { Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { useLiveScrub } from '@/features/editor/core/workspace/useLiveScrub';
 import { Properties } from '../index';
 
 /**
@@ -47,6 +48,10 @@ export function MixedPaintRow({
   extraPickerTabs?: ReactNode;
 }) {
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
+  // A collapse drag fires onCollapse every frame; open a batch-on-release
+  // session so the whole drag lands as ONE undo entry (onCollapse routes through
+  // the fill/stroke `collapseTo` → `edit` → live-scrub `run`).
+  const { begin, end } = useLiveScrub();
 
   const openPicker = (e: React.MouseEvent) => {
     setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
@@ -69,6 +74,8 @@ export function MixedPaintRow({
               onChange={onCollapse}
               onClose={closePicker}
               anchorRect={anchorRect}
+              onInteractionStart={begin}
+              onInteractionEnd={end}
               extraTabs={extraPickerTabs}
             />
           )}

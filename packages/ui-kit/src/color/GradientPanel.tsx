@@ -41,9 +41,13 @@ export function rotationFromGradientTransform(transform: GradientTransform | und
 interface GradientPanelProps {
   paint: GradientPaint;
   onChange: (paint: GradientPaint) => void;
+  /** Threaded onto every drag surface (stop bar + stop-color SB/Hue/Alpha) so a
+   *  drag on any of them opens ONE batch-on-release write session upstream. */
+  onInteractionStart?: () => void;
+  onInteractionEnd?: () => void;
 }
 
-export function GradientPanel({ paint, onChange }: GradientPanelProps) {
+export function GradientPanel({ paint, onChange, onInteractionStart, onInteractionEnd }: GradientPanelProps) {
   const [selectedStop, setSelectedStop] = useState(0);
   const currentStop = paint.stops[selectedStop] ?? paint.stops[0]!;
   const stopHsva = rgbaToHsva(currentStop.color);
@@ -86,7 +90,14 @@ export function GradientPanel({ paint, onChange }: GradientPanelProps) {
     <div className="flex flex-col gap-2">
       {/* Gradient type is chosen by the popover's SegmentedControl (the single
           type selector) — GradientPanel renders only the per-kind editors. */}
-      <GradientStopBar stops={paint.stops} selectedIndex={selectedStop} onChange={handleStopsChange} onSelectStop={setSelectedStop} />
+      <GradientStopBar
+        stops={paint.stops}
+        selectedIndex={selectedStop}
+        onChange={handleStopsChange}
+        onSelectStop={setSelectedStop}
+        onInteractionStart={onInteractionStart}
+        onInteractionEnd={onInteractionEnd}
+      />
 
       {'angle' in paint && (
         <label className="flex items-center gap-2">
@@ -118,9 +129,24 @@ export function GradientPanel({ paint, onChange }: GradientPanelProps) {
         </label>
       )}
 
-      <SaturationBrightnessArea hsva={stopHsva} onChange={handleStopColorChange} />
-      <HueSlider hsva={stopHsva} onChange={handleStopColorChange} />
-      <AlphaSlider hsva={stopHsva} onChange={handleStopColorChange} />
+      <SaturationBrightnessArea
+        hsva={stopHsva}
+        onChange={handleStopColorChange}
+        onInteractionStart={onInteractionStart}
+        onInteractionEnd={onInteractionEnd}
+      />
+      <HueSlider
+        hsva={stopHsva}
+        onChange={handleStopColorChange}
+        onInteractionStart={onInteractionStart}
+        onInteractionEnd={onInteractionEnd}
+      />
+      <AlphaSlider
+        hsva={stopHsva}
+        onChange={handleStopColorChange}
+        onInteractionStart={onInteractionStart}
+        onInteractionEnd={onInteractionEnd}
+      />
       <ColorInputs hsva={stopHsva} onChange={handleStopColorChange} />
     </div>
   );
