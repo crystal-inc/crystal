@@ -5,6 +5,21 @@ import { drawRoundedRect } from '../shapes/helpers';
 type LoadingState = 'loading' | 'loaded' | 'error' | undefined;
 
 /**
+ * Absolutize an image src before handing it to PixiJS Assets. PixiJS's
+ * `path.toAbsolute` drops the URL authority on non-http(s) origins (the Tauri
+ * `tauri://localhost` scheme), mangling a root-relative src into a wrong host.
+ * Today srcs are blob:/data:/https: (already absolute — `new URL` passes them
+ * through unchanged), but a future root-relative image path would silently
+ * resolve to index.html without this guard. Same pattern as
+ * loadStaticMsdfAtlas. MUST be applied to every Assets.load AND Assets.unload
+ * call (the Assets cache is keyed by the exact string), while `loadedSrc`
+ * keeps the RAW src for comparisons against the node's image component.
+ */
+function absolutizeSrc(src: string): string {
+  return typeof document !== 'undefined' ? new URL(src, document.baseURI).href : src;
+}
+
+/**
  * Trait that handles async texture loading, sprite creation, and fit modes
  * for image nodes.
  */
@@ -71,13 +86,13 @@ export class ImageLoader {
     this.graphics.fill({ color: '#E8E8E8' });
     this.graphics.visible = true;
 
-    Assets.load(src)
+    Assets.load(absolutizeSrc(src))
       .then((texture: Texture) => {
         // If destroyed while loading, don't touch Assets — another loader
         // instance (e.g. after React Strict Mode remount) may still use it.
         if (this.destroyed) return;
         if (this.loadedSrc !== src) {
-          Assets.unload(src);
+          Assets.unload(absolutizeSrc(src));
           return;
         }
 
@@ -139,7 +154,7 @@ export class ImageLoader {
 
     if (src && src !== this.loadedSrc) {
       if (this.loadedSrc && this.loadingState === 'loaded') {
-        Assets.unload(this.loadedSrc);
+        Assets.unload(absolutizeSrc(this.loadedSrc));
       }
       if (this.sprite) {
         this.sprite.destroy();
@@ -211,7 +226,7 @@ export class ImageLoader {
     const src = this.loadedSrc;
     this.loadedSrc = undefined;
     if (src && this.loadingState === 'loaded') {
-      Assets.unload(src);
+      Assets.unload(absolutizeSrc(src));
     }
     if (this.sprite) {
       this.sprite.destroy();
