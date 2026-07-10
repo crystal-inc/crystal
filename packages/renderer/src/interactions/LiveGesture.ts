@@ -1,6 +1,6 @@
 import { generateId } from '@repo/shared';
 import type { LocalScene } from '@repo/engine/scene';
-import type { NodeComponentOverride, PresenceProvider } from '../core/PresenceProvider';
+import type { GestureKind, NodeComponentOverride, PresenceProvider } from '../core/PresenceProvider';
 import type { CanvasStateProvider } from '../types';
 import { writeOverridesToGraph } from './writeOverrides';
 
@@ -40,6 +40,14 @@ export class LiveGesture {
   private readonly state: CanvasStateProvider;
   /** Stable across the whole gesture so presence frames are one continuous op. */
   private readonly gestureId: string;
+  /**
+   * The `GestureKind` every node preview stamps on the presence frame. Fixed for
+   * the gesture's life (a gesture is one kind) and load-bearing: the render-core
+   * backend's `PresenceModifierBridge` dispatches per kind (`corner-radius` →
+   * `set_modifier_corner`, `drag` → translation, `resize`/`rotate`/`scale` → box).
+   * Defaults to `'drag'` so the transform-move callers stay unchanged.
+   */
+  private readonly kind: GestureKind;
 
   /** Per-node overrides accumulated this gesture; replace-per-id. */
   private overrides = new Map<string, NodeComponentOverride>();
@@ -50,10 +58,12 @@ export class LiveGesture {
     presence: PresenceProvider;
     state: CanvasStateProvider;
     gestureId?: string;
+    kind?: GestureKind;
   }) {
     this.presence = deps.presence;
     this.state = deps.state;
     this.gestureId = deps.gestureId ?? generateId();
+    this.kind = deps.kind ?? 'drag';
   }
 
   /** Reset accumulators and arm the gesture. */
@@ -69,7 +79,7 @@ export class LiveGesture {
         this.overrides.set(target.id, target.patch);
         this.presence.setLocalPresence({
           gestureId: this.gestureId,
-          kind: 'drag',
+          kind: this.kind,
           nodeIds: [...this.overrides.keys()],
           overrides: this.overrides,
         });
