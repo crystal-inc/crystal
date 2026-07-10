@@ -250,6 +250,62 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     expect(graph.getNode(real.id)!.components.strokes).toBeUndefined();
     expect(graph.getNode(real.id)!.components.effects).toBeUndefined();
   });
+
+  // Phase-4 STEP-0 premise: a LocalScene `path` override (the vertex-drag preview
+  // the migrated `PathEditInteraction` now writes) must render live through
+  // `getEffectiveNodeForRender` — proof that path editing can preview off the
+  // overlay WITHOUT touching the committed graph. `path` is non-transform, so it
+  // auto-routes to the LocalScene backend; `getEffectiveNode` merges the whole
+  // `path` component, the renderer reads from it, and the drawn node carries the
+  // moved vertex while the committed graph keeps its original subPaths.
+  it('renders a LocalScene path override live (vertex-drag preview) — graph pristine', () => {
+    const { renderer, graph, localScene } = mountRendererWithLocalScene();
+
+    const pathNode = createNode('path', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      path: {
+        subPaths: [
+          {
+            vertices: [
+              { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
+              { x: 50, y: 50, handleIn: null, handleOut: null, vertexType: 'straight' },
+            ],
+            closed: false,
+          },
+        ],
+        fillRule: 'nonzero',
+      },
+    });
+    graph.addNode(pathNode);
+    flushAll(renderer);
+
+    // Move the first vertex to (20,10) — the FULL path component the gesture
+    // sends, carrying the (unchanged) fillRule.
+    localScene.override(pathNode.id, {
+      path: {
+        subPaths: [
+          {
+            vertices: [
+              { x: 20, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' },
+              { x: 50, y: 50, handleIn: null, handleOut: null, vertexType: 'straight' },
+            ],
+            closed: false,
+          },
+        ],
+        fillRule: 'nonzero',
+      },
+    });
+    flushAll(renderer);
+
+    const shape = renderer.getShape(pathNode.id) as unknown as FakeShape;
+    // The render-time node the shape drew carries the moved vertex.
+    expect(shape.lastNode.components.path?.subPaths[0]?.vertices[0]).toMatchObject({ x: 20, y: 10 });
+    // The committed graph keeps its original vertex — the overlay is read-side only.
+    expect(graph.getNode(pathNode.id)!.components.path!.subPaths[0]!.vertices[0]).toMatchObject({
+      x: 0,
+      y: 0,
+    });
+  });
 });
 
 // ---------------------------------------------------------------------------
