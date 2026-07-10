@@ -12,7 +12,7 @@ import {
   useSceneNodes,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
-import { useLiveScrub } from '@/features/editor/core/workspace/useLiveScrub';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 
@@ -20,7 +20,7 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
  * Reactive transform bindings for a selection.
  *
  * Every write — single or multi — routes through the live-scrub session
- * (`useLiveScrub`): a scrub-drag previews on every id and collapses to ONE
+ * (`useLiveGesture`): a scrub-drag previews on every id and collapses to ONE
  * labeled undo entry on release (pause-proof), while a typed edit writes a
  * single atomic. Single-selection is a direct `updateComponent`;
  * multi-selection uses bbox-delta math from `@repo/engine/geometry` so the UI
@@ -41,7 +41,7 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
  */
 export function useTransform(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const { run } = useLiveScrub();
+  const { run } = useLiveGesture();
   const edit = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);

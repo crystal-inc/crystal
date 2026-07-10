@@ -30,6 +30,7 @@ import { createEngine, createRenderCoreEngine } from '@/features/editor/core/eng
 import { installDevCanvasHooks } from '@/features/editor/core/workspace/installDevCanvasHooks';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { resolveCanvasBackend } from '@/features/editor/core/engine/engineFlip';
 import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/spike/loadRenderCore';
@@ -94,6 +95,11 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
      * + the preview consumer (re-installed on page switch). Returns its teardown.
      */
     function wireAncillary(live: LiveEngine): () => void {
+      // Publish the engine's LocalScene so non-canvas code (the property panel's
+      // `useLiveGesture` scrub previews) can mirror onto the SAME overlay the
+      // renderer merges. Cleared on teardown / fallback below.
+      setCurrentLocalScene(live.getLocalScene());
+
       // Google fonts (e.g. from a .fig import) load asynchronously; text
       // measured before the face arrives renders in a fallback. Re-sync the
       // whole scene whenever any font finishes loading so glyphs reflow into the
@@ -153,6 +159,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       const unsubScene = useSceneStore.subscribe(reconcile);
 
       return () => {
+        // The published LocalScene is this engine's — drop it so a scrub after
+        // teardown / fallback can't mirror onto a dead overlay.
+        setCurrentLocalScene(null);
         document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
         offMsdf();
         unsubScene();

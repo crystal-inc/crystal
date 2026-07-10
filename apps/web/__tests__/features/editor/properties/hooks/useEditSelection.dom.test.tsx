@@ -1,10 +1,10 @@
 /**
  * `useEditSelection` is the multi-id property write fan-out. It routes through
- * the live-scrub session (`useLiveScrub`): OUTSIDE a scrub each call is one
+ * the live-gesture binding (`useLiveGesture`): OUTSIDE a gesture each call is one
  * discrete `doc.atomic` — all per-id writes in ONE Yjs transaction (one shadow
  * rebuild, one undo entry that reverts every id together). The batch-on-release
- * coalescing of a live drag is the session's job and is covered by
- * `useLiveScrub.test.ts`, not here.
+ * coalescing of a live drag is the gesture primitive's job and is covered by
+ * `useLiveGesture.dom.test.tsx`, not here.
  *
  * `doc.atomic` is async (serialized through the ActionQueue), so a discrete edit
  * lands a microtask later — the tests `await act(async …)` to flush it. Asserts

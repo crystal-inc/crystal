@@ -8,7 +8,7 @@ import {
   useDetachOnEdit,
   useVariablePicker,
 } from '@/features/editor/core/values/hooks';
-import { useLiveScrub } from '@/features/editor/core/workspace/useLiveScrub';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { setColorBase } from '@/features/editor/core/operations/values';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
@@ -30,7 +30,7 @@ export function ColorInput({
   // A color drag fires onChange every frame; open a batch-on-release session so
   // the whole drag lands as ONE undo entry (onPaintChange routes through the
   // fill/stroke `edit` → live-scrub `run`).
-  const { begin, end } = useLiveScrub();
+  const { begin, end } = useLiveGesture();
   const [colorRect, setColorRect] = useState<DOMRect | null>(null);
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
     useVariablePicker(nodeId, target);

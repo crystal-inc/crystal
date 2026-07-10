@@ -1,0 +1,171 @@
+/**
+ * `useLiveGesture` is apps/web's React binding over the renderer's `LiveGesture`
+ * primitive (LocalScene overlay backend). It is the batch-on-release write path
+ * behind every property live-edit.
+ *
+ * The load-bearing invariant: a gesture NEVER writes the committed document while
+ * in flight. `preview(target)` lands on the engine's `LocalScene` overlay (the
+ * SAME instance both backends merge over the committed scene on read) — so the
+ * committed SceneGraph stays pristine, its version never bumps, and no undo entry
+ * appears until `commit`. On release the whole gesture lands as exactly ONE
+ * atomic (one undo entry); `cancel` releases the overlay and commits nothing.
+ * Because the boundary is the RELEASE (not the UndoManager's 500ms window), a
+ * long pause mid-gesture can never split it — previews touch no graph state at
+ * all, so there is nothing to coalesce.
+ *
+ * `run` is the transitional bridge (a discrete typed edit → one `doc.atomic`)
+ * kept for the property hooks that switch to `preview`/`commit` in a later task.
+ *
+ * Asserts against the real graph, undo stack, and LocalScene overlay.
+ */
+import { describe, it, expect } from 'vitest';
+import { renderHook, act } from '@testing-library/react';
+import React, { type ReactNode } from 'react';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { LocalScene } from '@repo/engine/scene';
+import { createNode } from '@repo/engine/nodes';
+import type { GestureTarget } from '@repo/renderer';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+
+async function setup(): Promise<{
+  doc: WorkspaceDoc;
+  localScene: LocalScene;
+  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+}> {
+  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const page = doc.getPages()[0];
+  page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
+  attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
+  // Publish a LocalScene bound to the active graph — the same handle production
+  // publishes from the live engine (see `useCanvasEngine.wireAncillary`).
+  const localScene = new LocalScene(page.sceneGraph);
+  setCurrentLocalScene(localScene);
+  doc.undo.stopCapturing();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+  );
+  return { doc, localScene, wrapper };
+}
+
+const graphOf = (doc: WorkspaceDoc) => doc.getPages()[0].sceneGraph;
+const opacity = (doc: WorkspaceDoc) =>
+  graphOf(doc).getNode('a')?.components.appearance.opacity;
+
+/**
+ * A full-appearance node override that changes only opacity. Reads the CURRENT
+ * committed appearance — which, mid-gesture, is still the pristine value — so the
+ * spread doubles as a check that previews never mutate the committed node.
+ */
+const previewOpacity = (doc: WorkspaceDoc, v: number): GestureTarget => ({
+  kind: 'node',
+  id: 'a',
+  patch: { appearance: { ...graphOf(doc).getNode('a')!.components.appearance, opacity: v } },
+});
+
+describe('useLiveGesture', () => {
+  it('previews on the overlay leaving the committed graph pristine, then commits ONE entry', async () => {
+    const { doc, localScene, wrapper } = await setup();
+    const graph = graphOf(doc);
+    const base = doc.undo.undoStackLength;
+    const versionBefore = graph.getVersion();
+    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+
+    act(() => {
+      result.current.begin();
+      for (const v of [0.9, 0.8, 0.7, 0.6]) result.current.preview(previewOpacity(doc, v));
+    });
+
+    // The committed graph is untouched: no value change, no version bump, no
+    // undo entry — the previews live ONLY on the overlay.
+    expect(opacity(doc)).toBe(1);
+    expect(graph.getVersion()).toBe(versionBefore);
+    expect(doc.undo.undoStackLength).toBe(base);
+    expect(localScene.isOverridden('a')).toBe(true);
+    expect(localScene.getEffectiveNode('a')!.components.appearance.opacity).toBe(0.6);
+
+    await act(async () => {
+      await result.current.commit('Opacity');
+    });
+
+    // Now — and only now — the graph carries the net final value as ONE entry,
+    // and the overlay is released.
+    expect(doc.undo.undoStackLength).toBe(base + 1);
+    expect(doc.undo.peekUndoLabel()).toBe('Opacity');
+    expect(opacity(doc)).toBe(0.6);
+    expect(localScene.isOverridden('a')).toBe(false);
+
+    act(() => doc.undo.undo());
+    expect(opacity(doc)).toBe(1);
+  });
+
+  it('a >500ms PAUSE mid-gesture still commits ONE entry (previews touch no graph state)', async () => {
+    const { doc, wrapper } = await setup();
+    const base = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+
+    act(() => {
+      result.current.begin();
+      result.current.preview(previewOpacity(doc, 0.8));
+    });
+    // Hold longer than the UndoManager's 500ms capture window, then preview
+    // again. REAL time (lib0's clock captured Date.now at import, so fake timers
+    // can't move it).
+    await new Promise((r) => setTimeout(r, 600));
+    act(() => {
+      result.current.preview(previewOpacity(doc, 0.6));
+    });
+    await act(async () => {
+      await result.current.commit('Opacity');
+    });
+
+    expect(doc.undo.undoStackLength).toBe(base + 1);
+    act(() => doc.undo.undo());
+    expect(opacity(doc)).toBe(1);
+  });
+
+  it('cancel releases the overlay and commits nothing — the committed graph never moved', async () => {
+    const { doc, localScene, wrapper } = await setup();
+    const base = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+
+    act(() => {
+      result.current.begin();
+      result.current.preview(previewOpacity(doc, 0.3));
+    });
+    expect(opacity(doc)).toBe(1);
+    expect(localScene.isOverridden('a')).toBe(true);
+
+    act(() => {
+      result.current.cancel();
+    });
+
+    expect(opacity(doc)).toBe(1);
+    expect(doc.undo.undoStackLength).toBe(base);
+    expect(localScene.isOverridden('a')).toBe(false);
+  });
+
+  it('run (transitional) commits one isolated atomic entry', async () => {
+    const { doc, wrapper } = await setup();
+    const graph = graphOf(doc);
+    const base = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+
+    await act(async () => {
+      result.current.run(
+        'Opacity',
+        () => graph.updateComponent('a', 'appearance', { opacity: 0.4 }),
+        ['a'],
+      );
+    });
+
+    expect(opacity(doc)).toBe(0.4);
+    expect(doc.undo.undoStackLength).toBe(base + 1);
+    expect(doc.undo.peekUndoLabel()).toBe('Opacity');
+  });
+});

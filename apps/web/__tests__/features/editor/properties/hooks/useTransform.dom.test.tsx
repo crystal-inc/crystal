@@ -6,7 +6,6 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useTransform } from '@/features/editor/ui/properties/hooks/useTransform';
-import { useLiveScrub } from '@/features/editor/core/workspace/useLiveScrub';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
 
@@ -109,48 +108,12 @@ describe('useTransform', () => {
     expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(30);
   });
 
-  it('a multi-id setX SCRUB (session bracket) lands ONE undo entry that reverts to the start', async () => {
-    const { doc, wrapper } = await setup();
-    const page = doc.getPages()[0];
-    page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 10, y: 0, width: 10, height: 10 } }),
-      id: 'a',
-    });
-    page.sceneGraph.addNode({
-      ...createNode('rect', { transform: { x: 30, y: 0, width: 10, height: 10 } }),
-      id: 'b',
-    });
-    doc.undo.stopCapturing();
-
-    const baseline = doc.undo.undoStackLength;
-    const { result } = renderHook(
-      () => ({ t: useTransform(['a', 'b']), scrub: useLiveScrub() }),
-      { wrapper },
-    );
-    // A real scrub: begin → several bbox-delta preview frames (ephemeralLive,
-    // SYNCHRONOUS, so each recomputes off the prior frame: 10→100→200→300) →
-    // release. The whole gesture lands as ONE atomic on release.
-    act(() => {
-      result.current.scrub.begin();
-      result.current.t.setX(100);
-      result.current.t.setX(200);
-      result.current.t.setX(300);
-    });
-    await act(async () => {
-      result.current.scrub.end();
-    });
-
-    expect(doc.undo.undoStackLength).toBe(baseline + 1);
-    expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(300);
-    expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(320);
-
-    await act(async () => {
-      doc.undo.undo();
-    });
-    // One undo unwinds the whole gesture back to the pre-scrub position.
-    expect(page.sceneGraph.getNode('a')?.components.transform.x).toBe(10);
-    expect(page.sceneGraph.getNode('b')?.components.transform.x).toBe(30);
-  });
+  // The batch-on-release SCRUB coalescing (begin → preview → commit = ONE undo
+  // entry) is the live-gesture primitive's job, covered by
+  // `useLiveGesture.dom.test.tsx`. `useTransform` still drives its `run` writes
+  // through that hook; migrating its scrub path from `run` to `preview`/`commit`
+  // is a follow-up (plan Task 5.2). The bbox-delta math is covered by the typed
+  // multi-id `setX` test above.
 
   it('multi-id setWidth scales the bbox via computeResize', async () => {
     const { doc, wrapper } = await setup();
