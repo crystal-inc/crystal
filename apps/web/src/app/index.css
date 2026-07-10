@@ -199,6 +199,23 @@
   box-shadow: var(--primary-shadow);
 }
 
+/*
+ * Constraints pin — a transparent hit target laid over each arm (and the centre)
+ * of the constraints glyph. The glyph beneath shows state; this only captures
+ * the click and washes a soft primary tint on hover, so the clickable zone reads
+ * without recolouring the glyph.
+ */
+.constraint-hit {
+  transition: background-color 120ms ease;
+}
+.constraint-hit:hover {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.constraint-hit:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: 1px;
+}
+
 
 /*
  * Themed thin scrollbar — used by ScrollArea. Track is transparent; thumb
