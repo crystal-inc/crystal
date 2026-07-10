@@ -3,7 +3,7 @@ import { Container, type Application } from 'pixi.js';
 import { hasComponent, type BaseNode, type NodeComponents } from '@repo/engine/nodes';
 import { effectiveBodyParentOffset } from '../render-core/effectiveBodyParentOffset';
 import type { EngineContext } from '../core/EnginePlugin';
-import type { GestureKind, NodeTransformOverride } from '../core/PresenceProvider';
+import type { NodeComponentOverride } from '../core/PresenceProvider';
 import { BaseRenderer } from './RenderingLayer';
 import type { DirtyFlags } from '../types';
 import type { BaseShape } from '../shapes/BaseShape';
@@ -14,16 +14,18 @@ import { getMergedChildEntries } from './helpers/mergedChildren';
  * Build the precise `touched` component set for a node whose render view is
  * driven by a presence override (a gesture in flight). Presence bypasses the
  * SceneGraph, so these ids are absent from `DirtyFlags.nodeTouches` — we
- * reconstruct what the gesture is mutating from its `kind`. Combined with the
- * width/height comparison inside `BaseShape.update`, a `drag`/`rotate`
- * (w/h unchanged frame-to-frame) becomes a transform-only update with no
- * geometry re-tessellation, while `resize`/`scale` (w/h changes per frame)
- * re-tessellate, and `corner-radius` always re-tessellates (its key is in the
- * geometry set).
+ * reconstruct EXACTLY what the gesture is mutating from the override's own
+ * component keys (the override carries a full value per overridden component).
+ * Combined with the width/height comparison inside `BaseShape.update`, a
+ * transform-only override whose w/h is unchanged frame-to-frame becomes a
+ * transform-only update with no geometry re-tessellation, while an override
+ * that changes w/h re-tessellates, and a `cornerRadius` override always
+ * re-tessellates (its key is in the geometry set).
  */
-function touchedForPresenceKind(kind: GestureKind): Set<keyof NodeComponents> {
-  if (kind === 'corner-radius') return new Set(['transform', 'cornerRadius']);
-  return new Set(['transform']);
+export function touchedFromOverride(
+  override: NodeComponentOverride,
+): Set<keyof NodeComponents> {
+  return new Set(Object.keys(override) as (keyof NodeComponents)[]);
 }
 
 /**
@@ -143,23 +145,21 @@ export class NodeSyncRenderer extends BaseRenderer {
 
     if (targeted.size > 0) {
       // Resolve the precise `touched` set per id for `shape.update`:
-      //   - presence-overridden ids (active gesture): derived from the gesture
-      //     `kind` (presence bypasses the graph so they're absent from
+      //   - presence-overridden ids (active gesture): EXACTLY the override's
+      //     component keys (presence bypasses the graph so they're absent from
       //     `nodeTouches`). For an id that's BOTH presence-overridden AND
-      //     graph-dirty we prefer the presence kind — during a gesture the
-      //     graph generally isn't written (drag is the exception; it writes
-      //     ephemerally, but the resulting touch is also `{transform}` so the
-      //     two agree).
+      //     graph-dirty we prefer the override — during a gesture the graph
+      //     generally isn't written (drag is the exception; it writes
+      //     ephemerally, but its override is `{transform}` too so the two agree).
       //   - prev-presence ids that just released (no longer in current
       //     presence, no graph touch): transform-only revert to committed
       //     state. w/h is unchanged so no re-tessellation.
       //   - all other graph-dirty ids: `dirty.nodeTouches.get(id)` (undefined
       //     for a structural add → full update).
-      const presenceTouched = localPresence ? touchedForPresenceKind(localPresence.kind) : undefined;
-      const presenceIds = new Set(currentIds);
       const revertTouched: Set<keyof NodeComponents> = new Set(['transform']);
       const resolveTouched = (id: string): ReadonlySet<keyof NodeComponents> | undefined => {
-        if (presenceTouched && presenceIds.has(id)) return presenceTouched;
+        const override = localPresence?.overrides.get(id);
+        if (override) return touchedFromOverride(override);
         const graphTouched = dirty.nodeTouches.get(id);
         if (graphTouched) return graphTouched;
         // Absent from the graph touch map. If this id was overridden last frame
@@ -439,10 +439,10 @@ export class NodeSyncRenderer extends BaseRenderer {
 
   /**
    * If the local presence has an override for this node, return a shallow
-   * clone with the transform (and optional cornerRadius) merged on top of
-   * the real node. Remote presences are rendered by a dedicated
-   * RemotePresenceRenderer plugin and are intentionally ignored here so
-   * this renderer stays a single-user view of the document.
+   * clone with every overridden component merged on top of the real node.
+   * Remote presences are rendered by a dedicated RemotePresenceRenderer plugin
+   * and are intentionally ignored here so this renderer stays a single-user
+   * view of the document.
    */
   private applyPresenceOverride(node: BaseNode): BaseNode {
     const override = this.context.presence.getLocalPresence()?.overrides.get(node.id);
@@ -462,40 +462,36 @@ export class NodeSyncRenderer extends BaseRenderer {
     return this.applyPresenceOverride(base);
   }
 
-  private applyOverride(node: BaseNode, override: NodeTransformOverride): BaseNode {
-    const t = node.components.transform;
-    // Override x/y are WORLD. This node's PIXI container is parented under its
-    // EFFECTIVE parent (see `expectedParentContainer` — the LocalScene reparent
-    // target during a drag, else the committed parent), so the node's LOCAL
-    // transform within that container is `world − effectiveParentOffset`. For
-    // non-reparenting gestures (resize/rotate/scale) effective == committed, so
-    // this is the plain world→parent-local conversion.
-    let x = t.x;
-    let y = t.y;
-    if (override.x !== undefined || override.y !== undefined) {
+  /**
+   * Merge a presence override (a `Partial<NodeComponents>` of FULL component
+   * values) onto the real node, returning a shallow clone. Every overridden
+   * component replaces its committed slot wholesale via the spread — no
+   * field-merge — so a producer emits the ENTIRE component value.
+   *
+   * `transform` is the one special case: its `x`/`y` are WORLD-space. This
+   * node's PIXI container is parented under its EFFECTIVE parent (see
+   * `expectedParentContainer` — the LocalScene reparent target during a drag,
+   * else the committed parent), so the node's LOCAL transform within that
+   * container is `world − effectiveParentOffset`. For non-reparenting gestures
+   * (resize/rotate/scale) effective == committed, so this is the plain
+   * world→parent-local conversion.
+   */
+  private applyOverride(node: BaseNode, override: NodeComponentOverride): BaseNode {
+    const merged: BaseNode = {
+      ...node,
+      components: { ...node.components, ...override },
+    };
+    if (override.transform) {
       const off = effectiveBodyParentOffset(
         this.context.state.getGraph(),
         this.context.localScene,
         node.id,
       );
-      if (override.x !== undefined) x = override.x - off.x;
-      if (override.y !== undefined) y = override.y - off.y;
-    }
-    const merged: BaseNode = {
-      ...node,
-      components: {
-        ...node.components,
-        transform: {
-          x,
-          y,
-          width: override.width ?? t.width,
-          height: override.height ?? t.height,
-          rotation: override.rotation ?? t.rotation,
-        },
-      },
-    };
-    if (override.cornerRadius !== undefined && hasComponent(node, 'cornerRadius')) {
-      merged.components.cornerRadius = { cornerRadius: override.cornerRadius };
+      merged.components.transform = {
+        ...override.transform,
+        x: override.transform.x - off.x,
+        y: override.transform.y - off.y,
+      };
     }
     return merged;
   }
