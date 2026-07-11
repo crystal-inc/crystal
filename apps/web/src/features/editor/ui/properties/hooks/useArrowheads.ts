@@ -7,6 +7,12 @@ import type { ArrowheadComponent, NodeComponents } from '@repo/engine/nodes';
 /**
  * Reactive arrowhead bindings for a selection. See `useAppearance` for the
  * `ids: readonly string[]` + `WithMixed` + atomic-fanout pattern.
+ *
+ * NOTE: this hook has NO continuous scrub — both fields are `<Select>` dropdowns
+ * (`start` / `end` arrowhead shape). There is nothing to preview live, so every
+ * write stays on the discrete `useImperativeEdit` fan-out (one atomic per pick).
+ * It is deliberately NOT migrated to the `useEditSelection` gesture path — that
+ * path exists to batch a DRAG into one undo entry, and a select has no drag.
  */
 export function useArrowheads(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);

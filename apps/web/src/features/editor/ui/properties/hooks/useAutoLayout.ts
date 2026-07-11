@@ -61,6 +61,17 @@ export function useAutoLayout(ids: readonly string[]) {
   const removeAutoLayout = () =>
     removeAutoLayoutOp({ nodeIds: ids as readonly NodeId[] });
 
+  // TODO(live-gesture): the gap / padding fields (`setGap`, `setPadding*`,
+  // `setUniformPadding`) are draggable scrubs, but they STAY on the discrete
+  // `useImperativeEdit` path (one atomic per frame) instead of migrating to the
+  // `useEditSelection` LocalScene-preview path like corner-radius / image did.
+  // Reason — mechanism gap, not an oversight: a layout change reflows the frame's
+  // CHILDREN, and that reflow is computed by the renderer's `AutoLayoutSystem`
+  // reading the COMMITTED graph each frame. A LocalScene `children.layout`
+  // override is invisible to that system, so a preview would show the new gap on
+  // the parent but the children wouldn't move — a broken half-preview. Migrating
+  // requires `AutoLayoutSystem` to resolve against the effective (LocalScene-
+  // merged) view during a gesture; out of scope until then.
   const writeLayout = (label: string, partial: Partial<LayoutConfig>) =>
     edit(label, (id) => {
       const fresh = requireGraph().getNode(id)?.components.children?.layout;
