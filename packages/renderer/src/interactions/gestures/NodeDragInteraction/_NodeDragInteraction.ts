@@ -8,24 +8,30 @@
  * - Alt+drag duplicates the node (or creates instance for components)
  *
  * Transform state flow (OVERLAY model — read-only-core compatible):
- * - pointerdown: cache pre-drag world start of every dragged node.
+ * - pointerdown: cache pre-drag world start of every dragged node; arm a
+ *   `LiveGesture` (kind `'drag'`, presence backend) and seed the presence frame.
  * - pointermove: drive OVERLAYS, never the graph:
- *     • translation → `presence.setLocalPresence({ kind:'drag', overrides })`
- *       with LOCAL (parent-relative) x/y per dragged id. The canvas renderer
- *       merges these via `effectiveTransform`; the render-core mirror reads
- *       them through `PresenceModifierBridge`. NO graph write.
+ *     • translation → `gesture.preview({ kind:'node', patch:{ transform } })`
+ *       per dragged id (WORLD x/y). The primitive lands each on the presence
+ *       overlay (kind `'drag'`); the canvas renderer merges via
+ *       `effectiveTransform`, the render-core mirror via `PresenceModifierBridge`.
+ *       NO graph write.
  *     • reparent (dwell into a frame) → `localScene.reparent(id, frameId)`.
- *       The renderer places the shape under the ghost parent on read.
+ *       This LocalScene claim is NodeDrag's OWN overlay logic (the primitive
+ *       doesn't own it); the renderer places the shape under the ghost parent.
  *     • reorder (auto-layout flow) → `localScene.reorder(id, fractionalIndex)`.
  *   The graph stays the single source of truth; every consumer that reads the
  *   merged view (canvas, render-core) sees the gesture live, but the document
  *   is untouched.
- * - pointerup: apply the final intended state ONCE inside `state.commit('Move')`
- *   — real transform writes + real `moveNode` reparent + real `reorderChildren`
- *   + `maybeAbsorbAfterPlace`. Exactly one labeled undo entry. Then clear
- *   presence + LocalScene.
- * - pointercancel: clear presence + LocalScene, NO commit. The node snaps back
- *   automatically because the graph was never touched.
+ * - pointerup: `gesture.commit('Move', finalize)` applies the final intended
+ *   state ONCE — the `finalize` REPLACES the primitive's default override write
+ *   with the reparent-aware body: real transform writes + real `moveNode`
+ *   reparent + real `reorderChildren` + prune, then `maybeAbsorbAfterPlace`.
+ *   Exactly one labeled undo entry. `cleanup` releases the LocalScene
+ *   reparent/reorder claims (the primitive clears presence + its own overrides).
+ * - pointercancel: `gesture.cancel()` clears presence, `cleanup` clears the
+ *   LocalScene claims, NO commit. The node snaps back automatically because the
+ *   graph was never touched.
  *
  * Alt-drag note: the one-shot duplication at threshold-cross still writes the
  * graph directly (a real, independently-undoable node creation — NOT an
@@ -41,6 +47,7 @@ import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@re
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import type { CanvasInteraction } from '../../CanvasInteraction';
+import { LiveGesture } from '../../LiveGesture';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
 import { AltDragDuplicator } from './AltDragDuplicator';
@@ -62,7 +69,8 @@ interface ReorderIntent {
 }
 
 interface MoveState {
-  gestureId: string;
+  /** The live-gesture primitive owns presence previews + the single atomic commit. */
+  gesture: LiveGesture;
   nodeId: string;
   nodeStartWorldX: number;
   nodeStartWorldY: number;
@@ -98,10 +106,6 @@ interface MoveState {
   shiftHeld: boolean;
   /** Pointer world position at pointerdown — the axis-lock delta origin. */
   cursorStartWorld: Point;
-}
-
-function newGestureId(): string {
-  return `drag_${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export class NodeDragInteraction implements CanvasInteraction {
@@ -346,6 +350,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Snapshot the final intended state from the overlays, then apply it ONCE
     // inside a single labeled atomic commit. UndoManager captures one A→B delta
     // representing the whole gesture.
+    const gesture = this.moveState.gesture;
     const nodeId = this.moveState.nodeId;
     const finalParentId = this.moveState.previewParentId;
     const originalParentId = this.moveState.originalParentId;
@@ -387,9 +392,12 @@ export class NodeDragInteraction implements CanvasInteraction {
     }
 
     try {
-      // await ensures the atomic commit lands before maybeAbsorbAfterPlace
-      // reads the updated graph — prevents post-gesture flicker.
-      await state.commit('Move', () => {
+      // The `finalize` REPLACES the primitive's default override write with the
+      // reparent-aware body below (world-position-preserving `moveNode` + local
+      // transform writes + reorder + prune), run inside the primitive's single
+      // atomic. await ensures the commit lands before maybeAbsorbAfterPlace reads
+      // the updated graph — prevents post-gesture flicker.
+      await gesture.commit('Move', () => {
         const graph = state.getGraph();
         // 1. Reparent the primary node if the preview moved it to a new parent.
         if (finalParentId !== originalParentId) {
@@ -592,6 +600,12 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   private cleanup(): void {
+    // Cancel the gesture FIRST — the primitive owns presence, so this nulls the
+    // presence frame (and releases any of its own overrides). Idempotent after a
+    // commit/cancel already ran on this gesture. The reparent + reorder claims
+    // are NodeDrag's OWN LocalScene overlay logic (the primitive doesn't own
+    // them), so `localScene.clear()` below still releases those.
+    this.moveState?.gesture.cancel();
     this.unsubKeyDown?.();
     this.unsubKeyUp?.();
     this.unsubKeyDown = undefined;
@@ -601,7 +615,6 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.multiSelect.clear();
     this.altDuplicate.clear();
     this.cursor.end();
-    this.context.presence.setLocalPresence(null);
     this.context.localScene.clear();
     this.moveState = null;
   }
@@ -658,17 +671,19 @@ export class NodeDragInteraction implements CanvasInteraction {
     return overrides;
   }
 
-  /** Publish the current overrides to the local presence as a `drag` gesture. */
+  /**
+   * Preview the current overrides on the gesture. Each `preview` merges into the
+   * primitive's accumulator and re-publishes the whole presence frame (kind
+   * `'drag'`) — the drag's node set is stable within one gesture, so the
+   * accumulator lands on exactly the dragged + displaced ids.
+   */
   private publishPresence(): void {
     const ms = this.moveState;
     if (!ms) return;
     const overrides = this.collectOverrides();
-    this.context.presence.setLocalPresence({
-      gestureId: ms.gestureId,
-      kind: 'drag',
-      nodeIds: [...overrides.keys()],
-      overrides,
-    });
+    for (const [id, override] of overrides) {
+      ms.gesture.preview({ kind: 'node', id, patch: override });
+    }
   }
 
   /** Set up moveState + helpers for dragging a given node from a pointer position. */
@@ -680,9 +695,22 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     this.multiSelect.init(nodeId, worldPoint, this.context.state);
 
+    // Arm the live-gesture primitive. `overlay: 'presence'` forces the presence
+    // backend (drag overrides carry WORLD coords the presence render path
+    // converts) AND is what makes `begin(nodeIds)` seed the in-flight frame, so a
+    // handle/label observer sees the gesture before the first pointermove.
+    const gesture = new LiveGesture({
+      presence: this.context.presence,
+      state: this.context.state,
+      localScene: this.context.localScene,
+      overlay: 'presence',
+      kind: 'drag',
+    });
+    gesture.begin(this.multiSelect.getAllDraggedIds());
+
     const parentId = node?.parentId ?? null;
     this.moveState = {
-      gestureId: newGestureId(),
+      gesture,
       nodeId,
       nodeStartWorldX: worldPos.x,
       nodeStartWorldY: worldPos.y,
@@ -705,8 +733,10 @@ export class NodeDragInteraction implements CanvasInteraction {
   /** Swap the dragged node mid-gesture (used after alt-drag duplication). */
   private swapDragTarget(newNodeId: string, worldPoint: Point): void {
     this.dropHighlight.set(null);
-    // The previous (original) node may have a stale overlay claim; clear before
-    // re-arming on the freshly duplicated copy.
+    // Cancel the outgoing gesture (clears its seeded presence frame + any
+    // overrides on the original node) and drop any stale overlay claim before
+    // re-arming a fresh gesture on the freshly duplicated copy.
+    this.moveState?.gesture.cancel();
     this.context.localScene.clear();
     this.beginDrag(newNodeId, worldPoint);
   }
