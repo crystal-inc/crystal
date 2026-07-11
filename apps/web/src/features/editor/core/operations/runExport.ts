@@ -76,7 +76,12 @@ export async function runExport(input: RunExportInput): Promise<OperationResult<
 
   if (setting.format === 'png' || setting.format === 'jpg') {
     const channel = getActiveExportChannel();
-    const bytes = channel?.exportNode(nodeId, { scale: setting.scale, format: setting.format });
+    // `await` covers both hosts: the wasm channel returns bytes inline, the native
+    // (Tauri Metal) channel returns a Promise over the `export_node` IPC round-trip.
+    const bytes = await channel?.exportNode(nodeId, {
+      scale: setting.scale,
+      format: setting.format,
+    });
     if (!bytes) {
       notify(`${setting.format.toUpperCase()} export needs the render-core renderer — coming soon`, {
         error: true,

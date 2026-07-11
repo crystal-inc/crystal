@@ -1415,7 +1415,7 @@ describe('RenderCoreCanvasEngine', () => {
       return { engine, graph };
     }
 
-    it('exposes a channel that forwards the interned id + encoded bytes to ExportChannel', () => {
+    it('exposes a channel that forwards the interned id + encoded bytes to ExportChannel', async () => {
       const { core, calls } = exportRecordingCore(FAKE_PNG);
       const { engine, graph } = initExportEngine(core);
 
@@ -1428,7 +1428,7 @@ describe('RenderCoreCanvasEngine', () => {
       const channel = engine.getExportChannel();
       expect(channel).not.toBeNull();
 
-      const bytes = channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      const bytes = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
       expect(bytes).not.toBeNull();
       // The engine reused createRenderCoreExportChannel verbatim: the exact bytes
       // are copied off the heap and the interned id + PNG code + default quality

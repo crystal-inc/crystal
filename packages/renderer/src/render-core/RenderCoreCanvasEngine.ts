@@ -26,7 +26,11 @@ import {
   reportDeltaApplyError,
 } from './renderInstrumentation';
 import { decodeLayoutSnapshot } from './ReadbackChannel';
-import { createRenderCoreExportChannel, type ExportChannel } from './ExportChannel';
+import {
+  createRenderCoreExportChannel,
+  createAsyncRenderCoreExportChannel,
+  type ExportChannel,
+} from './ExportChannel';
 import {
   setActiveTextLayoutSource,
   type TextLayoutSource,
@@ -1209,12 +1213,18 @@ export class RenderCoreCanvasEngine {
    * "raster export unavailable" (never-silent) instead of throwing.
    */
   public getExportChannel(): ExportChannel | null {
-    const exports = this.core?.rasterExport;
-    if (!exports) return null;
     // Resolve the interned id against the CURRENT serializer at call time (not
     // captured) — a page switch swaps `this.serializer` to a fresh interned-id
     // space, and after destroy it's null (→ undefined → the channel returns null).
-    return createRenderCoreExportChannel(exports, (id) => this.serializer?.internedId(id));
+    // The serializer is fork-owned (backend-agnostic), so this id resolution is
+    // identical on the wasm and native hosts.
+    const idResolver = (id: string) => this.serializer?.internedId(id);
+    const syncExports = this.core?.rasterExport;
+    if (syncExports) return createRenderCoreExportChannel(syncExports, idResolver);
+    // Native (Tauri/Metal) host: no shared heap → an async `export_node` IPC channel.
+    const asyncExport = this.core?.asyncRasterExport;
+    if (asyncExport) return createAsyncRenderCoreExportChannel(asyncExport, idResolver);
+    return null;
   }
 
   /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay + repaint. */
