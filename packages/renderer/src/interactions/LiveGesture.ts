@@ -39,18 +39,26 @@ export type GestureTarget =
  *
  * When the constructor `overlay` option is omitted the gesture AUTO-ROUTES each
  * node preview by patch content (see {@link LiveGesture.backendFor}): a patch
- * carrying `transform` or `cornerRadius` lands on `presence` (its x/y are
- * WORLD-space, and the presence render path is the one that converts world→local
- * correctly — `LocalScene.override` would merge them as LOCAL and mis-place the
- * node); every other patch lands on `localScene`. Passing an explicit `overlay`
- * FORCES that backend regardless of patch (canvas gestures pass `'presence'`).
+ * carrying `transform` lands on `presence` (its x/y are WORLD-space, and the
+ * presence render path is the one that converts world→local correctly —
+ * `LocalScene.override` would merge them as LOCAL and mis-place the node); EVERY
+ * other patch — `cornerRadius` included — lands on `localScene`. A `cornerRadius`
+ * override renders live on `localScene` in BOTH backends (it carries no
+ * world-space coordinate, so the LOCAL merge is exactly right), and it needs no
+ * gesture `kind` — the canvas corner-radius gesture forces `'presence'` only
+ * because render-core's `PresenceModifierBridge` wants `set_modifier_corner`,
+ * whereas a property-panel corner-radius scrub has no `kind` and so must ride
+ * `localScene`. Passing an explicit `overlay` FORCES that backend regardless of
+ * patch (canvas gestures pass `'presence'`).
  */
 export type OverlayBackend = 'presence' | 'localScene';
 
 /** Component keys whose override MUST ride the presence backend when
  *  auto-routing — their previews carry WORLD-space coordinates the presence
- *  render path resolves, which `LocalScene.override` (a LOCAL merge) can't. */
-const PRESENCE_ROUTED_KEYS = ['transform', 'cornerRadius'] as const;
+ *  render path resolves, which `LocalScene.override` (a LOCAL merge) can't.
+ *  ONLY `transform`: everything else (incl. `cornerRadius`) is LOCAL and
+ *  renders correctly through `LocalScene.override`. */
+const PRESENCE_ROUTED_KEYS = ['transform'] as const;
 
 /**
  * Framework-agnostic begin / preview / commit / cancel lifecycle shared by every
@@ -154,9 +162,9 @@ export class LiveGesture {
 
   /**
    * The backend a node preview with `patch` lands on. An explicit constructor
-   * `overlay` forces it; otherwise auto-route by patch content — a transform /
-   * corner-radius patch must ride `presence` (WORLD coords), everything else
-   * rides `localScene`.
+   * `overlay` forces it; otherwise auto-route by patch content — a `transform`
+   * patch must ride `presence` (WORLD coords), everything else (incl.
+   * `cornerRadius`) rides `localScene`.
    */
   private backendFor(patch: NodeComponentOverride): OverlayBackend {
     if (this.overlay) return this.overlay;

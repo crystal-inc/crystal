@@ -283,16 +283,22 @@ describe('LiveGesture — auto-route by patch (no explicit overlay)', () => {
     expect(presence.getLocalPresence()?.overrides.has('r2')).toBe(false);
   });
 
-  it('routes a cornerRadius patch to PRESENCE', () => {
+  it('routes a cornerRadius patch to LOCALSCENE (renders live via getEffectiveNode)', () => {
     const { graph, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect'), id: 'r1' });
+    graph.addNode({ ...createNode('rect', { cornerRadius: { cornerRadius: 0 } }), id: 'r1' });
     const g = new LiveGesture({ presence, state, localScene });
 
     g.begin();
     g.preview({ kind: 'node', id: 'r1', patch: { cornerRadius: { cornerRadius: 8 } } });
 
-    expect(presence.getLocalPresence()?.overrides.get('r1')?.cornerRadius).toMatchObject({ cornerRadius: 8 });
-    expect(localScene.isOverridden('r1')).toBe(false);
+    // A cornerRadius override carries no world coordinate, so it rides the
+    // LocalScene backend — the effective node (what `getEffectiveNodeForRender`
+    // reads) reflects the live radius, presence is untouched.
+    expect(localScene.getEffectiveNode('r1')?.components.cornerRadius?.cornerRadius).toBe(8);
+    expect(localScene.isOverridden('r1')).toBe(true);
+    expect(presence.getLocalPresence()).toBeNull();
+    // Committed graph pristine while the preview is in flight.
+    expect(graph.getNode('r1')?.components.cornerRadius?.cornerRadius).toBe(0);
   });
 
   it('merges same-id previews across backends and commits BOTH components in one write', async () => {
