@@ -241,17 +241,6 @@ export class LiveGesture {
     this.clear();
   }
 
-  /**
-   * Preview a structural mutation (creating / reparenting nodes) on a LocalScene
-   * overlay rather than the flat override map. Used by creation gestures later.
-   */
-  previewStructural(_op: unknown): LocalScene {
-    // Phase 4: build the structural preview path (creation drag → LocalScene
-    // ghosts via applyOpToLocalScene). Not needed by the transform gestures
-    // that land first.
-    throw new Error('LiveGesture.previewStructural is not implemented yet (Phase 4)');
-  }
-
   private setKeyed(key: string, value: unknown): void {
     this.keyedSlots.add(key);
     this.presence.setLocalKey(key, value);
