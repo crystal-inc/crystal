@@ -22,8 +22,8 @@ import {
 } from '@repo/engine/layout';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import type { NodeComponentOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
+import { LiveGesture } from '../LiveGesture';
 import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
@@ -41,7 +41,8 @@ interface ConstraintFrameSnapshot {
 }
 
 interface TransformState {
-  gestureId: string;
+  /** The live-gesture primitive owns presence previews + the single atomic commit. */
+  gesture: LiveGesture;
   mode: TransformMode;
   handle: HandlePosition | null;
   startWorldCursor: Point;
@@ -52,8 +53,6 @@ interface TransformState {
   startAngle: number;
   /** Final updates map from the last pointermove — committed on pointerup. */
   lastUpdates: Map<string, Partial<TransformSnapshot>>;
-  /** Stable set of node ids touched by this gesture (for presence.nodeIds). */
-  nodeIds: string[];
   /**
    * Constraint-reflow snapshot for a single constraining, non-auto-layout
    * container (frame/section) resize. Keyed by frame id: the root PLUS every
@@ -123,10 +122,6 @@ const HANDLE_CURSORS: Record<HandlePosition, string> = {
   sw: 'nesw-resize',
   w: 'ew-resize',
 };
-
-function newGestureId(mode: TransformMode): string {
-  return `${mode}_${Math.random().toString(36).slice(2, 10)}`;
-}
 
 /** Returns the first entry. Caller must ensure map is non-empty. */
 function firstEntry<K, V>(map: Map<K, V>): [K, V] {
@@ -277,8 +272,24 @@ export class TransformInteraction implements CanvasInteraction {
     }
     const nodeIds = [...nodeIdSet];
 
+    // The gesture's `kind` (resize / scale / rotate) is fixed for its life and
+    // drives render-core's presence-modifier dispatch (resize/rotate → box,
+    // scale → box, translate for drag), so it's set HERE from the active handle.
+    // `overlay: 'presence'` forces the presence backend (transform overrides
+    // carry WORLD coords the presence render path converts). `begin(nodeIds)`
+    // seeds the in-flight presence frame so a handle-grab is observable before
+    // the first pointermove (matching the old hand-rolled seed).
+    const gesture = new LiveGesture({
+      presence: this.context.presence,
+      state: this.context.state,
+      localScene: this.context.localScene,
+      overlay: 'presence',
+      kind: mode,
+    });
+    gesture.begin(nodeIds);
+
     this.state = {
-      gestureId: newGestureId(mode),
+      gesture,
       mode,
       handle,
       startWorldCursor: worldPoint,
@@ -288,22 +299,12 @@ export class TransformInteraction implements CanvasInteraction {
       startCenter,
       startAngle,
       lastUpdates: new Map(),
-      nodeIds,
       constraintFrames,
     };
     this.lastWorldPoint = worldPoint;
     this.isActive = true;
     this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
     this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
-
-    // Seed presence so observers see the gesture is in-flight even before
-    // the first pointermove.
-    this.context.presence.setLocalPresence({
-      gestureId: this.state.gestureId,
-      kind: mode,
-      nodeIds,
-      overrides: new Map(),
-    });
     return true;
   }
 
@@ -540,7 +541,7 @@ export class TransformInteraction implements CanvasInteraction {
     // For the primary `startNodes` the partials are already in world space;
     // DESCENDANT and constraint-child partials are local to their parent so only
     // those lift to world (+ parent offset, an integer in this world model).
-    const overrides = new Map<string, NodeComponentOverride>();
+    const gesture = this.state.gesture;
     for (const [id, rawPartial] of presenceSource) {
       const node = graph.getNode(id);
       if (!node) continue;
@@ -577,15 +578,13 @@ export class TransformInteraction implements CanvasInteraction {
       if (partial.width !== undefined) transform.width = partial.width;
       if (partial.height !== undefined) transform.height = partial.height;
       if (partial.rotation !== undefined) transform.rotation = partial.rotation;
-      overrides.set(id, { transform });
-    }
 
-    this.context.presence.setLocalPresence({
-      gestureId: this.state.gestureId,
-      kind: mode,
-      nodeIds: this.state.nodeIds,
-      overrides,
-    });
+      // Preview on the presence overlay (the gesture's `kind` stamps the frame).
+      // The committed graph is NEVER touched mid-drag; constraint children ride
+      // presence too but are excluded from the commit body (see onPointerUp), so
+      // ConstraintsSystem stays their sole post-commit writer — no double-apply.
+      gesture.preview({ kind: 'node', id, patch: { transform } });
+    }
   }
 
   async onPointerUp(e: PointerEvent): Promise<void> {
@@ -596,82 +595,85 @@ export class TransformInteraction implements CanvasInteraction {
 
     // Pointer cancel — discard gesture, no commit.
     if (e.type === 'pointercancel') {
-      this.context.presence.setLocalPresence(null);
+      this.state.gesture.cancel();
       this.cleanupState();
       return;
     }
 
-    const { mode, startNodes, lastUpdates } = this.state;
+    const { gesture, mode, startNodes, lastUpdates } = this.state;
     const label = mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
 
-    // Wrap commit + cleanup in try/finally: a thrown AtomicError from a
-    // failing canonical op must not leave a stuck preview overlay or a
-    // gesture handler that thinks the gesture is still active.
+    // Wrap commit + cleanup in try/finally: a thrown AtomicError from a failing
+    // atomic must not leave a stuck preview overlay or a handler that thinks the
+    // gesture is still active. `gesture.cancel()` in the finally clears the
+    // overlay whether the commit landed, threw, or was a no-op (no preview →
+    // bare handle-click, no undo entry).
     try {
-      if (lastUpdates.size > 0) {
-        const state = this.context.state;
-        const graph = state.getGraph();
-        // await ensures the atomic commit lands before presence clears —
-        // prevents post-gesture flicker.
-        await state.commit(label, () => {
-          for (const [id, partial] of lastUpdates) {
-            const node = graph.getNode(id);
-            if (!node) continue;
+      // The finalize REPLACES the primitive's default `writeOverridesToGraph`:
+      // the committed set is `lastUpdates` (the resized nodes) — which EXCLUDES
+      // the preview-only constraint children accumulated in presence. Writing
+      // only the frame box + group descendants keeps `ConstraintsSystem` the sole
+      // post-commit writer of the children (it reflows them off the parent's new
+      // box), so they can't double-apply. `gesture.commit` skips the atomic
+      // entirely when nothing was previewed, so a bare click adds no undo entry.
+      await gesture.commit(label, (graph) => {
+        for (const [id, partial] of lastUpdates) {
+          const node = graph.getNode(id);
+          if (!node) continue;
 
-            const offset = startNodes.has(id)
-              ? getParentWorldOffset(graph, node.parentId)
-              : { x: 0, y: 0 };
+          const offset = startNodes.has(id)
+            ? getParentWorldOffset(graph, node.parentId)
+            : { x: 0, y: 0 };
 
-            // Round x/y AFTER the offset subtraction so the persisted local
-            // coordinates match the preview overlay's `Math.round(partial.x -
-            // offset.x)` exactly. With a fractional parent world offset
-            // (e.g. rotated ancestor), the rounded-pre-offset world value
-            // minus an integer offset doesn't necessarily round to itself
-            // post-subtraction — without this second round the user sees
-            // integer x/y during the drag but the commit lands fractional.
-            state.updateComponent(id, 'transform', {
-              ...(partial.x !== undefined && { x: Math.round(partial.x - offset.x) }),
-              ...(partial.y !== undefined && { y: Math.round(partial.y - offset.y) }),
-              ...(partial.width !== undefined && { width: partial.width }),
-              ...(partial.height !== undefined && { height: partial.height }),
-              ...(partial.rotation !== undefined && { rotation: partial.rotation }),
-            });
+          // Round x/y AFTER the offset subtraction so the persisted local
+          // coordinates match the preview overlay's `Math.round(partial.x -
+          // offset.x)` exactly. With a fractional parent world offset
+          // (e.g. rotated ancestor), the rounded-pre-offset world value
+          // minus an integer offset doesn't necessarily round to itself
+          // post-subtraction — without this second round the user sees
+          // integer x/y during the drag but the commit lands fractional.
+          graph.updateComponent(id, 'transform', {
+            ...(partial.x !== undefined && { x: Math.round(partial.x - offset.x) }),
+            ...(partial.y !== undefined && { y: Math.round(partial.y - offset.y) }),
+            ...(partial.width !== undefined && { width: partial.width }),
+            ...(partial.height !== undefined && { height: partial.height }),
+            ...(partial.rotation !== undefined && { rotation: partial.rotation }),
+          });
 
-            // Manual resize of an auto-layout frame switches the affected
-            // axes to 'fixed' — otherwise the next AutoLayoutSystem tick
-            // would hug the size back and ignore the user's drag.
-            const layout = getNodeAutoLayout(node);
-            if (layout) {
-              const patch: Partial<typeof layout> = {};
-              if (partial.width !== undefined && layout.widthSizing !== 'fixed') {
-                patch.widthSizing = 'fixed';
-              }
-              if (partial.height !== undefined && layout.heightSizing !== 'fixed') {
-                patch.heightSizing = 'fixed';
-              }
-              if (Object.keys(patch).length > 0) {
-                state.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
-              }
+          // Manual resize of an auto-layout frame switches the affected
+          // axes to 'fixed' — otherwise the next AutoLayoutSystem tick
+          // would hug the size back and ignore the user's drag.
+          const layout = getNodeAutoLayout(node);
+          if (layout) {
+            const patch: Partial<typeof layout> = {};
+            if (partial.width !== undefined && layout.widthSizing !== 'fixed') {
+              patch.widthSizing = 'fixed';
             }
-
-            // Manual edge drag on a text node forces autoResize to 'fixed' —
-            // matches the rule that any manual dimension change locks the
-            // resize mode. Applies whenever the dimensions actually moved
-            // (width/height in the partial) and the node isn't already
-            // fixed. Lands inside the same atomic as the transform write so
-            // one undo step reverts both.
-            if (
-              hasComponent(node, 'text') &&
-              (partial.width !== undefined || partial.height !== undefined) &&
-              node.components.text.autoResize !== 'fixed'
-            ) {
-              state.updateComponent(id, 'text', { autoResize: 'fixed' });
+            if (partial.height !== undefined && layout.heightSizing !== 'fixed') {
+              patch.heightSizing = 'fixed';
+            }
+            if (Object.keys(patch).length > 0) {
+              graph.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
             }
           }
-        });
-      }
+
+          // Manual edge drag on a text node forces autoResize to 'fixed' —
+          // matches the rule that any manual dimension change locks the
+          // resize mode. Applies whenever the dimensions actually moved
+          // (width/height in the partial) and the node isn't already
+          // fixed. Lands inside the same atomic as the transform write so
+          // one undo step reverts both.
+          if (
+            hasComponent(node, 'text') &&
+            (partial.width !== undefined || partial.height !== undefined) &&
+            node.components.text.autoResize !== 'fixed'
+          ) {
+            graph.updateComponent(id, 'text', { autoResize: 'fixed' });
+          }
+        }
+      });
     } finally {
-      this.context.presence.setLocalPresence(null);
+      gesture.cancel();
       this.cleanupState();
     }
   }
@@ -714,7 +716,7 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   destroy(): void {
-    this.context.presence.setLocalPresence(null);
+    this.state?.gesture.cancel();
     this.cleanupState();
   }
 
