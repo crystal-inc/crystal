@@ -8,13 +8,21 @@
  * instant kill-switch the rollout/retire stages rely on without a rebuild.
  *
  * Resolution precedence (first match wins):
- *   1. `?renderer=pixi` | `?renderer=render-core`  (URL param — convenience + kill-switch)
+ *   1. `?renderer=pixi` | `?renderer=render-core` | `?renderer=render-core-native`
+ *                                                    (URL param — convenience + kill-switch)
  *   2. `localStorage['renderer']` = same values     (sticky per-browser override)
  *   3. `VITE_RENDER_CORE === '0'` → PixiJS           (explicit build opt-out / kill-switch)
- *   4. render-core                                   (the default — THE FLIP)
+ *   4. `isTauri() ? 'render-core-native' : 'render-core'`   (the default — THE FLIP)
+ *
+ * The `render-core-native` rung (native Metal render-core over Tauri IPC) is the
+ * default INSIDE a Tauri shell; a browser load never resolves to it unless an
+ * explicit override forces it. `?renderer=render-core` is the in-Tauri
+ * kill-switch back to the WASM render-core; `?renderer=pixi` the full kill-switch.
  */
 
-export type CanvasBackend = 'pixi' | 'render-core';
+import { isTauri } from '@/features/editor/core/engine/hosts/isTauri';
+
+export type CanvasBackend = 'pixi' | 'render-core' | 'render-core-native';
 
 /** localStorage key holding a sticky per-browser renderer override. */
 export const RENDERER_OVERRIDE_STORAGE_KEY = 'renderer';
@@ -26,6 +34,7 @@ export const RENDERER_OVERRIDE_PARAM = 'renderer';
 function normalizeOverride(raw: string | null | undefined): CanvasBackend | null {
   if (raw === 'pixi') return 'pixi';
   if (raw === 'render-core') return 'render-core';
+  if (raw === 'render-core-native') return 'render-core-native';
   return null;
 }
 
@@ -60,14 +69,15 @@ function readStorageOverride(): CanvasBackend | null {
 export function resolveCanvasBackend(): CanvasBackend {
   const override = readUrlOverride() ?? readStorageOverride();
   if (override) return override;
-  return import.meta.env.VITE_RENDER_CORE === '0' ? 'pixi' : 'render-core';
+  if (import.meta.env.VITE_RENDER_CORE === '0') return 'pixi';
+  return isTauri() ? 'render-core-native' : 'render-core';
 }
 
 /**
- * Whether the render-core fork is the effective backend (honors the kill-switch).
- * Retained name for callers that only need the boolean; `resolveCanvasBackend`
- * is the richer entry point.
+ * Whether ANY render-core backend (WASM or native) is the effective one — i.e.
+ * NOT the PixiJS kill-switch. Retained name for callers that only need the
+ * boolean; `resolveCanvasBackend` is the richer entry point.
  */
 export function useRenderCoreEngine(): boolean {
-  return resolveCanvasBackend() === 'render-core';
+  return resolveCanvasBackend() !== 'pixi';
 }

@@ -8,11 +8,15 @@ import { isKey } from '../shortcuts/matching';
 /**
  * Reads the RGBA of a single DEVICE pixel at top-left screen-space `(x, y)` off
  * the painted surface. The flip's drop-in for the eyedropper: render-core's
- * `samplePixel` (a {@link import('../render-core/ReadbackChannel').ReadbackChannel}
+ * `samplePixel` (a {@link import('../render-core/RenderCoreHost').RenderCoreHost}
  * method) satisfies this. Returns `null` when the read fails (out of bounds, no
- * painted surface). `x` / `y` are device pixels.
+ * painted surface). `x` / `y` are device pixels. An IPC host may answer with a
+ * Promise (the pixel arrives after the round-trip); the handler awaits it.
  */
-export type PixelSampler = (x: number, y: number) => RGBA | null;
+export type PixelSampler = (
+  x: number,
+  y: number,
+) => RGBA | null | Promise<RGBA | null>;
 
 export class EyedropperHandler extends BaseInputHandler {
   readonly name = 'EyedropperHandler';
@@ -58,7 +62,13 @@ export class EyedropperHandler extends BaseInputHandler {
   }
 
   onPointerDown(event: PointerEvent, _canvas: HTMLCanvasElement): void {
-    const color = this.pickColor(event.clientX, event.clientY);
+    // The sampler may be async (an IPC host); resolve it off the sync pointer
+    // handler. Nothing consumes the return value, so fire-and-forget is safe.
+    void this.pickAndApply(event.clientX, event.clientY);
+  }
+
+  private async pickAndApply(clientX: number, clientY: number): Promise<void> {
+    const color = await this.pickColor(clientX, clientY);
     if (color && this.onPick) {
       this.onPick(color);
       this.deactivate();
@@ -75,7 +85,7 @@ export class EyedropperHandler extends BaseInputHandler {
     // handled in onPointerDown
   }
 
-  private pickColor(clientX: number, clientY: number): RGBA | null {
+  private async pickColor(clientX: number, clientY: number): Promise<RGBA | null> {
     const canvas = this.context.canvas;
     const rect = canvas.getBoundingClientRect();
     // CSS → DEVICE pixel. The same mapping for both painters: render-core paints
@@ -89,7 +99,9 @@ export class EyedropperHandler extends BaseInputHandler {
     // `samplePixel` returns top-left-origin screen pixels (Skia handles the GL
     // bottom-left flip), so `(x, y)` is the same screen space as the Pixi path.
     if (this.samplePixel) {
-      return this.samplePixel(x, y);
+      // `await` a sync result passes straight through; an async host's Promise
+      // resolves here before the caller applies the color.
+      return await this.samplePixel(x, y);
     }
 
     // PIXIJS PAINTER (pre-flip): extract the pixel from the Pixi stage. Only the

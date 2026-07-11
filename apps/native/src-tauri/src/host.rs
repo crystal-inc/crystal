@@ -1,0 +1,77 @@
+//! Spawns the render-core `RenderHost` over the injected `CAMetalLayer`.
+//!
+//! Mirrors `packages/render-core/examples/metal_window.rs` (the reference native
+//! driver): the builder closure runs ON the render thread because
+//! `DirectContext` / `Surface` / the `FrameTarget` are `!Send`. It unifies the
+//! layer's device with Skia's, creates a device-size offscreen placeholder screen
+//! (the first `begin_frame` swaps a real drawable in over it), and wires a resize
+//! closure that owns `setDrawableSize` — so the drawable stays in lockstep with
+//! the rebuilt screen surface entirely render-thread-side.
+
+use objc2::rc::Retained;
+use objc2::runtime::ProtocolObject;
+use objc2_core_foundation::CGSize;
+use objc2_metal::MTLCommandQueue;
+use objc2_quartz_core::CAMetalLayer;
+
+use render_core::native_api::{BuiltTarget, HostConfig, RenderHost, ResizeFn, SpawnError};
+use render_core::platform::metal::{make_context, offscreen_surface, LayerTarget, SendLayer};
+use render_core::render::Viewport;
+
+/// Spawn the render thread whose builder wires a `LayerTarget` over `send_layer`.
+/// `initial_drawable` is the initial drawable size in DEVICE pixels; `viewport`
+/// seeds the host's camera. Returns `SpawnError` if no Metal target can be built
+/// (e.g. no GPU / no GUI session).
+pub fn spawn_render_host(
+    send_layer: SendLayer,
+    initial_drawable: (f64, f64),
+    viewport: Viewport,
+) -> Result<RenderHost, SpawnError> {
+    let dev_w = initial_drawable.0 as i32;
+    let dev_h = initial_drawable.1 as i32;
+
+    RenderHost::spawn(
+        move || {
+            // Capture the WHOLE `SendLayer` (Send), not its `.0` field: Rust 2021
+            // disjoint closure capture would otherwise grab the !Send
+            // `Retained<CAMetalLayer>` directly and defeat the Send wrapper.
+            let send_layer = send_layer;
+            // Build the GPU context ON the render thread (DirectContext is !Send).
+            let metal = make_context()?;
+            let layer = send_layer.0;
+            // Unify devices: the layer draws with the SAME device Skia renders
+            // with (and the queue presents on).
+            layer.setDevice(Some(&metal.device));
+            let mut skia = metal.skia;
+
+            // Initial screen = a device-size offscreen placeholder; the first
+            // `begin_frame` swaps a real drawable in over it.
+            let screen = offscreen_surface(&mut skia, dev_w, dev_h)?;
+
+            // The `resize` closure runs ON the render thread inside
+            // `resize_screen`, so it owns `setDrawableSize` — keeping the CA
+            // drawable in lockstep with the rebuilt screen surface (no
+            // cross-thread size race; the main thread never touches it).
+            let resize_layer: Retained<CAMetalLayer> = layer.clone();
+            let resize: ResizeFn = Box::new(move |ctx, w, h| {
+                resize_layer.setDrawableSize(CGSize::new(w as f64, h as f64));
+                offscreen_surface(ctx, w, h)
+            });
+
+            let queue: Retained<ProtocolObject<dyn MTLCommandQueue>> = metal.queue;
+            let target = Box::new(LayerTarget::new(SendLayer(layer), queue));
+
+            Some(BuiltTarget {
+                ctx: skia,
+                screen,
+                target,
+                resize,
+            })
+        },
+        HostConfig {
+            viewport,
+            budget: None,
+            frame_budget_ms: 16.0,
+        },
+    )
+}

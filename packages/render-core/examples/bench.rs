@@ -34,17 +34,11 @@ fn main() {
 mod metal_bench {
     use std::time::Instant;
 
-    use objc2::rc::Retained;
-    use objc2_metal::{MTLCreateSystemDefaultDevice, MTLDevice};
-
-    use skia_safe::{
-        gpu::{self, mtl, Budgeted, SurfaceOrigin},
-        AlphaType, ColorType, ImageInfo,
-    };
+    use skia_safe::gpu;
 
     use render_core::budget::VramBudget;
     use render_core::metrics::{frame_metrics, VramReport};
-    use render_core::render::{Clock, FrameType, RenderState, Viewport};
+    use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
 
     /// The offscreen backing surface size in DEVICE px. Fixed across every run so
     /// the tile grid + cull are byte-identical; a real laptop canvas band.
@@ -54,19 +48,6 @@ mod metal_bench {
     /// Per-frame render budget (ms) — the 60 Hz frame budget, the SAME the wasm
     /// `render` export passes.
     const BUDGET_MS: f64 = 16.0;
-
-    /// A monotonic `Clock` backed by a native `Instant` — the native counterpart
-    /// of the wasm shim's `emscripten_get_now()` clock, so the timeslice budget
-    /// check inside `render` is live. Re-based per frame so each frame's budget is
-    /// measured from its own start (matching the wasm per-rAF clock).
-    struct InstantClock {
-        start: Instant,
-    }
-    impl Clock for InstantClock {
-        fn now_ms(&self) -> f64 {
-            self.start.elapsed().as_secs_f64() * 1000.0
-        }
-    }
 
     /// One camera keyframe: a viewport (pan + scale + dpr) held for `hold_frames`
     /// frames. The script is a list of these; every run replays the SAME list, so
@@ -201,33 +182,9 @@ mod metal_bench {
 
     /// Build an offscreen Metal `DirectContext` + render-target `Surface`, returns
     /// `None` on a headless box with no GPU (so the bench skips rather than panics).
+    /// Delegates to the shared single Metal creation path.
     fn make_metal_surface() -> Option<(gpu::DirectContext, skia_safe::Surface)> {
-        let device = MTLCreateSystemDefaultDevice()?;
-        let command_queue = device.newCommandQueue()?;
-        let backend = unsafe {
-            mtl::BackendContext::new(
-                Retained::as_ptr(&device) as mtl::Handle,
-                Retained::as_ptr(&command_queue) as mtl::Handle,
-            )
-        };
-        let mut ctx = gpu::direct_contexts::make_metal(&backend, None)?;
-        let image_info = ImageInfo::new(
-            (SURFACE_W, SURFACE_H),
-            ColorType::RGBA8888,
-            AlphaType::Premul,
-            None,
-        );
-        let surface = gpu::surfaces::render_target(
-            &mut ctx,
-            Budgeted::Yes,
-            &image_info,
-            None,
-            SurfaceOrigin::TopLeft,
-            None,
-            false,
-            None,
-        )?;
-        Some((ctx, surface))
+        render_core::platform::metal::offscreen_pair(SURFACE_W, SURFACE_H)
     }
 
     /// JSON-escape a `&'static str` scene/phase label — they are all simple ASCII
@@ -380,9 +337,7 @@ mod metal_bench {
 
                 state.set_viewport(tx, kf.ty, scale, SURFACE_W as f32, SURFACE_H as f32, kf.dpr);
 
-                let clock = InstantClock {
-                    start: Instant::now(),
-                };
+                let clock = InstantClock::new();
                 let wall = Instant::now();
                 let ft = state.render(BUDGET_MS, &clock);
                 let ms = wall.elapsed().as_secs_f64() * 1000.0;

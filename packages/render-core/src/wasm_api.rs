@@ -28,7 +28,7 @@ use skia_safe::gpu;
 // references the library crate by name (`render_core`), NOT as `crate::`. See
 // the comment in main.rs for why wasm_api lives in the bin.
 use render_core::metrics::frame_metrics;
-use render_core::render::engine::RenderState;
+use render_core::render::engine::{pack_frame_metrics, RenderState, FRAME_METRICS_BYTES};
 use render_core::render::paint::save_layer_count;
 use render_core::render::{Clock, FrameType, Viewport};
 
@@ -623,12 +623,6 @@ pub extern "C" fn saved_layer_count() -> u32 {
 //   300  f64   vram_retained_est       (Σ w×h×4 over retained_prev — the settle spike, split out of the residual)
 //   308  = FRAME_METRICS_BYTES (fixed; no `_len` companion needed)
 
-/// Fixed serialized size of the `read_frame_metrics` buffer — the byte offsets
-/// are enumerated field-by-field in the layout table above (u32 = 4, f64 = 8;
-/// the table is renumbered whenever a field is added or removed, and the TS
-/// parser reads the SAME sequence in `FrameMetricsSnapshot.ts`, co-deployed).
-const FRAME_METRICS_BYTES: usize = 308;
-
 /// Static return buffer for `read_frame_metrics`. Safe because the core is
 /// single-threaded (one main thread, one render): JS reads the bytes
 /// synchronously before the next `read_frame_metrics` overwrites them.
@@ -649,134 +643,12 @@ pub extern "C" fn read_frame_metrics() -> *const u8 {
             .unwrap_or_default()
     });
 
-    // Write the packed layout into the static buffer. `&mut *(&raw mut …)` takes
-    // a slice over the mutable static without forming a long-lived reference.
+    // Pack the layout into the static buffer via the shared, natively-tested
+    // packer (`render::engine::pack_frame_metrics`) — same bytes on both targets.
+    // `&mut *(&raw mut …)` takes a slice over the mutable static without forming a
+    // long-lived reference.
     let buf = unsafe { &mut *(&raw mut FRAME_METRICS_BUF) };
-    let mut o = 0usize;
-    let mut put_u32 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: u32| {
-        buf[o..o + 4].copy_from_slice(&val.to_le_bytes());
-        o += 4;
-    };
-    put_u32(buf, m.frame_type as u32);
-    put_u32(buf, m.tiles_painted);
-    put_u32(buf, m.tiles_pending_remaining);
-    put_u32(buf, m.cache_hits);
-    put_u32(buf, m.cache_misses);
-    put_u32(buf, m.tiles_rerastered);
-    put_u32(buf, m.evictions);
-    put_u32(buf, m.save_layers);
-    put_u32(buf, m.effect_rebakes);
-    put_u32(buf, m.instance_rebakes);
-    put_u32(buf, m.paint_walk_nodes);
-    put_u32(buf, m.reindex_active as u32);
-    put_u32(buf, m.image_decodes);
-    put_u32(buf, m.delta_apply_us);
-    put_u32(buf, v.resource_count as u32);
-    drop(put_u32);
-
-    let mut put_f64 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: f64| {
-        buf[o..o + 8].copy_from_slice(&val.to_le_bytes());
-        o += 8;
-    };
-    put_f64(buf, v.resource_bytes as f64);
-    put_f64(buf, v.purgeable_bytes as f64);
-    put_f64(buf, v.tile_est as f64);
-    put_f64(buf, v.instance_est as f64);
-    put_f64(buf, v.image_est as f64);
-    put_f64(buf, v.text_atlas_residual as f64);
-    drop(put_f64);
-
-    // PER-PASS FRAME TIMING (dev-tools profiler), appended AFTER the VRAM block so
-    // every pre-existing offset stays put. All u32 µs, measured by the REAL
-    // monotonic clock in `RenderState::render`.
-    let mut put_u32 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: u32| {
-        buf[o..o + 4].copy_from_slice(&val.to_le_bytes());
-        o += 4;
-    };
-    put_u32(buf, m.reindex_us);
-    put_u32(buf, m.decode_us);
-    put_u32(buf, m.instance_snapshot_us);
-    put_u32(buf, m.text_layout_us);
-    put_u32(buf, m.tile_paint_us);
-    put_u32(buf, m.blit_visible_us);
-    put_u32(buf, m.blit_backdrop_us);
-    put_u32(buf, m.blit_chrome_us);
-    put_u32(buf, m.flush_submit_us);
-    put_u32(buf, m.total_frame_us);
-    // 8e.2: image GPU (re)uploads this frame, appended at the very END so every
-    // pre-existing offset stays put. The profiler reads this to distinguish the
-    // upload-thrash pass (now ~0 after the footprint-downscale fix) from a true
-    // decode (`image_decodes`) — the misattribution the original diagnosis caught.
-    put_u32(buf, m.image_uploads);
-    // Blank visible tiles (no cached texture at schedule time) — appended at the
-    // END so every pre-existing offset stays put. The profiler reads this as the
-    // "content the user sees missing" signal (the tiles-wait-for-interaction
-    // symptom), invisible in the other per-frame counters.
-    put_u32(buf, m.blank_visible_tiles);
-    // Blit stretch × 1000 (blur proxy) — appended at the END so existing offsets
-    // stay put. 1000 = sharp (baked at live scale); > 1000 = upscaled/blurry.
-    put_u32(buf, m.blit_stretch_milli);
-    // SNAPSHOT-POOL DIAGNOSTICS: variant snapshots + effect-node candidates
-    // (effects bake INTO tiles since audit BLOK 4 / P4 — no per-leaf pool term).
-    put_u32(buf, v.snapshot_variant_count as u32);
-    put_u32(buf, v.effect_node_count as u32);
-    // GHOST / STALE-TILE DETECTION (bake_scale-mismatch bug), appended at the END
-    // so every pre-existing offset stays put. From `m` (FrameMetrics), not `v`.
-    put_u32(buf, m.tiles_blitted);
-    put_u32(buf, m.stale_tiles_blitted);
-    put_u32(buf, m.ghosts_pruned);
-    put_u32(buf, m.bake_scale_milli);
-    put_u32(buf, m.live_scale_milli);
-    // CONTENT-STALENESS DETECTION (drag-trail / "ślad" bug), appended at the END.
-    put_u32(buf, m.stale_content_tiles);
-    put_u32(buf, m.visible_cached_tiles);
-    // PHANTOM-PIXEL DETECTION (general correctness probe), appended at the END.
-    put_u32(buf, m.phantom_pixels);
-    put_u32(buf, m.phantom_checked);
-    put_u32(buf, m.phantom_us);
-    // PAINT BREAKDOWN (per-kind + per-op draw tally), appended at the END so every
-    // pre-existing offset stays put. 11 per-kind shape counts, then 9 per-op draw
-    // counts — the drill-down attribution behind a profiler spike. From `m.paint`.
-    let pb = &m.paint;
-    put_u32(buf, pb.rect);
-    put_u32(buf, pb.frame);
-    put_u32(buf, pb.ellipse);
-    put_u32(buf, pb.line);
-    put_u32(buf, pb.arrow);
-    put_u32(buf, pb.path);
-    put_u32(buf, pb.slice);
-    put_u32(buf, pb.section);
-    put_u32(buf, pb.image);
-    put_u32(buf, pb.instance);
-    put_u32(buf, pb.text);
-    put_u32(buf, pb.solid_fills);
-    put_u32(buf, pb.gradient_fills);
-    put_u32(buf, pb.strokes);
-    put_u32(buf, pb.glyph_runs);
-    put_u32(buf, pb.image_draws);
-    put_u32(buf, pb.clips);
-    put_u32(buf, pb.drop_shadows);
-    put_u32(buf, pb.inner_shadows);
-    put_u32(buf, pb.blur_layers);
-    // TEXT PRE-PASS INSTRUMENTATION (layout-cull investigation), appended at END so
-    // every pre-existing offset stays put. From `m` (FrameMetrics).
-    put_u32(buf, m.text_nodes_scanned);
-    put_u32(buf, m.text_nodes_laid_out);
-    // RETAIN INSTRUMENTATION (coverage-aware retain), appended at END so every
-    // pre-existing offset stays put. Retained previous-generation snapshots live at
-    // frame end — > 0 during a settle = the under-layer is active + covering.
-    put_u32(buf, m.retained_tiles);
-    drop(put_u32);
-    // RETAINED-GENERATION VRAM ATTRIBUTION (FIX #18), appended at END so every
-    // pre-existing offset stays put. The settle under-layer's byte share, split
-    // out of `text_atlas_residual` (where the spike used to hide). From `v`.
-    let mut put_f64 = |buf: &mut [u8; FRAME_METRICS_BYTES], val: f64| {
-        buf[o..o + 8].copy_from_slice(&val.to_le_bytes());
-        o += 8;
-    };
-    put_f64(buf, v.retained_est as f64);
-    drop(put_f64);
-    debug_assert_eq!(o, FRAME_METRICS_BYTES);
+    pack_frame_metrics(&m, &v, buf);
 
     // SAFETY: single-threaded; the static outlives the call, JS reads
     // FRAME_METRICS_BYTES bytes synchronously before the next call overwrites it.

@@ -61,7 +61,12 @@ export function PrimaryRail() {
   return (
     <aside
       className='fixed flex flex-col items-center z-40 overflow-hidden rounded-2xl'
-      style={{ width: RAIL_WIDTH, top: EDGE_INSET, bottom: EDGE_INSET, left: EDGE_INSET }}
+      style={{
+        width: RAIL_WIDTH,
+        top: `calc(${EDGE_INSET}px + var(--safe-top))`,
+        bottom: `calc(${EDGE_INSET}px + var(--safe-bottom))`,
+        left: EDGE_INSET,
+      }}
     >
       <PanelCard className='flex flex-1 flex-col items-center self-stretch'>
         <button

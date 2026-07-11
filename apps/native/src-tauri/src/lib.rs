@@ -1,0 +1,181 @@
+//! glaze native shell — the Tauri entry point.
+//!
+//! This crate is deliberately THIN: it opens a transparent webview loading the
+//! `apps/web` editor and injects a `CAMetalLayer` behind it that a render-core
+//! `RenderHost` paints natively (Metal). All 18 render-core protocol commands
+//! plus the `set_canvas_rect` layer-geometry extra (see `commands.rs` and the
+//! TS-side table in `tauriRenderCoreHost.ts`) are wired
+//! into the invoke handler, so the web app selects the `render-core-native`
+//! backend and streams deltas/chrome/viewport here; the Metal layer paints the
+//! scene behind the transparent canvas hole.
+
+mod commands;
+mod host;
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+mod layer;
+
+use std::sync::{Arc, Mutex};
+
+use tauri::Manager;
+
+use render_core::native_api::RenderHost;
+use render_core::platform::metal::SendLayer;
+use render_core::render::Viewport;
+
+/// Default canvas background pushed before any scene delta arrives — mirrors what
+/// the web state provider sends pre-first-delta (light theme). Sources:
+/// - `bg` = `WorkspaceDoc` `DEFAULT_CANVAS_BACKGROUND.color` `#f6f7f8` (`packages/workspace/src/doc/WorkspaceDoc.ts:65-68`)
+/// - `dot` = apps/web light-theme `--canvas-dot: #d3d3d3` (`apps/web/src/app/index.css:96`)
+/// - `pattern` 0 = dots (the web path sends `pattern === 'plain' ? 1 : 0`; the default `DEFAULT_CANVAS_BACKGROUND.pattern` is `'dots'`)
+const DEFAULT_BG_COLOR: u32 = 0x00F6_F7F8;
+const DEFAULT_DOT_COLOR: u32 = 0x00D3_D3D3;
+const DEFAULT_BG_PATTERN: u32 = 0;
+
+/// Shared app state: the render host + the main-thread layer handle.
+pub(crate) struct AppState {
+    /// The render-core host. Kept alive here so its render thread outlives setup;
+    /// the command surface (`commands.rs`) forwards into it. Wrapped in `Arc` so
+    /// the blocking read-back/`apply_deltas` commands can clone the handle into a
+    /// `spawn_blocking` closure (off Tauri's main thread) without moving the
+    /// non-`'static` `State` borrow.
+    pub(crate) host: Arc<Mutex<Option<RenderHost>>>,
+    /// Main-thread-only layer handle for `set_layer_frame` updates (used by
+    /// `set_canvas_rect`). Held so the injected layer outlives setup.
+    pub(crate) main_layer: Mutex<Option<SendLayer>>,
+}
+
+/// Desktop / mobile entry point invoked by `main.rs`.
+///
+/// ## iOS lifecycle (backgrounding)
+///
+/// iOS kills an app that touches the GPU while backgrounded, so a naive
+/// always-on render loop would be a crash risk. This shell is safe by
+/// construction WITHOUT an explicit pause hook: the render-core `RenderHost`
+/// loop is render-on-demand — it parks on its channel `recv` when idle and only
+/// wakes on a command that implies a visual change. When iOS resigns-active the
+/// WKWebView suspends its JS, so no `apply_deltas`/`set_viewport`/… commands are
+/// dispatched and the render thread naturally parks (zero frames) until the app
+/// returns to foreground. The only unguarded window is an in-flight present at
+/// the exact instant of suspension.
+///
+/// `RenderHost` (`render_core::native_api`) exposes NO pause/resume primitive
+/// today (methods: `apply_deltas`, `set_viewport`, `set_fast_mode`, read-backs,
+/// `shutdown`), and adding one is out of scope for this shell. If the in-flight
+/// window ever proves to matter on a physical device, the fix is a pause
+/// `AtomicBool` on the render loop in render-core, wired here from a Tauri
+/// `RunEvent` — recorded as a follow-up, not built for the simulator-verified v1.
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .manage(AppState {
+            host: Arc::new(Mutex::new(None)),
+            main_layer: Mutex::new(None),
+        })
+        .setup(|app| {
+            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            {
+                let window = app.get_webview_window("main").expect("main window");
+                let scale = window.scale_factor().unwrap_or(2.0);
+                // `inner_size` is device (physical) pixels — the drawable, the
+                // screen surface, and the viewport all work in device px.
+                let size = window.inner_size().expect("inner size");
+                let dev_w = size.width as f64;
+                let dev_h = size.height as f64;
+
+                let (render_layer, main_layer) =
+                    layer::install_canvas_layer(&window, (dev_w, dev_h));
+
+                let viewport = Viewport {
+                    scale: 1.0,
+                    dpr: scale as f32,
+                    surface_w: dev_w as f32,
+                    surface_h: dev_h as f32,
+                    ..Default::default()
+                };
+
+                match host::spawn_render_host(render_layer, (dev_w, dev_h), viewport) {
+                    Ok(host) => {
+                        // Seed the pre-delta background, then a viewport push to
+                        // trigger the first render — the bg colour + dot grid paint
+                        // even with no scene delta.
+                        let _ = host.set_background(
+                            DEFAULT_BG_COLOR,
+                            DEFAULT_DOT_COLOR,
+                            DEFAULT_BG_PATTERN,
+                        );
+                        let _ = host.set_viewport(
+                            0.0,
+                            0.0,
+                            1.0,
+                            dev_w as f32,
+                            dev_h as f32,
+                            scale as f32,
+                        );
+
+                        let state = app.state::<AppState>();
+                        *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
+                        *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
+                            Some(main_layer);
+
+                        // Setup breadcrumb (debug only): distinguishes "Rust host
+                        // never spawned" from "webview never sent commands" during
+                        // the headless integration proof. Paired with the per-
+                        // command `[cmd] first …` stream in `commands.rs`.
+                        #[cfg(debug_assertions)]
+                        eprintln!("[glaze-native] setup complete: render host spawned");
+                    }
+                    Err(_) => {
+                        eprintln!(
+                            "[glaze-native] render host spawn failed (no Metal GPU / GUI session); scene falls back to WASM"
+                        );
+                        // The render thread never started, so the injected
+                        // zero-size layer would be orphaned in the view. Remove it
+                        // (main-thread-safe here — setup runs on the main thread) so
+                        // nothing lingers behind the wasm-fallback canvas.
+                        main_layer.0.removeFromSuperlayer();
+                    }
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::apply_deltas,
+            commands::set_chrome,
+            commands::set_viewport,
+            commands::resize_surface,
+            commands::set_background,
+            commands::set_modifier,
+            commands::set_modifier_box,
+            commands::set_modifier_corner,
+            commands::clean_modifiers,
+            commands::set_debug_tiles,
+            commands::set_phantom_check,
+            commands::register_font,
+            commands::register_asset,
+            commands::register_asset_rgba,
+            commands::text_extents,
+            commands::text_layout_snapshot,
+            commands::read_frame_metrics,
+            commands::sample_pixels,
+            commands::set_canvas_rect,
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while building tauri application")
+        .run(|app_handle, event| {
+            // Explicit shutdown on process exit: take the host out of state and
+            // stop + join its render thread. `shutdown()` is idempotent and Drop
+            // remains the backstop, but draining here guarantees the render thread
+            // is joined before the event loop tears the process down.
+            if let tauri::RunEvent::Exit = event {
+                let state = app_handle.state::<AppState>();
+                let host = state
+                    .host
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take();
+                if let Some(mut host) = host {
+                    host.shutdown();
+                }
+            }
+        });
+}

@@ -6,7 +6,7 @@ A design tool built as a monorepo. Pure TypeScript domain model, CRDT-backed doc
 
 ```
 apps/web              React editor — composes everything into the user-facing app
-apps/desktop          Electron wrapper for the web app
+apps/native           Tauri desktop/iPad shell for the web app
 
 @repo/workspace       Yjs-backed document layer (CRDT, persistence, undo, variables)
 @repo/renderer        PixiJS rendering engine (plugin-based, reads state via interface)
@@ -97,7 +97,7 @@ Per-package aliases (skip having to remember `pnpm --filter=...`):
 
 ```bash
 pnpm web:dev                pnpm web:test                pnpm web:check-types
-pnpm desktop:dev
+pnpm native:dev
 pnpm engine:test            pnpm engine:test:watch       pnpm engine:check-types
 pnpm workspace:test         pnpm workspace:test:watch    pnpm workspace:check-types
 pnpm renderer:test          pnpm renderer:test:watch     pnpm renderer:check-types
@@ -117,7 +117,7 @@ Each package has a technical README with folder layout, public API, and house ru
 - [`packages/ui-kit`](packages/ui-kit/README.md)
 - [`packages/shared`](packages/shared/README.md)
 - [`apps/web`](apps/web/README.md)
-- [`apps/desktop`](apps/desktop/README.md)
+- [`apps/native`](apps/native/README.md)
 - [`.private/glaze-ai`](.private/glaze-ai/README.md) — AI sub-monorepo (`@repo/ai`)
 - [`.private/glaze-ai/packages/ai`](.private/glaze-ai/packages/ai/README.md) — `@repo/ai` package reference
 

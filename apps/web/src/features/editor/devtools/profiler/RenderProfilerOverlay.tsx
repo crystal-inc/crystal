@@ -446,7 +446,7 @@ export function RenderProfilerOverlay() {
       role="dialog"
       aria-label="Render profiler"
       style={panelStyle}
-      className="absolute z-50 rounded-md border border-border bg-background/95 font-mono text-section-label text-foreground shadow-lg backdrop-blur"
+      className="absolute z-50 rounded-md border border-border bg-bg/95 font-mono text-section-label text-foreground shadow-lg backdrop-blur"
     >
       {/* Draggable header */}
       <div

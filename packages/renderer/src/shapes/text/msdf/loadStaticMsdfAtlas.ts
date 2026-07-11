@@ -155,7 +155,24 @@ export async function loadStaticMsdfAtlas(input: StaticAtlasInput): Promise<Bitm
   const baseDir = input.jsonUrl.slice(0, input.jsonUrl.lastIndexOf('/') + 1);
   const textures = await Promise.all(
     reshaped.pages.map(async ({ file }) => {
-      const texture = await Assets.load<Texture>(baseDir + file);
+      // Resolve each page URL to a fully-qualified absolute URL BEFORE handing
+      // it to PixiJS. PixiJS's `path.toAbsolute` resolves a root-relative URL
+      // (e.g. `/fonts/inter-msdf/inter-regular.0.png`) against the document
+      // origin via `path.rootname`, whose `isUrl` check only recognizes
+      // `http(s):` — so under a non-http origin it drops the authority. On the
+      // Tauri iOS dev build the origin is `tauri://localhost`, and PixiJS
+      // mangles the path to `tauri://fonts/inter-msdf/inter-regular.0.png`
+      // (host `fonts`, no `localhost`); Tauri's dev-server proxy then fails its
+      // `strip_prefix("tauri://localhost")`, serves `index.html`, and the HTML
+      // body kills `createImageBitmap` ("Cannot decode"). Passing an already-
+      // absolute URL makes PixiJS pass it through unchanged (`isAbsolute` →
+      // returned as-is). No-op on the web/macOS http(s) origin.
+      const pageUrl = baseDir + file;
+      const absolutePageUrl =
+        typeof document !== 'undefined'
+          ? new URL(pageUrl, document.baseURI).href
+          : pageUrl;
+      const texture = await Assets.load<Texture>(absolutePageUrl);
       // PixiJS's SdfShader expects linear filtering on the atlas texture;
       // Assets.load defaults to linear, but spell it out for clarity and to
       // survive a future PixiJS default-flip.

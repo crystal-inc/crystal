@@ -34,7 +34,7 @@ export function WorkspacePill() {
   return (
     <GlassCard
       className='fixed z-40'
-      style={{ top: EDGE_INSET, left: EDGE_INSET, width: `calc(${LEFT_CLUSTER_WIDTH}px * 0.8)` }}
+      style={{ top: `calc(${EDGE_INSET}px + var(--safe-top))`, left: EDGE_INSET, width: `calc(${LEFT_CLUSTER_WIDTH}px * 0.8)` }}
       innerClassName='flex items-center gap-2 px-2 py-1.5'
     >
       <button
