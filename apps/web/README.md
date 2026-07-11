@@ -208,6 +208,14 @@ Zustand stores + WorkspaceDoc
 
 `stateProvider.getGraph()` returns the active page's SceneGraph (from the `core/stores/scene.ts` shim, which re-points on page switch). Writes flow back through `stateProvider.commit(label, fn)` which routes to `doc.atomic(...)` via `currentDoc.ts`. `core/engine/currentDoc.ts` is a module-level `WorkspaceDoc | null` set during bootstrap.
 
+### Renderer backend resolution + fallback ladder
+
+The same `stateProvider` / `presenceProvider` drive one of THREE swappable canvas backends. `core/engine/engineFlip.ts` resolves which one THIS load gets; `core/workspace/useCanvasEngine.ts` mounts it and owns the one-way fallback ladder.
+
+- **`resolveCanvasBackend(): 'pixi' | 'render-core' | 'render-core-native'`** — precedence (first match wins): `?renderer=` URL param → sticky `localStorage['renderer']` → `VITE_RENDER_CORE === '0'` build opt-out (→ `pixi`) → the default `isTauri() ? 'render-core-native' : 'render-core'`. So a browser load defaults to the WASM render-core fork, a Tauri shell to the native Metal fork, and `?renderer=pixi` is the instant kill-switch back to legacy PixiJS (no rebuild).
+- **Fallback ladder (`fallbackFrom`)** — strictly one-way, `render-core-native → render-core → pixi` (pixi is terminal). A backend that fails to load/init, loses a WebGL context it can't restore, or — for native — latches its host dead mid-session (`onHostDead`, an IPC hard-failure) descends exactly one rung. The document is untouched (every render-core backend is read-only over the scene), so the user keeps editing across the swap. A straggler `fallbackFrom` whose `from` no longer matches the mounted rung is ignored, so a failing backend can't flicker or climb back up.
+- **`hosts/` folder** (`core/engine/hosts/`) — the native-backend transport glue: `isTauri.ts` (detects `window.__TAURI__` for the default resolution) and `tauriRenderCoreHost.ts` (`createTauriRenderCoreHost` — the IPC `RenderCoreHost` implementation: fire-and-forget void `invoke`s, a dead-host latch that drives `onHostDead`, and background-warmed read-back caches over the Tauri command boundary). The WASM fork instead injects the in-process handle from `spike/loadRenderCore.ts`. Both satisfy `@repo/renderer`'s `RenderCoreHost` interface, so `RenderCoreCanvasEngine` is transport-blind (see the renderer README's "Render-core host boundary").
+
 ## Undo with selection sidecar
 
 Y.UndoManager tracks CRDT mutations on the document. Per-user state (selection, editing caret) is NOT in the document. `useUndoSelectionSidecar` (mounted once in the editor root) attaches:

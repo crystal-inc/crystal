@@ -4,6 +4,133 @@ use crate::render::eviction::EvictionReport;
 use super::RenderState;
 use super::tile_space::visible_interest_rects;
 
+/// Fixed serialized size of the frame-metrics read-back buffer — the byte
+/// offsets are enumerated field-by-field in the layout table in
+/// `wasm_api::read_frame_metrics` (u32 = 4, f64 = 8; the table is renumbered
+/// whenever a field is added or removed, and the TS parser reads the SAME
+/// sequence in `FrameMetricsSnapshot.ts`, co-deployed).
+///
+/// NOT VERSIONED: this read-back is a fixed-size layout with no magic/version
+/// byte (unlike the scene delta). The drift guard is the byte-length check on
+/// both sides — the TS parser throws on a buffer shorter than this, and the
+/// round-trip test pins the layout. Fields are ADDED at the END; existing
+/// offsets never move.
+pub const FRAME_METRICS_BYTES: usize = 308;
+
+/// Serialize a frame's `FrameMetrics` + a `VramReport` into the fixed 308-byte
+/// wire layout (little-endian; field order + widths are LOAD-BEARING — the TS
+/// parser mirrors them EXACTLY). PURE: values in, bytes out — the caller owns
+/// the reads (`crate::metrics::frame_metrics()` + `state.vram_report()`) and the
+/// return buffer, so the same packer serves the wasm read-back and the native
+/// driver. Counts are `u32`; byte figures (which can run to hundreds of MiB) are
+/// `f64` so they never truncate.
+pub fn pack_frame_metrics(
+    m: &crate::metrics::FrameMetrics,
+    v: &crate::metrics::VramReport,
+    out: &mut [u8; FRAME_METRICS_BYTES],
+) {
+    // Cursor-advancing writers over `out`. Plain `fn`s (not closures) so the
+    // borrow of `o` ends at each call — no `drop(closure)` release dance.
+    fn put_u32(out: &mut [u8; FRAME_METRICS_BYTES], o: &mut usize, val: u32) {
+        out[*o..*o + 4].copy_from_slice(&val.to_le_bytes());
+        *o += 4;
+    }
+    fn put_f64(out: &mut [u8; FRAME_METRICS_BYTES], o: &mut usize, val: f64) {
+        out[*o..*o + 8].copy_from_slice(&val.to_le_bytes());
+        *o += 8;
+    }
+
+    let o = &mut 0usize;
+    put_u32(out, o, m.frame_type as u32);
+    put_u32(out, o, m.tiles_painted);
+    put_u32(out, o, m.tiles_pending_remaining);
+    put_u32(out, o, m.cache_hits);
+    put_u32(out, o, m.cache_misses);
+    put_u32(out, o, m.tiles_rerastered);
+    put_u32(out, o, m.evictions);
+    put_u32(out, o, m.save_layers);
+    put_u32(out, o, m.effect_rebakes);
+    put_u32(out, o, m.instance_rebakes);
+    put_u32(out, o, m.paint_walk_nodes);
+    put_u32(out, o, m.reindex_active as u32);
+    put_u32(out, o, m.image_decodes);
+    put_u32(out, o, m.delta_apply_us);
+    put_u32(out, o, v.resource_count as u32);
+
+    put_f64(out, o, v.resource_bytes as f64);
+    put_f64(out, o, v.purgeable_bytes as f64);
+    put_f64(out, o, v.tile_est as f64);
+    put_f64(out, o, v.instance_est as f64);
+    put_f64(out, o, v.image_est as f64);
+    put_f64(out, o, v.text_atlas_residual as f64);
+
+    // PER-PASS FRAME TIMING (dev-tools profiler), appended AFTER the VRAM block so
+    // every pre-existing offset stays put. All u32 µs.
+    put_u32(out, o, m.reindex_us);
+    put_u32(out, o, m.decode_us);
+    put_u32(out, o, m.instance_snapshot_us);
+    put_u32(out, o, m.text_layout_us);
+    put_u32(out, o, m.tile_paint_us);
+    put_u32(out, o, m.blit_visible_us);
+    put_u32(out, o, m.blit_backdrop_us);
+    put_u32(out, o, m.blit_chrome_us);
+    put_u32(out, o, m.flush_submit_us);
+    put_u32(out, o, m.total_frame_us);
+    // 8e.2: image GPU (re)uploads this frame, appended at the very END.
+    put_u32(out, o, m.image_uploads);
+    // Blank visible tiles (no cached texture at schedule time) — appended at END.
+    put_u32(out, o, m.blank_visible_tiles);
+    // Blit stretch × 1000 (blur proxy) — appended at END. 1000 = sharp.
+    put_u32(out, o, m.blit_stretch_milli);
+    // SNAPSHOT-POOL DIAGNOSTICS: variant snapshots + effect-node candidates.
+    put_u32(out, o, v.snapshot_variant_count as u32);
+    put_u32(out, o, v.effect_node_count as u32);
+    // GHOST / STALE-TILE DETECTION (bake_scale-mismatch bug), appended at END.
+    put_u32(out, o, m.tiles_blitted);
+    put_u32(out, o, m.stale_tiles_blitted);
+    put_u32(out, o, m.ghosts_pruned);
+    put_u32(out, o, m.bake_scale_milli);
+    put_u32(out, o, m.live_scale_milli);
+    // CONTENT-STALENESS DETECTION (drag-trail / "ślad" bug), appended at END.
+    put_u32(out, o, m.stale_content_tiles);
+    put_u32(out, o, m.visible_cached_tiles);
+    // PHANTOM-PIXEL DETECTION (general correctness probe), appended at END.
+    put_u32(out, o, m.phantom_pixels);
+    put_u32(out, o, m.phantom_checked);
+    put_u32(out, o, m.phantom_us);
+    // PAINT BREAKDOWN (per-kind + per-op draw tally), appended at END. 11 per-kind
+    // shape counts, then 9 per-op draw counts. From `m.paint`.
+    let pb = &m.paint;
+    put_u32(out, o, pb.rect);
+    put_u32(out, o, pb.frame);
+    put_u32(out, o, pb.ellipse);
+    put_u32(out, o, pb.line);
+    put_u32(out, o, pb.arrow);
+    put_u32(out, o, pb.path);
+    put_u32(out, o, pb.slice);
+    put_u32(out, o, pb.section);
+    put_u32(out, o, pb.image);
+    put_u32(out, o, pb.instance);
+    put_u32(out, o, pb.text);
+    put_u32(out, o, pb.solid_fills);
+    put_u32(out, o, pb.gradient_fills);
+    put_u32(out, o, pb.strokes);
+    put_u32(out, o, pb.glyph_runs);
+    put_u32(out, o, pb.image_draws);
+    put_u32(out, o, pb.clips);
+    put_u32(out, o, pb.drop_shadows);
+    put_u32(out, o, pb.inner_shadows);
+    put_u32(out, o, pb.blur_layers);
+    // TEXT PRE-PASS INSTRUMENTATION (layout-cull investigation), appended at END.
+    put_u32(out, o, m.text_nodes_scanned);
+    put_u32(out, o, m.text_nodes_laid_out);
+    // RETAIN INSTRUMENTATION (coverage-aware retain), appended at END.
+    put_u32(out, o, m.retained_tiles);
+    // RETAINED-GENERATION VRAM ATTRIBUTION (FIX #18), appended at END. From `v`.
+    put_f64(out, o, v.retained_est as f64);
+    debug_assert_eq!(*o, FRAME_METRICS_BYTES);
+}
+
 impl RenderState {
     /// EYEDROPPER PIXEL READ-BACK (9b.7). Read a `w × h` rect of the on-screen
     /// surface at device-pixel origin `(x, y)` as tightly-packed UNPREMULTIPLIED
@@ -208,4 +335,50 @@ impl RenderState {
         }
     }
 
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{pack_frame_metrics, FRAME_METRICS_BYTES};
+    use crate::metrics::{FrameMetrics, VramReport};
+
+    /// Pin the 308-byte wire layout at representative offsets across the buffer.
+    /// The TS parser (`FrameMetricsSnapshot.ts`) reads the SAME sequence, so the
+    /// offsets here are the shipped contract — if this test disagrees with the
+    /// packing code, the TEST is wrong (the code is the wire format).
+    #[test]
+    fn pack_frame_metrics_round_trips_known_fields() {
+        // A byte figure large enough to prove the f64 widening never truncates.
+        let big_bytes: usize = 0x0102030405;
+
+        let m = FrameMetrics {
+            frame_type: 1,          // off 0  (first u32)
+            tiles_painted: 42,      // off 4
+            image_decodes: 7,       // off 48
+            tile_paint_us: 1234,    // off 124 (mid-buffer u32)
+            total_frame_us: 9999,   // off 144
+            ..Default::default()
+        };
+        let v = VramReport {
+            resource_bytes: big_bytes, // off 60  (mid-buffer f64, the GATE number)
+            retained_est: big_bytes,   // off 300 (last field, f64)
+            ..Default::default()
+        };
+
+        let mut out = [0u8; FRAME_METRICS_BYTES];
+        pack_frame_metrics(&m, &v, &mut out);
+
+        assert_eq!(out.len(), 308);
+
+        let u32_at = |off: usize| u32::from_le_bytes(out[off..off + 4].try_into().unwrap());
+        let f64_at = |off: usize| f64::from_le_bytes(out[off..off + 8].try_into().unwrap());
+
+        assert_eq!(u32_at(0), 1, "frame_type @0");
+        assert_eq!(u32_at(4), 42, "tiles_painted @4");
+        assert_eq!(u32_at(48), 7, "image_decodes @48");
+        assert_eq!(f64_at(60), big_bytes as f64, "vram_resource_bytes @60");
+        assert_eq!(u32_at(124), 1234, "tile_paint_us @124");
+        assert_eq!(u32_at(144), 9999, "total_frame_us @144");
+        assert_eq!(f64_at(300), big_bytes as f64, "vram_retained_est @300");
+    }
 }

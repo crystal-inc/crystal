@@ -31,6 +31,21 @@ pub mod metrics;
 // backstop that enforces it, and the tile-pool sub-budget derived from it.
 pub mod budget;
 
+// Per-platform surface/context creation (the ONLY place platform code lives).
+// The `metal` submodule is compiled behind the `metal` feature on Apple targets.
+pub mod platform;
+
+// Native driver: the render thread owning `RenderState` behind an
+// export-mirroring channel (the native analog of `wasm_api.rs`). Gated to the
+// native Metal build — it must NOT leak into the featureless or emscripten
+// builds: it drives render OFF the input thread via std threads (the native
+// model), which the single-threaded emscripten target neither has nor wants.
+// The module itself is platform-agnostic over the `FrameTarget` trait — it does
+// NOT import `platform::metal`; the concrete Metal target is supplied by the
+// caller (apps/native).
+#[cfg(all(feature = "metal", not(target_os = "emscripten")))]
+pub mod native_api;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");

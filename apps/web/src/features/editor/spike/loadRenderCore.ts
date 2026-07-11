@@ -162,13 +162,6 @@ export interface RenderCoreModule {
 export interface LoadedRenderCore {
   module: RenderCoreModule;
   /**
-   * The text-layout READ-BACK exports (9d.2) the `RenderCoreCanvasEngine` uses
-   * to build its `ReadbackChannel` for the editor caret/selection + auto-resize.
-   * Identical to `module` (which satisfies `RenderCoreReadbackExports`); exposed
-   * under the typed name the engine's `RenderCoreHandle.readback` expects.
-   */
-  readback: RenderCoreModule;
-  /**
    * The RASTER-EXPORT exports (X2 → Phase-7 export layer E) the
    * `RenderCoreCanvasEngine` builds its `ExportChannel` from (`getExportChannel`).
    * Identical to `module` (which satisfies `RenderCoreExportExports` via
@@ -302,6 +295,21 @@ export interface LoadedRenderCore {
    * after the flip (color-picking from render-core, not the PixiJS canvas).
    */
   samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
+  /**
+   * HOST-OWNED text extents read-back (Task F2-1). Rendered `{ width, height }`
+   * of a text node BY ITS INTERNED numeric id, decoded from the `_text_extents`
+   * static buffer. `null` on a cache miss (unknown / not-yet-laid-out id, or a
+   * zero-size read on a non-empty node) so the auto-resize system falls back to
+   * an in-thread measurement rather than collapsing the box.
+   */
+  textExtents: (nodeId: number) => { width: number; height: number } | null;
+  /**
+   * HOST-OWNED glyph-complete layout snapshot BYTES (Task F2-1) of a text node
+   * BY ITS INTERNED numeric id — the wire the engine decodes via
+   * `decodeLayoutSnapshot` for the editor caret/selection geometry. A COPY off
+   * the live heap; `null` on a cache miss (len 0 / zero pointer).
+   */
+  layoutSnapshot: (nodeId: number) => Uint8Array | null;
   /**
    * FULL-FRAME READ-BACK (9c.1 shadow-SSIM harness). Read the ENTIRE painted
    * surface — a `width × height` device-pixel rect at top-left (0, 0) — off the
@@ -478,10 +486,6 @@ export async function loadRenderCore(
 
   return {
     module,
-    // The text-layout read-back exports the `RenderCoreCanvasEngine` builds its
-    // `ReadbackChannel` from (9d.2). `module` satisfies `RenderCoreReadbackExports`
-    // structurally (the `_text_*` exports + `HEAPU8` / `_malloc` / `_free`).
-    readback: module,
     // The raster-export exports the engine builds its `ExportChannel` from (X2).
     // `module` satisfies `RenderCoreExportExports` structurally (`_export_node` /
     // `_export_node_len` / `HEAPU8`) — same object, different typed name.
@@ -559,6 +563,37 @@ export async function loadRenderCore(
       // ALLOW_MEMORY_GROWTH; the static buffer is overwritten by the next call).
       const b = module.HEAPU8;
       return { r: b[ptr]!, g: b[ptr + 1]!, b: b[ptr + 2]!, a: b[ptr + 3]! };
+    },
+    // HOST-OWNED text read-backs (Task F2-1). These implement EXACTLY the wasm
+    // reads `RenderCoreCanvasEngine.installTextLayoutSource` used to do against
+    // the raw wasm `_text_*` exports — the engine now interns the string node id
+    // and calls these, keeping the byte→LayoutResult parse engine-side.
+    textExtents: (nodeId: number) => {
+      const ptr = module._text_extents(nodeId);
+      if (ptr === 0) return null;
+      // Copy off the heap before reading — `HEAPU8.buffer` DETACHES on wasm
+      // memory growth, so a view onto it is only valid until the next wasm call.
+      const view = new DataView(module.HEAPU8.slice(ptr, ptr + 8).buffer);
+      const width = view.getFloat32(0, true);
+      const height = view.getFloat32(4, true);
+      // A zero-size read on a non-empty node means the layout cache hasn't been
+      // populated for it this frame — treat it as a miss so the caller falls
+      // back to an in-thread measurement rather than collapsing the box.
+      if (width === 0 && height === 0) return null;
+      return { width, height };
+    },
+    layoutSnapshot: (nodeId: number) => {
+      // ORDER CONTRACT (`wasm_api.rs`): `_text_layout_snapshot(id)` SERIALIZES
+      // into the static buffer and returns its pointer; `_len` returns the
+      // length of THAT serialize — it must be read AFTER the snapshot call (else
+      // it carries the previous snapshot's length and the slice runs off).
+      const ptr = module._text_layout_snapshot(nodeId);
+      const len = module._text_layout_snapshot_len(nodeId);
+      if (len === 0 || ptr === 0) return null;
+      // Copy the bytes off the heap before returning — HEAPU8.buffer can be
+      // detached/grown by a later wasm call, and the static return buffer is
+      // overwritten by the next snapshot call.
+      return module.HEAPU8.slice(ptr, ptr + len);
     },
     sampleFrame: (width: number, height: number) => {
       if (width <= 0 || height <= 0) return null;
