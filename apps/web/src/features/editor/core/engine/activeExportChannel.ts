@@ -36,10 +36,15 @@ export interface RasterExportOptions {
  * Renders a node subtree offscreen and returns the encoded PNG/JPG bytes, or
  * `null` — never a truncated/placeholder image — when the node can't be exported
  * (unknown/retired id, non-positive scale, over-cap size, or no live renderer).
- * Structurally the same contract as render-core's `ExportChannel`.
+ * Structurally the same contract as render-core's `ExportChannel`: SYNC on the
+ * wasm host (main-thread WebGL2), a `Promise` on the native (Tauri Metal) host
+ * (the `export_node` IPC round-trip). Consumers `await` the result to cover both.
  */
 export interface RasterExportChannel {
-  exportNode(nodeId: string, opts: RasterExportOptions): Uint8Array | null;
+  exportNode(
+    nodeId: string,
+    opts: RasterExportOptions,
+  ): Uint8Array | null | Promise<Uint8Array | null>;
 }
 
 let activeChannel: RasterExportChannel | null = null;

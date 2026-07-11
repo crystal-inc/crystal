@@ -340,6 +340,25 @@ export function createTauriRenderCoreHost(
       );
     },
 
+    // ── raster export (X2 — native parity) ───────────────────────────────────
+    // Async `export_node` over IPC — the wasm host's sync `rasterExport`
+    // (pointer + HEAPU8) has no native counterpart (no shared heap), so
+    // `RenderCoreCanvasEngine.getExportChannel` builds an ASYNC `ExportChannel`
+    // over this. A failure is non-fatal (does NOT latch dead — mirrors
+    // `samplePixel`; export is a one-shot user action, not a render fault).
+    asyncRasterExport: {
+      exportNode(id, scale, format, quality): Promise<Uint8Array | null> {
+        if (dead) return Promise.resolve(null);
+        return invoke!('export_node', { id, scale, format, quality }).then(
+          (r) => {
+            const bytes = toBytes(r);
+            return bytes && bytes.length > 0 ? bytes : null;
+          },
+          () => null,
+        );
+      },
+    },
+
     // ── Phase-3 geometry extra ───────────────────────────────────────────────
     setCanvasRect(x, y, w, h, dpr, viewportH): void {
       // EXEMPT from the dead-latch no-op (unlike every other void method):

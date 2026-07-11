@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import {
   createRenderCoreExportChannel,
+  createAsyncRenderCoreExportChannel,
   createStubExportChannel,
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type RenderCoreExportExports,
+  type RenderCoreAsyncExport,
 } from '../../src/render-core/ExportChannel';
 
 /**
@@ -110,5 +112,73 @@ describe('createStubExportChannel', () => {
   it('always returns null (export unavailable)', () => {
     const channel = createStubExportChannel();
     expect(channel.exportNode('any', { scale: 2, format: 'png' })).toBeNull();
+  });
+});
+
+describe('createAsyncRenderCoreExportChannel', () => {
+  function mockAsyncHost(payload: number[] | null): {
+    host: RenderCoreAsyncExport;
+    calls: { id: number; scale: number; format: number; quality: number }[];
+  } {
+    const calls: { id: number; scale: number; format: number; quality: number }[] = [];
+    const host: RenderCoreAsyncExport = {
+      exportNode: (id, scale, format, quality) => {
+        calls.push({ id, scale, format, quality });
+        return Promise.resolve(payload ? Uint8Array.from(payload) : null);
+      },
+    };
+    return { host, calls };
+  }
+
+  it('resolves the interned id + PNG code + default quality and returns the bytes', async () => {
+    const { host, calls } = mockAsyncHost(FAKE_PNG);
+    const channel = createAsyncRenderCoreExportChannel(host, () => 7);
+
+    const bytes = await channel.exportNode('node-a', { scale: 2, format: 'png' });
+
+    expect(bytes && Array.from(bytes)).toEqual(FAKE_PNG);
+    expect(calls).toEqual([
+      { id: 7, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+    ]);
+  });
+
+  it('maps the jpg format code and passes an explicit quality', async () => {
+    const { host, calls } = mockAsyncHost(FAKE_JPG);
+    const channel = createAsyncRenderCoreExportChannel(host, () => 3);
+
+    await channel.exportNode('node-b', { scale: 1, format: 'jpg', quality: 80 });
+
+    expect(calls[0]).toEqual({ id: 3, scale: 1, format: EXPORT_FORMAT_CODE.jpg, quality: 80 });
+  });
+
+  it('returns null for an un-interned id WITHOUT calling the host (never-silent)', async () => {
+    const { host, calls } = mockAsyncHost(FAKE_PNG);
+    const channel = createAsyncRenderCoreExportChannel(host, () => undefined);
+
+    expect(await channel.exportNode('gone', { scale: 2, format: 'png' })).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('returns null for a non-positive scale without calling the host', async () => {
+    const { host, calls } = mockAsyncHost(FAKE_PNG);
+    const channel = createAsyncRenderCoreExportChannel(host, () => 1);
+
+    expect(await channel.exportNode('n', { scale: 0, format: 'png' })).toBeNull();
+    expect(await channel.exportNode('n', { scale: -1, format: 'png' })).toBeNull();
+    expect(calls).toEqual([]);
+  });
+
+  it('returns null for an empty buffer from the host', async () => {
+    const { host } = mockAsyncHost([]);
+    const channel = createAsyncRenderCoreExportChannel(host, () => 1);
+    expect(await channel.exportNode('n', { scale: 1, format: 'png' })).toBeNull();
+  });
+
+  it('returns null (NEVER throws) when the host rejects — a dead native host', async () => {
+    const host: RenderCoreAsyncExport = {
+      exportNode: () => Promise.reject(new Error('host dead')),
+    };
+    const channel = createAsyncRenderCoreExportChannel(host, () => 1);
+    await expect(channel.exportNode('n', { scale: 1, format: 'png' })).resolves.toBeNull();
   });
 });

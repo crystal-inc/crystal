@@ -66,12 +66,30 @@ export interface ExportNodeOptions {
 export interface ExportChannel {
   /**
    * Render node `nodeId`'s subtree offscreen at `opts.scale`× its world visual
-   * bounds and return the encoded PNG/JPEG bytes. Synchronous (a user-initiated
-   * export reads it inline). Returns `null` — never a truncated/placeholder
-   * image — when the id was never interned / has been retired, the scale is
-   * non-positive, or render-core produced an empty buffer (unknown id / over-cap
-   * size / alloc failure); the caller reports that as a failed export.
+   * bounds and return the encoded PNG/JPEG bytes. SYNC on the wasm host (a
+   * main-thread WebGL2 export reads inline); a `Promise` on the native host
+   * (the Tauri Metal `export_node` crosses an async IPC boundary). Consumers
+   * `await` the result to cover both. Returns `null` — never a
+   * truncated/placeholder image — when the id was never interned / has been
+   * retired, the scale is non-positive, or render-core produced an empty buffer
+   * (unknown id / over-cap size / alloc failure); the caller reports that as a
+   * failed export.
    */
+  exportNode(
+    nodeId: string,
+    opts: ExportNodeOptions,
+  ): Uint8Array | null | Promise<Uint8Array | null>;
+}
+
+/**
+ * The SYNC subset of {@link ExportChannel} — the wasm host's export reads inline
+ * (main-thread WebGL2), so `createRenderCoreExportChannel` / the stub return
+ * exactly `Uint8Array | null`. Assignable to {@link ExportChannel} (a sync return
+ * satisfies the sync-or-async union), so `getExportChannel` hands either shape to
+ * the active-channel seam; a unit test holding a wasm channel keeps the narrow
+ * type and never needs to `await`.
+ */
+export interface SyncExportChannel {
   exportNode(nodeId: string, opts: ExportNodeOptions): Uint8Array | null;
 }
 
@@ -89,13 +107,29 @@ export interface RenderCoreExportExports {
 }
 
 /**
+ * The async native-host export primitive — the Tauri/Metal counterpart of
+ * {@link RenderCoreExportExports}. Takes the SAME interned numeric id + FFI
+ * format code, but returns a `Promise` (the `export_node` IPC round-trip has no
+ * shared heap to read a pointer from). The native host (`tauriRenderCoreHost`)
+ * provides this; `getExportChannel` builds an async {@link ExportChannel} over it.
+ */
+export interface RenderCoreAsyncExport {
+  exportNode(
+    id: number,
+    scale: number,
+    format: number,
+    quality: number,
+  ): Promise<Uint8Array | null>;
+}
+
+/**
  * The real {@link ExportChannel} over a render-core wasm module. `idResolver`
  * maps string node ids to the interned numeric ids the wasm exports take.
  */
 export function createRenderCoreExportChannel(
   mod: RenderCoreExportExports,
   idResolver: ExportNodeIdResolver,
-): ExportChannel {
+): SyncExportChannel {
   return {
     exportNode(nodeId: string, opts: ExportNodeOptions): Uint8Array | null {
       const id = idResolver(nodeId);
@@ -124,12 +158,42 @@ export function createRenderCoreExportChannel(
 }
 
 /**
+ * The async {@link ExportChannel} over a NATIVE (Tauri/Metal) host. Same
+ * intern-table `idResolver` and null-contract as the sync channel, but the
+ * encoded bytes come back over the `export_node` IPC round-trip as a `Promise`.
+ * NEVER rejects — a dead host / IPC failure resolves to `null` so the export op
+ * reports "unavailable" instead of surfacing an unhandled rejection.
+ */
+export function createAsyncRenderCoreExportChannel(
+  host: RenderCoreAsyncExport,
+  idResolver: ExportNodeIdResolver,
+): ExportChannel {
+  return {
+    async exportNode(nodeId: string, opts: ExportNodeOptions): Promise<Uint8Array | null> {
+      const id = idResolver(nodeId);
+      if (id === undefined) return null;
+      if (!(opts.scale > 0)) return null;
+
+      const code = EXPORT_FORMAT_CODE[opts.format];
+      const quality = Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY);
+      try {
+        const bytes = await host.exportNode(id, opts.scale, code, quality);
+        return bytes && bytes.length > 0 ? bytes : null;
+      } catch {
+        // Dead host / IPC failure → "unavailable", never a thrown export.
+        return null;
+      }
+    },
+  };
+}
+
+/**
  * Stub {@link ExportChannel} for callers that don't have a render-core module yet
  * (e.g. the PixiJS fallback, or before the engine is attached). Every export
  * returns `null` so a consumer degrades to "export unavailable" rather than
  * silently downloading nothing.
  */
-export function createStubExportChannel(): ExportChannel {
+export function createStubExportChannel(): SyncExportChannel {
   return {
     exportNode(): Uint8Array | null {
       return null;

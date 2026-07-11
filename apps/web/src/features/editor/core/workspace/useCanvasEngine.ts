@@ -396,6 +396,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         // source internally (see RenderCoreCanvasEngine.init).
         fork.init(container!, provider, presenceProvider);
         ancillaryTeardown = wireAncillary(fork);
+        // Raster-export parity: the native fork's getExportChannel() returns an
+        // async ExportChannel over the Tauri `export_node` IPC (X2), so PNG/JPG
+        // export works on native too. Arms the same seam mountRenderCore does.
+        setActiveExportChannel(fork.getExportChannel());
         // Align the native Metal layer to the webview canvas: push its CSS rect +
         // dpr once now and on every layout change (set_canvas_rect). No-op on the
         // other backends (this path only).

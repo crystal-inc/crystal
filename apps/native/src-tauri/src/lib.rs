@@ -157,6 +157,7 @@ pub fn run() {
             commands::text_layout_snapshot,
             commands::read_frame_metrics,
             commands::sample_pixels,
+            commands::export_node,
             commands::set_canvas_rect,
         ])
         .build(tauri::generate_context!())

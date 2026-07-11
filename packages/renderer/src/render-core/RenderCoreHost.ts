@@ -1,7 +1,7 @@
 // packages/renderer/src/render-core/RenderCoreHost.ts
 import type { RGBA } from '@repo/paint';
 import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
-import type { RenderCoreExportExports } from './ExportChannel';
+import type { RenderCoreExportExports, RenderCoreAsyncExport } from './ExportChannel';
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
@@ -141,4 +141,12 @@ export interface RenderCoreHost {
    * omits it and `getExportChannel()` degrades to `null`.
    */
   rasterExport?: RenderCoreExportExports;
+  /**
+   * Async raster export for the NATIVE (Tauri/Metal) host — the `export_node`
+   * IPC round-trip returns a `Promise<Uint8Array | null>` (no shared heap). The
+   * wasm host provides the sync `rasterExport` above instead;
+   * `RenderCoreCanvasEngine.getExportChannel()` prefers whichever this host
+   * carries and builds a sync or async `ExportChannel` accordingly.
+   */
+  asyncRasterExport?: RenderCoreAsyncExport;
 }
