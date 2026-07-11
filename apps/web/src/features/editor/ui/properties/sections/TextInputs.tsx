@@ -165,6 +165,16 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   // dispatched through `apply*AtScope`.
   const scope = useTextEditScope(ids);
 
+  // TODO(live-gesture): the numeric typography scrubs (`fontSize`, `lineHeight`,
+  // `letterSpacing` — draggable fields that reach `mark(...)` every frame) STAY
+  // discrete (one atomic per frame) instead of batching-on-release via the
+  // `useEditSelection` LocalScene-preview path like corner-radius / image did.
+  // Reason — mechanism gap, not an oversight: typography is stored as ProseMirror
+  // MARKS inside the text node's `Y.XmlFragment`, NOT as a `NodeComponents`
+  // override. The gesture preview model is component-patch → `LocalScene.override`,
+  // which has no representation for a run-scoped PM mark, so a mark scrub can't be
+  // expressed as a LocalScene patch. Migrating needs a mark-level ephemeral
+  // preview channel; out of scope until then.
   const mark = (markName: string, value: unknown) => {
     applyMarkAtScope(scope, ids, markName, value).catch((e) =>
       console.error('Edit text failed:', e),
