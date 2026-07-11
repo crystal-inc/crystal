@@ -27,6 +27,7 @@ const forkEngine = {
   destroy: vi.fn(),
   markDirty: vi.fn(),
   getLocalScene: vi.fn(() => null),
+  getExportChannel: vi.fn(() => null),
   reapplyAfterRestore: vi.fn(),
 };
 const createRenderCoreEngine = vi.fn(() => forkEngine);

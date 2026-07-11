@@ -326,7 +326,7 @@ function makePresenceWithBox(leafId: string, m: ModifierSpec): PresenceProvider 
     subscribe: () => () => {},
     setLocalKey: () => {},
     setSharedKey: () => {},
-    getKey: () => null,
+    getKeyedPresences: () => new Map(),
     subscribeKeyed: () => () => {},
   } as unknown as PresenceProvider;
 }
