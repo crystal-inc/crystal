@@ -161,7 +161,7 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 }
 
 /// The shared "tiny scene" delta: a single BULK buffer carrying ONE visible rect
-/// at (10,10) 80×60 with a solid AMBER fill, id [`TINY_SCENE_RECT_ID`]. Assembled
+/// at (10,10) 80×60 with a solid AMBER fill, id `RECT_ID` (1). Assembled
 /// from the PUBLIC generated layout constants so it stays in lockstep with the
 /// wire layout. Shared by the `metal_window` example (seeds + cursor-drags the
 /// rect) and the `render_host_metal` integration tests (was a per-file copy).

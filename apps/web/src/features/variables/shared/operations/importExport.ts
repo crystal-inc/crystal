@@ -20,12 +20,12 @@ import {
 } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
 import { type WorkspaceDoc, propagateAllValueSources } from '@repo/workspace';
-import { downloadBlob } from '@/shared/utils/downloadBlob';
+import { saveFile } from '@/shared/utils/saveFile';
 
-export function exportVariables(doc: WorkspaceDoc): void {
+export async function exportVariables(doc: WorkspaceDoc): Promise<void> {
   const data = serializeVariableStore(doc.variableStore);
   const json = JSON.stringify(data, null, 2);
-  downloadBlob(json, 'variables.tokens.json', 'application/json');
+  await saveFile(json, 'variables.tokens.json', 'application/json');
 }
 
 export type ImportResult =

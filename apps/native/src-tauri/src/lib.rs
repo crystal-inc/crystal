@@ -2,7 +2,7 @@
 //!
 //! This crate is deliberately THIN: it opens a transparent webview loading the
 //! `apps/web` editor and injects a `CAMetalLayer` behind it that a render-core
-//! `RenderHost` paints natively (Metal). All 18 render-core protocol commands
+//! `RenderHost` paints natively (Metal). All 19 render-core protocol commands
 //! plus the `set_canvas_rect` layer-geometry extra (see `commands.rs` and the
 //! TS-side table in `tauriRenderCoreHost.ts`) are wired
 //! into the invoke handler, so the web app selects the `render-core-native`
@@ -67,6 +67,10 @@ pub(crate) struct AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        // Native file export (save dialog + fs write) — the web `<a download>`
+        // idiom is a no-op in WKWebView, so `saveFile` (apps/web) goes through these.
+        .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_fs::init())
         .manage(AppState {
             host: Arc::new(Mutex::new(None)),
             main_layer: Mutex::new(None),

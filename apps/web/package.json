@@ -35,6 +35,8 @@
     "@t3-oss/env-core": "catalog:",
     "@tanstack/react-query": "catalog:react-19",
     "@tanstack/react-query-devtools": "catalog:react-19",
+    "@tauri-apps/plugin-dialog": "^2.0.0",
+    "@tauri-apps/plugin-fs": "^2.0.0",
     "@glaze/universal-plugin": "workspace:*",
     "axios": "catalog:",
     "framer-motion": "^12.42.0",

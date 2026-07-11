@@ -139,20 +139,27 @@ export function createRenderCoreExportChannel(
       const code = EXPORT_FORMAT_CODE[opts.format];
       const quality = Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY);
 
-      // ORDER CONTRACT (render-core `wasm_api.rs`): `_export_node` SERIALIZES the
-      // encoded bytes into the static buffer and returns its pointer;
-      // `_export_node_len` reports the length of THAT serialize — it MUST be read
-      // AFTER. Reading it first returns the PREVIOUS export's length (mirrors the
-      // text-snapshot / sample-pixels order bug).
-      const ptr = mod._export_node(id, opts.scale, code, quality);
-      const len = mod._export_node_len();
-      if (ptr === 0 || len === 0) return null;
+      try {
+        // ORDER CONTRACT (render-core `wasm_api.rs`): `_export_node` SERIALIZES the
+        // encoded bytes into the static buffer and returns its pointer;
+        // `_export_node_len` reports the length of THAT serialize — it MUST be read
+        // AFTER. Reading it first returns the PREVIOUS export's length (mirrors the
+        // text-snapshot / sample-pixels order bug).
+        const ptr = mod._export_node(id, opts.scale, code, quality);
+        const len = mod._export_node_len();
+        if (ptr === 0 || len === 0) return null;
 
-      // Copy the bytes off the heap before returning — `HEAPU8.buffer` can be
-      // detached/grown by a later wasm call, and the static return buffer is
-      // overwritten by the next `export_node` call. `.slice` copies into a fresh
-      // ArrayBuffer the caller owns.
-      return mod.HEAPU8.slice(ptr, ptr + len);
+        // Copy the bytes off the heap before returning — `HEAPU8.buffer` can be
+        // detached/grown by a later wasm call, and the static return buffer is
+        // overwritten by the next `export_node` call. `.slice` copies into a fresh
+        // ArrayBuffer the caller owns.
+        return mod.HEAPU8.slice(ptr, ptr + len);
+      } catch {
+        // A wasm trap in `_export_node` (OOM / abort) degrades to "unavailable",
+        // never a throw that escapes as an unhandled rejection (the export op is
+        // called as `void runExport(...)`). Symmetric with the async channel.
+        return null;
+      }
     },
   };
 }
@@ -178,6 +185,12 @@ export function createAsyncRenderCoreExportChannel(
       const quality = Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY);
       try {
         const bytes = await host.exportNode(id, opts.scale, code, quality);
+        // Page-switch race guard: if the node's interned id changed during the
+        // IPC round-trip (a page switch re-seeded the id space via a fresh
+        // serializer + BULK), the returned bytes may belong to a DIFFERENT node
+        // in the new mirror — discard rather than save the wrong node. The wasm
+        // path is synchronous, so it can't hit this window.
+        if (idResolver(nodeId) !== id) return null;
         return bytes && bytes.length > 0 ? bytes : null;
       } catch {
         // Dead host / IPC failure → "unavailable", never a thrown export.

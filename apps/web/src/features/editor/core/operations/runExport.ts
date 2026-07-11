@@ -5,7 +5,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
 import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
-import { downloadBlob } from '@/shared/utils/downloadBlob';
+import { saveFile } from '@/shared/utils/saveFile';
 
 export interface RunExportInput {
   nodeId: string;
@@ -66,7 +66,7 @@ export async function runExport(input: RunExportInput): Promise<OperationResult<
       text: createTextGeometryProvider(graph),
       contentsOnly: setting.contentsOnly ?? true,
     });
-    downloadBlob(svg, filename, MIME.svg);
+    await saveFile(svg, filename, MIME.svg);
     if (report.lossy.length > 0) {
       const approx = report.lossy.reduce((n, e) => n + e.count, 0);
       notify(`Exported ${filename} with ${approx} approximation${approx === 1 ? '' : 's'}`);
@@ -76,14 +76,10 @@ export async function runExport(input: RunExportInput): Promise<OperationResult<
 
   if (setting.format === 'png' || setting.format === 'jpg') {
     const channel = getActiveExportChannel();
-    // `await` covers both hosts: the wasm channel returns bytes inline, the native
-    // (Tauri Metal) channel returns a Promise over the `export_node` IPC round-trip.
-    const bytes = await channel?.exportNode(nodeId, {
-      scale: setting.scale,
-      format: setting.format,
-    });
-    if (!bytes) {
-      notify(`${setting.format.toUpperCase()} export needs the render-core renderer — coming soon`, {
+    if (!channel) {
+      // No active raster channel — the PixiJS fallback is mounted, or the engine
+      // isn't up yet. Raster export genuinely needs the render-core renderer.
+      notify(`${setting.format.toUpperCase()} export needs the render-core renderer`, {
         error: true,
       });
       return {
@@ -91,7 +87,22 @@ export async function runExport(input: RunExportInput): Promise<OperationResult<
         error: { code: 'raster-unavailable', message: `${setting.format} export unavailable` },
       };
     }
-    downloadBlob(bytes, filename, MIME[setting.format]);
+    // `await` covers both hosts: the wasm channel returns bytes inline, the native
+    // (Tauri Metal) channel returns a Promise over the `export_node` IPC round-trip.
+    const bytes = await channel.exportNode(nodeId, {
+      scale: setting.scale,
+      format: setting.format,
+    });
+    if (!bytes) {
+      // render-core IS active but produced no image — an unknown / over-cap node,
+      // or a dead native host. A real failure, not "not implemented yet".
+      notify(`${setting.format.toUpperCase()} export failed`, { error: true });
+      return {
+        ok: false,
+        error: { code: 'raster-failed', message: `${setting.format} export produced no image` },
+      };
+    }
+    await saveFile(bytes, filename, MIME[setting.format]);
     return { ok: true, data: { filename, bytes } };
   }
 

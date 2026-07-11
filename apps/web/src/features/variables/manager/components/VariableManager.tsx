@@ -213,7 +213,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
         <HeaderButton title="Import" onClick={() => fileInputRef.current?.click()}>
           <Upload size={14} />
         </HeaderButton>
-        <HeaderButton title="Export" onClick={() => exportVariables(doc)}>
+        <HeaderButton title="Export" onClick={() => void exportVariables(doc)}>
           <Download size={14} />
         </HeaderButton>
         <HeaderButton title="Minimize" onClick={minimize}>
