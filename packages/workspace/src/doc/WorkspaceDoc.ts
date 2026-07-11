@@ -559,6 +559,22 @@ export class WorkspaceDoc {
   }
 
   // --- Canvas background (shared doc state) ---
+  //
+  // TODO(per-user-canvas): canvas VIEWING settings should be PER-USER, not shared
+  // doc state. Today `canvasBackground` lives in the shared `ydoc` (synced to
+  // every collaborator + on the undo stack), so a team working on ONE design all
+  // see the same background. That is wrong for a viewing preference: each person
+  // should pick their own — background colour/pattern AND the rest of the canvas
+  // config (e.g. whether the pixel/dot grid shows when zoomed in, etc.), like an
+  // app theme, NOT a design element.
+  //
+  // The planned move: relocate the whole canvas configuration out of `ydoc` into
+  // a per-user store (localStorage / a per-user awareness slot) — NOT synced, NOT
+  // a document-undo action. The batch-on-release gesture then commits to that
+  // per-user store instead of `setCanvasBackground` here, and the renderer reads
+  // the per-user config. The live-preview overlay (the `gesture/canvasBackground`
+  // keyed slot, already local-only) stays; only the COMMIT target changes from
+  // the shared doc to the per-user store.
 
   getCanvasBackground(): CanvasBackground {
     if (this.canvasBackgroundCache) return this.canvasBackgroundCache;
