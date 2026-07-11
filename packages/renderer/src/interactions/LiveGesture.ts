@@ -1,5 +1,5 @@
 import { generateId } from '@repo/shared';
-import type { LocalScene } from '@repo/engine/scene';
+import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
 import type { GestureKind, NodeComponentOverride, PresenceProvider } from '../core/PresenceProvider';
 import type { CanvasStateProvider } from '../types';
 import { writeOverridesToGraph } from './writeOverrides';
@@ -119,8 +119,11 @@ export class LiveGesture {
     this.kind = deps.kind ?? 'drag';
   }
 
-  /** Reset accumulators and arm the gesture. */
-  begin(): void {
+  /**
+   * Reset accumulators and arm the gesture. Pass `nodeIds` to SEED an empty
+   * presence frame up-front (presence backend only) — see below.
+   */
+  begin(nodeIds?: readonly string[]): void {
     this.overrides = new Map();
     this.keyedSlots = new Set();
     this.usedPresence = false;
@@ -131,6 +134,22 @@ export class LiveGesture {
     // release only THIS gesture's overrides, leaving any concurrent overlay
     // state untouched. A forced-presence gesture never touches localScene.
     if (this.overlay !== 'presence') this.localScene.setEnabled(true);
+    // A presence-backed gesture may ANNOUNCE itself before the first preview:
+    // when the caller passes the gesture's node set, seed an empty presence
+    // frame (kind + nodeIds, no overrides) so an observer that reads presence on
+    // handle-grab (a canvas transform gesture) sees the gesture in-flight even
+    // before a pointermove. The seed sets `usedPresence`, so `clear()` nulls it
+    // on commit/cancel even for a bare click that never previews. Callers that
+    // don't pass nodeIds (corner-radius, path-edit) keep their no-seed behavior.
+    if (nodeIds !== undefined && this.overlay === 'presence') {
+      this.usedPresence = true;
+      this.presence.setLocalPresence({
+        gestureId: this.gestureId,
+        kind: this.kind,
+        nodeIds,
+        overrides: new Map(),
+      });
+    }
   }
 
   /**
@@ -188,16 +207,28 @@ export class LiveGesture {
 
   /**
    * Land the gesture as ONE atomic write. If nothing was previewed (bare click),
-   * clears and returns WITHOUT a commit — no undo entry for a no-op gesture.
+   * clears and returns WITHOUT a commit — no undo entry for a no-op gesture, even
+   * when a `finalize` is supplied.
+   *
+   * `finalize` REPLACES the default `writeOverridesToGraph`: the caller supplies
+   * the EXACT commit body, run inside the single atomic. Reach for it when the
+   * committed set ≠ the previewed set — e.g. a transform gesture that previews
+   * constraint-frame children live but must NOT write them (a stateful system
+   * reflows them post-commit off the parent's new box, so writing them here
+   * would double-apply), and that adds sizing-mode side effects a plain override
+   * write can't express. Absent → the default: write every accumulated override
+   * verbatim (world→local for transforms).
    */
-  async commit(label: string): Promise<void> {
+  async commit(label: string, finalize?: (graph: SceneGraphLike) => void): Promise<void> {
     if (this.overrides.size === 0 && this.keyedSlots.size === 0) {
       this.clear();
       return;
     }
     const overrides = this.overrides;
     await this.state.commit(label, () => {
-      writeOverridesToGraph(this.state.getGraph(), overrides);
+      const graph = this.state.getGraph();
+      if (finalize) finalize(graph);
+      else writeOverridesToGraph(graph, overrides);
       // Phase 7: docState / variable write-backs go here (canvas background,
       // variable values). Left unimplemented — the keyed presence slots carry
       // the preview; the persistent write-back is a later phase.
