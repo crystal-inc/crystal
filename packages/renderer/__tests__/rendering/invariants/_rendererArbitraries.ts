@@ -303,6 +303,7 @@ export function freshRendererHarness(): {
     setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
+    setCanvasBackground: vi.fn(),
     setLock: vi.fn(),
     clearLock: vi.fn(),
     tryReleaseLock: vi.fn(),

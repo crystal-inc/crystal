@@ -57,13 +57,15 @@ function makeSetup() {
   const commit = vi.fn(async (_label: string, fn: () => void) => {
     fn();
   });
+  const setCanvasBackground = vi.fn();
   const state = {
     commit,
     getGraph: () => graph,
+    setCanvasBackground,
   } as unknown as CanvasStateProvider;
   const presence = new FakePresence();
   const localScene = new LocalScene(graph);
-  return { graph, commit, state, presence, localScene };
+  return { graph, commit, setCanvasBackground, state, presence, localScene };
 }
 
 function fullTransform(x: number, y: number) {
@@ -138,6 +140,40 @@ describe('LiveGesture — presence overlay backend', () => {
     g.cancel();
     expect(presence.keyed.has('gesture/canvasBackground')).toBe(false);
     expect(presence.keyWrites).toContainEqual({ key: 'gesture/canvasBackground', value: null });
+  });
+
+  it('commit(docState) writes the canvas background via setCanvasBackground INSIDE the atomic, then clears the key', async () => {
+    const { commit, setCanvasBackground, state, presence, localScene } = makeSetup();
+    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const bg = { pattern: 'dots' as const, color: '#abcdef' };
+
+    g.begin();
+    g.preview({ kind: 'docState', key: 'canvasBackground', value: bg });
+    // Pristine while previewing — the write-back only happens on release.
+    expect(setCanvasBackground).not.toHaveBeenCalled();
+
+    await g.commit('Canvas background');
+
+    // ONE atomic (state.commit) ran, and the background was written exactly once
+    // — the setter is only ever called from inside that commit fn.
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(setCanvasBackground).toHaveBeenCalledTimes(1);
+    expect(setCanvasBackground).toHaveBeenCalledWith(bg);
+    // The keyed overlay slot is cleared on release.
+    expect(presence.keyed.has('gesture/canvasBackground')).toBe(false);
+    expect(presence.keyWrites).toContainEqual({ key: 'gesture/canvasBackground', value: null });
+  });
+
+  it('cancel(docState) clears the key and NEVER writes the background', () => {
+    const { setCanvasBackground, state, presence, localScene } = makeSetup();
+    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+
+    g.begin();
+    g.preview({ kind: 'docState', key: 'canvasBackground', value: { pattern: 'plain', color: '#000000' } });
+    g.cancel();
+
+    expect(setCanvasBackground).not.toHaveBeenCalled();
+    expect(presence.keyed.has('gesture/canvasBackground')).toBe(false);
   });
 
   it('commits both nodes of a multi-id gesture in the single commit fn', async () => {

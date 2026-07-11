@@ -115,7 +115,7 @@ function makePresence(): PresenceProvider {
     },
     setLocalKey: () => {},
     setSharedKey: () => {},
-    getKey: () => null,
+    getKeyedPresences: () => new Map(),
     subscribeKeyed: () => () => {},
   } as unknown as PresenceProvider;
 }
