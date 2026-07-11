@@ -26,11 +26,7 @@ import {
   reportDeltaApplyError,
 } from './renderInstrumentation';
 import { decodeLayoutSnapshot } from './ReadbackChannel';
-import {
-  createRenderCoreExportChannel,
-  type RenderCoreExportExports,
-  type ExportChannel,
-} from './ExportChannel';
+import { createRenderCoreExportChannel, type ExportChannel } from './ExportChannel';
 import {
   setActiveTextLayoutSource,
   type TextLayoutSource,
