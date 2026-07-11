@@ -1391,6 +1391,10 @@ describe('RenderCoreCanvasEngine', () => {
         cleanModifiers: () => {},
         render: () => 0,
         isContextLost: () => false,
+        textExtents: () => null,
+        layoutSnapshot: () => null,
+        samplePixel: () => null,
+        teardown: () => {},
         rasterExport,
       };
       return { core, calls };
