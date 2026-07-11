@@ -230,7 +230,7 @@ describe('LiveGesture — localScene overlay backend (the default)', () => {
   });
 
   it('releases ONLY this gesture overrides, leaving a concurrent overlay override intact', async () => {
-    const { graph, commit, presence, state, localScene } = makeSetup();
+    const { graph, presence, state, localScene } = makeSetup();
     graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'r1' });
     graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'other' });
     // A concurrent (e.g. AI) overlay override on a DIFFERENT node.
@@ -343,5 +343,83 @@ describe('LiveGesture — auto-route by patch (no explicit overlay)', () => {
     expect(presence.getLocalPresence()).toBeNull();
     expect(localScene.isOverridden('r1')).toBe(false);
     expect(graph.getNode('r1')?.components.transform).toMatchObject({ x: 0, y: 0 });
+  });
+});
+
+describe('LiveGesture — commit(finalize) hook', () => {
+  it('runs finalize INSTEAD of writeOverridesToGraph — the caller supplies the exact commit body', async () => {
+    const { graph, commit, state, presence, localScene } = makeSetup();
+    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'r1' });
+    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+
+    g.begin();
+    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(50, 60) } });
+    // finalize writes a DIFFERENT value than the previewed override — proving the
+    // default writeOverridesToGraph (which would write 50/60) did NOT run.
+    await g.commit('Move', (sceneGraph) => {
+      sceneGraph.updateComponent('r1', 'transform', { x: 999, y: 888 });
+    });
+
+    expect(commit).toHaveBeenCalledTimes(1);
+    const t = graph.getNode('r1')?.components.transform;
+    expect(t?.x).toBe(999);
+    expect(t?.y).toBe(888);
+    expect(presence.getLocalPresence()).toBeNull();
+  });
+
+  it('does NOT run finalize (or commit) when nothing was previewed — a bare click', async () => {
+    const { commit, state, presence, localScene } = makeSetup();
+    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const finalize = vi.fn();
+
+    g.begin();
+    await g.commit('Move', finalize);
+
+    expect(finalize).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
+    expect(presence.getLocalPresence()).toBeNull();
+  });
+
+  it('a preview with a pending finalize still leaves the graph pristine until commit', async () => {
+    const { graph, state, presence, localScene } = makeSetup();
+    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'r1' });
+    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const before = graph.getVersion();
+
+    g.begin();
+    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(50, 60) } });
+    // The finalize is pending, but preview must NOT touch the committed graph.
+    expect(graph.getVersion()).toBe(before);
+    expect(graph.getNode('r1')?.components.transform.x).toBe(0);
+
+    await g.commit('Move', (sceneGraph) => {
+      sceneGraph.updateComponent('r1', 'transform', { x: 7 });
+    });
+    // The write only lands via commit.
+    expect(graph.getNode('r1')?.components.transform.x).toBe(7);
+    expect(graph.getVersion()).toBeGreaterThan(before);
+  });
+});
+
+describe('LiveGesture — begin(nodeIds) seeds the presence frame', () => {
+  it('seeds an empty presence frame (kind + nodeIds) and cancel clears it', () => {
+    const { state, presence, localScene } = makeSetup();
+    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence', kind: 'resize' });
+
+    g.begin(['a', 'b']);
+    const seeded = presence.getLocalPresence();
+    expect(seeded?.kind).toBe('resize');
+    expect(seeded?.nodeIds).toEqual(['a', 'b']);
+    expect(seeded?.overrides.size).toBe(0);
+
+    g.cancel();
+    expect(presence.getLocalPresence()).toBeNull();
+  });
+
+  it('does NOT seed when begin() is called without nodeIds', () => {
+    const { presence, state, localScene } = makeSetup();
+    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence', kind: 'resize' });
+    g.begin();
+    expect(presence.getLocalPresence()).toBeNull();
   });
 });
