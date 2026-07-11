@@ -1,6 +1,6 @@
 // packages/renderer/src/index.ts
 // Types
-export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState } from './types';
+export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState, CanvasBackgroundState } from './types';
 export type { Disposable, EnginePlugin, EngineContext, SharedEngineContext } from './core/EnginePlugin';
 export type {
   PresenceProvider,
@@ -8,6 +8,13 @@ export type {
   GestureKind,
   NodeComponentOverride,
   KeyedPresence,
+} from './core/PresenceProvider';
+// Gesture docState keyed-slot constants (single source of truth for the
+// `gesture/…` slots a LiveGesture docState preview lands on).
+export {
+  GESTURE_KEYED_PREFIX,
+  CANVAS_BACKGROUND_DOC_STATE_KEY,
+  CANVAS_BACKGROUND_GESTURE_SLOT,
 } from './core/PresenceProvider';
 export type { InputHandler } from './interactions/InteractionLayer';
 export type { EngineSystem } from './systems/SystemLayer';
@@ -108,7 +115,7 @@ export type { GestureTarget, OverlayBackend } from './interactions/LiveGesture';
 // (transform x/y world→local, collections item-wise). Reused by apps/web's
 // `useLiveGesture` for the discrete typed-edit path so preview and typed edits
 // share ONE write model.
-export { writeOverridesToGraph } from './interactions/writeOverrides';
+export { writeOverridesToGraph, writeDocStateOverrides } from './interactions/writeOverrides';
 
 // Shapes
 export { ShapeFactory } from './shapes/ShapeFactory';

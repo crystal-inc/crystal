@@ -1,8 +1,13 @@
 import { generateId } from '@repo/shared';
 import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
-import type { GestureKind, NodeComponentOverride, PresenceProvider } from '../core/PresenceProvider';
+import {
+  GESTURE_KEYED_PREFIX,
+  type GestureKind,
+  type NodeComponentOverride,
+  type PresenceProvider,
+} from '../core/PresenceProvider';
 import type { CanvasStateProvider } from '../types';
-import { writeOverridesToGraph } from './writeOverrides';
+import { writeDocStateOverrides, writeOverridesToGraph } from './writeOverrides';
 
 /**
  * The single thing a `LiveGesture` previews this frame. Three orthogonal target
@@ -108,8 +113,14 @@ export class LiveGesture {
 
   /** Per-node overrides accumulated this gesture; replace-per-id. */
   private overrides = new Map<string, NodeComponentOverride>();
-  /** Keyed presence slots written this gesture, so commit/cancel can clear them. */
-  private keyedSlots = new Set<string>();
+  /**
+   * Keyed presence slots written this gesture (slot → last previewed value).
+   * `commit` writes the doc-level ones back (via `writeDocStateOverrides`);
+   * commit/cancel then null every slot to clear the overlay. Holding the VALUE
+   * (not just the key) is what lets the single commit atomic apply the final
+   * docState without re-reading presence.
+   */
+  private keyedSlots = new Map<string, unknown>();
 
   constructor(deps: {
     presence: PresenceProvider;
@@ -133,7 +144,7 @@ export class LiveGesture {
    */
   begin(nodeIds?: readonly string[]): void {
     this.overrides = new Map();
-    this.keyedSlots = new Set();
+    this.keyedSlots = new Map();
     this.usedPresence = false;
     this.usedLocalScene = false;
     // A live user gesture must render even if a producer (e.g. an AI preview)
@@ -203,11 +214,11 @@ export class LiveGesture {
         return;
       }
       case 'docState': {
-        this.setKeyed(`gesture/${target.key}`, target.value);
+        this.setKeyed(`${GESTURE_KEYED_PREFIX}${target.key}`, target.value);
         return;
       }
       case 'variable': {
-        this.setKeyed(`gesture/variable/${target.path}`, target.value);
+        this.setKeyed(`${GESTURE_KEYED_PREFIX}variable/${target.path}`, target.value);
         return;
       }
     }
@@ -233,13 +244,16 @@ export class LiveGesture {
       return;
     }
     const overrides = this.overrides;
+    const keyed = this.keyedSlots;
     await this.state.commit(label, () => {
       const graph = this.state.getGraph();
       if (finalize) finalize(graph);
       else writeOverridesToGraph(graph, overrides);
-      // Phase 7: docState / variable write-backs go here (canvas background,
-      // variable values). Left unimplemented — the keyed presence slots carry
-      // the preview; the persistent write-back is a later phase.
+      // docState write-back — inside the SAME atomic as the node overrides, so a
+      // docState drag (canvas background) is ONE undo entry. Orthogonal to node
+      // targets, so it runs even under a `finalize`. Variable-value slots remain
+      // a deferred phase (ignored by writeDocStateOverrides).
+      writeDocStateOverrides(this.state, keyed);
     });
     this.clear();
   }
@@ -250,7 +264,7 @@ export class LiveGesture {
   }
 
   private setKeyed(key: string, value: unknown): void {
-    this.keyedSlots.add(key);
+    this.keyedSlots.set(key, value);
     this.presence.setLocalKey(key, value);
   }
 
@@ -267,9 +281,9 @@ export class LiveGesture {
     if (this.usedLocalScene) {
       for (const id of this.overrides.keys()) this.localScene.releaseOverride(id);
     }
-    for (const key of this.keyedSlots) this.presence.setLocalKey(key, null);
+    for (const key of this.keyedSlots.keys()) this.presence.setLocalKey(key, null);
     this.overrides = new Map();
-    this.keyedSlots = new Set();
+    this.keyedSlots = new Map();
     this.usedPresence = false;
     this.usedLocalScene = false;
   }

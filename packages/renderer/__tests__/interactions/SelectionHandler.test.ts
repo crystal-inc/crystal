@@ -73,6 +73,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
     setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
+    setCanvasBackground: vi.fn(),
     setLock: vi.fn(),
     clearLock: vi.fn(),
     tryReleaseLock: vi.fn(),

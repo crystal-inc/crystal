@@ -111,3 +111,40 @@ export interface PresenceProvider {
 export interface KeyedPresence {
   [key: string]: unknown;
 }
+
+// ── Gesture docState keyed slots ───────────────────────────────────────────
+// A `LiveGesture` docState/variable preview lands on a keyed presence slot
+// prefixed `gesture/` (see LiveGesture.preview). These constants are the single
+// source of truth for the canvas-background slot, shared by the writer
+// (LiveGesture), the readers (DirtyTracker → dirty flag, BackgroundRenderer →
+// live preview) and the commit write-back (writeDocStateOverrides), so the slot
+// string can never drift between them.
+
+/** Prefix every LiveGesture docState/variable keyed preview lands under. */
+export const GESTURE_KEYED_PREFIX = 'gesture/';
+
+/** The docState KEY a canvas-background gesture previews under — the un-prefixed
+ *  key a caller passes to `preview({ kind: 'docState', key })`. */
+export const CANVAS_BACKGROUND_DOC_STATE_KEY = 'canvasBackground';
+
+/** The keyed-presence SLOT a canvas-background docState preview occupies
+ *  (`gesture/canvasBackground`). Read each frame by BackgroundRenderer +
+ *  DirtyTracker; written back to the doc by writeDocStateOverrides on commit. */
+export const CANVAS_BACKGROUND_GESTURE_SLOT = `${GESTURE_KEYED_PREFIX}${CANVAS_BACKGROUND_DOC_STATE_KEY}`;
+
+/**
+ * Read the value stored under `slot` across all users' keyed presences, or
+ * `undefined` if unset. Single local user today, so the first match is exact;
+ * when multiplayer lands this is where "whose slot wins" gets refined. Takes the
+ * minimal `getKeyedPresences` slice so callers (DirtyTracker, BackgroundRenderer)
+ * don't need the whole provider.
+ */
+export function readKeyedPresenceSlot(
+  presence: Pick<PresenceProvider, 'getKeyedPresences'>,
+  slot: string,
+): unknown {
+  for (const record of presence.getKeyedPresences().values()) {
+    if (slot in record) return record[slot];
+  }
+  return undefined;
+}
