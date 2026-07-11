@@ -162,6 +162,12 @@ export function createStateProvider(): CanvasStateProvider {
     setActivePage: (pageId: string) =>
       useActivePageStore.getState().setActivePageId(pageId),
 
+    // Canvas background (shared doc state). No atomic wrapper here — this is only
+    // ever called from a gesture's `commit(...)` docState write-back, which
+    // already opened the labeled atomic (doc.atomic); the nested doc write
+    // coalesces into it, so a background drag stays ONE undo entry.
+    setCanvasBackground: (bg) => getCurrentDoc()?.setCanvasBackground(bg),
+
     // Editing
     getEditingState: () => {
       const s = useEditingStore.getState();

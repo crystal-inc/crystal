@@ -25,7 +25,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import type { GestureTarget } from '@repo/renderer';
+import { CANVAS_BACKGROUND_DOC_STATE_KEY, type GestureTarget } from '@repo/renderer';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -191,6 +191,64 @@ describe('useLiveGesture', () => {
     expect(doc.undo.undoStackLength).toBe(base + 1);
     expect(graph.getNode('c')?.components.transform.x).toBe(localTargetX);
     expect(graph.getNode('c')?.components.transform.y).toBe(20);
+  });
+
+  it('a canvas-background docState drag leaves the doc pristine while scrubbing, then commits ONE undo entry (was per-frame spam)', async () => {
+    const { doc, wrapper } = await setup();
+    const base = doc.undo.undoStackLength;
+    const before = doc.getCanvasBackground().color;
+    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+
+    // Mirror PageSection: each frame previews the pending background (current
+    // pattern + new color) on the docState overlay — the committed doc is untouched.
+    const bgAt = (color: string): GestureTarget => ({
+      kind: 'docState',
+      key: CANVAS_BACKGROUND_DOC_STATE_KEY,
+      value: { ...doc.getCanvasBackground(), color },
+    });
+
+    act(() => {
+      result.current.begin();
+      for (const c of ['#111111', '#222222', '#333333']) result.current.preview(bgAt(c));
+    });
+
+    // The whole scrub is invisible to the committed doc + undo stack — the
+    // preview lives only on the keyed overlay (this is what killed the spam).
+    expect(doc.getCanvasBackground().color).toBe(before);
+    expect(doc.undo.undoStackLength).toBe(base);
+
+    await act(async () => {
+      await result.current.commit('Canvas background');
+    });
+
+    // Now — and only now — the net final color lands as exactly ONE undo entry,
+    // routed through the provider's setCanvasBackground → the doc.
+    expect(doc.undo.undoStackLength).toBe(base + 1);
+    expect(doc.undo.peekUndoLabel()).toBe('Canvas background');
+    expect(doc.getCanvasBackground().color).toBe('#333333');
+
+    act(() => doc.undo.undo());
+    expect(doc.getCanvasBackground().color).toBe(before);
+  });
+
+  it('cancel on a canvas-background docState scrub commits nothing — the doc never moved', async () => {
+    const { doc, wrapper } = await setup();
+    const base = doc.undo.undoStackLength;
+    const before = doc.getCanvasBackground().color;
+    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+
+    act(() => {
+      result.current.begin();
+      result.current.preview({
+        kind: 'docState',
+        key: CANVAS_BACKGROUND_DOC_STATE_KEY,
+        value: { ...doc.getCanvasBackground(), color: '#abcdef' },
+      });
+      result.current.cancel();
+    });
+
+    expect(doc.getCanvasBackground().color).toBe(before);
+    expect(doc.undo.undoStackLength).toBe(base);
   });
 
   it('run (transitional) commits one isolated atomic entry', async () => {
