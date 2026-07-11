@@ -26,8 +26,7 @@ const COLLECTION_KEY_SET = new Set<keyof NodeComponents>(COLLECTION_KEYS);
  *   graph's LOCAL frame (world − parent world offset) before writing; the rest
  *   (`width`/`height`/`rotation`/…) is written verbatim.
  * - `fills` / `strokes` / `effects` → written per-item via `updateCollectionItem`
- *   when the length matches, else the collection is cleared and reinserted (ported
- *   from apps/web's `scrubSnapshot.restoreCollection`).
+ *   when the length matches, else the collection is cleared and reinserted.
  * - any other scalar component → `updateComponent(id, key, value)`.
  */
 export function writeOverridesToGraph(
@@ -110,17 +109,16 @@ function writeTransform(graph: SceneGraphLike, node: BaseNode, transform: Transf
 
 /** Read the same-named `Item[]` slot from a `{ <key>: Item[] }` collection
  *  component through a record view, so the union key doesn't trip TS index
- *  narrowing (mirrors `scrubSnapshot`'s collection handling). */
+ *  narrowing. */
 function collectionItemsOf(component: unknown, key: CollectionKey): CollectionItem<CollectionKey>[] {
   const arr = (component as Record<string, unknown> | undefined)?.[key];
   return Array.isArray(arr) ? (arr as CollectionItem<CollectionKey>[]) : [];
 }
 
 /**
- * Write an array-backed component (fills / strokes / effects). Same shape as
- * apps/web's `scrubSnapshot.restoreCollection`: patch per index when the lengths
- * match, else clear + reinsert from the override rather than risk a misaligned
- * per-index patch.
+ * Write an array-backed component (fills / strokes / effects): patch per index
+ * when the lengths match, else clear + reinsert from the override rather than
+ * risk a misaligned per-index patch.
  */
 function writeCollection(
   graph: SceneGraphLike,

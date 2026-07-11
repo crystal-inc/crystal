@@ -115,9 +115,10 @@ export class WorkspaceDoc {
    *  ISOLATE by default: `AtomicContext` brackets every action with
    *  `stopCapturing()` (open + commit) → exactly one undo entry, never merged
    *  with neighbours. This is the ONLY tracked write path for user actions —
-   *  discrete edits (typed field commits, menu actions) and, via the live-scrub
-   *  session (`apps/web` `useLiveScrub`), the single commit that lands a whole
-   *  drag gesture as one entry.
+   *  discrete edits (typed field commits, menu actions) and, via the
+   *  batch-on-release `LiveGesture` primitive (`apps/web` `useLiveGesture` +
+   *  the renderer gestures), the single commit that lands a whole drag gesture
+   *  as one entry.
    *
    *  COALESCE (time-adjacent tracked writes folding into one entry inside
    *  `Undo.CAPTURE_TIMEOUT`) = this MINUS the stopCapturing boundary. The only
