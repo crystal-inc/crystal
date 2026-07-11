@@ -39,14 +39,16 @@ export const UNDO_STACK_LIMIT = 100;
 /**
  * The COALESCE window: tracked writes landing within this of each other fold
  * into ONE undo entry — UNLESS `stopCapturing()` closes the group first. Since
- * `atomic` always stopCaptures (isolate) and property scrubs commit through the
- * batch-on-release live-scrub session (one `atomic` on pointer-up, no reliance
- * on time), the only writer that RELIES on this window is per-keystroke text
- * typing (the `ySyncPlugin` tracked origin — see `currentDoc.ts`): it merges a
- * keystroke burst into one undo. So this is effectively the text lane's group
- * delay (cf. ProseMirror `newGroupDelay`), NOT a hidden global others lean on.
- * Yjs offers no per-write timeout; 0 would make every change its own step
- * (text → char-by-char undo), so it stays 500.
+ * `atomic` always stopCaptures (isolate) and EVERY live gesture — property /
+ * color scrubs, path editing, shape creation, and the canvas transform gestures
+ * — now previews on an ephemeral overlay and commits a single `atomic` on
+ * release (the batch-on-release `LiveGesture` primitive; no reliance on time),
+ * the ONLY writer that RELIES on this window is per-keystroke text typing (the
+ * `ySyncPlugin` tracked origin — see `currentDoc.ts`): it merges a keystroke
+ * burst into one undo. So this is effectively the text lane's group delay
+ * (cf. ProseMirror `newGroupDelay`), NOT a hidden global others lean on. Yjs
+ * offers no per-write timeout; 0 would make every change its own step (text →
+ * char-by-char undo), so it stays 500.
  */
 const CAPTURE_TIMEOUT = 500;
 
