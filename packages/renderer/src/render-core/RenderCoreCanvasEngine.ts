@@ -2,6 +2,8 @@
 import type { CanvasStateProvider } from '../types';
 import type { SharedEngineContext, EnginePlugin, TextEditingShim } from '../core/EnginePlugin';
 import type { PresenceProvider } from '../core/PresenceProvider';
+import { readCanvasBackgroundGesture } from '../core/canvasBackgroundGesture';
+import { cssToPixi } from '@repo/paint';
 import { DirtyTracker, ALL_SENTINEL as ALL_NODES_SENTINEL } from '../core/DirtyTracker';
 import type { DirtyFlags } from '../types';
 import { RenderScheduler } from '../core/RenderScheduler';
@@ -1053,8 +1055,15 @@ export class RenderCoreCanvasEngine {
     const t4 = mark();
 
     // ── Background ───────────────────────────────────────────────────────────
-    const { background, dotColor, backgroundPattern } = this.context.state.getTheme();
-    core.setBackground(background, dotColor, backgroundPattern === 'plain' ? 1 : 0);
+    // A live canvas-background gesture (the `gesture/canvasBackground` keyed
+    // awareness slot, written by the panel scrub) overrides the committed theme
+    // for the duration of the drag — same overlay channel the chrome/node
+    // previews use, so the background previews live and commits once on release.
+    const theme = this.context.state.getTheme();
+    const bgOverride = readCanvasBackgroundGesture(this.context.presence);
+    const background = bgOverride ? cssToPixi(bgOverride.color) : theme.background;
+    const backgroundPattern = bgOverride ? bgOverride.pattern : theme.backgroundPattern;
+    core.setBackground(background, theme.dotColor, backgroundPattern === 'plain' ? 1 : 0);
     const t5 = mark();
 
     // Capture the per-stage TS-engine timing for the profiler's frame-budget

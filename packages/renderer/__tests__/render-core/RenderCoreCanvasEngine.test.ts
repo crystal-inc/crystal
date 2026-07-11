@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
+import { cssToPixi } from '@repo/paint';
+import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
   RenderCoreCanvasEngine,
   type RenderCoreHandle,
@@ -98,8 +100,9 @@ function recordingCore(
   return { core, calls, lost };
 }
 
-/** Minimal in-memory presence provider. */
-function makePresence(): PresenceProvider {
+/** Minimal in-memory presence provider. `keyed` seeds the keyed-awareness map
+ *  (e.g. a live `gesture/canvasBackground` override) for one local user. */
+function makePresence(keyed?: Record<string, unknown>): PresenceProvider {
   let local: GesturePresence | null = null;
   const subs = new Set<() => void>();
   return {
@@ -115,7 +118,7 @@ function makePresence(): PresenceProvider {
     },
     setLocalKey: () => {},
     setSharedKey: () => {},
-    getKeyedPresences: () => new Map(),
+    getKeyedPresences: () => (keyed ? new Map([['local', keyed]]) : new Map()),
     subscribeKeyed: () => () => {},
   } as unknown as PresenceProvider;
 }
@@ -347,6 +350,34 @@ describe('RenderCoreCanvasEngine', () => {
     const applyIdx = kinds.indexOf('applyDeltas');
     const renderIdx = kinds.indexOf('render');
     expect(applyIdx).toBeLessThan(renderIdx);
+
+    engine.destroy();
+  });
+
+  it('a live canvas-background gesture override wins over the committed theme for set_background', () => {
+    const { core, calls } = recordingCore();
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    // Committed theme is 0xf5f5f5 / dots; the gesture keyed slot (written by a
+    // panel background scrub) overrides it live for the duration of the drag.
+    const presence = makePresence({
+      [CANVAS_BACKGROUND_GESTURE_SLOT]: { color: '#ff0000', pattern: 'plain' },
+    });
+    const canvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.systems.register(new ViewportManager(engine.viewportSink));
+    engine.systems.register(new SpatialIndexSystem());
+
+    engine.init(document.createElement('div'), provider, presence);
+    flushFrames(1);
+
+    const bg = [...calls].reverse().find((c) => c.kind === 'setBackground') as
+      | { kind: 'setBackground'; bg: number; dot: number; pattern: number }
+      | undefined;
+    expect(bg).toBeDefined();
+    expect(bg!.bg).toBe(cssToPixi('#ff0000')); // the override, NOT committed 0xf5f5f5
+    expect(bg!.pattern).toBe(1); // 'plain'
+    expect(bg!.dot).toBe(0xcccccc); // dot colour stays from the committed theme
 
     engine.destroy();
   });
