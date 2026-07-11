@@ -245,6 +245,7 @@ export function FlipGateSpikeScreen() {
       setActiveSubTool: () => {},
       setCursor: () => {},
       setActivePage: () => {},
+      setCanvasBackground: () => {},
       setLock: () => {},
       clearLock: () => {},
       tryReleaseLock: () => {},

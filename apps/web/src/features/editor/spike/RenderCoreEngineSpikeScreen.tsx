@@ -138,6 +138,7 @@ export function RenderCoreEngineSpikeScreen() {
       setActiveSubTool: () => {},
       setCursor: () => {},
       setActivePage: () => {},
+      setCanvasBackground: () => {},
       setLock: () => {},
       clearLock: () => {},
       tryReleaseLock: () => {},
