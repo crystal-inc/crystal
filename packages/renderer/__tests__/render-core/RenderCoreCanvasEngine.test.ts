@@ -1450,6 +1450,36 @@ describe('RenderCoreCanvasEngine', () => {
       engine.destroy();
     });
 
+    it('builds an ASYNC channel from a native host (asyncRasterExport, no rasterExport)', async () => {
+      // A native (Tauri) host exposes NO sync `rasterExport` (no shared heap) —
+      // only an async `asyncRasterExport` over IPC. getExportChannel must fall to
+      // that branch and build an async ExportChannel whose exportNode is awaited.
+      const asyncCalls: { id: number; scale: number; format: number; quality: number }[] = [];
+      const { core } = exportRecordingCore(FAKE_PNG);
+      delete (core as { rasterExport?: unknown }).rasterExport;
+      (core as { asyncRasterExport?: unknown }).asyncRasterExport = {
+        exportNode: (id: number, scale: number, format: number, quality: number) => {
+          asyncCalls.push({ id, scale, format, quality });
+          return Promise.resolve(Uint8Array.from(FAKE_PNG));
+        },
+      };
+      const { engine, graph } = initExportEngine(core);
+      const nodeId = graph.getRootIds()[0]!;
+      const interned = (
+        engine as unknown as { serializer: { internedId: (id: string) => number | undefined } }
+      ).serializer.internedId(nodeId);
+
+      const channel = engine.getExportChannel();
+      expect(channel).not.toBeNull();
+      const bytes = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+
+      expect(bytes && Array.from(bytes)).toEqual(FAKE_PNG);
+      expect(asyncCalls).toEqual([
+        { id: interned, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+      ]);
+      engine.destroy();
+    });
+
     it('returns null for an un-interned node id without calling wasm (never-silent)', () => {
       const { core, calls } = exportRecordingCore(FAKE_PNG);
       const { engine } = initExportEngine(core);

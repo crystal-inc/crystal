@@ -648,9 +648,11 @@ export class RenderCoreCanvasEngine {
    * first-edit-frame race), at which point the consumers fall back to in-thread
    * THAT frame — so geometry is never missing.
    *
-   * No-op when the host didn't inject `readback` exports (the source stays
-   * unset → consumers run their in-thread path, a graceful degrade). The
-   * registration is a module-level singleton; `destroy` clears it.
+   * No-op only when there is no core yet (the source stays unset → consumers run
+   * their in-thread path). `textExtents` / `layoutSnapshot` are now REQUIRED host
+   * methods (main's `RenderCoreHost` refactor — no longer optional `readback`
+   * exports), so a live core always installs the source. The registration is a
+   * module-level singleton; `destroy` clears it.
    */
   private installTextLayoutSource(serializer: DeltaSerializerV2): void {
     const core = this.core;

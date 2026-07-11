@@ -106,6 +106,20 @@ describe('createRenderCoreExportChannel', () => {
     const channel = createRenderCoreExportChannel(mod, () => 9);
     expect(channel.exportNode('n', { scale: 1, format: 'png' })).toBeNull();
   });
+
+  it('returns null (never throws) when _export_node traps', () => {
+    // A wasm abort/OOM in the FFI must degrade to "unavailable", not escape as an
+    // unhandled rejection (the export op is called as `void runExport(...)`).
+    const mod: RenderCoreExportExports = {
+      _export_node: () => {
+        throw new Error('wasm abort');
+      },
+      _export_node_len: () => 0,
+      HEAPU8: new Uint8Array(0),
+    };
+    const channel = createRenderCoreExportChannel(mod, () => 5);
+    expect(channel.exportNode('n', { scale: 1, format: 'png' })).toBeNull();
+  });
 });
 
 describe('createStubExportChannel', () => {
@@ -180,5 +194,16 @@ describe('createAsyncRenderCoreExportChannel', () => {
     };
     const channel = createAsyncRenderCoreExportChannel(host, () => 1);
     await expect(channel.exportNode('n', { scale: 1, format: 'png' })).resolves.toBeNull();
+  });
+
+  it('discards the export when the interned id changed during the round-trip (page-switch race)', async () => {
+    const { host } = mockAsyncHost(FAKE_PNG);
+    // idResolver returns 7 pre-await, then 9 on the post-await re-check — a page
+    // switch re-interned the node mid-IPC-round-trip, so the bytes (which may
+    // belong to a different node in the new mirror) are discarded.
+    let seen = 0;
+    const idResolver = () => (seen++ === 0 ? 7 : 9);
+    const channel = createAsyncRenderCoreExportChannel(host, idResolver);
+    expect(await channel.exportNode('n', { scale: 1, format: 'png' })).toBeNull();
   });
 });

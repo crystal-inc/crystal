@@ -29,6 +29,15 @@ const forkEngine = {
   getLocalScene: vi.fn(() => null),
   getExportChannel: vi.fn(() => null),
   reapplyAfterRestore: vi.fn(),
+  // Called by mountRenderCore/mountNative's `if (import.meta.env.DEV)` block
+  // (DEV is true under vitest). Without these the mount throws → the hook
+  // silently falls back to PixiJS and the "happy path" tests would validate the
+  // FALLBACK instead of render-core. The post-waitFor `createEngine` NOT-called
+  // assertions below now genuinely prove render-core stays mounted.
+  setFrameMetricsSink: vi.fn(),
+  settleToFull: vi.fn(),
+  setDebugTiles: vi.fn(),
+  setPhantomCheck: vi.fn(),
 };
 const createRenderCoreEngine = vi.fn(() => forkEngine);
 
@@ -105,6 +114,11 @@ describe('useCanvasEngine — flip branch', () => {
       realStateProvider,
       presenceProvider,
     );
+    // Render-core stays mounted — no silent fallback to PixiJS. Guards the
+    // mock-completeness regression where a missing fork method (e.g.
+    // `setFrameMetricsSink`) threw in the DEV block and the hook quietly fell
+    // back to Pixi, making this test validate the fallback instead of render-core.
+    expect(createEngine).not.toHaveBeenCalled();
   });
 
   it('builds the PixiJS engine when VITE_RENDER_CORE=0 (explicit build opt-out)', () => {
@@ -136,6 +150,8 @@ describe('useCanvasEngine — flip branch', () => {
       realStateProvider,
       presenceProvider,
     );
+    // Render-core stays mounted — no silent fallback to PixiJS.
+    expect(createEngine).not.toHaveBeenCalled();
   });
 
   it('falls back to PixiJS when loadRenderCore rejects (mid-session safety net)', async () => {
