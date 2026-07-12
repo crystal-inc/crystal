@@ -13,8 +13,9 @@ function fakeBackend(opts: { selection?: string[]; hydrate?: NodeSnapshot[] } = 
     hydrate: async (ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>> =>
       new Map(ids.flatMap((i) => (snaps.has(i) ? [[i, snaps.get(i)!] as const] : []))),
     selection: async (): Promise<readonly NodeId[]> => (opts.selection ?? []).map(nodeId),
-    commit: async (label: string, ops: Operation[]): Promise<void> => {
+    commit: async (label: string, ops: Operation[]) => {
       committed.push({ label, ops });
+      return [];
     },
     newId: (): NodeId => nodeId(`t${++n}`),
   };

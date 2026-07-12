@@ -5,7 +5,7 @@ import type { Effect as NeutralEffect } from '../../../src/ir/read';
 import { Unavailable } from '../../../src/errors';
 
 /** neutral → figma → neutral, one hop each way (through the converter's effect members). */
-const rt = (e: NeutralEffect) => figmaConverter.effectToNeutral(figmaConverter.effectToHost(e));
+const rt = (e: NeutralEffect) => figmaConverter.effectToNeutral(figmaConverter.effectToHost(e).value);
 
 describe('figmaConverter effect round-trip (effectToNeutral ∘ effectToHost)', () => {
   it('a dropShadow round-trips exactly', () => {
@@ -43,26 +43,26 @@ describe('figmaConverter effect round-trip (effectToNeutral ∘ effectToHost)', 
   });
 
   it('maps each neutral type to the matching figma effect type', () => {
-    expect(figmaConverter.effectToHost({ type: 'dropShadow', visible: true, radius: 1, color: '#000000' }).type).toBe(
+    expect(figmaConverter.effectToHost({ type: 'dropShadow', visible: true, radius: 1, color: '#000000' }).value.type).toBe(
       'DROP_SHADOW',
     );
-    expect(figmaConverter.effectToHost({ type: 'innerShadow', visible: true, radius: 1, color: '#000000' }).type).toBe(
+    expect(figmaConverter.effectToHost({ type: 'innerShadow', visible: true, radius: 1, color: '#000000' }).value.type).toBe(
       'INNER_SHADOW',
     );
-    expect(figmaConverter.effectToHost({ type: 'blur', visible: true, radius: 1 }).type).toBe('LAYER_BLUR');
-    expect(figmaConverter.effectToHost({ type: 'backgroundBlur', visible: true, radius: 1 }).type).toBe(
+    expect(figmaConverter.effectToHost({ type: 'blur', visible: true, radius: 1 }).value.type).toBe('LAYER_BLUR');
+    expect(figmaConverter.effectToHost({ type: 'backgroundBlur', visible: true, radius: 1 }).value.type).toBe(
       'BACKGROUND_BLUR',
     );
   });
 
   it('emits a NORMAL-blend figma shadow (neutral has no blendMode)', () => {
-    const host = figmaConverter.effectToHost({ type: 'dropShadow', visible: true, radius: 4, color: '#000000' });
+    const host = figmaConverter.effectToHost({ type: 'dropShadow', visible: true, radius: 4, color: '#000000' }).value;
     if (host.type !== 'DROP_SHADOW') throw new Error('expected DROP_SHADOW');
     expect(host.blendMode).toBe('NORMAL');
   });
 
   it('emits a NORMAL blurType figma blur', () => {
-    const host = figmaConverter.effectToHost({ type: 'blur', visible: true, radius: 4 });
+    const host = figmaConverter.effectToHost({ type: 'blur', visible: true, radius: 4 }).value;
     if (host.type !== 'LAYER_BLUR' && host.type !== 'BACKGROUND_BLUR') throw new Error('expected a blur');
     expect(host.blurType).toBe('NORMAL');
   });

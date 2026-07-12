@@ -33,7 +33,10 @@ export { convertEffectToFigma, convertEffectToNeutral } from './effect';
  */
 export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
   host: 'figma',
-  paintToHost: convertPaintToFigma,
+  // Figma's neutral → host conversions are lossless (a construct it can't emit —
+  // radial gradient, gradient stroke paint, non-zero dashPhase — throws Unavailable),
+  // so every envelope carries `degrades: []`.
+  paintToHost: (paint) => ({ value: convertPaintToFigma(paint), degrades: [] }),
   paintToNeutral(hostPaint) {
     switch (hostPaint.type) {
       case 'SOLID':
@@ -53,8 +56,8 @@ export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
         throw new Unavailable('paint.toNeutral', 'figma', `cannot read figma paint type: ${hostPaint.type}`);
     }
   },
-  strokeToHost: convertStrokeToFigma,
+  strokeToHost: (s) => ({ value: convertStrokeToFigma(s), degrades: [] }),
   strokeToNeutral: convertStrokeToNeutral,
-  effectToHost: convertEffectToFigma,
+  effectToHost: (effect) => ({ value: convertEffectToFigma(effect), degrades: [] }),
   effectToNeutral: convertEffectToNeutral,
 };

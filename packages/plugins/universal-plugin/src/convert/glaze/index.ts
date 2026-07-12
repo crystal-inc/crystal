@@ -1,4 +1,4 @@
-import type { HostConverter } from '../HostConverter';
+import type { ConversionResult, HostConverter } from '../HostConverter';
 import { type Stroke, stroke } from '../../stroke';
 import type { GlazeEffect, GlazePaint, GlazeStroke } from '../../backends/glaze/surface';
 import { Unavailable } from '../../errors';
@@ -22,23 +22,28 @@ import { glazeRGBAToHex, hexToGlazeRGBA } from './color';
  */
 export const glazeConverter: HostConverter<GlazePaint, GlazeStroke, GlazeEffect> = {
   host: 'glaze',
-  paintToHost: convertPaintToGlaze,
+  // glaze is our own tool — every neutral construct maps ~1:1, so the envelope
+  // always carries `degrades: []` (a genuinely unreadable READ throws Unavailable).
+  paintToHost: (paint) => ({ value: convertPaintToGlaze(paint), degrades: [] }),
   paintToNeutral: convertPaintToNeutral,
-  effectToHost: convertEffectToGlaze,
+  effectToHost: (effect) => ({ value: convertEffectToGlaze(effect), degrades: [] }),
   effectToNeutral: convertEffectToNeutral,
-  strokeToHost(s: Stroke): GlazeStroke {
+  strokeToHost(s: Stroke): ConversionResult<GlazeStroke> {
     const dashed = s.dashPattern !== undefined && s.dashPattern.length > 0;
     return {
-      paint: { type: 'solid', color: hexToGlazeRGBA(s.color) },
-      width: s.width,
-      position: s.align ?? 'center',
-      opacity: s.opacity ?? 1,
-      visible: true,
-      // Dash rides 1:1 (glaze is native); neutral `dashPhase` ↔ glaze `dashOffset`.
-      // Only attach when actually dashed so a solid stroke stays solid.
-      ...(dashed ? { dashPattern: [...s.dashPattern!] } : {}),
-      ...(dashed && s.dashCap !== undefined ? { dashCap: s.dashCap } : {}),
-      ...(dashed && s.dashPhase !== undefined ? { dashOffset: s.dashPhase } : {}),
+      value: {
+        paint: { type: 'solid', color: hexToGlazeRGBA(s.color) },
+        width: s.width,
+        position: s.align ?? 'center',
+        opacity: s.opacity ?? 1,
+        visible: true,
+        // Dash rides 1:1 (glaze is native); neutral `dashPhase` ↔ glaze `dashOffset`.
+        // Only attach when actually dashed so a solid stroke stays solid.
+        ...(dashed ? { dashPattern: [...s.dashPattern!] } : {}),
+        ...(dashed && s.dashCap !== undefined ? { dashCap: s.dashCap } : {}),
+        ...(dashed && s.dashPhase !== undefined ? { dashOffset: s.dashPhase } : {}),
+      },
+      degrades: [],
     };
   },
   strokeToNeutral(gs: GlazeStroke): Stroke {

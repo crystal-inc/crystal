@@ -1,6 +1,7 @@
 import type { Capabilities } from '../capabilities';
 import { type NodeId, type NodeSnapshot, type Operation } from '../ir/operation';
 import type { RichNodeSnapshot } from '../ir/read';
+import type { DegradeWarning } from '../degrade';
 
 /**
  * The shared frontend↔backend contract: the read/write port every host backend
@@ -17,7 +18,13 @@ export interface HostBackend {
   readonly capabilities: Capabilities;
   hydrate(ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>>;
   selection(): Promise<readonly NodeId[]>;
-  commit(label: string, ops: Operation[]): Promise<void>;
+  /**
+   * Apply the op stream as one labeled commit; resolve to the SOFT degrade
+   * warnings the commit LANDED (empty for a clean commit). A commit that ROLLS
+   * BACK (a throw during apply) rejects and reports no warnings. Consumers that
+   * don't surface degrades simply discard the array.
+   */
+  commit(label: string, ops: Operation[]): Promise<DegradeWarning[]>;
   newId(): NodeId;
 
   getNodeRich?(id: NodeId): Promise<RichNodeSnapshot | null>;

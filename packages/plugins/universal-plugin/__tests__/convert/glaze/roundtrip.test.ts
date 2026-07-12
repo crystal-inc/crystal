@@ -14,7 +14,7 @@ import type { GlazePaint, GlazeStroke } from '../../../src/backends/glaze/surfac
 
 /** neutral → glaze → neutral, one hop each way. */
 const rt = (p: Parameters<typeof glazeConverter.paintToHost>[0]) =>
-  glazeConverter.paintToNeutral(glazeConverter.paintToHost(p));
+  glazeConverter.paintToNeutral(glazeConverter.paintToHost(p).value);
 
 describe('glazeConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
   it('reports host: glaze', () => {
@@ -135,13 +135,13 @@ describe('paintToNeutral — never-silent degrade for glaze-native kinds with no
 describe('glazeConverter stroke round-trip (the FIRST real one — not a throw)', () => {
   it('a solid-paint stroke round-trips exactly', () => {
     const s = stroke({ color: '#00ff00', width: 2, align: 'inside', opacity: 1 });
-    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s));
+    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s).value);
     expect(back).toEqual<Stroke>(s);
   });
 
   it('carries a stroke with an alpha color + fractional opacity through both channels', () => {
     const s = stroke({ color: '#11223380', width: 4, align: 'outside', opacity: 0.5 });
-    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s));
+    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s).value);
     expect(back).toEqual<Stroke>(s);
   });
 
@@ -155,18 +155,18 @@ describe('glazeConverter stroke round-trip (the FIRST real one — not a throw)'
       dashCap: 'round',
       dashPhase: 1,
     });
-    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s));
+    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s).value);
     expect(back).toEqual<Stroke>(s);
   });
 
   it('a solid (no-dash) stroke stays solid — no dash fields leak onto the host or neutral', () => {
-    const gs = glazeConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 }));
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 })).value;
     expect(gs.dashPattern).toBeUndefined();
     expect(glazeConverter.strokeToNeutral(gs).dashPattern).toBeUndefined();
   });
 
   it('strokeToHost yields a native glaze stroke (solid paint, visible, opaque default)', () => {
-    const gs = glazeConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 }));
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 })).value;
     expect(gs).toEqual<GlazeStroke>({
       paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
       width: 1,

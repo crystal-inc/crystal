@@ -3,6 +3,7 @@ import type { NodeId, NodeSnapshot, Operation } from '../../ir/operation';
 import type { RichNodeSnapshot } from '../../ir/read';
 import type { EventsHub } from '../runtime/events';
 import type { PluginExport } from '../session/types';
+import { type DegradeSink, type DegradeWarning, emitDegrades } from '../../degrade';
 
 /**
  * The narrow slice of a host backend a facade run needs: read the current
@@ -12,7 +13,7 @@ import type { PluginExport } from '../session/types';
 interface MinimalBackend {
   hydrate(ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>>;
   selection(): Promise<readonly NodeId[]>;
-  commit(label: string, ops: Operation[]): Promise<void>;
+  commit(label: string, ops: Operation[]): Promise<DegradeWarning[]>;
   newId(): NodeId;
 }
 
@@ -82,6 +83,7 @@ export async function runWithFacade<F, R>(
   label: string,
   buildFacade: (ctx: FacadeContext) => F,
   pluginFn: (facade: F) => R,
+  onDegrade?: DegradeSink,
 ): Promise<R> {
   const selectionIds = await backend.selection();
   const hydrated = await backend.hydrate(selectionIds);
@@ -96,7 +98,7 @@ export async function runWithFacade<F, R>(
   } finally {
     rec.revoke();
   }
-  await backend.commit(label, rec.drain());
+  emitDegrades(await backend.commit(label, rec.drain()), onDegrade);
   return result;
 }
 
@@ -156,6 +158,7 @@ export async function runWithFacadeRich<F, R>(
   label: string,
   buildFacade: (ctx: FacadeContext) => F,
   pluginFn: (facade: F) => R | Promise<R>,
+  onDegrade?: DegradeSink,
 ): Promise<R> {
   const selectionIds = await backend.selection();
   const rich = await loadRichView(backend);
@@ -170,6 +173,6 @@ export async function runWithFacadeRich<F, R>(
   } finally {
     rec.revoke();
   }
-  await backend.commit(label, rec.drain());
+  emitDegrades(await backend.commit(label, rec.drain()), onDegrade);
   return result;
 }

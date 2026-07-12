@@ -4,7 +4,7 @@ import type { Effect as NeutralEffect } from '../../../src/ir/read';
 import { Unavailable } from '../../../src/errors';
 
 /** neutral → penpot → neutral, one hop each way (through the converter's effect members). */
-const rt = (e: NeutralEffect) => penpotConverter.effectToNeutral(penpotConverter.effectToHost(e));
+const rt = (e: NeutralEffect) => penpotConverter.effectToNeutral(penpotConverter.effectToHost(e).value);
 
 describe('penpotConverter effect round-trip (effectToNeutral ∘ effectToHost)', () => {
   it('a dropShadow round-trips exactly', () => {

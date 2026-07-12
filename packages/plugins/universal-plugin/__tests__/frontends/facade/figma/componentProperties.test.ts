@@ -41,6 +41,7 @@ function richBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[] } 
     selection: async (): Promise<readonly NodeId[]> => (opts.selection ?? []).map(nodeId),
     commit: async (label, ops) => {
       committed.push({ label, ops });
+      return [];
     },
     newId: () => nodeId(`t${++n}`),
     getNodeRich: async (id) => byId.get(String(id)) ?? null,

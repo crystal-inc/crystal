@@ -44,24 +44,31 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     createNode: (kind) => ({ kind, scalars: {}, fills: [] }), // buffer only — NOT stored anywhere yet
     setScalar: (h, prop, value) => {
       h.scalars[prop] = value;
+      return [];
     },
     setFills: (h, paints) => {
       h.fills = paints;
+      return [];
     },
     setStrokes: (h, strokes) => {
       h.strokes = strokes;
+      return [];
     },
     setCorner: (h, value) => {
       h.cornerRadius = value;
+      return [];
     },
     setConstraints: (h, value) => {
       h.constraints = value;
+      return [];
     },
     setLayoutGrids: (h, value) => {
       h.layoutGrids = value;
+      return [];
     },
     setComponentProperty: (h, defId, value) => {
       (h.componentProperties ??= {})[defId] = value;
+      return [];
     },
     remove: (h) => {
       h.removed = true;

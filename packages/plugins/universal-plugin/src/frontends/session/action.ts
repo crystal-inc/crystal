@@ -1,5 +1,6 @@
 import { createRecorder } from '../universal/recorder';
 import type { NodeId, NodeSnapshot, Operation } from '../../ir/operation';
+import { type DegradeSink, emitDegrades } from '../../degrade';
 import {
   type FacadeContext,
   type RichReadBackend,
@@ -79,6 +80,7 @@ export async function runAction<F, R>(
   label: string,
   buildFacade: (ctx: FacadeContext) => F,
   handler: (facade: F) => R | Promise<R>,
+  onDegrade?: DegradeSink,
 ): Promise<R> {
   const reads = await loadActionReads(backend);
   const action = openRecorder(reads, backend.newId, buildFacade);
@@ -88,7 +90,7 @@ export async function runAction<F, R>(
   } finally {
     action.revoke();
   }
-  await backend.commit(label, action.drain());
+  emitDegrades(await backend.commit(label, action.drain()), onDegrade);
   return result;
 }
 
@@ -128,6 +130,7 @@ export class NoActiveActionError extends Error {
 export function createSessionActionRunner<F>(
   backend: RichReadBackend,
   buildFacade: (ctx: FacadeContext) => F,
+  onDegrade?: DegradeSink,
 ): SessionActionRunner<F> {
   let current: OpenRecorder<F> | undefined;
   let currentReads: ActionReads | undefined;
@@ -154,7 +157,7 @@ export function createSessionActionRunner<F>(
       latest.revoke();
       if (!threw) {
         await commitChain; // flush any commitUndo segments first, in order
-        await backend.commit(label, latest.drain());
+        emitDegrades(await backend.commit(label, latest.drain()), onDegrade);
       }
       current = prev;
       currentReads = prevReads;
@@ -170,7 +173,7 @@ export function createSessionActionRunner<F>(
     const ops = action.drain();
     action.revoke();
     current = openRecorder(reads, backend.newId, buildFacade); // sync reopen off the same reads
-    commitChain = commitChain.then(() => backend.commit(label, ops));
+    commitChain = commitChain.then(async () => emitDegrades(await backend.commit(label, ops), onDegrade));
   }
 
   function currentFacade(): F {

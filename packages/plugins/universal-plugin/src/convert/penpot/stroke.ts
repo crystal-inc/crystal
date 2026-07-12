@@ -1,28 +1,12 @@
 import type { Stroke as PenpotHostStroke, StrokeCap as PenpotStrokeCap } from '@penpot/plugin-types';
 import { type Stroke, type StrokeCap, stroke } from '../../stroke';
+import type { ConversionResult } from '../HostConverter';
+import type { DegradeDetail } from '../../degrade';
 import { Unavailable } from '../../errors';
 import { neutralHexToPenpot, penpotColorToNeutralHex } from './color';
 import { neutralDashToPenpotStyle } from './strokeDash';
 
 export type { PenpotHostStroke };
-
-/**
- * ONE penpot stroke, reified as the host `Stroke` PLUS a converter-boundary loss
- * report.
- *
- * Unlike Figma (no single stroke object — {@link import('../figma/stroke').FigmaStroke}
- * reifies scattered node props), penpot HAS a native `Stroke` interface, so `stroke`
- * is that shape verbatim. `exact` rides alongside because the neutral `Stroke.dashPattern`
- * is a rich interval array while penpot has only a `strokeStyle` ENUM — an arbitrary
- * pattern (or a non-zero `dashPhase`) degrades to the nearest preset and REPORTS the loss
- * here, mirroring {@link neutralDashToPenpotStyle}'s `exact` and the gradient-shear report.
- * Never a silent reshape.
- */
-export interface PenpotStroke {
-  stroke: PenpotHostStroke;
-  /** `false` when a neutral dash pattern / phase degraded to penpot's nearest `strokeStyle` preset. */
-  exact: boolean;
-}
 
 /** Neutral align → penpot `strokeAlignment`. Total 1:1. */
 function neutralAlignToPenpot(align: NonNullable<Stroke['align']>): NonNullable<PenpotHostStroke['strokeAlignment']> {
@@ -86,15 +70,17 @@ function penpotCapToNeutral(cap: PenpotStrokeCap): StrokeCap {
 }
 
 /**
- * Neutral {@link Stroke} → {@link PenpotStroke}. The neutral color's alpha + the
- * paint-level `opacity` fold into penpot's single `strokeOpacity` (the same fold
+ * Neutral {@link Stroke} → a native penpot `Stroke`, in the uniform
+ * {@link ConversionResult} envelope. The neutral color's alpha + the paint-level
+ * `opacity` fold into penpot's single `strokeOpacity` (the same fold
  * {@link import('./paint').convertPaintToPenpot}'s solid case does). `align` defaults
  * to `center`. Dash `pattern` degrades to penpot's `strokeStyle` ENUM via
- * {@link neutralDashToPenpotStyle}, reporting the loss on `exact`; a non-zero
- * `dashPhase` (penpot carries none) also forces `exact: false`. `dashCap` sets both
- * start/end caps (penpot has separate ends; the neutral model has one).
+ * {@link neutralDashToPenpotStyle}; an arbitrary interval (or a non-zero `dashPhase`
+ * penpot carries none of) reports a `strokeDash` {@link DegradeDetail} — the loss is
+ * REPORTED, never a silent reshape. `dashCap` sets both start/end caps (penpot has
+ * separate ends; the neutral model has one).
  */
-export function convertStrokeToPenpot(s: Stroke): PenpotStroke {
+export function convertStrokeToPenpot(s: Stroke): ConversionResult<PenpotHostStroke> {
   const { fillColor, fillOpacity } = neutralHexToPenpot(s.color);
   const dash = neutralDashToPenpotStyle(s.dashPattern, s.width);
   const out: PenpotHostStroke = {
@@ -114,7 +100,18 @@ export function convertStrokeToPenpot(s: Stroke): PenpotStroke {
   }
   // Penpot's strokeStyle enum carries no dash PHASE — a non-zero one is a reported loss.
   const phaseLost = s.dashPhase !== undefined && s.dashPhase !== 0;
-  return { stroke: out, exact: dash.exact && !phaseLost };
+  const degrades: DegradeDetail[] =
+    dash.exact && !phaseLost
+      ? []
+      : [
+          {
+            field: 'strokeDash',
+            from: { dashPattern: s.dashPattern, dashPhase: s.dashPhase },
+            to: out.strokeStyle,
+            reason: "penpot dash is a 'strokeStyle' preset; the exact interval/phase was not preserved",
+          },
+        ];
+  return { value: out, degrades };
 }
 
 /** Resolve a single neutral dash cap from penpot's separate start/end caps. */
@@ -131,7 +128,7 @@ function resolveNeutralCap(
 }
 
 /**
- * Inverse of {@link convertStrokeToPenpot}: a {@link PenpotStroke} back to neutral.
+ * Inverse of {@link convertStrokeToPenpot}: a native penpot `Stroke` back to neutral.
  * The penpot color + `strokeOpacity` fold into a `#rrggbb(aa)` hex; `strokeAlignment`
  * maps 1:1; the canonical `dashed`/`dotted` preset reconstructs the neutral interval
  * array (`[width*2, width]` / `[0, width*2]`).
@@ -142,8 +139,7 @@ function resolveNeutralCap(
  * - an arrow / marker cap, asymmetric start/end caps, or any cap on a non-dashed stroke;
  * - a stroke with neither a solid color nor a gradient.
  */
-export function convertStrokeToNeutral(ps: PenpotStroke): Stroke {
-  const hs = ps.stroke;
+export function convertStrokeToNeutral(hs: PenpotHostStroke): Stroke {
   if (hs.strokeColorGradient !== undefined) {
     throw new Unavailable('stroke', 'penpot', 'neutral stroke is solid-color only; cannot read a penpot gradient stroke');
   }
