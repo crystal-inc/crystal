@@ -67,7 +67,7 @@ import {
   getPhantomCheckOverlay,
   type ProfilerBackend,
 } from './frameMetricsBus';
-import { downloadBlob } from '@/shared/utils/downloadBlob';
+import { saveFile } from '@/shared/utils/saveFile';
 
 /** Rolling sparkline window (frames) — ~2.5s at 60fps. */
 const WINDOW_FRAMES = 150;
@@ -427,7 +427,7 @@ export function RenderProfilerOverlay() {
     const frames = recordRef.current;
     if (frames.length === 0) return;
     const ndjson = serializeNdjson(frames);
-    downloadBlob(
+    void saveFile(
       ndjson,
       `render-metrics-${new Date().toISOString().replace(/[:.]/g, '-')}.ndjson`,
       'application/x-ndjson',

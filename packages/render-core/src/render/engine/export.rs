@@ -18,11 +18,13 @@ use skia_safe::{gpu, Color, EncodedImageFormat, Image, Matrix};
 
 use crate::render::effects::painted_outset;
 use crate::render::paint::paint_export_subtree;
+use crate::render::text::{layout_text, CachedText};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
-use super::providers::{DecodedAssets, RenderedInstances, TextLayouts};
+use super::providers::{DecodedAssets, ExportTextLayouts, RenderedInstances};
 use super::snapshot_variants::snapshot_referenced_variants;
+use super::text_nodes::text_layout_job;
 use super::{alloc_render_target, RenderState};
 
 /// Encoded-format code as it crosses the FFI: `0` = PNG, `1` = JPEG.
@@ -160,6 +162,43 @@ impl RenderState {
         // instances (the common export), so a plain shape pays nothing here.
         let (instance_images, instance_hashes) = snapshot_referenced_variants(self);
 
+        // TEXT LAYOUT FOR THE EXPORT SUBTREE — laid out regardless of viewport
+        // visibility. The render pre-pass (`layout_text_nodes`) lays out + caches
+        // ONLY the text whose tiles are on-screen and EVICTS the rest, so exporting
+        // a node whose text is scrolled off-screen would find NO cached layout and
+        // paint the shape with no glyphs. Walk `id` + descendants and lay out every
+        // text node into a LOCAL map, reusing a FRESH hot-cache entry when one exists
+        // (an on-screen export then pays nothing here). Built BEFORE the disjoint-
+        // field borrow split — it only reads `pool`/`fonts`/`modifiers`/`text_layout`
+        // and owns its `CachedText`, so it outlives the paint with no borrow clash.
+        let mut subtree_text: std::collections::HashMap<u32, CachedText> =
+            std::collections::HashMap::new();
+        let mut stack = vec![id];
+        let mut hops = 0usize;
+        while let Some(nid) = stack.pop() {
+            hops += 1;
+            if hops > 100_000 {
+                break; // malformed parent-cycle guard (mirrors the crate's other walks)
+            }
+            stack.extend(self.pool.children_of(nid).iter().copied());
+            let Some((version, box_w, box_h, stroke)) =
+                text_layout_job(&self.pool, &self.modifiers, nid)
+            else {
+                continue; // not a text node
+            };
+            // Reuse a hot, same-box frame-cache entry — the common on-screen export
+            // pays nothing (the provider falls back to `text_layout` for these).
+            if let Some(cached) = self.text_layout.get(&nid) {
+                if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
+                    continue;
+                }
+            }
+            let Some(text) = self.pool.get(nid).and_then(|s| s.text.as_ref()) else {
+                continue;
+            };
+            subtree_text.insert(nid, layout_text(&self.fonts, text, box_w, box_h, version, stroke));
+        }
+
         // Split disjoint field borrows so `alloc_render_target` / `encode` can hold
         // `&mut ctx` while the paint holds `&pool`/`&assets`/… (mirrors the borrow
         // split in `snapshot_referenced_variants` itself).
@@ -184,7 +223,10 @@ impl RenderState {
         };
         let images = DecodedAssets(assets);
         let instances = RenderedInstances(&instance_images, &instance_hashes);
-        let text = TextLayouts(text_layout, text_override_layout);
+        // Local-first text provider: the export subtree's freshly-laid-out text
+        // (`subtree_text`), falling back to the frame cache for any still-hot
+        // on-screen node; overrides delegate to the frame override cache.
+        let text = ExportTextLayouts(&subtree_text, text_layout, text_override_layout);
         // world → surface CTM: S(scale) · T(-origin) · parent_world. A world point
         // p maps to (p - origin) · scale; `paint_subtree` concats `id`'s own local
         // matrix on top of `parent_world`, landing the node at its world placement.
@@ -331,5 +373,266 @@ mod tests {
         let modifiers = Modifiers::new();
         assert!(export_bounds(&pool, &modifiers, 1).is_none(), "degenerate box → None");
         assert!(export_bounds(&pool, &modifiers, 999).is_none(), "unknown id → None");
+    }
+}
+
+/// Offscreen-export regressions that need a real GPU context (gated on the native
+/// Metal build). Two independent bugs are covered:
+///   * text scrolled off-screen exported BLANK-of-text (the frame text cache
+///     evicts off-screen text; export must lay it out locally), and
+///   * a node NOT at world origin exported BLANK (the world→surface CTM never
+///     reached the canvas, so the node painted off the `dw × dh` surface).
+/// Each test builds a `RenderState`, drives the scene, calls `export_node`, and
+/// counts opaque pixels in the decoded PNG — a blank export is ~0 opaque px.
+#[cfg(all(test, feature = "metal", target_os = "macos"))]
+mod export_metal_tests {
+    use super::*;
+    use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
+
+    use crate::render::{FrameType, InstantClock, Viewport};
+    use crate::scene::paint_data::{
+        BlendMode, Fill, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint as PaintData,
+        TextAlign, TextCase, TextDecoration,
+    };
+    use crate::scene::shape::{Kind, Shape};
+    use crate::text::doc::{TextData, TextParagraph, TextSpan};
+
+    const SIZE: i32 = 256;
+    const TEXT_ID: u32 = 1;
+
+    /// A root solid-fill rect at `(x, y)` sized `w × h` — the simplest node with
+    /// visible pixels, used to isolate the world→surface CTM (base-matrix) fix.
+    fn solid_rect_shape(id: u32, x: f32, y: f32, w: f32, h: f32, rgba: u32) -> Shape {
+        Shape {
+            id,
+            parent: ROOT_PARENT,
+            kind: Kind::Rect,
+            x,
+            y,
+            w,
+            h,
+            opacity: 1.0,
+            visible: true,
+            fills: vec![Fill {
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba },
+            }],
+            ..Shape::default()
+        }
+    }
+
+    /// A root text node ("Export me", bundled Inter 24px opaque black) at `(x, y)`
+    /// with box `w × h` — the same span shape `draw_text_single` proves rasterizes.
+    fn text_shape(x: f32, y: f32, w: f32, h: f32) -> Shape {
+        let span = TextSpan {
+            font_id: 0,
+            font_alias: "inter-400-normal".to_string(),
+            pm_start: 0,
+            text: "Export me".to_string(),
+            font_size: 24.0,
+            font_weight: 400,
+            color: 0x000000FF, // opaque black, 0xRRGGBBAA
+            letter_spacing: 0.0,
+            letter_spacing_unit: LetterSpacingUnit::default(),
+            line_height: 0.0,
+            line_height_unit: LineHeightUnit::default(),
+            italic: false,
+            text_case: TextCase::default(),
+            decoration: TextDecoration::default(),
+            decoration_style: 0,
+            decoration_color: 0,
+            decoration_thickness: 0.0,
+            decoration_offset: 0.0,
+        };
+        let text = TextData {
+            paragraphs: vec![TextParagraph {
+                align: TextAlign::default(),
+                list_style: ListStyle::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                spans: vec![span],
+            }],
+            ..Default::default()
+        };
+        Shape {
+            id: TEXT_ID,
+            parent: ROOT_PARENT,
+            kind: Kind::Text,
+            x,
+            y,
+            w,
+            h,
+            opacity: 1.0,
+            visible: true,
+            text: Some(text),
+            ..Shape::default()
+        }
+    }
+
+    /// Count pixels in the encoded PNG whose alpha clears a small threshold — i.e.
+    /// painted glyphs over the transparent export clear. Returns `(count, w, h)`.
+    fn opaque_pixel_count(png: &[u8]) -> (u32, i32, i32) {
+        let image = Image::from_encoded(Data::new_copy(png)).expect("decode export png");
+        let (w, h) = (image.width(), image.height());
+        let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        assert!(
+            image.read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0), CachingHint::Allow),
+            "read decoded export pixels"
+        );
+        let count = buf.chunks_exact(4).filter(|px| px[3] > 16).count() as u32;
+        (count, w, h)
+    }
+
+    #[test]
+    fn export_paints_glyphs_for_a_viewport_culled_text_node() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_paints_glyphs_for_a_viewport_culled_text_node: no system-default Metal \
+                 device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+
+        // A text node at the WORLD ORIGIN, with the viewport panned FAR away so the
+        // pre-pass's visible set never includes it — it is never laid out / cached
+        // (the "scrolled off-screen" eviction the export must survive). Origin (0,0)
+        // is deliberate: the export re-origins each node to its own bounds, so the
+        // node lands on the export surface here regardless.
+        state.pool.upsert(text_shape(0.0, 0.0, 300.0, 40.0));
+        state.set_viewport(4000.0, 4000.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+
+        // Render until Full so the text pre-pass runs its visible-only/evict pass
+        // (and never caches the off-screen node). The scene is tiny → Full frame 1.
+        let clock = InstantClock::new();
+        for _ in 0..8 {
+            if matches!(state.render(16.0, &clock), FrameType::Full) {
+                break;
+            }
+        }
+
+        // BUG PRECONDITION: the culled node is absent from the frame text cache, so
+        // the pre-fix export path (which reads ONLY that cache) has no layout for it.
+        assert!(
+            !state.text_layout.contains_key(&TEXT_ID),
+            "the off-screen text node must be absent from the frame layout cache \
+             (else the test isn't exercising the export-of-culled-text bug)"
+        );
+
+        // Export the culled text node at 2× and assert the PNG carries glyphs.
+        // Pre-fix: `export_node` reads only the (empty-for-this-node) frame cache →
+        // no glyphs → 0 opaque px → this assert FAILS. Post-fix: the local per-
+        // subtree layout paints the glyphs → opaque px > 0 → PASSES.
+        let png = state.export_node(TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100);
+        assert!(!png.is_empty(), "export produced bytes");
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
+        assert!(
+            opaque > 100,
+            "exported PNG must contain painted glyphs (>100 opaque px); got {opaque} \
+             (0 == the blank-text regression this fixes)"
+        );
+    }
+
+    /// A node NOT at world origin must export ON the surface. `paint_export_subtree`
+    /// left the canvas at identity and only passed the world→surface `base` matrix
+    /// as the cull `parent_matrix`, so a node at a non-origin world position painted
+    /// at its raw world coords — OFF the `dw × dh` surface → a blank export.
+    /// Pre-fix this rect (world (400, 250)) exports ~0 opaque px; post-fix it fills
+    /// the surface. Isolates the base-matrix fix (a rect, no text-cache involvement).
+    #[test]
+    fn export_paints_a_node_at_a_non_origin_world_position() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_paints_a_node_at_a_non_origin_world_position: no system-default Metal \
+                 device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+
+        // Opaque red rect at a NON-origin world position. The export re-origins it to
+        // its own bounds, so it should fill the whole 600×80 surface at 2×.
+        state.pool.upsert(solid_rect_shape(7, 400.0, 250.0, 300.0, 40.0, 0xFF0000FF));
+
+        let png = state.export_node(7, 2.0, EXPORT_FORMAT_PNG, 100);
+        assert!(!png.is_empty(), "export produced bytes");
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
+        assert!(
+            opaque > 40_000,
+            "the off-origin rect must fill the export surface (>40k opaque px of ~48k); \
+             got {opaque} (≈0 == the base-matrix regression this fixes)"
+        );
+    }
+
+    /// The two fixes TOGETHER — the real production case: a text node scrolled
+    /// off-screen at a FAR world position. It is both viewport-culled (no cached
+    /// layout → needs the local export layout) AND off world-origin (needs the
+    /// base-matrix CTM). Missing EITHER fix yields a blank (~0 opaque px) export;
+    /// with both, the glyphs paint on the surface.
+    #[test]
+    fn export_paints_glyphs_for_a_culled_off_origin_text_node() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_paints_glyphs_for_a_culled_off_origin_text_node: no system-default Metal \
+                 device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let viewport = Viewport {
+            scale: 1.0,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+
+        // Text at a FAR world position, viewport elsewhere → culled AND off-origin.
+        state.pool.upsert(text_shape(400.0, 250.0, 300.0, 40.0));
+        state.set_viewport(6000.0, 6000.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
+
+        let clock = InstantClock::new();
+        for _ in 0..8 {
+            if matches!(state.render(16.0, &clock), FrameType::Full) {
+                break;
+            }
+        }
+        assert!(
+            !state.text_layout.contains_key(&TEXT_ID),
+            "the off-screen text node must be absent from the frame layout cache"
+        );
+
+        let png = state.export_node(TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100);
+        assert!(!png.is_empty(), "export produced bytes");
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
+        assert!(
+            opaque > 100,
+            "exported PNG must carry glyphs with BOTH fixes (>100 opaque px); got {opaque} \
+             (0 == either the base-matrix or the culled-text regression)"
+        );
     }
 }
