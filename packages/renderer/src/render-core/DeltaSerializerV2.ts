@@ -5,7 +5,7 @@ import {
   NODE_TYPES,
   type ArrowheadComponent,
   type BaseNode,
-  type ComponentPropertyType,
+  type ComponentPropertyDef,
   type ImageComponent,
   type NodeComponents,
   type PathComponent,
@@ -128,6 +128,11 @@ export class DeltaSerializerV2 {
    */
   private readonly componentPropDefIds = new Map<string, number>();
   private nextComponentPropDefId = 1;
+
+  /** Current ids of nodes that own component-property definitions. Remembered
+   * across incrementals so definition removal is detectable without an O(N)
+   * scan on every ordinary node edit. */
+  private readonly componentDefOwnerIds = new Set<string>();
 
   /**
    * Mirror of the child order the Rust pool holds, per emitted parent (`null`
@@ -256,6 +261,7 @@ export class DeltaSerializerV2 {
     this.nextInternId = 1;
     this.childOrder.clear();
     this.parentOf.clear();
+    this.componentDefOwnerIds.clear();
     // A bulk re-establishes the merged scene wholesale. Snapshot the overlay's
     // current contribution so the next incremental diffs against THIS bulk's
     // state (not a stale prior frame) — and record whether the bulk emitted an
@@ -272,6 +278,9 @@ export class DeltaSerializerV2 {
       this.intern(node.id);
       this.parentOf.set(node.id, parentId);
       appendTo(this.childOrder, parentId, node.id);
+      if (node.components.componentPropertyDefs !== undefined) {
+        this.componentDefOwnerIds.add(node.id);
+      }
     }
 
     // Drain the dirty accumulators — a bulk re-establishes everything, so any
@@ -329,8 +338,28 @@ export class DeltaSerializerV2 {
     }
 
     return this.serializeCommittedIncremental(
-      changedIds ?? this.drainGraphChanges(),
+      this.withDependentInstances(changedIds ?? this.drainGraphChanges()),
     );
+  }
+
+  /** A source-set definition/default edit changes every instance's effective
+   * property values even though the instance Y.Map itself was untouched. */
+  private withDependentInstances(changedIds: ReadonlySet<string>): ReadonlySet<string> {
+    const sourceSets = new Set<string>();
+    for (const id of changedIds) {
+      const wasOwner = this.componentDefOwnerIds.has(id);
+      const isOwner = this.graph.getNode(id)?.components.componentPropertyDefs !== undefined;
+      if (wasOwner || isOwner) sourceSets.add(id);
+      if (isOwner) this.componentDefOwnerIds.add(id);
+      else this.componentDefOwnerIds.delete(id);
+    }
+    if (sourceSets.size === 0) return changedIds;
+    const expanded = new Set(changedIds);
+    for (const node of this.graph.getAllNodes().values()) {
+      const setId = node.components.instance?.mainComponentId;
+      if (setId !== undefined && sourceSets.has(setId)) expanded.add(node.id);
+    }
+    return expanded;
   }
 
   /**
@@ -453,7 +482,7 @@ export class DeltaSerializerV2 {
   private serializeOverlayIncremental(changedIds?: ReadonlySet<string>): ArrayBuffer {
     // Shared-drain contract (see `serializeIncremental`): consume the caller's
     // already-flushed set when provided, else drain the graph ourselves.
-    const committedChanged = changedIds ?? this.drainGraphChanges();
+    const committedChanged = this.withDependentInstances(changedIds ?? this.drainGraphChanges());
 
     const records: RecordV2[] = [];
     const affectedParents = new Set<string | null>();
@@ -806,8 +835,7 @@ export class DeltaSerializerV2 {
       // none) FOLLOWED BY its `componentProperties` values.
       const props = node.components.componentProperties;
       const refs = node.components.componentPropertyRefs;
-      const values =
-        props !== undefined ? this.flattenInstanceComponentProps(node, props.values) : [];
+      const values = this.flattenInstanceComponentProps(node, props?.values ?? {});
       const hasRefs =
         refs !== undefined &&
         (refs.visible !== undefined ||
@@ -1015,9 +1043,13 @@ export class DeltaSerializerV2 {
     instance: BaseNode,
     values: Record<string, string | boolean>,
   ): { defId: number; value: FlatPropValue }[] {
-    const defTypes = this.instanceDefTypes(instance);
+    const defs = this.instanceDefs(instance);
+    const defTypes = new Map(defs.map((def) => [def.id, def.type]));
+    const effectiveValues: Record<string, string | boolean> = {};
+    for (const def of defs) effectiveValues[def.id] = def.defaultValue;
+    Object.assign(effectiveValues, values);
     const out: { defId: number; value: FlatPropValue }[] = [];
-    for (const [defId, value] of Object.entries(values)) {
+    for (const [defId, value] of Object.entries(effectiveValues)) {
       let flat: FlatPropValue;
       if (typeof value === 'boolean') {
         flat = { kind: 'bool', value };
@@ -1037,16 +1069,14 @@ export class DeltaSerializerV2 {
    * source set / its defs aren't resolvable (a dangling instance) — every value
    * then falls back to `bool`/`text` by JS type, never crashing the serialize path.
    */
-  private instanceDefTypes(instance: BaseNode): Map<string, ComponentPropertyType> {
+  private instanceDefs(instance: BaseNode): ComponentPropertyDef[] {
     const setId = instance.components.instance?.mainComponentId;
     const set = setId !== undefined ? this.graph.getNode(setId) : undefined;
     const defs =
       set !== undefined && hasComponent(set, 'componentPropertyDefs')
         ? set.components.componentPropertyDefs.definitions
         : [];
-    const m = new Map<string, ComponentPropertyType>();
-    for (const d of defs) m.set(d.id, d.type);
-    return m;
+    return defs;
   }
 
   /**

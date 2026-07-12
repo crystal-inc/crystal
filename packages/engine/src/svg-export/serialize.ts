@@ -1,7 +1,6 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
-import { getNodeBoundsRelativeToAncestor } from '../geometry';
 import type { SerializeSvgOptions, SvgLossyReport } from './types';
 import { createSvgLossyReport } from './lossyReport';
 import { createIdGen, type SerializeContext } from './context';
@@ -54,7 +53,7 @@ export function serializeNodeToSvg(
     };
   }
 
-  const body = emitNode(graph, root, true, ctx);
+  const body = emitTree(graph, root, ctx);
 
   const contentsOnly = options.contentsOnly ?? true;
   const vb: ViewBox = contentsOnly
@@ -68,14 +67,16 @@ export function serializeNodeToSvg(
   return { svg, report: report.build() };
 }
 
-function emitNode(
+interface NodeMarkupParts { prefix: string; suffix: string; visible: boolean }
+
+function emitOneNodeParts(
   graph: SceneGraphLike,
   node: BaseNode,
   isRoot: boolean,
   ctx: SerializeContext,
-): string {
+): NodeMarkupParts {
   const appearance = node.components.appearance;
-  if (!appearance.visible) return ''; // hidden layers are skipped, not exported
+  if (!appearance.visible) return { prefix: '', suffix: '', visible: false };
 
   const attrs: string[] = [];
 
@@ -105,19 +106,63 @@ function emitNode(
   }
 
   const childIds = graph.getChildIds(node.id);
-  const childMarkup = childIds
-    .map((id) => {
-      const child = graph.getNode(id);
-      return child ? emitNode(graph, child, false, ctx) : '';
-    })
-    .join('');
 
-  const inner = emitShapeBody(node, ctx) + childMarkup;
+  const inner = emitShapeBody(node, ctx);
 
   // A leaf with an identity transform (e.g. the root) needs no group wrapper.
-  if (attrs.length === 0 && childIds.length === 0) return inner;
+  if (attrs.length === 0 && childIds.length === 0) return { prefix: inner, suffix: '', visible: true };
   const open = attrs.length > 0 ? `<g ${attrs.join(' ')}>` : '<g>';
-  return `${open}${inner}</g>`;
+  return { prefix: open + inner, suffix: '</g>', visible: true };
+}
+
+/** Iterative post-order traversal: valid deeply nested documents must not rely
+ * on the JavaScript call-stack depth. Invisible subtrees are pruned eagerly. */
+function emitTree(graph: SceneGraphLike, root: BaseNode, ctx: SerializeContext): string {
+  // First pass is pre-order, matching the former recursive serializer's
+  // parent-before-children id/defs allocation. Each map value is constant-size
+  // node-local markup; no parent retains or recopies a descendant's full string.
+  const parts = new Map<string, NodeMarkupParts>();
+  const stack: Array<{ node: BaseNode; isRoot: boolean }> = [
+    { node: root, isRoot: true },
+  ];
+  while (stack.length > 0) {
+    const frame = stack.pop()!;
+    if (!frame.node.components.appearance.visible) {
+      parts.set(frame.node.id, { prefix: '', suffix: '', visible: false });
+      continue;
+    }
+    parts.set(frame.node.id, emitOneNodeParts(graph, frame.node, frame.isRoot, ctx));
+    const ids = graph.getChildIds(frame.node.id);
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const child = graph.getNode(ids[i]!);
+      if (child) stack.push({ node: child, isRoot: false });
+    }
+  }
+
+  // Second pass emits one flat token array in document order: node shape first,
+  // then children, then the group's close tag. One final join is linear in the
+  // output size even for a many-thousand-level chain.
+  const tokens: string[] = [];
+  const output: Array<{ kind: 'node'; node: BaseNode } | { kind: 'token'; value: string }> = [
+    { kind: 'node', node: root },
+  ];
+  while (output.length > 0) {
+    const item = output.pop()!;
+    if (item.kind === 'token') {
+      tokens.push(item.value);
+      continue;
+    }
+    const nodeParts = parts.get(item.node.id);
+    if (!nodeParts?.visible) continue;
+    if (nodeParts.suffix) output.push({ kind: 'token', value: nodeParts.suffix });
+    const ids = graph.getChildIds(item.node.id);
+    for (let i = ids.length - 1; i >= 0; i--) {
+      const child = graph.getNode(ids[i]!);
+      if (child) output.push({ kind: 'node', node: child });
+    }
+    if (nodeParts.prefix) output.push({ kind: 'token', value: nodeParts.prefix });
+  }
+  return tokens.join('');
 }
 
 /**
@@ -132,22 +177,68 @@ function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
   let maxX = -Infinity;
   let maxY = -Infinity;
 
-  const visit = (node: BaseNode) => {
-    if (!node.components.appearance.visible) return;
-    const bounds = getNodeBoundsRelativeToAncestor(graph, node.id, root.id);
-    minX = Math.min(minX, bounds.x);
-    minY = Math.min(minY, bounds.y);
-    maxX = Math.max(maxX, bounds.x + bounds.width);
-    maxY = Math.max(maxY, bounds.y + bounds.height);
+  const identity: Affine = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 };
+  const stack: Array<{ node: BaseNode; matrix: Affine }> = [{ node: root, matrix: identity }];
+  while (stack.length > 0) {
+    const { node, matrix } = stack.pop()!;
+    if (!node.components.appearance.visible) continue;
+    const t = node.components.transform;
+    for (const point of [[0, 0], [t.width, 0], [t.width, t.height], [0, t.height]] as const) {
+      const x = matrix.a * point[0] + matrix.c * point[1] + matrix.e;
+      const y = matrix.b * point[0] + matrix.d * point[1] + matrix.f;
+      minX = Math.min(minX, x);
+      minY = Math.min(minY, y);
+      maxX = Math.max(maxX, x);
+      maxY = Math.max(maxY, y);
+    }
     for (const id of graph.getChildIds(node.id)) {
       const child = graph.getNode(id);
-      if (child) visit(child);
+      if (child) stack.push({ node: child, matrix: multiplyAffine(matrix, nodeLocalAffine(child)) });
     }
-  };
-  visit(root);
+  }
 
   if (!Number.isFinite(minX)) {
     return { x: 0, y: 0, w: root.components.transform.width, h: root.components.transform.height };
   }
   return { x: minX, y: minY, w: maxX - minX, h: maxY - minY };
+}
+
+interface Affine { a: number; b: number; c: number; d: number; e: number; f: number }
+
+function nodeLocalAffine(node: BaseNode): Affine {
+  const t = node.components.transform;
+  const apply = (x: number, y: number) => {
+    const cx = t.width / 2;
+    const cy = t.height / 2;
+    const px = t.flipHorizontal ? t.width - x : x;
+    const rad = (t.rotation * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+    return {
+      x: t.x + cx + (px - cx) * cos - (y - cy) * sin,
+      y: t.y + cy + (px - cx) * sin + (y - cy) * cos,
+    };
+  };
+  const origin = apply(0, 0);
+  const xBasis = apply(1, 0);
+  const yBasis = apply(0, 1);
+  return {
+    a: xBasis.x - origin.x,
+    b: xBasis.y - origin.y,
+    c: yBasis.x - origin.x,
+    d: yBasis.y - origin.y,
+    e: origin.x,
+    f: origin.y,
+  };
+}
+
+function multiplyAffine(parent: Affine, local: Affine): Affine {
+  return {
+    a: parent.a * local.a + parent.c * local.b,
+    b: parent.b * local.a + parent.d * local.b,
+    c: parent.a * local.c + parent.c * local.d,
+    d: parent.b * local.c + parent.d * local.d,
+    e: parent.a * local.e + parent.c * local.f + parent.e,
+    f: parent.b * local.e + parent.d * local.f + parent.f,
+  };
 }

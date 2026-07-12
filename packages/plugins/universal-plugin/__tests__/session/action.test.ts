@@ -54,6 +54,62 @@ describe('runAction — the per-action commit boundary', () => {
 });
 
 describe('createSessionActionRunner — delegation + boundaries', () => {
+  it('aborting cancels the running action and every queued action without a later commit', async () => {
+    const { backend, committed } = makeFakeSessionBackend();
+    const ac = new AbortController();
+    const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade, undefined, undefined, ac.signal);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let queuedRan = false;
+
+    const running = runner.run('plugin: running', async () => {
+      runner.current().createRectangle();
+      await gate;
+    });
+    await Promise.resolve();
+    const queued = runner.run('plugin: queued', () => {
+      queuedRan = true;
+      runner.current().createEllipse();
+    });
+
+    ac.abort();
+    release();
+
+    await expect(running).rejects.toMatchObject({ name: 'AbortError' });
+    await expect(queued).rejects.toMatchObject({ name: 'AbortError' });
+    expect(queuedRan).toBe(false);
+    expect(committed).toHaveLength(0);
+  });
+
+  it('aborting an in-flight signal-aware commit rejects before it can publish a committed result', async () => {
+    const { backend, committed } = makeFakeSessionBackend();
+    const ac = new AbortController();
+    let commitStarted!: () => void;
+    const started = new Promise<void>((resolve) => { commitStarted = resolve; });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    Object.assign(backend, {
+      commitAction: async (label: string, ops: Parameters<typeof backend.commit>[1], signal: AbortSignal) => {
+        commitStarted();
+        await gate;
+        signal.throwIfAborted();
+        committed.push({ label, ops });
+        return [];
+      },
+    });
+    const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade, undefined, undefined, ac.signal);
+
+    const action = runner.run('plugin: committing', () => {
+      runner.current().createRectangle();
+    });
+    await started;
+    ac.abort();
+    release();
+
+    await expect(action).rejects.toMatchObject({ name: 'AbortError' });
+    expect(committed).toHaveLength(0);
+  });
+
   it('scene ops delegate to the CURRENT action; each run() is its own commit', async () => {
     const { backend, committed } = makeFakeSessionBackend();
     const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade);

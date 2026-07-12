@@ -1,7 +1,7 @@
 import type { Export, Fill } from '@penpot/plugin-types';
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
-import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/operation';
+import { type CornerRadius, type NodeId, type ReadableNodeKind } from '../../../ir/operation';
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
@@ -32,12 +32,25 @@ export interface PenpotRichCtx {
  * Penpot has NO line primitive (its frame is a board), so this is the four
  * mappable kinds only — the façade never constructs a `line` handle with a kind.
  */
-const PENPOT_TYPE: Partial<Record<NodeKind, string>> = {
+const PENPOT_TYPE: Record<ReadableNodeKind, string | null> = {
   rect: 'rectangle',
   ellipse: 'ellipse',
   frame: 'board',
   text: 'text',
+  group: 'group',
+  image: 'image',
+  path: 'path',
+  line: null,
+  arrow: null,
+  slice: null,
+  section: null,
 };
+
+function penpotType(kind: ReadableNodeKind): string {
+  const type = PENPOT_TYPE[kind];
+  if (type !== null) return type;
+  throw new Unavailable('node.type', 'penpot', `glaze node kind "${kind}" has no faithful Penpot Shape type`);
+}
 
 /**
  * Map a penpot `Export` config onto the neutral {@link ExportNodeOptions}. `png`
@@ -160,7 +173,7 @@ export interface PenpotShape {
  */
 export function penpotShapeProxy(
   staged: StagedAll,
-  kind?: NodeKind,
+  kind?: ReadableNodeKind,
   richCtx?: PenpotRichCtx,
   exportCap?: PluginExport,
 ): PenpotShape {
@@ -263,7 +276,7 @@ export function penpotShapeProxy(
   };
 
   if (kind !== undefined) {
-    Object.defineProperty(impl, 'type', { get: () => PENPOT_TYPE[kind], enumerable: true });
+    Object.defineProperty(impl, 'type', { get: () => penpotType(kind), enumerable: true });
   }
 
   // On a rich run, expose penpot's read-only rich getters. Without a rich ctx they

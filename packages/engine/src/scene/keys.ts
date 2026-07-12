@@ -57,10 +57,13 @@ export const CHILDREN_LAYOUT = 'children:layout';
 
 export const LAYOUT_CHILD = 'layoutChild';
 export const CONSTRAINTS = 'constraints';
+export const CONSTRAINTS_HORIZONTAL = 'constraints:horizontal';
+export const CONSTRAINTS_VERTICAL = 'constraints:vertical';
 
-// --- Layout grids (frames only; column/row/grid overlay definitions — JSON blob) ---
+// --- Layout grids (frames only; keyed internal rows, public ordered array) ---
 
 export const LAYOUT_GRIDS = 'layoutGrids';
+export const LAYOUT_GRID_ROW_PREFIX = `${LAYOUT_GRIDS}:row:`;
 
 // --- Text ---
 
@@ -115,9 +118,10 @@ export const ARROWHEADS_END = 'arrowheads:endArrowhead';
 
 export const PATH = 'path';
 
-// --- Export settings (bare-key JSON blob — whole-array replace, like `points`) ---
+// --- Export settings (keyed internal rows, public ordered array) ---
 
 export const EXPORT_SETTINGS = 'exportSettings';
+export const EXPORT_SETTING_ROW_PREFIX = `${EXPORT_SETTINGS}:row:`;
 
 // --- Collections ---
 

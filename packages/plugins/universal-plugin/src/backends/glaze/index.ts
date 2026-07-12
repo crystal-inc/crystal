@@ -1,6 +1,7 @@
 import type { HostBackend } from '../HostBackend';
 import { createBackend } from '../engine';
 import { glazeAdapter } from './adapter';
+export { glazeRichNodeToNeutral } from './adapter';
 import type { GlazeSurface } from './surface';
 
 /**

@@ -32,8 +32,11 @@ import {
   CHILDREN_CLIP,
   CHILDREN_LAYOUT,
   CONSTRAINTS,
+  CONSTRAINTS_HORIZONTAL,
+  CONSTRAINTS_VERTICAL,
   LAYOUT_CHILD,
   LAYOUT_GRIDS,
+  LAYOUT_GRID_ROW_PREFIX,
   COMPONENT_IS_COMPONENT,
   COMPONENT_PROPERTIES,
   COMPONENT_PROPERTY_DEFS,
@@ -47,6 +50,7 @@ import {
   CORNER_SMOOTHING,
   EFFECTS,
   EXPORT_SETTINGS,
+  EXPORT_SETTING_ROW_PREFIX,
   FILLS,
   IMAGE_ADJUSTMENTS,
   IMAGE_CROP,
@@ -88,6 +92,8 @@ import type {
   ComponentPropertyDefsComponent,
   ComponentPropertyRefsComponent,
   ExportSettingsComponent,
+  ConstraintsComponent,
+  LayoutGridComponent,
   ImageComponent,
   PathComponent,
   PointsComponent,
@@ -511,6 +517,17 @@ export class SceneGraph {
     });
   }
 
+  /** Delete one explicit instance-property override without replacing the
+   * nested CRDT map, so concurrent writes to other definition ids compose. */
+  removeComponentPropertyValue(id: string, defId: string): void {
+    this.assertNotNotifying('removeComponentPropertyValue');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(id);
+      const values = yNode?.get(COMPONENT_PROPERTIES) as Y.Map<string | boolean> | undefined;
+      if (values?.has(defId)) values.delete(defId);
+    });
+  }
+
   updateCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
@@ -867,17 +884,19 @@ export class SceneGraph {
       yNode.set(LAYOUT_CHILD, deepClone(node.components.layoutChild));
     }
     if (node.components.constraints) {
-      yNode.set(CONSTRAINTS, deepClone(node.components.constraints));
+      yNode.set(CONSTRAINTS, null);
+      yNode.set(CONSTRAINTS_HORIZONTAL, node.components.constraints.horizontal);
+      yNode.set(CONSTRAINTS_VERTICAL, node.components.constraints.vertical);
     }
     if (node.components.layoutGrids) {
-      yNode.set(LAYOUT_GRIDS, deepClone(node.components.layoutGrids));
+      writeInitialKeyedRows(yNode, LAYOUT_GRIDS, LAYOUT_GRID_ROW_PREFIX, node.components.layoutGrids.grids);
     }
     if (node.components.image) writeImage(yNode, node.components.image);
     if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
     if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
     if (node.components.path) yNode.set(PATH, deepClone(node.components.path));
     if (node.components.exportSettings) {
-      yNode.set(EXPORT_SETTINGS, deepClone(node.components.exportSettings.settings));
+      writeInitialKeyedRows(yNode, EXPORT_SETTINGS, EXPORT_SETTING_ROW_PREFIX, node.components.exportSettings.settings);
     }
     if (node.components.component?.isComponent) yNode.set(COMPONENT_IS_COMPONENT, true);
     if (node.components.componentSet) {
@@ -1297,16 +1316,12 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       return;
     }
     case 'constraints': {
-      // Whole-blob replace (like `layoutChild`) — the two-axis constraint bag is
-      // edited as a unit; callers merge onto the current value before writing.
-      yNode.set(CONSTRAINTS, deepClone(partial));
+      writeConstraints(yNode, partial as Partial<ConstraintsComponent>);
       return;
     }
     case 'layoutGrids': {
-      // Whole-blob replace (like `constraints` / `exportSettings`) — the grid
-      // ARRAY is edited as a unit; callers merge onto the current value before
-      // writing (add/remove/update a grid, then write the whole `{ grids }`).
-      yNode.set(LAYOUT_GRIDS, deepClone(partial));
+      const p = partial as Partial<LayoutGridComponent>;
+      if (p.grids !== undefined) writeKeyedRows(yNode, LAYOUT_GRIDS, LAYOUT_GRID_ROW_PREFIX, p.grids);
       return;
     }
     case 'text': {
@@ -1357,10 +1372,8 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       return;
     }
     case 'exportSettings': {
-      // Whole-array replace (like `points`) — the settings list is edited as a
-      // unit, not diffed per-entry.
       const p = partial as Partial<ExportSettingsComponent>;
-      if (p.settings !== undefined) yNode.set(EXPORT_SETTINGS, deepClone(p.settings));
+      if (p.settings !== undefined) writeKeyedRows(yNode, EXPORT_SETTINGS, EXPORT_SETTING_ROW_PREFIX, p.settings);
       return;
     }
     case 'component': {
@@ -1454,8 +1467,10 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'cornerSmoothing':     yNode.delete(CORNER_SMOOTHING); return;
     case 'children':            yNode.delete(CHILDREN_CLIP); yNode.delete(CHILDREN_LAYOUT); return;
     case 'layoutChild':         yNode.delete(LAYOUT_CHILD); return;
-    case 'constraints':         yNode.delete(CONSTRAINTS); return;
-    case 'layoutGrids':         yNode.delete(LAYOUT_GRIDS); return;
+    case 'constraints':
+      yNode.delete(CONSTRAINTS); yNode.delete(CONSTRAINTS_HORIZONTAL); yNode.delete(CONSTRAINTS_VERTICAL); return;
+    case 'layoutGrids':
+      yNode.delete(LAYOUT_GRIDS); deletePrefixed(yNode, LAYOUT_GRID_ROW_PREFIX); deletePrefixed(yNode, `${LAYOUT_GRIDS}:order:`); return;
     case 'text':
       yNode.delete(TEXT_AUTO_RESIZE);
       yNode.delete(TEXT_VERTICAL_ALIGN);
@@ -1470,7 +1485,8 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'points':              yNode.delete(POINTS); return;
     case 'arrowheads':          yNode.delete(ARROWHEADS_START); yNode.delete(ARROWHEADS_END); return;
     case 'path':                yNode.delete(PATH); return;
-    case 'exportSettings':      yNode.delete(EXPORT_SETTINGS); return;
+    case 'exportSettings':
+      yNode.delete(EXPORT_SETTINGS); deletePrefixed(yNode, EXPORT_SETTING_ROW_PREFIX); deletePrefixed(yNode, `${EXPORT_SETTINGS}:order:`); return;
     case 'component':           yNode.delete(COMPONENT_IS_COMPONENT); return;
     case 'componentSet':        yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID); return;
     case 'instance':
@@ -1611,9 +1627,148 @@ function writeComponentPropertyRefs(yNode: Y.Map<unknown>, r: Partial<ComponentP
   if (r.mainComponent !== undefined) yNode.set(COMPONENT_PROPERTY_REF_MAIN_COMPONENT, r.mainComponent);
 }
 
-interface StoredComponentPropertyDef {
-  definition: ComponentPropertyDefsComponent['definitions'][number];
+function writeConstraints(yNode: Y.Map<unknown>, c: Partial<ConstraintsComponent>): void {
+  if (c.horizontal !== undefined) yNode.set(CONSTRAINTS_HORIZONTAL, c.horizontal);
+  if (c.vertical !== undefined) yNode.set(CONSTRAINTS_VERTICAL, c.vertical);
+  // A data-free marker distinguishes an explicitly present new component from
+  // absence. A legacy object remains an immutable migration baseline.
+  if (!yNode.has(CONSTRAINTS)) yNode.set(CONSTRAINTS, null);
+}
+
+interface StoredKeyedRow<T> {
+  item?: T;
   order: number;
+  deleted?: true;
+}
+
+function legacyRows<T extends object>(carrier: unknown): T[] {
+  if (Array.isArray(carrier)) return carrier as T[];
+  if (carrier && typeof carrier === 'object' && Array.isArray((carrier as { grids?: unknown }).grids)) {
+    return (carrier as { grids: T[] }).grids;
+  }
+  return [];
+}
+
+function keyedRowsForWrite<T extends object>(
+  yNode: Y.Map<unknown>, carrier: string, prefix: string,
+): Array<{ id: string; item: T; order: number }> {
+  const byId = new Map<string, { id: string; item: T; order: number }>();
+  legacyRows<T>(yNode.get(carrier)).forEach((item, order) => {
+    const id = `legacy:${order}`;
+    byId.set(id, { id, item, order });
+  });
+  for (const [field, value] of yNode) {
+    if (!field.startsWith(prefix)) continue;
+    const id = decodeURIComponent(field.slice(prefix.length));
+    const rec = value as StoredKeyedRow<T> | undefined;
+    if (rec?.deleted) byId.delete(id);
+    else if (rec?.item) byId.set(id, { id, item: rec.item, order: rec.order });
+  }
+  const orderPrefix = `${carrier}:order:`;
+  for (const [field, value] of yNode) {
+    if (!field.startsWith(orderPrefix) || typeof value !== 'number') continue;
+    const id = decodeURIComponent(field.slice(orderPrefix.length));
+    const entry = byId.get(id);
+    if (entry) entry.order = value;
+  }
+  return [...byId.values()].sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+}
+
+function stableRowHash(value: unknown): string {
+  const text = JSON.stringify(value);
+  let hash = 2166136261;
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0).toString(36);
+}
+
+/** Initial detached-shell writer: no reads from the unattached Y.Map. */
+function writeInitialKeyedRows<T extends object>(
+  yNode: Y.Map<unknown>, carrier: string, prefix: string, items: readonly T[],
+): void {
+  yNode.set(carrier, null);
+  const occurrences = new Map<string, number>();
+  items.forEach((item, order) => {
+    const hash = stableRowHash(item);
+    const occurrence = occurrences.get(hash) ?? 0;
+    occurrences.set(hash, occurrence + 1);
+    const id = `initial:${hash}:${occurrence}`;
+    yNode.set(`${prefix}${encodeURIComponent(id)}`, {
+      item: deepClone(item), order,
+    } satisfies StoredKeyedRow<T>);
+  });
+}
+
+/** Diff a public array onto internal stable row ids. Legacy arrays stay as an
+ * immutable baseline; only changed rows and deletion tombstones are stamped. */
+function writeKeyedRows<T extends object>(
+  yNode: Y.Map<unknown>, carrier: string, prefix: string, desired: readonly T[],
+): void {
+  const current = keyedRowsForWrite<T>(yNode, carrier, prefix);
+  const unused = new Set(current.map((entry) => entry.id));
+  const assigned: Array<{ id: string; item: T; order: number; previous?: T }> = [];
+
+  // Preserve identity for unchanged rows even when an earlier row was removed.
+  for (const item of desired) {
+    const exact = current.find((entry) => unused.has(entry.id) && JSON.stringify(entry.item) === JSON.stringify(item));
+    if (!exact) {
+      assigned.push({ id: '', item, order: assigned.length });
+      continue;
+    }
+    unused.delete(exact.id);
+    assigned.push({ id: exact.id, item, order: exact.order, previous: exact.item });
+  }
+  // Remaining same-position rows are edits, not delete+add.
+  assigned.forEach((entry, index) => {
+    if (entry.id) return;
+    const positional = current[index];
+    if (positional && unused.has(positional.id)) {
+      unused.delete(positional.id);
+      entry.id = positional.id;
+      entry.order = positional.order;
+      entry.previous = positional.item;
+      return;
+    }
+    const base = `new:${yNode.doc?.clientID ?? 0}:${stableRowHash(entry.item)}`;
+    let id = base;
+    let suffix = 1;
+    while (current.some((candidate) => candidate.id === id) || assigned.some((candidate) => candidate !== entry && candidate.id === id)) {
+      id = `${base}:${suffix++}`;
+    }
+    entry.id = id;
+    entry.order = index;
+  });
+
+  for (const id of unused) {
+    const old = current.find((entry) => entry.id === id)!;
+    yNode.set(`${prefix}${encodeURIComponent(id)}`, { order: old.order, deleted: true } satisfies StoredKeyedRow<T>);
+  }
+  for (const entry of assigned) {
+    if (entry.previous && JSON.stringify(entry.previous) === JSON.stringify(entry.item)) continue;
+    yNode.set(`${prefix}${encodeURIComponent(entry.id)}`, {
+      item: deepClone(entry.item), order: entry.order,
+    } satisfies StoredKeyedRow<T>);
+  }
+  const currentSurvivors = current.filter((entry) => !unused.has(entry.id)).map((entry) => entry.id);
+  const desiredIds = assigned.map((entry) => entry.id);
+  const orderChanged = JSON.stringify(currentSurvivors) !== JSON.stringify(desiredIds);
+  if (orderChanged) {
+    const orderPrefix = `${carrier}:order:`;
+    desiredIds.forEach((id, order) => yNode.set(`${orderPrefix}${encodeURIComponent(id)}`, order));
+  }
+  if (!yNode.has(carrier)) yNode.set(carrier, null);
+}
+
+function deletePrefixed(yNode: Y.Map<unknown>, prefix: string): void {
+  for (const key of [...yNode.keys()]) if (key.startsWith(prefix)) yNode.delete(key);
+}
+
+interface StoredComponentPropertyDef {
+  definition?: ComponentPropertyDefsComponent['definitions'][number];
+  order: number;
+  deleted?: true;
 }
 
 /**
@@ -1624,32 +1779,65 @@ interface StoredComponentPropertyDef {
  * The value is a JSON record because edits to one definition are an intentional
  * per-definition LWW unit; ordering metadata has a stable-id tie-break.
  *
- * Legacy documents may still contain the old JSON array. The first write
- * migrates that array into the keyed map before applying the requested state.
+ * Legacy documents may still contain the old JSON array. It remains an
+ * immutable baseline; writes add only changed keyed overlays and deletion
+ * tombstones. Leaving unchanged baseline definitions unstamped is what lets a
+ * concurrent tombstone win without an unrelated first write resurrecting it.
  */
 function writeComponentPropertyDefs(
   yNode: Y.Map<unknown>,
   c: Partial<ComponentPropertyDefsComponent>,
 ): void {
   if (!c.definitions) return;
-
+  const current = componentPropertyDefsForWrite(yNode);
   const desiredIds = new Set(c.definitions.map((def) => def.id));
-  for (const field of yNode.keys()) {
-    if (!field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) continue;
-    const current = yNode.get(field) as StoredComponentPropertyDef | undefined;
-    if (!current?.definition || !desiredIds.has(current.definition.id)) yNode.delete(field);
+  for (const [id, entry] of current) {
+    if (desiredIds.has(id)) continue;
+    const key = componentPropertyDefKey(id);
+    const tombstone: StoredComponentPropertyDef = { order: entry.order, deleted: true };
+    const stored = yNode.get(key);
+    if (JSON.stringify(stored) !== JSON.stringify(tombstone)) yNode.set(key, tombstone);
   }
   c.definitions.forEach((definition, order) => {
     const next: StoredComponentPropertyDef = { definition: deepClone(definition), order };
     const key = componentPropertyDefKey(definition.id);
-    const current = yNode.get(key);
-    if (JSON.stringify(current) !== JSON.stringify(next)) yNode.set(key, next);
+    const visible = current.get(definition.id);
+    // Leave an unchanged legacy baseline entry unstamped. That lets a
+    // concurrent deletion tombstone win instead of an unrelated migration
+    // manufacturing a fresh keyed value that resurrects it.
+    if (visible?.definition && JSON.stringify(visible.definition) === JSON.stringify(definition)) return;
+    const stored = yNode.get(key);
+    if (JSON.stringify(stored) !== JSON.stringify(next)) yNode.set(key, next);
   });
-  // Keep a data-free presence marker under the former carrier key. Besides
-  // distinguishing an explicitly empty collection from an absent component,
-  // concurrent migrations remain safe: all definition data lives in sibling
-  // keys, so the LWW marker can never clobber another peer's definition.
-  yNode.set(COMPONENT_PROPERTY_DEFS, null);
+  // New documents keep a data-free presence marker under the former carrier
+  // key, distinguishing an explicitly empty collection from absence. A legacy
+  // array is deliberately left untouched as the immutable baseline described
+  // above; overlays and tombstones live in sibling keys.
+  if (!yNode.has(COMPONENT_PROPERTY_DEFS)) yNode.set(COMPONENT_PROPERTY_DEFS, null);
+}
+
+function componentPropertyDefsForWrite(yNode: Y.Map<unknown>): Map<string, StoredComponentPropertyDef> {
+  const out = new Map<string, StoredComponentPropertyDef>();
+  const legacy = yNode.get(COMPONENT_PROPERTY_DEFS);
+  if (Array.isArray(legacy)) {
+    legacy.forEach((definition, order) => {
+      const def = definition as ComponentPropertyDefsComponent['definitions'][number];
+      out.set(def.id, { definition: def, order });
+    });
+  } else if (legacy instanceof Y.Map) {
+    legacy.forEach((value) => {
+      const rec = value as StoredComponentPropertyDef | undefined;
+      if (rec?.definition) out.set(rec.definition.id, rec);
+    });
+  }
+  for (const [field, value] of yNode) {
+    if (!field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) continue;
+    const id = decodeURIComponent(field.slice(COMPONENT_PROPERTY_DEF_PREFIX.length));
+    const rec = value as StoredComponentPropertyDef | undefined;
+    if (rec?.deleted) out.delete(id);
+    else if (rec?.definition) out.set(rec.definition.id, rec);
+  }
+  return out;
 }
 
 /**
@@ -1659,9 +1847,9 @@ function writeComponentPropertyDefs(
  * keys absent from the incoming partial. Each `setInstanceProperty` writes ONE
  * defId, so a second write on a different defId must not clobber the first —
  * that per-property merge is the whole reason this carrier is a Y.Map, not a
- * blob. Individual removal is out of scope for the data model (clear the whole
- * component via `removeComponent`). Only writes changed keys to keep CRDT churn
- * minimal.
+ * blob. Only writes changed keys to keep CRDT churn minimal. Individual
+ * removal uses `removeComponentPropertyValue`, which
+ * deletes from this same nested map in place.
  */
 function writeComponentProperties(yNode: Y.Map<unknown>, c: Partial<ComponentPropertiesComponent>): void {
   if (!c.values) return;

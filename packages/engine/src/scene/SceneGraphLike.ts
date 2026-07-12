@@ -77,6 +77,8 @@ export interface SceneGraphLike {
     partial: Partial<NonNullable<NodeComponents[K]>>,
   ): void;
   removeComponent<K extends OptionalComponentKey>(id: string, key: K): void;
+  /** Delete one key from the existing componentProperties Y.Map. */
+  removeComponentPropertyValue(id: string, defId: string): void;
 
   /**
    * Patch a single item inside an array-backed component (fills, strokes,

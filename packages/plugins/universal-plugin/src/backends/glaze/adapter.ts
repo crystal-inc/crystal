@@ -140,10 +140,7 @@ const toSnapshot = (
   s: NonNullable<ReturnType<GlazeSurface['getNodeSnapshot']>>,
 ): NodeSnapshot => ({
   id,
-  // glaze node types ARE the neutral kinds 1:1; a localized cast keeps the read
-  // path honestly typed without a per-type map (a non-neutral glaze type would
-  // surface downstream, not here).
-  kind: s.type as NodeKind,
+  kind: s.type,
   x: s.x,
   y: s.y,
   width: s.width,
@@ -179,9 +176,9 @@ const toNeutralFill = (f: GlazeFill): Paint => {
  * host paint / gradient stroke / effect throws a typed {@link Unavailable} at the
  * READ boundary — never a silent drop.
  */
-const toRich = (g: GlazeRichNode): RichNodeSnapshot => ({
+export const glazeRichNodeToNeutral = (g: GlazeRichNode): RichNodeSnapshot => ({
   id: nodeId(g.id),
-  kind: g.type as NodeKind,
+  kind: g.type,
   x: g.x,
   y: g.y,
   width: g.width,
@@ -368,7 +365,7 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       const s = surface.getNodeSnapshot(String(id));
       if (s === null) return null;
       // A pre-hydrated external ref: real id known from the start, components buffer empty.
-      return { refKind: 'existing', realId: String(id), nodeKind: s.type as NodeKind, components: {} };
+      return { refKind: 'existing', realId: String(id), nodeKind: s.type, components: {} };
     },
     hydrate: async (ids) => {
       const out = new Map<NodeId, NodeSnapshot>();
@@ -384,17 +381,17 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     // --- rich read port (R1): map GlazeRichNode → RichNodeSnapshot via the converters ---
     getNodeRich: async (id) => {
       const g = await surface.getNodeRich(String(id));
-      return g === null ? null : toRich(g);
+      return g === null ? null : glazeRichNodeToNeutral(g);
     },
     findAll: async (filter) => {
       const all = await surface.findAll();
-      const rich = all.map(toRich);
+      const rich = all.map(glazeRichNodeToNeutral);
       return filter ? rich.filter(filter) : rich;
     },
-    getSelectionRich: async () => (await surface.getSelectionRich()).map(toRich),
+    getSelectionRich: async () => (await surface.getSelectionRich()).map(glazeRichNodeToNeutral),
     getPageRoot: async () => {
       const g = await surface.getPageRoot();
-      return g === null ? null : toRich(g);
+      return g === null ? null : glazeRichNodeToNeutral(g);
     },
 
     // --- deferred host: drain the buffered handles into awaited surface calls ---

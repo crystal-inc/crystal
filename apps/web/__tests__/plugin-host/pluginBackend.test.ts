@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
@@ -11,7 +11,9 @@ import { createSceneReads } from '@/features/workspace-surface/reads/scene';
 import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
 import { openPlugin } from '@/features/plugin-host/core/openPlugin';
+import { createPluginBackend } from '@/features/plugin-host/core/pluginBackend';
 import type { FigmaSessionLike } from '@glaze/universal-plugin/session';
+import { nodeId } from '@glaze/universal-plugin';
 
 /** A push-driven AsyncIterable per event stream (only selectionChanged is exercised). */
 function pushable<T>() {
@@ -154,5 +156,116 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
       surface,
     );
     expect(() => figma!.clientStorage.getAsync).toThrow(/not implemented/i);
+  });
+
+  it('opens each plugin action over one coherent workspace snapshot', async () => {
+    const originalSnapshot = surface.reads.snapshot.bind(surface.reads);
+    const snapshot = vi.fn(originalSnapshot);
+    surface.reads.snapshot = snapshot;
+
+    await openPlugin({ main() {} }, 'figma', surface);
+
+    expect(snapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('rolls back a host mutation when the session aborts during an in-flight action commit', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const baseUndo = doc.undo.undoStackLength;
+    const ac = new AbortController();
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const gatedSurface = {
+      ...surface,
+      transact: <T,>(label: string, fn: Parameters<WorkspaceSurface['transact']>[1]): Promise<T> =>
+        surface.transact(label, (workspaceActions) => fn({
+          ...workspaceActions,
+          insertNode: async (input) => {
+            const result = await workspaceActions.insertNode(input);
+            markStarted(); // mutation is staged inside WorkspaceDoc.atomic
+            await gate;
+            return result;
+          },
+        })) as Promise<T>,
+    } as WorkspaceSurface;
+
+    const opening = openPlugin({
+      main(api) {
+        (api as FigmaSessionLike).createRectangle();
+      },
+    }, 'figma', gatedSurface, { signal: ac.signal });
+    await started;
+    ac.abort();
+    release();
+
+    await expect(opening).rejects.toMatchObject({ name: 'AbortError' });
+    expect([...graph.getAllNodes().values()].filter((node) => node.type === 'rect')).toHaveLength(0);
+    expect(doc.undo.undoStackLength).toBe(baseUndo);
+  });
+
+  it('does not mask an unrelated atomic host failure that races with session abort', async () => {
+    const ac = new AbortController();
+    const hostFailure = new Error('host flush failed');
+    let markStarted!: () => void;
+    const started = new Promise<void>((resolve) => { markStarted = resolve; });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const failingSurface = {
+      ...surface,
+      transact: <T,>(label: string, fn: Parameters<WorkspaceSurface['transact']>[1]): Promise<T> =>
+        surface.transact(label, (workspaceActions) => fn({
+          ...workspaceActions,
+          insertNode: async () => {
+            markStarted();
+            await gate;
+            throw hostFailure;
+          },
+        })) as Promise<T>,
+    } as WorkspaceSurface;
+
+    const opening = openPlugin({
+      main(api) {
+        (api as FigmaSessionLike).createRectangle();
+      },
+    }, 'figma', failingSurface, { signal: ac.signal });
+    await started;
+    ac.abort();
+    release();
+
+    await expect(opening).rejects.toMatchObject({ name: 'AtomicError', cause: hostFailure, rolledBack: true });
+  });
+
+  it('exposes honest facade types for readable engine-only node kinds', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const group = createNode('group');
+    graph.addNode(group);
+    let type: string | undefined;
+
+    await openPlugin({
+      main(api) {
+        type = (api as FigmaSessionLike).currentPage.findAll().find((node) => node.id === group.id)?.type;
+      },
+    }, 'figma', surface);
+
+    expect(type).toBe('GROUP');
+  });
+
+  it('evicts deleted nodes from the scalar snapshot cache', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const doomed = createNode('rect');
+    graph.addNode(doomed);
+    const backend = createPluginBackend(surface);
+
+    await backend.findAll();
+    graph.removeNode(doomed.id);
+    await backend.findAll();
+
+    const updateComponent = vi.spyOn(actions, 'updateComponent');
+
+    await expect(backend.commit('stale write', [
+      { kind: 'set-scalar', ref: nodeId(doomed.id), prop: 'x', value: 10 },
+    ])).rejects.toThrow(/does not exist|not found|hydrate|missing/i);
+    expect(updateComponent).not.toHaveBeenCalled();
   });
 });

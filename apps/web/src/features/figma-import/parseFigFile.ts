@@ -1,12 +1,38 @@
 import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
-import { inflate, inflateRaw } from 'pako';
-import { decompress as zstdDecompress } from 'fzstd';
+import { Inflate } from 'pako';
+import { Decompress as ZstdDecompress } from 'fzstd';
 import JSZip from 'jszip';
 
 export interface ParsedFigFile {
   nodeChanges: FigmaNodeChange[];
   blobs: FigmaBlob[];
   zipImages: Map<string, Uint8Array>; // hash → image bytes from ZIP images/ folder
+}
+
+export interface FigImportLimits {
+  maxInputBytes: number;
+  maxEntries: number;
+  maxEntryExpandedBytes: number;
+  maxTotalExpandedBytes: number;
+  maxCompressionRatio: number;
+}
+
+export const DEFAULT_FIG_IMPORT_LIMITS: Readonly<FigImportLimits> = Object.freeze({
+  maxInputBytes: 256 * 1024 * 1024,
+  maxEntries: 20_000,
+  maxEntryExpandedBytes: 64 * 1024 * 1024,
+  maxTotalExpandedBytes: 512 * 1024 * 1024,
+  maxCompressionRatio: 200,
+});
+
+export interface FigImportBudgetLedger { expandedBytes: number }
+
+export function createFigImportBudgetLedger(): FigImportBudgetLedger {
+  return { expandedBytes: 0 };
+}
+
+function budgetError(detail: string): Error {
+  return new Error(`This .fig file is too large or compressed too heavily (${detail}).`);
 }
 
 // Minimal types for what we use from Figma's schema (replaces fig-kiwi/schema-defs)
@@ -397,19 +423,42 @@ interface ExtractResult {
   zipImages: Map<string, Uint8Array>;
 }
 
-async function extractFromFile(buffer: ArrayBuffer): Promise<ExtractResult> {
+async function extractFromFile(
+  buffer: ArrayBuffer,
+  limits: FigImportLimits,
+  ledger: FigImportBudgetLedger,
+): Promise<ExtractResult> {
   const bytes = new Uint8Array(buffer);
   const zipImages = new Map<string, Uint8Array>();
 
   // Check if ZIP (modern .fig format)
   if (bytes.length >= 2 && (bytes[0] << 8 | bytes[1]) === ZIP_SIGNATURE) {
     const zip = await JSZip.loadAsync(buffer);
+    const entries = Object.values(zip.files);
+    if (entries.length > limits.maxEntries) throw budgetError('too many ZIP entries');
+    const advertisedEntries = new Set<string>();
+    for (const entry of entries) {
+      if (entry.dir) continue;
+      const data = (entry as unknown as { _data?: { compressedSize?: number; uncompressedSize?: number } })._data;
+      const compressed = data?.compressedSize;
+      const expanded = data?.uncompressedSize;
+      if (typeof expanded === 'number') {
+        advertisedEntries.add(entry.name);
+        if (expanded > limits.maxEntryExpandedBytes) throw budgetError(`entry ${entry.name} exceeds the expanded-size limit`);
+        ledger.expandedBytes += expanded;
+        if (ledger.expandedBytes > limits.maxTotalExpandedBytes) throw budgetError('ZIP expanded-size total exceeds the limit');
+        if (typeof compressed === 'number' && compressed > 0 && expanded / compressed > limits.maxCompressionRatio) {
+          throw budgetError(`entry ${entry.name} exceeds the compression-ratio limit`);
+        }
+      }
+    }
 
     // Extract images from images/ folder
     for (const [name, entry] of Object.entries(zip.files)) {
       if (name.startsWith('images/') && !entry.dir) {
         const hash = name.replace('images/', '');
         const data = await entry.async('uint8array');
+        if (!advertisedEntries.has(name)) accountExpanded(data.length, limits, ledger, `entry ${name}`);
         zipImages.set(hash, data);
       }
     }
@@ -417,13 +466,16 @@ async function extractFromFile(buffer: ArrayBuffer): Promise<ExtractResult> {
     // Try canvas.fig first
     const figEntry = zip.file('canvas.fig');
     if (figEntry) {
-      return { archiveBytes: await figEntry.async('uint8array'), zipImages };
+      const archiveBytes = await figEntry.async('uint8array');
+      if (!advertisedEntries.has('canvas.fig')) accountExpanded(archiveBytes.length, limits, ledger, 'entry canvas.fig');
+      return { archiveBytes, zipImages };
     }
 
     // Try any file with fig-kiwi prelude
     for (const name of Object.keys(zip.files)) {
       if (zip.files[name].dir) continue;
       const data = await zip.files[name].async('uint8array');
+      if (!advertisedEntries.has(name)) accountExpanded(data.length, limits, ledger, `entry ${name}`);
       const pre = String.fromCharCode(...data.slice(0, FIG_KIWI_PRELUDE.length));
       if (pre === FIG_KIWI_PRELUDE) {
         return { archiveBytes: data, zipImages };
@@ -442,9 +494,12 @@ async function extractFromFile(buffer: ArrayBuffer): Promise<ExtractResult> {
   throw new Error('Invalid .fig file: unrecognized format');
 }
 
-export async function parseFigFile(file: File): Promise<ParsedFigFile> {
+export async function parseFigFile(file: File, overrides: Partial<FigImportLimits> = {}): Promise<ParsedFigFile> {
+  const limits = { ...DEFAULT_FIG_IMPORT_LIMITS, ...overrides };
+  const ledger = createFigImportBudgetLedger();
+  if (file.size > limits.maxInputBytes) throw budgetError('input-size limit exceeded');
   const buffer = await file.arrayBuffer();
-  const { archiveBytes, zipImages } = await extractFromFile(buffer);
+  const { archiveBytes, zipImages } = await extractFromFile(buffer, limits, ledger);
   const files = parseFigKiwiArchive(archiveBytes);
 
   if (files.length < 2) {
@@ -457,16 +512,17 @@ export async function parseFigFile(file: File): Promise<ParsedFigFile> {
   function decompress(data: Uint8Array): Uint8Array {
     // Zstandard: magic bytes 28 b5 2f fd
     if (data.length >= 4 && data[0] === 0x28 && data[1] === 0xb5 && data[2] === 0x2f && data[3] === 0xfd) {
-      return zstdDecompress(data);
+      return decompressFigChunk(data, 'zstd', limits, ledger);
     }
     // Zlib: first byte 78 (deflate with zlib header)
     if (data.length >= 2 && data[0] === 0x78) {
-      return inflate(data);
+      return decompressFigChunk(data, 'zlib', limits, ledger);
     }
     // Raw deflate
     try {
-      return inflateRaw(data);
-    } catch {
+      return decompressFigChunk(data, 'raw', limits, ledger);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('This .fig file is too large')) throw error;
       // Not compressed — return as-is
       return data;
     }
@@ -484,4 +540,51 @@ export async function parseFigFile(file: File): Promise<ParsedFigFile> {
     blobs: message.blobs ?? [],
     zipImages,
   };
+}
+
+export function decompressFigChunk(
+  data: Uint8Array,
+  format: 'zstd' | 'zlib' | 'raw',
+  overrides: Partial<FigImportLimits> = {},
+  ledger: FigImportBudgetLedger = createFigImportBudgetLedger(),
+): Uint8Array {
+  const limits = { ...DEFAULT_FIG_IMPORT_LIMITS, ...overrides };
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const onData = (chunk: Uint8Array) => {
+    total += chunk.length;
+    if (total > limits.maxEntryExpandedBytes) {
+      throw budgetError('inflated chunk exceeds the expanded-size limit');
+    }
+    accountExpanded(chunk.length, limits, ledger, 'inflated chunks');
+    if (data.length > 0 && total / data.length > limits.maxCompressionRatio) {
+      throw budgetError('inflated chunk exceeds the compression-ratio limit');
+    }
+    chunks.push(chunk.slice());
+  };
+  if (format === 'zstd') {
+    const decoder = new ZstdDecompress((chunk) => onData(chunk));
+    decoder.push(data, true);
+  } else {
+    const decoder = new Inflate({ raw: format === 'raw', chunkSize: 64 * 1024 });
+    decoder.onData = onData;
+    decoder.push(data, true);
+    if (decoder.err) throw new Error(decoder.msg || 'Invalid compressed .fig data');
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+  return out;
+}
+
+function accountExpanded(
+  bytes: number,
+  limits: FigImportLimits,
+  ledger: FigImportBudgetLedger,
+  label: string,
+): void {
+  ledger.expandedBytes += bytes;
+  if (ledger.expandedBytes > limits.maxTotalExpandedBytes) {
+    throw budgetError(`${label} exceed the cumulative expanded-size limit`);
+  }
 }

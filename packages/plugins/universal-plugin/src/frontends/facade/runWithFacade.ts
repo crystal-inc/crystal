@@ -33,6 +33,25 @@ export interface RichReadPort {
 
 export type RichReadBackend = MinimalBackend & RichReadPort;
 
+/** One coherent host read captured for a complete plugin action. */
+export interface ActionReadSnapshot {
+  selectionIds: readonly NodeId[];
+  all: readonly RichNodeSnapshot[];
+  selection: readonly RichNodeSnapshot[];
+  root: RichNodeSnapshot | null;
+}
+
+/** Backends with a snapshot-capable host can avoid independent tree reloads. */
+export type SnapshotRichReadBackend = RichReadBackend & {
+  readActionSnapshot?(): Promise<ActionReadSnapshot>;
+  /**
+   * Optional cancellation-aware atomic commit used by long-lived sessions.
+   * Implementations must reject while still inside their transaction so an
+   * abort rolls back host mutations rather than merely reporting one afterward.
+   */
+  commitAction?(label: string, ops: Operation[], signal: AbortSignal): Promise<DegradeWarning[]>;
+};
+
 /**
  * A synchronous view over the pre-loaded rich reads — the façade's read source.
  * `getNode` is an id lookup over the loaded tree + selection; `findAll` filters the
@@ -127,22 +146,27 @@ export const toScalarSnapshot = (r: RichNodeSnapshot): NodeSnapshot => ({
  * a typed `Unavailable` rejection (the never-silent read degrade) — before any
  * façade getter is reached.
  */
-export async function loadRichView(backend: RichReadBackend): Promise<RichReadView> {
-  const [all, selection, root] = await Promise.all([
-    backend.findAll(),
-    backend.getSelectionRich(),
-    backend.getPageRoot(),
-  ]);
+export function richViewFromSnapshot(snapshot: Pick<ActionReadSnapshot, 'all' | 'selection' | 'root'>): RichReadView {
+  const { all, selection, root } = snapshot;
   const byId = new Map<NodeId, RichNodeSnapshot>();
   for (const n of all) byId.set(n.id, n);
   for (const n of selection) byId.set(n.id, n); // selection is the fresher read — it wins
   if (root) byId.set(root.id, root);
   return {
     getNode: (id) => byId.get(id),
-    findAll: (filter) => (filter ? all.filter(filter) : all.slice()),
+    findAll: (filter) => (filter ? all.filter(filter) : [...all]),
     getPageRoot: () => root,
     selection,
   };
+}
+
+export async function loadRichView(backend: SnapshotRichReadBackend): Promise<RichReadView> {
+  const captured = await backend.readActionSnapshot?.();
+  if (captured) return richViewFromSnapshot(captured);
+  const [all, selection, root] = await Promise.all([
+    backend.findAll(), backend.getSelectionRich(), backend.getPageRoot(),
+  ]);
+  return richViewFromSnapshot({ all, selection, root });
 }
 
 /**
@@ -154,14 +178,15 @@ export async function loadRichView(backend: RichReadBackend): Promise<RichReadVi
  * one-shot sync `runWithFacade` is untouched — this is a separate entry point.
  */
 export async function runWithFacadeRich<F, R>(
-  backend: RichReadBackend,
+  backend: SnapshotRichReadBackend,
   label: string,
   buildFacade: (ctx: FacadeContext) => F,
   pluginFn: (facade: F) => R | Promise<R>,
   onDegrade?: DegradeSink,
 ): Promise<R> {
-  const selectionIds = await backend.selection();
-  const rich = await loadRichView(backend);
+  const captured = await backend.readActionSnapshot?.();
+  const selectionIds = captured?.selectionIds ?? await backend.selection();
+  const rich = captured ? richViewFromSnapshot(captured) : await loadRichView(backend);
   const hydrated = new Map<NodeId, NodeSnapshot>();
   for (const n of rich.findAll()) hydrated.set(n.id, toScalarSnapshot(n));
   for (const n of rich.selection) hydrated.set(n.id, toScalarSnapshot(n));

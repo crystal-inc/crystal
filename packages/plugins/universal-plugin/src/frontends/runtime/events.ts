@@ -75,9 +75,9 @@ function safeCall<T>(cb: (payload: T) => void, payload: T): void {
 export function createEventsHub(surfaceEvents: WorkspaceEventsLike, signal: AbortSignal): EventsHub {
   // Internal controller: aborts on dispose() OR when the external session signal fires.
   const ac = new AbortController();
-  const abort = () => ac.abort();
+  let disposed = signal.aborted;
   if (signal.aborted) ac.abort();
-  else signal.addEventListener('abort', abort, { once: true });
+  else signal.addEventListener('abort', dispose, { once: true });
 
   const listeners: { [K in NeutralEventKind]: Set<NeutralEventCallback<K>> } = {
     selectionchange: new Set(),
@@ -91,6 +91,7 @@ export function createEventsHub(surfaceEvents: WorkspaceEventsLike, signal: Abor
   };
 
   function emit<K extends NeutralEventKind>(kind: K, payload: NeutralEventPayloadMap[K]): void {
+    if (disposed) return;
     // Snapshot so an `off` during delivery is safe.
     for (const cb of [...listeners[kind]]) safeCall(cb, payload);
   }
@@ -108,11 +109,13 @@ export function createEventsHub(surfaceEvents: WorkspaceEventsLike, signal: Abor
   let pending: NeutralNodeChange[] = [];
   let flushScheduled = false;
   function enqueueDocChange(change: NeutralNodeChange): void {
+    if (disposed) return;
     pending.push(change);
     if (flushScheduled) return;
     flushScheduled = true;
     queueMicrotask(() => {
       flushScheduled = false;
+      if (disposed) return;
       if (pending.length === 0) return;
       const changes = pending;
       pending = [];
@@ -121,7 +124,7 @@ export function createEventsHub(surfaceEvents: WorkspaceEventsLike, signal: Abor
   }
 
   function ensureLoop(kind: NeutralEventKind): void {
-    if (started[kind] || ac.signal.aborted) return;
+    if (disposed || started[kind] || ac.signal.aborted) return;
     started[kind] = true;
     const opts = { signal: ac.signal };
     switch (kind) {
@@ -153,17 +156,27 @@ export function createEventsHub(surfaceEvents: WorkspaceEventsLike, signal: Abor
     }
   }
 
+  function dispose(): void {
+    if (disposed) return;
+    disposed = true;
+    signal.removeEventListener('abort', dispose);
+    ac.abort();
+    pending = [];
+    flushScheduled = false;
+    listeners.selectionchange.clear();
+    listeners.pagechange.clear();
+    listeners.documentchange.clear();
+  }
+
   return {
     on(kind, cb) {
+      if (disposed) return;
       listeners[kind].add(cb);
       ensureLoop(kind);
     },
     off(kind, cb) {
       listeners[kind].delete(cb);
     },
-    dispose() {
-      signal.removeEventListener('abort', abort);
-      ac.abort();
-    },
+    dispose,
   };
 }

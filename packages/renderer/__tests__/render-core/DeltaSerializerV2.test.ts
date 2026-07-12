@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode, buildTextDocFragment } from '@repo/engine/nodes';
@@ -842,6 +842,71 @@ describe('DeltaSerializerV2', () => {
     expect(instValueDef).toBe(childVisibleDef);
   });
 
+  it('component props serialize effective boolean/text defaults and re-emit instances when defaults change', () => {
+    const g = createStandaloneSceneGraph();
+    const variant = createNode('frame');
+    g.addNode(variant, null);
+    const set = createNode('frame', {
+      componentSet: { defaultVariantId: variant.id },
+      componentPropertyDefs: {
+        definitions: [
+          { id: 'visible', name: 'Visible', type: 'boolean', defaultValue: true },
+          { id: 'label', name: 'Label', type: 'text', defaultValue: 'Default' },
+        ],
+      },
+    });
+    g.addNode(set, null);
+    const instance = createNode('frame', {
+      instance: { mainComponentId: set.id, activeVariantId: variant.id },
+    });
+    g.addNode(instance, null);
+
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    const bulk = new DataView(s.serializeBulk());
+    const bulkRecord = readRecords(bulk).find(
+      (r) => bulk.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(instance.id),
+    ) as DecodedRecord;
+    const values = bulkRecord.bodyOff + UPSERT_CORE_SIZE + 12;
+    expect(bulk.getUint16(values, true)).toBe(2);
+    expect(bulk.getUint8(values + 6)).toBe(0);
+    expect(bulk.getUint8(values + 7)).toBe(1);
+    const defaultText = values + 8;
+    expect(bulk.getUint8(defaultText + 4)).toBe(1);
+    const defaultTextLength = bulk.getUint32(defaultText + 5, true);
+    expect(new TextDecoder().decode(new Uint8Array(bulk.buffer, defaultText + 9, defaultTextLength))).toBe('Default');
+
+    g.updateComponent(set.id, 'componentPropertyDefs', {
+      definitions: [
+        { id: 'visible', name: 'Visible', type: 'boolean', defaultValue: false },
+        { id: 'label', name: 'Label', type: 'text', defaultValue: 'Edited' },
+      ],
+    });
+    const incremental = new DataView(s.serializeIncremental());
+    const instanceRecords = readRecords(incremental).filter(
+      (r) => incremental.getUint32(r.bodyOff + CORE_OFFSETS.id, true) === s.internedId(instance.id),
+    );
+    expect(instanceRecords).toHaveLength(1);
+    const editedValues = instanceRecords[0]!.bodyOff + UPSERT_CORE_SIZE + 12;
+    expect(incremental.getUint16(editedValues, true)).toBe(2);
+    expect(incremental.getUint8(editedValues + 6)).toBe(0);
+    expect(incremental.getUint8(editedValues + 7)).toBe(0);
+    const editedText = editedValues + 8;
+    const editedTextLength = incremental.getUint32(editedText + 5, true);
+    expect(new TextDecoder().decode(new Uint8Array(incremental.buffer, editedText + 9, editedTextLength))).toBe('Edited');
+  });
+
+  it('ordinary incrementals do not scan all nodes for default dependents', () => {
+    const g = createStandaloneSceneGraph();
+    const rect = createNode('rect');
+    g.addNode(rect, null);
+    const s = new DeltaSerializerV2(g, new LocalScene(g));
+    s.serializeBulk();
+    const allNodes = vi.spyOn(g, 'getAllNodes');
+    g.updateComponent(rect.id, 'appearance', { opacity: 0.5 });
+    s.serializeIncremental();
+    expect(allNodes).not.toHaveBeenCalled();
+  });
+
   it('instance-swap (CP-E): a nested instance emits its mainComponent ref; an outer instance encodes the swap value as a ref to the target set default variant', () => {
     // Target componentSet Y with a default variant. Source set S with an
     // instanceSwap def `swap1`. A nested instance binds its `mainComponent` to
@@ -903,7 +968,9 @@ describe('DeltaSerializerV2', () => {
     expect(view.getUint32(nestedSec + 4, true)).toBe(0); // characters unbound
     const nestedMainRef = view.getUint32(nestedSec + 8, true);
     expect(nestedMainRef).not.toBe(0); // mainComponent bound to swap1
-    expect(view.getUint16(nestedSec + 12, true)).toBe(0); // no own values
+    expect(view.getUint16(nestedSec + 12, true)).toBe(1); // effective default value
+    expect(view.getUint8(nestedSec + 18)).toBe(2); // PROP_VALUE_REF
+    expect(view.getUint32(nestedSec + 19, true)).toBe(s.internedId(targetVariant.id));
 
     // OUTER instance section: refs prefix all-0, then one REF value.
     const outerSec = outerRec.bodyOff + UPSERT_CORE_SIZE;

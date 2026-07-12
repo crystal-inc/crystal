@@ -189,3 +189,22 @@ describe('serializeNodeToSvg — missing root', () => {
     expect(svg).toContain('viewBox="0 0 0 0"');
   });
 });
+
+describe('serializeNodeToSvg — adversarial depth', () => {
+  it('serializes a several-thousand-node valid chain without overflowing the JS stack', () => {
+    const graph = createStandaloneSceneGraph();
+    let parentId: string | undefined;
+    for (let i = 0; i < 4_000; i++) {
+      const node = createNode(i === 3_999 ? 'rect' : 'frame', {
+        transform: { x: 1, y: 1, width: 10, height: 10, rotation: 0 },
+        ...(i === 3_999 ? { fills: { fills: [redFill] } } : {}),
+      });
+      graph.addNode(node, parentId);
+      parentId = node.id;
+    }
+    const rootId = graph.getRootIds()[0]!;
+    const { svg } = serializeNodeToSvg(graph, rootId);
+    expect(svg).toContain('fill="#ff0000"');
+    expect(svg.length).toBeLessThan(2_000_000);
+  });
+});
