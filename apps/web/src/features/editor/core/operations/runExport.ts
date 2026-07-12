@@ -13,7 +13,7 @@ export interface RunExportInput {
 }
 
 /** What a successful export produced (returned for the caller / tests; the file
- *  is already downloaded by the time this resolves). Exactly one of
+ *  is already saved by the time this resolves). Exactly one of
  *  `svg` / `bytes` is set. */
 export interface ExportPayload {
   filename: string;
@@ -37,9 +37,10 @@ function exportFilename(name: string, setting: ExportSetting): string {
 }
 
 /**
- * EXPORT one node in one format, then trigger a browser download (layer E, the
- * point of the feature). Not a scene mutation — export is a READ, so there is no
- * `doc.atomic` / undo entry.
+ * EXPORT one node in one format, then save the file via the host-aware `saveFile`
+ * (a browser download on web, the native save dialog + fs write under Tauri —
+ * layer E, the point of the feature). Not a scene mutation — export is a READ, so
+ * there is no `doc.atomic` / undo entry.
  *
  *  - `svg`      → X1 pure-engine serializer (`serializeNodeToSvg`) with apps/web's
  *                 `TextGeometryProvider`; downloads the SVG text. Lossy conversions
