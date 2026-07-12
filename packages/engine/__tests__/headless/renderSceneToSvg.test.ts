@@ -1,4 +1,4 @@
-import { parseSync } from 'svgson';
+import { parseSync, type INode } from 'svgson';
 import { describe, expect, it } from 'vitest';
 import {
   createHeadlessDocument,
@@ -18,12 +18,37 @@ function node(
   return { ...createNode(type, init), id, name: id };
 }
 
+function findNodeGroup(root: INode, nodeId: string): INode {
+  if (root.name === 'g' && root.attributes['data-node-id'] === nodeId) return root;
+  for (const child of root.children) {
+    const found = findNodeGroupOrNull(child, nodeId);
+    if (found) return found;
+  }
+  throw new Error(`SVG group for node "${nodeId}" not found`);
+}
+
+function findNodeGroupOrNull(root: INode, nodeId: string): INode | null {
+  if (root.name === 'g' && root.attributes['data-node-id'] === nodeId) return root;
+  for (const child of root.children) {
+    const found = findNodeGroupOrNull(child, nodeId);
+    if (found) return found;
+  }
+  return null;
+}
+
+function childElement(root: INode, name: string): INode {
+  const child = root.children.find((candidate) => candidate.name === name);
+  if (!child) throw new Error(`<${name}> child not found`);
+  return child;
+}
+
 describe('renderSceneToSvg', () => {
   it('preserves explicit root order, subtree selection, and parent-relative transforms', () => {
     const document = createHeadlessDocument();
     try {
       const frame = node('frame', 'frame', {
         transform: { x: 20, y: 30, width: 160, height: 100 },
+        cornerRadius: { cornerRadius: 12 },
       });
       const nested = node('rect', 'nested', {
         transform: { x: 5, y: 7, width: 30, height: 20, rotation: 15 },
@@ -50,8 +75,71 @@ describe('renderSceneToSvg', () => {
       expect(result.svg).toContain(
         'data-node-id="nested" aria-label="nested" transform="translate(5 7) rotate(15)"',
       );
-      expect(result.svg).toContain('clip-path="url(#clip-0)"');
-      expect(() => parseSync(result.svg)).not.toThrow();
+      const ast = parseSync(result.svg);
+      const frameGroup = findNodeGroup(ast, 'frame');
+      const defs = childElement(frameGroup, 'defs');
+      const clipPath = childElement(defs, 'clipPath');
+      const clipRect = childElement(clipPath, 'rect');
+      const clippedChildren = frameGroup.children.find(
+        (candidate) => candidate.name === 'g' && candidate.attributes['clip-path'] === 'url(#clip-0)',
+      );
+
+      expect(clipRect.attributes).toMatchObject({
+        width: '160',
+        height: '100',
+        rx: '12',
+        ry: '12',
+      });
+      expect(clippedChildren).toBeDefined();
+      expect(clippedChildren!.children).toContain(findNodeGroup(ast, 'nested'));
+    } finally {
+      document.dispose();
+    }
+  });
+
+  it('renders a selected section as a visual container with ordered nested descendants', () => {
+    const document = createHeadlessDocument();
+    try {
+      const section = node('section', 'section', {
+        transform: { x: 11, y: 22, width: 300, height: 180 },
+      });
+      const first = node('rect', 'first-child', {
+        transform: { x: 7, y: 9, width: 20, height: 10 },
+      });
+      const nestedFrame = node('frame', 'nested-frame', {
+        transform: { x: 40, y: 50, width: 100, height: 80, rotation: 5 },
+        children: { clipContent: false, layout: null },
+      });
+      const deep = node('ellipse', 'deep-child', {
+        transform: { x: 3, y: 4, width: 30, height: 20 },
+      });
+      document.graph.addNode(section);
+      document.graph.addNode(first, section.id);
+      document.graph.addNode(nestedFrame, section.id);
+      document.graph.addNode(deep, nestedFrame.id);
+
+      const result = renderSceneToSvg(document.graph, [section.id]);
+
+      const ast = parseSync(result.svg);
+      const sectionGroup = findNodeGroup(ast, section.id);
+      const firstGroup = findNodeGroup(ast, first.id);
+      const nestedGroup = findNodeGroup(ast, nestedFrame.id);
+      const deepGroup = findNodeGroup(ast, deep.id);
+      expect(result.issues).toEqual([{
+        code: 'unsupported-component',
+        nodeId: section.id,
+        detail: 'inside and outside stroke positions are not supported',
+      }]);
+      expect(sectionGroup.attributes.transform).toBe('translate(11 22)');
+      expect(childElement(sectionGroup, 'rect').attributes.fill).toBe('#aaaaaa');
+      expect(sectionGroup.children).toContain(firstGroup);
+      expect(sectionGroup.children).toContain(nestedGroup);
+      expect(sectionGroup.children.indexOf(firstGroup)).toBeLessThan(
+        sectionGroup.children.indexOf(nestedGroup),
+      );
+      expect(nestedGroup.attributes.transform).toBe('translate(40 50) rotate(5)');
+      expect(nestedGroup.children).toContain(deepGroup);
+      expect(deepGroup.attributes.transform).toBe('translate(3 4)');
     } finally {
       document.dispose();
     }
@@ -79,6 +167,7 @@ describe('renderSceneToSvg', () => {
       });
       const image = node('image', 'image', {
         transform: { x: 220, y: 20, width: 100, height: 80 },
+        cornerRadius: { cornerRadius: 14 },
         image: { src: 'asset://photo', fit: 'cover' },
       });
       document.graph.addNode(frame);
@@ -94,12 +183,38 @@ describe('renderSceneToSvg', () => {
       expect(result.svg).toContain('<rect width="80" height="40"');
       expect(result.svg).toContain('<ellipse cx="30" cy="20" rx="30" ry="20"');
       expect(result.svg).toContain('<text x="0" y="30">Hello SVG</text>');
-      expect(result.svg).toContain('data-image-placeholder="true"');
+      const imageGroup = findNodeGroup(ast, image.id);
+      const imageDefs = childElement(imageGroup, 'defs');
+      const imageClip = childElement(childElement(imageDefs, 'clipPath'), 'rect');
+      const roundedPlaceholder = imageGroup.children.find(
+        (candidate) => candidate.name === 'g' && candidate.attributes['clip-path'] !== undefined,
+      );
+      const placeholderRect = roundedPlaceholder?.children.find(
+        (candidate) => candidate.attributes['data-image-placeholder'] === 'true',
+      );
+      expect(imageClip.attributes).toMatchObject({
+        width: '100',
+        height: '80',
+        rx: '14',
+        ry: '14',
+      });
+      expect(placeholderRect?.attributes).toMatchObject({
+        width: '100',
+        height: '80',
+        rx: '14',
+        ry: '14',
+      });
       expect(result.issues).toContainEqual({
         code: 'unsupported-component',
         nodeId: 'image',
         detail: 'image source is represented by a deterministic placeholder',
       });
+      expect(result.issues).toContainEqual({
+        code: 'unsupported-component',
+        nodeId: 'image',
+        detail: 'image fit "cover" is not applied to the deterministic placeholder',
+      });
+      expect(result.issues).toHaveLength(2);
     } finally {
       document.dispose();
     }

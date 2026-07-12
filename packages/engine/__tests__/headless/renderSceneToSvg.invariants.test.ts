@@ -1,13 +1,18 @@
 import fc from 'fast-check';
 import { parseSync } from 'svgson';
 import { describe, expect, it } from 'vitest';
-import { createHeadlessDocument, renderSceneToSvg } from '@repo/engine/headless';
+import {
+  createHeadlessDocument,
+  renderSceneToSvg,
+  type SvgExportIssue,
+} from '@repo/engine/headless';
 import {
   buildTextDocFragment,
   createNode,
-  readPlainText,
+  textFragmentToPmJson,
   type BaseNode,
 } from '@repo/engine/nodes';
+import { serializeVariableStore } from '@repo/engine/variables';
 
 function rect(id: string, x = 0): BaseNode {
   return {
@@ -17,14 +22,275 @@ function rect(id: string, x = 0): BaseNode {
   };
 }
 
-function graphState(graph: ReturnType<typeof createHeadlessDocument>['graph']) {
-  return [...graph.getAllNodes()].map(([id, node]) => ({
-    id,
-    node,
-    children: [...graph.getChildIds(id)],
-    text: node.components.text ? readPlainText(node.components.text.doc) : null,
-  }));
+function canonicalGraphState(graph: ReturnType<typeof createHeadlessDocument>['graph']) {
+  const nodes = [...graph.getAllNodes()].map(([id, node]) => {
+    const components = Object.fromEntries(
+      Object.entries(node.components).map(([key, value]) => {
+        if (key !== 'text') return [key, structuredClone(value)];
+        const text = value as NonNullable<BaseNode['components']['text']>;
+        const { doc, ...container } = text;
+        return [key, {
+          ...structuredClone(container),
+          doc: structuredClone(textFragmentToPmJson(doc)),
+        }];
+      }),
+    );
+    return {
+      id,
+      type: node.type,
+      name: node.name,
+      parentId: node.parentId,
+      components,
+      children: structuredClone(graph.getChildEntries(id)),
+    };
+  });
+  return {
+    roots: structuredClone(graph.getChildEntries(null)),
+    nodes,
+  };
 }
+
+type IssueCode = SvgExportIssue['code'];
+
+interface UnsupportedCase {
+  readonly name: string;
+  readonly code: IssueCode;
+  readonly detail: string;
+  readonly create: () => BaseNode;
+}
+
+function target(
+  type: BaseNode['type'] = 'rect',
+  init?: Parameters<typeof createNode>[1],
+): BaseNode {
+  return { ...createNode(type, init), id: 'target', name: 'target' };
+}
+
+const solidFill = (blendMode?: 'multiply') => ({
+  paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } },
+  opacity: 1,
+  visible: true,
+  ...(blendMode ? { blendMode } : {}),
+});
+
+const solidStroke = (
+  overrides: Partial<{
+    position: 'inside' | 'outside' | 'center';
+    blendMode: 'multiply';
+  }> = {},
+) => ({
+  paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } },
+  width: 1,
+  opacity: 1,
+  position: 'center' as const,
+  visible: true,
+  ...overrides,
+});
+
+const layout = {
+  mode: 'horizontal' as const,
+  gap: 8,
+  paddingTop: 0,
+  paddingRight: 0,
+  paddingBottom: 0,
+  paddingLeft: 0,
+  primaryAxisAlign: 'min' as const,
+  crossAxisAlign: 'min' as const,
+  itemReverseZIndex: false,
+  widthSizing: 'fixed' as const,
+  heightSizing: 'fixed' as const,
+};
+
+const unsupportedNodeCases: UnsupportedCase[] = (
+  ['line', 'arrow', 'path', 'slice'] as const
+).map((type) => ({
+  name: `node type ${type}`,
+  code: 'unsupported-node',
+  detail: `node type "${type}" is not supported`,
+  create: () => target(type),
+}));
+
+const unsupportedComponentCases: UnsupportedCase[] = [
+  {
+    name: 'non-solid fill',
+    code: 'unsupported-component',
+    detail: 'fills use non-solid paint',
+    create: () => target('rect', { fills: { fills: [{
+      paint: { type: 'linear-gradient', stops: [], angle: 0 },
+      opacity: 1,
+      visible: true,
+    }] } }),
+  },
+  {
+    name: 'multiple fills',
+    code: 'unsupported-component',
+    detail: 'multiple visible fills are not supported',
+    create: () => target('rect', { fills: { fills: [solidFill(), solidFill()] } }),
+  },
+  {
+    name: 'fill blend mode',
+    code: 'unsupported-component',
+    detail: 'fill blend modes are not supported',
+    create: () => target('rect', { fills: { fills: [solidFill('multiply')] } }),
+  },
+  {
+    name: 'non-solid stroke',
+    code: 'unsupported-component',
+    detail: 'strokes use non-solid paint',
+    create: () => target('rect', { strokes: { strokes: [{
+      ...solidStroke(),
+      paint: {
+        type: 'radial-gradient',
+        stops: [],
+        center: { x: 0.5, y: 0.5 },
+        radius: { x: 0.5, y: 0.5 },
+      },
+    }] } }),
+  },
+  {
+    name: 'multiple strokes',
+    code: 'unsupported-component',
+    detail: 'multiple visible strokes are not supported',
+    create: () => target('rect', { strokes: { strokes: [solidStroke(), solidStroke()] } }),
+  },
+  {
+    name: 'stroke position',
+    code: 'unsupported-component',
+    detail: 'inside and outside stroke positions are not supported',
+    create: () => target('rect', { strokes: { strokes: [solidStroke({ position: 'inside' })] } }),
+  },
+  {
+    name: 'stroke blend mode',
+    code: 'unsupported-component',
+    detail: 'stroke blend modes are not supported',
+    create: () => target('rect', { strokes: { strokes: [solidStroke({ blendMode: 'multiply' })] } }),
+  },
+  {
+    name: 'effects',
+    code: 'unsupported-component',
+    detail: 'effects are not supported',
+    create: () => target('rect', {
+      effects: { effects: [{ type: 'blur', visible: true, radius: 2 }] },
+    }),
+  },
+  {
+    name: 'horizontal reflection',
+    code: 'unsupported-component',
+    detail: 'horizontal reflection is not supported',
+    create: () => target('rect', { transform: { flipHorizontal: true } }),
+  },
+  {
+    name: 'node blend mode',
+    code: 'unsupported-component',
+    detail: 'node blend mode is not supported',
+    create: () => target('rect', { appearance: { blendMode: 'multiply' } }),
+  },
+  {
+    name: 'auto-layout',
+    code: 'unsupported-component',
+    detail: 'auto-layout is not supported',
+    create: () => target('frame', { children: { clipContent: false, layout } }),
+  },
+  {
+    name: 'layout child',
+    code: 'unsupported-component',
+    detail: 'auto-layout child settings are not supported',
+    create: () => target('rect', {
+      layoutChild: {
+        sizingAlongPrimary: 'fixed',
+        sizingAlongCross: 'fixed',
+        isAbsolute: false,
+      },
+    }),
+  },
+  {
+    name: 'corner smoothing',
+    code: 'unsupported-component',
+    detail: 'corner smoothing is not supported',
+    create: () => target('rect', { cornerSmoothing: { cornerSmoothing: 0.5 } }),
+  },
+  {
+    name: 'independent corner radii',
+    code: 'unsupported-component',
+    detail: 'independent corner radii are not supported',
+    create: () => target('rect', { cornerRadius: { cornerRadius: [1, 2, 3, 4] } }),
+  },
+  {
+    name: 'component marker',
+    code: 'unsupported-component',
+    detail: 'component-system metadata is not supported',
+    create: () => target('frame', { component: { isComponent: true } }),
+  },
+  {
+    name: 'component set marker',
+    code: 'unsupported-component',
+    detail: 'component-system metadata is not supported',
+    create: () => target('frame', { componentSet: { defaultVariantId: 'variant' } }),
+  },
+  {
+    name: 'instance marker',
+    code: 'unsupported-component',
+    detail: 'component-system metadata is not supported',
+    create: () => target('frame', {
+      instance: { mainComponentId: 'component', activeVariantId: 'variant' },
+    }),
+  },
+  {
+    name: 'value sources',
+    code: 'unsupported-component',
+    detail: 'unresolved variable metadata is not supported',
+    create: () => target('rect', {
+      valueSources: { sources: { width: { source: '{size.base}' } } },
+    }),
+  },
+  {
+    name: 'variable mode overrides',
+    code: 'unsupported-component',
+    detail: 'unresolved variable metadata is not supported',
+    create: () => target('rect', {
+      variableModeOverrides: { overrides: { collection: 'dark' } },
+    }),
+  },
+  {
+    name: 'image source',
+    code: 'unsupported-component',
+    detail: 'image source is represented by a deterministic placeholder',
+    create: () => target('image', { image: { src: 'asset://image', fit: 'fill' } }),
+  },
+  {
+    name: 'image fit',
+    code: 'unsupported-component',
+    detail: 'image fit "contain" is not applied to the deterministic placeholder',
+    create: () => target('image', { image: { src: '', fit: 'contain' } }),
+  },
+  {
+    name: 'rich text',
+    code: 'unsupported-component',
+    detail: 'rich text formatting is flattened to plain text',
+    create: () => target('text', {
+      text: {
+        ...createNode('text').components.text!,
+        doc: buildTextDocFragment([{
+          runs: [{
+            text: 'formatted',
+            marks: [{ type: 'fontWeight', attrs: { value: 700 } }],
+          }],
+        }]),
+      },
+    }),
+  },
+  {
+    name: 'text container layout',
+    code: 'unsupported-component',
+    detail: 'text container layout is not supported',
+    create: () => {
+      const base = createNode('text').components.text!;
+      return target('text', { text: { ...base, autoResize: 'fixed' } });
+    },
+  },
+];
+
+const unsupportedCases = [...unsupportedNodeCases, ...unsupportedComponentCases];
 
 describe('renderSceneToSvg invariants', () => {
   it('the same canonical graph and root list produce byte-identical SVG', () => {
@@ -47,20 +313,40 @@ describe('renderSceneToSvg invariants', () => {
     ));
   });
 
-  it('rendering never mutates the graph', () => {
+  it('rendering never mutates deep canonical graph state or document variables', () => {
     fc.assert(fc.property(
       fc.array(fc.integer({ min: -100, max: 100 }), { minLength: 1, maxLength: 6 }),
       (xs) => {
         const document = createHeadlessDocument();
         try {
           xs.forEach((x, index) => document.graph.addNode(rect(`node-${index}`, x)));
+          document.graph.addNode({
+            ...createNode('text', {
+              text: {
+                ...createNode('text').components.text!,
+                doc: buildTextDocFragment([{
+                  runs: [{ text: 'canonical text', marks: [] }],
+                }]),
+              },
+            }),
+            id: 'text-node',
+            name: 'text-node',
+          });
+          document.variables.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+          document.variables.setVariable('tokens', 'size.base', {
+            name: 'base',
+            type: 'dimension',
+            value: { type: 'dimension', source: '16' },
+          });
           const beforeVersion = document.graph.getVersion();
-          const before = graphState(document.graph);
+          const beforeGraph = canonicalGraphState(document.graph);
+          const beforeVariables = structuredClone(serializeVariableStore(document.variables));
 
           renderSceneToSvg(document.graph, document.graph.getRootIds());
 
           expect(document.graph.getVersion()).toBe(beforeVersion);
-          expect(graphState(document.graph)).toEqual(before);
+          expect(canonicalGraphState(document.graph)).toEqual(beforeGraph);
+          expect(serializeVariableStore(document.variables)).toEqual(beforeVariables);
         } finally {
           document.dispose();
         }
@@ -147,104 +433,40 @@ describe('renderSceneToSvg invariants', () => {
     }));
   });
 
-  it('every unsupported capability produces an issue instead of silent omission', () => {
-    const capability = fc.constantFrom(
-      'unsupported-node' as const,
-      'gradient-fill' as const,
-      'effects' as const,
-      'flip-horizontal' as const,
-      'auto-layout' as const,
-      'rich-text' as const,
-    );
-
-    fc.assert(fc.property(capability, (kind) => {
+  it.each(unsupportedCases)(
+    'reports exactly the expected issue for unsupported $name',
+    ({ code, detail, create }) => {
       const document = createHeadlessDocument();
       try {
-        let target: BaseNode;
-        switch (kind) {
-          case 'unsupported-node':
-            target = { ...createNode('path'), id: 'target', name: 'target' };
-            break;
-          case 'gradient-fill':
-            target = {
-              ...createNode('rect', {
-                fills: { fills: [{
-                  paint: {
-                    type: 'radial-gradient',
-                    stops: [],
-                    center: { x: 0.5, y: 0.5 },
-                    radius: { x: 0.5, y: 0.5 },
-                  },
-                  opacity: 1,
-                  visible: true,
-                }] },
-              }),
-              id: 'target',
-              name: 'target',
-            };
-            break;
-          case 'effects':
-            target = {
-              ...createNode('rect', {
-                effects: { effects: [{ type: 'blur', visible: true, radius: 2 }] },
-              }),
-              id: 'target',
-              name: 'target',
-            };
-            break;
-          case 'flip-horizontal':
-            target = {
-              ...createNode('rect', { transform: { flipHorizontal: true } }),
-              id: 'target',
-              name: 'target',
-            };
-            break;
-          case 'auto-layout':
-            target = {
-              ...createNode('frame'),
-              id: 'target',
-              name: 'target',
-            };
-            target.components.children!.layout = {
-              mode: 'horizontal',
-              gap: 8,
-              paddingTop: 0,
-              paddingRight: 0,
-              paddingBottom: 0,
-              paddingLeft: 0,
-              primaryAxisAlign: 'min',
-              crossAxisAlign: 'min',
-              itemReverseZIndex: false,
-              widthSizing: 'fixed',
-              heightSizing: 'fixed',
-            };
-            break;
-          case 'rich-text':
-            target = {
-              ...createNode('text', {
-                text: {
-                  ...createNode('text').components.text!,
-                  doc: buildTextDocFragment([{
-                    runs: [{
-                      text: 'formatted',
-                      marks: [{ type: 'fontWeight', attrs: { value: 700 } }],
-                    }],
-                  }]),
-                },
-              }),
-              id: 'target',
-              name: 'target',
-            };
-            break;
-        }
-        document.graph.addNode(target);
+        const unsupported = create();
+        document.graph.addNode(unsupported);
 
-        const result = renderSceneToSvg(document.graph, [target.id]);
+        const result = renderSceneToSvg(document.graph, [unsupported.id]);
 
-        expect(result.issues.some((issue) => issue.nodeId === target.id)).toBe(true);
+        expect(result.issues).toEqual([{ code, nodeId: unsupported.id, detail }]);
       } finally {
         document.dispose();
       }
-    }));
+    },
+  );
+
+  it.each([
+    ['frame', () => target('frame')],
+    ['rect', () => target('rect')],
+    ['ellipse', () => target('ellipse')],
+    ['plain text', () => target('text')],
+    ['empty image placeholder', () => target('image')],
+    ['section container without unsupported stroke alignment', () =>
+      target('section', { strokes: { strokes: [] } })],
+  ])('supported default %s produces no issues', (_name, create) => {
+    const document = createHeadlessDocument();
+    try {
+      const supported = create();
+      document.graph.addNode(supported);
+
+      expect(renderSceneToSvg(document.graph, [supported.id]).issues).toEqual([]);
+    } finally {
+      document.dispose();
+    }
   });
 });

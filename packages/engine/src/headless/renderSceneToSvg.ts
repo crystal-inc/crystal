@@ -1,10 +1,16 @@
 import type { Fill, RGBA, Stroke } from '@repo/paint';
-import { readPlainText, textFragmentToPmJson, type BaseNode } from '../nodes';
+import {
+  getParentingConfig,
+  readPlainText,
+  textFragmentToPmJson,
+  type BaseNode,
+} from '../nodes';
 import type { SceneGraph } from '../scene/SceneGraph';
 import type { SvgExportIssue, SvgExportResult } from './types';
 
 const SUPPORTED_NODE_TYPES = new Set<BaseNode['type']>([
   'frame',
+  'section',
   'rect',
   'ellipse',
   'text',
@@ -245,6 +251,13 @@ function reportUnsupportedCapabilities(node: BaseNode, context: RenderContext): 
       detail: 'image source is represented by a deterministic placeholder',
     }, 'image:source');
   }
+  if (node.type === 'image' && components.image && components.image.fit !== 'fill') {
+    addIssue(context, {
+      code: 'unsupported-component',
+      nodeId: node.id,
+      detail: `image fit "${components.image.fit}" is not applied to the deterministic placeholder`,
+    }, 'image:fit');
+  }
   if (node.type === 'text' && hasUnsupportedRichText(node)) {
     addIssue(context, {
       code: 'unsupported-component',
@@ -326,12 +339,13 @@ function radiusAttributes(node: BaseNode): string {
     : ` rx="${formatNumber(supportedRadius)}" ry="${formatNumber(supportedRadius)}"`;
 }
 
-function renderShape(node: BaseNode): string {
+function renderShape(node: BaseNode, context: RenderContext): string {
   const { width, height } = node.components.transform;
   const size = `width="${formatNumber(width)}" height="${formatNumber(height)}"`;
   const style = shapeStyleAttributes(node);
   switch (node.type) {
     case 'frame':
+    case 'section':
     case 'rect':
       return `<rect ${size}${radiusAttributes(node)} ${style}/>`;
     case 'ellipse':
@@ -343,8 +357,13 @@ function renderShape(node: BaseNode): string {
       const textStyle = hasNodePaint ? ` ${style}` : '';
       return `<text x="0" y="${formatNumber(height)}"${textStyle}>${escapeText(readPlainText(node.components.text?.doc))}</text>`;
     }
-    case 'image':
-      return `<rect ${size} ${style} data-image-placeholder="true"/><path d="M 0 0 L ${formatNumber(width)} ${formatNumber(height)} M ${formatNumber(width)} 0 L 0 ${formatNumber(height)}" fill="none" stroke="#9ca3af" stroke-width="1"/>`;
+    case 'image': {
+      const radius = radiusAttributes(node);
+      const placeholder = `<rect ${size}${radius} ${style} data-image-placeholder="true"/><path d="M 0 0 L ${formatNumber(width)} ${formatNumber(height)} M ${formatNumber(width)} 0 L 0 ${formatNumber(height)}" fill="none" stroke="#9ca3af" stroke-width="1"/>`;
+      if (!radius) return placeholder;
+      const clipId = `clip-${context.nextClipId++}`;
+      return `<defs><clipPath id="${clipId}"><rect ${size}${radius}/></clipPath></defs><g clip-path="url(#${clipId})">${placeholder}</g>`;
+    }
     default:
       return '';
   }
@@ -364,9 +383,12 @@ function renderNode(node: BaseNode, context: RenderContext, depth: number): stri
   reportUnsupportedCapabilities(node, context);
   const lines = [`${indent}<g ${nodeAttributes(node)}>`];
   const childIndent = '  '.repeat(depth + 1);
-  lines.push(`${childIndent}${renderShape(node)}`);
+  lines.push(`${childIndent}${renderShape(node, context)}`);
 
-  const childIds = node.type === 'frame' ? context.graph.getChildIds(node.id) : [];
+  const childIds =
+    getParentingConfig(node).acceptsChildren && node.components.children
+      ? context.graph.getChildIds(node.id)
+      : [];
   if (childIds.length > 0) {
     if (node.components.children?.clipContent) {
       const clipId = `clip-${context.nextClipId++}`;
