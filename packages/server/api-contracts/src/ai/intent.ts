@@ -1,13 +1,17 @@
 import { z } from 'zod'
 import {
   GenerationBriefEnvelopeSchema,
+  MAX_PROTOCOL_DIMENSION,
   SchemaVersionSchema,
   WireIdSchema,
   type LocalEvidence,
 } from './evidence'
 
 export const SizeRangeSchema = z
-  .strictObject({ min: z.number().nonnegative(), max: z.number().positive() })
+  .strictObject({
+    min: z.number().finite().nonnegative().max(MAX_PROTOCOL_DIMENSION),
+    max: z.number().finite().positive().max(MAX_PROTOCOL_DIMENSION),
+  })
   .refine(({ min, max }) => min <= max, 'Size minimum must not exceed maximum')
 export type SizeRange = z.infer<typeof SizeRangeSchema>
 

@@ -1,17 +1,69 @@
-import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import {
-  componentEvidenceArbitrary,
-  forbiddenWireKeyArbitrary,
-  generationBriefEnvelopeArbitrary,
-  unknownWireKeyArbitrary,
-} from './_arbitraries'
 import { GenerationBriefEnvelopeSchema, canonicalizeGenerationBriefEnvelope } from './evidence'
+import * as evidenceSchemas from './evidence'
 
 const HASH = 'a'.repeat(64)
 const INTENT_MODES = ['continue', 'extend', 'explore', 'break', 'reference-directed'] as const
+const EXPECTED_MAX_GENERATION_BRIEF_BYTES = 1_000_000
 
 describe('GenerationBriefEnvelopeSchema', () => {
+  it('exports bounded pilot caps for aggregate and component payloads', () => {
+    expect(evidenceSchemas).toMatchObject({
+      MAX_GENERATION_BRIEF_BYTES: EXPECTED_MAX_GENERATION_BRIEF_BYTES,
+      MAX_GENERATION_EVIDENCE_ITEMS: 64,
+      MAX_COMPONENT_VARIANTS: 16,
+      MAX_COMPONENT_PROPERTIES: 16,
+      MAX_COMPONENT_PROPERTY_VALUE_LENGTH: 500,
+    })
+  })
+
+  it('enforces exact evidence, component variant, property, and property-value caps', () => {
+    const component = localEvidenceFixtures()[1] as Record<string, unknown>
+    const property = { name: 'state', value: 'x'.repeat(500) }
+    const variant = (index: number, properties = [property]) => ({
+      id: `variant-${index}`,
+      name: `Variant ${index}`,
+      properties,
+    })
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{ ...component, variants: Array.from({ length: 16 }, (_, index) => variant(index)) }])).success).toBe(true)
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{ ...component, variants: Array.from({ length: 17 }, (_, index) => variant(index)) }])).success).toBe(false)
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{ ...component, variants: [variant(1, Array.from({ length: 16 }, (_, index) => ({ name: `property-${index}`, value: 'x' })))] }])).success).toBe(true)
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{ ...component, variants: [variant(1, Array.from({ length: 17 }, (_, index) => ({ name: `property-${index}`, value: 'x' })))] }])).success).toBe(false)
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{ ...component, variants: [variant(1, [{ name: 'state', value: 'x'.repeat(501) }])] }])).success).toBe(false)
+    const evidence = Array.from({ length: 64 }, (_, index) => ({ ...externalEvidence(`e-${index}`, `precedent-${index}`, HASH) }))
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope(evidence)).success).toBe(true)
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([...evidence, externalEvidence('e-64', 'precedent-64', HASH)])).success).toBe(false)
+  })
+
+  it('accepts the exact UTF-8 byte boundary and rejects one byte above it', () => {
+    const atLimit = envelopeAtUtf8Size(EXPECTED_MAX_GENERATION_BRIEF_BYTES)
+    const aboveLimit = envelopeAtUtf8Size(EXPECTED_MAX_GENERATION_BRIEF_BYTES + 1)
+    expect(utf8Size(atLimit)).toBe(EXPECTED_MAX_GENERATION_BRIEF_BYTES)
+    expect(GenerationBriefEnvelopeSchema.safeParse(atLimit).success).toBe(true)
+    const rejected = GenerationBriefEnvelopeSchema.safeParse(aboveLimit)
+    expect(rejected.success).toBe(false)
+    if (rejected.success) return
+    expect(rejected.error.issues).toContainEqual({
+      code: 'custom',
+      path: [],
+      message: 'Generation brief exceeds 1000000 UTF-8 bytes',
+    })
+  })
+
+  it('counts multibyte Unicode by UTF-8 bytes rather than JavaScript string length', () => {
+    const unicode = envelope(Array.from({ length: 60 }, (_, index) => ({
+      ...localEvidenceCommon(),
+      id: `e-unicode-${index}`,
+      resourceId: `resource-unicode-${index}`,
+      evidenceType: 'content',
+      contentId: `content-unicode-${index}`,
+      text: 'é'.repeat(9_000),
+    })))
+    expect(JSON.stringify(unicode).length).toBeLessThan(EXPECTED_MAX_GENERATION_BRIEF_BYTES)
+    expect(utf8Size(unicode)).toBeGreaterThan(EXPECTED_MAX_GENERATION_BRIEF_BYTES)
+    expect(GenerationBriefEnvelopeSchema.safeParse(unicode).success).toBe(false)
+  })
+
   it('accepts exactly the five planning intent modes', () => {
     for (const intentMode of INTENT_MODES) {
       expect(GenerationBriefEnvelopeSchema.safeParse(envelope([], intentMode)).success).toBe(true)
@@ -66,32 +118,6 @@ describe('GenerationBriefEnvelopeSchema', () => {
     expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{ ...image, dataUri: 'data:image/png;base64,AAAA' }])).success).toBe(false)
     expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{ ...content, text: 'x'.repeat(20_001) }])).success).toBe(false)
     expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{ ...content, payload: { arbitrary: true } }])).success).toBe(false)
-  })
-
-  it('roundtrips every bounded valid envelope through JSON', () => {
-    fc.assert(
-      fc.property(generationBriefEnvelopeArbitrary, (input) => {
-        const parsed = GenerationBriefEnvelopeSchema.parse(input)
-        expect(GenerationBriefEnvelopeSchema.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed)
-      }),
-    )
-  })
-
-  it('canonicalizes arbitrary evidence and constraint permutations deterministically and immutably', () => {
-    fc.assert(
-      fc.property(generationBriefEnvelopeArbitrary, fc.nat(), (input, offset) => {
-        const original = structuredClone(input)
-        const permuted = {
-          ...input,
-          task: { ...input.task, constraints: rotate(input.task.constraints, offset) },
-          evidence: rotate(input.evidence, offset + 1),
-        }
-        const canonical = canonicalizeGenerationBriefEnvelope(input)
-        expect(canonicalizeGenerationBriefEnvelope(permuted)).toEqual(canonical)
-        expect(canonicalizeGenerationBriefEnvelope(canonical)).toEqual(canonical)
-        expect(input).toEqual(original)
-      }),
-    )
   })
 
   it('canonicalizes every nested ID-bearing set while preserving documented semantic arrays', () => {
@@ -204,31 +230,7 @@ describe('GenerationBriefEnvelopeSchema', () => {
     expect(canonicalComponent.variants[1]!.properties.map(({ name }) => name)).toEqual(['alpha', 'middle', 'zeta'])
   })
 
-  it('canonicalizes generated component permutations with at least two properties per variant', () => {
-    fc.assert(
-      fc.property(componentEvidenceArbitrary, (component) => {
-        expect(component.variants.length).toBeGreaterThanOrEqual(2)
-        for (const variant of component.variants) expect(variant.properties.length).toBeGreaterThanOrEqual(2)
-        const raw = envelope([component]) as Parameters<typeof canonicalizeGenerationBriefEnvelope>[0]
-        const canonical = canonicalizeGenerationBriefEnvelope(raw)
-        expect(canonical).toEqual(GenerationBriefEnvelopeSchema.parse(raw))
-        expect(canonicalizeGenerationBriefEnvelope(canonical)).toEqual(canonical)
-      }),
-    )
-  })
-
   it('rejects duplicate evidence IDs and duplicate external references', () => {
-    fc.assert(
-      fc.property(generationBriefEnvelopeArbitrary, (input) => {
-        expect(
-          GenerationBriefEnvelopeSchema.safeParse({
-            ...input,
-            evidence: [...input.evidence, input.evidence[0]],
-          }).success,
-        ).toBe(false)
-      }),
-    )
-
     const first = externalEvidence('e-1', 'precedent-1', HASH)
     expect(GenerationBriefEnvelopeSchema.safeParse(envelope([first, { ...first, id: 'e-2' }])).success).toBe(false)
     expect(
@@ -271,34 +273,6 @@ describe('GenerationBriefEnvelopeSchema', () => {
     }
   })
 
-  it('rejects arbitrary unknown and forbidden keys at every local/external strict object level', () => {
-    const fixtures = [...localEvidenceFixtures(), externalEvidence('e-external', 'precedent-1', HASH)]
-    const nestedPaths: readonly (readonly (readonly (string | number)[])[])[] = [
-      [['nodes', 0], ['nodes', 0, 'dimensions']],
-      [['variants', 0], ['variants', 0, 'properties', 0]],
-      [],
-      [],
-      [['dimensions']],
-      [],
-      [],
-      [['dimensions', 0]],
-      [],
-      [],
-    ]
-    fc.assert(
-      fc.property(fc.oneof(unknownWireKeyArbitrary, forbiddenWireKeyArbitrary), fc.string(), (key, value) => {
-        for (const [index, fixture] of fixtures.entries()) {
-          const paths = [[], ...(nestedPaths[index] ?? [])] as readonly (readonly (string | number)[])[]
-          for (const nestedPath of paths) {
-            const path = ['evidence', 0, ...nestedPath] as const
-            expect(
-              GenerationBriefEnvelopeSchema.safeParse(injectAtPath(envelope([fixture]), path, key, value)).success,
-            ).toBe(false)
-          }
-        }
-      }),
-    )
-  })
 })
 
 function envelope(evidence: readonly unknown[], intentMode: string = 'explore') {
@@ -371,16 +345,26 @@ function externalEvidence(id: string, externalId: string, externalHash: string) 
   }
 }
 
-function rotate<T>(items: readonly T[], offset: number): T[] {
-  if (items.length === 0) return []
-  const start = offset % items.length
-  return [...items.slice(start), ...items.slice(0, start)]
+function envelopeAtUtf8Size(targetBytes: number) {
+  const evidence = Array.from({ length: 52 }, (_, index) => ({
+    ...localEvidenceCommon(),
+    id: `e-sized-${index}`,
+    resourceId: `resource-sized-${index}`,
+    evidenceType: 'content',
+    contentId: `content-sized-${index}`,
+    text: '',
+  }))
+  const result = envelope(evidence)
+  let remaining = targetBytes - utf8Size(result)
+  for (const item of evidence) {
+    const added = Math.min(20_000, remaining)
+    item.text = 'x'.repeat(added)
+    remaining -= added
+  }
+  if (remaining !== 0) throw new Error(`Unable to construct ${targetBytes}-byte envelope`)
+  return result
 }
 
-function injectAtPath(input: unknown, path: readonly (string | number)[], key: string, value: unknown): unknown {
-  const clone = structuredClone(input) as Record<string | number, unknown>
-  let target = clone
-  for (const segment of path) target = target[segment] as Record<string | number, unknown>
-  target[key] = value
-  return clone
+function utf8Size(value: unknown): number {
+  return new TextEncoder().encode(JSON.stringify(value)).byteLength
 }

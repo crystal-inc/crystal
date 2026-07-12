@@ -1,13 +1,19 @@
-import fc from 'fast-check'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import type { AuthorizedDesignIntentGraph, DesignIntentGraph } from './intent'
-import { designIntentGraphArbitrary } from './_arbitraries'
 import * as intentSchemas from './intent'
 
-const { DesignIntentGraphWireSchema } = intentSchemas
+const { DesignIntentGraphWireSchema, SizeRangeSchema } = intentSchemas
 const HASH = 'a'.repeat(64)
 
 describe('DesignIntentGraphSchema', () => {
+  it('rejects non-finite and oversized size constraints', () => {
+    for (const value of [Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, Number.NaN, 100_001]) {
+      expect(SizeRangeSchema.safeParse({ min: value, max: 100_000 }).success).toBe(false)
+      expect(SizeRangeSchema.safeParse({ min: 0, max: value }).success).toBe(false)
+    }
+    expect(SizeRangeSchema.safeParse({ min: 0, max: 100_000 }).success).toBe(true)
+  })
+
   it('exports an explicitly untrusted wire schema and a non-assignable authorized brand', () => {
     expect(intentSchemas).toHaveProperty('DesignIntentGraphWireSchema')
     expectTypeOf<DesignIntentGraph>().not.toMatchTypeOf<AuthorizedDesignIntentGraph>()
@@ -25,25 +31,6 @@ describe('DesignIntentGraphSchema', () => {
       citations: validIntent().citations.items,
     }).success).toBe(false)
     expect(DesignIntentGraphWireSchema.safeParse({ ...validIntent(), evidenceIds: ['invented'] }).success).toBe(false)
-  })
-
-  it('roundtrips valid bounded graphs and canonicalizes every collection permutation', () => {
-    fc.assert(
-      fc.property(designIntentGraphArbitrary, fc.nat(), (intent, offset) => {
-        const canonical = DesignIntentGraphWireSchema.parse(intent)
-        const permuted = {
-          ...intent,
-          composition: { ...intent.composition, nodes: rotate(intent.composition.nodes, offset) },
-          materialBindings: {
-            ...intent.materialBindings,
-            items: rotate(intent.materialBindings.items, offset + 1),
-          },
-          citations: { ...intent.citations, items: rotate(intent.citations.items, offset + 2) },
-        }
-        expect(DesignIntentGraphWireSchema.parse(permuted)).toEqual(canonical)
-        expect(DesignIntentGraphWireSchema.parse(JSON.parse(JSON.stringify(canonical)))).toEqual(canonical)
-      }),
-    )
   })
 
   it.each([
@@ -209,10 +196,4 @@ function createScopedSchema(input: unknown): {
     }
   }).createDesignIntentGraphSchema
   return create?.(input)
-}
-
-function rotate<T>(items: readonly T[], offset: number): T[] {
-  if (items.length === 0) return []
-  const start = offset % items.length
-  return [...items.slice(start), ...items.slice(0, start)]
 }

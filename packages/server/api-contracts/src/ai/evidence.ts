@@ -1,5 +1,14 @@
 import { z } from 'zod'
 
+export const MAX_GENERATION_BRIEF_BYTES = 1_000_000
+export const MAX_GENERATION_EVIDENCE_ITEMS = 64
+export const MAX_STRUCTURAL_EVIDENCE_NODES = 256
+export const MAX_COMPONENT_VARIANTS = 16
+export const MAX_COMPONENT_PROPERTIES = 16
+export const MAX_COMPONENT_PROPERTY_VALUE_LENGTH = 500
+export const MAX_LOCAL_CONTENT_TEXT_LENGTH = 20_000
+export const MAX_PROTOCOL_DIMENSION = 100_000
+
 export const SchemaVersionSchema = z.literal(1)
 export type SchemaVersion = z.infer<typeof SchemaVersionSchema>
 
@@ -30,8 +39,8 @@ export const EvidenceOriginSchema = z.enum(['local-task', 'project', 'taste', 'p
 export type EvidenceOrigin = z.infer<typeof EvidenceOriginSchema>
 
 export const EvidenceDimensionsSchema = z.strictObject({
-  width: z.number().positive().max(100_000),
-  height: z.number().positive().max(100_000),
+  width: z.number().finite().positive().max(MAX_PROTOCOL_DIMENSION),
+  height: z.number().finite().positive().max(MAX_PROTOCOL_DIMENSION),
 })
 export type EvidenceDimensions = z.infer<typeof EvidenceDimensionsSchema>
 
@@ -56,7 +65,7 @@ export type StructuralEvidenceNode = z.infer<typeof StructuralEvidenceNodeSchema
 const StructuralSubgraphEvidenceObjectSchema = LocalEvidenceCommonSchema.extend({
   evidenceType: z.literal('structural-subgraph'),
   rootIds: z.array(WireIdSchema).min(1).max(64),
-  nodes: z.array(StructuralEvidenceNodeSchema).min(1).max(256),
+  nodes: z.array(StructuralEvidenceNodeSchema).min(1).max(MAX_STRUCTURAL_EVIDENCE_NODES),
 })
 export const StructuralSubgraphEvidenceSchema = StructuralSubgraphEvidenceObjectSchema
   .superRefine(validateStructuralSubgraph)
@@ -105,7 +114,7 @@ function validateStructuralSubgraph(
 
 export const ComponentPropertySchema = z.strictObject({
   name: z.string().min(1).max(128),
-  value: z.string().max(1_000),
+  value: z.string().max(MAX_COMPONENT_PROPERTY_VALUE_LENGTH),
 })
 export type ComponentProperty = z.infer<typeof ComponentPropertySchema>
 
@@ -113,7 +122,7 @@ export const ComponentVariantSchema = z
   .strictObject({
     id: WireIdSchema,
     name: z.string().min(1).max(128),
-    properties: z.array(ComponentPropertySchema).max(64),
+    properties: z.array(ComponentPropertySchema).max(MAX_COMPONENT_PROPERTIES),
   })
   .superRefine(({ properties }, context) => {
     validateUnique(properties.map(({ name }) => name), context, ['properties'], 'component property name')
@@ -127,7 +136,7 @@ export type ComponentVariant = z.infer<typeof ComponentVariantSchema>
 const ComponentEvidenceObjectSchema = LocalEvidenceCommonSchema.extend({
   evidenceType: z.literal('component'),
   componentId: WireIdSchema,
-  variants: z.array(ComponentVariantSchema).max(128),
+  variants: z.array(ComponentVariantSchema).max(MAX_COMPONENT_VARIANTS),
 })
 export const ComponentEvidenceSchema = ComponentEvidenceObjectSchema
   .superRefine(validateComponentEvidence)
@@ -153,7 +162,7 @@ export type VariableEvidence = z.infer<typeof VariableEvidenceSchema>
 export const ContentEvidenceSchema = LocalEvidenceCommonSchema.extend({
   evidenceType: z.literal('content'),
   contentId: WireIdSchema,
-  text: z.string().max(20_000),
+  text: z.string().max(MAX_LOCAL_CONTENT_TEXT_LENGTH),
 })
 export type ContentEvidence = z.infer<typeof ContentEvidenceSchema>
 
@@ -249,9 +258,9 @@ const GenerationBriefEnvelopeWireSchema = z
   .strictObject({
     schemaVersion: SchemaVersionSchema,
     task: TaskDescriptorSchema,
-    evidence: z.array(GenerationEvidenceSchema).max(128),
+    evidence: z.array(GenerationEvidenceSchema).max(MAX_GENERATION_EVIDENCE_ITEMS),
   })
-  .superRefine(({ evidence }, context) => {
+  .superRefine(({ task, evidence }, context) => {
     validateUnique(evidence.map(({ id }) => id), context, ['evidence'], 'evidence ID')
     const externalIds = evidence.flatMap((item) => item.kind === 'external' ? [item.externalId] : [])
     validateUnique(externalIds, context, ['evidence'], 'external evidence ID')
@@ -264,6 +273,10 @@ const GenerationBriefEnvelopeWireSchema = z
         }
         materialKeys.add(key)
       }
+    }
+    const byteLength = new TextEncoder().encode(JSON.stringify({ schemaVersion: 1, task, evidence })).byteLength
+    if (byteLength > MAX_GENERATION_BRIEF_BYTES) {
+      addIssue(context, [], `Generation brief exceeds ${MAX_GENERATION_BRIEF_BYTES} UTF-8 bytes`)
     }
   })
 

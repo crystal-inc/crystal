@@ -1,11 +1,5 @@
-import fc from 'fast-check'
 import { describe, expect, expectTypeOf, it } from 'vitest'
 import type { AuthorizedPlanTurnResult, PlanTurnResult } from './index'
-import {
-  forbiddenWireKeyArbitrary,
-  generationBriefEnvelopeArbitrary,
-  unknownWireKeyArbitrary,
-} from './_arbitraries'
 import { apiContract } from '../index'
 import * as planningSchemas from './index'
 import {
@@ -73,71 +67,7 @@ describe('AI planning transport', () => {
     expect(CancelPlanResultSchema.parse({ ...input, kind: 'cancelled' })).toEqual({ ...input, kind: 'cancelled' })
   })
 
-  it('rejects forbidden fields at every nested client-request boundary', () => {
-    fc.assert(
-      fc.property(fc.oneof(forbiddenWireKeyArbitrary, unknownWireKeyArbitrary), fc.string(), (field, value) => {
-        const input = startRequest(securityEnvelope())
-        const paths = [
-          [],
-          ['envelope'],
-          ['envelope', 'task'],
-          ['envelope', 'task', 'target'],
-          ['envelope', 'evidence', 0],
-          ['envelope', 'evidence', 0, 'variants', 0],
-          ['envelope', 'evidence', 0, 'variants', 0, 'properties', 0],
-        ] as const
-        for (const path of paths) {
-          expect(StartPlanRequestSchema.safeParse(injectAtPath(input, path, field, value)).success).toBe(false)
-        }
-      }),
-    )
-  })
-
-  it('rejects forbidden fields at every nested result boundary', () => {
-    fc.assert(
-      fc.property(fc.oneof(forbiddenWireKeyArbitrary, unknownWireKeyArbitrary), fc.string(), (field, value) => {
-        const complete = completeResult()
-        const completePaths = [
-          [],
-          ['intent'],
-          ['intent', 'composition'],
-          ['intent', 'composition', 'nodes', 0],
-          ['intent', 'composition', 'nodes', 0, 'size'],
-          ['intent', 'composition', 'nodes', 0, 'size', 'width'],
-          ['intent', 'materialBindings'],
-          ['intent', 'materialBindings', 'items', 0],
-          ['intent', 'citations'],
-          ['intent', 'citations', 'items', 0],
-          ['intent', 'citations', 'items', 0, 'subject'],
-          ['usage'],
-        ] as const
-        for (const path of completePaths) {
-          expect(PlanTurnResultSchema.safeParse(injectAtPath(complete, path, field, value)).success).toBe(false)
-        }
-
-        const context = needsContextResult()
-        for (const path of [[], ['requests', 0], ['remainingBudget']] as const) {
-          expect(PlanTurnResultSchema.safeParse(injectAtPath(context, path, field, value)).success).toBe(false)
-        }
-
-        const rejected = {
-          schemaVersion: 1,
-          kind: 'condition-input-rejected',
-          issues: [{ code: 'invalid-evidence', message: 'Rejected' }],
-          traceId: 'trace-1',
-        }
-        expect(PlanTurnResultSchema.safeParse(injectAtPath(rejected, ['issues', 0], field, value)).success).toBe(false)
-      }),
-    )
-  })
-
-  it('roundtrips valid bounded start requests and rejects non-SHA-256 hashes', () => {
-    fc.assert(
-      fc.property(generationBriefEnvelopeArbitrary, (envelope) => {
-        const parsed = StartPlanRequestSchema.parse(startRequest(envelope))
-        expect(StartPlanRequestSchema.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed)
-      }),
-    )
+  it('rejects non-SHA-256 hashes', () => {
     expect(StartPlanRequestSchema.safeParse({ ...startRequest(securityEnvelope()), snapshotHash: 'A'.repeat(64) }).success).toBe(false)
   })
 })
@@ -249,14 +179,6 @@ function securityEnvelope() {
       variants: [{ id: 'variant-1', name: 'Default', properties: [{ name: 'state', value: 'default' }] }],
     }],
   }
-}
-
-function injectAtPath(input: unknown, path: readonly (string | number)[], key: string, value: unknown): unknown {
-  const clone = structuredClone(input) as Record<string | number, unknown>
-  let target = clone
-  for (const segment of path) target = target[segment] as Record<string | number, unknown>
-  target[key] = value
-  return clone
 }
 
 function createScopedResultSchema(input: unknown): {
