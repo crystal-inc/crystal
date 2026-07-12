@@ -19,6 +19,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
                             mark ops (applyMarkToYFragment, applyParagraphAttrToYFragment, findActiveMark)
 @repo/engine/scene       — SceneGraph + queries (hierarchy, traversal, componentHelpers)
 @repo/engine/geometry    — Point, Bounds, transforms, coordinates, resize/rotate/scale
+@repo/engine/headless    — owned headless document + deterministic selected-subtree SVG export
 @repo/engine/operations  — higher-level atomic scene mutations (wrap, unwrap, absorb, move-preserving-world-pos)
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
@@ -88,11 +89,28 @@ src/
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
+├── headless/              — non-UI document ownership + deterministic SVG serialization
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
 └── index.ts               — barrel (re-exports the subpath exports)
 ```
+
+## Headless document and SVG export (`@repo/engine/headless`)
+
+The headless entry point is for non-UI consumers such as servers, CLIs, and workers. `createHeadlessDocument()` owns one internal `Y.Doc`, shared by its `SceneGraph` and `VariableStore`, behind a readonly ownership surface with guarded adapters. Consumers must call the idempotent `dispose()` method instead of destroying either adapter directly. Disposal releases active subscriptions and destroys the graph, variable store, and document; subsequent writes and unsubscribe calls are rejected.
+
+`renderSceneToSvg(graph, rootIds)` deterministically serializes only the selected canonical subtrees. Explicit root order and graph child order are preserved. The intentionally thin vocabulary is:
+
+- frame and section containers, including ordered descendants and frame clipping;
+- rectangles and ellipses;
+- single-paragraph plain text;
+- deterministic image placeholders;
+- one visible solid fill, one visible centered solid stroke, node/fill/stroke opacity, visibility, uniform corner radius, parent-relative transforms, and rotation around each node's center pivot.
+
+The result is `{ svg, issues }`. Missing selected roots produce structured `missing-node` issues. Unsupported node types are omitted with `unsupported-node`; unsupported components use a deterministic best-effort fallback and report `unsupported-component` (for example rich text is flattened, image sources become placeholders, and effects, gradients, auto-layout, variable metadata, or component-system metadata are not applied). Cyclic edges are stopped and reported as unsupported hierarchy; a node reachable more than once, including duplicate root ids, is emitted once at its first traversal position.
+
+Headless source must stay inside the engine dependency boundary: no imports from the renderer, AI packages, browser APIs, PixiJS, or the DOM. Production headless consumers must never import `@repo/engine/testing`; that entry point remains test-only.
 
 ## Node component model
 
