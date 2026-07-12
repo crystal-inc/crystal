@@ -64,13 +64,16 @@ call is blocked on every host.
 
 ## v1 scope (honest bounds — the surface degrades LOUD, never silent)
 
-The write surface is **create-first**: node creation + config + paint / stroke / corner /
-constraints / layout-grids + component-property set are wired. Not yet in the op stream
+The write surface is **create-first**: node creation + config + paint / stroke / effects /
+corner / constraints / layout-grids + component-property set are wired across the three
+backends. Lossy conversions surface through commit-time `DegradeWarning`s and the optional
+`onDegrade` sink. Not yet in the op stream
 (they throw a typed `Unavailable`, never a silent no-op): **editing an existing node on the
-glaze host** (rename / replace fills / replace strokes), **reparenting / nesting** (no
+glaze host** (rename / replace fills / strokes / effects), **reparenting / nesting** (no
 `reparent` op; created nodes land at the page root), **text-content authoring**
-(`characters` is read-only), and effects / imageFill / auto-layout-flex / group / boolean /
-`variables.set`. figma & penpot stroke+effect converters are in progress (glaze's are
-complete). Reads are broad (children / parent / bounds / rich fills-strokes-effects /
+(`characters` is read-only), and imageFill / auto-layout-flex / group / boolean /
+`variables.set`. Figma, glaze and Penpot all have bidirectional stroke/effect converters;
+the Figma and Penpot stroke write paths and all three effect write paths are wired.
+Reads are broad (children / parent / bounds / rich fills-strokes-effects /
 characters / variant). **Trusted execution only** — the untrusted sandbox lands with the
 host runtime (`packages/plugins/plugin-runtime`, planned).

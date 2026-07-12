@@ -5,7 +5,7 @@ import { stroke } from '../src/stroke';
 import { fakeBackend } from './_fakeBackend';
 
 describe('universal top-level one-shot creators', () => {
-  it('createRectangle(cfg) returns a NodeId and commits ONE edit labeled "Create rectangle" (create + set-fills)', async () => {
+  it('createRectangle(cfg) returns a NodeId and commits one self-contained create edit', async () => {
     const { backend, committed, nodes } = fakeBackend();
     const u = createUniversal(backend);
 
@@ -19,10 +19,7 @@ describe('universal top-level one-shot creators', () => {
     expect(committed).toHaveLength(1);
     expect(committed[0]!.label).toBe('Create rectangle');
 
-    // its ops include a create + a set-fills
-    const kinds = committed[0]!.ops.map((o) => o.kind);
-    expect(kinds).toContain('create');
-    expect(kinds).toContain('set-fills');
+    expect(committed[0]!.ops.map((o) => o.kind)).toEqual(['create']);
 
     // the fake host node carries x + fills from the config
     const node = nodes.get(ref)!;
@@ -31,7 +28,7 @@ describe('universal top-level one-shot creators', () => {
     expect(node.fills).toEqual([solid('#f00')]);
   });
 
-  it('createEllipse(cfg) commits one edit labeled "Create ellipse" (create + set-strokes)', async () => {
+  it('createEllipse(cfg) commits one self-contained create edit', async () => {
     const { backend, committed, nodes } = fakeBackend();
     const u = createUniversal(backend);
 
@@ -40,9 +37,7 @@ describe('universal top-level one-shot creators', () => {
     expect(nodes.get(ref)!.kind).toBe('ellipse');
     expect(committed).toHaveLength(1);
     expect(committed[0]!.label).toBe('Create ellipse');
-    const kinds = committed[0]!.ops.map((o) => o.kind);
-    expect(kinds).toContain('create');
-    expect(kinds).toContain('set-strokes');
+    expect(committed[0]!.ops.map((o) => o.kind)).toEqual(['create']);
   });
 
   it('createFrame() with no config still commits one create-only edit labeled "Create frame"', async () => {

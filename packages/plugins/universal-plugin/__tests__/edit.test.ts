@@ -25,7 +25,7 @@ describe('universal.edit end-to-end', () => {
     expect(committed[0]!.ops).toContainEqual({ kind: 'set-scalar', ref: nodeId('a'), prop: 'name', value: 'renamed' });
   });
 
-  it('applies config-on-create + fills/corner ops into the fake store (self-contained stream)', async () => {
+  it('applies one self-contained config-on-create op into the fake store', async () => {
     const { backend, committed, nodes } = fakeBackend();
     const u = createUniversal(backend);
     const ref = await u.edit('Create rectangle', (tx) =>
@@ -40,12 +40,9 @@ describe('universal.edit end-to-end', () => {
     expect(node.fills).toEqual([solid('#f00')]);
     expect(node.cornerRadius).toBe(8);
 
-    // one commit; its ops include the create + the two set ops
+    // one commit and one self-contained create op — no redundant set twins
     expect(committed).toHaveLength(1);
-    const kinds = committed[0]!.ops.map((o) => o.kind);
-    expect(kinds).toContain('create');
-    expect(kinds).toContain('set-fills');
-    expect(kinds).toContain('set-corner');
+    expect(committed[0]!.ops.map((o) => o.kind)).toEqual(['create']);
   });
 
   it('rejects an async closure (edit must be strictly synchronous)', async () => {

@@ -47,12 +47,10 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
 
   /**
    * Collapse warnings that describe the SAME landed loss (identical host + ref +
-   * field + from + to). A create-config field is applied by BOTH the self-contained
-   * `create` op's config AND the recorder's granular `set-*` op for that field (the
-   * established op-stream shape — the write is idempotent), so one logical loss would
-   * otherwise surface once per redundant application. Structural key via JSON; a
-   * non-serializable payload (no producer emits one today) falls back to keeping the
-   * warning rather than dropping it.
+   * field + from + to). The standard recorder emits each write once, but custom IR
+   * producers may still submit distinguishable ops that land the same conversion
+   * loss. Structural key via JSON; a non-serializable payload (no producer emits one
+   * today) falls back to keeping the warning rather than dropping it.
    */
   const dedupeLanded = (warnings: DegradeWarning[]): DegradeWarning[] => {
     const seen = new Set<string>();

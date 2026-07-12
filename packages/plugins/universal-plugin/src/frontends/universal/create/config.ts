@@ -3,7 +3,7 @@ import type { Paint } from '../../../paint';
 import type { Stroke } from '../../../stroke';
 import type { Effect } from '../../../effect';
 import { configFields } from '../../../capabilities/descriptor';
-import { InvalidConfigFieldError, routeSetOp } from '../../../ir/route';
+import { InvalidConfigFieldError } from '../../../ir/route';
 import { DEFAULTS } from './defaults';
 
 /** Properties every node kind accepts on create. */
@@ -76,11 +76,11 @@ export function resolveCreateConfig<K extends NodeKind>(
 }
 
 /**
- * PURE: turn a create config into `[create{config}, ...set-*]`. The `create` op
- * carries the fully-resolved config (defaults ⊕ overrides) so the stream is
- * self-contained; one `set-*` op is emitted per USER-PROVIDED field (defaults
- * are NOT duplicated as set ops), each routed via `routeSetOp` (the descriptor
- * SSOT). An unknown field (no descriptor row) throws.
+ * PURE: turn a create config into one self-contained `create{config}` op.
+ * The backend routes every resolved field through the descriptor SSOT while
+ * applying that op, so emitting granular `set-*` twins here would write every
+ * user-provided field twice. An unknown field (no descriptor row) still throws
+ * before the op stream is returned.
  */
 export function configToOps<K extends NodeKind>(
   kind: K,
@@ -88,14 +88,12 @@ export function configToOps<K extends NodeKind>(
   cfg: CreateConfigFor<K>,
 ): Operation[] {
   const config = resolveCreateConfig(kind, cfg);
-  const ops: Operation[] = [{ kind: 'create', ref, nodeKind: kind, config }];
   const valid = configFields();
   for (const [field, value] of Object.entries(cfg as Record<string, unknown>)) {
     if (value === undefined) continue;
     if (!valid.has(field)) {
       throw new InvalidConfigFieldError(field, `not a create-config field for kind "${kind}"`);
     }
-    ops.push(routeSetOp(field, ref, value));
   }
-  return ops;
+  return [{ kind: 'create', ref, nodeKind: kind, config }];
 }
