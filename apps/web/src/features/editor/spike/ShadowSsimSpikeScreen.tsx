@@ -39,7 +39,7 @@ import { SHADOW_CORPUS, type CorpusCamera } from '@repo/renderer/render-core/sha
 import { createEngine, createRenderCoreEngine } from '../core/engine/setupEngine';
 import { presenceProvider } from '../core/engine/presenceProvider';
 import { buildBenchScene, type BenchSceneId } from '../bench/buildBenchScene';
-import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
 
 const CANVAS_W = 800;

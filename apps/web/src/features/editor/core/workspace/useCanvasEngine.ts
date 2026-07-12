@@ -36,7 +36,7 @@ import { resolveCanvasBackend, type CanvasBackend } from '@/features/editor/core
 import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
 import { createTauriRenderCoreHost } from '@/features/editor/core/engine/hosts/tauriRenderCoreHost';
 import { wireCanvasRect } from '@/features/editor/core/engine/hosts/wireCanvasRect';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/spike/loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
