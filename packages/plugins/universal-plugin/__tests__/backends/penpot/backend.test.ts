@@ -4,6 +4,7 @@ import { createUniversal } from '../../../src/frontends/universal/universal';
 import { solid, linearGradient, radialGradient } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
 import { Unavailable } from '../../../src/errors';
+import type { DegradeWarning } from '../../../src/degrade';
 import { createFakePenpot, type FakePage } from './_fakePenpot';
 
 const rectsOf = (page: FakePage) => page.children.filter((c) => c.type === 'rectangle');
@@ -80,17 +81,23 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     expect(grad.type).toBe('radial'); // NOT a throw — the win over figma
   });
 
-  it('rejects a NON-EMPTY stroke (Unavailable) but treats an EMPTY strokes array as a no-op', async () => {
+  it('writes a NON-EMPTY solid stroke onto Shape.strokes; treats an EMPTY strokes array as a no-op', async () => {
     const { penpot, page } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));
 
-    await expect(
-      universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] }),
-    ).rejects.toThrow(Unavailable);
+    // penpot's Shape.strokes holds per-stroke width/alignment → a clean N:N map.
+    await universal.createRectangle({
+      strokes: [stroke({ color: '#000000', width: 2, align: 'outside' })],
+    });
+    const withStroke = rectsOf(page)[0]!;
+    expect(withStroke.strokes.length).toBe(1);
+    expect(withStroke.strokes[0]!.strokeColor).toBe('#000000');
+    expect(withStroke.strokes[0]!.strokeWidth).toBe(2);
+    expect(withStroke.strokes[0]!.strokeAlignment).toBe('outer'); // neutral 'outside' → penpot 'outer'
 
     // a create WITHOUT strokes materializes fine (empty = skip, not throw)
     await universal.createRectangle({ strokes: [] });
-    expect(rectsOf(page).length).toBe(1);
+    expect(rectsOf(page).length).toBe(2);
   });
 
   it('rejects createLine (Unavailable) — penpot has no line primitive (honest per-host gap)', async () => {
@@ -100,16 +107,34 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     await expect(universal.createLine()).rejects.toThrow(Unavailable);
   });
 
-  it('leaves NO orphan when a create degrades (atomic pre-flight → zero children)', async () => {
+  it('a dashed stroke with an arbitrary interval fires onDegrade (strokeDash) but still writes', async () => {
+    // penpot has no dash-interval model (only a strokeStyle preset), so an arbitrary
+    // dashPattern snaps to the nearest preset and REPORTS the loss through the runtime
+    // onDegrade channel — the loss flows for free now that setStrokes surfaces the
+    // converter's degrades. The stroke still lands (non-fatal).
     const { penpot, page } = createFakePenpot();
-    const universal = createUniversal(createPenpotBackend(penpot));
+    const warnings: DegradeWarning[] = [];
+    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade: (w) => warnings.push(w) });
 
-    await expect(
-      universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] }),
-    ).rejects.toThrow(Unavailable);
-    // The whole op stream is validated (shared-engine pre-flight) BEFORE the first
-    // penpot.* mutation, so the rejected commit never materialized the rectangle.
-    expect(page.children.length).toBe(0);
+    const ref = await universal.createRectangle({
+      strokes: [stroke({ color: '#000000', width: 2, dashPattern: [10, 3, 2] })],
+    });
+
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ field: 'strokeDash', host: 'penpot', ref });
+    // ...but non-fatal: the stroke still lands (snapped to a preset).
+    expect(rectsOf(page)[0]!.strokes.length).toBe(1);
+    expect(rectsOf(page)[0]!.strokes[0]!.strokeStyle).toBe('dashed');
+  });
+
+  it('a solid stroke fires NO onDegrade — no false positive', async () => {
+    const { penpot } = createFakePenpot();
+    const warnings: DegradeWarning[] = [];
+    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade: (w) => warnings.push(w) });
+
+    await universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] });
+
+    expect(warnings).toEqual([]);
   });
 
   it('inverts visible→hidden / locked→blocked on write, and back on hydrate read', async () => {

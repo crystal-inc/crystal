@@ -8,6 +8,7 @@ import { Unavailable } from '../../src/errors';
 import { nodeId, type Operation } from '../../src/ir/operation';
 import type { LayoutGrid } from '../../src/layoutGrid';
 import { linearGradient } from '../../src/paint';
+import { stroke } from '../../src/stroke';
 import type { DegradeWarning } from '../../src/degrade';
 import type { HostBackend } from '../../src/backends/HostBackend';
 import { createFakeFigma } from './figma/_fakeFigma';
@@ -126,6 +127,41 @@ describe('HONEST capability — node.clipContent: advertised core/map AND the re
       await expect(backend.commit('clip a rect', ops)).rejects.toThrow(Unavailable);
     },
   );
+});
+
+/**
+ * HONEST capability — node.solidStroke: the row now advertises `map` on all three
+ * hosts, so the advertised write must actually SUCCEED and land the stroke. glaze is
+ * covered elsewhere; these probes hold figma + penpot honest against their REAL
+ * adapters + in-memory fakes (the descriptor flip from `degrade`→`map` would be a lie
+ * if the write didn't land).
+ */
+describe('HONEST capability — node.solidStroke: advertised map AND the real write lands (figma + penpot)', () => {
+  it('[figma] has(node.solidStroke) native + createRectangle({strokes}) lands node-level strokes/weight', async () => {
+    const f = createFakeFigma();
+    const backend = createFigmaBackend(f.figma);
+    expect(backend.capabilities.has(cap('node.solidStroke'))).toBe(true);
+    expect(backend.capabilities.fidelity(cap('node.solidStroke'))).toBe('native');
+
+    await createUniversal(backend).createRectangle({ strokes: [stroke({ color: '#123456', width: 3 })] });
+    const node = last(f.page.children)!;
+    expect(node.strokes.length).toBe(1);
+    expect(node.strokes[0]!.type).toBe('SOLID');
+    expect(node.strokeWeight).toBe(3);
+  });
+
+  it('[penpot] has(node.solidStroke) native + createRectangle({strokes}) lands Shape.strokes', async () => {
+    const p = createFakePenpot();
+    const backend = createPenpotBackend(p.penpot);
+    expect(backend.capabilities.has(cap('node.solidStroke'))).toBe(true);
+    expect(backend.capabilities.fidelity(cap('node.solidStroke'))).toBe('native');
+
+    await createUniversal(backend).createRectangle({ strokes: [stroke({ color: '#123456', width: 3 })] });
+    const shape = last(p.page.children)!;
+    expect(shape.strokes.length).toBe(1);
+    expect(shape.strokes[0]!.strokeColor).toBe('#123456');
+    expect(shape.strokes[0]!.strokeWidth).toBe(3);
+  });
 });
 
 /**

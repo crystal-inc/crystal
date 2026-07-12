@@ -2,7 +2,6 @@ import type { Penpot, Shape } from '@penpot/plugin-types';
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
 import { type Capabilities, type Capability } from '../../capabilities';
 import { assertNeutralBlendMode } from '../../blendMode';
-import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import { Unavailable } from '../../errors';
@@ -257,9 +256,18 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       });
       return degrades;
     },
-    setStrokes: (_handle, strokes) => {
-      assertStrokesEmpty(strokes);
-      return [];
+    setStrokes: (handle, strokes) => {
+      // Penpot's `Shape.strokes` holds per-stroke width/alignment → a clean N:N map,
+      // no node-level scalar conflict. convertStrokeToPenpot reports a dash-preset
+      // collapse (arbitrary interval → strokeStyle enum) as a soft `strokeDash`
+      // degrade — collected here and returned to the engine (never a silent reshape).
+      const degrades: DegradeDetail[] = [];
+      handle.strokes = strokes.map((s) => {
+        const converted = penpotConverter.strokeToHost(s);
+        degrades.push(...converted.degrades);
+        return converted.value;
+      });
+      return degrades;
     },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
@@ -312,7 +320,12 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       // path throws (bad hex → InvalidPaintError), no node touched.
       for (const paint of paints) penpotConverter.paintToHost(paint);
     },
-    assertStrokes: assertStrokesEmpty,
+    assertStrokes: (strokes) => {
+      // Mirror setStrokes: run the converter per stroke and DISCARD — throws the same
+      // typed error the write path would (an unreadable construct); a dash-preset
+      // collapse is a SOFT degrade reported at apply, NOT a pre-flight throw.
+      for (const s of strokes) penpotConverter.strokeToHost(s);
+    },
     assertCorner: (_value) => {
       // corner is always mappable on penpot (uniform borderRadius + per-corner) — no degrade.
     },
@@ -354,10 +367,4 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
     selection: async () => penpot.selection.map((s) => nodeId(s.id)),
     newId: () => nodeId(`penpot-tmp-${++tmp}`),
   };
-}
-
-/** Non-empty strokes have no faithful converter yet — the ONE place that decision throws. */
-function assertStrokesEmpty(strokes: Stroke[]): void {
-  if (strokes.length === 0) return; // empty = no-op
-  throw new Unavailable('node.stroke', 'penpot', 'stroke → penpot conversion not yet mapped');
 }
