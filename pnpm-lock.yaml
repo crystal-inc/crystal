@@ -166,6 +166,9 @@ importers:
 
   apps/server:
     dependencies:
+      '@ai-sdk/google':
+        specifier: ^3.0.89
+        version: 3.0.89(zod@3.25.76)
       '@builder.io/html-to-figma':
         specifier: ^0.0.3
         version: 0.0.3(react@19.2.4)(typescript@5.9.3)
@@ -193,6 +196,9 @@ importers:
       '@t3-oss/env-core':
         specifier: 'catalog:'
         version: 0.13.11(typescript@5.9.3)(zod@3.25.76)
+      ai:
+        specifier: ^6.0.185
+        version: 6.0.185(zod@3.25.76)
       awilix:
         specifier: ^13.0.3
         version: 13.0.3
