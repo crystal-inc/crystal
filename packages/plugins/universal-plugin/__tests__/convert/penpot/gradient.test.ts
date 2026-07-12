@@ -67,7 +67,10 @@ describe('gradientTransform ⟺ penpot handles', () => {
     ];
     for (const p of cases) {
       const t = penpotPointsToGradientTransform(p);
-      expectPointsClose(gradientTransformToPenpotPoints(t), p);
+      const result = gradientTransformToPenpotPoints(t);
+      expectPointsClose(result.points, p);
+      // A canonical (shear-free) transform round-trips faithfully → reports no loss.
+      expect(result.exact).toBe(true);
     }
   });
 
@@ -79,8 +82,17 @@ describe('gradientTransform ⟺ penpot handles', () => {
     expect(u(p.endX, p.endY)).toBeCloseTo(1, 5);
   });
 
-  it('degrades a near-singular transform to the box diagonal (never throws)', () => {
+  it('degrades a near-singular transform to the box diagonal (never throws) and reports the loss', () => {
     const collapsed = gradientTransformToPenpotPoints([0, 0, 0, 0, 0, 0]);
-    expect(collapsed).toEqual({ startX: 0.5, startY: 1, endX: 0.5, endY: 0 });
+    expect(collapsed.points).toEqual({ startX: 0.5, startY: 1, endX: 0.5, endY: 0 });
+    // A collapsed gradient has no faithful axis — the loss is reported, never silent.
+    expect(collapsed.exact).toBe(false);
+  });
+
+  it('reports exact:false for a sheared transform (penpot cannot hold shear) — never silent', () => {
+    // Row0 carries a shear (m01 = 0.5); penpot's axis+implied-perpendicular model
+    // drops it. The map still yields axis-aligned handles, but the loss is reported.
+    const sheared = gradientTransformToPenpotPoints([1, 0.5, 0, 0, 1, 0]);
+    expect(sheared.exact).toBe(false);
   });
 });

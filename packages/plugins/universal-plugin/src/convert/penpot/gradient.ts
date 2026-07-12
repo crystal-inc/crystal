@@ -9,20 +9,27 @@ export interface PenpotGradientPoints {
 }
 
 /**
- * Map a full 2×3 gradient `transform` (box → gradient-unit space) to Penpot
- * start/end handles. The handles are the box points that land on the gradient
- * AXIS (`u = 0` and `u = 1`, both on the perpendicular baseline `v = 0`),
- * recovered by inverting the transform's 2×2 linear part.
- *
- * Penpot's model is an axis + width with an IMPLIED perpendicular, so any SHEAR
- * in the matrix (non-orthogonal `u`/`v`) is DROPPED — the descriptor marks this
- * `degrade` and its note documents the loss (never silent). A near-singular 2×2
- * (a collapsed gradient) has no faithful axis, so it degrades to the box diagonal.
+ * The result of {@link gradientTransformToPenpotPoints}: the penpot handles PLUS a
+ * converter-boundary loss report, mirroring {@link import('./strokeDash').PenpotDashResult}
+ * and {@link import('./image').PenpotScaleResult}. `exact` is `false` when the
+ * transform carried structure penpot's axis+implied-perpendicular model cannot hold
+ * (shear, a non-orthonormal perpendicular, a collapsed axis) — so the loss is
+ * REPORTED, never a silent reshape.
  */
-export function gradientTransformToPenpotPoints(t: GradientTransform): PenpotGradientPoints {
+export interface PenpotGradientPointsResult {
+  points: PenpotGradientPoints;
+  exact: boolean;
+}
+
+/** Per-element tolerance for the shear-detection round-trip (box-normalized values ~[0,1]). */
+const GRADIENT_ROUND_TRIP_EPS = 1e-6;
+
+/** The raw axis recovery — the box points on the gradient axis (`u = 0`/`u = 1`, baseline `v = 0`). */
+function recoverPenpotPoints(t: GradientTransform): PenpotGradientPoints {
   const [m00, m01, m02, m10, m11, m12] = t;
   const det = m00 * m11 - m01 * m10;
   if (Math.abs(det) < 1e-9) {
+    // A near-singular 2×2 (collapsed gradient) has no faithful axis — box diagonal.
     return { startX: 0.5, startY: 1, endX: 0.5, endY: 0 };
   }
   // (x, y) = M⁻¹ · ((u, v) − (m02, m12)); baseline v = 0.
@@ -37,6 +44,24 @@ export function gradientTransformToPenpotPoints(t: GradientTransform): PenpotGra
   const s = boxPointAtU(0);
   const e = boxPointAtU(1);
   return { startX: s.x, startY: s.y, endX: e.x, endY: e.y };
+}
+
+/**
+ * Map a full 2×3 gradient `transform` (box → gradient-unit space) to Penpot
+ * start/end handles, REPORTING whether the map is faithful.
+ *
+ * Penpot's model is an axis + width with an IMPLIED perpendicular, so any SHEAR
+ * (non-orthogonal `u`/`v`) or non-orthonormal perpendicular in the matrix is DROPPED.
+ * The loss is detected MATH-AGNOSTICALLY: a faithful conversion round-trips —
+ * `penpotPointsToGradientTransform(recoveredPoints) ≈ t` (per-element ε). When it
+ * diverges, penpot-unrepresentable structure was dropped, so `exact` is `false`
+ * (never a silent reshape); a collapsed gradient reports `exact: false` the same way.
+ */
+export function gradientTransformToPenpotPoints(t: GradientTransform): PenpotGradientPointsResult {
+  const points = recoverPenpotPoints(t);
+  const back = penpotPointsToGradientTransform(points);
+  const exact = t.every((v, i) => Math.abs(v - back[i]!) <= GRADIENT_ROUND_TRIP_EPS);
+  return { points, exact };
 }
 
 /**

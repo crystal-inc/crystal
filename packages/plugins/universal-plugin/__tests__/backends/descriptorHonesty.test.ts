@@ -8,6 +8,10 @@ import { Unavailable } from '../../src/errors';
 import { nodeId, type Operation } from '../../src/ir/operation';
 import type { LayoutGrid } from '../../src/layoutGrid';
 import { linearGradient } from '../../src/paint';
+import {
+  gradientTransformToPenpotPoints,
+  penpotPointsToGradientTransform,
+} from '../../src/convert/penpot/gradient';
 import type { HostBackend } from '../../src/backends/HostBackend';
 import { createFakeFigma } from './figma/_fakeFigma';
 import { createFakePenpot } from './penpot/_fakePenpot';
@@ -161,22 +165,33 @@ describe('penpot real-adapter atomicity — a handle-dependent throw after a cre
 });
 
 /**
- * NEVER-SILENT gap (penpot, real adapter). The `node.gradientFill` descriptor note
- * asserts penpot "DROPS shear ... never silent" — but `gradientTransformToPenpotPoints`
- * (wired via `convertPaintToPenpot` → `setFills`) drops the shear with NO report
- * mechanism (no `exact:false`, no warning, no throw), UNLIKE the image-scaleMode /
- * strokeDash degrades which return `exact:false`. A user-supplied sheared
- * `linearGradient({ transform })` therefore silently loses its shear on penpot.
- * This test documents the CURRENT behavior (silently reshaped, no throw) so the
- * gap is visible; the "never silent" claim is unfulfilled here — reported.
+ * NEVER-SILENT (penpot, real adapter). The `node.gradientFill` descriptor note
+ * asserts penpot "DROPS shear ... never silent". `gradientTransformToPenpotPoints`
+ * now DETECTS the loss math-agnostically (a faithful conversion round-trips:
+ * `penpotPointsToGradientTransform(points) ≈ t`; divergence = dropped structure)
+ * and REPORTS it via the same `exact:false` mechanism the image-scaleMode /
+ * strokeDash degrades use — the converter-boundary report. A sheared gradient
+ * still RENDERS axis-aligned (the loss is reported, not fatal); a faithful
+ * (shear-free) transform reports NO loss (no false positive).
+ *
+ * REMAINING (flagged): the `exact` flag is available at the converter boundary but
+ * not yet surfaced through the apply path (`convertPaintToPenpot` → `setFills`
+ * returns void) — identical to the strokeDash / image `exact:false` degrades, none
+ * of which are wired into a runtime warning channel yet (no such channel exists;
+ * `cli/report.ts` is the STATIC descriptor report). Surfacing all three through a
+ * commit-time degrade-warning channel is one cross-cutting write-surface change.
  */
-describe('penpot gradient shear is silently dropped (never-silent claim unfulfilled)', () => {
-  it('a sheared linear-gradient transform reshapes to the axis with no throw / no reported loss', async () => {
+describe('penpot gradient shear loss is REPORTED, never silent', () => {
+  it('a sheared linear-gradient transform reports exact:false at the converter boundary', () => {
+    // Row0 carries a shear (m01 = 0.5) penpot's axis+implied-perpendicular model
+    // cannot hold. The converter detects the loss via round-trip and reports it.
+    expect(gradientTransformToPenpotPoints([1, 0.5, 0, 0, 1, 0]).exact).toBe(false);
+  });
+
+  it('the sheared gradient still RENDERS (axis-aligned) — the loss is non-fatal', async () => {
     const { penpot, page } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));
 
-    // Row0 carries a shear (m01 = 0.5) that penpot's axis+implied-perpendicular
-    // model cannot represent. The write does NOT throw and surfaces no loss report.
     const sheared = linearGradient({
       angle: 0,
       stops: [
@@ -190,7 +205,13 @@ describe('penpot gradient shear is silently dropped (never-silent claim unfulfil
 
     const node = page.children[0]!;
     const grad = node.fills[0]!.fillColorGradient!;
-    // Silently accepted as a plain linear gradient — the shear is gone, unreported.
+    // Rendered axis-aligned (shear dropped) — the fill is not lost, just degraded.
     expect(grad.type).toBe('linear');
+  });
+
+  it('a faithful (shear-free) transform reports NO loss — no false positive', () => {
+    // A canonical axis-aligned transform round-trips exactly → exact:true.
+    const faithful = penpotPointsToGradientTransform({ startX: 0, startY: 0.5, endX: 1, endY: 0.5 });
+    expect(gradientTransformToPenpotPoints(faithful).exact).toBe(true);
   });
 });
