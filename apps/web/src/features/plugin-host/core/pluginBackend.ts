@@ -8,7 +8,14 @@ import type {
   InsertCollectionItemInput,
   SetInstancePropertyInput,
 } from '@repo/workspace/operations';
-import { nodeId, type NodeId, type NodeKind, type NodeSnapshot, type Operation } from '@glaze/universal-plugin';
+import {
+  nodeId,
+  type DegradeWarning,
+  type NodeId,
+  type NodeKind,
+  type NodeSnapshot,
+  type Operation,
+} from '@glaze/universal-plugin';
 import {
   createGlazeBackend,
   type GlazeSurface,
@@ -240,15 +247,19 @@ export function createPluginBackend(
     newId: () => glazeBackend.newId(),
 
     // Commit: reuse the glaze adapter's op-flush, wrapped in ONE labeled transact.
-    commit: async (label: string, ops: Operation[]) => {
+    // Forwards the glaze commit's degrade warnings so they reach the session's
+    // `onDegrade` sink (never-silent lossy-but-continue conversions).
+    commit: async (label: string, ops: Operation[]): Promise<DegradeWarning[]> => {
+      let warnings: DegradeWarning[] = [];
       await surface.transact(label, async (actions) => {
         currentActions = actions;
         try {
-          await glazeBackend.commit(label, ops);
+          warnings = await glazeBackend.commit(label, ops);
         } finally {
           currentActions = null;
         }
       });
+      return warnings;
     },
 
     // Events: the workspace streams (structurally a WorkspaceEventsLike).
