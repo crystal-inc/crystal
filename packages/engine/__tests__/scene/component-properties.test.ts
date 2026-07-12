@@ -155,6 +155,31 @@ describe('componentPropertyDefs (independently mergeable entries on the componen
     expect(rightGraph.getNode('set')?.components.componentPropertyDefs?.definitions.map((d) => d.id).sort()).toEqual(expected);
   });
 
+  it('does not resurrect a legacy definition deleted concurrently with another definition edit', () => {
+    const left = freshGraph();
+    left.graph.addNode(makeFrame('set', { componentSet: { defaultVariantId: '' } }));
+    left.ydoc.transact(() => {
+      left.yNodes.get('set')!.set(COMPONENT_PROPERTY_DEFS, [DEFS[0]!, DEFS[1]!]);
+    });
+
+    const rightDoc = new Y.Doc();
+    Y.applyUpdate(rightDoc, Y.encodeStateAsUpdate(left.ydoc));
+    const rightNodes = rightDoc.getMap<Y.Map<unknown>>('nodes');
+    const rightGraph = new SceneGraph(rightDoc, rightNodes, ORIGIN);
+    const editedD2 = { ...DEFS[1]!, name: 'Edited on right' };
+
+    left.graph.updateComponent('set', 'componentPropertyDefs', { definitions: [DEFS[1]!] });
+    rightGraph.updateComponent('set', 'componentPropertyDefs', { definitions: [DEFS[0]!, editedD2] });
+
+    const leftUpdate = Y.encodeStateAsUpdate(left.ydoc);
+    const rightUpdate = Y.encodeStateAsUpdate(rightDoc);
+    Y.applyUpdate(left.ydoc, rightUpdate);
+    Y.applyUpdate(rightDoc, leftUpdate);
+
+    expect(left.graph.getNode('set')?.components.componentPropertyDefs?.definitions).toEqual([editedD2]);
+    expect(rightGraph.getNode('set')?.components.componentPropertyDefs?.definitions).toEqual([editedD2]);
+  });
+
   it('cloneNode makes an independent deep copy', () => {
     const node = makeFrame('set', { componentPropertyDefs: { definitions: DEFS } });
     const clone = cloneNode(node);
@@ -238,6 +263,31 @@ describe('componentProperties (nested Y.Map on the instance)', () => {
     graph.addNode(makeFrame('inst', { componentProperties: { values: { p1: 'Small' } } }));
     graph.updateComponent('inst', 'componentProperties', { values: { p1: 'Large' } });
     expect(graph.getNode('inst')?.components.componentProperties?.values).toEqual({ p1: 'Large' });
+  });
+
+  it('deletes one value in the existing nested map and preserves an offline concurrent sibling edit', () => {
+    const left = freshGraph();
+    left.graph.addNode(makeFrame('inst', {
+      componentProperties: { values: { p1: 'Small', p2: 'Before' } },
+    }));
+    const originalMap = left.yNodes.get('inst')!.get(COMPONENT_PROPERTIES);
+
+    const rightDoc = new Y.Doc();
+    Y.applyUpdate(rightDoc, Y.encodeStateAsUpdate(left.ydoc));
+    const rightNodes = rightDoc.getMap<Y.Map<unknown>>('nodes');
+    const rightGraph = new SceneGraph(rightDoc, rightNodes, ORIGIN);
+
+    left.graph.removeComponentPropertyValue('inst', 'p1');
+    rightGraph.updateComponent('inst', 'componentProperties', { values: { p2: 'After' } });
+
+    const leftUpdate = Y.encodeStateAsUpdate(left.ydoc);
+    const rightUpdate = Y.encodeStateAsUpdate(rightDoc);
+    Y.applyUpdate(left.ydoc, rightUpdate);
+    Y.applyUpdate(rightDoc, leftUpdate);
+
+    expect(left.yNodes.get('inst')!.get(COMPONENT_PROPERTIES)).toBe(originalMap);
+    expect(left.graph.getNode('inst')?.components.componentProperties?.values).toEqual({ p2: 'After' });
+    expect(rightGraph.getNode('inst')?.components.componentProperties?.values).toEqual({ p2: 'After' });
   });
 
   it('removeComponent drops the nested map', () => {

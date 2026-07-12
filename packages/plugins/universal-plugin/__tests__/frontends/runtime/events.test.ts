@@ -80,6 +80,20 @@ describe('createEventsHub', () => {
     expect(removed.ended).toBe(removed.started);
   });
 
+  it('dispose() drops a pending documentchange batch before its queued microtask can notify listeners', async () => {
+    const { events, added } = makeFakeEvents();
+    const hub = createEventsHub(events, new AbortController().signal);
+    const batches: NeutralDocumentChange[] = [];
+    hub.on('documentchange', (payload) => batches.push(payload));
+
+    added.push({ kind: 'nodeAdded', nodeId: 'late' });
+    await Promise.resolve(); // pump enqueues the documentchange flush microtask
+    hub.dispose();
+    await tick();
+
+    expect(batches).toHaveLength(0);
+  });
+
   it('aborting the external session signal tears the loops down too', () => {
     const { events, sel } = makeFakeEvents();
     const ac = new AbortController();

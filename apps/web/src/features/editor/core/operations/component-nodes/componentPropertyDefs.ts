@@ -148,21 +148,16 @@ async function _deleteComponentProperty(input: DeleteComponentPropertyInput): Pr
       }
     }
 
-    // 3. CASCADE — strip the value from every instance of this set (never leave
-    //    a dangling value). The nested Y.Map has no single-key delete, so
-    //    clear-and-rewrite the remaining values.
+    // 3. CASCADE — strip only this key from each instance's existing nested
+    //    Y.Map. Replacing the carrier would discard offline concurrent edits
+    //    to unrelated property ids.
     for (const node of graph.getAllNodes().values()) {
       if (!hasComponent(node, 'instance')) continue;
       if (node.components.instance.mainComponentId !== input.setId) continue;
       if (!hasComponent(node, 'componentProperties')) continue;
       const values = node.components.componentProperties.values;
       if (!Object.prototype.hasOwnProperty.call(values, input.defId)) continue;
-      const kept = { ...values };
-      delete kept[input.defId];
-      scene.removeComponent(node.id, 'componentProperties');
-      if (Object.keys(kept).length > 0) {
-        scene.updateComponent(node.id, 'componentProperties', { values: kept });
-      }
+      scene.removeComponentPropertyValue(node.id, input.defId);
     }
 
     return { ok: true };

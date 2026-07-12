@@ -1,11 +1,13 @@
 import { createRecorder } from '../universal/recorder';
 import type { NodeId, NodeSnapshot, Operation } from '../../ir/operation';
-import { type DegradeSink, emitDegrades } from '../../degrade';
+import { type DegradeSink, type DegradeWarning, emitDegrades } from '../../degrade';
 import {
   type FacadeContext,
   type RichReadBackend,
+  type SnapshotRichReadBackend,
   type RichReadView,
   loadRichView,
+  richViewFromSnapshot,
   toScalarSnapshot,
 } from '../facade/runWithFacade';
 
@@ -34,9 +36,10 @@ export interface ActionReads {
  * `toScalarSnapshot` the one-shot rich path (`runWithFacadeRich`) uses, so the
  * two never diverge.
  */
-export async function loadActionReads(backend: RichReadBackend): Promise<ActionReads> {
-  const selectionIds = await backend.selection();
-  const rich = await loadRichView(backend);
+export async function loadActionReads(backend: SnapshotRichReadBackend): Promise<ActionReads> {
+  const captured = await backend.readActionSnapshot?.();
+  const selectionIds = captured?.selectionIds ?? await backend.selection();
+  const rich = captured ? richViewFromSnapshot(captured) : await loadRichView(backend);
   const hydrated = new Map<NodeId, NodeSnapshot>();
   for (const n of rich.findAll()) hydrated.set(n.id, toScalarSnapshot(n));
   for (const n of rich.selection) hydrated.set(n.id, toScalarSnapshot(n)); // selection is the fresher read — it wins
@@ -131,24 +134,40 @@ export class NoActiveActionError extends Error {
  * commits remain ordered before the final action commit.
  */
 export function createSessionActionRunner<F>(
-  backend: RichReadBackend,
+  backend: SnapshotRichReadBackend,
   buildFacade: (ctx: FacadeContext) => F,
   onDegrade?: DegradeSink,
   onError: (error: unknown) => void = (error) => console.error('[universal-plugin] detached action failed', error),
+  signal?: AbortSignal,
 ): SessionActionRunner<F> {
   let current: OpenRecorder<F> | undefined;
   let currentLabel = 'plugin: action';
   let commitChain: Promise<void> = Promise.resolve();
   let actionChain: Promise<void> = Promise.resolve();
 
+  const throwIfAborted = (): void => signal?.throwIfAborted();
+  signal?.addEventListener('abort', () => current?.revoke(), { once: true });
+
+  const commit = async (label: string, ops: Operation[]): Promise<DegradeWarning[]> => {
+    throwIfAborted();
+    if (signal && backend.commitAction) return backend.commitAction(label, ops, signal);
+    // Legacy backends cannot cancel an in-flight commit. Do not throw after this
+    // await: doing so would falsely report cancellation after a landed mutation.
+    return backend.commit(label, ops);
+  };
+
   async function runOwned<R>(label: string, handler: () => R | Promise<R>): Promise<R> {
+    throwIfAborted();
     const reads = await loadActionReads(backend);
+    throwIfAborted();
     current = openRecorder(reads, backend.newId, buildFacade);
     currentLabel = label;
     commitChain = Promise.resolve();
     let threw = false;
     try {
-      return await handler();
+      const result = await handler();
+      throwIfAborted();
+      return result;
     } catch (e) {
       threw = true;
       throw e;
@@ -158,7 +177,13 @@ export function createSessionActionRunner<F>(
       latest.revoke();
       try {
         await commitChain; // committed boundaries always settle before ownership moves on
-        if (!threw) emitDegrades(await backend.commit(label, latest.drain()), onDegrade);
+        throwIfAborted();
+        if (!threw) {
+          const ops = latest.drain();
+          throwIfAborted();
+          const warnings = await commit(label, ops);
+          emitDegrades(warnings, onDegrade);
+        }
       } finally {
         current = undefined;
         currentLabel = 'plugin: action';
@@ -183,7 +208,11 @@ export function createSessionActionRunner<F>(
     // history; it does not invalidate node handles. Taking only the completed
     // segment also preserves the recorder's staged read-your-writes buffer.
     const ops = action.take();
-    commitChain = commitChain.then(async () => emitDegrades(await backend.commit(label, ops), onDegrade));
+    commitChain = commitChain.then(async () => {
+      throwIfAborted();
+      const warnings = await commit(label, ops);
+      emitDegrades(warnings, onDegrade);
+    });
   }
 
   function currentFacade(): F {

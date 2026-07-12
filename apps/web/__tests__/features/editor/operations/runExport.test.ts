@@ -73,6 +73,43 @@ describe('runExport', () => {
     expect(filename).toBe('Hero-dark.svg');
   });
 
+  it('sanitizes the complete user-controlled filename while retaining the extension', async () => {
+    await setup();
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'svg', scale: 1, suffix: '/../bad\\name\u0000', contentsOnly: true },
+    });
+    expect(result.ok).toBe(true);
+    const filename = result.data!.filename;
+    expect(filename).toMatch(/\.svg$/);
+    expect(filename).not.toMatch(/[\\/]/);
+    expect([...filename].every((character) => character.charCodeAt(0) >= 32)).toBe(true);
+    expect(filename).not.toContain('..');
+  });
+
+  it('bounds long complete filenames and replaces reserved/empty stems', async () => {
+    const { graph } = await setup();
+    const node = graph.getNode('rect')!;
+    node.name = 'CON';
+    const reserved = await runExport({ nodeId: 'rect', setting: { format: 'svg', scale: 1, suffix: '', contentsOnly: true } });
+    expect(reserved.ok).toBe(true);
+    expect(reserved.data?.filename).toBe('export.svg');
+
+    node.name = '🙂'.repeat(400);
+    const long = await runExport({ nodeId: 'rect', setting: { format: 'svg', scale: 1, suffix: 'y'.repeat(400), contentsOnly: true } });
+    expect(new TextEncoder().encode(long.data?.filename).length).toBeLessThanOrEqual(128);
+    expect(long.data?.filename).toMatch(/\.svg$/);
+  });
+
+  it('converts serializer and raster-channel throws into OperationResult failures', async () => {
+    await setup();
+    setActiveExportChannel({ exportNode: vi.fn(() => Promise.reject(new Error('channel gone'))) });
+    const result = await runExport({ nodeId: 'rect', setting: { format: 'png', scale: 1, suffix: '', contentsOnly: true } });
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('export-failed');
+    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/export failed/i), { error: true });
+  });
+
   it('PNG → uses the active export channel bytes and downloads an .png', async () => {
     await setup();
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);

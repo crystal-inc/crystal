@@ -14,7 +14,7 @@
  */
 import type { EventsHub } from '../runtime/events';
 import type { WorkspaceEventsLike } from '../runtime/ports';
-import type { RichReadBackend } from '../facade/runWithFacade';
+import type { SnapshotRichReadBackend } from '../facade/runWithFacade';
 import type { DegradeSink } from '../../degrade';
 
 // ── R5 capability port shapes (host-injected; R3 = never-silent stubs) ──
@@ -162,7 +162,7 @@ export interface PluginRuntime {
  * and the R5 capability ports the runtime exposes. apps/web's
  * `createPluginBackend(surface)` produces one off a `WorkspaceSurface`.
  */
-export interface SessionBackend extends RichReadBackend {
+export interface SessionBackend extends SnapshotRichReadBackend {
   events: WorkspaceEventsLike;
   ui: PluginUI;
   storage: PluginClientStorage;

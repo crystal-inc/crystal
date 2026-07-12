@@ -7,8 +7,15 @@ import type { LayoutGrid } from '../layoutGrid';
 export type NodeId = string & { readonly __node: unique symbol };
 export const nodeId = (s: string): NodeId => s as NodeId;
 
-/** The createable node kinds for this plan (extend by adding a row + config later). */
+/** The createable node kinds (the operation/config surface is deliberately narrow). */
 export type NodeKind = 'rect' | 'ellipse' | 'frame' | 'text' | 'line';
+
+/**
+ * Every node kind the neutral read model can carry. This is intentionally wider
+ * than {@link NodeKind}: reading an existing host document must not pretend every
+ * node is creatable. Additions fail the facade type maps exhaustively.
+ */
+export type ReadableNodeKind = NodeKind | 'group' | 'arrow' | 'image' | 'path' | 'slice' | 'section';
 
 /** Per-corner radius, or a single uniform value. */
 export type CornerRadius = number | [number, number, number, number];
@@ -16,7 +23,7 @@ export type CornerRadius = number | [number, number, number, number];
 /** The readable common shape a host hydrates a node into. */
 export interface NodeSnapshot {
   readonly id: NodeId;
-  readonly kind: NodeKind;
+  readonly kind: ReadableNodeKind;
   readonly x: number;
   readonly y: number;
   readonly width: number;

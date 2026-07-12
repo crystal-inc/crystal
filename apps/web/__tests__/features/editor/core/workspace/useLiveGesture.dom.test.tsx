@@ -150,6 +150,28 @@ describe('useLiveGesture', () => {
     expect(localScene.isOverridden('a')).toBe(false);
   });
 
+  it('stays inert when a scrub begins before LocalScene is published', async () => {
+    const { doc, localScene, wrapper } = await setup();
+    const graph = graphOf(doc);
+    const base = doc.undo.undoStackLength;
+    const versionBefore = graph.getVersion();
+    setCurrentLocalScene(null);
+    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+
+    await act(async () => {
+      const owner = result.current.begin();
+      for (const v of [0.9, 0.8, 0.7, 0.6]) {
+        result.current.write('Opacity', [previewOpacity(doc, v)], owner);
+      }
+      await result.current.commit('Opacity', owner);
+    });
+    setCurrentLocalScene(localScene);
+
+    expect(opacity(doc)).toBe(1);
+    expect(graph.getVersion()).toBe(versionBefore);
+    expect(doc.undo.undoStackLength).toBe(base);
+  });
+
   it('ignores cleanup from a stale owner after a newer gesture supersedes it', async () => {
     const { doc, localScene, wrapper } = await setup();
     const base = doc.undo.undoStackLength;

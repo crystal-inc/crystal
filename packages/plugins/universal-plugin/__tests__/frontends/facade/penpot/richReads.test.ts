@@ -61,6 +61,17 @@ const dropShadow: Effect = { type: 'dropShadow', visible: true, color: '#0000008
 const blur: Effect = { type: 'blur', visible: true, radius: 8 };
 
 describe('penpot façade — rich reads over a stubbed rich backend', () => {
+  it('maps readable-only kinds honestly and rejects kinds with no faithful Penpot type', async () => {
+    const group = rich({ id: 'g', kind: 'group' });
+    const line = rich({ id: 'l', kind: 'line' });
+    const { backend } = richBackend({ nodes: [group, line] });
+
+    await runPenpotPluginRich(backend, (penpot) => {
+      expect(penpot.currentPage.getShapeById('g')!.type).toBe('group');
+      expect(() => penpot.currentPage.getShapeById('l')!.type).toThrow(Unavailable);
+    });
+  });
+
   it('selection[0] reads strokes, shadows (shadow-typed effects only), and children', async () => {
     const parent = rich({
       id: 'p',

@@ -62,8 +62,14 @@ export async function openPluginSession(
     closeSession: close,
   };
 
-  const runMain = buildAndRunMain(host, backend, runtime, pluginModule, opts.onDegrade, opts.onError);
-  await runMain;
+  if (closed) return { runtime, close };
+
+  try {
+    await buildAndRunMain(host, backend, runtime, pluginModule, opts.onDegrade, opts.onError, ac.signal);
+  } catch (error) {
+    close();
+    throw error;
+  }
 
   return { runtime, close };
 }
@@ -82,17 +88,18 @@ function buildAndRunMain(
   pluginModule: PluginModule,
   onDegrade: DegradeSink | undefined,
   onError: ((error: unknown) => void) | undefined,
+  signal: AbortSignal,
 ): Promise<unknown> {
   switch (host) {
     case 'figma': {
       // Thread the export capability onto every per-action FacadeContext, so each
       // node proxy the action builds carries `node.exportAsync` (→ runtime.export).
-      const runner = createSessionActionRunner<FigmaLike>(backend, (ctx) => figmaFacade({ ...ctx, export: runtime.export }), onDegrade, onError);
+      const runner = createSessionActionRunner<FigmaLike>(backend, (ctx) => figmaFacade({ ...ctx, export: runtime.export }), onDegrade, onError, signal);
       const global = figmaSessionFacade(runtime, runner);
       return runner.run('plugin: run', () => pluginModule.main(global));
     }
     case 'penpot': {
-      const runner = createSessionActionRunner<PenpotLike>(backend, (ctx) => penpotFacade({ ...ctx, export: runtime.export }), onDegrade, onError);
+      const runner = createSessionActionRunner<PenpotLike>(backend, (ctx) => penpotFacade({ ...ctx, export: runtime.export }), onDegrade, onError, signal);
       const global = penpotSessionFacade(runtime, runner);
       return runner.run('plugin: run', () => pluginModule.main(global));
     }

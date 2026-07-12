@@ -6,6 +6,39 @@ import { Unimplemented } from '../../src/errors';
 import { makeFakeSessionBackend, settle } from './_fakeSessionBackend';
 
 describe('openPluginSession — lifecycle', () => {
+  it('does not run main when the supplied signal is already aborted', async () => {
+    const { backend, committed } = makeFakeSessionBackend();
+    const ac = new AbortController();
+    ac.abort();
+    let ran = false;
+
+    const session = await openPluginSession(backend, 'figma', { main() { ran = true; } }, { signal: ac.signal });
+
+    expect(ran).toBe(false);
+    expect(committed).toHaveLength(0);
+    session.close();
+  });
+
+  it('closes registered events and shown UI when main rejects, then rethrows', async () => {
+    const { backend, events } = makeFakeSessionBackend();
+    let closes = 0;
+    backend.ui = {
+      show() {}, postMessage() {}, onMessage() {}, resize() {}, close() { closes++; },
+    };
+
+    await expect(openPluginSession(backend, 'figma', {
+      main(api) {
+        const figma = api as FigmaSessionLike;
+        figma.on('selectionchange', () => {});
+        figma.showUI('<p>open</p>');
+        throw new Error('main failed');
+      },
+    })).rejects.toThrow('main failed');
+
+    expect(events.sel.ended).toBe(events.sel.started);
+    expect(closes).toBe(1);
+  });
+
   it('runs main() as the first action, then commits each event handler as its own action', async () => {
     const { backend, committed, events } = makeFakeSessionBackend();
 

@@ -1,5 +1,6 @@
 import type { HostBackend } from '../src/backends/HostBackend';
-import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../src/frontends/universal/recorder';
+import { type CornerRadius, type NodeId, type NodeSnapshot, type Operation, nodeId } from '../src/frontends/universal/recorder';
+import type { ReadableNodeKind } from '../src/ir/operation';
 import type { Paint } from '../src/paint';
 import type { Stroke } from '../src/stroke';
 import { cap, type Capabilities } from '../src/capabilities';
@@ -7,7 +8,7 @@ import { cap, type Capabilities } from '../src/capabilities';
 /** The in-memory node record the fake host materializes from the op stream. */
 export interface FakeNode {
   id: NodeId;
-  kind: NodeKind;
+  kind: ReadableNodeKind;
   x: number;
   y: number;
   width: number;

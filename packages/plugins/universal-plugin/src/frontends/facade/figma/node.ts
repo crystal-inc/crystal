@@ -1,7 +1,7 @@
 /// <reference types="@figma/plugin-typings" />
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
-import { type CornerRadius, type NodeId, type NodeKind } from '../../../ir/operation';
+import { type CornerRadius, type NodeId, type ReadableNodeKind } from '../../../ir/operation';
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
@@ -45,13 +45,25 @@ export function mapFigmaExportSettings(settings?: FigmaExportSettings): ExportNo
 }
 
 /** neutral node kind → the figma `SceneNode['type']` string a plugin reads back. */
-const FIGMA_TYPE: Record<NodeKind, string> = {
+const FIGMA_TYPE: Record<ReadableNodeKind, string | null> = {
   rect: 'RECTANGLE',
   ellipse: 'ELLIPSE',
   frame: 'FRAME',
   text: 'TEXT',
   line: 'LINE',
+  group: 'GROUP',
+  path: 'VECTOR',
+  slice: 'SLICE',
+  section: 'SECTION',
+  arrow: null,
+  image: null,
 };
+
+function figmaType(kind: ReadableNodeKind): string {
+  const type = FIGMA_TYPE[kind];
+  if (type !== null) return type;
+  throw new Unavailable('node.type', 'figma', `glaze node kind "${kind}" has no faithful Figma SceneNode type`);
+}
 
 /**
  * The RICH read context an existing-node proxy closes over: the neutral snapshot
@@ -146,7 +158,7 @@ export interface FigmaNode {
  */
 export function figmaNodeProxy(
   staged: StagedAll,
-  kind?: NodeKind,
+  kind?: ReadableNodeKind,
   richCtx?: FigmaRichCtx,
   exportCap?: PluginExport,
 ): FigmaNode {
@@ -234,7 +246,7 @@ export function figmaNodeProxy(
   };
 
   if (kind !== undefined) {
-    Object.defineProperty(impl, 'type', { get: () => FIGMA_TYPE[kind], enumerable: true });
+    Object.defineProperty(impl, 'type', { get: () => figmaType(kind), enumerable: true });
   }
 
   // On a rich run, expose the read-only rich getters. Without a rich ctx they stay

@@ -14,7 +14,7 @@
  * by STRUCTURE, so the host injects its concrete surface and the SDK never
  * imports it.
  */
-import type { NodeKind } from '../../ir/operation';
+import type { ReadableNodeKind } from '../../ir/operation';
 import type { ComponentPropertyType } from '../../ir/read';
 
 /** Straight (non-premultiplied) RGBA, every channel normalized to 0..1. */
@@ -185,7 +185,7 @@ export interface GlazeSurface {
   setInstanceProperty(input: { nodeId: string; defId: string; value: string | boolean }): Promise<GlazeOpResult>;
   removeNode(input: { nodeIds: readonly string[] }): Promise<GlazeOpResult>;
   getNodeSnapshot(id: string): {
-    type: string;
+    type: ReadableNodeKind;
     x: number;
     y: number;
     width: number;
@@ -221,7 +221,7 @@ export interface GlazeSurface {
  */
 export interface GlazeRichNode {
   id: string;
-  type: string;
+  type: ReadableNodeKind;
   x: number;
   y: number;
   width: number;
@@ -284,7 +284,7 @@ export interface GlazeRichNode {
 export interface GlazeHandle {
   refKind: 'new' | 'existing';
   realId?: string;
-  nodeKind: NodeKind;
+  nodeKind: ReadableNodeKind;
   name?: string;
   components: Record<string, Record<string, unknown>>;
   fills?: Record<string, unknown>[];

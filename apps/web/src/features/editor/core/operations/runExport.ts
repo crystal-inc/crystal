@@ -31,9 +31,24 @@ const MIME: Record<ExportSetting['format'], string> = {
 /** `${name}${suffix}${@Nx if scale>1}.${format}`, name sanitized for a filename
  *  (matches common design-tool naming). */
 function exportFilename(name: string, setting: ExportSetting): string {
-  const base = (name || 'export').replace(/[\\/:*?"<>|]/g, '-').trim() || 'export';
   const scaleTag = setting.format !== 'svg' && setting.scale > 1 ? `@${setting.scale}x` : '';
-  return `${base}${setting.suffix}${scaleTag}.${setting.format}`;
+  const extension = `.${setting.format}`;
+  let stem = Array.from(`${name || 'export'}${setting.suffix}${scaleTag}`, (char) => {
+    const code = char.codePointAt(0)!;
+    return code <= 0x1f || (code >= 0x7f && code <= 0x9f) || /[\\/:*?"<>|]/.test(char) ? '-' : char;
+  }).join('')
+    .replace(/\.{2,}/g, '-')
+    .replace(/[. ]+$/g, '')
+    .trim();
+  if (!stem || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = 'export';
+  const maxStemBytes = 128 - new TextEncoder().encode(extension).length;
+  let boundedStem = '';
+  for (const char of stem) {
+    if (new TextEncoder().encode(boundedStem + char).length > maxStemBytes) break;
+    boundedStem += char;
+  }
+  stem = boundedStem.replace(/[. ]+$/g, '') || 'export';
+  return `${stem}${extension}`;
 }
 
 /**
@@ -54,6 +69,16 @@ function exportFilename(name: string, setting: ExportSetting): string {
  *                 `notify('PDF export…')`, `ok:false`. Never a broken file.
  */
 export async function runExport(input: RunExportInput): Promise<OperationResult<ExportPayload>> {
+  try {
+    return await runExportUnsafe(input);
+  } catch (error) {
+    console.error('runExport: export failed', error);
+    notify('Export failed', { error: true });
+    return { ok: false, error: { code: 'export-failed', message: error instanceof Error ? error.message : 'Export failed' } };
+  }
+}
+
+async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<ExportPayload>> {
   const { nodeId, setting } = input;
   const graph = requireGraph();
   const node = graph.getNode(nodeId);

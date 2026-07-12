@@ -151,7 +151,12 @@ function write(
   owner?: LiveGestureOwner,
 ): void {
   if (!ownsActiveGesture(owner)) return;
-  if (active && gesture) {
+  if (active) {
+    // The input may become interactive in the short window before the canvas
+    // publishes its LocalScene. A begun scrub is still a gesture boundary: keep
+    // it inert until release instead of misclassifying every pointermove as a
+    // discrete typed edit (which would mutate the graph and spam undo entries).
+    if (!gesture) return;
     lastLabel = label;
     for (const t of targets) gesture.preview(t);
     return;

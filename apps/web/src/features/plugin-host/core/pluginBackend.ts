@@ -1,5 +1,5 @@
 import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import type {
@@ -12,7 +12,6 @@ import {
   nodeId,
   type DegradeWarning,
   type NodeId,
-  type NodeKind,
   type NodeSnapshot,
   type Operation,
 } from '@glaze/universal-plugin';
@@ -21,6 +20,7 @@ import {
   type GlazeSurface,
   type GlazeRichNode,
   type GlazeCornerRadius,
+  glazeRichNodeToNeutral,
 } from '@glaze/universal-plugin/glaze';
 import {
   unimplementedRuntimePorts,
@@ -119,13 +119,13 @@ function baseNodeToGlazeRich(node: BaseNode, childrenIds: readonly string[]): Gl
 function createGlazeSurface(
   surface: WorkspaceSurface,
   getActions: () => WorkspaceActions,
-): GlazeSurface {
+): { glazeSurface: GlazeSurface; readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']> } {
   const snapCache = new Map<string, NonNullable<GlazeScalar>>();
   let lastSelection: string[] = [];
 
-  /** One snapshot read → the whole page as GlazeRichNodes, populating the scalar cache. */
-  async function loadTree(): Promise<Map<string, GlazeRichNode>> {
-    const snap = await surface.reads.snapshot();
+  /** Materialize one workspace snapshot and replace (not merge) the scalar cache. */
+  function treeFromSnapshot(snap: Awaited<ReturnType<typeof surface.reads.snapshot>>): Map<string, GlazeRichNode> {
+    snapCache.clear();
     const childrenOf = new Map<string, string[]>();
     for (const [id, node] of snap.nodes) {
       const parent = node.parentId === null ? '__root__' : String(node.parentId);
@@ -141,7 +141,12 @@ function createGlazeSurface(
     return out;
   }
 
-  return {
+  /** One snapshot read → the whole page as GlazeRichNodes. */
+  async function loadTree(): Promise<Map<string, GlazeRichNode>> {
+    return treeFromSnapshot(await surface.reads.snapshot());
+  }
+
+  const glazeSurface: GlazeSurface = {
     // WRITES → the current transact's WorkspaceActions (OperationResult ⊇ GlazeOpResult).
     insertNode: (input) =>
       getActions().insertNode({
@@ -179,6 +184,21 @@ function createGlazeSurface(
     // page-root shape to return (figma's page isn't a scene node either).
     getPageRoot: async () => null,
   };
+
+  const readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']> = async () => {
+    const [snapshot, selected] = await Promise.all([surface.reads.snapshot(), surface.reads.getSelection()]);
+    const tree = treeFromSnapshot(snapshot);
+    const all = [...tree.values()].map(glazeRichNodeToNeutral);
+    const byId = new Map(all.map((node) => [String(node.id), node]));
+    const selectionIds = selected.map((id) => nodeId(String(id)));
+    const selection = selectionIds.flatMap((id) => {
+      const node = byId.get(String(id));
+      return node ? [node] : [];
+    });
+    return { selectionIds, all, selection, root: null };
+  };
+
+  return { glazeSurface, readActionSnapshot };
 }
 
 /** Host inputs the R5 side-channel ports need beyond the read/write surface. */
@@ -220,9 +240,40 @@ export function createPluginBackend(
     return currentActions;
   };
 
-  const glazeSurface = createGlazeSurface(surface, requireActions);
+  const { glazeSurface, readActionSnapshot } = createGlazeSurface(surface, requireActions);
   const glazeBackend = createGlazeBackend(glazeSurface);
   const stubs = unimplementedRuntimePorts('glaze');
+
+  const commit = async (label: string, ops: Operation[], actionSignal?: AbortSignal): Promise<DegradeWarning[]> => {
+    actionSignal?.throwIfAborted();
+    let warnings: DegradeWarning[] = [];
+    try {
+      await surface.transact(label, async (actions) => {
+        // These checks deliberately live INSIDE the atomic callback. If the signal
+        // aborts while glaze's async flush is in flight, the final check throws
+        // before the callback returns and WorkspaceDoc rolls the mutation back.
+        actionSignal?.throwIfAborted();
+        currentActions = actions;
+        try {
+          warnings = await glazeBackend.commit(label, ops);
+          actionSignal?.throwIfAborted();
+        } finally {
+          currentActions = null;
+        }
+      });
+    } catch (error) {
+      // Workspace atomicity wraps callback failures. Preserve the session API's
+      // AbortError contract only after the host confirms it actually rolled back.
+      if (
+        actionSignal?.aborted &&
+        error instanceof AtomicError &&
+        error.rolledBack &&
+        error.cause === actionSignal.reason
+      ) throw actionSignal.reason;
+      throw error;
+    }
+    return warnings;
+  };
 
   return {
     // Reads: rich reads come off the glaze backend (which reads glazeSurface →
@@ -238,7 +289,7 @@ export function createPluginBackend(
         if (!node) continue;
         const s = baseNodeToScalar(node);
         // The neutral NodeSnapshot uses `kind`; the glaze scalar uses `type`.
-        out.set(id, { id, kind: node.type as NodeKind, x: s.x, y: s.y, width: s.width, height: s.height, rotation: s.rotation, name: s.name, opacity: s.opacity, visible: s.visible, locked: s.locked });
+        out.set(id, { id, kind: node.type, x: s.x, y: s.y, width: s.width, height: s.height, rotation: s.rotation, name: s.name, opacity: s.opacity, visible: s.visible, locked: s.locked });
       }
       return out;
     },
@@ -246,23 +297,14 @@ export function createPluginBackend(
     findAll: glazeBackend.findAll!,
     getSelectionRich: glazeBackend.getSelectionRich!,
     getPageRoot: glazeBackend.getPageRoot!,
+    readActionSnapshot,
     newId: () => glazeBackend.newId(),
 
     // Commit: reuse the glaze adapter's op-flush, wrapped in ONE labeled transact.
     // Forwards the glaze commit's degrade warnings so they reach the session's
     // `onDegrade` sink (never-silent lossy-but-continue conversions).
-    commit: async (label: string, ops: Operation[]): Promise<DegradeWarning[]> => {
-      let warnings: DegradeWarning[] = [];
-      await surface.transact(label, async (actions) => {
-        currentActions = actions;
-        try {
-          warnings = await glazeBackend.commit(label, ops);
-        } finally {
-          currentActions = null;
-        }
-      });
-      return warnings;
-    },
+    commit: (label, ops) => commit(label, ops),
+    commitAction: (label, ops, actionSignal) => commit(label, ops, actionSignal),
 
     // Events: the workspace streams (structurally a WorkspaceEventsLike).
     events: surface.events,

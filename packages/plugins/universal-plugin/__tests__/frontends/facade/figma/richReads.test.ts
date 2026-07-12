@@ -60,6 +60,17 @@ function richBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[]; r
 const shadow: Effect = { type: 'dropShadow', visible: true, color: '#00000080', offset: { x: 1, y: 1 }, radius: 4 };
 
 describe('figma façade — rich reads over a stubbed rich backend', () => {
+  it('maps readable-only kinds honestly and rejects kinds with no faithful Figma type', async () => {
+    const group = rich({ id: 'g', kind: 'group' });
+    const image = rich({ id: 'i', kind: 'image' });
+    const { backend } = richBackend({ nodes: [group, image] });
+
+    await runFigmaPluginRich(backend, (figma) => {
+      expect(figma.getNodeById('g')!.type).toBe('GROUP');
+      expect(() => figma.getNodeById('i')!.type).toThrow(Unavailable);
+    });
+  });
+
   it('selection[0] reads REAL strokes / effects / children off the rich snapshot', async () => {
     const parent = rich({
       id: 'p',
