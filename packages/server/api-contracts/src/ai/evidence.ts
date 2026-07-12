@@ -1,20 +1,23 @@
 import { z } from 'zod'
 
 export const SchemaVersionSchema = z.literal(1)
+export type SchemaVersion = z.infer<typeof SchemaVersionSchema>
 
 export const WireIdSchema = z
   .string()
   .min(1)
   .max(128)
   .refine((value) => value.trim() === value, 'IDs must not have surrounding whitespace')
+export type WireId = z.infer<typeof WireIdSchema>
 
 export const Sha256HashSchema = z.string().regex(/^[0-9a-f]{64}$/, 'Expected a lowercase SHA-256 hex digest')
+export type Sha256Hash = z.infer<typeof Sha256HashSchema>
 
 export const TaskDescriptorSchema = z.strictObject({
   schemaVersion: SchemaVersionSchema,
   id: WireIdSchema,
   prompt: z.string().min(1).max(8_000),
-  intentMode: z.enum(['generate', 'edit']),
+  intentMode: z.enum(['continue', 'extend', 'explore', 'break', 'reference-directed']),
   target: z.strictObject({
     kind: z.enum(['selection', 'frame', 'document']),
     id: WireIdSchema,
@@ -23,15 +26,187 @@ export const TaskDescriptorSchema = z.strictObject({
 })
 export type TaskDescriptor = z.infer<typeof TaskDescriptorSchema>
 
-const EvidenceOriginSchema = z.enum(['local-task', 'project', 'taste', 'precedent', 'user'])
+export const EvidenceOriginSchema = z.enum(['local-task', 'project', 'taste', 'precedent', 'user'])
+export type EvidenceOrigin = z.infer<typeof EvidenceOriginSchema>
 
-export const LocalEvidenceSchema = z.strictObject({
+export const EvidenceDimensionsSchema = z.strictObject({
+  width: z.number().positive().max(100_000),
+  height: z.number().positive().max(100_000),
+})
+export type EvidenceDimensions = z.infer<typeof EvidenceDimensionsSchema>
+
+const LocalEvidenceCommonSchema = z.strictObject({
   id: WireIdSchema,
   kind: z.literal('local'),
   origin: EvidenceOriginSchema,
   summary: z.string().min(1).max(2_000),
   resourceId: WireIdSchema,
   contentHash: Sha256HashSchema,
+})
+
+export const StructuralEvidenceNodeSchema = z.strictObject({
+  id: WireIdSchema,
+  parentId: WireIdSchema.nullable(),
+  role: z.string().min(1).max(128),
+  nativeType: z.enum(['frame', 'rect', 'ellipse', 'text', 'image', 'component', 'instance']),
+  dimensions: EvidenceDimensionsSchema,
+})
+export type StructuralEvidenceNode = z.infer<typeof StructuralEvidenceNodeSchema>
+
+const StructuralSubgraphEvidenceObjectSchema = LocalEvidenceCommonSchema.extend({
+  evidenceType: z.literal('structural-subgraph'),
+  rootIds: z.array(WireIdSchema).min(1).max(64),
+  nodes: z.array(StructuralEvidenceNodeSchema).min(1).max(256),
+})
+export const StructuralSubgraphEvidenceSchema = StructuralSubgraphEvidenceObjectSchema.superRefine(validateStructuralSubgraph)
+export type StructuralSubgraphEvidence = z.infer<typeof StructuralSubgraphEvidenceSchema>
+
+function validateStructuralSubgraph(
+  { rootIds, nodes }: z.infer<typeof StructuralSubgraphEvidenceObjectSchema>,
+  context: z.RefinementCtx,
+): void {
+  const byId = new Map<string, StructuralEvidenceNode>()
+  for (const [index, node] of nodes.entries()) {
+    if (byId.has(node.id)) addIssue(context, ['nodes', index, 'id'], `Duplicate structural node ID: ${node.id}`)
+    byId.set(node.id, node)
+  }
+
+  validateUnique(rootIds, context, ['rootIds'], 'structural root ID')
+  const roots = new Set(rootIds)
+  for (const [index, rootId] of rootIds.entries()) {
+    const root = byId.get(rootId)
+    if (!root) addIssue(context, ['rootIds', index], `Unresolved structural root: ${rootId}`)
+    else if (root.parentId !== null) addIssue(context, ['rootIds', index], `Structural root has a parent: ${rootId}`)
+  }
+
+  for (const [index, node] of nodes.entries()) {
+    if (node.parentId === null) {
+      if (!roots.has(node.id)) addIssue(context, ['nodes', index, 'parentId'], `Undeclared structural root: ${node.id}`)
+      continue
+    }
+    if (!byId.has(node.parentId)) {
+      addIssue(context, ['nodes', index, 'parentId'], `Unresolved structural parent: ${node.parentId}`)
+      continue
+    }
+    const ancestors = new Set([node.id])
+    let cursor = byId.get(node.parentId)
+    while (cursor) {
+      if (ancestors.has(cursor.id)) {
+        addIssue(context, ['nodes', index, 'parentId'], 'Structural parents must be acyclic')
+        break
+      }
+      ancestors.add(cursor.id)
+      cursor = cursor.parentId === null ? undefined : byId.get(cursor.parentId)
+    }
+  }
+}
+
+export const ComponentPropertySchema = z.strictObject({
+  name: z.string().min(1).max(128),
+  value: z.string().max(1_000),
+})
+export type ComponentProperty = z.infer<typeof ComponentPropertySchema>
+
+export const ComponentVariantSchema = z
+  .strictObject({
+    id: WireIdSchema,
+    name: z.string().min(1).max(128),
+    properties: z.array(ComponentPropertySchema).max(64),
+  })
+  .superRefine(({ properties }, context) => {
+    validateUnique(properties.map(({ name }) => name), context, ['properties'], 'component property name')
+  })
+export type ComponentVariant = z.infer<typeof ComponentVariantSchema>
+
+const ComponentEvidenceObjectSchema = LocalEvidenceCommonSchema.extend({
+  evidenceType: z.literal('component'),
+  componentId: WireIdSchema,
+  variants: z.array(ComponentVariantSchema).max(128),
+})
+export const ComponentEvidenceSchema = ComponentEvidenceObjectSchema.superRefine(validateComponentEvidence)
+export type ComponentEvidence = z.infer<typeof ComponentEvidenceSchema>
+
+function validateComponentEvidence(
+  { variants }: z.infer<typeof ComponentEvidenceObjectSchema>,
+  context: z.RefinementCtx,
+): void {
+  validateUnique(variants.map(({ id }) => id), context, ['variants'], 'component variant ID')
+}
+
+export const VariableEvidenceSchema = LocalEvidenceCommonSchema.extend({
+  evidenceType: z.literal('variable'),
+  variableId: WireIdSchema,
+  path: z.string().min(1).max(512),
+  valueType: z.enum(['string', 'number', 'boolean', 'color']),
+  serializedValue: z.string().max(10_000),
+})
+export type VariableEvidence = z.infer<typeof VariableEvidenceSchema>
+
+export const ContentEvidenceSchema = LocalEvidenceCommonSchema.extend({
+  evidenceType: z.literal('content'),
+  contentId: WireIdSchema,
+  text: z.string().max(20_000),
+})
+export type ContentEvidence = z.infer<typeof ContentEvidenceSchema>
+
+export const ImageEvidenceSchema = LocalEvidenceCommonSchema.extend({
+  evidenceType: z.literal('image'),
+  assetId: WireIdSchema,
+  mimeType: z.enum(['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml']),
+  dimensions: EvidenceDimensionsSchema,
+})
+export type ImageEvidence = z.infer<typeof ImageEvidenceSchema>
+
+export const PaintEvidenceSchema = LocalEvidenceCommonSchema.extend({
+  evidenceType: z.literal('paint'),
+  paintId: WireIdSchema,
+  paintKind: z.enum(['solid', 'linear-gradient', 'radial-gradient', 'image']),
+})
+export type PaintEvidence = z.infer<typeof PaintEvidenceSchema>
+
+export const ProjectContextEvidenceSchema = LocalEvidenceCommonSchema.extend({
+  evidenceType: z.literal('project-context'),
+  clusterId: WireIdSchema,
+  medium: z.enum(['web', 'mobile', 'poster', 'presentation', 'document']),
+  principles: z.array(z.string().min(1).max(500)).max(32),
+})
+export type ProjectContextEvidence = z.infer<typeof ProjectContextEvidenceSchema>
+
+export const TasteDimensionSchema = z.strictObject({
+  name: z.string().min(1).max(128),
+  preference: z.string().min(1).max(500),
+  confidence: z.number().min(0).max(1),
+})
+export type TasteDimension = z.infer<typeof TasteDimensionSchema>
+
+export const TasteEvidenceSchema = LocalEvidenceCommonSchema.extend({
+  evidenceType: z.literal('taste'),
+  dimensions: z.array(TasteDimensionSchema).min(1).max(32),
+})
+export type TasteEvidence = z.infer<typeof TasteEvidenceSchema>
+
+export const QualityGateEvidenceSchema = LocalEvidenceCommonSchema.extend({
+  evidenceType: z.literal('quality-gate'),
+  gateId: WireIdSchema,
+  metric: z.string().min(1).max(128),
+  comparator: z.enum(['gt', 'gte', 'lt', 'lte', 'eq']),
+  threshold: z.number().finite(),
+})
+export type QualityGateEvidence = z.infer<typeof QualityGateEvidenceSchema>
+
+export const LocalEvidenceSchema = z.discriminatedUnion('evidenceType', [
+  StructuralSubgraphEvidenceObjectSchema,
+  ComponentEvidenceObjectSchema,
+  VariableEvidenceSchema,
+  ContentEvidenceSchema,
+  ImageEvidenceSchema,
+  PaintEvidenceSchema,
+  ProjectContextEvidenceSchema,
+  TasteEvidenceSchema,
+  QualityGateEvidenceSchema,
+]).superRefine((evidence, context) => {
+  if (evidence.evidenceType === 'structural-subgraph') validateStructuralSubgraph(evidence, context)
+  if (evidence.evidenceType === 'component') validateComponentEvidence(evidence, context)
 })
 export type LocalEvidence = z.infer<typeof LocalEvidenceSchema>
 
@@ -46,10 +221,11 @@ export const ExternalEvidenceSchema = FrozenPrecedentRefSchema.extend({
   kind: z.literal('external'),
   origin: EvidenceOriginSchema,
   summary: z.string().min(1).max(2_000),
+  rationale: z.string().min(1).max(2_000).optional(),
 })
 export type ExternalEvidence = z.infer<typeof ExternalEvidenceSchema>
 
-export const GenerationEvidenceSchema = z.discriminatedUnion('kind', [LocalEvidenceSchema, ExternalEvidenceSchema])
+export const GenerationEvidenceSchema = z.union([LocalEvidenceSchema, ExternalEvidenceSchema])
 export type GenerationEvidence = z.infer<typeof GenerationEvidenceSchema>
 
 const GenerationBriefEnvelopeWireSchema = z
@@ -59,13 +235,9 @@ const GenerationBriefEnvelopeWireSchema = z
     evidence: z.array(GenerationEvidenceSchema).max(128),
   })
   .superRefine(({ evidence }, context) => {
-    const ids = new Set<string>()
-    for (const item of evidence) {
-      if (ids.has(item.id)) {
-        context.addIssue({ code: z.ZodIssueCode.custom, message: `Duplicate evidence ID: ${item.id}`, path: ['evidence'] })
-      }
-      ids.add(item.id)
-    }
+    validateUnique(evidence.map(({ id }) => id), context, ['evidence'], 'evidence ID')
+    const externalIds = evidence.flatMap((item) => item.kind === 'external' ? [item.externalId] : [])
+    validateUnique(externalIds, context, ['evidence'], 'external evidence ID')
   })
 
 export type GenerationBriefEnvelope = z.infer<typeof GenerationBriefEnvelopeWireSchema>
@@ -83,6 +255,18 @@ export function canonicalizeGenerationBriefEnvelope(envelope: GenerationBriefEnv
 }
 
 export const GenerationBriefEnvelopeSchema = GenerationBriefEnvelopeWireSchema.transform(canonicalizeGenerationBriefEnvelope)
+
+function validateUnique(values: readonly string[], context: z.RefinementCtx, path: (string | number)[], label: string): void {
+  const seen = new Set<string>()
+  for (const [index, value] of values.entries()) {
+    if (seen.has(value)) addIssue(context, [...path, index], `Duplicate ${label}: ${value}`)
+    seen.add(value)
+  }
+}
+
+function addIssue(context: z.RefinementCtx, path: (string | number)[], message: string): void {
+  context.addIssue({ code: z.ZodIssueCode.custom, path, message })
+}
 
 function compareStrings(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0

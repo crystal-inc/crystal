@@ -1,9 +1,16 @@
 import { z } from 'zod'
-import { SchemaVersionSchema, WireIdSchema } from './evidence'
+import {
+  GenerationBriefEnvelopeSchema,
+  SchemaVersionSchema,
+  WireIdSchema,
+  type GenerationBriefEnvelope,
+  type LocalEvidence,
+} from './evidence'
 
-const SizeRangeSchema = z
+export const SizeRangeSchema = z
   .strictObject({ min: z.number().nonnegative(), max: z.number().positive() })
   .refine(({ min, max }) => min <= max, 'Size minimum must not exceed maximum')
+export type SizeRange = z.infer<typeof SizeRangeSchema>
 
 export const CompositionNodeSchema = z.strictObject({
   id: WireIdSchema,
@@ -64,7 +71,19 @@ export const MaterialBindingSchema = z.strictObject({
   refId: WireIdSchema,
 })
 export type MaterialBinding = z.infer<typeof MaterialBindingSchema>
-export const MaterialBindingsSchema = z.array(MaterialBindingSchema).max(512)
+
+export const MaterialBindingsSchema = z
+  .strictObject({
+    schemaVersion: SchemaVersionSchema,
+    items: z.array(MaterialBindingSchema).max(512),
+  })
+  .superRefine(({ items }, context) => {
+    validateUnique(items.map(({ id }) => id), context, ['items'], 'binding ID')
+  })
+  .transform((bindings) => ({
+    ...bindings,
+    items: [...bindings.items].sort((left, right) => compareStrings(left.id, right.id)),
+  }))
 export type MaterialBindings = z.infer<typeof MaterialBindingsSchema>
 
 export const DecisionCitationSchema = z.strictObject({
@@ -74,46 +93,92 @@ export const DecisionCitationSchema = z.strictObject({
   subject: z.strictObject({ kind: z.enum(['node', 'binding']), id: WireIdSchema }),
 })
 export type DecisionCitation = z.infer<typeof DecisionCitationSchema>
-export const DecisionCitationsSchema = z.array(DecisionCitationSchema).max(1_024)
+
+export const DecisionCitationsSchema = z
+  .strictObject({
+    schemaVersion: SchemaVersionSchema,
+    items: z.array(DecisionCitationSchema).max(1_024),
+  })
+  .superRefine(({ items }, context) => {
+    validateUnique(items.map(({ id }) => id), context, ['items'], 'citation ID')
+  })
+  .transform((citations) => ({
+    ...citations,
+    items: [...citations.items].sort((left, right) => compareStrings(left.id, right.id)),
+  }))
 export type DecisionCitations = z.infer<typeof DecisionCitationsSchema>
 
 const DesignIntentGraphWireSchema = z
   .strictObject({
     schemaVersion: SchemaVersionSchema,
-    evidenceIds: z.array(WireIdSchema).max(128),
     composition: CompositionGraphSchema,
     materialBindings: MaterialBindingsSchema,
     citations: DecisionCitationsSchema,
   })
-  .superRefine(({ evidenceIds, composition, materialBindings, citations }, context) => {
-    validateUnique(evidenceIds, context, ['evidenceIds'], 'evidence ID')
+  .superRefine(({ composition, materialBindings, citations }, context) => {
     const nodeIds = new Set(composition.nodes.map(({ id }) => id))
-    const bindingIds = new Set<string>()
-    for (const [index, binding] of materialBindings.entries()) {
-      if (bindingIds.has(binding.id)) addIssue(context, ['materialBindings', index, 'id'], `Duplicate binding ID: ${binding.id}`)
-      bindingIds.add(binding.id)
-      if (!nodeIds.has(binding.nodeId)) addIssue(context, ['materialBindings', index, 'nodeId'], `Unknown node: ${binding.nodeId}`)
+    const bindingIds = new Set(materialBindings.items.map(({ id }) => id))
+    for (const [index, binding] of materialBindings.items.entries()) {
+      if (!nodeIds.has(binding.nodeId)) addIssue(context, ['materialBindings', 'items', index, 'nodeId'], `Unknown node: ${binding.nodeId}`)
     }
-
-    const availableEvidence = new Set(evidenceIds)
-    const citationIds = new Set<string>()
-    for (const [index, citation] of citations.entries()) {
-      if (citationIds.has(citation.id)) addIssue(context, ['citations', index, 'id'], `Duplicate citation ID: ${citation.id}`)
-      citationIds.add(citation.id)
-      if (!availableEvidence.has(citation.evidenceId)) addIssue(context, ['citations', index, 'evidenceId'], `Unknown evidence: ${citation.evidenceId}`)
+    for (const [index, citation] of citations.items.entries()) {
       const subjects = citation.subject.kind === 'node' ? nodeIds : bindingIds
-      if (!subjects.has(citation.subject.id)) addIssue(context, ['citations', index, 'subject'], `Unknown citation subject: ${citation.subject.id}`)
+      if (!subjects.has(citation.subject.id)) {
+        addIssue(context, ['citations', 'items', index, 'subject'], `Unknown citation subject: ${citation.subject.id}`)
+      }
     }
   })
 
-/** Canonical v1 ordering sorts evidence IDs and every ID-bearing intent collection ascending by ID. */
-export const DesignIntentGraphSchema = DesignIntentGraphWireSchema.transform((intent) => ({
-  ...intent,
-  evidenceIds: [...intent.evidenceIds].sort(compareStrings),
-  materialBindings: [...intent.materialBindings].sort((left, right) => compareStrings(left.id, right.id)),
-  citations: [...intent.citations].sort((left, right) => compareStrings(left.id, right.id)),
-}))
+/** Canonical v1 ordering sorts every composition, binding, and citation collection ascending by ID. */
+export const DesignIntentGraphSchema = DesignIntentGraphWireSchema.transform((intent) => intent)
 export type DesignIntentGraph = z.infer<typeof DesignIntentGraphSchema>
+
+/**
+ * Trust-bound validator for server/provider output. The base schema validates only wire shape and
+ * graph integrity; it cannot authorize model-authored provenance. This factory derives citation
+ * and material authority exclusively from the already validated GenerationBriefEnvelope.
+ */
+export function createDesignIntentGraphSchema(envelopeInput: GenerationBriefEnvelope | unknown) {
+  const envelope = GenerationBriefEnvelopeSchema.parse(envelopeInput)
+  const evidenceIds = new Set(envelope.evidence.map(({ id }) => id))
+  const materialCatalog = new Set<string>()
+  for (const evidence of envelope.evidence) {
+    if (evidence.kind === 'local') addMaterialEvidence(materialCatalog, evidence)
+  }
+
+  return DesignIntentGraphSchema.superRefine(({ materialBindings, citations }, context) => {
+    for (const [index, citation] of citations.items.entries()) {
+      if (!evidenceIds.has(citation.evidenceId)) {
+        addIssue(context, ['citations', 'items', index, 'evidenceId'], `Unknown envelope evidence: ${citation.evidenceId}`)
+      }
+    }
+    for (const [index, binding] of materialBindings.items.entries()) {
+      if (!materialCatalog.has(`${binding.kind}:${binding.refId}`)) {
+        addIssue(context, ['materialBindings', 'items', index, 'refId'], `Material is not authorized by the envelope: ${binding.refId}`)
+      }
+    }
+  })
+}
+
+function addMaterialEvidence(catalog: Set<string>, evidence: LocalEvidence): void {
+  switch (evidence.evidenceType) {
+    case 'component':
+      catalog.add(`local-component:${evidence.componentId}`)
+      break
+    case 'variable':
+      catalog.add(`local-variable:${evidence.variableId}`)
+      break
+    case 'content':
+      catalog.add(`content:${evidence.contentId}`)
+      break
+    case 'image':
+      catalog.add(`image:${evidence.assetId}`)
+      break
+    case 'paint':
+      catalog.add(`paint:${evidence.paintId}`)
+      break
+  }
+}
 
 function validateUnique(values: readonly string[], context: z.RefinementCtx, path: (string | number)[], label: string): void {
   const seen = new Set<string>()

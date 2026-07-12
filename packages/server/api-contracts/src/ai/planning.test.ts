@@ -1,12 +1,14 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { generationBriefEnvelopeArbitrary } from './_arbitraries'
+import { forbiddenWireKeyArbitrary, generationBriefEnvelopeArbitrary } from './_arbitraries'
 import { apiContract } from '../index'
 import {
   CancelPlanRequestSchema,
   CancelPlanResultSchema,
+  ContextRequestSchema,
   PlanTurnResultSchema,
   StartPlanRequestSchema,
+  UsageSummarySchema,
   aiContract,
 } from './index'
 
@@ -20,16 +22,29 @@ describe('AI planning transport', () => {
 
   it('accepts the four terminal planning result variants including condition rejection', () => {
     const issue = { code: 'invalid-evidence', message: 'Evidence is not eligible' }
-    expect(PlanTurnResultSchema.safeParse({
-      schemaVersion: 1,
-      kind: 'complete',
-      intent: validIntent(),
-      usage: { inputTokens: 10, outputTokens: 5, totalTokens: 15 },
-      traceId: 'trace-1',
-    }).success).toBe(true)
+    expect(PlanTurnResultSchema.safeParse(completeResult()).success).toBe(true)
     expect(PlanTurnResultSchema.safeParse({ schemaVersion: 1, kind: 'condition-input-rejected', issues: [issue], traceId: 'trace-1' }).success).toBe(true)
     expect(PlanTurnResultSchema.safeParse({ schemaVersion: 1, kind: 'insufficient-context', issues: [issue], traceId: 'trace-1' }).success).toBe(true)
-    expect(PlanTurnResultSchema.safeParse({ schemaVersion: 1, kind: 'needs-context', sessionId: 'session-1', requests: [], remainingBudget: { rounds: 1, bytes: 100, tokens: 100 } }).success).toBe(true)
+    expect(PlanTurnResultSchema.safeParse(needsContextResult()).success).toBe(true)
+  })
+
+  it('requires versioned usage and exact token totals', () => {
+    expect(UsageSummarySchema.safeParse({ schemaVersion: 1, inputTokens: 10, outputTokens: 5, totalTokens: 15 }).success).toBe(true)
+    expect(UsageSummarySchema.safeParse({ inputTokens: 10, outputTokens: 5, totalTokens: 15 }).success).toBe(false)
+    expect(UsageSummarySchema.safeParse({ schemaVersion: 1, inputTokens: 10, outputTokens: 5, totalTokens: 14 }).success).toBe(false)
+  })
+
+  it('requires versioned context requests with unique fields', () => {
+    const request = contextRequest()
+    expect(ContextRequestSchema.safeParse(request).success).toBe(true)
+    expect(ContextRequestSchema.safeParse({ ...request, schemaVersion: undefined }).success).toBe(false)
+    expect(ContextRequestSchema.safeParse({ ...request, fields: ['variants', 'variants'] }).success).toBe(false)
+  })
+
+  it('requires at least one context request and unique request IDs', () => {
+    const result = needsContextResult()
+    expect(PlanTurnResultSchema.safeParse({ ...result, requests: [] }).success).toBe(false)
+    expect(PlanTurnResultSchema.safeParse({ ...result, requests: [contextRequest(), contextRequest()] }).success).toBe(false)
   })
 
   it('uses a workspace-scoped idempotent cancellation shape', () => {
@@ -38,79 +53,170 @@ describe('AI planning transport', () => {
     expect(CancelPlanResultSchema.parse({ ...input, kind: 'cancelled' })).toEqual({ ...input, kind: 'cancelled' })
   })
 
-  it('rejects forbidden provider wire fields at every client-input level', () => {
-    const forbiddenField = fc.constantFrom('provider', 'model', 'apiKey', 'rawProviderMessage', 'chainOfThought')
+  it('rejects forbidden fields at every nested client-request boundary', () => {
     fc.assert(
-      fc.property(generationBriefEnvelopeArbitrary, forbiddenField, fc.string(), (envelope, field, value) => {
-        const input = {
-          schemaVersion: 1,
-          workspaceId: 'workspace-1',
-          runId: 'run-1',
-          idempotencyKey: 'idem-1',
-          clientTraceId: 'trace-1',
-          snapshotHash: HASH,
-          envelopeHash: HASH,
-          executionPolicyId: 'policy-1',
-          envelope,
+      fc.property(forbiddenWireKeyArbitrary, fc.string(), (field, value) => {
+        const input = startRequest(securityEnvelope())
+        const paths = [
+          [],
+          ['envelope'],
+          ['envelope', 'task'],
+          ['envelope', 'task', 'target'],
+          ['envelope', 'evidence', 0],
+          ['envelope', 'evidence', 0, 'variants', 0],
+          ['envelope', 'evidence', 0, 'variants', 0, 'properties', 0],
+        ] as const
+        for (const path of paths) {
+          expect(StartPlanRequestSchema.safeParse(injectAtPath(input, path, field, value)).success).toBe(false)
         }
-        const locations = [
-          { ...input, [field]: value },
-          { ...input, envelope: { ...envelope, [field]: value } },
-          { ...input, envelope: { ...envelope, task: { ...envelope.task, [field]: value } } },
-          { ...input, envelope: { ...envelope, task: { ...envelope.task, target: { ...envelope.task.target, [field]: value } } } },
-          ...(envelope.evidence[0]
-            ? [{ ...input, envelope: { ...envelope, evidence: [{ ...envelope.evidence[0], [field]: value }, ...envelope.evidence.slice(1)] } }]
-            : []),
-        ]
-        for (const candidate of locations) expect(StartPlanRequestSchema.safeParse(candidate).success).toBe(false)
       }),
     )
   })
 
-  it('rejects unknown fields and non-SHA-256 request hashes', () => {
-    expect(CancelPlanRequestSchema.safeParse({ schemaVersion: 1, workspaceId: 'w', runId: 'r', extra: true }).success).toBe(false)
-    const envelope = {
-      schemaVersion: 1,
-      task: {
-        schemaVersion: 1,
-        id: 'task-1',
-        prompt: 'Create a card',
-        intentMode: 'generate',
-        target: { kind: 'document', id: 'document-1' },
-        constraints: [],
-      },
-      evidence: [],
-    }
-    expect(StartPlanRequestSchema.safeParse({
-      schemaVersion: 1,
-      workspaceId: 'workspace-1',
-      runId: 'run-1',
-      idempotencyKey: 'idem-1',
-      clientTraceId: 'trace-1',
-      snapshotHash: 'A'.repeat(64),
-      envelopeHash: HASH,
-      executionPolicyId: 'policy-1',
-      envelope,
-    }).success).toBe(false)
+  it('rejects forbidden fields at every nested result boundary', () => {
+    fc.assert(
+      fc.property(forbiddenWireKeyArbitrary, fc.string(), (field, value) => {
+        const complete = completeResult()
+        const completePaths = [
+          [],
+          ['intent'],
+          ['intent', 'composition'],
+          ['intent', 'composition', 'nodes', 0],
+          ['intent', 'composition', 'nodes', 0, 'size'],
+          ['intent', 'composition', 'nodes', 0, 'size', 'width'],
+          ['intent', 'materialBindings'],
+          ['intent', 'materialBindings', 'items', 0],
+          ['intent', 'citations'],
+          ['intent', 'citations', 'items', 0],
+          ['intent', 'citations', 'items', 0, 'subject'],
+          ['usage'],
+        ] as const
+        for (const path of completePaths) {
+          expect(PlanTurnResultSchema.safeParse(injectAtPath(complete, path, field, value)).success).toBe(false)
+        }
+
+        const context = needsContextResult()
+        for (const path of [[], ['requests', 0], ['remainingBudget']] as const) {
+          expect(PlanTurnResultSchema.safeParse(injectAtPath(context, path, field, value)).success).toBe(false)
+        }
+
+        const rejected = {
+          schemaVersion: 1,
+          kind: 'condition-input-rejected',
+          issues: [{ code: 'invalid-evidence', message: 'Rejected' }],
+          traceId: 'trace-1',
+        }
+        expect(PlanTurnResultSchema.safeParse(injectAtPath(rejected, ['issues', 0], field, value)).success).toBe(false)
+      }),
+    )
+  })
+
+  it('roundtrips valid bounded start requests and rejects non-SHA-256 hashes', () => {
+    fc.assert(
+      fc.property(generationBriefEnvelopeArbitrary, (envelope) => {
+        const parsed = StartPlanRequestSchema.parse(startRequest(envelope))
+        expect(StartPlanRequestSchema.parse(JSON.parse(JSON.stringify(parsed)))).toEqual(parsed)
+      }),
+    )
+    expect(StartPlanRequestSchema.safeParse({ ...startRequest(securityEnvelope()), snapshotHash: 'A'.repeat(64) }).success).toBe(false)
   })
 })
 
-function validIntent() {
+function startRequest(envelope: unknown) {
   return {
     schemaVersion: 1,
-    evidenceIds: ['e-1'],
-    composition: {
-      schemaVersion: 1,
-      nodes: [{
-        id: 'root',
-        role: 'page',
-        parentId: null,
-        placement: 'root',
-        layout: 'none',
-        size: { width: { min: 1, max: 1200 }, height: { min: 1, max: 1200 } },
-      }],
-    },
-    materialBindings: [],
-    citations: [{ id: 'citation-1', evidenceId: 'e-1', decision: 'Set hierarchy', subject: { kind: 'node', id: 'root' } }],
+    workspaceId: 'workspace-1',
+    runId: 'run-1',
+    idempotencyKey: 'idem-1',
+    clientTraceId: 'trace-1',
+    snapshotHash: HASH,
+    envelopeHash: HASH,
+    executionPolicyId: 'policy-1',
+    envelope,
   }
+}
+
+function completeResult() {
+  return {
+    schemaVersion: 1,
+    kind: 'complete',
+    intent: {
+      schemaVersion: 1,
+      composition: {
+        schemaVersion: 1,
+        nodes: [{
+          id: 'root',
+          role: 'page',
+          parentId: null,
+          placement: 'root',
+          layout: 'none',
+          size: { width: { min: 1, max: 1200 }, height: { min: 1, max: 1200 } },
+        }],
+      },
+      materialBindings: {
+        schemaVersion: 1,
+        items: [{ id: 'binding-1', nodeId: 'root', kind: 'paint', refId: 'paint-1' }],
+      },
+      citations: {
+        schemaVersion: 1,
+        items: [{ id: 'citation-1', evidenceId: 'e-1', decision: 'Set hierarchy', subject: { kind: 'node', id: 'root' } }],
+      },
+    },
+    usage: { schemaVersion: 1, inputTokens: 10, outputTokens: 5, totalTokens: 15 },
+    traceId: 'trace-1',
+  }
+}
+
+function contextRequest() {
+  return {
+    schemaVersion: 1,
+    id: 'request-1',
+    kind: 'component-variants',
+    resourceId: 'component-1',
+    fields: ['variants'],
+    reason: 'Variants are required',
+  }
+}
+
+function needsContextResult() {
+  return {
+    schemaVersion: 1,
+    kind: 'needs-context',
+    sessionId: 'session-1',
+    requests: [contextRequest()],
+    remainingBudget: { rounds: 1, bytes: 100, tokens: 100 },
+  }
+}
+
+function securityEnvelope() {
+  return {
+    schemaVersion: 1,
+    task: {
+      schemaVersion: 1,
+      id: 'task-1',
+      prompt: 'Create a card',
+      intentMode: 'explore',
+      target: { kind: 'document', id: 'document-1' },
+      constraints: [],
+    },
+    evidence: [{
+      id: 'e-component',
+      kind: 'local',
+      origin: 'project',
+      summary: 'Card component',
+      resourceId: 'resource-component',
+      contentHash: HASH,
+      evidenceType: 'component',
+      componentId: 'component-1',
+      variants: [{ id: 'variant-1', name: 'Default', properties: [{ name: 'state', value: 'default' }] }],
+    }],
+  }
+}
+
+function injectAtPath(input: unknown, path: readonly (string | number)[], key: string, value: unknown): unknown {
+  const clone = structuredClone(input) as Record<string | number, unknown>
+  let target = clone
+  for (const segment of path) target = target[segment] as Record<string | number, unknown>
+  target[key] = value
+  return clone
 }
