@@ -1,8 +1,8 @@
 ---
 name: "@glaze/universal-plugin architecture"
 description: "Architecture and API docs for @glaze/universal-plugin"
-globs: "sdk/universal-plugin/**"
-applyTo: "sdk/universal-plugin/**"
+globs: "packages/plugins/universal-plugin/**"
+applyTo: "packages/plugins/universal-plugin/**"
 ---
 
 # @glaze/universal-plugin
