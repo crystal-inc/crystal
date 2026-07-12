@@ -7,3 +7,14 @@ export interface HeadlessDocument {
   readonly disposed: boolean;
   dispose(): void;
 }
+
+export interface SvgExportIssue {
+  readonly code: 'missing-node' | 'unsupported-node' | 'unsupported-component';
+  readonly nodeId: string;
+  readonly detail: string;
+}
+
+export interface SvgExportResult {
+  readonly svg: string;
+  readonly issues: readonly SvgExportIssue[];
+}

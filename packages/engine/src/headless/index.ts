@@ -1,2 +1,3 @@
 export { createHeadlessDocument } from './createHeadlessDocument';
-export type { HeadlessDocument } from './types';
+export { renderSceneToSvg } from './renderSceneToSvg';
+export type { HeadlessDocument, SvgExportIssue, SvgExportResult } from './types';
