@@ -5,7 +5,7 @@ import { Unavailable } from '../../../src/errors';
 
 /** neutral → figma → neutral, one hop each way. */
 const rt = (p: Parameters<typeof figmaConverter.paintToHost>[0]) =>
-  figmaConverter.paintToNeutral(figmaConverter.paintToHost(p));
+  figmaConverter.paintToNeutral(figmaConverter.paintToHost(p).value);
 
 describe('figmaConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
   it('reports host: figma', () => {

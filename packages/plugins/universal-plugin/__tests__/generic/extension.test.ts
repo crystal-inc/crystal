@@ -35,26 +35,33 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     setScalar: (h, prop, value) => {
       scalarWrites.push([prop, value]);
       h[prop] = value;
+      return [];
     },
     setFills: (h, paints) => {
       h.fills = paints;
+      return [];
     },
     setStrokes: (h, strokes) => {
       h.strokes = strokes;
+      return [];
     },
     setCorner: (h, value) => {
       h.cornerRadius = value;
+      return [];
     },
     setConstraints: (h, value) => {
       h.constraints = value;
+      return [];
     },
     setLayoutGrids: (h, value) => {
       h.layoutGrids = value;
+      return [];
     },
     setComponentProperty: (h, defId, value) => {
       const props = (h.componentProperties as Record<string, unknown> | undefined) ?? {};
       props[defId] = value;
       h.componentProperties = props;
+      return [];
     },
     remove: (h) => {
       const i = records.indexOf(h);

@@ -6,6 +6,7 @@ import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
 import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
+import type { DegradeDetail } from '../degrade';
 
 /**
  * The ENTIRE host-specific backend surface. The shared engine (`engine.ts`) owns
@@ -17,6 +18,12 @@ import type { LayoutGrid } from '../layoutGrid';
  * pre-flight over the WHOLE op stream BEFORE any mutation, so a stream that
  * degrades partway rejects before the first node is materialized (no orphan).
  * Each validator MUST throw EXACTLY what its paired mutator would throw.
+ *
+ * Each `set*` mutator returns the SOFT losses it incurred as {@link DegradeDetail}[]
+ * (empty when lossless) — the engine's apply pass enriches each with `{ host, ref }`
+ * and returns them from `commit`. A HARD "can't map" stays a thrown `Unavailable`,
+ * caught by pre-flight; a soft loss lands the write AND reports the nuance. A new
+ * degrade producer is a converter returning a non-empty array — no engine change.
  */
 export interface HostAdapter<Handle> {
   readonly host: HostId;
@@ -24,33 +31,33 @@ export interface HostAdapter<Handle> {
   // --- create + mutate (used by the engine's apply pass) ---
   /** Create AND parent the node into the host's page/root; return the live handle. */
   createNode(kind: NodeKind): Handle;
-  setScalar(handle: Handle, prop: string, value: number | string | boolean): void;
-  setFills(handle: Handle, paints: Paint[]): void;
-  setStrokes(handle: Handle, strokes: Stroke[]): void;
-  setCorner(handle: Handle, value: CornerRadius): void;
+  setScalar(handle: Handle, prop: string, value: number | string | boolean): DegradeDetail[];
+  setFills(handle: Handle, paints: Paint[]): DegradeDetail[];
+  setStrokes(handle: Handle, strokes: Stroke[]): DegradeDetail[];
+  setCorner(handle: Handle, value: CornerRadius): DegradeDetail[];
   /**
    * Set BOTH constraint axes on a handle (the neutral `{ horizontal, vertical }`).
    * figma → `node.constraints = { horizontal, vertical }` (neutral→figma enum);
    * penpot → `shape.constraintsHorizontal`/`constraintsVertical` (neutral→penpot
    * enums); glaze → buffers the `constraints` component. The 5-value model is
-   * identical across hosts, so this never degrades.
+   * identical across hosts, so this never degrades (returns `[]`).
    */
-  setConstraints(handle: Handle, value: Constraints): void;
+  setConstraints(handle: Handle, value: Constraints): DegradeDetail[];
   /**
    * Replace the WHOLE layout-grid overlay array on a frame handle (the neutral
    * `LayoutGrid[]`). figma → `frame.layoutGrids = [...]` (neutral→figma grids);
    * penpot → `board.guides = [...]` (neutral→penpot column/row/square guides);
    * glaze → buffers the `layoutGrids` component. The neutral superset covers both
-   * hosts, so this never degrades on a frame; a non-frame host node rejects it.
+   * hosts, so this never degrades on a frame (returns `[]`); a non-frame host node rejects it.
    */
-  setLayoutGrids(handle: Handle, value: LayoutGrid[]): void;
+  setLayoutGrids(handle: Handle, value: LayoutGrid[]): DegradeDetail[];
   /**
    * Set ONE component/variant property on an instance handle (`defId` = the
    * property's stable host key). figma → `instance.setProperties({ [defId]: value })`;
    * glaze → buffers a `componentProperties.values[defId]` write; penpot → throws
    * `Unavailable` (its plugin API has no per-instance typed/variant setter).
    */
-  setComponentProperty(handle: Handle, defId: string, value: string | boolean): void;
+  setComponentProperty(handle: Handle, defId: string, value: string | boolean): DegradeDetail[];
   remove(handle: Handle): void;
 
   // --- pure validators (no handle; the engine's atomic pre-flight) ---

@@ -12,7 +12,7 @@ import { Unavailable } from '../../../src/errors';
 
 /** neutral → penpot → neutral, one hop each way. */
 const rt = (p: Parameters<typeof penpotConverter.paintToHost>[0]) =>
-  penpotConverter.paintToNeutral(penpotConverter.paintToHost(p));
+  penpotConverter.paintToNeutral(penpotConverter.paintToHost(p).value);
 
 describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
   it('reports host: penpot', () => {
@@ -94,28 +94,25 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
   describe('strokes — now mapped (solid + alignment), totality preserved', () => {
     it('a solid stroke round-trips through the converter members', () => {
       const s = { color: '#000000', width: 1, align: 'inside' } as const;
-      expect(penpotConverter.strokeToNeutral(penpotConverter.strokeToHost(s))).toEqual(s);
+      expect(penpotConverter.strokeToNeutral(penpotConverter.strokeToHost(s).value)).toEqual(s);
     });
 
     it('strokeToNeutral throws Unavailable for a gradient-paint penpot stroke (no neutral shape)', () => {
       expect(() =>
         penpotConverter.strokeToNeutral({
-          stroke: {
-            strokeWidth: 2,
-            strokeColorGradient: {
-              type: 'linear',
-              startX: 0,
-              startY: 0.5,
-              endX: 1,
-              endY: 0.5,
-              width: 1,
-              stops: [
-                { color: '#000000', opacity: 1, offset: 0 },
-                { color: '#ffffff', opacity: 1, offset: 1 },
-              ],
-            },
+          strokeWidth: 2,
+          strokeColorGradient: {
+            type: 'linear',
+            startX: 0,
+            startY: 0.5,
+            endX: 1,
+            endY: 0.5,
+            width: 1,
+            stops: [
+              { color: '#000000', opacity: 1, offset: 0 },
+              { color: '#ffffff', opacity: 1, offset: 1 },
+            ],
           },
-          exact: true,
         }),
       ).toThrow(Unavailable);
     });
@@ -124,7 +121,7 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
   describe('effects — now mapped (shadows + layer blur), totality preserved', () => {
     it('a dropShadow round-trips through the converter members', () => {
       const e = { type: 'dropShadow', visible: true, color: '#00000040', offset: { x: 1, y: 2 }, radius: 4 } as const;
-      expect(penpotConverter.effectToNeutral(penpotConverter.effectToHost(e))).toEqual(e);
+      expect(penpotConverter.effectToNeutral(penpotConverter.effectToHost(e).value)).toEqual(e);
     });
 
     it('effectToHost throws Unavailable for a backgroundBlur (penpot has no background blur)', () => {

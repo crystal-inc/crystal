@@ -3,6 +3,7 @@ import { type NodeId, type Operation } from '../ir/operation';
 import { validateOps } from '../ir/validate';
 import { routeSetOp } from '../ir/route';
 import { Unavailable } from '../errors';
+import type { DegradeDetail, DegradeWarning } from '../degrade';
 import type { HostAdapter } from './HostAdapter';
 
 /**
@@ -40,50 +41,76 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
     return handle;
   };
 
+  /** Stamp WHERE each soft loss happened (host + the node it landed against). */
+  const enrich = (details: DegradeDetail[], ref: NodeId): DegradeWarning[] =>
+    details.map((d) => ({ ...d, host: adapter.host, ref }));
+
+  /**
+   * Collapse warnings that describe the SAME landed loss (identical host + ref +
+   * field + from + to). A create-config field is applied by BOTH the self-contained
+   * `create` op's config AND the recorder's granular `set-*` op for that field (the
+   * established op-stream shape — the write is idempotent), so one logical loss would
+   * otherwise surface once per redundant application. Structural key via JSON; a
+   * non-serializable payload (no producer emits one today) falls back to keeping the
+   * warning rather than dropping it.
+   */
+  const dedupeLanded = (warnings: DegradeWarning[]): DegradeWarning[] => {
+    const seen = new Set<string>();
+    const out: DegradeWarning[] = [];
+    for (const w of warnings) {
+      let key: string;
+      try {
+        key = JSON.stringify([w.host, w.ref, w.field, w.from, w.to]);
+      } catch {
+        out.push(w); // unserializable → can't dedupe, keep it (never silently drop)
+        continue;
+      }
+      if (seen.has(key)) continue;
+      seen.add(key);
+      out.push(w);
+    }
+    return out;
+  };
+
   /**
    * Apply ONE neutral {@link Operation} through the adapter, mutating `ctx`
-   * (refs → live handles created earlier in this same commit, or pre-hydrated).
-   * A `create` materializes + records the node, then applies its resolved
-   * config's fields by routing each through the SAME `routeSetOp` SSOT the set
-   * handlers use. Exhaustive over the `Operation` union — the `never` default
-   * fails compilation if a variant is added.
+   * (refs → live handles created earlier in this same commit, or pre-hydrated),
+   * and RETURN the soft degrade warnings the op landed (enriched with host + ref;
+   * empty when lossless). A `create` materializes + records the node, then applies
+   * its resolved config's fields by routing each through the SAME `routeSetOp` SSOT
+   * the set handlers use, accumulating their warnings. Exhaustive over the
+   * `Operation` union — the `never` default fails compilation if a variant is added.
    */
-  const applyOne = (ctx: Map<NodeId, H>, op: Operation): void => {
+  const applyOne = (ctx: Map<NodeId, H>, op: Operation): DegradeWarning[] => {
     switch (op.kind) {
       case 'create': {
         const handle = adapter.createNode(op.nodeKind);
         ctx.set(op.ref, handle);
+        const warnings: DegradeWarning[] = [];
         for (const [field, value] of Object.entries(op.config)) {
           if (value === undefined) continue;
-          applyOne(ctx, routeSetOp(field, op.ref, value));
+          warnings.push(...applyOne(ctx, routeSetOp(field, op.ref, value)));
         }
-        return;
+        return warnings;
       }
       case 'set-scalar':
-        adapter.setScalar(resolve(ctx, op.ref), op.prop, op.value);
-        return;
+        return enrich(adapter.setScalar(resolve(ctx, op.ref), op.prop, op.value), op.ref);
       case 'set-fills':
-        adapter.setFills(resolve(ctx, op.ref), op.value);
-        return;
+        return enrich(adapter.setFills(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-strokes':
-        adapter.setStrokes(resolve(ctx, op.ref), op.value);
-        return;
+        return enrich(adapter.setStrokes(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-corner':
-        adapter.setCorner(resolve(ctx, op.ref), op.value);
-        return;
+        return enrich(adapter.setCorner(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-constraints':
-        adapter.setConstraints(resolve(ctx, op.ref), op.value);
-        return;
+        return enrich(adapter.setConstraints(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-layout-grids':
-        adapter.setLayoutGrids(resolve(ctx, op.ref), op.value);
-        return;
+        return enrich(adapter.setLayoutGrids(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-component-property':
-        adapter.setComponentProperty(resolve(ctx, op.ref), op.defId, op.value);
-        return;
+        return enrich(adapter.setComponentProperty(resolve(ctx, op.ref), op.defId, op.value), op.ref);
       case 'remove':
         adapter.remove(resolve(ctx, op.ref));
         ctx.delete(op.ref);
-        return;
+        return [];
       default: {
         const _never: never = op;
         throw new Unavailable('node.apply', adapter.host, `unhandled operation: ${JSON.stringify(_never)}`);
@@ -173,8 +200,12 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         if (handle !== null) ctx.set(id, handle); // absent → resolve throws honestly at apply
       }
 
+      // Accumulate the soft degrade warnings across the apply pass. Returned ONLY
+      // if the commit LANDS (below) — a rollback-throw discards them, since the
+      // writes they described were reverted.
+      const warnings: DegradeWarning[] = [];
       try {
-        for (const op of ops) applyOne(ctx, op);
+        for (const op of ops) warnings.push(...applyOne(ctx, op));
       } catch (err) {
         // A handle-DEPENDENT throw pre-flight couldn't foresee (non-instance
         // setProperties, non-board layout-grids, an unresolvable ref) can land
@@ -199,6 +230,8 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       // the sync apply pass above; `flush` translates the whole buffered stream
       // into awaited host calls ONCE, after apply. Immediate hosts omit it.
       if (adapter.flush) await adapter.flush(ctx);
+
+      return dedupeLanded(warnings);
     },
   };
 }

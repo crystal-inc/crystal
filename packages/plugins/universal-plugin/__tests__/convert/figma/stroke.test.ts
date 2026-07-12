@@ -5,7 +5,7 @@ import { stroke, type Stroke } from '../../../src/stroke';
 import { Unavailable } from '../../../src/errors';
 
 /** neutral → figma → neutral, one hop each way (through the converter's stroke members). */
-const rt = (s: Stroke) => figmaConverter.strokeToNeutral(figmaConverter.strokeToHost(s));
+const rt = (s: Stroke) => figmaConverter.strokeToNeutral(figmaConverter.strokeToHost(s).value);
 
 describe('figmaConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)', () => {
   it('a solid stroke round-trips exactly (opaque hex, no separate opacity)', () => {
@@ -39,14 +39,14 @@ describe('figmaConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)', 
   });
 
   it('a solid (no-dash) stroke stays solid — no dash fields leak onto the host or neutral', () => {
-    const fs = figmaConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 }));
+    const fs = figmaConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 })).value;
     expect(fs.dashPattern).toBeUndefined();
     expect(fs.cap).toBeUndefined();
     expect(figmaConverter.strokeToNeutral(fs).dashPattern).toBeUndefined();
   });
 
   it('strokeToHost yields a native figma stroke (SOLID paint, weight, CENTER default align)', () => {
-    const fs = figmaConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 }));
+    const fs = figmaConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 })).value;
     expect(fs.weight).toBe(1);
     expect(fs.align).toBe('CENTER'); // align omitted → figma default
     expect(fs.paint.type).toBe('SOLID');
@@ -56,7 +56,7 @@ describe('figmaConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)', 
   });
 
   it('folds a separate stroke opacity into the figma SOLID paint opacity', () => {
-    const fs = figmaConverter.strokeToHost(stroke({ color: '#000000', width: 1, opacity: 0.5 }));
+    const fs = figmaConverter.strokeToHost(stroke({ color: '#000000', width: 1, opacity: 0.5 })).value;
     if (fs.paint.type !== 'SOLID') throw new Error('expected SOLID');
     expect(fs.paint.opacity).toBeCloseTo(0.5, 5);
     // Read back: figma has no separate stroke opacity, so it folds into the hex alpha.

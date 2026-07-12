@@ -15,6 +15,7 @@
 import type { EventsHub } from '../runtime/events';
 import type { WorkspaceEventsLike } from '../runtime/ports';
 import type { RichReadBackend } from '../facade/runWithFacade';
+import type { DegradeSink } from '../../degrade';
 
 // ── R5 capability port shapes (host-injected; R3 = never-silent stubs) ──
 
@@ -183,6 +184,13 @@ export interface PluginSession {
 export interface OpenPluginSessionOptions {
   /** An external signal that, when aborted, also tears the session down. */
   signal?: AbortSignal;
+  /**
+   * A sink for runtime degrade warnings — a lossy-but-continue conversion fires
+   * this AFTER the action commit that landed it (`main`, an event handler, or a
+   * `commitUndo` boundary). Omit to discard (the default). The same sink shape as
+   * the one-shot `createUniversal` path — timing differs, shape does not.
+   */
+  onDegrade?: DegradeSink;
 }
 
 /**

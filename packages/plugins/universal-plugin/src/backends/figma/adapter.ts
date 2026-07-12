@@ -277,25 +277,31 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     setScalar: (handle, prop, value) => {
       if (prop === 'clipContent') {
         setClipsContent(handle, value as boolean);
-        return;
+        return [];
       }
       scalarSetter(prop)(writable(handle), value);
+      return [];
     },
     setFills: (handle, paints) => {
       // figmaConverter.paintToHost throws a typed Unavailable for radial gradients — let it propagate.
-      writable(handle).fills = paints.map((p) => figmaConverter.paintToHost(p));
+      // Figma paint conversion is lossless, so no soft degrades to report.
+      writable(handle).fills = paints.map((p) => figmaConverter.paintToHost(p).value);
+      return [];
     },
     setStrokes: (_handle, strokes) => {
       assertStrokesEmpty(strokes);
+      return [];
     },
     setCorner: (handle, value) => {
       applyCorner(writable(handle), value);
+      return [];
     },
     setConstraints: (handle, value) => {
       writable(handle).constraints = {
         horizontal: neutralConstraintToFigma(value.horizontal),
         vertical: neutralConstraintToFigma(value.vertical),
       };
+      return [];
     },
     setLayoutGrids: (handle, value) => {
       // figma's `FrameNode.layoutGrids` is the native overlay array; the neutral
@@ -303,6 +309,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       // an unmappable color would throw InvalidPaintError). A non-frame handle
       // surfaces figma's own runtime error at the assignment, not a silent drop.
       writable(handle).layoutGrids = neutralLayoutGridsToFigma(value);
+      return [];
     },
     setComponentProperty: (handle, defId, value) => {
       // figma's `InstanceNode.setProperties({ [name]: value })` — the neutral
@@ -320,6 +327,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
         );
       }
       handle.setProperties({ [defId]: value });
+      return [];
     },
     remove: (handle) => {
       writable(handle).remove();

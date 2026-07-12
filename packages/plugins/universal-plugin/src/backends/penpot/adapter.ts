@@ -6,6 +6,7 @@ import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import { Unavailable } from '../../errors';
+import type { DegradeDetail } from '../../degrade';
 import { supportFor } from '../../capabilities/descriptor';
 import { assertScalarValue } from '../scalarValue';
 import { penpotConverter } from '../../convert/penpot';
@@ -238,25 +239,37 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
     setScalar: (handle, prop, value) => {
       if (prop === 'clipContent') {
         setClipContent(handle, value as boolean);
-        return;
+        return [];
       }
       scalarSetter(prop)(handle, value);
+      return [];
     },
     setFills: (handle, paints) => {
       // penpotConverter.paintToHost handles solid + linear + radial (penpot is
       // native radial) — let any typed Unavailable / InvalidPaintError propagate.
-      handle.fills = paints.map((p) => penpotConverter.paintToHost(p));
+      // A sheared linear gradient still renders axis-aligned but reports a soft
+      // `gradientShear` degrade — collected here and returned to the engine.
+      const degrades: DegradeDetail[] = [];
+      handle.fills = paints.map((p) => {
+        const converted = penpotConverter.paintToHost(p);
+        degrades.push(...converted.degrades);
+        return converted.value;
+      });
+      return degrades;
     },
     setStrokes: (_handle, strokes) => {
       assertStrokesEmpty(strokes);
+      return [];
     },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
+      return [];
     },
     setConstraints: (handle, value) => {
       // `constraintsHorizontal`/`constraintsVertical` live on penpot's `ShapeBase`.
       handle.constraintsHorizontal = neutralConstraintToPenpotHorizontal(value.horizontal);
       handle.constraintsVertical = neutralConstraintToPenpotVertical(value.vertical);
+      return [];
     },
     setLayoutGrids: (handle, value) => {
       // Penpot's layout-grid overlay is a `Board`'s `guides` array. Only a board
@@ -266,6 +279,7 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
         throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
       }
       handle.guides = neutralLayoutGridsToPenpotGuides(value);
+      return [];
     },
     setComponentProperty: (_handle, defId, _value) => {
       // Honest degrade: penpot's plugin API has NO per-instance component/variant

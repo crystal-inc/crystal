@@ -3,7 +3,7 @@ import type { HostConverter } from '../HostConverter';
 import { linearGradient, radialGradient, solid, type Stop } from '../../paint';
 import { Unavailable } from '../../errors';
 import { convertPaintToPenpot, type PenpotStop } from './paint';
-import { convertStrokeToPenpot, convertStrokeToNeutral, type PenpotStroke } from './stroke';
+import { convertStrokeToPenpot, convertStrokeToNeutral, type PenpotHostStroke } from './stroke';
 import { convertEffectToPenpot, convertEffectToNeutral, type PenpotEffect } from './effect';
 import { penpotColorToNeutralHex } from './color';
 import { penpotPointsToAngle, penpotPointsToGradientTransform } from './gradient';
@@ -17,7 +17,7 @@ export {
   type PenpotConstraintVertical,
 } from './constraints';
 export { neutralLayoutGridsToPenpotGuides, penpotGuidesToNeutralLayoutGrids } from './layoutGrid';
-export { convertStrokeToPenpot, convertStrokeToNeutral, type PenpotStroke, type PenpotHostStroke } from './stroke';
+export { convertStrokeToPenpot, convertStrokeToNeutral, type PenpotHostStroke } from './stroke';
 export { convertEffectToPenpot, convertEffectToNeutral, type PenpotEffect } from './effect';
 
 /** The host's own fill representation. */
@@ -31,20 +31,23 @@ function penpotStopToNeutral(s: PenpotStop): Stop {
 /**
  * The Penpot {@link HostConverter} — TOTAL + BIDIRECTIONAL.
  *
- * - `HPaint` = the Penpot {@link Fill}; `HStroke` = {@link PenpotStroke} (the native
- *   penpot `Stroke` + a dash-degrade loss report); `HEffect` = {@link PenpotEffect}
- *   (a `shadow` | `blur` union — penpot has no single effect type).
+ * - `HPaint` = the Penpot {@link Fill}; `HStroke` = the native penpot {@link PenpotHostStroke};
+ *   `HEffect` = {@link PenpotEffect} (a `shadow` | `blur` union — penpot has no single
+ *   effect type). The NEUTRAL → HOST members return the {@link ConversionResult} envelope
+ *   ({@link convertPaintToPenpot} reports gradient-shear, {@link convertStrokeToPenpot}
+ *   reports dash-preset collapse; effect is lossless → `degrades: []`).
  * - `paintToNeutral` is the inbound inverse of {@link convertPaintToPenpot}. It reads
  *   solid fills AND both gradient types (`linear` + `radial`). Unlike Figma, RADIAL
  *   survives the round-trip in BOTH directions — Penpot supports it natively — so
  *   there is no outbound-only asymmetry here.
- * - `strokeToHost` / `strokeToNeutral` map a neutral SOLID-color stroke ↔ a `PenpotStroke`
- *   (loud degrade: gradient stroke paint, `strokeStyle` mixed/none/svg, arrow/marker or
- *   asymmetric caps; the dash interval → strokeStyle preset reports its loss on `exact`).
- *   `effectToHost` / `effectToNeutral` map the neutral effect kinds ↔ penpot shadows +
- *   layer blur (loud degrade: neutral `backgroundBlur` — penpot has no background blur).
+ * - `strokeToHost` / `strokeToNeutral` map a neutral SOLID-color stroke ↔ a native penpot
+ *   `Stroke` (loud read degrade: gradient stroke paint, `strokeStyle` mixed/none/svg,
+ *   arrow/marker or asymmetric caps; the write-side dash interval → strokeStyle preset
+ *   reports its loss in `degrades`). `effectToHost` / `effectToNeutral` map the neutral
+ *   effect kinds ↔ penpot shadows + layer blur (loud degrade: neutral `backgroundBlur` —
+ *   penpot has no background blur).
  */
-export const penpotConverter: HostConverter<PenpotFill, PenpotStroke, PenpotEffect> = {
+export const penpotConverter: HostConverter<PenpotFill, PenpotHostStroke, PenpotEffect> = {
   host: 'penpot',
   paintToHost: convertPaintToPenpot,
   paintToNeutral(fill) {
@@ -72,6 +75,6 @@ export const penpotConverter: HostConverter<PenpotFill, PenpotStroke, PenpotEffe
   },
   strokeToHost: convertStrokeToPenpot,
   strokeToNeutral: convertStrokeToNeutral,
-  effectToHost: convertEffectToPenpot,
+  effectToHost: (effect) => ({ value: convertEffectToPenpot(effect), degrades: [] }),
   effectToNeutral: convertEffectToNeutral,
 };

@@ -108,7 +108,7 @@ const applyScalar = (handle: GlazeHandle, prop: string, value: ScalarValue): voi
 
 /** Build a glaze fill item from a neutral paint — carries the paint-level opacity onto the Fill wrapper. */
 const toGlazeFill = (paint: Paint): Record<string, unknown> => ({
-  paint: glazeConverter.paintToHost(paint),
+  paint: glazeConverter.paintToHost(paint).value,
   opacity: paint.opacity ?? 1,
   visible: true,
 });
@@ -259,30 +259,36 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     createNode: (kind) => ({ refKind: 'new', nodeKind: kind, components: {} }),
     setScalar: (handle, prop, value) => {
       applyScalar(handle, prop, value);
+      return [];
     },
     setFills: (handle, paints) => {
       // toGlazeFill runs glazeConverter.paintToHost — total for glaze (solid +
-      // linear + native radial), so no throw here; discards to `h.fills`.
+      // linear + native radial), so no throw here and no soft degrades; discards to `h.fills`.
       handle.fills = paints.map(toGlazeFill);
+      return [];
     },
     setStrokes: (handle, strokes) => {
-      // glaze is the one host with a real stroke conversion — never throws.
-      handle.strokes = strokes.map((s): Record<string, unknown> => ({ ...glazeConverter.strokeToHost(s) }));
+      // glaze is the one host with a real stroke conversion — never throws, never degrades.
+      handle.strokes = strokes.map((s): Record<string, unknown> => ({ ...glazeConverter.strokeToHost(s).value }));
+      return [];
     },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
+      return [];
     },
     setConstraints: (handle, value) => {
       // Route through the generic component path: buffer the `constraints`
       // component bag; flush lands it via `insertNode` (new) / `updateComponent`
       // (existing). glaze has the native per-axis component — no degrade.
       handle.components.constraints = { horizontal: value.horizontal, vertical: value.vertical };
+      return [];
     },
     setLayoutGrids: (handle, value) => {
       // Buffer the `layoutGrids` component (whole-array replace); flush lands it
       // via `insertNode` (new) / `updateComponent` (existing). glaze has the
       // native layout-grid overlay component — no degrade.
       handle.components.layoutGrids = toGlazeLayoutGrids(value);
+      return [];
     },
     setComponentProperty: (handle, defId, value) => {
       // Buffer the DESIGN component-property write — flush drains it through
@@ -290,6 +296,7 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       // naming-collision note on GlazeHandle.componentProperties). glaze has the
       // native typed model, so this never degrades.
       (handle.componentProperties ??= {})[defId] = value;
+      return [];
     },
     remove: (handle) => {
       handle.removed = true;

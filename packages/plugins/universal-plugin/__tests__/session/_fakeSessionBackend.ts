@@ -66,6 +66,7 @@ export function makeFakeSessionBackend(opts: { nodes?: RichNodeSnapshot[]; selec
     selection: async (): Promise<readonly NodeId[]> => selection.map(nodeId),
     commit: async (label, ops) => {
       committed.push({ label, ops });
+      return [];
     },
     newId: () => nodeId(`t${++counter}`),
     getNodeRich: async (id) => byId.get(String(id)) ?? null,

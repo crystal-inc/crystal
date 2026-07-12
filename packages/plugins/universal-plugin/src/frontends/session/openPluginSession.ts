@@ -4,6 +4,7 @@ import { createSessionActionRunner } from './action';
 import { figmaFacade, figmaSessionFacade, type FigmaLike } from '../facade/figma/figmaFacade';
 import { penpotFacade, penpotSessionFacade, type PenpotLike } from '../facade/penpot/penpotFacade';
 import { Unimplemented } from '../../errors';
+import type { DegradeSink } from '../../degrade';
 import type { OpenPluginSessionOptions, PluginModule, PluginRuntime, PluginSession, SessionBackend } from './types';
 
 /**
@@ -56,7 +57,7 @@ export async function openPluginSession(
     closeSession: close,
   };
 
-  const runMain = buildAndRunMain(host, backend, runtime, pluginModule);
+  const runMain = buildAndRunMain(host, backend, runtime, pluginModule, opts.onDegrade);
   await runMain;
 
   return { runtime, close };
@@ -65,24 +66,27 @@ export async function openPluginSession(
 /**
  * Per-host dispatch: build the inner-per-action façade + the session action
  * runner + the stable session global, then run `main` inside the first action.
- * Kept separate so the composition above stays host-agnostic.
+ * Kept separate so the composition above stays host-agnostic. `onDegrade` rides
+ * onto the action runner, so every action commit (`main`, event handlers,
+ * `commitUndo` boundaries) fans its landed warnings to the sink.
  */
 function buildAndRunMain(
   host: HostId,
   backend: SessionBackend,
   runtime: PluginRuntime,
   pluginModule: PluginModule,
+  onDegrade: DegradeSink | undefined,
 ): Promise<unknown> {
   switch (host) {
     case 'figma': {
       // Thread the export capability onto every per-action FacadeContext, so each
       // node proxy the action builds carries `node.exportAsync` (→ runtime.export).
-      const runner = createSessionActionRunner<FigmaLike>(backend, (ctx) => figmaFacade({ ...ctx, export: runtime.export }));
+      const runner = createSessionActionRunner<FigmaLike>(backend, (ctx) => figmaFacade({ ...ctx, export: runtime.export }), onDegrade);
       const global = figmaSessionFacade(runtime, runner);
       return runner.run('plugin: run', () => pluginModule.main(global));
     }
     case 'penpot': {
-      const runner = createSessionActionRunner<PenpotLike>(backend, (ctx) => penpotFacade({ ...ctx, export: runtime.export }));
+      const runner = createSessionActionRunner<PenpotLike>(backend, (ctx) => penpotFacade({ ...ctx, export: runtime.export }), onDegrade);
       const global = penpotSessionFacade(runtime, runner);
       return runner.run('plugin: run', () => pluginModule.main(global));
     }

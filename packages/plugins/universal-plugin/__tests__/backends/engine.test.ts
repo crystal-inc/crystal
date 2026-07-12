@@ -31,26 +31,33 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
     },
     setScalar: (h, prop, value) => {
       h[prop] = value;
+      return [];
     },
     setFills: (h, paints) => {
       h.fills = paints;
+      return [];
     },
     setStrokes: (h, strokes) => {
       h.strokes = strokes;
+      return [];
     },
     setCorner: (h, value) => {
       h.cornerRadius = value;
+      return [];
     },
     setConstraints: (h, value) => {
       h.constraints = value;
+      return [];
     },
     setLayoutGrids: (h, value) => {
       h.layoutGrids = value;
+      return [];
     },
     setComponentProperty: (h, defId, value) => {
       const props = (h.componentProperties as Record<string, unknown> | undefined) ?? {};
       props[defId] = value;
       h.componentProperties = props;
+      return [];
     },
     remove: (h) => {
       const i = records.indexOf(h);
@@ -137,13 +144,14 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       },
       setScalar: (h, prop, value) => {
         h[prop] = value;
+        return [];
       },
-      setFills: () => {},
-      setStrokes: () => {},
-      setCorner: () => {},
-      setConstraints: () => {},
-      setLayoutGrids: () => {},
-      setComponentProperty: () => {},
+      setFills: () => [],
+      setStrokes: () => [],
+      setCorner: () => [],
+      setConstraints: () => [],
+      setLayoutGrids: () => [],
+      setComponentProperty: () => [],
       remove: (h) => {
         const i = records.indexOf(h);
         if (i >= 0) records.splice(i, 1);

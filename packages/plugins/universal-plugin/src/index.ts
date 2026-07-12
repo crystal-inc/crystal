@@ -7,6 +7,7 @@ export { SDK_API_VERSION } from './apiVersion';
 export * from './version';
 export * from './host';
 export * from './errors';
+export * from './degrade';
 export * from './capabilities';
 export * from './capabilities/descriptor';
 
@@ -28,7 +29,7 @@ export * from './constraints';
 export * from './layoutGrid';
 
 // --- Convert (host paint/stroke conversion contract) ---
-export type { HostConverter } from './convert/HostConverter';
+export type { ConversionResult, HostConverter } from './convert/HostConverter';
 
 // --- Backend (host apply engine + adapter contract) ---
 export type { HostBackend } from './backends/HostBackend';

@@ -1,10 +1,10 @@
 import { describe, it, expect } from 'vitest';
-import { penpotConverter, convertStrokeToPenpot, type PenpotStroke } from '../../../src/convert/penpot';
+import { penpotConverter, convertStrokeToPenpot, type PenpotHostStroke } from '../../../src/convert/penpot';
 import { stroke, type Stroke } from '../../../src/stroke';
 import { Unavailable } from '../../../src/errors';
 
 /** neutral → penpot → neutral, one hop each way (through the converter's stroke members). */
-const rt = (s: Stroke) => penpotConverter.strokeToNeutral(penpotConverter.strokeToHost(s));
+const rt = (s: Stroke) => penpotConverter.strokeToNeutral(penpotConverter.strokeToHost(s).value);
 
 describe('penpotConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)', () => {
   it('a solid stroke round-trips exactly (opaque hex, no separate opacity)', () => {
@@ -18,57 +18,57 @@ describe('penpotConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)',
     ['center', 'center'],
   ] as const)('align "%s" round-trips 1:1 (penpot "%s")', (align, penpotAlign) => {
     const s = stroke({ color: '#123456', width: 3, align });
-    expect(convertStrokeToPenpot(s).stroke.strokeAlignment).toBe(penpotAlign);
+    expect(convertStrokeToPenpot(s).value.strokeAlignment).toBe(penpotAlign);
     expect(rt(s)).toEqual<Stroke>(s);
   });
 
   it('carries an 8-digit hex alpha through penpot strokeOpacity, exact both ways', () => {
     // #11223380 → strokeColor #112233 + strokeOpacity 0.5; reads back to the same hex.
     const s = stroke({ color: '#11223380', width: 4, align: 'outside' });
-    const host = convertStrokeToPenpot(s).stroke;
+    const host = convertStrokeToPenpot(s).value;
     expect(host.strokeColor).toBe('#112233');
     expect(host.strokeOpacity).toBeCloseTo(0x80 / 255, 5); // 0x80 alpha = 128/255
     expect(rt(s)).toEqual<Stroke>(s);
   });
 
   it('folds a separate stroke opacity into penpot strokeOpacity (folds to hex on read-back)', () => {
-    const host = convertStrokeToPenpot(stroke({ color: '#000000', width: 1, opacity: 0.5 })).stroke;
+    const host = convertStrokeToPenpot(stroke({ color: '#000000', width: 1, opacity: 0.5 })).value;
     expect(host.strokeOpacity).toBeCloseTo(0.5, 5);
     // Penpot has one strokeOpacity, so read-back folds it into the hex alpha (like the paint reader).
-    expect(penpotConverter.strokeToNeutral({ stroke: host, exact: true }).color).toBe('#00000080');
+    expect(penpotConverter.strokeToNeutral(host).color).toBe('#00000080');
   });
 
   it('carries a canonical DASHED stroke (pattern + cap) 1:1 via penpot strokeStyle + caps', () => {
-    // [width*2, width] = [4, 2] is the canonical "dashed" preset for width 2 → exact.
+    // [width*2, width] = [4, 2] is the canonical "dashed" preset for width 2 → no loss.
     const s = stroke({ color: '#000000', width: 2, align: 'center', dashPattern: [4, 2], dashCap: 'round' });
     const out = convertStrokeToPenpot(s);
-    expect(out.exact).toBe(true);
-    expect(out.stroke.strokeStyle).toBe('dashed');
-    expect(out.stroke.strokeCapStart).toBe('round');
-    expect(out.stroke.strokeCapEnd).toBe('round');
+    expect(out.degrades).toEqual([]);
+    expect(out.value.strokeStyle).toBe('dashed');
+    expect(out.value.strokeCapStart).toBe('round');
+    expect(out.value.strokeCapEnd).toBe('round');
     expect(rt(s)).toEqual<Stroke>(s);
   });
 
   it('carries a canonical DOTTED stroke 1:1 via penpot strokeStyle', () => {
-    // [0, width*2] = [0, 4] is the canonical "dotted" preset for width 2 → exact.
+    // [0, width*2] = [0, 4] is the canonical "dotted" preset for width 2 → no loss.
     // align:'center' is the default the converter always emits on read-back (mirrors figma).
     const s = stroke({ color: '#000000', width: 2, align: 'center', dashPattern: [0, 4] });
     const out = convertStrokeToPenpot(s);
-    expect(out.exact).toBe(true);
-    expect(out.stroke.strokeStyle).toBe('dotted');
+    expect(out.degrades).toEqual([]);
+    expect(out.value.strokeStyle).toBe('dotted');
     expect(rt(s)).toEqual<Stroke>(s);
   });
 
   it('a solid (no-dash) stroke stays solid — no cap fields leak onto host or neutral', () => {
-    const host = convertStrokeToPenpot(stroke({ color: '#ff0000', width: 1 })).stroke;
+    const host = convertStrokeToPenpot(stroke({ color: '#ff0000', width: 1 })).value;
     expect(host.strokeStyle).toBe('solid');
     expect(host.strokeCapStart).toBeUndefined();
     expect(host.strokeCapEnd).toBeUndefined();
-    expect(penpotConverter.strokeToNeutral({ stroke: host, exact: true }).dashPattern).toBeUndefined();
+    expect(penpotConverter.strokeToNeutral(host).dashPattern).toBeUndefined();
   });
 
   it('strokeToHost yields a native penpot stroke (color, width, CENTER default alignment)', () => {
-    const host = convertStrokeToPenpot(stroke({ color: '#ff0000', width: 1 })).stroke;
+    const host = convertStrokeToPenpot(stroke({ color: '#ff0000', width: 1 })).value;
     expect(host.strokeWidth).toBe(1);
     expect(host.strokeAlignment).toBe('center'); // align omitted → penpot default
     expect(host.strokeColor).toBe('#ff0000');
@@ -76,38 +76,38 @@ describe('penpotConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)',
   });
 });
 
-describe('penpotConverter stroke — never-silent degrade (dash loss reported via exact, structure LOUD)', () => {
-  it('an arbitrary (non-preset) dash pattern degrades to the nearest strokeStyle and reports exact:false', () => {
+describe('penpotConverter stroke — never-silent degrade (dash loss reported via degrades, structure LOUD)', () => {
+  it('an arbitrary (non-preset) dash pattern degrades to the nearest strokeStyle and reports a strokeDash degrade', () => {
     const s = stroke({ color: '#000000', width: 2, dashPattern: [13, 3, 7, 3] });
     const out = convertStrokeToPenpot(s);
-    expect(out.stroke.strokeStyle).toBe('dashed'); // still renders as the nearest preset
-    expect(out.exact).toBe(false); // ...but the interval loss is reported, never silent
+    expect(out.value.strokeStyle).toBe('dashed'); // still renders as the nearest preset
+    expect(out.degrades).toHaveLength(1); // ...but the interval loss is reported, never silent
+    expect(out.degrades[0]).toMatchObject({ field: 'strokeDash' });
   });
 
-  it('a non-zero dashPhase has no penpot representation → reports exact:false (never silent)', () => {
+  it('a non-zero dashPhase has no penpot representation → reports a strokeDash degrade (never silent)', () => {
     const s = stroke({ color: '#000000', width: 2, dashPattern: [4, 2], dashPhase: 3 });
-    // The pattern itself is the canonical preset, but the phase can't ride → not exact.
-    expect(convertStrokeToPenpot(s).exact).toBe(false);
+    // The pattern itself is the canonical preset, but the phase can't ride → reported loss.
+    const out = convertStrokeToPenpot(s);
+    expect(out.degrades).toHaveLength(1);
+    expect(out.degrades[0]).toMatchObject({ field: 'strokeDash' });
   });
 
   it('strokeToNeutral throws Unavailable for a gradient-paint penpot stroke (no neutral shape)', () => {
-    const gradientStroke: PenpotStroke = {
-      stroke: {
-        strokeWidth: 3,
-        strokeColorGradient: {
-          type: 'linear',
-          startX: 0,
-          startY: 0.5,
-          endX: 1,
-          endY: 0.5,
-          width: 1,
-          stops: [
-            { color: '#ff0000', opacity: 1, offset: 0 },
-            { color: '#0000ff', opacity: 1, offset: 1 },
-          ],
-        },
+    const gradientStroke: PenpotHostStroke = {
+      strokeWidth: 3,
+      strokeColorGradient: {
+        type: 'linear',
+        startX: 0,
+        startY: 0.5,
+        endX: 1,
+        endY: 0.5,
+        width: 1,
+        stops: [
+          { color: '#ff0000', opacity: 1, offset: 0 },
+          { color: '#0000ff', opacity: 1, offset: 1 },
+        ],
       },
-      exact: true,
     };
     expect(() => penpotConverter.strokeToNeutral(gradientStroke)).toThrow(Unavailable);
   });
@@ -115,44 +115,35 @@ describe('penpotConverter stroke — never-silent degrade (dash loss reported vi
   it.each(['mixed', 'none', 'svg'] as const)(
     'strokeToNeutral throws Unavailable for penpot strokeStyle "%s" (no neutral shape)',
     (strokeStyle) => {
-      const ps: PenpotStroke = {
-        stroke: { strokeColor: '#000000', strokeWidth: 2, strokeStyle },
-        exact: true,
-      };
+      const ps: PenpotHostStroke = { strokeColor: '#000000', strokeWidth: 2, strokeStyle };
       expect(() => penpotConverter.strokeToNeutral(ps)).toThrow(Unavailable);
     },
   );
 
   it('strokeToNeutral throws Unavailable for an arrow/marker cap (no neutral cap)', () => {
-    const ps: PenpotStroke = {
-      stroke: {
-        strokeColor: '#000000',
-        strokeWidth: 2,
-        strokeStyle: 'dashed',
-        strokeCapStart: 'triangle-arrow',
-        strokeCapEnd: 'triangle-arrow',
-      },
-      exact: true,
+    const ps: PenpotHostStroke = {
+      strokeColor: '#000000',
+      strokeWidth: 2,
+      strokeStyle: 'dashed',
+      strokeCapStart: 'triangle-arrow',
+      strokeCapEnd: 'triangle-arrow',
     };
     expect(() => penpotConverter.strokeToNeutral(ps)).toThrow(Unavailable);
   });
 
   it('strokeToNeutral throws Unavailable for asymmetric start/end caps (neutral has one cap)', () => {
-    const ps: PenpotStroke = {
-      stroke: {
-        strokeColor: '#000000',
-        strokeWidth: 2,
-        strokeStyle: 'dashed',
-        strokeCapStart: 'round',
-        strokeCapEnd: 'square',
-      },
-      exact: true,
+    const ps: PenpotHostStroke = {
+      strokeColor: '#000000',
+      strokeWidth: 2,
+      strokeStyle: 'dashed',
+      strokeCapStart: 'round',
+      strokeCapEnd: 'square',
     };
     expect(() => penpotConverter.strokeToNeutral(ps)).toThrow(Unavailable);
   });
 
   it('strokeToNeutral throws Unavailable when the penpot stroke has neither a solid color nor a gradient', () => {
-    const ps: PenpotStroke = { stroke: { strokeWidth: 2 }, exact: true };
+    const ps: PenpotHostStroke = { strokeWidth: 2 };
     expect(() => penpotConverter.strokeToNeutral(ps)).toThrow(Unavailable);
   });
 });

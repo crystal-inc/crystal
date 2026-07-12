@@ -112,6 +112,7 @@ export function fakeBackend(
     commit: async (label, ops) => {
       committed.push({ label, ops });
       for (const op of ops) applyOp(op);
+      return [];
     },
     newId: () => nodeId(`fake-${n++}`),
   };

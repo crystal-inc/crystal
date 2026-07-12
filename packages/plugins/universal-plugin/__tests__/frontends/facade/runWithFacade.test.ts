@@ -11,8 +11,9 @@ function minimalBackend() {
   const backend = {
     hydrate: async (_ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>> => new Map(),
     selection: async (): Promise<readonly NodeId[]> => [],
-    commit: async (label: string, ops: Operation[]): Promise<void> => {
+    commit: async (label: string, ops: Operation[]) => {
       committed.push({ label, ops });
+      return [];
     },
     newId: (): NodeId => nodeId(`t${++n}`),
   };

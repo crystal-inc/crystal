@@ -1,5 +1,6 @@
 import type { HostId } from '../../host';
 import type { HostBackend } from '../../backends/HostBackend';
+import type { DegradeSink } from '../../degrade';
 import { runEdit, type EditOpts, type EditReturn, type Tx } from './edit';
 import { createShortcuts, type Shortcuts } from './shortcuts';
 
@@ -18,8 +19,19 @@ export interface Universal extends Shortcuts {
   ): Promise<R>;
 }
 
-export function createUniversal(backend: HostBackend): Universal {
-  const edit: Universal['edit'] = (label, optsOrFn, fn) => runEdit(backend, label, optsOrFn, fn);
+/** Optional inputs to {@link createUniversal}. */
+export interface CreateUniversalOptions {
+  /**
+   * A sink for runtime degrade warnings — a lossy-but-continue conversion (a
+   * penpot gradient shear, a dash-preset collapse, …) fires this AFTER the commit
+   * that landed it. Omit to discard (the default). Never a `window`/console
+   * side-effect — the plugin author owns the callback.
+   */
+  onDegrade?: DegradeSink;
+}
+
+export function createUniversal(backend: HostBackend, opts: CreateUniversalOptions = {}): Universal {
+  const edit: Universal['edit'] = (label, optsOrFn, fn) => runEdit(backend, label, optsOrFn, fn, opts.onDegrade);
   const shortcuts = createShortcuts((label, closure) => edit(label, closure));
   return {
     host: backend.capabilities.host,

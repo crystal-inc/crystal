@@ -8,10 +8,7 @@ import { Unavailable } from '../../src/errors';
 import { nodeId, type Operation } from '../../src/ir/operation';
 import type { LayoutGrid } from '../../src/layoutGrid';
 import { linearGradient } from '../../src/paint';
-import {
-  gradientTransformToPenpotPoints,
-  penpotPointsToGradientTransform,
-} from '../../src/convert/penpot/gradient';
+import type { DegradeWarning } from '../../src/degrade';
 import type { HostBackend } from '../../src/backends/HostBackend';
 import { createFakeFigma } from './figma/_fakeFigma';
 import { createFakePenpot } from './penpot/_fakePenpot';
@@ -166,31 +163,20 @@ describe('penpot real-adapter atomicity — a handle-dependent throw after a cre
 
 /**
  * NEVER-SILENT (penpot, real adapter). The `node.gradientFill` descriptor note
- * asserts penpot "DROPS shear ... never silent". `gradientTransformToPenpotPoints`
- * now DETECTS the loss math-agnostically (a faithful conversion round-trips:
- * `penpotPointsToGradientTransform(points) ≈ t`; divergence = dropped structure)
- * and REPORTS it via the same `exact:false` mechanism the image-scaleMode /
- * strokeDash degrades use — the converter-boundary report. A sheared gradient
- * still RENDERS axis-aligned (the loss is reported, not fatal); a faithful
- * (shear-free) transform reports NO loss (no false positive).
- *
- * REMAINING (flagged): the `exact` flag is available at the converter boundary but
- * not yet surfaced through the apply path (`convertPaintToPenpot` → `setFills`
- * returns void) — identical to the strokeDash / image `exact:false` degrades, none
- * of which are wired into a runtime warning channel yet (no such channel exists;
- * `cli/report.ts` is the STATIC descriptor report). Surfacing all three through a
- * commit-time degrade-warning channel is one cross-cutting write-surface change.
+ * asserts penpot "DROPS shear ... never silent". A sheared gradient now surfaces a
+ * `DegradeWarning` through the RUNTIME `onDegrade` channel: `convertPaintToPenpot`
+ * detects the loss math-agnostically (a faithful transform round-trips; a sheared
+ * one diverges) and routes it into a `gradientShear` degrade, the penpot `setFills`
+ * returns it, the engine enriches it with `{ host, ref }` and returns it from
+ * `commit`, and `createUniversal`'s `onDegrade` sink fans it out. The gradient still
+ * RENDERS axis-aligned (the loss is non-fatal); a faithful (shear-free) transform
+ * fires NO warning (no false positive).
  */
-describe('penpot gradient shear loss is REPORTED, never silent', () => {
-  it('a sheared linear-gradient transform reports exact:false at the converter boundary', () => {
-    // Row0 carries a shear (m01 = 0.5) penpot's axis+implied-perpendicular model
-    // cannot hold. The converter detects the loss via round-trip and reports it.
-    expect(gradientTransformToPenpotPoints([1, 0.5, 0, 0, 1, 0]).exact).toBe(false);
-  });
-
-  it('the sheared gradient still RENDERS (axis-aligned) — the loss is non-fatal', async () => {
+describe('penpot gradient shear loss surfaces a DegradeWarning through onDegrade (never silent)', () => {
+  it('a sheared linear-gradient fill fires onDegrade with a gradientShear warning; still renders', async () => {
     const { penpot, page } = createFakePenpot();
-    const universal = createUniversal(createPenpotBackend(penpot));
+    const warnings: DegradeWarning[] = [];
+    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade: (w) => warnings.push(w) });
 
     const sheared = linearGradient({
       angle: 0,
@@ -198,20 +184,36 @@ describe('penpot gradient shear loss is REPORTED, never silent', () => {
         { color: '#ff0000', position: 0 },
         { color: '#0000ff', position: 1 },
       ],
-      transform: [1, 0.5, 0, 0, 1, 0],
+      transform: [1, 0.5, 0, 0, 1, 0], // Row0 shear (m01 = 0.5) penpot cannot hold.
     });
 
-    await universal.createRectangle({ fills: [sheared] });
+    const ref = await universal.createRectangle({ fills: [sheared] });
 
-    const node = page.children[0]!;
-    const grad = node.fills[0]!.fillColorGradient!;
-    // Rendered axis-aligned (shear dropped) — the fill is not lost, just degraded.
-    expect(grad.type).toBe('linear');
+    // The loss is REPORTED through the runtime channel...
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toMatchObject({ field: 'gradientShear', host: 'penpot', ref });
+    // ...but non-fatal: the fill still renders (axis-aligned).
+    expect(page.children[0]!.fills[0]!.fillColorGradient!.type).toBe('linear');
   });
 
-  it('a faithful (shear-free) transform reports NO loss — no false positive', () => {
-    // A canonical axis-aligned transform round-trips exactly → exact:true.
-    const faithful = penpotPointsToGradientTransform({ startX: 0, startY: 0.5, endX: 1, endY: 0.5 });
-    expect(gradientTransformToPenpotPoints(faithful).exact).toBe(true);
+  it('a faithful (shear-free) gradient fires NO onDegrade — no false positive', async () => {
+    const { penpot } = createFakePenpot();
+    const warnings: DegradeWarning[] = [];
+    const universal = createUniversal(createPenpotBackend(penpot), { onDegrade: (w) => warnings.push(w) });
+
+    // An angle-only linear gradient carries no transform → no shear → no loss.
+    await universal.createRectangle({
+      fills: [
+        linearGradient({
+          angle: 90,
+          stops: [
+            { color: '#ff0000', position: 0 },
+            { color: '#0000ff', position: 1 },
+          ],
+        }),
+      ],
+    });
+
+    expect(warnings).toEqual([]);
   });
 });
