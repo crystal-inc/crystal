@@ -38,9 +38,18 @@ const VARIABLE_READ_METHODS = new Set<keyof VariableStore>([
 ]);
 
 const DISPOSED_WRITE_ERROR = 'Headless document is disposed; writes are no longer allowed';
+const DISPOSAL_ERROR = 'Headless document disposal completed with cleanup errors';
 
 interface ReleaseCell {
   release: (() => unknown) | null;
+}
+
+function runCleanupStep(errors: unknown[], cleanup: () => unknown): void {
+  try {
+    cleanup();
+  } catch (error) {
+    errors.push(error);
+  }
 }
 
 function guardAdapter<T extends object>(
@@ -138,15 +147,21 @@ export function createHeadlessDocument(): HeadlessDocument {
     dispose() {
       if (disposed) return;
       disposed = true;
-      for (const cell of releaseCells) {
+      const errors: unknown[] = [];
+      const cells = [...releaseCells];
+      releaseCells.clear();
+
+      for (const cell of cells) {
         const release = cell.release;
         cell.release = null;
-        release?.();
+        if (release) runCleanupStep(errors, release);
       }
-      releaseCells.clear();
-      rawGraph.destroy();
-      rawVariables.destroy();
-      ydoc.destroy();
+
+      runCleanupStep(errors, () => rawGraph.destroy());
+      runCleanupStep(errors, () => rawVariables.destroy());
+      runCleanupStep(errors, () => ydoc.destroy());
+
+      if (errors.length > 0) throw new AggregateError(errors, DISPOSAL_ERROR);
     },
   };
 

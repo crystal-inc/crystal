@@ -46,8 +46,11 @@ describe('HeadlessDocument invariants', () => {
           expect(rightGraphObserver).toHaveBeenCalledOnce();
           expect(rightVariablesObserver).toHaveBeenCalledOnce();
         } finally {
-          left.dispose();
-          right?.dispose();
+          try {
+            left.dispose();
+          } finally {
+            right?.dispose();
+          }
         }
       }),
     );

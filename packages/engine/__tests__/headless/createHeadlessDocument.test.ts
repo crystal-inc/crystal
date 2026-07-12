@@ -202,6 +202,65 @@ describe('createHeadlessDocument', () => {
     }
   });
 
+  it('completes every cleanup step when an active release throws', () => {
+    const releaseError = new Error('graph release failed');
+    const releaseGraph = vi.fn(() => {
+      throw releaseError;
+    });
+    const releaseVariables = vi.fn();
+    const graphSubscribeSpy = vi
+      .spyOn(SceneGraph.prototype, 'subscribeAll')
+      .mockReturnValue(releaseGraph);
+    const variablesSubscribeSpy = vi
+      .spyOn(VariableStore.prototype, 'subscribe')
+      .mockReturnValue(releaseVariables);
+    const graphDestroySpy = vi.spyOn(SceneGraph.prototype, 'destroy');
+    const variablesDestroySpy = vi.spyOn(VariableStore.prototype, 'destroy');
+    const ydocDestroySpy = vi.spyOn(Y.Doc.prototype, 'destroy');
+    let document: HeadlessDocument | undefined;
+
+    try {
+      document = createHeadlessDocument();
+      const unsubscribeGraph = document.graph.subscribeAll(() => {});
+      const unsubscribeVariables = document.variables.subscribe(() => {});
+
+      let disposalError: unknown;
+      try {
+        document.dispose();
+      } catch (error) {
+        disposalError = error;
+      }
+
+      expect(disposalError).toBeInstanceOf(AggregateError);
+      expect((disposalError as AggregateError).errors).toContain(releaseError);
+      expect(document.disposed).toBe(true);
+      expect(releaseGraph).toHaveBeenCalledOnce();
+      expect(releaseVariables).toHaveBeenCalledOnce();
+      expect(graphDestroySpy).toHaveBeenCalledOnce();
+      expect(variablesDestroySpy).toHaveBeenCalledOnce();
+      expect(ydocDestroySpy).toHaveBeenCalledOnce();
+      expect(unsubscribeGraph).toThrow(DISPOSED_ERROR);
+      expect(unsubscribeVariables).toThrow(DISPOSED_ERROR);
+
+      expect(() => document!.dispose()).not.toThrow();
+      expect(releaseGraph).toHaveBeenCalledOnce();
+      expect(releaseVariables).toHaveBeenCalledOnce();
+      expect(graphDestroySpy).toHaveBeenCalledOnce();
+      expect(variablesDestroySpy).toHaveBeenCalledOnce();
+      expect(ydocDestroySpy).toHaveBeenCalledOnce();
+    } finally {
+      try {
+        document?.dispose();
+      } finally {
+        graphSubscribeSpy.mockRestore();
+        variablesSubscribeSpy.mockRestore();
+        graphDestroySpy.mockRestore();
+        variablesDestroySpy.mockRestore();
+        ydocDestroySpy.mockRestore();
+      }
+    }
+  });
+
   it('rejects observer unsubscription after disposal', () => {
     const document = createHeadlessDocument();
     const unsubscribeGraph = document.graph.subscribeAll(() => {});
