@@ -221,6 +221,9 @@ importers:
       '@types/node':
         specifier: ^24.12.0
         version: 24.12.0
+      fast-check:
+        specifier: catalog:testing
+        version: 4.7.0
       pino-pretty:
         specifier: ^13.1.1
         version: 13.1.3
