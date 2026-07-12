@@ -21,6 +21,8 @@ interface RenderContext {
   readonly graph: SceneGraph;
   readonly issues: SvgExportIssue[];
   readonly issueKeys: Set<string>;
+  readonly emittedIds: Set<string>;
+  readonly activePath: Set<string>;
   nextClipId: number;
 }
 
@@ -285,10 +287,14 @@ function reportUnsupportedCapabilities(node: BaseNode, context: RenderContext): 
 }
 
 function transformAttribute(node: BaseNode): string | null {
-  const { x, y, rotation } = node.components.transform;
+  const { x, y, width, height, rotation } = node.components.transform;
   const parts: string[] = [];
   if (x !== 0 || y !== 0) parts.push(`translate(${formatNumber(x)} ${formatNumber(y)})`);
-  if (rotation !== 0) parts.push(`rotate(${formatNumber(rotation)})`);
+  if (rotation !== 0) {
+    parts.push(
+      `rotate(${formatNumber(rotation)} ${formatNumber(width / 2)} ${formatNumber(height / 2)})`,
+    );
+  }
   return parts.length > 0 ? parts.join(' ') : null;
 }
 
@@ -331,9 +337,16 @@ function shapeStyleAttributes(node: BaseNode): string {
 
 function radiusAttributes(node: BaseNode): string {
   const radius = node.components.cornerRadius?.cornerRadius;
-  const supportedRadius = Array.isArray(radius)
+  const rawRadius = Array.isArray(radius)
     ? radius.every((value) => value === radius[0]) ? radius[0] : 0
     : radius ?? 0;
+  const radiusLimit = Math.max(
+    0,
+    Math.min(node.components.transform.width, node.components.transform.height) / 2,
+  );
+  const supportedRadius = Number.isFinite(rawRadius)
+    ? Math.max(0, Math.min(rawRadius, radiusLimit))
+    : 0;
   return supportedRadius === 0
     ? ''
     : ` rx="${formatNumber(supportedRadius)}" ry="${formatNumber(supportedRadius)}"`;
@@ -369,46 +382,78 @@ function renderShape(node: BaseNode, context: RenderContext): string {
   }
 }
 
-function renderNode(node: BaseNode, context: RenderContext, depth: number): string[] {
-  const indent = '  '.repeat(depth);
-  if (!SUPPORTED_NODE_TYPES.has(node.type)) {
-    addIssue(context, {
-      code: 'unsupported-node',
-      nodeId: node.id,
-      detail: `node type "${node.type}" is not supported`,
-    }, `node-type:${node.type}`);
-    return [];
-  }
+type RenderEvent =
+  | { readonly kind: 'enter-node'; readonly node: BaseNode; readonly depth: number }
+  | { readonly kind: 'exit-node'; readonly nodeId: string; readonly depth: number }
+  | { readonly kind: 'close-clip'; readonly depth: number };
 
-  reportUnsupportedCapabilities(node, context);
-  const lines = [`${indent}<g ${nodeAttributes(node)}>`];
-  const childIndent = '  '.repeat(depth + 1);
-  lines.push(`${childIndent}${renderShape(node, context)}`);
+function renderSubtree(
+  root: BaseNode,
+  context: RenderContext,
+  lines: string[],
+): void {
+  const events: RenderEvent[] = [{ kind: 'enter-node', node: root, depth: 1 }];
+  while (events.length > 0) {
+    const event = events.pop()!;
+    if (event.kind === 'exit-node') {
+      context.activePath.delete(event.nodeId);
+      lines.push(`${'  '.repeat(event.depth)}</g>`);
+      continue;
+    }
+    if (event.kind === 'close-clip') {
+      lines.push(`${'  '.repeat(event.depth)}</g>`);
+      continue;
+    }
 
-  const childIds =
-    getParentingConfig(node).acceptsChildren && node.components.children
-      ? context.graph.getChildIds(node.id)
-      : [];
-  if (childIds.length > 0) {
-    if (node.components.children?.clipContent) {
+    const { node, depth } = event;
+    if (context.activePath.has(node.id)) {
+      addIssue(context, {
+        code: 'unsupported-component',
+        nodeId: node.id,
+        detail: 'cyclic hierarchy is not supported',
+      }, 'hierarchy:cycle');
+      continue;
+    }
+    if (context.emittedIds.has(node.id)) continue;
+    context.emittedIds.add(node.id);
+
+    if (!SUPPORTED_NODE_TYPES.has(node.type)) {
+      addIssue(context, {
+        code: 'unsupported-node',
+        nodeId: node.id,
+        detail: `node type "${node.type}" is not supported`,
+      }, `node-type:${node.type}`);
+      continue;
+    }
+
+    context.activePath.add(node.id);
+    reportUnsupportedCapabilities(node, context);
+    const indent = '  '.repeat(depth);
+    const childIndent = '  '.repeat(depth + 1);
+    lines.push(`${indent}<g ${nodeAttributes(node)}>`);
+    lines.push(`${childIndent}${renderShape(node, context)}`);
+
+    const childIds =
+      getParentingConfig(node).acceptsChildren && node.components.children
+        ? context.graph.getChildIds(node.id)
+        : [];
+    events.push({ kind: 'exit-node', nodeId: node.id, depth });
+
+    let childDepth = depth + 1;
+    if (childIds.length > 0 && node.components.children?.clipContent) {
       const clipId = `clip-${context.nextClipId++}`;
       const { width, height } = node.components.transform;
       lines.push(`${childIndent}<defs><clipPath id="${clipId}"><rect width="${formatNumber(width)}" height="${formatNumber(height)}"${radiusAttributes(node)}/></clipPath></defs>`);
       lines.push(`${childIndent}<g clip-path="url(#${clipId})">`);
-      for (const childId of childIds) {
-        const child = context.graph.getNode(childId);
-        if (child) lines.push(...renderNode(child, context, depth + 2));
-      }
-      lines.push(`${childIndent}</g>`);
-    } else {
-      for (const childId of childIds) {
-        const child = context.graph.getNode(childId);
-        if (child) lines.push(...renderNode(child, context, depth + 1));
-      }
+      events.push({ kind: 'close-clip', depth: depth + 1 });
+      childDepth = depth + 2;
+    }
+
+    for (let index = childIds.length - 1; index >= 0; index--) {
+      const child = context.graph.getNode(childIds[index]!);
+      if (child) events.push({ kind: 'enter-node', node: child, depth: childDepth });
     }
   }
-  lines.push(`${indent}</g>`);
-  return lines;
 }
 
 /** Serialize selected canonical SceneGraph subtrees into deterministic SVG. */
@@ -420,6 +465,8 @@ export function renderSceneToSvg(
     graph,
     issues: [],
     issueKeys: new Set(),
+    emittedIds: new Set(),
+    activePath: new Set(),
     nextClipId: 0,
   };
   const lines: string[] = [];
@@ -433,7 +480,7 @@ export function renderSceneToSvg(
       }, 'missing-root');
       continue;
     }
-    lines.push(...renderNode(root, context, 1));
+    renderSubtree(root, context, lines);
   }
 
   const svg = lines.length === 0

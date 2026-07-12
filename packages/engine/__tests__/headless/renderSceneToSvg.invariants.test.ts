@@ -300,12 +300,32 @@ describe('renderSceneToSvg invariants', () => {
         const document = createHeadlessDocument();
         try {
           xs.forEach((x, index) => document.graph.addNode(rect(`node-${index}`, x)));
+          const clippedFrame = {
+            ...createNode('frame', {
+              transform: { width: 80, height: 60 },
+              cornerRadius: { cornerRadius: 8 },
+            }),
+            id: 'clipped-frame',
+            name: 'clipped-frame',
+          };
+          const roundedImage = {
+            ...createNode('image', {
+              transform: { width: 30, height: 20 },
+              cornerRadius: { cornerRadius: 4 },
+            }),
+            id: 'rounded-image',
+            name: 'rounded-image',
+          };
+          document.graph.addNode(clippedFrame);
+          document.graph.addNode(roundedImage, clippedFrame.id);
           const roots = [...document.graph.getRootIds()].reverse();
 
           const first = renderSceneToSvg(document.graph, roots);
           const second = renderSceneToSvg(document.graph, roots);
 
           expect(second).toEqual(first);
+          expect(first.svg).toContain('clip-path="url(#clip-0)"');
+          expect(first.svg).toContain('clip-path="url(#clip-1)"');
         } finally {
           document.dispose();
         }
@@ -405,8 +425,9 @@ describe('renderSceneToSvg invariants', () => {
     }));
   });
 
-  it('arbitrary generated names, ids, and text always produce well-formed XML', () => {
-    fc.assert(fc.property(fc.string(), fc.string(), fc.string(), (idSuffix, name, content) => {
+  it('arbitrary binary Unicode names, ids, and text always produce well-formed XML', () => {
+    const unicodeString = fc.string({ unit: 'binary', maxLength: 48 });
+    fc.assert(fc.property(unicodeString, unicodeString, unicodeString, (idSuffix, name, content) => {
       const document = createHeadlessDocument();
       try {
         const id = `text-${idSuffix}`;
@@ -431,6 +452,145 @@ describe('renderSceneToSvg invariants', () => {
         document.dispose();
       }
     }));
+  });
+
+  it.each([
+    ['NUL', '\u0000', true],
+    ['XML controls', '\u0001\u0008\u000b\u000c\u000e\u001f', true],
+    ['lone high surrogate', '\ud800', true],
+    ['lone low surrogate', '\udfff', true],
+    ['astral scalar', '\u{1f431}', false],
+    ['BMP noncharacters', '\ufffe\uffff', true],
+    ['astral noncharacters', '\u{1fffe}\u{10ffff}', true],
+  ] as const)(
+    'sanitizes explicit Unicode edge: %s',
+    (_name, value, expectsReplacement) => {
+      const document = createHeadlessDocument();
+      try {
+        const text = target('text', {
+          text: {
+            ...createNode('text').components.text!,
+            doc: buildTextDocFragment([{ runs: [{ text: value, marks: [] }] }]),
+          },
+        });
+        text.name = value;
+        document.graph.addNode(text);
+
+        const svg = renderSceneToSvg(document.graph, [text.id]).svg;
+
+        expect(() => parseSync(svg)).not.toThrow();
+        expect(svg.includes('\ufffd')).toBe(expectsReplacement);
+        if (!expectsReplacement) expect(svg).toContain(value);
+      } finally {
+        document.dispose();
+      }
+    },
+  );
+
+  it('terminates deterministic export of a cyclic public SceneGraph with one cycle issue', () => {
+    const document = createHeadlessDocument();
+    try {
+      const a = target('frame', { children: { clipContent: false, layout: null } });
+      a.id = 'a';
+      a.name = 'a';
+      const b = target('frame', { children: { clipContent: false, layout: null } });
+      b.id = 'b';
+      b.name = 'b';
+      document.graph.addNode(a);
+      document.graph.addNode(b, a.id);
+      document.graph.moveNode(a.id, b.id);
+
+      const first = renderSceneToSvg(document.graph, [a.id]);
+      const second = renderSceneToSvg(document.graph, [a.id]);
+
+      expect(second).toEqual(first);
+      expect(first.issues).toEqual([{
+        code: 'unsupported-component',
+        nodeId: a.id,
+        detail: 'cyclic hierarchy is not supported',
+      }]);
+      expect(first.svg.match(/data-node-id=/g)).toHaveLength(2);
+      expect(first.svg.length).toBeLessThan(10_000);
+    } finally {
+      document.dispose();
+    }
+  });
+
+  it.each([
+    ['parent before child', ['frame', 'child'], ['frame', 'child']],
+    ['child before parent', ['child', 'frame'], ['child', 'frame']],
+    ['duplicate parent', ['frame', 'frame'], ['frame', 'child']],
+  ] as const)(
+    'emits overlapping roots once with first occurrence winning: %s',
+    (_name, roots, expectedOrder) => {
+      const document = createHeadlessDocument();
+      try {
+        const frame = { ...createNode('frame', {
+          children: { clipContent: false, layout: null },
+        }), id: 'frame', name: 'frame' };
+        const child = rect('child');
+        document.graph.addNode(frame);
+        document.graph.addNode(child, frame.id);
+
+        const result = renderSceneToSvg(document.graph, roots);
+        const emittedIds = [...result.svg.matchAll(/data-node-id="([^"]+)"/g)]
+          .map((match) => match[1]);
+
+        expect(emittedIds).toEqual(expectedOrder);
+        expect(new Set(emittedIds).size).toBe(emittedIds.length);
+        expect(result.issues).toEqual([]);
+      } finally {
+        document.dispose();
+      }
+    },
+  );
+
+  it('exports a 1500-node legal chain without stack overflow', () => {
+    const deepDocument = createHeadlessDocument();
+    try {
+      const depth = 1_500;
+      let parentId: string | null = null;
+      for (let index = 0; index < depth; index++) {
+        const id = `deep-${index}`;
+        deepDocument.graph.addNode({
+          ...createNode('frame', { children: { clipContent: false, layout: null } }),
+          id,
+          name: id,
+        }, parentId);
+        parentId = id;
+      }
+
+      const result = renderSceneToSvg(deepDocument.graph, ['deep-0']);
+      expect(result.svg.match(/data-node-id=/g)).toHaveLength(depth);
+      expect(result.issues).toEqual([]);
+    } finally {
+      deepDocument.dispose();
+    }
+  });
+
+  it('exports a 2500-child container without argument overflow', () => {
+    const wideDocument = createHeadlessDocument();
+    try {
+      const width = 2_500;
+      const frame = {
+        ...createNode('frame', { children: { clipContent: false, layout: null } }),
+        id: 'wide-frame',
+        name: 'wide-frame',
+      };
+      wideDocument.graph.addNode(frame);
+      for (let index = 0; index < width; index++) {
+        wideDocument.graph.addNode(rect(`wide-${index}`), frame.id);
+      }
+
+      const result = renderSceneToSvg(wideDocument.graph, [frame.id]);
+      expect(result.svg.match(/data-node-id=/g)).toHaveLength(width + 1);
+      expect(result.svg.indexOf('data-node-id="wide-0"')).toBeLessThan(
+        result.svg.indexOf(`data-node-id="wide-${width - 1}"`),
+      );
+      expect(result.issues).toEqual([]);
+    } finally {
+      wideDocument.dispose();
+    }
   });
 
   it.each(unsupportedCases)(

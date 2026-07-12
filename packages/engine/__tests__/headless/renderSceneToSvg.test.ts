@@ -42,6 +42,57 @@ function childElement(root: INode, name: string): INode {
   return child;
 }
 
+interface Point {
+  readonly x: number;
+  readonly y: number;
+}
+
+type Matrix = readonly [number, number, number, number, number, number];
+
+function multiply(left: Matrix, right: Matrix): Matrix {
+  const [a, b, c, d, e, f] = left;
+  const [g, h, i, j, k, l] = right;
+  return [
+    a * g + c * h,
+    b * g + d * h,
+    a * i + c * j,
+    b * i + d * j,
+    a * k + c * l + e,
+    b * k + d * l + f,
+  ];
+}
+
+function svgTransformMatrix(transform: string): Matrix {
+  let matrix: Matrix = [1, 0, 0, 1, 0, 0];
+  for (const match of transform.matchAll(/(translate|rotate)\(([^)]*)\)/g)) {
+    const values = match[2]!.trim().split(/[ ,]+/).map(Number);
+    let command: Matrix;
+    if (match[1] === 'translate') {
+      command = [1, 0, 0, 1, values[0] ?? 0, values[1] ?? 0];
+    } else {
+      const radians = ((values[0] ?? 0) * Math.PI) / 180;
+      const cos = Math.cos(radians);
+      const sin = Math.sin(radians);
+      const rotation: Matrix = [cos, sin, -sin, cos, 0, 0];
+      const cx = values[1] ?? 0;
+      const cy = values[2] ?? 0;
+      command = multiply(
+        multiply([1, 0, 0, 1, cx, cy], rotation),
+        [1, 0, 0, 1, -cx, -cy],
+      );
+    }
+    matrix = multiply(matrix, command);
+  }
+  return matrix;
+}
+
+function transformPoint(matrix: Matrix, point: Point): Point {
+  return {
+    x: matrix[0] * point.x + matrix[2] * point.y + matrix[4],
+    y: matrix[1] * point.x + matrix[3] * point.y + matrix[5],
+  };
+}
+
 describe('renderSceneToSvg', () => {
   it('preserves explicit root order, subtree selection, and parent-relative transforms', () => {
     const document = createHeadlessDocument();
@@ -73,7 +124,7 @@ describe('renderSceneToSvg', () => {
         'data-node-id="frame" aria-label="frame" transform="translate(20 30)"',
       );
       expect(result.svg).toContain(
-        'data-node-id="nested" aria-label="nested" transform="translate(5 7) rotate(15)"',
+        'data-node-id="nested" aria-label="nested" transform="translate(5 7) rotate(15 15 10)"',
       );
       const ast = parseSync(result.svg);
       const frameGroup = findNodeGroup(ast, 'frame');
@@ -92,6 +143,39 @@ describe('renderSceneToSvg', () => {
       });
       expect(clippedChildren).toBeDefined();
       expect(clippedChildren!.children).toContain(findNodeGroup(ast, 'nested'));
+    } finally {
+      document.dispose();
+    }
+  });
+
+  it('rotates root and nested nodes around the renderer center pivot', () => {
+    const document = createHeadlessDocument();
+    try {
+      const frame = node('frame', 'pivot-frame', {
+        transform: { x: 10, y: 20, width: 100, height: 20, rotation: 90 },
+        children: { clipContent: false, layout: null },
+      });
+      const child = node('rect', 'pivot-child', {
+        transform: { x: 20, y: 5, width: 10, height: 30, rotation: -30 },
+      });
+      document.graph.addNode(frame);
+      document.graph.addNode(child, frame.id);
+
+      const result = renderSceneToSvg(document.graph, [frame.id]);
+      const ast = parseSync(result.svg);
+      const frameMatrix = svgTransformMatrix(findNodeGroup(ast, frame.id).attributes.transform!);
+      const childMatrix = svgTransformMatrix(findNodeGroup(ast, child.id).attributes.transform!);
+
+      expect(transformPoint(frameMatrix, { x: 50, y: 10 })).toEqual({ x: 60, y: 30 });
+      expect(transformPoint(frameMatrix, { x: 0, y: 0 }).x).toBeCloseTo(70);
+      expect(transformPoint(frameMatrix, { x: 0, y: 0 }).y).toBeCloseTo(-20);
+
+      const nestedWorldMatrix = multiply(frameMatrix, childMatrix);
+      const nestedCenter = transformPoint(nestedWorldMatrix, { x: 5, y: 15 });
+      const expectedNestedCenter = transformPoint(frameMatrix, { x: 25, y: 20 });
+      expect(nestedCenter.x).toBeCloseTo(expectedNestedCenter.x);
+      expect(nestedCenter.y).toBeCloseTo(expectedNestedCenter.y);
+      expect(result.issues).toEqual([]);
     } finally {
       document.dispose();
     }
@@ -137,7 +221,7 @@ describe('renderSceneToSvg', () => {
       expect(sectionGroup.children.indexOf(firstGroup)).toBeLessThan(
         sectionGroup.children.indexOf(nestedGroup),
       );
-      expect(nestedGroup.attributes.transform).toBe('translate(40 50) rotate(5)');
+      expect(nestedGroup.attributes.transform).toBe('translate(40 50) rotate(5 50 40)');
       expect(nestedGroup.children).toContain(deepGroup);
       expect(deepGroup.attributes.transform).toBe('translate(3 4)');
     } finally {
@@ -252,6 +336,33 @@ describe('renderSceneToSvg', () => {
         'fill="#ff8000" fill-opacity="0.6" stroke="#0040ff" stroke-opacity="0.2" stroke-width="2"',
       );
       expect(result.issues).toEqual([]);
+    } finally {
+      document.dispose();
+    }
+  });
+
+  it.each([
+    ['negative scalar', -12, undefined],
+    ['oversized scalar', 999, '10'],
+    ['oversized uniform tuple', [999, 999, 999, 999], '10'],
+  ] as const)('clamps %s corner radius like the renderer', (_name, radius, expected) => {
+    const document = createHeadlessDocument();
+    try {
+      const cornerRadius: number | [number, number, number, number] =
+        typeof radius === 'number'
+          ? radius
+          : [radius[0], radius[1], radius[2], radius[3]];
+      const rect = node('rect', 'radius', {
+        transform: { width: 100, height: 20 },
+        cornerRadius: { cornerRadius },
+      });
+      document.graph.addNode(rect);
+
+      const ast = parseSync(renderSceneToSvg(document.graph, [rect.id]).svg);
+      const shape = childElement(findNodeGroup(ast, rect.id), 'rect');
+
+      expect(shape.attributes.rx).toBe(expected);
+      expect(shape.attributes.ry).toBe(expected);
     } finally {
       document.dispose();
     }
