@@ -71,13 +71,22 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     ).rejects.toThrow(Unavailable);
   });
 
-  it('rejects (typed Unavailable) a NON-EMPTY stroke — honest degrade, no stroke converter yet', async () => {
-    const { figma } = createFakeFigma();
+  it('writes a NON-EMPTY solid stroke onto the node-level strokes/weight/align', async () => {
+    const { figma, page } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));
 
-    await expect(
-      universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] }),
-    ).rejects.toThrow(Unavailable);
+    await universal.createRectangle({
+      strokes: [stroke({ color: '#000000', width: 2, align: 'outside' })],
+    });
+
+    const node = rectsOf(page)[0]!;
+    expect(node.strokes.length).toBe(1);
+    const paint = node.strokes[0]!;
+    expect(paint.type).toBe('SOLID');
+    if (paint.type !== 'SOLID') throw new Error('expected SOLID');
+    expect(paint.color).toEqual({ r: 0, g: 0, b: 0 });
+    expect(node.strokeWeight).toBe(2);
+    expect(node.strokeAlign).toBe('OUTSIDE'); // neutral 'outside' → figma uppercase
   });
 
   it('treats an EMPTY strokes array as a no-op (skip, not throw)', async () => {
@@ -100,12 +109,17 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(page.children.length).toBe(0);
   });
 
-  it('leaves NO orphan node when a create degrades on a non-empty stroke (atomic pre-flight)', async () => {
+  it('leaves NO orphan node when a create degrades on a non-zero-dashPhase stroke (atomic pre-flight)', async () => {
+    // figma's dashPattern carries no phase/offset, so a non-zero dashPhase still
+    // throws a typed Unavailable at pre-flight — keeps the atomic-rollback coverage
+    // now that a plain solid stroke is wired and lands.
     const { figma, page } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));
 
     await expect(
-      universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] }),
+      universal.createRectangle({
+        strokes: [stroke({ color: '#000000', width: 2, dashPattern: [4, 2], dashPhase: 3 })],
+      }),
     ).rejects.toThrow(Unavailable);
     expect(page.children.length).toBe(0);
   });
@@ -166,7 +180,7 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(universal.host).toBe('figma');
   });
 
-  it('degrades a hand-built set-strokes op with content (atomic — leaves no orphan)', async () => {
+  it('applies a hand-built set-strokes op with content (lands the paint + weight)', async () => {
     const { figma, page } = createFakeFigma();
     const backend = createFigmaBackend(figma);
     const ref = nodeId('tmp-1');
@@ -174,7 +188,47 @@ describe('createFigmaBackend — op stream → figma.*', () => {
       { kind: 'create', ref, nodeKind: 'rect', config: {} },
       { kind: 'set-strokes', ref, value: [stroke({ color: '#000000', width: 1 })] },
     ];
-    await expect(backend.commit('Strokes', ops)).rejects.toThrow(Unavailable);
+    await backend.commit('Strokes', ops);
+    const node = rectsOf(page)[0]!;
+    expect(node.strokes.length).toBe(1);
+    expect(node.strokes[0]!.type).toBe('SOLID');
+    expect(node.strokeWeight).toBe(1);
+  });
+
+  it('writes a UNIFORM multi-stroke set (same weight/align) — all paints, one node-level scalar', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.createRectangle({
+      strokes: [
+        stroke({ color: '#000000', width: 2, align: 'center' }),
+        stroke({ color: '#ff0000', width: 2, align: 'center' }),
+      ],
+    });
+
+    const node = rectsOf(page)[0]!;
+    expect(node.strokes.length).toBe(2); // both paints land
+    expect(node.strokeWeight).toBe(2); // one shared node-level weight
+    expect(node.strokeAlign).toBe('CENTER');
+  });
+
+  it('rejects a multi-stroke set whose paints DISAGREE on a node-level scalar (figma shares one weight/align)', async () => {
+    // figma carries ONE node-level strokeWeight/strokeAlign/dashPattern/strokeCap
+    // across all paints; a set whose members diverge cannot map faithfully → a typed
+    // Unavailable, never a silent scalar drop. Asserted in BOTH commit and the
+    // pre-flight-no-orphan guarantee (rejected before the create materialized).
+    const { figma, page } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
+    const ref = nodeId('tmp-1');
+    const ops: Operation[] = [
+      { kind: 'create', ref, nodeKind: 'rect', config: {} },
+      {
+        kind: 'set-strokes',
+        ref,
+        value: [stroke({ color: '#000000', width: 1 }), stroke({ color: '#ff0000', width: 4 })],
+      },
+    ];
+    await expect(backend.commit('Divergent strokes', ops)).rejects.toThrow(Unavailable);
     expect(page.children.length).toBe(0); // pre-flight rejected before the create mutated
   });
 

@@ -1,4 +1,4 @@
-import type { Fill, Penpot } from '@penpot/plugin-types';
+import type { Fill, Penpot, Stroke as PenpotStroke } from '@penpot/plugin-types';
 
 /**
  * An in-memory subset of Penpot's `Penpot` global — enough surface for the penpot
@@ -34,6 +34,8 @@ export interface FakeShape {
   /** `ShapeBase.blendMode` — the neutral 16 lowercase CSS modes 1:1, on every shape. */
   blendMode: string;
   fills: Fill[];
+  /** `ShapeBase.strokes` — per-stroke width/alignment, so no node-level scalar conflict (clean N:N). */
+  strokes: PenpotStroke[];
   borderRadius: number;
   borderRadiusTopLeft: number;
   borderRadiusTopRight: number;
@@ -88,6 +90,7 @@ export function createFakePenpot(): FakePenpot {
       blocked: false,
       blendMode: 'normal',
       fills: [],
+      strokes: [],
       borderRadius: 0,
       borderRadiusTopLeft: 0,
       borderRadiusTopRight: 0,

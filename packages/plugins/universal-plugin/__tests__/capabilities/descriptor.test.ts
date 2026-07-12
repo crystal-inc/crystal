@@ -159,16 +159,16 @@ describe('capability descriptor SSOT', () => {
     expect(d?.op).toBeNull();
   });
 
-  it('node.solidStroke reports adapter-accurate stances: native on glaze, deferred (→ Unavailable) on figma/penpot', () => {
-    // The glaze adapter maps strokes natively (strokeToHost); figma + penpot
-    // adapters assertStrokesEmpty and throw Unavailable on any non-empty stroke.
-    // So the row must NOT advertise `map` on figma/penpot.
+  it('node.solidStroke now maps natively on all three hosts (figma + penpot stroke write wired)', () => {
+    // The glaze adapter maps strokes natively (strokeToHost); the figma + penpot
+    // adapters now wire the write path too (figma node-level strokes/weight/align;
+    // penpot per-stroke Shape.strokes), so the row advertises `map` everywhere.
     expect(supportFor('node.solidStroke', 'glaze')).toBe('map');
-    expect(supportFor('node.solidStroke', 'figma')).toBe('degrade');
-    expect(supportFor('node.solidStroke', 'penpot')).toBe('degrade');
+    expect(supportFor('node.solidStroke', 'figma')).toBe('map');
+    expect(supportFor('node.solidStroke', 'penpot')).toBe('map');
 
-    // And it's an Extended row now — Core rows must be `map` on all hosts, which
-    // a per-host `degrade` would violate.
+    // Still an Extended row — dash-preset loss on penpot is captured by the
+    // separate `node.strokeDash` row, so `solidStroke` mapping doesn't over-claim.
     const d = CAPABILITIES.find((c) => c.method === 'node.solidStroke');
     expect(d?.tier).toBe('extended');
   });

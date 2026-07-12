@@ -26,6 +26,16 @@ export interface FakeNode {
   /** `MinimalBlendMixin.blendMode` — on every scene node. */
   blendMode: BlendMode;
   fills: Paint[];
+  /** `MinimalStrokesMixin.strokes` — the paint array (one SOLID per neutral stroke). */
+  strokes: Paint[];
+  /** `MinimalStrokesMixin.strokeWeight` — ONE node-level weight shared across all paints. */
+  strokeWeight: number;
+  /** `MinimalStrokesMixin.strokeAlign` — ONE node-level alignment shared across all paints. */
+  strokeAlign: 'CENTER' | 'INSIDE' | 'OUTSIDE';
+  /** `MinimalStrokesMixin.dashPattern` — node-level, present only when the stroke is dashed. */
+  dashPattern?: number[];
+  /** `MinimalStrokesMixin.strokeCap` — node-level dash end cap, present only when dashed. */
+  strokeCap?: StrokeCap;
   cornerRadius: number;
   topLeftRadius: number;
   topRightRadius: number;
@@ -79,6 +89,9 @@ export function createFakeFigma(): FakeFigma {
       locked: false,
       blendMode: 'NORMAL',
       fills: [],
+      strokes: [],
+      strokeWeight: 1,
+      strokeAlign: 'CENTER',
       cornerRadius: 0,
       topLeftRadius: 0,
       topRightRadius: 0,

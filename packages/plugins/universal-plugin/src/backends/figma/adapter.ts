@@ -4,9 +4,11 @@ import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
+import type { DegradeDetail } from '../../degrade';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { figmaConverter } from '../../convert/figma';
+import type { FigmaStroke, FigmaStrokeAlign } from '../../convert/figma';
 import { neutralBlendModeToFigma, neutralConstraintToFigma, neutralLayoutGridsToFigma } from '../../convert/figma';
 import { assertScalarValue } from '../scalarValue';
 import type { HostAdapter } from '../HostAdapter';
@@ -32,6 +34,14 @@ interface WritableNode {
   readonly height: number;
   resize(width: number, height: number): void;
   fills: Paint[];
+  // Figma has NO per-stroke object: a node carries `strokes: Paint[]` plus ONE
+  // node-level `strokeWeight` / `strokeAlign` / `dashPattern` / `strokeCap` shared
+  // across every paint (see FigmaStroke + the multi-stroke guard below).
+  strokes: Paint[];
+  strokeWeight: number;
+  strokeAlign: FigmaStrokeAlign;
+  dashPattern: number[];
+  strokeCap: StrokeCap;
   cornerRadius: number;
   topLeftRadius: number;
   topRightRadius: number;
@@ -288,9 +298,23 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       writable(handle).fills = paints.map((p) => figmaConverter.paintToHost(p).value);
       return [];
     },
-    setStrokes: (_handle, strokes) => {
-      assertStrokesEmpty(strokes);
-      return [];
+    setStrokes: (handle, strokes) => {
+      const node = writable(handle);
+      if (strokes.length === 0) {
+        node.strokes = []; // empty = clear (a create starts empty; an edit clears)
+        return [];
+      }
+      // figma shares ONE node-level weight/align/dash/cap across all paints; the
+      // divergence guard inside convertFigmaStrokes already rejected a set that
+      // disagrees, so the first converted stroke's scalars stand for the whole set.
+      const { figmaStrokes, degrades } = convertFigmaStrokes(strokes);
+      const first = figmaStrokes[0]!;
+      node.strokes = figmaStrokes.map((fs) => fs.paint);
+      node.strokeWeight = first.weight;
+      node.strokeAlign = first.align;
+      if (first.dashPattern) node.dashPattern = first.dashPattern;
+      if (first.cap) node.strokeCap = first.cap;
+      return degrades;
     },
     setCorner: (handle, value) => {
       applyCorner(writable(handle), value);
@@ -347,7 +371,13 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       // gradient) / InvalidPaintError (bad hex) the write path throws, no node touched.
       for (const paint of paints) figmaConverter.paintToHost(paint);
     },
-    assertStrokes: assertStrokesEmpty,
+    assertStrokes: (strokes) => {
+      // Mirror setStrokes WITHOUT a handle: run the converter per stroke (throws the
+      // same typed Unavailable — a non-zero dashPhase) AND the multi-stroke
+      // divergence check, so a divergent set is rejected in pre-flight before any
+      // node is materialized (preserves the no-orphan guarantee). Discard the result.
+      convertFigmaStrokes(strokes);
+    },
     assertCorner: (_value) => {
       // corner is always mappable on figma (uniform + per-corner) — no degrade.
     },
@@ -385,8 +415,58 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
   };
 }
 
-/** Non-empty strokes have no faithful converter yet — the ONE place that decision throws. */
-function assertStrokesEmpty(strokes: Stroke[]): void {
-  if (strokes.length === 0) return; // empty = no-op
-  throw new Unavailable('node.stroke', 'figma', 'stroke → figma conversion not yet mapped');
+/**
+ * Convert every neutral stroke to a {@link FigmaStroke} AND enforce figma's SINGLE
+ * node-level scalar model. A figma node shares ONE `strokeWeight` / `strokeAlign` /
+ * `dashPattern` / `strokeCap` across ALL its paints, so a multi-stroke set whose
+ * members DISAGREE on any of those scalars can't map faithfully — a typed
+ * {@link Unavailable} (via {@link assertUniformFigmaStrokeScalars}), never a silent
+ * scalar drop. Returns the converted strokes + the accumulated soft degrades (figma
+ * stroke conversion is lossless today, so `degrades` is empty — the envelope shape
+ * is kept for parity + any future degrade producer). Empty input yields empty arrays.
+ * Shared by BOTH `setStrokes` (apply) and `assertStrokes` (pre-flight) so the two
+ * passes can never diverge; the per-stroke `figmaConverter.strokeToHost` throws a
+ * non-zero-dashPhase Unavailable in both.
+ */
+function convertFigmaStrokes(strokes: Stroke[]): { figmaStrokes: FigmaStroke[]; degrades: DegradeDetail[] } {
+  const figmaStrokes: FigmaStroke[] = [];
+  const degrades: DegradeDetail[] = [];
+  for (const s of strokes) {
+    const converted = figmaConverter.strokeToHost(s);
+    figmaStrokes.push(converted.value);
+    degrades.push(...converted.degrades);
+  }
+  assertUniformFigmaStrokeScalars(figmaStrokes);
+  return { figmaStrokes, degrades };
+}
+
+/** Two figma dash patterns are equal when both absent, or same length + same elements. */
+function sameDashPattern(a: number[] | undefined, b: number[] | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.length === b.length && a.every((v, i) => v === b[i]);
+}
+
+/**
+ * Reject a multi-stroke set whose paints disagree on ANY node-level scalar figma
+ * shares (weight / align / dashPattern / cap) — see {@link convertFigmaStrokes}. A
+ * single stroke (or none) can never diverge, so it always passes.
+ */
+function assertUniformFigmaStrokeScalars(figmaStrokes: readonly FigmaStroke[]): void {
+  const first = figmaStrokes[0];
+  if (first === undefined) return;
+  for (let i = 1; i < figmaStrokes.length; i++) {
+    const fs = figmaStrokes[i]!;
+    if (
+      fs.weight !== first.weight ||
+      fs.align !== first.align ||
+      fs.cap !== first.cap ||
+      !sameDashPattern(fs.dashPattern, first.dashPattern)
+    ) {
+      throw new Unavailable(
+        'node.stroke',
+        'figma',
+        'figma shares one node-level strokeWeight/strokeAlign/dashPattern/strokeCap across all paints; the strokes disagree on a scalar',
+      );
+    }
+  }
 }
