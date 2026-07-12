@@ -3,28 +3,35 @@ import type { HostConverter } from '../HostConverter';
 import { linearGradient, solid } from '../../paint';
 import { Unavailable } from '../../errors';
 import { convertPaintToFigma } from './paint';
+import { convertStrokeToFigma, convertStrokeToNeutral, type FigmaStroke } from './stroke';
+import { convertEffectToFigma, convertEffectToNeutral } from './effect';
 import { figmaRGBToHex } from './color';
 import { gradientTransformToAngle, figmaTransformToFlat } from './gradientTransform';
 
 export { figmaConstraintToNeutral, neutralConstraintToFigma } from './constraints';
 export { neutralLayoutGridsToFigma, figmaLayoutGridsToNeutral } from './layoutGrid';
 export { neutralBlendModeToFigma } from './blendMode';
+export { convertStrokeToFigma, convertStrokeToNeutral, type FigmaStroke, type FigmaStrokeAlign } from './stroke';
+export { convertEffectToFigma, convertEffectToNeutral } from './effect';
 
 /**
  * The Figma {@link HostConverter} — TOTAL + BIDIRECTIONAL.
  *
- * - `HPaint` = the ambient figma `Paint`; `HStroke` = `unknown` (no host stroke
- *   shape is modelled yet — a figma stroke is `Paint[]` + weight + align, not one
- *   object, so `unknown` is the honest placeholder rather than pretending a stroke
- *   is a `Paint`). The stroke members exist for totality and throw the same
- *   `Unavailable` the apply path throws today; wiring strokes later fills the
- *   bodies, it doesn't add a method.
+ * - `HPaint` = the ambient figma `Paint`; `HStroke` = {@link FigmaStroke} (figma has
+ *   no single stroke object — a node carries `strokes: Paint[]` + `strokeWeight` +
+ *   `strokeAlign` + `dashPattern` + `strokeCap`, so `FigmaStroke` reifies ONE of them);
+ *   `HEffect` = the ambient figma `Effect`.
  * - `paintToNeutral` is the inbound inverse of {@link convertPaintToFigma}. It
  *   reads `SOLID` + `GRADIENT_LINEAR` back; every other figma paint type throws.
  *   Radial is a documented outbound-only asymmetry — `paintToHost` can't emit it,
  *   so there's nothing to read back.
+ * - `strokeToHost` / `strokeToNeutral` map a neutral SOLID-color stroke ↔ a `FigmaStroke`
+ *   (loud degrade: a gradient-painted figma stroke has no neutral shape; a non-zero
+ *   `dashPhase` has no figma representation). `effectToHost` / `effectToNeutral` map the
+ *   four neutral effect kinds ↔ figma's four (loud degrade: a non-`NORMAL` shadow blend,
+ *   a `PROGRESSIVE` blur, or a figma effect kind the neutral model lacks).
  */
-export const figmaConverter: HostConverter<Paint, unknown> = {
+export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
   host: 'figma',
   paintToHost: convertPaintToFigma,
   paintToNeutral(hostPaint) {
@@ -46,16 +53,8 @@ export const figmaConverter: HostConverter<Paint, unknown> = {
         throw new Unavailable('paint.toNeutral', 'figma', `cannot read figma paint type: ${hostPaint.type}`);
     }
   },
-  strokeToHost() {
-    throw new Unavailable('stroke', 'figma', 'stroke ↔ figma conversion not yet mapped');
-  },
-  strokeToNeutral() {
-    throw new Unavailable('stroke', 'figma', 'stroke ↔ figma conversion not yet mapped');
-  },
-  effectToHost() {
-    throw new Unavailable('effect', 'figma', 'effect ↔ figma conversion not yet mapped');
-  },
-  effectToNeutral() {
-    throw new Unavailable('effect', 'figma', 'effect ↔ figma conversion not yet mapped');
-  },
+  strokeToHost: convertStrokeToFigma,
+  strokeToNeutral: convertStrokeToNeutral,
+  effectToHost: convertEffectToFigma,
+  effectToNeutral: convertEffectToNeutral,
 };
