@@ -238,7 +238,7 @@ importers:
     dependencies:
       '@glaze/universal-plugin':
         specifier: workspace:*
-        version: link:../../sdk/universal-plugin
+        version: link:../../packages/plugins/universal-plugin
       '@orpc/client':
         specifier: catalog:orpc
         version: 1.14.4(@opentelemetry/api@1.9.1)
@@ -685,6 +685,34 @@ importers:
         specifier: catalog:testing
         version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
 
+  packages/plugins/universal-plugin:
+    dependencies:
+      ts-morph:
+        specifier: ^24.0.0
+        version: 24.0.0
+    devDependencies:
+      '@figma/plugin-typings':
+        specifier: ^1.130.0
+        version: 1.130.0
+      '@penpot/plugin-types':
+        specifier: ^1.4.2
+        version: 1.4.2
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../../eslint-config
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../../typescript-config
+      tsx:
+        specifier: 'catalog:'
+        version: 4.22.3
+      typescript:
+        specifier: catalog:typescript-5
+        version: 5.9.3
+      vitest:
+        specifier: catalog:testing
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
+
   packages/render-core: {}
 
   packages/renderer:
@@ -893,34 +921,6 @@ importers:
       fast-check:
         specifier: catalog:testing
         version: 4.7.0
-      typescript:
-        specifier: catalog:typescript-5
-        version: 5.9.3
-      vitest:
-        specifier: catalog:testing
-        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
-
-  sdk/universal-plugin:
-    dependencies:
-      ts-morph:
-        specifier: ^24.0.0
-        version: 24.0.0
-    devDependencies:
-      '@figma/plugin-typings':
-        specifier: ^1.130.0
-        version: 1.130.0
-      '@penpot/plugin-types':
-        specifier: ^1.4.2
-        version: 1.4.2
-      '@repo/eslint-config':
-        specifier: workspace:*
-        version: link:../../packages/eslint-config
-      '@repo/typescript-config':
-        specifier: workspace:*
-        version: link:../../packages/typescript-config
-      tsx:
-        specifier: 'catalog:'
-        version: 4.22.3
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3
