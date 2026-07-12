@@ -54,16 +54,16 @@ const DEFS: ComponentPropertyDef[] = [
   { id: 'p4', name: 'Icon', type: 'instanceSwap', defaultValue: 'set-1', preferredValues: ['set-1', 'set-2'] },
 ];
 
-// ── componentPropertyDefs — JSON blob on the set (precedent: exportSettings / path) ──
+// ── componentPropertyDefs — independently mergeable CRDT entries ────────
 
-describe('componentPropertyDefs (blob on the componentSet)', () => {
+describe('componentPropertyDefs (independently mergeable entries on the componentSet)', () => {
   it('round-trips addNode → Y.Map → shadow', () => {
     const { graph } = freshGraph();
     graph.addNode(makeFrame('set', { componentPropertyDefs: { definitions: DEFS } }));
     expect(graph.getNode('set')?.components.componentPropertyDefs?.definitions).toEqual(DEFS);
   });
 
-  it('updateComponent replaces the whole blob', () => {
+  it('updateComponent replaces the visible definition collection', () => {
     const { graph } = freshGraph();
     graph.addNode(makeFrame('set', { componentPropertyDefs: { definitions: DEFS } }));
     const next: ComponentPropertyDefsComponent = { definitions: [DEFS[1]!] };
@@ -84,6 +84,75 @@ describe('componentPropertyDefs (blob on the componentSet)', () => {
     graph.addNode(makeFrame('set', { componentPropertyDefs: { definitions: DEFS } }));
     const reopened = reopen(ydoc, yNodes);
     expect(reopened.getNode('set')?.components.componentPropertyDefs?.definitions).toEqual(DEFS);
+  });
+
+  it('round-trips an explicitly empty definition collection', () => {
+    const { graph } = freshGraph();
+    graph.addNode(makeFrame('set', {
+      componentSet: { defaultVariantId: '' },
+      componentPropertyDefs: { definitions: [] },
+    }));
+
+    expect(graph.getNode('set')?.components.componentPropertyDefs).toEqual({ definitions: [] });
+  });
+
+  it('merges concurrent additions to different definition ids', () => {
+    const left = freshGraph();
+    left.graph.addNode(makeFrame('set', {
+      componentSet: { defaultVariantId: '' },
+    }));
+
+    const rightDoc = new Y.Doc();
+    Y.applyUpdate(rightDoc, Y.encodeStateAsUpdate(left.ydoc));
+    const rightNodes = rightDoc.getMap<Y.Map<unknown>>('nodes');
+    const rightGraph = new SceneGraph(rightDoc, rightNodes, ORIGIN);
+
+    left.graph.updateComponent('set', 'componentPropertyDefs', {
+      definitions: [{ id: 'left', name: 'Left', type: 'boolean', defaultValue: true }],
+    });
+    rightGraph.updateComponent('set', 'componentPropertyDefs', {
+      definitions: [{ id: 'right', name: 'Right', type: 'text', defaultValue: 'R' }],
+    });
+
+    const leftUpdate = Y.encodeStateAsUpdate(left.ydoc);
+    const rightUpdate = Y.encodeStateAsUpdate(rightDoc);
+    Y.applyUpdate(left.ydoc, rightUpdate);
+    Y.applyUpdate(rightDoc, leftUpdate);
+
+    expect(
+      left.graph.getNode('set')?.components.componentPropertyDefs?.definitions.map((d) => d.id).sort(),
+    ).toEqual(['left', 'right']);
+    expect(
+      rightGraph.getNode('set')?.components.componentPropertyDefs?.definitions.map((d) => d.id).sort(),
+    ).toEqual(['left', 'right']);
+  });
+
+  it('merges concurrent first writes while migrating a legacy JSON-array carrier', () => {
+    const left = freshGraph();
+    left.graph.addNode(makeFrame('set', { componentSet: { defaultVariantId: '' } }));
+    // Simulate a persisted pre-keyed document.
+    left.ydoc.transact(() => {
+      left.yNodes.get('set')!.set(COMPONENT_PROPERTY_DEFS, [DEFS[0]!]);
+    });
+
+    const rightDoc = new Y.Doc();
+    Y.applyUpdate(rightDoc, Y.encodeStateAsUpdate(left.ydoc));
+    const rightNodes = rightDoc.getMap<Y.Map<unknown>>('nodes');
+    const rightGraph = new SceneGraph(rightDoc, rightNodes, ORIGIN);
+
+    const leftDef: ComponentPropertyDef = { id: 'left', name: 'Left', type: 'boolean', defaultValue: true };
+    const rightDef: ComponentPropertyDef = { id: 'right', name: 'Right', type: 'text', defaultValue: 'R' };
+    left.graph.updateComponent('set', 'componentPropertyDefs', { definitions: [DEFS[0]!, leftDef] });
+    rightGraph.updateComponent('set', 'componentPropertyDefs', { definitions: [DEFS[0]!, rightDef] });
+
+    const leftUpdate = Y.encodeStateAsUpdate(left.ydoc);
+    const rightUpdate = Y.encodeStateAsUpdate(rightDoc);
+    Y.applyUpdate(left.ydoc, rightUpdate);
+    Y.applyUpdate(rightDoc, leftUpdate);
+
+    const expected = ['left', 'p1', 'right'];
+    expect(left.graph.getNode('set')?.components.componentPropertyDefs?.definitions.map((d) => d.id).sort()).toEqual(expected);
+    expect(rightGraph.getNode('set')?.components.componentPropertyDefs?.definitions.map((d) => d.id).sort()).toEqual(expected);
   });
 
   it('cloneNode makes an independent deep copy', () => {

@@ -350,6 +350,18 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       // glaze has the native typed component-property model (setInstanceProperty) —
       // always mappable, nothing to reject in pre-flight.
     },
+    assertTarget: (handle, op) => {
+      if (op.kind === 'set-scalar' && op.prop === 'clipContent' && handle.nodeKind !== 'frame') {
+        throw new Unavailable('node.clipContent', 'glaze', `clipContent requires a frame; got "${handle.nodeKind}"`);
+      }
+      if (handle.refKind !== 'existing') return;
+      if (op.kind === 'set-scalar' && op.prop === 'name') {
+        throw new Unavailable('rename', 'glaze', 'renaming an existing node is not yet wired');
+      }
+      if (op.kind === 'set-fills' || op.kind === 'set-strokes' || op.kind === 'set-effects') {
+        throw new Unavailable(op.kind, 'glaze', `replacing ${op.kind.slice(4)} on an existing node is not yet wired`);
+      }
+    },
 
     // --- reads + identity ---
     resolveExisting: async (id) => {
@@ -389,11 +401,9 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     flush: async (ctx) => {
       for (const handle of ctx.values()) {
         if (handle.removed) {
-          // NOTE: the shared engine's `applyOne` deletes a removed ref from `ctx`
-          // (`ctx.delete(op.ref)`), so a removed handle never actually reaches
-          // flush today — this branch is defensive/forward-looking. When it does
-          // apply, only an EXISTING node needs an explicit remove (a buffered NEW
-          // node that was also removed simply never gets inserted).
+          // The shared engine preserves removal tombstones through the deferred
+          // flush. Existing nodes need an explicit remove command; a buffered new
+          // node removed in the same commit is simply never inserted.
           const id = handle.realId;
           if (handle.refKind === 'existing' && id !== undefined) {
             const r = await surface.removeNode({ nodeIds: [id] });
@@ -466,6 +476,17 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
         }
         await drainComponentProperties(id, handle);
       }
+    },
+    rollback: async (ctx) => {
+      // A deferred flush can fail after earlier creates have materialized. Remove
+      // every new handle that acquired a real id. Existing-node writes are hosted
+      // by apps/web inside WorkspaceDoc.atomic, which restores them as one unit.
+      const inserted = [...ctx.values()]
+        .filter((handle) => handle.refKind === 'new' && handle.realId !== undefined)
+        .map((handle) => handle.realId!);
+      if (inserted.length === 0) return;
+      const r = await surface.removeNode({ nodeIds: inserted });
+      if (!r.ok) throw new Unavailable('rollback', 'glaze', r.error?.message ?? 'removeNode rollback failed');
     },
   };
 }

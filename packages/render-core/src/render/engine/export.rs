@@ -16,16 +16,16 @@
 
 use skia_safe::{gpu, Color, EncodedImageFormat, Image, Matrix};
 
+use super::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
+use super::raster::ensure_cpu_source;
+use super::text_nodes::text_layout_job;
+use super::{alloc_render_target, RenderState};
 use crate::render::effects::painted_outset;
 use crate::render::paint::paint_export_subtree;
 use crate::render::text::{layout_text, CachedText};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::Modifiers;
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
-use super::providers::{DecodedAssets, ExportTextLayouts, RenderedInstances};
-use super::snapshot_variants::snapshot_referenced_variants;
-use super::text_nodes::text_layout_job;
-use super::{alloc_render_target, RenderState};
 
 /// Encoded-format code as it crosses the FFI: `0` = PNG, `1` = JPEG.
 pub const EXPORT_FORMAT_PNG: u32 = 0;
@@ -54,16 +54,47 @@ fn export_encoded_format(format: u32) -> Option<EncodedImageFormat> {
 /// padding + arrowhead reach), so a thick outside stroke or a drop shadow is not
 /// clipped by the export edge. v1 clips to the node's own box (`contentsOnly =
 /// true`): `world_aabb` is the node's transform box, so a child that overflows is
-/// cut by the surface edge (union-of-subtree bounds for `contentsOnly = false` is
-/// a documented follow-up). `None` when the id is unknown or the box is
-/// degenerate (≤ 0 in either axis).
-fn export_bounds(pool: &ShapesPool, modifiers: &Modifiers, id: u32) -> Option<(f32, f32, f32, f32)> {
-    let shape = pool.get(id)?;
-    let aabb = pool.world_aabb(id, modifiers)?.outset(painted_outset(shape));
-    if aabb.w <= 0.0 || aabb.h <= 0.0 {
-        return None;
+/// cut by the surface edge. With `contents_only = false`, the visual bounds of
+/// every descendant are unioned iteratively. `None` when the id is unknown or
+/// the resulting box is degenerate (≤ 0 in either axis).
+fn export_bounds(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    id: u32,
+    contents_only: bool,
+) -> Option<(f32, f32, f32, f32)> {
+    pool.get(id)?;
+    let mut stack = vec![id];
+    let mut union: Option<(f32, f32, f32, f32)> = None;
+    let mut hops = 0usize;
+    while let Some(nid) = stack.pop() {
+        hops += 1;
+        if hops > 100_000 {
+            break;
+        }
+        let Some(shape) = pool.get(nid) else { continue };
+        if let Some(aabb) = pool
+            .world_aabb(nid, modifiers)
+            .map(|b| b.outset(painted_outset(shape)))
+        {
+            if aabb.w > 0.0 && aabb.h > 0.0 {
+                union = Some(match union {
+                    None => (aabb.x, aabb.y, aabb.x + aabb.w, aabb.y + aabb.h),
+                    Some((l, t, r, b)) => (
+                        l.min(aabb.x),
+                        t.min(aabb.y),
+                        r.max(aabb.x + aabb.w),
+                        b.max(aabb.y + aabb.h),
+                    ),
+                });
+            }
+        }
+        if contents_only {
+            break;
+        }
+        stack.extend(pool.children_of(nid).iter().copied());
     }
-    Some((aabb.x, aabb.y, aabb.w, aabb.h))
+    union.map(|(l, t, r, b)| (l, t, r - l, b - t))
 }
 
 /// The offscreen device size `(dw, dh) = ceil(bounds × scale)`. `None` when the
@@ -145,11 +176,20 @@ impl RenderState {
     ///
     /// JPEG (no alpha) flattens onto a WHITE background (the mainstream tools'
     /// JPG convention); PNG clears to transparent.
-    pub fn export_node(&mut self, id: u32, scale: f32, format: u32, quality: u32) -> Vec<u8> {
+    pub fn export_node(
+        &mut self,
+        id: u32,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    ) -> Vec<u8> {
         if scale <= 0.0 || export_encoded_format(format).is_none() {
             return Vec::new();
         }
-        let Some((origin_x, origin_y, w, h)) = export_bounds(&self.pool, &self.modifiers, id) else {
+        let Some((origin_x, origin_y, w, h)) =
+            export_bounds(&self.pool, &self.modifiers, id, contents_only)
+        else {
             return Vec::new();
         };
         let Some((dw, dh)) = export_device_size(w, h, scale) else {
@@ -157,10 +197,12 @@ impl RenderState {
         };
         let parent_world = parent_world_matrix(&self.pool, &self.modifiers, id);
 
-        // Reuse the instance-snapshot bake machinery (DRY) so an exported subtree's
-        // component instances paint. O(1) short-circuit when the scene has no
-        // instances (the common export), so a plain shape pays nothing here.
-        let (instance_images, instance_hashes) = snapshot_referenced_variants(self);
+        // Deliberately provide no viewport-step snapshots: export paints every
+        // instance inline at requested scale so output cannot depend on canvas
+        // zoom/cache residency. Inline painting reads each instance's component
+        // override lens directly; props hashes are only snapshot lookup keys.
+        let instance_images = std::collections::HashMap::new();
+        let instance_hashes = std::collections::HashMap::new();
 
         // TEXT LAYOUT FOR THE EXPORT SUBTREE — laid out regardless of viewport
         // visibility. The render pre-pass (`layout_text_nodes`) lays out + caches
@@ -174,6 +216,7 @@ impl RenderState {
         let mut subtree_text: std::collections::HashMap<u32, CachedText> =
             std::collections::HashMap::new();
         let mut stack = vec![id];
+        let mut export_asset_ids = std::collections::HashSet::new();
         let mut hops = 0usize;
         while let Some(nid) = stack.pop() {
             hops += 1;
@@ -181,6 +224,14 @@ impl RenderState {
                 break; // malformed parent-cycle guard (mirrors the crate's other walks)
             }
             stack.extend(self.pool.children_of(nid).iter().copied());
+            if let Some(shape) = self.pool.get(nid) {
+                if let Some(image) = shape.image.as_ref() {
+                    export_asset_ids.insert(image.asset_id);
+                }
+                if let Some(variant) = shape.instance_variant {
+                    stack.push(variant);
+                }
+            }
             let Some((version, box_w, box_h, stroke)) =
                 text_layout_job(&self.pool, &self.modifiers, nid)
             else {
@@ -196,7 +247,19 @@ impl RenderState {
             let Some(text) = self.pool.get(nid).and_then(|s| s.text.as_ref()) else {
                 continue;
             };
-            subtree_text.insert(nid, layout_text(&self.fonts, text, box_w, box_h, version, stroke));
+            subtree_text.insert(
+                nid,
+                layout_text(&self.fonts, text, box_w, box_h, version, stroke),
+            );
+        }
+
+        // Materialize only assets reachable from the export/instance subtrees.
+        // No viewport gate and no screen-sized GPU upload: ExportAssets below
+        // samples these retained native rasters directly.
+        for asset_id in export_asset_ids {
+            if let Some(entry) = self.assets.get_mut(&asset_id) {
+                ensure_cpu_source(entry);
+            }
         }
 
         // Split disjoint field borrows so `alloc_render_target` / `encode` can hold
@@ -221,7 +284,7 @@ impl RenderState {
         } else {
             Color::TRANSPARENT
         };
-        let images = DecodedAssets(assets);
+        let images = ExportAssets(assets);
         let instances = RenderedInstances(&instance_images, &instance_hashes);
         // Local-first text provider: the export subtree's freshly-laid-out text
         // (`subtree_text`), falling back to the frame cache for any still-hot
@@ -230,7 +293,9 @@ impl RenderState {
         // world → surface CTM: S(scale) · T(-origin) · parent_world. A world point
         // p maps to (p - origin) · scale; `paint_subtree` concats `id`'s own local
         // matrix on top of `parent_world`, landing the node at its world placement.
-        let base = Matrix::scale((scale, scale)) * Matrix::translate((-origin_x, -origin_y)) * parent_world;
+        let base = Matrix::scale((scale, scale))
+            * Matrix::translate((-origin_x, -origin_y))
+            * parent_world;
         paint_export_subtree(
             surface.canvas(),
             pool,
@@ -289,7 +354,13 @@ mod tests {
         );
         let mut px = [0u8; 4];
         let image = surface.image_snapshot();
-        assert!(image.read_pixels(&info, &mut px, 4, (x, y), skia_safe::image::CachingHint::Allow));
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
         px
     }
 
@@ -306,7 +377,7 @@ mod tests {
         pool.upsert(solid_rect(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
         let modifiers = Modifiers::new();
 
-        let (ox, oy, w, h) = export_bounds(&pool, &modifiers, 1).expect("bounds");
+        let (ox, oy, w, h) = export_bounds(&pool, &modifiers, 1, true).expect("bounds");
         assert_eq!((w, h), (40.0, 30.0));
         let scale = 2.0;
         let (dw, dh) = export_device_size(w, h, scale).expect("device size");
@@ -351,7 +422,10 @@ mod tests {
     fn unknown_format_code_encodes_to_none() {
         assert!(export_encoded_format(EXPORT_FORMAT_PNG).is_some());
         assert!(export_encoded_format(EXPORT_FORMAT_JPEG).is_some());
-        assert!(export_encoded_format(2).is_none(), "unknown format → None (never-silent)");
+        assert!(
+            export_encoded_format(2).is_none(),
+            "unknown format → None (never-silent)"
+        );
         assert!(export_encoded_format(99).is_none());
     }
 
@@ -371,8 +445,35 @@ mod tests {
         let mut pool = ShapesPool::new();
         pool.upsert(solid_rect(1, 0.0, 0.0, 0.0, 0.0, 0xFF0000FF)); // zero-size
         let modifiers = Modifiers::new();
-        assert!(export_bounds(&pool, &modifiers, 1).is_none(), "degenerate box → None");
-        assert!(export_bounds(&pool, &modifiers, 999).is_none(), "unknown id → None");
+        assert!(
+            export_bounds(&pool, &modifiers, 1, true).is_none(),
+            "degenerate box → None"
+        );
+        assert!(
+            export_bounds(&pool, &modifiers, 999, true).is_none(),
+            "unknown id → None"
+        );
+    }
+
+    #[test]
+    fn contents_only_false_expands_to_the_subtree_visual_union() {
+        let mut pool = ShapesPool::new();
+        let mut root = solid_rect(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF);
+        root.kind = Kind::Frame;
+        pool.upsert(root);
+        let mut child = solid_rect(2, 35.0, 5.0, 30.0, 10.0, 0x00FF00FF);
+        child.parent = 1;
+        pool.upsert(child);
+        let modifiers = Modifiers::new();
+
+        assert_eq!(
+            export_bounds(&pool, &modifiers, 1, true),
+            Some((10.0, 20.0, 40.0, 30.0))
+        );
+        assert_eq!(
+            export_bounds(&pool, &modifiers, 1, false),
+            Some((10.0, 20.0, 65.0, 30.0))
+        );
     }
 }
 
@@ -391,7 +492,7 @@ mod export_metal_tests {
 
     use crate::render::{FrameType, InstantClock, Viewport};
     use crate::scene::paint_data::{
-        BlendMode, Fill, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint as PaintData,
+        BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint as PaintData,
         TextAlign, TextCase, TextDecoration,
     };
     use crate::scene::shape::{Kind, Shape};
@@ -480,7 +581,13 @@ mod export_metal_tests {
         let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
         let mut buf = vec![0u8; (w * h * 4) as usize];
         assert!(
-            image.read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0), CachingHint::Allow),
+            image.read_pixels(
+                &info,
+                &mut buf,
+                (w * 4) as usize,
+                (0, 0),
+                CachingHint::Allow
+            ),
             "read decoded export pixels"
         );
         let count = buf.chunks_exact(4).filter(|px| px[3] > 16).count() as u32;
@@ -535,7 +642,7 @@ mod export_metal_tests {
         // Pre-fix: `export_node` reads only the (empty-for-this-node) frame cache →
         // no glyphs → 0 opaque px → this assert FAILS. Post-fix: the local per-
         // subtree layout paints the glyphs → opaque px > 0 → PASSES.
-        let png = state.export_node(TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100);
+        let png = state.export_node(TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(!png.is_empty(), "export produced bytes");
         let (opaque, w, h) = opaque_pixel_count(&png);
         assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
@@ -573,9 +680,11 @@ mod export_metal_tests {
 
         // Opaque red rect at a NON-origin world position. The export re-origins it to
         // its own bounds, so it should fill the whole 600×80 surface at 2×.
-        state.pool.upsert(solid_rect_shape(7, 400.0, 250.0, 300.0, 40.0, 0xFF0000FF));
+        state
+            .pool
+            .upsert(solid_rect_shape(7, 400.0, 250.0, 300.0, 40.0, 0xFF0000FF));
 
-        let png = state.export_node(7, 2.0, EXPORT_FORMAT_PNG, 100);
+        let png = state.export_node(7, 2.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(!png.is_empty(), "export produced bytes");
         let (opaque, w, h) = opaque_pixel_count(&png);
         assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
@@ -625,7 +734,7 @@ mod export_metal_tests {
             "the off-screen text node must be absent from the frame layout cache"
         );
 
-        let png = state.export_node(TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100);
+        let png = state.export_node(TEXT_ID, 2.0, EXPORT_FORMAT_PNG, 100, true);
         assert!(!png.is_empty(), "export produced bytes");
         let (opaque, w, h) = opaque_pixel_count(&png);
         assert_eq!((w, h), (600, 80), "export device size is bounds×scale");
@@ -634,5 +743,82 @@ mod export_metal_tests {
             "exported PNG must carry glyphs with BOTH fixes (>100 opaque px); got {opaque} \
              (0 == either the base-matrix or the culled-text regression)"
         );
+    }
+
+    #[test]
+    fn high_scale_instance_export_paints_variant_text_inline_independent_of_snapshots() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            return;
+        };
+        let viewport = Viewport {
+            scale: 0.25,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+
+        let variant_id = 10;
+        state.pool.upsert(Shape {
+            id: variant_id,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 1000.0,
+            y: 1000.0,
+            w: 300.0,
+            h: 40.0,
+            ..Shape::default()
+        });
+        let mut text = text_shape(1000.0, 1000.0, 300.0, 40.0);
+        text.parent = variant_id;
+        text.x = 0.0;
+        text.y = 0.0;
+        state.pool.upsert(text);
+        state.pool.upsert(Shape {
+            id: 20,
+            parent: ROOT_PARENT,
+            kind: Kind::Instance,
+            x: 400.0,
+            y: 250.0,
+            w: 300.0,
+            h: 40.0,
+            instance_variant: Some(variant_id),
+            ..Shape::default()
+        });
+
+        let png = state.export_node(20, 4.0, EXPORT_FORMAT_PNG, 100, true);
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (1200, 160));
+        assert!(opaque > 300, "inline high-scale instance must paint variant text");
+    }
+
+    #[test]
+    fn offscreen_image_exports_native_pixels_without_a_viewport_gpu_texture() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        // CPU source only: no render/pre-pass has uploaded a viewport texture.
+        state.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
+        state.pool.upsert(Shape {
+            id: 30,
+            parent: ROOT_PARENT,
+            kind: Kind::Image,
+            x: 5000.0,
+            y: 4000.0,
+            w: 100.0,
+            h: 80.0,
+            image: Some(ImageRef { asset_id: 7, fit: ImageFit::Fill, ..Default::default() }),
+            ..Shape::default()
+        });
+
+        let png = state.export_node(30, 4.0, EXPORT_FORMAT_PNG, 100, true);
+        let image = Image::from_encoded(Data::new_copy(&png)).unwrap();
+        assert_eq!((image.width(), image.height()), (400, 320));
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut pixel = [0u8; 4];
+        assert!(image.read_pixels(&info, &mut pixel, 4, (200, 160), CachingHint::Allow));
+        assert_eq!(pixel, [255, 0, 0, 255]);
     }
 }

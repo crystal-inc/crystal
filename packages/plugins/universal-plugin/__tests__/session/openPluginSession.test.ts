@@ -78,6 +78,24 @@ describe('openPluginSession — lifecycle', () => {
     }).not.toThrow();
   });
 
+  it('close() releases the host UI exactly once', async () => {
+    const { backend } = makeFakeSessionBackend();
+    let closes = 0;
+    backend.ui = {
+      show() {},
+      postMessage() {},
+      onMessage() {},
+      resize() {},
+      close() { closes++; },
+    };
+    const session = await openPluginSession(backend, 'figma', { main() {} });
+
+    session.close();
+    session.close();
+
+    expect(closes).toBe(1);
+  });
+
   it('an external signal abort tears the session down', async () => {
     const { backend, events } = makeFakeSessionBackend();
     const ac = new AbortController();

@@ -85,19 +85,25 @@ describe('component-property import — variant axes + typed defs', () => {
 
   it('maps an INSTANCE_SWAP def, resolving its default target to a componentSet id', () => {
     const iconSet = treeNode('COMPONENT_SET', 'IconSet', { guid: g(50) }, [
-      treeNode('COMPONENT', 'IconA', { guid: g(51) }),
+      treeNode('COMPONENT', 'IconA', { guid: g(51), componentKey: 'keyA' }),
     ]);
     const host = treeNode('COMPONENT_SET', 'Host', {
       guid: g(10),
       componentPropDefs: [
-        { id: g(102), name: 'Icon', type: 'INSTANCE_SWAP', initialValue: { guidValue: g(51) }, preferredValues: { stringValues: ['keyA'] } },
+        { id: g(102), name: 'Icon', type: 'INSTANCE_SWAP', initialValue: { guidValue: g(51) }, preferredValues: { stringValues: ['keyA', 'missing-key'] } },
       ],
     }, [treeNode('COMPONENT', 'Default', { guid: g(1) })]);
 
-    const { nodes } = convert([iconSet, host]);
+    const { nodes, warnings } = convert([iconSet, host]);
     const iconSetNode = byName(nodes, 'IconSet');
     const swap = defsOf(byName(nodes, 'Host')).find((d) => d.id === 'cpd:0:102')!;
-    expect(swap).toMatchObject({ type: 'instanceSwap', name: 'Icon', defaultValue: iconSetNode.id, preferredValues: ['keyA'] });
+    expect(swap).toMatchObject({
+      type: 'instanceSwap',
+      name: 'Icon',
+      defaultValue: iconSetNode.id,
+      preferredValues: [iconSetNode.id],
+    });
+    expect(cpWarn(warnings).some((w) => /preferred.*missing-key/i.test(w.reason))).toBe(true);
   });
 
   it('attaches typed defs of a STANDALONE component onto its synthetic set', () => {

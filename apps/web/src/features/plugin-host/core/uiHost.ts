@@ -1,10 +1,9 @@
 /**
  * `createUiHost` — the apps/web implementation of the neutral `@glaze/universal-plugin`
  * `PluginUI` contract (R4). It is the `ui` capability injected into the R3
- * `SessionBackend`: R3 currently seats a never-silent `Unimplemented` stub there
- * (`unimplementedRuntimePorts('glaze').ui` in `pluginBackend.ts`); R4c swaps that
- * stub for `createUiHost(getPluginBridge())`. This module does NOT rewire
- * `pluginBackend.ts` — it only provides the impl for R4c to wire.
+ * `SessionBackend`: `pluginBackend.ts` injects this implementation for the
+ * active plugin session, while headless/no-document hosts retain the SDK's
+ * never-silent fallback ports.
  *
  * Split of concerns:
  *   - STATE (what UI is shown, its size/visibility) → `pluginHostStore` (R4c's
@@ -33,20 +32,33 @@ const DEFAULT_UI_HEIGHT = 200;
  * close/replace/unmount). Every `onMessage` subscription this host opens is
  * unsubscribed when that signal fires OR when `close()` runs, so the shared
  * app-wide bridge never accumulates a torn-down session's handler (a leak +
- * duplicate-delivery across plugin runs). `session.close()` does NOT invoke
- * `PluginUI.close()`, so the signal is the reliable teardown hook.
+ * duplicate-delivery across plugin runs). Ownership tokens ensure a late close
+ * or resize from an older session cannot affect its replacement.
  */
 export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): PluginUI {
+  const owner = Symbol('plugin-ui-session');
+  let closed = signal?.aborted ?? false;
   const unsubscribes = new Set<() => void>();
   const clearSubscriptions = (): void => {
     for (const off of unsubscribes) off();
     unsubscribes.clear();
   };
-  signal?.addEventListener('abort', clearSubscriptions, { once: true });
+  const clearOwnedUi = (): void => {
+    closed = true;
+    clearSubscriptions();
+    const state = usePluginHostStore.getState();
+    if (state.ui?.owner === owner) {
+      state.clearUi(owner);
+      bridge.registerIframe(null);
+    }
+  };
+  if (!signal?.aborted) signal?.addEventListener('abort', clearOwnedUi, { once: true });
 
   return {
     show(source: string, opts: PluginUIShowOptions): void {
+      if (closed) return;
       usePluginHostStore.getState().setUi({
+        owner,
         kind: opts.kind,
         source,
         width: opts.width ?? DEFAULT_UI_WIDTH,
@@ -56,22 +68,21 @@ export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): Plugin
       });
     },
     postMessage(payload: unknown): void {
-      bridge.postToUI(payload);
+      if (!closed && usePluginHostStore.getState().ui?.owner === owner) bridge.postToUI(payload);
     },
     onMessage(cb: (payload: unknown) => void): void {
-      unsubscribes.add(bridge.onMessage(cb));
+      if (closed) return;
+      unsubscribes.add(
+        bridge.onMessage((payload) => {
+          if (usePluginHostStore.getState().ui?.owner === owner) cb(payload);
+        }),
+      );
     },
     resize(width: number, height: number): void {
-      usePluginHostStore.getState().setSize(width, height);
+      if (!closed) usePluginHostStore.getState().setSize(width, height, owner);
     },
     close(): void {
-      usePluginHostStore.getState().clearUi();
-      // Forget the iframe so a late UI→main message after close can't reach a
-      // torn-down plugin (source identity no longer matches anything registered).
-      bridge.registerIframe(null);
-      // Drop this session's bridge handlers so the singleton bridge doesn't
-      // fan future messages to a torn-down session (leak + duplicate delivery).
-      clearSubscriptions();
+      clearOwnedUi();
     },
   };
 }

@@ -32,7 +32,7 @@ const MIME: Record<ExportSetting['format'], string> = {
  *  (matches common design-tool naming). */
 function exportFilename(name: string, setting: ExportSetting): string {
   const base = (name || 'export').replace(/[\\/:*?"<>|]/g, '-').trim() || 'export';
-  const scaleTag = setting.scale > 1 ? `@${setting.scale}x` : '';
+  const scaleTag = setting.format !== 'svg' && setting.scale > 1 ? `@${setting.scale}x` : '';
   return `${base}${setting.suffix}${scaleTag}.${setting.format}`;
 }
 
@@ -67,7 +67,10 @@ export async function runExport(input: RunExportInput): Promise<OperationResult<
       text: createTextGeometryProvider(graph),
       contentsOnly: setting.contentsOnly ?? true,
     });
-    await saveFile(svg, filename, MIME.svg);
+    const save = await saveFile(svg, filename, MIME.svg);
+    if (save !== 'saved') {
+      return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
+    }
     if (report.lossy.length > 0) {
       const approx = report.lossy.reduce((n, e) => n + e.count, 0);
       notify(`Exported ${filename} with ${approx} approximation${approx === 1 ? '' : 's'}`);
@@ -93,6 +96,7 @@ export async function runExport(input: RunExportInput): Promise<OperationResult<
     const bytes = await channel.exportNode(nodeId, {
       scale: setting.scale,
       format: setting.format,
+      contentsOnly: setting.contentsOnly ?? true,
     });
     if (!bytes) {
       // render-core IS active but produced no image — an unknown / over-cap node,
@@ -103,7 +107,10 @@ export async function runExport(input: RunExportInput): Promise<OperationResult<
         error: { code: 'raster-failed', message: `${setting.format} export produced no image` },
       };
     }
-    await saveFile(bytes, filename, MIME[setting.format]);
+    const save = await saveFile(bytes, filename, MIME[setting.format]);
+    if (save !== 'saved') {
+      return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
+    }
     return { ok: true, data: { filename, bytes } };
   }
 

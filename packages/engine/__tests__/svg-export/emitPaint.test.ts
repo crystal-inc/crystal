@@ -125,4 +125,23 @@ describe('strokeToAttrs', () => {
     );
     expect(ctx.report.build().lossy.some((e) => e.kind === 'stroke-alignment-approximated')).toBe(true);
   });
+
+  it('emits dash pattern, cap, and phase', () => {
+    const attrs = strokeToAttrs(
+      {
+        paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+        width: 3,
+        opacity: 1,
+        position: 'center',
+        visible: true,
+        dashPattern: [6, 2],
+        dashCap: 'round',
+        dashOffset: 1.5,
+      },
+      makeCtx(),
+    );
+    expect(attrs).toContain('stroke-dasharray="6 2"');
+    expect(attrs).toContain('stroke-linecap="round"');
+    expect(attrs).toContain('stroke-dashoffset="1.5"');
+  });
 });

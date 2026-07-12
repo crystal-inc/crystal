@@ -63,6 +63,10 @@ interface StagedBase {
    * outright (penpot#7518). It is NEVER a silent no-op at the host.
    */
   setComponentProperty(defId: string, value: string | boolean): void;
+  /** Component/variant property values written in the current recorder action. */
+  componentPropertyWrites(): ReadonlyMap<string, string | boolean>;
+  /** Whether this field has been written in the current recorder action. */
+  isStaged(field: string): boolean;
 }
 
 /** Per-kind staged shape — only the fields that kind can carry. */
@@ -116,9 +120,11 @@ export function createRecorder(
   hydrated: ReadonlyMap<NodeId, NodeSnapshot>,
   selectionIds: readonly NodeId[],
   newId: () => NodeId,
-): { tx: Tx; drain(): Operation[]; revoke(): void } {
+): { tx: Tx; drain(): Operation[]; take(): Operation[]; revoke(): void } {
   const ops: Operation[] = [];
   const buffers = new Map<NodeId, Buffer>();
+  const written = new Map<NodeId, Set<string>>();
+  const componentWrites = new Map<NodeId, Map<string, string | boolean>>();
   const revocers: Array<() => void> = [];
   const valid = configFields();
 
@@ -156,7 +162,16 @@ export function createRecorder(
         if (prop === 'setComponentProperty') {
           return (defId: string, value: string | boolean): void => {
             ops.push(componentPropertyOp(id, defId, value));
+            let values = componentWrites.get(id);
+            if (!values) componentWrites.set(id, (values = new Map()));
+            values.set(defId, value);
           };
+        }
+        if (prop === 'componentPropertyWrites') {
+          return (): ReadonlyMap<string, string | boolean> => componentWrites.get(id) ?? new Map();
+        }
+        if (prop === 'isStaged') {
+          return (field: string): boolean => written.get(id)?.has(field) ?? false;
         }
         if (typeof prop === 'string' && valid.has(prop)) return buf[prop];
         return undefined;
@@ -165,6 +180,9 @@ export function createRecorder(
         if (typeof prop !== 'string' || !valid.has(prop)) return false;
         ops.push(routeSetOp(prop, id, value)); // route BEFORE mutating the buffer (throws → no partial write)
         buf[prop] = value;
+        let fields = written.get(id);
+        if (!fields) written.set(id, (fields = new Set()));
+        fields.add(prop);
         return true;
       },
     });
@@ -199,6 +217,7 @@ export function createRecorder(
   return {
     tx,
     drain: () => ops.slice(),
+    take: () => ops.splice(0, ops.length),
     revoke: () => revocers.forEach((r) => r()),
   };
 }

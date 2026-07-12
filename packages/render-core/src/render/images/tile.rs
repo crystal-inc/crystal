@@ -9,6 +9,7 @@ use skia_safe::{Image, Matrix, SamplingOptions, Shader, TileMode};
 /// which case the caller paints nothing for this node.
 pub(super) fn tile_shader(
     image: &Image,
+    native_size: (u32, u32),
     tile_scale: Option<f32>,
     sampling: SamplingOptions,
 ) -> Option<Shader> {
@@ -16,6 +17,36 @@ pub(super) fn tile_shader(
         Some(s) if s.is_finite() && s > 0.0 => s,
         _ => 1.0,
     };
-    let matrix = Matrix::scale((scale, scale));
-    image.to_shader((TileMode::Repeat, TileMode::Repeat), sampling, Some(&matrix))
+    let matrix = Matrix::scale((
+        tile_axis_scale(native_size.0 as f32, image.width() as f32, Some(scale)),
+        tile_axis_scale(native_size.1 as f32, image.height() as f32, Some(scale)),
+    ));
+    image.to_shader(
+        (TileMode::Repeat, TileMode::Repeat),
+        sampling,
+        Some(&matrix),
+    )
+}
+
+fn tile_axis_scale(native: f32, resident: f32, tile_scale: Option<f32>) -> f32 {
+    let authored = match tile_scale {
+        Some(s) if s.is_finite() && s > 0.0 => s,
+        _ => 1.0,
+    };
+    if native.is_finite() && resident.is_finite() && native > 0.0 && resident > 0.0 {
+        authored * native / resident
+    } else {
+        authored
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn resized_resident_texture_preserves_native_authored_tile_period() {
+        assert_eq!(tile_axis_scale(4000.0, 250.0, Some(0.1)), 1.6);
+        assert_eq!(250.0 * tile_axis_scale(4000.0, 250.0, Some(0.1)), 400.0);
+    }
 }

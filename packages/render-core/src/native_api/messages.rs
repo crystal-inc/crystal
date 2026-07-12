@@ -151,6 +151,7 @@ pub(crate) enum Msg {
         scale: f32,
         format: u32,
         quality: u32,
+        contents_only: bool,
         reply: Reply<Vec<u8>>,
     },
 

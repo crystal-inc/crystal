@@ -30,7 +30,7 @@ import { WorkspaceDocProvider } from '@/features/editor/core/workspace/Workspace
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useLiveGesture, useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -148,6 +148,53 @@ describe('useLiveGesture', () => {
     expect(opacity(doc)).toBe(1);
     expect(doc.undo.undoStackLength).toBe(base);
     expect(localScene.isOverridden('a')).toBe(false);
+  });
+
+  it('ignores cleanup from a stale owner after a newer gesture supersedes it', async () => {
+    const { doc, localScene, wrapper } = await setup();
+    const base = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    let firstOwner: ReturnType<typeof result.current.begin>;
+    let secondOwner: ReturnType<typeof result.current.begin>;
+
+    act(() => {
+      firstOwner = result.current.begin();
+      result.current.preview(previewOpacity(doc, 0.3), firstOwner);
+      secondOwner = result.current.begin();
+      result.current.preview(previewOpacity(doc, 0.6), secondOwner);
+
+      // The first input can unmount after the second input has taken ownership.
+      // Its cleanup must not release the second input's overlay.
+      result.current.cancel(firstOwner);
+    });
+
+    expect(localScene.isOverridden('a')).toBe(true);
+    expect(localScene.getEffectiveNode('a')!.components.appearance.opacity).toBe(0.6);
+
+    await act(async () => {
+      await result.current.commit('Opacity', secondOwner);
+    });
+
+    expect(opacity(doc)).toBe(0.6);
+    expect(doc.undo.undoStackLength).toBe(base + 1);
+  });
+
+  it('owned hook cleanup cannot cancel a newer hook instance', async () => {
+    const { doc, localScene, wrapper } = await setup();
+    const first = renderHook(() => useOwnedLiveGesture(), { wrapper });
+    const second = renderHook(() => useOwnedLiveGesture(), { wrapper });
+
+    act(() => {
+      first.result.current.begin();
+      first.result.current.preview(previewOpacity(doc, 0.3));
+      second.result.current.begin();
+      second.result.current.preview(previewOpacity(doc, 0.6));
+      first.unmount();
+    });
+
+    expect(localScene.getEffectiveNode('a')!.components.appearance.opacity).toBe(0.6);
+    await act(async () => second.result.current.commit('Opacity'));
+    expect(opacity(doc)).toBe(0.6);
   });
 
   it('a nested-node transform scrub round-trips local→world→local to the correct committed x', async () => {

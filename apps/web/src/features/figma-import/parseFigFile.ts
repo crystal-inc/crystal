@@ -239,6 +239,8 @@ export interface FigmaComponentPropAssignment {
 export interface FigmaNodeChange {
   guid?: FigmaGUID;
   componentID?: FigmaGUID;
+  /** External asset key used by instance-swap preferred values. */
+  componentKey?: string;
   parentIndex?: FigmaParentIndex;
   type?: string;
   name?: string;

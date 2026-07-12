@@ -9,7 +9,7 @@ import {
 } from '@repo/engine/variables';
 import type { NodeComponents } from '@repo/engine/nodes';
 import { setValueSource } from '@/features/editor/core/operations/values';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -113,7 +113,7 @@ export function SourceablePropertyInput({
   ariaLabel,
   affordance,
 }: SourceablePropertyInputProps) {
-  const { begin, preview, end, cancel } = useLiveGesture();
+  const { begin, preview, end, cancel } = useOwnedLiveGesture();
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
   const entrySource = entry?.source ?? null;

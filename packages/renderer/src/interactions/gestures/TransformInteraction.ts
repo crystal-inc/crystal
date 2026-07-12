@@ -29,6 +29,7 @@ import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
+import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
@@ -61,6 +62,9 @@ interface TransformState {
    * rotate).
    */
   constraintFrames?: Map<string, ConstraintFrameSnapshot>;
+  /** Final resolved child patches + frame sizes from the last pointermove. */
+  lastConstraintPatches: Map<string, ConstraintPatch>;
+  lastConstraintSizes: Map<string, { width: number; height: number }>;
 }
 
 /**
@@ -300,6 +304,8 @@ export class TransformInteraction implements CanvasInteraction {
       startAngle,
       lastUpdates: new Map(),
       constraintFrames,
+      lastConstraintPatches: new Map(),
+      lastConstraintSizes: new Map(),
     };
     this.lastWorldPoint = worldPoint;
     this.isActive = true;
@@ -482,12 +488,14 @@ export class TransformInteraction implements CanvasInteraction {
     // (same resolver, same inputs → preview == commit, one write, no double
     // application).
     const constraintPatches = new Map<string, ConstraintPatch>();
+    const constraintSizes = new Map<string, { width: number; height: number }>();
     if (this.state.constraintFrames && startNodes.size === 1) {
       const [rootId] = firstEntry(startNodes);
       const frames = this.state.constraintFrames;
       const cascade = (frameId: string, newSize: { width: number; height: number }): void => {
         const snap = frames.get(frameId);
         if (!snap) return;
+        constraintSizes.set(frameId, newSize);
         const patches = resolveConstraints(snap.oldSize, newSize, snap.children);
         for (const [childId, patch] of patches) {
           constraintPatches.set(childId, patch);
@@ -511,6 +519,8 @@ export class TransformInteraction implements CanvasInteraction {
         });
       }
     }
+    this.state.lastConstraintPatches = constraintPatches;
+    this.state.lastConstraintSizes = constraintSizes;
 
     // Presence source = the frame's own box + any group-scaled descendants
     // (both already rounded, from `roundedUpdates`) PLUS the preview-only
@@ -600,7 +610,14 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    const { gesture, mode, startNodes, lastUpdates } = this.state;
+    const {
+      gesture,
+      mode,
+      startNodes,
+      lastUpdates,
+      lastConstraintPatches,
+      lastConstraintSizes,
+    } = this.state;
     const label = mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
 
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a failing
@@ -671,7 +688,17 @@ export class TransformInteraction implements CanvasInteraction {
             graph.updateComponent(id, 'text', { autoResize: 'fixed' });
           }
         }
+        // Constraint children previewed during the drag land in the SAME atomic
+        // as the frame. This preserves one gesture = one undo item. The system
+        // baseline marker prevents its next poll from resolving them twice.
+        for (const [id, patch] of lastConstraintPatches) {
+          if (graph.getNode(id)) graph.updateComponent(id, 'transform', patch);
+        }
       });
+      // Publish coordination only AFTER the atomic succeeded. Publishing inside
+      // finalize would leave a stale marker if WorkspaceDoc rolled the action
+      // back, causing a later resize to the same dimensions to skip reflow.
+      markConstraintSizesCommitted(this.context.state.getGraph(), lastConstraintSizes);
     } finally {
       gesture.cancel();
       this.cleanupState();

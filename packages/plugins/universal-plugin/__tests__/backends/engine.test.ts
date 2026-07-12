@@ -193,4 +193,58 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     // Only the pre-existing node survives; the created one was rolled back.
     expect(records).toEqual([existing]);
   });
+
+  it('rolls back mutations already applied to an existing handle when a later handle setter fails', async () => {
+    const { adapter } = fakeAdapter();
+    const existing: Rec = { x: 0 };
+    const failing: Rec = { x: 0, fail: true };
+    adapter.resolveExisting = async (id) => (String(id) === 'E' ? existing : String(id) === 'F' ? failing : null);
+    adapter.setScalar = (handle, prop, value) => {
+      if (handle.fail) throw new Error('host setter failed');
+      handle[prop] = value;
+      return [];
+    };
+    const transactional = adapter as typeof adapter & {
+      checkpoint(handle: Rec): Rec;
+      restore(handle: Rec, checkpoint: Rec): void;
+    };
+    transactional.checkpoint = (handle) => ({ ...handle });
+    transactional.restore = (handle, checkpoint) => {
+      for (const key of Object.keys(handle)) delete handle[key];
+      Object.assign(handle, checkpoint);
+    };
+    const backend = createBackend(adapter);
+
+    await expect(
+      backend.commit('atomic existing edit', [
+        { kind: 'set-scalar', ref: nodeId('E'), prop: 'x', value: 42 },
+        { kind: 'set-scalar', ref: nodeId('F'), prop: 'x', value: 1 },
+      ]),
+    ).rejects.toThrow('host setter failed');
+
+    expect(existing.x).toBe(0);
+  });
+
+  it('defers irreversible removes until every fallible mutation has succeeded', async () => {
+    const records: Rec[] = [{ id: 'R' }, { id: 'F', fail: true }];
+    const { adapter } = fakeAdapter();
+    adapter.resolveExisting = async (id) => records.find((record) => record.id === String(id)) ?? null;
+    adapter.remove = (handle) => {
+      const index = records.indexOf(handle);
+      if (index >= 0) records.splice(index, 1);
+    };
+    adapter.setScalar = (handle, prop, value) => {
+      if (handle.fail) throw new Error('host setter failed');
+      handle[prop] = value;
+      return [];
+    };
+    const backend = createBackend(adapter);
+
+    await expect(backend.commit('remove then fail', [
+      { kind: 'remove', ref: nodeId('R') },
+      { kind: 'set-scalar', ref: nodeId('F'), prop: 'x', value: 1 },
+    ])).rejects.toThrow('host setter failed');
+
+    expect(records.some((record) => record.id === 'R')).toBe(true);
+  });
 });

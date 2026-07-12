@@ -42,6 +42,13 @@ penpot façade            ┘    (validate / dump)   └  createPenpotBackend
 - **Never-silent** — a host that can't honor a capability throws a typed `Unimplemented` /
   `Unavailable` with a reason; nothing degrades quietly. Versioning + LSP-style capability
   negotiation.
+- **Transactional commits** — the shared backend validates and resolves the complete stream
+  before mutation, journals immediate-host handles, defers irreversible removes, and lets
+  deferred hosts compensate a failed flush. A rejected action restores existing nodes as well
+  as removing nodes created by that action.
+- **Long-lived sessions** — async main/UI/event actions are serialized behind one recorder.
+  `commitUndo()` splits the op stream without revoking held node handles, and detached handler
+  failures route to the session error sink instead of becoming unhandled rejections.
 - **Neutral DTCG-aligned Paint** (`paint.ts` / `stroke.ts`) — solid + gradient + stroke,
   host-agnostic; per-host converters (`convert/<host>/`) map both directions, each pinned
   by a round-trip test.

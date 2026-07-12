@@ -52,6 +52,7 @@ export interface FakeGlaze {
   updateComponentCalls: UpdateComponentCall[];
   /** Every `setInstanceProperty` (DESIGN component-property write) the adapter sent. */
   setInstancePropertyCalls: SetInstancePropertyCall[];
+  removeNodeCalls: string[][];
   /** Register a pre-existing node so `getNodeSnapshot(id)` resolves it (hydrate / resolveExisting). */
   seed(node: SeedNode): void;
   /** Set what `getSelection()` returns. */
@@ -66,6 +67,7 @@ export function createFakeGlaze(): FakeGlaze {
   const nodes: RecordedNode[] = [];
   const updateComponentCalls: UpdateComponentCall[] = [];
   const setInstancePropertyCalls: SetInstancePropertyCall[] = [];
+  const removeNodeCalls: string[][] = [];
   const snapshots = new Map<string, GlazeSnapshot>();
   const richNodes = new Map<string, GlazeRichNode>();
   let selection: readonly string[] = [];
@@ -118,6 +120,7 @@ export function createFakeGlaze(): FakeGlaze {
       return { ok: true };
     },
     removeNode: async ({ nodeIds }) => {
+      removeNodeCalls.push([...nodeIds]);
       for (const id of nodeIds) {
         const i = nodes.findIndex((r) => r.id === id);
         if (i >= 0) nodes.splice(i, 1);
@@ -141,6 +144,7 @@ export function createFakeGlaze(): FakeGlaze {
     nodes,
     updateComponentCalls,
     setInstancePropertyCalls,
+    removeNodeCalls,
     seed: ({ id, ...snap }) => {
       snapshots.set(id, snap);
     },

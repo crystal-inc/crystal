@@ -52,6 +52,24 @@ describe('ExportSection', () => {
     await waitFor(() => expect(readSettings()[0]?.format).toBe('jpg'));
   });
 
+  it('normalizes scale to 1 and removes the scale editor when switching to SVG', async () => {
+    const { user, readSettings, doc } = await renderRect();
+    await addRow(user);
+    await waitFor(() => expect(readSettings()).toHaveLength(1));
+    await doc.atomic('Seed scale', () => {
+      doc.getPages()[0]!.sceneGraph.updateComponent('rect', 'exportSettings', {
+        settings: [{ format: 'png', scale: 2, suffix: '', contentsOnly: true }],
+      });
+    });
+    await waitFor(() => expect(readSettings()[0]?.scale).toBe(2));
+
+    await user.click(screen.getByRole('combobox', { name: 'Export format' }));
+    await user.click(await screen.findByRole('option', { name: 'SVG' }));
+
+    await waitFor(() => expect(readSettings()[0]).toMatchObject({ format: 'svg', scale: 1 }));
+    expect(screen.queryByLabelText('Scale')).toBeNull();
+  });
+
   it('stores a typed suffix on the row', async () => {
     const { user, readSettings } = await renderRect();
     await addRow(user);

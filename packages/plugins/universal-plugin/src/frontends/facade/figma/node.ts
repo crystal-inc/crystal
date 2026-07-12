@@ -199,7 +199,7 @@ export function figmaNodeProxy(
     get cornerRadius(): CornerRadius {
       // A rich run reads the REAL corner off the existing node; the recorder path
       // reads the bounded write buffer.
-      return richCtx ? richCtx.rich.cornerRadius : staged.cornerRadius;
+      return richCtx && !staged.isStaged('cornerRadius') ? richCtx.rich.cornerRadius : staged.cornerRadius;
     },
     set cornerRadius(v: CornerRadius) {
       staged.cornerRadius = v;
@@ -217,7 +217,7 @@ export function figmaNodeProxy(
       };
     },
     get fills(): readonly NeutralPaint[] {
-      return richCtx ? richCtx.rich.fills : staged.fills;
+      return richCtx && !staged.isStaged('fills') ? richCtx.rich.fills : staged.fills;
     },
     set fills(paints: readonly Paint[]) {
       staged.fills = paints.map((p) => figmaConverter.paintToNeutral(p));
@@ -262,10 +262,31 @@ export function figmaNodeProxy(
     // node — a plain node reaching for either throws `Unimplemented`, matching figma
     // (a rectangle has no `.componentProperties`). Absent → the strict proxy throws.
     if (rich.variantProperties !== undefined) {
-      Object.defineProperty(impl, 'variantProperties', { get: () => rich.variantProperties, enumerable: true });
+      Object.defineProperty(impl, 'variantProperties', {
+        get: () => {
+          const values = { ...rich.variantProperties };
+          for (const [key, value] of staged.componentPropertyWrites()) {
+            if (key in values && typeof value === 'string') values[key] = value;
+          }
+          return values;
+        },
+        enumerable: true,
+      });
     }
     if (rich.componentProperties !== undefined) {
-      Object.defineProperty(impl, 'componentProperties', { get: () => rich.componentProperties, enumerable: true });
+      Object.defineProperty(impl, 'componentProperties', {
+        get: () => {
+          const values = { ...rich.componentProperties };
+          for (const [key, value] of staged.componentPropertyWrites()) {
+            const previous = values[key];
+            values[key] = previous
+              ? { ...previous, value }
+              : { type: typeof value === 'boolean' ? 'boolean' : 'text', value };
+          }
+          return values;
+        },
+        enumerable: true,
+      });
     }
   }
 

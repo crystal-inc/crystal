@@ -96,7 +96,7 @@ function emptyDirty(): DirtyFlags {
 }
 
 describe('TransformInteraction commit — constraint children are NOT double-applied', () => {
-  it('commits the parent box but leaves the constraint child to ConstraintsSystem (lands at 160, not 260)', async () => {
+  it('commits parent + constraint child atomically, then the system does not apply it twice', async () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'f' });
     graph.addNode({ ...createNode('rect', { transform: { x: 60, y: 10, width: 20, height: 20 } }), id: 'a' }, 'f');
@@ -125,14 +125,11 @@ describe('TransformInteraction commit — constraint children are NOT double-app
     expect(commits).toEqual(['Resize']);
     // The frame box committed to 200.
     expect(graph.getNode('f')!.components.transform.width).toBe(200);
-    // The gesture did NOT write the constraint child — still at its start x=60.
-    // (This is the guard: if the commit wrote the previewed child at 160, the
-    // next ConstraintsSystem tick would reflow it off the stale 100 prev-size.)
-    expect(graph.getNode('a')!.components.transform.x).toBe(60);
+    // The gesture writes the resolved child in the SAME atomic as the frame.
+    expect(graph.getNode('a')!.components.transform.x).toBe(160);
 
-    // ConstraintsSystem — the SOLE post-commit child writer — reflows off the new
-    // box: a max child re-pins to the right edge at x = 200 - (100-80) - 20 = 160,
-    // NOT the 260 a double-apply would produce.
+    // The coordination token advances ConstraintsSystem's baseline without a
+    // second reflow. A stale 100px baseline would incorrectly move x to 260.
     system.update(emptyDirty());
     expect(graph.getNode('a')!.components.transform.x).toBe(160);
   });

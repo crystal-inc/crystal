@@ -54,7 +54,7 @@ vi.mock('@/features/editor/core/engine/setupEngine', () => ({
 const loadedCore = { teardown: vi.fn() };
 const loadRenderCore = vi.fn(() => Promise.resolve(loadedCore));
 
-vi.mock('@/features/editor/spike/loadRenderCore', () => ({
+vi.mock('@/features/editor/core/engine/renderCore/loadRenderCore', () => ({
   loadRenderCore: (...args: unknown[]) => loadRenderCore(...args),
 }));
 

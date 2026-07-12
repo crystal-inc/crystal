@@ -37,6 +37,8 @@ import {
   COMPONENT_IS_COMPONENT,
   COMPONENT_PROPERTIES,
   COMPONENT_PROPERTY_DEFS,
+  COMPONENT_PROPERTY_DEF_PREFIX,
+  componentPropertyDefKey,
   COMPONENT_PROPERTY_REF_CHARACTERS,
   COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
   COMPONENT_PROPERTY_REF_VISIBLE,
@@ -885,11 +887,6 @@ export class SceneGraph {
       yNode.set(INSTANCE_MAIN_COMPONENT_ID, node.components.instance.mainComponentId);
       yNode.set(INSTANCE_ACTIVE_VARIANT_ID, node.components.instance.activeVariantId);
     }
-    if (node.components.componentPropertyDefs) {
-      // Single JSON blob (like `path` / `exportSettings`) — see the design note
-      // in `writeComponentPartial`'s `componentPropertyDefs` case.
-      yNode.set(COMPONENT_PROPERTY_DEFS, deepClone(node.components.componentPropertyDefs.definitions));
-    }
     if (node.components.componentPropertyRefs) {
       writeComponentPropertyRefs(yNode, node.components.componentPropertyRefs);
     }
@@ -912,6 +909,9 @@ export class SceneGraph {
     if (node.components.text) writeText(yNode, node.components.text);
     if (node.components.valueSources) writeValueSources(yNode, node.components.valueSources);
     if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
+    if (node.components.componentPropertyDefs) {
+      writeComponentPropertyDefs(yNode, node.components.componentPropertyDefs);
+    }
     if (node.components.componentProperties) writeComponentProperties(yNode, node.components.componentProperties);
   }
 
@@ -1380,15 +1380,7 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       return;
     }
     case 'componentPropertyDefs': {
-      // Whole-blob replace (like `exportSettings` / `path`) — the def list is
-      // edited as a unit, not diffed per-entry.
-      //
-      // Design note (blob vs Y.Array): a JSON blob loses per-definition CRDT
-      // merge — two peers adding a property concurrently clobber. Accepted for
-      // v1 (matches `path`); revisit with a `Y.Array<Y.Map>` if collaborative
-      // component-authoring becomes a real workflow.
-      const p = partial as Partial<ComponentPropertyDefsComponent>;
-      if (p.definitions !== undefined) yNode.set(COMPONENT_PROPERTY_DEFS, deepClone(p.definitions));
+      writeComponentPropertyDefs(yNode, partial as Partial<ComponentPropertyDefsComponent>);
       return;
     }
     case 'componentPropertyRefs': {
@@ -1485,7 +1477,12 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
       yNode.delete(INSTANCE_MAIN_COMPONENT_ID);
       yNode.delete(INSTANCE_ACTIVE_VARIANT_ID);
       return;
-    case 'componentPropertyDefs': yNode.delete(COMPONENT_PROPERTY_DEFS); return;
+    case 'componentPropertyDefs':
+      yNode.delete(COMPONENT_PROPERTY_DEFS);
+      for (const field of yNode.keys()) {
+        if (field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) yNode.delete(field);
+      }
+      return;
     case 'componentPropertyRefs':
       yNode.delete(COMPONENT_PROPERTY_REF_VISIBLE);
       yNode.delete(COMPONENT_PROPERTY_REF_CHARACTERS);
@@ -1614,6 +1611,47 @@ function writeComponentPropertyRefs(yNode: Y.Map<unknown>, r: Partial<ComponentP
   if (r.mainComponent !== undefined) yNode.set(COMPONENT_PROPERTY_REF_MAIN_COMPONENT, r.mainComponent);
 }
 
+interface StoredComponentPropertyDef {
+  definition: ComponentPropertyDefsComponent['definitions'][number];
+  order: number;
+}
+
+/**
+ * Keyed component-definition carrier. Each definition is one independently
+ * mergeable TOP-LEVEL Y.Map entry, so peers adding distinct ids concurrently
+ * preserve both even when they are simultaneously migrating an old blob (two
+ * peers must never race to install different nested maps under one shared key).
+ * The value is a JSON record because edits to one definition are an intentional
+ * per-definition LWW unit; ordering metadata has a stable-id tie-break.
+ *
+ * Legacy documents may still contain the old JSON array. The first write
+ * migrates that array into the keyed map before applying the requested state.
+ */
+function writeComponentPropertyDefs(
+  yNode: Y.Map<unknown>,
+  c: Partial<ComponentPropertyDefsComponent>,
+): void {
+  if (!c.definitions) return;
+
+  const desiredIds = new Set(c.definitions.map((def) => def.id));
+  for (const field of yNode.keys()) {
+    if (!field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) continue;
+    const current = yNode.get(field) as StoredComponentPropertyDef | undefined;
+    if (!current?.definition || !desiredIds.has(current.definition.id)) yNode.delete(field);
+  }
+  c.definitions.forEach((definition, order) => {
+    const next: StoredComponentPropertyDef = { definition: deepClone(definition), order };
+    const key = componentPropertyDefKey(definition.id);
+    const current = yNode.get(key);
+    if (JSON.stringify(current) !== JSON.stringify(next)) yNode.set(key, next);
+  });
+  // Keep a data-free presence marker under the former carrier key. Besides
+  // distinguishing an explicitly empty collection from an absent component,
+  // concurrent migrations remain safe: all definition data lives in sibling
+  // keys, so the LWW marker can never clobber another peer's definition.
+  yNode.set(COMPONENT_PROPERTY_DEFS, null);
+}
+
 /**
  * Nested `Y.Map<defId, value>` — mirrors `writeModeOverrides`'s CRDT-friendly
  * per-key write, but is ADDITIVE: unlike modeOverrides (which treats the
@@ -1656,4 +1694,3 @@ function writeArrayCollection<T extends object>(
   }
   if (yMaps.length) arr.push(yMaps);
 }
-

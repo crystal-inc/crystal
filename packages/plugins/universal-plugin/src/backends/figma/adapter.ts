@@ -72,6 +72,48 @@ interface Constraints2D {
  */
 const writable = (node: SceneNode): WritableNode => node as SceneNode & WritableNode;
 
+interface ImmediateCheckpoint {
+  width: number;
+  height: number;
+  values: Map<string, unknown>;
+  componentValues?: Record<string, string | boolean>;
+}
+
+const FIGMA_MUTABLE_KEYS = [
+  'x', 'y', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode',
+  'fills', 'strokes', 'strokeWeight', 'strokeAlign', 'dashPattern', 'strokeCap',
+  'cornerRadius', 'topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius',
+  'effects', 'constraints', 'layoutGrids', 'clipsContent',
+] as const;
+
+const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
+  const values = new Map<string, unknown>();
+  const record = handle as SceneNode & Record<string, unknown>;
+  for (const key of FIGMA_MUTABLE_KEYS) {
+    if (key in record) {
+      const value = record[key];
+      values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
+    }
+  }
+  const node = writable(handle);
+  const componentValues =
+    'setProperties' in handle && 'componentProperties' in handle
+      ? Object.fromEntries(
+          Object.entries(handle.componentProperties).map(([key, property]) => [key, property.value]),
+        )
+      : undefined;
+  return { width: node.width, height: node.height, values, ...(componentValues ? { componentValues } : {}) };
+};
+
+const restoreFigmaNode = (handle: SceneNode, raw: unknown): void => {
+  const checkpoint = raw as ImmediateCheckpoint;
+  const node = writable(handle);
+  node.resize(checkpoint.width, checkpoint.height);
+  const record = handle as SceneNode & Record<string, unknown>;
+  for (const [key, value] of checkpoint.values) Reflect.set(record, key, value);
+  if (checkpoint.componentValues && 'setProperties' in handle) handle.setProperties(checkpoint.componentValues);
+};
+
 /** Narrow a `BaseNode` to the read-only scalar surface {@link toSnapshot} reads (same single-`as` intersection shim as {@link writable}). */
 const asReadable = (node: BaseNode): ReadableNode => node as BaseNode & ReadableNode;
 
@@ -315,8 +357,11 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       node.strokes = figmaStrokes.map((fs) => fs.paint);
       node.strokeWeight = first.weight;
       node.strokeAlign = first.align;
-      if (first.dashPattern) node.dashPattern = first.dashPattern;
-      if (first.cap) node.strokeCap = first.cap;
+      // These are node-level replacement state in Figma. Reset them when the
+      // neutral replacement is solid or omits a cap; otherwise stale values from
+      // the previous stroke set survive and reappear on later dashed writes.
+      node.dashPattern = first.dashPattern ?? [];
+      node.strokeCap = first.cap ?? 'NONE';
       return degrades;
     },
     setEffects: (handle, effects) => {
@@ -412,6 +457,19 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       // handle-dependent fact, so a non-instance node is rejected at apply with a
       // typed Unavailable (see setComponentProperty), never a silent no-op.
     },
+    assertTarget: (handle, op) => {
+      if (op.kind === 'set-scalar' && op.prop === 'clipContent' && !('clipsContent' in handle)) {
+        throw new Unavailable('node.clipContent', 'figma', `clipsContent requires a frame; got "${handle.type}"`);
+      }
+      if (op.kind === 'set-layout-grids' && !('layoutGrids' in handle)) {
+        throw new Unavailable('node.layoutGrids', 'figma', `layout grids require a frame; got "${handle.type}"`);
+      }
+      if (op.kind === 'set-component-property' && !('setProperties' in handle)) {
+        throw new Unavailable('node.componentProperties', 'figma', `setProperties requires an instance node; got "${handle.type}"`);
+      }
+    },
+    checkpoint: checkpointFigmaNode,
+    restore: restoreFigmaNode,
 
     resolveExisting: async (id) => {
       const node = await figma.getNodeByIdAsync(String(id));

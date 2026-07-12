@@ -405,7 +405,7 @@ export function figmaSessionFacade(
   actionRunner: SessionActionRunner<FigmaLike>,
 ): FigmaSessionLike {
   const events = figmaEventBinding(runtime.events, (type, fire) => {
-    void actionRunner.run(`plugin: ${type}`, () => fire());
+    actionRunner.dispatch(`plugin: ${type}`, () => fire());
   });
 
   // Built ONCE — the ui façade holds the message-dispatch state (subscribed flag,
@@ -414,7 +414,7 @@ export function figmaSessionFacade(
   // write in `figma.ui.onmessage` becomes exactly one undo entry (mirroring the
   // per-firing commit the `on(...)` scene-event handlers get).
   const ui = figmaUiFacade(runtime, (dispatch) => {
-    void actionRunner.run('plugin: message', () => {
+    actionRunner.dispatch('plugin: message', () => {
       dispatch();
     });
   });

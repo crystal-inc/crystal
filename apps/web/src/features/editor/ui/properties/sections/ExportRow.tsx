@@ -41,23 +41,30 @@ export function ExportRow({
         <Select
           aria-label="Export format"
           value={setting.format}
-          onChange={(v) => onUpdate({ format: v as ExportSetting['format'] })}
+          onChange={(v) => {
+            const format = v as ExportSetting['format'];
+            onUpdate(format === 'svg' ? { format, scale: 1 } : { format });
+          }}
           options={FORMAT_OPTIONS}
         />
       </Properties.Field>
 
       <Properties.Field>
-        <Properties.Grid>
-          <PropertyInput
-            ariaLabel="Scale"
-            label="Scale"
-            value={setting.scale}
-            min={0.1}
-            step={1}
-            onChange={(v) => onUpdate({ scale: v })}
-          />
+        {setting.format === 'svg' ? (
           <SuffixInput suffix={setting.suffix} onCommit={(suffix) => onUpdate({ suffix })} />
-        </Properties.Grid>
+        ) : (
+          <Properties.Grid>
+            <PropertyInput
+              ariaLabel="Scale"
+              label="Scale"
+              value={setting.scale}
+              min={0.1}
+              step={1}
+              onChange={(v) => onUpdate({ scale: v })}
+            />
+            <SuffixInput suffix={setting.suffix} onCommit={(suffix) => onUpdate({ suffix })} />
+          </Properties.Grid>
+        )}
       </Properties.Field>
     </Properties.Stack>
   );

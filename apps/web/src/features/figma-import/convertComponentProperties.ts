@@ -55,6 +55,7 @@ import type { PushWarning } from './importWarnings';
 /** Resolve a swap-target GUID (a component/variant/set) to its engine
  *  componentSet id, or `null` when unresolvable. */
 type SwapResolver = (guid: FigmaGUID | undefined) => string | null;
+type PreferredSwapResolver = (externalId: string) => string | null;
 
 /**
  * Stable glaze def id from a Figma component-property def GUID.
@@ -113,6 +114,7 @@ function extractPropValue(
 export function convertComponentPropDefs(
   defs: FigmaComponentPropDef[] | undefined,
   resolveSwap: SwapResolver,
+  resolvePreferredSwap: PreferredSwapResolver,
   push: PushWarning,
   nodeId: string,
 ): ComponentPropertyDef[] {
@@ -144,7 +146,20 @@ export function convertComponentPropDefs(
 
     const glazeDef: ComponentPropertyDef = { id, name, type: glazeType, defaultValue };
     if (glazeType === 'instanceSwap' && def.preferredValues?.stringValues?.length) {
-      glazeDef.preferredValues = [...def.preferredValues.stringValues];
+      const resolved: string[] = [];
+      for (const externalId of def.preferredValues.stringValues) {
+        const setId = resolvePreferredSwap(externalId);
+        if (!setId) {
+          push(
+            'Component property',
+            `preferred instance-swap target "${externalId}" could not be resolved and was dropped`,
+            nodeId,
+          );
+          continue;
+        }
+        if (!resolved.includes(setId)) resolved.push(setId);
+      }
+      if (resolved.length > 0) glazeDef.preferredValues = resolved;
     }
     out.push(glazeDef);
   }
@@ -203,6 +218,32 @@ function makeSwapResolver(
   };
 }
 
+/** Resolve Figma's external preferred-value key to the engine component-set id.
+ * Official plugin data uses component/component-set asset keys; older internal
+ * archives may instead carry a GUID string, so both domains are accepted. */
+function makePreferredSwapResolver(
+  guidMap: Map<string, string>,
+  byId: Map<string, BaseNode>,
+  ncMap: Map<string, FigmaNodeChange>,
+): PreferredSwapResolver {
+  const externalToEngine = new Map<string, string>();
+  for (const [engineId, nc] of ncMap) {
+    if (typeof nc.componentKey === 'string') externalToEngine.set(nc.componentKey, engineId);
+    if (typeof nc.key === 'string') externalToEngine.set(nc.key, engineId);
+  }
+  return (externalId) => {
+    const engineId = byId.has(externalId)
+      ? externalId
+      : guidMap.get(externalId) ?? externalToEngine.get(externalId);
+    if (!engineId) return null;
+    const target = byId.get(engineId);
+    if (!target) return null;
+    return findEnclosingComponentSet(target, (n) =>
+      n.parentId ? byId.get(n.parentId) ?? null : null,
+    )?.set.id ?? null;
+  };
+}
+
 /**
  * Pass — map every child's `componentPropRefs` onto `componentPropertyRefs`.
  * No guid resolution needed (a ref is `defID` + a field), so this is independent
@@ -235,6 +276,7 @@ export function applyComponentPropertyDefs(
 ): void {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const resolveSwap = makeSwapResolver(guidMap, byId);
+  const resolvePreferredSwap = makePreferredSwapResolver(guidMap, byId, ncMap);
   const getChildren = (parentId: string): BaseNode[] =>
     nodes.filter((n) => n.parentId === parentId);
 
@@ -251,7 +293,13 @@ export function applyComponentPropertyDefs(
         .map((v) => ncMap.get(v.id))
         .find((nc): nc is FigmaNodeChange => !!nc?.componentPropDefs?.length);
     }
-    const typed = convertComponentPropDefs(typedSource?.componentPropDefs, resolveSwap, push, set.id);
+    const typed = convertComponentPropDefs(
+      typedSource?.componentPropDefs,
+      resolveSwap,
+      resolvePreferredSwap,
+      push,
+      set.id,
+    );
 
     const axes = deriveVariantAxes(set.id, getChildren, set.components.componentSet.defaultVariantId);
     const definitions = [...axes, ...typed];

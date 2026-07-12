@@ -211,7 +211,7 @@ export function penpotShapeProxy(
       staged.locked = v;
     },
     get borderRadius(): CornerRadius {
-      return richCtx ? richCtx.rich.cornerRadius : staged.cornerRadius;
+      return richCtx && !staged.isStaged('cornerRadius') ? richCtx.rich.cornerRadius : staged.cornerRadius;
     },
     set borderRadius(v: CornerRadius) {
       staged.cornerRadius = v;
@@ -231,7 +231,7 @@ export function penpotShapeProxy(
       staged.constraints = { ...staged.constraints, vertical: penpotVerticalToNeutral(v) };
     },
     get fills(): readonly NeutralPaint[] {
-      return richCtx ? richCtx.rich.fills : staged.fills;
+      return richCtx && !staged.isStaged('fills') ? richCtx.rich.fills : staged.fills;
     },
     set fills(fills: readonly Fill[]) {
       staged.fills = fills.map((f) => penpotConverter.paintToNeutral(f));
@@ -294,7 +294,16 @@ export function penpotShapeProxy(
     // variant/instance node → a plain node reaching for `variantProps` throws
     // `Unimplemented`. (Typed `componentProperties` above is UNAVAILABLE regardless.)
     if (rich.variantProperties !== undefined) {
-      Object.defineProperty(impl, 'variantProps', { get: () => rich.variantProperties, enumerable: true });
+      Object.defineProperty(impl, 'variantProps', {
+        get: () => {
+          const values = { ...rich.variantProperties };
+          for (const [key, value] of staged.componentPropertyWrites()) {
+            if (typeof value === 'string') values[key] = value;
+          }
+          return values;
+        },
+        enumerable: true,
+      });
     }
   }
 

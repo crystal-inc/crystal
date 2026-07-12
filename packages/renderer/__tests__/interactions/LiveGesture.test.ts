@@ -73,6 +73,62 @@ function fullTransform(x: number, y: number) {
 }
 
 describe('LiveGesture — presence overlay backend', () => {
+  it('clears its overlay in finally when the atomic commit rejects', async () => {
+    const { state, presence, localScene } = makeSetup();
+    state.commit = vi.fn(async () => {
+      throw new Error('atomic failed');
+    });
+    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+
+    g.begin();
+    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(10, 20) } });
+
+    await expect(g.commit('Move')).rejects.toThrow('atomic failed');
+    expect(presence.getLocalPresence()).toBeNull();
+  });
+
+  it('does not clear a newer gesture that replaced its shared presence while commit was pending', async () => {
+    const { state, presence, localScene } = makeSetup();
+    let release!: () => void;
+    state.commit = vi.fn(async (_label, fn) => {
+      fn();
+      await new Promise<void>((resolve) => { release = resolve; });
+    });
+    const old = new LiveGesture({ presence, state, localScene, overlay: 'presence', gestureId: 'old' });
+    const next = new LiveGesture({ presence, state, localScene, overlay: 'presence', gestureId: 'next' });
+
+    old.begin();
+    old.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(10, 20) } });
+    const pending = old.commit('Move');
+    next.begin();
+    next.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(30, 40) } });
+    release();
+    await pending;
+
+    expect(presence.getLocalPresence()?.gestureId).toBe('next');
+  });
+
+  it('does not clear a newer keyed preview when an older commit finishes', async () => {
+    const { state, presence, localScene } = makeSetup();
+    let release!: () => void;
+    state.commit = vi.fn(async (_label, fn) => {
+      fn();
+      await new Promise<void>((resolve) => { release = resolve; });
+    });
+    const old = new LiveGesture({ presence, state, localScene, gestureId: 'old' });
+    const next = new LiveGesture({ presence, state, localScene, gestureId: 'next' });
+
+    old.begin();
+    old.preview({ kind: 'docState', key: 'canvasBackground', value: 'old' });
+    const pending = old.commit('Old background');
+    next.begin();
+    next.preview({ kind: 'docState', key: 'canvasBackground', value: 'next' });
+    release();
+    await pending;
+
+    expect(presence.keyed.get('gesture/canvasBackground')).toBe('next');
+  });
+
   it('preview(node) populates presence overrides and does NOT commit', () => {
     const { commit, state, presence, localScene } = makeSetup();
     const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
@@ -213,6 +269,28 @@ describe('LiveGesture — localScene overlay backend (the default)', () => {
     expect(presence.getLocalPresence()).toBeNull();
     expect(localScene.isOverridden('r1')).toBe(true);
     expect(localScene.getEffectiveNode('r1')?.components.appearance?.opacity).toBe(0.3);
+  });
+
+  it('does not release a newer same-node override when an older commit finishes', async () => {
+    const { graph, presence, state, localScene } = makeSetup();
+    graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'r1' });
+    let release!: () => void;
+    state.commit = vi.fn(async (_label, fn) => {
+      fn();
+      await new Promise<void>((resolve) => { release = resolve; });
+    });
+    const old = new LiveGesture({ presence, state, localScene, gestureId: 'old' });
+    const next = new LiveGesture({ presence, state, localScene, gestureId: 'next' });
+
+    old.begin();
+    old.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.3) } });
+    const pending = old.commit('Old opacity');
+    next.begin();
+    next.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.6) } });
+    release();
+    await pending;
+
+    expect(localScene.getEffectiveNode('r1')?.components.appearance.opacity).toBe(0.6);
   });
 
   it('preview(node) writes localScene.override, NOT presence and NOT the graph', () => {

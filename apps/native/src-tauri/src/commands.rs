@@ -428,11 +428,12 @@ pub async fn export_node(
     scale: f32,
     format: u32,
     quality: u32,
+    contents_only: bool,
 ) -> Result<Response, String> {
     log_first_command("export_node");
     let host = state.host.clone();
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        with_host_arc(&host, |rh| rh.export_node(id, scale, format, quality))
+        with_host_arc(&host, |rh| rh.export_node(id, scale, format, quality, contents_only))
     })
     .await
     .map_err(|_| "host dead".to_string())??;

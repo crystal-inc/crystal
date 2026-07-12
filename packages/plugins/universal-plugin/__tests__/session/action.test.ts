@@ -91,4 +91,60 @@ describe('createSessionActionRunner — delegation + boundaries', () => {
     expect(committed[0]!.ops.some((o) => o.kind === 'create' && o.nodeKind === 'rect')).toBe(true);
     expect(committed[1]!.ops.some((o) => o.kind === 'create' && o.nodeKind === 'ellipse')).toBe(true);
   });
+
+  it('commitBoundary() preserves existing node handles and staged read state', async () => {
+    const { backend, committed } = makeFakeSessionBackend();
+    const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade);
+
+    await runner.run('plugin: run', () => {
+      const rect = runner.current().createRectangle();
+      rect.x = 10;
+      runner.commitBoundary();
+      expect(rect.x).toBe(10);
+      rect.x += 5;
+    });
+
+    expect(committed).toHaveLength(2);
+    expect(committed[1]!.ops).toContainEqual({ kind: 'set-scalar', ref: expect.any(String), prop: 'x', value: 15 });
+  });
+
+  it('serializes overlapping async actions so each owns the active recorder', async () => {
+    const { backend, committed } = makeFakeSessionBackend();
+    const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let secondStarted = false;
+
+    const first = runner.run('plugin: first', async () => {
+      runner.current().createRectangle();
+      await gate;
+      runner.current().createEllipse();
+    });
+    await Promise.resolve();
+    const second = runner.run('plugin: second', () => {
+      secondStarted = true;
+      runner.current().createText();
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(secondStarted).toBe(false);
+    release();
+    await Promise.all([first, second]);
+    expect(committed.map((c) => c.label)).toEqual(['plugin: first', 'plugin: second']);
+    expect(committed[0]!.ops.filter((o) => o.kind === 'create').map((o) => o.nodeKind)).toEqual(['rect', 'ellipse']);
+  });
+
+  it('dispatch reports detached handler rejections instead of leaking an unhandled promise', async () => {
+    const { backend } = makeFakeSessionBackend();
+    const errors: unknown[] = [];
+    const runner = createSessionActionRunner<FigmaLike>(backend, figmaFacade, undefined, (error) => errors.push(error));
+
+    runner.dispatch('plugin: event', () => {
+      throw new Error('event failed');
+    });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+
+    expect(errors).toHaveLength(1);
+    expect(errors[0]).toEqual(expect.objectContaining({ message: 'event failed' }));
+  });
 });

@@ -7,19 +7,24 @@
  * (componentSet). Both refit here — a group hugs its content TIGHT (no padding),
  * a componentSet insets its variants by COMPONENT_SET_PADDING.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { BoundsFitSystem } from '../../src/systems/BoundsFitSystem';
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
+  const commitEphemeral = vi.fn((fn: () => void) => fn());
   return {
+    commitEphemeral,
+    context: {
     state: {
       getGraph: () => g,
       updateComponent: (id: string, key: never, partial: never) =>
         g.updateComponent(id, key, partial),
+      commitEphemeral,
     },
-  } as never;
+    } as never,
+  };
 }
 
 describe('BoundsFitSystem — group (tight, no padding)', () => {
@@ -31,8 +36,10 @@ describe('BoundsFitSystem — group (tight, no padding)', () => {
     g.addNode(child, group.id);
 
     const system = new BoundsFitSystem();
-    system.init(makeContext(g));
+    const { context, commitEphemeral } = makeContext(g);
+    system.init(context);
     system.update();
+    expect(commitEphemeral).toHaveBeenCalledTimes(1);
 
     // Origin shifts to the child's min, size hugs the child EXACTLY (padding 0).
     const t = g.getNode(group.id)?.components.transform;
@@ -64,7 +71,7 @@ describe('BoundsFitSystem — componentSet (with padding, no regression)', () =>
     g.addNode(variant, set.id);
 
     const system = new BoundsFitSystem();
-    system.init(makeContext(g));
+    system.init(makeContext(g).context);
     system.update();
 
     // COMPONENT_SET_PADDING = 20 → origin shifts to (min − 20), size = union + 40.
@@ -86,7 +93,7 @@ describe('BoundsFitSystem — componentSet (with padding, no regression)', () =>
     g.addNode(group);
 
     const system = new BoundsFitSystem();
-    system.init(makeContext(g));
+    system.init(makeContext(g).context);
     system.update();
 
     // No children → `continue`; the box keeps its author-set bounds.

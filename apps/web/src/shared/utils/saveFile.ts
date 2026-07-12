@@ -27,11 +27,11 @@ export async function saveFile(
   data: Blob | Uint8Array | string,
   filename: string,
   mimeType = 'application/octet-stream',
-): Promise<void> {
+): Promise<'saved' | 'cancelled' | 'failed'> {
   try {
     if (!isTauri()) {
       downloadBlob(data, filename, mimeType);
-      return;
+      return 'saved';
     }
 
     const [{ save }, { writeFile }] = await Promise.all([
@@ -40,7 +40,7 @@ export async function saveFile(
     ]);
 
     const path = await save({ defaultPath: filename });
-    if (!path) return; // dialog cancelled — nothing to write
+    if (!path) return 'cancelled';
 
     const bytes =
       typeof data === 'string'
@@ -49,10 +49,12 @@ export async function saveFile(
           ? new Uint8Array(await data.arrayBuffer())
           : data;
     await writeFile(path, bytes);
+    return 'saved';
   } catch (err) {
     // Report + log (so a real wiring bug stays visible in the console) instead of
     // throwing — see the "NEVER rejects" contract above.
     console.error('saveFile: save failed', err);
     notify(`Couldn't save ${filename}`, { error: true });
+    return 'failed';
   }
 }

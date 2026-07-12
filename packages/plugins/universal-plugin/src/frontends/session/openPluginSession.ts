@@ -29,21 +29,26 @@ export async function openPluginSession(
   opts: OpenPluginSessionOptions = {},
 ): Promise<PluginSession> {
   const ac = new AbortController();
-  // An external signal (workspace teardown, R4 panel close) also ends the session.
-  if (opts.signal) {
-    if (opts.signal.aborted) ac.abort();
-    else opts.signal.addEventListener('abort', () => ac.abort(), { once: true });
-  }
-
   const hub = createEventsHub(backend.events, ac.signal);
 
   let closed = false;
   const close = (): void => {
     if (closed) return;
     closed = true;
+    opts.signal?.removeEventListener('abort', close);
     hub.dispose();
     ac.abort();
+    try {
+      backend.ui.close();
+    } catch {
+      // A headless session may carry the never-silent UI stub. Session teardown
+      // itself stays idempotent and must not fail because no UI was ever wired.
+    }
   };
+  // An external signal (workspace teardown, R4 panel close) runs the same complete
+  // teardown path as plugin-driven closePlugin, including UI ownership release.
+  if (opts.signal?.aborted) close();
+  else opts.signal?.addEventListener('abort', close, { once: true });
 
   const runtime: PluginRuntime = {
     ui: backend.ui,
@@ -57,7 +62,7 @@ export async function openPluginSession(
     closeSession: close,
   };
 
-  const runMain = buildAndRunMain(host, backend, runtime, pluginModule, opts.onDegrade);
+  const runMain = buildAndRunMain(host, backend, runtime, pluginModule, opts.onDegrade, opts.onError);
   await runMain;
 
   return { runtime, close };
@@ -76,17 +81,18 @@ function buildAndRunMain(
   runtime: PluginRuntime,
   pluginModule: PluginModule,
   onDegrade: DegradeSink | undefined,
+  onError: ((error: unknown) => void) | undefined,
 ): Promise<unknown> {
   switch (host) {
     case 'figma': {
       // Thread the export capability onto every per-action FacadeContext, so each
       // node proxy the action builds carries `node.exportAsync` (→ runtime.export).
-      const runner = createSessionActionRunner<FigmaLike>(backend, (ctx) => figmaFacade({ ...ctx, export: runtime.export }), onDegrade);
+      const runner = createSessionActionRunner<FigmaLike>(backend, (ctx) => figmaFacade({ ...ctx, export: runtime.export }), onDegrade, onError);
       const global = figmaSessionFacade(runtime, runner);
       return runner.run('plugin: run', () => pluginModule.main(global));
     }
     case 'penpot': {
-      const runner = createSessionActionRunner<PenpotLike>(backend, (ctx) => penpotFacade({ ...ctx, export: runtime.export }), onDegrade);
+      const runner = createSessionActionRunner<PenpotLike>(backend, (ctx) => penpotFacade({ ...ctx, export: runtime.export }), onDegrade, onError);
       const global = penpotSessionFacade(runtime, runner);
       return runner.run('plugin: run', () => pluginModule.main(global));
     }

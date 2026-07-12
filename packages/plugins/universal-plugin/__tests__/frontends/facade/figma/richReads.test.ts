@@ -104,6 +104,47 @@ describe('figma façade — rich reads over a stubbed rich backend', () => {
     expect(read.miss).toBeNull();
   });
 
+  it('rich fills and cornerRadius read back staged writes within the same action', async () => {
+    const box = rich({ id: 'b', fills: [solid('#ff0000')], cornerRadius: 2 });
+    const { backend } = richBackend({ nodes: [box], selection: ['b'] });
+
+    const read = await runFigmaPluginRich(backend, (figma) => {
+      const node = figma.currentPage.selection[0]!;
+      node.fills = [{ type: 'SOLID', color: { r: 0, g: 1, b: 0 } }];
+      node.cornerRadius = 9;
+      return { fills: node.fills, cornerRadius: node.cornerRadius };
+    });
+
+    expect(read).toEqual({ fills: [solid('#00ff00')], cornerRadius: 9 });
+  });
+
+  it('component and variant properties read back staged setProperties writes', async () => {
+    const instance = rich({
+      id: 'i',
+      componentProperties: {
+        Label: { type: 'text', value: 'Old' },
+        Size: { type: 'variant', value: 'S' },
+      },
+      variantProperties: { Size: 'S' },
+    });
+    const { backend } = richBackend({ nodes: [instance], selection: ['i'] });
+
+    const read = await runFigmaPluginRich(backend, (figma) => {
+      const node = figma.currentPage.selection[0]!;
+      node.setProperties({ Label: 'New', Size: 'L' });
+      return {
+        componentProperties: node.componentProperties,
+        variantProperties: node.variantProperties,
+      };
+    });
+
+    expect(read.componentProperties).toEqual({
+      Label: { type: 'text', value: 'New' },
+      Size: { type: 'variant', value: 'L' },
+    });
+    expect(read.variantProperties).toEqual({ Size: 'L' });
+  });
+
   it('currentPage.findAll filters over the tree; findOne returns the first match', async () => {
     const nodes = [
       rich({ id: 'r', kind: 'rect', name: 'R' }),

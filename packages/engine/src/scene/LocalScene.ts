@@ -2,6 +2,7 @@ import type { BaseNode, NodeComponents, NodeId } from '../nodes/types';
 import type { SceneGraphLike } from './SceneGraphLike';
 
 export type { NodeId };
+export type LocalSceneOverrideOwner = string | symbol;
 
 /**
  * Component patch where each top-level component slot accepts a partial value.
@@ -48,6 +49,8 @@ export class LocalScene {
   // document root (preview a node moving OUT of its committed frame to root).
   private readonly reparents = new Map<NodeId, NodeId | null>();
   private readonly overrides = new Map<NodeId, Partial<NodeComponents>>();
+  /** Optional compare-and-release owner for async preview producers. */
+  private readonly overrideOwners = new Map<NodeId, LocalSceneOverrideOwner>();
   private readonly hidden = new Set<NodeId>();
   /**
    * Indices owned by ghost adds and reparent claims. Reorder MUST NOT write
@@ -109,6 +112,7 @@ export class LocalScene {
     let touched = false;
     if (this.reparents.delete(id)) touched = true;
     if (this.overrides.delete(id)) touched = true;
+    this.overrideOwners.delete(id);
     if (this.hidden.delete(id)) touched = true;
     if (this.standaloneReorders.delete(id)) touched = true;
     if (this.indices.delete(id)) touched = true;
@@ -204,7 +208,11 @@ export class LocalScene {
    *   interpreter staged earlier in the same batch.
    * - **Unknown id**: silently no-ops.
    */
-  override(id: NodeId, patch: LocalSceneComponentPatch): void {
+  override(
+    id: NodeId,
+    patch: LocalSceneComponentPatch,
+    owner?: LocalSceneOverrideOwner,
+  ): void {
     const existingGhost = this.ghosts.get(id);
     if (existingGhost) {
       const mergedComponents = mergeComponentPatches(
@@ -221,11 +229,15 @@ export class LocalScene {
       ? mergeComponentPatches(existing, patch as Partial<NodeComponents>)
       : ({ ...patch } as Partial<NodeComponents>);
     this.overrides.set(id, merged);
+    if (owner === undefined) this.overrideOwners.delete(id);
+    else this.overrideOwners.set(id, owner);
     this.notify();
   }
 
-  releaseOverride(realId: NodeId): void {
+  releaseOverride(realId: NodeId, owner?: LocalSceneOverrideOwner): void {
+    if (owner !== undefined && this.overrideOwners.get(realId) !== owner) return;
     if (!this.overrides.delete(realId)) return;
+    this.overrideOwners.delete(realId);
     this.notify();
   }
 
@@ -455,6 +467,7 @@ export class LocalScene {
     this.ghosts.clear();
     this.reparents.clear();
     this.overrides.clear();
+    this.overrideOwners.clear();
     this.hidden.clear();
     this.standaloneReorders.clear();
     this.indices.clear();
@@ -481,6 +494,7 @@ export class LocalScene {
     this.ghosts.clear();
     this.reparents.clear();
     this.overrides.clear();
+    this.overrideOwners.clear();
     this.hidden.clear();
     this.standaloneReorders.clear();
     this.indices.clear();
@@ -499,6 +513,7 @@ export class LocalScene {
       let touched = false;
       if (this.reparents.delete(realId)) touched = true;
       if (this.overrides.delete(realId)) touched = true;
+      this.overrideOwners.delete(realId);
       if (this.hidden.delete(realId)) touched = true;
       if (this.standaloneReorders.delete(realId)) touched = true;
       if (this.indices.delete(realId)) touched = true;

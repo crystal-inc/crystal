@@ -41,4 +41,16 @@ describe('buildReports', () => {
     expect(out).toContain('penpot');
     expect(out.toLowerCase()).toContain('unavailable');
   });
+
+  it('reports currently unroutable remove and reparent APIs unavailable on every host', () => {
+    const reports = buildReports(new Set(['node.remove', 'node.reparent']));
+    for (const report of reports) {
+      expect(report.unavailable).toEqual(['node.remove', 'node.reparent']);
+    }
+  });
+
+  it('reports line creation unavailable on Penpot without hiding other create primitives', () => {
+    const [, , penpot] = buildReports(new Set(['node.create.line']));
+    expect(penpot!.unavailable).toEqual(['node.create.line']);
+  });
 });

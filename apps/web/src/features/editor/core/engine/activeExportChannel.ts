@@ -30,6 +30,7 @@ export interface RasterExportOptions {
   format: RasterExportFormat;
   /** JPEG quality `1..=100` (render-core clamps); ignored for PNG. */
   quality?: number;
+  contentsOnly?: boolean;
 }
 
 /**

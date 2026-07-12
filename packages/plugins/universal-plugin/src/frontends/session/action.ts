@@ -48,11 +48,13 @@ export interface OpenRecorder<F> {
   readonly facade: F;
   /** The op stream recorded so far (a copy). */
   drain(): Operation[];
+  /** Remove and return the segment recorded so far while keeping handles live. */
+  take(): Operation[];
   /** Revoke the recorder's staged proxies. */
   revoke(): void;
 }
 
-/** Open a recorder + build the façade over pre-loaded reads. Split out of {@link runAction} so a mid-action commit boundary can reopen synchronously. */
+/** Open a recorder + build the façade over pre-loaded reads. */
 export function openRecorder<F>(
   reads: ActionReads,
   newId: () => NodeId,
@@ -65,7 +67,7 @@ export function openRecorder<F>(
     selectionIds: reads.selectionIds,
     rich: reads.rich,
   });
-  return { facade, drain: () => rec.drain(), revoke: () => rec.revoke() };
+  return { facade, drain: () => rec.drain(), take: () => rec.take(), revoke: () => rec.revoke() };
 }
 
 /**
@@ -104,9 +106,11 @@ export async function runAction<F, R>(
 export interface SessionActionRunner<F> {
   /** Run `handler` as ONE labeled commit; the façade's scene ops delegate to this action's inner façade for its duration. */
   run<R>(label: string, handler: () => R | Promise<R>): Promise<R>;
+  /** Start a host callback action and route any rejection to the session error sink. */
+  dispatch(label: string, handler: () => void | Promise<void>): void;
   /** The current action's inner façade — throws when no action is live (a scene op reached outside any boundary). */
   current(): F;
-  /** figma.commitUndo — commit the ops staged so far and continue in a fresh recorder (a SECOND undo entry). No-op outside an action. */
+  /** figma.commitUndo — take the staged segment as a SECOND undo entry while preserving live handles. No-op outside an action. */
   commitBoundary(): void;
 }
 
@@ -119,32 +123,29 @@ export class NoActiveActionError extends Error {
 }
 
 /**
- * Build a {@link SessionActionRunner}. Actions use a save/restore of `current`
- * (NOT a serializing queue) so an event that fires while a handler `await`s
- * never deadlocks — matching the cooperative single-thread model both hosts
- * assume. `commitBoundary` (figma.commitUndo) drains + commits the current
- * segment and reopens a fresh recorder off the SAME reads, so the ops that
- * follow land as a separate undo entry; those segment commits are chained so
- * they always precede the action's final commit.
+ * Build a {@link SessionActionRunner}. Complete actions are serialized because
+ * the stable host global has one active recorder; this keeps overlapping async
+ * event/UI handlers from stealing each other's writes. `commitBoundary`
+ * (figma.commitUndo) takes the current segment without revoking the recorder, so
+ * held node handles and staged read-your-writes state survive while segment
+ * commits remain ordered before the final action commit.
  */
 export function createSessionActionRunner<F>(
   backend: RichReadBackend,
   buildFacade: (ctx: FacadeContext) => F,
   onDegrade?: DegradeSink,
+  onError: (error: unknown) => void = (error) => console.error('[universal-plugin] detached action failed', error),
 ): SessionActionRunner<F> {
   let current: OpenRecorder<F> | undefined;
-  let currentReads: ActionReads | undefined;
   let currentLabel = 'plugin: action';
   let commitChain: Promise<void> = Promise.resolve();
+  let actionChain: Promise<void> = Promise.resolve();
 
-  async function run<R>(label: string, handler: () => R | Promise<R>): Promise<R> {
-    const prev = current;
-    const prevReads = currentReads;
-    const prevLabel = currentLabel;
+  async function runOwned<R>(label: string, handler: () => R | Promise<R>): Promise<R> {
     const reads = await loadActionReads(backend);
     current = openRecorder(reads, backend.newId, buildFacade);
-    currentReads = reads;
     currentLabel = label;
+    commitChain = Promise.resolve();
     let threw = false;
     try {
       return await handler();
@@ -152,27 +153,36 @@ export function createSessionActionRunner<F>(
       threw = true;
       throw e;
     } finally {
-      // `commitBoundary` may have swapped `current` mid-handler — commit the LATEST.
+      // commitBoundary takes segments without swapping/revoking the recorder.
       const latest = current!;
       latest.revoke();
-      if (!threw) {
-        await commitChain; // flush any commitUndo segments first, in order
-        emitDegrades(await backend.commit(label, latest.drain()), onDegrade);
+      try {
+        await commitChain; // committed boundaries always settle before ownership moves on
+        if (!threw) emitDegrades(await backend.commit(label, latest.drain()), onDegrade);
+      } finally {
+        current = undefined;
+        currentLabel = 'plugin: action';
       }
-      current = prev;
-      currentReads = prevReads;
-      currentLabel = prevLabel;
     }
+  }
+
+  function run<R>(label: string, handler: () => R | Promise<R>): Promise<R> {
+    // Host event callbacks are void-returning; the session nevertheless permits
+    // async plugin handlers. Queue complete actions so only one recorder can own
+    // the stable session global at a time, including across handler awaits.
+    const result = actionChain.then(() => runOwned(label, handler));
+    actionChain = result.then(() => undefined, () => undefined);
+    return result;
   }
 
   function commitBoundary(): void {
     const action = current;
-    const reads = currentReads;
     const label = currentLabel;
-    if (!action || !reads) return; // outside an action → nothing to bound
-    const ops = action.drain();
-    action.revoke();
-    current = openRecorder(reads, backend.newId, buildFacade); // sync reopen off the same reads
+    if (!action) return; // outside an action → nothing to bound
+    // Keep the recorder and its proxies alive. Figma commitUndo splits undo
+    // history; it does not invalidate node handles. Taking only the completed
+    // segment also preserves the recorder's staged read-your-writes buffer.
+    const ops = action.take();
     commitChain = commitChain.then(async () => emitDegrades(await backend.commit(label, ops), onDegrade));
   }
 
@@ -181,5 +191,9 @@ export function createSessionActionRunner<F>(
     return current.facade;
   }
 
-  return { run, current: currentFacade, commitBoundary };
+  function dispatch(label: string, handler: () => void | Promise<void>): void {
+    void run(label, handler).catch(onError);
+  }
+
+  return { run, dispatch, current: currentFacade, commitBoundary };
 }

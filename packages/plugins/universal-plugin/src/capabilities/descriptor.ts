@@ -50,9 +50,13 @@ const M = (hosts: Record<HostId, Support>) => hosts;
 
 export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   // ---- Core (lossless-common; must be 'map' on all hosts) ----
-  { method: 'node.create',       tier: 'core', configField: null,           op: 'create',      async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rect·ellipse·frame(=board)·text·path' },
-  { method: 'node.remove',       tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'node.reparent',     tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.create',       tier: 'core', configField: null,           op: 'create',      async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rect·ellipse·frame(=board)·text; line where the host has a primitive' },
+  { method: 'node.create.line',  tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'Penpot exposes no faithful two-point line primitive' },
+  // Both host APIs expose remove/reparent, but the current neutral recorder/IR
+  // does not route either operation end-to-end. Report unavailable until those
+  // paths exist instead of approving source that the strict facades reject.
+  { method: 'node.remove',       tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }) },
+  { method: 'node.reparent',     tier: 'extended', configField: null,       op: null,          async: false, hosts: M({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }) },
   { method: 'node.transform',    tier: 'core', configField: 'x', configFieldAliases: ['y', 'width', 'height', 'rotation', 'name'], op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'x,y,width,height,rotation,name' },
   { method: 'node.opacity',      tier: 'core', configField: 'opacity',      op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.visible',      tier: 'core', configField: 'visible',      op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },

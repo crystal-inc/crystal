@@ -1,7 +1,7 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
-import { getWorldTransform } from '../geometry';
+import { getNodeBoundsRelativeToAncestor } from '../geometry';
 import type { SerializeSvgOptions, SvgLossyReport } from './types';
 import { createSvgLossyReport } from './lossyReport';
 import { createIdGen, type SerializeContext } from './context';
@@ -121,12 +121,12 @@ function emitNode(
 }
 
 /**
- * Axis-aligned union of the subtree's node boxes, in root-local coords. Rotation
- * is not expanded per-node (a v1 approximation — `contentsOnly=false` is itself
- * a documented follow-up). Falls back to the root box for a degenerate subtree.
+ * Axis-aligned union of the subtree's transformed node boxes in root-local
+ * coordinates. The export strips the root transform, so descendant world
+ * positions/rotations are made relative to that root before their four corners
+ * are projected through the shared transformed-box helper.
  */
 function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
-  const rootWT = getWorldTransform(graph, root.id);
   let minX = Infinity;
   let minY = Infinity;
   let maxX = -Infinity;
@@ -134,14 +134,11 @@ function unionBounds(graph: SceneGraphLike, root: BaseNode): ViewBox {
 
   const visit = (node: BaseNode) => {
     if (!node.components.appearance.visible) return;
-    const wt = getWorldTransform(graph, node.id);
-    const x = wt.x - rootWT.x;
-    const y = wt.y - rootWT.y;
-    const { width, height } = node.components.transform;
-    minX = Math.min(minX, x);
-    minY = Math.min(minY, y);
-    maxX = Math.max(maxX, x + width);
-    maxY = Math.max(maxY, y + height);
+    const bounds = getNodeBoundsRelativeToAncestor(graph, node.id, root.id);
+    minX = Math.min(minX, bounds.x);
+    minY = Math.min(minY, bounds.y);
+    maxX = Math.max(maxX, bounds.x + bounds.width);
+    maxY = Math.max(maxY, bounds.y + bounds.height);
     for (const id of graph.getChildIds(node.id)) {
       const child = graph.getNode(id);
       if (child) visit(child);

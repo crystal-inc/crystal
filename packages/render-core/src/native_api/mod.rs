@@ -364,12 +364,14 @@ impl RenderHost {
         scale: f32,
         format: u32,
         quality: u32,
+        contents_only: bool,
     ) -> Result<Vec<u8>, HostDead> {
         self.request(|reply| Msg::ExportNode {
             id,
             scale,
             format,
             quality,
+            contents_only,
             reply,
         })
     }
@@ -697,9 +699,10 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             scale,
             format,
             quality,
+            contents_only,
             reply,
         } => {
-            let _ = reply.send(state.export_node(id, scale, format, quality));
+            let _ = reply.send(state.export_node(id, scale, format, quality, contents_only));
             false
         }
         // The loop intercepts Shutdown; it never reaches the handler.

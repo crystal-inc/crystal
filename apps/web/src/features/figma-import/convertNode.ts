@@ -519,6 +519,13 @@ function processNode(
     const paintSource = ((nodeType === 'frame' || nodeType === 'section') && nc.backgroundPaints?.length)
       ? nc.backgroundPaints
       : nc.fillPaints;
+    if ((nodeType === 'frame' || nodeType === 'section') && hasImageFill(paintSource)) {
+      // Figma frames may use image fills as backgrounds. The engine's frame
+      // paint carrier cannot render one without replacing the container (and
+      // therefore losing its children), so retain the frame and surface the
+      // dropped background through the common warning channel.
+      pushForNode('Image background', 'A frame image background could not be represented and was dropped');
+    }
     const fills = convertFills(paintSource, pushForNode);
     if (fills.length > 0 || node.components.fills) {
       node.components.fills = { fills };
@@ -596,6 +603,12 @@ function processNode(
   if (nodeType === 'path') {
     const { path, geometrySource } = convertVectorPath(nc, blobs);
     node.components.path = path;
+    if (geometrySource === 'none' && path.subPaths.length === 0) {
+      pushForNode(
+        'Vector geometry',
+        `The ${treeNode.type.toLowerCase()} shape had no decodable path geometry and imported empty`,
+      );
+    }
     if (geometrySource === 'stroke') {
       // strokeGeometry is an already-outlined region: paint it with the stroke
       // color as a fill, and drop the stroke so the outline isn't re-stroked.

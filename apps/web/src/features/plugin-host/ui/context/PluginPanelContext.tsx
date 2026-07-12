@@ -91,6 +91,7 @@ export function PluginPanelProvider({ children }: { children: ReactNode }) {
     (entry: PluginEntry) => {
       // One plugin at a time — end any current session before starting the next.
       teardown();
+      clearUi();
       const ac = new AbortController();
       abortRef.current = ac;
       setOpenPlugin(entry.id);

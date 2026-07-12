@@ -323,7 +323,7 @@ export function penpotSessionFacade(
   actionRunner: SessionActionRunner<PenpotLike>,
 ): PenpotSessionLike {
   const events = penpotEventBinding(runtime.events, (type, fire) => {
-    void actionRunner.run(`plugin: ${type}`, () => fire());
+    actionRunner.dispatch(`plugin: ${type}`, () => fire());
   });
 
   // Pass-through in both directions (no envelope) + never-silent on unmapped
@@ -338,7 +338,7 @@ export function penpotSessionFacade(
       // per-batch grouping == our per-handler commit, matching the event handlers).
       onMessage: (callback) =>
         runtime.ui.onMessage((message) => {
-          void actionRunner.run('plugin: message', () => {
+          actionRunner.dispatch('plugin: message', () => {
             callback(message);
           });
         }),

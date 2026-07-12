@@ -16,21 +16,12 @@ import type { HostAdapter } from './HostAdapter';
  *   2. `assertOne` over the WHOLE stream — read-only atomic pre-flight; a stream
  *      that degrades on a HANDLE-FREE decision (radial gradient, non-empty stroke,
  *      unmappable scalar) throws BEFORE the first mutation.
- *   3. pre-hydrate EXTERNAL refs (targeted by a non-create op but not created in
- *      this stream) via `adapter.resolveExisting`, so the sync apply pass can
- *      resolve them from ctx without an async lookup mid-apply.
- *   4. `applyOne` over the stream — the actual mutations, wrapped in a rollback:
- *      a throw that pre-flight COULDN'T catch (it depends on a live handle —
- *      figma `setProperties` on a non-instance, penpot layout-grids on a
- *      non-board, an unresolvable ref) can land AFTER a `create` already
- *      materialized a node on an IMMEDIATE host. The catch removes every node
- *      created earlier in THIS commit, so a rejected commit leaves no orphan.
- *      (Deferred hosts buffer during apply and never touch the host until
- *      `flush`, so their `adapter.remove` on a buffer is a harmless no-op;
- *      pre-hydrated EXTERNAL refs are never removed — they existed before.)
- *   5. `adapter.flush(ctx)` (OPTIONAL) — deferred hosts buffer during apply and
- *      translate the buffered stream into awaited host calls here. Immediate
- *      hosts (figma/penpot) omit `flush`, so this step is a no-op for them.
+ *   3. pre-hydrate ALL external refs, run handle-dependent target assertions,
+ *      and checkpoint immediate-host handles before the first mutation.
+ *   4. apply every reversible write; defer removes until that pass succeeds.
+ *   5. flush deferred hosts inside the same failure boundary.
+ *   6. on failure: remove new nodes, invoke deferred compensation, and restore
+ *      immediate-host checkpoints without masking the original error.
  */
 export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
   const resolve = (ctx: Map<NodeId, H>, ref: NodeId): H => {
@@ -108,8 +99,9 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       case 'set-component-property':
         return enrich(adapter.setComponentProperty(resolve(ctx, op.ref), op.defId, op.value), op.ref);
       case 'remove':
-        adapter.remove(resolve(ctx, op.ref));
-        ctx.delete(op.ref);
+        // Irreversible removals are applied in a final phase after every other
+        // fallible mutation succeeds. Validation rejects later uses of the ref,
+        // so deferring does not change observable stream semantics.
         return [];
       default: {
         const _never: never = op;
@@ -200,7 +192,25 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       for (const op of ops) if (!created.has(op.ref)) external.add(op.ref);
       for (const id of external) {
         const handle = await adapter.resolveExisting(id);
-        if (handle !== null) ctx.set(id, handle); // absent → resolve throws honestly at apply
+        if (handle === null) {
+          // Resolve the complete target set before the first mutation. Missing
+          // external refs are handle-dependent, but discovery itself is read-only.
+          throw new Unavailable('node.resolve', adapter.host, `node "${String(id)}" does not exist`);
+        }
+        ctx.set(id, handle);
+      }
+      // Validate every fact that requires a live external handle before applying
+      // any op. This closes the gap left by the handle-free assert pass while
+      // preserving immediate-host atomicity without mutating then compensating.
+      if (adapter.assertTarget) {
+        for (const op of ops) {
+          if (created.has(op.ref)) continue;
+          adapter.assertTarget(resolve(ctx, op.ref), op);
+        }
+      }
+      const checkpoints = new Map<NodeId, unknown>();
+      if (adapter.checkpoint && adapter.restore) {
+        for (const id of external) checkpoints.set(id, adapter.checkpoint(resolve(ctx, id)));
       }
 
       // Accumulate the soft degrade warnings across the apply pass. Returned ONLY
@@ -208,15 +218,15 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       // writes they described were reverted.
       const warnings: DegradeWarning[] = [];
       try {
-        for (const op of ops) warnings.push(...applyOne(ctx, op));
+        for (const op of ops) if (op.kind !== 'remove') warnings.push(...applyOne(ctx, op));
+        for (const op of ops) if (op.kind === 'remove') adapter.remove(resolve(ctx, op.ref));
+        // Deferred adapters buffer during apply. Keep flush inside the same error
+        // boundary so their rollback hook can compensate a partially failed drain.
+        if (adapter.flush) await adapter.flush(ctx);
       } catch (err) {
-        // A handle-DEPENDENT throw pre-flight couldn't foresee (non-instance
-        // setProperties, non-board layout-grids, an unresolvable ref) can land
-        // after an earlier `create` already materialized a node on an immediate
-        // host. Roll the commit back to leave NO orphan: remove every node
-        // created in THIS stream. `created` excludes pre-hydrated external refs,
-        // so an edited pre-existing node is never removed. Best-effort — a throw
-        // during cleanup must not mask the original error.
+        // A host setter or deferred command can still fail after earlier writes.
+        // Remove new nodes, compensate deferred writes, then restore checkpoints.
+        // Cleanup is best-effort and never masks the original error.
         for (const ref of created) {
           const handle = ctx.get(ref);
           if (handle === undefined) continue; // never reached / already gone
@@ -226,13 +236,26 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
             // swallow: cleanup is best-effort, the original `err` is what matters
           }
         }
+        if (adapter.rollback) {
+          try {
+            await adapter.rollback(ctx);
+          } catch {
+            // Best effort; preserve the original failure.
+          }
+        }
+        if (adapter.restore) {
+          for (const [id, checkpoint] of checkpoints) {
+            const handle = ctx.get(id);
+            if (handle === undefined) continue;
+            try {
+              await adapter.restore(handle, checkpoint);
+            } catch {
+              // Best effort; preserve the original failure.
+            }
+          }
+        }
         throw err;
       }
-
-      // Deferred hosts (async command surfaces) buffered their mutations during
-      // the sync apply pass above; `flush` translates the whole buffered stream
-      // into awaited host calls ONCE, after apply. Immediate hosts omit it.
-      if (adapter.flush) await adapter.flush(ctx);
 
       return dedupeLanded(warnings);
     },

@@ -1,6 +1,6 @@
 import type { HostId } from '../host';
 import type { Capabilities } from '../capabilities';
-import type { CornerRadius, NodeId, NodeKind, NodeSnapshot } from '../ir/operation';
+import type { CornerRadius, NodeId, NodeKind, NodeSnapshot, Operation } from '../ir/operation';
 import type { RichNodeSnapshot } from '../ir/read';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
@@ -96,6 +96,14 @@ export interface HostAdapter<Handle> {
   assertLayoutGrids(value: LayoutGrid[]): void;
   /** Mirror {@link setComponentProperty} — throw EXACTLY what its mutator would. */
   assertComponentProperty(defId: string, value: string | boolean): void;
+  /** Read-only validation that depends on an already-resolved live target. */
+  assertTarget?(handle: Handle, op: Operation): void;
+
+  // --- optional immediate-host transaction journal ---
+  /** Capture reversible state for a pre-existing handle before apply begins. */
+  checkpoint?(handle: Handle): unknown;
+  /** Restore a checkpoint after any later apply/flush failure. */
+  restore?(handle: Handle, checkpoint: unknown): void | Promise<void>;
 
   // --- reads + identity ---
   /** Live handle for an already-existing node (external-ref pre-hydration); null when absent. */
@@ -112,6 +120,8 @@ export interface HostAdapter<Handle> {
    * stream is applied. Immediate hosts (live-handle mutation) omit it.
    */
   flush?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
+  /** Compensate any writes performed by a failed flush. Called best-effort. */
+  rollback?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
 
   // --- optional: RICH read port (R1) — only session / reading hosts implement it ---
   //

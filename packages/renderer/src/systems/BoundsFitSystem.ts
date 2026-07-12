@@ -35,6 +35,15 @@ export class BoundsFitSystem implements EngineSystem {
     if (version === this.lastVersion) return;
     this.lastVersion = version;
 
+    // Bounds normalization is derived state, not a second user action. Run the
+    // whole pass with the workspace's untracked ephemeral origin so an add/move/
+    // undo does not gain a ghost undo item for the compensating parent/child
+    // transforms. The graph mutation still notifies the renderer normally.
+    const commitDerived = this.context.state.commitEphemeral ?? ((fn: () => void) => fn());
+    commitDerived(() => this.fitAll(graph));
+  }
+
+  private fitAll(graph: ReturnType<SharedEngineContext['state']['getGraph']>): void {
     for (const [, node] of graph.getAllNodes()) {
       if (!isAutoFittingContainer(node) || !hasComponent(node, 'children')) continue;
 

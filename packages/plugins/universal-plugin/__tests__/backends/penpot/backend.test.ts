@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createPenpotBackend } from '../../../src/backends/penpot';
 import { createUniversal } from '../../../src/frontends/universal/universal';
+import { nodeId } from '../../../src/ir/operation';
 import { solid, linearGradient, radialGradient } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
@@ -164,6 +165,17 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     expect(node.shadows).toEqual([]); // no shadow effect
     expect(node.blur?.type).toBe('layer-blur');
     expect(node.blur?.value).toBe(12);
+  });
+
+  it('clears an existing blur when the replacement effect array has no blur', async () => {
+    const { penpot, makeShape } = createFakePenpot();
+    const node = makeShape('rectangle');
+    node.blur = { type: 'layer-blur', value: 12, hidden: false };
+    const backend = createPenpotBackend(penpot);
+
+    await backend.commit('clear blur', [{ kind: 'set-effects', ref: nodeId(node.id), value: [] }]);
+
+    expect(node.blur).toBeUndefined();
   });
 
   it('partitions a mixed effect set — shadows go to shadows[], the blur to blur', async () => {
