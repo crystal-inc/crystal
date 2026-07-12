@@ -4,6 +4,7 @@ import type { LayoutGrid } from '../../layoutGrid';
 import { componentPropertyOp, routeSetOp } from '../../ir/route';
 import type { Paint } from '../../paint';
 import type { Stroke } from '../../stroke';
+import type { Effect } from '../../effect';
 import {
   type CreateConfigFor,
   type EllipseConfig,
@@ -66,17 +67,18 @@ interface StagedBase {
 
 /** Per-kind staged shape — only the fields that kind can carry. */
 interface StagedByKind {
-  rect: StagedBase & { fills: Paint[]; strokes: Stroke[]; cornerRadius: CornerRadius };
-  ellipse: StagedBase & { fills: Paint[]; strokes: Stroke[] };
-  frame: StagedBase & { fills: Paint[]; strokes: Stroke[]; cornerRadius: CornerRadius };
+  rect: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius };
+  ellipse: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[] };
+  frame: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius };
   text: StagedBase & { fills: Paint[] };
-  line: StagedBase & { strokes: Stroke[] };
+  line: StagedBase & { strokes: Stroke[]; effects: Effect[] };
 }
 
 /** The wide handle `node(id)` / `selection` hand back — every writable property. */
 export interface StagedAll extends StagedBase {
   fills: Paint[];
   strokes: Stroke[];
+  effects: Effect[];
   cornerRadius: CornerRadius;
 }
 
@@ -103,6 +105,7 @@ type Buffer = Record<string, unknown>;
 const seedFromResolved = (resolved: Record<string, unknown>): Buffer => ({
   fills: [],
   strokes: [],
+  effects: [],
   cornerRadius: 0,
   constraints: { horizontal: 'min', vertical: 'min' },
   layoutGrids: [],
@@ -125,9 +128,10 @@ export function createRecorder(
     return {
       fills: [],
       strokes: [],
+      effects: [],
       cornerRadius: 0,
       constraints: { horizontal: 'min', vertical: 'min' },
-  layoutGrids: [],
+      layoutGrids: [],
       x: s.x,
       y: s.y,
       width: s.width,

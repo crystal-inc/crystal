@@ -42,14 +42,14 @@ describe('analyzeSource', () => {
   });
 
   it('resolves a config-only field (no property-set spelling) via the descriptor', () => {
-    // `clipContent` never appears as a settable-property syntactic name — it
-    // resolves ONLY through descriptorForConfigField, proving the descriptor is
-    // the SSOT for config-only fields. `effects` is NOT (yet) a writable config
-    // field — the effects rows carry configField/op null (no set-effects op), so
-    // it resolves to no capability, exactly like an unknown key.
+    // Neither `clipContent` nor `effects` appears as a settable-property syntactic
+    // name — both resolve ONLY through descriptorForConfigField, proving the
+    // descriptor is the SSOT for config-only fields. `effects` is now a writable
+    // config field (the `node.dropShadow` row OWNS it: configField 'effects',
+    // op set-effects), so it resolves to `node.dropShadow`.
     const { methods } = analyzeSource('tx.createFrame({ clipContent: true, effects: [] });');
     expect(methods.has('node.clipContent')).toBe(true);
-    expect(methods.has('node.dropShadow')).toBe(false); // effects has no descriptor configField row
+    expect(methods.has('node.dropShadow')).toBe(true); // effects → node.dropShadow via the descriptor configField row
   });
 
   it('ignores a config key with no descriptor row — no crash', () => {

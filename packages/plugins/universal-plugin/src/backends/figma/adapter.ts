@@ -47,6 +47,9 @@ interface WritableNode {
   topRightRadius: number;
   bottomRightRadius: number;
   bottomLeftRadius: number;
+  // `BlendMixin.effects` — the native ambient figma `Effect[]` (drop/inner shadow +
+  // layer/background blur), on every scene node the adapter creates.
+  effects: Effect[];
   constraints: Constraints2D;
   layoutGrids: ReadonlyArray<LayoutGrid>;
   remove(): void;
@@ -316,6 +319,12 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       if (first.cap) node.strokeCap = first.cap;
       return degrades;
     },
+    setEffects: (handle, effects) => {
+      // figma's `BlendMixin.effects` is the native effect array; the four neutral
+      // kinds map 1:1 to figma's four (effectToHost is lossless — no soft degrades).
+      writable(handle).effects = effects.map((e) => figmaConverter.effectToHost(e).value);
+      return [];
+    },
     setCorner: (handle, value) => {
       applyCorner(writable(handle), value);
       return [];
@@ -377,6 +386,12 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       // divergence check, so a divergent set is rejected in pre-flight before any
       // node is materialized (preserves the no-orphan guarantee). Discard the result.
       convertFigmaStrokes(strokes);
+    },
+    assertEffects: (effects) => {
+      // Mirror setEffects WITHOUT a handle: run the converter per effect and DISCARD.
+      // figma maps all four neutral kinds, so this never throws today — kept for
+      // parity with the fills/strokes pre-flight (a future unmappable kind throws here).
+      for (const e of effects) figmaConverter.effectToHost(e);
     },
     assertCorner: (_value) => {
       // corner is always mappable on figma (uniform + per-corner) — no degrade.

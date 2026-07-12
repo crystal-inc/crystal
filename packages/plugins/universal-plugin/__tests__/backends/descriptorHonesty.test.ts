@@ -9,6 +9,8 @@ import { nodeId, type Operation } from '../../src/ir/operation';
 import type { LayoutGrid } from '../../src/layoutGrid';
 import { linearGradient } from '../../src/paint';
 import { stroke } from '../../src/stroke';
+import { effect } from '../../src/effect';
+import type { GlazeEffect } from '../../src/backends/glaze/surface';
 import type { DegradeWarning } from '../../src/degrade';
 import type { HostBackend } from '../../src/backends/HostBackend';
 import { createFakeFigma } from './figma/_fakeFigma';
@@ -161,6 +163,54 @@ describe('HONEST capability — node.solidStroke: advertised map AND the real wr
     expect(shape.strokes.length).toBe(1);
     expect(shape.strokes[0]!.strokeColor).toBe('#123456');
     expect(shape.strokes[0]!.strokeWidth).toBe(3);
+  });
+});
+
+/**
+ * HONEST capability — node.dropShadow (+ the shared `effects` field): the row now
+ * advertises core/map on all three hosts AND carries a set-effects op, so the
+ * advertised write must actually SUCCEED and land the effect. Each host lands it on
+ * its OWN effect surface (figma node.effects[], penpot shadows[], glaze the buffered
+ * effects component), proving the ONE neutral `effects` field really fans out per
+ * host — never an over-reported map.
+ */
+describe('HONEST capability — node.dropShadow: advertised map AND the real effect write lands on every host', () => {
+  const dropShadow = () => effect({ type: 'dropShadow', visible: true, radius: 8, color: '#00000040', offset: { x: 2, y: 4 } });
+
+  it('[figma] has(node.dropShadow) native + createRectangle({effects}) lands node.effects', async () => {
+    const f = createFakeFigma();
+    const backend = createFigmaBackend(f.figma);
+    expect(backend.capabilities.has(cap('node.dropShadow'))).toBe(true);
+    expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe('native');
+
+    await createUniversal(backend).createRectangle({ effects: [dropShadow()] });
+    const node = last(f.page.children)!;
+    expect(node.effects.length).toBe(1);
+    expect(node.effects[0]!.type).toBe('DROP_SHADOW');
+  });
+
+  it('[penpot] has(node.dropShadow) native + createRectangle({effects}) lands Shape.shadows', async () => {
+    const p = createFakePenpot();
+    const backend = createPenpotBackend(p.penpot);
+    expect(backend.capabilities.has(cap('node.dropShadow'))).toBe(true);
+    expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe('native');
+
+    await createUniversal(backend).createRectangle({ effects: [dropShadow()] });
+    const shape = last(p.page.children)!;
+    expect(shape.shadows.length).toBe(1);
+    expect(shape.shadows[0]!.style).toBe('drop-shadow');
+  });
+
+  it('[glaze] has(node.dropShadow) native + createRectangle({effects}) buffers the effects component', async () => {
+    const g = createFakeGlaze();
+    const backend = createGlazeBackend(g.surface);
+    expect(backend.capabilities.has(cap('node.dropShadow'))).toBe(true);
+    expect(backend.capabilities.fidelity(cap('node.dropShadow'))).toBe('native');
+
+    await createUniversal(backend).createRectangle({ effects: [dropShadow()] });
+    const effects = (last(g.nodes)?.components ?? {}).effects as GlazeEffect[] | undefined;
+    expect(effects?.length).toBe(1);
+    expect(effects?.[0]?.type).toBe('dropShadow');
   });
 });
 

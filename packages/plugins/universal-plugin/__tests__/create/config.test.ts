@@ -4,6 +4,7 @@ import { InvalidConfigFieldError } from '../../src/ir/route';
 import { DEFAULTS } from '../../src/frontends/universal/create/defaults';
 import { nodeId } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
+import { effect } from '../../src/effect';
 
 describe('configToOps', () => {
   it('turns a rect config into create{resolved config} + one set-op per provided field', () => {
@@ -40,6 +41,12 @@ describe('configToOps', () => {
   it('routes strokes to set-strokes and clipContent to set-scalar', () => {
     const ops = configToOps('frame', nodeId('n4'), { clipContent: true });
     expect(ops.slice(1)).toEqual([{ kind: 'set-scalar', ref: nodeId('n4'), prop: 'clipContent', value: true }]);
+  });
+
+  it('routes effects to set-effects via the descriptor (shared `effects` field, all kinds)', () => {
+    const shadow = effect({ type: 'dropShadow', visible: true, radius: 8, color: '#000000' });
+    const ops = configToOps('rect', nodeId('n4b'), { effects: [shadow] });
+    expect(ops.slice(1)).toEqual([{ kind: 'set-effects', ref: nodeId('n4b'), value: [shadow] }]);
   });
 
   it('refuses text characters as a create field (READ-ONLY getter; no host writes it)', () => {

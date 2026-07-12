@@ -1,4 +1,4 @@
-import type { Fill, Penpot, Stroke as PenpotStroke } from '@penpot/plugin-types';
+import type { Blur, Fill, Penpot, Shadow, Stroke as PenpotStroke } from '@penpot/plugin-types';
 
 /**
  * An in-memory subset of Penpot's `Penpot` global — enough surface for the penpot
@@ -36,6 +36,10 @@ export interface FakeShape {
   fills: Fill[];
   /** `ShapeBase.strokes` — per-stroke width/alignment, so no node-level scalar conflict (clean N:N). */
   strokes: PenpotStroke[];
+  /** `ShapeBase.shadows` — penpot's shadow array (one of its TWO disjoint effect surfaces). */
+  shadows: Shadow[];
+  /** `ShapeBase.blur` — penpot's SINGLE blur slot (the other effect surface); absent until set. */
+  blur?: Blur;
   borderRadius: number;
   borderRadiusTopLeft: number;
   borderRadiusTopRight: number;
@@ -91,6 +95,7 @@ export function createFakePenpot(): FakePenpot {
       blendMode: 'normal',
       fills: [],
       strokes: [],
+      shadows: [],
       borderRadius: 0,
       borderRadiusTopLeft: 0,
       borderRadiusTopRight: 0,

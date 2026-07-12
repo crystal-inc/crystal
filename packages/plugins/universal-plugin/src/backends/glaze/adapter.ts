@@ -272,6 +272,13 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       handle.strokes = strokes.map((s): Record<string, unknown> => ({ ...glazeConverter.strokeToHost(s).value }));
       return [];
     },
+    setEffects: (handle, effects) => {
+      // glaze mirrors @repo/paint's Effect 1:1 (effectToHost is total) — never
+      // throws, never degrades; buffered to `handle.effects` and flushed on the
+      // insertNode component bag (NEW node) or refused as a replace (existing node).
+      handle.effects = effects.map((e): Record<string, unknown> => ({ ...glazeConverter.effectToHost(e).value }));
+      return [];
+    },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
       return [];
@@ -321,6 +328,11 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     assertStrokes: (strokes) => {
       // Mirror setStrokes: run the (total) converter and discard.
       for (const s of strokes) glazeConverter.strokeToHost(s);
+    },
+    assertEffects: (effects) => {
+      // Mirror setEffects: run the (total) converter and discard. glaze maps every
+      // neutral effect kind natively, so nothing to reject in pre-flight.
+      for (const e of effects) glazeConverter.effectToHost(e);
     },
     assertCorner: (_value) => {
       // corner is always mappable on glaze (uniform radius + per-corner) — no degrade.
@@ -397,6 +409,7 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
           const components: Record<string, unknown> = { ...handle.components };
           if (handle.fills) components.fills = handle.fills;
           if (handle.strokes) components.strokes = handle.strokes;
+          if (handle.effects) components.effects = handle.effects;
           const r = await surface.insertNode({
             parentId: null,
             node: { type: handle.nodeKind, ...(handle.name !== undefined ? { name: handle.name } : {}), components },
@@ -442,6 +455,13 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
             'set-strokes',
             'glaze',
             'replacing strokes on an existing node is not yet wired (the surface exposes append only, which cannot express replace)',
+          );
+        }
+        if (handle.effects) {
+          throw new Unavailable(
+            'set-effects',
+            'glaze',
+            'replacing effects on an existing node is not yet wired (the surface exposes append only, which cannot express replace)',
           );
         }
         await drainComponentProperties(id, handle);

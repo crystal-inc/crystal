@@ -41,6 +41,10 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
       h.strokes = strokes;
       return [];
     },
+    setEffects: (h, effects) => {
+      h.effects = effects;
+      return [];
+    },
     setCorner: (h, value) => {
       h.cornerRadius = value;
       return [];
@@ -69,6 +73,7 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
       if (opts.failFills) throw new Unavailable('node.fill', 'glaze', 'fills unsupported in this fake');
     },
     assertStrokes: () => {},
+    assertEffects: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},
@@ -148,6 +153,7 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       },
       setFills: () => [],
       setStrokes: () => [],
+      setEffects: () => [],
       setCorner: () => [],
       setConstraints: () => [],
       setLayoutGrids: () => [],
@@ -160,6 +166,7 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       assertScalar: () => {},
       assertFills: () => {},
       assertStrokes: () => {},
+      assertEffects: () => {},
       assertCorner: () => {},
       assertConstraints: () => {},
       assertLayoutGrids: () => {},

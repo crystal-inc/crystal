@@ -1,16 +1,18 @@
 import { expectTypeOf, test } from 'vitest';
 import type { RectConfig, EllipseConfig, LineConfig, TextConfig } from '../../src/frontends/universal/create/config';
 
-test('RectConfig accepts fills / strokes / cornerRadius', () => {
+test('RectConfig accepts fills / strokes / effects / cornerRadius', () => {
   expectTypeOf<RectConfig>().toHaveProperty('fills');
   expectTypeOf<RectConfig>().toHaveProperty('strokes');
+  expectTypeOf<RectConfig>().toHaveProperty('effects');
   expectTypeOf<RectConfig>().toHaveProperty('cornerRadius');
 });
 
-test('LineConfig rejects fills (strokes-only paintable surface)', () => {
+test('LineConfig rejects fills (strokes-only paintable surface) but carries effects', () => {
   expectTypeOf<LineConfig>().not.toHaveProperty('fills');
   expectTypeOf<LineConfig>().not.toHaveProperty('cornerRadius');
   expectTypeOf<LineConfig>().toHaveProperty('strokes');
+  expectTypeOf<LineConfig>().toHaveProperty('effects');
 });
 
 test('EllipseConfig has fills but no cornerRadius; TextConfig has fills but NOT characters (getter-only)', () => {

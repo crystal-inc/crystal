@@ -22,9 +22,10 @@ export * from './ir';
 // (Task 4 deliberately trimmed it from the public surface).
 export { InvalidConfigFieldError } from './ir/route';
 
-// --- Paint / stroke value types ---
+// --- Paint / stroke / effect value types ---
 export * from './paint';
 export * from './stroke';
+export * from './effect';
 export * from './constraints';
 export * from './layoutGrid';
 

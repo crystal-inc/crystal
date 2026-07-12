@@ -41,6 +41,8 @@ export interface FakeNode {
   topRightRadius: number;
   bottomRightRadius: number;
   bottomLeftRadius: number;
+  /** `BlendMixin.effects` — the native ambient figma `Effect[]`, on every scene node. */
+  effects: Effect[];
   /** `BaseFrameMixin.clipsContent` — ONLY frames carry it (present for FRAME nodes). */
   clipsContent?: boolean;
   removed: boolean;
@@ -97,6 +99,7 @@ export function createFakeFigma(): FakeFigma {
       topRightRadius: 0,
       bottomRightRadius: 0,
       bottomLeftRadius: 0,
+      effects: [],
       // Only a frame carries `clipsContent` (BaseFrameMixin) — a rect/ellipse must
       // NOT have the key, so `'clipsContent' in node` is false and the adapter's
       // container guard rejects a clipContent write on it.
