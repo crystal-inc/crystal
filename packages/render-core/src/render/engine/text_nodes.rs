@@ -69,7 +69,7 @@ pub(super) const MIN_PROGRESS_HARD_EXTRA_MS: f64 = 24.0;
 /// active resize-gesture modifier box); `stroke` is the FIRST visible `width > 0`
 /// stroke whose paint is `Solid` (a non-solid or absent stroke yields `None`, so no
 /// stroke is painted — B.9 / D15).
-pub(crate) fn text_layout_job(
+pub(super) fn text_layout_job(
     pool: &ShapesPool,
     modifiers: &Modifiers,
     id: u32,
