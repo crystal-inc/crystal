@@ -9,6 +9,40 @@ const intentModes = ['continue', 'extend', 'explore', 'break', 'reference-direct
 
 export const evidenceIdArbitrary = boundedToken.map((value) => `e-${value}`)
 
+export const componentEvidenceArbitrary = fc
+  .tuple(evidenceIdArbitrary, hash, fc.boolean(), fc.boolean(), fc.boolean())
+  .map(([id, contentHash, swapVariants, swapFirstProperties, swapSecondProperties]) => {
+    const variants = [
+      {
+        id: `variant-a-${id}`,
+        name: 'Alpha',
+        properties: permutePair(
+          [{ name: 'alpha', value: '1' }, { name: 'zeta', value: '2' }],
+          swapFirstProperties,
+        ),
+      },
+      {
+        id: `variant-z-${id}`,
+        name: 'Zeta',
+        properties: permutePair(
+          [{ name: 'beta', value: '1' }, { name: 'omega', value: '2' }],
+          swapSecondProperties,
+        ),
+      },
+    ]
+    return {
+      id,
+      kind: 'local' as const,
+      origin: 'project' as const,
+      summary: `Component ${id}`,
+      resourceId: `resource-${id}`,
+      contentHash,
+      evidenceType: 'component' as const,
+      componentId: `component-${id}`,
+      variants: permutePair(variants, swapVariants),
+    }
+  })
+
 export const forbiddenWireKeyArbitrary = fc
   .tuple(
     fc.constantFrom(
@@ -139,11 +173,18 @@ function makeLocalEvidence(id: string, evidenceType: number, contentHash: string
         ...common,
         evidenceType: 'component' as const,
         componentId: `component-${id}`,
-        variants: [{
-          id: `variant-${id}`,
-          name: 'Default',
-          properties: [{ name: 'state', value: 'default' }],
-        }],
+        variants: [
+          {
+            id: `variant-z-${id}`,
+            name: 'Zeta',
+            properties: [{ name: 'zeta', value: '2' }, { name: 'alpha', value: '1' }],
+          },
+          {
+            id: `variant-a-${id}`,
+            name: 'Alpha',
+            properties: [{ name: 'omega', value: '2' }, { name: 'beta', value: '1' }],
+          },
+        ],
       }
     case 2:
       return {
@@ -190,4 +231,8 @@ function makeLocalEvidence(id: string, evidenceType: number, contentHash: string
         threshold: 4.5,
       }
   }
+}
+
+function permutePair<T>(items: readonly [T, T] | readonly T[], swap: boolean): T[] {
+  return swap ? [items[1]!, items[0]!] : [items[0]!, items[1]!]
 }

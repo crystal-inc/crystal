@@ -1,6 +1,7 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
 import {
+  componentEvidenceArbitrary,
   forbiddenWireKeyArbitrary,
   generationBriefEnvelopeArbitrary,
   unknownWireKeyArbitrary,
@@ -161,6 +162,59 @@ describe('GenerationBriefEnvelopeSchema', () => {
     expect(parsedComponent.variants[1]!.properties.map(({ name }) => name)).toEqual(['alpha', 'zeta'])
     expect(parsedTaste.dimensions.map(({ name }) => name)).toEqual(['density', 'warmth'])
     expect(parsedProject.principles).toEqual(['Primary principle', 'Secondary principle'])
+  })
+
+  it('directly canonicalizes raw component variants and properties exactly like schema parse', () => {
+    const component = {
+      ...localEvidenceCommon(),
+      evidenceType: 'component',
+      componentId: 'component-raw',
+      variants: [
+        {
+          id: 'variant-middle',
+          name: 'Middle',
+          properties: [
+            { name: 'middle', value: '1' },
+            { name: 'zeta', value: '2' },
+            { name: 'alpha', value: '3' },
+          ],
+        },
+        {
+          id: 'variant-zeta',
+          name: 'Zeta',
+          properties: [{ name: 'theta', value: '1' }, { name: 'beta', value: '2' }],
+        },
+        {
+          id: 'variant-alpha',
+          name: 'Alpha',
+          properties: [{ name: 'gamma', value: '1' }, { name: 'delta', value: '2' }],
+        },
+      ],
+    }
+    const raw = envelope([component]) as Parameters<typeof canonicalizeGenerationBriefEnvelope>[0]
+    const parsed = GenerationBriefEnvelopeSchema.parse(raw)
+    const canonical = canonicalizeGenerationBriefEnvelope(raw)
+    expect(canonical).toEqual(parsed)
+    expect(canonicalizeGenerationBriefEnvelope(canonical)).toEqual(canonical)
+    const canonicalComponent = canonical.evidence[0]
+    if (!canonicalComponent) throw new Error('Expected canonical component evidence')
+    if (canonicalComponent.kind !== 'local') throw new Error('Expected local component evidence')
+    if (canonicalComponent.evidenceType !== 'component') throw new Error('Expected component evidence type')
+    expect(canonicalComponent.variants.map(({ id }) => id)).toEqual(['variant-alpha', 'variant-middle', 'variant-zeta'])
+    expect(canonicalComponent.variants[1]!.properties.map(({ name }) => name)).toEqual(['alpha', 'middle', 'zeta'])
+  })
+
+  it('canonicalizes generated component permutations with at least two properties per variant', () => {
+    fc.assert(
+      fc.property(componentEvidenceArbitrary, (component) => {
+        expect(component.variants.length).toBeGreaterThanOrEqual(2)
+        for (const variant of component.variants) expect(variant.properties.length).toBeGreaterThanOrEqual(2)
+        const raw = envelope([component]) as Parameters<typeof canonicalizeGenerationBriefEnvelope>[0]
+        const canonical = canonicalizeGenerationBriefEnvelope(raw)
+        expect(canonical).toEqual(GenerationBriefEnvelopeSchema.parse(raw))
+        expect(canonicalizeGenerationBriefEnvelope(canonical)).toEqual(canonical)
+      }),
+    )
   })
 
   it('rejects duplicate evidence IDs and duplicate external references', () => {

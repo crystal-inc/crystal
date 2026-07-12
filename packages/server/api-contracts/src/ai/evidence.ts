@@ -310,7 +310,12 @@ function canonicalizeComponentEvidence(
 ): z.infer<typeof ComponentEvidenceObjectSchema> {
   return {
     ...evidence,
-    variants: [...evidence.variants].sort((left, right) => compareStrings(left.id, right.id)),
+    variants: evidence.variants
+      .map((variant) => ({
+        ...variant,
+        properties: [...variant.properties].sort((left, right) => compareStrings(left.name, right.name)),
+      }))
+      .sort((left, right) => compareStrings(left.id, right.id)),
   }
 }
 
