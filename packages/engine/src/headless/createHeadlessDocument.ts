@@ -3,7 +3,11 @@ import { SceneGraph } from '../scene/SceneGraph';
 import { VariableStore } from '../variables/VariableStore';
 import type { HeadlessDocument } from './types';
 
-const GRAPH_WRITE_METHODS = new Set<PropertyKey>([
+const GRAPH_STATEFUL_METHODS = new Set<keyof SceneGraph>([
+  'destroy',
+  'setHooks',
+  'getRecentChangedNodeIds',
+  'getRecentTouchedComponents',
   'batchUpdate',
   'addNode',
   'removeNode',
@@ -17,9 +21,22 @@ const GRAPH_WRITE_METHODS = new Set<PropertyKey>([
   'clearCollectionItemField',
   'insertCollectionItem',
   'removeCollectionItem',
+  'subscribeNode',
+  'subscribeChildren',
+  'subscribeStructure',
+  'subscribeAll',
 ]);
 
-const VARIABLE_WRITE_METHODS = new Set<PropertyKey>([
+const GRAPH_SUBSCRIPTION_METHODS = new Set<keyof SceneGraph>([
+  'subscribeNode',
+  'subscribeChildren',
+  'subscribeStructure',
+  'subscribeAll',
+]);
+
+const VARIABLE_STATEFUL_METHODS = new Set<keyof VariableStore>([
+  'destroy',
+  'subscribe',
   'addSet',
   'updateSet',
   'removeSet',
@@ -41,12 +58,16 @@ const VARIABLE_WRITE_METHODS = new Set<PropertyKey>([
   'setBaseFontSize',
 ]);
 
+const VARIABLE_SUBSCRIPTION_METHODS = new Set<keyof VariableStore>(['subscribe']);
+
 const DISPOSED_WRITE_ERROR = 'Headless document is disposed; writes are no longer allowed';
 
-function guardWrites<T extends object>(
+function guardStatefulMethods<T extends object>(
   target: T,
-  methods: ReadonlySet<PropertyKey>,
+  statefulMethods: ReadonlySet<keyof T>,
+  subscriptionMethods: ReadonlySet<keyof T>,
   isDisposed: () => boolean,
+  ownerName: string,
 ): T {
   const guardedMethods = new Map<PropertyKey, unknown>();
 
@@ -59,10 +80,24 @@ function guardWrites<T extends object>(
       if (cached) return cached;
 
       const method = (...args: unknown[]) => {
-        if (methods.has(property) && isDisposed()) {
+        const methodName = property as keyof T;
+        if (statefulMethods.has(methodName) && isDisposed()) {
           throw new Error(DISPOSED_WRITE_ERROR);
         }
-        return Reflect.apply(value, innerTarget, args);
+        if (property === 'destroy') {
+          throw new Error(
+            `${ownerName} is owned by HeadlessDocument; call HeadlessDocument.dispose() instead`,
+          );
+        }
+
+        const result = Reflect.apply(value, innerTarget, args) as unknown;
+        if (subscriptionMethods.has(methodName) && typeof result === 'function') {
+          return (...unsubscribeArgs: unknown[]) => {
+            if (isDisposed()) throw new Error(DISPOSED_WRITE_ERROR);
+            return Reflect.apply(result, undefined, unsubscribeArgs);
+          };
+        }
+        return result;
       };
       guardedMethods.set(property, method);
       return method;
@@ -90,8 +125,20 @@ export function createHeadlessDocument(): HeadlessDocument {
     origin,
   );
 
-  const graph = guardWrites(rawGraph, GRAPH_WRITE_METHODS, () => disposed);
-  const variables = guardWrites(rawVariables, VARIABLE_WRITE_METHODS, () => disposed);
+  const graph = guardStatefulMethods(
+    rawGraph,
+    GRAPH_STATEFUL_METHODS,
+    GRAPH_SUBSCRIPTION_METHODS,
+    () => disposed,
+    'SceneGraph',
+  );
+  const variables = guardStatefulMethods(
+    rawVariables,
+    VARIABLE_STATEFUL_METHODS,
+    VARIABLE_SUBSCRIPTION_METHODS,
+    () => disposed,
+    'VariableStore',
+  );
 
   return {
     graph,
