@@ -1,5 +1,5 @@
 import { notify } from '@repo/ui-kit/feedback/notify';
-import { isTauri } from '@/features/editor/core/engine/hosts/isTauri';
+import { isTauri } from '@/shared/host/isTauri';
 import { downloadBlob } from './downloadBlob';
 
 /**
@@ -17,21 +17,23 @@ import { downloadBlob } from './downloadBlob';
  * `save()` auto-grants the chosen path to the fs scope for this write, so
  * `writeFile` succeeds without a static capability path scope.
  *
- * NEVER rejects: consumers call it as `void saveFile(...)` / an unguarded
- * `await`, so a native permission / IO / plugin failure is caught here (logged +
- * a toast) rather than escaping as an unhandled rejection AND a silent export.
+ * NEVER rejects, on EITHER host: consumers call it as `void saveFile(...)` / an
+ * unguarded `await`, so any failure — a browser DOM op, a native permission / IO /
+ * plugin fault — is caught here (logged + a toast) rather than escaping as an
+ * unhandled rejection AND a silent no-file save. The single `try` covers both
+ * branches so the guarantee is universal, not native-only.
  */
 export async function saveFile(
   data: Blob | Uint8Array | string,
   filename: string,
   mimeType = 'application/octet-stream',
 ): Promise<void> {
-  if (!isTauri()) {
-    downloadBlob(data, filename, mimeType);
-    return;
-  }
-
   try {
+    if (!isTauri()) {
+      downloadBlob(data, filename, mimeType);
+      return;
+    }
+
     const [{ save }, { writeFile }] = await Promise.all([
       import('@tauri-apps/plugin-dialog'),
       import('@tauri-apps/plugin-fs'),
@@ -48,12 +50,9 @@ export async function saveFile(
           : data;
     await writeFile(path, bytes);
   } catch (err) {
-    // The native save (dialog + fs write) must NEVER reject into the caller — the
-    // export/variables/profiler consumers `void`/`await` it unguarded, so a
-    // permission / IO / plugin failure would otherwise be an unhandled rejection
-    // AND a silent no-file export. Report + log (so a real wiring bug is still
-    // visible in the console) instead of throwing.
-    console.error('saveFile: native save failed', err);
+    // Report + log (so a real wiring bug stays visible in the console) instead of
+    // throwing — see the "NEVER rejects" contract above.
+    console.error('saveFile: save failed', err);
     notify(`Couldn't save ${filename}`, { error: true });
   }
 }

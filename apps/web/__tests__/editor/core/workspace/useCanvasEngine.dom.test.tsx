@@ -29,11 +29,15 @@ const forkEngine = {
   getLocalScene: vi.fn(() => null),
   getExportChannel: vi.fn(() => null),
   reapplyAfterRestore: vi.fn(),
-  // Called by mountRenderCore/mountNative's `if (import.meta.env.DEV)` block
-  // (DEV is true under vitest). Without these the mount throws → the hook
+  // The fork mirrors the real RenderCoreCanvasEngine's DEV-path surface, exercised
+  // by mountRenderCore/mountNative's `if (import.meta.env.DEV)` block (DEV is true
+  // under vitest). `getExportChannel` (above) + `setFrameMetricsSink` are invoked
+  // SYNCHRONOUSLY during mount — omit either and the mount throws, so the hook
   // silently falls back to PixiJS and the "happy path" tests would validate the
-  // FALLBACK instead of render-core. The post-waitFor `createEngine` NOT-called
-  // assertions below now genuinely prove render-core stays mounted.
+  // FALLBACK instead of render-core. `settleToFull` / `setDebugTiles` /
+  // `setPhantomCheck` are only captured in deferred handlers (present for fidelity,
+  // not to prevent a mount throw). The post-waitFor `createEngine` NOT-called
+  // assertions below then genuinely prove render-core stays mounted.
   setFrameMetricsSink: vi.fn(),
   settleToFull: vi.fn(),
   setDebugTiles: vi.fn(),
