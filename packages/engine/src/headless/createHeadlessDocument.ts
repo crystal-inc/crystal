@@ -3,71 +3,52 @@ import { SceneGraph } from '../scene/SceneGraph';
 import { VariableStore } from '../variables/VariableStore';
 import type { HeadlessDocument } from './types';
 
-const GRAPH_STATEFUL_METHODS = new Set<keyof SceneGraph>([
-  'destroy',
-  'setHooks',
-  'getRecentChangedNodeIds',
-  'getRecentTouchedComponents',
-  'batchUpdate',
-  'addNode',
-  'removeNode',
-  'removeNodeOnly',
-  'moveNode',
-  'reorderChildren',
-  'updateNode',
-  'updateComponent',
-  'removeComponent',
-  'updateCollectionItem',
-  'clearCollectionItemField',
-  'insertCollectionItem',
-  'removeCollectionItem',
-  'subscribeNode',
-  'subscribeChildren',
-  'subscribeStructure',
-  'subscribeAll',
+const GRAPH_READ_METHODS = new Set<keyof SceneGraph>([
+  'getNode',
+  'getAllNodes',
+  'getRootIds',
+  'getChildIds',
+  'getChildEntries',
+  'getChildren',
+  'getParent',
+  'getAncestors',
+  'getDescendants',
+  'getVersion',
+  'getStructuralVersion',
+  'findCollectionItemIndex',
 ]);
 
-const GRAPH_SUBSCRIPTION_METHODS = new Set<keyof SceneGraph>([
-  'subscribeNode',
-  'subscribeChildren',
-  'subscribeStructure',
-  'subscribeAll',
+const VARIABLE_READ_METHODS = new Set<keyof VariableStore>([
+  'getVersion',
+  'getSets',
+  'getSet',
+  'getSetOrder',
+  'getSetStatus',
+  'getVariable',
+  'getVariableMode',
+  'getVariableModes',
+  'getVariableCollection',
+  'getVariableCollections',
+  'getActiveVariableModes',
+  'getFlatContext',
+  'getEnabledPaths',
+  'resolve',
+  'getContextWithOverrides',
+  'getBaseFontSize',
 ]);
-
-const VARIABLE_STATEFUL_METHODS = new Set<keyof VariableStore>([
-  'destroy',
-  'subscribe',
-  'addSet',
-  'updateSet',
-  'removeSet',
-  'reorderSets',
-  'setSetStatus',
-  'setVariable',
-  'removeVariable',
-  'renameVariable',
-  'addVariableMode',
-  'updateVariableMode',
-  'removeVariableMode',
-  'addVariableCollection',
-  'updateVariableCollection',
-  'removeVariableCollection',
-  'setActiveVariableMode',
-  'clearActiveVariableMode',
-  'clearAllActiveVariableModes',
-  'applySetStatusesFromActiveModes',
-  'setBaseFontSize',
-]);
-
-const VARIABLE_SUBSCRIPTION_METHODS = new Set<keyof VariableStore>(['subscribe']);
 
 const DISPOSED_WRITE_ERROR = 'Headless document is disposed; writes are no longer allowed';
 
-function guardStatefulMethods<T extends object>(
+interface ReleaseCell {
+  release: (() => unknown) | null;
+}
+
+function guardAdapter<T extends object>(
   target: T,
-  statefulMethods: ReadonlySet<keyof T>,
-  subscriptionMethods: ReadonlySet<keyof T>,
+  readMethods: ReadonlySet<keyof T>,
   isDisposed: () => boolean,
   ownerName: string,
+  releaseCells: Set<ReleaseCell>,
 ): T {
   const guardedMethods = new Map<PropertyKey, unknown>();
 
@@ -81,7 +62,8 @@ function guardStatefulMethods<T extends object>(
 
       const method = (...args: unknown[]) => {
         const methodName = property as keyof T;
-        if (statefulMethods.has(methodName) && isDisposed()) {
+        const isRead = readMethods.has(methodName);
+        if (!isRead && isDisposed()) {
           throw new Error(DISPOSED_WRITE_ERROR);
         }
         if (property === 'destroy') {
@@ -91,10 +73,16 @@ function guardStatefulMethods<T extends object>(
         }
 
         const result = Reflect.apply(value, innerTarget, args) as unknown;
-        if (subscriptionMethods.has(methodName) && typeof result === 'function') {
+        if (!isRead && typeof result === 'function') {
+          const cell: ReleaseCell = { release: result as () => unknown };
+          releaseCells.add(cell);
           return (...unsubscribeArgs: unknown[]) => {
             if (isDisposed()) throw new Error(DISPOSED_WRITE_ERROR);
-            return Reflect.apply(result, undefined, unsubscribeArgs);
+            const release = cell.release;
+            if (!release) return undefined;
+            cell.release = null;
+            releaseCells.delete(cell);
+            return Reflect.apply(release, undefined, unsubscribeArgs);
           };
         }
         return result;
@@ -109,6 +97,7 @@ export function createHeadlessDocument(): HeadlessDocument {
   const ydoc = new Y.Doc();
   const origin = { kind: 'headless' } as const;
   let disposed = false;
+  const releaseCells = new Set<ReleaseCell>();
 
   const rawGraph = new SceneGraph(
     ydoc,
@@ -125,22 +114,22 @@ export function createHeadlessDocument(): HeadlessDocument {
     origin,
   );
 
-  const graph = guardStatefulMethods(
+  const graph = guardAdapter(
     rawGraph,
-    GRAPH_STATEFUL_METHODS,
-    GRAPH_SUBSCRIPTION_METHODS,
+    GRAPH_READ_METHODS,
     () => disposed,
     'SceneGraph',
+    releaseCells,
   );
-  const variables = guardStatefulMethods(
+  const variables = guardAdapter(
     rawVariables,
-    VARIABLE_STATEFUL_METHODS,
-    VARIABLE_SUBSCRIPTION_METHODS,
+    VARIABLE_READ_METHODS,
     () => disposed,
     'VariableStore',
+    releaseCells,
   );
 
-  return {
+  const document: HeadlessDocument = {
     graph,
     variables,
     get disposed() {
@@ -149,9 +138,17 @@ export function createHeadlessDocument(): HeadlessDocument {
     dispose() {
       if (disposed) return;
       disposed = true;
+      for (const cell of releaseCells) {
+        const release = cell.release;
+        cell.release = null;
+        release?.();
+      }
+      releaseCells.clear();
       rawGraph.destroy();
       rawVariables.destroy();
       ydoc.destroy();
     },
   };
+
+  return Object.freeze(document);
 }

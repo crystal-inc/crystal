@@ -9,17 +9,18 @@ describe('HeadlessDocument invariants', () => {
     fc.assert(
       fc.property(arbHeadlessMutationBatch, ({ leftNodeId, rightNodeId, leftSetId, rightSetId }) => {
         const left = createHeadlessDocument();
-        const right = createHeadlessDocument();
+        let right: ReturnType<typeof createHeadlessDocument> | undefined;
         const leftGraphObserver = vi.fn();
         const rightGraphObserver = vi.fn();
         const leftVariablesObserver = vi.fn();
         const rightVariablesObserver = vi.fn();
-        left.graph.subscribeAll(leftGraphObserver);
-        right.graph.subscribeAll(rightGraphObserver);
-        left.variables.subscribe(leftVariablesObserver);
-        right.variables.subscribe(rightVariablesObserver);
 
         try {
+          right = createHeadlessDocument();
+          left.graph.subscribeAll(leftGraphObserver);
+          right.graph.subscribeAll(rightGraphObserver);
+          left.variables.subscribe(leftVariablesObserver);
+          right.variables.subscribe(rightVariablesObserver);
           left.graph.addNode({ ...createNode('rect'), id: leftNodeId });
           left.variables.addSet({ id: leftSetId, name: leftSetId, variables: {} });
 
@@ -46,7 +47,7 @@ describe('HeadlessDocument invariants', () => {
           expect(rightVariablesObserver).toHaveBeenCalledOnce();
         } finally {
           left.dispose();
-          right.dispose();
+          right?.dispose();
         }
       }),
     );

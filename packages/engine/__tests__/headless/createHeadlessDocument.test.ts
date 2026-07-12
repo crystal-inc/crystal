@@ -2,64 +2,52 @@ import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { createHeadlessDocument } from '@repo/engine/headless';
 import { createNode } from '@repo/engine/nodes';
+import { SceneGraph } from '@repo/engine/scene';
+import { VariableStore } from '@repo/engine/variables';
 
 type HeadlessDocument = ReturnType<typeof createHeadlessDocument>;
-type DisposedOperation = readonly [name: string, invoke: (document: HeadlessDocument) => unknown];
-
 const DISPOSED_ERROR = /headless document.*disposed/i;
 
-const GRAPH_STATEFUL_OPERATIONS: readonly DisposedOperation[] = [
-  ['destroy', ({ graph }) => graph.destroy()],
-  ['setHooks', ({ graph }) => graph.setHooks({})],
-  ['getRecentChangedNodeIds', ({ graph }) => graph.getRecentChangedNodeIds()],
-  ['getRecentTouchedComponents', ({ graph }) => graph.getRecentTouchedComponents()],
-  ['batchUpdate', ({ graph }) => graph.batchUpdate(() => {})],
-  ['addNode', ({ graph }) => graph.addNode(null as never)],
-  ['removeNode', ({ graph }) => graph.removeNode('missing')],
-  ['removeNodeOnly', ({ graph }) => graph.removeNodeOnly('missing')],
-  ['moveNode', ({ graph }) => graph.moveNode('missing', null)],
-  ['reorderChildren', ({ graph }) => graph.reorderChildren('missing', [])],
-  ['updateNode', ({ graph }) => graph.updateNode('missing', {})],
-  ['updateComponent', ({ graph }) => graph.updateComponent('missing', 'transform', {})],
-  ['removeComponent', ({ graph }) => graph.removeComponent('missing', 'fills')],
-  ['updateCollectionItem', ({ graph }) => graph.updateCollectionItem('missing', 'fills', 0, {})],
-  ['clearCollectionItemField', ({ graph }) =>
-    graph.clearCollectionItemField('missing', 'fills', 0, 'opacity')],
-  ['insertCollectionItem', ({ graph }) =>
-    graph.insertCollectionItem('missing', 'fills', null as never)],
-  ['removeCollectionItem', ({ graph }) => graph.removeCollectionItem('missing', 'fills', 0)],
-  ['subscribeNode', ({ graph }) => graph.subscribeNode('missing', () => {})],
-  ['subscribeChildren', ({ graph }) => graph.subscribeChildren(null, () => {})],
-  ['subscribeStructure', ({ graph }) => graph.subscribeStructure(() => {})],
-  ['subscribeAll', ({ graph }) => graph.subscribeAll(() => {})],
-];
+const GRAPH_PUBLIC_METHODS = [
+  'destroy', 'setHooks', 'getNode', 'getAllNodes', 'getRootIds', 'getChildIds',
+  'getChildEntries', 'getChildren', 'getParent', 'getAncestors', 'getDescendants',
+  'getVersion', 'getStructuralVersion', 'getRecentChangedNodeIds',
+  'getRecentTouchedComponents', 'batchUpdate', 'addNode', 'removeNode', 'removeNodeOnly',
+  'moveNode', 'reorderChildren', 'updateNode', 'updateComponent', 'removeComponent',
+  'updateCollectionItem', 'clearCollectionItemField', 'findCollectionItemIndex',
+  'insertCollectionItem', 'removeCollectionItem', 'subscribeNode', 'subscribeChildren',
+  'subscribeStructure', 'subscribeAll',
+] as const satisfies readonly (keyof SceneGraph)[];
 
-const VARIABLE_STATEFUL_OPERATIONS: readonly DisposedOperation[] = [
-  ['destroy', ({ variables }) => variables.destroy()],
-  ['subscribe', ({ variables }) => variables.subscribe(() => {})],
-  ['addSet', ({ variables }) => variables.addSet(null as never)],
-  ['updateSet', ({ variables }) => variables.updateSet('missing', {})],
-  ['removeSet', ({ variables }) => variables.removeSet('missing')],
-  ['reorderSets', ({ variables }) => variables.reorderSets([])],
-  ['setSetStatus', ({ variables }) => variables.setSetStatus('missing', 'enabled')],
-  ['setVariable', ({ variables }) => variables.setVariable('missing', '', null as never)],
-  ['removeVariable', ({ variables }) => variables.removeVariable('missing', '')],
-  ['renameVariable', ({ variables }) => variables.renameVariable('missing', '', '')],
-  ['addVariableMode', ({ variables }) => variables.addVariableMode(null as never)],
-  ['updateVariableMode', ({ variables }) => variables.updateVariableMode('missing', {})],
-  ['removeVariableMode', ({ variables }) => variables.removeVariableMode('missing')],
-  ['addVariableCollection', ({ variables }) => variables.addVariableCollection(null as never)],
-  ['updateVariableCollection', ({ variables }) =>
-    variables.updateVariableCollection('missing', {})],
-  ['removeVariableCollection', ({ variables }) => variables.removeVariableCollection('missing')],
-  ['setActiveVariableMode', ({ variables }) =>
-    variables.setActiveVariableMode('missing', 'missing')],
-  ['clearActiveVariableMode', ({ variables }) => variables.clearActiveVariableMode('missing')],
-  ['clearAllActiveVariableModes', ({ variables }) => variables.clearAllActiveVariableModes()],
-  ['applySetStatusesFromActiveModes', ({ variables }) =>
-    variables.applySetStatusesFromActiveModes()],
-  ['setBaseFontSize', ({ variables }) => variables.setBaseFontSize(Number.NaN)],
-];
+const GRAPH_READ_METHODS = new Set([
+  'getNode', 'getAllNodes', 'getRootIds', 'getChildIds', 'getChildEntries', 'getChildren',
+  'getParent', 'getAncestors', 'getDescendants', 'getVersion', 'getStructuralVersion',
+  'findCollectionItemIndex',
+]);
+
+const VARIABLE_PUBLIC_METHODS = [
+  'destroy', 'getVersion', 'subscribe', 'getSets', 'getSet', 'getSetOrder', 'addSet',
+  'updateSet', 'removeSet', 'reorderSets', 'getSetStatus', 'setSetStatus', 'getVariable',
+  'setVariable', 'removeVariable', 'renameVariable', 'getVariableMode', 'getVariableModes',
+  'addVariableMode', 'updateVariableMode', 'removeVariableMode', 'getVariableCollection',
+  'getVariableCollections', 'addVariableCollection', 'updateVariableCollection',
+  'removeVariableCollection', 'getActiveVariableModes', 'setActiveVariableMode',
+  'clearActiveVariableMode', 'clearAllActiveVariableModes', 'applySetStatusesFromActiveModes',
+  'getFlatContext', 'getEnabledPaths', 'resolve', 'getContextWithOverrides', 'getBaseFontSize',
+  'setBaseFontSize',
+] as const satisfies readonly (keyof VariableStore)[];
+
+const VARIABLE_READ_METHODS = new Set([
+  'getVersion', 'getSets', 'getSet', 'getSetOrder', 'getSetStatus', 'getVariable',
+  'getVariableMode', 'getVariableModes', 'getVariableCollection', 'getVariableCollections',
+  'getActiveVariableModes', 'getFlatContext', 'getEnabledPaths', 'resolve',
+  'getContextWithOverrides', 'getBaseFontSize',
+]);
+
+const GRAPH_STATEFUL_METHODS = GRAPH_PUBLIC_METHODS.filter((name) => !GRAPH_READ_METHODS.has(name));
+const VARIABLE_STATEFUL_METHODS = VARIABLE_PUBLIC_METHODS.filter(
+  (name) => !VARIABLE_READ_METHODS.has(name),
+);
 
 describe('createHeadlessDocument', () => {
   it('creates an empty live graph and variable store', () => {
@@ -70,6 +58,23 @@ describe('createHeadlessDocument', () => {
     expect(document.variables.getSets()).toHaveLength(0);
 
     document.dispose();
+  });
+
+  it('exposes a non-writable ownership surface while disposal remains live', () => {
+    const document = createHeadlessDocument();
+    const graph = document.graph;
+    const variables = document.variables;
+
+    expect(Object.isFrozen(document)).toBe(true);
+    expect(Reflect.set(document, 'graph', variables)).toBe(false);
+    expect(Reflect.set(document, 'variables', graph)).toBe(false);
+    expect(Reflect.set(document, 'disposed', true)).toBe(false);
+    expect(document.graph).toBe(graph);
+    expect(document.variables).toBe(variables);
+    expect(document.disposed).toBe(false);
+
+    document.dispose();
+    expect(document.disposed).toBe(true);
   });
 
   it('shares one Y.Doc between graph and variables', () => {
@@ -95,9 +100,10 @@ describe('createHeadlessDocument', () => {
         origins.push(origin);
         return originalTransact.call(this, fn, origin);
       });
-    const document = createHeadlessDocument();
+    let document: HeadlessDocument | undefined;
 
     try {
+      document = createHeadlessDocument();
       document.graph.addNode({ ...createNode('rect'), id: 'rect' });
       expect(origins.length).toBeGreaterThan(0);
       expect(origins).toEqual(origins.map(() => ({ kind: 'headless' })));
@@ -107,8 +113,11 @@ describe('createHeadlessDocument', () => {
       expect(origins.length).toBeGreaterThan(0);
       expect(origins).toEqual(origins.map(() => ({ kind: 'headless' })));
     } finally {
-      document.dispose();
-      transactSpy.mockRestore();
+      try {
+        document?.dispose();
+      } finally {
+        transactSpy.mockRestore();
+      }
     }
   });
 
@@ -120,22 +129,78 @@ describe('createHeadlessDocument', () => {
     expect(() => document.dispose()).not.toThrow();
   });
 
-  it.each(GRAPH_STATEFUL_OPERATIONS)('rejects graph.%s after disposal', (_name, invoke) => {
+  it.each(GRAPH_STATEFUL_METHODS)('rejects graph.%s after disposal', (methodName) => {
     const document = createHeadlessDocument();
     document.dispose();
 
-    expect(() => invoke(document)).toThrow(DISPOSED_ERROR);
+    expect(() => Reflect.apply(
+      Reflect.get(document.graph, methodName) as (...args: unknown[]) => unknown,
+      document.graph,
+      [],
+    )).toThrow(DISPOSED_ERROR);
   });
 
-  it.each(VARIABLE_STATEFUL_OPERATIONS)(
+  it.each(VARIABLE_STATEFUL_METHODS)(
     'rejects variables.%s after disposal',
-    (_name, invoke) => {
+    (methodName) => {
       const document = createHeadlessDocument();
       document.dispose();
 
-      expect(() => invoke(document)).toThrow(DISPOSED_ERROR);
+      expect(() => Reflect.apply(
+        Reflect.get(document.variables, methodName) as (...args: unknown[]) => unknown,
+        document.variables,
+        [],
+      )).toThrow(DISPOSED_ERROR);
     },
   );
+
+  it('fails closed for an unknown future method', () => {
+    const document = createHeadlessDocument();
+    const futureMutation = vi.fn();
+    Reflect.set(document.graph, 'futureMutation', futureMutation);
+    document.dispose();
+
+    expect(() => Reflect.apply(
+      Reflect.get(document.graph, 'futureMutation') as (...args: unknown[]) => unknown,
+      document.graph,
+      [],
+    )).toThrow(DISPOSED_ERROR);
+    expect(futureMutation).not.toHaveBeenCalled();
+  });
+
+  it('releases active subscriptions during disposal without retaining raw unsubscribe', () => {
+    const releaseGraph = vi.fn();
+    const releaseVariables = vi.fn();
+    const graphSubscribeSpy = vi
+      .spyOn(SceneGraph.prototype, 'subscribeAll')
+      .mockReturnValue(releaseGraph);
+    const variablesSubscribeSpy = vi
+      .spyOn(VariableStore.prototype, 'subscribe')
+      .mockReturnValue(releaseVariables);
+    let document: HeadlessDocument | undefined;
+
+    try {
+      document = createHeadlessDocument();
+      const unsubscribeGraph = document.graph.subscribeAll(() => {});
+      const unsubscribeVariables = document.variables.subscribe(() => {});
+
+      document.dispose();
+      expect(releaseGraph).toHaveBeenCalledOnce();
+      expect(releaseVariables).toHaveBeenCalledOnce();
+
+      expect(unsubscribeGraph).toThrow(DISPOSED_ERROR);
+      expect(unsubscribeVariables).toThrow(DISPOSED_ERROR);
+      expect(releaseGraph).toHaveBeenCalledOnce();
+      expect(releaseVariables).toHaveBeenCalledOnce();
+    } finally {
+      try {
+        document?.dispose();
+      } finally {
+        graphSubscribeSpy.mockRestore();
+        variablesSubscribeSpy.mockRestore();
+      }
+    }
+  });
 
   it('rejects observer unsubscription after disposal', () => {
     const document = createHeadlessDocument();

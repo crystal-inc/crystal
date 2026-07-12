@@ -2,8 +2,8 @@ import type { SceneGraph } from '../scene/SceneGraph';
 import type { VariableStore } from '../variables/VariableStore';
 
 export interface HeadlessDocument {
-  graph: SceneGraph;
-  variables: VariableStore;
-  disposed: boolean;
+  readonly graph: SceneGraph;
+  readonly variables: VariableStore;
+  readonly disposed: boolean;
   dispose(): void;
 }
