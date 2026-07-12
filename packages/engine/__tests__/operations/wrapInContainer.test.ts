@@ -117,6 +117,25 @@ describe('wrapInContainer', () => {
     expect(getWorldTransform(graph, b.id)).toMatchObject({ x: worldB.x, y: worldB.y });
   });
 
+  it('prunes old groups emptied by a cross-parent wrap', () => {
+    const graph = createStandaloneSceneGraph();
+    const groupA = createNode('group', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+    const groupB = createNode('group', { transform: { x: 100, y: 10, width: 50, height: 50 } });
+    graph.addNode(groupA);
+    graph.addNode(groupB);
+    const a = createNode('rect', { transform: { x: 0, y: 0, width: 20, height: 20 } });
+    const b = createNode('rect', { transform: { x: 0, y: 0, width: 20, height: 20 } });
+    graph.addNode(a, groupA.id);
+    graph.addNode(b, groupB.id);
+
+    const wrapperId = wrapInContainer(graph, [a.id, b.id], 'frame');
+
+    expect(wrapperId).not.toBeNull();
+    expect(graph.getNode(groupA.id)).toBeUndefined();
+    expect(graph.getNode(groupB.id)).toBeUndefined();
+    expect(graph.getChildIds(wrapperId!)).toEqual(expect.arrayContaining([a.id, b.id]));
+  });
+
   it('wraps a root node + a node inside a frame into a new frame at root, world preserved', () => {
     const graph = createStandaloneSceneGraph();
     const frame = createNode('frame', { transform: { x: 100, y: 0, width: 200, height: 200 } });

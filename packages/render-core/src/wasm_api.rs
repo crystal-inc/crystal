@@ -858,10 +858,16 @@ static mut EXPORT_NODE_BUF: Vec<u8> = Vec::new();
 /// it (`format` 0 = PNG, 1 = JPEG @ `quality`), stash the bytes into the static
 /// buffer, and return its pointer. Pair with `export_node_len` (call AFTER).
 #[no_mangle]
-pub extern "C" fn export_node(id: u32, scale: f32, format: u32, quality: u32) -> *const u8 {
+pub extern "C" fn export_node(
+    id: u32,
+    scale: f32,
+    format: u32,
+    quality: u32,
+    contents_only: u32,
+) -> *const u8 {
     STATE.with(|s| {
         let buf = match s.borrow_mut().as_mut() {
-            Some(state) => state.export_node(id, scale, format, quality),
+            Some(state) => state.export_node(id, scale, format, quality, contents_only != 0),
             None => Vec::new(),
         };
         unsafe {

@@ -18,15 +18,15 @@ import {
  */
 function mockModule(payload: number[]): {
   mod: RenderCoreExportExports;
-  calls: { id: number; scale: number; format: number; quality: number }[];
+  calls: { id: number; scale: number; format: number; quality: number; contentsOnly: number }[];
 } {
   const PTR = 128;
   const heap = new Uint8Array(1024);
   heap.set(payload, PTR);
-  const calls: { id: number; scale: number; format: number; quality: number }[] = [];
+  const calls: { id: number; scale: number; format: number; quality: number; contentsOnly: number }[] = [];
   const mod: RenderCoreExportExports = {
-    _export_node: (id, scale, format, quality) => {
-      calls.push({ id, scale, format, quality });
+    _export_node: (id, scale, format, quality, contentsOnly) => {
+      calls.push({ id, scale, format, quality, contentsOnly });
       return PTR;
     },
     _export_node_len: () => payload.length,
@@ -53,7 +53,7 @@ describe('createRenderCoreExportChannel', () => {
     expect(bytes!.byteLength).toBe(FAKE_PNG.length);
     // Interned id + scale + the PNG format code + default quality crossed correctly.
     expect(calls).toEqual([
-      { id: 7, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+      { id: 7, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY, contentsOnly: 1 },
     ]);
   });
 
@@ -64,7 +64,17 @@ describe('createRenderCoreExportChannel', () => {
     const bytes = channel.exportNode('node-b', { scale: 1, format: 'jpg', quality: 80 });
 
     expect(Array.from(bytes!)).toEqual(FAKE_JPG);
-    expect(calls[0]).toEqual({ id: 3, scale: 1, format: EXPORT_FORMAT_CODE.jpg, quality: 80 });
+    expect(calls[0]).toEqual({ id: 3, scale: 1, format: EXPORT_FORMAT_CODE.jpg, quality: 80, contentsOnly: 1 });
+  });
+
+  it('passes contentsOnly=false across the wasm ABI', () => {
+    const { mod, calls } = mockModule(FAKE_PNG);
+    createRenderCoreExportChannel(mod, () => 3).exportNode('node-b', {
+      scale: 1,
+      format: 'png',
+      contentsOnly: false,
+    });
+    expect(calls[0]!.contentsOnly).toBe(0);
   });
 
   it('rounds a fractional quality to an integer for the u32 FFI', () => {
@@ -132,12 +142,12 @@ describe('createStubExportChannel', () => {
 describe('createAsyncRenderCoreExportChannel', () => {
   function mockAsyncHost(payload: number[] | null): {
     host: RenderCoreAsyncExport;
-    calls: { id: number; scale: number; format: number; quality: number }[];
+    calls: { id: number; scale: number; format: number; quality: number; contentsOnly: boolean }[];
   } {
-    const calls: { id: number; scale: number; format: number; quality: number }[] = [];
+    const calls: { id: number; scale: number; format: number; quality: number; contentsOnly: boolean }[] = [];
     const host: RenderCoreAsyncExport = {
-      exportNode: (id, scale, format, quality) => {
-        calls.push({ id, scale, format, quality });
+      exportNode: (id, scale, format, quality, contentsOnly) => {
+        calls.push({ id, scale, format, quality, contentsOnly });
         return Promise.resolve(payload ? Uint8Array.from(payload) : null);
       },
     };
@@ -152,7 +162,7 @@ describe('createAsyncRenderCoreExportChannel', () => {
 
     expect(bytes && Array.from(bytes)).toEqual(FAKE_PNG);
     expect(calls).toEqual([
-      { id: 7, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+      { id: 7, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY, contentsOnly: true },
     ]);
   });
 
@@ -162,7 +172,17 @@ describe('createAsyncRenderCoreExportChannel', () => {
 
     await channel.exportNode('node-b', { scale: 1, format: 'jpg', quality: 80 });
 
-    expect(calls[0]).toEqual({ id: 3, scale: 1, format: EXPORT_FORMAT_CODE.jpg, quality: 80 });
+    expect(calls[0]).toEqual({ id: 3, scale: 1, format: EXPORT_FORMAT_CODE.jpg, quality: 80, contentsOnly: true });
+  });
+
+  it('passes contentsOnly=false across the native async seam', async () => {
+    const { host, calls } = mockAsyncHost(FAKE_PNG);
+    await createAsyncRenderCoreExportChannel(host, () => 3).exportNode('node-b', {
+      scale: 1,
+      format: 'png',
+      contentsOnly: false,
+    });
+    expect(calls[0]!.contentsOnly).toBe(false);
   });
 
   it('returns null for an un-interned id WITHOUT calling the host (never-silent)', async () => {

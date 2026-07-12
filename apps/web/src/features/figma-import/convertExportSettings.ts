@@ -56,10 +56,18 @@ export function convertExportSettings(nc: FigmaNodeChange, push?: PushWarning): 
       continue;
     }
 
-    const { scale, normalizedFrom } = mapScale(e.constraint);
+    // Current Figma ExportSettingsSVG has no size constraint; scale belongs to
+    // ExportSettingsImage only. Old/internal files can still carry one, so keep
+    // the engine's required field neutral and surface the discarded legacy data.
+    const svgHadConstraint = format === 'svg' && e.constraint != null;
+    const { scale: mappedScale, normalizedFrom } = mapScale(e.constraint);
+    const scale = format === 'svg' ? 1 : mappedScale;
+    if (svgHadConstraint) {
+      push?.('Export', 'A legacy SVG scale constraint was normalized to 1× (current Figma SVG exports have no scale constraint)');
+    }
     if (normalizedFrom) {
       const dimension = normalizedFrom.includes('WIDTH') ? 'width' : 'height';
-      push?.(
+      if (format !== 'svg') push?.(
         'Export',
         `A fixed-${dimension} export target was normalized to 1× (only scale export targets are supported)`,
       );

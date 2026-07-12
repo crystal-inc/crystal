@@ -59,6 +59,20 @@ describe('convertExportSettings', () => {
     ).toEqual({ format: 'svg', scale: 1, suffix: '', contentsOnly: true });
   });
 
+  it('normalizes a legacy SVG scale constraint because current Figma SVG settings have no scale', () => {
+    const push = vi.fn();
+    const [setting] = convertExportSettings(
+      {
+        exportSettings: [
+          { imageType: 'SVG', constraint: { type: 'CONTENT_SCALE', value: 3 } },
+        ],
+      },
+      push,
+    );
+    expect(setting?.scale).toBe(1);
+    expect(push).toHaveBeenCalledWith('Export', expect.stringContaining('SVG'));
+  });
+
   it('skips entries whose format has no engine equivalent and WARNS', () => {
     const push = vi.fn();
     expect(convertExportSettings({ exportSettings: [{ imageType: 'WEBP' }] }, push)).toEqual([]);

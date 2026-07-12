@@ -67,4 +67,10 @@ describe('analyzeSource', () => {
     expect(methods.size).toBe(0);
     expect(unknown.size).toBe(0);
   });
+
+  it('does not approve createPath when the runtime has no path node kind', () => {
+    const { methods, unknown } = analyzeSource('u.createPath();');
+    expect(methods.has('node.create')).toBe(false);
+    expect(unknown.has('createPath')).toBe(true);
+  });
 });

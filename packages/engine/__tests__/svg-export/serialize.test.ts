@@ -141,6 +141,45 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     // union spans 0..140 on both axes
     expect(svg).toContain('viewBox="0 0 140 140"');
   });
+
+  it('contentsOnly:false unions the transformed corners of a rotated descendant', () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } });
+    graph.addNode(frame);
+    const child = createNode('rect', {
+      transform: { x: 90, y: 45, width: 20, height: 10, rotation: 90 },
+      fills: { fills: [redFill] },
+    });
+    graph.addNode(child, frame.id);
+
+    const { svg } = serializeNodeToSvg(graph, frame.id, { contentsOnly: false });
+
+    // Rotated about (100, 50), the child spans x=95..105 and y=40..60.
+    expect(svg).toContain('viewBox="0 0 105 100"');
+  });
+
+  it('contentsOnly:false composes nested rotations in root-local space', () => {
+    const graph = createStandaloneSceneGraph();
+    const root = createNode('frame', {
+      transform: { x: 200, y: 100, width: 100, height: 100, rotation: 30 },
+    });
+    graph.addNode(root);
+    const parent = createNode('frame', {
+      transform: { x: 80, y: 40, width: 40, height: 20, rotation: 90 },
+    });
+    graph.addNode(parent, root.id);
+    const child = createNode('rect', {
+      transform: { x: 30, y: 5, width: 20, height: 10, rotation: 0 },
+      fills: { fills: [redFill] },
+    });
+    graph.addNode(child, parent.id);
+
+    const { svg } = serializeNodeToSvg(graph, root.id, { contentsOnly: false });
+
+    // Root rotation is stripped. The 90° parent maps its own box to x=90..110
+    // and the child to x=95..105; union with the root remains 0..110 × 0..100.
+    expect(svg).toContain('viewBox="0 0 110 100"');
+  });
 });
 
 describe('serializeNodeToSvg — missing root', () => {

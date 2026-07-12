@@ -12,7 +12,11 @@ use skia_safe::{Image, Rect};
 pub(super) fn crop_src_rect(image: &Image, crop: Option<[f32; 6]>) -> Rect {
     let iw = image.width() as f32;
     let ih = image.height() as f32;
-    let [a, b, tx, c, d, ty] = crop.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    let transform = crop.unwrap_or([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]);
+    if !transform.iter().all(|v| v.is_finite()) {
+        return Rect::from_wh(iw, ih);
+    }
+    let [a, b, tx, c, d, ty] = transform;
     // Map the unit-square corners (0,0),(1,0),(0,1),(1,1) into source space.
     let corners = [
         (tx, ty),
@@ -20,8 +24,12 @@ pub(super) fn crop_src_rect(image: &Image, crop: Option<[f32; 6]>) -> Rect {
         (b + tx, d + ty),
         (a + b + tx, c + d + ty),
     ];
-    let (mut min_x, mut min_y, mut max_x, mut max_y) =
-        (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+    let (mut min_x, mut min_y, mut max_x, mut max_y) = (
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    );
     for (x, y) in corners {
         min_x = min_x.min(x);
         min_y = min_y.min(y);
@@ -29,17 +37,43 @@ pub(super) fn crop_src_rect(image: &Image, crop: Option<[f32; 6]>) -> Rect {
         max_y = max_y.max(y);
     }
     let clamp01 = |v: f32| v.clamp(0.0, 1.0);
-    let l = clamp01(min_x) * iw;
-    let t = clamp01(min_y) * ih;
+    let mut l = clamp01(min_x) * iw;
+    let mut t = clamp01(min_y) * ih;
     let mut r = clamp01(max_x) * iw;
     let mut btm = clamp01(max_y) * ih;
     // Guard against a degenerate (zero-area) crop — fall back to at least a
     // 1px-wide/high sampled rect so Skia has a valid source region.
     if r <= l {
+        l = l.min((iw - 1.0).max(0.0));
         r = (l + 1.0).min(iw.max(1.0));
     }
     if btm <= t {
+        t = t.min((ih - 1.0).max(0.0));
         btm = (t + 1.0).min(ih.max(1.0));
     }
     Rect::from_ltrb(l, t, r, btm)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use skia_safe::surfaces;
+
+    fn image() -> Image {
+        surfaces::raster_n32_premul((10, 8))
+            .unwrap()
+            .image_snapshot()
+    }
+
+    #[test]
+    fn wholly_outside_and_non_finite_crops_fall_back_to_a_valid_rect() {
+        for crop in [
+            Some([1.0, 0.0, 2.0, 0.0, 1.0, 2.0]),
+            Some([f32::NAN, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        ] {
+            let rect = crop_src_rect(&image(), crop);
+            assert!(rect.width() > 0.0 && rect.height() > 0.0);
+            assert!(rect.is_finite());
+        }
+    }
 }

@@ -35,6 +35,36 @@ const SEED_RECT = {
 } as const;
 
 describe('createGlazeBackend — op stream → deferred surface.* (buffer-then-flush)', () => {
+  it('flushes removal of an existing node', async () => {
+    const fake = createFakeGlaze();
+    fake.seed({ id: 'existing', ...SEED_RECT });
+    const backend = createGlazeBackend(fake.surface);
+
+    await backend.commit('remove existing', [{ kind: 'remove', ref: nodeId('existing') }]);
+
+    expect(fake.removeNodeCalls).toEqual([['existing']]);
+  });
+
+  it('compensates nodes inserted before a later deferred flush command fails', async () => {
+    const fake = createFakeGlaze();
+    const insert = fake.surface.insertNode.bind(fake.surface);
+    let calls = 0;
+    fake.surface.insertNode = async (input) => {
+      if (++calls === 2) return { ok: false, error: { code: 'insert-failed', message: 'second insert failed' } };
+      return insert(input);
+    };
+    const backend = createGlazeBackend(fake.surface);
+
+    await expect(
+      backend.commit('two creates', [
+        { kind: 'create', ref: nodeId('a'), nodeKind: 'rect', config: {} },
+        { kind: 'create', ref: nodeId('b'), nodeKind: 'rect', config: {} },
+      ]),
+    ).rejects.toThrow('second insert failed');
+
+    expect(fake.nodes).toEqual([]);
+  });
+
   it('materializes a rectangle in ONE insertNode carrying the FULL component bag (no per-component updateComponent)', async () => {
     const fake = createFakeGlaze();
     const universal = createUniversal(createGlazeBackend(fake.surface));

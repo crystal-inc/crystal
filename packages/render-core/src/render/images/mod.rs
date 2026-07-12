@@ -69,7 +69,7 @@ pub trait ImageProvider {
     /// uploaded WITH mip levels (a visible node downscales it) so `draw_image`
     /// samples trilinear; `false` → plain bilinear (no mip mode, no aliasing
     /// risk since it's drawn at/above native size).
-    fn image(&self, asset_id: u32) -> Option<(&Image, bool)>;
+    fn image(&self, asset_id: u32) -> Option<(&Image, bool, (u32, u32))>;
 }
 
 /// An `ImageProvider` with no assets — every lookup misses. Used by paint-walk
@@ -78,7 +78,7 @@ pub trait ImageProvider {
 pub struct EmptyImageProvider;
 
 impl ImageProvider for EmptyImageProvider {
-    fn image(&self, _asset_id: u32) -> Option<(&Image, bool)> {
+    fn image(&self, _asset_id: u32) -> Option<(&Image, bool, (u32, u32))> {
         None
     }
 }
@@ -163,7 +163,7 @@ fn needs_mask(fit: ImageFit, corner_radius: [f32; 4]) -> bool {
 pub fn draw_image(
     canvas: &Canvas,
     eff: &EffectiveLocal,
-    image: Option<(&Image, bool)>,
+    image: Option<(&Image, bool, (u32, u32))>,
     image_ref: &ImageRef,
     smoothing: f32,
     world_opacity: f32,
@@ -172,7 +172,7 @@ pub fn draw_image(
         return;
     }
 
-    let Some((image, mipmapped)) = image else {
+    let Some((image, mipmapped, native_size)) = image else {
         draw_placeholder(canvas, eff, smoothing, world_opacity);
         return;
     };
@@ -205,7 +205,7 @@ pub fn draw_image(
         // TILE (P3): repeat the source across the box via an image shader, one
         // tile = the source's native pixel size × tileScale in LOCAL units.
         ImageFit::Tile => {
-            if let Some(shader) = tile_shader(image, image_ref.tile_scale, sampling) {
+            if let Some(shader) = tile_shader(image, native_size, image_ref.tile_scale, sampling) {
                 paint.set_shader(shader);
                 canvas.draw_rect(Rect::from_wh(eff.w, eff.h), &paint);
             }
@@ -225,7 +225,13 @@ pub fn draw_image(
         }
         // FILL / CONTAIN / COVER: the existing fit math (whole source → dst rect).
         _ => {
-            let dst = fit_dst(fit, eff.w, eff.h, image.width() as f32, image.height() as f32);
+            let dst = fit_dst(
+                fit,
+                eff.w,
+                eff.h,
+                image.width() as f32,
+                image.height() as f32,
+            );
             canvas.draw_image_rect_with_sampling_options(image, None, dst, sampling, &paint);
         }
     }

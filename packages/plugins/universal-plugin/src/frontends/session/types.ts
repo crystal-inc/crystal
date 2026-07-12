@@ -191,6 +191,8 @@ export interface OpenPluginSessionOptions {
    * the one-shot `createUniversal` path — timing differs, shape does not.
    */
   onDegrade?: DegradeSink;
+  /** Receives failures from detached event/UI-message actions. */
+  onError?: (error: unknown) => void;
 }
 
 /**

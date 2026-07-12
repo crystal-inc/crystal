@@ -63,14 +63,14 @@ describe('runExport', () => {
     expect(mime).toBe('image/svg+xml');
   });
 
-  it('SVG filename folds suffix + @Nx scale (design-tool convention)', async () => {
+  it('SVG filename ignores legacy scale because current Figma SVG settings have no scale constraint', async () => {
     await setup();
     await runExport({
       nodeId: 'rect',
       setting: { format: 'svg', scale: 2, suffix: '-dark', contentsOnly: true },
     });
     const [, filename] = (downloadBlob as ReturnType<typeof vi.fn>).mock.calls[0]!;
-    expect(filename).toBe('Hero-dark@2x.svg');
+    expect(filename).toBe('Hero-dark.svg');
   });
 
   it('PNG → uses the active export channel bytes and downloads an .png', async () => {
@@ -84,7 +84,11 @@ describe('runExport', () => {
       setting: { format: 'png', scale: 2, suffix: '', contentsOnly: true },
     });
 
-    expect(exportNode).toHaveBeenCalledWith('rect', { scale: 2, format: 'png' });
+    expect(exportNode).toHaveBeenCalledWith('rect', {
+      scale: 2,
+      format: 'png',
+      contentsOnly: true,
+    });
     expect(result.ok).toBe(true);
     expect(result.data?.bytes).toBe(bytes);
     const [data, filename, mime] = (downloadBlob as ReturnType<typeof vi.fn>).mock.calls[0]!;
@@ -104,7 +108,11 @@ describe('runExport', () => {
       setting: { format: 'jpg', scale: 1, suffix: '', contentsOnly: true },
     });
 
-    expect(exportNode).toHaveBeenCalledWith('rect', { scale: 1, format: 'jpg' });
+    expect(exportNode).toHaveBeenCalledWith('rect', {
+      scale: 1,
+      format: 'jpg',
+      contentsOnly: true,
+    });
     expect(result.ok).toBe(true);
     expect(result.data?.bytes).toBe(bytes);
     const [data, filename, mime] = (downloadBlob as ReturnType<typeof vi.fn>).mock.calls[0]!;
@@ -156,6 +164,22 @@ describe('runExport', () => {
     expect(result.ok).toBe(false);
     expect(downloadBlob).not.toHaveBeenCalled();
     expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('returns ok:false when the host save fails instead of claiming the file was saved', async () => {
+    await setup();
+    setActiveExportChannel({ exportNode: vi.fn(() => new Uint8Array([1, 2, 3])) });
+    (downloadBlob as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
+      throw new Error('download blocked');
+    });
+
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'png', scale: 1, suffix: '', contentsOnly: false },
+    });
+
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('save-failed');
   });
 
   it('PDF → notifies "coming soon", no download, ok:false (never a broken file)', async () => {

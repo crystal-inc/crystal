@@ -14,6 +14,7 @@ import type {
   ArrowheadComponent,
   BaseNode,
   ComponentPropertyDef,
+  ComponentPropertyDefsComponent,
   ComponentPropertiesComponent,
   ComponentPropertyRefsComponent,
   ConstraintsComponent,
@@ -51,6 +52,7 @@ import {
   COMPONENT_PREFIXES,
   COMPONENT_PROPERTIES,
   COMPONENT_PROPERTY_DEFS,
+  COMPONENT_PROPERTY_DEF_PREFIX,
   COMPONENT_PROPERTY_REF_CHARACTERS,
   COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
   COMPONENT_PROPERTY_REF_VISIBLE,
@@ -308,11 +310,8 @@ function assignComponent(
       }
       return;
     case 'componentPropertyDefs':
-      // Blob carrier (like `path` / `exportSettings`) — whole array under one key.
-      if (yNode.has(COMPONENT_PROPERTY_DEFS)) {
-        components.componentPropertyDefs = {
-          definitions: yNode.get(COMPONENT_PROPERTY_DEFS) as ComponentPropertyDef[],
-        };
+      if (hasComponentPropertyDefs(yNode)) {
+        components.componentPropertyDefs = readComponentPropertyDefs(yNode);
       } else {
         delete components.componentPropertyDefs;
       }
@@ -342,6 +341,42 @@ function assignComponent(
       return;
     }
   }
+}
+
+/** Read the keyed definition map, with backward compatibility for the former
+ * JSON-array carrier. Concurrent order ties are resolved by stable def id. */
+function readComponentPropertyDefs(yNode: Y.Map<unknown>): ComponentPropertyDefsComponent {
+  const stored = yNode.get(COMPONENT_PROPERTY_DEFS);
+  const entries: Array<{ definition: ComponentPropertyDef; order: number }> = [];
+  if (Array.isArray(stored)) {
+    stored.forEach((definition, order) => entries.push({ definition: definition as ComponentPropertyDef, order }));
+  } else if (stored instanceof Y.Map) {
+    // Compatibility with the briefly-used nested keyed representation.
+    stored.forEach((value) => {
+      const rec = value as { definition?: ComponentPropertyDef; order?: number } | undefined;
+      if (rec?.definition) entries.push({ definition: rec.definition, order: rec.order ?? Number.MAX_SAFE_INTEGER });
+    });
+  }
+  const byId = new Map(entries.map((entry) => [entry.definition.id, entry]));
+  for (const [field, value] of yNode) {
+    if (!field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) continue;
+    const rec = value as { definition?: ComponentPropertyDef; order?: number } | undefined;
+    if (rec?.definition) byId.set(rec.definition.id, {
+      definition: rec.definition,
+      order: rec.order ?? Number.MAX_SAFE_INTEGER,
+    });
+  }
+  const merged = [...byId.values()];
+  merged.sort((a, b) => a.order - b.order || a.definition.id.localeCompare(b.definition.id));
+  return { definitions: merged.map((entry) => entry.definition) };
+}
+
+function hasComponentPropertyDefs(yNode: Y.Map<unknown>): boolean {
+  if (yNode.has(COMPONENT_PROPERTY_DEFS)) return true;
+  for (const field of yNode.keys()) {
+    if (field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) return true;
+  }
+  return false;
 }
 
 function readFills(yNode: Y.Map<unknown>): FillComponent | undefined {

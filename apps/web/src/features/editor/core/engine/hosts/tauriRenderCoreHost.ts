@@ -347,9 +347,9 @@ export function createTauriRenderCoreHost(
     // over this. A failure is non-fatal (does NOT latch dead — mirrors
     // `samplePixel`; export is a one-shot user action, not a render fault).
     asyncRasterExport: {
-      exportNode(id, scale, format, quality): Promise<Uint8Array | null> {
+      exportNode(id, scale, format, quality, contentsOnly): Promise<Uint8Array | null> {
         if (dead) return Promise.resolve(null);
-        return invoke!('export_node', { id, scale, format, quality }).then(
+        return invoke!('export_node', { id, scale, format, quality, contentsOnly }).then(
           (r) => {
             const bytes = toBytes(r);
             return bytes && bytes.length > 0 ? bytes : null;

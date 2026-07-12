@@ -29,6 +29,7 @@ import {
   createImage,
   createClientStorage,
   createFonts,
+  createExport,
   type SessionBackend,
 } from '@glaze/universal-plugin/session';
 import { getPluginBridge } from './bridge';
@@ -38,6 +39,7 @@ import { createViewportPort } from './ports/viewportPort';
 import { createImagePort } from './ports/imagePort';
 import { createClientStoragePort } from './ports/clientStoragePort';
 import { createFontsPort } from './ports/fontsPort';
+import { createExportPort } from './ports/exportPort';
 
 /**
  * The apps/web host binding for the plugin runtime (R3): a `SessionBackend` built
@@ -283,5 +285,6 @@ export function createPluginBackend(
     fonts: createFonts(createFontsPort(surface)),
     image: doc ? createImage(createImagePort(doc)) : stubs.image,
     storage: pluginId ? createClientStorage(createClientStoragePort(pluginId)) : stubs.storage,
+    export: doc ? createExport(createExportPort(doc)) : stubs.export,
   };
 }

@@ -160,6 +160,38 @@ const applyCorner = (shape: Shape, value: CornerRadius): void => {
   shape.borderRadiusBottomLeft = bl;
 };
 
+interface ImmediateCheckpoint {
+  width: number;
+  height: number;
+  values: Map<string, unknown>;
+}
+
+const PENPOT_MUTABLE_KEYS = [
+  'x', 'y', 'rotation', 'name', 'opacity', 'hidden', 'blocked', 'blendMode',
+  'fills', 'strokes', 'shadows', 'blur', 'borderRadius', 'borderRadiusTopLeft',
+  'borderRadiusTopRight', 'borderRadiusBottomRight', 'borderRadiusBottomLeft',
+  'constraintsHorizontal', 'constraintsVertical', 'guides', 'clipContent',
+] as const;
+
+const checkpointPenpotShape = (handle: Shape): ImmediateCheckpoint => {
+  const values = new Map<string, unknown>();
+  const record = handle as Shape & Record<string, unknown>;
+  for (const key of PENPOT_MUTABLE_KEYS) {
+    if (key in record) {
+      const value = record[key];
+      values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
+    }
+  }
+  return { width: handle.width, height: handle.height, values };
+};
+
+const restorePenpotShape = (handle: Shape, raw: unknown): void => {
+  const checkpoint = raw as ImmediateCheckpoint;
+  handle.resize(checkpoint.width, checkpoint.height);
+  const record = handle as Shape & Record<string, unknown>;
+  for (const [key, value] of checkpoint.values) Reflect.set(record, key, value);
+};
+
 /**
  * Partition a neutral effect array onto penpot's TWO disjoint effect surfaces —
  * `shadows: Shadow[]` and a SINGLE `blur: Blur`. Each effect crosses through the
@@ -308,7 +340,9 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       // is assigned only when a blur is present (a create starts blur-less).
       const { shadows, blur, degrades } = partitionPenpotEffects(effects);
       handle.shadows = shadows;
-      if (blur !== undefined) handle.blur = blur;
+      // Shape.blur is optional in @penpot/plugin-types. Whole-array replacement
+      // must clear the previous slot when the new neutral set contains no blur.
+      handle.blur = blur;
       return degrades;
     },
     setCorner: (handle, value) => {
@@ -396,6 +430,16 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
         `no per-instance component-property setter for "${defId}" (penpot variant API is library-granularity, penpot#7518)`,
       );
     },
+    assertTarget: (handle, op) => {
+      if (op.kind === 'set-scalar' && op.prop === 'clipContent' && handle.type !== 'board') {
+        throw new Unavailable('node.clipContent', 'penpot', `clipContent requires a board; got shape type "${handle.type}"`);
+      }
+      if (op.kind === 'set-layout-grids' && handle.type !== 'board') {
+        throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
+      }
+    },
+    checkpoint: checkpointPenpotShape,
+    restore: restorePenpotShape,
 
     resolveExisting: async (id) => {
       const page = penpot.currentPage;

@@ -10,7 +10,7 @@ export const SYNTAX_TO_METHOD: Record<string, string> = {
   createFrame: 'node.create',
   createBoard: 'node.create',
   createText: 'node.create',
-  createPath: 'node.create',
+  createLine: 'node.create.line',
   // structure
   remove: 'node.remove',
   appendChild: 'node.reparent',

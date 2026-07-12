@@ -87,6 +87,9 @@ fn paint_ref_to_surface(
 ) -> Surface {
     let mut surface = surfaces::raster_n32_premul((surf_w, surf_h)).expect("raster surface");
     surface.canvas().clear(Color::WHITE);
+    let image = image.map(|(img, mip)| {
+        (img, mip, (img.width() as u32, img.height() as u32))
+    });
     draw_image(surface.canvas(), eff, image, image_ref, smoothing, world_opacity);
     surface
 }
@@ -758,8 +761,10 @@ use std::path::PathBuf;
 /// the pre-8e.1 blanket-mipmap baseline byte-for-byte.
 struct MapProvider(HashMap<u32, (Image, bool)>);
 impl ImageProvider for MapProvider {
-    fn image(&self, asset_id: u32) -> Option<(&Image, bool)> {
-        self.0.get(&asset_id).map(|(img, mip)| (img, *mip))
+    fn image(&self, asset_id: u32) -> Option<(&Image, bool, (u32, u32))> {
+        self.0.get(&asset_id).map(|(img, mip)| {
+            (img, *mip, (img.width() as u32, img.height() as u32))
+        })
     }
 }
 

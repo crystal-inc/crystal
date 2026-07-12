@@ -3,6 +3,7 @@ import { createNode } from '../nodes/factory';
 import { canAcceptChildInGraph, getCreationConfigByType } from '../nodes/typeConfig/accessors';
 import { computeCombinedBounds, getWorldTransform, getParentWorldOffset } from '../geometry';
 import type { NodeType } from '../nodes/types';
+import { pruneEmptyAncestors } from './pruneEmptyAncestors';
 
 /**
  * Deepest ancestor common to EVERY node in `ids`, or `null` (document root)
@@ -54,6 +55,7 @@ export function wrapInContainer(
 
   const nodes = nodeIds.map((id) => graph.getNode(id));
   if (nodes.some((n) => n == null)) return null;
+  const oldParentIds = new Set(nodes.map((node) => node!.parentId));
 
   const bounds = computeCombinedBounds(graph, new Set(nodeIds));
 
@@ -102,6 +104,9 @@ export function wrapInContainer(
         x: world.x - bounds.x,
         y: world.y - bounds.y,
       });
+    }
+    for (const oldParentId of oldParentIds) {
+      pruneEmptyAncestors(graph, oldParentId);
     }
   });
 

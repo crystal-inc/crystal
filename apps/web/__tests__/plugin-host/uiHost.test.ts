@@ -42,7 +42,7 @@ describe('createUiHost', () => {
 
       ui.show('<h1>hi</h1>', { kind: 'html', width: 420, height: 640, visible: true, title: 'My Plugin' });
 
-      expect(usePluginHostStore.getState().ui).toEqual({
+      expect(usePluginHostStore.getState().ui).toMatchObject({
         kind: 'html',
         source: '<h1>hi</h1>',
         width: 420,
@@ -50,6 +50,7 @@ describe('createUiHost', () => {
         visible: true,
         title: 'My Plugin',
       });
+      expect(typeof usePluginHostStore.getState().ui?.owner).toBe('symbol');
     });
 
     it('writes a url source (penpot ui.open shape)', () => {
@@ -81,6 +82,7 @@ describe('createUiHost', () => {
     it('forwards the RAW payload to the bridge (no rewrap)', () => {
       const { bridge, posted } = makeFakeBridge();
       const ui = createUiHost(bridge);
+      ui.show('<p>x</p>', { kind: 'html' });
 
       const payload = { pluginMessage: { type: 'go' } };
       ui.postMessage(payload);
@@ -95,10 +97,13 @@ describe('createUiHost', () => {
       const { bridge, messageCallbacks } = makeFakeBridge();
       const ui = createUiHost(bridge);
       const cb = vi.fn();
+      ui.show('<p>x</p>', { kind: 'html' });
 
       ui.onMessage(cb);
 
-      expect(messageCallbacks).toContain(cb);
+      expect(messageCallbacks).toHaveLength(1);
+      messageCallbacks[0]!({ type: 'from-ui' });
+      expect(cb).toHaveBeenCalledWith({ type: 'from-ui' });
     });
   });
 
@@ -168,8 +173,7 @@ describe('createUiHost', () => {
       const ui = createUiHost(bridge, ac.signal);
       ac.abort();
 
-      // The host is torn down, but a late onMessage still routes to the bridge;
-      // close() must still clear it (no signal fires twice with { once: true }).
+      // The host is torn down, so a late subscription is ignored.
       ui.onMessage(vi.fn());
       ui.close();
 

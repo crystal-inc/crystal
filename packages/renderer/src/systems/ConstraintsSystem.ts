@@ -8,6 +8,7 @@ import {
 import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { DirtyFlags } from '../types';
 import type { EngineSystem } from './SystemLayer';
+import { committedConstraintSizeToken } from '../interactions/constraintCommitCoordinator';
 
 const ALL_SENTINEL = '__all__';
 
@@ -41,6 +42,7 @@ export class ConstraintsSystem implements EngineSystem {
   private context!: SharedEngineContext;
   private lastVersion = -1;
   private lastSize = new Map<string, { width: number; height: number }>();
+  private lastCommitToken = new Map<string, number>();
 
   init(context: SharedEngineContext): void {
     this.context = context;
@@ -69,6 +71,13 @@ export class ConstraintsSystem implements EngineSystem {
       const cur = { width: node.components.transform.width, height: node.components.transform.height };
       const prev = this.lastSize.get(frameId);
 
+      const commitToken = committedConstraintSizeToken(graph, frameId, cur);
+      if (commitToken !== undefined && this.lastCommitToken.get(frameId) !== commitToken) {
+        this.lastCommitToken.set(frameId, commitToken);
+        this.lastSize.set(frameId, cur);
+        continue;
+      }
+
       // First sight → SEED only. Never reflow a freshly loaded frame.
       if (prev === undefined) {
         this.lastSize.set(frameId, cur);
@@ -89,14 +98,20 @@ export class ConstraintsSystem implements EngineSystem {
       }
 
       const patches = resolveConstraints(prev, cur, childInputs);
-      for (const [childId, patch] of patches) {
-        // The resolver only emits keys that actually change, so the patch is
-        // inherently non-churning; still guard against a stale child.
-        if (!graph.getNode(childId)) continue;
-        state.updateComponent(childId, 'transform', patch);
-        this.refeed(dirty, childId);
-        didWrite = true;
-      }
+      // A parent-size edit can originate outside the canvas transform gesture
+      // (property input, undo, remote normalization). Constraint reflow is
+      // derived state, not a second undo item, so use the untracked ephemeral
+      // origin. Canvas resize gestures commit these patches atomically and hit
+      // the coordination marker above instead.
+      const commitDerived = state.commitEphemeral ?? ((fn: () => void) => fn());
+      commitDerived(() => {
+        for (const [childId, patch] of patches) {
+          if (!graph.getNode(childId)) continue;
+          state.updateComponent(childId, 'transform', patch);
+          this.refeed(dirty, childId);
+          didWrite = true;
+        }
+      });
 
       this.lastSize.set(frameId, cur);
     }
@@ -105,6 +120,7 @@ export class ConstraintsSystem implements EngineSystem {
     if (this.lastSize.size > seen.size) {
       for (const id of this.lastSize.keys()) {
         if (!seen.has(id)) this.lastSize.delete(id);
+        if (!seen.has(id)) this.lastCommitToken.delete(id);
       }
     }
 

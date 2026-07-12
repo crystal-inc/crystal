@@ -80,6 +80,9 @@ export function stubActionRunner<F>(): SessionActionRunner<F> {
   };
   return {
     run: <R,>(_label: string, handler: () => R | Promise<R>) => Promise.resolve(handler()),
+    dispatch: (_label: string, handler: () => void | Promise<void>) => {
+      void Promise.resolve(handler()).catch(() => {});
+    },
     current: fail,
     commitBoundary: fail,
   };

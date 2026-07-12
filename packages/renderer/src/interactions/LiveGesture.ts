@@ -9,6 +9,9 @@ import {
 import type { CanvasStateProvider } from '../types';
 import { writeDocStateOverrides, writeOverridesToGraph } from './writeOverrides';
 
+/** Ownership for gesture-prefixed keyed slots, scoped to each provider. */
+const keyedOwners = new WeakMap<PresenceProvider, Map<string, string>>();
+
 /**
  * The single thing a `LiveGesture` previews this frame. Three orthogonal target
  * kinds, one accumulator each:
@@ -209,7 +212,7 @@ export class LiveGesture {
           this.usedLocalScene = true;
           // LocalScene.override merges the patch over the committed node on READ
           // (getEffectiveNode) — the committed SceneGraph is never mutated.
-          this.localScene.override(target.id, target.patch);
+          this.localScene.override(target.id, target.patch, this.gestureId);
         }
         return;
       }
@@ -245,17 +248,23 @@ export class LiveGesture {
     }
     const overrides = this.overrides;
     const keyed = this.keyedSlots;
-    await this.state.commit(label, () => {
-      const graph = this.state.getGraph();
-      if (finalize) finalize(graph);
-      else writeOverridesToGraph(graph, overrides);
-      // docState write-back — inside the SAME atomic as the node overrides, so a
-      // docState drag (canvas background) is ONE undo entry. Orthogonal to node
-      // targets, so it runs even under a `finalize`. Variable-value slots remain
-      // a deferred phase (ignored by writeDocStateOverrides).
-      writeDocStateOverrides(this.state, keyed);
-    });
-    this.clear();
+    try {
+      await this.state.commit(label, () => {
+        const graph = this.state.getGraph();
+        if (finalize) finalize(graph);
+        else writeOverridesToGraph(graph, overrides);
+        // docState write-back — inside the SAME atomic as the node overrides, so a
+        // docState drag (canvas background) is ONE undo entry. Orthogonal to node
+        // targets, so it runs even under a `finalize`. Variable-value slots remain
+        // a deferred phase (ignored by writeDocStateOverrides).
+        writeDocStateOverrides(this.state, keyed);
+      });
+    } finally {
+      // Atomic failures must never strand an overlay. `clear` is ownership-aware:
+      // if another gesture replaced this one while the atomic was queued, the old
+      // completion leaves the newer presence frame intact.
+      this.clear();
+    }
   }
 
   /** Abandon the gesture — clear overlays, never commit. */
@@ -265,6 +274,9 @@ export class LiveGesture {
 
   private setKeyed(key: string, value: unknown): void {
     this.keyedSlots.set(key, value);
+    const owners = keyedOwners.get(this.presence) ?? new Map<string, string>();
+    owners.set(key, this.gestureId);
+    keyedOwners.set(this.presence, owners);
     this.presence.setLocalKey(key, value);
   }
 
@@ -274,14 +286,27 @@ export class LiveGesture {
     // both — each precisely and no-op safe:
     //  • setLocalPresence(null) clears only THIS client's single local slot,
     //    and only when a preview actually landed on presence (usedPresence).
-    //  • releaseOverride is per-id and a no-op for ids never mirrored to
-    //    localScene, so it never nukes a concurrent overlay (e.g. an AI preview
-    //    on a different id).
-    if (this.usedPresence) this.presence.setLocalPresence(null);
-    if (this.usedLocalScene) {
-      for (const id of this.overrides.keys()) this.localScene.releaseOverride(id);
+    //  • releaseOverride is compare-and-release by gesture id, so an older
+    //    async completion cannot clear a newer same-node LocalScene preview.
+    //  • keyed slots use the same ownership check for a newer same-key preview.
+    if (
+      this.usedPresence &&
+      this.presence.getLocalPresence()?.gestureId === this.gestureId
+    ) {
+      this.presence.setLocalPresence(null);
     }
-    for (const key of this.keyedSlots.keys()) this.presence.setLocalKey(key, null);
+    if (this.usedLocalScene) {
+      for (const id of this.overrides.keys()) {
+        this.localScene.releaseOverride(id, this.gestureId);
+      }
+    }
+    const owners = keyedOwners.get(this.presence);
+    for (const key of this.keyedSlots.keys()) {
+      if (owners?.get(key) !== this.gestureId) continue;
+      this.presence.setLocalKey(key, null);
+      owners.delete(key);
+    }
+    if (owners?.size === 0) keyedOwners.delete(this.presence);
     this.overrides = new Map();
     this.keyedSlots = new Map();
     this.usedPresence = false;

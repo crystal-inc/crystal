@@ -7,11 +7,7 @@ import type { FigmaTreeNode } from '@/features/figma-import/buildTree';
 
 /**
  * First-principles fidelity audit of the `.fig` importer's never-silent
- * contract. Each `it.fails` below encodes the CORRECT (first-principles)
- * behavior for an input that today loses fidelity SILENTLY — the assertion
- * throws against the current buggy output, so `it.fails` reports green while the
- * bug stands and will flip RED (alerting a maintainer) the moment the source is
- * fixed. The web-import converter already warns on the equivalent cases
+ * contract. The web-import converter already warns on equivalent cases
  * (`convertWebLayers.test.ts`), so these are genuine .fig-side gaps, not
  * intended silence.
  */
@@ -68,25 +64,21 @@ describe('never-silent gap — unknown arrowhead variant (resolved: degrades + w
   });
 });
 
-// ── MISSING #2: STAR/REGULAR_POLYGON/VECTOR with no decodable geometry ─────────
+// ── RESOLVED #2: STAR/REGULAR_POLYGON/VECTOR with no decodable geometry ─────
 // mapNodeType routes STAR/REGULAR_POLYGON/VECTOR/boolean/arc-ellipse to 'path',
 // then convertVectorPath returns geometrySource 'none' + empty subPaths when no
-// blob/vectorData is present (convertPath.ts:52). processNode attaches that empty
-// path with NO warning (convertNode.ts:565-574): a visible star becomes an
-// invisible empty node, silently.
+// blob/vectorData is present. The importer preserves that lossy output but now
+// surfaces a warning.
 describe('never-silent gap — parametric shape with no decodable geometry', () => {
-  it('produces an EMPTY path node today (documents the current, lossy output)', () => {
+  it('preserves the lossy empty-path fallback', () => {
     const { nodes: out } = convertFigmaTree([tn('STAR', 'Star 1', {})], [], new Map(), new Map());
     const star = out.find((n) => n.name === 'Star 1');
     expect(star?.type).toBe('path');
     expect(star?.components.path?.subPaths).toHaveLength(0); // nothing renders
   });
 
-  it.fails(
-    // FIXME(fig-import,convertNode): when a STAR/REGULAR_POLYGON/VECTOR routes to a
-    // path but convertVectorPath yields geometrySource 'none', push a warning —
-    // the shape is gone and nothing surfaces it.
-    'warns when a STAR flattens to an empty (invisible) path (currently silent)',
+  it(
+    'warns when a STAR flattens to an empty (invisible) path',
     () => {
       const warnings = warningsFor([tn('STAR', 'Star 1', {})]);
       expect(warnings.some((w) => /geometr|shape|vector|path|empty/i.test(w.reason))).toBe(true);
@@ -94,14 +86,14 @@ describe('never-silent gap — parametric shape with no decodable geometry', () 
   );
 });
 
-// ── MISSING #3: image node whose bytes are missing from the file ──────────────
+// ── RESOLVED #3: image node whose bytes are missing from the file ───────────
 // resolveImageSrc returns null when the paint's image hash/dataBlob resolves to
 // no bytes (convertNode.ts:410); processNode then leaves the factory-default
 // image component `{ src: '', fit: 'fill' }` in place with NO warning
 // (convertNode.ts:555-560) — an empty broken-image box. web-import warns for the
 // identical case ("Image asset missing", convertWebLayers.test.ts:361).
 describe('never-silent gap — image node with missing bytes', () => {
-  it('leaves an empty-src image node today (documents the current, lossy output)', () => {
+  it('preserves the empty-src fallback when image bytes are unavailable', () => {
     const { nodes } = convertFigmaTree(
       [tn('RECTANGLE', 'Broken', { fillPaints: [{ type: 'IMAGE', image: { hash: new Uint8Array([9]) } }] as never })],
       [],
@@ -129,14 +121,12 @@ describe('never-silent gap — image node with missing bytes', () => {
   );
 });
 
-// ── MISSING #4: frame/section with an image background fill + children ─────────
+// ── RESOLVED #4: frame/section with an image background fill + children ───────
 // A frame (or any has-children node) keeps its type, so its IMAGE fill can't be
-// promoted to an image node — convertFills skips it SILENTLY (convertPaint.ts:109)
-// and the frame ends up with `fills: []`, dropping the background image with no
-// warning. web-import warns for the identical case ("Background image not
-// imported", convertWebLayers.test.ts:301).
+// promoted to an image node. The frame remains structurally intact with an
+// empty fill list, and the importer now warns about the dropped background.
 describe('never-silent gap — frame with an image background fill', () => {
-  it('keeps the frame with empty fills today (documents the current, lossy output)', () => {
+  it('keeps the frame and children while using the empty-fill fallback', () => {
     const { nodes } = convertFigmaTree(
       [
         tn(
@@ -157,10 +147,8 @@ describe('never-silent gap — frame with an image background fill', () => {
     expect(nodes.find((n) => n.name === 'Cap')).toBeDefined();
   });
 
-  it.fails(
-    // FIXME(fig-import,convertNode): warn when a frame/section drops an image fill
-    // it can't represent (mirror web-import's "Background image not imported").
-    'warns when a frame drops its image background fill (currently silent)',
+  it(
+    'warns when a frame drops its image background fill',
     () => {
       const warnings = warningsFor([
         tn(

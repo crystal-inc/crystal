@@ -12,8 +12,8 @@ export interface UsePluginHost {
   /** Id of the running plugin, or `null` when none runs. */
   openPluginId: string | null;
   setUi: (ui: PluginHostUi) => void;
-  clearUi: () => void;
-  setSize: (width: number, height: number) => void;
+  clearUi: (owner?: symbol) => void;
+  setSize: (width: number, height: number, owner?: symbol) => void;
   setOpenPlugin: (id: string | null) => void;
 }
 

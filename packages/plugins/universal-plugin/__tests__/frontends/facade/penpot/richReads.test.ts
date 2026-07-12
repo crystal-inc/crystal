@@ -99,6 +99,33 @@ describe('penpot façade — rich reads over a stubbed rich backend', () => {
     expect(read.miss).toBeNull();
   });
 
+  it('rich fills and borderRadius read back staged writes within the same action', async () => {
+    const box = rich({ id: 'b', fills: [solid('#ff0000')], cornerRadius: 2 });
+    const { backend } = richBackend({ nodes: [box], selection: ['b'] });
+
+    const read = await runPenpotPluginRich(backend, (penpot) => {
+      const node = penpot.selection[0]!;
+      node.fills = [{ fillColor: '#00ff00', fillOpacity: 1 }];
+      node.borderRadius = 9;
+      return { fills: node.fills, borderRadius: node.borderRadius };
+    });
+
+    expect(read).toEqual({ fills: [solid('#00ff00')], borderRadius: 9 });
+  });
+
+  it('variantProps reads back staged setVariantProperty writes', async () => {
+    const instance = rich({ id: 'i', variantProperties: { Size: 'S' } });
+    const { backend } = richBackend({ nodes: [instance], selection: ['i'] });
+
+    const read = await runPenpotPluginRich(backend, (penpot) => {
+      const node = penpot.selection[0]!;
+      node.setVariantProperty('Size', 'L');
+      return node.variantProps;
+    });
+
+    expect(read).toEqual({ Size: 'L' });
+  });
+
   it('currentPage.findShapes filters by name and by type', async () => {
     const nodes = [
       rich({ id: 'r', kind: 'rect', name: 'Hero' }),

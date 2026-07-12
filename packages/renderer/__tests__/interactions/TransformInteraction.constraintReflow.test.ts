@@ -53,11 +53,15 @@ function makeCtx(
   selectedIds: Set<string>,
 ) {
   let lastPresence: Presence | null = null;
+  const commit = vi.fn(async (_label: string, fn: () => void) => fn());
+  const commitEphemeral = vi.fn((fn: () => void) => fn());
   const state = {
     getGraph: () => graph,
     getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
+    commit,
+    commitEphemeral,
   } as unknown as CanvasStateProvider;
 
   const ctx = {
@@ -74,7 +78,7 @@ function makeCtx(
     getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
   } as unknown as EngineContext;
 
-  return { ctx, getPresence: () => lastPresence };
+  return { ctx, commit, commitEphemeral, getPresence: () => lastPresence };
 }
 
 const RECT = { left: 0, top: 0 } as DOMRect;
@@ -140,6 +144,28 @@ function emptyDirty(): DirtyFlags {
 }
 
 describe('TransformInteraction — frame constraint children reflow LIVE during resize', () => {
+  it('commits the frame and constrained children in the same atomic and the system does not reapply them', async () => {
+    const graph = createStandaloneSceneGraph();
+    seedFrame(graph);
+    addChild(graph, 'a', 'f', { x: 60, y: 10, width: 20, height: 20 }, { horizontal: 'max', vertical: 'min' });
+    const { ctx, commit } = makeCtx(graph, new Set(['f']));
+    const constraints = new ConstraintsSystem();
+    constraints.init(ctx);
+    constraints.update(emptyDirty()); // seed 100x100 baseline
+
+    const t = new TransformInteraction(ctx);
+    resizeFrameWide(t);
+    await t.onPointerUp(ptr('pointerup', 200, 50));
+
+    expect(commit).toHaveBeenCalledTimes(1);
+    expect(graph.getNode('f')?.components.transform.width).toBe(200);
+    expect(graph.getNode('a')?.components.transform.x).toBe(160);
+    const versionAfterAtomic = graph.getVersion();
+    constraints.update(emptyDirty());
+    expect(graph.getNode('a')?.components.transform.x).toBe(160);
+    expect(graph.getVersion()).toBe(versionAfterAtomic);
+  });
+
   it('writes reflowed LOCAL child overrides matching resolveConstraints (max + stretch)', () => {
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);

@@ -35,4 +35,21 @@ describe('validateOps', () => {
     const bad = { kind: 'teleport', ref: nodeId('n1') } as unknown as Operation;
     expect(() => validateOps([bad])).toThrow(InvalidOpError);
   });
+
+  it('rejects malformed corner tuples and unknown constraint enum values at runtime', () => {
+    const badCorner = { kind: 'set-corner', ref: nodeId('n1'), value: [1, 2] } as unknown as Operation;
+    const badConstraint = {
+      kind: 'set-constraints',
+      ref: nodeId('n1'),
+      value: { horizontal: 'sideways', vertical: 'min' },
+    } as unknown as Operation;
+
+    expect(() => validateOps([badCorner])).toThrow(InvalidOpError);
+    expect(() => validateOps([badConstraint])).toThrow(InvalidOpError);
+  });
+
+  it('rejects scalar values whose runtime type does not match the property domain', () => {
+    const bad = { kind: 'set-scalar', ref: nodeId('n1'), prop: 'x', value: 'ten' } as unknown as Operation;
+    expect(() => validateOps([bad])).toThrow(InvalidOpError);
+  });
 });

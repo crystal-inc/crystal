@@ -3,6 +3,8 @@ import {
   writeOverridesToGraph,
   type GestureTarget,
 } from '@repo/renderer';
+import { useCallback, useMemo, useRef } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import type { NodeComponents } from '@repo/engine/nodes';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
@@ -57,26 +59,40 @@ import { requireGraph } from '@/features/editor/core/stores/scene';
  * they migrate to the overlay path.
  */
 
+/** Opaque ownership token for guarding cleanup from superseded inputs. */
+export type LiveGestureOwner = symbol;
+
 export interface LiveGestureBinding {
   /** Arm a fresh gesture — resets accumulators, re-enables the overlay, marks active. */
-  begin(): void;
+  begin(): LiveGestureOwner;
   /** Preview one target on the overlay. Never touches the committed graph. */
-  preview(target: GestureTarget): void;
+  preview(target: GestureTarget, owner?: LiveGestureOwner): void;
   /**
    * Gesture-aware write. During a gesture → previews every target (remembers
    * `label` for the release commit). Outside a gesture → one discrete atomic.
    */
-  write(label: string, targets: readonly GestureTarget[]): void;
+  write(label: string, targets: readonly GestureTarget[], owner?: LiveGestureOwner): void;
   /** Land the whole gesture as ONE atomic undo entry (no-op if nothing previewed). */
-  commit(label?: string): Promise<void>;
+  commit(label?: string, owner?: LiveGestureOwner): Promise<void>;
   /** Abandon the gesture — release the overlay, commit nothing. */
-  cancel(): void;
+  cancel(owner?: LiveGestureOwner): void;
   /**
    * Transitional imperative shim: a discrete typed edit expressed as a
    * graph-mutation callback → one atomic (no preview, no snapshot/revert).
    */
   run(label: string, mutate: () => void): void;
   /** Matches an input's `onScrubEnd` — commits whatever was previewed under the last label. */
+  end(owner?: LiveGestureOwner): void;
+}
+
+/** Component-scoped lifecycle wrapper around the shared gesture controller. */
+export interface OwnedLiveGestureBinding {
+  begin(): void;
+  preview(target: GestureTarget): void;
+  write(label: string, targets: readonly GestureTarget[]): void;
+  commit(label?: string): Promise<void>;
+  cancel(): void;
+  run(label: string, mutate: () => void): void;
   end(): void;
 }
 
@@ -87,6 +103,7 @@ const state = createStateProvider();
 let gesture: LiveGesture | null = null;
 let active = false;
 let lastLabel = 'Edit';
+let activeOwner: LiveGestureOwner | null = null;
 
 /** Build the WORLD-space override map `writeOverridesToGraph` consumes from the
  *  gesture's node targets (docState / variable targets are Phase-7 write-backs). */
@@ -102,7 +119,11 @@ function toOverrideMap(
   return map;
 }
 
-function begin(): void {
+function begin(): LiveGestureOwner {
+  // Beginning a second physical interaction supersedes and releases the first.
+  // Its old owner token remains stale, so later cleanup from the first input is
+  // unable to cancel the new interaction.
+  gesture?.cancel();
   const localScene = getCurrentLocalScene();
   // No overlay option → the primitive auto-routes each preview by patch content
   // (transform / cornerRadius → presence, else localScene).
@@ -111,13 +132,25 @@ function begin(): void {
     : null;
   gesture?.begin();
   active = true;
+  activeOwner = Symbol('live-gesture-owner');
+  return activeOwner;
 }
 
-function preview(target: GestureTarget): void {
+function ownsActiveGesture(owner?: LiveGestureOwner): boolean {
+  return owner === undefined || owner === activeOwner;
+}
+
+function preview(target: GestureTarget, owner?: LiveGestureOwner): void {
+  if (!ownsActiveGesture(owner)) return;
   gesture?.preview(target);
 }
 
-function write(label: string, targets: readonly GestureTarget[]): void {
+function write(
+  label: string,
+  targets: readonly GestureTarget[],
+  owner?: LiveGestureOwner,
+): void {
+  if (!ownsActiveGesture(owner)) return;
   if (active && gesture) {
     lastLabel = label;
     for (const t of targets) gesture.preview(t);
@@ -129,25 +162,34 @@ function write(label: string, targets: readonly GestureTarget[]): void {
   void state.commit(label, () => writeOverridesToGraph(requireGraph(), overrides));
 }
 
-async function commit(label?: string): Promise<void> {
+async function commit(label?: string, owner?: LiveGestureOwner): Promise<void> {
+  if (!ownsActiveGesture(owner)) return;
   const g = gesture;
   gesture = null;
   active = false;
+  activeOwner = null;
   if (g) await g.commit(label ?? lastLabel);
 }
 
-function cancel(): void {
+function cancel(owner?: LiveGestureOwner): void {
+  if (!ownsActiveGesture(owner)) return;
   gesture?.cancel();
   gesture = null;
   active = false;
+  activeOwner = null;
 }
 
 function run(label: string, mutate: () => void): void {
   void state.commit(label, mutate); // discrete edit — one undo entry
 }
 
-function end(): void {
-  void commit();
+function end(owner?: LiveGestureOwner): void {
+  // Input callbacks are synchronous, but an atomic can reject. LiveGesture's
+  // finally has already released its overlays; consume the rejection here so a
+  // failed release never becomes an unhandled promise rejection.
+  void commit(undefined, owner).catch((error: unknown) => {
+    console.error('[useLiveGesture] commit failed', error);
+  });
 }
 
 // Stable binding — the controller is module state, so the object never changes
@@ -156,4 +198,60 @@ const binding: LiveGestureBinding = { begin, preview, write, commit, cancel, run
 
 export function useLiveGesture(): LiveGestureBinding {
   return binding;
+}
+
+/**
+ * Owner-scoped gesture lifecycle for UI components. The shared controller is
+ * intentional because inputs and property hooks cooperate on one gesture, but
+ * lifecycle callbacks belong to the input that began it. This wrapper retains
+ * the opaque owner token, ignores stale callbacks, and safely cancels only its
+ * own gesture on unmount.
+ */
+export function useOwnedLiveGesture(): OwnedLiveGestureBinding {
+  const owner = useRef<LiveGestureOwner | null>(null);
+
+  const beginOwned = useCallback(() => {
+    owner.current = binding.begin();
+  }, []);
+  const previewOwned = useCallback((target: GestureTarget) => {
+    if (owner.current) binding.preview(target, owner.current);
+  }, []);
+  const writeOwned = useCallback((label: string, targets: readonly GestureTarget[]) => {
+    binding.write(label, targets, owner.current ?? undefined);
+  }, []);
+  const commitOwned = useCallback(async (label?: string) => {
+    const token = owner.current;
+    if (!token) return;
+    owner.current = null;
+    await binding.commit(label, token);
+  }, []);
+  const cancelOwned = useCallback(() => {
+    const token = owner.current;
+    if (!token) return;
+    owner.current = null;
+    binding.cancel(token);
+  }, []);
+  const endOwned = useCallback(() => {
+    const token = owner.current;
+    if (!token) return;
+    owner.current = null;
+    binding.end(token);
+  }, []);
+  const runOwned = useCallback((label: string, mutate: () => void) => binding.run(label, mutate), []);
+
+  useMountEffect(() => () => {
+    const token = owner.current;
+    if (token) binding.cancel(token);
+    owner.current = null;
+  });
+
+  return useMemo(() => ({
+    begin: beginOwned,
+    preview: previewOwned,
+    write: writeOwned,
+    commit: commitOwned,
+    cancel: cancelOwned,
+    run: runOwned,
+    end: endOwned,
+  }), [beginOwned, previewOwned, writeOwned, commitOwned, cancelOwned, runOwned, endOwned]);
 }

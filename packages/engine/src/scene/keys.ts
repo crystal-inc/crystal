@@ -90,9 +90,13 @@ export const INSTANCE_ACTIVE_VARIANT_ID = 'instance:activeVariantId';
 
 // --- Component properties ---
 
-/** Defs on the componentSet — single JSON blob (whole-set replace, like
- *  `exportSettings` / `path`; see the design note in `SceneGraph`'s def writer). */
+/** Legacy whole-carrier key. Readers retain array/nested-map values for
+ * persisted documents; new writes keep `null` here as a data-free presence
+ * marker and store definitions in independently mergeable prefixed keys. */
 export const COMPONENT_PROPERTY_DEFS = 'componentPropertyDefs';
+export const COMPONENT_PROPERTY_DEF_PREFIX = `${COMPONENT_PROPERTY_DEFS}:`;
+export const componentPropertyDefKey = (id: string): string =>
+  `${COMPONENT_PROPERTY_DEF_PREFIX}${encodeURIComponent(id)}`;
 /** Per-child references (each a def id) — 3 prefixed scalars, like `arrowheads:*`. */
 export const COMPONENT_PROPERTY_REF_VISIBLE = 'componentPropertyRefs:visible';
 export const COMPONENT_PROPERTY_REF_CHARACTERS = 'componentPropertyRefs:characters';

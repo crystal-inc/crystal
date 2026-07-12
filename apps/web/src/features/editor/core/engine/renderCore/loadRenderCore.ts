@@ -155,7 +155,7 @@ export interface RenderCoreModule {
   // length (call AFTER — the same order contract as `_sample_pixels` / the text
   // snapshots). A zero pointer / zero length signals "no export" (unknown id /
   // non-positive scale / over-cap size).
-  _export_node: (id: number, scale: number, format: number, quality: number) => number;
+  _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
   _export_node_len: () => number;
 }
 

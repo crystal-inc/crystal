@@ -122,5 +122,14 @@ export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | n
   const alpha = ref.alpha * stroke.opacity;
   const parts = [`stroke="${ref.value}"`, `stroke-width="${fmt(stroke.width, ctx.precision)}"`];
   if (alpha < 1) parts.push(`stroke-opacity="${fmt(alpha, ctx.precision)}"`);
+  if (stroke.dashPattern && stroke.dashPattern.length > 0) {
+    parts.push(
+      `stroke-dasharray="${stroke.dashPattern.map((n) => fmt(n, ctx.precision)).join(' ')}"`,
+    );
+    parts.push(`stroke-linecap="${stroke.dashCap ?? 'butt'}"`);
+    if ((stroke.dashOffset ?? 0) !== 0) {
+      parts.push(`stroke-dashoffset="${fmt(stroke.dashOffset!, ctx.precision)}"`);
+    }
+  }
   return parts.join(' ');
 }

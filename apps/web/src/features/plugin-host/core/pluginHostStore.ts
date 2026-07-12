@@ -17,6 +17,8 @@ import { create } from 'zustand';
 
 /** The currently-shown plugin UI — the view model R4c's `PluginIframe` renders. */
 export interface PluginHostUi {
+  /** Internal session ownership token used to prevent stale teardown clearing a replacement UI. */
+  owner?: symbol;
   /** `'html'` → inline srcdoc iframe; `'url'` → src iframe. */
   kind: 'html' | 'url';
   /** Inline HTML (html kind) or the URL (url kind). */
@@ -34,9 +36,9 @@ interface PluginHostState {
   ui: PluginHostUi | null;
 
   setUi: (ui: PluginHostUi) => void;
-  clearUi: () => void;
+  clearUi: (owner?: symbol) => void;
   /** Resize the shown UI; no-op when no UI is shown. */
-  setSize: (width: number, height: number) => void;
+  setSize: (width: number, height: number, owner?: symbol) => void;
   setOpenPlugin: (id: string | null) => void;
 }
 
@@ -45,10 +47,10 @@ export const usePluginHostStore = create<PluginHostState>((set) => ({
   ui: null,
 
   setUi: (ui) => set({ ui }),
-  clearUi: () => set({ ui: null }),
-  setSize: (width, height) =>
+  clearUi: (owner) => set((s) => (!owner || s.ui?.owner === owner ? { ui: null } : s)),
+  setSize: (width, height, owner) =>
     // Returning the same state object when there is no UI keeps the store
     // referentially stable → no spurious re-render.
-    set((s) => (s.ui ? { ui: { ...s.ui, width, height } } : s)),
+    set((s) => (s.ui && (!owner || s.ui.owner === owner) ? { ui: { ...s.ui, width, height } } : s)),
   setOpenPlugin: (openPluginId) => set({ openPluginId }),
 }));

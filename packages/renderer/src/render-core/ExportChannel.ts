@@ -61,6 +61,8 @@ export interface ExportNodeOptions {
   format: ExportFormat;
   /** JPEG quality `1..=100` (render-core clamps); ignored for PNG. */
   quality?: number;
+  /** True clips to the root bounds; false includes overlapping subtree content. */
+  contentsOnly?: boolean;
 }
 
 export interface ExportChannel {
@@ -100,7 +102,7 @@ export interface RenderCoreExportExports {
    * (`format` 0 = PNG, 1 = JPEG @ `quality`), stash the bytes into a static
    * buffer, and return its pointer. Pair with `_export_node_len` (call AFTER).
    */
-  _export_node(id: number, scale: number, format: number, quality: number): number;
+  _export_node(id: number, scale: number, format: number, quality: number, contentsOnly: number): number;
   /** Byte length of the last `_export_node` buffer (call AFTER it). */
   _export_node_len(): number;
   HEAPU8: Uint8Array;
@@ -119,6 +121,7 @@ export interface RenderCoreAsyncExport {
     scale: number,
     format: number,
     quality: number,
+    contentsOnly: boolean,
   ): Promise<Uint8Array | null>;
 }
 
@@ -145,7 +148,7 @@ export function createRenderCoreExportChannel(
         // `_export_node_len` reports the length of THAT serialize — it MUST be read
         // AFTER. Reading it first returns the PREVIOUS export's length (mirrors the
         // text-snapshot / sample-pixels order bug).
-        const ptr = mod._export_node(id, opts.scale, code, quality);
+        const ptr = mod._export_node(id, opts.scale, code, quality, (opts.contentsOnly ?? true) ? 1 : 0);
         const len = mod._export_node_len();
         if (ptr === 0 || len === 0) return null;
 
@@ -184,7 +187,7 @@ export function createAsyncRenderCoreExportChannel(
       const code = EXPORT_FORMAT_CODE[opts.format];
       const quality = Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY);
       try {
-        const bytes = await host.exportNode(id, opts.scale, code, quality);
+        const bytes = await host.exportNode(id, opts.scale, code, quality, opts.contentsOnly ?? true);
         // Page-switch race guard: if the node's interned id changed during the
         // IPC round-trip (a page switch re-seeded the id space via a fresh
         // serializer + BULK), the returned bytes may belong to a DIFFERENT node

@@ -196,6 +196,21 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(node.strokeWeight).toBe(1);
   });
 
+  it('resets stale node-level dash pattern and cap when replacing with a solid stroke', async () => {
+    const { figma, makeNode } = createFakeFigma();
+    const node = makeNode('RECTANGLE');
+    node.dashPattern = [8, 4];
+    node.strokeCap = 'ROUND';
+    const backend = createFigmaBackend(figma);
+
+    await backend.commit('replace dashed stroke', [
+      { kind: 'set-strokes', ref: nodeId(node.id), value: [stroke({ color: '#000000', width: 2 })] },
+    ]);
+
+    expect(node.dashPattern).toEqual([]);
+    expect(node.strokeCap).toBe('NONE');
+  });
+
   it('writes a UNIFORM multi-stroke set (same weight/align) — all paints, one node-level scalar', async () => {
     const { figma, page } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));
@@ -301,5 +316,20 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     // apply — AFTER the rect materialized. The engine's rollback removes the orphan.
     await expect(backend.commit('Set prop on a rect', ops)).rejects.toThrow(Unavailable);
     expect(page.children.length).toBe(0);
+  });
+
+  it('restores instance component properties when a later host mutation fails', async () => {
+    const { figma, makeNode } = createFakeFigma();
+    const instance = makeNode('INSTANCE');
+    const failing = makeNode('RECTANGLE');
+    failing.resize = () => { throw new Error('resize failed'); };
+    const backend = createFigmaBackend(figma);
+
+    await expect(backend.commit('component then fail', [
+      { kind: 'set-component-property', ref: nodeId(instance.id), defId: 'Label', value: 'New' },
+      { kind: 'set-scalar', ref: nodeId(failing.id), prop: 'width', value: 20 },
+    ])).rejects.toThrow('resize failed');
+
+    expect(instance.componentProperties?.Label?.value).toBe('Old');
   });
 });
