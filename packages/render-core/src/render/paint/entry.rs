@@ -282,5 +282,22 @@ pub fn paint_export_subtree(
         // inside any nested instance's subtree).
         overrides: None,
     };
+    // Pre-concat the world→surface CTM onto the canvas — the `paint_subtree`
+    // contract (see walk.rs: "The canvas already carries the tile transform …
+    // concat'd by the recursion"): the walk ONLY concats each node's LOCAL matrix,
+    // so the device transform MUST already be on the canvas. `paint_tile` does the
+    // same (translate + scale before the walk). Without it a node NOT at world
+    // origin painted at its raw world coords — OFF the `dw × dh` surface → a blank
+    // export. `base` = S(scale) · T(-origin) · parent_world, so the export root
+    // lands at `(0, 0, w·scale, h·scale)` and its descendants ride along.
+    canvas.save();
+    canvas.concat(base);
+    // parent_matrix stays `base` (no separate world `parent_world` needed): the
+    // walk's `world_matrix` is consumed ONLY for tile culling — which an export
+    // disables via the infinite `tile_world` above — and as the child/instance
+    // parent_matrix, threaded self-consistently with the canvas (never to place a
+    // draw). Its absolute value is therefore inert for an export; only the canvas
+    // CTM positions the paint.
     paint_subtree(canvas, &pass, id, base, 1.0, 0);
+    canvas.restore();
 }
