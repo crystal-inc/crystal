@@ -221,8 +221,9 @@ export class TextShape extends BaseShape {
   /**
    * Returns the latest `LayoutResult` and its source `Y.XmlFragment` for
    * editor / caret / selection consumers. Stable shape — same contract as
-   * the previous PIXI.Text-based TextShape; consumers (TextEditOverlayRenderer,
-   * mapPMPosToLayout, screenPosToPMPos, TextAutoResizeSystem) need no change.
+   * the previous PIXI.Text-based TextShape; consumers (the apps/web DOM
+   * caret/selection overlay, mapPMPosToLayout, screenPosToPMPos,
+   * TextAutoResizeSystem) need no change.
    */
   getLayoutSnapshot(): { layout: LayoutResult; fragment: Y.XmlFragment } | null {
     if (!this.layoutCache || !this.currentDoc) return null;
