@@ -1,6 +1,6 @@
 import { z } from 'zod'
 import { GenerationBriefEnvelopeSchema, SchemaVersionSchema, Sha256HashSchema, WireIdSchema } from './evidence'
-import { DesignIntentGraphSchema } from './intent'
+import { DesignIntentGraphWireSchema, createDesignIntentGraphSchema } from './intent'
 
 export const UsageSummarySchema = z
   .strictObject({
@@ -49,12 +49,16 @@ export const ContextBudgetSchema = z.strictObject({
 })
 export type ContextBudget = z.infer<typeof ContextBudgetSchema>
 
-export const CompletePlanResultSchema = z.strictObject({
+const CompletePlanResultFields = {
   schemaVersion: SchemaVersionSchema,
   kind: z.literal('complete'),
-  intent: DesignIntentGraphSchema,
   usage: UsageSummarySchema,
   traceId: WireIdSchema,
+} as const
+
+export const CompletePlanResultSchema = z.strictObject({
+  ...CompletePlanResultFields,
+  intent: DesignIntentGraphWireSchema,
 })
 export type CompletePlanResult = z.infer<typeof CompletePlanResultSchema>
 
@@ -93,6 +97,11 @@ export const InsufficientContextResultSchema = z.strictObject({
 })
 export type InsufficientContextResult = z.infer<typeof InsufficientContextResultSchema>
 
+/**
+ * Structural transport validation only. This static schema is required by oRPC, but is never
+ * sufficient before returning a provider-authored complete result. Server/application code must
+ * use createPlanTurnResultSchema(envelope) at that trust boundary.
+ */
 export const PlanTurnResultSchema = z.union([
   CompletePlanResultSchema,
   NeedsContextPlanResultSchema,
@@ -100,6 +109,24 @@ export const PlanTurnResultSchema = z.union([
   InsufficientContextResultSchema,
 ])
 export type PlanTurnResult = z.infer<typeof PlanTurnResultSchema>
+
+/** Binds a complete provider result to the exact brief that authorized its intent. */
+export function createPlanTurnResultSchema(envelopeInput: unknown) {
+  const envelope = GenerationBriefEnvelopeSchema.parse(envelopeInput)
+  const authorizedIntentSchema = createDesignIntentGraphSchema(envelope)
+  const authorizedCompleteSchema = z.strictObject({
+    ...CompletePlanResultFields,
+    intent: authorizedIntentSchema,
+  })
+  return z.union([
+    authorizedCompleteSchema,
+    NeedsContextPlanResultSchema,
+    ConditionInputRejectedResultSchema,
+    InsufficientContextResultSchema,
+  ]).brand<'EnvelopeAuthorizedPlanTurnResult'>()
+}
+
+export type AuthorizedPlanTurnResult = z.infer<ReturnType<typeof createPlanTurnResultSchema>>
 
 export const StartPlanRequestSchema = z.strictObject({
   schemaVersion: SchemaVersionSchema,

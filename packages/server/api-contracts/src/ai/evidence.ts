@@ -48,7 +48,7 @@ export const StructuralEvidenceNodeSchema = z.strictObject({
   id: WireIdSchema,
   parentId: WireIdSchema.nullable(),
   role: z.string().min(1).max(128),
-  nativeType: z.enum(['frame', 'rect', 'ellipse', 'text', 'image', 'component', 'instance']),
+  nativeType: z.enum(['frame', 'rect', 'ellipse', 'text', 'line', 'arrow', 'image', 'path', 'slice', 'section']),
   dimensions: EvidenceDimensionsSchema,
 })
 export type StructuralEvidenceNode = z.infer<typeof StructuralEvidenceNodeSchema>
@@ -58,7 +58,9 @@ const StructuralSubgraphEvidenceObjectSchema = LocalEvidenceCommonSchema.extend(
   rootIds: z.array(WireIdSchema).min(1).max(64),
   nodes: z.array(StructuralEvidenceNodeSchema).min(1).max(256),
 })
-export const StructuralSubgraphEvidenceSchema = StructuralSubgraphEvidenceObjectSchema.superRefine(validateStructuralSubgraph)
+export const StructuralSubgraphEvidenceSchema = StructuralSubgraphEvidenceObjectSchema
+  .superRefine(validateStructuralSubgraph)
+  .transform(canonicalizeStructuralSubgraph)
 export type StructuralSubgraphEvidence = z.infer<typeof StructuralSubgraphEvidenceSchema>
 
 function validateStructuralSubgraph(
@@ -116,6 +118,10 @@ export const ComponentVariantSchema = z
   .superRefine(({ properties }, context) => {
     validateUnique(properties.map(({ name }) => name), context, ['properties'], 'component property name')
   })
+  .transform((variant) => ({
+    ...variant,
+    properties: [...variant.properties].sort((left, right) => compareStrings(left.name, right.name)),
+  }))
 export type ComponentVariant = z.infer<typeof ComponentVariantSchema>
 
 const ComponentEvidenceObjectSchema = LocalEvidenceCommonSchema.extend({
@@ -123,7 +129,9 @@ const ComponentEvidenceObjectSchema = LocalEvidenceCommonSchema.extend({
   componentId: WireIdSchema,
   variants: z.array(ComponentVariantSchema).max(128),
 })
-export const ComponentEvidenceSchema = ComponentEvidenceObjectSchema.superRefine(validateComponentEvidence)
+export const ComponentEvidenceSchema = ComponentEvidenceObjectSchema
+  .superRefine(validateComponentEvidence)
+  .transform(canonicalizeComponentEvidence)
 export type ComponentEvidence = z.infer<typeof ComponentEvidenceSchema>
 
 function validateComponentEvidence(
@@ -179,10 +187,15 @@ export const TasteDimensionSchema = z.strictObject({
 })
 export type TasteDimension = z.infer<typeof TasteDimensionSchema>
 
-export const TasteEvidenceSchema = LocalEvidenceCommonSchema.extend({
+const TasteEvidenceObjectSchema = LocalEvidenceCommonSchema.extend({
   evidenceType: z.literal('taste'),
   dimensions: z.array(TasteDimensionSchema).min(1).max(32),
 })
+export const TasteEvidenceSchema = TasteEvidenceObjectSchema
+  .superRefine(({ dimensions }, context) => {
+    validateUnique(dimensions.map(({ name }) => name), context, ['dimensions'], 'taste dimension name')
+  })
+  .transform(canonicalizeTasteEvidence)
 export type TasteEvidence = z.infer<typeof TasteEvidenceSchema>
 
 export const QualityGateEvidenceSchema = LocalEvidenceCommonSchema.extend({
@@ -194,7 +207,7 @@ export const QualityGateEvidenceSchema = LocalEvidenceCommonSchema.extend({
 })
 export type QualityGateEvidence = z.infer<typeof QualityGateEvidenceSchema>
 
-export const LocalEvidenceSchema = z.discriminatedUnion('evidenceType', [
+const LocalEvidenceDiscriminatedSchema = z.discriminatedUnion('evidenceType', [
   StructuralSubgraphEvidenceObjectSchema,
   ComponentEvidenceObjectSchema,
   VariableEvidenceSchema,
@@ -202,12 +215,16 @@ export const LocalEvidenceSchema = z.discriminatedUnion('evidenceType', [
   ImageEvidenceSchema,
   PaintEvidenceSchema,
   ProjectContextEvidenceSchema,
-  TasteEvidenceSchema,
+  TasteEvidenceObjectSchema,
   QualityGateEvidenceSchema,
-]).superRefine((evidence, context) => {
+])
+export const LocalEvidenceSchema = LocalEvidenceDiscriminatedSchema.superRefine((evidence, context) => {
   if (evidence.evidenceType === 'structural-subgraph') validateStructuralSubgraph(evidence, context)
   if (evidence.evidenceType === 'component') validateComponentEvidence(evidence, context)
-})
+  if (evidence.evidenceType === 'taste') {
+    validateUnique(evidence.dimensions.map(({ name }) => name), context, ['dimensions'], 'taste dimension name')
+  }
+}).transform(canonicalizeLocalEvidence)
 export type LocalEvidence = z.infer<typeof LocalEvidenceSchema>
 
 export const FrozenPrecedentRefSchema = z.strictObject({
@@ -238,19 +255,33 @@ const GenerationBriefEnvelopeWireSchema = z
     validateUnique(evidence.map(({ id }) => id), context, ['evidence'], 'evidence ID')
     const externalIds = evidence.flatMap((item) => item.kind === 'external' ? [item.externalId] : [])
     validateUnique(externalIds, context, ['evidence'], 'external evidence ID')
+    const materialKeys = new Set<string>()
+    for (const [index, item] of evidence.entries()) {
+      if (item.kind !== 'local') continue
+      for (const key of getMaterialKeys(item)) {
+        if (materialKeys.has(key)) {
+          addIssue(context, ['evidence', index], `Duplicate local material authorization: ${key}`)
+        }
+        materialKeys.add(key)
+      }
+    }
   })
 
 export type GenerationBriefEnvelope = z.infer<typeof GenerationBriefEnvelopeWireSchema>
 
 /**
- * Canonical v1 ordering: evidence is ascending by stable evidence ID and task constraints are
- * ascending by their exact wire string. Canonicalization never mutates the caller's value.
+ * Canonical v1 set ordering is ascending by exact wire key: evidence and structural nodes/roots by
+ * ID, component variants by ID, component properties and taste dimensions by name, and constraints
+ * by string. Arrays with semantic priority, including project principles, preserve source order.
+ * Canonicalization never mutates the caller's value.
  */
 export function canonicalizeGenerationBriefEnvelope(envelope: GenerationBriefEnvelope): GenerationBriefEnvelope {
   return {
     ...envelope,
     task: { ...envelope.task, constraints: [...envelope.task.constraints].sort(compareStrings) },
-    evidence: [...envelope.evidence].sort((left, right) => compareStrings(left.id, right.id)),
+    evidence: envelope.evidence
+      .map((item) => item.kind === 'local' ? canonicalizeLocalEvidence(item) : item)
+      .sort((left, right) => compareStrings(left.id, right.id)),
   }
 }
 
@@ -261,6 +292,69 @@ function validateUnique(values: readonly string[], context: z.RefinementCtx, pat
   for (const [index, value] of values.entries()) {
     if (seen.has(value)) addIssue(context, [...path, index], `Duplicate ${label}: ${value}`)
     seen.add(value)
+  }
+}
+
+function canonicalizeStructuralSubgraph(
+  evidence: z.infer<typeof StructuralSubgraphEvidenceObjectSchema>,
+): z.infer<typeof StructuralSubgraphEvidenceObjectSchema> {
+  return {
+    ...evidence,
+    rootIds: [...evidence.rootIds].sort(compareStrings),
+    nodes: [...evidence.nodes].sort((left, right) => compareStrings(left.id, right.id)),
+  }
+}
+
+function canonicalizeComponentEvidence(
+  evidence: z.infer<typeof ComponentEvidenceObjectSchema>,
+): z.infer<typeof ComponentEvidenceObjectSchema> {
+  return {
+    ...evidence,
+    variants: [...evidence.variants].sort((left, right) => compareStrings(left.id, right.id)),
+  }
+}
+
+function canonicalizeTasteEvidence(
+  evidence: z.infer<typeof TasteEvidenceObjectSchema>,
+): z.infer<typeof TasteEvidenceObjectSchema> {
+  return {
+    ...evidence,
+    dimensions: [...evidence.dimensions].sort((left, right) => compareStrings(left.name, right.name)),
+  }
+}
+
+function canonicalizeLocalEvidence(
+  evidence: z.infer<typeof LocalEvidenceDiscriminatedSchema>,
+): z.infer<typeof LocalEvidenceDiscriminatedSchema> {
+  switch (evidence.evidenceType) {
+    case 'structural-subgraph':
+      return canonicalizeStructuralSubgraph(evidence)
+    case 'component':
+      return canonicalizeComponentEvidence(evidence)
+    case 'taste':
+      return canonicalizeTasteEvidence(evidence)
+    default:
+      return evidence
+  }
+}
+
+function getMaterialKeys(evidence: LocalEvidence): string[] {
+  switch (evidence.evidenceType) {
+    case 'component':
+      return [
+        `local-component:${evidence.componentId}`,
+        ...evidence.variants.map(({ id }) => `local-component:${id}`),
+      ]
+    case 'variable':
+      return [`local-variable:${evidence.variableId}`]
+    case 'content':
+      return [`content:${evidence.contentId}`]
+    case 'image':
+      return [`image:${evidence.assetId}`]
+    case 'paint':
+      return [`paint:${evidence.paintId}`]
+    default:
+      return []
   }
 }
 

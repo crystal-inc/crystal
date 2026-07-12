@@ -31,6 +31,10 @@ export const forbiddenWireKeyArbitrary = fc
     return key
   })
 
+export const unknownWireKeyArbitrary = fc
+  .stringMatching(/^[a-z][a-zA-Z0-9]{0,15}$/)
+  .map((suffix) => `unknown_${suffix}`)
+
 export const generationBriefEnvelopeArbitrary = fc
   .tuple(
     boundedToken,

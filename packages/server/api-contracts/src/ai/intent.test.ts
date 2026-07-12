@@ -1,29 +1,36 @@
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { AuthorizedDesignIntentGraph, DesignIntentGraph } from './intent'
 import { designIntentGraphArbitrary } from './_arbitraries'
 import * as intentSchemas from './intent'
 
-const { DesignIntentGraphSchema } = intentSchemas
+const { DesignIntentGraphWireSchema } = intentSchemas
 const HASH = 'a'.repeat(64)
 
 describe('DesignIntentGraphSchema', () => {
+  it('exports an explicitly untrusted wire schema and a non-assignable authorized brand', () => {
+    expect(intentSchemas).toHaveProperty('DesignIntentGraphWireSchema')
+    expectTypeOf<DesignIntentGraph>().not.toMatchTypeOf<AuthorizedDesignIntentGraph>()
+    expectTypeOf<AuthorizedDesignIntentGraph>().toMatchTypeOf<DesignIntentGraph>()
+  })
+
   it('requires versioned material-binding and citation containers and rejects self-authority fields', () => {
-    expect(DesignIntentGraphSchema.safeParse(validIntent()).success).toBe(true)
-    expect(DesignIntentGraphSchema.safeParse({
+    expect(DesignIntentGraphWireSchema.safeParse(validIntent()).success).toBe(true)
+    expect(DesignIntentGraphWireSchema.safeParse({
       ...validIntent(),
       materialBindings: validIntent().materialBindings.items,
     }).success).toBe(false)
-    expect(DesignIntentGraphSchema.safeParse({
+    expect(DesignIntentGraphWireSchema.safeParse({
       ...validIntent(),
       citations: validIntent().citations.items,
     }).success).toBe(false)
-    expect(DesignIntentGraphSchema.safeParse({ ...validIntent(), evidenceIds: ['invented'] }).success).toBe(false)
+    expect(DesignIntentGraphWireSchema.safeParse({ ...validIntent(), evidenceIds: ['invented'] }).success).toBe(false)
   })
 
   it('roundtrips valid bounded graphs and canonicalizes every collection permutation', () => {
     fc.assert(
       fc.property(designIntentGraphArbitrary, fc.nat(), (intent, offset) => {
-        const canonical = DesignIntentGraphSchema.parse(intent)
+        const canonical = DesignIntentGraphWireSchema.parse(intent)
         const permuted = {
           ...intent,
           composition: { ...intent.composition, nodes: rotate(intent.composition.nodes, offset) },
@@ -33,8 +40,8 @@ describe('DesignIntentGraphSchema', () => {
           },
           citations: { ...intent.citations, items: rotate(intent.citations.items, offset + 2) },
         }
-        expect(DesignIntentGraphSchema.parse(permuted)).toEqual(canonical)
-        expect(DesignIntentGraphSchema.parse(JSON.parse(JSON.stringify(canonical)))).toEqual(canonical)
+        expect(DesignIntentGraphWireSchema.parse(permuted)).toEqual(canonical)
+        expect(DesignIntentGraphWireSchema.parse(JSON.parse(JSON.stringify(canonical)))).toEqual(canonical)
       }),
     )
   })
@@ -45,11 +52,11 @@ describe('DesignIntentGraphSchema', () => {
     ['parent cycles', (intent: ReturnType<typeof validIntent>) => ({ ...intent, composition: { ...intent.composition, nodes: intent.composition.nodes.map((node, index) => index === 0 ? { ...node, parentId: 'child', placement: 'flow' } : { ...node, layout: 'flow' }) } })],
     ['invalid placement/container-layout pairs', (intent: ReturnType<typeof validIntent>) => ({ ...intent, composition: { ...intent.composition, nodes: intent.composition.nodes.map((node, index) => index === 1 ? { ...node, placement: 'grid' } : node) } })],
   ])('rejects %s', (_name, mutate) => {
-    expect(DesignIntentGraphSchema.safeParse(mutate(validIntent())).success).toBe(false)
+    expect(DesignIntentGraphWireSchema.safeParse(mutate(validIntent())).success).toBe(false)
   })
 
   it('rejects arbitrary model-authored patches', () => {
-    expect(DesignIntentGraphSchema.safeParse({ ...validIntent(), patches: [{ op: 'replace', path: '/nodes/0', value: {} }] }).success).toBe(false)
+    expect(DesignIntentGraphWireSchema.safeParse({ ...validIntent(), patches: [{ op: 'replace', path: '/nodes/0', value: {} }] }).success).toBe(false)
   })
 
   it('binds citations to the actual envelope instead of a model-authored evidence list', () => {
@@ -59,14 +66,15 @@ describe('DesignIntentGraphSchema', () => {
 
     const invented = {
       ...validIntent(),
-      evidenceIds: ['invented'],
       citations: {
         schemaVersion: 1,
         items: [{ id: 'citation-1', evidenceId: 'invented', decision: 'Invent source', subject: { kind: 'node', id: 'root' } }],
       },
     }
     expect(scopedSchema.safeParse(invented).success).toBe(false)
-    expect(scopedSchema.safeParse(validIntent()).success).toBe(true)
+    const authorized = scopedSchema.safeParse(validIntent())
+    expect(authorized.success).toBe(true)
+    if (authorized.success) expectTypeOf(authorized.data).toMatchTypeOf<AuthorizedDesignIntentGraph>()
   })
 
   it('rejects nonexistent and evidence-type-mismatched material references', () => {
@@ -89,6 +97,25 @@ describe('DesignIntentGraphSchema', () => {
     expect(scopedSchema).toBeDefined()
     if (!scopedSchema) return
     expect(scopedSchema.safeParse(withBinding(bindingKind, refId, `e-${evidenceType}`)).success).toBe(true)
+  })
+
+  it('authorizes component variant IDs as local-component material refs', () => {
+    const scopedSchema = createScopedSchema(envelope([materialEvidence('component')]))
+    expect(scopedSchema).toBeDefined()
+    if (!scopedSchema) return
+    expect(scopedSchema.safeParse(withBinding('local-component', 'variant-1', 'e-component')).success).toBe(true)
+  })
+
+  it('rejects duplicate material binding and decision citation IDs explicitly', () => {
+    const intent = validIntent()
+    expect(DesignIntentGraphWireSchema.safeParse({
+      ...intent,
+      materialBindings: { ...intent.materialBindings, items: [...intent.materialBindings.items, intent.materialBindings.items[0]] },
+    }).success).toBe(false)
+    expect(DesignIntentGraphWireSchema.safeParse({
+      ...intent,
+      citations: { ...intent.citations, items: [...intent.citations.items, intent.citations.items[0]] },
+    }).success).toBe(false)
   })
 })
 
@@ -157,7 +184,7 @@ function materialEvidence(evidenceType: 'component' | 'variable' | 'content' | '
   }
   switch (evidenceType) {
     case 'component':
-      return { ...common, evidenceType, componentId: 'component-1', variants: [] }
+      return { ...common, evidenceType, componentId: 'component-1', variants: [{ id: 'variant-1', name: 'Default', properties: [] }] }
     case 'variable':
       return { ...common, evidenceType, variableId: 'variable-1', path: 'theme.color', valueType: 'color', serializedValue: '#fff' }
     case 'content':
@@ -173,9 +200,13 @@ function paintEvidence() {
   return materialEvidence('paint')
 }
 
-function createScopedSchema(input: unknown): { safeParse(value: unknown): { success: boolean } } | undefined {
+function createScopedSchema(input: unknown): {
+  safeParse(value: unknown): { success: false } | { success: true; data: AuthorizedDesignIntentGraph }
+} | undefined {
   const create = (intentSchemas as unknown as {
-    createDesignIntentGraphSchema?: (brief: unknown) => { safeParse(value: unknown): { success: boolean } }
+    createDesignIntentGraphSchema?: (brief: unknown) => {
+      safeParse(value: unknown): { success: false } | { success: true; data: AuthorizedDesignIntentGraph }
+    }
   }).createDesignIntentGraphSchema
   return create?.(input)
 }

@@ -3,7 +3,6 @@ import {
   GenerationBriefEnvelopeSchema,
   SchemaVersionSchema,
   WireIdSchema,
-  type GenerationBriefEnvelope,
   type LocalEvidence,
 } from './evidence'
 
@@ -108,7 +107,7 @@ export const DecisionCitationsSchema = z
   }))
 export type DecisionCitations = z.infer<typeof DecisionCitationsSchema>
 
-const DesignIntentGraphWireSchema = z
+const DesignIntentGraphWireObjectSchema = z
   .strictObject({
     schemaVersion: SchemaVersionSchema,
     composition: CompositionGraphSchema,
@@ -129,16 +128,20 @@ const DesignIntentGraphWireSchema = z
     }
   })
 
-/** Canonical v1 ordering sorts every composition, binding, and citation collection ascending by ID. */
-export const DesignIntentGraphSchema = DesignIntentGraphWireSchema.transform((intent) => intent)
-export type DesignIntentGraph = z.infer<typeof DesignIntentGraphSchema>
+/**
+ * UNTRUSTED wire shape only. This schema validates structure and canonical ordering, but never
+ * authorizes provider-authored citations or material references. Server/application code must use
+ * createDesignIntentGraphSchema(envelope) before treating provider output as an intent.
+ */
+export const DesignIntentGraphWireSchema = DesignIntentGraphWireObjectSchema.transform((intent) => intent)
+export type DesignIntentGraph = z.infer<typeof DesignIntentGraphWireSchema>
 
 /**
  * Trust-bound validator for server/provider output. The base schema validates only wire shape and
  * graph integrity; it cannot authorize model-authored provenance. This factory derives citation
  * and material authority exclusively from the already validated GenerationBriefEnvelope.
  */
-export function createDesignIntentGraphSchema(envelopeInput: GenerationBriefEnvelope | unknown) {
+export function createDesignIntentGraphSchema(envelopeInput: unknown) {
   const envelope = GenerationBriefEnvelopeSchema.parse(envelopeInput)
   const evidenceIds = new Set(envelope.evidence.map(({ id }) => id))
   const materialCatalog = new Set<string>()
@@ -146,7 +149,7 @@ export function createDesignIntentGraphSchema(envelopeInput: GenerationBriefEnve
     if (evidence.kind === 'local') addMaterialEvidence(materialCatalog, evidence)
   }
 
-  return DesignIntentGraphSchema.superRefine(({ materialBindings, citations }, context) => {
+  return DesignIntentGraphWireSchema.superRefine(({ materialBindings, citations }, context) => {
     for (const [index, citation] of citations.items.entries()) {
       if (!evidenceIds.has(citation.evidenceId)) {
         addIssue(context, ['citations', 'items', index, 'evidenceId'], `Unknown envelope evidence: ${citation.evidenceId}`)
@@ -157,13 +160,16 @@ export function createDesignIntentGraphSchema(envelopeInput: GenerationBriefEnve
         addIssue(context, ['materialBindings', 'items', index, 'refId'], `Material is not authorized by the envelope: ${binding.refId}`)
       }
     }
-  })
+  }).brand<'EnvelopeAuthorizedDesignIntentGraph'>()
 }
+
+export type AuthorizedDesignIntentGraph = z.infer<ReturnType<typeof createDesignIntentGraphSchema>>
 
 function addMaterialEvidence(catalog: Set<string>, evidence: LocalEvidence): void {
   switch (evidence.evidenceType) {
     case 'component':
       catalog.add(`local-component:${evidence.componentId}`)
+      for (const variant of evidence.variants) catalog.add(`local-component:${variant.id}`)
       break
     case 'variable':
       catalog.add(`local-variable:${evidence.variableId}`)

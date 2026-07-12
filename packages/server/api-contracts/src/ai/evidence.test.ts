@@ -1,6 +1,10 @@
 import fc from 'fast-check'
 import { describe, expect, it } from 'vitest'
-import { generationBriefEnvelopeArbitrary } from './_arbitraries'
+import {
+  forbiddenWireKeyArbitrary,
+  generationBriefEnvelopeArbitrary,
+  unknownWireKeyArbitrary,
+} from './_arbitraries'
 import { GenerationBriefEnvelopeSchema, canonicalizeGenerationBriefEnvelope } from './evidence'
 
 const HASH = 'a'.repeat(64)
@@ -33,6 +37,25 @@ describe('GenerationBriefEnvelopeSchema', () => {
         { ...node, id: 'a', parentId: 'b' },
         { ...node, id: 'b', parentId: 'a' },
       ],
+    }])).success).toBe(false)
+  })
+
+  it('accepts exactly the current engine-native structural node vocabulary', () => {
+    const nativeTypes = ['frame', 'rect', 'ellipse', 'text', 'line', 'arrow', 'image', 'path', 'slice', 'section']
+    const structural = structuralEvidenceFixture()
+    for (const nativeType of nativeTypes) {
+      expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{
+        ...structural,
+        nodes: [{ ...structural.nodes[0], nativeType }],
+      }])).success).toBe(true)
+    }
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{
+      ...structural,
+      nodes: [{ ...structural.nodes[0], nativeType: 'component' }],
+    }])).success).toBe(false)
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{
+      ...structural,
+      nodes: [{ ...structural.nodes[0], nativeType: 'instance' }],
     }])).success).toBe(false)
   })
 
@@ -70,6 +93,76 @@ describe('GenerationBriefEnvelopeSchema', () => {
     )
   })
 
+  it('canonicalizes every nested ID-bearing set while preserving documented semantic arrays', () => {
+    const structural = {
+      ...structuralEvidenceFixture(),
+      id: 'e-structural',
+      resourceId: 'resource-structural',
+      rootIds: ['root-z', 'root-a'],
+      nodes: [
+        { id: 'root-z', parentId: null, role: 'secondary', nativeType: 'section', dimensions: { width: 100, height: 100 } },
+        { id: 'child-m', parentId: 'root-a', role: 'child', nativeType: 'text', dimensions: { width: 10, height: 10 } },
+        { id: 'root-a', parentId: null, role: 'primary', nativeType: 'frame', dimensions: { width: 200, height: 100 } },
+      ],
+    }
+    const component = {
+      ...(localEvidenceFixtures()[1] as Record<string, unknown>),
+      id: 'e-component',
+      resourceId: 'resource-component',
+      variants: [
+        { id: 'variant-z', name: 'Z', properties: [{ name: 'zeta', value: '1' }, { name: 'alpha', value: '2' }] },
+        { id: 'variant-a', name: 'A', properties: [{ name: 'size', value: 'small' }] },
+      ],
+    }
+    const taste = {
+      ...(localEvidenceFixtures()[7] as Record<string, unknown>),
+      id: 'e-taste',
+      resourceId: 'resource-taste',
+      dimensions: [
+        { name: 'warmth', preference: 'warm', confidence: 0.7 },
+        { name: 'density', preference: 'balanced', confidence: 0.8 },
+      ],
+    }
+    const project = {
+      ...(localEvidenceFixtures()[6] as Record<string, unknown>),
+      id: 'e-project',
+      resourceId: 'resource-project',
+      principles: ['Primary principle', 'Secondary principle'],
+    }
+    const input = envelope([structural, component, taste, project])
+    input.task.constraints = ['Z constraint', 'A constraint']
+    const parsed = GenerationBriefEnvelopeSchema.parse(input)
+    const permutedInput = {
+      ...input,
+      task: { ...input.task, constraints: [...input.task.constraints].reverse() },
+      evidence: [
+        project,
+        { ...taste, dimensions: [...taste.dimensions].reverse() },
+        { ...component, variants: [...component.variants].reverse().map((variant) => ({ ...variant, properties: [...variant.properties].reverse() })) },
+        { ...structural, rootIds: [...structural.rootIds].reverse(), nodes: [...structural.nodes].reverse() },
+      ],
+    }
+    const permuted = GenerationBriefEnvelopeSchema.parse(permutedInput)
+    expect(permuted).toEqual(parsed)
+    expect(
+      canonicalizeGenerationBriefEnvelope(
+        permutedInput as Parameters<typeof canonicalizeGenerationBriefEnvelope>[0],
+      ),
+    ).toEqual(parsed)
+    const parsedEvidence = parsed.evidence.filter((item) => item.kind === 'local')
+    const parsedStructural = parsedEvidence.find((item) => item.evidenceType === 'structural-subgraph')!
+    const parsedComponent = parsedEvidence.find((item) => item.evidenceType === 'component')!
+    const parsedTaste = parsedEvidence.find((item) => item.evidenceType === 'taste')!
+    const parsedProject = parsedEvidence.find((item) => item.evidenceType === 'project-context')!
+    expect(parsed.task.constraints).toEqual(['A constraint', 'Z constraint'])
+    expect(parsedStructural.rootIds).toEqual(['root-a', 'root-z'])
+    expect(parsedStructural.nodes.map(({ id }) => id)).toEqual(['child-m', 'root-a', 'root-z'])
+    expect(parsedComponent.variants.map(({ id }) => id)).toEqual(['variant-a', 'variant-z'])
+    expect(parsedComponent.variants[1]!.properties.map(({ name }) => name)).toEqual(['alpha', 'zeta'])
+    expect(parsedTaste.dimensions.map(({ name }) => name)).toEqual(['density', 'warmth'])
+    expect(parsedProject.principles).toEqual(['Primary principle', 'Secondary principle'])
+  })
+
   it('rejects duplicate evidence IDs and duplicate external references', () => {
     fc.assert(
       fc.property(generationBriefEnvelopeArbitrary, (input) => {
@@ -97,6 +190,60 @@ describe('GenerationBriefEnvelopeSchema', () => {
     const { externalHash: _hash, ...withoutHash } = external
     expect(GenerationBriefEnvelopeSchema.safeParse(envelope([withoutHash])).success).toBe(false)
     expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{ ...external, externalHash: 'A'.repeat(64) }])).success).toBe(false)
+  })
+
+  it('rejects duplicate and colliding local material authorization keys', () => {
+    const component = localEvidenceFixtures()[1] as Record<string, unknown>
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([
+      { ...component, id: 'e-component-1', resourceId: 'resource-component-1' },
+      { ...component, id: 'e-component-2', resourceId: 'resource-component-2' },
+    ])).success).toBe(false)
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([{
+      ...component,
+      componentId: 'shared-component-key',
+      variants: [{ id: 'shared-component-key', name: 'Default', properties: [] }],
+    }])).success).toBe(false)
+    expect(GenerationBriefEnvelopeSchema.safeParse(envelope([
+      { ...component, id: 'e-component-1', componentId: 'component-1', variants: [{ id: 'shared-variant', name: 'A', properties: [] }] },
+      { ...component, id: 'e-component-2', resourceId: 'resource-2', componentId: 'component-2', variants: [{ id: 'shared-variant', name: 'B', properties: [] }] },
+    ])).success).toBe(false)
+
+    for (const fixtureIndex of [2, 3, 4, 5]) {
+      const material = localEvidenceFixtures()[fixtureIndex] as Record<string, unknown>
+      expect(GenerationBriefEnvelopeSchema.safeParse(envelope([
+        { ...material, id: `e-${fixtureIndex}-1`, resourceId: `resource-${fixtureIndex}-1` },
+        { ...material, id: `e-${fixtureIndex}-2`, resourceId: `resource-${fixtureIndex}-2` },
+      ])).success).toBe(false)
+    }
+  })
+
+  it('rejects arbitrary unknown and forbidden keys at every local/external strict object level', () => {
+    const fixtures = [...localEvidenceFixtures(), externalEvidence('e-external', 'precedent-1', HASH)]
+    const nestedPaths: readonly (readonly (readonly (string | number)[])[])[] = [
+      [['nodes', 0], ['nodes', 0, 'dimensions']],
+      [['variants', 0], ['variants', 0, 'properties', 0]],
+      [],
+      [],
+      [['dimensions']],
+      [],
+      [],
+      [['dimensions', 0]],
+      [],
+      [],
+    ]
+    fc.assert(
+      fc.property(fc.oneof(unknownWireKeyArbitrary, forbiddenWireKeyArbitrary), fc.string(), (key, value) => {
+        for (const [index, fixture] of fixtures.entries()) {
+          const paths = [[], ...(nestedPaths[index] ?? [])] as readonly (readonly (string | number)[])[]
+          for (const nestedPath of paths) {
+            const path = ['evidence', 0, ...nestedPath] as const
+            expect(
+              GenerationBriefEnvelopeSchema.safeParse(injectAtPath(envelope([fixture]), path, key, value)).success,
+            ).toBe(false)
+          }
+        }
+      }),
+    )
   })
 })
 
@@ -174,4 +321,12 @@ function rotate<T>(items: readonly T[], offset: number): T[] {
   if (items.length === 0) return []
   const start = offset % items.length
   return [...items.slice(start), ...items.slice(0, start)]
+}
+
+function injectAtPath(input: unknown, path: readonly (string | number)[], key: string, value: unknown): unknown {
+  const clone = structuredClone(input) as Record<string | number, unknown>
+  let target = clone
+  for (const segment of path) target = target[segment] as Record<string | number, unknown>
+  target[key] = value
+  return clone
 }

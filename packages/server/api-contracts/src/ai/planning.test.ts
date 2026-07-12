@@ -1,7 +1,13 @@
 import fc from 'fast-check'
-import { describe, expect, it } from 'vitest'
-import { forbiddenWireKeyArbitrary, generationBriefEnvelopeArbitrary } from './_arbitraries'
+import { describe, expect, expectTypeOf, it } from 'vitest'
+import type { AuthorizedPlanTurnResult, PlanTurnResult } from './index'
+import {
+  forbiddenWireKeyArbitrary,
+  generationBriefEnvelopeArbitrary,
+  unknownWireKeyArbitrary,
+} from './_arbitraries'
 import { apiContract } from '../index'
+import * as planningSchemas from './index'
 import {
   CancelPlanRequestSchema,
   CancelPlanResultSchema,
@@ -26,6 +32,20 @@ describe('AI planning transport', () => {
     expect(PlanTurnResultSchema.safeParse({ schemaVersion: 1, kind: 'condition-input-rejected', issues: [issue], traceId: 'trace-1' }).success).toBe(true)
     expect(PlanTurnResultSchema.safeParse({ schemaVersion: 1, kind: 'insufficient-context', issues: [issue], traceId: 'trace-1' }).success).toBe(true)
     expect(PlanTurnResultSchema.safeParse(needsContextResult()).success).toBe(true)
+  })
+
+  it('scopes complete plan results to the actual envelope and returns an authorized result type', () => {
+    const scopedSchema = createScopedResultSchema(securityEnvelope())
+    expect(scopedSchema).toBeDefined()
+    if (!scopedSchema) return
+
+    const forged = scopedCompleteResult('invented-evidence')
+    expect(PlanTurnResultSchema.safeParse(forged).success).toBe(true)
+    expect(scopedSchema.safeParse(forged).success).toBe(false)
+    const authorized = scopedSchema.safeParse(scopedCompleteResult('e-component'))
+    expect(authorized.success).toBe(true)
+    if (authorized.success) expectTypeOf(authorized.data).toMatchTypeOf<AuthorizedPlanTurnResult>()
+    expectTypeOf<PlanTurnResult>().not.toMatchTypeOf<AuthorizedPlanTurnResult>()
   })
 
   it('requires versioned usage and exact token totals', () => {
@@ -55,7 +75,7 @@ describe('AI planning transport', () => {
 
   it('rejects forbidden fields at every nested client-request boundary', () => {
     fc.assert(
-      fc.property(forbiddenWireKeyArbitrary, fc.string(), (field, value) => {
+      fc.property(fc.oneof(forbiddenWireKeyArbitrary, unknownWireKeyArbitrary), fc.string(), (field, value) => {
         const input = startRequest(securityEnvelope())
         const paths = [
           [],
@@ -75,7 +95,7 @@ describe('AI planning transport', () => {
 
   it('rejects forbidden fields at every nested result boundary', () => {
     fc.assert(
-      fc.property(forbiddenWireKeyArbitrary, fc.string(), (field, value) => {
+      fc.property(fc.oneof(forbiddenWireKeyArbitrary, unknownWireKeyArbitrary), fc.string(), (field, value) => {
         const complete = completeResult()
         const completePaths = [
           [],
@@ -167,6 +187,24 @@ function completeResult() {
   }
 }
 
+function scopedCompleteResult(evidenceId: string) {
+  const result = completeResult()
+  return {
+    ...result,
+    intent: {
+      ...result.intent,
+      materialBindings: {
+        schemaVersion: 1,
+        items: [{ id: 'binding-1', nodeId: 'root', kind: 'local-component', refId: 'component-1' }],
+      },
+      citations: {
+        schemaVersion: 1,
+        items: [{ id: 'citation-1', evidenceId, decision: 'Reuse component', subject: { kind: 'binding', id: 'binding-1' } }],
+      },
+    },
+  }
+}
+
 function contextRequest() {
   return {
     schemaVersion: 1,
@@ -219,4 +257,15 @@ function injectAtPath(input: unknown, path: readonly (string | number)[], key: s
   for (const segment of path) target = target[segment] as Record<string | number, unknown>
   target[key] = value
   return clone
+}
+
+function createScopedResultSchema(input: unknown): {
+  safeParse(value: unknown): { success: false } | { success: true; data: AuthorizedPlanTurnResult }
+} | undefined {
+  const create = (planningSchemas as unknown as {
+    createPlanTurnResultSchema?: (brief: unknown) => {
+      safeParse(value: unknown): { success: false } | { success: true; data: AuthorizedPlanTurnResult }
+    }
+  }).createPlanTurnResultSchema
+  return create?.(input)
 }
