@@ -754,6 +754,9 @@ importers:
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../../typescript-config
+      fast-check:
+        specifier: catalog:testing
+        version: 4.7.0
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3

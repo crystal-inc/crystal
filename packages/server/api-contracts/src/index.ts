@@ -1,5 +1,7 @@
 import { captureContract } from './capture/contract'
+import { aiContract } from './ai/contract'
 
+export * from './ai/index'
 export * from './web-import/layer-tree'
 export * from './capture/diagnostics'
 export * from './capture/contract'
@@ -11,4 +13,4 @@ export * from './capture/contract'
  *
  *   export const apiContract = { capture: captureContract, ai: aiContract, documents: documentsContract }
  */
-export const apiContract = { capture: captureContract }
+export const apiContract = { capture: captureContract, ai: aiContract }
