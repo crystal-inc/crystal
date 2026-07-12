@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createBackend } from '../../src/backends/engine';
 import type { HostAdapter } from '../../src/backends/HostAdapter';
 import { createUniversal } from '../../src/frontends/universal/universal';
@@ -88,8 +88,11 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
 }
 
 describe('createBackend — shared engine over a HostAdapter', () => {
-  it('materializes one record from a create + set-fills + set-corner stream', async () => {
+  it('materializes config fields once from one self-contained create op', async () => {
     const { adapter, records } = fakeAdapter();
+    const setScalar = vi.spyOn(adapter, 'setScalar');
+    const setFills = vi.spyOn(adapter, 'setFills');
+    const setCorner = vi.spyOn(adapter, 'setCorner');
     const universal = createUniversal(createBackend(adapter));
 
     await universal.createRectangle({ x: 5, fills: [solid('#00ff00')], cornerRadius: 4 });
@@ -100,6 +103,9 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     expect(rec.x).toBe(5);
     expect(rec.cornerRadius).toBe(4);
     expect(rec.fills).toEqual([solid('#00ff00')]);
+    expect(setScalar.mock.calls.filter(([, prop]) => prop === 'x')).toHaveLength(1);
+    expect(setFills).toHaveBeenCalledTimes(1);
+    expect(setCorner).toHaveBeenCalledTimes(1);
   });
 
   it('rejects atomically — a degrading assertFills throws in pre-flight, creating ZERO records', async () => {

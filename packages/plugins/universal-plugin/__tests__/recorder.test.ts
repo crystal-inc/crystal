@@ -17,7 +17,7 @@ const scalarProps = (ops: Operation[]): string[] =>
   ops.flatMap((o) => (o.kind === 'set-scalar' ? [o.prop] : []));
 
 describe('config-on-create recorder', () => {
-  it('createRectangle emits a config-carrying create + set ops for provided fields only', () => {
+  it('createRectangle emits one self-contained config-carrying create op', () => {
     const r = setup([]);
     const rect = r.tx.createRectangle({ x: 10, fills: [solid('#f00')] });
     expect(String(rect.ref)).toBe('new-0');
@@ -29,10 +29,9 @@ describe('config-on-create recorder', () => {
     // defaults live IN the create config (self-contained), not as duplicate set ops
     expect(head.config).toMatchObject({ x: 10, y: 0, width: 100, height: 100, name: 'Rectangle' });
 
-    expect(ops).toContainEqual({ kind: 'set-scalar', ref: nodeId('new-0'), prop: 'x', value: 10 });
-    expect(ops).toContainEqual({ kind: 'set-fills', ref: nodeId('new-0'), value: [solid('#f00')] });
-    // ONLY the provided scalar (x) — no y/width/height/rotation/name default duplicates
-    expect(scalarProps(ops)).toEqual(['x']);
+    expect(head.config).toMatchObject({ fills: [solid('#f00')] });
+    expect(ops).toHaveLength(1);
+    expect(scalarProps(ops)).toEqual([]);
   });
 
   it('read-your-writes: a provided non-scalar (fills) reads back within the closure', () => {

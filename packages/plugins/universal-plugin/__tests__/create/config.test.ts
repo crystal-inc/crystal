@@ -7,7 +7,7 @@ import { solid } from '../../src/paint';
 import { effect } from '../../src/effect';
 
 describe('configToOps', () => {
-  it('turns a rect config into create{resolved config} + one set-op per provided field', () => {
+  it('turns a rect config into one self-contained create op', () => {
     const ops = configToOps('rect', nodeId('n1'), { x: 10, fills: [solid('#f00')], cornerRadius: 8 });
 
     const head = ops[0]!;
@@ -16,12 +16,8 @@ describe('configToOps', () => {
     // create CARRIES the fully-resolved config (defaults ⊕ overrides)
     expect(head.config).toMatchObject({ ...DEFAULTS.rect, x: 10 });
 
-    // exactly the user-provided fields become set ops, in config order; defaults are NOT duplicated
-    expect(ops.slice(1)).toEqual([
-      { kind: 'set-scalar', ref: nodeId('n1'), prop: 'x', value: 10 },
-      { kind: 'set-fills', ref: nodeId('n1'), value: [solid('#f00')] },
-      { kind: 'set-corner', ref: nodeId('n1'), value: 8 },
-    ]);
+    expect(head.config).toMatchObject({ fills: [solid('#f00')], cornerRadius: 8 });
+    expect(ops).toHaveLength(1);
   });
 
   it('emits only a create op for an empty config', () => {
@@ -30,23 +26,26 @@ describe('configToOps', () => {
     expect(ops[0]!.kind).toBe('create');
   });
 
-  it('routes transform aliases (width, name) to set-scalar via the descriptor', () => {
+  it('carries transform aliases in the create config without granular twins', () => {
     const ops = configToOps('rect', nodeId('n3'), { width: 50, name: 'Box' });
-    expect(ops.slice(1)).toEqual([
-      { kind: 'set-scalar', ref: nodeId('n3'), prop: 'width', value: 50 },
-      { kind: 'set-scalar', ref: nodeId('n3'), prop: 'name', value: 'Box' },
+    expect(ops).toEqual([
+      expect.objectContaining({ kind: 'create', config: expect.objectContaining({ width: 50, name: 'Box' }) }),
     ]);
   });
 
-  it('routes strokes to set-strokes and clipContent to set-scalar', () => {
+  it('carries frame-only fields in the create config', () => {
     const ops = configToOps('frame', nodeId('n4'), { clipContent: true });
-    expect(ops.slice(1)).toEqual([{ kind: 'set-scalar', ref: nodeId('n4'), prop: 'clipContent', value: true }]);
+    expect(ops).toEqual([
+      expect.objectContaining({ kind: 'create', config: expect.objectContaining({ clipContent: true }) }),
+    ]);
   });
 
-  it('routes effects to set-effects via the descriptor (shared `effects` field, all kinds)', () => {
+  it('carries effects in the create config (shared `effects` field, all kinds)', () => {
     const shadow = effect({ type: 'dropShadow', visible: true, radius: 8, color: '#000000' });
     const ops = configToOps('rect', nodeId('n4b'), { effects: [shadow] });
-    expect(ops.slice(1)).toEqual([{ kind: 'set-effects', ref: nodeId('n4b'), value: [shadow] }]);
+    expect(ops).toEqual([
+      expect.objectContaining({ kind: 'create', config: expect.objectContaining({ effects: [shadow] }) }),
+    ]);
   });
 
   it('refuses text characters as a create field (READ-ONLY getter; no host writes it)', () => {
@@ -59,7 +58,10 @@ describe('configToOps', () => {
 
   it('skips undefined-valued fields', () => {
     const ops = configToOps('rect', nodeId('n6'), { x: undefined, width: 20 });
-    expect(ops.slice(1)).toEqual([{ kind: 'set-scalar', ref: nodeId('n6'), prop: 'width', value: 20 }]);
+    expect(ops).toEqual([
+      expect.objectContaining({ kind: 'create', config: expect.objectContaining({ width: 20 }) }),
+    ]);
+    expect((ops[0] as Extract<(typeof ops)[number], { kind: 'create' }>).config.x).toBe(DEFAULTS.rect.x);
   });
 
   it('throws InvalidConfigFieldError on an unknown field (never silent)', () => {
