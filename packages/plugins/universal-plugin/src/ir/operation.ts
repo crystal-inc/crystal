@@ -1,5 +1,6 @@
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
+import type { Effect } from '../effect';
 import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
 
@@ -38,6 +39,10 @@ export type Operation =
   | { kind: 'set-scalar'; ref: NodeId; prop: string; value: number | string | boolean }
   | { kind: 'set-fills'; ref: NodeId; value: Paint[] }
   | { kind: 'set-strokes'; ref: NodeId; value: Stroke[] }
+  // Replace the WHOLE effect array on a node (the neutral `Effect[]` — every kind:
+  // drop/inner shadow + layer/background blur). Field-routed from the `effects`
+  // create-config field. ONE field carries all kinds — no runtime classification.
+  | { kind: 'set-effects'; ref: NodeId; value: Effect[] }
   | { kind: 'set-corner'; ref: NodeId; value: CornerRadius }
   // Set BOTH constraint axes on a node at once (the neutral `{ horizontal,
   // vertical }`). Field-routed from the `constraints` create-config field.

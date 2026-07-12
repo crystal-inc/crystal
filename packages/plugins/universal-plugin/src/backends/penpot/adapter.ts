@@ -1,8 +1,9 @@
-import type { Penpot, Shape } from '@penpot/plugin-types';
+import type { Blur, Penpot, Shadow, Shape } from '@penpot/plugin-types';
 import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
 import { type Capabilities, type Capability } from '../../capabilities';
 import { assertNeutralBlendMode } from '../../blendMode';
 import type { Constraints } from '../../constraints';
+import type { Effect } from '../../effect';
 import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
 import { Unavailable } from '../../errors';
 import type { DegradeDetail } from '../../degrade';
@@ -159,6 +160,37 @@ const applyCorner = (shape: Shape, value: CornerRadius): void => {
   shape.borderRadiusBottomLeft = bl;
 };
 
+/**
+ * Partition a neutral effect array onto penpot's TWO disjoint effect surfaces —
+ * `shadows: Shadow[]` and a SINGLE `blur: Blur`. Each effect crosses through the
+ * (lossless) `penpotConverter.effectToHost`, which throws a typed {@link Unavailable}
+ * for a `backgroundBlur` (penpot has no background blur). Because penpot holds only
+ * ONE blur slot, a set carrying MORE THAN ONE blur can't map faithfully — a typed
+ * `Unavailable`, never a silent last-wins collapse (there is no per-effect degrade
+ * channel to report the drop through). Shared by BOTH `setEffects` (apply) and
+ * `assertEffects` (handle-free pre-flight) so the two passes can never diverge.
+ */
+function partitionPenpotEffects(effects: Effect[]): { shadows: Shadow[]; blur?: Blur; degrades: DegradeDetail[] } {
+  const shadows: Shadow[] = [];
+  const degrades: DegradeDetail[] = [];
+  let blur: Blur | undefined;
+  let blurCount = 0;
+  for (const e of effects) {
+    const converted = penpotConverter.effectToHost(e); // throws Unavailable for backgroundBlur
+    degrades.push(...converted.degrades);
+    const pe = converted.value;
+    if (pe.kind === 'shadow') {
+      shadows.push(pe.shadow);
+    } else {
+      if (++blurCount > 1) {
+        throw new Unavailable('effect', 'penpot', 'penpot has a single blur slot; cannot hold more than one blur effect on a shape');
+      }
+      blur = pe.blur;
+    }
+  }
+  return { shadows, blur, degrades };
+}
+
 // ---------------------------------------------------------------------------
 // Reads + capability profile.
 // ---------------------------------------------------------------------------
@@ -269,6 +301,16 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       });
       return degrades;
     },
+    setEffects: (handle, effects) => {
+      // Penpot splits effects across TWO surfaces: `shadows[]` + a single `blur`.
+      // partitionPenpotEffects routes each converted effect (throws Unavailable for
+      // backgroundBlur / a >1-blur set). `shadows` is a whole-array replace; `blur`
+      // is assigned only when a blur is present (a create starts blur-less).
+      const { shadows, blur, degrades } = partitionPenpotEffects(effects);
+      handle.shadows = shadows;
+      if (blur !== undefined) handle.blur = blur;
+      return degrades;
+    },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
       return [];
@@ -325,6 +367,12 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       // typed error the write path would (an unreadable construct); a dash-preset
       // collapse is a SOFT degrade reported at apply, NOT a pre-flight throw.
       for (const s of strokes) penpotConverter.strokeToHost(s);
+    },
+    assertEffects: (effects) => {
+      // Mirror setEffects: run the partition and DISCARD — throws the SAME typed
+      // Unavailable the write path would (a backgroundBlur, or a >1-blur set), so a
+      // stream with an unmappable effect is rejected before any node materializes.
+      partitionPenpotEffects(effects);
     },
     assertCorner: (_value) => {
       // corner is always mappable on penpot (uniform borderRadius + per-corner) — no degrade.

@@ -11,6 +11,8 @@ function lineForOp(op: Operation): string {
       return `set-fills ${op.ref} [${op.value.length} paint(s)]`;
     case 'set-strokes':
       return `set-strokes ${op.ref} [${op.value.length} stroke(s)]`;
+    case 'set-effects':
+      return `set-effects ${op.ref} [${op.value.length} effect(s)]`;
     case 'set-corner':
       return `set-corner ${op.ref} ${String(op.value)}`;
     case 'set-constraints':

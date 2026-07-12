@@ -99,6 +99,8 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return enrich(adapter.setFills(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-strokes':
         return enrich(adapter.setStrokes(resolve(ctx, op.ref), op.value), op.ref);
+      case 'set-effects':
+        return enrich(adapter.setEffects(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-corner':
         return enrich(adapter.setCorner(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-constraints':
@@ -142,6 +144,9 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return;
       case 'set-strokes':
         adapter.assertStrokes(op.value);
+        return;
+      case 'set-effects':
+        adapter.assertEffects(op.value);
         return;
       case 'set-corner':
         adapter.assertCorner(op.value);

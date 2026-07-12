@@ -5,6 +5,7 @@ import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId, type Operation } from '../../../src/ir/operation';
 import { solid, linearGradient, radialGradient } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
+import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
 import { createFakeFigma, type FakeNode } from './_fakeFigma';
 
@@ -230,6 +231,47 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     ];
     await expect(backend.commit('Divergent strokes', ops)).rejects.toThrow(Unavailable);
     expect(page.children.length).toBe(0); // pre-flight rejected before the create mutated
+  });
+
+  it('writes a NON-EMPTY dropShadow onto the node-level effects array', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.createRectangle({
+      effects: [effect({ type: 'dropShadow', visible: true, radius: 8, color: '#00000040', offset: { x: 2, y: 4 } })],
+    });
+
+    const node = rectsOf(page)[0]!;
+    expect(node.effects.length).toBe(1);
+    const fx = node.effects[0]!;
+    expect(fx.type).toBe('DROP_SHADOW');
+    if (fx.type !== 'DROP_SHADOW') throw new Error('expected DROP_SHADOW');
+    expect(fx.radius).toBe(8);
+    expect(fx.offset).toEqual({ x: 2, y: 4 });
+  });
+
+  it('maps each neutral effect kind to the matching figma effect type (drop/inner/blur)', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.createRectangle({
+      effects: [
+        effect({ type: 'dropShadow', visible: true, radius: 1, color: '#000000' }),
+        effect({ type: 'innerShadow', visible: true, radius: 2, color: '#000000' }),
+        effect({ type: 'blur', visible: true, radius: 3 }),
+      ],
+    });
+
+    const node = rectsOf(page)[0]!;
+    expect(node.effects.map((e) => e.type)).toEqual(['DROP_SHADOW', 'INNER_SHADOW', 'LAYER_BLUR']);
+  });
+
+  it('treats an EMPTY effects array as a clear (node.effects stays [])', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.createRectangle({ effects: [] });
+    expect(rectsOf(page)[0]!.effects).toEqual([]);
   });
 
   it('removes a created node within one commit', async () => {

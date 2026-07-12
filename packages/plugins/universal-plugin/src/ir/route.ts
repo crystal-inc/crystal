@@ -1,6 +1,7 @@
 import { type CornerRadius, type NodeId, type Operation } from './operation';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
+import type { Effect } from '../effect';
 import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
 import { descriptorForConfigField } from '../capabilities/descriptor';
@@ -36,6 +37,8 @@ export function routeSetOp(field: string, ref: NodeId, value: unknown): Operatio
       return { kind: 'set-fills', ref, value: value as Paint[] };
     case 'set-strokes':
       return { kind: 'set-strokes', ref, value: value as Stroke[] };
+    case 'set-effects':
+      return { kind: 'set-effects', ref, value: value as Effect[] };
     case 'set-corner':
       return { kind: 'set-corner', ref, value: value as CornerRadius };
     case 'set-constraints':

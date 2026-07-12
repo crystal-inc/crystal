@@ -61,9 +61,9 @@ export const CAPABILITIES: readonly CapabilityDescriptor[] = [
   { method: 'node.cornerRadius', tier: 'core', configField: 'cornerRadius', op: 'set-corner',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'uniform AND per-corner' },
   { method: 'node.clipContent',  tier: 'core', configField: 'clipContent',  op: 'set-scalar',  async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'frame/board clip toggle' },
   { method: 'node.solidFill',    tier: 'core', configField: 'fills',        op: 'set-fills',   async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'node.dropShadow',   tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'effects not yet in the write surface (no set-effects op) — support reflects host capability, not writability' },
-  { method: 'node.innerShadow',  tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'node.layerBlur',    tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.dropShadow',   tier: 'core', configField: 'effects',      op: 'set-effects', async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'the representative row that OWNS the shared `effects` create-config field (like solidFill owns `fills`). ONE `effects` field carries EVERY effect kind — drop/inner shadow + layer/background blur — so innerShadow/layerBlur need no configField/op (no runtime classification). figma node.effects[] (native); penpot PARTITIONS into shadows[]+a single blur; glaze buffers the effects component' },
+  { method: 'node.innerShadow',  tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'carried by the shared `effects` field (see node.dropShadow) — no own configField/op' },
+  { method: 'node.layerBlur',    tier: 'core', configField: null,           op: null,          async: false, hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'carried by the shared `effects` field (see node.dropShadow) — no own configField/op' },
   { method: 'text.characters',   tier: 'core', configField: null,           op: null,          async: true,  hosts: M({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'READ-ONLY getter (rich read). Every host exposes text content, so has() is honestly true — but NO adapter implements a characters WRITE. A set-scalar "characters" op throws Unavailable on all three (no entry in any adapter\'s SCALAR allowlist), so it carries NO configField/op: routing it via routeSetOp is refused (InvalidConfigFieldError), never advertised as a settable scalar it can\'t honour.' },
   // --- Rich reads (R1) — READ-only substrate (no write op). All three hosts expose
   //     children/parent/a rendered box, so these are lossless-common `map`. ---
@@ -131,9 +131,11 @@ export function supportFor(method: string, host: HostId): Support | undefined {
 
 /**
  * The FIRST descriptor whose `configField` (or one of its `configFieldAliases`)
- * equals `field`. When a field is shared across rows (`fills`, `effects`), this
- * returns the base capability (solidFill / dropShadow); the runtime classifier
- * resolves the precise one. Alias matches (e.g. `width` → `node.transform`) are
+ * equals `field`. When a field is shared across rows (`fills`, split by solidFill +
+ * gradientFill), this returns the base capability (solidFill); the runtime
+ * classifier resolves the precise one. `effects` is owned by the single
+ * `node.dropShadow` row — its one field carries every effect kind, so there is no
+ * per-kind classification. Alias matches (e.g. `width` → `node.transform`) are
  * considered only after no primary `configField` matches.
  */
 export function descriptorForConfigField(field: string): CapabilityDescriptor | undefined {

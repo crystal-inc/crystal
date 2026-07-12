@@ -4,6 +4,7 @@ import type { CornerRadius, NodeId, NodeKind, NodeSnapshot } from '../ir/operati
 import type { RichNodeSnapshot } from '../ir/read';
 import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
+import type { Effect } from '../effect';
 import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
 import type { DegradeDetail } from '../degrade';
@@ -34,6 +35,15 @@ export interface HostAdapter<Handle> {
   setScalar(handle: Handle, prop: string, value: number | string | boolean): DegradeDetail[];
   setFills(handle: Handle, paints: Paint[]): DegradeDetail[];
   setStrokes(handle: Handle, strokes: Stroke[]): DegradeDetail[];
+  /**
+   * Replace the WHOLE effect array on a handle (the neutral `Effect[]` — every
+   * kind). figma → `node.effects = [...]` (native ambient `Effect[]`); penpot →
+   * PARTITIONS into `shape.shadows` + a single `shape.blur` (its two disjoint
+   * effect surfaces); glaze → buffers the `effects` collection. A neutral
+   * `backgroundBlur` throws on penpot (no background blur); the effect converters
+   * have no lossy-continue case, so this returns `[]` on every host that maps.
+   */
+  setEffects(handle: Handle, effects: Effect[]): DegradeDetail[];
   setCorner(handle: Handle, value: CornerRadius): DegradeDetail[];
   /**
    * Set BOTH constraint axes on a handle (the neutral `{ horizontal, vertical }`).
@@ -73,6 +83,12 @@ export interface HostAdapter<Handle> {
   assertScalar(prop: string, value: number | string | boolean): void;
   assertFills(paints: Paint[]): void;
   assertStrokes(strokes: Stroke[]): void;
+  /**
+   * Mirror {@link setEffects} — throw EXACTLY what its mutator would, WITHOUT a
+   * handle (a `backgroundBlur` on penpot, a >1-blur set on penpot). Handle-free,
+   * so it runs in pre-flight before any node is materialized.
+   */
+  assertEffects(effects: Effect[]): void;
   assertCorner(value: CornerRadius): void;
   /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */
   assertConstraints(value: Constraints): void;

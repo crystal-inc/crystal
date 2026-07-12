@@ -33,6 +33,7 @@ const _cover = {
   'set-scalar': true,
   'set-fills': true,
   'set-strokes': true,
+  'set-effects': true,
   'set-corner': true,
   'set-constraints': true,
   'set-layout-grids': true,

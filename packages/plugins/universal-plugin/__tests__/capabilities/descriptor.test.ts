@@ -159,6 +159,28 @@ describe('capability descriptor SSOT', () => {
     expect(d?.op).toBeNull();
   });
 
+  it('node.dropShadow OWNS the shared `effects` field + a set-effects op; innerShadow/layerBlur stay unrouted', () => {
+    // The effects-write flip: `node.dropShadow` is the representative row that owns
+    // the `effects` create-config field (like solidFill owns `fills`). ONE field
+    // carries every effect kind, so innerShadow/layerBlur need no configField/op.
+    const drop = CAPABILITIES.find((c) => c.method === 'node.dropShadow');
+    expect(drop?.op).toBe('set-effects');
+    expect(drop?.configField).toBe('effects');
+    for (const h of HOST_IDS) expect(drop?.hosts[h]).toBe('map');
+
+    for (const method of ['node.innerShadow', 'node.layerBlur']) {
+      const d = CAPABILITIES.find((c) => c.method === method);
+      expect(d?.op).toBeNull();
+      expect(d?.configField).toBeNull();
+      for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
+    }
+
+    // `effects` resolves to the dropShadow row, and routes to the set-effects op.
+    expect(descriptorForConfigField('effects')?.method).toBe('node.dropShadow');
+    expect(descriptorForConfigField('effects')?.op).toBe('set-effects');
+    expect(configFields().has('effects')).toBe(true);
+  });
+
   it('node.solidStroke now maps natively on all three hosts (figma + penpot stroke write wired)', () => {
     // The glaze adapter maps strokes natively (strokeToHost); the figma + penpot
     // adapters now wire the write path too (figma node-level strokes/weight/align;

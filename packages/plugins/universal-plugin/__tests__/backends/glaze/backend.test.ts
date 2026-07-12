@@ -4,8 +4,9 @@ import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId, type Operation } from '../../../src/ir/operation';
 import { solid, linearGradient, radialGradient } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
+import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
-import type { GlazeFill, GlazeStroke } from '../../../src/backends/glaze/surface';
+import type { GlazeEffect, GlazeFill, GlazeStroke } from '../../../src/backends/glaze/surface';
 import { createFakeGlaze, type RecordedNode } from './_fakeGlaze';
 
 /** Loose view over a recorded node's buffered component bag (fake stores it as `Record<string, unknown>`). */
@@ -16,6 +17,7 @@ interface Components {
   cornerRadius?: Record<string, number>;
   fills?: GlazeFill[];
   strokes?: GlazeStroke[];
+  effects?: GlazeEffect[];
 }
 const componentsOf = (node: RecordedNode): Components => node.components as Components;
 
@@ -119,6 +121,30 @@ describe('createGlazeBackend — op stream → deferred surface.* (buffer-then-f
     const comps = componentsOf(fake.nodes[0]!);
     expect(comps.strokes![0]!.paint.type).toBe('solid');
     expect(comps.strokes![0]!.width).toBe(2); // width carried through
+  });
+
+  it('buffers effects NATIVELY onto the insertNode component bag (drop/inner/blur/backgroundBlur all map)', async () => {
+    // glaze mirrors @repo/paint's Effect 1:1, so EVERY neutral effect kind maps —
+    // including backgroundBlur, which penpot rejects. A fresh NEW-node create rides
+    // the effects on the insertNode bag (no per-component updateComponent).
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await universal.createRectangle({
+      effects: [
+        effect({ type: 'dropShadow', visible: true, radius: 8, color: '#00000040', offset: { x: 2, y: 4 } }),
+        effect({ type: 'blur', visible: true, radius: 12 }),
+        effect({ type: 'backgroundBlur', visible: true, radius: 5 }),
+      ],
+    });
+
+    expect(fake.nodes.length).toBe(1);
+    expect(fake.updateComponentCalls.length).toBe(0);
+    const comps = componentsOf(fake.nodes[0]!);
+    expect(comps.effects!.map((e) => e.type)).toEqual(['dropShadow', 'blur', 'backgroundBlur']);
+    expect(comps.effects![0]!.radius).toBe(8);
+    expect(comps.effects![0]!.offset).toEqual({ x: 2, y: 4 });
+    expect(comps.effects![0]!.color).toEqual({ r: 0, g: 0, b: 0, a: 0x40 / 255 });
   });
 
   it('creates a LINE natively — the primitive penpot rejects with Unavailable', async () => {
@@ -289,6 +315,19 @@ describe('createGlazeBackend — set-fills / set-strokes on an EXISTING node is 
     await expect(
       universal.edit('Restroke', { hydrate: [nodeId('a')] }, (tx) => {
         tx.node(nodeId('a')).strokes = [stroke({ color: '#000000', width: 1 })];
+        return nodeId('a');
+      }),
+    ).rejects.toThrow(Unavailable);
+  });
+
+  it('refuses set-effects on an existing node for the same reason', async () => {
+    const fake = createFakeGlaze();
+    fake.seed({ id: 'a', ...SEED_RECT });
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+
+    await expect(
+      universal.edit('Reshadow', { hydrate: [nodeId('a')] }, (tx) => {
+        tx.node(nodeId('a')).effects = [effect({ type: 'dropShadow', visible: true, radius: 4, color: '#000000' })];
         return nodeId('a');
       }),
     ).rejects.toThrow(Unavailable);

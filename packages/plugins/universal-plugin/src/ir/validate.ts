@@ -23,6 +23,7 @@ export function validateOps(ops: readonly Operation[]): void {
         break;
       case 'set-fills':
       case 'set-strokes':
+      case 'set-effects':
         if (!Array.isArray(op.value)) at('value must be an array');
         break;
       case 'set-corner':

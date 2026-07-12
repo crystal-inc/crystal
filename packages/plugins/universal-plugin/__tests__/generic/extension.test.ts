@@ -45,6 +45,10 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
       h.strokes = strokes;
       return [];
     },
+    setEffects: (h, effects) => {
+      h.effects = effects;
+      return [];
+    },
     setCorner: (h, value) => {
       h.cornerRadius = value;
       return [];
@@ -72,6 +76,7 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     assertScalar: () => {},
     assertFills: () => {},
     assertStrokes: () => {},
+    assertEffects: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},

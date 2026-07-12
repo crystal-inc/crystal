@@ -3,6 +3,7 @@ import { createPenpotBackend } from '../../../src/backends/penpot';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { solid, linearGradient, radialGradient } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
+import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
 import type { DegradeWarning } from '../../../src/degrade';
 import { createFakePenpot, type FakePage } from './_fakePenpot';
@@ -135,6 +136,77 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     await universal.createRectangle({ strokes: [stroke({ color: '#000000', width: 2 })] });
 
     expect(warnings).toEqual([]);
+  });
+
+  it('partitions a dropShadow onto Shape.shadows (penpot shadow surface)', async () => {
+    const { penpot, page } = createFakePenpot();
+    const universal = createUniversal(createPenpotBackend(penpot));
+
+    await universal.createRectangle({
+      effects: [effect({ type: 'dropShadow', visible: true, radius: 8, color: '#00000040', offset: { x: 2, y: 4 } })],
+    });
+
+    const node = rectsOf(page)[0]!;
+    expect(node.shadows.length).toBe(1);
+    expect(node.shadows[0]!.style).toBe('drop-shadow');
+    expect(node.shadows[0]!.blur).toBe(8);
+    expect(node.shadows[0]!.offsetX).toBe(2);
+    expect(node.blur).toBeUndefined(); // no blur effect → the blur slot stays empty
+  });
+
+  it('partitions a blur onto the single Shape.blur slot (penpot blur surface)', async () => {
+    const { penpot, page } = createFakePenpot();
+    const universal = createUniversal(createPenpotBackend(penpot));
+
+    await universal.createRectangle({ effects: [effect({ type: 'blur', visible: true, radius: 12 })] });
+
+    const node = rectsOf(page)[0]!;
+    expect(node.shadows).toEqual([]); // no shadow effect
+    expect(node.blur?.type).toBe('layer-blur');
+    expect(node.blur?.value).toBe(12);
+  });
+
+  it('partitions a mixed effect set — shadows go to shadows[], the blur to blur', async () => {
+    const { penpot, page } = createFakePenpot();
+    const universal = createUniversal(createPenpotBackend(penpot));
+
+    await universal.createRectangle({
+      effects: [
+        effect({ type: 'dropShadow', visible: true, radius: 4, color: '#000000' }),
+        effect({ type: 'innerShadow', visible: true, radius: 6, color: '#000000' }),
+        effect({ type: 'blur', visible: true, radius: 10 }),
+      ],
+    });
+
+    const node = rectsOf(page)[0]!;
+    expect(node.shadows.map((s) => s.style)).toEqual(['drop-shadow', 'inner-shadow']);
+    expect(node.blur?.value).toBe(10);
+  });
+
+  it('rejects a backgroundBlur effect (typed Unavailable) — penpot has no background blur', async () => {
+    const { penpot, page } = createFakePenpot();
+    const universal = createUniversal(createPenpotBackend(penpot));
+
+    await expect(
+      universal.createRectangle({ effects: [effect({ type: 'backgroundBlur', visible: true, radius: 5 })] }),
+    ).rejects.toThrow(Unavailable);
+    // Atomic pre-flight (assertEffects) rejects before the rect materializes.
+    expect(page.children.length).toBe(0);
+  });
+
+  it('rejects an effect set carrying MORE THAN ONE blur (single blur slot; never a silent collapse)', async () => {
+    const { penpot, page } = createFakePenpot();
+    const universal = createUniversal(createPenpotBackend(penpot));
+
+    await expect(
+      universal.createRectangle({
+        effects: [
+          effect({ type: 'blur', visible: true, radius: 4 }),
+          effect({ type: 'blur', visible: true, radius: 8 }),
+        ],
+      }),
+    ).rejects.toThrow(Unavailable);
+    expect(page.children.length).toBe(0);
   });
 
   it('inverts visible→hidden / locked→blocked on write, and back on hydrate read', async () => {

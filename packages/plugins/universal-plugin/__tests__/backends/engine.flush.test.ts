@@ -7,6 +7,7 @@ import type { CornerRadius } from '../../src/ir/operation';
 import { solid } from '../../src/paint';
 import type { Paint } from '../../src/paint';
 import type { Stroke } from '../../src/stroke';
+import type { Effect } from '../../src/effect';
 import type { LayoutGrid } from '../../src/layoutGrid';
 import type { Capabilities } from '../../src/capabilities';
 import { Unavailable } from '../../src/errors';
@@ -25,6 +26,7 @@ type Buffer = {
   scalars: Record<string, number | string | boolean>;
   fills: Paint[];
   strokes?: Stroke[];
+  effects?: Effect[];
   cornerRadius?: CornerRadius;
   constraints?: { horizontal: string; vertical: string };
   layoutGrids?: LayoutGrid[];
@@ -54,6 +56,10 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
       h.strokes = strokes;
       return [];
     },
+    setEffects: (h, effects) => {
+      h.effects = effects;
+      return [];
+    },
     setCorner: (h, value) => {
       h.cornerRadius = value;
       return [];
@@ -79,6 +85,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
       if (opts.failFills) throw new Unavailable('node.fill', 'glaze', 'fills unsupported in this fake');
     },
     assertStrokes: () => {},
+    assertEffects: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},

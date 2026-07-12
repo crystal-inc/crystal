@@ -1,5 +1,6 @@
-import type { Hex, Paint } from '../paint';
+import type { Paint } from '../paint';
 import type { Stroke } from '../stroke';
+import type { Effect, EffectType } from '../effect';
 import type { BlendMode } from '../blendMode';
 import type { CornerRadius, NodeId, NodeSnapshot } from './operation';
 
@@ -20,23 +21,13 @@ import type { CornerRadius, NodeId, NodeSnapshot } from './operation';
 /** Re-exported for consumers that reach the read model for the neutral blend-mode type (defined in `../blendMode`). */
 export type { BlendMode };
 
-/** Neutral effect kind — mirrors `@repo/paint`'s `EffectType` by structure. */
-export type EffectType = 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur';
-
 /**
- * A neutral layer effect (shadow / blur). Mirrors `@repo/paint`'s `Effect` by
- * structure, but the color is a hex string (the SDK's neutral color vocabulary —
- * see `paint.ts`) rather than an RGBA object. `color` / `offset` / `spread` are
- * shadow-only; `blur` / `backgroundBlur` carry just `radius`.
+ * `Effect` / `EffectType` now live in `../effect` (hosted there so the core write
+ * path — `set-effects` in `ir/operation.ts` — reaches them without an
+ * `ir/read` → core layering smell, mirroring `../stroke`). Re-exported here so the
+ * rich-read importers that reach for `Effect` from `ir/read` don't churn.
  */
-export interface Effect {
-  type: EffectType;
-  visible: boolean;
-  color?: Hex;
-  offset?: { x: number; y: number };
-  radius: number;
-  spread?: number;
-}
+export type { Effect, EffectType };
 
 /** An axis-aligned rendered rectangle in page space (Figma `absoluteBoundingBox`, Penpot `bounds`). */
 export interface RenderedBounds {

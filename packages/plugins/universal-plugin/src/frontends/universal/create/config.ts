@@ -1,6 +1,7 @@
 import { type CornerRadius, type NodeId, type NodeKind, type Operation } from '../../../ir/operation';
 import type { Paint } from '../../../paint';
 import type { Stroke } from '../../../stroke';
+import type { Effect } from '../../../effect';
 import { configFields } from '../../../capabilities/descriptor';
 import { InvalidConfigFieldError, routeSetOp } from '../../../ir/route';
 import { DEFAULTS } from './defaults';
@@ -22,15 +23,18 @@ export interface BaseConfig {
 export interface RectConfig extends BaseConfig {
   fills?: Paint[];
   strokes?: Stroke[];
+  effects?: Effect[];
   cornerRadius?: CornerRadius;
 }
 export interface EllipseConfig extends BaseConfig {
   fills?: Paint[];
   strokes?: Stroke[];
+  effects?: Effect[];
 }
 export interface FrameConfig extends BaseConfig {
   fills?: Paint[];
   strokes?: Stroke[];
+  effects?: Effect[];
   cornerRadius?: CornerRadius;
   clipContent?: boolean;
 }
@@ -44,6 +48,7 @@ export interface TextConfig extends BaseConfig {
 }
 export interface LineConfig extends BaseConfig {
   strokes?: Stroke[];
+  effects?: Effect[];
 }
 
 export interface CreateConfigMap {

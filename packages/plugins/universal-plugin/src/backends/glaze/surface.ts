@@ -268,8 +268,8 @@ export interface GlazeRichNode {
  * - `components` — per-component patch bags keyed by component name
  *   (`transform` / `appearance` / `cornerRadius`), each a partial of that
  *   component's fields.
- * - `fills` / `strokes` — buffered collection items (full glaze fill/stroke
- *   objects).
+ * - `fills` / `strokes` / `effects` — buffered collection items (full glaze
+ *   fill/stroke/effect objects).
  * - `componentProperties` — buffered DESIGN component-property writes (`defId → value`),
  *   drained by flush through `surface.setInstanceProperty`. NAMING-COLLISION NOTE:
  *   this is NOT the `components` bag above. `components` holds glaze's ECS COMPONENTS
@@ -289,6 +289,7 @@ export interface GlazeHandle {
   components: Record<string, Record<string, unknown>>;
   fills?: Record<string, unknown>[];
   strokes?: Record<string, unknown>[];
+  effects?: Record<string, unknown>[];
   componentProperties?: Record<string, string | boolean>;
   removed?: boolean;
 }
