@@ -91,13 +91,46 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
     });
   });
 
-  describe('strokes — deferred, exist for totality', () => {
-    it('strokeToHost throws Unavailable', () => {
-      expect(() => penpotConverter.strokeToHost({ color: '#000000', width: 1 })).toThrow(Unavailable);
+  describe('strokes — now mapped (solid + alignment), totality preserved', () => {
+    it('a solid stroke round-trips through the converter members', () => {
+      const s = { color: '#000000', width: 1, align: 'inside' } as const;
+      expect(penpotConverter.strokeToNeutral(penpotConverter.strokeToHost(s))).toEqual(s);
     });
 
-    it('strokeToNeutral throws Unavailable', () => {
-      expect(() => penpotConverter.strokeToNeutral(undefined)).toThrow(Unavailable);
+    it('strokeToNeutral throws Unavailable for a gradient-paint penpot stroke (no neutral shape)', () => {
+      expect(() =>
+        penpotConverter.strokeToNeutral({
+          stroke: {
+            strokeWidth: 2,
+            strokeColorGradient: {
+              type: 'linear',
+              startX: 0,
+              startY: 0.5,
+              endX: 1,
+              endY: 0.5,
+              width: 1,
+              stops: [
+                { color: '#000000', opacity: 1, offset: 0 },
+                { color: '#ffffff', opacity: 1, offset: 1 },
+              ],
+            },
+          },
+          exact: true,
+        }),
+      ).toThrow(Unavailable);
+    });
+  });
+
+  describe('effects — now mapped (shadows + layer blur), totality preserved', () => {
+    it('a dropShadow round-trips through the converter members', () => {
+      const e = { type: 'dropShadow', visible: true, color: '#00000040', offset: { x: 1, y: 2 }, radius: 4 } as const;
+      expect(penpotConverter.effectToNeutral(penpotConverter.effectToHost(e))).toEqual(e);
+    });
+
+    it('effectToHost throws Unavailable for a backgroundBlur (penpot has no background blur)', () => {
+      expect(() => penpotConverter.effectToHost({ type: 'backgroundBlur', visible: true, radius: 3 })).toThrow(
+        Unavailable,
+      );
     });
   });
 });

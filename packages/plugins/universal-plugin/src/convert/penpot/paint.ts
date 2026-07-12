@@ -38,8 +38,12 @@ export function convertPaintToPenpot(paint: NeutralPaint): Fill {
     case 'linear-gradient': {
       // A bearing transform maps to Penpot handles via the matrix axis (shear is
       // dropped — see gradientTransformToPenpotPoints); axis-aligned uses the angle.
+      // The shear loss is REPORTED on `.exact` (never silent); this Fill-returning
+      // path has no report channel, so the flag is discarded here — surfacing it
+      // through the apply path is the same cross-cutting work the strokeDash/image
+      // `exact:false` degrades await (see the descriptor-honesty test note).
       const points = paint.transform
-        ? gradientTransformToPenpotPoints(paint.transform)
+        ? gradientTransformToPenpotPoints(paint.transform).points
         : angleToPenpotPoints(paint.angle);
       return {
         fillColorGradient: {
