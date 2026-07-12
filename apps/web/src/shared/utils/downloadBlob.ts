@@ -1,10 +1,11 @@
 /**
- * Trigger a browser file download for a piece of in-memory data.
- *
- * The `createObjectURL` → transient `<a download>` → `click()` → `revokeObjectURL`
- * idiom was duplicated inline in `features/variables/.../importExport.ts` and
- * `features/editor/devtools/profiler/RenderProfilerOverlay.tsx`; this is the one
- * shared helper both now call (and the Export feature's SVG/PNG/JPG downloads).
+ * Trigger a browser file download for a piece of in-memory data — the WEB save
+ * path (`createObjectURL` → transient `<a download>` → `click()` →
+ * `revokeObjectURL`). This is a NO-OP inside a Tauri WKWebView, so feature code
+ * (Export SVG/PNG/JPG, variables JSON, profiler dump) goes through {@link saveFile}
+ * instead — the host-aware wrapper that calls this on the web and the native save
+ * dialog + fs write under Tauri. Call `downloadBlob` directly only for web-only
+ * downloads that never run natively.
  *
  * `data` may be a ready `Blob`, raw bytes (`Uint8Array` — e.g. render-core's
  * encoded PNG/JPG), or a string (e.g. an SVG document or JSON). When `data` is
