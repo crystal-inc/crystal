@@ -2,18 +2,40 @@ import { generateId } from '@repo/shared';
 import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
-import { convertFills, convertStrokes, hasImageFill, convertImageFit } from './convertPaint';
+import {
+  convertFills,
+  convertStrokes,
+  hasImageFill,
+  convertImageFit,
+  convertImageCropTile,
+} from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
 import { convertBlendMode } from './convertBlendMode';
 import { convertLayout, convertLayoutChild } from './convertLayout';
+import { convertConstraints } from './convertConstraints';
+import { convertLayoutGrids } from './convertLayoutGrids';
 import { convertVectorPath } from './convertPath';
 import { decodeVectorCommands } from './decodeVectorCommands';
 import { convertArrowheads } from './convertArrowheads';
+import { convertExportSettings } from './convertExportSettings';
 import { wrapVariantInComponentSet } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 import { resolveInstances, guidKey, instanceComponentGuid } from './resolveInstances';
 import { resolveDefaultVariants } from './resolveDefaultVariants';
-import { createNode, type BaseNode, type NodeType, type SubPath } from '@repo/engine/nodes';
+import {
+  applyComponentPropertyRefs,
+  applyComponentPropertyDefs,
+  applyComponentPropertyAssignments,
+} from './convertComponentProperties';
+import type { PushWarning } from './importWarnings';
+import {
+  createNode,
+  getParentingConfig,
+  type BaseNode,
+  type ImageComponent,
+  type NodeType,
+  type SubPath,
+} from '@repo/engine/nodes';
 
 // figma variables not yet imported
 
@@ -157,14 +179,25 @@ function geomSignature(subPaths: readonly SubPath[]): string {
  * Operand overrides (a boolean op's input vectors) resolve to a signature no
  * flattened node has (the boolean renders as its result only) → no target,
  * correct: the operands aren't drawn.
+ *
+ * Beyond fill recolor, a `visible: false` override hides the matched node. Text
+ * (`characters`) and component-swap overrides target nodes the geometry bridge
+ * can't match to flattened content (a text node has no path signature; a swap
+ * repoints a nested subtree), so — never-silent — they warn: faithful
+ * per-instance text/swap resolution is the Layer B renderer rework.
  */
 function applyInstanceOverrides(
   instanceNc: NodeChange,
   flattenedDescendants: BaseNode[],
   blobs: FigmaBlob[],
+  push: PushWarning,
+  instanceId: string,
 ): void {
   const overrides = instanceNc.symbolData?.symbolOverrides;
   if (!overrides || overrides.length === 0) return;
+
+  // Attach the instance id to any loss recorded while recoloring its overrides.
+  const pushForInstance: PushWarning = (feature, reason) => push(feature, reason, instanceId);
 
   // override guid → shape signature (via the derived entry that shares the guid space)
   const sigByGuid = new Map<string, string>();
@@ -188,11 +221,35 @@ function applyInstanceOverrides(
   }
 
   for (const ov of overrides) {
-    if (!ov.fillPaints) continue;
     const sig = sigByGuid.get(deepGuidKey(ov.guidPath?.guids));
     const target = sig ? nodeBySig.get(sig) : undefined;
-    if (target && target.components.fills) {
-      target.components.fills = { fills: convertFills(ov.fillPaints) };
+
+    // Fill recolor — apply when the bridge matched a target. An unmatched fill
+    // override is legitimately common (a boolean-op operand isn't drawn), so it
+    // stays silent, matching the pre-existing behavior.
+    if (ov.fillPaints && target?.components.fills) {
+      target.components.fills = { fills: convertFills(ov.fillPaints, pushForInstance) };
+    }
+
+    // Visibility — hide the matched node.
+    if (ov.visible === false && target) {
+      target.components.appearance = { ...target.components.appearance, visible: false };
+    }
+
+    // Text / swap overrides can't be matched to flattened content — never-silent.
+    if (ov.textData?.characters != null) {
+      push(
+        'Component property',
+        'a per-instance text override was dropped (per-instance text needs the instance renderer)',
+        instanceId,
+      );
+    }
+    if (ov.symbolData?.symbolID) {
+      push(
+        'Component property',
+        'a per-instance component-swap override was dropped (per-instance swap needs the instance renderer)',
+        instanceId,
+      );
     }
   }
 }
@@ -213,7 +270,6 @@ function collectComponentGuids(children: readonly FigmaTreeNode[]): Set<string> 
 
 const FRAME_TYPES = new Set([
   'FRAME',
-  'GROUP',
   'COMPONENT',
   'INSTANCE',
   'SYMBOL',
@@ -230,6 +286,10 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   // INSTANCE: instance metadata filled in by Pass 2 (resolveInstances).
   // COMPONENT / COMPONENT_SET / SYMBOL: flags applied below in processNode.
   if (figmaType === 'SECTION') return 'section';
+  // GROUP is a pure grouping container — a transform + children with no box of
+  // its own. It maps to the engine's box-less 'group' node (NOT a frame), so
+  // it carries neither fill/stroke nor clip/auto-layout (see processNode).
+  if (figmaType === 'GROUP') return 'group';
   if (FRAME_TYPES.has(figmaType)) return 'frame';
 
   // BOOLEAN_OPERATION: Figma pre-flattens the boolean result into the node's
@@ -262,10 +322,12 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
 
   if (figmaType === 'VECTOR') return 'path';
 
-  // STAR / REGULAR_POLYGON: parametric shape, not decoded by parseFigFile.
-  if (figmaType === 'STAR' || figmaType === 'REGULAR_POLYGON') {
-    return 'rect';
-  }
+  // STAR / REGULAR_POLYGON: a parametric shape whose real outline Figma
+  // pre-flattens into `fillGeometry` — the same command-blob representation a
+  // VECTOR / BOOLEAN_OPERATION / arc-ellipse uses. Route it to a `path` so the
+  // existing decode branch (convertVectorPath) preserves the true shape as an
+  // editable vector, instead of flattening it to a rectangle (shape lost).
+  if (figmaType === 'STAR' || figmaType === 'REGULAR_POLYGON') return 'path';
 
   return null;
 }
@@ -303,10 +365,12 @@ function resolveImageSrc(
   nc: NodeChange,
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
-): { src: string; fit: 'fill' | 'contain' | 'cover' } | null {
+  push?: PushWarning,
+): ImageComponent | null {
   const imgPaint = hasImageFill(nc.fillPaints) ?? hasImageFill(nc.backgroundPaints);
   if (!imgPaint) return null;
   const fit = convertImageFit(imgPaint.imageScaleMode);
+  const extras = convertImageCropTile(imgPaint, fit, push);
 
   // Detect MIME type from image bytes
   function detectMime(bytes: Uint8Array): string {
@@ -334,7 +398,7 @@ function resolveImageSrc(
     const hashHex = Array.from(imgPaint.image.hash).map(b => b.toString(16).padStart(2, '0')).join('');
     const imgBytes = zipImages.get(hashHex);
     if (imgBytes) {
-      return { src: toDataUrl(imgBytes), fit };
+      return { src: toDataUrl(imgBytes), fit, ...extras };
     }
   }
 
@@ -343,10 +407,15 @@ function resolveImageSrc(
   if (blobIndex != null && blobIndex >= 0 && blobIndex < blobs.length) {
     const blob = blobs[blobIndex];
     if (blob?.bytes) {
-      return { src: toDataUrl(blob.bytes), fit };
+      return { src: toDataUrl(blob.bytes), fit, ...extras };
     }
   }
 
+  // The paint references an image, but its bytes are absent from the payload
+  // (no matching hash in the zip images, no valid blob). The layer still imports
+  // as an image node, but with an empty box — surface why instead of leaving a
+  // silent blank.
+  push?.('Image', 'The image data was missing from the imported file, so this layer imported empty');
   return null;
 }
 
@@ -363,10 +432,16 @@ function processNode(
   componentLibrary: Map<string, FigmaTreeNode>,
   currentCanvasGuids: Set<string>,
   flattenChain: Set<string>,
+  push: PushWarning,
 ): string | null {
   const nc = treeNode.node;
   const nodeType = mapNodeType(treeNode.type, nc, treeNode.children.length > 0);
-  if (!nodeType) return null;
+  if (!nodeType) {
+    // CONNECTOR / NONE, or any type with no engine equivalent — the whole layer
+    // (and its subtree) is skipped. Surface it instead of dropping silently.
+    push('Layer type', `"${nc.name ?? treeNode.type}" (${treeNode.type}) isn't a supported layer type and was skipped`);
+    return null;
+  }
 
   const transform = convertTransform(nc.transform, nc.size);
   const node = createNode(nodeType, { transform });
@@ -374,6 +449,20 @@ function processNode(
   // Override id and set metadata
   node.id = generateId();
   node.name = nc.name ?? nodeType;
+
+  // Node-scoped warning pusher — attaches this node's id to every loss recorded
+  // by the per-component converters below.
+  const pushForNode: PushWarning = (feature, reason) => push(feature, reason, node.id);
+
+  // A box-less pass-through container (the engine 'group'): it has no paintable
+  // box of its own, so it carries ONLY its children + effects — fill / stroke /
+  // clip / corner are dropped (never-silent below). Read from the dedicated
+  // node-TYPE `boxless` flag, NOT `nodeType === 'group'` (data-driven: a future
+  // box-less container inherits the behavior) and NOT `autoFitsToChildren`
+  // (box-less and auto-fit are independent axes — a container could auto-fit yet
+  // own a paintable box). The `componentSet` marker (a frame, not box-less) is
+  // applied LATER in this function, so a componentSet frame keeps its box here.
+  const isBoxlessContainer = getParentingConfig(node).boxless;
 
   // Promote node to document root with absolute world coords.
   function promoteToRoot(): void {
@@ -415,15 +504,29 @@ function processNode(
     opacity: nc.opacity ?? 1,
     visible: nc.visible !== false,
     locked: false,
-    blendMode: convertBlendMode(nc.blendMode),
+    blendMode: convertBlendMode(nc.blendMode, pushForNode),
   };
 
-  // Fills: frames use backgroundPaints, other shapes use fillPaints
-  if (nodeType !== 'image' && nodeType !== 'line') {
+  // Fills: frames use backgroundPaints, other shapes use fillPaints. A box-less
+  // container (group) never carries a fill — Figma groups can't hold box paint,
+  // but if one somehow arrives we DROP it with a never-silent warning instead of
+  // swallowing it.
+  if (isBoxlessContainer) {
+    if (nc.fillPaints?.length || nc.backgroundPaints?.length) {
+      pushForNode('Group fill', 'a group carried a fill (a group has no box) — dropped');
+    }
+  } else if (nodeType !== 'image' && nodeType !== 'line') {
     const paintSource = ((nodeType === 'frame' || nodeType === 'section') && nc.backgroundPaints?.length)
       ? nc.backgroundPaints
       : nc.fillPaints;
-    const fills = convertFills(paintSource);
+    if ((nodeType === 'frame' || nodeType === 'section') && hasImageFill(paintSource)) {
+      // Figma frames may use image fills as backgrounds. The engine's frame
+      // paint carrier cannot render one without replacing the container (and
+      // therefore losing its children), so retain the frame and surface the
+      // dropped background through the common warning channel.
+      pushForNode('Image background', 'A frame image background could not be represented and was dropped');
+    }
+    const fills = convertFills(paintSource, pushForNode);
     if (fills.length > 0 || node.components.fills) {
       node.components.fills = { fills };
     }
@@ -432,8 +535,20 @@ function processNode(
   // Strokes. Attach when Figma carries stroke paints even if this node type
   // has no strokes component by default (e.g. text — TextShape renders node
   // strokes as glyph outlines). Otherwise an authored stroke is silently lost.
-  {
-    const strokes = convertStrokes(nc.strokePaints, nc.strokeWeight, nc.strokeAlign);
+  // A box-less container (group) has no box to stroke — drop + warn if present.
+  if (isBoxlessContainer) {
+    if (nc.strokePaints?.length) {
+      pushForNode('Group stroke', 'a group carried a stroke (a group has no box) — dropped');
+    }
+  } else {
+    const strokes = convertStrokes(
+      nc.strokePaints,
+      nc.strokeWeight,
+      nc.strokeAlign,
+      pushForNode,
+      nc.dashPattern,
+      nc.strokeCap,
+    );
     if (node.components.strokes || strokes.length > 0) {
       node.components.strokes = { strokes };
     }
@@ -463,7 +578,7 @@ function processNode(
   // effects component by default (e.g. section — SectionShape inherits
   // BaseShape's effect application). Otherwise an authored shadow is lost.
   {
-    const effects = convertEffects(nc.effects);
+    const effects = convertEffects(nc.effects, pushForNode);
     if (node.components.effects || effects.length > 0) {
       node.components.effects = { effects };
     }
@@ -471,14 +586,14 @@ function processNode(
 
   // Text
   if (nodeType === 'text') {
-    node.components.text = convertText(nc);
+    node.components.text = convertText(nc, pushForNode);
   }
 
   // Image
   if (nodeType === 'image') {
-    const resolved = resolveImageSrc(nc, blobs, zipImages);
+    const resolved = resolveImageSrc(nc, blobs, zipImages, pushForNode);
     if (resolved) {
-      node.components.image = { src: resolved.src, fit: resolved.fit };
+      node.components.image = resolved;
     }
   }
 
@@ -488,10 +603,16 @@ function processNode(
   if (nodeType === 'path') {
     const { path, geometrySource } = convertVectorPath(nc, blobs);
     node.components.path = path;
+    if (geometrySource === 'none' && path.subPaths.length === 0) {
+      pushForNode(
+        'Vector geometry',
+        `The ${treeNode.type.toLowerCase()} shape had no decodable path geometry and imported empty`,
+      );
+    }
     if (geometrySource === 'stroke') {
       // strokeGeometry is an already-outlined region: paint it with the stroke
       // color as a fill, and drop the stroke so the outline isn't re-stroked.
-      node.components.fills = { fills: convertFills(nc.strokePaints) };
+      node.components.fills = { fills: convertFills(nc.strokePaints, pushForNode) };
       if (node.components.strokes) node.components.strokes = { strokes: [] };
     }
   }
@@ -499,10 +620,17 @@ function processNode(
   // Arrowheads (arrow nodes — mapNodeType promotes LINE to 'arrow' when there
   // is anything to render).
   if (nodeType === 'arrow') {
-    const arrowheads = convertArrowheads(nc);
+    const arrowheads = convertArrowheads(nc, pushForNode);
     if (arrowheads) {
       node.components.arrowheads = arrowheads;
     }
+  }
+
+  // Export settings — attach on ANY node type (a designer can mark any layer
+  // for export). Data-only: never rendered; backs the future export panel.
+  const exportSettings = convertExportSettings(nc, pushForNode);
+  if (exportSettings.length > 0) {
+    node.components.exportSettings = { settings: exportSettings };
   }
 
   // Component / ComponentSet flags. ComponentSet also gets the component
@@ -558,7 +686,7 @@ function processNode(
     };
     const flattenStart = allNodes.length;
     for (const child of childrenTree) {
-      processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, childFlattenChain);
+      processNode(child, node.id, childWorldOffset, treeNode.type, blobs, zipImages, allNodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, childFlattenChain, push);
     }
     if (flattenedInstance) {
       const flattened = allNodes.slice(flattenStart);
@@ -567,19 +695,43 @@ function processNode(
       // overflows (the engine doesn't scale a frame's children). Uniform per-axis
       // ratio applied to every descendant's local transform + path geometry.
       scaleFlattenedSubtree(flattened, nc.size, componentSize);
-      applyInstanceOverrides(nc, flattened, blobs);
+      applyInstanceOverrides(nc, flattened, blobs, push, node.id);
     }
-    const layout = convertLayout(nc);
-    node.components.children = {
-      clipContent: nc.frameMaskDisabled !== true,
-      layout: layout ?? null,
-    };
+
+    if (isBoxlessContainer) {
+      // A group keeps its default box-less children bag (clipContent: false, no
+      // auto-layout, no grids). Figma groups don't clip or host layout; if this
+      // one requested clipping (a mask) we DROP it — never-silent.
+      if (nc.frameMaskDisabled === false) {
+        pushForNode('Group clip', 'a group requested clipping (a group never clips) — dropped');
+      }
+    } else {
+      const layout = convertLayout(nc);
+      node.components.children = {
+        clipContent: nc.frameMaskDisabled !== true,
+        layout: layout ?? null,
+      };
+
+      // Layout grids (columns / rows / grid overlay) — frame-only. Unmappable grid
+      // patterns are dropped with a lossy-report entry; `null` when the frame has none.
+      const layoutGrids = convertLayoutGrids(nc, pushForNode);
+      if (layoutGrids) {
+        node.components.layoutGrids = layoutGrids;
+      }
+    }
   }
 
   // Per-child auto-layout properties
   const layoutChild = convertLayoutChild(nc);
   if (layoutChild) {
     node.components.layoutChild = layoutChild;
+  }
+
+  // Constraints (pin/scale relative to the containing frame). Unknown enums →
+  // lossy-report, never silent. `null` for the default MIN/MIN (no component).
+  const constraints = convertConstraints(nc, pushForNode);
+  if (constraints) {
+    node.components.constraints = constraints;
   }
 
   // Standalone COMPONENT/SYMBOL: wrap in synthetic ComponentSet so engine
@@ -604,6 +756,9 @@ export function convertFigmaTree(
   blobs: FigmaBlob[],
   zipImages: Map<string, Uint8Array>,
   componentLibrary: Map<string, FigmaTreeNode> = new Map(),
+  /** Lossy-import collector. Defaults to a no-op so unit tests that don't care
+   *  about warnings can call with the original argument list. */
+  push: PushWarning = () => {},
 ): ConvertResult {
   const nodes: BaseNode[] = [];
   const rootIds: string[] = [];
@@ -614,7 +769,7 @@ export function convertFigmaTree(
   // Pass 1 — build engine nodes, register Figma guids against engine ids,
   // synthetically wrap standalone COMPONENT/SYMBOL in a ComponentSet.
   for (const child of canvasChildren) {
-    const id = processNode(child, null, { x: 0, y: 0 }, null, blobs, zipImages, nodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, new Set());
+    const id = processNode(child, null, { x: 0, y: 0 }, null, blobs, zipImages, nodes, guidMap, ncMap, componentLibrary, currentCanvasGuids, new Set(), push);
     if (id) {
       rootIds.push(id);
     }
@@ -642,6 +797,13 @@ export function convertFigmaTree(
   // Pass 3 — fill defaultVariantId on real ComponentSets (synthetic Sets
   // already had it set during Pass 1's wrap step).
   resolveDefaultVariants(nodes);
+
+  // Pass 4-6 — component properties (CP-F). Refs first (independent); defs after
+  // Pass 3 so variant axes see the default variant; assignments resolve swap
+  // guids against the completed guid map.
+  applyComponentPropertyRefs(nodes, ncMap, push);
+  applyComponentPropertyDefs(nodes, ncMap, guidMap, push);
+  applyComponentPropertyAssignments(nodes, ncMap, guidMap, push);
 
   return { nodes, rootIds };
 }

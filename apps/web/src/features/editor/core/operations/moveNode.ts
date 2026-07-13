@@ -1,7 +1,7 @@
 import type { MoveNodeInput, OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { moveNodePreservingWorldPosition } from '@repo/engine/operations';
+import { moveNodePreservingWorldPosition, pruneEmptyAncestors } from '@repo/engine/operations';
 
 /**
  * Internal logic for moveNode — pure work, no atomic boundary.
@@ -14,7 +14,13 @@ async function _moveNode(input: MoveNodeInput): Promise<OperationResult> {
       return { ok: false, error: { code: 'move-failed', message: `Node ${input.nodeId} not found` } };
     }
 
+    // Snapshot the OLD parent before the move so we can prune it if this
+    // reparent-out leaves a container that can't exist empty (a group).
+    const oldParentId = graph.getNode(input.nodeId)?.parentId ?? null;
     moveNodePreservingWorldPosition(graph, input.nodeId, input.newParentId, input.index);
+    if (input.newParentId !== oldParentId) {
+      pruneEmptyAncestors(graph, oldParentId);
+    }
     return { ok: true };
   } catch (e) {
     return {

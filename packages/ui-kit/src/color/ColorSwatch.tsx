@@ -8,8 +8,12 @@ interface ColorSwatchProps {
   onClick?: (e: React.MouseEvent) => void;
   className?: string;
   /**
-   * Multi-selection: paints diverge across the selection. Renders a checker-
-   * board background with a "Mixed" label instead of the paint preview.
+   * Multi-selection: paints diverge across the selection. Renders a brand-
+   * gradient "M" on a neutral swatch instead of the paint preview — a compact
+   * "Mixed" signal that fits any swatch size (the full word lives beside the
+   * swatch). The "M" is filled (via `background-clip: text`) with the app's
+   * `--primary-gradient` — the SAME single brand-gradient token the primary
+   * pill uses, so the mark's colors can never drift from the logo's.
    */
   mixed?: boolean;
 }
@@ -17,16 +21,26 @@ interface ColorSwatchProps {
 export function ColorSwatch({ paint, size = 20, onClick, className, mixed }: ColorSwatchProps) {
   const classes = `rounded-[5px] border border-border shrink-0 relative overflow-hidden transition-shadow hover:border-border-hover ${className ?? ''}`;
   const style = { width: size, height: size, boxShadow: '0 0.5px 2px rgba(0,0,0,0.06)' };
-  const inner = (
+  const inner = mixed ? (
+    <>
+      <span className="absolute inset-0" style={{ background: 'var(--panel-input-bg)' }} />
+      <span
+        className="absolute inset-0 flex items-center justify-center font-bold leading-none select-none"
+        style={{
+          fontSize: Math.round(size * 0.62),
+          background: 'var(--primary-gradient)',
+          WebkitBackgroundClip: 'text',
+          backgroundClip: 'text',
+          color: 'transparent',
+        }}
+      >
+        M
+      </span>
+    </>
+  ) : (
     <>
       <span className="absolute inset-0" style={CHECKERBOARD_STYLE} />
-      {mixed ? (
-        <span className="absolute inset-0 flex items-center justify-center text-foreground-muted text-[8px] font-medium">
-          Mixed
-        </span>
-      ) : (
-        <span className="absolute inset-0" style={{ background: paintToCss(paint) }} />
-      )}
+      <span className="absolute inset-0" style={{ background: paintToCss(paint) }} />
     </>
   );
 

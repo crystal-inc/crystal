@@ -19,6 +19,12 @@ export const RAIL_GAP = 2;
 /** Default width of a side panel, in px. */
 export const SIDE_PANEL_WIDTH = 240;
 
+/** Default width of the RIGHT (properties) panel, in px. Wider than the left so
+ *  a two-up input row (X / Y) has room for a trailing affordance — e.g. the
+ *  constraints toggle sits beside Y instead of wrapping. Matches the mature-tool
+ *  design panel being roomier than the layers panel. */
+export const PROPERTIES_PANEL_WIDTH = 264;
+
 /** Left inset of the main panel: rail at `left: EDGE_INSET` + its width + the rail↔panel gap. */
 export const LEFT_PANEL_OFFSET = EDGE_INSET + RAIL_WIDTH + RAIL_GAP;
 

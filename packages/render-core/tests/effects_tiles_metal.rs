@@ -100,7 +100,8 @@ fn effects_section_kind(kind: u8, rgba: u32, offset: (f32, f32), radius: f32, sp
     b.extend_from_slice(&1u16.to_le_bytes()); // count
     b.push(kind);
     b.push(1); // visible
-    b.extend_from_slice(&[0u8; 2]); // pad
+    b.push(BLEND_NORMAL); // blendMode @2 (the wire writer maps absent → Normal; 0 = PassThrough is an illegal fill/stroke/effect blend)
+    b.push(0); // _pad @3
     b.extend_from_slice(&rgba.to_le_bytes());
     b.extend_from_slice(&offset.0.to_le_bytes());
     b.extend_from_slice(&offset.1.to_le_bytes());

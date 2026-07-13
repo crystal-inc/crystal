@@ -9,7 +9,7 @@ use skia_safe::{
 };
 
 use crate::render::geometry::{clamp_radii, ellipse_path, rounded_rect_path, silhouette};
-use crate::render::paints::unpack_color4f;
+use crate::render::paints::{skia_blend, unpack_color4f};
 use crate::render::strokes::silhouette_is_closed;
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{EffectKind, StrokePosition};
@@ -29,7 +29,7 @@ enum ShadowGeometry {
     /// old image-filter route rasterized a silhouette offscreen and gaussian-
     /// blurred the bitmap for EVERY shadow (measured ~12× a plain fill on
     /// dense fields); the mask route deletes that for the dominant caster
-    /// class (the Figma/Skia analytic-shadow model — see madebyevan.com's
+    /// class (the mainstream-tool/Skia analytic-shadow model — see madebyevan.com's
     /// fast rounded-rectangle shadows; Skia implements the same idea).
     MaskRRect(RRect),
     /// Spread is baked into the path geometrically (rect/rrect/squircle/
@@ -53,13 +53,16 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
         return match shape.kind {
             // Instance (C.7) is grouped with the rect family for exhaustiveness;
             // it carries no own fills/effects on the wire, so this arm is dead
-            // for it (the `has_visible_fill` guard is false).
+            // for it (the `has_visible_fill` guard is false). Group (body-less
+            // pass-through) likewise carries no fills — same dead-but-exhaustive
+            // arm.
             Kind::Rect
             | Kind::Frame
             | Kind::Section
             | Kind::Image
             | Kind::Slice
-            | Kind::Instance => {
+            | Kind::Instance
+            | Kind::Group => {
                 let w = eff.w + 2.0 * spread;
                 let h = eff.h + 2.0 * spread;
                 if w <= 0.0 || h <= 0.0 {
@@ -185,6 +188,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
             ShadowGeometry::MaskRRect(rrect) => {
                 let mut paint = Paint::new(unpack_color4f(effect.rgba), None);
                 paint.set_anti_alias(true);
+                paint.set_blend_mode(skia_blend(effect.blend_mode));
                 paint.set_alpha_f(paint.alpha_f() * world_opacity);
                 if effect.radius > 0.0 {
                     let sigma = shadow_sigma(effect.radius);
@@ -215,6 +219,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
 
         let mut paint = Paint::new(unpack_color4f(effect.rgba), None);
         paint.set_anti_alias(true);
+        paint.set_blend_mode(skia_blend(effect.blend_mode));
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
         // Morphology (path-kind spread) runs FIRST, then the Gaussian — the
         // CSS order (spread expands the silhouette the blur sees).

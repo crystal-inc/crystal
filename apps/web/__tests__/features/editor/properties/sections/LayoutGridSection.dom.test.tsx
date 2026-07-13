@@ -1,0 +1,78 @@
+import { describe, expect, it, afterEach } from 'vitest';
+import React from 'react';
+import { screen, waitFor, cleanup } from '@testing-library/react';
+import type userEvent from '@testing-library/user-event';
+import { renderWithDoc } from '../../../../_test-utils';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { LayoutGridSection } from '@/features/editor/ui/properties/sections/LayoutGridSection';
+import { createNode } from '@repo/engine/nodes';
+
+/** Seed a single frame; render the section for it. */
+async function renderFrame() {
+  const utils = await renderWithDoc(<LayoutGridSection ids={['frame']} />, {
+    setup: (doc) => {
+      const page = doc.getPages()[0];
+      attachSceneGraph(page.sceneGraph);
+      page.sceneGraph.addNode({
+        ...createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } }),
+        id: 'frame',
+      });
+    },
+  });
+  const page = utils.doc.getPages()[0];
+  const readGrids = () => page.sceneGraph.getNode('frame')?.components.layoutGrids?.grids ?? [];
+  return { ...utils, readGrids };
+}
+
+/** Add one grid via the "Add grid" picker's Columns option. */
+async function addColumnsGrid(user: ReturnType<typeof userEvent.setup>) {
+  await user.click(screen.getByLabelText('Add grid'));
+  await user.click(await screen.findByText('Columns'));
+}
+
+afterEach(() => cleanup());
+
+describe('LayoutGridSection', () => {
+  it('adds a 12-column grid to a frame', async () => {
+    const { user, readGrids } = await renderFrame();
+    await addColumnsGrid(user);
+    await waitFor(() => {
+      const grids = readGrids();
+      expect(grids).toHaveLength(1);
+      expect(grids[0]?.pattern).toBe('columns');
+      expect(grids[0]?.count).toBe(12);
+    });
+  });
+
+  it('toggles a grid visible off', async () => {
+    const { user, readGrids } = await renderFrame();
+    await addColumnsGrid(user);
+    await waitFor(() => expect(readGrids()).toHaveLength(1));
+
+    await user.click(screen.getByTitle('Hide grid'));
+    await waitFor(() => expect(readGrids()[0]?.visible).toBe(false));
+  });
+
+  it('removes a grid', async () => {
+    const { user, readGrids } = await renderFrame();
+    await addColumnsGrid(user);
+    await waitFor(() => expect(readGrids()).toHaveLength(1));
+
+    await user.click(screen.getByTitle('Remove grid'));
+    await waitFor(() => expect(readGrids()).toHaveLength(0));
+  });
+
+  it('is HIDDEN for a non-container node (frame-level overlay only)', async () => {
+    await renderWithDoc(<LayoutGridSection ids={['rect']} />, {
+      setup: (doc) => {
+        const page = doc.getPages()[0];
+        attachSceneGraph(page.sceneGraph);
+        page.sceneGraph.addNode({
+          ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } }),
+          id: 'rect',
+        });
+      },
+    });
+    expect(screen.queryByLabelText('Add grid')).toBeNull();
+  });
+});

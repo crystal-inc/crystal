@@ -211,6 +211,9 @@ function buildMixedKinds(): Fixture {
               { position: 0.5, color: { r: 1, g: 0, b: 1, a: 0.5 } },
               { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
             ],
+            // A non-identity 2×3 transform (rotation + shear) — exercises the
+            // present-transform wire path cross-language (TS write → Rust read).
+            transform: [0.8, 0.2, 0.05, -0.15, 0.9, 0.1],
           },
           opacity: 1,
           visible: true,
@@ -294,7 +297,24 @@ function buildMixedKinds(): Fixture {
   g.addNode(section, null);
   const image = createNode('image', {
     transform: { x: 20, y: 20, width: 64, height: 48 },
-    image: { src: 'https://example.com/cat.png', fit: 'cover' },
+    // fit 'crop' with a non-identity cropTransform AND non-neutral tone
+    // adjustments — exercises the P2/P3 variable-length ImageRef (ADJUST|CROP
+    // flags → a 60-byte record) through the REAL Rust reader in
+    // fixtures_roundtrip, not just the TS round-trip.
+    image: {
+      src: 'https://example.com/cat.png',
+      fit: 'crop',
+      adjustments: {
+        exposure: 0.25,
+        contrast: -0.1,
+        saturation: 0.5,
+        temperature: 0.2,
+        tint: -0.3,
+        highlights: 0.4,
+        shadows: -0.15,
+      },
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+    },
     cornerRadius: { cornerRadius: 7 },
     effects: {
       effects: [
@@ -563,12 +583,125 @@ function buildText(): Fixture {
 }
 
 /**
+ * `v2-advanced-sections` — exercises the four wire fields whose cross-language
+ * round-trip was previously untested (verified only on ONE side each):
+ *
+ *   * a DASHED stroke — `dashCap: 'round'` + a `[6, 3]` dash pattern +
+ *     `dashOffset` (phase) 2 — pins stroke `cap` / `dash` intervals / `dash_phase`;
+ *   * a `linear-dodge` blend dropShadow — pins the per-effect `blend_mode` byte;
+ *   * an image with `fit: 'tile'` + `tileScale` 2.5 — pins the IMAGE `TILE` flag
+ *     block (previously only `crop` fixtures existed);
+ *   * a componentSet (boolean + text + instanceSwap defs) → a variant → a
+ *     variant-CHILD binding `visible` (componentProps REFS role) + an INSTANCE
+ *     carrying `componentProperties` values (bool + text + swap-ref → all three
+ *     PropValue kinds) — pins the componentProps section (bit 128), both roles.
+ *
+ * Each field now appears in the canonical dump BOTH sides must agree on, so a
+ * wrong reader offset diverges the dump instead of passing by mutual omission.
+ */
+function buildAdvancedSections(): Fixture {
+  const g = createStandaloneSceneGraph();
+
+  // 1. Dashed stroke (round cap, [6,3] pattern, phase 2) + a linear-dodge shadow.
+  const dashed = createNode('rect', {
+    transform: { x: 0, y: 0, width: 100, height: 40 },
+    strokes: {
+      strokes: [
+        {
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          width: 2,
+          opacity: 1,
+          position: 'center',
+          visible: true,
+          dashCap: 'round',
+          dashPattern: [6, 3],
+          dashOffset: 2,
+        },
+      ],
+    },
+    effects: {
+      effects: [
+        {
+          type: 'dropShadow',
+          visible: true,
+          blendMode: 'linear-dodge',
+          color: { r: 1, g: 1, b: 1, a: 0.8 },
+          offset: { x: 2, y: 2 },
+          radius: 5,
+          spread: 0,
+        },
+      ],
+    },
+  });
+  g.addNode(dashed, null);
+
+  // 2. Image with fit 'tile' + a non-default tileScale (→ the TILE flag block).
+  const tiled = createNode('image', {
+    transform: { x: 0, y: 60, width: 120, height: 90 },
+    image: { src: 'https://example.com/pattern.png', fit: 'tile', tileScale: 2.5 },
+  });
+  g.addNode(tiled, null);
+
+  // 3. Swap target: a componentSet with a default variant (the instanceSwap points here).
+  const swapVariant = createNode('frame', { transform: { x: 500, y: 0, width: 20, height: 20 } });
+  g.addNode(swapVariant, null);
+  const swapTarget = createNode('frame', {
+    transform: { x: 500, y: 0, width: 20, height: 20 },
+    componentSet: { defaultVariantId: swapVariant.id },
+  });
+  g.addNode(swapTarget, null);
+
+  // 4. Source componentSet with three property defs (boolean, text, instanceSwap).
+  const set = createNode('frame', {
+    transform: { x: 200, y: 0, width: 80, height: 60 },
+    componentSet: { defaultVariantId: '' },
+    componentPropertyDefs: {
+      definitions: [
+        { id: 'showLabel', name: 'Show', type: 'boolean', defaultValue: true },
+        { id: 'label', name: 'Label', type: 'text', defaultValue: 'A' },
+        { id: 'icon', name: 'Icon', type: 'instanceSwap', defaultValue: swapTarget.id },
+      ],
+    },
+  });
+  g.addNode(set, null);
+  g.updateComponent(set.id, 'component', { isComponent: true });
+
+  const variant = createNode('frame', { transform: { x: 200, y: 0, width: 80, height: 60 } });
+  g.addNode(variant, set.id);
+  g.updateComponent(variant.id, 'component', { isComponent: true });
+  g.updateComponent(set.id, 'componentSet', { defaultVariantId: variant.id });
+
+  // Variant-CHILD binding its visibility to `showLabel` → the componentProps REFS role.
+  const variantChild = createNode('rect', {
+    transform: { x: 10, y: 10, width: 30, height: 20 },
+    fills: { fills: [solidFill({ r: 0, g: 0.6, b: 1, a: 1 }, { opacity: 1 })] },
+    componentPropertyRefs: { visible: 'showLabel' },
+  });
+  g.addNode(variantChild, variant.id);
+
+  // INSTANCE carrying values for all three defs — bool + text + swap (→ ref).
+  const instance = createNode('frame', {
+    transform: { x: 300, y: 200, width: 80, height: 60 },
+    instance: { mainComponentId: set.id, activeVariantId: variant.id },
+    componentProperties: { values: { showLabel: false, label: 'Hi', icon: swapTarget.id } },
+  });
+  g.addNode(instance, null);
+
+  const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
+  return {
+    bins: [{ file: 'v2-advanced-sections.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
+  };
+}
+
+/**
  * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
  * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
  * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
  * lines, the second carrying the 7c.3 equalMark flag, + a 7f.3 remote-selection
  * box in a peer color + two 9b.12 pen-guide records (a rubber band + a hint+connect
- * affordance)) via the TS `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
+ * affordance) + two L2b layout-grid bands (a 2-column grid's vertical world bands))
+ * via the TS `serializeChrome` encoder. The Rust `chrome_roundtrip` integration test reads
  * these bytes,
  * `decode_chrome`s them,
  * and asserts the decoded content — the TS-encode ↔ Rust-decode proof for the
@@ -634,6 +767,13 @@ function buildChromeState(): FlatChromeState {
       { x1: 300, y1: 310, x2: 330, y2: 340, isRubberBand: true, isHint: false, isConnect: false },
       { x1: 300, y1: 310, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
     ],
+    // Layout-grid overlay bands (L2b): a 2-column grid's two vertical world bands —
+    // pins the TS-write ↔ Rust-decode of the new APPENDED layoutGridRecord group
+    // cross-language (proving the append sits at the position the Rust reader walks).
+    layoutGrids: [
+      { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
+      { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
+    ],
     selectionColor: 0x0d99ffff,
     primaryColor: 0x7b61ffff,
     theme: 'dark',
@@ -654,6 +794,7 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
     'v2-remove-cascade-with-sections': buildRemoveCascadeWithSections,
     'v2-instance-snapshot': buildInstanceSnapshot,
     'v2-text': buildText,
+    'v2-advanced-sections': buildAdvancedSections,
   };
 
   for (const [name, build] of Object.entries(fixtures)) {

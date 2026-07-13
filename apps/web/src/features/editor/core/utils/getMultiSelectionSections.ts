@@ -80,11 +80,14 @@ const LENIENT: Array<{
 
 const STRICT: SectionType[] = [
   'transform',
+  'constraints',
+  'layoutGrid',
   'appearance',
   'text',
   'arrowheads',
   'image',
   'autoLayout',
+  'export',
 ];
 
 export function getMultiSelectionSections(

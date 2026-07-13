@@ -1,0 +1,1 @@
+../../.oneagent/rules/sdk-uplug-architecture.md

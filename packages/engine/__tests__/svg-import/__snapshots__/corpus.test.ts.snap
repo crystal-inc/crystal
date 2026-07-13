@@ -1344,21 +1344,7 @@ exports[`SVG corpus snapshots > parses multi-path-transform.svg to a stable tree
           },
           "children": {
             "clipContent": false,
-          },
-          "cornerRadius": {
-            "cornerRadius": 0,
-          },
-          "cornerSmoothing": {
-            "cornerSmoothing": 0,
-          },
-          "effects": {
-            "effects": [],
-          },
-          "fills": {
-            "fills": [],
-          },
-          "strokes": {
-            "strokes": [],
+            "layout": null,
           },
           "transform": {
             "height": 28,
@@ -1369,9 +1355,9 @@ exports[`SVG corpus snapshots > parses multi-path-transform.svg to a stable tree
           },
         },
         "id": "<id>",
-        "name": "Frame",
+        "name": "Group",
         "parentId": null,
-        "type": "frame",
+        "type": "group",
       },
     ],
     "components": {

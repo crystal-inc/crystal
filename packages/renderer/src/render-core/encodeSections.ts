@@ -1,11 +1,16 @@
-import type {
-  ArrowheadComponent,
-  ImageComponent,
-  PathComponent,
-  PointsComponent,
+import {
+  cropTransformIsIdentity,
+  type ArrowheadComponent,
+  type ImageComponent,
+  type PathComponent,
+  type PointsComponent,
 } from '@repo/engine/nodes';
-import { IMAGE_PAINT_PLACEHOLDER } from '@repo/paint';
-import type { ColorStop, Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
+import {
+  IMAGE_ADJUSTMENT_ORDER,
+  IMAGE_PAINT_PLACEHOLDER,
+  imageAdjustmentsAreNeutral,
+} from '@repo/paint';
+import type { ColorStop, Effect, Fill, GradientTransform, Paint, RGBA, Stroke } from '@repo/paint';
 import {
   ARROWHEADS,
   AUTO_RESIZE_MODES,
@@ -19,6 +24,7 @@ import {
   LINE_HEIGHT_UNITS,
   LIST_STYLES,
   PAINT_TYPES,
+  STROKE_CAPS,
   STROKE_POSITIONS,
   TEXT_ALIGNS,
   TEXT_CASES,
@@ -48,12 +54,41 @@ import {
  * the two sides can't drift.
  */
 
+/**
+ * B.1a — COMPONENT-PROPS section wire kinds for one instance VALUE. Must match
+ * the Rust reader's `PROP_VALUE_*` in `apply_delta_v2.rs`. `Bool` is the only one
+ * the paint walk resolves today; `Text` / `Ref` round-trip for CP-D / CP-E.
+ */
+const PROP_VALUE_BOOL = 0;
+const PROP_VALUE_TEXT = 1;
+const PROP_VALUE_REF = 2;
+
 /** Fixed item / block sizes (bytes). */
 const FILL_HEADER_SIZE = 8; // visible u8 + blendMode u8 + pad u16 + opacity f32
-const STROKE_HEADER_SIZE = 12; // visible u8 + blendMode u8 + position u8 + pad u8 + opacity f32 + width f32
+// visible u8 + blendMode u8 + position u8 + cap u8 + opacity f32 + width f32 +
+// phase f32 + dashCount u16 + pad u16 (then dashCount×f32 intervals, then PAINT).
+const STROKE_HEADER_SIZE = 20;
+// EFFECT record: type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 + offset f32x2 + radius f32 + spread f32.
+// The blendMode byte reuses the former free pad @2, so the record size is unchanged.
 const EFFECT_SIZE = 24;
 const PATH_VERTEX_SIZE = 28;
-const IMAGE_REF_SIZE = 8;
+
+// IMAGE ref wire layout (VARIABLE, flags-gated). The record grows only for the
+// non-default parameters an image actually carries, so a plain image stays 8 B:
+//   base 8 B : assetId u32 + fit u8 + flags u8 + _pad u16
+//   [ADJUST] 28 B : f32×7 in IMAGE_ADJUSTMENT_ORDER (exposure … shadows)
+//   [CROP]   24 B : f32×6 — a 2×3 affine [a, b, tx, c, d, ty]
+//   [TILE]    4 B : f32   — tileScale
+// Fully loaded = 8 + 28 + 24 + 4 = 64 B. The Rust `parse_image` reads the exact
+// same layout, cursor-bounds-checked, landing on body_end.
+const IMAGE_REF_BASE_SIZE = 8;
+const IMAGE_ADJUST_BLOCK_SIZE = 28;
+const IMAGE_CROP_BLOCK_SIZE = 24;
+const IMAGE_TILE_BLOCK_SIZE = 4;
+
+const IMAGE_FLAG_ADJUST = 1;
+const IMAGE_FLAG_CROP = 2;
+const IMAGE_FLAG_TILE = 4;
 
 function clampByte(normalized: number): number {
   return Math.max(0, Math.min(255, Math.round(normalized * 255)));
@@ -96,6 +131,38 @@ function paintBlendByte(blendMode: Fill['blendMode']): number {
 // PAINT (shared by fill + stroke)
 // ---------------------------------------------------------------------------
 
+/**
+ * Every gradient body ends with a TRAILING gate: a `hasTransform u8` flag (0/1)
+ * and, when set, the 2×3 gradient `transform` as `f32×6`. The gate is appended
+ * AFTER the existing per-kind geometry (angle / center / radius), so a
+ * transform-LESS gradient adds exactly one flag byte and renders byte-identical
+ * to before (the reader takes the identity path). A transform-BEARING gradient
+ * follows the flag with 24 bytes. Solid + image paints carry no gate.
+ */
+const GRADIENT_TRANSFORM_BYTES = 24; // f32 × 6
+
+function measureGradientTransform(transform: GradientTransform | undefined): number {
+  return 1 + (transform ? GRADIENT_TRANSFORM_BYTES : 0);
+}
+
+function writeGradientTransform(
+  view: DataView,
+  off: number,
+  transform: GradientTransform | undefined,
+): number {
+  if (transform === undefined) {
+    view.setUint8(off, 0);
+    return off + 1;
+  }
+  view.setUint8(off, 1);
+  off += 1;
+  for (let i = 0; i < 6; i++) {
+    view.setFloat32(off, transform[i]!, true);
+    off += 4;
+  }
+  return off;
+}
+
 function measurePaint(paint: Paint): number {
   switch (paint.type) {
     case 'solid':
@@ -103,12 +170,12 @@ function measurePaint(paint: Paint): number {
     case 'image':
       return 1 + 4; // encoded as a solid placeholder (paintType + rgba)
     case 'linear-gradient':
-      return 1 + 2 + paint.stops.length * 8 + 4; // + angle
+      return 1 + 2 + paint.stops.length * 8 + 4 + measureGradientTransform(paint.transform); // + angle + gate
     case 'radial-gradient':
     case 'diamond-gradient':
-      return 1 + 2 + paint.stops.length * 8 + 16; // + cx, cy, rx, ry
+      return 1 + 2 + paint.stops.length * 8 + 16 + measureGradientTransform(paint.transform); // + cx, cy, rx, ry + gate
     case 'angular-gradient':
-      return 1 + 2 + paint.stops.length * 8 + 12; // + cx, cy, angle
+      return 1 + 2 + paint.stops.length * 8 + 12 + measureGradientTransform(paint.transform); // + cx, cy, angle + gate
   }
 }
 
@@ -140,7 +207,7 @@ function writePaint(view: DataView, off: number, paint: Paint): number {
       view.setUint16(off + 1, assertU16Count(paint.stops.length, 'gradient stop'), true);
       off = writeStops(view, off + 3, paint.stops);
       view.setFloat32(off, paint.angle, true);
-      return off + 4;
+      return writeGradientTransform(view, off + 4, paint.transform);
     }
     case 'radial-gradient':
     case 'diamond-gradient': {
@@ -151,7 +218,7 @@ function writePaint(view: DataView, off: number, paint: Paint): number {
       view.setFloat32(off + 4, paint.center.y, true);
       view.setFloat32(off + 8, paint.radius.x, true);
       view.setFloat32(off + 12, paint.radius.y, true);
-      return off + 16;
+      return writeGradientTransform(view, off + 16, paint.transform);
     }
     case 'angular-gradient': {
       view.setUint8(off, PAINT_TYPES.angular);
@@ -160,7 +227,7 @@ function writePaint(view: DataView, off: number, paint: Paint): number {
       view.setFloat32(off, paint.center.x, true);
       view.setFloat32(off + 4, paint.center.y, true);
       view.setFloat32(off + 8, paint.angle, true);
-      return off + 12;
+      return writeGradientTransform(view, off + 12, paint.transform);
     }
   }
 }
@@ -186,17 +253,30 @@ export function encodeFill(view: DataView, off: number, fill: Fill): number {
 // ---------------------------------------------------------------------------
 
 export function measureStroke(stroke: Stroke): number {
-  return STROKE_HEADER_SIZE + measurePaint(stroke.paint);
+  const dashLen = stroke.dashPattern?.length ?? 0;
+  return STROKE_HEADER_SIZE + dashLen * 4 + measurePaint(stroke.paint);
 }
 
 export function encodeStroke(view: DataView, off: number, stroke: Stroke): number {
   view.setUint8(off, stroke.visible ? 1 : 0);
   view.setUint8(off + 1, paintBlendByte(stroke.blendMode));
   view.setUint8(off + 2, STROKE_POSITIONS[stroke.position]);
-  // _pad u8 @3 stays zero.
+  // cap @3 (reuses the old _pad byte). Absent → butt.
+  view.setUint8(off + 3, STROKE_CAPS[stroke.dashCap ?? 'butt']);
   view.setFloat32(off + 4, stroke.opacity, true);
   view.setFloat32(off + 8, stroke.width, true);
-  return writePaint(view, off + STROKE_HEADER_SIZE, stroke.paint);
+  // Dash: phase f32 @12, dashCount u16 @16, _pad u16 @18, then dashCount×f32
+  // intervals. An absent/empty pattern writes dashCount 0 (solid on the reader).
+  view.setFloat32(off + 12, stroke.dashOffset ?? 0, true);
+  const dash = stroke.dashPattern ?? [];
+  view.setUint16(off + 16, assertU16Count(dash.length, 'dash interval'), true);
+  // _pad u16 @18 stays zero.
+  let intervalOff = off + STROKE_HEADER_SIZE;
+  for (const iv of dash) {
+    view.setFloat32(intervalOff, iv, true);
+    intervalOff += 4;
+  }
+  return writePaint(view, intervalOff, stroke.paint);
 }
 
 // ---------------------------------------------------------------------------
@@ -210,7 +290,8 @@ export function measureEffect(_effect: Effect): number {
 export function encodeEffect(view: DataView, off: number, effect: Effect): number {
   view.setUint8(off, EFFECT_TYPES[effect.type]);
   view.setUint8(off + 1, effect.visible ? 1 : 0);
-  // _pad u16 @2 stays zero.
+  // blendMode @2 (same absent→normal mapping fills/strokes use); _pad u8 @3 stays zero.
+  view.setUint8(off + 2, paintBlendByte(effect.blendMode));
   view.setUint32(off + 4, effect.color !== undefined ? packRgbaStraight(effect.color) : 0, true);
   view.setFloat32(off + 8, effect.offset?.x ?? 0, true);
   view.setFloat32(off + 12, effect.offset?.y ?? 0, true);
@@ -292,20 +373,75 @@ export function encodePath(view: DataView, off: number, path: PathComponent): nu
 // the wire record.
 // ---------------------------------------------------------------------------
 
-export function measureImageRef(_image: ImageComponent): number {
-  return IMAGE_REF_SIZE;
+/**
+ * The flags byte for an image's OPTIONAL blocks — one bit each for a non-neutral
+ * tone adjust, a real (non-identity) crop under `crop` fit, and a non-default
+ * tile scale under `tile` fit. Crop/tile bits are tied to their fit mode so a
+ * stale crop matrix left on a `cover` image never rides the wire. Shared by
+ * `measureImageRef` + `encodeImageRef` so the two-pass size + write agree.
+ */
+function imageRefFlags(image: ImageComponent): number {
+  let flags = 0;
+  if (!imageAdjustmentsAreNeutral(image.adjustments)) flags |= IMAGE_FLAG_ADJUST;
+  if (
+    image.fit === 'crop' &&
+    image.cropTransform !== undefined &&
+    !cropTransformIsIdentity(image.cropTransform)
+  ) {
+    flags |= IMAGE_FLAG_CROP;
+  }
+  if (image.fit === 'tile' && image.tileScale !== undefined && image.tileScale !== 1) {
+    flags |= IMAGE_FLAG_TILE;
+  }
+  return flags;
+}
+
+export function measureImageRef(image: ImageComponent): number {
+  const flags = imageRefFlags(image);
+  let size = IMAGE_REF_BASE_SIZE;
+  if (flags & IMAGE_FLAG_ADJUST) size += IMAGE_ADJUST_BLOCK_SIZE;
+  if (flags & IMAGE_FLAG_CROP) size += IMAGE_CROP_BLOCK_SIZE;
+  if (flags & IMAGE_FLAG_TILE) size += IMAGE_TILE_BLOCK_SIZE;
+  return size;
 }
 
 export function encodeImageRef(
   view: DataView,
   off: number,
   assetId: number,
-  fit: ImageComponent['fit'],
+  image: ImageComponent,
 ): number {
+  const flags = imageRefFlags(image);
   view.setUint32(off, assetId, true);
-  view.setUint8(off + 4, IMAGE_FITS[fit]);
-  // _pad u8x3 @5 stays zero.
-  return off + IMAGE_REF_SIZE;
+  // The generated IMAGE_FITS enum carries all five fits (crop=3, tile=4) — no local table.
+  view.setUint8(off + 4, IMAGE_FITS[image.fit]);
+  view.setUint8(off + 5, flags);
+  // _pad u16 @6 stays zero.
+  let p = off + IMAGE_REF_BASE_SIZE;
+
+  if (flags & IMAGE_FLAG_ADJUST) {
+    // adjustments is present + non-neutral when the flag is set.
+    const a = image.adjustments!;
+    for (const k of IMAGE_ADJUSTMENT_ORDER) {
+      view.setFloat32(p, a[k], true);
+      p += 4;
+    }
+  }
+  if (flags & IMAGE_FLAG_CROP) {
+    const [a, b, tx, c, d, ty] = image.cropTransform!;
+    view.setFloat32(p, a, true);
+    view.setFloat32(p + 4, b, true);
+    view.setFloat32(p + 8, tx, true);
+    view.setFloat32(p + 12, c, true);
+    view.setFloat32(p + 16, d, true);
+    view.setFloat32(p + 20, ty, true);
+    p += IMAGE_CROP_BLOCK_SIZE;
+  }
+  if (flags & IMAGE_FLAG_TILE) {
+    view.setFloat32(p, image.tileScale!, true);
+    p += IMAGE_TILE_BLOCK_SIZE;
+  }
+  return p;
 }
 
 // ---------------------------------------------------------------------------
@@ -471,4 +607,107 @@ export function encodeText(view: DataView, off: number, doc: FlatTextDoc): numbe
 
   // `off` is now at the start of the blob; `blobOff` is at its end (= total).
   return blobOff;
+}
+
+// ---------------------------------------------------------------------------
+// COMPONENT PROPS (B.1a + CP-E) — dispatched on the node's role:
+//   * INSTANCE → a REFS PREFIX (`[visible, characters, mainComponent] u32×3`,
+//     0 = unbound — its `componentPropertyReferences`, so a NESTED instance can
+//     bind its `mainComponent` to an outer's INSTANCE_SWAP def) FOLLOWED BY its
+//     `componentProperties` VALUES: count u16, then per value `defId u32 + kind
+//     u8 + payload` (bool → u8; text → len u32 + UTF-8 bytes; ref → target u32).
+//     An OUTER instance carries a `0,0,0` refs prefix. Def-ids are interned to
+//     u32 by the serializer BEFORE this pure encoder runs (like fontIds).
+//   * variant-CHILD → its `componentPropertyReferences` ONLY: the same three
+//     interned def-ids `[visible, characters, mainComponent] u32×3`.
+//
+// The reader dispatches on `Kind::Instance` (the instance role adds the values
+// after the shared refs prefix), so the two shapes share ONE section bit (128).
+// `bool` drives B.1a visibility; `ref` drives CP-E instance-swap; `text` rides
+// for CP-D.
+// ---------------------------------------------------------------------------
+
+/** One instance component-property value, def-id ALREADY interned to u32. */
+export type FlatPropValue =
+  | { kind: 'bool'; value: boolean }
+  | { kind: 'text'; text: string }
+  | { kind: 'ref'; target: number };
+
+export type FlatComponentProps =
+  // A variant-child: just its three ref def-ids.
+  | { role: 'refs'; visible: number; characters: number; mainComponent: number }
+  // An instance: the refs prefix (its own `componentPropertyReferences`, all
+  // `0` for an outer instance) THEN its `componentProperties` values.
+  | {
+      role: 'instance';
+      visible: number;
+      characters: number;
+      mainComponent: number;
+      values: { defId: number; value: FlatPropValue }[];
+    };
+
+function measurePropValue(value: FlatPropValue): number {
+  switch (value.kind) {
+    case 'bool':
+      return 1;
+    case 'ref':
+      return 4;
+    case 'text':
+      return 4 + utf8ByteLength(value.text);
+  }
+}
+
+export function measureComponentProps(cp: FlatComponentProps): number {
+  if (cp.role === 'refs') return 12; // visible + characters + mainComponent u32×3
+  // instance: 12 (refs prefix) + 2 (count) + Σ (defId u32 + kind u8 + payload)
+  let size = 12 + 2;
+  for (const { value } of cp.values) size += 4 + 1 + measurePropValue(value);
+  return size;
+}
+
+/** Write the three ref def-ids (u32×3). Shared by both roles. */
+function encodeRefs(view: DataView, off: number, cp: FlatComponentProps): number {
+  view.setUint32(off, cp.visible >>> 0, true);
+  view.setUint32(off + 4, cp.characters >>> 0, true);
+  view.setUint32(off + 8, cp.mainComponent >>> 0, true);
+  return off + 12;
+}
+
+export function encodeComponentProps(
+  view: DataView,
+  off: number,
+  cp: FlatComponentProps,
+): number {
+  off = encodeRefs(view, off, cp);
+  if (cp.role === 'refs') return off;
+  // instance role: the values follow the refs prefix.
+  view.setUint16(off, assertU16Count(cp.values.length, 'componentProp value'), true);
+  off += 2;
+  for (const { defId, value } of cp.values) {
+    view.setUint32(off, defId >>> 0, true);
+    off += 4;
+    switch (value.kind) {
+      case 'bool':
+        view.setUint8(off, PROP_VALUE_BOOL);
+        view.setUint8(off + 1, value.value ? 1 : 0);
+        off += 2;
+        break;
+      case 'ref':
+        view.setUint8(off, PROP_VALUE_REF);
+        view.setUint32(off + 1, value.target >>> 0, true);
+        off += 5;
+        break;
+      case 'text': {
+        view.setUint8(off, PROP_VALUE_TEXT);
+        off += 1;
+        const bytes = utf8Encoder.encode(value.text);
+        view.setUint32(off, bytes.length, true);
+        off += 4;
+        for (let i = 0; i < bytes.length; i++) view.setUint8(off + i, bytes[i] as number);
+        off += bytes.length;
+        break;
+      }
+    }
+  }
+  return off;
 }

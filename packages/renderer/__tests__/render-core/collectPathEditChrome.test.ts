@@ -139,7 +139,9 @@ describe('collectPathEditChrome', () => {
         gestureId: 'g',
         kind: 'drag',
         nodeIds: ['p'],
-        overrides: new Map([['p', { x: 300, y: 400 }]]),
+        overrides: new Map([
+          ['p', { transform: { x: 300, y: 400, width: 100, height: 100, rotation: 0 } }],
+        ]),
       }),
       getRemotePresences: () => new Map(),
       setLocalPresence: () => {},

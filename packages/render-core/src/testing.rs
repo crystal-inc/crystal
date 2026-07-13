@@ -53,8 +53,115 @@ pub fn draw_reference_frame(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     }
 }
 
+/// P1 stroke-dash golden: three dashed strokes exercising every dash route —
+/// (a) a rounded rect with a dashed CENTER stroke, (b) a round-cap "dotted"
+/// ellipse (`[0, gap]` + round cap → dots), and (c) a sharp rect with a dashed
+/// OUTSIDE stroke (which forces the offscreen-layer route, since a dash needs
+/// real stroke geometry, not the drrect fast path). Each is drawn through the
+/// production per-stroke paint path (`draw_shape_strokes` reads `stroke.dash` /
+/// `stroke.dash_phase` / `stroke.cap` off the wire mirror). GPU-agnostic.
+pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::strokes::draw_shape_strokes;
+    use crate::scene::modifiers::EffectiveLocal;
+    use crate::scene::paint_data::{Paint, Stroke, StrokeCap, StrokePosition};
+    use crate::scene::shape::{Kind, Shape};
+
+    canvas.clear(skia_safe::Color::WHITE);
+
+    let dashed_stroke = |rgba: u32,
+                         width: f32,
+                         position: StrokePosition,
+                         cap: StrokeCap,
+                         dash: Vec<f32>|
+     -> Stroke {
+        Stroke {
+            visible: true,
+            blend_mode: crate::scene::paint_data::BlendMode::Normal,
+            position,
+            cap,
+            opacity: 1.0,
+            width,
+            dash,
+            dash_phase: 0.0,
+            paint: Paint::Solid { rgba },
+        }
+    };
+
+    let draw = |canvas: &skia_safe::Canvas, shape: Shape| {
+        let eff = EffectiveLocal::from_shape(&shape);
+        canvas.save();
+        canvas.translate((shape.x, shape.y));
+        draw_shape_strokes(canvas, &shape, &eff, 1.0, false, true);
+        canvas.restore();
+    };
+
+    // (a) rounded rect, dashed center stroke (blue).
+    draw(
+        canvas,
+        Shape {
+            id: 1,
+            kind: Kind::Rect,
+            x: 24.0,
+            y: 24.0,
+            w: 90.0,
+            h: 64.0,
+            corner_radius: [14.0; 4],
+            strokes: vec![dashed_stroke(
+                0x2266EEFF,
+                4.0,
+                StrokePosition::Center,
+                StrokeCap::Butt,
+                vec![14.0, 8.0],
+            )],
+            ..Shape::default()
+        },
+    );
+
+    // (b) ellipse, round-cap "dotted" stroke (red) — [0, gap] + round cap.
+    draw(
+        canvas,
+        Shape {
+            id: 2,
+            kind: Kind::Ellipse,
+            x: 142.0,
+            y: 24.0,
+            w: 90.0,
+            h: 64.0,
+            strokes: vec![dashed_stroke(
+                0xEE3333FF,
+                6.0,
+                StrokePosition::Center,
+                StrokeCap::Round,
+                vec![0.0, 16.0],
+            )],
+            ..Shape::default()
+        },
+    );
+
+    // (c) sharp rect, dashed OUTSIDE stroke (green) — the layer route.
+    draw(
+        canvas,
+        Shape {
+            id: 3,
+            kind: Kind::Rect,
+            x: 70.0,
+            y: 132.0,
+            w: 116.0,
+            h: 80.0,
+            strokes: vec![dashed_stroke(
+                0x22AA55FF,
+                6.0,
+                StrokePosition::Outside,
+                StrokeCap::Butt,
+                vec![16.0, 10.0],
+            )],
+            ..Shape::default()
+        },
+    );
+}
+
 /// The shared "tiny scene" delta: a single BULK buffer carrying ONE visible rect
-/// at (10,10) 80×60 with a solid AMBER fill, id [`TINY_SCENE_RECT_ID`]. Assembled
+/// at (10,10) 80×60 with a solid AMBER fill, id `RECT_ID` (1). Assembled
 /// from the PUBLIC generated layout constants so it stays in lockstep with the
 /// wire layout. Shared by the `metal_window` example (seeds + cursor-drags the
 /// rect) and the `render_host_metal` integration tests (was a per-file copy).
@@ -786,8 +893,8 @@ pub fn draw_text_truncate(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     use crate::render::text::{layout_text, paint_text, paint_text_shadows, TextStroke};
     use crate::scene::paint_data::{
-        Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition, TextAlign,
-        TextCase, TextDecoration,
+        BlendMode, Effect, EffectKind, LetterSpacingUnit, LineHeightUnit, ListStyle, StrokePosition,
+        TextAlign, TextCase, TextDecoration,
     };
     use crate::text::doc::{TextData, TextParagraph, TextSpan};
     use crate::text::fonts::FontStore;
@@ -841,6 +948,7 @@ pub fn draw_text_stroke(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
     // A node-level drop shadow on the text node — soft, offset down-right.
     let shadow = Effect {
         kind: EffectKind::DropShadow,
+        blend_mode: BlendMode::Normal,
         visible: true,
         rgba: 0x000000B0, // semi-transparent black
         offset: (6.0, 6.0),
@@ -1106,6 +1214,7 @@ pub fn draw_chrome_selection(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1158,6 +1267,7 @@ pub fn draw_chrome_snap_guides(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1266,6 +1376,7 @@ pub fn draw_chrome_selection_full(canvas: &skia_safe::Canvas, _w: f32, _h: f32) 
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1315,6 +1426,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF, // chrome blue
         primary_color: 0x9747FFFF,   // component purple
         theme: 1,                    // dark
@@ -1333,6 +1445,7 @@ pub fn draw_chrome_hover(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         measure_lines: vec![],
         remote_selections: vec![],
         pen_guides: vec![],
+        layout_grids: vec![],
         selection_color: 0x0D99FFFF,
         primary_color: 0x9747FFFF,
         theme: 1,
@@ -1392,6 +1505,53 @@ pub fn draw_chrome_corner_radius(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
         ..ChromeState::default()
     };
     paint_chrome(canvas, &rotated, &viewport, &fonts, true);
+}
+
+/// L2b: the LAYOUT-GRID overlay chrome — a frame's column/row grid drawn as
+/// low-alpha world-space bands. Paints TWO `ChromeState`s via the production
+/// `paint_chrome` at dpr 2: a 2-COLUMN grid (two vertical red bands with a gap
+/// between them) and a single ROW band below it. The COMPUTE lives in the engine
+/// (`computeGridLines`) + the TS producer (`collectLayoutGridsChrome`, which walks
+/// EVERY frame-with-grids — mainstream-tool parity); here we feed the projected world bands
+/// directly. EXPECT: two translucent red vertical bands (with a white gap) + one
+/// translucent red horizontal band, all scaling with the world (not constant-px).
+pub fn draw_chrome_layout_grids(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
+    use crate::render::chrome::paint_chrome;
+    use crate::render::Viewport;
+    use crate::scene::chrome_state::{ChromeLayoutGrid, ChromeState};
+    use crate::text::fonts::FontStore;
+
+    canvas.clear(skia_safe::Color::WHITE);
+    let fonts = FontStore::with_bundled();
+
+    // scale 1, dpr 2, no pan — world coords ×2 to device.
+    let viewport = Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale: 1.0,
+        dpr: 2.0,
+        surface_w: 256.0,
+        surface_h: 256.0,
+    };
+
+    // A low-alpha red (RGBA straight `0xRRGGBBAA`) — the usual grid overlay color.
+    const GRID_RED: u32 = 0xFF00_0033;
+
+    // 2-column grid: two vertical bands (x 24..48 and 72..96) spanning the frame's
+    // height (y 16..96), plus one full-width row band (y 108..124). All WORLD
+    // coords; the chrome pass projects with world_to_device (×2 here).
+    let chrome = ChromeState {
+        layout_grids: vec![
+            ChromeLayoutGrid { x: 24.0, y: 16.0, w: 24.0, h: 80.0, color: GRID_RED },
+            ChromeLayoutGrid { x: 72.0, y: 16.0, w: 24.0, h: 80.0, color: GRID_RED },
+            ChromeLayoutGrid { x: 24.0, y: 108.0, w: 72.0, h: 16.0, color: GRID_RED },
+        ],
+        selection_color: 0x0D99FFFF,
+        primary_color: 0x9747FFFF,
+        theme: 1,
+        ..ChromeState::default()
+    };
+    paint_chrome(canvas, &chrome, &viewport, &fonts, true);
 }
 
 /// 7b.4: the PATH-EDIT overlay chrome — per-vertex anchor squares + bezier
@@ -2121,6 +2281,7 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
         }],
         effects: vec![Effect {
             kind: EffectKind::BackgroundBlur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
@@ -2192,4 +2353,41 @@ pub fn assert_image_close(actual_png: &[u8], expected_png: &[u8], tol: u8, max_f
         tol,
         max_frac
     );
+}
+
+/// P4 gradient-transform goldens: draw a red→blue linear gradient with a
+/// non-identity 2×3 `transform`, exercising the production `skia_paint` shader
+/// path (`transform: Some(...)`). `draw_gradient_rotated` applies a 45° rotation
+/// (the ramp runs along the MAIN diagonal — red top-left, blue bottom-right);
+/// `draw_gradient_sheared` applies a shear (`t = nx + 0.5·ny`, so the iso-lines
+/// slant — a look the axis-aligned `angle` alone can't produce). Both fill the
+/// whole canvas, so a visual diff immediately shows the axis moved. The matrices
+/// mirror the `render::paints` unit tests exactly, tying the golden to pinned
+/// math.
+fn draw_gradient_with_transform(canvas: &skia_safe::Canvas, w: f32, h: f32, transform: [f32; 6]) {
+    use crate::render::paints::skia_paint;
+    use crate::scene::paint_data::{GradientStop, Paint as PaintData};
+    use skia_safe::{Color, Rect};
+
+    canvas.clear(Color::WHITE);
+    let data = PaintData::Linear {
+        stops: vec![
+            GradientStop { position: 0.0, rgba: 0xFF0000FF }, // red
+            GradientStop { position: 1.0, rgba: 0x0000FFFF }, // blue
+        ],
+        angle: 0.0, // base is left→right; the transform re-orients it
+        transform: Some(transform),
+    };
+    let paint = skia_paint(&data, 1.0, w, h, false, true);
+    canvas.draw_rect(Rect::from_xywh(0.0, 0.0, w, h), &paint);
+}
+
+/// 45° rotation → the red/blue axis runs along the main diagonal.
+pub fn draw_gradient_rotated(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    draw_gradient_with_transform(canvas, w, h, [0.5, 0.5, 0.0, -0.5, 0.5, 0.0]);
+}
+
+/// Shear → the iso-lines slant (`t = nx + 0.5·ny`).
+pub fn draw_gradient_sheared(canvas: &skia_safe::Canvas, w: f32, h: f32) {
+    draw_gradient_with_transform(canvas, w, h, [1.0, 0.5, 0.0, 0.0, 1.0, 0.0]);
 }

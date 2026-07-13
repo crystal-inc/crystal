@@ -20,23 +20,25 @@ export function ModeOverrideSection({ nodeId }: ModeOverrideSectionProps) {
             .filter((t): t is VariableMode => t !== undefined);
 
           return (
-            <div key={collection.id} className="flex items-center gap-2">
-              <span className="text-[11px] text-[var(--foreground-muted)] w-20 shrink-0 truncate">
-                {collection.name}
-              </span>
-              <select
-                value={overrides[collection.id] ?? ''}
-                onChange={(e) => setOverride(collection.id, e.target.value || null)}
-                className="flex-1 text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded px-1.5 py-1 border border-[var(--panel-separator)] outline-none"
-              >
-                <option value="">Inherit</option>
-                {collectionModes.map((mode) => (
-                  <option key={mode.id} value={mode.id}>
-                    {mode.name}
-                  </option>
-                ))}
-              </select>
-            </div>
+            <Properties.Field key={collection.id}>
+              <div className="flex items-center gap-2">
+                <span className="text-label text-[var(--foreground-muted)] w-20 shrink-0 truncate">
+                  {collection.name}
+                </span>
+                <select
+                  value={overrides[collection.id] ?? ''}
+                  onChange={(e) => setOverride(collection.id, e.target.value || null)}
+                  className="flex-1 text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded px-1.5 py-1 border border-[var(--panel-separator)] outline-none"
+                >
+                  <option value="">Inherit</option>
+                  {collectionModes.map((mode) => (
+                    <option key={mode.id} value={mode.id}>
+                      {mode.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            </Properties.Field>
           );
         })}
       </div>

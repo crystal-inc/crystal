@@ -5,17 +5,17 @@ import { ColorSwatch } from '../../src/color/ColorSwatch';
 afterEach(cleanup);
 
 describe('<ColorSwatch mixed>', () => {
-  it('renders "Mixed" label when mixed', () => {
+  it('renders the compact "M" indicator when mixed (not the full word — it must fit an 18px swatch)', () => {
     render(
       <ColorSwatch paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }} mixed />,
     );
-    expect(screen.getByText(/mixed/i)).not.toBeNull();
+    expect(screen.getByText('M')).not.toBeNull();
   });
 
-  it('does not render the "Mixed" label when not mixed', () => {
+  it('does not render the "M" indicator when not mixed', () => {
     render(
       <ColorSwatch paint={{ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }} />,
     );
-    expect(screen.queryByText(/mixed/i)).toBeNull();
+    expect(screen.queryByText('M')).toBeNull();
   });
 });

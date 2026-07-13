@@ -12,6 +12,21 @@ export interface EditingState {
   selectionEnd: number | null;
 }
 
+/**
+ * Structural mirror of the document's canvas-background state. The renderer
+ * NEVER imports `@repo/workspace`, so the shape crosses the provider boundary
+ * structurally — the SAME fields already cross via `getTheme()`
+ * (`backgroundPattern` + `canvasColor`). apps/web's provider widens its own
+ * `@repo/workspace` `CanvasBackground` (structurally identical) into this on the
+ * way in. Kept separate from the theme read because a WRITE takes both fields at
+ * once (`setCanvasBackground`), whereas `getTheme()` splits them across
+ * pre-derived pixi/CSS forms.
+ */
+export interface CanvasBackgroundState {
+  pattern: 'dots' | 'plain';
+  color: string;
+}
+
 export interface CanvasStateProvider {
   // Scene reads
   getScene(): { nodes: ReadonlyMap<string, BaseNode>; rootIds: readonly string[] };
@@ -121,6 +136,14 @@ export interface CanvasStateProvider {
   setCursor(cursor: string | null): void;
   // Page mutations
   setActivePage(pageId: string): void;
+
+  /**
+   * Write the document's shared canvas background (grid pattern + fill color).
+   * Routed through the consumer's committed-doc write path. Called only from a
+   * gesture's `commit(...)` (docState write-back), so it always runs INSIDE the
+   * consumer's single labeled `commit(...)` atomic — one undo entry per drag.
+   */
+  setCanvasBackground(bg: CanvasBackgroundState): void;
 
   setLock(nodeId: string, frameId: string, kind: 'escape' | 'enter'): void;
   clearLock(nodeId: string): void;

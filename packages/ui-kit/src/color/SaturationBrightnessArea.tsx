@@ -4,9 +4,20 @@ import { hsvaToRgba, rgbaToCss, type HSVA } from '@repo/paint';
 interface SaturationBrightnessAreaProps {
   hsva: HSVA;
   onChange: (hsva: HSVA) => void;
+  /** Fired when a drag/click begins (before the first `onChange`) — lets a
+   *  consumer open a batch-on-release write session so the whole gesture is one
+   *  undo entry. Purely a callback out; this component holds no session state. */
+  onInteractionStart?: () => void;
+  /** Fired when the drag/click ends (pointer up / cancel). */
+  onInteractionEnd?: () => void;
 }
 
-export function SaturationBrightnessArea({ hsva, onChange }: SaturationBrightnessAreaProps) {
+export function SaturationBrightnessArea({
+  hsva,
+  onChange,
+  onInteractionStart,
+  onInteractionEnd,
+}: SaturationBrightnessAreaProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const dragging = useRef(false);
 
@@ -49,11 +60,12 @@ export function SaturationBrightnessArea({ hsva, onChange }: SaturationBrightnes
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent) => {
+      onInteractionStart?.();
       dragging.current = true;
       (e.target as HTMLElement).setPointerCapture(e.pointerId);
       handlePointer(e);
     },
-    [handlePointer],
+    [handlePointer, onInteractionStart],
   );
 
   const onPointerMove = useCallback(
@@ -61,14 +73,18 @@ export function SaturationBrightnessArea({ hsva, onChange }: SaturationBrightnes
     [handlePointer],
   );
 
-  const onPointerUp = useCallback(() => { dragging.current = false; }, []);
+  const onPointerUp = useCallback(() => {
+    if (!dragging.current) return;
+    dragging.current = false;
+    onInteractionEnd?.();
+  }, [onInteractionEnd]);
 
   return (
     <div className="relative w-full aspect-square" role="application" aria-label="Color saturation and brightness">
       <canvas
         ref={canvasRef} width={256} height={256}
         className="w-full h-full rounded-sm cursor-crosshair"
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
       />
       <div
         className="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 border-2 border-foreground rounded-full shadow-sm pointer-events-none"

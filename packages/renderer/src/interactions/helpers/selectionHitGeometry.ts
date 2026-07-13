@@ -266,7 +266,7 @@ export function buildCornerRadiusHitHandles(
   // Prefer the live presence radii (mid-gesture preview) over the committed value,
   // matching the renderer so the handle inset tracks the live rounding.
   const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
-  const cr = presenceOverride?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
+  const cr = presenceOverride?.cornerRadius?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
   const stored: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
 
   // `cornerHandleScreenPositions` places handle i at box-corner i (frac order).

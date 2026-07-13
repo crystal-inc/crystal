@@ -66,7 +66,7 @@ export function ToolIconButton({
       >
         {icon}
         {hasLabel && (
-          <span className='text-[9px] font-medium leading-none'>{label}</span>
+          <span className='text-caption font-medium leading-none'>{label}</span>
         )}
       </span>
       {showDot && (

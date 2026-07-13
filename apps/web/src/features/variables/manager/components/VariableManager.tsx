@@ -63,7 +63,7 @@ function MinimizedHeader({ onClose }: { onClose: () => void }) {
   return (
     <div data-dialog-header className="flex items-center gap-2 px-3 py-2 cursor-grab active:cursor-grabbing">
       <Braces size={14} className="text-[var(--foreground-muted)] shrink-0" />
-      <span className="text-[11px] font-medium text-[var(--foreground)] flex-1">Variables</span>
+      <span className="text-label font-medium text-[var(--foreground)] flex-1">Variables</span>
       <HeaderButton title="Expand" onClick={expand}><Maximize2 size={12} /></HeaderButton>
       <HeaderButton title="Close" onClick={onClose}><X size={12} /></HeaderButton>
     </div>
@@ -165,7 +165,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
         className="flex items-center gap-2 px-4 py-2.5 border-b border-[var(--panel-separator)] cursor-grab active:cursor-grabbing shrink-0 rounded-t-xl"
         style={{ background: 'var(--white)' }}
       >
-        <span className="text-sm font-medium text-[var(--foreground)] flex-1">Variables</span>
+        <span className="text-title font-medium text-[var(--foreground)] flex-1">Variables</span>
 
         {/* Domain tools */}
         <ModeSelector />
@@ -213,7 +213,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
         <HeaderButton title="Import" onClick={() => fileInputRef.current?.click()}>
           <Upload size={14} />
         </HeaderButton>
-        <HeaderButton title="Export" onClick={() => exportVariables(doc)}>
+        <HeaderButton title="Export" onClick={() => void exportVariables(doc)}>
           <Download size={14} />
         </HeaderButton>
         <HeaderButton title="Minimize" onClick={minimize}>
@@ -244,7 +244,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
                     aria-label="Search variables"
                     placeholder="Search variables…"
                     onChange={(e) => setSearchQuery(e.target.value)}
-                    className="flex-1 bg-transparent text-[11px] text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
+                    className="flex-1 bg-transparent text-label text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
                   />
                 </div>
                 {unusedCount > 0 && (
@@ -252,7 +252,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
                     type="button"
                     onClick={() => setUnusedFilter((v) => !v)}
                     title={`${unusedCount} unused variable${unusedCount === 1 ? '' : 's'} — click to toggle filter`}
-                    className={`h-7 px-2 text-[10px] rounded-md shrink-0 transition-colors ${
+                    className={`h-7 px-2 text-caption rounded-md shrink-0 transition-colors ${
                       unusedFilter
                         ? 'bg-yellow-400/15 text-yellow-600'
                         : 'text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)]'
@@ -266,7 +266,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
                     type="button"
                     onClick={handleDeleteAllUnused}
                     title={`Delete all ${unusedCount} unused variables`}
-                    className="h-7 px-2 text-[10px] rounded-md shrink-0 text-red-500 hover:bg-red-500/10 transition-colors"
+                    className="h-7 px-2 text-caption rounded-md shrink-0 text-red-500 hover:bg-red-500/10 transition-colors"
                   >
                     Delete all
                   </button>
@@ -370,7 +370,7 @@ function BaseFontSizeInput() {
         const n = parseFloat(e.target.value);
         if (Number.isFinite(n) && n > 0) setValue(n);
       }}
-      className="h-7 w-11 px-1.5 rounded-md text-[10px] text-center bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+      className="h-7 w-11 px-1.5 rounded-md text-caption text-center bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
       title="Base font size (px) — used for rem-unit resolution"
     />
   );

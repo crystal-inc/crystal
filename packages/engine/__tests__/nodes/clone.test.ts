@@ -27,6 +27,55 @@ function makeTextNodeWithContent(text: string) {
   return { node, ydoc };
 }
 
+describe('cloneNode — stroke dash', () => {
+  it('clones a dashed stroke with an INDEPENDENT dashPattern array', () => {
+    const node = createNode('rect', {
+      strokes: {
+        strokes: [
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            width: 2,
+            opacity: 1,
+            position: 'center',
+            visible: true,
+            dashPattern: [8, 4],
+            dashCap: 'round',
+            dashOffset: 1,
+          },
+        ],
+      },
+    });
+
+    const cloned = cloneNode(node);
+    const clonedStroke = cloned.components.strokes!.strokes[0]!;
+    expect(clonedStroke.dashPattern).toEqual([8, 4]);
+    expect(clonedStroke.dashCap).toBe('round');
+    expect(clonedStroke.dashOffset).toBe(1);
+
+    // Independent array — mutating the clone leaves the source untouched.
+    clonedStroke.dashPattern![0] = 99;
+    expect(node.components.strokes!.strokes[0]!.dashPattern).toEqual([8, 4]);
+  });
+
+  it('a stroke with no dashPattern clones as solid', () => {
+    const node = createNode('rect', {
+      strokes: {
+        strokes: [
+          {
+            paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+            width: 1,
+            opacity: 1,
+            position: 'center',
+            visible: true,
+          },
+        ],
+      },
+    });
+    const cloned = cloneNode(node);
+    expect(cloned.components.strokes!.strokes[0]!.dashPattern).toBeUndefined();
+  });
+});
+
 describe('cloneNode — text component', () => {
   it('produces a different Y.XmlFragment instance from the original', () => {
     const { node } = makeTextNodeWithContent('Hello');
@@ -166,5 +215,173 @@ describe('cloneNode — valueSources component', () => {
 
     expect(paint).toEqual({ type: 'image', imageHash: 'abc', scaleMode: 'fill' });
     expect(paint).not.toBe(node.components.fills!.fills[0]!.paint);
+  });
+});
+
+describe('cloneNode — exportSettings component', () => {
+  it('deep-clones the settings array as a distinct array of distinct entries', () => {
+    const node = createNode('rect');
+    node.components.exportSettings = {
+      settings: [
+        { format: 'png', scale: 2, suffix: '@2x' },
+        { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+      ],
+    };
+
+    const cloned = cloneNode(node);
+
+    expect(cloned.components.exportSettings).toEqual({
+      settings: [
+        { format: 'png', scale: 2, suffix: '@2x' },
+        { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+      ],
+    });
+    // distinct array + distinct entry objects
+    expect(cloned.components.exportSettings).not.toBe(node.components.exportSettings);
+    expect(cloned.components.exportSettings!.settings).not.toBe(node.components.exportSettings.settings);
+    expect(cloned.components.exportSettings!.settings[0]).not.toBe(node.components.exportSettings.settings[0]);
+
+    // mutating the clone must not leak into the original
+    cloned.components.exportSettings!.settings[0]!.scale = 99;
+    expect(node.components.exportSettings.settings[0]!.scale).toBe(2);
+  });
+
+  it('omits exportSettings when the source has none', () => {
+    const node = createNode('rect');
+    expect(cloneNode(node).components.exportSettings).toBeUndefined();
+  });
+});
+
+describe('cloneNode — layoutChild component', () => {
+  it('clones the per-child auto-layout config (incl. primaryGrow) as a distinct object', () => {
+    const node = createNode('rect');
+    node.components.layoutChild = {
+      sizingAlongPrimary: 'fill',
+      sizingAlongCross: 'fixed',
+      isAbsolute: false,
+      primaryGrow: 3,
+    };
+
+    const cloned = cloneNode(node);
+
+    expect(cloned.components.layoutChild).toEqual({
+      sizingAlongPrimary: 'fill',
+      sizingAlongCross: 'fixed',
+      isAbsolute: false,
+      primaryGrow: 3,
+    });
+    // distinct object — mutating the clone must not touch the original
+    expect(cloned.components.layoutChild).not.toBe(node.components.layoutChild);
+    cloned.components.layoutChild!.primaryGrow = 99;
+    expect(node.components.layoutChild!.primaryGrow).toBe(3);
+  });
+
+  it('omits layoutChild when the source has none', () => {
+    const node = createNode('rect');
+    expect(cloneNode(node).components.layoutChild).toBeUndefined();
+  });
+});
+
+describe('cloneNode — gradient transform', () => {
+  it('deep-clones a gradient transform tuple (independent array, mutation does not leak)', () => {
+    const node = createNode('rect');
+    node.components.fills = {
+      fills: [
+        {
+          paint: {
+            type: 'linear-gradient',
+            angle: 0,
+            stops: [
+              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            ],
+            transform: [0, -1, 1, 1, 0, 0],
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+
+    const cloned = cloneNode(node);
+    const original = node.components.fills!.fills[0]!.paint;
+    const clonePaint = cloned.components.fills!.fills[0]!.paint;
+    if (original.type !== 'linear-gradient' || clonePaint.type !== 'linear-gradient') {
+      throw new Error('expected linear gradients');
+    }
+
+    // Values preserved, array is a NEW instance.
+    expect(clonePaint.transform).toEqual([0, -1, 1, 1, 0, 0]);
+    expect(clonePaint.transform).not.toBe(original.transform);
+
+    // Mutating the clone's transform does NOT leak into the original.
+    clonePaint.transform![2] = 99;
+    expect(original.transform).toEqual([0, -1, 1, 1, 0, 0]);
+  });
+
+  it('an absent transform stays absent through a clone (axis-aligned = identity)', () => {
+    const node = createNode('rect');
+    node.components.fills = {
+      fills: [
+        {
+          paint: {
+            type: 'linear-gradient',
+            angle: 45,
+            stops: [{ position: 0, color: { r: 1, g: 1, b: 1, a: 1 } }],
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+
+    const cloned = cloneNode(node);
+    const clonePaint = cloned.components.fills!.fills[0]!.paint;
+    if (clonePaint.type !== 'linear-gradient') throw new Error('expected linear gradient');
+    expect(clonePaint.transform).toBeUndefined();
+  });
+});
+
+describe('cloneNode — image adjustments / crop / tile', () => {
+  it('deep-clones the image node adjustments + crop tuple (independent objects)', () => {
+    const node = createNode('image');
+    node.components.image = {
+      src: 'data:x',
+      fit: 'crop',
+      adjustments: {
+        exposure: 0.2,
+        contrast: -0.1,
+        saturation: 0.3,
+        temperature: 0,
+        tint: 0,
+        highlights: 0.4,
+        shadows: -0.5,
+      },
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.25],
+      tileScale: 1,
+    };
+
+    const cloned = cloneNode(node);
+    const src = node.components.image!;
+    const dst = cloned.components.image!;
+
+    // Value equality preserved.
+    expect(dst.adjustments).toEqual(src.adjustments);
+    expect(dst.cropTransform).toEqual(src.cropTransform);
+    expect(dst.fit).toBe('crop');
+    expect(dst.tileScale).toBe(1);
+    // But independent references — mutating the clone can't touch the source.
+    expect(dst.adjustments).not.toBe(src.adjustments);
+    expect(dst.cropTransform).not.toBe(src.cropTransform);
+  });
+
+  it('a plain image (no adjustments/crop/tile) clones with the fields still absent', () => {
+    const node = createNode('image');
+    node.components.image = { src: 'data:x', fit: 'cover' };
+    const cloned = cloneNode(node);
+    expect(cloned.components.image).toEqual({ src: 'data:x', fit: 'cover' });
+    expect(cloned.components.image!.adjustments).toBeUndefined();
+    expect(cloned.components.image!.cropTransform).toBeUndefined();
+    expect(cloned.components.image!.tileScale).toBeUndefined();
   });
 });

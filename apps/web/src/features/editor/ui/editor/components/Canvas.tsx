@@ -17,9 +17,11 @@ export function EditorCanvas() {
       </CanvasContextMenu.Trigger>
       <CanvasContextMenu.Content>
         <CanvasContextMenu.WrapInFrameItem />
+        <CanvasContextMenu.WrapInGroupItem />
         <CanvasContextMenu.ConvertToSectionItem />
         <CanvasContextMenu.ConvertToFrameItem />
         <CanvasContextMenu.UngroupItem />
+        <CanvasContextMenu.ExportItem />
         <CanvasContextMenu.SelectSameSeparator />
         <CanvasContextMenu.SelectAllWithSameFillItem />
         <CanvasContextMenu.SelectAllWithSameStrokeItem />

@@ -184,6 +184,32 @@ export function createTauriRenderCoreHost(
 
   let dead = false;
 
+  // Tauri dispatches async commands independently; Rust blocking-pool scheduling
+  // and mutex acquisition therefore cannot preserve the order TS issued them.
+  // This single FIFO is the protocol sequencer for every RenderHost-bound call.
+  // Starting the first item synchronously preserves fire-and-forget latency;
+  // later items start only after its request/reply has settled.
+  type PendingInvoke = { cmd: string; args: unknown; resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+  const pendingInvokes: PendingInvoke[] = [];
+  let invokeRunning = false;
+  function drainInvokes(): void {
+    if (invokeRunning) return;
+    const next = pendingInvokes.shift();
+    if (!next) return;
+    invokeRunning = true;
+    const request = next.args === undefined ? invoke!(next.cmd) : invoke!(next.cmd, next.args);
+    request.then(next.resolve, next.reject).finally(() => {
+      invokeRunning = false;
+      drainInvokes();
+    });
+  }
+  function orderedInvoke(cmd: string, args?: unknown): Promise<unknown> {
+    return new Promise((resolve, reject) => {
+      pendingInvokes.push({ cmd, args, resolve, reject });
+      drainInvokes();
+    });
+  }
+
   /** Latch dead + fire `onHostDead` exactly once (the fatal-IPC path). */
   function latchDead(reason: string): void {
     if (dead) return;
@@ -194,7 +220,7 @@ export function createTauriRenderCoreHost(
   /** Issue a fire-and-forget void command; the first rejection latches dead. */
   function fireVoid(cmd: string, args?: unknown): void {
     if (dead) return;
-    void invoke!(cmd, args).catch((err) => latchDead(`${cmd}: ${errMessage(err)}`));
+    void orderedInvoke(cmd, args).catch((err) => latchDead(`${cmd}: ${errMessage(err)}`));
   }
 
   // ── read-back caches (invalidated wholesale on every applyDeltas) ──────────
@@ -234,7 +260,7 @@ export function createTauriRenderCoreHost(
       // every frame. The scene stops updating; onHostDead drives the fallback.
       if (dead) return 0;
       invalidateCaches();
-      return invoke!('apply_deltas', new Uint8Array(buf)).then(
+      return orderedInvoke('apply_deltas', new Uint8Array(buf)).then(
         (r) => Number(r),
         (err) => {
           latchDead(`apply_deltas: ${errMessage(err)}`);
@@ -300,7 +326,7 @@ export function createTauriRenderCoreHost(
     textExtents(nodeId): { width: number; height: number } | null {
       if (extentsCache.has(nodeId)) return extentsCache.get(nodeId) ?? null;
       refresh(`extents:${nodeId}`, async (isCurrent) => {
-        const r = await invoke!('text_extents', { id: nodeId });
+        const r = await orderedInvoke('text_extents', { id: nodeId });
         if (isCurrent()) extentsCache.set(nodeId, toPair(r));
       });
       return null;
@@ -308,7 +334,7 @@ export function createTauriRenderCoreHost(
     layoutSnapshot(nodeId): Uint8Array | null {
       if (snapshotCache.has(nodeId)) return snapshotCache.get(nodeId) ?? null;
       refresh(`snapshot:${nodeId}`, async (isCurrent) => {
-        const r = await invoke!('text_layout_snapshot', { id: nodeId });
+        const r = await orderedInvoke('text_layout_snapshot', { id: nodeId });
         if (isCurrent()) snapshotCache.set(nodeId, toBytes(r));
       });
       return null;
@@ -320,7 +346,7 @@ export function createTauriRenderCoreHost(
       // The write is unconditional (no epoch guard) — dedup keeps it to one
       // in-flight invoke at a time.
       refresh('frame_metrics', async () => {
-        const r = await invoke!('read_frame_metrics');
+        const r = await orderedInvoke('read_frame_metrics');
         const bytes = toBytes(r);
         if (bytes) frameMetricsCache = parseFrameMetrics(toArrayBuffer(bytes));
       });
@@ -330,7 +356,7 @@ export function createTauriRenderCoreHost(
       // Eyedropper read — async, returned directly. A failure is non-fatal (it
       // does NOT latch dead: a bad pixel read shouldn't kill the whole host).
       if (dead) return null;
-      return invoke!('sample_pixels', { x: Math.round(x), y: Math.round(y), w: 1, h: 1 }).then(
+      return orderedInvoke('sample_pixels', { x: Math.round(x), y: Math.round(y), w: 1, h: 1 }).then(
         (r) => {
           const bytes = toBytes(r);
           if (!bytes || bytes.length < 4) return null;
@@ -338,6 +364,25 @@ export function createTauriRenderCoreHost(
         },
         () => null,
       );
+    },
+
+    // ── raster export (X2 — native parity) ───────────────────────────────────
+    // Async `export_node` over IPC — the wasm host's sync `rasterExport`
+    // (pointer + HEAPU8) has no native counterpart (no shared heap), so
+    // `RenderCoreCanvasEngine.getExportChannel` builds an ASYNC `ExportChannel`
+    // over this. A failure is non-fatal (does NOT latch dead — mirrors
+    // `samplePixel`; export is a one-shot user action, not a render fault).
+    asyncRasterExport: {
+      exportNode(id, scale, format, quality, contentsOnly): Promise<Uint8Array | null> {
+        if (dead) return Promise.resolve(null);
+        return orderedInvoke('export_node', { id, scale, format, quality, contentsOnly }).then(
+          (r) => {
+            const bytes = toBytes(r);
+            return bytes && bytes.length > 0 ? bytes : null;
+          },
+          () => null,
+        );
+      },
     },
 
     // ── Phase-3 geometry extra ───────────────────────────────────────────────

@@ -7,6 +7,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
 import { convertNodeTypeFromSelection } from '@/features/editor/core/operations/interactive/convertNodeTypeFromSelection';
+import { exportSelectionFromContext } from '@/features/editor/core/operations/interactive/exportSelectionFromContext';
 import { findNodesWithSame } from '@/features/editor/core/utils/findNodesWithSame';
 
 interface State {
@@ -16,16 +17,21 @@ interface State {
 
 interface Actions {
   wrapInContainer: () => void;
+  wrapInGroup: () => void;
   convertToSection: () => void;
   convertToFrame: () => void;
   ungroup: () => void;
   selectAllWithSameFill: () => void;
   selectAllWithSameStroke: () => void;
   selectAllWithSameType: () => void;
+  export: () => void;
 }
 
 interface Meta {
   canWrap: boolean;
+  /** True under the same predicate as `canWrap` (no `rootOnly` node in the
+   *  selection). Gates "Wrap in group". */
+  canGroup: boolean;
   canConvertToSection: boolean;
   canConvertToFrame: boolean;
   canUngroup: boolean;
@@ -38,6 +44,9 @@ interface Meta {
   /** True when there's exactly one node selected. Gates "Select all with
    *  same type". */
   canSelectSameType: boolean;
+  /** True when the selection is non-empty. Gates "Export…" (any node is
+   *  exportable — SVG always, PNG/JPG via render-core). */
+  canExport: boolean;
   /** True when at least one of the action items is eligible. Read by
    *  `Trigger` (capture-phase gate) and `Content` (conditional render). */
   hasAnyAction: boolean;
@@ -74,11 +83,14 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
   const nodes = graph ? ids.map((id) => graph.getNode(id)).filter((n) => n != null) : [];
   const hasSelection = nodes.length > 0;
 
-  // `wrapInContainer` no-ops unless all wrapped nodes share the same parent,
-  // so the menu hides "Wrap in frame" when the selection crosses parents to
-  // avoid a click that would do nothing.
-  const sharedParent = hasSelection && nodes.every((n) => (n.parentId ?? null) === (nodes[0]!.parentId ?? null));
-  const canWrap = hasSelection && sharedParent && nodes.every((n) => !getParentingConfig(n).rootOnly);
+  // `wrapInContainer` supports cross-parent selections — it wraps at the
+  // selection's deepest common ancestor (the root when subtrees are disjoint)
+  // and reparents every node in, world-position-preserved. So the only gate is
+  // that no node is `rootOnly` (a slice can't become a wrapper's child).
+  const canWrap = hasSelection && nodes.every((n) => !getParentingConfig(n).rootOnly);
+  // "Wrap in group" shares wrap-in-frame's eligibility exactly — both wrap the
+  // same selection into a new container; only the container type differs.
+  const canGroup = canWrap;
   const canUngroup = hasSelection && nodes.every((n) => getParentingConfig(n).unwrappable);
   const canConvertToSection =
     hasSelection && graph != null && nodes.every((n) => n.type === 'frame' && canConvertNodeType(graph, n.id, 'section'));
@@ -95,17 +107,22 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
   const canSelectSameStroke =
     focused != null && hasComponent(focused, 'strokes') && focused.components.strokes.strokes.length > 0;
 
+  const canExport = hasSelection;
+
   const hasAnyAction =
     canWrap ||
+    canGroup ||
     canUngroup ||
     canConvertToSection ||
     canConvertToFrame ||
     canSelectSameFill ||
     canSelectSameStroke ||
-    canSelectSameType;
+    canSelectSameType ||
+    canExport;
 
   const actions: Actions = {
     wrapInContainer: () => wrapInContainerFromSelection('frame'),
+    wrapInGroup: () => wrapInContainerFromSelection('group'),
     convertToSection: () => convertNodeTypeFromSelection('section'),
     convertToFrame: () => convertNodeTypeFromSelection('frame'),
     ungroup: () => unwrapContainerFromSelection(),
@@ -121,6 +138,7 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
       if (!graph || !focused) return;
       setSelection(findNodesWithSame(graph, focused.id, 'type'));
     },
+    export: () => void exportSelectionFromContext(),
   };
 
   const value: ContextValue = {
@@ -128,12 +146,14 @@ export function CanvasContextMenuProvider({ children }: { children: ReactNode })
     actions,
     meta: {
       canWrap,
+      canGroup,
       canConvertToSection,
       canConvertToFrame,
       canUngroup,
       canSelectSameFill,
       canSelectSameStroke,
       canSelectSameType,
+      canExport,
       hasAnyAction,
     },
   };

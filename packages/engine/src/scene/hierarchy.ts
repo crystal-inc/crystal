@@ -168,3 +168,48 @@ export function filterToTopLevel(
     return !set.has(node.parentId as NodeId);
   });
 }
+
+/**
+ * Resolve a selection to the nodes a STYLE edit (fill / stroke / effects) should
+ * land on.
+ *
+ * A box-less container (`getParentingConfig(node).boxless` — a group) owns no
+ * paintable box of its own; it is transparent for style and forwards a fill /
+ * stroke / effects edit down to the paintable descendants it wraps (a group has
+ * no body, so its own effect casts from nothing — the edit must land where it
+ * renders). So for each id:
+ *
+ *  - box-less container → RECURSE into its children (the group itself is never
+ *    a style target — it has no box to paint), and
+ *  - any other node → it IS a style target; STOP (do not recurse). A nested
+ *    frame holds its own fill, so it's a target, not a passthrough — we never
+ *    reach into a frame's children.
+ *
+ * Recursion therefore passes ONLY through box-less groups and stops at the
+ * first real paintable node. Order follows the selection then child order;
+ * duplicates (a group and one of its own children both selected) collapse to
+ * one entry. Pure graph query — no UI, no selection-store. Empty input, an
+ * empty group, and ids missing from the graph all contribute nothing.
+ */
+export function resolveStyleTargetIds(
+  graph: SceneGraphLike,
+  ids: readonly NodeId[],
+): NodeId[] {
+  const out: NodeId[] = [];
+  const seen = new Set<NodeId>();
+
+  const visit = (id: NodeId): void => {
+    const node = graph.getNode(id);
+    if (!node) return;
+    if (getParentingConfig(node).boxless) {
+      for (const childId of graph.getChildIds(id)) visit(childId as NodeId);
+      return;
+    }
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+
+  for (const id of ids) visit(id);
+  return out;
+}

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { convertText } from '@/features/figma-import/convertText';
 import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
@@ -356,5 +356,126 @@ describe('convertText — numeric fields guard against NaN / non-finite', () => 
     expect(para.attrs?.paragraphSpacing).toBe(0);
     const para2 = getParagraph(convertText(withNumber('paragraphIndent', NaN)));
     expect(para2.attrs?.paragraphIndent).toBe(0);
+  });
+});
+
+interface DocBlock {
+  type: string;
+  attrs?: Record<string, unknown>;
+  text?: string;
+  marks?: MarkJson[];
+  content?: DocBlock[];
+}
+
+function getDoc(node: ReturnType<typeof convertText>): DocBlock {
+  return yXmlFragmentToProsemirrorJSON(node.doc) as DocBlock;
+}
+
+describe('convertText — mixed per-run styles reach the PM fragment', () => {
+  it('produces a paragraph with two runs carrying distinct weights', () => {
+    const node = makeNode({
+      textData: {
+        characters: 'Hello world',
+        characterStyleIDs: [0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 1],
+        styleOverrideTable: [{ styleID: 1, fontName: { family: 'Inter', style: 'Bold', postscript: 'Inter-Bold' } }],
+      },
+    });
+    const runs = getDoc(convertText(node)).content?.[0]?.content ?? [];
+    expect(runs).toHaveLength(2);
+    expect(runs[0]?.text).toBe('Hello ');
+    expect(runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(400);
+    expect(runs[1]?.text).toBe('world');
+    expect(runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(700);
+  });
+
+  it('keeps producing a single run when there is no per-run data (regression)', () => {
+    const runs = getDoc(convertText(makeNode({ textData: { characters: 'uniform' } }))).content?.[0]?.content ?? [];
+    expect(runs).toHaveLength(1);
+    expect(runs[0]?.text).toBe('uniform');
+  });
+});
+
+describe('convertText — lists', () => {
+  function withLines(characters: string, lines: { lineType?: string; indentationLevel?: number }[]): FigmaNodeChange {
+    return makeNode({ textData: { characters, lines } });
+  }
+
+  it('routes plain-only docs through the flat builder — NO list nodes (regression)', () => {
+    const doc = getDoc(convertText(withLines('one\ntwo', [{ lineType: 'PLAIN' }, { lineType: 'PLAIN' }])));
+    expect(doc.content?.every((b) => b.type === 'paragraph')).toBe(true);
+  });
+
+  it('wraps unordered lines in a bullet_list', () => {
+    const doc = getDoc(
+      convertText(withLines('a\nb', [
+        { lineType: 'UNORDERED_LIST' },
+        { lineType: 'UNORDERED_LIST' },
+      ])),
+    );
+    const list = doc.content?.[0];
+    expect(list?.type).toBe('bullet_list');
+    expect(list?.content).toHaveLength(2);
+    expect(list?.content?.[0]?.content?.[0]?.content?.[0]?.text).toBe('a');
+  });
+
+  it('wraps ordered lines in an ordered_list', () => {
+    const doc = getDoc(
+      convertText(withLines('first\nsecond', [
+        { lineType: 'ORDERED_LIST' },
+        { lineType: 'ORDERED_LIST' },
+      ])),
+    );
+    expect(doc.content?.[0]?.type).toBe('ordered_list');
+    expect(doc.content?.[0]?.attrs?.order).toBe(1);
+  });
+
+  it('nests an indented list line inside the previous list item', () => {
+    const doc = getDoc(
+      convertText(withLines('a\na.1\nb', [
+        { lineType: 'UNORDERED_LIST', indentationLevel: 0 },
+        { lineType: 'UNORDERED_LIST', indentationLevel: 1 },
+        { lineType: 'UNORDERED_LIST', indentationLevel: 0 },
+      ])),
+    );
+    const outer = doc.content?.[0];
+    expect(outer?.type).toBe('bullet_list');
+    expect(outer?.content).toHaveLength(2); // 'a' and 'b'
+    const nested = outer?.content?.[0]?.content?.[1];
+    expect(nested?.type).toBe('bullet_list');
+    expect(nested?.content?.[0]?.content?.[0]?.content?.[0]?.text).toBe('a.1');
+  });
+
+  it('mixes a leading paragraph with a following list', () => {
+    const doc = getDoc(
+      convertText(withLines('intro\nitem', [
+        { lineType: 'PLAIN' },
+        { lineType: 'UNORDERED_LIST' },
+      ])),
+    );
+    expect(doc.content?.[0]?.type).toBe('paragraph');
+    expect(doc.content?.[1]?.type).toBe('bullet_list');
+  });
+
+  it('preserves per-run marks inside list items (T2 composes with T1)', () => {
+    const node = makeNode({
+      textData: {
+        characters: 'Aa',
+        characterStyleIDs: [0, 1],
+        styleOverrideTable: [{ styleID: 1, fontName: { family: 'Inter', style: 'Bold', postscript: 'Inter-Bold' } }],
+        lines: [{ lineType: 'UNORDERED_LIST' }],
+      },
+    });
+    const itemPara = getDoc(convertText(node)).content?.[0]?.content?.[0]?.content?.[0];
+    const runs = itemPara?.content ?? [];
+    expect(runs).toHaveLength(2);
+    expect(runs[0]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(400);
+    expect(runs[1]?.marks?.find((m) => m.type === 'fontWeight')?.attrs?.value).toBe(700);
+  });
+
+  it('warns (never-silent) when the list line count does not match the paragraph count', () => {
+    const push = vi.fn();
+    // 2 paragraphs ("a", "b") but only one line entry.
+    convertText(makeNode({ textData: { characters: 'a\nb', lines: [{ lineType: 'UNORDERED_LIST' }] } }), push);
+    expect(push).toHaveBeenCalledWith('List', expect.stringContaining("doesn't match"));
   });
 });

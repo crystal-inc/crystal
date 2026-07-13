@@ -2,6 +2,7 @@ import { PropertiesSection } from './components/Section';
 import { PropertiesGrid } from './components/Grid';
 import { PropertiesStack } from './components/Stack';
 import { PropertiesRow } from './components/Row';
+import { PropertiesField } from './components/Field';
 import { PropertiesDivider } from './components/Divider';
 
 export const Properties = {
@@ -9,5 +10,6 @@ export const Properties = {
   Grid: PropertiesGrid,
   Stack: PropertiesStack,
   Row: PropertiesRow,
+  Field: PropertiesField,
   Divider: PropertiesDivider,
 } as const;

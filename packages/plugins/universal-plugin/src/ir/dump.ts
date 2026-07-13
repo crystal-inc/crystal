@@ -1,0 +1,36 @@
+import { type Operation } from './operation';
+
+/** Compact one-line summary of a single op. Pure, dependency-free. */
+function lineForOp(op: Operation): string {
+  switch (op.kind) {
+    case 'create':
+      return `create ${op.nodeKind} ${op.ref} {${Object.keys(op.config).join(',')}}`;
+    case 'set-scalar':
+      return `set-scalar ${op.ref} ${op.prop}=${String(op.value)}`;
+    case 'set-fills':
+      return `set-fills ${op.ref} [${op.value.length} paint(s)]`;
+    case 'set-strokes':
+      return `set-strokes ${op.ref} [${op.value.length} stroke(s)]`;
+    case 'set-effects':
+      return `set-effects ${op.ref} [${op.value.length} effect(s)]`;
+    case 'set-corner':
+      return `set-corner ${op.ref} ${String(op.value)}`;
+    case 'set-constraints':
+      return `set-constraints ${op.ref} ${op.value.horizontal}/${op.value.vertical}`;
+    case 'set-layout-grids':
+      return `set-layout-grids ${op.ref} [${op.value.length} grid(s)]`;
+    case 'set-component-property':
+      return `set-component-property ${op.ref} ${op.defId}=${String(op.value)}`;
+    case 'remove':
+      return `remove ${op.ref}`;
+    default: {
+      const _never: never = op;
+      return _never;
+    }
+  }
+}
+
+/** Deterministic, human-readable dump of an op stream — one line per op. */
+export function dumpOps(ops: readonly Operation[]): string {
+  return ops.map(lineForOp).join('\n');
+}

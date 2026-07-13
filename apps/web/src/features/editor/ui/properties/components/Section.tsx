@@ -5,13 +5,15 @@ interface PropertiesSectionProps {
   label: string;
   action?: ReactNode;
   defaultOpen?: boolean;
+  /** `'label'` renders a smaller sub-header (e.g. Constraints under Position). */
+  labelSize?: 'section' | 'label';
   children: ReactNode;
 }
 
 /** Collapsible section wrapper for property groups. */
-export function PropertiesSection({ label, action, defaultOpen, children }: PropertiesSectionProps) {
+export function PropertiesSection({ label, action, defaultOpen, labelSize, children }: PropertiesSectionProps) {
   return (
-    <UiSection label={label} action={action} defaultOpen={defaultOpen}>
+    <UiSection label={label} action={action} defaultOpen={defaultOpen} labelSize={labelSize}>
       {children}
     </UiSection>
   );

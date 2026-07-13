@@ -2,7 +2,12 @@
 import type { Application } from 'pixi.js';
 import type { NodeComponents } from '@repo/engine/nodes';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
-import type { GesturePresence, PresenceProvider } from './PresenceProvider';
+import {
+  CANVAS_BACKGROUND_GESTURE_SLOT,
+  readKeyedPresenceSlot,
+  type GesturePresence,
+  type PresenceProvider,
+} from './PresenceProvider';
 
 /**
  * Sentinel id in `DirtyFlags.nodes` meaning "full sync" (a page switch or a
@@ -62,6 +67,15 @@ export class DirtyTracker {
   private lastLocalPresence: GesturePresence | null = null;
   private lastRemotePresences: ReadonlyMap<number, GesturePresence> | null = null;
   private lastRemotePresenceSize = 0;
+  /**
+   * Last value of the ephemeral canvas-background override keyed slot
+   * (`gesture/canvasBackground`). A docState gesture (canvas-background color
+   * scrub) writes it via keyed presence WITHOUT committing; the slot changing —
+   * or clearing to `undefined` on release — flags `_background` so the
+   * BackgroundRenderer redraws off the live override (or reverts to committed).
+   * Fresh object per preview frame, so reference-compare detects every step.
+   */
+  private lastBgOverride: unknown = undefined;
   private readonly state: CanvasStateProvider;
   private readonly presenceProvider: PresenceProvider | null;
   private readonly app?: Application;
@@ -188,6 +202,15 @@ export class DirtyTracker {
     }
 
     if (this.presenceProvider) {
+      // Ephemeral canvas-background override — a docState gesture previews the
+      // new background on a keyed presence slot without committing. Feed it into
+      // the SAME `background` flag the committed theme uses, so BackgroundRenderer
+      // redraws the live override (and reverts when the slot clears on release).
+      const bgOverride = readKeyedPresenceSlot(this.presenceProvider, CANVAS_BACKGROUND_GESTURE_SLOT);
+      if (bgOverride !== this.lastBgOverride) {
+        this._background = true;
+        this.lastBgOverride = bgOverride;
+      }
       // Local presence — gestures write a fresh GesturePresence object on each
       // change, so reference equality is a reliable dirty signal.
       const local = this.presenceProvider.getLocalPresence();
@@ -313,6 +336,7 @@ export class DirtyTracker {
       const remote = this.presenceProvider.getRemotePresences();
       this.lastRemotePresences = remote;
       this.lastRemotePresenceSize = remote.size;
+      this.lastBgOverride = readKeyedPresenceSlot(this.presenceProvider, CANVAS_BACKGROUND_GESTURE_SLOT);
     }
   }
 }

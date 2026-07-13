@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  AUTO_FITTING_COMPONENTS,
   COMPONENT_CONFIG,
   COMPONENTS_WITH_VALIDATORS,
   INERT_COMPONENTS,
@@ -8,13 +9,14 @@ import {
 
 describe('COMPONENT_CONFIG', () => {
   it('data-carrier components have defaults', () => {
-    expect(COMPONENT_CONFIG.transform).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false });
-    expect(COMPONENT_CONFIG.fills).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false });
-    expect(COMPONENT_CONFIG.text).toEqual({ inertContainer: false, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false });
+    expect(COMPONENT_CONFIG.transform).toEqual({ inertContainer: false, autoFitsToChildren: false, autoFitPadding: 0, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false });
+    expect(COMPONENT_CONFIG.fills).toEqual({ inertContainer: false, autoFitsToChildren: false, autoFitPadding: 0, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false });
+    expect(COMPONENT_CONFIG.text).toEqual({ inertContainer: false, autoFitsToChildren: false, autoFitPadding: 0, acceptsChildren: 'any', validate: null, hoverBehaviorOverride: null, suppressesHoverOverride: false });
   });
 
-  it('componentSet is inert and has a validate enforcing own-variants restriction', () => {
+  it('componentSet is inert, auto-fits to children, and has a validate enforcing own-variants restriction', () => {
     expect(COMPONENT_CONFIG.componentSet.inertContainer).toBe(true);
+    expect(COMPONENT_CONFIG.componentSet.autoFitsToChildren).toBe(true);
     expect(typeof COMPONENT_CONFIG.componentSet.validate).toBe('function');
   });
 
@@ -34,6 +36,10 @@ describe('COMPONENT_CONFIG', () => {
 describe('Precomputed indices', () => {
   it('INERT_COMPONENTS contains only componentSet', () => {
     expect([...INERT_COMPONENTS]).toEqual(['componentSet']);
+  });
+
+  it('AUTO_FITTING_COMPONENTS contains only componentSet', () => {
+    expect([...AUTO_FITTING_COMPONENTS]).toEqual(['componentSet']);
   });
 
   it('PARENT_RESTRICTING_COMPONENTS contains only instance (acceptsChildren: none)', () => {

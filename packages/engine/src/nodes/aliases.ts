@@ -24,6 +24,22 @@ export type FrameNode = BaseNode & {
   };
 };
 
+/**
+ * A box-less, auto-fitting container. Unlike a frame it carries no
+ * fills / strokes / cornerRadius / clip / auto-layout — only `children`
+ * (the container discriminator) and `effects` (shadow / blur, 1:1 Figma).
+ * Its children scale with the group rather than reflowing per constraints
+ * (`parenting.constrainsChildren: false`), and the group refits its bounds to
+ * the union of its children (`parenting.autoFitsToChildren: true`).
+ */
+export type GroupNode = BaseNode & {
+  type: 'group';
+  components: NodeComponents & {
+    children: ChildrenComponent;
+    effects: EffectsComponent;
+  };
+};
+
 export type RectNode = BaseNode & {
   type: 'rect';
   components: NodeComponents & {
@@ -107,6 +123,7 @@ export type SectionNode = BaseNode & {
 
 export type SceneNode =
   | FrameNode
+  | GroupNode
   | RectNode
   | EllipseNode
   | TextNode

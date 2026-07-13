@@ -10,7 +10,7 @@
  * consumers. The interpreter that walks an `Operation` and applies it to a
  * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */
-import type { BaseNode, NodeComponents, NodeId, ListKind } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents, NodeId, ListKind, ComponentPropertyType } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
 import type { Variable, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
@@ -50,7 +50,12 @@ export interface MoveNodeInput {
 
 export interface WrapInContainerInput {
   nodeIds: readonly NodeId[];
-  type?: 'frame' | 'section';
+  // 'group' is the Cmd+G wrap path. The engine's `wrapInContainer` accepts all
+  // three container types, and the LocalScene preview interpreter
+  // (`applyOpToLocalScene`) builds the ghost via `createNode(type)`, so a group
+  // wrap previews generically. This is a TS-only Operation shape — it never
+  // crosses the delta wire to render-core, so widening it has no Rust impact.
+  type?: 'frame' | 'section' | 'group';
 }
 
 export interface UnwrapContainerInput {
@@ -216,6 +221,67 @@ export interface WrapVariantInComponentSetInput {
   variantId: NodeId;
 }
 
+/**
+ * Set a single typed property value on a component instance. `defId` is a
+ * `ComponentPropertyDef.id` (for VARIANT axes, the `variant:<axisName>` key
+ * derived from the set's variant child names). For a variant def, the op also
+ * recomputes the instance's `activeVariantId` via the combo→variant resolver so
+ * the renderer swaps the snapshot.
+ */
+export interface SetInstancePropertyInput {
+  instanceId: NodeId;
+  defId: string;
+  value: string | boolean;
+}
+
+/**
+ * Author a NEW typed component property on a component set. `type` is a typed
+ * kind (`'boolean'` today; `'text'`/`'instanceSwap'` ride CP-D/E) — `'variant'`
+ * axes are derived from variant child names, never authored here. The op mints a
+ * stable generated `def.id` (NOT a name suffix), so a later rename never re-keys
+ * the refs that point at it.
+ */
+export interface AddComponentPropertyInput {
+  setId: NodeId;
+  name: string;
+  type: ComponentPropertyType;
+  /** variant→string | boolean→boolean | text→string | instanceSwap→componentSetId */
+  defaultValue: string | boolean;
+  /** `'instanceSwap'` only — candidate componentSet ids, shown first in the picker. */
+  preferredValues?: string[];
+}
+
+/** Edit a typed property def in place (name / default). */
+export interface EditComponentPropertyInput {
+  setId: NodeId;
+  defId: string;
+  patch: { name?: string; defaultValue?: string | boolean };
+}
+
+/**
+ * Delete a typed property def. CASCADES: strips the ref from every child that
+ * points at it and the value from every instance that carried it — never leaves
+ * a dangling ref/value.
+ */
+export interface DeleteComponentPropertyInput {
+  setId: NodeId;
+  defId: string;
+}
+
+/** The three fields a child's `componentPropertyRefs` can bind. */
+export type ComponentPropertyRefField = 'visible' | 'characters' | 'mainComponent';
+
+/**
+ * Bind (or unbind) a child node's visibility / text / nested-instance target to
+ * a component property. `defId: null` unbinds that field, preserving any other
+ * ref fields on the node.
+ */
+export interface SetComponentPropertyRefInput {
+  nodeId: NodeId;
+  field: ComponentPropertyRefField;
+  defId: string | null;
+}
+
 // ── Variable authoring inputs (mutate the VariableStore, not the scene) ──
 export interface CreateVariableSetInput {
   set: VariableSet;
@@ -288,6 +354,11 @@ export type Operation =
   | { kind: 'applyParagraphAttr'; input: ApplyParagraphAttrInput }
   | { kind: 'applyListKind'; input: ApplyListKindInput }
   | { kind: 'wrapVariantInComponentSet'; input: WrapVariantInComponentSetInput }
+  | { kind: 'setInstanceProperty'; input: SetInstancePropertyInput }
+  | { kind: 'addComponentProperty'; input: AddComponentPropertyInput }
+  | { kind: 'editComponentProperty'; input: EditComponentPropertyInput }
+  | { kind: 'deleteComponentProperty'; input: DeleteComponentPropertyInput }
+  | { kind: 'setComponentPropertyRef'; input: SetComponentPropertyRefInput }
   | { kind: 'createVariableSet'; input: CreateVariableSetInput }
   | { kind: 'setVariable'; input: SetVariableInput }
   | { kind: 'removeVariable'; input: RemoveVariableInput }

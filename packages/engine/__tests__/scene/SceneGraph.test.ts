@@ -343,6 +343,99 @@ describe('SceneGraph MVP', () => {
       expect(graph.getNode('a')?.components.cornerRadius).toBeUndefined();
     });
 
+    it('constraints — addNode carries it, updateComponent patches, removeComponent clears', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          constraints: { horizontal: 'stretch', vertical: 'scale' },
+        },
+      });
+      expect(graph.getNode('a')?.components.constraints).toEqual({ horizontal: 'stretch', vertical: 'scale' });
+
+      graph.updateComponent('a', 'constraints', { horizontal: 'center', vertical: 'max' });
+      expect(graph.getNode('a')?.components.constraints).toEqual({ horizontal: 'center', vertical: 'max' });
+
+      graph.removeComponent('a', 'constraints');
+      expect(graph.getNode('a')?.components.constraints).toBeUndefined();
+    });
+
+    it('constraints — structural sharing: an unrelated edit keeps the same reference', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          constraints: { horizontal: 'max', vertical: 'min' },
+        },
+      });
+      const first = graph.getNode('a')!;
+      graph.updateComponent('a', 'transform', { x: 42 });
+      const second = graph.getNode('a')!;
+      expect(Object.is(first, second)).toBe(false);
+      expect(Object.is(first.components.constraints, second.components.constraints)).toBe(true);
+    });
+
+    it('layoutGrids — addNode carries it, updateComponent patches, removeComponent clears', () => {
+      const { graph } = freshGraph();
+      const columns = {
+        pattern: 'columns' as const,
+        visible: true,
+        color: { r: 1, g: 0, b: 0, a: 0.1 },
+        count: 12,
+        size: 80,
+        gutter: 20,
+        margin: 16,
+        alignment: 'stretch' as const,
+      };
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          layoutGrids: { grids: [columns] },
+        },
+      });
+      expect(graph.getNode('a')?.components.layoutGrids).toEqual({ grids: [columns] });
+
+      const rows = { ...columns, pattern: 'rows' as const };
+      graph.updateComponent('a', 'layoutGrids', { grids: [columns, rows] });
+      expect(graph.getNode('a')?.components.layoutGrids?.grids).toHaveLength(2);
+      expect(graph.getNode('a')?.components.layoutGrids?.grids[1]?.pattern).toBe('rows');
+
+      graph.removeComponent('a', 'layoutGrids');
+      expect(graph.getNode('a')?.components.layoutGrids).toBeUndefined();
+    });
+
+    it('layoutGrids — structural sharing: an unrelated edit keeps the same reference', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('a'),
+        components: {
+          ...makeRect('a').components,
+          layoutGrids: {
+            grids: [
+              {
+                pattern: 'grid',
+                visible: true,
+                color: { r: 0, g: 0, b: 0, a: 1 },
+                count: 0,
+                size: 24,
+                gutter: 0,
+                margin: 0,
+                alignment: 'stretch',
+              },
+            ],
+          },
+        },
+      });
+      const first = graph.getNode('a')!;
+      graph.updateComponent('a', 'transform', { x: 42 });
+      const second = graph.getNode('a')!;
+      expect(Object.is(first, second)).toBe(false);
+      expect(Object.is(first.components.layoutGrids, second.components.layoutGrids)).toBe(true);
+    });
+
     it('text doc is stored as Y.XmlFragment under the hood', () => {
       const { graph, ydoc } = freshGraph();
       // Seed a Y.XmlFragment with a known paragraph so we can assert the
@@ -543,6 +636,155 @@ describe('SceneGraph MVP', () => {
       expect(n.components.arrowheads?.endArrowhead).toBe('arrow');
       expect(n.components.points?.points).toEqual([[0, 0], [10, 10]]);
       expect(n.components.path?.fillRule).toBe('nonzero');
+    });
+
+    it('exportSettings round-trip', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('n'),
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          exportSettings: {
+            settings: [
+              { format: 'png', scale: 2, suffix: '@2x' },
+              { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+            ],
+          },
+        },
+      });
+      const n = graph.getNode('n')!;
+      expect(n.components.exportSettings?.settings).toEqual([
+        { format: 'png', scale: 2, suffix: '@2x' },
+        { format: 'svg', scale: 1, suffix: '', contentsOnly: true },
+      ]);
+    });
+
+    it('exportSettings can be updated and removed', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('n'),
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          exportSettings: { settings: [{ format: 'png', scale: 1, suffix: '' }] },
+        },
+      });
+      graph.updateComponent('n', 'exportSettings', {
+        settings: [{ format: 'jpg', scale: 3, suffix: '@3x' }],
+      });
+      expect(graph.getNode('n')!.components.exportSettings?.settings).toEqual([
+        { format: 'jpg', scale: 3, suffix: '@3x' },
+      ]);
+      graph.removeComponent('n', 'exportSettings');
+      expect(graph.getNode('n')!.components.exportSettings).toBeUndefined();
+    });
+
+    it('image adjustments / cropTransform / tileScale round-trip through Yjs', () => {
+      const { graph } = freshGraph();
+      const adjustments = {
+        exposure: 0.3,
+        contrast: -0.2,
+        saturation: 0.1,
+        temperature: 0.5,
+        tint: -0.4,
+        highlights: 0.6,
+        shadows: -0.7,
+      };
+      graph.addNode({
+        ...makeRect('img'),
+        type: 'image',
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          image: {
+            src: 'data:png',
+            fit: 'crop',
+            adjustments,
+            cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+            tileScale: 2,
+          },
+        },
+      });
+      const n = graph.getNode('img')!;
+      expect(n.components.image?.fit).toBe('crop');
+      expect(n.components.image?.adjustments).toEqual(adjustments);
+      expect(n.components.image?.cropTransform).toEqual([0.5, 0, 0.25, 0, 0.5, 0.1]);
+      expect(n.components.image?.tileScale).toBe(2);
+    });
+
+    it('image partial update writes the new tone/crop/tile fields', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('img'),
+        type: 'image',
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          image: { src: 'data:png', fit: 'cover' },
+        },
+      });
+      graph.updateComponent('img', 'image', {
+        fit: 'tile',
+        tileScale: 0.5,
+        adjustments: {
+          exposure: 0.1,
+          contrast: 0,
+          saturation: 0,
+          temperature: 0,
+          tint: 0,
+          highlights: 0,
+          shadows: 0,
+        },
+      });
+      const n = graph.getNode('img')!;
+      expect(n.components.image?.fit).toBe('tile');
+      expect(n.components.image?.tileScale).toBe(0.5);
+      expect(n.components.image?.adjustments?.exposure).toBe(0.1);
+      // src preserved by the partial write.
+      expect(n.components.image?.src).toBe('data:png');
+    });
+
+    it('image partial UNSETS a sub-field on explicit undefined, preserves siblings on a single-field write', () => {
+      const { graph } = freshGraph();
+      graph.addNode({
+        ...makeRect('img'),
+        type: 'image',
+        components: {
+          transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
+          appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+          image: {
+            src: 'data:png',
+            fit: 'cover',
+            adjustments: {
+              exposure: 0.2,
+              contrast: 0,
+              saturation: 0,
+              temperature: 0,
+              tint: 0,
+              highlights: 0,
+              shadows: 0,
+            },
+            cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+            tileScale: 2,
+          },
+        },
+      });
+
+      // A single-field partial ({ fit }) must NOT wipe the unrelated sub-fields.
+      graph.updateComponent('img', 'image', { fit: 'fill' });
+      const afterFit = graph.getNode('img')!;
+      expect(afterFit.components.image?.fit).toBe('fill');
+      expect(afterFit.components.image?.adjustments?.exposure).toBe(0.2);
+      expect(afterFit.components.image?.cropTransform).toEqual([0.5, 0, 0.25, 0, 0.5, 0.1]);
+      expect(afterFit.components.image?.tileScale).toBe(2);
+
+      // An explicit `undefined` CLEARS just that field, leaving the others intact.
+      graph.updateComponent('img', 'image', { adjustments: undefined });
+      const afterClear = graph.getNode('img')!;
+      expect(afterClear.components.image?.adjustments).toBeUndefined();
+      expect(afterClear.components.image?.cropTransform).toEqual([0.5, 0, 0.25, 0, 0.5, 0.1]);
+      expect(afterClear.components.image?.tileScale).toBe(2);
     });
   });
 

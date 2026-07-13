@@ -66,8 +66,8 @@ export function WorkspaceNameHeader({ name, onRename }: WorkspaceNameHeaderProps
         name={name}
         onRename={onRename}
         layoutId={SHELL_LAYOUT_ID.identity}
-        nameDisplayClassName='font-display truncate text-[12px] font-[450] text-foreground group-hover:border-b group-hover:border-foreground-muted/20 leading-3'
-        nameInputClassName='font-display min-w-0 flex-1 border-none bg-transparent text-[12px] font-[450] text-foreground focus:outline-none'
+        nameDisplayClassName='font-display truncate text-section-label font-[450] text-foreground group-hover:border-b group-hover:border-foreground-muted/20 leading-3'
+        nameInputClassName='font-display min-w-0 flex-1 border-none bg-transparent text-section-label font-[450] text-foreground focus:outline-none'
       />
 
       <button

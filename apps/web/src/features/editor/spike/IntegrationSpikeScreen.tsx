@@ -29,10 +29,10 @@ import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { createNode, hasComponent } from '@repo/engine/nodes';
+import { createNode, hasComponent, type TransformComponent } from '@repo/engine/nodes';
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { solidFill } from '@repo/paint';
-import type { GesturePresence } from '@repo/renderer/core/PresenceProvider';
+import type { GesturePresence, NodeComponentOverride } from '@repo/renderer/core/PresenceProvider';
 import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
 import {
   createPresenceModifierBridge,
@@ -42,7 +42,7 @@ import {
 import { buildChromeState } from '@repo/renderer/render-core/ChromeStateBuilder';
 import { serializeChrome } from '@repo/renderer/render-core/encodeChrome';
 import { buildBenchScene } from '../bench/buildBenchScene';
-import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { installRenderCoreFontPush } from './installRenderCoreFontPush';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
 
@@ -118,6 +118,15 @@ function summarize(name: string, ms: readonly number[], note: string, applyUs?: 
 /** Resolve on the next animation frame (its high-res timestamp). */
 function nextFrame(): Promise<number> {
   return new Promise((resolve) => requestAnimationFrame(resolve));
+}
+
+/**
+ * Build a `transform` component override from an (optional) base transform +
+ * a sparse patch — `NodeComponentOverride` now requires the FULL component,
+ * not a flat `{ x?, y?, ... }` shape. Missing base fields fall back to 0.
+ */
+function txOverride(t: TransformComponent | undefined, patch: Partial<TransformComponent>): NodeComponentOverride {
+  return { transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0, ...t, ...patch } };
 }
 
 export function IntegrationSpikeScreen() {
@@ -262,11 +271,11 @@ export function IntegrationSpikeScreen() {
       try {
         for (let f = 0; f < DRAG_FRAMES; f++) {
           const dx = Math.sin((f / DRAG_FRAMES) * Math.PI * 2) * 200;
-          const overrides = new Map(
+          const overrides = new Map<string, NodeComponentOverride>(
             ids.map((id) => {
               const n = g.getNode(id);
               const t = n?.components.transform;
-              return [id, { x: (t?.x ?? 0) + dx, y: (t?.y ?? 0) }] as const;
+              return [id, txOverride(t, { x: (t?.x ?? 0) + dx, y: t?.y ?? 0 })] as const;
             }),
           );
           const presence: GesturePresence = {
@@ -460,11 +469,11 @@ export function IntegrationSpikeScreen() {
           // Let the browser dispatch `webglcontextlost` to the loader's handler.
           await nextFrame();
         }
-        const overrides = new Map(
+        const overrides = new Map<string, NodeComponentOverride>(
           ids.map((id) => {
             const n = graph?.getNode(id);
             const t = n?.components.transform;
-            return [id, { x: (t?.x ?? 0) + f * 20, y: t?.y ?? 0 }] as const;
+            return [id, txOverride(t, { x: (t?.x ?? 0) + f * 20, y: t?.y ?? 0 })] as const;
           }),
         );
         const presence: GesturePresence = { gestureId: 'a1', kind: 'drag', nodeIds: ids, overrides };
@@ -532,8 +541,8 @@ export function IntegrationSpikeScreen() {
 
       // Resize presence: override width/height (the set_modifier_box path).
       for (let f = 0; f < 10; f++) {
-        const overrides = new Map<string, { width: number; height: number }>([
-          [targetId, { width: (base?.width ?? 100) + f * 30, height: (base?.height ?? 100) + f * 20 }],
+        const overrides = new Map<string, NodeComponentOverride>([
+          [targetId, txOverride(base, { width: (base?.width ?? 100) + f * 30, height: (base?.height ?? 100) + f * 20 })],
         ]);
         const presence: GesturePresence = { gestureId: 'd1-resize', kind: 'resize', nodeIds: [targetId], overrides };
         ms.push(renderFrame(presence));
@@ -543,7 +552,7 @@ export function IntegrationSpikeScreen() {
 
       // Rotate presence: override rotation.
       for (let f = 0; f < 10; f++) {
-        const overrides = new Map<string, { rotation: number }>([[targetId, { rotation: f * 6 }]]);
+        const overrides = new Map<string, NodeComponentOverride>([[targetId, txOverride(base, { rotation: f * 6 })]]);
         const presence: GesturePresence = { gestureId: 'd1-rotate', kind: 'rotate', nodeIds: [targetId], overrides };
         ms.push(renderFrame(presence));
         rotateApplied = true;
@@ -552,10 +561,10 @@ export function IntegrationSpikeScreen() {
 
       // Multi-id drag.
       for (let f = 0; f < 10; f++) {
-        const overrides = new Map(
+        const overrides = new Map<string, NodeComponentOverride>(
           ids.map((id) => {
             const b = baseOf(id);
-            return [id, { x: (b?.x ?? 0) + f * 25, y: b?.y ?? 0 }] as const;
+            return [id, txOverride(b, { x: (b?.x ?? 0) + f * 25, y: b?.y ?? 0 })] as const;
           }),
         );
         const presence: GesturePresence = { gestureId: 'd1-multi', kind: 'drag', nodeIds: ids, overrides };

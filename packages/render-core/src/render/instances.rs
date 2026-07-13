@@ -63,10 +63,29 @@ pub const MAX_SNAPSHOT_PX: i32 = MAX_SNAPSHOT_TEXTURE_PX as i32;
 /// stepped-resolution pixels resolve to the right local extent regardless of the
 /// bake step.
 pub trait InstanceProvider {
-    /// The rendered snapshot for `variant_id` plus the variant's LOCAL `(w, h)`,
-    /// or `None` when the variant has no snapshot (missing/unserializable variant,
-    /// or a snapshot that failed to allocate) — the caller then paints nothing.
-    fn variant_snapshot(&self, variant_id: u32) -> Option<(&Image, f32, f32)>;
+    /// The rendered snapshot for the RESOLVED instance `(variant_id, props_hash)`
+    /// plus the variant's LOCAL `(w, h)`, or `None` when no snapshot exists
+    /// (missing/unserializable variant, a below-threshold variant that paints
+    /// inline, an override group not baked yet, or a failed alloc) — the caller
+    /// then falls back to the inline paint (or paints nothing).
+    ///
+    /// B.1a: `props_hash == 0` is the ZERO-OVERRIDE key — the shared-per-variant
+    /// snapshot (today's fast path, common case). A non-zero `props_hash`
+    /// identifies one distinct override group so instances with DIFFERENT
+    /// component-property values don't share a texture, while instances with
+    /// IDENTICAL values still share one bake.
+    fn resolved_instance_snapshot(&self, variant_id: u32, props_hash: u64)
+        -> Option<(&Image, f32, f32)>;
+
+    /// The `props_hash` the pre-pass computed for INSTANCE node `instance_id` — the
+    /// second half of its `resolved_instance_snapshot` key. Computed ONCE in the
+    /// snapshot pre-pass (a stable digest of the referenced-only value subset) and
+    /// read back here so the walk's lookup key matches the bake key exactly.
+    /// Default `0` (the zero-override key): providers that never carry overrides
+    /// (tests, `EmptyInstanceProvider`) need not implement it.
+    fn props_hash(&self, _instance_id: u32) -> u64 {
+        0
+    }
 }
 
 /// An `InstanceProvider` with no snapshots — every lookup misses. Used by
@@ -75,7 +94,11 @@ pub trait InstanceProvider {
 pub struct EmptyInstanceProvider;
 
 impl InstanceProvider for EmptyInstanceProvider {
-    fn variant_snapshot(&self, _variant_id: u32) -> Option<(&Image, f32, f32)> {
+    fn resolved_instance_snapshot(
+        &self,
+        _variant_id: u32,
+        _props_hash: u64,
+    ) -> Option<(&Image, f32, f32)> {
         None
     }
 }
@@ -331,8 +354,11 @@ mod tests {
     #[test]
     fn empty_provider_misses_every_lookup() {
         let p = EmptyInstanceProvider;
-        assert!(p.variant_snapshot(0).is_none());
-        assert!(p.variant_snapshot(42).is_none());
+        assert!(p.resolved_instance_snapshot(0, 0).is_none());
+        assert!(p.resolved_instance_snapshot(42, 0).is_none());
+        // The zero-override key is the default; any props_hash still misses.
+        assert!(p.resolved_instance_snapshot(42, 777).is_none());
+        assert_eq!(p.props_hash(42), 0);
     }
 
     // ── cache-key collection + invalidation (ctx-agnostic, wasm_api twins) ────
@@ -396,10 +422,14 @@ mod tests {
     /// engine's snapshot-pool role, minus the GPU surfaces — here raster). Stores
     /// the variant's local `(w, h)` alongside the image, as the production provider
     /// does (the bake is zoom-stepped, so the pixel size differs from the box).
-    struct MapInstances(std::collections::HashMap<u32, (Image, f32, f32)>);
+    struct MapInstances(std::collections::HashMap<(u32, u64), (Image, f32, f32)>);
     impl InstanceProvider for MapInstances {
-        fn variant_snapshot(&self, variant_id: u32) -> Option<(&Image, f32, f32)> {
-            self.0.get(&variant_id).map(|(img, w, h)| (img, *w, *h))
+        fn resolved_instance_snapshot(
+            &self,
+            variant_id: u32,
+            props_hash: u64,
+        ) -> Option<(&Image, f32, f32)> {
+            self.0.get(&(variant_id, props_hash)).map(|(img, w, h)| (img, *w, *h))
         }
     }
 
@@ -451,11 +481,13 @@ mod tests {
             variant.x,
             variant.y,
             factor,
+            None, // no per-instance overrides
         );
         let snap_image = snap_surface.image_snapshot();
         let mut map = std::collections::HashMap::new();
         // Local box 60×60 (the variant's natural size) carried alongside the image.
-        map.insert(10u32, (snap_image, 60.0, 60.0));
+        // Keyed by (variant, props_hash) — this variant has no overrides → hash 0.
+        map.insert((10u32, 0u64), (snap_image, 60.0, 60.0));
         let instances = MapInstances(map);
 
         // Paint tile (0,0) — the instance at (200,100) lands in it at scale 1.
@@ -566,6 +598,7 @@ mod tests {
             variant.x,
             variant.y,
             factor,
+            None, // no per-instance overrides
         );
         surf.image_snapshot()
     }

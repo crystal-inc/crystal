@@ -1,7 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import { buildTree } from '@/features/figma-import/buildTree';
+import type { FigmaNodeChange } from '@/features/figma-import/parseFigFile';
 
-function makeNode(sessionID: number, localID: number, type: string, parentSession?: number, parentLocal?: number) {
+function makeNode(
+  sessionID: number,
+  localID: number,
+  type: string,
+  parentSession?: number,
+  parentLocal?: number,
+): FigmaNodeChange {
   return {
     guid: { sessionID, localID },
     type,
@@ -9,7 +16,7 @@ function makeNode(sessionID: number, localID: number, type: string, parentSessio
     parentIndex: parentSession != null
       ? { guid: { sessionID: parentSession, localID: parentLocal! }, position: String(localID).padStart(10, '0') }
       : undefined,
-  } as any;
+  };
 }
 
 describe('buildTree', () => {
@@ -45,5 +52,28 @@ describe('buildTree', () => {
     const canvas = tree.children[0];
 
     expect(canvas.children.map((c) => c.node.type)).toEqual(['ELLIPSE', 'FRAME', 'RECTANGLE']);
+  });
+
+  it('rejects duplicate GUIDs instead of silently overwriting a node', () => {
+    expect(() => buildTree([
+      makeNode(0, 0, 'DOCUMENT'),
+      makeNode(0, 0, 'RECTANGLE'),
+    ])).toThrow(/duplicate GUID.*0:0/i);
+  });
+
+  it('rejects a node parented to itself', () => {
+    expect(() => buildTree([
+      makeNode(0, 0, 'DOCUMENT'),
+      makeNode(1, 1, 'FRAME', 1, 1),
+    ])).toThrow(/self-parent.*1:1/i);
+  });
+
+  it('rejects multi-node parent cycles before conversion', () => {
+    expect(() => buildTree([
+      makeNode(0, 0, 'DOCUMENT'),
+      makeNode(1, 1, 'FRAME', 1, 2),
+      makeNode(1, 2, 'FRAME', 1, 3),
+      makeNode(1, 3, 'FRAME', 1, 1),
+    ])).toThrow(/cycle/i);
   });
 });

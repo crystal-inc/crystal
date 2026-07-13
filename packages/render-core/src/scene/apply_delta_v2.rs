@@ -15,9 +15,9 @@
 
 use crate::delta::generated_layout_v2::{
     DELTA_MAGIC_LE, DELTA_V2_VERSION, HEADER_FLAG_BULK, HEADER_SIZE, OP_REMOVE, OP_REORDER,
-    OP_UPSERT, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_EFFECTS, SECTION_BIT_FILLS,
-    SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES, SECTION_BIT_TEXT,
-    UPSERT_CORE_SIZE,
+    OP_UPSERT, RECORD_TAG_V2_SIZE, REMOVE_SIZE, SECTION_BIT_COMPONENT_PROPS, SECTION_BIT_EFFECTS,
+    SECTION_BIT_FILLS, SECTION_BIT_IMAGE, SECTION_BIT_PATH, SECTION_BIT_POINTS, SECTION_BIT_STROKES,
+    SECTION_BIT_TEXT, UPSERT_CORE_SIZE,
 };
 use crate::delta::generated_layout_v2::{
     TEXT_CONTAINER_HEADER_SIZE, TEXT_CONTAINER_OFFSET_AUTORESIZE, TEXT_CONTAINER_OFFSET_MAXLINES,
@@ -45,11 +45,11 @@ use crate::delta::generated_layout_v2::{
 use super::paint_data::{
     ArrowheadKind, AutoResize, BlendMode, Effect, EffectKind, Fill, FillRule, GradientStop,
     ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint, PathData, PathVertex,
-    PointsData, Stroke, StrokePosition, SubPath, TextAlign, TextCase, TextDecoration,
+    PointsData, Stroke, StrokeCap, StrokePosition, SubPath, TextAlign, TextCase, TextDecoration,
     TextTruncation, VertexType, VerticalAlign,
 };
 use super::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
-use super::shape::{Kind, Shape};
+use super::shape::{Kind, PropValue, Shape};
 use super::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
@@ -262,6 +262,25 @@ fn blend_mode(byte: u8) -> Result<BlendMode, DeltaError> {
     BlendMode::from_byte(byte).ok_or(DeltaError::UnknownKind(byte))
 }
 
+/// Parse the TRAILING gradient-transform gate: a `hasTransform u8` flag and,
+/// when set, the 2×3 affine as `f32×6`. A `0` flag → `None` (axis-aligned,
+/// byte-for-byte the pre-transform behavior); a `1` flag → `Some([f32; 6])`.
+/// Every read is `Cursor`-bounds-checked, so a truncated buffer surfaces as
+/// `Truncated`, never a panic.
+fn parse_gradient_transform(c: &mut Cursor) -> Result<Option<[f32; 6]>, DeltaError> {
+    if c.u8()? == 0 {
+        return Ok(None);
+    }
+    Ok(Some([
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+    ]))
+}
+
 /// Parse one PAINT block (shared by fills + strokes).
 fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
     let paint_type = c.u8()?;
@@ -286,26 +305,51 @@ fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
             rgba: c.u32()?,
         });
     }
+    // Per-kind geometry, then the shared trailing transform gate (same order the
+    // TS writer emits: geometry FIRST, `hasTransform` flag LAST).
     match paint_type {
-        PAINT_LINEAR => Ok(Paint::Linear {
-            stops,
-            angle: c.f32()?,
-        }),
-        PAINT_RADIAL => Ok(Paint::Radial {
-            stops,
-            center: (c.f32()?, c.f32()?),
-            radius: (c.f32()?, c.f32()?),
-        }),
-        PAINT_ANGULAR => Ok(Paint::Angular {
-            stops,
-            center: (c.f32()?, c.f32()?),
-            angle: c.f32()?,
-        }),
-        PAINT_DIAMOND => Ok(Paint::Diamond {
-            stops,
-            center: (c.f32()?, c.f32()?),
-            radius: (c.f32()?, c.f32()?),
-        }),
+        PAINT_LINEAR => {
+            let angle = c.f32()?;
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Linear {
+                stops,
+                angle,
+                transform,
+            })
+        }
+        PAINT_RADIAL => {
+            let center = (c.f32()?, c.f32()?);
+            let radius = (c.f32()?, c.f32()?);
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Radial {
+                stops,
+                center,
+                radius,
+                transform,
+            })
+        }
+        PAINT_ANGULAR => {
+            let center = (c.f32()?, c.f32()?);
+            let angle = c.f32()?;
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Angular {
+                stops,
+                center,
+                angle,
+                transform,
+            })
+        }
+        PAINT_DIAMOND => {
+            let center = (c.f32()?, c.f32()?);
+            let radius = (c.f32()?, c.f32()?);
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Diamond {
+                stops,
+                center,
+                radius,
+                transform,
+            })
+        }
         other => Err(DeltaError::UnknownKind(other)),
     }
 }
@@ -329,34 +373,46 @@ fn parse_fills(c: &mut Cursor) -> Result<Vec<Fill>, DeltaError> {
     Ok(fills)
 }
 
-/// STROKE: visible u8 + blendMode u8 + position u8 + pad u8 + opacity f32 +
-/// width f32 + PAINT.
+/// STROKE: visible u8 + blendMode u8 + position u8 + cap u8 + opacity f32 +
+/// width f32 + phase f32 + dashCount u16 + pad u16 + dashCount×f32 intervals +
+/// PAINT.
 fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
     let count = c.u16()? as usize;
-    let mut strokes = Vec::with_capacity(count.min(c.remaining() / 12));
+    let mut strokes = Vec::with_capacity(count.min(c.remaining() / 20));
     for _ in 0..count {
         let visible = c.u8()? != 0;
         let blend = blend_mode(c.u8()?)?;
         let position_byte = c.u8()?;
         let position =
             StrokePosition::from_byte(position_byte).ok_or(DeltaError::UnknownKind(position_byte))?;
-        c.skip(1)?; // pad
+        let cap_byte = c.u8()?;
+        let cap = StrokeCap::from_byte(cap_byte).ok_or(DeltaError::UnknownKind(cap_byte))?;
         let opacity = c.f32()?;
         let width = c.f32()?;
+        let dash_phase = c.f32()?;
+        let dash_count = c.u16()? as usize;
+        c.skip(2)?; // pad
+        let mut dash = Vec::with_capacity(dash_count.min(c.remaining() / 4));
+        for _ in 0..dash_count {
+            dash.push(c.f32()?);
+        }
         strokes.push(Stroke {
             visible,
             blend_mode: blend,
             position,
+            cap,
             opacity,
             width,
+            dash,
+            dash_phase,
             paint: parse_paint(c)?,
         });
     }
     Ok(strokes)
 }
 
-/// EFFECT (24 B): type u8 + visible u8 + pad u16 + rgba u32 + offsetX f32 +
-/// offsetY f32 + radius f32 + spread f32.
+/// EFFECT (24 B): type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 +
+/// offsetX f32 + offsetY f32 + radius f32 + spread f32.
 fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
     let count = c.u16()? as usize;
     let mut effects = Vec::with_capacity(count.min(c.remaining() / 24));
@@ -364,10 +420,12 @@ fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
         let kind_byte = c.u8()?;
         let kind = EffectKind::from_byte(kind_byte).ok_or(DeltaError::UnknownKind(kind_byte))?;
         let visible = c.u8()? != 0;
-        c.skip(2)?; // pad
+        let blend = blend_mode(c.u8()?)?;
+        c.skip(1)?; // pad
         effects.push(Effect {
             kind,
             visible,
+            blend_mode: blend,
             rgba: c.u32()?,
             offset: (c.f32()?, c.f32()?),
             radius: c.f32()?,
@@ -453,13 +511,57 @@ fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
     })
 }
 
-/// IMAGE (8 B): assetId u32 + fit u8 + pad u8×3.
+// IMAGE flags-byte bits — gate the OPTIONAL tone / crop / tile blocks. Mirror
+// the TS writer's `imageRefFlags` (encodeSections.ts).
+const IMAGE_FLAG_ADJUST: u8 = 1;
+const IMAGE_FLAG_CROP: u8 = 2;
+const IMAGE_FLAG_TILE: u8 = 4;
+
+/// IMAGE (VARIABLE, flags-gated — 8..64 B):
+///   base 8 B : assetId u32 + fit u8 + flags u8 + _pad u16
+///   [ADJUST] 28 B : f32×7 (exposure … shadows)
+///   [CROP]   24 B : f32×6 (2×3 affine [a, b, tx, c, d, ty])
+///   [TILE]    4 B : f32   (tileScale)
+/// Every read is cursor-bounds-checked; the whole record must still land on
+/// `body_end` (checked by the caller → `BodyLenMismatch`).
 fn parse_image(c: &mut Cursor) -> Result<ImageRef, DeltaError> {
     let asset_id = c.u32()?;
     let fit_byte = c.u8()?;
     let fit = ImageFit::from_byte(fit_byte).ok_or(DeltaError::UnknownKind(fit_byte))?;
-    c.skip(3)?; // pad
-    Ok(ImageRef { asset_id, fit })
+    let flags = c.u8()?;
+    c.skip(2)?; // _pad u16
+
+    let adjust = if flags & IMAGE_FLAG_ADJUST != 0 {
+        let mut a = [0.0f32; 7];
+        for slot in a.iter_mut() {
+            *slot = c.f32()?;
+        }
+        Some(a)
+    } else {
+        None
+    };
+    let crop = if flags & IMAGE_FLAG_CROP != 0 {
+        let mut m = [0.0f32; 6];
+        for slot in m.iter_mut() {
+            *slot = c.f32()?;
+        }
+        Some(m)
+    } else {
+        None
+    };
+    let tile_scale = if flags & IMAGE_FLAG_TILE != 0 {
+        Some(c.f32()?)
+    } else {
+        None
+    };
+
+    Ok(ImageRef {
+        asset_id,
+        fit,
+        adjust,
+        crop,
+        tile_scale,
+    })
 }
 
 /// The font alias the FontStore is keyed by: `{font_id}-{weight}-{style}`,
@@ -630,6 +732,81 @@ fn parse_text(c: &mut Cursor) -> Result<TextData, DeltaError> {
     })
 }
 
+/// Wire byte for a componentProps VALUE's kind (INSTANCE side). `Bool` is the
+/// only one the paint walk resolves in B.1a; `Text` / `Ref` round-trip for
+/// CP-D / CP-E. Kept local — these never appear in the shared schema (the
+/// section is hand-walked like TEXT).
+const PROP_VALUE_BOOL: u8 = 0;
+const PROP_VALUE_TEXT: u8 = 1;
+const PROP_VALUE_REF: u8 = 2;
+
+/// Parse the COMPONENT-PROPS section (B.1a + CP-E), dispatched on the node's `kind`.
+///
+/// Both roles LEAD with three interned ref def-ids `[visible, characters,
+/// mainComponent] u32×3` (`0` = unbound) — a node's `componentPropertyReferences`.
+/// CP-E: the `mainComponent` ref is what a nested instance binds to an outer's
+/// INSTANCE_SWAP def; a top-level/outer instance carries `0, 0, 0`.
+///
+/// * `Kind::Instance` → the refs prefix THEN its `componentProperties` VALUES
+///   (`count u16`, then per value `defId u32 + kind u8 + payload`; bool → `u8`,
+///   text → `len u32 + UTF-8`, ref → `target u32`). An instance may be BOTH a
+///   nested instance controlled by an outer swap AND an outer instance holding its
+///   own values, so it carries both — refs on `component_prop_refs`, values on
+///   `component_props`.
+/// * any other kind (a variant-CHILD) → the refs prefix ONLY, on
+///   `component_prop_refs`.
+///
+/// Refs decode to `None` when all three are unbound.
+///
+/// Unknown value-kind bytes are `UnknownKind` (fail-fast, like every section);
+/// every read is bounds-checked via the `Cursor`, so a malformed section is
+/// `Truncated`, never a panic.
+#[allow(clippy::type_complexity)]
+fn parse_component_props(
+    c: &mut Cursor,
+    kind: &Kind,
+) -> Result<(Option<[Option<u32>; 3]>, Option<Vec<(u32, PropValue)>>), DeltaError> {
+    // Both roles lead with the three ref def-ids; an instance additionally
+    // carries its values after them (a variant-child carries only the refs).
+    let visible = c.u32()?;
+    let characters = c.u32()?;
+    let main_component = c.u32()?;
+    let refs = [
+        (visible != 0).then_some(visible),
+        (characters != 0).then_some(characters),
+        (main_component != 0).then_some(main_component),
+    ];
+    // All-zero → the node carries no refs: decode to None (a top-level instance
+    // with only values lands here; a variant-child would not have emitted the
+    // section at all if fully unbound, but tolerate it).
+    let refs = refs.iter().any(|r| r.is_some()).then_some(refs);
+
+    if matches!(kind, Kind::Instance) {
+        let count = c.u16()? as usize;
+        // Each value is at least defId(4) + kind(1) = 5 B; cap the reserve.
+        let mut values = Vec::with_capacity(count.min(c.remaining() / 5));
+        for _ in 0..count {
+            let def_id = c.u32()?;
+            let kind_byte = c.u8()?;
+            let value = match kind_byte {
+                PROP_VALUE_BOOL => PropValue::Bool(c.u8()? != 0),
+                PROP_VALUE_REF => PropValue::Ref(c.u32()?),
+                PROP_VALUE_TEXT => {
+                    let len = c.u32()? as usize;
+                    let bytes = c.take(len)?;
+                    let text = std::str::from_utf8(bytes).map_err(|_| DeltaError::Truncated)?;
+                    PropValue::Text(text.to_owned())
+                }
+                other => return Err(DeltaError::UnknownKind(other)),
+            };
+            values.push((def_id, value));
+        }
+        Ok((refs, Some(values)))
+    } else {
+        Ok((refs, None))
+    }
+}
+
 /// Parse one UPSERT body (CORE + mask-gated sections) into a `Shape`.
 fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, DeltaError> {
     if body_end - body_off < UPSERT_CORE_SIZE {
@@ -680,6 +857,14 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
     } else {
         None
     };
+    // B.1a — COMPONENT-PROPS section (bit 128), dispatched on `kind`: an instance
+    // carries its `componentProperties` values, a variant-child carries its 3
+    // `componentPropertyReferences` def-ids. Parsed AFTER text (fixed wire order).
+    let (component_prop_refs, component_props) = if section_mask & SECTION_BIT_COMPONENT_PROPS != 0 {
+        parse_component_props(&mut c, &kind)?
+    } else {
+        (None, None)
+    };
 
     // The parsed length must agree exactly with the record's declared bodyLen.
     if c.pos != body_end {
@@ -729,6 +914,8 @@ fn parse_upsert(buf: &[u8], body_off: usize, body_end: usize) -> Result<Shape, D
         image,
         text,
         instance_variant,
+        component_prop_refs,
+        component_props,
     })
 }
 
@@ -839,10 +1026,11 @@ pub fn apply_delta_v2(pool: &mut ShapesPool, buf: &[u8]) -> Result<AppliedDelta,
 mod tests {
     use super::*;
     use crate::delta::generated_layout_v2::{
-        ARROWHEAD_ARROW, ARROWHEAD_NONE, BLEND_MULTIPLY, BLEND_NORMAL, DELTA_MAGIC_BYTES,
+        ARROWHEAD_ARROW, ARROWHEAD_NONE, BLEND_LINEAR_DODGE, BLEND_MULTIPLY, BLEND_NORMAL,
+        DELTA_MAGIC_BYTES,
         EFFECT_DROP_SHADOW, FILL_RULE_EVENODD, IMAGE_FIT_COVER, KIND_ELLIPSE, KIND_FRAME,
-        KIND_IMAGE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT, STROKE_POSITION_INSIDE,
-        VERTEX_MIRRORED, VERTEX_STRAIGHT,
+        KIND_GROUP, KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH, KIND_RECT, KIND_TEXT,
+        SECTION_BIT_COMPONENT_PROPS, STROKE_POSITION_INSIDE, VERTEX_MIRRORED, VERTEX_STRAIGHT,
     };
 
     // -- byte-by-byte v2 buffer builders ------------------------------------
@@ -977,6 +1165,7 @@ mod tests {
             b.extend_from_slice(&rgba.to_le_bytes());
         }
         b.extend_from_slice(&angle.to_le_bytes());
+        b.push(0); // hasTransform = 0 (axis-aligned)
         b
     }
 
@@ -997,21 +1186,32 @@ mod tests {
         b.push(1); // visible
         b.push(BLEND_MULTIPLY);
         b.push(STROKE_POSITION_INSIDE);
-        b.push(0); // pad
+        b.push(0); // cap (butt)
         b.extend_from_slice(&opacity.to_le_bytes());
         b.extend_from_slice(&width.to_le_bytes());
+        b.extend_from_slice(&0f32.to_le_bytes()); // dash phase
+        b.extend_from_slice(&0u16.to_le_bytes()); // dashCount 0 → solid
+        b.extend_from_slice(&0u16.to_le_bytes()); // pad
         b.push(PAINT_SOLID);
         b.extend_from_slice(&rgba.to_le_bytes());
         b
     }
 
-    /// A whole EFFECTS section with one drop shadow.
-    fn effects_section_one_shadow(rgba: u32, ox: f32, oy: f32, radius: f32, spread: f32) -> Vec<u8> {
+    /// A whole EFFECTS section with one drop shadow carrying `blend`.
+    fn effects_section_one_shadow(
+        rgba: u32,
+        ox: f32,
+        oy: f32,
+        radius: f32,
+        spread: f32,
+        blend: u8,
+    ) -> Vec<u8> {
         let mut b = Vec::new();
         b.extend_from_slice(&1u16.to_le_bytes());
         b.push(EFFECT_DROP_SHADOW);
         b.push(1); // visible
-        b.extend_from_slice(&[0u8; 2]); // pad
+        b.push(blend); // blendMode @2
+        b.push(0); // pad @3
         b.extend_from_slice(&rgba.to_le_bytes());
         b.extend_from_slice(&ox.to_le_bytes());
         b.extend_from_slice(&oy.to_le_bytes());
@@ -1079,6 +1279,207 @@ mod tests {
         b
     }
 
+    // -- COMPONENT PROPS section builders (mirror encodeSections.ts) ---------
+
+    /// The VALUES portion of an INSTANCE componentProps section: count u16 + per
+    /// value `defId u32 + kind u8 + payload`. On the wire it follows the refs
+    /// prefix (see `instance_component_props`). `values` are pre-flattened `(defId,
+    /// kind, payload-bytes)` tuples so a test can drive bool / text / ref directly.
+    fn component_props_values(values: &[(u32, u8, Vec<u8>)]) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(&(values.len() as u16).to_le_bytes());
+        for (def_id, kind, payload) in values {
+            b.extend_from_slice(&def_id.to_le_bytes());
+            b.push(*kind);
+            b.extend_from_slice(payload);
+        }
+        b
+    }
+
+    /// A componentPropertyRefs block: visible / characters / mainComponent
+    /// interned def-ids (u32×3, 0 = unbound). This is the WHOLE section for a
+    /// variant-CHILD, and the PREFIX of an instance's section.
+    fn component_prop_refs(visible: u32, characters: u32, main_component: u32) -> Vec<u8> {
+        let mut b = Vec::new();
+        b.extend_from_slice(&visible.to_le_bytes());
+        b.extend_from_slice(&characters.to_le_bytes());
+        b.extend_from_slice(&main_component.to_le_bytes());
+        b
+    }
+
+    /// A full INSTANCE componentProps section (CP-E): the refs prefix (u32×3, a
+    /// nested instance's `mainComponent` binding — `0,0,0` for an outer instance)
+    /// followed by the values portion.
+    fn instance_component_props(
+        refs: (u32, u32, u32),
+        values: &[(u32, u8, Vec<u8>)],
+    ) -> Vec<u8> {
+        let mut b = component_prop_refs(refs.0, refs.1, refs.2);
+        b.extend_from_slice(&component_props_values(values));
+        b
+    }
+
+    /// A bool value payload (1 B).
+    fn prop_bool(v: bool) -> (u8, Vec<u8>) {
+        (PROP_VALUE_BOOL, vec![u8::from(v)])
+    }
+    /// A text value payload (len u32 + UTF-8 bytes).
+    fn prop_text(s: &str) -> (u8, Vec<u8>) {
+        let mut p = Vec::new();
+        p.extend_from_slice(&(s.len() as u32).to_le_bytes());
+        p.extend_from_slice(s.as_bytes());
+        (PROP_VALUE_TEXT, p)
+    }
+    /// A ref value payload (target u32).
+    fn prop_ref(target: u32) -> (u8, Vec<u8>) {
+        (PROP_VALUE_REF, target.to_le_bytes().to_vec())
+    }
+
+    #[test]
+    fn instance_component_props_values_round_trip() {
+        // An instance (kind=instance) carrying THREE componentProperties values —
+        // one of each wire kind — round-trips onto `component_props`. Only Bool is
+        // read by paint (B.1a), but Text + Ref decode so CP-D / CP-E ride the same
+        // wire without a re-bump.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        let (kb, pb) = prop_bool(false);
+        let (kt, pt) = prop_text("Hi");
+        let (kr, pr) = prop_ref(99);
+        // Outer instance: refs prefix all-unbound (0,0,0) + its three values.
+        let section = instance_component_props((0, 0, 0), &[(7, kb, pb), (8, kt, pt), (9, kr, pr)]);
+        write_upsert(&mut buf, &spec, &section);
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        let shape = pool.get(1).unwrap();
+        assert_eq!(shape.kind, Kind::Instance);
+        assert!(
+            shape.component_prop_refs.is_none(),
+            "outer instance carries values, no refs (all-unbound prefix)"
+        );
+        let props = shape.component_props.as_ref().expect("instance has values");
+        assert_eq!(
+            props,
+            &vec![
+                (7u32, PropValue::Bool(false)),
+                (8u32, PropValue::Text("Hi".to_string())),
+                (9u32, PropValue::Ref(99)),
+            ],
+        );
+    }
+
+    #[test]
+    fn nested_instance_carries_both_main_component_ref_and_values() {
+        // CP-E — a NESTED instance is BOTH swap-controlled (a `mainComponent` ref,
+        // slot 2) AND an instance with its own values. Both decode: the refs land on
+        // `component_prop_refs` (slots 0/1 unbound), the values on `component_props`.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        let (kb, pb) = prop_bool(true);
+        // mainComponent bound to def 5; one own value (def 6 = true).
+        let section = instance_component_props((0, 0, 5), &[(6, kb, pb)]);
+        write_upsert(&mut buf, &spec, &section);
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        let shape = pool.get(1).unwrap();
+        assert_eq!(
+            shape.component_prop_refs,
+            Some([None, None, Some(5)]),
+            "the nested instance's mainComponent binds to def 5 (slot 2)",
+        );
+        assert_eq!(
+            shape.component_props.as_ref().unwrap(),
+            &vec![(6u32, PropValue::Bool(true))],
+            "its own values decode alongside the refs prefix",
+        );
+    }
+
+    #[test]
+    fn variant_child_component_prop_refs_round_trip() {
+        // A NON-instance variant-child carrying a `visible` ref (slot 0) round-trips
+        // onto `component_prop_refs`; an unbound slot decodes to None.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_RECT);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        // visible = def 42, characters unbound, mainComponent unbound.
+        let section = component_prop_refs(42, 0, 0);
+        write_upsert(&mut buf, &spec, &section);
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        let shape = pool.get(1).unwrap();
+        assert!(shape.component_props.is_none(), "a child carries refs, not values");
+        assert_eq!(
+            shape.component_prop_refs,
+            Some([Some(42), None, None]),
+            "visible ref decodes into slot 0; unbound slots are None",
+        );
+    }
+
+    #[test]
+    fn all_unbound_child_refs_decode_to_none() {
+        // An all-zero refs block (no slot bound) decodes to None (not Some of all-None).
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_FRAME);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        write_upsert(&mut buf, &spec, &component_prop_refs(0, 0, 0));
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        assert!(pool.get(1).unwrap().component_prop_refs.is_none());
+    }
+
+    #[test]
+    fn component_props_section_follows_text_in_wire_order() {
+        // The componentProps section (bit 128) is parsed AFTER text (bit 64): an
+        // instance carrying BOTH decodes both without a BodyLenMismatch. (Instances
+        // don't normally carry text, but this pins the fixed section ORDER.)
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        let (kb, pb) = prop_bool(true);
+        write_upsert(&mut buf, &spec, &instance_component_props((0, 0, 0), &[(5, kb, pb)]));
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+        assert_eq!(
+            pool.get(1).unwrap().component_props.as_ref().unwrap(),
+            &vec![(5u32, PropValue::Bool(true))],
+        );
+    }
+
+    #[test]
+    fn unknown_component_prop_value_kind_is_unknown_kind() {
+        // A value kind byte outside {0,1,2} fails fast as UnknownKind (like every
+        // other section's enum-drift guard), not a misleading Truncated.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        let mut spec = CoreSpec::new(1, 0, KIND_INSTANCE);
+        spec.section_mask = SECTION_BIT_COMPONENT_PROPS;
+        // refs prefix (all-unbound) + count 1, defId 3, kind 7 (invalid), stray byte.
+        let mut section = component_prop_refs(0, 0, 0);
+        section.extend_from_slice(&1u16.to_le_bytes());
+        section.extend_from_slice(&3u32.to_le_bytes());
+        section.push(7); // invalid kind
+        section.push(0); // stray payload byte so bodyLen has content
+        write_upsert(&mut buf, &spec, &section);
+
+        let mut pool = ShapesPool::new();
+        assert_eq!(
+            apply_delta_v2(&mut pool, &buf),
+            Err(DeltaError::UnknownKind(7)),
+        );
+    }
+
     /// BULK buffer: ellipse id=1 at root with TWO solid fills.
     fn buffer_ellipse_two_fills() -> Vec<u8> {
         let mut buf = Vec::new();
@@ -1093,6 +1494,53 @@ mod tests {
         ]);
         write_upsert(&mut buf, &spec, &sections);
         buf
+    }
+
+    #[test]
+    fn group_decodes_as_body_less_container_with_effect_and_children() {
+        // A `group` is a BODY-LESS pass-through container: no fills/strokes/clip
+        // on the wire, but it MAY carry an `effects` section (1:1 the mainstream
+        // tool — the engine seeds an effects bag). It decodes to `Kind::Group`,
+        // its effect round-trips, and its children attach under it (the container
+        // is structure-driven via parent links, not per-kind).
+        let mut buf = Vec::new();
+        write_header(&mut buf, 3, true);
+
+        // Group id=1 at root, one drop shadow, NO fills/strokes/clip.
+        let mut group = CoreSpec::new(1, 0, KIND_GROUP);
+        group.w = 200.0;
+        group.h = 120.0;
+        group.opacity = 0.5; // group opacity applies as a composition layer
+        group.section_mask = SECTION_BIT_EFFECTS;
+        let sections =
+            effects_section_one_shadow(0x00000080, 2.0, 3.0, 6.0, 0.0, BLEND_NORMAL);
+        write_upsert(&mut buf, &group, &sections);
+
+        // Two rect children paint THROUGH the group.
+        write_upsert(&mut buf, &CoreSpec::new(2, 1, KIND_RECT), &[]);
+        write_upsert(&mut buf, &CoreSpec::new(3, 1, KIND_RECT), &[]);
+
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &buf).unwrap();
+
+        let g = pool.get(1).unwrap();
+        assert_eq!(g.kind, Kind::Group);
+        // Body-less: no fills, no strokes, no clip; not an instance.
+        assert!(g.fills.is_empty());
+        assert!(g.strokes.is_empty());
+        assert!(!g.clip_content);
+        assert_eq!(g.instance_variant, None);
+        assert_eq!(g.opacity, 0.5);
+        // The group's own effect round-trips.
+        assert_eq!(g.effects.len(), 1);
+        let effect = &g.effects[0];
+        assert_eq!(effect.kind, EffectKind::DropShadow);
+        assert!(effect.visible);
+        assert_eq!(effect.rgba, 0x00000080);
+        assert_eq!(effect.offset, (2.0, 3.0));
+        assert_eq!((effect.radius, effect.spread), (6.0, 0.0));
+        // Children attach under the group (pass-through container).
+        assert_eq!(pool.children_of(1), &[2, 3]);
     }
 
     /// BULK buffer: frame id=1 with three rect children 2, 3, 4 (in order).
@@ -1152,6 +1600,7 @@ mod tests {
                     GradientStop { position: 1.0, rgba: 0x0000FFFF },
                 ],
                 angle: 90.0,
+                transform: None,
             }
         );
     }
@@ -1320,6 +1769,41 @@ mod tests {
     }
 
     #[test]
+    fn self_parent_upsert_is_rejected_as_parent_cycle() {
+        // P0 #13 wire guard: an UPSERT whose parent == its own id closes a
+        // one-hop cycle and must fail fast as ParentCycle (never land in the
+        // pool). Derived from the guard's `new_parent_id == child_id` rule.
+        let mut buf = Vec::new();
+        write_header(&mut buf, 1, true);
+        write_upsert(&mut buf, &CoreSpec::new(1, 1, KIND_FRAME), &[]); // parent == id
+        let mut pool = ShapesPool::new();
+        assert_eq!(apply_delta_v2(&mut pool, &buf), Err(DeltaError::ParentCycle));
+        assert!(pool.is_empty(), "a rejected cycle must not land in the pool");
+    }
+
+    #[test]
+    fn two_buffer_cycle_is_rejected_at_the_closing_upsert() {
+        // Buffer 1 establishes 1←2 (2 under 1). Buffer 2 tries to reparent 1
+        // under 2 — closing 1→2→1. The guard walks 2's EXISTING chain (2→1),
+        // reaches child id 1, and rejects. Pins the cross-buffer case the
+        // doc comment claims but no test exercised.
+        let mut b1 = Vec::new();
+        write_header(&mut b1, 2, true);
+        write_upsert(&mut b1, &CoreSpec::new(1, 0, KIND_FRAME), &[]);
+        write_upsert(&mut b1, &CoreSpec::new(2, 1, KIND_FRAME), &[]);
+        let mut pool = ShapesPool::new();
+        apply_delta_v2(&mut pool, &b1).unwrap();
+        assert_eq!(pool.children_of(1), &[2]);
+
+        let mut b2 = Vec::new();
+        write_header(&mut b2, 1, false);
+        write_upsert(&mut b2, &CoreSpec::new(1, 2, KIND_FRAME), &[]); // 1 under 2 → cycle
+        assert_eq!(apply_delta_v2(&mut pool, &b2), Err(DeltaError::ParentCycle));
+        // The pool's structure is untouched (the rejected upsert never applied).
+        assert_eq!(pool.children_of(1), &[2]);
+    }
+
+    #[test]
     fn full_section_record_round_trips_all_fields() {
         let mut buf = Vec::new();
         write_header(&mut buf, 1, true);
@@ -1345,7 +1829,14 @@ mod tests {
             0x336699FF,
         )]));
         sections.extend_from_slice(&strokes_section_one_solid(2.5, 0.8, 0x000000FF));
-        sections.extend_from_slice(&effects_section_one_shadow(0x00000080, 3.0, 4.0, 8.0, 1.0));
+        sections.extend_from_slice(&effects_section_one_shadow(
+            0x00000080,
+            3.0,
+            4.0,
+            8.0,
+            1.0,
+            BLEND_LINEAR_DODGE,
+        ));
         sections.extend_from_slice(&points_section(
             &[(0.0, 0.0), (100.0, 50.0)],
             ARROWHEAD_NONE,
@@ -1388,6 +1879,8 @@ mod tests {
         assert_eq!(effect.rgba, 0x00000080);
         assert_eq!(effect.offset, (3.0, 4.0));
         assert_eq!((effect.radius, effect.spread), (8.0, 1.0));
+        // Q6/Q7: the per-effect blend byte @2 decodes into blend_mode.
+        assert_eq!(effect.blend_mode, BlendMode::LinearDodge);
 
         // Points.
         let points = s.points.as_ref().unwrap();
@@ -1502,6 +1995,7 @@ mod tests {
             Some(ImageRef {
                 asset_id: 42,
                 fit: ImageFit::Cover,
+                ..Default::default()
             })
         );
     }

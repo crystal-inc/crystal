@@ -11,21 +11,39 @@ import {
 } from '@repo/engine/geometry';
 import type { Point, HandlePosition, TransformSnapshot } from '@repo/engine/geometry';
 import { computeResizeSnap, getFreeEdges, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snapping';
-import { hasComponent, roundTransform } from '@repo/engine/nodes';
-import { getNodeAutoLayout } from '@repo/engine/layout';
+import { getParentingConfig, hasComponent, roundTransform, type TransformComponent } from '@repo/engine/nodes';
+import {
+  getNodeAutoLayout,
+  hasAutoLayout,
+  getNodeConstraints,
+  resolveConstraints,
+  type ConstraintChildInput,
+  type ConstraintPatch,
+} from '@repo/engine/layout';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
+import { LiveGesture } from '../LiveGesture';
 import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
+import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
 
 type TransformMode = 'resize' | 'scale' | 'rotate';
 
+/** One constraining frame's start-state, keyed by frame id in the reflow map. */
+interface ConstraintFrameSnapshot {
+  /** The frame's OLD inner size — the reflow basis (immutable, captured at start). */
+  oldSize: { width: number; height: number };
+  /** Direct children's committed LOCAL transforms + resolved constraints. */
+  children: ConstraintChildInput[];
+}
+
 interface TransformState {
-  gestureId: string;
+  /** The live-gesture primitive owns presence previews + the single atomic commit. */
+  gesture: LiveGesture;
   mode: TransformMode;
   handle: HandlePosition | null;
   startWorldCursor: Point;
@@ -36,8 +54,66 @@ interface TransformState {
   startAngle: number;
   /** Final updates map from the last pointermove — committed on pointerup. */
   lastUpdates: Map<string, Partial<TransformSnapshot>>;
-  /** Stable set of node ids touched by this gesture (for presence.nodeIds). */
-  nodeIds: string[];
+  /**
+   * Constraint-reflow snapshot for a single constraining, non-auto-layout
+   * container (frame/section) resize. Keyed by frame id: the root PLUS every
+   * nested constraining frame, so `applyTransform` can cascade the live reflow.
+   * Absent for every other gesture (group scale, multi-select, auto-layout,
+   * rotate).
+   */
+  constraintFrames?: Map<string, ConstraintFrameSnapshot>;
+  /** Final resolved child patches + frame sizes from the last pointermove. */
+  lastConstraintPatches: Map<string, ConstraintPatch>;
+  lastConstraintSizes: Map<string, { width: number; height: number }>;
+}
+
+/**
+ * Walk a constraining frame subtree from `rootFrameId`, capturing each
+ * constraining (frame/section), non-auto-layout frame's OLD inner size + its
+ * direct children's committed LOCAL transforms + constraints. Keyed by frame
+ * id; the root plus every nested constraining frame are recorded so the gesture
+ * can cascade the reflow into grandchildren. A child that is itself a
+ * constraining frame is recorded BOTH as its parent's `ConstraintChildInput`
+ * AND as its own map entry; a group / auto-layout / leaf child is only an input
+ * (no map entry → the cascade stops there). Data-driven — reads
+ * `getParentingConfig`, never `node.type ===`.
+ */
+function captureConstraintFrames(
+  graph: SceneGraphLike,
+  rootFrameId: string,
+): Map<string, ConstraintFrameSnapshot> {
+  const frames = new Map<string, ConstraintFrameSnapshot>();
+
+  const visit = (frameId: string): void => {
+    const node = graph.getNode(frameId);
+    if (!node) return;
+    const cfg = getParentingConfig(node);
+    // Only a constraining, non-auto-layout container reflows children by
+    // per-child constraints. A group (constrainsChildren === false) scales; an
+    // auto-layout frame's children are owned by AutoLayoutSystem.
+    if (!cfg.acceptsChildren || !cfg.constrainsChildren || hasAutoLayout(node)) return;
+
+    const children: ConstraintChildInput[] = [];
+    for (const childId of graph.getChildIds(frameId)) {
+      const child = graph.getNode(childId);
+      if (!child) continue;
+      const t = child.components.transform;
+      children.push({
+        id: childId,
+        transform: { x: t.x, y: t.y, width: t.width, height: t.height },
+        constraints: getNodeConstraints(child),
+      });
+      visit(childId); // recurse — records nested constraining frames
+    }
+
+    frames.set(frameId, {
+      oldSize: { width: node.components.transform.width, height: node.components.transform.height },
+      children,
+    });
+  };
+
+  visit(rootFrameId);
+  return frames;
 }
 
 const HANDLE_CURSORS: Record<HandlePosition, string> = {
@@ -50,10 +126,6 @@ const HANDLE_CURSORS: Record<HandlePosition, string> = {
   sw: 'nesw-resize',
   w: 'ew-resize',
 };
-
-function newGestureId(mode: TransformMode): string {
-  return `${mode}_${Math.random().toString(36).slice(2, 10)}`;
-}
 
 /** Returns the first entry. Caller must ensure map is non-empty. */
 function firstEntry<K, V>(map: Map<K, V>): [K, V] {
@@ -161,13 +233,67 @@ export class TransformInteraction implements CanvasInteraction {
       );
     } else {
       mode = hasMod(e) ? 'scale' : 'resize';
+      // A single constraint-less container (group) SCALES its contents on a
+      // plain box-drag: it has no per-child constraints, so a "resize" of its
+      // box means "scale the whole subtree". Force scale so `computeScaleSingle`
+      // (which scales `startDescendants`, collected via `scalesDescendants` —
+      // true for a group) drives the descendants live in presence. Data-driven:
+      // reads the flag, never `node.type ===`.
+      if (mode === 'resize' && startNodes.size === 1) {
+        const [onlyId] = firstEntry(startNodes);
+        const only = graph.getNode(onlyId);
+        if (only && !getParentingConfig(only).constrainsChildren) mode = 'scale';
+      }
       handle = hit.position;
     }
 
-    const nodeIds = [...startNodes.keys(), ...startDescendants.keys()];
+    // A single constraining (frame/section), non-auto-layout container resizes
+    // its OWN box but reflows its children by their per-child constraints.
+    // Snapshot the subtree at gesture start so `applyTransform` previews that
+    // reflow LIVE in presence — the SAME pure resolver `ConstraintsSystem` runs
+    // post-commit, so preview == commit. A group (forced to `scale` above) and
+    // an auto-layout frame are both excluded.
+    let constraintFrames: Map<string, ConstraintFrameSnapshot> | undefined;
+    if (mode === 'resize' && startNodes.size === 1) {
+      const [onlyId] = firstEntry(startNodes);
+      const only = graph.getNode(onlyId);
+      if (only) {
+        const cfg = getParentingConfig(only);
+        if (cfg.acceptsChildren && cfg.constrainsChildren && !hasAutoLayout(only)) {
+          constraintFrames = captureConstraintFrames(graph, onlyId);
+        }
+      }
+    }
+
+    // Presence covers the selection, any scaled descendants, AND every captured
+    // constraint child (a Set dedupes the frame case where descendants already
+    // list them; a section — `scalesDescendants: false` — relies on this union).
+    const nodeIdSet = new Set<string>([...startNodes.keys(), ...startDescendants.keys()]);
+    if (constraintFrames) {
+      for (const snap of constraintFrames.values()) {
+        for (const child of snap.children) nodeIdSet.add(child.id);
+      }
+    }
+    const nodeIds = [...nodeIdSet];
+
+    // The gesture's `kind` (resize / scale / rotate) is fixed for its life and
+    // drives render-core's presence-modifier dispatch (resize/rotate → box,
+    // scale → box, translate for drag), so it's set HERE from the active handle.
+    // `overlay: 'presence'` forces the presence backend (transform overrides
+    // carry WORLD coords the presence render path converts). `begin(nodeIds)`
+    // seeds the in-flight presence frame so a handle-grab is observable before
+    // the first pointermove (matching the old hand-rolled seed).
+    const gesture = new LiveGesture({
+      presence: this.context.presence,
+      state: this.context.state,
+      localScene: this.context.localScene,
+      overlay: 'presence',
+      kind: mode,
+    });
+    gesture.begin(nodeIds);
 
     this.state = {
-      gestureId: newGestureId(mode),
+      gesture,
       mode,
       handle,
       startWorldCursor: worldPoint,
@@ -177,21 +303,14 @@ export class TransformInteraction implements CanvasInteraction {
       startCenter,
       startAngle,
       lastUpdates: new Map(),
-      nodeIds,
+      constraintFrames,
+      lastConstraintPatches: new Map(),
+      lastConstraintSizes: new Map(),
     };
     this.lastWorldPoint = worldPoint;
     this.isActive = true;
     this.unsubKeyDown = this.context.keyboard.onKeydown(this.onKeyChange);
     this.unsubKeyUp = this.context.keyboard.onKeyup(this.onKeyChange);
-
-    // Seed presence so observers see the gesture is in-flight even before
-    // the first pointermove.
-    this.context.presence.setLocalPresence({
-      gestureId: this.state.gestureId,
-      kind: mode,
-      nodeIds,
-      overrides: new Map(),
-    });
     return true;
   }
 
@@ -361,38 +480,121 @@ export class TransformInteraction implements CanvasInteraction {
     }
     this.state.lastUpdates = roundedUpdates;
 
-    // Write presence overrides (local x/y — subtract parent offset for selected
-    // nodes whose updates are in world space; descendants' partials are already
-    // in local space so no offset math). Round x/y/width/height so the live
-    // preview shows integer values matching the committed result.
-    const overrides = new Map<string, NodeTransformOverride>();
-    for (const [id, partial] of roundedUpdates) {
+    // --- Frame constraint reflow (PREVIEW ONLY) ---
+    // Resolve each constraining frame's children against its LIVE override size,
+    // cascading into nested constraining frames. The LOCAL patches feed the
+    // presence `overrides` map ONLY — never `lastUpdates` — so the commit path
+    // is untouched and `ConstraintsSystem` stays the single post-commit writer
+    // (same resolver, same inputs → preview == commit, one write, no double
+    // application).
+    const constraintPatches = new Map<string, ConstraintPatch>();
+    const constraintSizes = new Map<string, { width: number; height: number }>();
+    if (this.state.constraintFrames && startNodes.size === 1) {
+      const [rootId] = firstEntry(startNodes);
+      const frames = this.state.constraintFrames;
+      const cascade = (frameId: string, newSize: { width: number; height: number }): void => {
+        const snap = frames.get(frameId);
+        if (!snap) return;
+        constraintSizes.set(frameId, newSize);
+        const patches = resolveConstraints(snap.oldSize, newSize, snap.children);
+        for (const [childId, patch] of patches) {
+          constraintPatches.set(childId, patch);
+          // A nested constraining frame whose SIZE changed reflows its own
+          // children off its new box (mirrors ConstraintsSystem's cascade).
+          const childSnap = frames.get(childId);
+          if (childSnap && (patch.width !== undefined || patch.height !== undefined)) {
+            cascade(childId, {
+              width: patch.width ?? childSnap.oldSize.width,
+              height: patch.height ?? childSnap.oldSize.height,
+            });
+          }
+        }
+      };
+      const rootUpdate = roundedUpdates.get(rootId);
+      const rootSnap = frames.get(rootId);
+      if (rootUpdate && rootSnap) {
+        cascade(rootId, {
+          width: rootUpdate.width ?? rootSnap.oldSize.width,
+          height: rootUpdate.height ?? rootSnap.oldSize.height,
+        });
+      }
+    }
+    this.state.lastConstraintPatches = constraintPatches;
+    this.state.lastConstraintSizes = constraintSizes;
+
+    // Presence source = the frame's own box + any group-scaled descendants
+    // (both already rounded, from `roundedUpdates`) PLUS the preview-only
+    // constraint child patches. Child patches are LOCAL partials for ids not in
+    // `startNodes`, so the world-lift below handles them identically to a scaled
+    // group descendant. Constraint children are tracked separately
+    // (`constraintChildIds`) because their patches arrive RAW — they still need
+    // the engine's write-time rounding applied so the preview equals the commit
+    // (see the override loop).
+    const presenceSource = new Map<string, Partial<TransformSnapshot>>(roundedUpdates);
+    const constraintChildIds = new Set<string>();
+    for (const [id, patch] of constraintPatches) {
+      if (!presenceSource.has(id)) {
+        presenceSource.set(id, patch);
+        constraintChildIds.add(id);
+      }
+    }
+
+    // Write presence overrides. A transform override carries the FULL transform
+    // component (replace-semantics — see NodeComponentOverride): its x/y are WORLD,
+    // its width/height/rotation LOCAL. The base is the node's COMMITTED transform —
+    // WORLD x/y (from the transform cache) + LOCAL width/height/rotation — so any
+    // field the gesture doesn't touch resolves to the committed value in the space
+    // each reader expects. This matters for a `stretch` constraint child, whose
+    // patch carries only `width`: its x/y must still land at the committed WORLD
+    // position (the old sparse override achieved this via the reader's
+    // `override.x ?? world.x` fallback, which a full transform can't rely on).
+    // For the primary `startNodes` the partials are already in world space;
+    // DESCENDANT and constraint-child partials are local to their parent so only
+    // those lift to world (+ parent offset, an integer in this world model).
+    const gesture = this.state.gesture;
+    for (const [id, rawPartial] of presenceSource) {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      // Override x/y are WORLD (see NodeTransformOverride). The primary `startNodes`
-      // partials are already computed in world space; DESCENDANT partials are local
-      // to their parent, so lift only those to world (+ parent offset).
+      // A constraint child commits through `ConstraintsSystem` →
+      // `SceneGraph.updateComponent('transform', …)`, which rounds x/y/width/height
+      // with the engine's `roundTransform` before storing. Its raw
+      // `resolveConstraints` patch must therefore go through the SAME rounding
+      // here, or a fractional resolved size (e.g. a `scale` child) would preview
+      // at the raw value and snap ≤0.5px to the rounded committed value on
+      // release. Rounding the LOCAL patch first, then lifting x/y by the (integer)
+      // parent offset, makes the preview WORLD position identical to the committed
+      // one by construction. The frame box + group descendants are already rounded.
+      const partial = constraintChildIds.has(id) ? roundTransform(rawPartial) : rawPartial;
+
       const liftToWorld = !startNodes.has(id);
       const offset = liftToWorld
         ? getParentWorldOffset(graph, node.parentId)
         : { x: 0, y: 0 };
 
-      const override: NodeTransformOverride = {};
-      if (partial.x !== undefined) override.x = Math.round(partial.x + offset.x);
-      if (partial.y !== undefined) override.y = Math.round(partial.y + offset.y);
-      if (partial.width !== undefined) override.width = partial.width;
-      if (partial.height !== undefined) override.height = partial.height;
-      if (partial.rotation !== undefined) override.rotation = partial.rotation;
-      overrides.set(id, override);
-    }
+      // Base: committed WORLD x/y (transform cache) + committed LOCAL
+      // width/height/rotation/flipHorizontal (spread from the node). The gesture's
+      // changed fields overlay this base.
+      const committed = node.components.transform;
+      const world = this.context.worldTransformCache.get(graph, id);
+      const transform: TransformComponent = {
+        ...committed,
+        x: world.x,
+        y: world.y,
+        rotation: world.rotation,
+      };
+      if (partial.x !== undefined) transform.x = Math.round(partial.x + offset.x);
+      if (partial.y !== undefined) transform.y = Math.round(partial.y + offset.y);
+      if (partial.width !== undefined) transform.width = partial.width;
+      if (partial.height !== undefined) transform.height = partial.height;
+      if (partial.rotation !== undefined) transform.rotation = partial.rotation;
 
-    this.context.presence.setLocalPresence({
-      gestureId: this.state.gestureId,
-      kind: mode,
-      nodeIds: this.state.nodeIds,
-      overrides,
-    });
+      // Preview on the presence overlay (the gesture's `kind` stamps the frame).
+      // The committed graph is NEVER touched mid-drag; constraint children ride
+      // presence too but are excluded from the commit body (see onPointerUp), so
+      // ConstraintsSystem stays their sole post-commit writer — no double-apply.
+      gesture.preview({ kind: 'node', id, patch: { transform } });
+    }
   }
 
   async onPointerUp(e: PointerEvent): Promise<void> {
@@ -403,82 +605,102 @@ export class TransformInteraction implements CanvasInteraction {
 
     // Pointer cancel — discard gesture, no commit.
     if (e.type === 'pointercancel') {
-      this.context.presence.setLocalPresence(null);
+      this.state.gesture.cancel();
       this.cleanupState();
       return;
     }
 
-    const { mode, startNodes, lastUpdates } = this.state;
+    const {
+      gesture,
+      mode,
+      startNodes,
+      lastUpdates,
+      lastConstraintPatches,
+      lastConstraintSizes,
+    } = this.state;
     const label = mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
 
-    // Wrap commit + cleanup in try/finally: a thrown AtomicError from a
-    // failing canonical op must not leave a stuck preview overlay or a
-    // gesture handler that thinks the gesture is still active.
+    // Wrap commit + cleanup in try/finally: a thrown AtomicError from a failing
+    // atomic must not leave a stuck preview overlay or a handler that thinks the
+    // gesture is still active. `gesture.cancel()` in the finally clears the
+    // overlay whether the commit landed, threw, or was a no-op (no preview →
+    // bare handle-click, no undo entry).
     try {
-      if (lastUpdates.size > 0) {
-        const state = this.context.state;
-        const graph = state.getGraph();
-        // await ensures the atomic commit lands before presence clears —
-        // prevents post-gesture flicker.
-        await state.commit(label, () => {
-          for (const [id, partial] of lastUpdates) {
-            const node = graph.getNode(id);
-            if (!node) continue;
+      // The finalize REPLACES the primitive's default `writeOverridesToGraph`:
+      // the committed set is `lastUpdates` (the resized nodes) — which EXCLUDES
+      // the preview-only constraint children accumulated in presence. Writing
+      // only the frame box + group descendants keeps `ConstraintsSystem` the sole
+      // post-commit writer of the children (it reflows them off the parent's new
+      // box), so they can't double-apply. `gesture.commit` skips the atomic
+      // entirely when nothing was previewed, so a bare click adds no undo entry.
+      await gesture.commit(label, (graph) => {
+        for (const [id, partial] of lastUpdates) {
+          const node = graph.getNode(id);
+          if (!node) continue;
 
-            const offset = startNodes.has(id)
-              ? getParentWorldOffset(graph, node.parentId)
-              : { x: 0, y: 0 };
+          const offset = startNodes.has(id)
+            ? getParentWorldOffset(graph, node.parentId)
+            : { x: 0, y: 0 };
 
-            // Round x/y AFTER the offset subtraction so the persisted local
-            // coordinates match the preview overlay's `Math.round(partial.x -
-            // offset.x)` exactly. With a fractional parent world offset
-            // (e.g. rotated ancestor), the rounded-pre-offset world value
-            // minus an integer offset doesn't necessarily round to itself
-            // post-subtraction — without this second round the user sees
-            // integer x/y during the drag but the commit lands fractional.
-            state.updateComponent(id, 'transform', {
-              ...(partial.x !== undefined && { x: Math.round(partial.x - offset.x) }),
-              ...(partial.y !== undefined && { y: Math.round(partial.y - offset.y) }),
-              ...(partial.width !== undefined && { width: partial.width }),
-              ...(partial.height !== undefined && { height: partial.height }),
-              ...(partial.rotation !== undefined && { rotation: partial.rotation }),
-            });
+          // Round x/y AFTER the offset subtraction so the persisted local
+          // coordinates match the preview overlay's `Math.round(partial.x -
+          // offset.x)` exactly. With a fractional parent world offset
+          // (e.g. rotated ancestor), the rounded-pre-offset world value
+          // minus an integer offset doesn't necessarily round to itself
+          // post-subtraction — without this second round the user sees
+          // integer x/y during the drag but the commit lands fractional.
+          graph.updateComponent(id, 'transform', {
+            ...(partial.x !== undefined && { x: Math.round(partial.x - offset.x) }),
+            ...(partial.y !== undefined && { y: Math.round(partial.y - offset.y) }),
+            ...(partial.width !== undefined && { width: partial.width }),
+            ...(partial.height !== undefined && { height: partial.height }),
+            ...(partial.rotation !== undefined && { rotation: partial.rotation }),
+          });
 
-            // Manual resize of an auto-layout frame switches the affected
-            // axes to 'fixed' — otherwise the next AutoLayoutSystem tick
-            // would hug the size back and ignore the user's drag.
-            const layout = getNodeAutoLayout(node);
-            if (layout) {
-              const patch: Partial<typeof layout> = {};
-              if (partial.width !== undefined && layout.widthSizing !== 'fixed') {
-                patch.widthSizing = 'fixed';
-              }
-              if (partial.height !== undefined && layout.heightSizing !== 'fixed') {
-                patch.heightSizing = 'fixed';
-              }
-              if (Object.keys(patch).length > 0) {
-                state.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
-              }
+          // Manual resize of an auto-layout frame switches the affected
+          // axes to 'fixed' — otherwise the next AutoLayoutSystem tick
+          // would hug the size back and ignore the user's drag.
+          const layout = getNodeAutoLayout(node);
+          if (layout) {
+            const patch: Partial<typeof layout> = {};
+            if (partial.width !== undefined && layout.widthSizing !== 'fixed') {
+              patch.widthSizing = 'fixed';
             }
-
-            // Manual edge drag on a text node forces autoResize to 'fixed' —
-            // matches the rule that any manual dimension change locks the
-            // resize mode. Applies whenever the dimensions actually moved
-            // (width/height in the partial) and the node isn't already
-            // fixed. Lands inside the same atomic as the transform write so
-            // one undo step reverts both.
-            if (
-              hasComponent(node, 'text') &&
-              (partial.width !== undefined || partial.height !== undefined) &&
-              node.components.text.autoResize !== 'fixed'
-            ) {
-              state.updateComponent(id, 'text', { autoResize: 'fixed' });
+            if (partial.height !== undefined && layout.heightSizing !== 'fixed') {
+              patch.heightSizing = 'fixed';
+            }
+            if (Object.keys(patch).length > 0) {
+              graph.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
             }
           }
-        });
-      }
+
+          // Manual edge drag on a text node forces autoResize to 'fixed' —
+          // matches the rule that any manual dimension change locks the
+          // resize mode. Applies whenever the dimensions actually moved
+          // (width/height in the partial) and the node isn't already
+          // fixed. Lands inside the same atomic as the transform write so
+          // one undo step reverts both.
+          if (
+            hasComponent(node, 'text') &&
+            (partial.width !== undefined || partial.height !== undefined) &&
+            node.components.text.autoResize !== 'fixed'
+          ) {
+            graph.updateComponent(id, 'text', { autoResize: 'fixed' });
+          }
+        }
+        // Constraint children previewed during the drag land in the SAME atomic
+        // as the frame. This preserves one gesture = one undo item. The system
+        // baseline marker prevents its next poll from resolving them twice.
+        for (const [id, patch] of lastConstraintPatches) {
+          if (graph.getNode(id)) graph.updateComponent(id, 'transform', patch);
+        }
+      });
+      // Publish coordination only AFTER the atomic succeeded. Publishing inside
+      // finalize would leave a stale marker if WorkspaceDoc rolled the action
+      // back, causing a later resize to the same dimensions to skip reflow.
+      markConstraintSizesCommitted(this.context.state.getGraph(), lastConstraintSizes);
     } finally {
-      this.context.presence.setLocalPresence(null);
+      gesture.cancel();
       this.cleanupState();
     }
   }
@@ -521,7 +743,7 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   destroy(): void {
-    this.context.presence.setLocalPresence(null);
+    this.state?.gesture.cancel();
     this.cleanupState();
   }
 

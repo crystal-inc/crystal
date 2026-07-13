@@ -5,6 +5,7 @@ import { useDraftEditor } from '@repo/ui-kit/hooks';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { usePages } from '@/features/editor/core/hooks';
 import { createComponentFromSelection } from '@/features/editor/core/operations/interactive/createComponentFromSelection';
+import { renameComponentNode } from '@/features/editor/core/operations/component-nodes/renameComponentNode';
 import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 
 /** Selected-node header — a panel header with a leading icon, name, subtitle,
@@ -15,7 +16,6 @@ import { NODE_TYPE_ICONS } from '../../shared/nodeTypeIcons';
 export function NodeNameInput({ nodeId }: { nodeId: string }) {
   const nodeName = useSceneStore((s) => s.getNode(nodeId)?.name);
   const nodeType = useSceneStore((s) => s.getNode(nodeId)?.type);
-  const updateNode = useSceneStore((s) => s.updateNode);
 
   // Ancestor frames, top-down ("Hero › Card"). Returned as a string so the
   // selector re-renders only when the path text actually changes.
@@ -55,20 +55,22 @@ export function NodeNameInput({ nodeId }: { nodeId: string }) {
             inputRef={inputRef}
             name={nodeName}
             onCommit={(next) => {
-              updateNode(nodeId, { name: next });
+              renameComponentNode({ nodeId, name: next }).catch((err: unknown) =>
+                console.error('Failed to rename node', err),
+              );
               setIsEditing(false);
             }}
           />
         ) : (
           <span
             onClick={handleStartEdit}
-            className='cursor-text truncate text-[12px] font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
+            className='cursor-text truncate text-section-label font-medium text-foreground group-hover:border-b group-hover:border-foreground-muted/20'
           >
             {nodeName}
           </span>
         )}
         {location && (
-          <span className='truncate text-[9px] font-[350] text-foreground-subtle'>
+          <span className='truncate text-caption font-[350] text-foreground-subtle'>
             {location}
           </span>
         )}
@@ -117,7 +119,7 @@ function NameInput({
       ref={inputRef}
       type='text'
       {...bindings}
-      className='min-w-0 bg-transparent border-none text-[12px] font-medium text-foreground focus:outline-none'
+      className='min-w-0 bg-transparent border-none text-section-label font-medium text-foreground focus:outline-none'
     />
   );
 }

@@ -1,0 +1,46 @@
+import type { OperationResult } from '@repo/workspace/operations';
+import type { NodeId } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
+import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+
+/**
+ * Switch an instance's active variant — the manual variant picker in the
+ * component section. Writes `instance.activeVariantId` so the renderer swaps the
+ * snapshot. A labeled surface op (mirrors `renameComponentNode` /
+ * `setInstanceProperty`) so the switch is ONE undo step rather than an unlabeled
+ * raw `updateComponent`.
+ */
+async function _switchInstanceVariant(
+  input: { instanceId: NodeId; variantId: string },
+): Promise<OperationResult> {
+  try {
+    const scene = useSceneStore.getState();
+    const graph = requireGraph();
+    const instance = graph.getNode(input.instanceId);
+    if (!instance || !hasComponent(instance, 'instance')) {
+      return { ok: false, error: { code: 'not-instance', message: 'node is not an instance' } };
+    }
+
+    scene.updateComponent(input.instanceId, 'instance', { activeVariantId: input.variantId });
+    return { ok: true };
+  } catch (e) {
+    return {
+      ok: false,
+      error: {
+        code: 'switch-variant-failed',
+        message: e instanceof Error ? e.message : String(e),
+      },
+    };
+  }
+}
+
+export async function switchInstanceVariant(
+  input: { instanceId: NodeId; variantId: string },
+): Promise<OperationResult> {
+  const doc = getCurrentDoc();
+  if (!doc) {
+    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
+  }
+  return doc.atomic('Switch variant', () => _switchInstanceVariant(input));
+}

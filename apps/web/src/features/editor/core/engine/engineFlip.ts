@@ -20,7 +20,7 @@
  * kill-switch back to the WASM render-core; `?renderer=pixi` the full kill-switch.
  */
 
-import { isTauri } from '@/features/editor/core/engine/hosts/isTauri';
+import { isTauri } from '@/shared/host/isTauri';
 
 export type CanvasBackend = 'pixi' | 'render-core' | 'render-core-native';
 

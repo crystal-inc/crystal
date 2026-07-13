@@ -1,15 +1,15 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import {
   asPureReference,
   bindingTargetKey,
-  clearValueSourceEntries,
   type BindingTarget,
   type VariableType,
   expectedTypeForTarget,
 } from '@repo/engine/variables';
+import type { NodeComponents } from '@repo/engine/nodes';
 import { setValueSource } from '@/features/editor/core/operations/values';
-import { requireGraph } from '@/features/editor/core/stores/scene';
+import { useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -20,12 +20,13 @@ interface SourceablePropertyInputProps {
   /** The resolved px value to display when idle (blurred). */
   value: number;
   /**
-   * Plain-number write path used by the scrub live-drag — the SAME bare
-   * `updateComponent` setter the plain numeric field uses, so a drag coalesces
-   * into ~one undo entry. Source commits (Enter/blur) route through
-   * `setValueSource` instead. On scrub start the component drops any source
-   * entry ONCE (a bare graph write that joins the same coalesced undo step),
-   * NOT per tick.
+   * Plain-number write path used by the scrub live-drag — the SAME setter the
+   * plain numeric field uses (e.g. `useTransform().setWidth`), so a drag lands
+   * as one undo entry on release (it routes through `useLiveGesture().write`,
+   * previewing during the gesture). Source commits (Enter/blur) route through
+   * `setValueSource` instead. The source-entry detach rides the SAME gesture as
+   * a `valueSources` preview patch (see `handleScrub`), so commit persists it in
+   * the one entry and Escape reverts it for free.
    */
   onChange: (n: number) => void;
   label?: ReactNode;
@@ -74,10 +75,12 @@ function formatPx(value: number, precision: number): string {
  * - **Commit (Enter/blur):** routes through the `setValueSource` op. On an
  *   invalid value it **fails closed** — the field reverts to the prior value
  *   and a brief inline error is shown; the bad text is never left behind.
- * - **Scrub (drag the label):** collapses the field to a plain px number. The
- *   source entry is dropped ONCE on scrub start (a bare graph write); each tick
- *   writes the dragged px through the plain `onChange`, so the whole gesture is
- *   ~one undo entry (like the plain numeric field).
+ * - **Scrub (drag the label):** collapses the field to a plain px number. Each
+ *   tick the `onChange` setter previews the dragged px AND a `valueSources`
+ *   detach patch (the target's source entry removed) rides the SAME gesture, so
+ *   the whole drag — detach included — lands as ONE undo entry on release, and
+ *   Escape/cancel reverts everything (px and source) for free (the committed
+ *   graph was never touched during the drag).
  *
  * A very subtle `=` glyph indicates a non-trivial source entry (a unit literal
  * or expression) exists. A pure-reference entry is rendered by the parent's
@@ -110,6 +113,7 @@ export function SourceablePropertyInput({
   ariaLabel,
   affordance,
 }: SourceablePropertyInputProps) {
+  const { begin, preview, end, cancel } = useOwnedLiveGesture();
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
   const entrySource = entry?.source ?? null;
@@ -119,12 +123,6 @@ export function SourceablePropertyInput({
   const [focused, setFocused] = useState(false);
   const [draft, setDraft] = useState('');
   const [error, setError] = useState(false);
-
-  // Scrub turns a sourced field into a plain number (detach-on-edit). The drop
-  // happens exactly ONCE per gesture (on scrub start), NOT per tick — so the
-  // whole drag coalesces into a single undo entry. This latch is armed on
-  // scrub start and consumed on the first tick.
-  const scrubClearedRef = useRef(true);
 
   // Discard an in-progress edit when the field switches to a DIFFERENT node /
   // target without blurring first (a keyboard / AI / marquee selection change
@@ -172,25 +170,29 @@ export function SourceablePropertyInput({
     setError(false);
   }
 
-  function handleScrubStart() {
-    // Arm the per-gesture detach. The actual clear happens on the first tick
-    // (below) so it lands in the same Yjs capture window as the px writes.
-    scrubClearedRef.current = false;
+  /**
+   * The `valueSources` component with this target's entry removed — the detach
+   * expressed as a component override, so it can ride the gesture and be reverted
+   * on cancel. `null` when there's no entry to drop (a plain-number field needs
+   * no detach). Reads the COMMITTED `sources` (untouched during the gesture), so
+   * it stays deterministic every tick.
+   */
+  function detachPatch(): Partial<NodeComponents> | null {
+    if (!entry) return null;
+    const rest = { ...sources };
+    delete rest[bindingTargetKey(target)];
+    return { valueSources: { sources: rest } };
   }
 
   function handleScrub(n: number) {
-    // Live drag: write the px through the plain `onChange` (a bare
-    // `updateComponent`, NO atomic) so every tick coalesces into ~one undo
-    // entry — exactly like the plain numeric field. NO `setValueSource` per
-    // tick (each of those forces an undo-step boundary → drag-end undo spam).
-    if (!scrubClearedRef.current) {
-      // Detach-on-edit, ONCE per gesture: drop the source entry with a BARE
-      // graph write (no `doc.atomic`) so it joins the same coalesced undo step
-      // as the px writes rather than opening its own.
-      clearValueSourceEntries(requireGraph(), nodeId, [bindingTargetKey(target)]);
-      scrubClearedRef.current = true;
-    }
+    // Live drag: preview the dragged px through `onChange` (the setter routes it
+    // through `useLiveGesture().write` → an overlay preview). Then preview the
+    // source-entry detach as a `valueSources` patch on the SAME gesture. Neither
+    // touches the committed graph — on release both land as ONE atomic; on Escape
+    // both revert. Idempotent per tick (the patch is deterministic).
     onChange(n);
+    const patch = detachPatch();
+    if (patch) preview({ kind: 'node', id: nodeId, patch });
   }
 
   return (
@@ -198,7 +200,9 @@ export function SourceablePropertyInput({
       <Input.Provider
         value={value}
         onChange={handleScrub}
-        onScrubStart={handleScrubStart}
+        onScrubStart={begin}
+        onScrubEnd={end}
+        onScrubCancel={cancel}
         min={min}
         max={max}
         step={step}
@@ -223,13 +227,13 @@ export function SourceablePropertyInput({
             // (its parent is the block `relative` wrapper) and the input overflows
             // the cell to the right.
             containerClassName="flex-1 min-w-0"
-            className="w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-[11px] tabular-nums"
+            className="w-full min-w-0 bg-transparent border-none focus:outline-none text-foreground-secondary text-right text-label tabular-nums"
           />
 
           {hasNonTrivialSource && !focused && (
             <span
               aria-hidden
-              className="shrink-0 text-[var(--foreground-muted)]/40 text-[10px] select-none"
+              className="shrink-0 text-[var(--foreground-muted)]/40 text-caption select-none"
             >
               =
             </span>
@@ -244,7 +248,7 @@ export function SourceablePropertyInput({
       {error && (
         <div
           role="alert"
-          className="absolute -bottom-4 left-0 text-[9px] truncate max-w-full text-red-400/70"
+          className="absolute -bottom-4 left-0 text-caption truncate max-w-full text-red-400/70"
         >
           Invalid value
         </div>

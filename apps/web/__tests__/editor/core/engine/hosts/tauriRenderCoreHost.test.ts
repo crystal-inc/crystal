@@ -22,6 +22,27 @@ describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () =
     expect(invoke).toHaveBeenCalledWith('set_viewport', { x: 1, y: 2, scale: 3, w: 4, h: 5, dpr: 6 });
   });
 
+  it('delays later RenderHost commands until a slow first command settles', async () => {
+    let releaseFirst!: (value: unknown) => void;
+    const first = new Promise((resolve) => { releaseFirst = resolve; });
+    const reached: string[] = [];
+    const invoke = vi.fn<TauriInvoke>((cmd) => {
+      reached.push(cmd);
+      return cmd === 'apply_deltas' ? first : Promise.resolve(undefined);
+    });
+    const host = make(invoke);
+    const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    host.setViewport(1, 2, 3, 4, 5, 6);
+    host.setChrome(new Uint8Array([2]));
+    host.setBackground(1, 2, 0);
+
+    expect(reached).toEqual(['apply_deltas']);
+    releaseFirst(0);
+    await delta;
+    await flush();
+    expect(reached).toEqual(['apply_deltas', 'set_viewport', 'set_chrome', 'set_background']);
+  });
+
   it('latches dead ONCE on the first void rejection, then no-ops all subsequent calls', async () => {
     const onHostDead = vi.fn();
     const invoke = vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down'));
@@ -201,9 +222,10 @@ describe('createTauriRenderCoreHost — read-back cache + background refresh', (
     expect(host.readFrameMetrics!().tilesPainted).toBe(9);
 
     invoke.mockClear();
-    host.applyDeltas(new Uint8Array().buffer);
+    await host.applyDeltas(new Uint8Array().buffer);
     // Text cache cleared → next read is a miss (null) that re-fetches.
     expect(host.textExtents(1)).toBeNull();
+    await flush();
     expect(invoke).toHaveBeenCalledWith('text_extents', { id: 1 });
     // Metrics change per RENDER not per delta — the snapshot SURVIVES the
     // invalidation (still 9, not the zero-singleton) so the HUD keeps reading it.

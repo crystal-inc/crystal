@@ -110,6 +110,7 @@ use crate::render::images::ImageProvider;
 use crate::render::instances::InstanceProvider;
 use crate::render::text::TextLayoutProvider;
 use crate::scene::modifiers::Modifiers;
+use crate::scene::shape::PropValue;
 use crate::scene::shapes_pool::ShapesPool;
 use crate::text::fonts::FontStore;
 
@@ -125,8 +126,82 @@ mod walk;
 mod tests;
 
 pub use cull::relevant_ids_for_tile;
-pub use entry::{paint_tile, snapshot_variant};
+pub use entry::{paint_export_subtree, paint_tile, snapshot_variant};
 pub use telemetry::{reset_save_layer_count, save_layer_count};
+
+/// B.1a — the per-instance component-property OVERRIDE LENS threaded through an
+/// instance's variant subtree (both the inline paint in `walk::paint_subtree` and
+/// the offscreen `snapshot_variant` bake). It borrows the instance's
+/// `componentProperties` values; the paint walk consults it at EVERY node to
+/// resolve that node's `componentPropertyRefs.visible` (slot 0) — the ONLY ref
+/// resolved in B.1a (characters / mainComponent decode for CP-D / CP-E).
+///
+/// READ-ONLY OVER THE SCENE (the load-bearing invariant): this is a paint-time
+/// lens, never a materialized override-applied clone — nothing here mutates the
+/// mirror, so the "render-core never mutates the scene" rule holds by construction.
+#[derive(Clone, Copy)]
+pub struct OverrideContext<'a> {
+    values: &'a [(u32, PropValue)],
+}
+
+impl<'a> OverrideContext<'a> {
+    /// Wrap an instance's `componentProperties` values as an override lens.
+    pub fn new(values: &'a [(u32, PropValue)]) -> Self {
+        Self { values }
+    }
+
+    /// This instance's EFFECTIVE value for a `visible` def bound by a variant-child,
+    /// as a tri-state: `Some(true)` / `Some(false)` when the instance carries an
+    /// explicit BOOLEAN for `def_id`, `None` otherwise. The paint walk uses it
+    /// BIDIRECTIONALLY — the override WINS over the child's own wire flag in both
+    /// directions: an explicit `true` SHOWS a default-hidden child (wire
+    /// `visible == false`, the CP-C-resolved default), a `false` HIDES a
+    /// default-shown one. `None` means the instance didn't override this property
+    /// (the child keeps its own wire `visible`) OR the value isn't a boolean
+    /// (defensive — only `boolean` defs drive `visible`); the caller falls back to
+    /// `s.visible` in that case, so ordinary/un-overridden nodes are unchanged.
+    fn resolve_visible(&self, def_id: u32) -> Option<bool> {
+        self.values.iter().find_map(|(d, v)| match v {
+            PropValue::Bool(b) if *d == def_id => Some(*b),
+            _ => None,
+        })
+    }
+
+    /// CP-D — TEXT (characters). Resolve the override STRING a variant-child's
+    /// `characters` ref (`char_def`) selects in THIS instance's values. Returns
+    /// `Some(&str)` ONLY when the instance carries an explicit `PropValue::Text`
+    /// for `char_def` — a MISSING value (the instance didn't override this text
+    /// property) yields `None`, so the text node keeps its OWN wire content (the
+    /// variant's base string). A non-text value never overrides (defensive — only
+    /// `text` defs drive `characters`). This is the text twin of `resolve_visible`
+    /// / `resolve_swap`: a lens over the same values, never a materialized clone —
+    /// the paint walk re-lays-out the returned string in the node's base style
+    /// instead of mutating the mirror.
+    fn resolve_text(&self, char_def: u32) -> Option<&str> {
+        self.values.iter().find_map(|(d, v)| match v {
+            PropValue::Text(s) if *d == char_def => Some(s.as_str()),
+            _ => None,
+        })
+    }
+
+    /// CP-E — INSTANCE-SWAP. Resolve the target variant a nested instance's
+    /// `mainComponent` ref (`swap_def`) selects in THIS instance's values. The
+    /// wire carries an instanceSwap value as `Ref(target)` where `target` is the
+    /// engine-resolved DEFAULT variant of the chosen componentSet — the serializer
+    /// resolves set → defaultVariant exactly as it resolves an instance's own
+    /// `activeVariantId`, so render-core stays read-only and never has to
+    /// understand "default variant of a set". Returns `None` when the instance
+    /// didn't override this swap (keep the nested instance's own variant), the
+    /// value isn't a ref, or the target is unresolvable (`0`) — so an un-swapped
+    /// nested instance renders UNCHANGED. This is the swap twin of
+    /// `resolve_visible`: a lens over the same values, never a materialized clone.
+    fn resolve_swap(&self, swap_def: u32) -> Option<u32> {
+        self.values.iter().find_map(|(d, v)| match v {
+            PropValue::Ref(target) if *d == swap_def && *target != 0 => Some(*target),
+            _ => None,
+        })
+    }
+}
 
 /// Read-only inputs shared by every node of one tile's paint walk (bundled so
 /// the recursion's signature stays within clippy's argument budget).
@@ -217,4 +292,12 @@ struct PaintPass<'a> {
     /// actively moving. A snapshot bake always passes `false` (it IS the crisp result
     /// a settled tile blits).
     fast_mode: bool,
+    /// B.1a — the ACTIVE per-instance component-property override lens, or `None`
+    /// outside an instance's variant subtree. Set at exactly two entry points:
+    /// (a) the INLINE-instance branch in `paint_subtree` (built from the instance's
+    /// `component_props`), and (b) the `snapshot_variant` bake (built from a group's
+    /// representative instance). It is threaded DOWN to children via `..*pass`, so a
+    /// variant-child anywhere in the subtree resolves its `visible` ref against the
+    /// instance's values. `None` for ordinary tile content (no instance in scope).
+    overrides: Option<&'a OverrideContext<'a>>,
 }

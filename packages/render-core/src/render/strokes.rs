@@ -25,9 +25,11 @@
 // inside/outside width keeps the rhythm identical across alignments (pinned
 // by the inside-vs-center pixel-compare test). We do NOT fit-normalize
 // the pattern to close the contour — a dash can straddle
-// the path seam. The v2 wire carries NO per-stroke dash (today's product has
-// no user dashes); `DashPattern` is an INTERNAL parameter exercised by tests
-// and consumed by B.6's slice marker. Do not add it to the wire.
+// the path seam. The v2 wire now carries PER-STROKE dash (`stroke.dash` +
+// `stroke.dash_phase` + `stroke.cap`) — the paint walk builds each stroke's
+// `DashPattern` from those fields. The optional `dash` override argument still
+// exists for B.6's slice marker + tests (a SHAPE-WIDE dash applied to every
+// stroke); when `None`, each stroke uses its own wire dash.
 //
 // OPEN PATHS (parity matrix §3): inside/outside on
 // an open contour degrade to CENTER — there is no interior to clip against
@@ -48,16 +50,25 @@
 // corners sharp).
 
 use skia_safe::{
-    canvas::SaveLayerRec, dash_path_effect, BlendMode as SkBlend, Canvas, ClipOp, Paint,
-    PaintStyle, Path, RRect, Rect,
+    canvas::SaveLayerRec, dash_path_effect, paint::Cap as SkCap, BlendMode as SkBlend, Canvas,
+    ClipOp, Paint, PaintStyle, Path, RRect, Rect,
 };
 
 use crate::render::arrows::draw_polyline_arrowheads;
 use crate::render::geometry::{clamp_radii, rrect_with_radii, silhouette};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::paint_data::{ArrowheadKind, StrokePosition};
+use crate::scene::paint_data::{ArrowheadKind, StrokeCap, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
+
+/// Map our wire `StrokeCap` to Skia's `PaintCap`.
+fn skia_cap(cap: StrokeCap) -> SkCap {
+    match cap {
+        StrokeCap::Butt => SkCap::Butt,
+        StrokeCap::Round => SkCap::Round,
+        StrokeCap::Square => SkCap::Square,
+    }
+}
 
 /// Dash pattern in NOMINAL silhouette arc-length units (D7 — never scaled by
 /// the alignment's width doubling). `intervals` follows Skia's contract: even
@@ -136,6 +147,20 @@ pub fn draw_shape_strokes_dashed(
             p
         });
 
+        // Effective dash: the shape-wide override (slice marker / tests) wins;
+        // otherwise the stroke's own wire dash (empty = solid).
+        let effective_dash: Option<DashPattern> = if let Some(d) = dash {
+            Some(d)
+        } else if !stroke.dash.is_empty() {
+            Some(DashPattern {
+                intervals: &stroke.dash,
+                phase: stroke.dash_phase,
+            })
+        } else {
+            None
+        };
+        let cap = stroke.cap;
+
         // Open contours have no interior to clip/erase against — inside and
         // outside degrade to center (matrix §3).
         let position = if closed {
@@ -147,12 +172,12 @@ pub fn draw_shape_strokes_dashed(
         match position {
             StrokePosition::Center => {
                 paint.set_blend_mode(blend);
-                set_stroke_geometry(&mut paint, stroke.width, dash);
+                set_stroke_geometry(&mut paint, stroke.width, cap, effective_dash);
                 canvas.draw_path(&path, &paint);
             }
             StrokePosition::Inside => {
                 paint.set_blend_mode(blend);
-                set_stroke_geometry(&mut paint, stroke.width * 2.0, dash);
+                set_stroke_geometry(&mut paint, stroke.width * 2.0, cap, effective_dash);
                 canvas.save();
                 canvas.clip_path(&path, ClipOp::Intersect, true);
                 canvas.draw_path(&path, &paint);
@@ -161,7 +186,7 @@ pub fn draw_shape_strokes_dashed(
             StrokePosition::Outside => {
                 // The drrect ring is a FILL — a dash needs real stroke
                 // geometry, so dashed outside always takes the layer route.
-                let rings = if dash.is_none() {
+                let rings = if effective_dash.is_none() {
                     rect_family_rings(shape, eff, stroke.width)
                 } else {
                     None
@@ -171,7 +196,9 @@ pub fn draw_shape_strokes_dashed(
                         paint.set_blend_mode(blend);
                         canvas.draw_drrect(outer, inner, &paint);
                     }
-                    None => draw_outside_layer(canvas, &path, stroke.width, paint, blend, dash),
+                    None => {
+                        draw_outside_layer(canvas, &path, stroke.width, paint, blend, cap, effective_dash)
+                    }
                 }
             }
         }
@@ -183,14 +210,22 @@ pub fn draw_shape_strokes_dashed(
     }
 }
 
-/// Configure stroke style + width + the optional dash effect on `paint`.
+/// Configure stroke style + width + cap + the optional dash effect on `paint`.
 /// `dash_path_effect::new` returns `None` on a malformed pattern (odd
-/// interval count, all-zero) — that falls back to a solid stroke.
+/// interval count, all-zero) — that falls back to a solid stroke. The cap
+/// shapes both the dash-segment ends AND (for a solid stroke) the open-contour
+/// line ends.
 /// `pub(crate)`: also consumed by the slice marker pass (`render/paint.rs`,
 /// B.6) so the dash plumbing has ONE construction point.
-pub(crate) fn set_stroke_geometry(paint: &mut Paint, width: f32, dash: Option<DashPattern>) {
+pub(crate) fn set_stroke_geometry(
+    paint: &mut Paint,
+    width: f32,
+    cap: StrokeCap,
+    dash: Option<DashPattern>,
+) {
     paint.set_style(PaintStyle::Stroke);
     paint.set_stroke_width(width);
+    paint.set_stroke_cap(skia_cap(cap));
     if let Some(d) = dash {
         paint.set_path_effect(dash_path_effect::new(d.intervals, d.phase));
     }
@@ -211,13 +246,14 @@ fn draw_outside_layer(
     width: f32,
     mut paint: Paint,
     blend: SkBlend,
+    cap: StrokeCap,
     dash: Option<DashPattern>,
 ) {
     let mut layer_paint = Paint::default();
     layer_paint.set_blend_mode(blend);
     canvas.save_layer(&SaveLayerRec::default().paint(&layer_paint));
 
-    set_stroke_geometry(&mut paint, width * 2.0, dash);
+    set_stroke_geometry(&mut paint, width * 2.0, cap, dash);
     canvas.draw_path(path, &paint);
 
     // Erase the interior (the inner half of the doubled band) — fill the
@@ -272,8 +308,10 @@ pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
         | Kind::Instance
         | Kind::Ellipse
         // Text (phase 5) has no own strokes on the wire; closed is the harmless
-        // default for the exhaustiveness arm.
-        | Kind::Text => true,
+        // default for the exhaustiveness arm. Group (body-less pass-through)
+        // also carries no strokes — same harmless default.
+        | Kind::Text
+        | Kind::Group => true,
         Kind::Line | Kind::Arrow => false,
         Kind::Path => shape
             .path
@@ -287,7 +325,7 @@ mod tests {
     use super::*;
     use crate::scene::paint_data::{
         BlendMode, FillRule, GradientStop, Paint as PaintData, PathData, PathVertex, PointsData,
-        Stroke, SubPath, VertexType,
+        Stroke, StrokeCap, SubPath, VertexType,
     };
     use crate::scene::paint_data::ArrowheadKind;
     use skia_safe::{surfaces, Color, Surface};
@@ -300,8 +338,11 @@ mod tests {
             visible: true,
             blend_mode: BlendMode::Normal,
             position,
+            cap: StrokeCap::Butt,
             opacity: 1.0,
             width,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba },
         }
     }
@@ -554,6 +595,67 @@ mod tests {
         assert_eq!(read_px(&mut center_s, 56, 53), [0, 0, 0, 0], "center stops at 52");
     }
 
+    // ── (d.wire) dash carried PER-STROKE on the v2 wire (stroke.dash) ────
+
+    #[test]
+    fn dash_rhythm_from_wire_is_identical_between_center_and_inside() {
+        // Same invariant as `dash_rhythm_is_identical_between_center_and_inside`,
+        // but the dash is carried on the STROKE itself (the v2 wire path) with
+        // NO override argument — proving the paint walk builds each stroke's
+        // DashPattern from `stroke.dash` / `stroke.dash_phase`.
+        let dashed = |position| {
+            let mut s = base_rect();
+            let mut stroke = solid_stroke(RED, 4.0, position);
+            stroke.dash = vec![10.0, 5.0];
+            s.strokes = vec![stroke];
+            s
+        };
+        let mut center_s = stroke_surface(&dashed(StrokePosition::Center), None);
+        let mut inside_s = stroke_surface(&dashed(StrokePosition::Inside), None);
+
+        let (mut on, mut off) = (0, 0);
+        for x in 56..=144 {
+            let c = read_px(&mut center_s, x, 51)[3] > 128;
+            let i = read_px(&mut inside_s, x, 51)[3] > 128;
+            assert_eq!(c, i, "wire dash on/off differs at x={x}");
+            if c {
+                on += 1;
+            } else {
+                off += 1;
+            }
+        }
+        assert!(on > 0 && off > 0, "degenerate wire dash row (on={on}, off={off})");
+        // Thickness still differs (center has the outer half; inside doesn't).
+        assert_px_close(read_px(&mut center_s, 56, 49), [255, 0, 0, 255], 3, "center outer half");
+        assert_eq!(read_px(&mut inside_s, 56, 49), [0, 0, 0, 0], "inside has no outer half");
+    }
+
+    #[test]
+    fn round_cap_dotted_from_wire_paints_dots_where_butt_paints_nothing() {
+        // A `[0, gap]` pattern renders as dots ONLY with a round cap — each
+        // zero-length "on" segment becomes a round dot of diameter = width.
+        // With a butt cap the zero-length dashes have no extent → empty.
+        // Dot centers sit at arc 0, 12, 24, … along the top edge (world x = 50 + arc).
+        let dotted = |cap| {
+            let mut s = base_rect();
+            let mut stroke = solid_stroke(RED, 8.0, StrokePosition::Center);
+            stroke.cap = cap;
+            stroke.dash = vec![0.0, 12.0];
+            s.strokes = vec![stroke];
+            s
+        };
+
+        // Round: a dot at arc 12 → world (62, 50), filled circle radius 4.
+        let mut round_s = stroke_surface(&dotted(StrokeCap::Round), None);
+        assert_px_close(read_px(&mut round_s, 62, 50), [255, 0, 0, 255], 3, "round dot");
+        // Mid-gap arc 6 → world (56, 50): >4 from either neighbouring dot → empty.
+        assert_eq!(read_px(&mut round_s, 56, 50), [0, 0, 0, 0], "gap between dots");
+
+        // Butt: zero-length dashes have no extent → the whole top edge is empty.
+        let mut butt_s = stroke_surface(&dotted(StrokeCap::Butt), None);
+        assert_eq!(read_px(&mut butt_s, 62, 50), [0, 0, 0, 0], "butt zero-dash empty");
+    }
+
     // ── (e) open paths: inside / outside degrade to center ───────────────
 
     #[test]
@@ -656,14 +758,18 @@ mod tests {
             visible: true,
             blend_mode: BlendMode::Normal,
             position: StrokePosition::Center,
+            cap: StrokeCap::Butt,
             opacity: 1.0,
             width: 8.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Linear {
                 stops: vec![
                     GradientStop { position: 0.0, rgba: RED },
                     GradientStop { position: 1.0, rgba: BLUE },
                 ],
                 angle: 0.0,
+                transform: None,
             },
         }];
         let mut surface = stroke_surface(&s, None);

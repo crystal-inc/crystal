@@ -1,11 +1,15 @@
 import type { LocalScene, SceneGraph } from '@repo/engine/scene';
-import type {
-  ArrowheadComponent,
-  BaseNode,
-  ImageComponent,
-  NodeComponents,
-  PathComponent,
-  PointsComponent,
+import {
+  getParentingConfigByType,
+  hasComponent,
+  NODE_TYPES,
+  type ArrowheadComponent,
+  type BaseNode,
+  type ComponentPropertyDef,
+  type ImageComponent,
+  type NodeComponents,
+  type PathComponent,
+  type PointsComponent,
 } from '@repo/engine/nodes';
 import type { BlendMode, Effect, Fill, Stroke } from '@repo/paint';
 import {
@@ -25,6 +29,7 @@ import {
 } from './generated/deltaLayoutV2';
 import {
   assertU16Count,
+  encodeComponentProps,
   encodeEffect,
   encodeFill,
   encodeImageRef,
@@ -32,6 +37,7 @@ import {
   encodePoints,
   encodeStroke,
   encodeText,
+  measureComponentProps,
   measureEffect,
   measureFill,
   measureImageRef,
@@ -39,6 +45,8 @@ import {
   measurePoints,
   measureStroke,
   measureText,
+  type FlatComponentProps,
+  type FlatPropValue,
   type FlatTextDoc,
 } from './encodeSections';
 import { flattenTextDoc } from './flattenTextDoc';
@@ -108,6 +116,23 @@ export class DeltaSerializerV2 {
    */
   private readonly fontIds = new Map<string, number>();
   private nextFontId = 1;
+
+  /**
+   * `componentPropertyDef.id` (string) → interned u32 for the componentProps
+   * section (B.1a). BOTH sides of a property reference this: a variant-child's
+   * `componentPropertyReferences` (def-ids it binds to) AND an instance's
+   * `componentProperties` value keys — so the Rust reader can match a child's
+   * `visible` ref against the instance's value by the same interned id. Like the
+   * font / asset intern maps, monotonic from 1 and NOT reset by a bulk (property
+   * identity outlives the node id space).
+   */
+  private readonly componentPropDefIds = new Map<string, number>();
+  private nextComponentPropDefId = 1;
+
+  /** Current ids of nodes that own component-property definitions. Remembered
+   * across incrementals so definition removal is detectable without an O(N)
+   * scan on every ordinary node edit. */
+  private readonly componentDefOwnerIds = new Set<string>();
 
   /**
    * Mirror of the child order the Rust pool holds, per emitted parent (`null`
@@ -236,6 +261,7 @@ export class DeltaSerializerV2 {
     this.nextInternId = 1;
     this.childOrder.clear();
     this.parentOf.clear();
+    this.componentDefOwnerIds.clear();
     // A bulk re-establishes the merged scene wholesale. Snapshot the overlay's
     // current contribution so the next incremental diffs against THIS bulk's
     // state (not a stale prior frame) — and record whether the bulk emitted an
@@ -252,6 +278,9 @@ export class DeltaSerializerV2 {
       this.intern(node.id);
       this.parentOf.set(node.id, parentId);
       appendTo(this.childOrder, parentId, node.id);
+      if (node.components.componentPropertyDefs !== undefined) {
+        this.componentDefOwnerIds.add(node.id);
+      }
     }
 
     // Drain the dirty accumulators — a bulk re-establishes everything, so any
@@ -309,8 +338,28 @@ export class DeltaSerializerV2 {
     }
 
     return this.serializeCommittedIncremental(
-      changedIds ?? this.drainGraphChanges(),
+      this.withDependentInstances(changedIds ?? this.drainGraphChanges()),
     );
+  }
+
+  /** A source-set definition/default edit changes every instance's effective
+   * property values even though the instance Y.Map itself was untouched. */
+  private withDependentInstances(changedIds: ReadonlySet<string>): ReadonlySet<string> {
+    const sourceSets = new Set<string>();
+    for (const id of changedIds) {
+      const wasOwner = this.componentDefOwnerIds.has(id);
+      const isOwner = this.graph.getNode(id)?.components.componentPropertyDefs !== undefined;
+      if (wasOwner || isOwner) sourceSets.add(id);
+      if (isOwner) this.componentDefOwnerIds.add(id);
+      else this.componentDefOwnerIds.delete(id);
+    }
+    if (sourceSets.size === 0) return changedIds;
+    const expanded = new Set(changedIds);
+    for (const node of this.graph.getAllNodes().values()) {
+      const setId = node.components.instance?.mainComponentId;
+      if (setId !== undefined && sourceSets.has(setId)) expanded.add(node.id);
+    }
+    return expanded;
   }
 
   /**
@@ -433,7 +482,7 @@ export class DeltaSerializerV2 {
   private serializeOverlayIncremental(changedIds?: ReadonlySet<string>): ArrayBuffer {
     // Shared-drain contract (see `serializeIncremental`): consume the caller's
     // already-flushed set when provided, else drain the graph ourselves.
-    const committedChanged = changedIds ?? this.drainGraphChanges();
+    const committedChanged = this.withDependentInstances(changedIds ?? this.drainGraphChanges());
 
     const records: RecordV2[] = [];
     const affectedParents = new Set<string | null>();
@@ -767,13 +816,45 @@ export class DeltaSerializerV2 {
 
   /**
    * Collect the node's wire sections (fixed order: fills, strokes, effects,
-   * points, path, image — each present iff non-empty/applicable) and their
-   * sectionMask. A frame with the `instance` component serializes as bare
-   * CORE (sectionMask = 0) — instances render from their variant's snapshot.
+   * points, path, image, text, componentProps — each present iff
+   * non-empty/applicable) and their sectionMask.
+   *
+   * COMPONENT PROPS (B.1a): an INSTANCE serializes as bare CORE for its variant
+   * snapshot PLUS a componentProps section carrying its `componentProperties`
+   * VALUES (so the render walk can resolve per-instance overrides). A
+   * NON-instance variant-child that binds `componentPropertyReferences`
+   * additionally emits a componentProps section carrying its 3 ref def-ids. The
+   * reader dispatches the two on `Kind::Instance`.
    */
   private sectionsOf(node: BaseNode): NodeSections {
     const sections: NodeSections = { mask: 0 };
-    if (node.components.instance !== undefined) return sections;
+    if (node.components.instance !== undefined) {
+      // Instance: bare CORE (variant snapshot) + a componentProps section carrying
+      // its `componentPropertyReferences` PREFIX (CP-E — a NESTED instance binds
+      // its `mainComponent` to an outer's INSTANCE_SWAP def; an outer instance has
+      // none) FOLLOWED BY its `componentProperties` values.
+      const props = node.components.componentProperties;
+      const refs = node.components.componentPropertyRefs;
+      const values = this.flattenInstanceComponentProps(node, props?.values ?? {});
+      const hasRefs =
+        refs !== undefined &&
+        (refs.visible !== undefined ||
+          refs.characters !== undefined ||
+          refs.mainComponent !== undefined);
+      if (values.length > 0 || hasRefs) {
+        sections.componentProps = {
+          role: 'instance',
+          visible: refs?.visible !== undefined ? this.componentPropDefIdFor(refs.visible) : 0,
+          characters:
+            refs?.characters !== undefined ? this.componentPropDefIdFor(refs.characters) : 0,
+          mainComponent:
+            refs?.mainComponent !== undefined ? this.componentPropDefIdFor(refs.mainComponent) : 0,
+          values,
+        };
+        sections.mask |= SECTION_BITS.componentProps;
+      }
+      return sections;
+    }
 
     const fills = node.components.fills?.fills;
     if (fills !== undefined && fills.length > 0) {
@@ -813,6 +894,27 @@ export class DeltaSerializerV2 {
       );
       sections.mask |= SECTION_BITS.text;
     }
+    // B.1a — a variant-child that binds its visibility / text / nested-instance to
+    // a component property emits its `componentPropertyReferences` (interned
+    // def-ids). Emitted iff at least one slot is bound (an all-unbound refs
+    // component would just decode to `None`).
+    const refs = node.components.componentPropertyRefs;
+    if (
+      refs !== undefined &&
+      (refs.visible !== undefined ||
+        refs.characters !== undefined ||
+        refs.mainComponent !== undefined)
+    ) {
+      sections.componentProps = {
+        role: 'refs',
+        visible: refs.visible !== undefined ? this.componentPropDefIdFor(refs.visible) : 0,
+        characters:
+          refs.characters !== undefined ? this.componentPropDefIdFor(refs.characters) : 0,
+        mainComponent:
+          refs.mainComponent !== undefined ? this.componentPropDefIdFor(refs.mainComponent) : 0,
+      };
+      sections.mask |= SECTION_BITS.componentProps;
+    }
     return sections;
   }
 
@@ -826,6 +928,7 @@ export class DeltaSerializerV2 {
     if (s.path !== undefined) size += measurePath(s.path);
     if (s.image !== undefined) size += measureImageRef(s.image);
     if (s.text !== undefined) size += measureText(s.text);
+    if (s.componentProps !== undefined) size += measureComponentProps(s.componentProps);
     return size;
   }
 
@@ -849,9 +952,10 @@ export class DeltaSerializerV2 {
     if (s.points !== undefined) off = encodePoints(view, off, s.points, s.arrowheads);
     if (s.path !== undefined) off = encodePath(view, off, s.path);
     if (s.image !== undefined) {
-      off = encodeImageRef(view, off, this.assetIdFor(s.image.src), s.image.fit);
+      off = encodeImageRef(view, off, this.assetIdFor(s.image.src), s.image);
     }
     if (s.text !== undefined) off = encodeText(view, off, s.text);
+    if (s.componentProps !== undefined) off = encodeComponentProps(view, off, s.componentProps);
     return off;
   }
 
@@ -907,6 +1011,89 @@ export class DeltaSerializerV2 {
     const id = this.nextFontId++;
     this.fontIds.set(key, id);
     return id;
+  }
+
+  /**
+   * Intern a component-property `def.id` string, assigning a fresh monotonic u32
+   * on first sight (B.1a). Used for BOTH a child's `componentPropertyReferences`
+   * and an instance's `componentProperties` value keys, so a `visible` ref and
+   * the instance value it resolves against carry the SAME interned id on the
+   * wire. Like `fontIdFor`, NOT reset by a bulk.
+   */
+  private componentPropDefIdFor(defId: string): number {
+    const existing = this.componentPropDefIds.get(defId);
+    if (existing !== undefined) return existing;
+    const id = this.nextComponentPropDefId++;
+    this.componentPropDefIds.set(defId, id);
+    return id;
+  }
+
+  /**
+   * Flatten an INSTANCE's `componentProperties.values` into the wire values
+   * (def-ids interned, values kind-tagged by the DEF's type). Classification:
+   * `boolean → bool` (B.1a visibility), an `instanceSwap` def's value → `ref`
+   * (CP-E: the value is a target componentSet id; it's resolved to the target's
+   * DEFAULT variant id and interned, so the Rust lens repoints the nested
+   * instance directly to a variant it can paint), everything else `→ text` (CP-D
+   * character content; variant-axis values ride along harmlessly — no child
+   * references them, so they're excluded from `props_hash` and never resolved).
+   * The def type comes from the instance's source set (`mainComponentId`).
+   */
+  private flattenInstanceComponentProps(
+    instance: BaseNode,
+    values: Record<string, string | boolean>,
+  ): { defId: number; value: FlatPropValue }[] {
+    const defs = this.instanceDefs(instance);
+    const defTypes = new Map(defs.map((def) => [def.id, def.type]));
+    const effectiveValues: Record<string, string | boolean> = {};
+    for (const def of defs) effectiveValues[def.id] = def.defaultValue;
+    Object.assign(effectiveValues, values);
+    const out: { defId: number; value: FlatPropValue }[] = [];
+    for (const [defId, value] of Object.entries(effectiveValues)) {
+      let flat: FlatPropValue;
+      if (typeof value === 'boolean') {
+        flat = { kind: 'bool', value };
+      } else if (defTypes.get(defId) === 'instanceSwap') {
+        flat = { kind: 'ref', target: this.swapTargetVariantRef(value) };
+      } else {
+        flat = { kind: 'text', text: value };
+      }
+      out.push({ defId: this.componentPropDefIdFor(defId), value: flat });
+    }
+    return out;
+  }
+
+  /**
+   * `def.id → type` for an instance's source-set property defs (CP-E — used to
+   * encode an instanceSwap value as a `ref` rather than `text`). Empty when the
+   * source set / its defs aren't resolvable (a dangling instance) — every value
+   * then falls back to `bool`/`text` by JS type, never crashing the serialize path.
+   */
+  private instanceDefs(instance: BaseNode): ComponentPropertyDef[] {
+    const setId = instance.components.instance?.mainComponentId;
+    const set = setId !== undefined ? this.graph.getNode(setId) : undefined;
+    const defs =
+      set !== undefined && hasComponent(set, 'componentPropertyDefs')
+        ? set.components.componentPropertyDefs.definitions
+        : [];
+    return defs;
+  }
+
+  /**
+   * Resolve an instanceSwap value (a TARGET componentSet id) to the interned id
+   * of that set's DEFAULT variant — the swap target the Rust lens repoints to.
+   * The engine owns "default variant of a set", so it's resolved HERE (exactly as
+   * an instance's own `activeVariantId` is), keeping render-core read-only.
+   * Returns `0` for an unresolvable target (missing set / non-set / no
+   * serializable default variant) → the lens keeps the nested instance's own
+   * variant (never-silent, no crash).
+   */
+  private swapTargetVariantRef(targetSetId: string): number {
+    const set = this.graph.getNode(targetSetId);
+    if (set !== undefined && hasComponent(set, 'componentSet')) {
+      return this.variantRef(set.components.componentSet.defaultVariantId);
+    }
+    return 0;
   }
 
   /**
@@ -1088,6 +1275,8 @@ interface NodeSections {
   path?: PathComponent;
   image?: ImageComponent;
   text?: FlatTextDoc;
+  /** B.1a — instance `componentProperties` values OR a child's ref def-ids. */
+  componentProps?: FlatComponentProps;
 }
 
 /** Write the 12 B header at offset 0. Little-endian. */
@@ -1099,19 +1288,31 @@ function writeHeaderV2(view: DataView, count: number, flags: number): void {
 }
 
 /**
- * CORE blend byte. Containers (frame/section kinds) with `'normal'` map to 0
- * (`pass-through` — the D4 mapping: a "normal" container does not flatten its
- * children into an isolated group). Everything else maps through
- * `BLEND_MODES` (`normal` → 1).
+ * Wire kinds that are CONTAINERS — every {@link NodeType} whose typeConfig
+ * `parenting.acceptsChildren` is `true`, mapped to its {@link KINDS_V2} wire
+ * number. DERIVED once at module load from the engine's authoritative
+ * `NODE_TYPES` list + the `getParentingConfigByType` accessor — NOT a
+ * hand-maintained list — so a new container type is picked up automatically and
+ * ONLY types that genuinely carry that config can ever appear here (`instance`,
+ * a read-only wire kind that is not a `NodeType`, can never slip in). Membership
+ * is O(1) at serialize time.
  */
-function coreBlendMode(kind: number, blendMode: BlendMode): number {
-  // CONSTRAINT: this frame/section list must stay in sync with the engine's
-  // `acceptsChildren` containers (typeConfig `parenting.acceptsChildren`) — a
-  // new container type added there must be added here too, or its "normal"
-  // blend would flatten its children into an isolated group instead of
-  // pass-through.
-  const isContainerKind = kind === KINDS_V2.frame || kind === KINDS_V2.section;
-  if (isContainerKind && blendMode === 'normal') return BLEND_MODES['pass-through'];
+export const CONTAINER_WIRE_KINDS: ReadonlySet<number> = new Set(
+  NODE_TYPES.filter((type) => getParentingConfigByType(type).acceptsChildren).map(
+    (type) => KINDS_V2[type],
+  ),
+);
+
+/**
+ * CORE blend byte. A CONTAINER kind (see {@link CONTAINER_WIRE_KINDS}) with
+ * `'normal'` maps to 0 (`pass-through` — the D4 mapping: a "normal" container
+ * does not flatten its children into an isolated group). Everything else maps
+ * through `BLEND_MODES` (`normal` → 1).
+ */
+export function coreBlendMode(kind: number, blendMode: BlendMode): number {
+  if (blendMode === 'normal' && CONTAINER_WIRE_KINDS.has(kind)) {
+    return BLEND_MODES['pass-through'];
+  }
   return BLEND_MODES[blendMode];
 }
 

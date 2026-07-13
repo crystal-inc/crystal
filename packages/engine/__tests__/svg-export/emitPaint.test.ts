@@ -1,0 +1,147 @@
+import { describe, it, expect } from 'vitest';
+import type { Fill, Stroke } from '@repo/paint';
+import { fillToAttrs, strokeToAttrs } from '../../src/svg-export/emitPaint';
+import { makeCtx } from './_ctx';
+
+function solidFill(color: { r: number; g: number; b: number; a: number }): Fill {
+  return { paint: { type: 'solid', color }, opacity: 1, visible: true };
+}
+
+describe('fillToAttrs — solid', () => {
+  it('emits a hex fill and folds alpha × opacity into fill-opacity', () => {
+    const ctx = makeCtx();
+    const attrs = fillToAttrs(
+      { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 0.8 } }, opacity: 0.5, visible: true },
+      ctx,
+    );
+    expect(attrs).toContain('fill="#ff0000"');
+    expect(attrs).toContain('fill-opacity="0.4"'); // 0.8 * 0.5
+  });
+
+  it('returns null for a hidden fill', () => {
+    expect(fillToAttrs({ ...solidFill({ r: 0, g: 0, b: 0, a: 1 }), visible: false }, makeCtx())).toBeNull();
+  });
+});
+
+describe('fillToAttrs — gradients', () => {
+  it('emits a <linearGradient> def and a url() ref with the stops', () => {
+    const ctx = makeCtx();
+    const attrs = fillToAttrs(
+      {
+        paint: {
+          type: 'linear-gradient',
+          angle: 90,
+          stops: [
+            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+          ],
+        },
+        opacity: 1,
+        visible: true,
+      },
+      ctx,
+    );
+    expect(attrs).toContain('fill="url(#grad0)"');
+    const defs = ctx.defs.join('');
+    expect(defs).toContain('<linearGradient id="grad0"');
+    expect(defs).toContain('stop-color="#ff0000"');
+    expect(defs).toContain('stop-color="#0000ff"');
+    expect(defs).toContain('offset="0"');
+    expect(defs).toContain('offset="1"');
+  });
+
+  it('emits a <radialGradient> def for a radial fill', () => {
+    const ctx = makeCtx();
+    fillToAttrs(
+      {
+        paint: {
+          type: 'radial-gradient',
+          center: { x: 0.5, y: 0.5 },
+          radius: { x: 0.5, y: 0.5 },
+          stops: [
+            { position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
+            { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+          ],
+        },
+        opacity: 1,
+        visible: true,
+      },
+      ctx,
+    );
+    expect(ctx.defs.join('')).toContain('<radialGradient id="grad0"');
+  });
+
+  it('flattens an angular gradient to a solid + reports gradient-unsupported (never-silent)', () => {
+    const ctx = makeCtx();
+    const attrs = fillToAttrs(
+      {
+        paint: {
+          type: 'angular-gradient',
+          center: { x: 0.5, y: 0.5 },
+          angle: 0,
+          stops: [
+            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+          ],
+        },
+        opacity: 1,
+        visible: true,
+      },
+      ctx,
+    );
+    expect(attrs).toMatch(/fill="#[0-9a-f]{6}"/);
+    expect(attrs).not.toContain('url(');
+    expect(ctx.report.build().lossy.some((e) => e.kind === 'gradient-unsupported')).toBe(true);
+  });
+});
+
+describe('strokeToAttrs', () => {
+  it('emits stroke + stroke-width for a center stroke', () => {
+    const ctx = makeCtx();
+    const stroke: Stroke = {
+      paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+      width: 2,
+      opacity: 1,
+      position: 'center',
+      visible: true,
+    };
+    const attrs = strokeToAttrs(stroke, ctx);
+    expect(attrs).toContain('stroke="#000000"');
+    expect(attrs).toContain('stroke-width="2"');
+    expect(ctx.report.build().lossy).toHaveLength(0);
+  });
+
+  it('reports stroke-alignment-approximated for an inside stroke', () => {
+    const ctx = makeCtx();
+    strokeToAttrs(
+      {
+        paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+        width: 1,
+        opacity: 1,
+        position: 'inside',
+        visible: true,
+      },
+      ctx,
+    );
+    expect(ctx.report.build().lossy.some((e) => e.kind === 'stroke-alignment-approximated')).toBe(true);
+  });
+
+  it('emits dash pattern, cap, and phase', () => {
+    const attrs = strokeToAttrs(
+      {
+        paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+        width: 3,
+        opacity: 1,
+        position: 'center',
+        visible: true,
+        dashPattern: [6, 2],
+        dashCap: 'round',
+        dashOffset: 1.5,
+      },
+      makeCtx(),
+    );
+    expect(attrs).toContain('stroke-dasharray="6 2"');
+    expect(attrs).toContain('stroke-linecap="round"');
+    expect(attrs).toContain('stroke-dashoffset="1.5"');
+  });
+});

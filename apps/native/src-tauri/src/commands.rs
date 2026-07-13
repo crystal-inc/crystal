@@ -418,6 +418,28 @@ pub async fn sample_pixels(
     Ok(Response::new(bytes))
 }
 
+/// `export_node` — `{ id, scale, format, quality }` → encoded PNG/JPEG bytes.
+/// Renders the node subtree offscreen (a read-back: renders-until-`Full` first)
+/// and returns the encoded image. The native twin of the wasm `export_node` FFI.
+#[tauri::command]
+pub async fn export_node(
+    state: State<'_, AppState>,
+    id: u32,
+    scale: f32,
+    format: u32,
+    quality: u32,
+    contents_only: bool,
+) -> Result<Response, String> {
+    log_first_command("export_node");
+    let host = state.host.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        with_host_arc(&host, |rh| rh.export_node(id, scale, format, quality, contents_only))
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
+    Ok(Response::new(bytes))
+}
+
 // ── canvas geometry (layer frame only; main-thread hop) ──────────────────────
 
 /// `set_canvas_rect` — align the `CAMetalLayer` under the webview canvas.

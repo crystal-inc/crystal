@@ -52,7 +52,7 @@ export function ListView({
           disabled={activeSetId == null}
           title={activeSetId == null ? 'No variable set — create one in the manager (⤢)' : undefined}
           onClick={(e) => onCreateVariable('color', anchorBesideTrigger(e.currentTarget))}
-          className="flex items-center gap-1 h-6 px-2 rounded-md text-[12px] font-medium text-[var(--foreground-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40 disabled:pointer-events-none"
+          className="flex items-center gap-1 h-6 px-2 rounded-md text-section-label font-medium text-[var(--foreground-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40 disabled:pointer-events-none"
         >
           <Plus size={14} />
           New variable
@@ -63,7 +63,7 @@ export function ListView({
        *  renders sets as a nested tree (grouped by `/`), always on-screen. */}
       {sets.length > 1 && (
         <label className="flex items-center gap-2 px-3 py-2 border-b border-[var(--panel-separator)] shrink-0">
-          <span className="text-[10px] text-[var(--foreground-muted)] shrink-0">Set</span>
+          <span className="text-caption text-[var(--foreground-muted)] shrink-0">Set</span>
           <Select
             value={activeSetId ?? ''}
             onChange={onSelectSet}

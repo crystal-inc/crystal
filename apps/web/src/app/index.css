@@ -34,6 +34,8 @@
   --color-border-hover: var(--border-hover);
   --color-border-elevated: var(--border-elevated);
 
+  --color-danger: var(--danger);
+
   --color-canvas-bg: var(--canvas-bg);
   --color-canvas-dot: var(--canvas-dot);
   --color-white: var(--white);
@@ -46,6 +48,31 @@
      Fonts (<link> in index.html). */
   --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
   --font-display: 'Gabarito', 'Inter', ui-sans-serif, sans-serif;
+
+  /* UI text scale — 4 consolidated tiers, the SINGLE source for chrome font
+     sizes. Tailwind v4 turns each `--text-*` into a `text-<name>` utility, so
+     labels stay equal by using the token, NEVER a bespoke `text-[11px]`.
+       caption       (10) ← 8, 9, 10          secondary / meta
+       label         (11) ← 11                 field labels + body (default)
+       section-label (12) ← 12, text-xs        section headers
+       title         (14) ← 13, 14 (text-sm), 16   titles / buttons / emphasis
+     Display tiers for the rare big text — also tokenised so no loose value ever
+     leaks back in:
+       display    (24) ← 22, 24 (text-2xl)
+       display-lg (64) ← hero empty-state */
+  --text-caption: 10px;
+  --text-label: 11px;
+  --text-section-label: 12px;
+  --text-title: 14px;
+  --text-display: 24px;
+  --text-display-lg: 64px;
+
+  /* Properties-panel right gutter: the reserved column for a row's auxiliary
+     buttons (a constraints toggle, remove, add, run…). This is the MIN width —
+     one `size-5` icon slot, reserved whether a button is there or not. A second
+     button grows the gutter one more slot (Field's flex content shrinks to
+     match), so one-button rows all line up and two-button rows all line up. */
+  --panel-gutter: 20px;
 }
 
 @layer base {
@@ -108,6 +135,9 @@
   --border-hover: rgba(0, 0, 0, 0.15);
   --border-elevated: rgba(255, 255, 255, 0.6);
 
+  /* Danger / error (toasts, destructive affordances) */
+  --danger: #ef4444;
+
   /* Canvas */
   --canvas-bg: #e8e9ee;
   --canvas-dot: #d3d3d3;
@@ -144,6 +174,13 @@
   --panel-separator: rgba(0, 0, 0, 0.05);
   --panel-input-bg: rgba(0, 0, 0, 0.03);
 
+  /* Constraints glyph — cool-neutral idle tone: --foreground biased ~18% toward
+     --primary so inactive pins read as slate, not flat grey. The glyph tints
+     from this via color-mix at three strengths (arm 25 / cap 50 / dot 58%);
+     active pins use --primary. Flat hex per theme (light here, inverted in
+     .dark) so the icon needs only single-level color-mix, never nested. */
+  --constraint-idle: #171e3c;
+
   /* Scrollbar (light) */
   --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);
   --scrollbar-thumb-hover: color-mix(in srgb, var(--foreground) 32%, transparent);
@@ -177,6 +214,23 @@
 /* Toolbar-only — adds soft glow + inset highlight on top of primary-pill. */
 .primary-pill-glow {
   box-shadow: var(--primary-shadow);
+}
+
+/*
+ * Constraints pin — a transparent hit target laid over each arm (and the centre)
+ * of the constraints glyph. The glyph beneath shows state; this only captures
+ * the click and washes a soft primary tint on hover, so the clickable zone reads
+ * without recolouring the glyph.
+ */
+.constraint-hit {
+  transition: background-color 120ms ease;
+}
+.constraint-hit:hover {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+}
+.constraint-hit:focus-visible {
+  outline: 1px solid var(--primary);
+  outline-offset: 1px;
 }
 
 
@@ -247,6 +301,9 @@
   --border-hover: rgba(255, 255, 255, 0.18);
   --border-elevated: rgba(255, 255, 255, 0.15);
 
+  /* Danger / error (toasts, destructive affordances) */
+  --danger: #f87171;
+
   /* Canvas */
   --canvas-bg: #0f0f14;
   --canvas-dot: rgba(255, 255, 255, 0.22);
@@ -277,6 +334,10 @@
     0 24px 48px rgba(0, 0, 0, 0.2);
   --panel-separator: rgba(255, 255, 255, 0.06);
   --panel-input-bg: rgba(255, 255, 255, 0.04);
+
+  /* See light block. Inverted to a light cool tone so inactive pins stay
+     visible on the dark panel; the same arm/cap/dot color-mix ratios apply. */
+  --constraint-idle: #d3dbf5;
 
   /* Scrollbar (dark) — same color-mix recipe, picks up dark --foreground. */
   --scrollbar-thumb: color-mix(in srgb, var(--foreground) 18%, transparent);

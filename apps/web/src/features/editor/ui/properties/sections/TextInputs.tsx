@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Settings2, Minus, Underline as UnderlineIcon, Strikethrough, List, ListOrdered } from 'lucide-react';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
+import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton';
 import { useText, type TextFieldValue } from '../hooks/useText';
 import { MIXED, isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { Properties } from '../index';
@@ -14,7 +14,7 @@ import { useNodeValueSources, useDetachOnEdit } from '@/features/editor/core/val
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFonts';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useTextEditScope } from '@/features/editor/core/text/editScope';
 import {
   applyMarkAtScope,
@@ -41,7 +41,7 @@ const DECORATION_OPTIONS: ToggleOption<string>[] = [
   {
     value: 'underline-strike',
     title: 'Underline + Strike',
-    render: <span className="underline [text-decoration:underline_line-through] text-[10px] leading-none">U</span>,
+    render: <span className="underline [text-decoration:underline_line-through] text-caption leading-none">U</span>,
   },
 ];
 
@@ -50,7 +50,7 @@ const CASE_OPTIONS: ToggleOption<string>[] = [
   { value: 'upper', title: 'Uppercase', render: 'AG' },
   { value: 'lower', title: 'Lowercase', render: 'ag' },
   { value: 'title', title: 'Title Case', render: 'Ag' },
-  { value: 'small-caps', title: 'Small Caps', render: <span className="lowercase">A<span className="text-[8px]">G</span></span> },
+  { value: 'small-caps', title: 'Small Caps', render: <span className="lowercase">A<span className="text-caption">G</span></span> },
 ];
 
 const TRIM_OPTIONS: ToggleOption<string>[] = [
@@ -94,7 +94,7 @@ function ToggleGroup<T extends string>({
             type="button"
             title={o.title}
             onClick={() => onChange(o.value)}
-            className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded text-[10px] cursor-pointer transition-colors ${
+            className={`h-7 min-w-7 px-1.5 flex items-center justify-center rounded text-caption cursor-pointer transition-colors ${
               isActive ? 'bg-primary/10 text-primary' : 'text-foreground-muted hover:text-foreground'
             }`}
             style={!isActive ? { background: 'var(--panel-input-bg)' } : undefined}
@@ -141,7 +141,7 @@ const TEXT_CASE_TARGET: BindingTarget = { kind: 'text', field: 'textCase' };
  *    placeholder/empty rendering and `valueOrFallback(...)` for the concrete
  *    value passed to inputs.
  *  - Writes fan out to all selected nodes via the canonical mark / paragraph
- *    ops (which accept `nodeIds[]`) and `useEditSelection` for container-field
+ *    ops (which accept `nodeIds[]`) and `useImperativeEdit` for container-field
  *    `updateComponent` calls.
  *  - Variable binding affordances target the first selected id — same
  *    convention as `TransformInputs` (single-node binding picker, multi-node
@@ -153,7 +153,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   const bindings = useNodeValueSources(firstId ?? '');
   const detach = useDetachOnEdit(firstId ?? '');
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   // Less-frequently-touched fields (paragraph spacing, decoration, case,
   // auto-resize) collapse behind the section-header toggle so the default
   // view stays focused on the most-edited typography knobs.
@@ -165,6 +165,16 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   // dispatched through `apply*AtScope`.
   const scope = useTextEditScope(ids);
 
+  // TODO(live-gesture): the numeric typography scrubs (`fontSize`, `lineHeight`,
+  // `letterSpacing` — draggable fields that reach `mark(...)` every frame) STAY
+  // discrete (one atomic per frame) instead of batching-on-release via the
+  // `useEditSelection` LocalScene-preview path like corner-radius / image did.
+  // Reason — mechanism gap, not an oversight: typography is stored as ProseMirror
+  // MARKS inside the text node's `Y.XmlFragment`, NOT as a `NodeComponents`
+  // override. The gesture preview model is component-patch → `LocalScene.override`,
+  // which has no representation for a run-scoped PM mark, so a mark scrub can't be
+  // expressed as a LocalScene patch. Migrating needs a mark-level ephemeral
+  // preview channel; out of scope until then.
   const mark = (markName: string, value: unknown) => {
     applyMarkAtScope(scope, ids, markName, value).catch((e) =>
       console.error('Edit text failed:', e),
@@ -221,134 +231,156 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
     <Properties.Section
       label="Text"
       action={
-        <IconButton
-          icon={Settings2}
-          variant="compact"
-          size={12}
-          onClick={() => setShowAdvanced((v) => !v)}
-          title={showAdvanced ? 'Hide advanced text options' : 'Show advanced text options'}
+        <ToolIconButton
+          icon={<Settings2 size={12} />}
           active={showAdvanced}
+          showIndicator={false}
+          aria-label={showAdvanced ? 'Hide advanced text options' : 'Show advanced text options'}
+          aria-pressed={showAdvanced}
+          title={showAdvanced ? 'Hide advanced text options' : 'Show advanced text options'}
+          className="h-5 w-5 rounded-md"
+          onClick={() => setShowAdvanced((v) => !v)}
         />
       }
     >
       <Properties.Stack>
-        <FontPicker
-          value={fontFamilyValue}
-          mixed={isMixed(fontFamily)}
-          onChange={(v) => {
-            detach(FONT_FAMILY_TARGET);
-            mark('fontFamily', v);
-            // Preload the (new family, current weight) tuple — MIXED weight
-            // falls back to 400 because there's no single tuple to preload;
-            // the per-weight load fires when the user touches that select.
-            const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
-            ensureCanvasFont(v, weight);
-          }}
-        />
-        <Properties.Grid>
-          <Select
-            aria-label="Font weight"
-            value={isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)}
+        <Properties.Field>
+          <FontPicker
+            value={fontFamilyValue}
+            mixed={isMixed(fontFamily)}
             onChange={(v) => {
-              if (v === MIXED_SENTINEL) return;
-              detach(FONT_WEIGHT_TARGET);
-              mark('fontWeight', Number(v));
-              if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
-                ensureCanvasFont(fontFamily, Number(v));
-              }
+              detach(FONT_FAMILY_TARGET);
+              mark('fontFamily', v);
+              // Preload the (new family, current weight) tuple — MIXED weight
+              // falls back to 400 because there's no single tuple to preload;
+              // the per-weight load fires when the user touches that select.
+              const weight = isMixed(fontWeight) ? 400 : Number(fontWeight);
+              ensureCanvasFont(v, weight);
             }}
-            options={isMixed(fontWeight) ? [MIXED_OPTION, ...weightOptions] : weightOptions}
           />
-          <PropertyInput
-            nodeId={firstId}
-            target={FONT_SIZE_TARGET}
-            label="Size"
-            value={valueOrFallback<number>(fontSize, 16)}
-            onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
-            mixed={isMixed(fontSize)}
-            min={1}
-          />
-        </Properties.Grid>
-        <Properties.Grid>
-          <LineHeightInput
-            lineHeight={lineHeight}
-            onCommit={(next) => {
-              detach(LINE_HEIGHT_TARGET);
-              mark('lineHeight', next);
+        </Properties.Field>
+        <Properties.Field>
+          <Properties.Grid>
+            <Select
+              aria-label="Font weight"
+              value={isMixed(fontWeight) ? MIXED_SENTINEL : String(fontWeight)}
+              onChange={(v) => {
+                if (v === MIXED_SENTINEL) return;
+                detach(FONT_WEIGHT_TARGET);
+                mark('fontWeight', Number(v));
+                if (!isMixed(fontFamily) && typeof fontFamily === 'string') {
+                  ensureCanvasFont(fontFamily, Number(v));
+                }
+              }}
+              options={isMixed(fontWeight) ? [MIXED_OPTION, ...weightOptions] : weightOptions}
+            />
+            <PropertyInput
+              nodeId={firstId}
+              target={FONT_SIZE_TARGET}
+              label="Size"
+              value={valueOrFallback<number>(fontSize, 16)}
+              onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
+              mixed={isMixed(fontSize)}
+              min={1}
+            />
+          </Properties.Grid>
+        </Properties.Field>
+        <Properties.Field>
+          <Properties.Grid>
+            <LineHeightInput
+              lineHeight={lineHeight}
+              onCommit={(next) => {
+                detach(LINE_HEIGHT_TARGET);
+                mark('lineHeight', next);
+              }}
+              nodeId={firstId}
+              target={LINE_HEIGHT_TARGET}
+              binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
+            />
+            <LetterSpacingInput
+              letterSpacing={letterSpacing}
+              onCommit={(next) => {
+                detach(LETTER_SPACING_TARGET);
+                mark('letterSpacing', next);
+              }}
+              nodeId={firstId}
+              target={LETTER_SPACING_TARGET}
+              binding={getBindingForTarget(bindings, LETTER_SPACING_TARGET)}
+            />
+          </Properties.Grid>
+        </Properties.Field>
+        <Properties.Field>
+          <TextAlignButtons
+            textAlign={textAlign}
+            verticalAlign={verticalAlign}
+            onTextAlignChange={(v) => paragraph('textAlign', v)}
+            onVerticalAlignChange={(v) => {
+              edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
             }}
-            nodeId={firstId}
-            target={LINE_HEIGHT_TARGET}
-            binding={getBindingForTarget(bindings, LINE_HEIGHT_TARGET)}
           />
-          <LetterSpacingInput
-            letterSpacing={letterSpacing}
-            onCommit={(next) => {
-              detach(LETTER_SPACING_TARGET);
-              mark('letterSpacing', next);
-            }}
-            nodeId={firstId}
-            target={LETTER_SPACING_TARGET}
-            binding={getBindingForTarget(bindings, LETTER_SPACING_TARGET)}
-          />
-        </Properties.Grid>
-        <TextAlignButtons
-          textAlign={textAlign}
-          verticalAlign={verticalAlign}
-          onTextAlignChange={(v) => paragraph('textAlign', v)}
-          onVerticalAlignChange={(v) => {
-            edit(EDIT_LABEL.verticalAlign, (id) => updateComponent(id, 'text', { verticalAlign: v }));
-          }}
-        />
+        </Properties.Field>
         {showAdvanced && (
           <>
-            <Properties.Row label="Decoration">
-              <ToggleGroup
-                options={DECORATION_OPTIONS}
-                value={textDecoration}
-                onChange={(v) => { detach(TEXT_DECORATION_TARGET); mark('textDecoration', v); }}
-              />
-            </Properties.Row>
-            <Properties.Row label="Case">
-              <ToggleGroup
-                options={CASE_OPTIONS}
-                value={textCase}
-                onChange={(v) => { detach(TEXT_CASE_TARGET); mark('textCase', v); }}
-              />
-            </Properties.Row>
-            <Properties.Divider />
-            <Properties.Row label="Vertical trim">
-              <ToggleGroup
-                options={TRIM_OPTIONS}
-                value={leadingTrim}
-                onChange={(v) => edit(EDIT_LABEL.leadingTrim, (id) => updateComponent(id, 'text', { leadingTrim: v as 'none' | 'cap-height' }))}
-              />
-            </Properties.Row>
-            <Properties.Row label="List style">
-              <ToggleGroup
-                options={LIST_STYLE_OPTIONS}
-                value={listStyle}
-                onChange={(v) => list(v)}
-              />
-            </Properties.Row>
-            <Properties.Row label="Paragraph spacing">
-              <div className="w-24">
-                <PropertyInput
-                  nodeId={firstId}
-                  target={PARAGRAPH_SPACING_TARGET}
-                  value={valueOrFallback<number>(paragraphSpacing, 0)}
-                  onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
-                  mixed={isMixed(paragraphSpacing)}
-                  min={0}
+            <Properties.Field>
+              <Properties.Row label="Decoration">
+                <ToggleGroup
+                  options={DECORATION_OPTIONS}
+                  value={textDecoration}
+                  onChange={(v) => { detach(TEXT_DECORATION_TARGET); mark('textDecoration', v); }}
                 />
-              </div>
-            </Properties.Row>
-            <Properties.Row label="Truncate text">
-              <ToggleGroup
-                options={TRUNCATE_OPTIONS}
-                value={textTruncation}
-                onChange={(v) => edit(EDIT_LABEL.textTruncation, (id) => updateComponent(id, 'text', { textTruncation: v as 'none' | 'ending' }))}
-              />
-            </Properties.Row>
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Field>
+              <Properties.Row label="Case">
+                <ToggleGroup
+                  options={CASE_OPTIONS}
+                  value={textCase}
+                  onChange={(v) => { detach(TEXT_CASE_TARGET); mark('textCase', v); }}
+                />
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Divider />
+            <Properties.Field>
+              <Properties.Row label="Vertical trim">
+                <ToggleGroup
+                  options={TRIM_OPTIONS}
+                  value={leadingTrim}
+                  onChange={(v) => edit(EDIT_LABEL.leadingTrim, (id) => updateComponent(id, 'text', { leadingTrim: v as 'none' | 'cap-height' }))}
+                />
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Field>
+              <Properties.Row label="List style">
+                <ToggleGroup
+                  options={LIST_STYLE_OPTIONS}
+                  value={listStyle}
+                  onChange={(v) => list(v)}
+                />
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Field>
+              <Properties.Row label="Paragraph spacing">
+                <div className="w-24">
+                  <PropertyInput
+                    nodeId={firstId}
+                    target={PARAGRAPH_SPACING_TARGET}
+                    value={valueOrFallback<number>(paragraphSpacing, 0)}
+                    onChange={(v) => { detach(PARAGRAPH_SPACING_TARGET); paragraph('paragraphSpacing', v); }}
+                    mixed={isMixed(paragraphSpacing)}
+                    min={0}
+                  />
+                </div>
+              </Properties.Row>
+            </Properties.Field>
+            <Properties.Field>
+              <Properties.Row label="Truncate text">
+                <ToggleGroup
+                  options={TRUNCATE_OPTIONS}
+                  value={textTruncation}
+                  onChange={(v) => edit(EDIT_LABEL.textTruncation, (id) => updateComponent(id, 'text', { textTruncation: v as 'none' | 'ending' }))}
+                />
+              </Properties.Row>
+            </Properties.Field>
           </>
         )}
       </Properties.Stack>
