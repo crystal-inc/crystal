@@ -65,7 +65,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   };
 
   // --- ephemeral (async, untracked) -----------------------------------------
-  // The async counterpart of `doc.ephemeralTransact`. SceneGraph mutations
+  // The async counterpart of `doc.ephemeralLive`. SceneGraph mutations
   // route through `transact(ydoc, workspaceDoc, …)` — i.e. the WorkspaceDoc
   // instance is the (single) tracked origin. To make an entire ASYNC body
   // untracked we can't keep one Yjs transaction open across `await`s; instead

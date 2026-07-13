@@ -3,7 +3,7 @@
  * UI path: `doc.atomic('Bind variable', () => graph.updateComponent(id, 'valueSources', ...))`.
  *
  * Added after a user report that binding stopped working after the
- * ephemeralTransact / drag rewrite landed. Verifies the write path itself
+ * ephemeralLive / drag rewrite landed. Verifies the write path itself
  * so we can localise the failure (graph vs. React layer).
  */
 
@@ -46,7 +46,7 @@ describe('value source binding flow (end-to-end)', () => {
     await doc.destroy();
   });
 
-  it('binding survives a subsequent ephemeralTransact transform write (simulates drag after bind)', async () => {
+  it('binding survives a subsequent ephemeralLive transform write (simulates drag after bind)', async () => {
     // The drag rewrite runs `commit('Move', applySnapshot(...))` on every
     // pointerup — including pure clicks — and that writes the transform
     // component unconditionally. This test verifies that such writes do NOT
@@ -66,7 +66,7 @@ describe('value source binding flow (end-to-end)', () => {
 
     // Simulate drag pointerup: ephemeral revert + tracked reapply, both
     // writing only the transform component.
-    doc.ephemeralTransact(() => {
+    doc.ephemeralLive(() => {
       graph.updateComponent('n1', 'transform', { x: 0, y: 0, width: 100, height: 50, rotation: 0 });
     });
     await doc.atomic('Move', () => {

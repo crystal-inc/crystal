@@ -13,6 +13,16 @@ export function defineNodeType(overrides: DeepPartial<NodeTypeConfig> = {}): Nod
 
 export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   frame:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, hoverBehavior: 'body-when-empty' }, geometry: { alwaysPixelSnaps: true }, autoLayout: { hosts: true }, creation: { clearsFillsWhenUsedAsWrapper: true }, display: { hidesChildContainerLabels: true } }),
+  // Box-less auto-fitting container. Only what DIFFERS from the defaults is
+  // spelled out (deep-merged): `scalesDescendants: true` / `absorbsSiblingsOnPlace: false`
+  // already equal the defaults, so — like `frame` — they're omitted.
+  // `componentable` is the DEFAULT `true`: like a group in a mainstream design
+  // tool, a group CAN become a component (createComponent converts a single group
+  // to a frame-variant first). `selectsAsUnit: true` — a group is an atomic
+  // selection unit you must ENTER to reach its children (see selectsAsUnit doc).
+  // `hidesChildContainerLabels: true` — a frame/section inside a group skips its
+  // container label, matching the frame-in-frame nesting convention.
+  group:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, removeWhenEmpty: true, constrainsChildren: false, boxless: true, autoFitsToChildren: true, selectsAsUnit: true }, geometry: { primitive: 'none' }, display: { showsContainerLabel: false, hidesChildContainerLabels: true } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
   text:    defineNodeType({
@@ -59,3 +69,13 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
     },
   }),
 };
+
+/**
+ * The authoritative runtime list of every {@link NodeType} — the exhaustive
+ * keys of {@link NODE_TYPE_CONFIG}, which is a `Record<NodeType, …>` so the
+ * compiler forces it to cover the whole union. Consumers that must ENUMERATE
+ * node types at runtime read this instead of re-listing the union by hand — the
+ * list can never drift from `NodeType`. Reading a type's BEHAVIOR still goes
+ * through the accessors (`getParentingConfigByType`, …), never the raw config.
+ */
+export const NODE_TYPES = Object.keys(NODE_TYPE_CONFIG) as readonly NodeType[];

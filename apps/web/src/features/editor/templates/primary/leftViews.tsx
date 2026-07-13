@@ -5,12 +5,13 @@
  * can't isolate them. Co-locating them is the single source of truth the rest
  * of the nav derives from. */
 import { useRef, type ComponentType } from 'react';
-import { Braces, Component, File } from 'lucide-react';
+import { Braces, Component, File, Puzzle } from 'lucide-react';
 import { useMountEffect } from '@repo/shared/react';
 import { Section } from '@repo/ui-kit/layout/Section';
 import { ScrollArea } from '@repo/ui-kit/containers/ScrollArea';
 import { Layers } from '@/features/editor/ui/layers';
 import { VariablesView } from '@/features/variables/panel';
+import { PluginsView } from '@/features/plugin-host/ui/PluginsView';
 import { useVariableManagerVisibility } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { useVariablesSurface } from '@/features/variables/shared/hooks';
 import { usePrimaryNav } from './PrimaryNavContext';
@@ -40,7 +41,7 @@ function FileView() {
 function AssetsView() {
   return (
     <div className='flex flex-1 min-h-0 items-center justify-center p-6'>
-      <span className='text-[11px] text-foreground-muted'>
+      <span className='text-label text-foreground-muted'>
         Assets — coming soon
       </span>
     </div>
@@ -84,6 +85,7 @@ export const LEFT_VIEWS = [
   { key: 'file', label: 'File', Icon: File, View: FileView },
   { key: 'assets', label: 'Assets', Icon: Component, View: AssetsView },
   { key: 'variables', label: 'Variables', Icon: Braces, View: VariablesPanelView },
+  { key: 'plugins', label: 'Plugins', Icon: Puzzle, View: PluginsView },
 ] as const satisfies ReadonlyArray<{
   key: string;
   label: string;

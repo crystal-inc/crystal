@@ -3,8 +3,8 @@
 // as a child list on the shape.
 
 use crate::delta::generated_layout_v2::{
-    KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_IMAGE, KIND_INSTANCE, KIND_LINE, KIND_PATH,
-    KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_TEXT,
+    KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE, KIND_LINE,
+    KIND_PATH, KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_TEXT,
 };
 
 use super::paint_data::{BlendMode, Effect, Fill, ImageRef, PathData, PointsData, Stroke};
@@ -32,6 +32,14 @@ pub enum Kind {
     Instance,
     /// A text node (phase 5). Its decoded paragraphs/spans land on `Shape::text`.
     Text,
+    /// A group — a BODY-LESS pass-through container (≈ a frame with no fills/
+    /// strokes and `clip_content == false`). On the wire it carries no fill/
+    /// stroke/clip sections; it MAY carry opacity/blend/effects (1:1 Figma —
+    /// the engine seeds an `effects` bag). In the paint walk it establishes the
+    /// child container + applies its own opacity/blend/effect layers, and its
+    /// children paint THROUGH — the container decisions are structure-driven
+    /// (`children_of`), so no per-kind body work runs for it.
+    Group,
 }
 
 impl Kind {
@@ -49,9 +57,30 @@ impl Kind {
             KIND_IMAGE => Some(Kind::Image),
             KIND_INSTANCE => Some(Kind::Instance),
             KIND_TEXT => Some(Kind::Text),
+            KIND_GROUP => Some(Kind::Group),
             _ => None,
         }
     }
+}
+
+/// One instance component-property VALUE (B.1a — CP component-properties). The
+/// wire carries the value's kind byte so the reader round-trips all three
+/// property flavors even though only `Bool` is READ by the paint walk today:
+///
+/// * `Bool` — a `boolean` def's value → drives a variant-child's `visible` ref
+///   (the ONLY kind resolved in paint for B.1a).
+/// * `Text` — a `text` def's value → a variant-child's `characters` ref (decoded
+///   now; PAINTED by CP-D).
+/// * `Ref` — an `instanceSwap` def's value = an interned target id → a nested
+///   instance's `mainComponent` ref (decoded now; PAINTED by CP-E).
+///
+/// Decoding all three keeps the wire stable across CP-D / CP-E — those tasks
+/// extend the paint resolution without a delta re-bump.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum PropValue {
+    Bool(bool),
+    Text(String),
+    Ref(u32),
 }
 
 /// A single mirrored shape. `parent == 0` means root (no parent).
@@ -91,6 +120,23 @@ pub struct Shape {
     /// non-zero (a live, serializable variant); `Some(0)` is normalised to `None`
     /// by the reader — a missing/unresolvable variant snapshots nothing.
     pub instance_variant: Option<u32>,
+    /// B.1a + CP-E — the interned def-ids this node's `[visible, characters,
+    /// mainComponent]` are bound to (the mainstream tool's `componentPropertyReferences`), in
+    /// that FIXED order. Each slot is `Some(defId)` when bound, `None` otherwise.
+    /// Landed on a VARIANT-CHILD (non-instance) AND on a NESTED INSTANCE — an
+    /// instance's section carries this as a prefix BEFORE its own values, so a
+    /// nested instance is both swap-controlled (slot 2 = `mainComponent`) and an
+    /// instance with values. Slot 0 (`visible`) drives the B.1a visibility lens;
+    /// slot 2 (`mainComponent`) drives the CP-E instance-swap lens; slot 1
+    /// (`characters`) is decoded for CP-D.
+    pub component_prop_refs: Option<[Option<u32>; 3]>,
+    /// B.1a — on an INSTANCE node: this instance's resolved component-property
+    /// VALUES (`componentProperties.values`), as `(interned defId, value)` pairs
+    /// in wire order. `Some(..)` only when the wire carried a componentProps
+    /// section for an instance. The paint walk resolves a variant-child's
+    /// `visible` ref against these; `props_hash` (the snapshot cache key) is a
+    /// stable digest of the REFERENCED subset (see `snapshot_variants`).
+    pub component_props: Option<Vec<(u32, PropValue)>>,
 }
 
 impl Default for Shape {
@@ -122,6 +168,8 @@ impl Default for Shape {
             image: None,
             text: None,
             instance_variant: None,
+            component_prop_refs: None,
+            component_props: None,
         }
     }
 }

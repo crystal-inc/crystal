@@ -838,6 +838,56 @@ pub extern "C" fn sample_pixels_len() -> usize {
     unsafe { (*&raw const SAMPLE_PIXELS_BUF).len() }
 }
 
+// ─────────────────────── OFFSCREEN NODE EXPORT (X2) ─────────────────────────
+//
+// Render a node's subtree to an offscreen Skia surface at `scale`× its world
+// visual bounds and encode it as PNG (`format` 0) or JPEG (`format` 1, `quality`
+// 1..=100). The encoded bytes go through the SAME static-Vec + pointer + `_len`
+// convention as `sample_pixels` / the text snapshots: call `export_node`
+// (serializes into the static buffer, returns the pointer) THEN `export_node_len`;
+// the JS side copies that many bytes off `HEAPU8` before the next call. An empty
+// buffer (`export_node_len == 0`) signals "no export" (unknown id / non-positive
+// scale / unknown format / over-cap size / alloc failure) — the TS caller reports
+// it rather than downloading a broken file (never-silent).
+
+/// Heap return buffer for `export_node`. Held in a static so the pointer outlives
+/// the call; overwritten on the next `export_node` (JS reads synchronously first).
+static mut EXPORT_NODE_BUF: Vec<u8> = Vec::new();
+
+/// Render node `id`'s subtree offscreen at `scale`× its world visual bounds, encode
+/// it (`format` 0 = PNG, 1 = JPEG @ `quality`), stash the bytes into the static
+/// buffer, and return its pointer. Pair with `export_node_len` (call AFTER).
+#[no_mangle]
+pub extern "C" fn export_node(
+    id: u32,
+    scale: f32,
+    format: u32,
+    quality: u32,
+    contents_only: u32,
+) -> *const u8 {
+    STATE.with(|s| {
+        let buf = match s.borrow_mut().as_mut() {
+            Some(state) => state.export_node(id, scale, format, quality, contents_only != 0),
+            None => Vec::new(),
+        };
+        unsafe {
+            EXPORT_NODE_BUF = buf;
+        }
+    });
+    // SAFETY: single-threaded; the static Vec's buffer outlives the call, JS reads
+    // `export_node_len` bytes synchronously before the next call overwrites it.
+    // `&raw const` reads the data pointer without forming a reference to the mutable
+    // static (matches `sample_pixels`).
+    unsafe { (*(&raw const EXPORT_NODE_BUF)).as_ptr() }
+}
+
+/// Byte length of the last `export_node` buffer (call AFTER it).
+#[no_mangle]
+pub extern "C" fn export_node_len() -> usize {
+    // SAFETY: single-threaded read of the static buffer's length.
+    unsafe { (*&raw const EXPORT_NODE_BUF).len() }
+}
+
 /// Rendered width of the UTF-8 label string at `[ptr, len)` measured with the
 /// bundled Inter at `font_size` (device units). Returns 0.0 on a null/empty
 /// string, non-positive `font_size`, or a missing bundled Inter typeface.

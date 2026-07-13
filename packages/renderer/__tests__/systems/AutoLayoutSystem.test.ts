@@ -1,9 +1,14 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode, type NodeComponents } from '@repo/engine/nodes';
-import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
+import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig } from '@repo/engine/layout';
 import { AutoLayoutSystem } from '../../src/systems/AutoLayoutSystem';
 import type { DirtyFlags } from '../../src/types';
+import {
+  setActiveTextLayoutSource,
+  type TextLayoutSource,
+} from '../../src/render-core/activeTextLayoutSource';
+import type { LayoutResult } from '../../src/shapes/text/types';
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
   // Minimal EngineContext stub — only what AutoLayoutSystem touches.
@@ -149,5 +154,105 @@ describe('AutoLayoutSystem — same-frame convergence (§14.9)', () => {
     expect(after?.x).toBe(settled?.x);
     expect(after?.y).toBe(settled?.y);
     expect(dirty2.nodes.size).toBe(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// L3-baseline — cross-axis baseline alignment, text-baseline plumbing
+// ---------------------------------------------------------------------------
+
+// The active text-layout source is a module-level singleton; clear it after
+// every test so a registered stub can't leak into an unrelated test.
+afterEach(() => {
+  setActiveTextLayoutSource(null);
+});
+
+/** Minimal `LayoutResult` whose first line's baseline sits at `offset` from the
+ *  box top (`firstLineBaselineOffset` reads `blockStart + baseline`). */
+function layoutWithBaseline(offset: number): LayoutResult {
+  return {
+    lines: [{ blockStart: 0, baseline: offset } as LayoutResult['lines'][number]],
+    truncated: false,
+    writingMode: 'horizontal-tb',
+    inlineSize: 0,
+    blockSize: 0,
+  };
+}
+
+/** A stub `TextLayoutSource` returning a fixed snapshot (or `null` = FOUT miss)
+ *  for a given node id. `snapshot` is read live so a test can flip it between
+ *  passes. */
+function stubSource(getSnapshot: (id: string) => LayoutResult | null): TextLayoutSource {
+  return {
+    getLayoutSnapshot: (id) => getSnapshot(id),
+    getExtents: () => null,
+  };
+}
+
+const BASELINE_LAYOUT: LayoutConfig = {
+  ...DEFAULT_LAYOUT_CONFIG,
+  mode: 'horizontal',
+  crossAxisAlign: 'baseline',
+  widthSizing: 'fixed',
+  heightSizing: 'fixed',
+};
+
+describe('AutoLayoutSystem — baseline cross-align', () => {
+  it("reads a text child's baseline from the active layout source", () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 100 } });
+    g.addNode(frame);
+    g.updateComponent(frame.id, 'children', { layout: BASELINE_LAYOUT });
+
+    const text = createNode('text', { transform: { x: 0, y: 0, width: 50, height: 30 } });
+    g.addNode(text, frame.id);
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 60, height: 50 } });
+    g.addNode(rect, frame.id);
+
+    // Stub the text node's first-line baseline at 20px from box top.
+    setActiveTextLayoutSource(stubSource((id) => (id === text.id ? layoutWithBaseline(20) : null)));
+
+    const system = new AutoLayoutSystem();
+    system.init(makeContext(g));
+    system.update(emptyDirty());
+
+    // maxBaseline = max(text 20, rect 50 [non-text → crossSize]) = 50.
+    // text y = 50 - 20 = 30; rect y = 50 - 50 = 0.
+    expect(g.getNode(text.id)?.components.transform.y).toBe(30);
+    expect(g.getNode(rect.id)?.components.transform.y).toBe(0);
+    // Baseline coincidence: text baseline (30 + 20) == rect bottom (0 + 50).
+    expect(g.getNode(text.id)!.components.transform.y + 20).toBe(50);
+  });
+
+  it('FOUT fallback bottom-aligns, then re-aligns on re-feed when the baseline lands', () => {
+    const g = createStandaloneSceneGraph();
+    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 100 } });
+    g.addNode(frame);
+    g.updateComponent(frame.id, 'children', { layout: BASELINE_LAYOUT });
+
+    const text = createNode('text', { transform: { x: 0, y: 0, width: 50, height: 30 } });
+    g.addNode(text, frame.id);
+    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 60, height: 50 } });
+    g.addNode(rect, frame.id);
+
+    // Pass 1: source MISSES for the text node (font loading) → bottom-align.
+    let baseline: LayoutResult | null = null;
+    setActiveTextLayoutSource(stubSource((id) => (id === text.id ? baseline : null)));
+
+    const system = new AutoLayoutSystem();
+    system.init(makeContext(g));
+    system.update(emptyDirty());
+
+    // FOUT: text has no baseline → eff = crossSize 30; maxBaseline = max(30, 50) = 50.
+    // text y = 50 - 30 = 20 (bottom-aligned).
+    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
+
+    // Pass 2: the baseline lands. The graph version is unchanged, but the
+    // pending-baseline flag bypasses the version gate so the row re-aligns.
+    baseline = layoutWithBaseline(20);
+    system.update(emptyDirty());
+
+    // Now text y = 50 - 20 = 30 (baseline-aligned).
+    expect(g.getNode(text.id)?.components.transform.y).toBe(30);
   });
 });

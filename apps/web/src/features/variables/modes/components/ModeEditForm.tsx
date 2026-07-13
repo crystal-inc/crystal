@@ -64,9 +64,9 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
       {/* Collection + Name row */}
       <div className="flex gap-2">
         <fieldset className="flex flex-col gap-1 flex-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Collection</label>
+          <label className="text-label text-[var(--foreground-muted)]">Collection</label>
           <input
-            className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+            className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
             value={collectionName}
             onChange={(e) => setCollectionName(e.target.value)}
             placeholder="e.g. Color"
@@ -80,9 +80,9 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
           </datalist>
         </fieldset>
         <fieldset className="flex flex-col gap-1 flex-1">
-          <label className="text-[11px] text-[var(--foreground-muted)]">Mode name</label>
+          <label className="text-label text-[var(--foreground-muted)]">Mode name</label>
           <input
-            className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+            className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. Light"
@@ -92,14 +92,14 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
 
       {/* Set toggles (tree-rendered to match sidebar grouping) */}
       <div className="flex flex-col gap-0.5">
-        <span className="text-[11px] text-[var(--foreground-muted)] mb-1">Sets</span>
+        <span className="text-label text-[var(--foreground-muted)] mb-1">Sets</span>
         {tree.map((node) => {
           if (node.kind === 'folder') {
             return (
               <div
                 key={`folder:${node.path}`}
                 style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
-                className="h-6 flex items-center text-[11px] text-[var(--foreground-muted)]"
+                className="h-6 flex items-center text-label text-[var(--foreground-muted)]"
               >
                 {node.label}
               </div>
@@ -111,7 +111,7 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
               key={node.setId}
               type="button"
               style={{ paddingLeft: INDENT_BASE + INDENT_STEP * node.level }}
-              className="flex items-center gap-2 h-6 pr-2 rounded text-[11px] text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
+              className="flex items-center gap-2 h-6 pr-2 rounded text-label text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors"
               onClick={() => cycleStatus(node.setId)}
             >
               <span className="w-4 text-center">{STATUS_ICON[status]}</span>
@@ -120,7 +120,7 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
                 const cov = coverage?.get(node.setId);
                 if (!cov || cov.covered >= cov.total) return null;
                 return (
-                  <span className="text-[10px] text-[var(--foreground-muted)] ml-auto">
+                  <span className="text-caption text-[var(--foreground-muted)] ml-auto">
                     {cov.covered}/{cov.total}
                   </span>
                 );
@@ -129,7 +129,7 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
           );
         })}
         {tree.length === 0 && (
-          <span className="text-[11px] text-[var(--foreground-muted)] px-1">No sets available</span>
+          <span className="text-label text-[var(--foreground-muted)] px-1">No sets available</span>
         )}
       </div>
 
@@ -137,14 +137,14 @@ export function ModeEditForm({ mode, defaultCollectionName, existingCollectionNa
       <div className="flex items-center justify-end gap-2">
         <button
           type="button"
-          className="h-7 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
+          className="h-7 px-3 rounded-md text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={onCancel}
         >
           Cancel
         </button>
         <button
           type="button"
-          className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
+          className="h-7 px-3 rounded-md text-label bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors"
           onClick={handleSubmit}
           disabled={!name.trim() || !collectionName.trim()}
         >

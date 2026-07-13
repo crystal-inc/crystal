@@ -12,6 +12,7 @@ import {
   SECTION_BITS,
   CORE_FLAGS,
   STROKE_POSITIONS,
+  STROKE_CAPS,
   ARROWHEADS,
   VERTEX_TYPES,
   FILL_RULES,
@@ -74,7 +75,7 @@ import { LOD_SHADOWS, LOD_SOLID_FILLS, LOD_HIDE_TEXT, LOD_MIN_LABEL } from '../.
 
 describe('delta layout v2', () => {
   it('pins core layout constants', () => {
-    expect(DELTA_V2_VERSION).toBe(2);
+    expect(DELTA_V2_VERSION).toBe(3);
     expect(HEADER_SIZE).toBe(12);
     expect(RECORD_TAG_V2_SIZE).toBe(8); // op u8 + pad3 + bodyLen u32
     expect(UPSERT_CORE_SIZE).toBe(64);
@@ -96,6 +97,7 @@ describe('delta layout v2', () => {
     expect(SECTION_BITS.fills).toBe(1);
     expect(SECTION_BITS.image).toBe(32);
     expect(SECTION_BITS.text).toBe(64);
+    expect(SECTION_BITS.componentProps).toBe(128);
     expect(CORE_FLAGS.FLIP_HORIZONTAL).toBe(4);
     expect(BLEND_MODES['pass-through']).toBe(0);
     expect(BLEND_MODES.normal).toBe(1);
@@ -103,10 +105,11 @@ describe('delta layout v2', () => {
 
   it('pins the section sub-enums (schema-generated, mirrored by Rust)', () => {
     expect(STROKE_POSITIONS).toEqual({ center: 0, inside: 1, outside: 2 });
+    expect(STROKE_CAPS).toEqual({ butt: 0, round: 1, square: 2 });
     expect(ARROWHEADS).toEqual({ none: 0, arrow: 1, circle: 2 });
     expect(VERTEX_TYPES).toEqual({ straight: 0, mirrored: 1, asymmetric: 2, disconnected: 3 });
     expect(FILL_RULES).toEqual({ nonzero: 0, evenodd: 1 });
-    expect(IMAGE_FITS).toEqual({ fill: 0, contain: 1, cover: 2 });
+    expect(IMAGE_FITS).toEqual({ fill: 0, contain: 1, cover: 2, crop: 3, tile: 4 });
     expect(HANDLE_FLAG_IN).toBe(0b01);
     expect(HANDLE_FLAG_OUT).toBe(0b10);
   });

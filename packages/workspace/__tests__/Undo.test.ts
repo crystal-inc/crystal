@@ -73,8 +73,8 @@ describe('Undo', () => {
     await doc.destroy();
   });
 
-  it('ephemeralTransact writes do NOT enter the undo stack', async () => {
-    // Contract: gestures use `ephemeralTransact` for live-preview mutations
+  it('ephemeralLive writes do NOT enter the undo stack', async () => {
+    // Contract: gestures use `ephemeralLive` for live-preview mutations
     // (pointermove), pairing them with a single `doc.atomic` on
     // pointerup. Pressing undo after a gesture must revert the WHOLE
     // gesture to pre-drag state, never individual intermediate ticks.
@@ -84,9 +84,9 @@ describe('Undo', () => {
     const { manager } = doc.undo;
     const stackBefore = manager.undoStack.length;
 
-    // 10 "pointermove ticks" — each mutates the graph via ephemeralTransact.
+    // 10 "pointermove ticks" — each mutates the graph via ephemeralLive.
     for (let i = 0; i < 10; i++) {
-      doc.ephemeralTransact(() => {
+      doc.ephemeralLive(() => {
         if (i === 0) page.sceneGraph.addNode(rect('n1'));
         page.sceneGraph.updateComponent('n1', 'transform', { x: i * 10 });
       });

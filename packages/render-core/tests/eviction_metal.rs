@@ -364,7 +364,8 @@ fn snap_effects_section(rgba: u32, offset: (f32, f32), radius: f32, spread: f32)
     b.extend_from_slice(&1u16.to_le_bytes()); // count
     b.push(EFFECT_DROP_SHADOW);
     b.push(1); // visible
-    b.extend_from_slice(&[0u8; 2]); // pad
+    b.push(BLEND_NORMAL); // blendMode @2 (0 = PassThrough is an illegal fill/stroke/effect blend)
+    b.push(0); // _pad @3
     b.extend_from_slice(&rgba.to_le_bytes());
     b.extend_from_slice(&offset.0.to_le_bytes());
     b.extend_from_slice(&offset.1.to_le_bytes());

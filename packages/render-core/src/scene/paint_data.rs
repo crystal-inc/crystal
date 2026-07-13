@@ -14,14 +14,15 @@ use crate::delta::generated_layout_v2::{
     ARROWHEAD_ARROW, ARROWHEAD_CIRCLE, ARROWHEAD_NONE, AUTO_RESIZE_AUTO_BOTH,
     AUTO_RESIZE_AUTO_HEIGHT, AUTO_RESIZE_AUTO_WIDTH, AUTO_RESIZE_FIXED, BLEND_COLOR,
     BLEND_COLOR_BURN, BLEND_COLOR_DODGE, BLEND_DARKEN, BLEND_DIFFERENCE, BLEND_EXCLUSION,
-    BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL,
+    BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LINEAR_DODGE, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL,
     BLEND_OVERLAY, BLEND_PASS_THROUGH, BLEND_SATURATION, BLEND_SCREEN, BLEND_SOFT_LIGHT,
     EFFECT_BACKGROUND_BLUR, EFFECT_BLUR, EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, FILL_RULE_EVENODD,
     FILL_RULE_NONZERO, IMAGE_FIT_CONTAIN, IMAGE_FIT_COVER, IMAGE_FIT_FILL,
     LETTER_SPACING_UNIT_PERCENT, LETTER_SPACING_UNIT_PX, LINE_HEIGHT_UNIT_AUTO, LINE_HEIGHT_UNIT_PERCENT,
     LINE_HEIGHT_UNIT_PX, LIST_STYLE_CIRCLE, LIST_STYLE_DASH, LIST_STYLE_DECIMAL, LIST_STYLE_DOT,
     LIST_STYLE_LOWER_ALPHA, LIST_STYLE_LOWER_ROMAN, LIST_STYLE_NONE, LIST_STYLE_UPPER_ALPHA,
-    LIST_STYLE_UPPER_ROMAN, STROKE_POSITION_CENTER, STROKE_POSITION_INSIDE, STROKE_POSITION_OUTSIDE,
+    LIST_STYLE_UPPER_ROMAN, STROKE_CAP_BUTT, STROKE_CAP_ROUND, STROKE_CAP_SQUARE,
+    STROKE_POSITION_CENTER, STROKE_POSITION_INSIDE, STROKE_POSITION_OUTSIDE,
     TEXT_ALIGN_CENTER, TEXT_ALIGN_JUSTIFY, TEXT_ALIGN_LEFT, TEXT_ALIGN_RIGHT, TEXT_CASE_LOWER,
     TEXT_CASE_NONE, TEXT_CASE_SMALL_CAPS, TEXT_CASE_TITLE, TEXT_CASE_UPPER, TEXT_DECORATION_NONE,
     TEXT_DECORATION_STRIKE, TEXT_DECORATION_UNDERLINE, TEXT_DECORATION_UNDERLINE_STRIKE,
@@ -52,6 +53,8 @@ pub enum BlendMode {
     Saturation,
     Color,
     Luminosity,
+    /// Additive ("Plus lighter" / the mainstream tool's LINEAR_DODGE) — native Skia `Plus`.
+    LinearDodge,
 }
 
 impl BlendMode {
@@ -76,6 +79,7 @@ impl BlendMode {
             BLEND_SATURATION => Some(BlendMode::Saturation),
             BLEND_COLOR => Some(BlendMode::Color),
             BLEND_LUMINOSITY => Some(BlendMode::Luminosity),
+            BLEND_LINEAR_DODGE => Some(BlendMode::LinearDodge),
             _ => None,
         }
     }
@@ -100,6 +104,7 @@ impl BlendMode {
             BlendMode::Saturation => BLEND_SATURATION,
             BlendMode::Color => BLEND_COLOR,
             BlendMode::Luminosity => BLEND_LUMINOSITY,
+            BlendMode::LinearDodge => BLEND_LINEAR_DODGE,
         }
     }
 }
@@ -113,6 +118,13 @@ pub struct GradientStop {
 
 /// A paint, shared by fills and strokes. Solid carries a single straight-alpha
 /// color; gradients carry their stop list + per-type geometry params.
+///
+/// Every gradient variant carries an optional `transform`: the 2×3 affine
+/// (row-major `[m00, m01, m02, m10, m11, m12]`, box-space → gradient-unit-space)
+/// authored on the paint. `None` = axis-aligned (the wire's `hasTransform` flag
+/// was 0), rendered EXACTLY as before. `Some` = the full rotation/shear/scale
+/// the axis-aligned `angle`/`center`/`radius` can't express; the paint walk
+/// applies it as the Skia local matrix (`render/paints.rs`).
 #[derive(Clone, Debug, PartialEq)]
 pub enum Paint {
     Solid {
@@ -122,22 +134,26 @@ pub enum Paint {
         stops: Vec<GradientStop>,
         /// Degrees.
         angle: f32,
+        transform: Option<[f32; 6]>,
     },
     Radial {
         stops: Vec<GradientStop>,
         center: (f32, f32),
         radius: (f32, f32),
+        transform: Option<[f32; 6]>,
     },
     Angular {
         stops: Vec<GradientStop>,
         center: (f32, f32),
         /// Degrees.
         angle: f32,
+        transform: Option<[f32; 6]>,
     },
     Diamond {
         stops: Vec<GradientStop>,
         center: (f32, f32),
         radius: (f32, f32),
+        transform: Option<[f32; 6]>,
     },
 }
 
@@ -179,15 +195,52 @@ impl StrokePosition {
     }
 }
 
+/// Dash line-cap — how each dash segment's ends are shaped. Maps 1:1 to Skia's
+/// `PaintCap` (`Butt` / `Round` / `Square`). Solid (un-dashed) strokes keep the
+/// default `Butt`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StrokeCap {
+    Butt,
+    Round,
+    Square,
+}
+
+impl StrokeCap {
+    pub fn from_byte(value: u8) -> Option<Self> {
+        match value {
+            STROKE_CAP_BUTT => Some(StrokeCap::Butt),
+            STROKE_CAP_ROUND => Some(StrokeCap::Round),
+            STROKE_CAP_SQUARE => Some(StrokeCap::Square),
+            _ => None,
+        }
+    }
+
+    /// Inverse of `from_byte` — the canonical wire byte (used by the v2 dump).
+    pub fn to_byte(self) -> u8 {
+        match self {
+            StrokeCap::Butt => STROKE_CAP_BUTT,
+            StrokeCap::Round => STROKE_CAP_ROUND,
+            StrokeCap::Square => STROKE_CAP_SQUARE,
+        }
+    }
+}
+
 /// One stroke of a shape's stroke list.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Stroke {
     pub visible: bool,
     pub blend_mode: BlendMode,
     pub position: StrokePosition,
+    /// Dash segment cap (default `Butt`).
+    pub cap: StrokeCap,
     pub opacity: f32,
     /// World units.
     pub width: f32,
+    /// Dash pattern — alternating on/off arc-lengths (world units) along the
+    /// nominal silhouette. Empty = a solid stroke.
+    pub dash: Vec<f32>,
+    /// Dash phase — offset into the pattern at the contour start (Skia `phase`).
+    pub dash_phase: f32,
     pub paint: Paint,
 }
 
@@ -228,6 +281,10 @@ impl EffectKind {
 pub struct Effect {
     pub kind: EffectKind,
     pub visible: bool,
+    /// How the effect result composites onto what's beneath it. The writer maps
+    /// an absent blend to `Normal` (never `PassThrough`), same as fills/strokes;
+    /// shadow kinds honor it in the render pass (`set_blend_mode`).
+    pub blend_mode: BlendMode,
     /// Straight-alpha `0xRRGGBBAA`; 0 when the effect carries no color.
     pub rgba: u32,
     pub offset: (f32, f32),
@@ -379,12 +436,25 @@ pub struct PathData {
     pub sub_paths: Vec<SubPath>,
 }
 
-/// How an image asset fits its node box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// `crop` / `tile` fit bytes. The generated enum front-loads only
+// fill/contain/cover (0/1/2); the wire reserves 3/4 for crop/tile. Kept LOCAL
+// here (not in the generated layout) so this hand-written record never depends
+// on a schema regen — the values match what a front-loaded IMAGE_FIT_CROP/TILE
+// would carry, so this reader and the TS writer's `imageFitByte` agree.
+const IMAGE_FIT_CROP: u8 = 3;
+const IMAGE_FIT_TILE: u8 = 4;
+
+/// How an image asset fits its node box. `Crop` selects a source sub-region
+/// (via `ImageRef::crop`); `Tile` repeats the source (scaled by
+/// `ImageRef::tile_scale`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ImageFit {
+    #[default]
     Fill,
     Contain,
     Cover,
+    Crop,
+    Tile,
 }
 
 impl ImageFit {
@@ -393,6 +463,8 @@ impl ImageFit {
             IMAGE_FIT_FILL => Some(ImageFit::Fill),
             IMAGE_FIT_CONTAIN => Some(ImageFit::Contain),
             IMAGE_FIT_COVER => Some(ImageFit::Cover),
+            IMAGE_FIT_CROP => Some(ImageFit::Crop),
+            IMAGE_FIT_TILE => Some(ImageFit::Tile),
             _ => None,
         }
     }
@@ -403,6 +475,8 @@ impl ImageFit {
             ImageFit::Fill => IMAGE_FIT_FILL,
             ImageFit::Contain => IMAGE_FIT_CONTAIN,
             ImageFit::Cover => IMAGE_FIT_COVER,
+            ImageFit::Crop => IMAGE_FIT_CROP,
+            ImageFit::Tile => IMAGE_FIT_TILE,
         }
     }
 }
@@ -411,10 +485,22 @@ impl ImageFit {
 /// SEPARATE asset channel (`register_asset`), NOT the delta wire — only the
 /// `asset_id` is in this wire record; the mirror resolves it against the
 /// asset store at paint time.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// The optional tone / crop / tile blocks (P2/P3) are flags-gated on the wire,
+/// so a plain image record stays 8 bytes and only carries the parameters it
+/// actually uses. `Eq` is dropped (the payload is `f32`); `PartialEq` stays.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct ImageRef {
     pub asset_id: u32,
     pub fit: ImageFit,
+    /// 7 tone adjustments (exposure, contrast, saturation, temperature, tint,
+    /// highlights, shadows), each in `[-1, 1]`. `None` = neutral (no filter).
+    pub adjust: Option<[f32; 7]>,
+    /// Crop transform: a row-major 2×3 affine `[a, b, tx, c, d, ty]` in
+    /// normalized source space. `None` = full image. Used when `fit == Crop`.
+    pub crop: Option<[f32; 6]>,
+    /// Tile repetition scale. `None` = 1. Used when `fit == Tile`.
+    pub tile_scale: Option<f32>,
 }
 
 // -- TEXT section sub-enums --------------------------------------------------
@@ -711,7 +797,10 @@ mod tests {
         assert_eq!(BlendMode::from_byte(1), Some(BlendMode::Normal));
         assert_eq!(BlendMode::from_byte(2), Some(BlendMode::Multiply));
         assert_eq!(BlendMode::from_byte(16), Some(BlendMode::Luminosity));
-        assert_eq!(BlendMode::from_byte(17), None);
+        assert_eq!(BlendMode::from_byte(17), Some(BlendMode::LinearDodge));
+        assert_eq!(BlendMode::from_byte(18), None);
+        // to_byte is the exact inverse for the new mode.
+        assert_eq!(BlendMode::LinearDodge.to_byte(), 17);
     }
 
     #[test]
@@ -727,6 +816,11 @@ mod tests {
         assert_eq!(FillRule::from_byte(1), Some(FillRule::EvenOdd));
         assert_eq!(FillRule::from_byte(2), None);
         assert_eq!(ImageFit::from_byte(2), Some(ImageFit::Cover));
-        assert_eq!(ImageFit::from_byte(3), None);
+        assert_eq!(ImageFit::from_byte(3), Some(ImageFit::Crop));
+        assert_eq!(ImageFit::from_byte(4), Some(ImageFit::Tile));
+        assert_eq!(ImageFit::from_byte(5), None);
+        // Round-trip every fit byte through to_byte for the two new variants.
+        assert_eq!(ImageFit::Crop.to_byte(), 3);
+        assert_eq!(ImageFit::Tile.to_byte(), 4);
     }
 }

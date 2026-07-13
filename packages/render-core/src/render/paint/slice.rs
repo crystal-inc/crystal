@@ -7,6 +7,7 @@ use skia_safe::{Canvas, Color, Paint, PathBuilder, PathDirection, Rect};
 use crate::render::geometry::{clamp_radii, rrect_with_radii};
 use crate::render::strokes::{set_stroke_geometry, DashPattern};
 use crate::scene::modifiers::EffectiveLocal;
+use crate::scene::paint_data::StrokeCap;
 
 // ── Slice marker (B.6) — TS parity source: SliceShape.ts ─────────────────────
 // The dashed outline is an INTERNAL painting rule, not wire data: the wire
@@ -75,6 +76,7 @@ pub(super) fn draw_slice_marker(
     set_stroke_geometry(
         &mut paint,
         SLICE_THICKNESS_PX * inv,
+        StrokeCap::Butt,
         Some(DashPattern { intervals: &intervals, phase: 0.0 }),
     );
     canvas.draw_path(&path, &paint);

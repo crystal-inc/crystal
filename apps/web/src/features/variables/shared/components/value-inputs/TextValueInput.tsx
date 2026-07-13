@@ -60,7 +60,7 @@ export function TextValueInput({
       compatibleTypes={numeric ? NUMERIC_TYPES : undefined}
       variableType={effectiveType}
       excludePath={excludePath}
-      className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none${numeric ? ' font-mono' : ''}`}
+      className={`h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none${numeric ? ' font-mono' : ''}`}
       placeholder={numeric ? '0' : undefined}
     />
   );

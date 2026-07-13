@@ -78,26 +78,41 @@ const blendModeArb: fc.Arbitrary<BlendMode> = fc.constantFrom(
 
 const stopsArb = fc.array(fc.record({ position: unit01, color: rgbaArb }), { maxLength: 3 });
 
+/** Optional 2×3 gradient transform — `undefined` (axis-aligned) or 6 finite
+ *  floats — so the round-trip exercises BOTH the flag=0 and flag=1 wire paths. */
+const gradientTransformArb = fc.option(
+  fc.tuple(finiteCoord, finiteCoord, finiteCoord, finiteCoord, finiteCoord, finiteCoord),
+  { nil: undefined },
+);
+
 const paintArb: fc.Arbitrary<Paint> = fc.oneof(
   fc.record({ type: fc.constant('solid' as const), color: rgbaArb }),
-  fc.record({ type: fc.constant('linear-gradient' as const), stops: stopsArb, angle: finiteCoord }),
+  fc.record({
+    type: fc.constant('linear-gradient' as const),
+    stops: stopsArb,
+    angle: finiteCoord,
+    transform: gradientTransformArb,
+  }),
   fc.record({
     type: fc.constant('radial-gradient' as const),
     stops: stopsArb,
     center: fc.record({ x: unit01, y: unit01 }),
     radius: fc.record({ x: unit01, y: unit01 }),
+    transform: gradientTransformArb,
   }),
   fc.record({
     type: fc.constant('angular-gradient' as const),
     stops: stopsArb,
     center: fc.record({ x: unit01, y: unit01 }),
     angle: finiteCoord,
+    transform: gradientTransformArb,
   }),
   fc.record({
     type: fc.constant('diamond-gradient' as const),
     stops: stopsArb,
     center: fc.record({ x: unit01, y: unit01 }),
     radius: fc.record({ x: unit01, y: unit01 }),
+    transform: gradientTransformArb,
   }),
   // Image fills: the encoder flattens these to the shared placeholder solid, so
   // the round-trip exercises that path (image in → placeholder solid out).
@@ -126,6 +141,11 @@ const strokeArb: fc.Arbitrary<Stroke> = fc.record(
     position: fc.constantFrom('center' as const, 'inside' as const, 'outside' as const),
     visible: fc.boolean(),
     blendMode: blendModeArb,
+    // Dash: an arbitrary interval array (incl. empty + odd counts — the wire
+    // roundtrip must preserve whatever is written), cap, and phase.
+    dashPattern: fc.array(dimension, { maxLength: 4 }),
+    dashCap: fc.constantFrom('butt' as const, 'round' as const, 'square' as const),
+    dashOffset: finiteCoord,
   },
   { requiredKeys: ['paint', 'width', 'opacity', 'position', 'visible'] },
 );
@@ -175,10 +195,46 @@ const pathArb: fc.Arbitrary<PathComponent> = fc.record({
   ),
 });
 
-/** Small src pool so the serializer's asset-id interning DEDUPE is exercised. */
+/** f32-lattice float in a modest range (fast-check's float() is 32-bit). */
+const imageFloatArb = fc.float({ noNaN: true, noDefaultInfinity: true });
+
+const imageAdjustmentsArb = fc.record({
+  exposure: imageFloatArb,
+  contrast: imageFloatArb,
+  saturation: imageFloatArb,
+  temperature: imageFloatArb,
+  tint: imageFloatArb,
+  highlights: imageFloatArb,
+  shadows: imageFloatArb,
+});
+
+const cropTransformArb = fc.tuple(
+  imageFloatArb,
+  imageFloatArb,
+  imageFloatArb,
+  imageFloatArb,
+  imageFloatArb,
+  imageFloatArb,
+) as fc.Arbitrary<[number, number, number, number, number, number]>;
+
+/**
+ * Small src pool so the serializer's asset-id interning DEDUPE is exercised.
+ * fit spans all five modes (incl. the P3 `crop`/`tile`) and the optional
+ * tone/crop/tile fields are `option`-nil so a plain image (all absent) and a
+ * fully-loaded one both round-trip.
+ */
 const imageArb: fc.Arbitrary<ImageComponent> = fc.record({
   src: fc.constantFrom('asset://a.png', 'asset://b.png', 'asset://c.png'),
-  fit: fc.constantFrom('fill' as const, 'contain' as const, 'cover' as const),
+  fit: fc.constantFrom(
+    'fill' as const,
+    'contain' as const,
+    'cover' as const,
+    'crop' as const,
+    'tile' as const,
+  ),
+  adjustments: fc.option(imageAdjustmentsArb, { nil: undefined }),
+  cropTransform: fc.option(cropTransformArb, { nil: undefined }),
+  tileScale: fc.option(imageFloatArb, { nil: undefined }),
 });
 
 /** Every kind the v2 wire speaks, including 'text'. */

@@ -34,6 +34,21 @@ describe('parseCssShorthand', () => {
     expect(parseCssShorthand('8.5 4.25')).toEqual({ values: [8.5, 4.25] });
   });
 
+  it('zero: "0" → [0] (a valid, non-negative length)', () => {
+    expect(parseCssShorthand('0')).toEqual({ values: [0] });
+    expect(parseCssShorthand('0px')).toEqual({ values: [0] });
+    expect(parseCssShorthand('0 0 0 0')).toEqual({ values: [0, 0, 0, 0] });
+  });
+
+  it('leading-dot decimal: ".5" → [0.5]', () => {
+    expect(parseCssShorthand('.5')).toEqual({ values: [0.5] });
+    expect(parseCssShorthand('.25rem')).toEqual({ values: [4] }); // .25 * 16
+  });
+
+  it('rejects scientific notation ("1e3" is not a valid length)', () => {
+    expect(parseCssShorthand('1e3')).toEqual({ error: expect.any(String) });
+  });
+
   it('px suffix: "16px 23px" → [16, 23]', () => {
     expect(parseCssShorthand('16px 23px')).toEqual({ values: [16, 23] });
   });

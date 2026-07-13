@@ -3,7 +3,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 export const DELTA_MAGIC_LE = 0x445a4c47;
 export const DELTA_MAGIC_BYTES: readonly number[] = [0x47, 0x4c, 0x5a, 0x44];
-export const DELTA_V2_VERSION = 2;
+export const DELTA_V2_VERSION = 3;
 
 export const HEADER_SIZE = 12;
 export const RECORD_TAG_V2_SIZE = 8;
@@ -28,6 +28,7 @@ export const KINDS_V2 = {
   image: 9,
   text: 10,
   instance: 11,
+  group: 12,
 } as const;
 
 export const PAINT_TYPES = {
@@ -63,6 +64,7 @@ export const BLEND_MODES = {
   saturation: 14,
   color: 15,
   luminosity: 16,
+  'linear-dodge': 17,
 } as const;
 
 // UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
@@ -74,6 +76,7 @@ export const SECTION_BITS = {
   path: 16,
   image: 32,
   text: 64,
+  componentProps: 128,
 } as const;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
@@ -82,6 +85,12 @@ export const STROKE_POSITIONS = {
   center: 0,
   inside: 1,
   outside: 2,
+} as const;
+
+export const STROKE_CAPS = {
+  butt: 0,
+  round: 1,
+  square: 2,
 } as const;
 
 export const ARROWHEADS = {
@@ -106,6 +115,8 @@ export const IMAGE_FITS = {
   fill: 0,
   contain: 1,
   cover: 2,
+  crop: 3,
+  tile: 4,
 } as const;
 
 // TEXT section sub-enums (mirror the engine text-schema unions). Shared with
@@ -255,6 +266,7 @@ export const CHROME_PATH_VERTEX_RECORD_SIZE = 28;
 export const CHROME_MEASURE_LINE_RECORD_SIZE = 20;
 export const CHROME_REMOTE_SELECTION_RECORD_SIZE = 24;
 export const CHROME_PEN_GUIDE_RECORD_SIZE = 20;
+export const CHROME_LAYOUT_GRID_RECORD_SIZE = 20;
 
 export const CHROME_HEADER_OFFSETS = {
   selectionCount: 0,
@@ -271,7 +283,7 @@ export const CHROME_HEADER_OFFSETS = {
   measureLineCount: 24,
   remoteSelectionCount: 26,
   penGuideCount: 28,
-  _pad2: 30,
+  layoutGridCount: 30,
 } as const;
 
 export const CHROME_SELECTION_OFFSETS = {
@@ -375,6 +387,14 @@ export const CHROME_PEN_GUIDE_OFFSETS = {
   y2: 12,
   flags: 16,
   _pad: 17,
+} as const;
+
+export const CHROME_LAYOUT_GRID_OFFSETS = {
+  x: 0,
+  y: 4,
+  w: 8,
+  h: 12,
+  color: 16,
 } as const;
 
 // CHROME flag-mask bits, derived from each record's `bits` declaration.

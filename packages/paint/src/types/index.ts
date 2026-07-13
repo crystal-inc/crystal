@@ -1,6 +1,7 @@
 export { isRGBA, type RGBA, type HSVA, type HSLA } from './rgba';
 export type {
   ColorStop,
+  GradientTransform,
   SolidPaint,
   LinearGradientPaint,
   RadialGradientPaint,
@@ -12,6 +13,13 @@ export type {
   Paint,
 } from './paint';
 export type { BlendMode } from './blend';
+export type { ImageAdjustments } from './imageAdjustments';
+export {
+  IMAGE_ADJUSTMENT_ORDER,
+  NEUTRAL_IMAGE_ADJUSTMENTS,
+  imageAdjustmentsAreNeutral,
+  clampImageAdjustments,
+} from './imageAdjustments';
 export type { Fill } from './fill';
-export type { Stroke } from './stroke';
+export type { Stroke, StrokeCap } from './stroke';
 export type { Effect, EffectType } from './effect';

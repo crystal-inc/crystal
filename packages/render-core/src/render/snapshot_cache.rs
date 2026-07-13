@@ -93,14 +93,25 @@ pub fn fits_cap(padded_w: f32, padded_h: f32, step: f32) -> bool {
 /// than independent maps.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum SnapshotKey {
-    /// A component VARIANT's baked subtree snapshot (8d.3). Keyed by the interned
-    /// variant id an instance's `instance_variant` references — so distinct
-    /// instances of ONE variant SHARE a single snapshot (TS parity: one texture per
-    /// variant). Content staleness is driven by `apply_deltas` invalidating the key
-    /// when the variant OR any descendant is touched (ancestor-walk via
-    /// `invalidated_variant_ids`), so the `content_version` stays a constant 0 — the
-    /// `step` (zoom band) is the re-bake key (a zoom-step crossing bakes sharper).
-    Variant(u32),
+    /// A RESOLVED-INSTANCE baked subtree snapshot (8d.3 + B.1a). Keyed by the
+    /// interned `variant_id` an instance's `instance_variant` references AND a
+    /// `props_hash` — a stable digest of the instance's component-property values
+    /// over the subset ACTUALLY referenced by the variant subtree.
+    ///
+    /// * `props_hash == 0` — the ZERO-OVERRIDE key: every instance of the variant
+    ///   with no (referenced) override SHARES this one snapshot (TS parity: one
+    ///   texture per variant — today's fast path, common case UNCHANGED).
+    /// * `props_hash != 0` — one distinct OVERRIDE GROUP: instances with the same
+    ///   referenced values share ONE bake, instances with DIFFERENT values get
+    ///   distinct snapshots (so instance A can hide a child while instance B shows
+    ///   it — the whole point of B.1a).
+    ///
+    /// Content staleness is driven by `apply_deltas` invalidating EVERY key of a
+    /// variant (`invalidate_variant`) when the variant OR any descendant is touched
+    /// (ancestor-walk via `invalidated_variant_ids`), so `content_version` stays a
+    /// constant 0 — the `step` (zoom band) is the re-bake key (a zoom-step crossing
+    /// bakes sharper).
+    ResolvedInstance { variant_id: u32, props_hash: u64 },
 }
 
 /// One cached snapshot: the baked GPU `Image`, the device `step` it was baked at
@@ -150,12 +161,13 @@ impl SnapshotPool {
         self.entries.is_empty()
     }
 
-    /// DIAGNOSTIC: number of cached `Variant` (instance) snapshots — the share
-    /// reported as `instance_est`.
+    /// DIAGNOSTIC: number of cached `ResolvedInstance` snapshots — the share
+    /// reported as `instance_est`. Counts every override group + the zero-override
+    /// key, so a variant with N distinct override groups contributes N.
     pub fn variant_count(&self) -> usize {
         self.entries
             .keys()
-            .filter(|k| matches!(k, SnapshotKey::Variant(_)))
+            .filter(|k| matches!(k, SnapshotKey::ResolvedInstance { .. }))
             .count()
     }
 
@@ -246,15 +258,15 @@ impl SnapshotPool {
         }
     }
 
-    /// Drop every `SnapshotKey::Variant(id)` entry whose id FAILS `keep` (8d.3) —
-    /// the pre-pass passes "is this variant still referenced by some instance?", so
-    /// a variant whose every instance was deleted / re-pointed drops in one pass.
-    /// Keeps the byte accounting in lockstep.
-    pub fn retain_variants(&mut self, keep: impl Fn(u32) -> bool) {
+    /// Drop EVERY `ResolvedInstance` entry of `variant_id` regardless of
+    /// `props_hash` (B.1a — a variant content change stales ALL its override
+    /// groups, not just the zero-override key). The delta-apply invalidation
+    /// path drives this. Keeps the byte accounting in lockstep.
+    pub fn invalidate_variant(&mut self, variant_id: u32) {
         let drop: Vec<SnapshotKey> = self
             .entries
             .keys()
-            .filter(|k| matches!(k, SnapshotKey::Variant(id) if !keep(*id)))
+            .filter(|k| matches!(k, SnapshotKey::ResolvedInstance { variant_id: v, .. } if *v == variant_id))
             .copied()
             .collect();
         for key in drop {
@@ -264,13 +276,33 @@ impl SnapshotPool {
         }
     }
 
-    /// Σ bytes of the `SnapshotKey::Variant` entries (8d.3) — the attributed
-    /// instance-snapshot VRAM share (with Variant as the pool's one consumer this
-    /// equals `byte_usage()`; kept as the explicit `instance_est` source).
+    /// Drop every `ResolvedInstance` entry whose `variant_id` FAILS `keep` (8d.3) —
+    /// the pre-pass passes "is this variant still referenced by some instance?", so
+    /// a variant whose every instance was deleted / re-pointed drops ALL its groups
+    /// in one pass (retention is by variant reference, independent of props_hash).
+    /// Keeps the byte accounting in lockstep.
+    pub fn retain_variants(&mut self, keep: impl Fn(u32) -> bool) {
+        let drop: Vec<SnapshotKey> = self
+            .entries
+            .keys()
+            .filter(|k| matches!(k, SnapshotKey::ResolvedInstance { variant_id, .. } if !keep(*variant_id)))
+            .copied()
+            .collect();
+        for key in drop {
+            if let Some(old) = self.entries.remove(&key) {
+                self.bytes -= old.bytes;
+            }
+        }
+    }
+
+    /// Σ bytes of the `ResolvedInstance` entries (8d.3) — the attributed
+    /// instance-snapshot VRAM share (with `ResolvedInstance` as the pool's one
+    /// consumer this equals `byte_usage()`; kept as the explicit `instance_est`
+    /// source).
     pub fn variant_byte_usage(&self) -> usize {
         self.entries
             .iter()
-            .filter(|(k, _)| matches!(k, SnapshotKey::Variant(_)))
+            .filter(|(k, _)| matches!(k, SnapshotKey::ResolvedInstance { .. }))
             .map(|(_, e)| e.bytes)
             .sum()
     }
@@ -402,7 +434,7 @@ mod tests {
         // An entry is cached on first bake; the second lookup at the SAME step +
         // content is a cache HIT (no re-bake).
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::Variant(42);
+        let key = SnapshotKey::ResolvedInstance { variant_id: 42, props_hash: 0 };
         let mut bakes = 0;
         let mut bake = || {
             bakes += 1;
@@ -421,7 +453,7 @@ mod tests {
         // A delta touches the node's geometry/effects → its content_version bumps
         // → the next get_or_bake re-bakes (invalidate + bake).
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::Variant(7);
+        let key = SnapshotKey::ResolvedInstance { variant_id: 7, props_hash: 0 };
         let mut bakes = 0;
         let mut bake = || {
             bakes += 1;
@@ -440,7 +472,7 @@ mod tests {
         // band 1 to band 2) re-bakes at the new resolution. A pan/zoom WITHIN the
         // band reuses (covered by the hit test).
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::Variant(9);
+        let key = SnapshotKey::ResolvedInstance { variant_id: 9, props_hash: 0 };
         let mut bakes = 0;
         let mut bake = || {
             bakes += 1;
@@ -456,7 +488,7 @@ mod tests {
     #[test]
     fn invalidate_drops_the_entry_and_its_bytes() {
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::Variant(5);
+        let key = SnapshotKey::ResolvedInstance { variant_id: 5, props_hash: 0 };
         pool.get_or_bake(key, 1.0, 0, 1, || Some(solid_snapshot(64, 64, Color::RED)));
         assert_eq!(pool.len(), 1);
         assert_eq!(pool.byte_usage(), 64 * 64 * 4);
@@ -469,16 +501,16 @@ mod tests {
     #[test]
     fn byte_usage_sums_entries_and_rebake_replaces_not_adds() {
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
             Some(solid_snapshot(10, 10, Color::RED))
         });
-        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 1, || {
             Some(solid_snapshot(20, 20, Color::BLUE))
         });
         assert_eq!(pool.byte_usage(), 10 * 10 * 4 + 20 * 20 * 4);
         // Re-bake leaf 1 at a new content version with a DIFFERENT size — the byte
         // accounting must REPLACE the old entry's bytes, not stack them.
-        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 1, 2, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 1, 2, || {
             Some(solid_snapshot(30, 30, Color::GREEN))
         });
         assert_eq!(pool.byte_usage(), 30 * 30 * 4 + 20 * 20 * 4);
@@ -489,7 +521,7 @@ mod tests {
         // A GPU alloc failure (bake → None) leaves no entry — the caller falls
         // back to the live path and retries next frame.
         let mut pool = SnapshotPool::new();
-        let key = SnapshotKey::Variant(3);
+        let key = SnapshotKey::ResolvedInstance { variant_id: 3, props_hash: 0 };
         let got = pool.get_or_bake(key, 1.0, 0, 1, || None);
         assert!(got.is_none());
         assert_eq!(pool.len(), 0);
@@ -500,13 +532,13 @@ mod tests {
     fn evict_lru_sheds_coldest_first_and_keeps_warm() {
         let mut pool = SnapshotPool::new();
         // Three snapshots, stamped at increasing frames → 1 is coldest.
-        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
             Some(solid_snapshot(50, 50, Color::RED))
         });
-        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 2, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 2, || {
             Some(solid_snapshot(50, 50, Color::BLUE))
         });
-        pool.get_or_bake(SnapshotKey::Variant(3), 1.0, 0, 3, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 3, props_hash: 0 }, 1.0, 0, 3, || {
             Some(solid_snapshot(50, 50, Color::GREEN))
         });
         let entry_bytes = 50 * 50 * 4;
@@ -515,9 +547,9 @@ mod tests {
         assert_eq!(dropped, 1);
         assert_eq!(freed, entry_bytes);
         // The COLDEST (leaf 1, last_used 1) is gone; 2 and 3 remain.
-        assert!(!pool.is_valid(SnapshotKey::Variant(1), 1.0, 0));
-        assert!(pool.is_valid(SnapshotKey::Variant(2), 1.0, 0));
-        assert!(pool.is_valid(SnapshotKey::Variant(3), 1.0, 0));
+        assert!(!pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0));
+        assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0));
+        assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 3, props_hash: 0 }, 1.0, 0));
     }
 
     #[test]
@@ -525,16 +557,16 @@ mod tests {
         // A variant whose instances all left (keep → false) drops; a still-
         // referenced variant AND every effect leaf are untouched.
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
             Some(solid_snapshot(10, 10, Color::RED))
         });
-        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 1, || {
             Some(solid_snapshot(10, 10, Color::BLUE))
         });
         // Keep only variant 1; variant 2 is unreferenced.
         pool.retain_variants(|id| id == 1);
-        assert!(pool.is_valid(SnapshotKey::Variant(1), 1.0, 0), "referenced variant kept");
-        assert!(!pool.is_valid(SnapshotKey::Variant(2), 1.0, 0), "unreferenced variant dropped");
+        assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0), "referenced variant kept");
+        assert!(!pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0), "unreferenced variant dropped");
         assert_eq!(pool.byte_usage(), 10 * 10 * 4, "byte accounting tracks the drop");
     }
 
@@ -546,16 +578,16 @@ mod tests {
         // hands back the step-1.0 image so the instance blits it (soft) instead of
         // flashing BLANK.
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
             Some(solid_snapshot(20, 20, Color::RED))
         });
-        assert!(!pool.is_valid(SnapshotKey::Variant(1), 2.0, 0), "stale at the new step");
+        assert!(!pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 2.0, 0), "stale at the new step");
         assert!(
-            pool.peek_any(SnapshotKey::Variant(1), 9).is_some(),
+            pool.peek_any(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 9).is_some(),
             "peek_any returns the stale-step image as a fallback"
         );
         // A never-baked variant has nothing to fall back to → None (genuinely blank).
-        assert!(pool.peek_any(SnapshotKey::Variant(2), 9).is_none());
+        assert!(pool.peek_any(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 9).is_none());
     }
 
     #[test]
@@ -564,14 +596,14 @@ mod tests {
         // must KEEP the old snapshot so the pending re-bake still has it to blit next
         // frame — and it stamps last_used so the fallback we're showing isn't evicted.
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
             Some(solid_snapshot(20, 20, Color::RED))
         });
         let before = pool.len();
-        assert!(pool.peek_any(SnapshotKey::Variant(1), 9).is_some());
+        assert!(pool.peek_any(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 9).is_some());
         assert_eq!(pool.len(), before, "peek_any never evicts");
         assert!(
-            pool.is_valid(SnapshotKey::Variant(1), 1.0, 0),
+            pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0),
             "the entry survives at its own step for the eventual hit"
         );
     }
@@ -581,28 +613,28 @@ mod tests {
         // The eviction `keep` closure protects selected keys (the warm-variant
         // filter) while shedding the cold rest — the cross-pool priority order.
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 1, || {
             Some(solid_snapshot(50, 50, Color::RED))
         });
-        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 1, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 1, || {
             Some(solid_snapshot(50, 50, Color::BLUE))
         });
         // Evict cold entries but keep variant 2 (warm). Frame past the stamps.
         let (freed, dropped) =
-            pool.evict_lru(usize::MAX, |k| matches!(k, SnapshotKey::Variant(2)), 10);
+            pool.evict_lru(usize::MAX, |k| matches!(k, SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }), 10);
         assert_eq!(dropped, 1, "only the cold unprotected variant is a candidate");
         assert_eq!(freed, 50 * 50 * 4);
-        assert!(!pool.is_valid(SnapshotKey::Variant(1), 1.0, 0), "cold variant shed");
-        assert!(pool.is_valid(SnapshotKey::Variant(2), 1.0, 0), "kept variant protected");
+        assert!(!pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0), "cold variant shed");
+        assert!(pool.is_valid(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0), "kept variant protected");
     }
 
     #[test]
     fn evict_lru_never_sheds_a_warm_or_this_frame_entry() {
         let mut pool = SnapshotPool::new();
-        pool.get_or_bake(SnapshotKey::Variant(1), 1.0, 0, 5, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 1, props_hash: 0 }, 1.0, 0, 5, || {
             Some(solid_snapshot(50, 50, Color::RED))
         });
-        pool.get_or_bake(SnapshotKey::Variant(2), 1.0, 0, 5, || {
+        pool.get_or_bake(SnapshotKey::ResolvedInstance { variant_id: 2, props_hash: 0 }, 1.0, 0, 5, || {
             Some(solid_snapshot(50, 50, Color::BLUE))
         });
         // Both used THIS frame (5) → neither is a candidate even under pressure.

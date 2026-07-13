@@ -47,6 +47,11 @@ import type {
   ApplyParagraphAttrInput,
   ApplyListKindInput,
   WrapVariantInComponentSetInput,
+  SetInstancePropertyInput,
+  AddComponentPropertyInput,
+  EditComponentPropertyInput,
+  DeleteComponentPropertyInput,
+  SetComponentPropertyRefInput,
   CreateVariableSetInput,
   SetVariableInput,
   RemoveVariableInput,
@@ -187,6 +192,11 @@ export interface WorkspaceActions {
   addVariant(input: { setId: NodeId }): Promise<OperationResult<{ variantId: NodeId }>>;
   createInstance(input: CreateInstanceInput): Promise<OperationResult<{ instanceId: NodeId }>>;
   detachInstance(input: { instanceId: NodeId }): Promise<OperationResult>;
+  setInstanceProperty(input: SetInstancePropertyInput): Promise<OperationResult>;
+  addComponentProperty(input: AddComponentPropertyInput): Promise<OperationResult<{ defId: string }>>;
+  editComponentProperty(input: EditComponentPropertyInput): Promise<OperationResult>;
+  deleteComponentProperty(input: DeleteComponentPropertyInput): Promise<OperationResult>;
+  setComponentPropertyRef(input: SetComponentPropertyRefInput): Promise<OperationResult>;
   applyVariable(input: ApplyVariableInput): Promise<OperationResult>;
   clearVariableBinding(input: ClearBindingInput): Promise<OperationResult>;
   unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>>;

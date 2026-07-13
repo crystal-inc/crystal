@@ -91,6 +91,7 @@ function makeProvider(
     setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
+    setCanvasBackground: vi.fn(),
     setLock: vi.fn(),
     clearLock: vi.fn(),
     tryReleaseLock: vi.fn(),
@@ -241,7 +242,8 @@ describe('NodeDragInteraction — translation via presence', () => {
     // Presence reflects the in-flight drag.
     expect(presence.current).not.toBeNull();
     expect(presence.current!.kind).toBe('drag');
-    expect(presence.current!.overrides.get('r1')).toEqual({ x: 50, y: 40 });
+    // A drag override carries the FULL transform (committed w/h/rotation + WORLD x/y).
+    expect(presence.current!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
 
     // Graph transform is UNTOUCHED mid-drag.
     expect(graph.getNode('r1')!.components.transform.x).toBe(10);
@@ -258,9 +260,9 @@ describe('NodeDragInteraction — translation via presence', () => {
 
     const ov = presence.current!.overrides;
     // r1: start (10,10) + delta (20,20) = (30,30) local (root parent).
-    expect(ov.get('r1')).toEqual({ x: 30, y: 30 });
+    expect(ov.get('r1')!.transform).toMatchObject({ x: 30, y: 30 });
     // r2: start (200,10) + delta (20,20) = (220,30).
-    expect(ov.get('r2')).toEqual({ x: 220, y: 30 });
+    expect(ov.get('r2')!.transform).toMatchObject({ x: 220, y: 30 });
     expect(graph.getNode('r2')!.components.transform.x).toBe(200);
   });
 });
@@ -293,8 +295,8 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
     const ov = presence.current!.overrides.get('r1')!;
     // grab cursor (50,50), node start world (10,10) → drag delta (450,100).
     // r1 target WORLD = (460,110) — verbatim, no frame-origin subtraction.
-    expect(ov.x).toBe(460);
-    expect(ov.y).toBe(110);
+    expect(ov.transform!.x).toBe(460);
+    expect(ov.transform!.y).toBe(110);
   });
 });
 
@@ -347,6 +349,47 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     expect(graph.getNode('child')!.components.transform.x).toBe(10);
     expect(graph.getNode('child')!.components.transform.y).toBe(160);
   });
+
+  function groupChildSetup() {
+    const graph = createStandaloneSceneGraph();
+    // Group at (300,0) 300×300 holding a single child at group-local (10,10).
+    // A group cannot exist empty, so dragging its only child out must remove it.
+    graph.addNode({ ...createNode('group', { transform: { x: 300, y: 0, width: 300, height: 300 } }), id: 'g1' });
+    graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 10, width: 80, height: 80 } }), id: 'child' }, 'g1');
+
+    const selectedIds = new Set<string>(['child']);
+    const rec: Recording = { commits: [], commitEphemeralCount: 0 };
+    const state = makeProvider(graph, selectedIds, rec);
+    const localScene = new LocalScene(graph);
+    const spatialIndex = new SpatialIndex();
+    reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
+    const presence = makePresence();
+    const ctx = {
+      app: {}, canvas: document.createElement('canvas'),
+      layers: { background: {}, content: {}, ui: { addChild: vi.fn() } },
+      state, presence: presence.provider,
+      keyboard: { onKeydown: vi.fn(() => () => {}), onKeyup: vi.fn(() => () => {}) },
+      dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
+      getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
+      requestRender: vi.fn(), textEditing: null,
+      worldTransformCache: new WorldTransformCache(), spatialIndex, localScene, lodFlags: {},
+    } as unknown as EngineContext;
+    return { graph, localScene, presence, rec, drag: new NodeDragInteraction(ctx) };
+  }
+
+  it('dragging a group’s only child out to root removes the now-empty group on commit', async () => {
+    const { graph, drag } = groupChildSetup();
+
+    // Grab child at world center (350,50), drag far to empty canvas (50,200).
+    drag.onPointerDown(pdown(350, 50), { x: 350, y: 50 }, RECT);
+    drag.onPointerMove(pmove(50, 200), { x: 50, y: 200 }, RECT);
+
+    await drag.onPointerUp(pup());
+
+    // Child reparented to root and survives; the emptied group is gone.
+    expect(graph.getNode('child')!.parentId).toBeNull();
+    expect(graph.getNode('g1')).toBeUndefined();
+  });
 });
 
 describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => {
@@ -388,15 +431,15 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
     // Reflowed flow of the merged order [c2, c3, c1] (gap 10, no padding):
     //   c2 → local x 0, c3 → local x 110, c1 → local x 220.
     // The DISPLACED siblings sit at their resolved flow slots — opening a gap.
-    expect(ov.get('c2')).toEqual({ x: 0, y: 0 });
-    expect(ov.get('c3')).toEqual({ x: 110, y: 0 });
+    expect(ov.get('c2')!.transform).toMatchObject({ x: 0, y: 0 });
+    expect(ov.get('c3')!.transform).toMatchObject({ x: 110, y: 0 });
 
     // The DRAGGED node keeps its cursor-following float (NOT a flow slot): it
     // floats over the gap its target slot opens. Grab cursor (50,50), node start
     // world (0,0) → drag delta to (250,50) means target world (200,0); local to
     // frame at origin = (200,0). It is NOT pinned to its flow slot x=220.
-    expect(ov.get('c1')!.x).toBe(200);
-    expect(ov.get('c1')!.y).toBe(0);
+    expect(ov.get('c1')!.transform!.x).toBe(200);
+    expect(ov.get('c1')!.transform!.y).toBe(0);
 
     // Graph transforms untouched mid-drag.
     expect(graph.getNode('c2')!.components.transform.x).toBe(110);
@@ -511,7 +554,7 @@ describe('NodeDragInteraction — snap feeds presence', () => {
     drag.onPointerMove(pmove(237, 50), { x: 237, y: 50 }, canvasRect);
 
     // Snapped to 200 in the override; graph untouched.
-    expect(presence.current!.overrides.get('r1')!.x).toBe(200);
+    expect(presence.current!.overrides.get('r1')!.transform!.x).toBe(200);
     expect(graph.getNode('r1')!.components.transform.x).toBe(10);
   });
 });

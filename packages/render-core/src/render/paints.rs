@@ -68,6 +68,11 @@ pub fn skia_blend(mode: BlendMode) -> skia_safe::BlendMode {
         BlendMode::Saturation => Sk::Saturation,
         BlendMode::Color => Sk::Color,
         BlendMode::Luminosity => Sk::Luminosity,
+        // Additive compositing: Skia's native `Plus` clamps src+dst per channel
+        // — exactly "Plus lighter" / the mainstream tool's LINEAR_DODGE. (Its darkening twin,
+        // linear-burn, has no native Skia mode and is deferred to a custom SkSL
+        // blender — roadmap P6.)
+        BlendMode::LinearDodge => Sk::Plus,
     }
 }
 
@@ -155,10 +160,51 @@ fn clamped_straight_gradient<'a>(colors: &'a [Color4f], pos: &'a [f32]) -> Gradi
 /// every axis-aligned angle) agree exactly, the diagonal midfield differs.
 /// If unit-space parity turns out to matter at B.7, define the gradient in
 /// unit space and apply a `scale(w, h)` local matrix instead.
-fn linear_shader(stops: &[GradientStop], angle: f32, w: f32, h: f32) -> Option<Shader> {
+/// The Skia LOCAL matrix for a gradient carrying an explicit 2×3 `transform`.
+///
+/// The engine `transform` maps NORMALIZED box space [0,1]² → gradient-unit
+/// space (row-major `[m00, m01, m02, m10, m11, m12]`). A Skia shader's local
+/// matrix maps SHADER (gradient-unit) space → USER (local px) space, so it is
+/// the inverse of the px→unit map `T · scale(1/w, 1/h)` — i.e.
+/// `scale(w, h) · T⁻¹`. Feeding a CANONICAL unit-space base gradient (linear
+/// 0→1 along x, unit circle centered 0.5, …) through this matrix reproduces the
+/// authored rotation / shear / scale faithfully. `None` when `T` is singular
+/// (degenerate authored matrix) — the caller then falls back to its
+/// axis-aligned geometry, never a panic.
+fn gradient_transform_local(t: &[f32; 6], w: f32, h: f32) -> Option<Matrix> {
+    // Row-major 2×3 → Skia's row-major 3×3 (last row [0, 0, 1]).
+    let m = Matrix::new_all(t[0], t[1], t[2], t[3], t[4], t[5], 0.0, 0.0, 1.0);
+    let inv = m.invert()?;
+    if !inv.is_finite() {
+        return None;
+    }
+    Some(Matrix::scale((w, h)) * inv)
+}
+
+fn linear_shader(
+    stops: &[GradientStop],
+    angle: f32,
+    w: f32,
+    h: f32,
+    transform: Option<&[f32; 6]>,
+) -> Option<Shader> {
     let (colors, pos) = ramp_stops(stops);
     if colors.is_empty() {
         return None;
+    }
+    // Transform present → CANONICAL unit-space axis (0,0)→(1,0), oriented by the
+    // authored matrix as the local matrix. This closes the documented shear gap:
+    // the iso-lines are perpendicular in shader space, so a sheared local matrix
+    // slants them in px space exactly as authored.
+    if let Some(t) = transform {
+        if let Some(local) = gradient_transform_local(t, w, h) {
+            return gradient::shaders::linear_gradient(
+                (Point::new(0.0, 0.0), Point::new(1.0, 0.0)),
+                &clamped_straight_gradient(&colors, &pos),
+                &local,
+            );
+        }
+        // Singular authored matrix → fall through to the axis-aligned angle path.
     }
     let rad = angle.to_radians();
     let (sin, cos) = rad.sin_cos();
@@ -199,10 +245,24 @@ fn radial_shader(
     radius: (f32, f32),
     w: f32,
     h: f32,
+    transform: Option<&[f32; 6]>,
 ) -> Option<Shader> {
     let (colors, pos) = ramp_stops(stops);
     if colors.is_empty() {
         return None;
+    }
+    // Transform present → a CANONICAL unit circle (center 0.5, radius 0.5) shaped
+    // into the authored ellipse/rotation/shear by the local matrix. The
+    // axis-aligned `center`/`radius` are ignored (the authored 2×3 already
+    // encodes the full ellipse — using both would double-count).
+    if let Some(t) = transform {
+        if let Some(local) = gradient_transform_local(t, w, h) {
+            return gradient::shaders::radial_gradient(
+                (Point::new(0.5, 0.5), 0.5),
+                &clamped_straight_gradient(&colors, &pos),
+                &local,
+            );
+        }
     }
     let (cx, cy) = (center.0 * w, center.1 * h);
     let rx = guard_radius(radius.0, 0.001);
@@ -230,10 +290,27 @@ fn angular_shader(
     angle: f32,
     w: f32,
     h: f32,
+    transform: Option<&[f32; 6]>,
 ) -> Option<Shader> {
     let (colors, pos) = ramp_stops(stops);
     if colors.is_empty() {
         return None;
+    }
+    // Transform present → a CANONICAL sweep about the unit center (0.5, 0.5),
+    // oriented by the authored matrix. The fixed `-90°` convention offset (12
+    // o'clock start, matching the axis-aligned path) is applied in unit space
+    // about the same pivot, then the transform local matrix maps unit → px.
+    if let Some(t) = transform {
+        if let Some(px_local) = gradient_transform_local(t, w, h) {
+            let unit_center = Point::new(0.5, 0.5);
+            let local = px_local * Matrix::rotate_deg_pivot(-90.0, unit_center);
+            return gradient::shaders::sweep_gradient(
+                unit_center,
+                (0.0, 360.0),
+                &clamped_straight_gradient(&colors, &pos),
+                &local,
+            );
+        }
     }
     let (cx, cy) = (center.0 * w, center.1 * h);
     let local = Matrix::rotate_deg_pivot(angle - 90.0, Point::new(cx, cy));
@@ -272,6 +349,7 @@ fn diamond_shader(
     radius: (f32, f32),
     w: f32,
     h: f32,
+    transform: Option<&[f32; 6]>,
 ) -> Option<Shader> {
     let (colors, pos) = ramp_stops(stops);
     if colors.is_empty() {
@@ -284,6 +362,24 @@ fn diamond_shader(
         &clamped_straight_gradient(&colors, &pos),
         None::<&Matrix>,
     )?;
+    // Transform present → evaluate the diamond in CANONICAL unit space (center
+    // 0.5, radius 0.5 → inv_radius 2), oriented by the authored matrix passed as
+    // the RuntimeEffect's local matrix (the SkSL then samples in unit space).
+    if let Some(t) = transform {
+        if let Some(local) = gradient_transform_local(t, w, h) {
+            let uniforms: Vec<u8> = [0.5_f32, 0.5, 2.0, 2.0]
+                .iter()
+                .flat_map(|f| f.to_ne_bytes())
+                .collect();
+            return DIAMOND_EFFECT.with(|effect| {
+                effect.make_shader(
+                    Data::new_copy(&uniforms),
+                    &[ChildPtr::Shader(ramp)],
+                    Some(&local),
+                )
+            });
+        }
+    }
     let (cx, cy) = (center.0 * w, center.1 * h);
     // Radii in LOCAL px with the `|| 1` guard from GradientPatternCache.ts:71-72
     // (hardened: non-finite / negative also fall back — see `guard_radius`).
@@ -364,11 +460,15 @@ pub fn skia_paint(
             let c = unpack_color4f(*rgba);
             sk.set_color4f(Color4f::new(c.r, c.g, c.b, c.a * opacity), None);
         }
-        PaintData::Linear { stops, angle } => {
+        PaintData::Linear {
+            stops,
+            angle,
+            transform,
+        } => {
             let shader = if flatten_gradients {
                 None
             } else {
-                linear_shader(stops, *angle, w, h)
+                linear_shader(stops, *angle, w, h, transform.as_ref())
             };
             apply_gradient(&mut sk, shader, stops, opacity);
         }
@@ -376,11 +476,12 @@ pub fn skia_paint(
             stops,
             center,
             radius,
+            transform,
         } => {
             let shader = if flatten_gradients {
                 None
             } else {
-                radial_shader(stops, *center, *radius, w, h)
+                radial_shader(stops, *center, *radius, w, h, transform.as_ref())
             };
             apply_gradient(&mut sk, shader, stops, opacity);
         }
@@ -388,11 +489,12 @@ pub fn skia_paint(
             stops,
             center,
             angle,
+            transform,
         } => {
             let shader = if flatten_gradients {
                 None
             } else {
-                angular_shader(stops, *center, *angle, w, h)
+                angular_shader(stops, *center, *angle, w, h, transform.as_ref())
             };
             apply_gradient(&mut sk, shader, stops, opacity);
         }
@@ -400,11 +502,12 @@ pub fn skia_paint(
             stops,
             center,
             radius,
+            transform,
         } => {
             let shader = if flatten_gradients {
                 None
             } else {
-                diamond_shader(stops, *center, *radius, w, h)
+                diamond_shader(stops, *center, *radius, w, h, transform.as_ref())
             };
             apply_gradient(&mut sk, shader, stops, opacity);
         }
@@ -489,6 +592,7 @@ mod tests {
         let data = PaintData::Linear {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             angle: 45.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
 
@@ -509,6 +613,7 @@ mod tests {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
             radius: (0.5, 0.25),
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
 
@@ -536,6 +641,7 @@ mod tests {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
             radius: (0.5, 0.25),
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 100);
 
@@ -564,6 +670,7 @@ mod tests {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
             radius: (f32::NAN, f32::NAN),
+            transform: None,
         };
         let mut s = paint_rect(&radial, 1.0, 16, 16);
         // rx → 0.001 → R = 0.016 px; (12,12) is ~6.4 px out → t ≫ 1 → blue.
@@ -573,6 +680,7 @@ mod tests {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
             radius: (f32::NAN, 0.5),
+            transform: None,
         };
         let mut s = paint_rect(&diamond, 1.0, 16, 16);
         // rx·w = NaN → 1 px; (12,12): t = 4.5/1 + 4.5/8 = 5.06 → blue end.
@@ -588,6 +696,7 @@ mod tests {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
             angle: 0.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
 
@@ -607,6 +716,7 @@ mod tests {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
             angle: 90.0,
+            transform: None,
         };
         let mut s = paint_rect(&rotated, 1.0, 200, 200);
         assert_px_close(read_px(&mut s, 180, 100), [255, 0, 0, 255], 3, "rotated start");
@@ -621,6 +731,7 @@ mod tests {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             center: (0.5, 0.5),
             radius: (0.5, 0.5),
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
 
@@ -646,6 +757,7 @@ mod tests {
         let data = PaintData::Linear {
             stops: stops(&[(0.0, RED), (1.0, 0x0000FF00)]),
             angle: 0.0, // left → right: start (0, 100), end (200, 100)
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
 
@@ -663,6 +775,7 @@ mod tests {
         let data = PaintData::Linear {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             angle: 0.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 0.5, 200, 200);
 
@@ -679,6 +792,7 @@ mod tests {
         let data = PaintData::Linear {
             stops: stops(&[(1.5, BLUE), (f32::NAN, RED)]),
             angle: 0.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 200, 200);
         assert_px_close(read_px(&mut s, 1, 100), [253, 0, 2, 255], 3, "red @ guarded 0");
@@ -690,6 +804,7 @@ mod tests {
         let data = PaintData::Linear {
             stops: vec![],
             angle: 0.0,
+            transform: None,
         };
         let mut s = paint_rect(&data, 1.0, 16, 16);
         assert_eq!(read_px(&mut s, 8, 8), [0, 0, 0, 0]);
@@ -703,6 +818,7 @@ mod tests {
         let data = PaintData::Linear {
             stops: stops(&[(0.0, RED), (1.0, BLUE)]),
             angle: 0.0,
+            transform: None,
         };
         let mut surface = surfaces::raster_n32_premul((200, 200)).expect("raster surface");
         let paint = skia_paint(&data, 0.5, 200.0, 200.0, true, true);
@@ -714,7 +830,102 @@ mod tests {
     }
 
     #[test]
-    fn skia_blend_maps_all_fifteen_paintable_modes() {
+    fn linear_90deg_transform_rotates_left_right_to_top_bottom() {
+        // A left→right red→blue base (angle 0) with a 90° rotation transform
+        // (normalized→unit `t = ny`) renders red at the TOP, blue at the BOTTOM,
+        // uniform across x — the axis is now vertical.
+        let data = PaintData::Linear {
+            stops: stops(&[(0.0, RED), (1.0, BLUE)]),
+            angle: 0.0,
+            transform: Some([0.0, 1.0, 0.0, -1.0, 0.0, 0.0]),
+        };
+        let mut s = paint_rect(&data, 1.0, 200, 200);
+        // top → red (t ≈ 0.0125), bottom → blue (t ≈ 0.9875).
+        assert_px_close(read_px(&mut s, 100, 2), [252, 0, 3, 255], 4, "top = red");
+        assert_px_close(read_px(&mut s, 100, 197), [3, 0, 252, 255], 4, "bottom = blue");
+        // No horizontal variation — left and right at the same y match (a base
+        // left→right gradient would differ strongly here).
+        let left = read_px(&mut s, 20, 100);
+        let right = read_px(&mut s, 180, 100);
+        assert_px_close(left, right, 3, "vertical axis → no horizontal variation");
+    }
+
+    #[test]
+    fn linear_45deg_transform_moves_axis_diagonal() {
+        // Spec case: a 45° rotation transform on a left→right linear moves the
+        // red/blue axis DIAGONALLY. `t = (nx + ny)/2` → red at top-left, blue at
+        // bottom-right, and the anti-diagonal (top-right ≡ bottom-left) is the
+        // midpoint — pinning the axis onto the MAIN diagonal.
+        let data = PaintData::Linear {
+            stops: stops(&[(0.0, RED), (1.0, BLUE)]),
+            angle: 0.0,
+            transform: Some([0.5, 0.5, 0.0, -0.5, 0.5, 0.0]),
+        };
+        let mut s = paint_rect(&data, 1.0, 200, 200);
+        // top-left → red, bottom-right → blue.
+        assert_px_close(read_px(&mut s, 2, 2), [252, 0, 3, 255], 4, "top-left = red");
+        assert_px_close(read_px(&mut s, 197, 197), [3, 0, 252, 255], 4, "bottom-right = blue");
+        // The anti-diagonal corners are BOTH the midpoint — the discriminator vs
+        // a left→right base (which would give blue top-right, red bottom-left).
+        let top_right = read_px(&mut s, 197, 2);
+        let bottom_left = read_px(&mut s, 2, 197);
+        assert_px_close(top_right, [127, 0, 128, 255], 4, "top-right = midpoint");
+        assert_px_close(bottom_left, [127, 0, 128, 255], 4, "bottom-left = midpoint");
+    }
+
+    #[test]
+    fn linear_shear_transform_bends_isolines() {
+        // Spec case: a shear transform bends the iso-lines. `t = nx + 0.5·ny`
+        // slants the constant-t lines (the axis-aligned `angle` can't express
+        // this — the documented shear gap). Two pixels on the SAME slanted
+        // iso-line read the same color; moving straight down crosses iso-lines.
+        let data = PaintData::Linear {
+            stops: stops(&[(0.0, RED), (1.0, BLUE)]),
+            angle: 0.0,
+            transform: Some([1.0, 0.5, 0.0, 0.0, 1.0, 0.0]),
+        };
+        let mut s = paint_rect(&data, 1.0, 200, 200);
+        // (100,20) and (50,120) lie on the SAME iso-line px.x + 0.5·px.y ≈ 110.75.
+        let a = read_px(&mut s, 100, 20);
+        let b = read_px(&mut s, 50, 120);
+        assert_px_close(a, b, 4, "same sheared iso-line → same color");
+        // Straight down from the first probe crosses iso-lines (slanted, not
+        // vertical): the blue channel moves markedly — a perpendicular gradient
+        // would hold it constant.
+        let down = read_px(&mut s, 100, 120);
+        let d_blue = (a[2] as i16 - down[2] as i16).abs();
+        assert!(d_blue > 40, "straight-down crosses iso-lines (Δblue {d_blue})");
+    }
+
+    #[test]
+    fn identity_transform_matches_axis_aligned_linear() {
+        // Back-compat / faithfulness guard: the IDENTITY normalized→unit matrix
+        // reproduces the angle-0 left→right ramp — the transform path, fed
+        // identity, matches the legacy axis-aligned path pixel-for-pixel. (The
+        // ABSENT-transform path is structurally unchanged code, so its byte
+        // identity is additionally pinned by every existing gradient test + the
+        // golden.)
+        let base = PaintData::Linear {
+            stops: stops(&[(0.0, RED), (1.0, BLUE)]),
+            angle: 0.0,
+            transform: None,
+        };
+        let ident = PaintData::Linear {
+            stops: stops(&[(0.0, RED), (1.0, BLUE)]),
+            angle: 0.0,
+            transform: Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0]),
+        };
+        let mut sb = paint_rect(&base, 1.0, 200, 200);
+        let mut si = paint_rect(&ident, 1.0, 200, 200);
+        for &(x, y) in &[(2, 50), (100, 100), (197, 150), (50, 10)] {
+            let want = read_px(&mut sb, x, y);
+            let got = read_px(&mut si, x, y);
+            assert_px_close(got, want, 1, "identity transform diverged from axis-aligned");
+        }
+    }
+
+    #[test]
+    fn skia_blend_maps_all_seventeen_paintable_modes() {
         use skia_safe::BlendMode as Sk;
         let pairs = [
             (BlendMode::Normal, Sk::SrcOver),
@@ -733,6 +944,7 @@ mod tests {
             (BlendMode::Saturation, Sk::Saturation),
             (BlendMode::Color, Sk::Color),
             (BlendMode::Luminosity, Sk::Luminosity),
+            (BlendMode::LinearDodge, Sk::Plus),
         ];
         for (ours, theirs) in pairs {
             assert_eq!(skia_blend(ours), theirs, "{ours:?}");

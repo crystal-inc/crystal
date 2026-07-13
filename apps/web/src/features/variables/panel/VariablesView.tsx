@@ -62,7 +62,7 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
        *  close on the right. Deliberately roomy for what lands here next (a
        *  search field, set switching). */}
       <header className="flex items-center gap-1 px-3 py-2">
-        <span className="flex-1 min-w-0 truncate text-[12px] font-medium text-foreground-secondary">
+        <span className="flex-1 min-w-0 truncate text-section-label font-medium text-foreground-secondary">
           Variables
         </span>
         <button

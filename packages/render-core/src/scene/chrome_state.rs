@@ -14,11 +14,12 @@
 // IF `flags.hasHover`, `labelCount` labelRecords, `cursorCount` cursorRecords,
 // `cornerHandleCount` cornerHandleRecords, `pathVertexCount` pathVertexRecords,
 // `measureLineCount` measureLineRecords, `remoteSelectionCount`
-// remoteSelectionRecords, `penGuideCount` penGuideRecords, then ONE trailing UTF-8
-// blob holding each label's text then each cursor's name in record order (each
-// slice = its `textByteLen` / `nameByteLen`). Corner-handle, path-vertex,
-// measure-line, remote-selection, and pen-guide records carry NO blob content
-// (they precede the blob).
+// remoteSelectionRecords, `penGuideCount` penGuideRecords, `layoutGridCount`
+// layoutGridRecords, then ONE trailing UTF-8 blob holding each label's text then
+// each cursor's name in record order (each slice = its `textByteLen` /
+// `nameByteLen`). Corner-handle, path-vertex, measure-line, remote-selection,
+// pen-guide, and layout-grid records carry NO blob content (they precede the
+// blob; layout grids are APPENDED last, so every earlier position is unchanged).
 //
 // Decode is fail-fast: any out-of-bounds read returns `DeltaError::Truncated`
 // (the same bounds-checked `Cursor` the scene delta reader uses). Invalid UTF-8
@@ -42,6 +43,9 @@ use crate::delta::generated_layout_v2::{
     CHROME_REMOTE_SELECTION_OFFSET_ROTATION, CHROME_REMOTE_SELECTION_OFFSET_W,
     CHROME_REMOTE_SELECTION_OFFSET_X, CHROME_REMOTE_SELECTION_OFFSET_Y,
     CHROME_REMOTE_SELECTION_RECORD_SIZE,
+    CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT, CHROME_LAYOUT_GRID_OFFSET_COLOR,
+    CHROME_LAYOUT_GRID_OFFSET_H, CHROME_LAYOUT_GRID_OFFSET_W, CHROME_LAYOUT_GRID_OFFSET_X,
+    CHROME_LAYOUT_GRID_OFFSET_Y, CHROME_LAYOUT_GRID_RECORD_SIZE,
     CHROME_HOVER_OFFSET_H, CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_W,
     CHROME_HEADER_OFFSET_MEASURELINECOUNT, CHROME_MEASURE_LINE_FLAG_END_TICK,
     CHROME_MEASURE_LINE_FLAG_EQUAL_MARK, CHROME_MEASURE_LINE_FLAG_START_TICK,
@@ -211,6 +215,25 @@ pub struct ChromePenGuide {
     pub is_connect: bool,
 }
 
+/// One layout-grid overlay band (L2b): an axis-aligned WORLD-space band rect
+/// (x/y top-left, w/h) filled with the grid's own color. The TS producer
+/// (`collectLayoutGridsChrome`) projected the engine's frame-local
+/// `computeGridLines` bands to world by the frame's world offset (rotation NOT
+/// applied — bands are axis-aligned, the v1 limitation), so the chrome pass just
+/// fills each rect at `world_to_device` (zoom-crisp, scales with content). No
+/// blob content — the record group is APPENDED last (after pen guides), so every
+/// earlier record's byte position is unchanged. `w`/`h` are sanitized to `>= 0`
+/// at decode (the same wire-boundary guard the boxes get).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeLayoutGrid {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// The grid's fill color (RGBA straight-alpha, `0xRRGGBBAA` — usually low alpha).
+    pub color: u32,
+}
+
 /// The full decoded chrome snapshot for one frame. `Default` is empty chrome
 /// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -238,6 +261,10 @@ pub struct ChromeState {
     /// Pen-creation affordances (9b.12) — the rubber-band segment + vertex hint
     /// ring / connect cross for the active pen gesture. Empty when not drawing.
     pub pen_guides: Vec<ChromePenGuide>,
+    /// Layout-grid overlay bands (L2b) — the column/row/grid overlay rects for
+    /// EVERY frame carrying a visible layout grid (not just the selection —
+    /// mainstream-tool parity). Empty when no frame has a grid.
+    pub layout_grids: Vec<ChromeLayoutGrid>,
     /// Theme selection accent color (RGBA), straight from the header.
     pub selection_color: u32,
     /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
@@ -316,6 +343,7 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
     let measure_line_count = u16_at(buf, CHROME_HEADER_OFFSET_MEASURELINECOUNT) as usize;
     let remote_selection_count = u16_at(buf, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT) as usize;
     let pen_guide_count = u16_at(buf, CHROME_HEADER_OFFSET_PENGUIDECOUNT) as usize;
+    let layout_grid_count = u16_at(buf, CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT) as usize;
     let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
     let theme = buf[CHROME_HEADER_OFFSET_THEME];
     let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
@@ -531,6 +559,23 @@ pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
         });
     }
 
+    // -- layout-grid records (no blob content; APPENDED after pen guides, before
+    //    the blob — the last no-blob record group) --
+    state.layout_grids.reserve(layout_grid_count);
+    for _ in 0..layout_grid_count {
+        let rec = c.take(CHROME_LAYOUT_GRID_RECORD_SIZE)?;
+        state.layout_grids.push(ChromeLayoutGrid {
+            x: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_X),
+            y: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_Y),
+            // `.max(0.0)` mirrors `read_box`'s P0 #16 wire-boundary guard: a
+            // corrupted/fuzzed negative or NaN band dimension is sanitized HERE
+            // so the draw path (a plain rect fill) can never receive one.
+            w: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_W).max(0.0),
+            h: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_H).max(0.0),
+            color: u32_at(rec, CHROME_LAYOUT_GRID_OFFSET_COLOR),
+        });
+    }
+
     // -- trailing UTF-8 blob: label texts then cursor names, in record order
     for (label, len) in state.labels.iter_mut().zip(label_byte_lens) {
         label.text = take_blob_str(&mut c, len)?;
@@ -580,6 +625,8 @@ mod tests {
         buf[CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT..CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT + 2]
             .copy_from_slice(&1u16.to_le_bytes());
         buf[CHROME_HEADER_OFFSET_PENGUIDECOUNT..CHROME_HEADER_OFFSET_PENGUIDECOUNT + 2]
+            .copy_from_slice(&2u16.to_le_bytes());
+        buf[CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT..CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT + 2]
             .copy_from_slice(&2u16.to_le_bytes());
         // hasMarquee set; hasHover clear.
         buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
@@ -757,6 +804,27 @@ mod tests {
             CHROME_PEN_GUIDE_FLAG_IS_HINT | CHROME_PEN_GUIDE_FLAG_IS_CONNECT;
         buf.extend_from_slice(&pen_hint);
 
+        // Layout-grid records (2): a column band (400,410 20×200) and a row band
+        // (400,410 300×16), each in a low-alpha red. Sit after the pen guides,
+        // before the trailing blob (the last no-blob record group).
+        for (bx, by, bw, bh, color) in [
+            (400.0f32, 410.0f32, 20.0f32, 200.0f32, 0xFF000033u32),
+            (400.0f32, 410.0f32, 300.0f32, 16.0f32, 0xFF000033u32),
+        ] {
+            let mut grid = vec![0u8; CHROME_LAYOUT_GRID_RECORD_SIZE];
+            grid[CHROME_LAYOUT_GRID_OFFSET_X..CHROME_LAYOUT_GRID_OFFSET_X + 4]
+                .copy_from_slice(&bx.to_le_bytes());
+            grid[CHROME_LAYOUT_GRID_OFFSET_Y..CHROME_LAYOUT_GRID_OFFSET_Y + 4]
+                .copy_from_slice(&by.to_le_bytes());
+            grid[CHROME_LAYOUT_GRID_OFFSET_W..CHROME_LAYOUT_GRID_OFFSET_W + 4]
+                .copy_from_slice(&bw.to_le_bytes());
+            grid[CHROME_LAYOUT_GRID_OFFSET_H..CHROME_LAYOUT_GRID_OFFSET_H + 4]
+                .copy_from_slice(&bh.to_le_bytes());
+            grid[CHROME_LAYOUT_GRID_OFFSET_COLOR..CHROME_LAYOUT_GRID_OFFSET_COLOR + 4]
+                .copy_from_slice(&color.to_le_bytes());
+            buf.extend_from_slice(&grid);
+        }
+
         // Trailing blob: label texts then cursor names, in record order.
         buf.extend_from_slice(label_text.as_bytes());
         buf.extend_from_slice(cursor_name.as_bytes());
@@ -906,6 +974,19 @@ mod tests {
                 is_connect: true,
             }
         );
+
+        // Layout-grid overlay bands: a column band + a row band, each a world rect
+        // with the grid's fill color. Proves the APPENDED record group decodes at
+        // the right buffer position (after the pen guides, before the blob).
+        assert_eq!(chrome.layout_grids.len(), 2);
+        assert_eq!(
+            chrome.layout_grids[0],
+            ChromeLayoutGrid { x: 400.0, y: 410.0, w: 20.0, h: 200.0, color: 0xFF000033 }
+        );
+        assert_eq!(
+            chrome.layout_grids[1],
+            ChromeLayoutGrid { x: 400.0, y: 410.0, w: 300.0, h: 16.0, color: 0xFF000033 }
+        );
     }
 
     #[test]
@@ -933,6 +1014,7 @@ mod tests {
         assert!(chrome.measure_lines.is_empty());
         assert!(chrome.remote_selections.is_empty());
         assert!(chrome.pen_guides.is_empty());
+        assert!(chrome.layout_grids.is_empty());
         assert_eq!(chrome.marquee, None);
         assert_eq!(chrome.hover, None);
     }

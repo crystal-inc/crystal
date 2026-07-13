@@ -1,7 +1,12 @@
 import { Graphics } from 'pixi.js';
+import { cssToPixi } from '@repo/paint';
 import { BaseRenderer } from './RenderingLayer';
 import type { EngineContext } from '../core/EnginePlugin';
-import type { DirtyFlags } from '../types';
+import {
+  CANVAS_BACKGROUND_GESTURE_SLOT,
+  readKeyedPresenceSlot,
+} from '../core/PresenceProvider';
+import type { CanvasBackgroundState, DirtyFlags } from '../types';
 import {
   DOT_SPACING, DOT_RADIUS, DOT_LOD_THRESHOLD, DOT_MIN_SPACING,
   PIXEL_GRID_MIN_SPACING,
@@ -10,11 +15,21 @@ import {
 export class BackgroundRenderer extends BaseRenderer {
   readonly name = 'background';
   private graphics!: Graphics;
+  /** Unsubscribe for the canvas-background keyed-preview wake (see init). */
+  private offBgPreview: (() => void) | null = null;
 
   init(context: EngineContext): void {
     super.init(context);
     this.graphics = new Graphics();
     context.layers.background.addChild(this.graphics);
+    // A canvas-background docState gesture writes the new background to a keyed
+    // presence slot (setLocalKey), which the DirtyTracker does NOT wake on. Wake
+    // the render loop ourselves on every keyed change so the live preview paints;
+    // DirtyTracker's poll then flags `background` and this redraws off the slot.
+    this.offBgPreview = context.presence.subscribeKeyed(
+      CANVAS_BACKGROUND_GESTURE_SLOT,
+      () => context.requestRender(),
+    );
     this.drawBackground();
   }
 
@@ -29,7 +44,19 @@ export class BackgroundRenderer extends BaseRenderer {
   private drawBackground(): void {
     const { app } = this.context;
     const { x: viewportX, y: viewportY, scale } = this.context.state.getViewport();
-    const { background, dotColor, backgroundPattern } = this.context.state.getTheme();
+    const theme = this.context.state.getTheme();
+    const { dotColor } = theme;
+
+    // Live canvas-background preview: a docState gesture (property-panel color
+    // scrub) writes the pending background to the keyed slot WITHOUT committing.
+    // Render that over the committed background so the drag previews live; on
+    // release the gesture's commit writes it to the doc + clears the slot, and
+    // this reverts to the (now-updated) committed background.
+    const override = asCanvasBackground(
+      readKeyedPresenceSlot(this.context.presence, CANVAS_BACKGROUND_GESTURE_SLOT),
+    );
+    const background = override ? cssToPixi(override.color) : theme.background;
+    const backgroundPattern = override ? override.pattern : theme.backgroundPattern;
 
     app.renderer.background.color = background;
 
@@ -110,6 +137,18 @@ export class BackgroundRenderer extends BaseRenderer {
   }
 
   destroy(): void {
+    this.offBgPreview?.();
+    this.offBgPreview = null;
     this.graphics.destroy();
   }
+}
+
+/** Structural guard for the canvas-background keyed override (crosses as
+ *  `unknown`). Both fields required — a malformed push falls through to the
+ *  committed background rather than a half-applied preview. */
+function asCanvasBackground(v: unknown): CanvasBackgroundState | null {
+  if (v === null || typeof v !== 'object') return null;
+  const bg = v as Partial<CanvasBackgroundState>;
+  const valid = typeof bg.color === 'string' && (bg.pattern === 'dots' || bg.pattern === 'plain');
+  return valid ? (v as CanvasBackgroundState) : null;
 }

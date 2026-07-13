@@ -66,7 +66,7 @@ export function collectCornerHandlesChrome(
   // Effective radii are presence-aware: an active corner-radius gesture overrides
   // the committed component value. Scalar broadens to all four corners.
   const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
-  const cr = presenceOverride?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
+  const cr = presenceOverride?.cornerRadius?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
   const stored: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
 
   // The Rust chrome pass places handle i at box-corner i (frac order, no flip),

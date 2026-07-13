@@ -73,23 +73,32 @@ function collectDimensionTargets(node: BaseNode): BindingTarget[] {
     );
   }
 
-  // Border width — one entry per stroke.
+  // Border width — one entry per stroke. `itemIndex` pins each target to its
+  // exact stroke so a fan-out over several UNSTAMPED strokes stamps each item
+  // correctly (see `ensureCollectionReferenceId`).
   const strokes = node.components.strokes?.strokes;
   if (strokes) {
-    for (const s of strokes) {
+    strokes.forEach((s, i) => {
       targets.push({
         kind: 'stroke',
         strokeKey: s.referenceId ?? generateId(),
         field: 'width',
+        itemIndex: i,
       });
-    }
+    });
   }
 
   // Background blur — first 'backgroundBlur' effect's radius (if it has a
   // referenceId — without one we can't address it stably).
-  const bgBlur = node.components.effects?.effects.find((e) => e.type === 'backgroundBlur');
-  if (bgBlur?.referenceId) {
-    targets.push({ kind: 'effect', effectKey: bgBlur.referenceId, field: 'radius' });
+  const effects = node.components.effects?.effects;
+  const bgBlurIndex = effects ? effects.findIndex((e) => e.type === 'backgroundBlur') : -1;
+  if (effects && bgBlurIndex >= 0 && effects[bgBlurIndex]!.referenceId) {
+    targets.push({
+      kind: 'effect',
+      effectKey: effects[bgBlurIndex]!.referenceId!,
+      field: 'radius',
+      itemIndex: bgBlurIndex,
+    });
   }
 
   // Position.
@@ -119,15 +128,15 @@ export function compatibleTargetsForVariable(
     case 'color': {
       const fills = node.components.fills?.fills;
       if (fills) {
-        for (const f of fills) {
-          results.push({ kind: 'fill', fillKey: f.referenceId ?? generateId(), field: 'paint' });
-        }
+        fills.forEach((f, i) => {
+          results.push({ kind: 'fill', fillKey: f.referenceId ?? generateId(), field: 'paint', itemIndex: i });
+        });
       }
       const strokes = node.components.strokes?.strokes;
       if (strokes) {
-        for (const s of strokes) {
-          results.push({ kind: 'stroke', strokeKey: s.referenceId ?? generateId(), field: 'paint' });
-        }
+        strokes.forEach((s, i) => {
+          results.push({ kind: 'stroke', strokeKey: s.referenceId ?? generateId(), field: 'paint', itemIndex: i });
+        });
       }
       return results;
     }
@@ -147,10 +156,11 @@ export function compatibleTargetsForVariable(
     case 'borderWidth': {
       const strokes = node.components.strokes?.strokes;
       if (!strokes) return [];
-      return strokes.map((s) => ({
+      return strokes.map((s, i) => ({
         kind: 'stroke' as const,
         strokeKey: s.referenceId ?? generateId(),
         field: 'width' as const,
+        itemIndex: i,
       }));
     }
     case 'sizing':

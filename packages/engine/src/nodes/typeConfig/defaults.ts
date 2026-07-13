@@ -9,8 +9,14 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
     rootOnly: false,
     allowedParentTypes: null,
     scalesDescendants: true,
+    constrainsChildren: true,
+    boxless: false,
+    autoFitsToChildren: false,
+    autoFitPadding: 0,
     absorbsSiblingsOnPlace: false,
     unwrappable: false,
+    selectsAsUnit: false,
+    removeWhenEmpty: false,
     hoverBehavior: 'body',
   },
   geometry: {
@@ -37,11 +43,14 @@ export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
   display: {
     containerLabelFontSizePx: 11,
     hidesChildContainerLabels: false,
+    showsContainerLabel: true,
   },
 };
 
 export const DEFAULT_COMPONENT_CONFIG: ComponentConfig = {
   inertContainer: false,
+  autoFitsToChildren: false,
+  autoFitPadding: 0,
   acceptsChildren: 'any',
   validate: null,
   hoverBehaviorOverride: null,

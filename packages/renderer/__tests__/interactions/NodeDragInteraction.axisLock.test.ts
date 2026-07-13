@@ -102,7 +102,7 @@ describe('NodeDragInteraction — Shift axis-lock', () => {
     // Drag +40 x, +30 y WITH shift → horizontal dominates → y locked to start.
     drag.onPointerMove(pmove(90, 80, { shiftKey: true }), { x: 90, y: 80 }, RECT);
     // r1 start (10,10) + (40,0) = (50,10) local.
-    expect(getPresence()!.overrides.get('r1')).toEqual({ x: 50, y: 10 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 10 });
   });
 
   it('locks to the vertical axis when the vertical delta dominates', () => {
@@ -110,14 +110,14 @@ describe('NodeDragInteraction — Shift axis-lock', () => {
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, RECT);
     // Drag +30 x, +40 y WITH shift → vertical dominates → x locked to start.
     drag.onPointerMove(pmove(80, 90, { shiftKey: true }), { x: 80, y: 90 }, RECT);
-    expect(getPresence()!.overrides.get('r1')).toEqual({ x: 10, y: 50 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 10, y: 50 });
   });
 
   it('does NOT lock without shift (free move)', () => {
     const { drag, getPresence } = setup();
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, RECT);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, RECT);
-    expect(getPresence()!.overrides.get('r1')).toEqual({ x: 50, y: 40 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
   });
 });
 
@@ -127,11 +127,11 @@ describe('NodeDragInteraction — live mid-gesture Shift recompute (snap without
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, RECT);
     // Free drag to (90,80): override (50,40).
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, RECT);
-    expect(getPresence()!.overrides.get('r1')).toEqual({ x: 50, y: 40 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
 
     // Press Shift WITHOUT moving the pointer → horizontal dominates → y locks.
     fireKeydown({ key: 'Shift', shiftKey: true, altKey: false, metaKey: false, ctrlKey: false });
-    expect(getPresence()!.overrides.get('r1')).toEqual({ x: 50, y: 10 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 10 });
   });
 
   it('Shift keyup mid-drag releases the axis lock WITHOUT a pointer move', () => {
@@ -139,10 +139,10 @@ describe('NodeDragInteraction — live mid-gesture Shift recompute (snap without
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, RECT);
     // Drag WITH shift held → locked override (50,10).
     drag.onPointerMove(pmove(90, 80, { shiftKey: true }), { x: 90, y: 80 }, RECT);
-    expect(getPresence()!.overrides.get('r1')).toEqual({ x: 50, y: 10 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 10 });
 
     // Release Shift without moving → free again (50,40).
     fireKeyup({ key: 'Shift', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
-    expect(getPresence()!.overrides.get('r1')).toEqual({ x: 50, y: 40 });
+    expect(getPresence()!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
   });
 });

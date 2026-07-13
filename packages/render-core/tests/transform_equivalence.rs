@@ -210,8 +210,11 @@ fn to_stroke(spec: &StrokeSpec) -> Stroke {
             "outside" => StrokePosition::Outside,
             _ => StrokePosition::Center,
         },
+        cap: render_core::scene::paint_data::StrokeCap::Butt,
         opacity: 1.0,
         width: spec.width,
+        dash: Vec::new(),
+        dash_phase: 0.0,
         paint: PaintData::Solid { rgba: 0x000000FF },
     }
 }
@@ -219,6 +222,7 @@ fn to_stroke(spec: &StrokeSpec) -> Stroke {
 fn to_effect(spec: &EffectSpec) -> Effect {
     Effect {
         kind: EffectKind::DropShadow,
+        blend_mode: BlendMode::Normal,
         visible: spec.visible,
         rgba: 0x000000FF,
         offset: (spec.offset_x, spec.offset_y),

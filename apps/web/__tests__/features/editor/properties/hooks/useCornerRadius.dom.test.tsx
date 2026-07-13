@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { LocalScene } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useCornerRadius } from '@/features/editor/ui/properties/hooks/useCornerRadius';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
 
@@ -21,6 +25,13 @@ async function setup(): Promise<{
   );
   return { doc, wrapper };
 }
+
+// The scrub tests drive the module-level live-gesture controller; reset the
+// engine singletons after each so no gesture / doc / overlay leaks into the next.
+afterEach(() => {
+  setCurrentDoc(null);
+  setCurrentLocalScene(null);
+});
 
 describe('useCornerRadius', () => {
   it('returns uniform value for 1-id selection', async () => {
@@ -64,6 +75,9 @@ describe('useCornerRadius', () => {
       id: 'b',
     });
 
+    // Fresh discrete action after the seed (the >500ms gap a real user leaves);
+    // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
+    doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useCornerRadius(['a', 'b']), { wrapper });
     await act(async () => {
@@ -81,5 +95,86 @@ describe('useCornerRadius', () => {
     });
     expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(4);
     expect(page.sceneGraph.getNode('b')?.components.cornerRadius?.cornerRadius).toBe(8);
+  });
+
+  it('setUniform SCRUB previews on LocalScene (graph pristine) and batches to ONE undo entry', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createNode('rect', { cornerRadius: { cornerRadius: 0 } }),
+      id: 'a',
+    });
+    // A live overlay + current doc so the scrub previews on LocalScene and the
+    // release commits through a real `doc.atomic` (exactly one labeled entry).
+    const localScene = new LocalScene(page.sceneGraph);
+    setCurrentDoc(doc);
+    setCurrentLocalScene(localScene);
+
+    const { result } = renderHook(
+      () => ({ cr: useCornerRadius(['a']), gesture: useLiveGesture() }),
+      { wrapper },
+    );
+
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    const versionBefore = page.sceneGraph.getVersion();
+
+    // Arm the gesture, then scrub across a couple of frames.
+    act(() => {
+      result.current.gesture.begin();
+      result.current.cr.setUniform(4);
+      result.current.cr.setUniform(9);
+    });
+
+    // INVARIANT: no graph write during the preview — committed value + version
+    // are untouched; the overlay carries the live radius.
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(0);
+    expect(page.sceneGraph.getVersion()).toBe(versionBefore);
+    expect(localScene.getEffectiveNode('a')?.components.cornerRadius?.cornerRadius).toBe(9);
+    expect(doc.undo.undoStackLength).toBe(baseline);
+
+    // Release → the whole scrub lands as ONE undo entry with the final value.
+    await act(async () => {
+      await result.current.gesture.commit();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(9);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    // Overlay released back to pass-through.
+    expect(localScene.isOverridden('a')).toBe(false);
+
+    // Undo reverts the whole scrub in one step.
+    await act(async () => {
+      doc.undo.undo();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(0);
+  });
+
+  it('toggleMode DISCRETE edit is its own single undo entry', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createNode('rect', { cornerRadius: { cornerRadius: 6 } }),
+      id: 'a',
+    });
+
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useCornerRadius(['a']), { wrapper });
+
+    // A one-click toggle (no gesture) → one discrete atomic that flips uniform
+    // → per-corner, preserving the value on every corner.
+    await act(async () => {
+      result.current.toggleMode();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual([6, 6, 6, 6]);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    await act(async () => {
+      doc.undo.undo();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(6);
   });
 });

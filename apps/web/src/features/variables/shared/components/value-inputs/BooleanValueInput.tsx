@@ -16,7 +16,7 @@ export function BooleanValueInput({ value, onChange }: Props) {
         checked={checked}
         onChange={(e) => onChange({ type: 'boolean', source: e.target.checked ? 'true' : 'false' })}
       />
-      <span className="text-[11px] text-[var(--foreground-muted)]">
+      <span className="text-label text-[var(--foreground-muted)]">
         {checked ? 'true' : 'false'}
       </span>
     </label>

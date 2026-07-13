@@ -1,5 +1,11 @@
-use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
+use std::collections::HashSet;
+
+use crate::render::text::{CachedText, TextStroke, caret_rect_for as caret_rect_query, effective_layout_box, layout_text, override_text_data, override_text_hash, pm_pos_at_point as pm_pos_at_point_query, selection_rects_for as selection_rects_query, serialize_layout_snapshot, text_extents as text_extents_query};
+use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{AutoResize, Paint as PaintData, VerticalAlign};
+use crate::scene::shape::{Kind, PropValue};
+use crate::scene::shapes_pool::ShapesPool;
+use crate::text::doc::TextData;
 use crate::text::fonts::measure_label_width;
 use crate::tiles::grid::{Bounds, tile_baked_world_rect};
 use super::tile_space::visible_interest_rects;
@@ -51,6 +57,41 @@ pub(super) const MIN_TEXT_LAYOUT_PROGRESS: u32 = 8;
 /// frame regardless (the pre-check runs before each job, so job #1 always
 /// runs), which keeps the drain converging, just spread over more frames.
 pub(super) const MIN_PROGRESS_HARD_EXTRA_MS: f64 = 24.0;
+
+/// The per-node layout INPUTS for text node `id` — the staleness key + the single
+/// v1 stroke that BOTH the render pre-pass (`layout_text_nodes`) and the offscreen
+/// export (`RenderState::export_node`) feed into `layout_text`. ONE definition so
+/// the two call sites can never drift.
+///
+/// Returns `None` when `id` is not a text node (no `TextData`), so a caller can
+/// `filter_map` over a candidate set. `version` is the node's text-upsert version;
+/// `(box_w, box_h)` is the EFFECTIVE layout box (auto-resize aware + honoring an
+/// active resize-gesture modifier box); `stroke` is the FIRST visible `width > 0`
+/// stroke whose paint is `Solid` (a non-solid or absent stroke yields `None`, so no
+/// stroke is painted — B.9 / D15).
+pub(super) fn text_layout_job(
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    id: u32,
+) -> Option<(u64, f32, f32, Option<TextStroke>)> {
+    let s = pool.get(id)?;
+    let text = s.text.as_ref()?;
+    let mode = text.auto_resize;
+    let stroke = s
+        .strokes
+        .iter()
+        .find(|st| st.visible && st.width > 0.0)
+        .and_then(|st| match &st.paint {
+            PaintData::Solid { rgba } => Some(TextStroke {
+                width: st.width,
+                color: *rgba,
+                position: st.position,
+            }),
+            _ => None,
+        });
+    let (box_w, box_h) = effective_layout_box(mode, (s.w, s.h), modifiers.box_dims(id));
+    Some((pool.version_of(id), box_w, box_h, stroke))
+}
 
 pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_ms: impl Fn() -> f64) {
     // O(1) SHORT-CIRCUIT: no text nodes → nothing to lay out. Drop any lingering
@@ -108,47 +149,16 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
 
     // Build the layout inputs for the VISIBLE text only (immutable pool borrow),
     // then build/refresh entries below (mutable cache borrow) — the two borrows
-    // don't overlap. version + effective box are the staleness key.
-    // B.9: the v1 single text stroke (decision D15) is the FIRST visible stroke,
-    // extracted from the node's `Shape.strokes` (width + solid color). A gradient
-    // stroke on text is out of v1 scope — only `Paint::Solid` contributes a color;
-    // a non-solid first visible stroke yields `None` (no stroke painted). The stroke
-    // rides the node's text version (`version_of` bumps on any node edit, incl. a
-    // stroke change), so the existing staleness key already re-lays-out when the
-    // stroke changes — no extra key needed.
+    // don't overlap. `text_layout_job` is the single source of the staleness key
+    // (version + EFFECTIVE box, auto-resize + live-resize-modifier aware) and the
+    // v1 stroke; it returns `None` for a non-text node (`visible` only ever holds
+    // text ids, so every entry maps to a job). The SAME helper feeds the offscreen
+    // export path (`export_node`), so the two can't drift.
     let jobs: Vec<(u32, u64, f32, f32, Option<TextStroke>)> = visible
         .iter()
-        .filter_map(|&id| state.pool.get(id).map(|s| (id, s)))
-        // The EFFECTIVE layout width (auto-resize aware), not the raw box width:
-        // auto-width nodes hug content (lay out unbounded). Keying staleness on
-        // this means toggling auto-width re-lays-out. The box HEIGHT (B.8) drives
-        // the truncation height-fit budget, so it's part of the staleness key too.
-        .map(|(id, s)| {
-            let mode = s.text.as_ref().map(|t| t.auto_resize).unwrap_or_default();
-            let stroke = s
-                .strokes
-                .iter()
-                .find(|st| st.visible && st.width > 0.0)
-                .and_then(|st| match &st.paint {
-                    PaintData::Solid { rgba } => Some(TextStroke {
-                        width: st.width,
-                        color: *rgba,
-                        position: st.position,
-                    }),
-                    _ => None,
-                });
-            // LIVE-RESIZE RE-WRAP: while a resize/scale gesture is in flight the
-            // renderer writes a per-id box override (`set_modifier_box`) every frame
-            // with the live width/height — the committed `Shape` is untouched until
-            // commit. Lay out at the EFFECTIVE box (modifier wins when active) so the
-            // paragraph re-wraps to the dragged width per frame instead of staying
-            // wrapped to the stale committed width. `effective_layout_box` also folds
-            // in the auto-resize mode (auto-width still hugs content). The effective
-            // dims are part of the staleness key below, so each frame's new modifier
-            // box re-lays-out the node (single text node per frame — cheap).
-            let (box_w, box_h) =
-                effective_layout_box(mode, (s.w, s.h), state.modifiers.box_dims(id));
-            (id, state.pool.version_of(id), box_w, box_h, stroke)
+        .filter_map(|&id| {
+            text_layout_job(&state.pool, &state.modifiers, id)
+                .map(|(version, box_w, box_h, stroke)| (id, version, box_w, box_h, stroke))
         })
         .collect();
 
@@ -222,6 +232,118 @@ pub(super) fn layout_text_nodes(state: &mut RenderState, deadline_ms: f64, now_m
     // the schedule is built — so the overflow tiles are scheduled + painted this frame.
     for id in reindex_overflow {
         update_subtree_tiles(state, id);
+    }
+}
+
+
+/// CP-D — TEXT-OVERRIDE LAYOUT PRE-PASS. For every instance carrying a characters
+/// override, walk its variant subtree for text nodes bound to a `characters` def
+/// (slot 1) and lay out the instance's override STRING ONCE — in the node's BASE
+/// style (`override_text_data`) — keyed `(node_id, override_text_hash)`. The per-tile
+/// paint walk then blits that cached layout (inside the instance's override lens)
+/// instead of the node's own base text; a miss falls back to the base layout, so an
+/// un-overridden node is unchanged.
+///
+/// Runs AFTER `layout_text_nodes` (it needs no base layout — the base STYLE comes
+/// straight off the node's `TextData`) and BEFORE the tile walk. STALENESS mirrors the
+/// base pass: a `(node, hash)` entry re-lays-out only when the node's version or
+/// effective box changed (the string is IN the key, so a different override is a
+/// distinct entry). Entries no longer referenced this frame — instance deleted, value
+/// changed to a different string, or the ref/def dropped — are pruned, so the cache
+/// tracks the live override set.
+pub(super) fn layout_override_text_nodes(state: &mut RenderState) {
+    // O(1) SHORT-CIRCUIT: no instances OR no text → no characters override possible.
+    if state.pool.instance_count() == 0 || state.pool.text_count() == 0 {
+        if !state.text_override_layout.is_empty() {
+            state.text_override_layout.clear();
+        }
+        return;
+    }
+
+    /// One override-layout job — owned so no pool borrow is held across the layout.
+    struct Job {
+        node: u32,
+        hash: u64,
+        data: TextData,
+        box_w: f32,
+        box_h: f32,
+        version: u64,
+        stroke: Option<TextStroke>,
+    }
+    let mut jobs: Vec<Job> = Vec::new();
+    // Every `(node, hash)` referenced this frame — retention set (prunes stale keys).
+    let mut seen: HashSet<(u32, u64)> = HashSet::new();
+
+    let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
+    for iid in instance_ids {
+        let Some(inst) = state.pool.get(iid) else { continue };
+        let Some(vid) = inst.instance_variant else { continue };
+        let Some(props) = inst.component_props.as_deref() else { continue };
+        // Only an instance carrying at least one Text value can override characters
+        // (a Text PropValue is produced ONLY by a text/characters property).
+        if !props.iter().any(|(_, v)| matches!(v, PropValue::Text(_))) {
+            continue;
+        }
+        // Walk the variant subtree (iterative DFS, hop-capped like `collect_referenced_defids`).
+        let mut stack: Vec<u32> = vec![vid];
+        let mut hops = 0usize;
+        while let Some(nid) = stack.pop() {
+            hops += 1;
+            if hops > 10_000 {
+                break;
+            }
+            let Some(n) = state.pool.get(nid) else { continue };
+            stack.extend(state.pool.children_of(nid).iter().copied());
+            if !matches!(n.kind, Kind::Text) {
+                continue;
+            }
+            // The text node's `characters` ref (slot 1) → the instance's Text value.
+            let Some(char_def) = n.component_prop_refs.and_then(|r| r[1]) else { continue };
+            let Some(PropValue::Text(s)) =
+                props.iter().find(|(d, _)| *d == char_def).map(|(_, v)| v)
+            else {
+                continue;
+            };
+            let hash = override_text_hash(s);
+            let key = (nid, hash);
+            seen.insert(key);
+
+            let Some(text) = n.text.as_ref() else { continue }; // no base style — skip gracefully
+            let mode = text.auto_resize;
+            let (box_w, box_h) = effective_layout_box(mode, (n.w, n.h), None);
+            let version = state.pool.version_of(nid);
+            // Skip a fresh, same-box entry — the override is hot for this (node, string).
+            if let Some(cached) = state.text_override_layout.get(&key) {
+                if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
+                    continue;
+                }
+            }
+            let Some(data) = override_text_data(text, s) else { continue };
+            let stroke = n
+                .strokes
+                .iter()
+                .find(|st| st.visible && st.width > 0.0)
+                .and_then(|st| match &st.paint {
+                    PaintData::Solid { rgba } => Some(TextStroke {
+                        width: st.width,
+                        color: *rgba,
+                        position: st.position,
+                    }),
+                    _ => None,
+                });
+            jobs.push(Job { node: nid, hash, data, box_w, box_h, version, stroke });
+        }
+    }
+
+    // Prune entries no longer referenced (instance removed, value changed, ref dropped).
+    state.text_override_layout.retain(|k, _| seen.contains(k));
+
+    // (Re)lay-out the collected jobs. `state.fonts` (shared) + `state.text_override_layout`
+    // (mut) are disjoint fields; `layout_text` returns an owned `CachedText` so the
+    // borrows don't overlap.
+    for job in jobs {
+        let cached = layout_text(&state.fonts, &job.data, job.box_w, job.box_h, job.version, job.stroke);
+        state.text_override_layout.insert((job.node, job.hash), cached);
     }
 }
 

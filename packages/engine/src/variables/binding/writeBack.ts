@@ -20,6 +20,7 @@ import { makeEvalContext } from '../resolution/context';
 import { applyColorModifier } from '../resolution/modifier';
 import { asPureReference } from '../source/references';
 import { expectedTypeForTarget } from './scoping';
+import { ensureCollectionReferenceId } from './valueSourceEntries';
 import type { Variable, VariableType, ColorModifier, ResolvedValue } from '../types';
 
 /**
@@ -80,6 +81,13 @@ function narrowToTaggedDimension(
  * transaction that just stamped a `referenceId` (the shadow hasn't rebuilt
  * yet at that point).
  *
+ * For collection targets we FIRST `ensureCollectionReferenceId`: most callers
+ * stamp the id up front via `writeValueSourceEntries` (a no-op here), but the
+ * trivial plain-number `setValueSource` path writes a resolved value to a
+ * collection item with NO source entry to hang identity off — without this the
+ * item is unaddressable (`findCollectionItemIndex` → -1) and the write is
+ * silently dropped (a typed stroke width reverting to its prior value).
+ *
  * `baseFontSize` is used for rem→px conversion when narrowing dimension
  * literals. Defaults to 16 (the CSS browser default).
  */
@@ -93,6 +101,11 @@ export function writeResolvedValue(
 ): void {
   const node = graph.getNode(nodeId);
   if (!node) return;
+
+  // Make sure a collection item (fill/stroke/effect) carries the target key as
+  // its `referenceId` before the lookup below. No-op for non-collection
+  // targets and for items already stamped.
+  ensureCollectionReferenceId(graph, nodeId, target);
 
   switch (target.kind) {
     case 'transform':

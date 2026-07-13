@@ -1,0 +1,266 @@
+import { describe, it, expect } from 'vitest';
+import {
+  CAPABILITIES,
+  supportFor,
+  assertRegistryTotal,
+  descriptorForConfigField,
+  configFields,
+  type CapabilityDescriptor,
+} from '../../src/capabilities/descriptor';
+import { HOST_IDS } from '../../src/host';
+import { InvalidConfigFieldError, routeSetOp } from '../../src/ir/route';
+import { nodeId } from '../../src/ir/operation';
+
+describe('capability descriptor SSOT', () => {
+  it('is total (every row covers every host) and Core rows are map everywhere', () => {
+    expect(() => assertRegistryTotal()).not.toThrow();
+  });
+
+  it('preserves the prior facts: variables.set unavailable on penpot', () => {
+    expect(supportFor('variables.set', 'penpot')).toBe('unavailable');
+  });
+
+  it('maps config field "fills" to a descriptor with a set-fills op', () => {
+    const d = descriptorForConfigField('fills');
+    expect(d?.op).toBe('set-fills');
+  });
+
+  it('every configField is unique and resolvable', () => {
+    const fields = [...configFields()];
+    for (const f of fields) expect(descriptorForConfigField(f)).toBeDefined();
+  });
+
+  it('node.transform carries a set-scalar op and figma/glaze/penpot all map', () => {
+    const d = CAPABILITIES.find((c) => c.method === 'node.transform');
+    expect(d?.op).toBe('set-scalar');
+    for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
+  });
+
+  it('node.gradientFill reports conservative-accurate stances: figma degrades (radial → Unavailable), penpot/glaze map natively', () => {
+    // The neutral IR expresses only linear + radial gradients (no angular/diamond).
+    // Linear maps on all three hosts; radial degrades on figma but is native on
+    // penpot/glaze — so the single widened `fills` row is worst-case-accurate.
+    expect(supportFor('node.gradientFill', 'figma')).toBe('degrade');
+    expect(supportFor('node.gradientFill', 'penpot')).toBe('map');
+    expect(supportFor('node.gradientFill', 'glaze')).toBe('map');
+  });
+
+  it('node.constraints now maps on ALL hosts + carries a set-constraints op (glaze flip)', () => {
+    // The neutral 5-value superset makes figma <-> penpot lossless through glaze.
+    for (const h of HOST_IDS) expect(supportFor('node.constraints', h)).toBe('map');
+    const d = CAPABILITIES.find((c) => c.method === 'node.constraints');
+    expect(d?.op).toBe('set-constraints');
+    expect(d?.configField).toBe('constraints');
+  });
+
+  it('config field "constraints" resolves to the set-constraints op', () => {
+    expect(descriptorForConfigField('constraints')?.op).toBe('set-constraints');
+  });
+
+  it('runtime.events (R2) maps on all three hosts and is an extended (not core) runtime row', () => {
+    // Event subscription — the neutral intersection (selectionchange + pagechange
+    // + merged documentchange) maps on all three; the full host kind sets diverge
+    // (penpot has no documentchange/themechange stream), so it's `extended`.
+    for (const h of HOST_IDS) expect(supportFor('runtime.events', h)).toBe('map');
+    const d = CAPABILITIES.find((c) => c.method === 'runtime.events');
+    expect(d?.tier).toBe('extended');
+    expect(d?.op).toBeNull();
+  });
+
+  it('runtime.ui (R4) maps on all three hosts and is an extended (not core) runtime row', () => {
+    // The iframe UI host + postMessage bridge. The neutral capability maps on all
+    // three, but the plugin-facing envelopes diverge (figma { pluginMessage } wrap
+    // both ways vs penpot pass-through), so it's `extended`, not lossless-common core.
+    for (const h of HOST_IDS) expect(supportFor('runtime.ui', h)).toBe('map');
+    const d = CAPABILITIES.find((c) => c.method === 'runtime.ui');
+    expect(d?.tier).toBe('extended');
+    expect(d?.op).toBeNull();
+  });
+
+  it('runtime side-channels (R5) report honest per-host stances', () => {
+    // notify: figma full (msg+timeout+error+button+cancel); penpot has no notify →
+    // degrade to a buttonless glaze toast; glaze backs it.
+    expect(supportFor('runtime.notify', 'figma')).toBe('map');
+    expect(supportFor('runtime.notify', 'penpot')).toBe('degrade');
+    expect(supportFor('runtime.notify', 'glaze')).toBe('map');
+
+    // viewport: center/zoom/scrollAndZoomIntoView map on all three (→ focusBounds).
+    for (const h of HOST_IDS) expect(supportFor('runtime.viewport', h)).toBe('map');
+
+    // image: figma createImage/getImageByHash map; penpot uploadMediaData is a
+    // DIFFERENT shape (async, name+mimeType, ImageData.id) → degrade.
+    expect(supportFor('runtime.image', 'figma')).toBe('map');
+    expect(supportFor('runtime.image', 'penpot')).toBe('degrade');
+    expect(supportFor('runtime.image', 'glaze')).toBe('map');
+
+    // clientStorage: figma maps; penpot has NONE → UNAVAILABLE (never constructed).
+    expect(supportFor('runtime.clientStorage', 'figma')).toBe('map');
+    expect(supportFor('runtime.clientStorage', 'penpot')).toBe('unavailable');
+    expect(supportFor('runtime.clientStorage', 'glaze')).toBe('map');
+
+    // fonts: figma loadFontAsync/listAvailableFontsAsync map; penpot loads fonts
+    // implicitly + rich Font model → degrade (family listing only).
+    expect(supportFor('runtime.fonts', 'figma')).toBe('map');
+    expect(supportFor('runtime.fonts', 'penpot')).toBe('degrade');
+    expect(supportFor('runtime.fonts', 'glaze')).toBe('map');
+
+    // all R5 rows are extended (plugin-facing shapes diverge), no write op.
+    for (const method of ['runtime.notify', 'runtime.viewport', 'runtime.image', 'runtime.clientStorage', 'runtime.fonts']) {
+      const d = CAPABILITIES.find((c) => c.method === method);
+      expect(d?.tier).toBe('extended');
+      expect(d?.op).toBeNull();
+    }
+  });
+
+  it('node.export.* (D): png/jpg/svg map on all hosts, pdf UNAVAILABLE everywhere (v1) — descriptor-honest', () => {
+    // A row per format so the per-host cell reflects what the adapter ACTUALLY does.
+    for (const fmt of ['png', 'jpg', 'svg'] as const) {
+      for (const h of HOST_IDS) expect(supportFor(`node.export.${fmt}`, h)).toBe('map');
+    }
+    // PDF has no neutral pipeline (glaze produces no PDF; the per-host settings
+    // mapper throws Unavailable) → never over-reported as mapped.
+    for (const h of HOST_IDS) expect(supportFor('node.export.pdf', h)).toBe('unavailable');
+    // Export is a READ — extended tier, no write op, no create-config field.
+    for (const fmt of ['png', 'jpg', 'svg', 'pdf'] as const) {
+      const d = CAPABILITIES.find((c) => c.method === `node.export.${fmt}`);
+      expect(d?.tier).toBe('extended');
+      expect(d?.op).toBeNull();
+      expect(d?.configField).toBeNull();
+      expect(d?.async).toBe(true);
+    }
+  });
+
+  it('node.variantProps: glaze now native (map), figma native (map), penpot degrades to its library-level model', () => {
+    // C1 gave glaze a real VARIANT-axis model (parse `Prop=Value` names → axes +
+    // a total combo→variant resolver), so the glaze cell flips degrade → map.
+    expect(supportFor('node.variantProps', 'glaze')).toBe('map');
+    // figma: instance.variantProperties (read) + setProperties (write) map 1:1.
+    expect(supportFor('node.variantProps', 'figma')).toBe('map');
+    // penpot v1.4.2 shipped a variant plugin API (Variants + LibraryVariantComponent.
+    // variantProps/setVariantProperty), so penpot#7518 is PARTIALLY addressed — but
+    // at the Variant/library granularity, not a per-instance setProperties on a
+    // Shape, so it's a lossy map → degrade (NOT the old `map`, NOT `unavailable`).
+    expect(supportFor('node.variantProps', 'penpot')).toBe('degrade');
+    const d = CAPABILITIES.find((c) => c.method === 'node.variantProps');
+    expect(d?.tier).toBe('host-specific');
+    expect(d?.op).toBeNull();
+  });
+
+  it('node.componentProperties: typed props map on figma/glaze, unavailable on penpot (penpot#7518)', () => {
+    // Distinct from node.variantProps — the typed BOOLEAN/TEXT/INSTANCE_SWAP model.
+    // figma componentPropertyDefinitions + setProperties map 1:1; glaze has the
+    // native typed carriers (BOOLEAN authorable + resolved end-to-end via CP-C);
+    // penpot's plugin surface has no typed component-property model → unavailable.
+    expect(supportFor('node.componentProperties', 'figma')).toBe('map');
+    expect(supportFor('node.componentProperties', 'glaze')).toBe('map');
+    expect(supportFor('node.componentProperties', 'penpot')).toBe('unavailable');
+    const d = CAPABILITIES.find((c) => c.method === 'node.componentProperties');
+    expect(d?.tier).toBe('host-specific');
+    expect(d?.op).toBeNull();
+  });
+
+  it('node.dropShadow OWNS the shared `effects` field + a set-effects op; innerShadow/layerBlur stay unrouted', () => {
+    // The effects-write flip: `node.dropShadow` is the representative row that owns
+    // the `effects` create-config field (like solidFill owns `fills`). ONE field
+    // carries every effect kind, so innerShadow/layerBlur need no configField/op.
+    const drop = CAPABILITIES.find((c) => c.method === 'node.dropShadow');
+    expect(drop?.op).toBe('set-effects');
+    expect(drop?.configField).toBe('effects');
+    for (const h of HOST_IDS) expect(drop?.hosts[h]).toBe('map');
+
+    for (const method of ['node.innerShadow', 'node.layerBlur']) {
+      const d = CAPABILITIES.find((c) => c.method === method);
+      expect(d?.op).toBeNull();
+      expect(d?.configField).toBeNull();
+      for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
+    }
+
+    // `effects` resolves to the dropShadow row, and routes to the set-effects op.
+    expect(descriptorForConfigField('effects')?.method).toBe('node.dropShadow');
+    expect(descriptorForConfigField('effects')?.op).toBe('set-effects');
+    expect(configFields().has('effects')).toBe(true);
+  });
+
+  it('node.solidStroke now maps natively on all three hosts (figma + penpot stroke write wired)', () => {
+    // The glaze adapter maps strokes natively (strokeToHost); the figma + penpot
+    // adapters now wire the write path too (figma node-level strokes/weight/align;
+    // penpot per-stroke Shape.strokes), so the row advertises `map` everywhere.
+    expect(supportFor('node.solidStroke', 'glaze')).toBe('map');
+    expect(supportFor('node.solidStroke', 'figma')).toBe('map');
+    expect(supportFor('node.solidStroke', 'penpot')).toBe('map');
+
+    // Still an Extended row — dash-preset loss on penpot is captured by the
+    // separate `node.strokeDash` row, so `solidStroke` mapping doesn't over-claim.
+    const d = CAPABILITIES.find((c) => c.method === 'node.solidStroke');
+    expect(d?.tier).toBe('extended');
+  });
+
+  it('text.characters is a READ-ONLY getter — has() true, but NO settable-scalar write (no descriptor lie)', () => {
+    // The descriptor must NOT advertise a write the adapters throw on. `characters`
+    // is a rich-read getter (every host exposes text content → hosts all `map`, so
+    // has() is honestly true), but no adapter implements a WRITE, so the row carries
+    // neither an `op` nor a `configField`.
+    const d = CAPABILITIES.find((c) => c.method === 'text.characters');
+    expect(d?.op).toBeNull();
+    expect(d?.configField).toBeNull();
+    for (const h of HOST_IDS) expect(supportFor('text.characters', h)).toBe('map');
+
+    // Not a create-config field, and not routable to a write op — refused up front
+    // (never advertised as a settable scalar that would throw at commit).
+    expect(configFields().has('characters')).toBe(false);
+    expect(descriptorForConfigField('characters')).toBeUndefined();
+    expect(() => routeSetOp('characters', nodeId('n'), 'hi')).toThrow(InvalidConfigFieldError);
+  });
+});
+
+// Coverage migrated verbatim from the retired __tests__/registry.test.ts so no
+// facts / totality-guard negative paths are lost when COMPAT_REGISTRY folds in.
+describe('compat facts (folded into the descriptor)', () => {
+  it('is total: every entry covers every host', () => {
+    expect(() => assertRegistryTotal()).not.toThrow();
+  });
+
+  it('every Core method is "map" on all three hosts', () => {
+    for (const e of CAPABILITIES.filter((x) => x.tier === 'core')) {
+      for (const h of HOST_IDS) {
+        expect(e.hosts[h]).toBe('map');
+      }
+    }
+  });
+
+  it('records the factual gap: variables are unavailable on penpot', () => {
+    expect(supportFor('variables.set', 'penpot')).toBe('unavailable');
+    expect(supportFor('variables.set', 'figma')).toBe('map');
+  });
+
+  it('records the corner-radius Core row (per-corner)', () => {
+    const e = CAPABILITIES.find((x) => x.method === 'node.cornerRadius');
+    expect(e?.tier).toBe('core');
+  });
+
+  it('degrade-catches boolean ops as host-specific on glaze', () => {
+    expect(supportFor('node.booleanOp', 'glaze')).toBe('degrade');
+  });
+
+  it('rejects a Core entry that is not "map" on every host', () => {
+    const bad: CapabilityDescriptor[] = [
+      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'degrade' } },
+    ];
+    expect(() => assertRegistryTotal(bad)).toThrow();
+  });
+
+  it('rejects a duplicate method', () => {
+    const bad: CapabilityDescriptor[] = [
+      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+    ];
+    expect(() => assertRegistryTotal(bad)).toThrow();
+  });
+
+  it('rejects an entry missing a host key', () => {
+    const bad = [
+      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map' } } as CapabilityDescriptor,
+    ];
+    expect(() => assertRegistryTotal(bad)).toThrow();
+  });
+});

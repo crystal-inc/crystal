@@ -10,7 +10,9 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   transform: DEFAULT, appearance: DEFAULT, fills: DEFAULT, strokes: DEFAULT,
   effects: DEFAULT, cornerRadius: DEFAULT, cornerSmoothing: DEFAULT,
   children: DEFAULT, text: DEFAULT, image: DEFAULT, points: DEFAULT,
-  arrowheads: DEFAULT, path: DEFAULT, layoutChild: DEFAULT,
+  arrowheads: DEFAULT, path: DEFAULT, exportSettings: DEFAULT, layoutChild: DEFAULT,
+  constraints: DEFAULT, layoutGrids: DEFAULT,
+  componentPropertyDefs: DEFAULT, componentPropertyRefs: DEFAULT, componentProperties: DEFAULT,
   valueSources: DEFAULT, variableModeOverrides: DEFAULT,
 
   // ── Behavioral markers ──
@@ -37,6 +39,17 @@ export const COMPONENT_CONFIG: Record<keyof NodeComponents, ComponentConfig> = {
   componentSet: {
     ...DEFAULT,
     inertContainer: true,
+    // A componentSet auto-resizes to fit its variant children — the
+    // component-anchored twin of `ParentingConfig.autoFitsToChildren`. The
+    // marker rides on a frame-typed node, so the flag can't live on the node
+    // type; `isAutoFittingContainer(node)` unifies both surfaces.
+    autoFitsToChildren: true,
+    // Inset (world-units) the set leaves around its variants' union when it
+    // auto-fits — replaces the renderer's former
+    // `hasComponent(node,'componentSet') ? COMPONENT_SET_PADDING : 0` hardcode.
+    // Mirrors the renderer's `COMPONENT_SET_PADDING` (also used by the dashed
+    // border trait); the two must stay in sync across the engine/renderer split.
+    autoFitPadding: 20,
     suppressesHoverOverride: true,
     validate: ({ parent, child }) => {
       if (hasComponent(parent, 'componentSet') && child.parentId !== parent.id) return true;
@@ -81,6 +94,12 @@ const ALL_KEYS = Object.keys(COMPONENT_CONFIG) as (keyof NodeComponents)[];
 /** Keys that make a node inert (snap, hit-test, drop-target skip). */
 export const INERT_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
   ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].inertContainer);
+
+/** Keys whose presence makes a node refit its bounds to its children's union
+ *  (currently `componentSet`). ORed with the type-level
+ *  `ParentingConfig.autoFitsToChildren` by `isAutoFittingContainer`. */
+export const AUTO_FITTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =
+  ALL_KEYS.filter((key) => COMPONENT_CONFIG[key].autoFitsToChildren);
 
 /** Components whose presence on the parent fully blocks any children (read-only). */
 export const PARENT_RESTRICTING_COMPONENTS: ReadonlyArray<keyof NodeComponents> =

@@ -6,6 +6,7 @@ import type { NodeId } from '@repo/engine/nodes'
 import {
   moveNodePreservingWorldPosition,
   maybeAbsorbAfterPlace,
+  pruneEmptyAncestors,
 } from '@repo/engine/operations'
 import type { WorkspaceDoc } from '@repo/workspace'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
@@ -75,6 +76,13 @@ function applySingleIntent(
   }
 
   const newParentId = intent.type === 'into' ? intent.frameId : intent.newParentId
+
+  // Reparented OUT of its old container — prune it if it can't exist empty
+  // (a group), cascading up. Runs inside the caller's `doc.atomic('Move
+  // layer')` so the move + prune are one undo step.
+  if (newParentId !== oldParentId) {
+    pruneEmptyAncestors(graph, oldParentId)
+  }
 
   if (
     oldParentId &&

@@ -1,6 +1,7 @@
 import type { RGBA } from './types/rgba';
 import type {
   ColorStop,
+  GradientTransform,
   Paint,
   SolidPaint,
   LinearGradientPaint,
@@ -34,6 +35,19 @@ function equalPoint(a: { x: number; y: number }, b: { x: number; y: number }): b
 }
 
 /**
+ * Structural equality on the optional gradient `transform`. Both-absent is
+ * equal; one-present-one-absent is not; both-present compares component-wise
+ * so a changed orientation is never mistaken for an unchanged gradient (the
+ * renderer's diff relies on this to re-bake a re-oriented gradient).
+ */
+function equalTransform(a: GradientTransform | undefined, b: GradientTransform | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return (
+    a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && a[4] === b[4] && a[5] === b[5]
+  );
+}
+
+/**
  * Structural equality on Paint values. Dispatches on `type` first, then
  * compares the shape-specific fields. Two paints of different types are
  * never equal even when one is a single-stop gradient that visually matches
@@ -46,14 +60,15 @@ export function equalPaint(a: Paint, b: Paint): boolean {
       return equalRGBA(a.color, (b as SolidPaint).color);
     case 'linear-gradient': {
       const bb = b as LinearGradientPaint;
-      return a.angle === bb.angle && equalStops(a.stops, bb.stops);
+      return a.angle === bb.angle && equalStops(a.stops, bb.stops) && equalTransform(a.transform, bb.transform);
     }
     case 'radial-gradient': {
       const bb = b as RadialGradientPaint;
       return (
         equalPoint(a.center, bb.center) &&
         equalPoint(a.radius, bb.radius) &&
-        equalStops(a.stops, bb.stops)
+        equalStops(a.stops, bb.stops) &&
+        equalTransform(a.transform, bb.transform)
       );
     }
     case 'angular-gradient': {
@@ -61,7 +76,8 @@ export function equalPaint(a: Paint, b: Paint): boolean {
       return (
         a.angle === bb.angle &&
         equalPoint(a.center, bb.center) &&
-        equalStops(a.stops, bb.stops)
+        equalStops(a.stops, bb.stops) &&
+        equalTransform(a.transform, bb.transform)
       );
     }
     case 'diamond-gradient': {
@@ -69,7 +85,8 @@ export function equalPaint(a: Paint, b: Paint): boolean {
       return (
         equalPoint(a.center, bb.center) &&
         equalPoint(a.radius, bb.radius) &&
-        equalStops(a.stops, bb.stops)
+        equalStops(a.stops, bb.stops) &&
+        equalTransform(a.transform, bb.transform)
       );
     }
     case 'image': {
@@ -102,5 +119,20 @@ export function equalStroke(a: Stroke, b: Stroke): boolean {
   if (a.visible !== b.visible) return false;
   if (a.position !== b.position) return false;
   if (a.blendMode !== b.blendMode) return false;
+  // Dash — a change here re-tessellates the stroke, so it's part of identity.
+  // Absent and empty patterns are both "solid", so they compare equal.
+  if ((a.dashCap ?? 'butt') !== (b.dashCap ?? 'butt')) return false;
+  if ((a.dashOffset ?? 0) !== (b.dashOffset ?? 0)) return false;
+  if (!equalDashPattern(a.dashPattern, b.dashPattern)) return false;
   return equalPaint(a.paint, b.paint);
+}
+
+function equalDashPattern(a: readonly number[] | undefined, b: readonly number[] | undefined): boolean {
+  const al = a?.length ?? 0;
+  const bl = b?.length ?? 0;
+  if (al !== bl) return false;
+  for (let i = 0; i < al; i++) {
+    if (a![i] !== b![i]) return false;
+  }
+  return true;
 }

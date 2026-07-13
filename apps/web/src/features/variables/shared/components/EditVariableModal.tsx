@@ -41,7 +41,7 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        'cursor-pointer rounded-md px-2 py-1 text-[10px] transition-all duration-200',
+        'cursor-pointer rounded-md px-2 py-1 text-caption transition-all duration-200',
         active
           ? 'bg-white text-[var(--foreground)] font-medium shadow-sm'
           : 'text-[var(--foreground-muted)] hover:text-[var(--foreground)]',
@@ -148,7 +148,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
           >
             {/* Header */}
             <div className="flex items-center justify-between px-4 py-3.5 border-b border-[var(--panel-separator)]">
-              <span id={titleId} className="text-sm font-medium text-[var(--foreground)]">
+              <span id={titleId} className="text-title font-medium text-[var(--foreground)]">
                 {isEditMode ? 'Edit Variable' : 'New Variable'}
               </span>
               <button
@@ -171,7 +171,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
               {/* Type chooser — create flow only. Edit mode keeps the type fixed. */}
               {!isEditMode && (
                 <fieldset className="flex flex-col gap-1.5">
-                  <label className="text-[11px] text-[var(--foreground-muted)]">Type</label>
+                  <label className="text-label text-[var(--foreground-muted)]">Type</label>
                   <ChipTrack>
                     {GENERAL_TYPE_OPTIONS.map((option) => (
                       <Chip
@@ -187,7 +187,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
                   {/* Specialize — shown for umbrellas (optional) + groupings (required) */}
                   {generalOption.children.length > 0 && (
                     <div className="mt-1 flex flex-col gap-1.5">
-                      <span className="text-[10px] text-[var(--foreground-muted)]">
+                      <span className="text-caption text-[var(--foreground-muted)]">
                         {generalOption.kind === 'grouping' ? 'Variant' : 'Specialize (optional)'}
                       </span>
                       <ChipTrack>
@@ -212,19 +212,19 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
               {/* Name */}
               <fieldset className="flex flex-col gap-1.5">
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[11px] text-[var(--foreground-muted)]">Name</span>
+                  <span className="text-label text-[var(--foreground-muted)]">Name</span>
                   <input
                     ref={nameInputRef}
-                    className={`h-8 w-full px-2 rounded-md text-[11px] ${INPUT_GRAY} ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
+                    className={`h-8 w-full px-2 rounded-md text-label ${INPUT_GRAY} ${isDuplicate ? 'ring-1 ring-red-400/50' : ''}`}
                     value={name}
                     onChange={(e) => setName(e.target.value)}
                     placeholder="e.g. color.primary"
                   />
                 </label>
                 {isDuplicate ? (
-                  <span className="text-[10px] text-red-400/80">A variable with this name already exists</span>
+                  <span className="text-caption text-red-400/80">A variable with this name already exists</span>
                 ) : (
-                  <span className="text-[10px] text-[var(--foreground-muted)]">
+                  <span className="text-caption text-[var(--foreground-muted)]">
                     Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">.</code> to group variables — e.g.{' '}
                     <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.primary</code> and{' '}
                     <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">color.secondary</code> share a{' '}
@@ -237,7 +237,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
                   (existing variable, name changed) AND there are consumers to
                   migrate. Default-checked: refs follow the renamed variable. */}
               {showConsentRow && (
-                <label className="flex items-center gap-2 text-[11px] text-[var(--foreground-muted)]">
+                <label className="flex items-center gap-2 text-label text-[var(--foreground-muted)]">
                   <input
                     type="checkbox"
                     checked={updateConsumers}
@@ -250,7 +250,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
               {/* Value */}
               <fieldset className="flex flex-col gap-1.5">
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[11px] text-[var(--foreground-muted)]">Value</span>
+                  <span className="text-label text-[var(--foreground-muted)]">Value</span>
                   <ValueInputSwitch type={type} value={value} onChange={setValue} editingPath={editPath ?? undefined} />
                 </label>
               </fieldset>
@@ -258,9 +258,9 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
               {/* Description */}
               <fieldset className="flex flex-col gap-1.5">
                 <label className="flex flex-col gap-1.5">
-                  <span className="text-[11px] text-[var(--foreground-muted)]">Description</span>
+                  <span className="text-label text-[var(--foreground-muted)]">Description</span>
                   <input
-                    className={`h-8 w-full px-2 rounded-md text-[11px] ${INPUT_GRAY}`}
+                    className={`h-8 w-full px-2 rounded-md text-label ${INPUT_GRAY}`}
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
                     placeholder="Optional"
@@ -271,7 +271,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
               {/* Scoping */}
               {SCOPES_BY_TYPE[type] && (
                 <fieldset className="flex flex-col gap-1.5">
-                  <label className="text-[11px] text-[var(--foreground-muted)]">Scoping</label>
+                  <label className="text-label text-[var(--foreground-muted)]">Scoping</label>
                   <ChipTrack>
                     {SCOPES_BY_TYPE[type]?.map((scope) => {
                       const active = scopes.includes(scope.value);
@@ -294,14 +294,14 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
             <div className="flex items-center justify-end gap-2 px-4 py-3.5 border-t border-[var(--panel-separator)]">
               <button
                 type="button"
-                className="h-8 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
+                className="h-8 px-3 rounded-md text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
                 onClick={onClose}
               >
                 Cancel
               </button>
               <button
                 type="button"
-                className="h-8 px-3 rounded-md text-[11px] bg-primary text-primary-foreground font-medium transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-40 disabled:cursor-not-allowed"
+                className="h-8 px-3 rounded-md text-label bg-primary text-primary-foreground font-medium transition-colors hover:bg-[var(--primary-hover)] disabled:opacity-40 disabled:cursor-not-allowed"
                 onClick={handleSave}
                 disabled={!canSave}
               >
@@ -309,7 +309,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
               </button>
             </div>
             {validationError && !isDuplicate && !isEmpty && (
-              <div className="px-4 pb-3 text-[10px] text-red-400/80">{validationError}</div>
+              <div className="px-4 pb-3 text-caption text-red-400/80">{validationError}</div>
             )}
           </div>
         </Glass>

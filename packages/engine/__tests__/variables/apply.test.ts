@@ -137,7 +137,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
       },
     });
     const targets = compatibleTargetsForVariable(rect, 'dimension');
-    expect(targets).toContainEqual({ kind: 'stroke', strokeKey: 'stroke-1', field: 'width' });
+    expect(targets).toContainEqual({ kind: 'stroke', strokeKey: 'stroke-1', field: 'width', itemIndex: 0 });
   });
 
   it('dimension umbrella includes background-blur effect radius when present', () => {
@@ -152,7 +152,7 @@ describe('compatibleTargetsForVariable — Phase 3 expansions', () => {
       },
     });
     const targets = compatibleTargetsForVariable(rect, 'dimension');
-    expect(targets).toContainEqual({ kind: 'effect', effectKey: 'effect-bg', field: 'radius' });
+    expect(targets).toContainEqual({ kind: 'effect', effectKey: 'effect-bg', field: 'radius', itemIndex: 0 });
   });
 
   // 3.6

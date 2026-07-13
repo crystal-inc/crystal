@@ -4,7 +4,7 @@
 // Magic 'GLZD' bytes read little-endian as a u32.
 pub const DELTA_MAGIC_LE: u32 = 0x445a4c47;
 pub const DELTA_MAGIC_BYTES: [u8; 4] = [0x47, 0x4c, 0x5a, 0x44];
-pub const DELTA_V2_VERSION: u16 = 2;
+pub const DELTA_V2_VERSION: u16 = 3;
 
 pub const HEADER_SIZE: usize = 12;
 pub const RECORD_TAG_V2_SIZE: usize = 8;
@@ -26,6 +26,7 @@ pub const KIND_SECTION: u8 = 8;
 pub const KIND_IMAGE: u8 = 9;
 pub const KIND_TEXT: u8 = 10;
 pub const KIND_INSTANCE: u8 = 11;
+pub const KIND_GROUP: u8 = 12;
 
 pub const PAINT_SOLID: u8 = 1;
 pub const PAINT_LINEAR: u8 = 2;
@@ -55,6 +56,7 @@ pub const BLEND_HUE: u8 = 13;
 pub const BLEND_SATURATION: u8 = 14;
 pub const BLEND_COLOR: u8 = 15;
 pub const BLEND_LUMINOSITY: u8 = 16;
+pub const BLEND_LINEAR_DODGE: u8 = 17;
 
 // UPSERT v2 sectionMask bits — which variable sections follow the CORE block.
 pub const SECTION_BIT_FILLS: u16 = 1;
@@ -64,12 +66,17 @@ pub const SECTION_BIT_POINTS: u16 = 8;
 pub const SECTION_BIT_PATH: u16 = 16;
 pub const SECTION_BIT_IMAGE: u16 = 32;
 pub const SECTION_BIT_TEXT: u16 = 64;
+pub const SECTION_BIT_COMPONENT_PROPS: u16 = 128;
 
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
 pub const STROKE_POSITION_CENTER: u8 = 0;
 pub const STROKE_POSITION_INSIDE: u8 = 1;
 pub const STROKE_POSITION_OUTSIDE: u8 = 2;
+
+pub const STROKE_CAP_BUTT: u8 = 0;
+pub const STROKE_CAP_ROUND: u8 = 1;
+pub const STROKE_CAP_SQUARE: u8 = 2;
 
 pub const ARROWHEAD_NONE: u8 = 0;
 pub const ARROWHEAD_ARROW: u8 = 1;
@@ -86,6 +93,8 @@ pub const FILL_RULE_EVENODD: u8 = 1;
 pub const IMAGE_FIT_FILL: u8 = 0;
 pub const IMAGE_FIT_CONTAIN: u8 = 1;
 pub const IMAGE_FIT_COVER: u8 = 2;
+pub const IMAGE_FIT_CROP: u8 = 3;
+pub const IMAGE_FIT_TILE: u8 = 4;
 
 // TEXT section sub-enums (mirror the engine text-schema unions). Shared with
 // the TS writer through this one schema.
@@ -206,6 +215,7 @@ pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = 28;
 pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = 20;
 pub const CHROME_REMOTE_SELECTION_RECORD_SIZE: usize = 24;
 pub const CHROME_PEN_GUIDE_RECORD_SIZE: usize = 20;
+pub const CHROME_LAYOUT_GRID_RECORD_SIZE: usize = 20;
 
 pub const CHROME_HEADER_OFFSET_SELECTIONCOUNT: usize = 0;
 pub const CHROME_HEADER_OFFSET_SNAPLINECOUNT: usize = 2;
@@ -221,7 +231,7 @@ pub const CHROME_HEADER_OFFSET_PATHVERTEXCOUNT: usize = 22;
 pub const CHROME_HEADER_OFFSET_MEASURELINECOUNT: usize = 24;
 pub const CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT: usize = 26;
 pub const CHROME_HEADER_OFFSET_PENGUIDECOUNT: usize = 28;
-pub const CHROME_HEADER_OFFSET__PAD2: usize = 30;
+pub const CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT: usize = 30;
 
 pub const CHROME_SELECTION_OFFSET_X: usize = 0;
 pub const CHROME_SELECTION_OFFSET_Y: usize = 4;
@@ -304,6 +314,12 @@ pub const CHROME_PEN_GUIDE_OFFSET_Y2: usize = 12;
 pub const CHROME_PEN_GUIDE_OFFSET_FLAGS: usize = 16;
 pub const CHROME_PEN_GUIDE_OFFSET__PAD: usize = 17;
 
+pub const CHROME_LAYOUT_GRID_OFFSET_X: usize = 0;
+pub const CHROME_LAYOUT_GRID_OFFSET_Y: usize = 4;
+pub const CHROME_LAYOUT_GRID_OFFSET_W: usize = 8;
+pub const CHROME_LAYOUT_GRID_OFFSET_H: usize = 12;
+pub const CHROME_LAYOUT_GRID_OFFSET_COLOR: usize = 16;
+
 // CHROME flag-mask bits, derived from each record's `bits` declaration.
 pub const CHROME_HEADER_FLAG_HAS_MARQUEE: u16 = 0x01;
 pub const CHROME_HEADER_FLAG_HAS_HOVER: u16 = 0x02;
@@ -365,7 +381,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 2);
+        assert_eq!(DELTA_V2_VERSION, 3);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         assert_eq!(UPSERT_CORE_SIZE, 64);
@@ -392,6 +408,7 @@ mod tests {
         assert_eq!(SECTION_BIT_FILLS, 1);
         assert_eq!(SECTION_BIT_IMAGE, 32);
         assert_eq!(SECTION_BIT_TEXT, 64);
+        assert_eq!(SECTION_BIT_COMPONENT_PROPS, 128);
         assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
         assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
         assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);
@@ -422,6 +439,12 @@ mod tests {
         assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
         assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_PEN_GUIDE_RECORD_SIZE, 20);
+        assert_eq!(CHROME_LAYOUT_GRID_RECORD_SIZE, 20);
+        // layoutGridCount reuses the former header pad slot @30 — the header size
+        // stays 32, so every earlier record's byte position is unchanged.
+        assert_eq!(CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT, 30);
+        assert_eq!(CHROME_LAYOUT_GRID_OFFSET_X, 0);
+        assert_eq!(CHROME_LAYOUT_GRID_OFFSET_COLOR, 16);
         assert_eq!(CHROME_HEADER_OFFSET_PENGUIDECOUNT, 28);
         assert_eq!(CHROME_PEN_GUIDE_OFFSET_FLAGS, 16);
         assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, 0x01);
@@ -465,6 +488,9 @@ mod tests {
         assert_eq!(STROKE_POSITION_CENTER, 0);
         assert_eq!(STROKE_POSITION_INSIDE, 1);
         assert_eq!(STROKE_POSITION_OUTSIDE, 2);
+        assert_eq!(STROKE_CAP_BUTT, 0);
+        assert_eq!(STROKE_CAP_ROUND, 1);
+        assert_eq!(STROKE_CAP_SQUARE, 2);
         assert_eq!(ARROWHEAD_NONE, 0);
         assert_eq!(ARROWHEAD_ARROW, 1);
         assert_eq!(ARROWHEAD_CIRCLE, 2);

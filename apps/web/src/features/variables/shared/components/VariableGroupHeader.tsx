@@ -23,14 +23,14 @@ export function VariableGroupHeader({
     <div className="flex items-center justify-between px-4 py-2.5 border-b border-[var(--panel-separator)] hover:bg-[var(--surface-hover)] transition-colors group">
       <button
         type="button"
-        className="flex items-center gap-2 text-[13px] font-semibold text-[var(--foreground)] transition-opacity"
+        className="flex items-center gap-2 text-title font-semibold text-[var(--foreground)] transition-opacity"
         style={{ opacity: collapsed ? 0.5 : 1 }}
         onClick={(e) => onToggle(e)}
         title="Alt+click to collapse/expand all"
       >
         <Chevron size={12} />
         <span>{label}</span>
-        <span className="text-[11px] font-normal text-[var(--foreground-muted)]">{count}</span>
+        <span className="text-label font-normal text-[var(--foreground-muted)]">{count}</span>
       </button>
       <button
         type="button"

@@ -1,4 +1,4 @@
-import { isTauri } from '@/features/editor/core/engine/hosts/isTauri';
+import { isTauri } from '@/shared/host/isTauri';
 
 /** The pinch-zoom suppression appended to the viewport meta inside the shell. */
 const ZOOM_LOCK = 'maximum-scale=1, user-scalable=no';

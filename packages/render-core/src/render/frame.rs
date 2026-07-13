@@ -421,6 +421,83 @@ mod tests {
         assert_eq!(painted, vec![(0, 0)], "batch 0 behaves like batch 1");
     }
 
+    #[test]
+    fn max_tiles_cap_stops_at_count_even_with_budget_room() {
+        // BAKE-COUNT CAP: with a generous time budget and zero cost, the frame
+        // must still stop after exactly `max_tiles` painted — the flush-bounding
+        // guarantee. Cap 3 over 5 tiles → paints 3, Partial, 2 remain.
+        let tiles = vec![(0, 0), (1, 0), (2, 0), (3, 0), (4, 0)];
+        let mut pending = tiles.into_iter();
+        let clock = FakeClock::new(0.1); // budget never trips
+        let mut painted = Vec::new();
+
+        let result = run_frame(&mut pending, 1000.0, &clock, 3, u32::MAX, || 0, |t| painted.push(t));
+
+        assert_eq!(result, FrameType::Partial, "the count cap stops the frame → Partial");
+        assert_eq!(painted, vec![(0, 0), (1, 0), (2, 0)], "exactly max_tiles painted");
+        assert_eq!(pending.count(), 2, "the rest streams to the next frame");
+    }
+
+    #[test]
+    fn max_cost_cap_stops_when_the_tally_crosses_even_with_budget_room() {
+        // BAKE-COST CAP: `read_cost()` returns the cumulative per-frame save_layer
+        // tally; once it reaches `max_cost` the frame stops (blur-heavy re-bakes
+        // stream over frames). Each tile adds 4; cap 10 → after tile 2 the tally
+        // is 12 >= 10 → stop. Paints [0,1,2], one remains. Generous time budget.
+        let cost = std::rc::Rc::new(std::cell::Cell::new(0u32));
+        let tiles = vec![(0, 0), (1, 0), (2, 0), (3, 0)];
+        let mut pending = tiles.into_iter();
+        let clock = FakeClock::new(0.1);
+        let mut painted = Vec::new();
+        let cost_read = cost.clone();
+
+        let result = run_frame(
+            &mut pending,
+            1000.0,
+            &clock,
+            usize::MAX,
+            10,
+            || cost_read.get(),
+            |t| {
+                cost.set(cost.get() + 4);
+                painted.push(t);
+            },
+        );
+
+        assert_eq!(result, FrameType::Partial, "the cost cap stops the frame → Partial");
+        assert_eq!(painted, vec![(0, 0), (1, 0), (2, 0)], "stops once the tally crosses max_cost");
+        assert_eq!(pending.count(), 1, "the rest streams to the next frame");
+    }
+
+    #[test]
+    fn max_cost_cap_paints_at_least_one_tile_progress_guarantee() {
+        // Even when a SINGLE tile's paint already pushes the tally past max_cost,
+        // one tile is always painted first (the documented progress guarantee) —
+        // the cap check runs AFTER the tile. Cost 20/tile, cap 5 → paint 1, stop.
+        let cost = std::rc::Rc::new(std::cell::Cell::new(0u32));
+        let tiles = vec![(0, 0), (1, 0), (2, 0)];
+        let mut pending = tiles.into_iter();
+        let clock = FakeClock::new(0.1);
+        let mut painted = Vec::new();
+        let cost_read = cost.clone();
+
+        let result = run_frame(
+            &mut pending,
+            1000.0,
+            &clock,
+            usize::MAX,
+            5,
+            || cost_read.get(),
+            |t| {
+                cost.set(cost.get() + 20);
+                painted.push(t);
+            },
+        );
+
+        assert_eq!(result, FrameType::Partial);
+        assert_eq!(painted, vec![(0, 0)], "at least one tile paints before the cost cap trips");
+    }
+
     // ── C.8 step 2: timesliced settle reindex (run_reindex) ──────────────
 
     #[test]

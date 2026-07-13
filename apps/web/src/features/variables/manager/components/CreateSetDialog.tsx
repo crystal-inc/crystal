@@ -46,7 +46,7 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
   return (
     <Dialog open={open} onClose={handleClose} ariaLabel="New set" closeOnOutsideClick glass={false} className="w-[360px] p-0">
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
-        <span className="text-sm font-medium text-[var(--foreground)]">New Set</span>
+        <span className="text-title font-medium text-[var(--foreground)]">New Set</span>
         <button
           type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
@@ -58,7 +58,7 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
 
       <div className="flex flex-col gap-3 px-4 py-3">
         <fieldset className="flex flex-col gap-1">
-          <label htmlFor="create-set-name" className="text-[11px] text-[var(--foreground-muted)]">
+          <label htmlFor="create-set-name" className="text-label text-[var(--foreground-muted)]">
             Name
           </label>
           <input
@@ -71,14 +71,14 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
               if (e.key === 'Escape') handleClose();
             }}
             placeholder="e.g. colors/light"
-            className={`h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
+            className={`h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
               isDuplicate ? 'ring-1 ring-red-400/50' : ''
             }`}
           />
           {isDuplicate ? (
-            <span className="text-[10px] text-red-400/80">A set with this name already exists</span>
+            <span className="text-caption text-red-400/80">A set with this name already exists</span>
           ) : (
-            <span className="text-[10px] text-[var(--foreground-muted)]">
+            <span className="text-caption text-[var(--foreground-muted)]">
               Use <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">/</code> to group sets — e.g. <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">colors/light</code> and{' '}
               <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">colors/dark</code> appear under a{' '}
               <code className="px-1 rounded bg-[var(--panel-input-bg)] text-[var(--foreground)]">colors</code> folder.
@@ -90,14 +90,14 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
       <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[var(--panel-separator)]">
         <button
           type="button"
-          className="h-7 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
+          className="h-7 px-3 rounded-md text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={handleClose}
         >
           Cancel
         </button>
         <button
           type="button"
-          className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium disabled:opacity-40 transition-colors"
+          className="h-7 px-3 rounded-md text-label bg-[var(--foreground)] text-[var(--panel-bg)] font-medium disabled:opacity-40 transition-colors"
           onClick={handleSubmit}
           disabled={!canCreate}
         >

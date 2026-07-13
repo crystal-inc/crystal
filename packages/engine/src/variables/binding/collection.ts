@@ -6,14 +6,20 @@ import type { BindingTarget } from './targets';
  * Maps a binding target to the collection + item key it addresses.
  * Returns `null` for targets that don't address a collection item
  * (transform, appearance, cornerRadius, text).
+ *
+ * `itemIndex` carries the target's transient positional hint (the property-panel
+ * row's index) through to `ensureCollectionReferenceId`, so the referenceId
+ * stamp can land on the exact item the panel is editing rather than the first
+ * unstamped one. `undefined` when the caller didn't supply it (e.g. variable
+ * binding via the picker) — the helper then falls back to first-unstamped.
  */
 export function targetCollectionLocator(
   target: BindingTarget,
-): { collection: CollectionKey; itemKey: string } | null {
+): { collection: CollectionKey; itemKey: string; itemIndex?: number } | null {
   switch (target.kind) {
-    case 'fill':   return { collection: 'fills',   itemKey: target.fillKey };
-    case 'stroke': return { collection: 'strokes', itemKey: target.strokeKey };
-    case 'effect': return { collection: 'effects', itemKey: target.effectKey };
+    case 'fill':   return { collection: 'fills',   itemKey: target.fillKey,   itemIndex: target.itemIndex };
+    case 'stroke': return { collection: 'strokes', itemKey: target.strokeKey, itemIndex: target.itemIndex };
+    case 'effect': return { collection: 'effects', itemKey: target.effectKey, itemIndex: target.itemIndex };
     default:       return null;
   }
 }

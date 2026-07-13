@@ -2,6 +2,23 @@
 import { describe, it, expect, vi } from 'vitest';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import type { CanvasStateProvider } from '../../src/types';
+import type { GesturePresence, KeyedPresence, PresenceProvider } from '../../src/core/PresenceProvider';
+
+/** Minimal presence whose keyed slots the test drives directly. */
+function makeKeyedPresence(): PresenceProvider & { keyed: Map<string, unknown> } {
+  const keyed = new Map<string, unknown>();
+  return {
+    keyed,
+    getLocalPresence: () => null,
+    setLocalPresence: () => {},
+    getRemotePresences: () => new Map<number, GesturePresence>(),
+    subscribe: () => () => {},
+    setLocalKey: (k, v) => { if (v === null) keyed.delete(k); else keyed.set(k, v); },
+    setSharedKey: () => {},
+    getKeyedPresences: () => new Map<string, KeyedPresence>([['local', Object.fromEntries(keyed)]]),
+    subscribeKeyed: () => () => {},
+  };
+}
 
 function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasStateProvider {
   return {
@@ -26,6 +43,7 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
+    setCanvasBackground: vi.fn(),
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
     getEditingPathId: () => null,
     setEditingPathId: vi.fn(),
@@ -177,6 +195,41 @@ describe('DirtyTracker', () => {
     const flags = dt.flush();
     expect(flags.editing).toBe(true);
     expect(flags.nodes.has('node_1')).toBe(true);
+  });
+
+  it('flags background when the canvas-background keyed override changes, and again when it clears', () => {
+    const presence = makeKeyedPresence();
+    const dt = new DirtyTracker(mockProvider(), undefined, presence);
+    // Prime once so the theme snapshot settles (the first poll flags background
+    // from the theme block regardless); this isolates the keyed-override signal.
+    dt.poll();
+    dt.flush();
+
+    // A docState gesture writes the override to the keyed slot (no doc commit).
+    presence.setLocalKey('gesture/canvasBackground', { pattern: 'dots', color: '#111111' });
+    dt.poll();
+    expect(dt.flush().background).toBe(true);
+
+    // No further change → background is not re-flagged.
+    dt.poll();
+    expect(dt.flush().background).toBe(false);
+
+    // Releasing the gesture clears the slot → background is flagged again so the
+    // renderer reverts to the committed background.
+    presence.setLocalKey('gesture/canvasBackground', null);
+    dt.poll();
+    expect(dt.flush().background).toBe(true);
+  });
+
+  it('does not flag background from an unrelated keyed slot (e.g. AI preview)', () => {
+    const presence = makeKeyedPresence();
+    const dt = new DirtyTracker(mockProvider(), undefined, presence);
+    dt.poll();
+    dt.flush();
+
+    presence.setLocalKey('ai/preview/run-1', { ops: [] });
+    dt.poll();
+    expect(dt.flush().background).toBe(false);
   });
 
   it('does not flag editing when no editing active', () => {
