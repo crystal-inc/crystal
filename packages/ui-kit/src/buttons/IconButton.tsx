@@ -8,6 +8,10 @@ interface IconButtonProps {
   onMouseDown?: (e: React.MouseEvent) => void;
   onMouseUp?: () => void;
   title?: string;
+  /** Accessible name for the button. Use when the visible content is icon-only
+   *  and the tooltip alone shouldn't carry the name (e.g. a `Delete X` action a
+   *  test queries by role+name). Falls back to `title` when omitted. */
+  ariaLabel?: string;
   className?: string;
   size?: number;
   variant?: 'default' | 'compact';
@@ -20,6 +24,7 @@ export function IconButton({
   onMouseDown,
   onMouseUp,
   title,
+  ariaLabel,
   className,
   size,
   variant = 'default',
@@ -34,6 +39,7 @@ export function IconButton({
       onMouseDown={onMouseDown}
       onMouseUp={onMouseUp}
       title={title}
+      aria-label={ariaLabel}
       className={cn(
         'flex items-center justify-center transition-colors cursor-pointer shrink-0',
         isCompact

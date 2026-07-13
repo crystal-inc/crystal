@@ -3,7 +3,7 @@
  * gestures already write) to render-core's modifier API (spec §7e.1).
  *
  * The transform/corner-radius gestures express a live preview as a per-frame
- * `GesturePresence` — `{ kind, nodeIds, overrides: Map<id, NodeTransformOverride> }`
+ * `GesturePresence` — `{ kind, nodeIds, overrides: Map<id, NodeComponentOverride> }`
  * — NOT as a scene-graph write (the graph commits once on pointerup). The live
  * PixiJS renderer reads that overlay and merges it (`effectiveTransform.ts`).
  * render-core, being read-only over the scene, needs the SAME preview through
@@ -12,7 +12,7 @@
  * gestures stay render-core-agnostic — they only ever write presence.
  *
  * COORDINATE SEMANTICS:
- *   - Presence override x/y are WORLD-space (see `NodeTransformOverride`); width/
+ *   - Presence override x/y are WORLD-space (see `NodeComponentOverride`); width/
  *     height are local sizes; rotation is degrees. render-core's modifiers, though,
  *     speak the node's LOCAL frame under the parent its MIRROR draws it under. That
  *     parent is the EFFECTIVE parent: `DeltaSerializerV2` upserts each node under
@@ -61,11 +61,11 @@
  * the Rust side, so updating a value in place needs no clean first.
  *
  * The diff compares the RESOLVED call (post `baseLocalBox`/`bodyParentOffset`),
- * not the raw `NodeTransformOverride` — a reparent-preview target change can
+ * not the raw `NodeComponentOverride` — a reparent-preview target change can
  * shift the resolved local delta even when the WORLD override itself is
  * byte-identical, so diffing the raw override would under-detect changes.
  */
-import type { GesturePresence, NodeTransformOverride } from '../core/PresenceProvider';
+import type { GesturePresence, NodeComponentOverride } from '../core/PresenceProvider';
 import type { NodeIdResolver } from './ReadbackChannel';
 
 /**
@@ -147,7 +147,7 @@ function cornerTuple(
 /**
  * One node's override, RESOLVED into the concrete numeric args {@link dispatch}
  * would send to the {@link ModifierSink}. Kept separate from the raw
- * `NodeTransformOverride` so `apply()` can diff frame-to-frame on the values
+ * `NodeComponentOverride` so `apply()` can diff frame-to-frame on the values
  * render-core will actually see (see the module doc's PER-FRAME DISCIPLINE).
  */
 type ResolvedCall =
@@ -266,26 +266,28 @@ function resolveOne(
   kind: GesturePresence['kind'],
   internedId: number,
   nodeId: string,
-  override: NodeTransformOverride,
+  override: NodeComponentOverride,
   baseLocalBox: BaseLocalBoxResolver,
   bodyParentOffset: BodyParentOffsetResolver,
 ): ResolvedCall | null {
   switch (kind) {
     case 'corner-radius': {
-      if (override.cornerRadius === undefined) return null;
-      const [r0, r1, r2, r3] = cornerTuple(override.cornerRadius);
+      const radius = override.cornerRadius?.cornerRadius;
+      if (radius === undefined) return null;
+      const [r0, r1, r2, r3] = cornerTuple(radius);
       return { kind: 'corner', internedId, r0, r1, r2, r3 };
     }
 
     case 'drag': {
       const base = baseLocalBox(nodeId);
       if (!base) return null;
-      // Override x/y are WORLD; the modifier wants a LOCAL delta off the committed
-      // position. Convert: committed-local target = world − bodyParentOffset,
-      // delta = that − base. No x/y in the override → no translation.
+      // A transform override's x/y are WORLD; the modifier wants a LOCAL delta off
+      // the committed position. Convert: committed-local target = world −
+      // bodyParentOffset, delta = that − base. No transform x/y → no translation.
+      const t = override.transform;
       const off = bodyParentOffset(nodeId);
-      const tx = override.x === undefined ? 0 : override.x - off.x - base.x;
-      const ty = override.y === undefined ? 0 : override.y - off.y - base.y;
+      const tx = t?.x === undefined ? 0 : t.x - off.x - base.x;
+      const ty = t?.y === undefined ? 0 : t.y - off.y - base.y;
       return { kind: 'modifier', internedId, tx, ty };
     }
 
@@ -294,15 +296,16 @@ function resolveOne(
     case 'scale': {
       const base = baseLocalBox(nodeId);
       // set_modifier_box REPLACES the whole LOCAL box, so any field the override
-      // omits falls back to the committed base. Override x/y are WORLD → convert to
-      // committed-local (− bodyParentOffset); the base is already local.
-      // Width/height MUST resolve to a number (a box with no dims is invalid).
+      // omits falls back to the committed base. A transform override's x/y are
+      // WORLD → convert to committed-local (− bodyParentOffset); the base is already
+      // local. Width/height MUST resolve to a number (a box with no dims is invalid).
+      const t = override.transform;
       const off = bodyParentOffset(nodeId);
-      const x = override.x === undefined ? base?.x : override.x - off.x;
-      const y = override.y === undefined ? base?.y : override.y - off.y;
-      const w = override.width ?? base?.width;
-      const h = override.height ?? base?.height;
-      const rotation = override.rotation ?? base?.rotation;
+      const x = t?.x === undefined ? base?.x : t.x - off.x;
+      const y = t?.y === undefined ? base?.y : t.y - off.y;
+      const w = t?.width ?? base?.width;
+      const h = t?.height ?? base?.height;
+      const rotation = t?.rotation ?? base?.rotation;
       if (
         x === undefined ||
         y === undefined ||

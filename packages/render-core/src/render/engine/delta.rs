@@ -1,4 +1,3 @@
-use crate::render::snapshot_cache::SnapshotKey;
 use crate::scene::apply_delta_v2::{AppliedDelta, DeltaError, apply_delta_v2};
 use crate::tiles::grid::TileGrid;
 use super::RenderState;
@@ -32,7 +31,9 @@ fn repaint_variant_instances(state: &mut RenderState, applied: &AppliedDelta) {
         dirty_variants.extend(state.pool.owning_variants_of(id));
     }
     for v in dirty_variants {
-        state.snapshot_pool.invalidate(SnapshotKey::Variant(v));
+        // B.1a — a variant content change stales ALL its override groups (every
+        // `(v, props_hash)`), not just the zero-override key.
+        state.snapshot_pool.invalidate_variant(v);
         // `instances_of` returns an owned Vec so the `&state.pool` borrow ends before
         // `update_subtree_tiles` takes `&mut state` (collect-then-mutate).
         for inst in state.pool.instances_of(v) {
@@ -114,6 +115,12 @@ impl RenderState {
 
     fn apply_deltas_inner(&mut self, buf: &[u8]) -> Result<(), DeltaError> {
         let applied = apply_delta_v2(&mut self.pool, buf)?;
+
+        // A scene mutation may change which component-property def-ids a variant
+        // subtree references, so the B.1a `variant_refs` cache is now stale — the
+        // snapshot pre-pass rebuilds it lazily. (A pan/zoom applies no delta, so
+        // the cache stays warm across a whole zoom sweep — finding #3.)
+        self.variant_refs_dirty = true;
 
         if applied.bulk {
             // Full reset: new id space, new scene — rebuild the grid wholesale

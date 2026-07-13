@@ -74,13 +74,17 @@ describe('useAppearance', () => {
     page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
     page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'b' });
 
+    // Close the seed's capture window so the edit below is a fresh discrete
+    // action (the >500ms gap a real user leaves). The fan-out is now a plain
+    // synchronous, undo-tracked `graph.batchUpdate` (matching the single-id
+    // path); without this boundary it would coalesce into the seed writes.
+    doc.undo.stopCapturing();
+
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useAppearance(['a', 'b']), { wrapper });
-    await act(async () => {
+    // The fan-out is synchronous — no async atomic to drain.
+    act(() => {
       result.current.setOpacity(0.3);
-      // doc.atomic is fire-and-forget — wait one microtask for the queue to drain.
-      await Promise.resolve();
-      await Promise.resolve();
     });
 
     expect(page.sceneGraph.getNode('a')?.components.appearance.opacity).toBe(0.3);

@@ -2,3 +2,4 @@ export { resolveVariableValue, resolveFromContext, literalToResolvedValue, resol
 export { resolveCompositeVariableValue } from './composite';
 export { evaluateExpression } from './expression';
 export { applyColorModifier, applyColorModifierDirect } from './modifier';
+export { makeEvalContext } from './context';

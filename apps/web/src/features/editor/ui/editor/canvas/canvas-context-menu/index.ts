@@ -2,6 +2,7 @@ import { Root } from './components/Root';
 import { Trigger } from './components/Trigger';
 import { Content } from './components/Content';
 import { WrapInFrameItem } from './components/WrapInFrameItem';
+import { WrapInGroupItem } from './components/WrapInGroupItem';
 import { ConvertToSectionItem } from './components/ConvertToSectionItem';
 import { ConvertToFrameItem } from './components/ConvertToFrameItem';
 import { UngroupItem } from './components/UngroupItem';
@@ -9,6 +10,7 @@ import { SelectAllWithSameFillItem } from './components/SelectAllWithSameFillIte
 import { SelectAllWithSameStrokeItem } from './components/SelectAllWithSameStrokeItem';
 import { SelectAllWithSameTypeItem } from './components/SelectAllWithSameTypeItem';
 import { SelectSameSeparator } from './components/SelectSameSeparator';
+import { ExportItem } from './components/ExportItem';
 
 export { useCanvasContextMenu, CanvasContextMenuProvider } from './context/CanvasContextMenuContext';
 
@@ -17,9 +19,11 @@ export const CanvasContextMenu = {
   Trigger,
   Content,
   WrapInFrameItem,
+  WrapInGroupItem,
   ConvertToSectionItem,
   ConvertToFrameItem,
   UngroupItem,
+  ExportItem,
   SelectSameSeparator,
   SelectAllWithSameFillItem,
   SelectAllWithSameStrokeItem,

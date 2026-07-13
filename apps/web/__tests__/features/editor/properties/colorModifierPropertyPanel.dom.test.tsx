@@ -18,11 +18,13 @@
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
-import { screen, cleanup, within } from '@testing-library/react';
+import { screen, cleanup, fireEvent, waitFor, within } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
 import { rgbaToHex, type RGBA, type SolidPaint } from '@repo/paint';
 import type { ColorModifier } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { applyVariable } from '@/features/editor/core/operations/values/apply';
 import { FillInputs } from '@/features/editor/ui/properties/sections/FillInputs';
@@ -148,7 +150,10 @@ async function chooseOperation(s: Seeded, optionName: string) {
 }
 
 describe('color picker — structured color modifier (bound + plain)', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    setCurrentLocalScene(null);
+    cleanup();
+  });
 
   it('adding a darken modifier to a PLAIN color creates a literal entry AND darkens the paint', async () => {
     const s = await setupPlainFill();
@@ -220,6 +225,43 @@ describe('color picker — structured color modifier (bound + plain)', () => {
     const paint = readFillPaint(s);
     expect(paint.color.r).toBeGreaterThan(paint.color.g);
     expect(paint.color.r).toBeLessThan(1); // darkened, not full red
+  });
+
+  it('batches a multi-tick literal-modifier color drag into one undo entry', async () => {
+    const s = await setupPlainFill();
+    const graph = s.doc.getPages()[0]!.sceneGraph;
+
+    await openColorPicker(s);
+    await openAdvanced(s);
+    await s.user.click(screen.getByRole('button', { name: '+ Modify' }));
+    await chooseOperation(s, 'Darken');
+    const amount = screen.getByLabelText('Amount') as HTMLInputElement;
+    await s.user.clear(amount);
+    await s.user.type(amount, '0.3');
+    await s.user.keyboard('{Enter}');
+
+    // Production publishes the engine's live LocalScene before the picker can
+    // begin a gesture; mirror that seam in this focused DOM integration test.
+    setCurrentLocalScene(new LocalScene(graph));
+    s.doc.undo.stopCapturing();
+    const undoBefore = s.doc.undo.undoStackLength;
+    const sourceBefore = readFillEntry(s)?.source;
+
+    const surface = screen.getByRole('application', { name: 'Color saturation and brightness' });
+    const hue = surface.querySelector('canvas') as HTMLCanvasElement & {
+      setPointerCapture?: (id: number) => void;
+    };
+    hue.setPointerCapture = () => {};
+    Object.defineProperty(hue, 'getBoundingClientRect', {
+      value: () => new DOMRect(0, 0, 100, 10),
+    });
+    fireEvent.pointerDown(hue, { pointerId: 1, clientX: 10 });
+    fireEvent.pointerMove(hue, { pointerId: 1, clientX: 30 });
+    fireEvent.pointerMove(hue, { pointerId: 1, clientX: 60 });
+    fireEvent.pointerUp(hue, { pointerId: 1, clientX: 60 });
+
+    await waitFor(() => expect(readFillEntry(s)?.source).not.toBe(sourceBefore));
+    expect(s.doc.undo.undoStackLength - undoBefore).toBe(1);
   });
 
   it('removing the modifier on a PLAIN color drops the entry entirely', async () => {

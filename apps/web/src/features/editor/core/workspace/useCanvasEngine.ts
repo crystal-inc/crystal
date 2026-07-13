@@ -31,10 +31,12 @@ import { createEngine, createRenderCoreEngine } from '@/features/editor/core/eng
 import { installDevCanvasHooks } from '@/features/editor/core/workspace/installDevCanvasHooks';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { resolveCanvasBackend, type CanvasBackend } from '@/features/editor/core/engine/engineFlip';
+import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
 import { createTauriRenderCoreHost } from '@/features/editor/core/engine/hosts/tauriRenderCoreHost';
 import { wireCanvasRect } from '@/features/editor/core/engine/hosts/wireCanvasRect';
-import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/spike/loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
@@ -104,6 +106,11 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
      * + the preview consumer (re-installed on page switch). Returns its teardown.
      */
     function wireAncillary(live: LiveEngine): () => void {
+      // Publish the engine's LocalScene so non-canvas code (the property panel's
+      // `useLiveGesture` scrub previews) can mirror onto the SAME overlay the
+      // renderer merges. Cleared on teardown / fallback below.
+      setCurrentLocalScene(live.getLocalScene());
+
       // Google fonts (e.g. from a .fig import) load asynchronously; text
       // measured before the face arrives renders in a fallback. Re-sync the
       // whole scene whenever any font finishes loading so glyphs reflow into the
@@ -163,6 +170,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       const unsubScene = useSceneStore.subscribe(reconcile);
 
       return () => {
+        // The published LocalScene is this engine's — drop it so a scrub after
+        // teardown / fallback can't mirror onto a dead overlay.
+        setCurrentLocalScene(null);
         document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
         offMsdf();
         unsubScene();
@@ -214,6 +224,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     function teardownCurrentEngine(): void {
       ancillaryTeardown?.();
       ancillaryTeardown = null;
+      // The fork owned the raster-export channel — clear it so PNG/JPG export
+      // reports never-silent ("unavailable") instead of calling a torn-down engine
+      // (PixiJS has no export channel).
+      setActiveExportChannel(null);
       if (import.meta.env.DEV) setDevSamplePixel(null);
       engine?.destroy();
       engine = null;
@@ -299,6 +313,14 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // source internally (see RenderCoreCanvasEngine.init).
           fork.init(container!, provider, presenceProvider);
           ancillaryTeardown = wireAncillary(fork);
+          // Register the render-core RASTER-EXPORT channel into apps/web's export
+          // seam (X2 → Phase-7 export E) so runExport's PNG/JPG path reaches a real
+          // channel. Bound to the fork's private wasm module + live delta serializer
+          // — resolved at call time, so it stays correct across page switches.
+          // Cleared on fallback / unmount (below), mirroring the text-layout source.
+          // `null` when the wasm build lacks the export exports → runExport stays
+          // never-silent ("raster export unavailable"). NOT a dev-only feature.
+          setActiveExportChannel(fork.getExportChannel());
           // Dev-only: expose the render-core device-pixel sampler + a settle
           // drive so the e2e image-paint gate can force a fresh frame (the GL
           // surface doesn't preserve the drawing buffer) then assert a node
@@ -374,6 +396,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         // source internally (see RenderCoreCanvasEngine.init).
         fork.init(container!, provider, presenceProvider);
         ancillaryTeardown = wireAncillary(fork);
+        // Raster-export parity: the native fork's getExportChannel() returns an
+        // async ExportChannel over the Tauri `export_node` IPC (X2), so PNG/JPG
+        // export works on native too. Arms the same seam mountRenderCore does.
+        setActiveExportChannel(fork.getExportChannel());
         // Align the native Metal layer to the webview canvas: push its CSS rect +
         // dpr once now and on every layout change (set_canvas_rect). No-op on the
         // other backends (this path only).

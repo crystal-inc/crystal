@@ -6,9 +6,22 @@ interface GradientStopBarProps {
   selectedIndex: number;
   onChange: (stops: ColorStop[]) => void;
   onSelectStop: (index: number) => void;
+  /** Fired when a stop drag begins (before the first `onChange`) — lets a
+   *  consumer open a batch-on-release write session so the whole drag is one
+   *  undo entry. Purely a callback out; this component holds no session state. */
+  onInteractionStart?: () => void;
+  /** Fired when the stop drag ends (pointer up / cancel). */
+  onInteractionEnd?: () => void;
 }
 
-export function GradientStopBar({ stops, selectedIndex, onChange, onSelectStop }: GradientStopBarProps) {
+export function GradientStopBar({
+  stops,
+  selectedIndex,
+  onChange,
+  onSelectStop,
+  onInteractionStart,
+  onInteractionEnd,
+}: GradientStopBarProps) {
   const barRef = useRef<HTMLDivElement>(null);
   const dragging = useRef<number | null>(null);
 
@@ -19,11 +32,12 @@ export function GradientStopBar({ stops, selectedIndex, onChange, onSelectStop }
   const handlePointerDown = useCallback(
     (index: number, e: React.PointerEvent) => {
       e.stopPropagation();
+      onInteractionStart?.();
       dragging.current = index;
       onSelectStop(index);
       (e.target as HTMLElement).setPointerCapture(e.pointerId);
     },
-    [onSelectStop],
+    [onSelectStop, onInteractionStart],
   );
 
   const handlePointerMove = useCallback(
@@ -46,7 +60,11 @@ export function GradientStopBar({ stops, selectedIndex, onChange, onSelectStop }
     [stops, onChange, onSelectStop],
   );
 
-  const handlePointerUp = useCallback(() => { dragging.current = null; }, []);
+  const handlePointerUp = useCallback(() => {
+    if (dragging.current === null) return;
+    dragging.current = null;
+    onInteractionEnd?.();
+  }, [onInteractionEnd]);
 
   const handleBarClick = useCallback(
     (e: React.MouseEvent) => {
@@ -73,6 +91,7 @@ export function GradientStopBar({ stops, selectedIndex, onChange, onSelectStop }
       onClick={handleBarClick}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
     >
       {stops.map((stop, i) => (
         <div

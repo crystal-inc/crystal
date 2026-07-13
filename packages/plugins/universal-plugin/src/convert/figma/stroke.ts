@@ -1,0 +1,112 @@
+/// <reference types="@figma/plugin-typings" />
+import { type Stroke, stroke } from '../../stroke';
+import { Unavailable } from '../../errors';
+import { hexToFigmaRGB, figmaRGBToHex } from './color';
+import { neutralCapToFigma, figmaCapToNeutral } from './strokeDash';
+
+/**
+ * Figma's stroke alignment enum (the `strokeAlign` node property). Structurally the
+ * neutral `Stroke.align` UPPERCASED — a lossless 1:1 map in both directions.
+ */
+export type FigmaStrokeAlign = 'INSIDE' | 'OUTSIDE' | 'CENTER';
+
+/**
+ * ONE figma stroke, reified as a single object.
+ *
+ * Figma has NO single stroke type — a node carries `strokes: Paint[]` +
+ * `strokeWeight` + `strokeAlign` + `dashPattern` + `strokeCap` as separate props.
+ * The neutral {@link Stroke} is a single SOLID-color stroke, so we mirror it as ONE
+ * figma paint plus the scalar stroke props the adapter would spread onto a node.
+ * `paint` is the ambient figma `Paint` (a `SOLID` for a neutral stroke); `dashPattern`
+ * / `cap` ride only when the stroke is actually dashed.
+ */
+export interface FigmaStroke {
+  paint: Paint;
+  /** figma `strokeWeight`. */
+  weight: number;
+  /** figma `strokeAlign`. */
+  align: FigmaStrokeAlign;
+  /** figma `dashPattern` — present only when dashed. */
+  dashPattern?: number[];
+  /** figma `strokeCap` — the dash end cap; present only when dashed. */
+  cap?: StrokeCap;
+}
+
+/** Neutral align → figma `strokeAlign`. Total 1:1 (uppercased). */
+function neutralAlignToFigma(align: NonNullable<Stroke['align']>): FigmaStrokeAlign {
+  switch (align) {
+    case 'inside':
+      return 'INSIDE';
+    case 'outside':
+      return 'OUTSIDE';
+    case 'center':
+      return 'CENTER';
+  }
+}
+
+/** Figma `strokeAlign` → neutral align. Total 1:1 (lowercased). */
+function figmaAlignToNeutral(align: FigmaStrokeAlign): NonNullable<Stroke['align']> {
+  switch (align) {
+    case 'INSIDE':
+      return 'inside';
+    case 'OUTSIDE':
+      return 'outside';
+    case 'CENTER':
+      return 'center';
+  }
+}
+
+/**
+ * Neutral {@link Stroke} → {@link FigmaStroke}. The neutral color + its own alpha +
+ * the paint-level `opacity` all fold into the figma `SOLID` paint's single opacity
+ * (figma has no separate stroke opacity — the SAME fold {@link convertPaintToFigma}'s
+ * solid case does). `align` defaults to `center`. Dash `pattern` + `cap` map 1:1.
+ *
+ * Loud degrade: figma's `dashPattern` is a bare `number[]` with NO phase/offset, so a
+ * non-zero {@link Stroke.dashPhase} cannot round-trip → typed {@link Unavailable}
+ * rather than a silent drop (a `0` / absent phase is the figma default, so it maps).
+ */
+export function convertStrokeToFigma(s: Stroke): FigmaStroke {
+  if (s.dashPhase !== undefined && s.dashPhase !== 0) {
+    throw new Unavailable(
+      'stroke',
+      'figma',
+      `figma strokes carry no dash phase/offset; cannot represent dashPhase ${s.dashPhase}`,
+    );
+  }
+  const { color, opacity } = hexToFigmaRGB(s.color);
+  const paint: Paint = { type: 'SOLID', color, opacity: opacity * (s.opacity ?? 1) };
+  const out: FigmaStroke = { paint, weight: s.width, align: neutralAlignToFigma(s.align ?? 'center') };
+  if (s.dashPattern !== undefined && s.dashPattern.length > 0) {
+    out.dashPattern = [...s.dashPattern];
+    if (s.dashCap !== undefined) out.cap = neutralCapToFigma(s.dashCap);
+  }
+  return out;
+}
+
+/**
+ * Inverse of {@link convertStrokeToFigma}: a {@link FigmaStroke} back to neutral. The
+ * `SOLID` paint's rgb + opacity fold into a `#rrggbb(aa)` hex (matching the figma
+ * paint read path); `align` lowercases; dash `pattern` + `cap` map 1:1.
+ *
+ * Loud degrade: the neutral `Stroke` is SOLID-color only, so a figma stroke painted
+ * with a gradient/image/etc. paint has no neutral shape → typed {@link Unavailable}
+ * (the never-silent read degrade), never a dropped or fabricated stroke.
+ */
+export function convertStrokeToNeutral(fs: FigmaStroke): Stroke {
+  if (fs.paint.type !== 'SOLID') {
+    throw new Unavailable(
+      'stroke',
+      'figma',
+      `neutral stroke is solid-color only; cannot read a figma ${fs.paint.type} stroke`,
+    );
+  }
+  const dashed = fs.dashPattern !== undefined && fs.dashPattern.length > 0;
+  return stroke({
+    color: figmaRGBToHex(fs.paint.color, fs.paint.opacity ?? 1),
+    width: fs.weight,
+    align: figmaAlignToNeutral(fs.align),
+    ...(dashed ? { dashPattern: [...fs.dashPattern!] } : {}),
+    ...(dashed && fs.cap !== undefined ? { dashCap: figmaCapToNeutral(fs.cap) } : {}),
+  });
+}

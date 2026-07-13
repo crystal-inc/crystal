@@ -18,7 +18,7 @@ use crate::delta::generated_layout_v2::{
 };
 
 use super::paint_data::{Effect, Fill, GradientStop, ImageRef, Paint, PathData, PointsData, Stroke};
-use super::shape::{Kind, Shape};
+use super::shape::{Kind, PropValue, Shape};
 use super::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::text::doc::{TextData, TextParagraph, TextSpan};
 
@@ -36,6 +36,7 @@ fn kind_str(kind: &Kind) -> &'static str {
         Kind::Image => "image",
         Kind::Instance => "instance",
         Kind::Text => "text",
+        Kind::Group => "group",
     }
 }
 
@@ -86,6 +87,22 @@ fn write_stops(out: &mut String, stops: &[GradientStop]) {
     out.push(']');
 }
 
+/// Emit `,"transform_bits":[b0,…,b5]` ONLY when the gradient carries a
+/// transform. An absent transform emits nothing — so every existing
+/// axis-aligned-gradient fixture dumps byte-identically to before.
+fn write_gradient_transform(out: &mut String, transform: &Option<[f32; 6]>) {
+    if let Some(t) = transform {
+        out.push_str(",\"transform_bits\":[");
+        for (i, v) in t.iter().enumerate() {
+            if i != 0 {
+                out.push(',');
+            }
+            push_bits(out, *v);
+        }
+        out.push(']');
+    }
+}
+
 /// Paint object keyed by the wire `type` byte.
 fn write_paint(out: &mut String, paint: &Paint) {
     out.push_str("{\"type\":");
@@ -95,14 +112,15 @@ fn write_paint(out: &mut String, paint: &Paint) {
             out.push_str(",\"rgba\":");
             push_u32(out, *rgba);
         }
-        Paint::Linear { stops, angle } => {
+        Paint::Linear { stops, angle, transform } => {
             push_u32(out, PAINT_LINEAR as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
             out.push_str(",\"angle_bits\":");
             push_bits(out, *angle);
+            write_gradient_transform(out, transform);
         }
-        Paint::Radial { stops, center, radius } => {
+        Paint::Radial { stops, center, radius, transform } => {
             push_u32(out, PAINT_RADIAL as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -110,8 +128,9 @@ fn write_paint(out: &mut String, paint: &Paint) {
             write_pair_bits(out, *center);
             out.push_str(",\"radius_bits\":");
             write_pair_bits(out, *radius);
+            write_gradient_transform(out, transform);
         }
-        Paint::Angular { stops, center, angle } => {
+        Paint::Angular { stops, center, angle, transform } => {
             push_u32(out, PAINT_ANGULAR as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -119,8 +138,9 @@ fn write_paint(out: &mut String, paint: &Paint) {
             write_pair_bits(out, *center);
             out.push_str(",\"angle_bits\":");
             push_bits(out, *angle);
+            write_gradient_transform(out, transform);
         }
-        Paint::Diamond { stops, center, radius } => {
+        Paint::Diamond { stops, center, radius, transform } => {
             push_u32(out, PAINT_DIAMOND as u32);
             out.push_str(",\"stops\":");
             write_stops(out, stops);
@@ -128,6 +148,7 @@ fn write_paint(out: &mut String, paint: &Paint) {
             write_pair_bits(out, *center);
             out.push_str(",\"radius_bits\":");
             write_pair_bits(out, *radius);
+            write_gradient_transform(out, transform);
         }
     }
     out.push('}');
@@ -152,10 +173,19 @@ fn write_stroke(out: &mut String, stroke: &Stroke) {
     push_u32(out, stroke.blend_mode.to_byte() as u32);
     out.push_str(",\"position\":");
     push_u32(out, stroke.position.to_byte() as u32);
+    out.push_str(",\"cap\":");
+    push_u32(out, stroke.cap.to_byte() as u32);
     out.push_str(",\"opacity_bits\":");
     push_bits(out, stroke.opacity);
     out.push_str(",\"width_bits\":");
     push_bits(out, stroke.width);
+    // Dash pattern: intervals as an f32-bits array (empty = solid), then the
+    // phase — mirrors the TS `strokeJson` twin so the dumps agree on the NEW
+    // bytes rather than passing by mutual omission.
+    out.push_str(",\"dash_bits\":");
+    write_f32_bits_array(out, &stroke.dash);
+    out.push_str(",\"dash_phase_bits\":");
+    push_bits(out, stroke.dash_phase);
     out.push_str(",\"paint\":");
     write_paint(out, &stroke.paint);
     out.push('}');
@@ -166,6 +196,10 @@ fn write_effect(out: &mut String, effect: &Effect) {
     push_u32(out, effect.kind.to_byte() as u32);
     out.push_str(",\"visible\":");
     push_bool(out, effect.visible);
+    // How the effect result composites (absent → normal, like fills/strokes) —
+    // dumped so the wire byte is under cross-language test, not mutually omitted.
+    out.push_str(",\"blend_mode\":");
+    push_u32(out, effect.blend_mode.to_byte() as u32);
     out.push_str(",\"rgba\":");
     push_u32(out, effect.rgba);
     out.push_str(",\"offset_bits\":");
@@ -235,7 +269,61 @@ fn write_image(out: &mut String, image: &ImageRef) {
     push_u32(out, image.asset_id);
     out.push_str(",\"fit\":");
     push_u32(out, image.fit.to_byte() as u32);
+    // Optional tone / crop / tile blocks — floats dumped as their f32 bit
+    // pattern (like every other float here), so the TS `imageJson` twin can
+    // byte-match without float-formatting ambiguity. `null` when absent.
+    out.push_str(",\"adjust_bits\":");
+    match &image.adjust {
+        Some(a) => write_f32_bits_array(out, a),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"crop_bits\":");
+    match &image.crop {
+        Some(m) => write_f32_bits_array(out, m),
+        None => out.push_str("null"),
+    }
+    out.push_str(",\"tile_scale_bits\":");
+    match image.tile_scale {
+        Some(s) => push_bits(out, s),
+        None => out.push_str("null"),
+    }
     out.push('}');
+}
+
+/// One componentProps VALUE (B.1a) — `{"kind":<byte>,…}` keyed by the wire kind
+/// byte (bool 0 / text 1 / ref 2), matching the TS `propValueJson` twin.
+fn write_prop_value(out: &mut String, value: &PropValue) {
+    out.push_str("{\"kind\":");
+    match value {
+        PropValue::Bool(b) => {
+            push_u32(out, 0);
+            out.push_str(",\"bool\":");
+            push_bool(out, *b);
+        }
+        PropValue::Text(s) => {
+            push_u32(out, 1);
+            out.push_str(",\"text\":");
+            push_json_string(out, s);
+        }
+        PropValue::Ref(r) => {
+            push_u32(out, 2);
+            out.push_str(",\"ref\":");
+            push_u32(out, *r);
+        }
+    }
+    out.push('}');
+}
+
+/// Append `[b0,b1,…]` — each element as its f32 bit pattern (`push_bits`).
+fn write_f32_bits_array(out: &mut String, values: &[f32]) {
+    out.push('[');
+    for (i, v) in values.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        push_bits(out, *v);
+    }
+    out.push(']');
 }
 
 /// Append a JSON string literal (quotes + escapes) — mirrors `JSON.stringify`
@@ -437,6 +525,46 @@ fn write_shape_v2(out: &mut String, pool: &ShapesPool, s: &Shape) {
         None => out.push_str("null"),
     }
 
+    // B.1a — the interned `[visible, characters, mainComponent]` def-ids this node
+    // binds (null when the node carries no refs; each slot null when unbound).
+    out.push_str(",\"component_prop_refs\":");
+    match &s.component_prop_refs {
+        None => out.push_str("null"),
+        Some(refs) => {
+            out.push('[');
+            for (i, slot) in refs.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                match slot {
+                    Some(id) => push_u32(out, *id),
+                    None => out.push_str("null"),
+                }
+            }
+            out.push(']');
+        }
+    }
+    // B.1a — an instance's resolved componentProps VALUES ((def-id, value) pairs
+    // in wire order); null for every non-instance node.
+    out.push_str(",\"component_props\":");
+    match &s.component_props {
+        None => out.push_str("null"),
+        Some(values) => {
+            out.push('[');
+            for (i, (def_id, value)) in values.iter().enumerate() {
+                if i != 0 {
+                    out.push(',');
+                }
+                out.push_str("{\"def_id\":");
+                push_u32(out, *def_id);
+                out.push_str(",\"value\":");
+                write_prop_value(out, value);
+                out.push('}');
+            }
+            out.push(']');
+        }
+    }
+
     out.push_str(",\"children\":");
     write_id_list(out, pool.children_of(s.id));
     out.push('}');
@@ -549,6 +677,7 @@ mod tests {
             paint: Paint::Linear {
                 stops: vec![GradientStop { position: 0.0, rgba: 0xFF0000FF }],
                 angle: 45.0,
+                transform: None,
             },
         });
         s.points = Some(PointsData {

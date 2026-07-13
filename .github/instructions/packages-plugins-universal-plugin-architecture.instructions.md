@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-plugins-universal-plugin-architecture.md

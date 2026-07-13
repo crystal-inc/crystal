@@ -1,13 +1,20 @@
 // packages/renderer/src/index.ts
 // Types
-export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState } from './types';
+export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState, CanvasBackgroundState } from './types';
 export type { Disposable, EnginePlugin, EngineContext, SharedEngineContext } from './core/EnginePlugin';
 export type {
   PresenceProvider,
   GesturePresence,
   GestureKind,
-  NodeTransformOverride,
+  NodeComponentOverride,
   KeyedPresence,
+} from './core/PresenceProvider';
+// Gesture docState keyed-slot constants (single source of truth for the
+// `gesture/…` slots a LiveGesture docState preview lands on).
+export {
+  GESTURE_KEYED_PREFIX,
+  CANVAS_BACKGROUND_DOC_STATE_KEY,
+  CANVAS_BACKGROUND_GESTURE_SLOT,
 } from './core/PresenceProvider';
 export type { InputHandler } from './interactions/InteractionLayer';
 export type { EngineSystem } from './systems/SystemLayer';
@@ -36,6 +43,24 @@ export {
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
 export type { RenderCoreHost } from './render-core/RenderCoreHost';
+// Raster-export channel (X2 → Phase-7 export layer E). `RenderCoreCanvasEngine
+// .getExportChannel()` returns an `ExportChannel`; the host registers it into its
+// export seam. `RenderCoreExportExports` is the wasm-export shape the host injects
+// via `RenderCoreHandle.rasterExport`.
+export {
+  createRenderCoreExportChannel,
+  createAsyncRenderCoreExportChannel,
+  createStubExportChannel,
+  EXPORT_FORMAT_CODE,
+  DEFAULT_JPEG_QUALITY,
+  type ExportChannel,
+  type SyncExportChannel,
+  type ExportFormat,
+  type ExportNodeOptions,
+  type ExportNodeIdResolver,
+  type RenderCoreExportExports,
+  type RenderCoreAsyncExport,
+} from './render-core/ExportChannel';
 export {
   parseFrameMetrics,
   FRAME_METRICS_BYTES,
@@ -55,8 +80,9 @@ export { RenderingLayer, BaseRenderer } from './rendering/RenderingLayer';
 // Systems
 export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
-export { ComponentSetResizer } from './systems/ComponentSetResizer';
+export { BoundsFitSystem } from './systems/BoundsFitSystem';
 export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
+export { ConstraintsSystem } from './systems/ConstraintsSystem';
 export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
 export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
 export { LodSystem } from './systems/LodSystem';
@@ -84,6 +110,16 @@ export { KeyboardHandler } from './shortcuts/KeyboardHandler';
 export { EyedropperHandler } from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
+
+// Live-gesture primitive (begin / preview / commit / cancel) — shared by canvas
+// gestures AND the property panel's live-edit binding (apps/web `useLiveGesture`).
+export { LiveGesture } from './interactions/LiveGesture';
+export type { GestureTarget, OverlayBackend } from './interactions/LiveGesture';
+// The gesture's commit write path — a WORLD-space override map → committed graph
+// (transform x/y world→local, collections item-wise). Reused by apps/web's
+// `useLiveGesture` for the discrete typed-edit path so preview and typed edits
+// share ONE write model.
+export { writeOverridesToGraph, writeDocStateOverrides } from './interactions/writeOverrides';
 
 // Shapes
 export { ShapeFactory } from './shapes/ShapeFactory';

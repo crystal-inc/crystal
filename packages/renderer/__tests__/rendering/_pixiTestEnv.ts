@@ -27,6 +27,7 @@ export interface FakeGraphics {
   clear: () => FakeGraphics;
   rect: (x: number, y: number, w: number, h: number) => FakeGraphics;
   roundRect: (x: number, y: number, w: number, h: number, r: number) => FakeGraphics;
+  circle: (x: number, y: number, r: number) => FakeGraphics;
   moveTo: (x: number, y: number) => FakeGraphics;
   lineTo: (x: number, y: number) => FakeGraphics;
   closePath: () => FakeGraphics;
@@ -59,6 +60,7 @@ export function makeFakeGraphics(): FakeGraphics {
       return g;
     }),
     roundRect: vi.fn(() => g),
+    circle: vi.fn(() => g),
     moveTo: vi.fn(() => g),
     lineTo: vi.fn(() => g),
     closePath: vi.fn(() => g),

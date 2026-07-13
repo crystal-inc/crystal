@@ -18,6 +18,8 @@ export { screenToWorld, screenDistanceToWorld } from './coordinates';
 export {
   computeCombinedBounds,
   boundsFromPoints,
+  boundsForTransformedBox,
+  getNodeBoundsRelativeToAncestor,
   getRotatedCornersWorld,
   computeResize,
   computeResizeSingle,

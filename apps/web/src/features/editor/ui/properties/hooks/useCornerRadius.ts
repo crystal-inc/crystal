@@ -1,9 +1,9 @@
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
-import type { NodeComponents } from '@repo/engine/nodes';
 
 type RadiusValue = number | [number, number, number, number];
 
@@ -20,26 +20,36 @@ function radiusEq(a: RadiusValue, b: RadiusValue): boolean {
  *
  * Multi-id behaviour: per-corner mode is reported only when every node carries
  * the same shape (uniform vs tuple). When shapes differ, callers treat the
- * read as MIXED. Writes fan out to every id via `useEditSelection`.
+ * read as MIXED.
+ *
+ * Two write paths, split by whether the edit is DRAGGED:
+ * - **SCRUB / drag** (`setUniform`, `setCorner`, `setShorthand`, `setSmoothing`
+ *   — the radius and smoothing numeric fields are draggable) → `useEditSelection`,
+ *   which emits a FULL `cornerRadius` / `cornerSmoothing` component patch per node
+ *   through the live gesture. During a gesture the patch PREVIEWS on the
+ *   `LocalScene` overlay (committed graph pristine, no version bump) and the whole
+ *   drag lands as ONE undo entry on release; a typed one-shot with no active
+ *   gesture is a single discrete atomic. (`cornerRadius` auto-routes to LocalScene
+ *   — it carries no world coordinate — see `LiveGesture.backendFor`.)
+ * - **DISCRETE** (`toggleMode` — the uniform↔per-corner toggle button) →
+ *   `useImperativeEdit`, the discrete fan-out.
  */
 export function useCornerRadius(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const editImperative = useImperativeEdit(ids);
+  const editPatch = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
+  // Scrub write: a FULL `cornerRadius` component patch per node. The component
+  // is a single field, so the value IS the whole component — no committed read
+  // needed. Previews on LocalScene during a gesture, one atomic on release.
   const writeRadius = (label: string, value: RadiusValue) => {
-    const partial: Partial<NonNullable<NodeComponents['cornerRadius']>> = {
-      cornerRadius: value,
-    };
-    edit(label, (id) => updateComponent(id, 'cornerRadius', partial));
+    editPatch(label, () => ({ cornerRadius: { cornerRadius: value } }));
   };
 
   const writeSmoothing = (label: string, value: number) => {
-    const partial: Partial<NonNullable<NodeComponents['cornerSmoothing']>> = {
-      cornerSmoothing: value,
-    };
-    edit(label, (id) => updateComponent(id, 'cornerSmoothing', partial));
+    editPatch(label, () => ({ cornerSmoothing: { cornerSmoothing: value } }));
   };
 
   const cr = read<RadiusValue>(
@@ -71,13 +81,18 @@ export function useCornerRadius(ids: readonly string[]) {
     uniformValue: typeof concreteCr === 'number' ? concreteCr : values[0],
     hasRadius,
     smoothing: typeof cs === 'number' ? cs : 0,
+    /** Toggle uniform ↔ per-corner. A one-click button (never dragged), so it
+     *  stays on the discrete `useImperativeEdit` fan-out — one atomic per click. */
     toggleMode: () => {
-      if (perCorner) {
-        writeRadius(EDIT_LABEL.cornerRadiusMode, values[0]);
-      } else {
-        const v = typeof concreteCr === 'number' ? concreteCr : 0;
-        writeRadius(EDIT_LABEL.cornerRadiusMode, [v, v, v, v]);
-      }
+      const next: RadiusValue = perCorner
+        ? values[0]
+        : (() => {
+            const v = typeof concreteCr === 'number' ? concreteCr : 0;
+            return [v, v, v, v] as [number, number, number, number];
+          })();
+      editImperative(EDIT_LABEL.cornerRadiusMode, (id) =>
+        updateComponent(id, 'cornerRadius', { cornerRadius: next }),
+      );
     },
     setUniform: (v: number) => {
       writeRadius(EDIT_LABEL.cornerRadius, v);

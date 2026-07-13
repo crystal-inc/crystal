@@ -64,7 +64,7 @@ export function ReferenceInput({
       <div className="flex items-center gap-1 flex-1">
         <button
           type="button"
-          className="flex-1 text-left px-1.5 py-0.5 text-[10px] font-mono bg-[var(--color-accent)]/10 text-[var(--color-accent)] rounded truncate"
+          className="flex-1 text-left px-1.5 py-0.5 text-caption font-mono bg-[var(--color-accent)]/10 text-[var(--color-accent)] rounded truncate"
           onClick={() => {
             setEditing(true);
             setQuery(referencePath);
@@ -107,7 +107,7 @@ export function ReferenceInput({
           }}
           onBlur={() => setEditing(false)}
           placeholder="variable.path"
-          className="w-full px-1.5 py-0.5 text-[10px] font-mono bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded border border-[var(--color-accent)] outline-none"
+          className="w-full px-1.5 py-0.5 text-caption font-mono bg-[var(--panel-input-bg)] text-[var(--foreground)] rounded border border-[var(--color-accent)] outline-none"
         />
         {dropdownOpen && (
           <FloatingPortal>
@@ -121,7 +121,7 @@ export function ReferenceInput({
                 <button
                   key={path}
                   type="button"
-                  className="w-full text-left px-2 py-1 text-[10px] hover:bg-[var(--surface-hover)] flex justify-between"
+                  className="w-full text-left px-2 py-1 text-caption hover:bg-[var(--surface-hover)] flex justify-between"
                   onPointerDown={(e) => {
                     e.preventDefault();
                     onSetReference(path);

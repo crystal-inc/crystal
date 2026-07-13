@@ -2,12 +2,14 @@ import * as Y from 'yjs';
 import type { NodeComponents, NodeType } from './types';
 import { DEFAULT_TEXT_PRESET } from './presets';
 import { createInitialTextDoc } from './text/createInitialTextDoc';
+import { assertNever } from '../utils/assert';
 
 /** Human-readable default names shown in the layers panel + property header. */
 export const DEFAULT_NODE_NAMES: Record<NodeType, string> = {
   rect: 'Rectangle',
   ellipse: 'Ellipse',
   frame: 'Frame',
+  group: 'Group',
   text: 'Text',
   line: 'Line',
   arrow: 'Arrow',
@@ -52,7 +54,7 @@ const DEFAULT_CORNER_SMOOTHING = {
   cornerSmoothing: 0,
 };
 
-export function getNodeDefaults(type: string): Partial<NodeComponents> {
+export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
   switch (type) {
     case 'rect':
       return {
@@ -76,6 +78,17 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
         children: { clipContent: true, layout: null },
         effects: { effects: [] },
+      };
+    case 'group':
+      // Box-less container: the `children` bag is the container discriminator
+      // (never clips — a group has no box). Deliberately NO fills / strokes /
+      // cornerRadius / effects — their absence is what makes downstream
+      // box-gates skip the group. A group has no body to cast a shadow / blur
+      // from, so it never carries its OWN effects; a Fill / Stroke / Effects
+      // edit against a selected group forwards to its paintable children (see
+      // `resolveStyleTargetIds`), which is where those styles actually render.
+      return {
+        children: { clipContent: false, layout: null },
       };
     case 'text': {
       const preset = DEFAULT_TEXT_PRESET;
@@ -154,7 +167,10 @@ export function getNodeDefaults(type: string): Partial<NodeComponents> {
         children: { clipContent: false, layout: null },
       };
     default:
-      return {};
+      // Exhaustiveness guard: adding a `NodeType` without a case above fails
+      // the build here (the operand is no longer `never`), forcing the new
+      // type to declare its defaults before it can compile.
+      return assertNever(type);
   }
 }
 

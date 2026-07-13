@@ -14,6 +14,7 @@
     "./paths": "./src/paths/index.ts",
     "./scene": "./src/scene/index.ts",
     "./snapping": "./src/snapping/index.ts",
+    "./svg-export": "./src/svg-export/index.ts",
     "./svg-import": "./src/svg-import/index.ts",
     "./testing": "./src/testing.ts",
     "./variables": "./src/variables/index.ts"

@@ -1,13 +1,25 @@
 import React from 'react';
-import { describe, it, expect, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { renderWithDoc } from '../../../_test-utils';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
+import { wrapInContainer } from '@/features/editor/core/operations/wrapInContainer';
 import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
 import { addVariant } from '@/features/editor/core/operations/component-nodes/addVariant';
 import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { detachInstance } from '@/features/editor/core/operations/component-nodes/detachInstance';
 import { hasComponent } from '@repo/engine/nodes';
+import { convertNodeType } from '@repo/engine/operations';
+
+// Partial mock: every engine operation stays REAL (pass-through) except
+// `convertNodeType`, which is wrapped in a spy so a single test can force it
+// to fail. Frame and group share identical parenting rules, so a group→frame
+// conversion can never fail through real graph state — the createComponent
+// guard is only reachable via this spy.
+vi.mock('@repo/engine/operations', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@repo/engine/operations')>();
+  return { ...actual, convertNodeType: vi.fn(actual.convertNodeType) };
+});
 
 beforeEach(() => {
   useSceneStore.setState({ graph: null } as any);
@@ -40,6 +52,132 @@ describe('component-nodes (canonical)', () => {
     expect(set).toBeDefined();
     expect(hasComponent(set, 'componentSet')).toBe(true);
     expect(r.data!.variantIds.length).toBe(1);
+  });
+
+  it('createComponent converts a single GROUP to a frame variant (children preserved, one undo entry)', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as any);
+
+    // A rect wrapped in a group — the group is the single container we componentize.
+    const rect = await insertNode({
+      parentId: null,
+      node: {
+        type: 'rect',
+        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+      } as never,
+    });
+    const grp = await wrapInContainer({ nodeIds: [rect.data!.nodeId], type: 'group' });
+    expect(grp.ok).toBe(true);
+    expect(page.sceneGraph.getNode(grp.data!.containerId)!.type).toBe('group');
+
+    const baseline = doc.undo.undoStackLength;
+    const r = await createComponent({ nodeIds: [grp.data!.containerId] });
+    expect(r.ok).toBe(true);
+
+    // The variant (the formerly-group node) is now a FRAME, not a group — a
+    // componentSet variant must be a frame (convertNodeType flipped it in place).
+    const variantId = r.data!.variantIds[0]!;
+    const variant = page.sceneGraph.getNode(variantId)!;
+    expect(variant.type).toBe('frame');
+    // Children preserved: the original rect is still the variant's child.
+    expect(page.sceneGraph.getChildIds(variantId)).toContain(rect.data!.nodeId);
+    // The whole action is a single undo entry.
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('createComponent errors when the container cannot be converted to a frame (no componentSet created)', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as any);
+
+    const rect = await insertNode({
+      parentId: null,
+      node: {
+        type: 'rect',
+        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+      } as never,
+    });
+    const grp = await wrapInContainer({ nodeIds: [rect.data!.nodeId], type: 'group' });
+    expect(grp.ok).toBe(true);
+    const groupId = grp.data!.containerId;
+
+    // Force the group→frame conversion precondition to fail.
+    vi.mocked(convertNodeType).mockReturnValueOnce(false);
+
+    const rootBefore = [...page.sceneGraph.getRootIds()];
+    const r = await createComponent({ nodeIds: [groupId] });
+    expect(r.ok).toBe(false);
+    expect(r.error?.code).toBe('convert-failed');
+
+    // The container is untouched: still a group, never flagged, and NO
+    // componentSet/variant leaked into the scene.
+    const groupNode = page.sceneGraph.getNode(groupId)!;
+    expect(groupNode.type).toBe('group');
+    expect(hasComponent(groupNode, 'component')).toBe(false);
+    expect(hasComponent(groupNode, 'componentSet')).toBe(false);
+    expect([...page.sceneGraph.getRootIds()]).toEqual(rootBefore);
+    for (const node of page.sceneGraph.getAllNodes().values()) {
+      expect(hasComponent(node, 'componentSet')).toBe(false);
+    }
+  });
+
+  it('createComponent names the set "Component" for an auto-named single frame', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as any);
+
+    // insertNode with no name → the frame carries its default name 'Frame'.
+    const f = await insertNode({
+      parentId: null,
+      node: {
+        type: 'frame',
+        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+      } as never,
+    });
+    const c = await createComponent({ nodeIds: [f.data!.nodeId] });
+    expect(c.ok).toBe(true);
+    // The raw default name is NOT leaked — the set gets the neutral 'Component'.
+    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Component');
+  });
+
+  it('createComponent names the set "Component" for an auto-named single group', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as any);
+
+    const rect = await insertNode({
+      parentId: null,
+      node: {
+        type: 'rect',
+        components: { transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 } },
+      } as never,
+    });
+    // The group carries its default name 'Group'; conversion to a frame leaves
+    // the name untouched, so the set must still resolve to 'Component'.
+    const grp = await wrapInContainer({ nodeIds: [rect.data!.nodeId], type: 'group' });
+    const c = await createComponent({ nodeIds: [grp.data!.containerId] });
+    expect(c.ok).toBe(true);
+    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Component');
+  });
+
+  it('createComponent preserves a user-chosen container name on the set', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const page = doc.getPages()[0]!;
+    useSceneStore.setState({ graph: page.sceneGraph } as any);
+
+    const f = await insertNode({
+      parentId: null,
+      node: {
+        type: 'frame',
+        name: 'Button',
+        components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+      } as never,
+    });
+    const c = await createComponent({ nodeIds: [f.data!.nodeId] });
+    expect(c.ok).toBe(true);
+    // A real, user-chosen name is carried through onto the componentSet.
+    expect(page.sceneGraph.getNode(c.data!.setId)!.name).toBe('Button');
   });
 
   it('createComponent returns an error for an empty nodeIds array', async () => {

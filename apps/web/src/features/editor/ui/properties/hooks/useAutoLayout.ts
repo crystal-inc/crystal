@@ -5,7 +5,7 @@ import {
   useSceneNodes,
   requireGraph,
 } from '@/features/editor/core/stores/scene';
-import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@repo/engine/layout';
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
@@ -35,12 +35,12 @@ function layoutEq(a: LayoutConfig | null, b: LayoutConfig | null): boolean {
  * `layout` is read via `useNodeReader` — when every selected node carries the
  * same `LayoutConfig` shape, the caller sees one config; otherwise `MIXED`.
  * Writes that touch the layout config fan out to all ids via
- * `useEditSelection`. ADD/REMOVE go through the canonical ops, which already
+ * `useImperativeEdit`. ADD/REMOVE go through the canonical ops, which already
  * handle the multi-id atomic boundary internally.
  */
 export function useAutoLayout(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
@@ -61,6 +61,17 @@ export function useAutoLayout(ids: readonly string[]) {
   const removeAutoLayout = () =>
     removeAutoLayoutOp({ nodeIds: ids as readonly NodeId[] });
 
+  // TODO(live-gesture): the gap / padding fields (`setGap`, `setPadding*`,
+  // `setUniformPadding`) are draggable scrubs, but they STAY on the discrete
+  // `useImperativeEdit` path (one atomic per frame) instead of migrating to the
+  // `useEditSelection` LocalScene-preview path like corner-radius / image did.
+  // Reason — mechanism gap, not an oversight: a layout change reflows the frame's
+  // CHILDREN, and that reflow is computed by the renderer's `AutoLayoutSystem`
+  // reading the COMMITTED graph each frame. A LocalScene `children.layout`
+  // override is invisible to that system, so a preview would show the new gap on
+  // the parent but the children wouldn't move — a broken half-preview. Migrating
+  // requires `AutoLayoutSystem` to resolve against the effective (LocalScene-
+  // merged) view during a gesture; out of scope until then.
   const writeLayout = (label: string, partial: Partial<LayoutConfig>) =>
     edit(label, (id) => {
       const fresh = requireGraph().getNode(id)?.components.children?.layout;
@@ -115,7 +126,7 @@ export function useAutoLayout(ids: readonly string[]) {
 
 export function useLayoutChild(ids: readonly string[]) {
   const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useEditSelection(ids);
+  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
@@ -173,6 +184,28 @@ export function useLayoutChild(ids: readonly string[]) {
       updateComponent(id, 'layoutChild', { ...current, ...partial });
     });
 
+  /** Set (number) or clear (`undefined`) a per-child min/max clamp. Clearing
+   *  DELETES the key so the engine reads it as "no clamp" — a spread of
+   *  `{ key: undefined }` would leave the key present, so build the next config
+   *  with an explicit delete. */
+  const writeSizeLimit = (
+    key: 'minWidth' | 'maxWidth' | 'minHeight' | 'maxHeight',
+    v: number | undefined,
+  ) =>
+    edit(EDIT_LABEL.layoutChildSizeLimit, (id) => {
+      const fresh = requireGraph().getNode(id);
+      if (!fresh) return;
+      const current: LayoutChildConfig = fresh.components.layoutChild ?? {
+        sizingAlongPrimary: 'fixed',
+        sizingAlongCross: 'fixed',
+        isAbsolute: false,
+      };
+      const next: LayoutChildConfig = { ...current };
+      if (v === undefined) delete next[key];
+      else next[key] = v;
+      updateComponent(id, 'layoutChild', next);
+    });
+
   return {
     isInsideAutoLayout,
     parentLayout,
@@ -181,6 +214,12 @@ export function useLayoutChild(ids: readonly string[]) {
       write(EDIT_LABEL.layoutChildSizing, { sizingAlongPrimary: v }),
     setSizingAlongCross: (v: LayoutChildConfig['sizingAlongCross']) =>
       write(EDIT_LABEL.layoutChildSizing, { sizingAlongCross: v }),
+    setPrimaryGrow: (v: number) =>
+      write(EDIT_LABEL.layoutChildGrow, { primaryGrow: v }),
+    setMinWidth: (v: number | undefined) => writeSizeLimit('minWidth', v),
+    setMaxWidth: (v: number | undefined) => writeSizeLimit('maxWidth', v),
+    setMinHeight: (v: number | undefined) => writeSizeLimit('minHeight', v),
+    setMaxHeight: (v: number | undefined) => writeSizeLimit('maxHeight', v),
     setIsAbsolute: (v: boolean) =>
       write(EDIT_LABEL.absolutePosition, { isAbsolute: v }),
   };

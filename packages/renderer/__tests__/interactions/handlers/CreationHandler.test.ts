@@ -1,0 +1,255 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { LocalScene } from '@repo/engine/scene';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { hasComponent } from '@repo/engine/nodes';
+import { CreationHandler } from '../../../src/interactions/handlers/CreationHandler';
+import type { CanvasStateProvider } from '../../../src/types';
+import type { PresenceProvider } from '../../../src/core/PresenceProvider';
+
+type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
+
+/**
+ * Harness: a real standalone SceneGraph + a real LocalScene bound to it, a fake
+ * `commit` that runs its body synchronously against the graph, and captured
+ * keyboard / textEditing / selection spies. The whole point is to observe that
+ * the GRAPH stays empty during a draw (only a LocalScene ghost exists) and the
+ * real node lands in exactly ONE commit on release.
+ */
+function makeHarness() {
+  const graph = createStandaloneSceneGraph();
+  const localScene = new LocalScene(graph);
+
+  const commit = vi.fn(async (_label: string, fn: () => void) => { fn(); });
+  const select = vi.fn();
+  const setActiveTool = vi.fn();
+  let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
+
+  const state = {
+    getActiveTool: () => active,
+    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getGraph: () => graph,
+    commit,
+    select,
+    setActiveTool,
+  } as unknown as CanvasStateProvider;
+
+  // LiveGesture with overlay: 'localScene' never calls presence, but the
+  // constructor stores it — a minimal stub is enough.
+  const presence = {} as unknown as PresenceProvider;
+
+  const enterEditing = vi.fn();
+  const textEditing = { enterEditing, exitEditing: vi.fn() };
+
+  let keydownCb: ((e: KeyboardEvent) => void) | null = null;
+  const keyboard = {
+    onKeydown: vi.fn((cb: (e: KeyboardEvent) => void) => {
+      keydownCb = cb;
+      return vi.fn();
+    }),
+  };
+
+  const ctx = { state, presence, localScene, keyboard, textEditing };
+  const handler = new CreationHandler();
+  handler.init(ctx as never);
+
+  return {
+    handler,
+    graph,
+    localScene,
+    commit,
+    select,
+    setActiveTool,
+    enterEditing,
+    setTool: (t: string, sub?: string) => { active = { activeTool: t, activeSubTool: sub ?? '' }; },
+    fireEscape: () => keydownCb?.(new KeyboardEvent('keydown', { key: 'Escape' })),
+  };
+}
+
+function canvasWithRect(): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  vi.spyOn(canvas, 'getBoundingClientRect').mockReturnValue({
+    left: 0, top: 0, width: 800, height: 600,
+  } as DOMRect);
+  return canvas;
+}
+
+/** Canonicalize signed zero (`-0 → 0`) so `toEqual` doesn't split hairs. */
+const canonPoints = (pts: readonly [number, number][]): [number, number][] =>
+  pts.map(([a, b]) => [a + 0, b + 0]);
+
+const down = (x: number, y: number) => new PointerEvent('pointerdown', { clientX: x, clientY: y });
+const move = (x: number, y: number) => new PointerEvent('pointermove', { clientX: x, clientY: y });
+const up = (x: number, y: number) => new PointerEvent('pointerup', { clientX: x, clientY: y });
+const cancel = (x: number, y: number) => new PointerEvent('pointercancel', { clientX: x, clientY: y });
+
+describe('CreationHandler — ghost preview, real node on release (drag)', () => {
+  let h: ReturnType<typeof makeHarness>;
+  let canvas: HTMLCanvasElement;
+
+  beforeEach(() => {
+    h = makeHarness();
+    h.setTool('shapes', 'rect');
+    canvas = canvasWithRect();
+  });
+
+  it('keeps the graph empty during the draw — only a LocalScene ghost exists', () => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    // No committed node yet.
+    expect(h.graph.getAllNodes().size).toBe(0);
+    expect(h.commit).not.toHaveBeenCalled();
+
+    // The preview is a single ghost sized to the drag.
+    const ghostIds = [...h.localScene.ghostIds()];
+    expect(ghostIds).toHaveLength(1);
+    const ghost = h.localScene.getNode(ghostIds[0]!)!;
+    expect(ghost.type).toBe('rect');
+    expect(ghost.components.transform).toMatchObject({ x: 10, y: 10, width: 50, height: 70 });
+  });
+
+  it('commits ONE node with the final size and clears the ghost on release', async () => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+    await h.handler.onPointerUp(up(60, 80), canvas);
+
+    // Exactly one atomic commit, labeled.
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.commit.mock.calls[0]![0]).toBe('Create rect');
+
+    // One real node at the final size.
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]!.type).toBe('rect');
+    expect(nodes[0]!.components.transform).toMatchObject({ x: 10, y: 10, width: 50, height: 70 });
+
+    // Ghost gone; post-create UX ran.
+    expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.select).toHaveBeenCalledWith([nodes[0]!.id]);
+    expect(h.setActiveTool).toHaveBeenCalledWith('move');
+  });
+
+  it('is pause-proof — a long real-time pause mid-draw still yields ONE commit', async () => {
+    vi.useFakeTimers();
+    try {
+      h.handler.onPointerDown(down(10, 10), canvas);
+      h.handler.onPointerMove(move(30, 40), canvas);
+      // Simulate the user pausing well beyond the old 500ms undo-coalesce window.
+      vi.advanceTimersByTime(1500);
+      h.handler.onPointerMove(move(60, 80), canvas);
+
+      // Still no graph writes — the model is timing-independent by construction.
+      expect(h.graph.getAllNodes().size).toBe(0);
+      expect(h.commit).not.toHaveBeenCalled();
+
+      await h.handler.onPointerUp(up(60, 80), canvas);
+    } finally {
+      vi.useRealTimers();
+    }
+
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.graph.getAllNodes().size).toBe(1);
+  });
+
+  it('Escape mid-draw removes the ghost and creates no node', () => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+    expect([...h.localScene.ghostIds()]).toHaveLength(1);
+
+    h.fireEscape();
+
+    expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.graph.getAllNodes().size).toBe(0);
+    expect(h.commit).not.toHaveBeenCalled();
+  });
+
+  it('pointercancel mid-draw removes the ghost and creates no node', async () => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(60, 80), canvas);
+
+    await h.handler.onPointerUp(cancel(60, 80), canvas);
+
+    expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.graph.getAllNodes().size).toBe(0);
+    expect(h.commit).not.toHaveBeenCalled();
+  });
+
+  it('a plain click (no threshold cross) leaves nothing behind', async () => {
+    h.handler.onPointerDown(down(10, 10), canvas);
+    await h.handler.onPointerUp(up(10, 10), canvas);
+
+    // Never staged a ghost, never wrote the graph, never committed.
+    expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.graph.getAllNodes().size).toBe(0);
+    expect(h.commit).not.toHaveBeenCalled();
+    expect(h.select).not.toHaveBeenCalled();
+  });
+});
+
+describe('CreationHandler — point-to-point (line)', () => {
+  it('previews a line ghost with points, commits a line node on release', async () => {
+    const h = makeHarness();
+    h.setTool('shapes', 'line');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(50, 30), canvas);
+
+    // Ghost only — no graph node.
+    expect(h.graph.getAllNodes().size).toBe(0);
+    const ghost = h.localScene.getNode([...h.localScene.ghostIds()][0]!)!;
+    expect(ghost.type).toBe('line');
+    expect(hasComponent(ghost, 'points')).toBe(true);
+    expect(canonPoints(ghost.components.points!.points)).toEqual([[0, 0], [40, 20]]);
+
+    await h.handler.onPointerUp(up(50, 30), canvas);
+
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]!.type).toBe('line');
+    expect(canonPoints(nodes[0]!.components.points!.points)).toEqual([[0, 0], [40, 20]]);
+    expect(h.localScene.isEmpty()).toBe(true);
+  });
+});
+
+describe('CreationHandler — text tool', () => {
+  it('drag-create commits a fixed-size text node and enters editing', async () => {
+    const h = makeHarness();
+    h.setTool('text');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(110, 60), canvas);
+    expect(h.graph.getAllNodes().size).toBe(0); // ghost only
+
+    await h.handler.onPointerUp(up(110, 60), canvas);
+
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    const text = nodes[0]!;
+    expect(text.type).toBe('text');
+    expect(text.components.text!.autoResize).toBe('fixed');
+    expect(text.components.transform).toMatchObject({ x: 10, y: 10, width: 100, height: 50 });
+    expect(h.enterEditing).toHaveBeenCalledWith(text.id);
+    expect(h.localScene.isEmpty()).toBe(true);
+  });
+
+  it('click-create (no drag) makes an auto-width text node and enters editing', async () => {
+    const h = makeHarness();
+    h.setTool('text');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(40, 40), canvas);
+    await h.handler.onPointerUp(up(40, 40), canvas);
+
+    // Never staged a ghost (no drag), but committed a discrete text node.
+    expect(h.localScene.isEmpty()).toBe(true);
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]!.type).toBe('text');
+    expect(nodes[0]!.components.text!.autoResize).toBe('auto-both');
+    expect(h.enterEditing).toHaveBeenCalledWith(nodes[0]!.id);
+  });
+});

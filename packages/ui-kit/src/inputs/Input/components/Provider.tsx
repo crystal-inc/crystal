@@ -21,6 +21,12 @@ interface ProviderProps {
   /** Fires once when a scrub (drag-label) gesture begins — lets a composing
    *  parent react to scrub start without reading the context from inside. */
   onScrubStart?: () => void;
+  /** Fires once when a scrub ends normally (pointer released) — the composing
+   *  parent commits the gesture's single undo entry here. */
+  onScrubEnd?: () => void;
+  /** Fires once when a scrub is abandoned (Escape) — the parent reverts the
+   *  live previews, leaving no committed change. */
+  onScrubCancel?: () => void;
   children: ReactNode;
 }
 
@@ -35,6 +41,8 @@ export function Provider({
   mixed = false,
   mixedDetails,
   onScrubStart,
+  onScrubEnd,
+  onScrubCancel,
   children,
 }: ProviderProps) {
   const [editing, setEditing] = useState(false);
@@ -51,7 +59,15 @@ export function Provider({
 
   const displayValue = precision > 0 ? value.toFixed(precision) : String(Math.round(value));
 
-  const { scrubbing, startScrub } = useScrub({ value, onChange, clamp, step, onScrubStart });
+  const { scrubbing, startScrub } = useScrub({
+    value,
+    onChange,
+    clamp,
+    step,
+    onScrubStart,
+    onScrubEnd,
+    onScrubCancel,
+  });
 
   const commitEdit = useCallback(
     (raw: string) => {

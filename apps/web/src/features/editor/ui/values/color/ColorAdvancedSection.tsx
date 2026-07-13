@@ -70,7 +70,7 @@ export function ColorAdvancedSection({ nodeId, target, paint }: ColorAdvancedSec
   return (
     <div className="flex flex-col gap-2">
       <div className="flex items-center justify-between">
-        <span className="text-[10px] font-medium text-[var(--foreground-muted)]">
+        <span className="text-caption font-medium text-[var(--foreground-muted)]">
           Advanced
         </span>
         <IconButton
@@ -90,7 +90,7 @@ export function ColorAdvancedSection({ nodeId, target, paint }: ColorAdvancedSec
           <button
             type="button"
             onClick={addModifier}
-            className="self-start text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+            className="self-start text-caption text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
           >
             + Modify
           </button>

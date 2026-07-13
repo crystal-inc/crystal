@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
+import { cssToPixi } from '@repo/paint';
+import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
   RenderCoreCanvasEngine,
   type RenderCoreHandle,
@@ -10,6 +12,11 @@ import {
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { FrameMetricsSnapshot } from '../../src/render-core/FrameMetricsSnapshot';
+import {
+  EXPORT_FORMAT_CODE,
+  DEFAULT_JPEG_QUALITY,
+  type RenderCoreExportExports,
+} from '../../src/render-core/ExportChannel';
 import {
   registerAsset,
   clearAssetRegistry,
@@ -97,8 +104,9 @@ function recordingCore(
   return { core, calls, lost };
 }
 
-/** Minimal in-memory presence provider. */
-function makePresence(): PresenceProvider {
+/** Minimal in-memory presence provider. `keyed` seeds the keyed-awareness map
+ *  (e.g. a live `gesture/canvasBackground` override) for one local user. */
+function makePresence(keyed?: Record<string, unknown>): PresenceProvider {
   let local: GesturePresence | null = null;
   const subs = new Set<() => void>();
   return {
@@ -114,7 +122,7 @@ function makePresence(): PresenceProvider {
     },
     setLocalKey: () => {},
     setSharedKey: () => {},
-    getKey: () => null,
+    getKeyedPresences: () => (keyed ? new Map([['local', keyed]]) : new Map()),
     subscribeKeyed: () => () => {},
   } as unknown as PresenceProvider;
 }
@@ -346,6 +354,34 @@ describe('RenderCoreCanvasEngine', () => {
     const applyIdx = kinds.indexOf('applyDeltas');
     const renderIdx = kinds.indexOf('render');
     expect(applyIdx).toBeLessThan(renderIdx);
+
+    engine.destroy();
+  });
+
+  it('a live canvas-background gesture override wins over the committed theme for set_background', () => {
+    const { core, calls } = recordingCore();
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    // Committed theme is 0xf5f5f5 / dots; the gesture keyed slot (written by a
+    // panel background scrub) overrides it live for the duration of the drag.
+    const presence = makePresence({
+      [CANVAS_BACKGROUND_GESTURE_SLOT]: { color: '#ff0000', pattern: 'plain' },
+    });
+    const canvas = makeCanvas();
+    const engine = new RenderCoreCanvasEngine(core, canvas);
+    engine.systems.register(new ViewportManager(engine.viewportSink));
+    engine.systems.register(new SpatialIndexSystem());
+
+    engine.init(document.createElement('div'), provider, presence);
+    flushFrames(1);
+
+    const bg = [...calls].reverse().find((c) => c.kind === 'setBackground') as
+      | { kind: 'setBackground'; bg: number; dot: number; pattern: number }
+      | undefined;
+    expect(bg).toBeDefined();
+    expect(bg!.bg).toBe(cssToPixi('#ff0000')); // the override, NOT committed 0xf5f5f5
+    expect(bg!.pattern).toBe(1); // 'plain'
+    expect(bg!.dot).toBe(0xcccccc); // dot colour stays from the committed theme
 
     engine.destroy();
   });
@@ -1313,6 +1349,180 @@ describe('RenderCoreCanvasEngine', () => {
       engine.markDirty();
       expect(() => flushFrames(1)).not.toThrow();
       expect(samples.length).toBe(0);
+
+      engine.destroy();
+    });
+  });
+
+  describe('getExportChannel (raster-export channel wiring, X2 → Phase-7 export E)', () => {
+    /**
+     * A recording core that ALSO exposes the raster-export wasm exports
+     * (`_export_node` / `_export_node_len` / `HEAPU8`). It stashes `payload` at a
+     * fixed heap pointer + logs every `_export_node` call, so the test can assert
+     * the engine's channel forwards the INTERNED id + encoded bytes (the same
+     * static-buffer convention as `ExportChannel.test.ts`).
+     */
+    function exportRecordingCore(payload: number[]): {
+      core: RenderCoreHandle;
+      calls: { id: number; scale: number; format: number; quality: number }[];
+    } {
+      const PTR = 64;
+      const heap = new Uint8Array(512);
+      heap.set(payload, PTR);
+      const calls: { id: number; scale: number; format: number; quality: number }[] = [];
+      const rasterExport: RenderCoreExportExports = {
+        _export_node: (id, scale, format, quality) => {
+          calls.push({ id, scale, format, quality });
+          return PTR;
+        },
+        _export_node_len: () => payload.length,
+        HEAPU8: heap,
+      };
+      const core: RenderCoreHandle = {
+        applyDeltas: () => 0,
+        setViewport: () => {},
+        setChrome: () => {},
+        setBackground: () => {},
+        setModifier: () => {},
+        setModifierBox: () => {},
+        setModifierCorner: () => {},
+        registerFont: () => {},
+        registerAsset: () => {},
+        cleanModifiers: () => {},
+        render: () => 0,
+        isContextLost: () => false,
+        textExtents: () => null,
+        layoutSnapshot: () => null,
+        samplePixel: () => null,
+        teardown: () => {},
+        rasterExport,
+      };
+      return { core, calls };
+    }
+
+    const FAKE_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3];
+
+    function initExportEngine(core: RenderCoreHandle): {
+      engine: RenderCoreCanvasEngine;
+      graph: SceneGraph;
+    } {
+      const graph = seedGraph();
+      const sp = makeStateProvider(graph);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1); // BULK → nodes are interned, so internedId resolves below
+      return { engine, graph };
+    }
+
+    it('exposes a channel that forwards the interned id + encoded bytes to ExportChannel', async () => {
+      const { core, calls } = exportRecordingCore(FAKE_PNG);
+      const { engine, graph } = initExportEngine(core);
+
+      const nodeId = graph.getRootIds()[0]!;
+      const interned = (
+        engine as unknown as { serializer: { internedId: (id: string) => number | undefined } }
+      ).serializer.internedId(nodeId);
+      expect(interned).toBeDefined();
+
+      const channel = engine.getExportChannel();
+      expect(channel).not.toBeNull();
+
+      const bytes = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      expect(bytes).not.toBeNull();
+      // The engine reused createRenderCoreExportChannel verbatim: the exact bytes
+      // are copied off the heap and the interned id + PNG code + default quality
+      // crossed the FFI.
+      expect(Array.from(bytes!)).toEqual(FAKE_PNG);
+      expect(calls).toEqual([
+        { id: interned, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+      ]);
+
+      engine.destroy();
+    });
+
+    it('returns null when the handle did not inject the export exports (graceful degrade)', () => {
+      // The shared recordingCore has NO rasterExport (an older build / PixiJS
+      // fallback / a test stub) → no channel → apps/web reports "unavailable".
+      const { core } = recordingCore();
+      const { engine } = initExportEngine(core);
+      expect(engine.getExportChannel()).toBeNull();
+      engine.destroy();
+    });
+
+    it('builds an ASYNC channel from a native host (asyncRasterExport, no rasterExport)', async () => {
+      // A native (Tauri) host exposes NO sync `rasterExport` (no shared heap) —
+      // only an async `asyncRasterExport` over IPC. getExportChannel must fall to
+      // that branch and build an async ExportChannel whose exportNode is awaited.
+      const asyncCalls: { id: number; scale: number; format: number; quality: number }[] = [];
+      const { core } = exportRecordingCore(FAKE_PNG);
+      delete (core as { rasterExport?: unknown }).rasterExport;
+      (core as { asyncRasterExport?: unknown }).asyncRasterExport = {
+        exportNode: (id: number, scale: number, format: number, quality: number) => {
+          asyncCalls.push({ id, scale, format, quality });
+          return Promise.resolve(Uint8Array.from(FAKE_PNG));
+        },
+      };
+      const { engine, graph } = initExportEngine(core);
+      const nodeId = graph.getRootIds()[0]!;
+      const interned = (
+        engine as unknown as { serializer: { internedId: (id: string) => number | undefined } }
+      ).serializer.internedId(nodeId);
+
+      const channel = engine.getExportChannel();
+      expect(channel).not.toBeNull();
+      const bytes = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+
+      expect(bytes && Array.from(bytes)).toEqual(FAKE_PNG);
+      expect(asyncCalls).toEqual([
+        { id: interned, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+      ]);
+      engine.destroy();
+    });
+
+    it('returns null for an un-interned node id without calling wasm (never-silent)', () => {
+      const { core, calls } = exportRecordingCore(FAKE_PNG);
+      const { engine } = initExportEngine(core);
+      const channel = engine.getExportChannel()!;
+      expect(channel.exportNode('does-not-exist', { scale: 1, format: 'png' })).toBeNull();
+      expect(calls).toEqual([]); // the un-interned id short-circuits before the FFI
+      engine.destroy();
+    });
+
+    it('resolves the interned id against the LIVE serializer after a page switch', () => {
+      // The channel reads this.serializer at CALL time, not registration time —
+      // so a page switch (fresh serializer, fresh interned-id space) stays correct.
+      const { core, calls } = exportRecordingCore(FAKE_PNG);
+      const graph1 = seedGraph();
+      const sp = makeStateProvider(graph1);
+      const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+      engine.systems.register(new SpatialIndexSystem());
+      engine.init(document.createElement('div'), sp.provider, makePresence());
+      flushFrames(1);
+
+      const channel = engine.getExportChannel()!; // grabbed ONCE, before the switch
+
+      const graph2 = createStandaloneSceneGraph();
+      graph2.addNode(
+        createNode('ellipse', { transform: { x: 0, y: 0, width: 80, height: 80 } }),
+        null,
+      );
+      sp.setGraph(graph2);
+      engine.markDirty();
+      flushFrames(1); // page-switch BULK re-seed → graph2's node is interned now
+
+      const g2NodeId = graph2.getRootIds()[0]!;
+      const g2Interned = (
+        engine as unknown as { serializer: { internedId: (id: string) => number | undefined } }
+      ).serializer.internedId(g2NodeId);
+      expect(g2Interned).toBeDefined();
+
+      calls.length = 0;
+      const bytes = channel.exportNode(g2NodeId, { scale: 1, format: 'png' });
+      expect(bytes).not.toBeNull();
+      expect(calls).toEqual([
+        { id: g2Interned, scale: 1, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
+      ]);
 
       engine.destroy();
     });

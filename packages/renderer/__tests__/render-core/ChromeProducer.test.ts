@@ -11,7 +11,8 @@
  *   - 'snap'      → SnapGuideStore   (exposes `getGuides`),
  *   - 'pen-creation' → PenCreationHandler (exposes `getPenPreviewState`).
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as layoutGridsChromeModule from '../../src/render-core/collectLayoutGridsChrome';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -396,5 +397,164 @@ describe('ChromeProducer — container-label caching (#6)', () => {
       nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['component'])]]),
     };
     expect(producer.build(comp).labels.map((l) => l.text)).toEqual(['C']);
+  });
+});
+
+/**
+ * #1: `collectLayoutGridsChrome` is the SECOND O(scene) collector — it walks
+ * `getAllNodes()` + a per-node `hasComponent('layoutGrids')` check. It used to
+ * re-run on EVERY awake frame (a fixed O(scene) tax during any drag, even in a
+ * doc with ZERO grids). The producer now caches it like the labels and recomputes
+ * only on a grid-relevant `DirtyFlags` change.
+ *
+ * The cache is asserted BEHAVIOURALLY: a grid mutation that ISN'T signalled in
+ * `dirty` stays STALE (proof the scene wasn't re-walked); the signalled mutation
+ * rebuilds. Pan / zoom / fill-only edits keep the cache. Presence (a drag)
+ * invalidates ONLY when the scene actually has grids — the grid-free-doc drag
+ * (the headline case) never re-walks.
+ */
+function addGridFrame(
+  graph: SceneGraph,
+  transform: { x: number; y: number; width: number; height: number },
+  grid: { count: number; size: number; gutter: number },
+): string {
+  const node = createNode('frame', {
+    transform,
+    layoutGrids: {
+      grids: [
+        {
+          pattern: 'columns',
+          visible: true,
+          color: { r: 1, g: 0, b: 0, a: 0.2 },
+          count: grid.count,
+          size: grid.size,
+          gutter: grid.gutter,
+          margin: 0,
+          alignment: 'min',
+        },
+      ],
+    },
+  });
+  graph.addNode(node);
+  return node.id;
+}
+
+describe('ChromeProducer — layout-grid caching (#1)', () => {
+  it('reuses the cached bands until a grid-relevant change (STALE proof)', () => {
+    const graph = createStandaloneSceneGraph();
+    // count 1, size 40 → exactly ONE band.
+    const id = addGridFrame(graph, { x: 0, y: 0, width: 200, height: 100 }, { count: 1, size: 40, gutter: 0 });
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+
+    expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
+
+    // Re-grid to TWO columns WITHOUT signalling: a re-walk would surface 2 bands;
+    // the cache must hold at 1 (proof it did not re-walk the scene).
+    graph.updateComponent(id, 'layoutGrids', {
+      grids: [
+        { pattern: 'columns', visible: true, color: { r: 1, g: 0, b: 0, a: 0.2 }, count: 2, size: 40, gutter: 20, margin: 0, alignment: 'min' },
+      ],
+    });
+    expect(producer.build(emptyDirty()).layoutGrids).toHaveLength(1);
+
+    // Signal the grid change (a `layoutGrids` touch) → the walk re-runs → 2 bands.
+    const gridEdit: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['layoutGrids'])]]),
+    };
+    expect(producer.build(gridEdit).layoutGrids).toHaveLength(2);
+  });
+
+  it('keeps the cache on a pure pan/zoom and a fill-only edit (grids are pan/zoom-invariant)', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addGridFrame(graph, { x: 0, y: 0, width: 200, height: 100 }, { count: 1, size: 40, gutter: 0 });
+    let viewport = { x: 0, y: 0, scale: 1 };
+    const producer = new ChromeProducer(makeContext({}, { graph, getViewport: () => viewport }));
+    producer.build(emptyDirty());
+
+    // Re-grid to 2 columns; only a re-walk would surface it.
+    graph.updateComponent(id, 'layoutGrids', {
+      grids: [
+        { pattern: 'columns', visible: true, color: { r: 1, g: 0, b: 0, a: 0.2 }, count: 2, size: 40, gutter: 20, margin: 0, alignment: 'min' },
+      ],
+    });
+
+    // Pure PAN (viewport flag, scale unchanged) → grids are pan-invariant world rects → cache holds.
+    viewport = { x: -500, y: 200, scale: 1 };
+    expect(
+      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true }).layoutGrids,
+    ).toHaveLength(1);
+
+    // ZOOM (scale change) → grids carry NO scale-dependent layout (unlike labels) → cache holds.
+    viewport = { x: -500, y: 200, scale: 2.5 };
+    expect(
+      producer.build({ ...emptyDirty(), isEmpty: false, viewport: true }).layoutGrids,
+    ).toHaveLength(1);
+
+    // FILL-only edit → not grid-relevant (DENY-list) → cache holds.
+    const fill: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['fills'])]]),
+    };
+    expect(producer.build(fill).layoutGrids).toHaveLength(1);
+  });
+
+  it('rebuilds on a transform touch (the world box the bands ride)', () => {
+    const graph = createStandaloneSceneGraph();
+    const id = addGridFrame(graph, { x: 0, y: 0, width: 200, height: 100 }, { count: 1, size: 40, gutter: 0 });
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    expect(producer.build(emptyDirty()).layoutGrids[0]).toMatchObject({ x: 0 });
+
+    // Move the frame; a TRANSFORM touch is grid-relevant → the band's world x shifts.
+    graph.updateComponent(id, 'transform', { x: 300 });
+    const move: DirtyFlags = {
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([id]),
+      nodeTouches: new Map<string, Set<keyof NodeComponents>>([[id, new Set(['transform'])]]),
+    };
+    expect(producer.build(move).layoutGrids[0]).toMatchObject({ x: 300 });
+  });
+
+  it('does NOT re-invoke the grid collector on a presence-only frame when the doc has ZERO grids (headline case)', () => {
+    // A grid-free scene: an ordinary frame, no layoutGrids anywhere. (Spy on the
+    // grid collector directly — the container-label collector ALSO walks
+    // getAllNodes and DOES rebuild on presence, so a getAllNodes count conflates
+    // the two; the spy isolates the grid walk. `vi.spyOn` keeps the real impl so
+    // the cache still populates from a real result.)
+    const graph = createStandaloneSceneGraph();
+    addFrame(graph, 'plain', { x: 0, y: 0, width: 200, height: 100 });
+
+    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    producer.build(emptyDirty()); // first build populates the cache (one walk)
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    // A drag ticks presence every frame with an otherwise-empty dirty. With zero
+    // grids emitted, presence must NOT invalidate the grid cache → no re-walk.
+    for (let i = 0; i < 5; i++) {
+      producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
+    }
+    expect(spy).toHaveBeenCalledTimes(1);
+    spy.mockRestore();
+  });
+
+  it('DOES re-invoke the grid collector on a presence frame when the scene has grids (bands follow a drag)', () => {
+    const graph = createStandaloneSceneGraph();
+    addGridFrame(graph, { x: 0, y: 0, width: 200, height: 100 }, { count: 1, size: 40, gutter: 0 });
+
+    const spy = vi.spyOn(layoutGridsChromeModule, 'collectLayoutGridsChrome');
+    const producer = new ChromeProducer(makeContext({}, { graph }));
+    producer.build(emptyDirty());
+    expect(spy).toHaveBeenCalledTimes(1);
+
+    // Grids present → a presence tick invalidates so the bands can follow the drag.
+    producer.build({ ...emptyDirty(), isEmpty: false, presence: true });
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
   });
 });

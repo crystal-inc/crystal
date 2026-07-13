@@ -13,6 +13,19 @@ describe('ParentingConfig defaults', () => {
   });
 });
 
+describe('parenting.selectsAsUnit', () => {
+  it('defaults to false', () => {
+    expect(DEFAULT_NODE_TYPE_CONFIG.parenting.selectsAsUnit).toBe(false);
+  });
+  it('is true for group', () => {
+    expect(NODE_TYPE_CONFIG.group.parenting.selectsAsUnit).toBe(true);
+  });
+  it('is false for frame and section (click-into containers)', () => {
+    expect(NODE_TYPE_CONFIG.frame.parenting.selectsAsUnit).toBe(false);
+    expect(NODE_TYPE_CONFIG.section.parenting.selectsAsUnit).toBe(false);
+  });
+});
+
 describe('parenting.absorbsSiblingsOnPlace', () => {
   it('defaults to false', () => {
     expect(DEFAULT_NODE_TYPE_CONFIG.parenting.absorbsSiblingsOnPlace).toBe(false);

@@ -13,11 +13,13 @@ import {
 } from '@/features/editor/core/constants/elementSections';
 import { getMultiSelectionSections } from '@/features/editor/core/utils/getMultiSelectionSections';
 import { hasComponent } from '@repo/engine/nodes';
+import { resolveStyleTargetIds } from '@repo/engine/scene';
 import { Properties } from '@/features/editor/ui/properties';
 import {
   NodeNameInput,
   FramePresetsGrid,
   TransformInputs,
+  LayoutGridSection,
   FillInputs,
   StrokeInputs,
   CornerRadiusInputs,
@@ -33,6 +35,7 @@ import {
   ModeOverrideSection,
   LayoutChildInputs,
   AlignDistributeSection,
+  ExportSection,
 } from '@/features/editor/ui/properties/sections';
 
 export function PrimaryPropertiesPanel() {
@@ -108,6 +111,17 @@ function SelectionInspector() {
 
   const has = (type: SectionType) => sectionTypes.includes(type);
 
+  // A box-less container (group) is transparent for visual STYLE: a Fill /
+  // Stroke / Effects edit against a selected group targets its paintable
+  // children, not the group itself (a group has no body to paint or cast a
+  // shadow from — the edit must land where it renders). The remaining sections
+  // (transform, appearance, cornerRadius, …) stay on the raw selection — those
+  // ARE real group properties.
+  const styleIds = useMemo(
+    () => (graph ? resolveStyleTargetIds(graph, ids) : ids),
+    [graph, ids],
+  );
+
   // Empty multi-selection (every node missing from the graph) — render nothing.
   if (ids.length >= 2 && sectionTypes.length === 0) return null;
 
@@ -117,18 +131,20 @@ function SelectionInspector() {
       {singleNode && <NodeNameInput nodeId={singleNode.id} />}
       {singleNode && <ComponentSection nodeId={singleNode.id} />}
       {has('transform') && <TransformInputs ids={ids} />}
+      {has('layoutGrid') && <LayoutGridSection ids={ids} />}
       {singleNode && <LayoutChildInputs ids={ids} />}
-      {has('fill') && <FillInputs ids={ids} />}
-      {has('stroke') && <StrokeInputs ids={ids} />}
+      {has('fill') && <FillInputs ids={styleIds} />}
+      {has('stroke') && <StrokeInputs ids={styleIds} />}
       {has('cornerRadius') && <CornerRadiusInputs ids={ids} />}
       {has('text') && <TextInputs ids={ids} />}
-      {has('effects') && <EffectsInputs ids={ids} />}
+      {has('effects') && <EffectsInputs ids={styleIds} />}
       {singleNode && hasComponent(singleNode, 'children') && (
         <ModeOverrideSection nodeId={singleNode.id} />
       )}
       {has('appearance') && <AppearanceInputs ids={ids} />}
       {has('arrowheads') && <ArrowheadInputs ids={ids} />}
       {has('image') && <ImageInputs ids={ids} />}
+      {has('export') && <ExportSection ids={ids} />}
     </Properties.Stack>
   );
 }

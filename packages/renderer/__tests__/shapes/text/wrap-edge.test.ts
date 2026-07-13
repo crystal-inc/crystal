@@ -45,6 +45,35 @@ describe('layoutTextDoc — wrapping edge cases', () => {
     });
   });
 
+  describe('exact fit boundary (the <= fit check)', () => {
+    // The node-env estimator measures at fontSize * 0.6 per char (16 * 0.6 =
+    // 9.6px). "hello" = 5 chars = exactly 48px. For a plain paragraph the wrap
+    // budget IS boxWidth (no list/paragraph indent), so this pins the `<=`
+    // boundary in wrapRunsIntoLines: a word whose width EQUALS availableWidth
+    // stays on the line; one pixel less forces a char-break.
+    it('a word whose width EQUALS boxWidth stays on one line (fits at ==)', () => {
+      const fragment = makeFragmentFromSpec([
+        { type: 'paragraph', runs: [{ text: 'hello' }] },
+      ]);
+      const opts: LayoutOptions = { ...NO_WRAP_OPTS, autoResize: 'fixed', boxWidth: 48, boxHeight: 1000 };
+      const layout = layoutTextDoc(fragment, opts);
+      expect(layout.lines).toHaveLength(1);
+      expect(layout.lines[0]!.runs.map((r) => r.text).join('')).toBe('hello');
+    });
+
+    it('the same word one pixel narrower than its width char-breaks (overflow by 1px)', () => {
+      const fragment = makeFragmentFromSpec([
+        { type: 'paragraph', runs: [{ text: 'hello' }] },
+      ]);
+      const opts: LayoutOptions = { ...NO_WRAP_OPTS, autoResize: 'fixed', boxWidth: 47, boxHeight: 1000 };
+      const layout = layoutTextDoc(fragment, opts);
+      expect(layout.lines.length).toBeGreaterThan(1);
+      // No char is dropped — char-break preserves all content.
+      const assembled = layout.lines.flatMap((l) => l.runs).map((r) => r.text).join('');
+      expect(assembled).toBe('hello');
+    });
+  });
+
   describe('single word one pixel over boxWidth', () => {
     it('word wider than boxWidth triggers char-break', () => {
       // Force a situation where a single word requires char-break.

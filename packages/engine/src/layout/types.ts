@@ -1,10 +1,24 @@
 export type LayoutMode = 'horizontal' | 'vertical';
 
-/** Primary axis alignment (like justify-content) */
-export type PrimaryAxisAlign = 'min' | 'center' | 'max' | 'space-between';
+/** Primary axis alignment (like CSS `justify-content`).
+ *  `min`/`center`/`max` pack the children; `space-*` distribute the free space
+ *  (the full CSS flexbox superset). */
+export type PrimaryAxisAlign =
+  | 'min'
+  | 'center'
+  | 'max'
+  | 'space-between'
+  | 'space-around'
+  | 'space-evenly';
 
-/** Cross axis alignment (like align-items) */
-export type CrossAxisAlign = 'min' | 'center' | 'max';
+/** Cross axis alignment (like align-items).
+ *  `baseline` lines children up on their first text baseline — valid ONLY in a
+ *  HORIZONTAL row (the same gating the mainstream design-tool auto-layout model
+ *  applies to a baseline counter-align). A non-text child (or one whose text
+ *  layout isn't measured yet) falls back to bottom-align. Plain CSS flex
+ *  `align-items` has no `baseline` in the Penpot host, so glaze diverges upward
+ *  here (a Penpot export degrades that value to `end`/`center`). */
+export type CrossAxisAlign = 'min' | 'center' | 'max' | 'baseline';
 
 /** Per-axis sizing mode */
 export type SizingMode = 'fixed' | 'hug' | 'fill';
@@ -41,4 +55,29 @@ export interface LayoutChildConfig {
   sizingAlongCross: SizingMode;
   /** When true, child is removed from auto-layout flow (position: absolute) */
   isAbsolute: boolean;
+  /**
+   * Flex-grow weight among `fill` siblings on the primary axis (like CSS
+   * `flex-grow`). Only meaningful when `sizingAlongPrimary === 'fill'`: the free
+   * space is split in proportion to each fill child's weight. Defaults to `1`
+   * (undefined ⇒ 1), so a set of fill children with no explicit weight share the
+   * space equally — the original behavior. The mainstream tool's public model
+   * is binary (`layoutGrow` 0/1) and Penpot's plugin API exposes only a fill/auto enum, so
+   * a numeric weight is a glaze/CSS superset both hosts map onto (their fill ⇒ 1).
+   */
+  primaryGrow?: number;
+  /**
+   * Per-child ABSOLUTE min/max clamps on the child's width/height (NOT
+   * primary/cross — they follow the physical axis, mirroring both hosts'
+   * `minWidth`/`maxWidth`/`minHeight`/`maxHeight` flex-child fields, each
+   * `number | null` and mapped 1:1). `computeLayout` maps
+   * them onto the primary/cross axes by the parent's mode and resolves fill
+   * children through an iterative freeze-redistribute solver: a FILL child that
+   * hits a clamp freezes at the clamped size and its slack redistributes among
+   * the still-flexible siblings. Fixed/hug children clamp directly. `undefined`
+   * ⇒ no clamp on that side (both hosts' `null`).
+   */
+  minWidth?: number;
+  maxWidth?: number;
+  minHeight?: number;
+  maxHeight?: number;
 }

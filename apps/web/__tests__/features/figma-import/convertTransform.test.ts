@@ -76,4 +76,51 @@ describe('convertTransform', () => {
       x: 42, y: 84, width: 0, height: 0, rotation: 0,
     });
   });
+
+  it('does not flag a plain (non-mirrored) matrix as flipped', () => {
+    const matrix = { m00: 1, m01: 0, m02: 100, m10: 0, m11: 1, m12: 200 };
+    expect(convertTransform(matrix, { x: 300, y: 150 }).flipHorizontal).toBeFalsy();
+  });
+
+  it('does not flag a pure 180° rotation (det > 0) as flipped', () => {
+    // det = (-1)(-1) - 0 = +1 → genuine rotation, NOT a mirror.
+    const matrix = { m00: -1, m01: 0, m02: 331, m10: 0, m11: -1, m12: 725 };
+    const result = convertTransform(matrix, { x: 24, y: 24 });
+    expect(result.flipHorizontal).toBeFalsy();
+    expect(Math.abs(result.rotation)).toBe(180);
+  });
+
+  it('decodes a horizontal mirror (det < 0) into flipHorizontal + corrected rotation', () => {
+    // reflectX with no rotation: linear part | -1 0 ; 0 1 |. det = -1 < 0.
+    // The OLD atan2(m10, m00) would have read this as a 180° rotation (wrong).
+    const matrix = { m00: -1, m01: 0, m02: 200, m10: 0, m11: 1, m12: 100 };
+    const result = convertTransform(matrix, { x: 100, y: 50 });
+    expect(result.flipHorizontal).toBe(true);
+    expect(result.rotation).toBe(0);
+    // Center still maps correctly under a mirror: cx = -50 + 200 = 150 → x = 100;
+    // cy = 25 + 100 = 125 → y = 100.
+    expect(result.x).toBe(100);
+    expect(result.y).toBe(100);
+    expect(result.width).toBe(100);
+    expect(result.height).toBe(50);
+  });
+
+  it('decodes a vertical-flip matrix as flipHorizontal + 180° (the engine has no flipVertical bit)', () => {
+    // reflectY = | 1 0 ; 0 -1 |. det = -1 < 0. render-core composes a vertical
+    // flip as flipHorizontal ∘ rotation(180°), so it must land as flipH + 180°.
+    const matrix = { m00: 1, m01: 0, m02: 200, m10: 0, m11: -1, m12: 100 };
+    const result = convertTransform(matrix, { x: 100, y: 50 });
+    expect(result.flipHorizontal).toBe(true);
+    expect(result.rotation).toBe(180);
+    expect(result.x).toBe(200);
+    expect(result.y).toBe(50);
+  });
+
+  it('decodes horizontal mirror composed with a 90° rotation', () => {
+    // R(90)·reflectX = | 0 -1 ; -1 0 |. det = -1 < 0 → flipH + rotation 90°.
+    const matrix = { m00: 0, m01: -1, m02: 0, m10: -1, m11: 0, m12: 0 };
+    const result = convertTransform(matrix, { x: 100, y: 50 });
+    expect(result.flipHorizontal).toBe(true);
+    expect(result.rotation).toBe(90);
+  });
 });

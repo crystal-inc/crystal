@@ -52,7 +52,7 @@ export function TextAlignButtons({
               key={value}
               type="button"
               onClick={() => onVerticalAlignChange(value)}
-              className={`h-7 px-1.5 flex items-center justify-center rounded text-[10px] cursor-pointer transition-colors ${
+              className={`h-7 px-1.5 flex items-center justify-center rounded text-caption cursor-pointer transition-colors ${
                 isActive ? 'bg-primary/10 text-primary' : 'text-foreground-muted hover:text-foreground'
               }`}
               style={!isActive ? { background: 'var(--panel-input-bg)' } : undefined}

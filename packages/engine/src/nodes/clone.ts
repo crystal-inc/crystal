@@ -14,6 +14,9 @@ export function clonePaint(paint: Paint): Paint {
   return {
     ...paint,
     stops: paint.stops.map((s) => ({ ...s, color: { ...s.color } })),
+    // The 2×3 gradient transform is a fixed-length tuple — copy it by value so
+    // a clone never shares the source array (mutating one wouldn't leak).
+    ...(paint.transform ? { transform: [...paint.transform] as typeof paint.transform } : {}),
   } as Paint;
 }
 
@@ -31,7 +34,13 @@ export function cloneNode(node: BaseNode): BaseNode {
   }
   if (c.strokes) {
     components.strokes = {
-      strokes: c.strokes.strokes.map((s) => ({ ...s, paint: clonePaint(s.paint) })),
+      strokes: c.strokes.strokes.map((s) => ({
+        ...s,
+        paint: clonePaint(s.paint),
+        // Copy the dash array by value — a shared reference would let a clone's
+        // edits leak into the source stroke (and vice versa).
+        ...(s.dashPattern ? { dashPattern: [...s.dashPattern] } : {}),
+      })),
     };
   }
   if (c.cornerRadius) {
@@ -59,7 +68,15 @@ export function cloneNode(node: BaseNode): BaseNode {
     components.arrowheads = { ...c.arrowheads };
   }
   if (c.image) {
-    components.image = { ...c.image };
+    components.image = {
+      ...c.image,
+      // Deep-copy the nested value objects so a clone can never share (and
+      // then mutate) the source's adjustment object / crop tuple.
+      ...(c.image.adjustments ? { adjustments: { ...c.image.adjustments } } : {}),
+      ...(c.image.cropTransform
+        ? { cropTransform: [...c.image.cropTransform] as [number, number, number, number, number, number] }
+        : {}),
+    };
   }
   if (c.effects) {
     components.effects = {
@@ -87,6 +104,13 @@ export function cloneNode(node: BaseNode): BaseNode {
       fillRule: c.path.fillRule,
     };
   }
+  if (c.exportSettings) {
+    // Flat data-carrier: each setting is a shallow object, so map+spread is a
+    // full deep clone (distinct array, distinct entries).
+    components.exportSettings = {
+      settings: c.exportSettings.settings.map((s) => ({ ...s })),
+    };
+  }
   if (c.component) {
     components.component = { ...c.component };
   }
@@ -95,6 +119,25 @@ export function cloneNode(node: BaseNode): BaseNode {
   }
   if (c.instance) {
     components.instance = { ...c.instance };
+  }
+  if (c.componentPropertyDefs) {
+    // Each def is a flat object with two optional string arrays; spread the def
+    // and copy those arrays so the clone shares no nested references.
+    components.componentPropertyDefs = {
+      definitions: c.componentPropertyDefs.definitions.map((d) => ({
+        ...d,
+        ...(d.variantOptions ? { variantOptions: [...d.variantOptions] } : {}),
+        ...(d.preferredValues ? { preferredValues: [...d.preferredValues] } : {}),
+      })),
+    };
+  }
+  if (c.componentPropertyRefs) {
+    // Flat scalar refs — shallow copy is a full clone.
+    components.componentPropertyRefs = { ...c.componentPropertyRefs };
+  }
+  if (c.componentProperties) {
+    // A flat def.id → value record — copy the record so the clone is independent.
+    components.componentProperties = { values: { ...c.componentProperties.values } };
   }
   if (c.valueSources) {
     const clonedSources: Record<string, typeof c.valueSources.sources[string]> = {};
@@ -109,6 +152,25 @@ export function cloneNode(node: BaseNode): BaseNode {
   if (c.variableModeOverrides) {
     components.variableModeOverrides = {
       overrides: { ...c.variableModeOverrides.overrides },
+    };
+  }
+  if (c.layoutChild) {
+    // Flat per-child auto-layout config (sizing, primaryGrow, alignSelf, …) —
+    // shallow copy is a full clone, matching the other flat components above.
+    // Was previously omitted, so duplicating a fill child dropped its sizing.
+    components.layoutChild = { ...c.layoutChild };
+  }
+  if (c.constraints) {
+    // Flat two-axis constraint bag ({ horizontal, vertical }) — shallow copy is a
+    // full clone; a duplicated child keeps its pin/scale behaviour.
+    components.constraints = { ...c.constraints };
+  }
+  if (c.layoutGrids) {
+    // Grid array — each grid is a flat object whose only nested member is the
+    // `color` RGBA, so spread-the-grid + copy-the-color is a full deep clone
+    // (distinct array, distinct entries, distinct color objects).
+    components.layoutGrids = {
+      grids: c.layoutGrids.grids.map((g) => ({ ...g, color: { ...g.color } })),
     };
   }
 

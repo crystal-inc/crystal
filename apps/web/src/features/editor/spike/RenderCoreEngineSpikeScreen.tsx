@@ -27,7 +27,7 @@ import { createRenderCoreEngine } from '../core/engine/setupEngine';
 import type { RenderCoreCanvasEngine } from '@repo/renderer';
 import { presenceProvider } from '../core/engine/presenceProvider';
 import { buildBenchScene } from '../bench/buildBenchScene';
-import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
 
 const CANVAS_W = 1200;
@@ -138,6 +138,7 @@ export function RenderCoreEngineSpikeScreen() {
       setActiveSubTool: () => {},
       setCursor: () => {},
       setActivePage: () => {},
+      setCanvasBackground: () => {},
       setLock: () => {},
       clearLock: () => {},
       tryReleaseLock: () => {},

@@ -50,6 +50,7 @@ export interface SceneState {
     partial: Partial<NonNullable<NodeComponents[K]>>,
   ) => void;
   removeComponent: <K extends OptionalComponentKey>(id: string, key: K) => void;
+  removeComponentPropertyValue: (id: string, defId: string) => void;
 
   // --- Collection writes (fills/strokes/effects) ---
   updateCollectionItem: <K extends CollectionKey>(
@@ -106,6 +107,9 @@ export const useSceneStore = create<SceneState>((_set, get) => ({
   },
   removeComponent: (id, key) => {
     get().graph?.removeComponent(id, key);
+  },
+  removeComponentPropertyValue: (id, defId) => {
+    get().graph?.removeComponentPropertyValue(id, defId);
   },
 
   updateCollectionItem: (nodeId, collection, index, partial) => {

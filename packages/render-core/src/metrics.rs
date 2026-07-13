@@ -235,7 +235,7 @@ pub struct FrameMetrics {
 /// + 1200 gradients".
 #[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PaintBreakdown {
-    // ── per node KIND painted (all 11 Kind variants) ──
+    // ── per node KIND painted (all 12 Kind variants) ──
     pub rect: u32,
     pub frame: u32,
     pub ellipse: u32,
@@ -247,6 +247,7 @@ pub struct PaintBreakdown {
     pub image: u32,
     pub instance: u32,
     pub text: u32,
+    pub group: u32,
     // ── per draw OPERATION (the cost drivers) ──
     /// Solid (single-colour) fills drawn.
     pub solid_fills: u32,
@@ -281,6 +282,7 @@ impl PaintBreakdown {
         image: 0,
         instance: 0,
         text: 0,
+        group: 0,
         solid_fills: 0,
         gradient_fills: 0,
         strokes: 0,

@@ -2,6 +2,8 @@
 import type { CanvasStateProvider } from '../types';
 import type { SharedEngineContext, EnginePlugin, TextEditingShim } from '../core/EnginePlugin';
 import type { PresenceProvider } from '../core/PresenceProvider';
+import { readCanvasBackgroundGesture } from '../core/canvasBackgroundGesture';
+import { cssToPixi } from '@repo/paint';
 import { DirtyTracker, ALL_SENTINEL as ALL_NODES_SENTINEL } from '../core/DirtyTracker';
 import type { DirtyFlags } from '../types';
 import { RenderScheduler } from '../core/RenderScheduler';
@@ -24,6 +26,11 @@ import {
   reportDeltaApplyError,
 } from './renderInstrumentation';
 import { decodeLayoutSnapshot } from './ReadbackChannel';
+import {
+  createRenderCoreExportChannel,
+  createAsyncRenderCoreExportChannel,
+  type ExportChannel,
+} from './ExportChannel';
 import {
   setActiveTextLayoutSource,
   type TextLayoutSource,
@@ -641,9 +648,11 @@ export class RenderCoreCanvasEngine {
    * first-edit-frame race), at which point the consumers fall back to in-thread
    * THAT frame — so geometry is never missing.
    *
-   * No-op when the host didn't inject `readback` exports (the source stays
-   * unset → consumers run their in-thread path, a graceful degrade). The
-   * registration is a module-level singleton; `destroy` clears it.
+   * No-op only when there is no core yet (the source stays unset → consumers run
+   * their in-thread path). `textExtents` / `layoutSnapshot` are now REQUIRED host
+   * methods (main's `RenderCoreHost` refactor — no longer optional `readback`
+   * exports), so a live core always installs the source. The registration is a
+   * module-level singleton; `destroy` clears it.
    */
   private installTextLayoutSource(serializer: DeltaSerializerV2): void {
     const core = this.core;
@@ -951,8 +960,15 @@ export class RenderCoreCanvasEngine {
     const t4 = mark();
 
     // ── Background ───────────────────────────────────────────────────────────
-    const { background, dotColor, backgroundPattern } = this.context.state.getTheme();
-    core.setBackground(background, dotColor, backgroundPattern === 'plain' ? 1 : 0);
+    // A live canvas-background gesture (the `gesture/canvasBackground` keyed
+    // awareness slot, written by the panel scrub) overrides the committed theme
+    // for the duration of the drag — same overlay channel the chrome/node
+    // previews use, so the background previews live and commits once on release.
+    const theme = this.context.state.getTheme();
+    const bgOverride = readCanvasBackgroundGesture(this.context.presence);
+    const background = bgOverride ? cssToPixi(bgOverride.color) : theme.background;
+    const backgroundPattern = bgOverride ? bgOverride.pattern : theme.backgroundPattern;
+    core.setBackground(background, theme.dotColor, backgroundPattern === 'plain' ? 1 : 0);
     const t5 = mark();
 
     // Capture the per-stage TS-engine timing for the profiler's frame-budget
@@ -1177,6 +1193,40 @@ export class RenderCoreCanvasEngine {
 
   public getLocalScene(): LocalScene | null {
     return this.context?.localScene ?? null;
+  }
+
+  /**
+   * The render-core RASTER-EXPORT channel (X2 → Phase-7 export layer E). Returns
+   * a stable {@link ExportChannel} over THIS engine's wasm export exports, whose
+   * `exportNode` resolves the interned node id against the LIVE delta serializer
+   * AT CALL TIME — so it stays correct across page switches (each page binds a
+   * fresh serializer with a fresh interned-id space; see `bindGraph`), and
+   * degrades to `null` after `destroy` (the serializer is cleared). A
+   * user-initiated ONE-SHOT read (an Export click), never per-frame.
+   *
+   * The host (apps/web) registers the returned channel into its module-level
+   * export seam (`setActiveExportChannel`) on init + clears it on destroy — the
+   * same lifecycle as the text-layout read-back source, but pulled from OUTSIDE
+   * because that seam lives in apps/web (the renderer can't import it). REUSES
+   * {@link createRenderCoreExportChannel} verbatim — no re-implementation.
+   *
+   * Returns `null` when the handle didn't inject the export exports (an older
+   * build / a test stub / the PixiJS fallback), so the export op degrades to
+   * "raster export unavailable" (never-silent) instead of throwing.
+   */
+  public getExportChannel(): ExportChannel | null {
+    // Resolve the interned id against the CURRENT serializer at call time (not
+    // captured) — a page switch swaps `this.serializer` to a fresh interned-id
+    // space, and after destroy it's null (→ undefined → the channel returns null).
+    // The serializer is fork-owned (backend-agnostic), so this id resolution is
+    // identical on the wasm and native hosts.
+    const idResolver = (id: string) => this.serializer?.internedId(id);
+    const syncExports = this.core?.rasterExport;
+    if (syncExports) return createRenderCoreExportChannel(syncExports, idResolver);
+    // Native (Tauri/Metal) host: no shared heap → an async `export_node` IPC channel.
+    const asyncExport = this.core?.asyncRasterExport;
+    if (asyncExport) return createAsyncRenderCoreExportChannel(asyncExport, idResolver);
+    return null;
   }
 
   /** DEV-TOOLS: toggle render-core's tile-boundary debug overlay + repaint. */

@@ -79,7 +79,7 @@ import {
 } from '@repo/renderer/render-core/flipGateMetrics';
 import { createRenderCoreEngine } from '../core/engine/setupEngine';
 import { presenceProvider } from '../core/engine/presenceProvider';
-import { loadRenderCore, type LoadedRenderCore } from './loadRenderCore';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { bootstrapBundledFonts } from '../core/fonts/bootstrapWebFonts';
 
 const CANVAS_W = 900;
@@ -245,6 +245,7 @@ export function FlipGateSpikeScreen() {
       setActiveSubTool: () => {},
       setCursor: () => {},
       setActivePage: () => {},
+      setCanvasBackground: () => {},
       setLock: () => {},
       clearLock: () => {},
       tryReleaseLock: () => {},
@@ -268,7 +269,7 @@ export function FlipGateSpikeScreen() {
       new Promise((resolve) => requestAnimationFrame(() => resolve()));
 
     /**
-     * Rewrite the text node's doc fragment to `text`. Uses `ephemeralTransact`
+     * Rewrite the text node's doc fragment to `text`. Uses `ephemeralLive`
      * (a SYNCHRONOUS `transact` that bypasses the action queue), because that is
      * how a real keystroke writes the fragment: the production text editor's
      * `ySyncPlugin` writes the `Y.XmlFragment` via a plain synchronous
@@ -281,7 +282,7 @@ export function FlipGateSpikeScreen() {
      */
     const setText = (text: string): void => {
       if (!doc || !activeGraph) return;
-      doc.ephemeralTransact(() => {
+      doc.ephemeralLive(() => {
         const node = activeGraph!.getNode(textNodeId);
         const frag = node?.components.text?.doc;
         if (!frag) return;
@@ -341,7 +342,7 @@ export function FlipGateSpikeScreen() {
     /**
      * Drive one edit and measure input→caret-paint latency. Marks `t0` at the
      * synthetic keypress, writes the edit SYNCHRONOUSLY (`setText` →
-     * `ephemeralTransact`, the keystroke write path — the SceneGraph observer
+     * `ephemeralLive`, the keystroke write path — the SceneGraph observer
      * fires + wakes the engine in the same task), then watches rAFs and closes the
      * window on the first wrapped render stamped after `t0` (the wake → next rAF →
      * renderFrame → `core.render` painted). The gesture axis (also a synchronous
@@ -656,7 +657,7 @@ export function FlipGateSpikeScreen() {
         // `attachSceneGraph` bumps `useSceneStore` on every `subscribeAll`
         // batch (see apps/web stateProvider.ts). The minimal provider above
         // only `fire()`s on select / viewport pokes — so a `setText`
-        // (`ephemeralTransact` → `hydrateTextFragment`) writes the
+        // (`ephemeralLive` → `hydrateTextFragment`) writes the
         // `Y.XmlFragment` and accumulates the dirty node in the SceneGraph,
         // but NOTHING wakes the engine's render-on-demand loop. The engine
         // therefore slept through every text edit, so its DirtyTracker never

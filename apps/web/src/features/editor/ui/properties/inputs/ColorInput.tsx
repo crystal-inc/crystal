@@ -1,14 +1,23 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import { cssToRgba, rgbaToHex, rgbaToHex8, type Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { Input } from '@repo/ui-kit/inputs/Input';
-import { asPureReference, type BindingTarget } from '@repo/engine/variables';
+import {
+  applyColorModifier,
+  asPureReference,
+  bindingTargetKey,
+  makeEvalContext,
+  type BindingTarget,
+} from '@repo/engine/variables';
 import {
   useDetachOnEdit,
   useVariablePicker,
 } from '@/features/editor/core/values/hooks';
+import { useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setColorBase } from '@/features/editor/core/operations/values';
+import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { ColorAdvancedSection } from '@/features/editor/ui/values/color/ColorAdvancedSection';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
@@ -26,6 +35,13 @@ export function ColorInput({
   paint, opacity, onPaintChange, nodeId, target, extraPickerTabs,
 }: ColorInputProps) {
   const detach = useDetachOnEdit(nodeId ?? '');
+  const doc = useWorkspaceDoc();
+  const node = useSceneNode(nodeId ?? '');
+  // A color drag fires onChange every frame; open a batch-on-release session so
+  // the whole drag lands as one undo entry. Both the source and resolved paint
+  // are written into the active gesture overlay.
+  const { begin, end, cancel, write } = useOwnedLiveGesture();
+  const interactionActive = useRef(false);
   const [colorRect, setColorRect] = useState<DOMRect | null>(null);
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
     useVariablePicker(nodeId, target);
@@ -51,8 +67,32 @@ export function ColorInput({
 
   function handlePaintChange(p: Paint, o: number) {
     if (literalModifier && target && nodeId && p.type === 'solid') {
-      // Editing the base of a plain modified color: rewrite the entry's source,
-      // keep the modifier, re-resolve. Opacity flows separately through onChange.
+      if (interactionActive.current && binding?.modifier) {
+        // During a drag, both halves are overlay patches: the literal source and
+        // the modifier-resolved paint. LiveGesture merges these component keys
+        // and commits their final values in one atomic on pointer-up.
+        const source = rgbaToHex8(p.color);
+        const sourceKey = bindingTargetKey(target);
+        const sources = node?.components.valueSources?.sources ?? {};
+        write('Edit color modifier', [{
+          kind: 'node',
+          id: nodeId,
+          patch: {
+            valueSources: {
+              sources: { ...sources, [sourceKey]: { ...binding, source } },
+            },
+          },
+        }]);
+        const resolved = applyColorModifier(
+          p.color,
+          binding.modifier,
+          makeEvalContext(doc.variableStore.getFlatContext(), new Set()),
+        ) ?? p.color;
+        onPaintChange({ type: 'solid', color: resolved }, o);
+        return;
+      }
+      // Discrete hex entry/blur: preserve the existing single operation, which
+      // rewrites the source and resolved paint together in one atomic.
       void setColorBase({ nodeId, target, source: rgbaToHex8(p.color) });
       if (o !== opacity) onPaintChange(paint, o);
       return;
@@ -69,8 +109,20 @@ export function ColorInput({
           paint={pickerPaint}
           opacity={opacity}
           onChange={handlePaintChange}
-          onClose={() => setColorRect(null)}
+          onClose={() => {
+            interactionActive.current = false;
+            cancel();
+            setColorRect(null);
+          }}
           anchorRect={colorRect}
+          onInteractionStart={() => {
+            interactionActive.current = true;
+            begin();
+          }}
+          onInteractionEnd={() => {
+            interactionActive.current = false;
+            end();
+          }}
           extraTabs={extraPickerTabs}
           advanced={
             nodeId && target ? (
@@ -88,7 +140,7 @@ export function ColorInput({
           <VariableBindingPill path={boundPath} className="max-w-[80px]" />
         </button>
       ) : (
-        <span className="flex-1 text-[11px] text-foreground font-mono truncate">
+        <span className="flex-1 text-label text-foreground font-mono truncate">
           {paint.type === 'solid' ? rgbaToHex(paint.color) : paint.type}
         </span>
       )}

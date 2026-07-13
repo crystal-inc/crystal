@@ -1,0 +1,210 @@
+/**
+ * Regression: typing a new stroke WIDTH and pressing Enter/blur used to revert
+ * to 1. Stroke width is a collection target (`{ kind:'stroke', strokeKey,
+ * field:'width' }`); the typed commit routes through `setValueSource` →
+ * `writeResolvedValue`, which locates the stroke inside `strokes[]` by its
+ * `referenceId`. A freshly-added stroke has none, so the trivial plain-number
+ * write silently missed the item and the field snapped back to 1. These tests
+ * drive the REAL `StrokeInputs` (the Stroke section) the way a user does and
+ * assert the width persists to the scene node.
+ *
+ * The scrub test proves the plain `onChange` path (index-based, never broken)
+ * still lands after the fix.
+ */
+import { describe, expect, it, afterEach } from 'vitest';
+import React from 'react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { renderWithDoc } from '../../../../_test-utils';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';
+import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInputs';
+import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
+import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { createNode } from '@repo/engine/nodes';
+import { createDefaultStroke } from '@repo/paint';
+import type { WorkspaceDoc } from '@repo/workspace';
+
+async function setupStroke() {
+  const rendered = await renderWithDoc(<div />);
+  const { doc, user } = rendered;
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+
+  const rect = createNode('rect', {
+    transform: { x: 0, y: 0, width: 100, height: 100 },
+    strokes: { strokes: [createDefaultStroke()] }, // width 1, NO referenceId
+  });
+  page.sceneGraph.addNode(rect);
+
+  rendered.rerender(<StrokeInputs ids={[rect.id]} />);
+  return { doc, user, nodeId: rect.id };
+}
+
+function strokeWidth(doc: WorkspaceDoc, id: string): number | undefined {
+  return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[0]?.width;
+}
+
+function strokeWidthAt(doc: WorkspaceDoc, id: string, i: number): number | undefined {
+  return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[i]?.width;
+}
+
+function strokeRefAt(doc: WorkspaceDoc, id: string, i: number): string | undefined {
+  return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[i]?.referenceId;
+}
+
+/** A rect with TWO fresh strokes, both UNSTAMPED (no referenceId), distinct
+ * widths — the exact shape that triggered the mis-target bug. */
+async function setupTwoStrokes() {
+  const rendered = await renderWithDoc(<div />);
+  const { doc, user } = rendered;
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+
+  const rect = createNode('rect', {
+    transform: { x: 0, y: 0, width: 100, height: 100 },
+    strokes: {
+      strokes: [
+        { ...createDefaultStroke(), width: 1 },
+        { ...createDefaultStroke(), width: 3 },
+      ],
+    },
+  });
+  page.sceneGraph.addNode(rect);
+
+  rendered.rerender(<StrokeInputs ids={[rect.id]} />);
+  return { doc, user, nodeId: rect.id };
+}
+
+describe('StrokeInputs — width commit', () => {
+  afterEach(() => cleanup());
+
+  it('typing "8" then Enter persists strokes[0].width = 8 (was reverting to 1)', async () => {
+    const { doc, user, nodeId } = await setupStroke();
+
+    expect(strokeWidth(doc, nodeId)).toBe(1);
+
+    const input = screen.getByLabelText('Stroke width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '8');
+    await user.keyboard('{Enter}');
+
+    await waitFor(() => expect(strokeWidth(doc, nodeId)).toBe(8));
+    // Plain number leaves no source metadata behind.
+    expect(doc.getPages()[0]!.sceneGraph.getNode(nodeId)?.components.valueSources).toBeUndefined();
+  });
+
+  it('typing "12" then blur persists strokes[0].width = 12', async () => {
+    const { doc, user, nodeId } = await setupStroke();
+
+    const input = screen.getByLabelText('Stroke width') as HTMLInputElement;
+    await user.click(input);
+    await user.clear(input);
+    await user.type(input, '12');
+    await user.tab(); // blur → commit
+
+    await waitFor(() => expect(strokeWidth(doc, nodeId)).toBe(12));
+  });
+
+  it('typing into the SECOND unstamped stroke targets strokes[1], leaving strokes[0] untouched', async () => {
+    const { doc, user, nodeId } = await setupTwoStrokes();
+    expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
+    expect(strokeWidthAt(doc, nodeId, 1)).toBe(3);
+
+    const inputs = screen.getAllByLabelText('Stroke width') as HTMLInputElement[];
+    expect(inputs).toHaveLength(2);
+
+    await user.click(inputs[1]!);
+    await user.clear(inputs[1]!);
+    await user.type(inputs[1]!, '9');
+    await user.keyboard('{Enter}');
+
+    // The SECOND stroke got the value; the first (where the mis-target bug
+    // used to write) is unchanged.
+    await waitFor(() => expect(strokeWidthAt(doc, nodeId, 1)).toBe(9));
+    expect(strokeWidthAt(doc, nodeId, 0)).toBe(1);
+    // Only the addressed item adopted a referenceId — its sibling stays lazy.
+    expect(strokeRefAt(doc, nodeId, 0)).toBeUndefined();
+  });
+
+  it('typing into strokes[0] then strokes[1] lands each value on its own stroke', async () => {
+    const { doc, user, nodeId } = await setupTwoStrokes();
+    const inputs = screen.getAllByLabelText('Stroke width') as HTMLInputElement[];
+
+    await user.click(inputs[0]!);
+    await user.clear(inputs[0]!);
+    await user.type(inputs[0]!, '5');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(strokeWidthAt(doc, nodeId, 0)).toBe(5));
+
+    await user.click(inputs[1]!);
+    await user.clear(inputs[1]!);
+    await user.type(inputs[1]!, '7');
+    await user.keyboard('{Enter}');
+    await waitFor(() => expect(strokeWidthAt(doc, nodeId, 1)).toBe(7));
+
+    // Both persisted independently.
+    expect(strokeWidthAt(doc, nodeId, 0)).toBe(5);
+  });
+});
+
+describe('SourceablePropertyInput — stroke width scrub (onChange path)', () => {
+  afterEach(() => cleanup());
+
+  it('scrubbing the label writes width through onChange (index-based, still works)', async () => {
+    const origRPL = (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock;
+    const origEPL = (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock;
+    (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = () => {};
+    (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = () => {};
+
+    try {
+      const { doc } = await renderWithDoc(<div />);
+      setCurrentDoc(doc);
+      const page = doc.getPages()[0]!;
+      attachSceneGraph(page.sceneGraph);
+      const rect = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 100 },
+        strokes: { strokes: [createDefaultStroke()] },
+      });
+      page.sceneGraph.addNode(rect);
+      cleanup();
+
+      const STROKE_WIDTH = { kind: 'stroke', strokeKey: 'sk-scrub', field: 'width' } as const;
+      function ScrubInner({ nodeId }: { nodeId: string }) {
+        const node = useSceneNode(nodeId);
+        const width = node?.components.strokes?.strokes[0]?.width ?? 0;
+        return (
+          <SourceablePropertyInput
+            nodeId={nodeId}
+            target={STROKE_WIDTH}
+            value={width}
+            onChange={(n) => page.sceneGraph.updateCollectionItem(nodeId, 'strokes', 0, { width: n })}
+            label="SW"
+            ariaLabel="Stroke width"
+          />
+        );
+      }
+      render(
+        <WorkspaceDocProvider value={doc}>
+          <ScrubInner nodeId={rect.id} />
+        </WorkspaceDocProvider>,
+      );
+
+      const label = screen.getByText('SW');
+      fireEvent.pointerDown(label);
+      act(() => {
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 4 }));
+        window.dispatchEvent(new MouseEvent('mouseup'));
+      });
+
+      await waitFor(() => expect(strokeWidth(doc, rect.id)).toBe(8)); // 1 + 3 + 4
+    } finally {
+      (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = origRPL;
+      (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = origEPL;
+    }
+  });
+});

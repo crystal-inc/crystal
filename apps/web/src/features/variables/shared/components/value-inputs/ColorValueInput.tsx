@@ -52,7 +52,7 @@ export function ColorValueInput({ value, onChange }: Props) {
             modifier: { type: 'lighten', value: '0.2', space: 'srgb' },
           });
         }}
-        className="self-start text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
+        className="self-start text-caption text-[var(--foreground-muted)] hover:text-[var(--foreground)]"
       >
         + Modify
       </button>

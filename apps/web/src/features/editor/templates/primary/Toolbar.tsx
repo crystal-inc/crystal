@@ -48,7 +48,7 @@ function CollapsedChatStrip() {
         aria-hidden
         className="h-6 rounded-full w-full flex items-center px-4"
       >
-        <span className="text-xs text-foreground/40">•••</span>
+        <span className="text-section-label text-foreground/40">•••</span>
       </div>
     </Glass>
   )

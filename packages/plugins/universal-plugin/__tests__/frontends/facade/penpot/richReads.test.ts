@@ -1,0 +1,176 @@
+import { describe, it, expect } from 'vitest';
+import { runPenpotPluginRich } from '../../../../src/frontends/facade/penpot/penpotFacade';
+import type { RichReadBackend } from '../../../../src/frontends/facade/runWithFacade';
+import { nodeId, type NodeId, type Operation } from '../../../../src/ir/operation';
+import type { Effect, RichNodeSnapshot } from '../../../../src/ir/read';
+import { solid } from '../../../../src/paint';
+import { stroke } from '../../../../src/stroke';
+import { Unimplemented, Unavailable } from '../../../../src/errors';
+
+/** Build a neutral rich snapshot with sensible defaults for the fields a test doesn't set. */
+function rich(partial: Omit<Partial<RichNodeSnapshot>, 'id'> & { id: string }): RichNodeSnapshot {
+  return {
+    kind: 'rect',
+    x: 0,
+    y: 0,
+    width: 10,
+    height: 10,
+    rotation: 0,
+    name: '',
+    opacity: 1,
+    visible: true,
+    locked: false,
+    fills: [],
+    strokes: [],
+    cornerRadius: 0,
+    effects: [],
+    blendMode: 'normal',
+    parentId: null,
+    childrenIds: [],
+    ...partial,
+    id: nodeId(partial.id),
+  };
+}
+
+/** A `RichReadBackend` fake seeded with a rich tree + selection + root. */
+function richBackend(opts: { nodes?: RichNodeSnapshot[]; selection?: string[]; root?: string } = {}) {
+  const nodes = opts.nodes ?? [];
+  const byId = new Map<string, RichNodeSnapshot>(nodes.map((n) => [String(n.id), n]));
+  const committed: { label: string; ops: Operation[] }[] = [];
+  let n = 0;
+  const backend: RichReadBackend = {
+    hydrate: async () => new Map(),
+    selection: async (): Promise<readonly NodeId[]> => (opts.selection ?? []).map(nodeId),
+    commit: async (label, ops) => {
+      committed.push({ label, ops });
+      return [];
+    },
+    newId: () => nodeId(`t${++n}`),
+    getNodeRich: async (id) => byId.get(String(id)) ?? null,
+    findAll: async (filter) => {
+      const all = [...byId.values()];
+      return filter ? all.filter(filter) : all;
+    },
+    getSelectionRich: async () => (opts.selection ?? []).flatMap((id) => (byId.has(id) ? [byId.get(id)!] : [])),
+    getPageRoot: async () => (opts.root ? (byId.get(opts.root) ?? null) : null),
+  };
+  return { backend, committed };
+}
+
+const dropShadow: Effect = { type: 'dropShadow', visible: true, color: '#00000080', offset: { x: 1, y: 1 }, radius: 4 };
+const blur: Effect = { type: 'blur', visible: true, radius: 8 };
+
+describe('penpot façade — rich reads over a stubbed rich backend', () => {
+  it('maps readable-only kinds honestly and rejects kinds with no faithful Penpot type', async () => {
+    const group = rich({ id: 'g', kind: 'group' });
+    const line = rich({ id: 'l', kind: 'line' });
+    const { backend } = richBackend({ nodes: [group, line] });
+
+    await runPenpotPluginRich(backend, (penpot) => {
+      expect(penpot.currentPage.getShapeById('g')!.type).toBe('group');
+      expect(() => penpot.currentPage.getShapeById('l')!.type).toThrow(Unavailable);
+    });
+  });
+
+  it('selection[0] reads strokes, shadows (shadow-typed effects only), and children', async () => {
+    const parent = rich({
+      id: 'p',
+      kind: 'frame',
+      name: 'Board',
+      strokes: [stroke({ color: '#0000ff', width: 2, align: 'inside' })],
+      effects: [dropShadow, blur], // blur is NOT a shadow — must be filtered out of `shadows`
+      childrenIds: [nodeId('c')],
+    });
+    const child = rich({ id: 'c', name: 'Child', parentId: nodeId('p') });
+    const { backend } = richBackend({ nodes: [parent, child], selection: ['p'] });
+
+    const read = await runPenpotPluginRich(backend, (penpot) => {
+      const node = penpot.selection[0]!;
+      return { strokes: node.strokes, shadows: node.shadows, childIds: node.children.map((c) => c.id) };
+    });
+
+    expect(read.strokes).toEqual([stroke({ color: '#0000ff', width: 2, align: 'inside' })]);
+    expect(read.shadows).toEqual([dropShadow]); // blur excluded
+    expect(read.childIds).toEqual(['c']);
+  });
+
+  it('penpot.root and currentPage.getShapeById resolve rich shapes', async () => {
+    const root = rich({ id: 'root', kind: 'frame', name: 'Page' });
+    const box = rich({ id: 'b', name: 'Box', fills: [solid('#00ff00')] });
+    const { backend } = richBackend({ nodes: [root, box], root: 'root' });
+
+    const read = await runPenpotPluginRich(backend, (penpot) => ({
+      rootName: penpot.root?.name,
+      boxFills: penpot.currentPage.getShapeById('b')?.fills,
+      miss: penpot.currentPage.getShapeById('nope'),
+    }));
+
+    expect(read.rootName).toBe('Page');
+    expect(read.boxFills).toEqual([solid('#00ff00')]);
+    expect(read.miss).toBeNull();
+  });
+
+  it('rich fills and borderRadius read back staged writes within the same action', async () => {
+    const box = rich({ id: 'b', fills: [solid('#ff0000')], cornerRadius: 2 });
+    const { backend } = richBackend({ nodes: [box], selection: ['b'] });
+
+    const read = await runPenpotPluginRich(backend, (penpot) => {
+      const node = penpot.selection[0]!;
+      node.fills = [{ fillColor: '#00ff00', fillOpacity: 1 }];
+      node.borderRadius = 9;
+      return { fills: node.fills, borderRadius: node.borderRadius };
+    });
+
+    expect(read).toEqual({ fills: [solid('#00ff00')], borderRadius: 9 });
+  });
+
+  it('variantProps reads back staged setVariantProperty writes', async () => {
+    const instance = rich({ id: 'i', variantProperties: { Size: 'S' } });
+    const { backend } = richBackend({ nodes: [instance], selection: ['i'] });
+
+    const read = await runPenpotPluginRich(backend, (penpot) => {
+      const node = penpot.selection[0]!;
+      node.setVariantProperty('Size', 'L');
+      return node.variantProps;
+    });
+
+    expect(read).toEqual({ Size: 'L' });
+  });
+
+  it('currentPage.findShapes filters by name and by type', async () => {
+    const nodes = [
+      rich({ id: 'r', kind: 'rect', name: 'Hero' }),
+      rich({ id: 'e', kind: 'ellipse', name: 'Dot' }),
+      rich({ id: 'f', kind: 'frame', name: 'Hero' }),
+    ];
+    const { backend } = richBackend({ nodes });
+
+    const read = await runPenpotPluginRich(backend, (penpot) => ({
+      all: penpot.currentPage.findShapes().map((s) => s.id).sort(),
+      byName: penpot.currentPage.findShapes({ name: 'Hero' }).map((s) => s.id).sort(),
+      byType: penpot.currentPage.findShapes({ type: 'ellipse' }).map((s) => s.id),
+    }));
+
+    expect(read.all).toEqual(['e', 'f', 'r']);
+    expect(read.byName).toEqual(['f', 'r']);
+    expect(read.byType).toEqual(['e']);
+  });
+
+  it('an unknown getter still throws Unimplemented (never-silent)', async () => {
+    const box = rich({ id: 'b', name: 'B' });
+    const { backend } = richBackend({ nodes: [box], selection: ['b'] });
+
+    await expect(
+      runPenpotPluginRich(backend, (penpot) => (penpot.selection[0]! as unknown as { blur: unknown }).blur),
+    ).rejects.toBeInstanceOf(Unimplemented);
+  });
+
+  it('an unmappable read degrades to a typed Unavailable (never a silent drop)', async () => {
+    const { backend } = richBackend();
+    backend.findAll = async () => {
+      throw new Unavailable('stroke.toNeutral', 'glaze', 'gradient stroke has no neutral representation');
+    };
+
+    await expect(runPenpotPluginRich(backend, () => undefined)).rejects.toBeInstanceOf(Unavailable);
+  });
+});

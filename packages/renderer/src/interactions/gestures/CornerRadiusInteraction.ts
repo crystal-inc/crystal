@@ -1,13 +1,14 @@
 import { visualToStoredCorner, type Point } from '@repo/engine/geometry';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
-import type { NodeTransformOverride } from '../../core/PresenceProvider';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../helpers/chromeHitTest';
 import { hitTestCornerHandles } from '../helpers/chromeHitTest';
 import { buildCornerRadiusHitHandles } from '../helpers/selectionHitGeometry';
+import { LiveGesture } from '../LiveGesture';
 
 interface CornerRadiusState {
-  gestureId: string;
+  /** The live-gesture primitive owns presence previews + the single atomic commit. */
+  gesture: LiveGesture;
   nodeId: string;
   /**
    * The STORED `cornerRadius` index this gesture writes — the box corner the user
@@ -31,10 +32,6 @@ const CORNER_FRACS: [Point, Point, Point, Point] = [
   { x: 1, y: 1 },
   { x: 0, y: 1 },
 ];
-
-function newGestureId(): string {
-  return `cornerRadius_${Math.random().toString(36).slice(2, 10)}`;
-}
 
 export class CornerRadiusInteraction implements CanvasInteraction {
   private state: CornerRadiusState | null = null;
@@ -112,9 +109,18 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const currentRadius = node.components.cornerRadius?.cornerRadius ?? 0;
     const perCorner = e.altKey || Array.isArray(currentRadius);
 
-    const gestureId = newGestureId();
+    const gesture = new LiveGesture({
+      presence: this.context.presence,
+      state: this.context.state,
+      localScene: this.context.localScene,
+      // Corner-radius previews render through the presence modifier overlay
+      // (render-core's `set_modifier_corner`), not the generic LocalScene path.
+      overlay: 'presence',
+      kind: 'corner-radius',
+    });
+    gesture.begin();
     this.state = {
-      gestureId,
+      gesture,
       nodeId,
       storedCornerIndex,
       startRadius: currentRadius,
@@ -124,13 +130,6 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       lastRadius: currentRadius,
     };
     this.isActive = true;
-
-    this.context.presence.setLocalPresence({
-      gestureId,
-      kind: 'corner-radius',
-      nodeIds: [nodeId],
-      overrides: new Map(),
-    });
     return true;
   }
 
@@ -171,12 +170,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     this.state.lastRadius = nextRadius;
 
-    const override: NodeTransformOverride = { cornerRadius: nextRadius };
-    this.context.presence.setLocalPresence({
-      gestureId: this.state.gestureId,
-      kind: 'corner-radius',
-      nodeIds: [nodeId],
-      overrides: new Map([[nodeId, override]]),
+    this.state.gesture.preview({
+      kind: 'node',
+      id: nodeId,
+      patch: { cornerRadius: { cornerRadius: nextRadius } },
     });
   }
 
@@ -186,33 +183,34 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       return;
     }
 
+    const { gesture, lastRadius, startRadius } = this.state;
+
     // Pointer cancel — discard, no commit.
     if (e.type === 'pointercancel') {
-      this.context.presence.setLocalPresence(null);
+      gesture.cancel();
       this.state = null;
       this.isActive = false;
       return;
     }
 
-    const { nodeId, lastRadius, startRadius } = this.state;
     const changed = Array.isArray(lastRadius) || Array.isArray(startRadius)
       ? JSON.stringify(lastRadius) !== JSON.stringify(startRadius)
       : lastRadius !== startRadius;
 
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a
     // failing canonical op must not leave a stuck preview overlay or a
-    // gesture handler that thinks the gesture is still active.
+    // gesture handler that thinks the gesture is still active. `gesture.cancel()`
+    // in the finally clears the overlay whether the commit landed, threw, or was
+    // skipped (radius unchanged → no spurious undo entry). An unchanged-radius
+    // release is an abandon, exactly like the old no-commit path.
     try {
       if (changed) {
-        const state = this.context.state;
-        // await ensures the atomic commit lands before presence clears —
-        // prevents post-gesture flicker.
-        await state.commit('Corner radius', () => {
-          state.updateComponent(nodeId, 'cornerRadius', { cornerRadius: lastRadius });
-        });
+        // LiveGesture.commit writes the accumulated cornerRadius override to the
+        // graph in one atomic; awaiting ensures it lands before the overlay clears.
+        await gesture.commit('Corner radius');
       }
     } finally {
-      this.context.presence.setLocalPresence(null);
+      gesture.cancel();
       this.state = null;
       this.isActive = false;
     }
@@ -234,7 +232,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   }
 
   destroy(): void {
-    this.context.presence.setLocalPresence(null);
+    this.state?.gesture.cancel();
     this.state = null;
     this.isActive = false;
   }

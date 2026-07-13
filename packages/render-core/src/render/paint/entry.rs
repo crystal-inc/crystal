@@ -110,6 +110,11 @@ pub fn paint_tile(
         // INTERACTION FAST-MODE (B1): threaded from `render()` — true ONLY while a
         // pan/zoom/drag is in flight, so this tile's raster skips shadows/blur/AA.
         fast_mode,
+        // B.1a — no override lens at the tile ROOT: an override context is entered
+        // only INSIDE an instance's subtree (the walk's inline-instance branch) or
+        // for a `snapshot_variant` bake. Ordinary tile content has no instance in
+        // scope, so top-level nodes resolve no `visible` refs.
+        overrides: None,
     };
 
     let identity = Matrix::new_identity();
@@ -162,6 +167,11 @@ pub fn snapshot_variant(
     variant_x: f32,
     variant_y: f32,
     factor: f32,
+    // B.1a — the per-instance override lens for THIS bake. `Some(ctx)` bakes the
+    // variant subtree with the group's component-property overrides applied (a
+    // hidden child is skipped in the snapshot); `None` bakes the variant as-is
+    // (the zero-override / shared-per-variant snapshot, today's behavior).
+    overrides: Option<&super::OverrideContext>,
 ) {
     canvas.clear(Color::TRANSPARENT);
     let pass = PaintPass {
@@ -198,7 +208,96 @@ pub fn snapshot_variant(
         // A snapshot IS the crisp result a settled tile blits — always full fidelity
         // (shadows / blur / AA on), never the fast-mode path.
         fast_mode: false,
+        // B.1a — the group's per-instance override lens, applied to the whole
+        // variant subtree so the baked snapshot honors this group's hidden children.
+        overrides,
     };
     let base = crate::render::instances::snapshot_base_matrix(variant_x, variant_y, factor);
     paint_subtree(canvas, &pass, variant_id, &base, 1.0, 0);
+}
+
+/// Render node `id`'s subtree into `canvas` for an OFFSCREEN EXPORT (X2 — PNG/JPG
+/// bake). CTX-AGNOSTIC exactly like `snapshot_variant`: the caller owns the surface
+/// (a GPU offscreen target in `wasm_api`, a raster surface in tests), so this never
+/// touches the GPU context. It reuses the SAME `paint_subtree` walk — the one hot
+/// paint core — so every fill/stroke/effect/clip/image renders identically to the
+/// on-screen canvas.
+///
+/// Differs from `snapshot_variant` in exactly what an export needs over a snapshot:
+///   * the caller supplies the full world→surface `base` matrix (`S(scale) ·
+///     T(-origin) · parent_world` — see `engine::export`), so the node lands at its
+///     WORLD placement clipped to `origin`-relative export pixels, ancestor
+///     transforms included;
+///   * the LIVE `instances` + `text_layout` providers are passed IN (a snapshot
+///     defers both), so an exported subtree's component instances and text paint
+///     rather than dropping out;
+///   * `clear` is caller-chosen — TRANSPARENT for PNG, WHITE for JPEG (JPEG has no
+///     alpha; flattening onto white matches the mainstream tools' JPG convention).
+///
+/// `factor` is the export device factor (= `scale`): it drives the pass's per-shape
+/// sub-pixel / gradient-perceptibility decisions so they stay scale-correct at the
+/// chosen export resolution. Full fidelity throughout — no LOD, no fast-mode, no
+/// tile prune (the whole subtree is wanted).
+#[allow(clippy::too_many_arguments)]
+pub fn paint_export_subtree(
+    canvas: &Canvas,
+    pool: &ShapesPool,
+    modifiers: &Modifiers,
+    images: &dyn ImageProvider,
+    instances: &dyn InstanceProvider,
+    fonts: &FontStore,
+    text_layout: &dyn TextLayoutProvider,
+    id: u32,
+    base: &Matrix,
+    factor: f32,
+    clear: Color,
+) {
+    canvas.clear(clear);
+    let pass = PaintPass {
+        pool,
+        modifiers,
+        // The whole subtree is wanted — no tile cell to cull against.
+        tile_world: Rect::new(f32::MIN, f32::MIN, f32::MAX, f32::MAX),
+        factor,
+        // One surface, no tile boundary to seam a blur at — never cap σ.
+        blur_sigma_cap: f32::INFINITY,
+        // An export is a crisp, full-fidelity result: shadows on, no LOD skips.
+        show_shadows: true,
+        screen_scale: factor,
+        images,
+        // LIVE instance snapshots (unlike a variant snapshot, which defers nested
+        // instances) — an exported subtree's component instances paint.
+        instances,
+        // Whole subtree — no tile prune.
+        relevant: None,
+        fonts,
+        // LIVE laid-out text (unlike a variant snapshot, which defers text) — an
+        // exported subtree's text paints from the warm layout cache.
+        text_layout,
+        // Full path detail — 0.0 is the identity threshold (no geometry LOD).
+        path_simplify_area: 0.0,
+        // Always full fidelity — an export is the crisp result, never the fast path.
+        fast_mode: false,
+        // No instance-override lens at the export root (the walk enters one itself
+        // inside any nested instance's subtree).
+        overrides: None,
+    };
+    // Pre-concat the world→surface CTM onto the canvas — the `paint_subtree`
+    // contract (see walk.rs: "The canvas already carries the tile transform …
+    // concat'd by the recursion"): the walk ONLY concats each node's LOCAL matrix,
+    // so the device transform MUST already be on the canvas. `paint_tile` does the
+    // same (translate + scale before the walk). Without it a node NOT at world
+    // origin painted at its raw world coords — OFF the `dw × dh` surface → a blank
+    // export. `base` = S(scale) · T(-origin) · parent_world, so the export root
+    // lands at `(0, 0, w·scale, h·scale)` and its descendants ride along.
+    canvas.save();
+    canvas.concat(base);
+    // parent_matrix stays `base` (no separate world `parent_world` needed): the
+    // walk's `world_matrix` is consumed ONLY for tile culling — which an export
+    // disables via the infinite `tile_world` above — and as the child/instance
+    // parent_matrix, threaded self-consistently with the canvas (never to place a
+    // draw). Its absolute value is therefore inert for an export; only the canvas
+    // CTM positions the paint.
+    paint_subtree(canvas, &pass, id, base, 1.0, 0);
+    canvas.restore();
 }

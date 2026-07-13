@@ -12,6 +12,7 @@ import {
 import { BLACK, type Effect } from '@repo/paint';
 import type { BindingTarget } from '@repo/engine/variables';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
+import { useSceneNode } from '@/features/editor/core/stores/scene';
 import { Properties } from '../index';
 import { PropertyInput, ColorInput } from '../inputs';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
@@ -43,50 +44,74 @@ export function EffectRow({
   const effectColor = effect.color ?? BLACK;
 
   const effectKey = useStableTargetKey(effect.referenceId);
-  const target = (field: EffectField): BindingTarget => ({ kind: 'effect', effectKey, field });
+  // This effect's position in `effects[]` — passed to the write-back as
+  // `itemIndex` so a commit targets THIS effect even when several effects are
+  // still unstamped (see engine `ensureCollectionReferenceId`). Derived here
+  // (rather than passed from the parent) via the same graph shadow the `effect`
+  // prop comes from, so `indexOf` by reference is reliable; -1 (not found /
+  // multi-select) falls back to the engine's first-unstamped strategy.
+  const node = useSceneNode(nodeId);
+  const itemIndex = node?.components.effects?.effects.indexOf(effect) ?? -1;
+  const target = (field: EffectField): BindingTarget =>
+    itemIndex >= 0
+      ? { kind: 'effect', effectKey, field, itemIndex }
+      : { kind: 'effect', effectKey, field };
 
   return (
     <Properties.Stack gap="1.5">
-      <div className="flex items-center gap-1.5">
-        <IconButton
-          icon={ChevronDown}
-          variant="compact"
-          size={10}
-          onClick={() => setExpanded((v) => !v)}
-          className={expanded ? '' : '-rotate-90'}
-        />
-        <span className="flex-1 text-[11px] text-foreground-secondary">
-          {EFFECT_LABELS[effect.type]}
-        </span>
-        <IconButton icon={effect.visible ? Eye : EyeOff} variant="compact" onClick={() => onUpdate({ visible: !effect.visible })} />
-        <IconButton icon={X} variant="compact" onClick={onRemove} />
-      </div>
+      <Properties.Field
+        gutter={
+          <>
+            <IconButton icon={effect.visible ? Eye : EyeOff} variant="compact" onClick={() => onUpdate({ visible: !effect.visible })} />
+            <IconButton icon={X} variant="compact" onClick={onRemove} />
+          </>
+        }
+      >
+        <div className="flex items-center gap-1.5">
+          <IconButton
+            icon={ChevronDown}
+            variant="compact"
+            size={10}
+            onClick={() => setExpanded((v) => !v)}
+            className={expanded ? '' : '-rotate-90'}
+          />
+          <span className="flex-1 text-label text-foreground-secondary">
+            {EFFECT_LABELS[effect.type]}
+          </span>
+        </div>
+      </Properties.Field>
 
       {expanded && (
         <div className="flex flex-col gap-1.5 pt-1.5">
           {isShadow && (
             <>
-              <InputRow>
-                <ColorInput
-                  paint={{ type: 'solid', color: effectColor }}
-                  opacity={1}
-                  onPaintChange={(paint) => {
-                    if (paint.type === 'solid') onUpdate({ color: paint.color });
-                  }}
-                  nodeId={nodeId}
-                  target={target('color')}
-                />
-              </InputRow>
-              <Properties.Grid>
-                <PropertyInput label={<MoveHorizontal size={11} />} value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
-                <PropertyInput label={<MoveVertical size={11} />} value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
-                <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
-                <PropertyInput label={<Maximize2 size={11} />} value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
-              </Properties.Grid>
+              <Properties.Field>
+                <InputRow>
+                  <ColorInput
+                    paint={{ type: 'solid', color: effectColor }}
+                    opacity={1}
+                    onPaintChange={(paint) => {
+                      if (paint.type === 'solid') onUpdate({ color: paint.color });
+                    }}
+                    nodeId={nodeId}
+                    target={target('color')}
+                  />
+                </InputRow>
+              </Properties.Field>
+              <Properties.Field>
+                <Properties.Grid>
+                  <PropertyInput label={<MoveHorizontal size={11} />} value={effect.offset?.x ?? 0} onChange={(v) => onUpdate({ offset: { x: v, y: effect.offset?.y ?? 0 } })} nodeId={nodeId} target={target('offsetX')} />
+                  <PropertyInput label={<MoveVertical size={11} />} value={effect.offset?.y ?? 0} onChange={(v) => onUpdate({ offset: { x: effect.offset?.x ?? 0, y: v } })} nodeId={nodeId} target={target('offsetY')} />
+                  <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+                  <PropertyInput label={<Maximize2 size={11} />} value={effect.spread ?? 0} onChange={(v) => onUpdate({ spread: v })} min={0} nodeId={nodeId} target={target('spread')} />
+                </Properties.Grid>
+              </Properties.Field>
             </>
           )}
           {!isShadow && (
-            <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+            <Properties.Field>
+              <PropertyInput label={<CircleDashed size={11} />} value={effect.radius} onChange={(v) => onUpdate({ radius: v })} min={0} nodeId={nodeId} target={target('radius')} />
+            </Properties.Field>
           )}
         </div>
       )}

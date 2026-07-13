@@ -90,6 +90,10 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     const started = interaction.onPointerDown(pe('pointerdown', tl.screenX, tl.screenY), { x: 0, y: 0 }, RECT);
     expect(started).toBe(true);
     expect(interaction.isActive).toBe(true);
+    // The live preview carries the 'corner-radius' kind — written on the first
+    // pointermove, when the LiveGesture primitive pushes the override to presence
+    // (the render-core bridge dispatches set_modifier_corner off this kind).
+    interaction.onPointerMove(pe('pointermove', 40, 40), { x: 40, y: 40 }, RECT);
     expect(ctx.presence.getLocalPresence()?.kind).toBe('corner-radius');
   });
 
