@@ -49,6 +49,14 @@ export const ContextBudgetSchema = z.strictObject({
 })
 export type ContextBudget = z.infer<typeof ContextBudgetSchema>
 
+/** Public retry metadata for the planner's own rate limit; no provider details cross this boundary. */
+export const PlanningRetryDataSchema = z.strictObject({
+  schemaVersion: SchemaVersionSchema,
+  retryAfterMs: z.number().int().safe().nonnegative(),
+  resetAtEpochMs: z.number().int().safe().nonnegative(),
+})
+export type PlanningRetryData = z.infer<typeof PlanningRetryDataSchema>
+
 const CompletePlanResultFields = {
   schemaVersion: SchemaVersionSchema,
   kind: z.literal('complete'),

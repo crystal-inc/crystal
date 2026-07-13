@@ -1,7 +1,22 @@
 import { oc } from '@orpc/contract'
-import { CancelPlanRequestSchema, CancelPlanResultSchema, PlanTurnResultSchema, StartPlanRequestSchema } from './planning'
+import {
+  CancelPlanRequestSchema,
+  CancelPlanResultSchema,
+  PlanningRetryDataSchema,
+  PlanTurnResultSchema,
+  StartPlanRequestSchema,
+} from './planning'
 
 export const aiContract = {
-  startPlan: oc.input(StartPlanRequestSchema).output(PlanTurnResultSchema),
+  startPlan: oc
+    .errors({
+      PLANNING_RATE_LIMITED: {
+        status: 429,
+        message: 'Planning rate limit exceeded',
+        data: PlanningRetryDataSchema,
+      },
+    })
+    .input(StartPlanRequestSchema)
+    .output(PlanTurnResultSchema),
   cancelPlan: oc.input(CancelPlanRequestSchema).output(CancelPlanResultSchema),
 }

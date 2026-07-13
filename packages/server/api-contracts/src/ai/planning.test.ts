@@ -7,6 +7,7 @@ import {
   CancelPlanResultSchema,
   ContextRequestSchema,
   PlanTurnResultSchema,
+  PlanningRetryDataSchema,
   StartPlanRequestSchema,
   UsageSummarySchema,
   aiContract,
@@ -65,6 +66,19 @@ describe('AI planning transport', () => {
     const input = { schemaVersion: 1, workspaceId: 'workspace-1', runId: 'run-1' }
     expect(CancelPlanRequestSchema.parse(input)).toEqual(input)
     expect(CancelPlanResultSchema.parse({ ...input, kind: 'cancelled' })).toEqual({ ...input, kind: 'cancelled' })
+  })
+
+  it('contracts a strict, versioned and bounded planning retry payload', () => {
+    const retry = { schemaVersion: 1, retryAfterMs: 2_000, resetAtEpochMs: 10_000 }
+
+    expect(PlanningRetryDataSchema.parse(retry)).toEqual(retry)
+    expect(PlanningRetryDataSchema.safeParse({ ...retry, providerRequestId: 'secret' }).success).toBe(false)
+    expect(PlanningRetryDataSchema.safeParse({ ...retry, retryAfterMs: -1 }).success).toBe(false)
+    expect(PlanningRetryDataSchema.safeParse({ ...retry, resetAtEpochMs: Number.MAX_SAFE_INTEGER + 1 }).success).toBe(false)
+
+    const errorDefinition = aiContract.startPlan['~orpc'].errorMap.PLANNING_RATE_LIMITED
+    expect(errorDefinition).toMatchObject({ status: 429, message: 'Planning rate limit exceeded' })
+    expect(errorDefinition?.data).toBe(PlanningRetryDataSchema)
   })
 
   it('rejects non-SHA-256 hashes', () => {
