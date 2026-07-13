@@ -81,6 +81,39 @@ describe('AI planning transport', () => {
     expect(errorDefinition?.data).toBe(PlanningRetryDataSchema)
   })
 
+  it('publishes closed per-procedure planner error maps', () => {
+    expect(Object.keys(aiContract.startPlan['~orpc'].errorMap).sort()).toEqual([
+      'CONTENT_BLOCKED',
+      'IDEMPOTENCY_CONFLICT',
+      'INVALID_GENERATION_ENVELOPE',
+      'INVALID_GENERATION_HASH',
+      'PILOT_DISABLED',
+      'PILOT_UNAUTHORIZED',
+      'PLANNING_CANCELLED',
+      'PLANNING_RATE_LIMITED',
+      'PROVIDER_SCHEMA_INVALID',
+      'PROVIDER_UNAVAILABLE',
+    ])
+    expect(Object.keys(aiContract.cancelPlan['~orpc'].errorMap).sort()).toEqual([
+      'INVALID_GENERATION_ENVELOPE',
+      'INVALID_GENERATION_HASH',
+      'PILOT_DISABLED',
+      'PILOT_UNAUTHORIZED',
+      'PROVIDER_UNAVAILABLE',
+    ])
+    expect(aiContract.startPlan['~orpc'].errorMap).toMatchObject({
+      PILOT_DISABLED: { status: 403, message: 'AI planning pilot is disabled' },
+      PILOT_UNAUTHORIZED: { status: 403, message: 'Actor is not authorized for the AI planning pilot' },
+      INVALID_GENERATION_ENVELOPE: { status: 400, message: 'Generation envelope is invalid' },
+      INVALID_GENERATION_HASH: { status: 409, message: 'Generation hash does not match the authorized input' },
+      IDEMPOTENCY_CONFLICT: { status: 409, message: 'Idempotency key conflicts with an existing planning request' },
+      PLANNING_CANCELLED: { status: 409, message: 'Planning request was cancelled' },
+      PROVIDER_UNAVAILABLE: { status: 503, message: 'Planning provider is unavailable' },
+      PROVIDER_SCHEMA_INVALID: { status: 502, message: 'Planning provider returned an invalid result' },
+      CONTENT_BLOCKED: { status: 422, message: 'AI content was blocked' },
+    })
+  })
+
   it('rejects non-SHA-256 hashes', () => {
     expect(StartPlanRequestSchema.safeParse({ ...startRequest(securityEnvelope()), snapshotHash: 'A'.repeat(64) }).success).toBe(false)
   })
