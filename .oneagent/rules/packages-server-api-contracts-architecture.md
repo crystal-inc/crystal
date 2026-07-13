@@ -19,17 +19,16 @@ Each backend feature with an endpoint owns a subfolder holding its contract + th
 
 ```
 src/
-├── capture/                 — the capture feature (first/reference)
-│   ├── contract.ts          — captureContract = { renderWebLayers }: input { url, viewport } → CaptureResult
-│   └── diagnostics.ts       — CaptureWarning (codes/severity) + CaptureMetrics
+├── capture/                 — captureContract = { renderWebLayers } + diagnostics
+├── ai/                      — aiContract = { startPlan, cancelPlan } + evidence/intent/planning schemas
 ├── web-import/              — shared import vocabulary (capture's output type)
 │   └── layer-tree.ts        — WebImportLayerTree: our normalized, editable design tree
 │                              (kinds: frame/rect/ellipse/text/image/svg) + fills + assets
-├── index.ts                 — barrel + `apiContract = { capture: captureContract }` (the registry)
-└── …                        — ai/, documents/, exports/, … each ADD a subfolder + one line in apiContract
+├── index.ts                 — barrel + `apiContract = { capture: captureContract, ai: aiContract }`
+└── …                        — documents/, exports/, … each ADD a subfolder + one line in apiContract
 ```
 
-`apiContract` is namespaced by feature: `{ capture: { renderWebLayers } }` today, `{ capture, ai, documents }` as the backend grows. The server mounts it namespaced (`/rpc/capture/renderWebLayers`, `/rpc/ai/*`); the web client is ONE typed client off the full `apiContract` (`client.capture.…`, `client.ai.…`).
+`apiContract` is namespaced by feature: `{ capture, ai }` today, `{ capture, ai, documents }` as the backend grows. The server mounts it namespaced (`/rpc/capture/renderWebLayers`, `/rpc/ai/*`); the web client is ONE typed client off the full `apiContract` (`client.capture.…`, `client.ai.…`).
 
 ## Adding a feature contract
 
@@ -44,6 +43,20 @@ The server then `implement`s it + adds it to `main/router.ts`; the web client pi
 - **`renderWebLayersContract`** (`oc.input(...).output(CaptureResultSchema)`) — input `{ url, viewport }` → `CaptureResult { layerTree, warnings, metrics }`. Errors surface via the server's `AppError → ORPCError` mapping with stable `code`s.
 - **`WebImportLayerTreeSchema`** — a recursive discriminated union (on `kind`) describing an *editable* design tree, decoupled from both the engine internals and the extractor library. The manual `WebImportLayerNode` type is hand-mirrored with the zod schema (zod's recursive-union limitation); the schema is the runtime source of truth, covered per-kind by tests.
 - **Two image concepts** (both resolve an asset id against `assets`): a `kind: 'image'` NODE (an `<img>`) vs a `type: 'image'` FILL (CSS background-image).
+
+## ai (pilot-only planner transport)
+
+The public AI surface is closed and task-specific: `aiContract` contains exactly `startPlan` and `cancelPlan`. It is not a generic completion contract.
+
+- **`startPlan`** accepts a strict `StartPlanRequest`: workspace/run/idempotency identity, client trace ID, snapshot/envelope hashes, execution policy ID, and a versioned `GenerationBriefEnvelope`. Results are the closed `PlanTurnResult` union (`complete`, `needs-context`, `condition-input-rejected`, or `insufficient-context`) with a closed stable failure map.
+- **`cancelPlan`** accepts only schema version plus workspace/run identity and returns the matching `cancelled` result. It has its own closed subset of public failures.
+- A complete provider-authored intent is not trusted merely because it matches the static transport schema. Server code must validate it through `createPlanTurnResultSchema(envelope)`, which scopes citations and material bindings to the exact evidence envelope.
+
+Provider name/model, API keys or authorization, provider messages, reasoning/chain-of-thought, raw provider requests/responses, `providerBoundHash`, and the full server-built provider brief are intentionally absent from the wire schemas. The browser supplies an evidence envelope, but Glaze Server owns admission, the frozen A–D assignment, provider selection, policy projection, exact-oracle resolution, and final authorization.
+
+The A–D experiment semantics live on the server rather than in this transport package: A excludes all evidence; B uses assigned project evidence; C adds only the principle from an exact frozen precedent; D preserves C's assigned local/external identity and adds the verified render and structural subgraph. The precedent oracle resolves exact `ID + canonical hash` references subject to rights and eligibility checks; it does not expose search, ranking, or fallback through this contract.
+
+The current implementation is a Google-only pilot and is explicitly blocked from production until real authentication and workspace entitlements exist. A future Inspiration Trace UI is not part of this contract: there is currently no public trace procedure and no browser debug panel implemented by the planner transport.
 
 ## Usage
 
@@ -71,6 +84,7 @@ import {
 - Contracts are oRPC + zod (zod v3 → `@orpc/zod`). **Zero codegen on the TS path**; `openapi.json` is exported by the server as the non-TS escape hatch.
 - **Vendor-neutral**: third-party shapes (e.g. `@builder.io/html-to-figma`) are NEVER referenced here — the server's normalizer maps them into our types at the feature boundary (capture → `WebImportLayerTree`).
 - **Namespaced**: a feature's procedures live under its key in `apiContract`, so wire paths are `/rpc/<feature>/<proc>` and proc names can't collide across features.
+- **Server-owned AI route**: never add provider SDK types, provider/model choice, credentials, raw provider payloads, or a generic completion proxy to `aiContract`. Public failures stay closed and sanitized.
 
 ## Testing
 
