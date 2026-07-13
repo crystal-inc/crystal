@@ -29,8 +29,8 @@ class FakeDoc {
    *  published / unpublished. The bootstrap tests don't drive PM edits so
    *  these can be no-ops, but the methods MUST exist. */
   readonly undo = {
-    addTrackedOrigin: (_origin: unknown) => {},
-    removeTrackedOrigin: (_origin: unknown) => {},
+    addTrackedOrigin: () => {},
+    removeTrackedOrigin: () => {},
   };
   constructor(id: string) {
     this.id = id;
@@ -38,10 +38,10 @@ class FakeDoc {
   getPages() {
     return [{ id: `${this.id}/page1`, sceneGraph: { /* opaque */ } }];
   }
-  subscribePages(_cb: () => void): () => void {
+  subscribePages(): () => void {
     return () => {};
   }
-  subscribeEditingSessions(_cb: () => void): () => void {
+  subscribeEditingSessions(): () => void {
     return () => {};
   }
   getLocalEditingNodeId(): string | null {
@@ -60,7 +60,7 @@ class FakeDoc {
 
 vi.mock('@repo/workspace', () => ({
   WorkspaceDoc: {
-    open: vi.fn((_opts: { workspaceId: string }) => {
+    open: vi.fn(() => {
       const d = deferred<{ workspaceId: string; doc: FakeDoc }>();
       openCalls.push(d);
       return d.promise.then((r) => r.doc);
@@ -77,8 +77,12 @@ vi.mock('@/features/workspace-surface', () => ({
   createWorkspaceSurface: vi.fn(() => ({})),
 }));
 
-vi.mock('@repo/ai', () => ({
-  installAi: vi.fn(),
+vi.mock('@repo/ai/bridge', () => ({
+  setBridgeWorkspace: vi.fn(),
+}));
+
+vi.mock('@repo/ai/runtime', () => ({
+  runExperiment: vi.fn(async () => undefined),
 }));
 
 vi.mock('../../engine/presenceProvider', () => ({

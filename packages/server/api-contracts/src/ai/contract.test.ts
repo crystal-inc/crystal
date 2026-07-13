@@ -1,0 +1,55 @@
+import { describe, expect, it } from 'vitest'
+import { CancelPlanErrorMap, StartPlanErrorMap, aiContract } from './contract'
+import { StartPlanRequestSchema } from './planning'
+
+describe('AI public contract compatibility', () => {
+  it('exports exactly startPlan and cancelPlan with closed stable failure maps', () => {
+    expect(Object.keys(aiContract)).toEqual(['startPlan', 'cancelPlan'])
+    expect(StartPlanErrorMap).toEqual({
+      PILOT_DISABLED: { status: 403, message: 'AI planning pilot is disabled' },
+      PILOT_UNAUTHORIZED: { status: 403, message: 'Actor is not authorized for the AI planning pilot' },
+      INVALID_GENERATION_ENVELOPE: { status: 400, message: 'Generation envelope is invalid' },
+      INVALID_GENERATION_HASH: { status: 409, message: 'Generation hash does not match the authorized input' },
+      IDEMPOTENCY_CONFLICT: { status: 409, message: 'Idempotency key conflicts with an existing planning request' },
+      PLANNING_RATE_LIMITED: expect.objectContaining({ status: 429, message: 'Planning rate limit exceeded' }),
+      PLANNING_CANCELLED: { status: 409, message: 'Planning request was cancelled' },
+      PROVIDER_UNAVAILABLE: { status: 503, message: 'Planning provider is unavailable' },
+      PROVIDER_SCHEMA_INVALID: { status: 502, message: 'Planning provider returned an invalid result' },
+      CONTENT_BLOCKED: { status: 422, message: 'AI content was blocked' },
+    })
+    expect(Object.keys(CancelPlanErrorMap)).toEqual([
+      'PILOT_DISABLED', 'PILOT_UNAUTHORIZED', 'INVALID_GENERATION_ENVELOPE',
+      'INVALID_GENERATION_HASH', 'PROVIDER_UNAVAILABLE',
+    ])
+  })
+
+  it('keeps the start input strict and free of provider-controlled transport fields', () => {
+    const base = {
+      schemaVersion: 1,
+      workspaceId: 'workspace-1',
+      runId: 'run-1',
+      idempotencyKey: 'idem-1',
+      clientTraceId: 'client-trace-1',
+      snapshotHash: '1'.repeat(64),
+      envelopeHash: '2'.repeat(64),
+      executionPolicyId: 'pilot-v1',
+      envelope: {
+        schemaVersion: 1,
+        task: {
+          schemaVersion: 1,
+          id: 'task-1',
+          prompt: 'Design a page',
+          intentMode: 'extend',
+          target: { kind: 'document', id: 'document-1' },
+          constraints: [],
+        },
+        evidence: [],
+      },
+    }
+    expect(StartPlanRequestSchema.parse(base)).toEqual(base)
+    for (const field of [
+      'provider', 'model', 'apiKey', 'authorization', 'messages', 'base64Image',
+      'reasoning', 'providerBoundHash', 'providerGenerationBrief',
+    ]) expect(StartPlanRequestSchema.safeParse({ ...base, [field]: 'forbidden' }).success).toBe(false)
+  })
+})

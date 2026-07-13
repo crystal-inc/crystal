@@ -10,13 +10,9 @@
  *   - `emptyStringAsUndefined` makes blank `.env` entries behave like absent
  *     ones, so `z.string().optional()` works as expected.
  *
- * AI provider keys live here as part of apps/web's env surface. They are
- * mapped to `@repo/ai`'s provider-key shape inside `useBootstrapWorkspace.ts`
- * — the library never sees Vite-specific names.
- *
  * Usage:
  *   import { env } from '@/env';
- *   env.VITE_MOONSHOT_API_KEY    //  string | undefined
+ *   env.VITE_API_URL             //  Glaze Server base URL
  *   env.MODE !== 'production'    //  dev-only feature gates
  */
 import { createEnv } from '@t3-oss/env-core';
@@ -27,11 +23,7 @@ export const env = createEnv({
   client: {
     // Base URL of the `server` backend. The web-import capture client
     // points its oRPC RPCLink at `${VITE_API_URL}/rpc`.
-    VITE_API_URL:           z.string().url().default('http://localhost:3001'),
-    VITE_MOONSHOT_API_KEY:  z.string().min(1).optional(),
-    VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
-    VITE_OPENAI_API_KEY:    z.string().min(1).optional(),
-    VITE_GOOGLE_API_KEY:    z.string().min(1).optional(),
+    VITE_API_URL: z.string().url().default('http://localhost:3001'),
   },
   shared: {
     // Vite's built-in. 'development' under `vite dev`, 'production' under

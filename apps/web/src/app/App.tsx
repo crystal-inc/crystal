@@ -1,4 +1,6 @@
-import '@repo/ai/experiments';
+// Register only the local autocomplete experiment. The broad experiments barrel also
+// imports legacy provider-backed variants and must never enter the browser dependency graph.
+import '@repo/ai/experiments/autocomplete';
 
 import { lazy, Suspense } from 'react';
 import { RouterProvider, useNavigation } from './router';
@@ -36,7 +38,6 @@ const FlipGateSpikeScreen = lazy(() =>
     default: m.FlipGateSpikeScreen,
   })),
 );
-import { AiDevPanel } from '@repo/ai/devPanel';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
 import { commandRegistry } from '@repo/ai/runtime';
@@ -128,7 +129,6 @@ export default function App() {
       <AppRoutes />
       {env.MODE !== 'production' && (
         <>
-          <AiDevPanel />
           {/*
             * v0.1 demo wiring: prefs is a no-op. Accept / dismiss route Tab
             * and Esc into the autocomplete flow via the runtime command

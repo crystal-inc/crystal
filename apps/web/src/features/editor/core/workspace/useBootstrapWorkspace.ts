@@ -35,11 +35,10 @@ import { presenceProvider } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
-import { installAi, type AiProviders } from '@repo/ai';
+import { setBridgeWorkspace } from '@repo/ai/bridge';
 import { runExperiment } from '@repo/ai/runtime';
-// Side-effect import is handled by App.tsx, which mounts the dev panel and
-// loads `@repo/ai/experiments` once at module load. Calling `runExperiment`
-// here finds the already-registered 'autocomplete' entry.
+// App.tsx registers the browser-safe autocomplete experiment at module load.
+// Calling `runExperiment` here finds that already-registered entry.
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import {
@@ -142,7 +141,7 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
   try {
     const workspaceController = new AbortController();
     const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
-    installAiFromEnv(surface);
+    installLocalAiBridge(surface);
 
     // Best-effort — the editor is still fully functional if this fails.
     await stampWorkspaceIndex(workspaceId);
@@ -245,24 +244,16 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 }
 
 /**
- * Wire AI providers from apps/web's env. Library doesn't know what env vars
- * exist or how they're sourced — apps/web maps `VITE_*_API_KEY` to the
- * library's `AiProviders` shape. In production builds Vite collapses
- * `env.MODE` to `'production'` so the entire block tree-shakes out.
- *
- * The bridge surface is installed UNCONDITIONALLY (in dev) so local-only
+ * Install only the workspace bridge used by local development experiments.
+ * Provider-backed planning crosses the typed Glaze Server transport; browser
+ * configuration never contains provider keys or selects a provider/model.
+ * The bridge surface is installed in development so local-only
  * experiments (e.g. the autocomplete numeric detector) can connect and read
- * the workspace without requiring any LLM provider keys. The numeric path
- * is the pattern-recognition detector and runs entirely client-side.
+ * the workspace. The numeric path runs entirely client-side.
  */
-function installAiFromEnv(surface: Parameters<typeof installAi>[0]): void {
+function installLocalAiBridge(surface: Parameters<typeof setBridgeWorkspace>[0]): void {
   if (env.MODE === 'production') return;
-  const providers: AiProviders = {};
-  if (env.VITE_MOONSHOT_API_KEY)  providers.moonshot  = { apiKey: env.VITE_MOONSHOT_API_KEY };
-  if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
-  if (env.VITE_OPENAI_API_KEY)    providers.openai    = { apiKey: env.VITE_OPENAI_API_KEY };
-  if (env.VITE_GOOGLE_API_KEY)    providers.google    = { apiKey: env.VITE_GOOGLE_API_KEY };
-  installAi(surface, { providers });
+  setBridgeWorkspace(surface);
 
   // Auto-start the autocomplete experiment. Local-only by design — relies on
   // the numeric detector (pure pattern recognition over scene snapshots).

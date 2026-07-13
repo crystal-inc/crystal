@@ -218,6 +218,9 @@ importers:
         specifier: 'catalog:'
         version: 3.25.76
     devDependencies:
+      '@orpc/client':
+        specifier: catalog:orpc
+        version: 1.14.4(@opentelemetry/api@1.9.1)
       '@repo/eslint-config':
         specifier: workspace:*
         version: link:../../packages/eslint-config
