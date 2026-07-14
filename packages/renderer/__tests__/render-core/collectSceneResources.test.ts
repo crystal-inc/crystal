@@ -6,7 +6,10 @@ import {
 } from '@repo/engine/serialization';
 import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC } from '@repo/engine/nodes';
 import { describe, expect, it } from 'vitest';
-import { collectSceneResources } from '../../src/render-core/collectSceneResources';
+import {
+  collectSceneResources,
+  type SceneResourceCollectionMetrics,
+} from '../../src/render-core/collectSceneResources';
 
 function node(
   id: string,
@@ -197,14 +200,14 @@ describe('collectSceneResources', () => {
 
     expect(collectSceneResources(snapshot, bundle()).nodeIds).toEqual([
       'root',
+      'override-set',
+      'override',
       'source-set',
-      'source-variant',
       'default-set',
       'default',
       'preferred-set',
       'preferred',
-      'override-set',
-      'override',
+      'source-variant',
     ]);
   });
 
@@ -236,12 +239,12 @@ describe('collectSceneResources', () => {
     const result = collectSceneResources(snapshot, bundle());
     expect(result.nodeIds).toEqual([
       'nested',
-      'default-set',
       'default',
+      'default-set',
       'source-set',
-      'source-variant',
       'preferred-set',
       'preferred',
+      'source-variant',
     ]);
     expect(result.nodeIds).not.toContain('swap');
   });
@@ -295,6 +298,99 @@ describe('collectSceneResources', () => {
     );
     expect(result.resources.variableSets.map(({ id }) => id)).toEqual(['dependencies', 'tokens']);
     expect(result.diagnostics).toEqual([]);
+  });
+
+  it('discovers modifier sources on node value sources and text mark variable refs', () => {
+    const resources = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [], images: [], variableModes: [], variableCollections: [], activeVariableModes: [],
+      variableSets: [{
+        id: 'tokens', name: 'Tokens', variables: {
+          'present.alpha': { name: 'Alpha', type: 'opacity', value: { type: 'opacity', source: '0.5' } },
+          'text.size': { name: 'Size', type: 'fontSize', value: { type: 'fontSize', source: '16' } },
+        },
+      }],
+    });
+    const markedText = {
+      ...text,
+      doc: {
+        type: 'doc',
+        content: [{
+          type: 'paragraph',
+          content: [{
+            type: 'text', text: 'Bound',
+            marks: [{ type: 'fontSize', attrs: { value: 16, variableRef: 'text.size' } }],
+          }],
+        }],
+      },
+    } as NonNullable<NativeSceneNodeSnapshot['components']['text']>;
+    const result = collectSceneResources(scene([
+      node('root', null, {
+        text: markedText,
+        valueSources: {
+          sources: {
+            fill: {
+              source: '#fff',
+              modifier: {
+                type: 'mix', value: '{present.alpha}', color: '{missing.color}', space: 'srgb',
+              },
+            },
+          },
+        },
+      }),
+    ]), resources);
+
+    expect(result.resources.variableSets.map(({ id }) => id)).toEqual(['tokens']);
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({
+      code: 'missing-resource', resourceKind: 'variable', id: 'missing.color',
+    }));
+    expect(result.diagnostics).not.toContainEqual(expect.objectContaining({
+      code: 'missing-resource', resourceKind: 'variable', id: 'present.alpha',
+    }));
+    expect(result.diagnostics).not.toContainEqual(expect.objectContaining({
+      code: 'missing-resource', resourceKind: 'variable', id: 'text.size',
+    }));
+  });
+
+  it('uses indexed queue work for large component and variable closures', () => {
+    const dependentNodes = Array.from({ length: 2_000 }, (_, index) =>
+      node(`child-${index}`, 'owner', { componentPropertyRefs: { mainComponent: 'swap' } }),
+    );
+    const variables = Object.fromEntries(Array.from({ length: 100 }, (_, index) => [
+      `token.${index}`,
+      { name: `Token ${index}`, type: 'number' as const, value: { type: 'number' as const, source: '1' } },
+    ]));
+    const resources = createNativeSceneResourceBundle({
+      schemaVersion: 1, fonts: [], images: [], variableModes: [], variableCollections: [], activeVariableModes: [],
+      variableSets: [{ id: 'tokens', name: 'Tokens', variables }],
+    });
+    const sources = Object.fromEntries(Array.from({ length: 100 }, (_, index) => [
+      `target.${index}`, { source: `{token.${index}}` },
+    ]));
+    const metrics: SceneResourceCollectionMetrics = {
+      nodeDequeues: 0,
+      definitionOwnerLookups: 0,
+      variableOwnerLookups: 0,
+      dependencyDequeues: 0,
+    };
+    const result = collectSceneResources(scene([
+      node('owner', null, {
+        component: { isComponent: true },
+        componentPropertyDefs: {
+          definitions: [{
+            id: 'swap', name: 'Swap', type: 'instanceSwap', defaultValue: 'owner', preferredValues: [],
+          }],
+        },
+        valueSources: { sources },
+      }),
+      ...dependentNodes,
+    ], ['owner']), resources, metrics);
+
+    expect(result.nodeIds).toHaveLength(2_001);
+    expect(metrics.nodeDequeues).toBeLessThanOrEqual(4_002);
+    expect(metrics.definitionOwnerLookups).toBe(2_000);
+    expect(metrics.variableOwnerLookups).toBe(100);
+    expect(metrics.dependencyDequeues).toBeLessThanOrEqual(104);
   });
 
   it.each([
@@ -377,5 +473,30 @@ describe('collectSceneResources', () => {
       expect(JSON.stringify(input)).toBe(before);
       expect(collectSceneResources(input, bundle())).toEqual(result);
     }));
+  });
+
+  it('canonicalizes resources and diagnostics across shuffled equivalent DTOs', () => {
+    const base = bundle();
+    const first = collectSceneResources(scene([
+      node('b', null, { image: { src: 'missing-b', fit: 'cover' } }),
+      node('a', null, {
+        image: { src: 'missing-a', fit: 'cover' },
+        valueSources: { sources: { z: { source: '{missing.z}' }, a: { source: '{missing.a}' } } },
+      }),
+    ], ['b', 'a']), base);
+    const second = collectSceneResources(scene([
+      node('a', null, {
+        image: { src: 'missing-a', fit: 'cover' },
+        valueSources: { sources: { a: { source: '{missing.a}' }, z: { source: '{missing.z}' } } },
+      }),
+      node('b', null, { image: { src: 'missing-b', fit: 'cover' } }),
+    ], ['a', 'b']), {
+      ...base,
+      fonts: [...base.fonts].reverse(),
+      images: [...base.images].reverse(),
+      variableSets: [...base.variableSets].reverse(),
+    });
+
+    expect(second).toEqual(first);
   });
 });

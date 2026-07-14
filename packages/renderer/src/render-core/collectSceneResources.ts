@@ -19,6 +19,13 @@ export interface CollectedSceneResources {
   readonly diagnostics: readonly SceneRasterizerDiagnostic[];
 }
 
+export interface SceneResourceCollectionMetrics {
+  nodeDequeues: number;
+  definitionOwnerLookups: number;
+  variableOwnerLookups: number;
+  dependencyDequeues: number;
+}
+
 interface FontTuple { family: string; weight: number; italic: boolean }
 
 function fontKey(tuple: FontTuple): string {
@@ -52,31 +59,52 @@ function isComponent(node: NativeSceneNodeSnapshot): boolean {
   return node.components.component?.isComponent === true;
 }
 
+function compareCodeUnits(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
+}
+
+type DefinitionOwners = ReadonlyMap<string, readonly NativeSceneNodeSnapshot[]>;
+
+function indexDefinitionOwners(
+  nodes: readonly NativeSceneNodeSnapshot[],
+): DefinitionOwners {
+  const owners = new Map<string, NativeSceneNodeSnapshot[]>();
+  for (const node of nodes) {
+    if (!isComponent(node) && !node.components.componentSet) continue;
+    for (const definition of definitionsOf(node)) {
+      const entries = owners.get(definition.id) ?? [];
+      entries.push(node);
+      owners.set(definition.id, entries);
+    }
+  }
+  for (const entries of owners.values())
+    entries.sort((left, right) => compareCodeUnits(left.id, right.id));
+  return owners;
+}
+
 function definitionOwnerOf(
   start: NativeSceneNodeSnapshot,
   definitionId: string,
   byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
+  ownersByDefinition: DefinitionOwners,
 ): NativeSceneNodeSnapshot | undefined {
+  const candidates = ownersByDefinition.get(definitionId) ?? [];
+  if (candidates.length === 0) return undefined;
+  if (candidates.length === 1) return candidates[0];
+  const candidateIds = new Set(candidates.map(({ id }) => id));
   let current: NativeSceneNodeSnapshot | undefined = start;
   while (current) {
-    if (
-      (isComponent(current) || !!current.components.componentSet) &&
-      definitionsOf(current).some(({ id }) => id === definitionId)
-    )
-      return current;
+    if (candidateIds.has(current.id)) return current;
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }
-  const detached = [...byId.values()].filter(
-    (candidate) =>
-      (isComponent(candidate) || !!candidate.components.componentSet) &&
-      definitionsOf(candidate).some(({ id }) => id === definitionId),
-  );
-  return detached.length === 1 ? detached[0] : undefined;
+  return undefined;
 }
 
 function referencedNodeIds(
   node: NativeSceneNodeSnapshot,
   byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
+  ownersByDefinition: DefinitionOwners,
+  metrics?: SceneResourceCollectionMetrics,
 ): string[] {
   const out = new Set<string>();
   const { instance, componentSet, componentPropertyDefs, componentProperties, componentPropertyRefs } = node.components;
@@ -87,8 +115,9 @@ function referencedNodeIds(
     out.add(definition.defaultValue as string);
     for (const id of definition.preferredValues ?? []) out.add(id);
   }
-  for (const definitionId of Object.values(componentPropertyRefs ?? {})) {
-    const owner = definitionOwnerOf(node, definitionId, byId);
+  for (const definitionId of Object.values(componentPropertyRefs ?? {}).sort(compareCodeUnits)) {
+    if (metrics) metrics.definitionOwnerLookups++;
+    const owner = definitionOwnerOf(node, definitionId, byId, ownersByDefinition);
     if (owner && owner.id !== node.id) out.add(owner.id);
   }
   if (instance && componentProperties) {
@@ -100,7 +129,7 @@ function referencedNodeIds(
       if (typeof target === 'string') out.add(target);
     }
   }
-  return [...out];
+  return [...out].sort(compareCodeUnits);
 }
 
 function imageRefs(node: NativeSceneNodeSnapshot): string[] {
@@ -110,15 +139,31 @@ function imageRefs(node: NativeSceneNodeSnapshot): string[] {
     ...(node.components.fills?.fills ?? []),
     ...(node.components.strokes?.strokes ?? []),
   ]) if (item.paint.type === 'image') out.add(item.paint.imageHash);
-  return [...out];
+  return [...out].sort(compareCodeUnits);
+}
+
+function collectTextVariableRefs(value: unknown, out: Set<string>): void {
+  if (!value || typeof value !== 'object') return;
+  const item = value as Record<string, unknown>;
+  for (const rawMark of Array.isArray(item.marks) ? item.marks : []) {
+    const mark = rawMark as Record<string, unknown>;
+    const attrs = mark.attrs as Record<string, unknown> | undefined;
+    if (typeof attrs?.variableRef === 'string' && attrs.variableRef.length > 0)
+      out.add(attrs.variableRef);
+  }
+  for (const child of Array.isArray(item.content) ? item.content : [])
+    collectTextVariableRefs(child, out);
 }
 
 function variableRefs(node: NativeSceneNodeSnapshot): string[] {
   const out = new Set<string>();
-  for (const source of Object.values(node.components.valueSources?.sources ?? {})) {
-    for (const path of findReferences(source.source)) out.add(path);
-  }
-  return [...out];
+  const sources = node.components.valueSources?.sources ?? {};
+  for (const [, source] of Object.entries(sources).sort(([left], [right]) => compareCodeUnits(left, right)))
+    forEachSource(source as AnyVariableValue, (candidate) => {
+      for (const path of findReferences(candidate)) out.add(path);
+    });
+  if (node.components.text) collectTextVariableRefs(node.components.text.doc, out);
+  return [...out].sort(compareCodeUnits);
 }
 
 function variableDependencies(value: unknown): string[] {
@@ -126,34 +171,46 @@ function variableDependencies(value: unknown): string[] {
   forEachSource(value as AnyVariableValue, (source) => {
     for (const path of findReferences(source)) out.add(path);
   });
-  return [...out];
+  return [...out].sort(compareCodeUnits);
 }
 
 /** Pure, registry-free discovery for the locked candidate-render snapshot. */
 export function collectSceneResources(
   snapshot: NativeSceneSnapshotV1,
   bundle: NativeSceneResourceBundleV1,
+  metrics?: SceneResourceCollectionMetrics,
 ): CollectedSceneResources {
   const byId = new Map(snapshot.nodes.map((item) => [item.id, item]));
+  const ownersByDefinition = indexDefinitionOwners(snapshot.nodes);
   const children = new Map<string, string[]>();
   for (const item of snapshot.nodes) if (item.parentId) {
     const ids = children.get(item.parentId) ?? [];
     ids.push(item.id);
     children.set(item.parentId, ids);
   }
-  for (const ids of children.values()) ids.sort();
+  for (const ids of children.values()) ids.sort(compareCodeUnits);
   const ordered: string[] = [];
-  const seen = new Set<string>();
-  const visit = (id: string): void => {
-    if (seen.has(id)) return;
+  const queuedNodeIds = new Set<string>();
+  const pendingNodeIds = [...snapshot.rootIds].sort(compareCodeUnits).reverse();
+  for (const id of pendingNodeIds) queuedNodeIds.add(id);
+  while (pendingNodeIds.length > 0) {
+    const id = pendingNodeIds.pop()!;
+    if (metrics) metrics.nodeDequeues++;
     const item = byId.get(id);
-    if (!item) return;
-    seen.add(id);
+    if (!item) continue;
     ordered.push(id);
-    for (const child of children.get(id) ?? []) visit(child);
-    for (const reference of referencedNodeIds(item, byId)) visit(reference);
-  };
-  for (const id of [...snapshot.rootIds].sort()) visit(id);
+    const dependencies = [
+      ...(children.get(id) ?? []),
+      ...referencedNodeIds(item, byId, ownersByDefinition, metrics),
+    ];
+    const uniqueDependencies = [...new Set(dependencies)].sort(compareCodeUnits);
+    for (let index = uniqueDependencies.length - 1; index >= 0; index--) {
+      const dependency = uniqueDependencies[index]!;
+      if (queuedNodeIds.has(dependency)) continue;
+      queuedNodeIds.add(dependency);
+      pendingNodeIds.push(dependency);
+    }
+  }
 
   const fonts = new Map<string, FontTuple>();
   const images = new Set<string>();
@@ -167,26 +224,56 @@ export function collectSceneResources(
         weight: DEFAULT_FONT_WEIGHT,
         italic: DEFAULT_ITALIC,
       }, fonts);
-    imageRefs(item).forEach((image) => images.add(image));
-    variableRefs(item).forEach((path) => variablePaths.add(path));
-    for (const [collectionId, modeId] of Object.entries(item.components.variableModeOverrides?.overrides ?? {}))
+    for (const image of imageRefs(item)) images.add(image);
+    for (const path of variableRefs(item)) variablePaths.add(path);
+    for (const [collectionId, modeId] of Object.entries(
+      item.components.variableModeOverrides?.overrides ?? {},
+    ).sort(([left], [right]) => compareCodeUnits(left, right)))
       overrideModes.push({ collectionId, modeId, nodeId: item.id });
   }
+  overrideModes.sort((left, right) =>
+    compareCodeUnits(
+      `${left.collectionId}\u0000${left.modeId}\u0000${left.nodeId}`,
+      `${right.collectionId}\u0000${right.modeId}\u0000${right.nodeId}`,
+    ),
+  );
 
   const diagnostics: SceneRasterizerDiagnostic[] = [];
+  const diagnosticKeys = new Set<string>();
+  const addMissing = (
+    resourceKind: 'variable' | 'variable-set' | 'variable-mode' | 'variable-collection',
+    id: string,
+    referencedBy?: string,
+  ): void => {
+    const key = `${resourceKind}\u0000${id}\u0000${referencedBy ?? ''}`;
+    if (diagnosticKeys.has(key)) return;
+    diagnosticKeys.add(key);
+    diagnostics.push({ code: 'missing-resource', resourceKind, id, referencedBy });
+  };
   const selectedFonts: NativeSceneFontResourceV1[] = [];
+  const fontsByTuple = new Map<string, NativeSceneFontResourceV1[]>();
+  for (const font of bundle.fonts) {
+    const key = `${font.family}\u0000${font.weight}\u0000${font.style === 'italic' ? 1 : 0}`;
+    const entries = fontsByTuple.get(key) ?? [];
+    entries.push(font);
+    fontsByTuple.set(key, entries);
+  }
+  for (const entries of fontsByTuple.values())
+    entries.sort((left, right) => compareCodeUnits(left.id, right.id));
   for (const tuple of [...fonts.values()].sort((a, b) =>
-    fontKey(a) < fontKey(b) ? -1 : fontKey(a) > fontKey(b) ? 1 : 0,
+    compareCodeUnits(fontKey(a), fontKey(b)),
   )) {
-    const matches = bundle.fonts.filter((font) =>
-      font.family === tuple.family && font.weight === tuple.weight && (font.style === 'italic') === tuple.italic,
-    );
+    const matches = fontsByTuple.get(fontKey(tuple)) ?? [];
     if (matches.length === 0) diagnostics.push({ code: 'missing-resource', resourceKind: 'font', id: fontKey(tuple) });
     else selectedFonts.push(matches[0]!);
   }
-  const selectedImages = bundle.images.filter(({ id }) => images.has(id));
-  for (const id of [...images].sort())
-    if (!bundle.images.some((image) => image.id === id))
+  const imagesById = new Map(bundle.images.map((image) => [image.id, image]));
+  const selectedImages = [...images].sort(compareCodeUnits).flatMap((id) => {
+    const image = imagesById.get(id);
+    return image ? [image] : [];
+  });
+  for (const id of [...images].sort(compareCodeUnits))
+    if (!imagesById.has(id))
       diagnostics.push({ code: 'missing-resource', resourceKind: 'image', id });
 
   const selectedSetIds = new Set<string>();
@@ -195,94 +282,147 @@ export function collectSceneResources(
   const modeById = new Map(bundle.variableModes.map((mode) => [mode.id, mode]));
   const collectionById = new Map(bundle.variableCollections.map((collection) => [collection.id, collection]));
   const setById = new Map(bundle.variableSets.map((set) => [set.id, set]));
-  const addMissing = (
-    resourceKind: 'variable' | 'variable-set' | 'variable-mode' | 'variable-collection',
-    id: string,
-    referencedBy?: string,
-  ): void => {
-    if (!diagnostics.some((item) =>
-      item.code === 'missing-resource' && item.resourceKind === resourceKind && item.id === id,
-    )) diagnostics.push({ code: 'missing-resource', resourceKind, id, referencedBy });
+  const variableOwnersByPath = new Map<string, string[]>();
+  for (const set of [...bundle.variableSets].sort((left, right) => compareCodeUnits(left.id, right.id))) {
+    for (const path of Object.keys(set.variables).sort(compareCodeUnits)) {
+      const owners = variableOwnersByPath.get(path) ?? [];
+      owners.push(set.id);
+      variableOwnersByPath.set(path, owners);
+    }
+  }
+  const modeIdsBySetId = new Map<string, string[]>();
+  for (const mode of [...bundle.variableModes].sort((left, right) => compareCodeUnits(left.id, right.id))) {
+    for (const { setId } of mode.selectedSets) {
+      const ids = modeIdsBySetId.get(setId) ?? [];
+      ids.push(mode.id);
+      modeIdsBySetId.set(setId, ids);
+    }
+  }
+  const collectionIdsByModeId = new Map<string, string[]>();
+  for (const collection of [...bundle.variableCollections].sort((left, right) => compareCodeUnits(left.id, right.id))) {
+    for (const modeId of collection.modeIds) {
+      const ids = collectionIdsByModeId.get(modeId) ?? [];
+      ids.push(collection.id);
+      collectionIdsByModeId.set(modeId, ids);
+    }
+  }
+  for (const ids of modeIdsBySetId.values()) ids.sort(compareCodeUnits);
+  for (const ids of collectionIdsByModeId.values()) ids.sort(compareCodeUnits);
+
+  const pendingPaths: string[] = [];
+  const queuedPaths = new Set<string>();
+  const pendingSetIds: string[] = [];
+  const pendingModeIds: string[] = [];
+  const pendingCollectionIds: string[] = [];
+  let pathCursor = 0;
+  let setCursor = 0;
+  let modeCursor = 0;
+  let collectionCursor = 0;
+  const enqueuePath = (path: string): void => {
+    if (queuedPaths.has(path)) return;
+    queuedPaths.add(path);
+    pendingPaths.push(path);
   };
+  const selectSet = (id: string): void => {
+    if (selectedSetIds.has(id)) return;
+    selectedSetIds.add(id);
+    pendingSetIds.push(id);
+  };
+  const selectMode = (id: string): void => {
+    if (selectedModeIds.has(id)) return;
+    selectedModeIds.add(id);
+    pendingModeIds.push(id);
+  };
+  const selectCollection = (id: string): void => {
+    if (selectedCollectionIds.has(id)) return;
+    selectedCollectionIds.add(id);
+    pendingCollectionIds.push(id);
+  };
+  for (const path of [...variablePaths].sort(compareCodeUnits)) enqueuePath(path);
   for (const { collectionId, modeId, nodeId } of overrideModes) {
     const collection = collectionById.get(collectionId);
     if (!collection) addMissing('variable-collection', collectionId, nodeId);
     else {
-      selectedCollectionIds.add(collectionId);
+      selectCollection(collectionId);
       if (!collection.modeIds.includes(modeId)) addMissing('variable-mode', modeId, nodeId);
     }
     if (!modeById.has(modeId)) {
       if (collection?.modeIds.includes(modeId)) addMissing('variable-mode', modeId, nodeId);
-    } else selectedModeIds.add(modeId);
+    } else selectMode(modeId);
   }
 
-  const pendingPaths = [...variablePaths];
-  const visitedPaths = new Set<string>();
-  let changed = true;
-  while (changed || pendingPaths.length > 0) {
-    changed = false;
-    while (pendingPaths.length > 0) {
-      const path = pendingPaths.shift()!;
-      if (visitedPaths.has(path)) continue;
-      visitedPaths.add(path);
-      const owners = bundle.variableSets.filter((set) => Object.hasOwn(set.variables, path));
+  while (
+    pathCursor < pendingPaths.length ||
+    setCursor < pendingSetIds.length ||
+    modeCursor < pendingModeIds.length ||
+    collectionCursor < pendingCollectionIds.length
+  ) {
+    while (pathCursor < pendingPaths.length) {
+      const path = pendingPaths[pathCursor++]!;
+      if (metrics) {
+        metrics.dependencyDequeues++;
+        metrics.variableOwnerLookups++;
+      }
+      const owners = variableOwnersByPath.get(path) ?? [];
       if (owners.length === 0) {
         addMissing('variable', path);
         continue;
       }
-      for (const owner of owners) {
-        if (selectedSetIds.has(owner.id)) continue;
-        selectedSetIds.add(owner.id);
-        for (const variable of Object.values(owner.variables))
-          pendingPaths.push(...variableDependencies(variable.value));
-        changed = true;
-      }
+      for (const ownerId of owners) selectSet(ownerId);
     }
-    for (const mode of bundle.variableModes) {
-      if (mode.selectedSets.some(({ setId }) => selectedSetIds.has(setId)) && !selectedModeIds.has(mode.id)) {
-        selectedModeIds.add(mode.id);
-        changed = true;
-      }
-      if (selectedModeIds.has(mode.id)) {
-        for (const { setId } of mode.selectedSets) {
-          if (!setById.has(setId)) addMissing('variable-set', setId, mode.id);
-          else if (!selectedSetIds.has(setId)) {
-            selectedSetIds.add(setId);
-            for (const variable of Object.values(setById.get(setId)!.variables))
-              pendingPaths.push(...variableDependencies(variable.value));
-            changed = true;
-          }
-        }
-      }
+    while (setCursor < pendingSetIds.length) {
+      const setId = pendingSetIds[setCursor++]!;
+      if (metrics) metrics.dependencyDequeues++;
+      const set = setById.get(setId);
+      if (!set) continue;
+      for (const [, variable] of Object.entries(set.variables).sort(([left], [right]) => compareCodeUnits(left, right)))
+        for (const dependency of variableDependencies(variable.value)) enqueuePath(dependency);
+      for (const modeId of modeIdsBySetId.get(setId) ?? []) selectMode(modeId);
     }
-    for (const collection of bundle.variableCollections) {
-      if (collection.modeIds.some((id) => selectedModeIds.has(id)) && !selectedCollectionIds.has(collection.id)) {
-        selectedCollectionIds.add(collection.id);
-        changed = true;
+    while (modeCursor < pendingModeIds.length) {
+      const modeId = pendingModeIds[modeCursor++]!;
+      if (metrics) metrics.dependencyDequeues++;
+      const mode = modeById.get(modeId);
+      if (!mode) continue;
+      for (const { setId } of [...mode.selectedSets].sort((left, right) => compareCodeUnits(left.setId, right.setId))) {
+        if (!setById.has(setId)) addMissing('variable-set', setId, mode.id);
+        else selectSet(setId);
       }
-      if (selectedCollectionIds.has(collection.id)) {
-        for (const modeId of collection.modeIds) {
-          if (!modeById.has(modeId)) addMissing('variable-mode', modeId, collection.id);
-          else if (!selectedModeIds.has(modeId)) {
-            selectedModeIds.add(modeId);
-            changed = true;
-          }
-        }
+      for (const collectionId of collectionIdsByModeId.get(modeId) ?? [])
+        selectCollection(collectionId);
+    }
+    while (collectionCursor < pendingCollectionIds.length) {
+      const collectionId = pendingCollectionIds[collectionCursor++]!;
+      if (metrics) metrics.dependencyDequeues++;
+      const collection = collectionById.get(collectionId);
+      if (!collection) continue;
+      for (const modeId of [...collection.modeIds].sort(compareCodeUnits)) {
+        if (!modeById.has(modeId)) addMissing('variable-mode', modeId, collection.id);
+        else selectMode(modeId);
       }
     }
   }
-  const selectedSets = bundle.variableSets.filter(({ id }) => selectedSetIds.has(id));
+  const selectedSets = bundle.variableSets.filter(({ id }) => selectedSetIds.has(id))
+    .sort((left, right) => compareCodeUnits(left.id, right.id));
   const selectedModes = bundle.variableModes.filter(
     (mode) => selectedModeIds.has(mode.id) && mode.selectedSets.every(({ setId }) => setById.has(setId)),
-  );
+  ).sort((left, right) => compareCodeUnits(left.id, right.id));
   const validModeIds = new Set(selectedModes.map(({ id }) => id));
   const selectedCollections = bundle.variableCollections.filter(
     (collection) => selectedCollectionIds.has(collection.id) && collection.modeIds.every((id) => validModeIds.has(id)),
-  );
+  ).sort((left, right) => compareCodeUnits(left.id, right.id));
   const validCollectionIds = new Set(selectedCollections.map(({ id }) => id));
   const selectedActive = bundle.activeVariableModes.filter(
     ({ collectionId, modeId }) => validCollectionIds.has(collectionId) && validModeIds.has(modeId),
-  );
+  ).sort((left, right) => compareCodeUnits(
+    `${left.collectionId}\u0000${left.modeId}`,
+    `${right.collectionId}\u0000${right.modeId}`,
+  ));
+
+  diagnostics.sort((left, right) => compareCodeUnits(
+    `${left.code}\u0000${'resourceKind' in left ? left.resourceKind : ''}\u0000${'id' in left ? left.id : ''}\u0000${'referencedBy' in left ? left.referencedBy ?? '' : ''}`,
+    `${right.code}\u0000${'resourceKind' in right ? right.resourceKind : ''}\u0000${'id' in right ? right.id : ''}\u0000${'referencedBy' in right ? right.referencedBy ?? '' : ''}`,
+  ));
 
   return {
     nodeIds: ordered,
