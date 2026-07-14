@@ -7,6 +7,8 @@ import {
   type NativeSceneResourceEntryKind,
   type NativeSceneSnapshotV1,
 } from '@repo/engine/serialization';
+import type { SceneGraph } from '@repo/engine';
+import type { FrozenSceneResourceSource } from './SceneResourceSource';
 import {
   CANDIDATE_RENDER_LIMITS,
   isCandidateDimensionWithinLimits,
@@ -90,22 +92,75 @@ export type SceneRasterizerPreflightResult =
       readonly diagnostics: readonly SceneRasterizerDiagnostic[];
     };
 
-export interface SceneRasterizerHostArtifact {
+export interface SceneRasterizerRootOptions {
+  readonly scale: number;
+  readonly width: number;
+  readonly height: number;
+  readonly contentsOnly: boolean;
+  readonly background: SceneRasterizerOptions['background'];
+}
+
+export interface SceneRasterizerVariableState {
+  readonly variableSets: NativeSceneResourceBundleV1['variableSets'];
+  readonly variableModes: NativeSceneResourceBundleV1['variableModes'];
+  readonly variableCollections: NativeSceneResourceBundleV1['variableCollections'];
+  readonly activeVariableModes: NativeSceneResourceBundleV1['activeVariableModes'];
+}
+
+export interface SceneRasterizerRootExportRequest {
+  readonly graph: SceneGraph;
+  readonly rootId: string;
+  readonly options: SceneRasterizerRootOptions;
+  readonly signal: AbortSignal;
+}
+
+export interface SceneRasterizerRootExport {
+  readonly value: unknown;
+  readonly diagnostics: readonly SceneRasterizerDiagnostic[];
+}
+
+export interface SceneRasterizerOrderedRootExport extends SceneRasterizerRootExport {
+  readonly rootId: string;
+}
+
+export interface SceneRasterizerEncodedPng {
   readonly pngBytes: Uint8Array;
-  readonly sha256: string;
   readonly width: number;
   readonly height: number;
   readonly diagnostics: readonly SceneRasterizerDiagnostic[];
 }
 
-export interface SceneRasterizerHost {
+export interface SceneRasterizerHostSession {
   readonly rendererId: string;
   readonly buildId: string;
-  render(
-    request: PreparedSceneRasterizerRequest,
-    signal?: AbortSignal,
-  ): Promise<SceneRasterizerHostArtifact>;
+  registerResources(
+    source: FrozenSceneResourceSource,
+    variables: SceneRasterizerVariableState,
+    signal: AbortSignal,
+  ): void | readonly SceneRasterizerDiagnostic[] | Promise<void | readonly SceneRasterizerDiagnostic[]>;
+  exportRoot(
+    request: SceneRasterizerRootExportRequest,
+  ): SceneRasterizerRootExport | Promise<SceneRasterizerRootExport>;
+  encodePng(
+    roots: readonly SceneRasterizerOrderedRootExport[],
+    options: SceneRasterizerRootOptions,
+    signal: AbortSignal,
+  ): SceneRasterizerEncodedPng | Promise<SceneRasterizerEncodedPng>;
+  dispose(): void | Promise<void>;
 }
+
+export interface SceneRasterizerHostFactory {
+  create(
+    graph: SceneGraph,
+    signal: AbortSignal,
+  ): SceneRasterizerHostSession | Promise<SceneRasterizerHostSession>;
+}
+
+/** @deprecated Prefer SceneRasterizerHostSession. */
+export type SceneRasterizerHost = SceneRasterizerHostSession;
+
+/** @deprecated The host no longer owns artifact hashing. */
+export type SceneRasterizerHostArtifact = SceneRasterizerEncodedPng;
 
 export interface SceneRasterizerArtifact {
   readonly pngBytes: Uint8Array;

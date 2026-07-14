@@ -52,12 +52,25 @@ export {
   type SceneRasterizerError,
   type SceneRasterizerHost,
   type SceneRasterizerHostArtifact,
+  type SceneRasterizerHostFactory,
+  type SceneRasterizerHostSession,
+  type SceneRasterizerEncodedPng,
+  type SceneRasterizerOrderedRootExport,
+  type SceneRasterizerRootExport,
+  type SceneRasterizerRootExportRequest,
+  type SceneRasterizerRootOptions,
+  type SceneRasterizerVariableState,
   type SceneRasterizerOptions,
   type SceneRasterizerPreflightError,
   type SceneRasterizerPreflightResult,
   type SceneRasterizerRequest,
   type SceneRasterizerResult,
 } from './render-core/SceneRasterizer';
+export {
+  createSceneRasterizer,
+  type CreateSceneRasterizerDependencies,
+} from './render-core/createSceneRasterizer';
+export { sha256 } from './render-core/sha256';
 export {
   CANDIDATE_RENDER_LIMITS,
   isCandidateDimensionWithinLimits,

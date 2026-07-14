@@ -406,9 +406,10 @@ describe('SceneRasterizer contract preflight', () => {
     const host: SceneRasterizerHost = {
       rendererId: 'render-core',
       buildId: 'test-build',
-      render: async () => ({
+      registerResources: async () => [],
+      exportRoot: async () => ({ value: 'root', diagnostics: [] }),
+      encodePng: async () => ({
         pngBytes: new Uint8Array([137, 80, 78, 71]),
-        sha256: `sha256:${'a'.repeat(64)}`,
         width: 10,
         height: 20,
         diagnostics: [
@@ -416,6 +417,7 @@ describe('SceneRasterizer contract preflight', () => {
           { code: 'lossy-rendering', feature: 'color-font' },
         ],
       }),
+      dispose: async () => {},
     };
     const rasterizer: SceneRasterizer = {
       rasterize: async (_request): Promise<SceneRasterizerResult> => ({
@@ -433,7 +435,7 @@ describe('SceneRasterizer contract preflight', () => {
         diagnostics: [],
       }),
     };
-    expect(host.render).toBeTypeOf('function');
+    expect(host.encodePng).toBeTypeOf('function');
     expect(rasterizer.rasterize).toBeTypeOf('function');
   });
 });
