@@ -278,4 +278,97 @@ describe('NativeSceneResourceBundleV1', () => {
       }),
     ).toThrow(/only valid for color/i);
   });
+
+  it.each([
+    ['selected-set mode', []],
+    ['active mode', [{ collectionId: 'collection', modeId: 'mode-cycle' }]],
+  ] as const)(
+    'validates duplicate variable paths in the effective %s context',
+    (_label, activeVariableModes) => {
+      expect(() =>
+        createNativeSceneResourceBundle({
+          schemaVersion: 1,
+          fonts: [],
+          images: [],
+          variableSets: [
+            {
+              id: 'a-cycle',
+              name: 'Cycle',
+              variables: {
+                x: {
+                  name: 'Cycle',
+                  type: 'number',
+                  value: { type: 'number', source: '{x}' },
+                },
+              },
+            },
+            {
+              id: 'z-valid',
+              name: 'Valid',
+              variables: {
+                x: {
+                  name: 'Valid',
+                  type: 'number',
+                  value: { type: 'number', source: '1' },
+                },
+              },
+            },
+          ],
+          variableModes: [
+            {
+              id: 'mode-cycle',
+              name: 'Cycle',
+              group: 'Theme',
+              selectedSets: [
+                { setId: 'a-cycle', status: 'enabled' },
+                { setId: 'z-valid', status: 'disabled' },
+              ],
+            },
+          ],
+          variableCollections: [
+            {
+              id: 'collection',
+              name: 'Theme',
+              modeIds: ['mode-cycle'],
+            },
+          ],
+          activeVariableModes,
+        }),
+      ).toThrow(/cycle|unresolvable/i);
+    },
+  );
+
+  it('validates a near-limit 10k reference chain within a bounded linear-time budget', () => {
+    const variables = Object.fromEntries(
+      Array.from({ length: 10_000 }, (_unused, index) => {
+        const path = `v${String(index).padStart(4, '0')}`;
+        return [
+          path,
+          {
+            name: path,
+            type: 'number' as const,
+            value: {
+              type: 'number' as const,
+              source:
+                index === 0 ? '1' : `{v${String(index - 1).padStart(4, '0')}}`,
+            },
+          },
+        ];
+      }),
+    );
+    const started = performance.now();
+
+    const value = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [],
+      images: [],
+      variableSets: [{ id: 'chain', name: 'Chain', variables }],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+
+    expect(value.variableSets[0]!.variables.v9999).toBeDefined();
+    expect(performance.now() - started).toBeLessThan(5_000);
+  }, 15_000);
 });

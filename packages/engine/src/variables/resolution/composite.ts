@@ -13,9 +13,15 @@ import type {
 } from '../types';
 import type { RGBA } from '@repo/paint';
 import type { EvalContext } from '../source/evalSource';
-import { resolveTokenSource, literalToResolvedValue } from './references';
+import {
+  resolveFromContext,
+  resolveTokenSource,
+  literalToResolvedValue,
+  resolvedValueToParsedLiteral,
+} from './references';
 import { makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
+import type { ParsedLiteral } from '../source/literalParsers';
 import { hasSource, hasParts, isMultiShadow } from '../predicates';
 import { narrowDimension } from '../narrowing';
 
@@ -33,6 +39,7 @@ export function resolveCompositeVariableValue(
   type: CompositeVariableType,
   context: ReadonlyMap<string, Variable>,
   visited: Set<string>,
+  memo?: Map<string, ResolvedValue>,
 ): ResolvedValue | undefined {
   if (hasSource(compositeValue)) {
     // Composite-as-reference: the source is "{path}" or similar.
@@ -41,23 +48,32 @@ export function resolveCompositeVariableValue(
     if (ast.kind !== 'reference') return undefined;
     const refPath = ast.path as string;
     if (visited.has(refPath)) return undefined;
-    const branch = new Set(visited);
-    branch.add(refPath);
     const refVar = context.get(refPath);
     if (!refVar || refVar.type !== type) return undefined;
-    return resolveCompositeVariableValue(refVar.value, type, context, branch);
+    return resolveFromContext(refPath, context, visited, memo);
   }
 
   if (!hasParts(compositeValue)) return undefined;
   const parts = (compositeValue as { parts: unknown }).parts;
 
-  const ctx = makeEvalContext(context, visited);
+  const resolve = memo
+    ? (path: string): ParsedLiteral | null => {
+        const resolved = resolveFromContext(path, context, visited, memo);
+        return resolved === undefined
+          ? null
+          : resolvedValueToParsedLiteral(resolved);
+      }
+    : undefined;
+  const ctx = makeEvalContext(context, visited, resolve);
 
   switch (type) {
     case 'typography':
       return resolveTypographyParts(parts as TypographyParts, ctx);
     case 'boxShadow':
-      return resolveBoxShadowParts(parts as BoxShadowPart | BoxShadowPart[], ctx);
+      return resolveBoxShadowParts(
+        parts as BoxShadowPart | BoxShadowPart[],
+        ctx,
+      );
     case 'border':
       return resolveBorderParts(parts as BorderParts, ctx);
     default:
@@ -136,9 +152,17 @@ function resolveTypographyParts(
 ): ResolvedTypographyValue | undefined {
   const fontFamily = resolvePartAsStringOrArray(parts.fontFamily, ctx);
   const fontSize = resolvePartAsNumber(parts.fontSize, 'fontSize', ctx);
-  const fontWeight = resolvePartAsNumberOrString(parts.fontWeight, 'fontWeight', ctx);
+  const fontWeight = resolvePartAsNumberOrString(
+    parts.fontWeight,
+    'fontWeight',
+    ctx,
+  );
   const lineHeight = resolvePartAsNumber(parts.lineHeight, 'lineHeight', ctx);
-  const letterSpacing = resolvePartAsNumber(parts.letterSpacing, 'letterSpacing', ctx);
+  const letterSpacing = resolvePartAsNumber(
+    parts.letterSpacing,
+    'letterSpacing',
+    ctx,
+  );
 
   if (
     fontFamily === undefined ||
@@ -159,16 +183,22 @@ function resolveTypographyParts(
   };
 
   if (parts.paragraphSpacing !== undefined) {
-    const v = resolvePartAsNumber(parts.paragraphSpacing, 'paragraphSpacing', ctx);
+    const v = resolvePartAsNumber(
+      parts.paragraphSpacing,
+      'paragraphSpacing',
+      ctx,
+    );
     if (v !== undefined) result.paragraphSpacing = v;
   }
   if (parts.textCase !== undefined) {
     const v = resolvePartAsString(parts.textCase, 'textCase', ctx);
-    if (v !== undefined) result.textCase = v as ResolvedTypographyValue['textCase'];
+    if (v !== undefined)
+      result.textCase = v as ResolvedTypographyValue['textCase'];
   }
   if (parts.textDecoration !== undefined) {
     const v = resolvePartAsString(parts.textDecoration, 'textDecoration', ctx);
-    if (v !== undefined) result.textDecoration = v as ResolvedTypographyValue['textDecoration'];
+    if (v !== undefined)
+      result.textDecoration = v as ResolvedTypographyValue['textDecoration'];
   }
 
   return result;
@@ -233,4 +263,3 @@ function resolveBorderParts(
 
   return { color, width, style };
 }
-

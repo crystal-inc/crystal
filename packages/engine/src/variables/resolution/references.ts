@@ -1,4 +1,10 @@
-import type { Variable, VariableType, AnyVariableValue, ResolvedValue, ColorModifier } from '../types';
+import type {
+  Variable,
+  VariableType,
+  AnyVariableValue,
+  ResolvedValue,
+  ColorModifier,
+} from '../types';
 import { isCompositeType } from '../helpers';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
@@ -47,7 +53,10 @@ export function resolveFromContext(
   path: string,
   context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
+  memo?: Map<string, ResolvedValue>,
 ): ResolvedValue | undefined {
+  const cached = memo?.get(path);
+  if (cached !== undefined) return cached;
   if (visited?.has(path)) return undefined; // genuine cycle detected
   const branch = new Set(visited);
   branch.add(path);
@@ -55,7 +64,15 @@ export function resolveFromContext(
   const variable = context.get(path);
   if (!variable) return undefined;
 
-  return resolveVariableValue(variable.value, variable.type, context, branch);
+  const resolved = resolveVariableValue(
+    variable.value,
+    variable.type,
+    context,
+    branch,
+    memo,
+  );
+  if (resolved !== undefined) memo?.set(path, resolved);
+  return resolved;
 }
 
 /**
@@ -69,17 +86,30 @@ export function resolveVariableValue(
   type: VariableType,
   context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
+  memo?: Map<string, ResolvedValue>,
 ): ResolvedValue | undefined {
   const branch = visited ?? new Set<string>();
 
   if (isCompositeType(type)) {
-    return resolveCompositeVariableValue(value, type, context, branch);
+    return resolveCompositeVariableValue(value, type, context, branch, memo);
   }
 
   // Primitive value
-  const primitiveToken = value as { type: VariableType; source: string; modifier?: unknown };
+  const primitiveToken = value as {
+    type: VariableType;
+    source: string;
+    modifier?: unknown;
+  };
 
-  const evalCtx = makeEvalContext(context, branch);
+  const resolve = memo
+    ? (path: string): ParsedLiteral | null => {
+        const resolved = resolveFromContext(path, context, branch, memo);
+        return resolved === undefined
+          ? null
+          : resolvedValueToParsedLiteral(resolved);
+      }
+    : undefined;
+  const evalCtx = makeEvalContext(context, branch, resolve);
   const result = resolveTokenSource(primitiveToken.source, type, evalCtx);
   if (!result.ok) return undefined;
 
@@ -88,7 +118,7 @@ export function resolveVariableValue(
   // Apply color modifier if present
   if (primitiveToken.modifier && type === 'color' && literal.type === 'color') {
     const colorMod = primitiveToken.modifier as ColorModifier;
-    const modCtx = makeEvalContext(context, branch);
+    const modCtx = makeEvalContext(context, branch, resolve);
     const modified = applyColorModifier(literal.rgba, colorMod, modCtx);
     return modified;
   }
@@ -102,9 +132,7 @@ export function resolveVariableValue(
  * Used as the bridge between the new source-string world and
  * any consumer still working with ResolvedValue.
  */
-export function literalToResolvedValue(
-  literal: ParsedLiteral,
-): ResolvedValue {
+export function literalToResolvedValue(literal: ParsedLiteral): ResolvedValue {
   switch (literal.type) {
     case 'dimension':
       // rem/em → multiply by baseFontSize, % → divide by 100, px/null → as-is.
@@ -128,12 +156,13 @@ export function literalToResolvedValue(
  * Numbers are wrapped as dimension literals with `unit: 'px'` since by the
  * time `resolve*` returns a number it has already been converted to px.
  */
-export function resolvedValueToParsedLiteral(value: ResolvedValue): ParsedLiteral | null {
+export function resolvedValueToParsedLiteral(
+  value: ResolvedValue,
+): ParsedLiteral | null {
   if (isRGBA(value)) return { type: 'color', rgba: value };
-  if (typeof value === 'number') return { type: 'dimension', value, unit: 'px' };
+  if (typeof value === 'number')
+    return { type: 'dimension', value, unit: 'px' };
   if (typeof value === 'boolean') return { type: 'boolean', value };
   if (typeof value === 'string') return { type: 'string', value };
   return null; // composite / string[] — not writable as a single literal
 }
-
-

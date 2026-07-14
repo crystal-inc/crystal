@@ -1,4 +1,4 @@
-import type { Variable } from '../variables/types';
+import type { ResolvedValue, Variable } from '../variables/types';
 import { collectReferencedPaths } from '../variables/usage';
 import { resolveFromContext } from '../variables/resolution/references';
 import {
@@ -531,28 +531,6 @@ export function decodeNativeSceneResourceBundle(
     'active variable mode',
   );
 
-  const variablePaths = new Set(
-    value.variableSets.flatMap(({ variables }) => Object.keys(variables)),
-  );
-  const variableContext = new Map<string, Variable>();
-  for (const set of value.variableSets)
-    for (const [path, variable] of Object.entries(set.variables))
-      variableContext.set(path, variable as Variable);
-  for (const set of value.variableSets) {
-    for (const [path, variable] of Object.entries(set.variables)) {
-      for (const reference of collectReferencedPaths(
-        variable.value as Variable['value'],
-      )) {
-        if (!variablePaths.has(reference))
-          throw new Error(
-            `Variable "${path}" references missing variable "${reference}"`,
-          );
-      }
-      if (resolveFromContext(path, variableContext) === undefined)
-        throw new Error(`Variable "${path}" has an unresolvable source`);
-    }
-  }
-
   const setIds = new Set(value.variableSets.map(({ id }) => id));
   const modeIds = new Set(value.variableModes.map(({ id }) => id));
   const collectionIds = new Set(value.variableCollections.map(({ id }) => id));
@@ -584,6 +562,78 @@ export function decodeNativeSceneResourceBundle(
       throw new Error(
         `Active mode "${active.modeId}" is not in collection "${active.collectionId}"`,
       );
+  }
+
+  const contextForStatuses = (
+    statuses: ReadonlyMap<string, 'enabled' | 'source' | 'disabled'>,
+  ): Map<string, Variable> => {
+    const context = new Map<string, Variable>();
+    for (const set of value.variableSets) {
+      if ((statuses.get(set.id) ?? 'disabled') === 'disabled') continue;
+      for (const [path, variable] of Object.entries(set.variables))
+        context.set(path, variable as Variable);
+    }
+    return context;
+  };
+  const validateContext = (
+    context: ReadonlyMap<string, Variable>,
+    label: string,
+  ): void => {
+    const state = new Map<string, 0 | 1 | 2>();
+    const visit = (path: string): void => {
+      if (state.get(path) === 1)
+        throw new Error(`${label} variable "${path}" has a cycle`);
+      if (state.get(path) === 2) return;
+      const variable = context.get(path)!;
+      state.set(path, 1);
+      for (const reference of collectReferencedPaths(variable.value)) {
+        if (!context.has(reference))
+          throw new Error(
+            `${label} variable "${path}" references missing variable "${reference}"`,
+          );
+        visit(reference);
+      }
+      state.set(path, 2);
+    };
+    for (const path of context.keys()) visit(path);
+
+    const memo = new Map<string, ResolvedValue>();
+    for (const path of context.keys()) {
+      if (resolveFromContext(path, context, undefined, memo) === undefined)
+        throw new Error(
+          `${label} variable "${path}" has an unresolvable source`,
+        );
+    }
+  };
+  if (value.variableModes.length === 0) {
+    validateContext(
+      contextForStatuses(
+        new Map(value.variableSets.map(({ id }) => [id, 'enabled'] as const)),
+      ),
+      'Resource bundle',
+    );
+  } else {
+    for (const mode of value.variableModes) {
+      validateContext(
+        contextForStatuses(
+          new Map(
+            mode.selectedSets.map(({ setId, status }) => [setId, status]),
+          ),
+        ),
+        `Variable mode "${mode.id}"`,
+      );
+    }
+    if (value.activeVariableModes.length > 0) {
+      const statuses = new Map<string, 'enabled' | 'source' | 'disabled'>();
+      for (const active of value.activeVariableModes) {
+        const mode = value.variableModes.find(
+          ({ id }) => id === active.modeId,
+        )!;
+        for (const { setId, status } of mode.selectedSets)
+          statuses.set(setId, status);
+      }
+      validateContext(contextForStatuses(statuses), 'Active variable modes');
+    }
   }
 
   return deepFreeze(

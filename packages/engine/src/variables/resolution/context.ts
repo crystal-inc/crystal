@@ -1,5 +1,6 @@
 import type { Variable } from '../types';
 import type { EvalContext } from '../source/evalSource';
+import type { ParsedLiteral } from '../source/literalParsers';
 import { hasSource } from '../predicates';
 
 /**
@@ -11,6 +12,7 @@ import { hasSource } from '../predicates';
 export function makeEvalContext(
   context: ReadonlyMap<string, Variable>,
   visited: Set<string>,
+  resolve?: (path: string) => ParsedLiteral | null,
 ): EvalContext {
   return {
     lookup: (path: string): string | null => {
@@ -19,5 +21,6 @@ export function makeEvalContext(
       return hasSource(v.value) ? v.value.source : null;
     },
     visited,
+    resolve,
   };
 }
