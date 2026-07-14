@@ -9,6 +9,7 @@ import { createDefaultStroke } from '@repo/paint';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { applyVariable, removeVariable, isVariableApplied } from '@/features/editor/core/operations/values/apply';
+import { setTestVariable } from '../../../_variableTestUtils';
 
 /**
  * Integration test for the FLAGGED edge: binding a `borderWidth` variable to a
@@ -53,7 +54,7 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
 
     await doc.atomic('seed var', () => {
       doc.variableStore.addSet({ id: 'b', name: 'b', variables: {} });
-      doc.variableStore.setVariable('b', 'border.w', {
+      setTestVariable(doc.variableStore, 'b', 'border.w', {
         name: 'border.w',
         type: 'borderWidth',
         value: { type: 'borderWidth', source: '5' } as Variable['value'],
@@ -96,7 +97,7 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
     await doc.atomic('add node', () => graph.addNode(node));
     await doc.atomic('seed var', () => {
       doc.variableStore.addSet({ id: 'b', name: 'b', variables: {} });
-      doc.variableStore.setVariable('b', 'border.w', {
+      setTestVariable(doc.variableStore, 'b', 'border.w', {
         name: 'border.w',
         type: 'borderWidth',
         value: { type: 'borderWidth', source: '5' } as Variable['value'],

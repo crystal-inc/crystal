@@ -1,7 +1,8 @@
 import { useCallback, useState } from 'react';
-import type { VariableType } from '@repo/engine/variables';
+import type { VariableId, VariableType } from '@repo/engine/variables';
 import { useVariableActions } from '@/features/editor/core/variables';
 import { useConfirmDialog } from '@/shared/components/ConfirmDialog';
+import { notify } from '@repo/ui-kit/feedback/notify';
 
 /**
  * Cohesive "variable list actions" unit scoped to an active set. Bundles the
@@ -18,6 +19,8 @@ type ModalAnchor = { x: number; y: number } | null;
 
 export function useVariableListActions(activeSetId: string | null) {
   const [editingPath, setEditingPath] = useState<string | null>(null);
+  const [editingVariableId, setEditingVariableId] = useState<VariableId | null>(null);
+  const [editingSetId, setEditingSetId] = useState<string | null>(null);
   const [creatingType, setCreatingType] = useState<VariableType | null>(null);
   // Where the modal should open. Set alongside the path/type by the start
   // helpers so the modal anchors near whatever trigger opened it.
@@ -32,22 +35,41 @@ export function useVariableListActions(activeSetId: string | null) {
 
   const { confirm, element: confirmDialog } = useConfirmDialog();
 
+  const runAction = useCallback(async (
+    label: string,
+    action: () => Promise<unknown>,
+  ): Promise<boolean> => {
+    try {
+      await action();
+      return true;
+    } catch {
+      notify(`Could not ${label}`, { error: true });
+      return false;
+    }
+  }, []);
+
   // Open the CREATE modal for `type`, anchored near the trigger (if provided).
   const startCreate = useCallback((type: VariableType, at?: ModalAnchor) => {
+    setEditingSetId(null);
+    setEditingVariableId(null);
     setEditingPath(null);
     setCreatingType(type);
     setAnchor(at ?? null);
   }, []);
 
   // Open the EDIT modal for `path`, anchored near the trigger (if provided).
-  const startEdit = useCallback((path: string, at?: ModalAnchor) => {
+  const startEdit = useCallback((setId: string, variableId: VariableId, path: string, at?: ModalAnchor) => {
     setCreatingType(null);
+    setEditingSetId(setId);
+    setEditingVariableId(variableId);
     setEditingPath(path);
     setAnchor(at ?? null);
   }, []);
 
   const handleCloseEdit = useCallback(() => {
     setEditingPath(null);
+    setEditingSetId(null);
+    setEditingVariableId(null);
     setCreatingType(null);
     setAnchor(null);
   }, []);
@@ -62,25 +84,29 @@ export function useVariableListActions(activeSetId: string | null) {
         destructive: true,
       });
       if (!ok) return;
-      removeVariable(activeSetId, path);
+      await runAction('delete variable', () => removeVariable(activeSetId, path));
     },
-    [activeSetId, removeVariable, confirm],
+    [activeSetId, removeVariable, confirm, runAction],
   );
 
   const handleRenameGroup = useCallback(
-    (oldPath: string, newPath: string) => {
-      if (!activeSetId) return;
-      renameVariableGroup(activeSetId, oldPath, newPath);
+    async (oldPath: string, newPath: string): Promise<boolean> => {
+      if (!activeSetId) return false;
+      return runAction('rename variable group', () => (
+        renameVariableGroup(activeSetId, oldPath, newPath)
+      ));
     },
-    [activeSetId, renameVariableGroup],
+    [activeSetId, renameVariableGroup, runAction],
   );
 
   const handleDuplicateGroup = useCallback(
-    (prefix: string) => {
-      if (!activeSetId) return;
-      duplicateVariableGroup(activeSetId, prefix);
+    async (prefix: string): Promise<boolean> => {
+      if (!activeSetId) return false;
+      return runAction('duplicate variable group', () => (
+        duplicateVariableGroup(activeSetId, prefix)
+      ));
     },
-    [activeSetId, duplicateVariableGroup],
+    [activeSetId, duplicateVariableGroup, runAction],
   );
 
   const handleDeleteGroup = useCallback(
@@ -93,13 +119,15 @@ export function useVariableListActions(activeSetId: string | null) {
         destructive: true,
       });
       if (!ok) return;
-      deleteVariableGroup(activeSetId, prefix);
+      await runAction('delete variable group', () => deleteVariableGroup(activeSetId, prefix));
     },
-    [activeSetId, deleteVariableGroup, confirm],
+    [activeSetId, deleteVariableGroup, confirm, runAction],
   );
 
   return {
     editingPath,
+    editingSetId,
+    editingVariableId,
     creatingType,
     anchor,
     startCreate,

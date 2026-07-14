@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
+import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { renameVariableWithConsumers } from '@repo/workspace';
 import { asPureReference } from '@repo/engine/variables';
 import type { Variable, VariableSet } from '@repo/engine/variables';
+import { addTestSet, getTestVariable } from '../../_variableTestUtils';
 
 function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
   return { id, name: id, variables };
@@ -25,7 +27,7 @@ describe('renameVariableWithConsumers', () => {
       value: { type: 'color', source: '{colors.primary}' },
     };
     await doc.atomic('seed variables', () => {
-      doc.variableStore.addSet(
+      addTestSet(doc.variableStore,
         makeSet('colors', {
           'colors.primary': primary,
           'colors.background': background,
@@ -56,20 +58,22 @@ describe('renameVariableWithConsumers', () => {
     });
 
     // Rename.
+    const primaryId = doc.variableStore.getVariableAtPath('colors', 'colors.primary');
+    if (primaryId.kind !== 'Found') throw new Error('expected primary variable');
     await doc.atomic('rename', () => {
-      renameVariableWithConsumers(doc, 'colors', 'colors.primary', 'colors.brand.primary', {
+      renameVariableWithConsumers(doc, primaryId.variableId, 'colors.primary', 'colors.brand.primary', {
         updateConsumers: true,
       });
     });
 
     // Assert — background source is rewritten.
-    const bgAfter = doc.variableStore.getVariable('colors', 'colors.background');
+    const bgAfter = getTestVariable(doc.variableStore, 'colors', 'colors.background');
     expect(bgAfter).toBeDefined();
     expect((bgAfter!.value as { source: string }).source).toBe('{colors.brand.primary}');
 
     // Primary moved to the new path.
-    expect(doc.variableStore.getVariable('colors', 'colors.primary')).toBeUndefined();
-    expect(doc.variableStore.getVariable('colors', 'colors.brand.primary')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, 'colors', 'colors.primary')).toBeUndefined();
+    expect(getTestVariable(doc.variableStore, 'colors', 'colors.brand.primary')).toBeDefined();
 
     // Node binding is rewritten.
     const nodeAfter = page.sceneGraph.getNode('rect1');
@@ -92,21 +96,50 @@ describe('renameVariableWithConsumers', () => {
       value: { type: 'color', source: '#ff0000' },
     };
     await doc.atomic('seed', () => {
-      doc.variableStore.addSet(
+      addTestSet(doc.variableStore,
         makeSet('s', {
           'colors.primary': primary,
           'colors.background': background,
         }),
       );
     });
+    const primaryId = doc.variableStore.getVariableAtPath('s', 'colors.primary');
+    if (primaryId.kind !== 'Found') throw new Error('expected primary variable');
     await doc.atomic('rename', () => {
-      renameVariableWithConsumers(doc, 's', 'colors.primary', 'colors.brand', {
+      renameVariableWithConsumers(doc, primaryId.variableId, 'colors.primary', 'colors.brand', {
         updateConsumers: false,
       });
     });
-    const bg = doc.variableStore.getVariable('s', 'colors.background');
+    const bg = getTestVariable(doc.variableStore, 's', 'colors.background');
     expect((bg!.value as { source: string }).source).toBe('{colors.primary}');
     doc.destroy();
+  });
+
+  it('renames a self-referencing variable and rewrites its own reference atomically', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'self-reference-rename' });
+    await doc.atomic('seed', () => {
+      addTestSet(doc.variableStore, makeSet('s', {
+        self: { name: 'self', type: 'number', value: { type: 'number', source: '{self} + 1' } },
+      }));
+    });
+    const self = doc.variableStore.getVariableAtPath('s', 'self');
+    if (self.kind !== 'Found') throw new Error('expected self variable');
+
+    const report = await doc.atomic('rename', () => renameVariableWithConsumers(
+      doc,
+      self.variableId,
+      'self',
+      'renamed',
+      { updateConsumers: true },
+    ));
+
+    expect(report.conflict).toBe(false);
+    expect(getTestVariable(doc.variableStore, 's', 'self')).toBeUndefined();
+    expect(getTestVariable(doc.variableStore, 's', 'renamed')?.value).toEqual({
+      type: 'number',
+      source: '{renamed} + 1',
+    });
+    await doc.destroy();
   });
 
   it('returns conflict=true without mutating when newPath exists', async () => {
@@ -122,15 +155,62 @@ describe('renameVariableWithConsumers', () => {
       value: { type: 'number', source: '2' },
     };
     await doc.atomic('seed', () => {
-      doc.variableStore.addSet(makeSet('s', { a, b }));
+      addTestSet(doc.variableStore, makeSet('s', { a, b }));
     });
+    const aId = doc.variableStore.getVariableAtPath('s', 'a');
+    if (aId.kind !== 'Found') throw new Error('expected variable a');
     const report = await doc.atomic('rename', () =>
-      renameVariableWithConsumers(doc, 's', 'a', 'b', { updateConsumers: true }),
+      renameVariableWithConsumers(doc, aId.variableId, 'a', 'b', { updateConsumers: true }),
     );
     expect(report.conflict).toBe(true);
     // Both variables should still exist at their original paths.
-    expect(doc.variableStore.getVariable('s', 'a')).toBeDefined();
-    expect(doc.variableStore.getVariable('s', 'b')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, 's', 'a')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, 's', 'b')).toBeDefined();
     doc.destroy();
+  });
+
+  it('preflights every consumer and leaves all state unchanged when one is ambiguous', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'rename-consumer-conflict' });
+    await doc.atomic('seed', () => {
+      addTestSet(doc.variableStore, makeSet('s', {
+        primary: { name: 'primary', type: 'color', value: { type: 'color', source: '#fff' } },
+        consumer: {
+          name: 'consumer', type: 'color', value: { type: 'color', source: '{primary}' },
+        },
+      }));
+    });
+    const primary = doc.variableStore.getVariableAtPath('s', 'primary');
+    const consumer = doc.variableStore.getVariableAtPath('s', 'consumer');
+    if (primary.kind !== 'Found' || consumer.kind !== 'Found') throw new Error('expected variables');
+
+    const duplicateSet = new Y.Map<unknown>();
+    duplicateSet.set('sys:id', 'duplicate');
+    duplicateSet.set('sys:name', 'Duplicate');
+    duplicateSet.set('sys:index', 'z');
+    duplicateSet.set('sys:version', 1);
+    const duplicateVariables = new Y.Map<Y.Map<unknown>>();
+    const duplicateConsumer = new Y.Map<unknown>();
+    duplicateConsumer.set('path', 'duplicate.consumer');
+    duplicateConsumer.set('type', 'color');
+    duplicateConsumer.set('value', { type: 'color', source: '{primary}' });
+    duplicateVariables.set(consumer.variableId, duplicateConsumer);
+    duplicateSet.set('variables', duplicateVariables);
+    doc.ydoc.getMap<Y.Map<unknown>>('sets').set('duplicate', duplicateSet);
+
+    const before = Y.encodeStateAsUpdate(doc.ydoc);
+    const report = await doc.atomic('rename', () => renameVariableWithConsumers(
+      doc,
+      primary.variableId,
+      'primary',
+      'renamed',
+      { updateConsumers: true },
+    ));
+
+    expect(report.conflict).toBe(true);
+    expect(report.variablesUpdated).toEqual([]);
+    expect(report.nodesUpdated).toEqual([]);
+    expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...before]);
+    expect(doc.variableStore.getVariableAtPath('s', 'primary').kind).toBe('Found');
+    await doc.destroy();
   });
 });

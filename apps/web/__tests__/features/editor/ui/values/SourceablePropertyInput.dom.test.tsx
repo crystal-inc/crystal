@@ -21,6 +21,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
+import { parseVariableId } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
@@ -286,13 +287,21 @@ describe('SourceablePropertyInput', () => {
   });
 
   it('quiet `=` glyph is absent for a pure-reference source (handled by the binding pill)', async () => {
+    const variableId = parseVariableId('var_base');
     const { doc } = await renderWithDoc(<div />, {
       setup: (doc) => {
         doc.variableStore.addSet({
           id: 's',
           name: 'Sizing',
           variables: {
-            base: { name: 'base', type: 'sizing', value: { type: 'sizing', source: '40px' } },
+            [variableId]: {
+              id: variableId,
+              setId: 's',
+              path: 'base',
+              name: 'base',
+              type: 'sizing',
+              value: { type: 'sizing', source: '40px' },
+            },
           },
         });
       },

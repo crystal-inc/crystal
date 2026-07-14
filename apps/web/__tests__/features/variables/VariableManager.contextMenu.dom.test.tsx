@@ -10,6 +10,7 @@ import { screen, cleanup } from '@testing-library/react';
 import { VariableManager } from '@/features/variables/manager/components/VariableManager';
 import { VariableManagerVisibilityProvider } from '@/features/variables/manager/hooks/useVariableManagerVisibility';
 import { renderWithDoc } from '../../_test-utils';
+import { addTestSet, getTestVariable } from '../../_variableTestUtils';
 
 const SET_ID = 'colors-set';
 const SET_NAME = 'Colors';
@@ -38,7 +39,7 @@ function ManagerHarness() {
 async function openManagerWithBrandFolder() {
   const result = await renderWithDoc(<ManagerHarness />, {
     setup: (doc) => {
-      doc.variableStore.addSet({
+      addTestSet(doc.variableStore, {
         id: SET_ID,
         name: SET_NAME,
         variables: {
@@ -84,9 +85,10 @@ describe('VariableManager — folder row context menu', () => {
     await user.keyboard('tone');
     await user.keyboard('{Enter}');
 
-    const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
-    const keys = Object.keys(stored).sort();
-    expect(keys).toEqual(['tone.primary', 'tone.secondary']);
+    expect(getTestVariable(doc.variableStore, SET_ID, 'tone.primary')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'tone.secondary')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.primary')).toBeUndefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.secondary')).toBeUndefined();
   });
 
   it('Delete: right-click brand folder, click Delete — every variable under brand is removed', async () => {
@@ -125,8 +127,8 @@ describe('VariableManager — folder row context menu', () => {
     await screen.findByRole('button', { name: /^brand$/ });
 
     // Store is untouched.
-    const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
-    expect(Object.keys(stored).sort()).toEqual(['brand.primary', 'brand.secondary']);
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.primary')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.secondary')).toBeDefined();
   });
 
   it('Duplicate: right-click brand folder, click Duplicate — adds copies under "brand-copy"', async () => {
@@ -138,19 +140,16 @@ describe('VariableManager — folder row context menu', () => {
     const duplicateItem = await screen.findByRole('menuitem', { name: 'Duplicate' });
     await user.click(duplicateItem);
 
-    const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
-    expect(Object.keys(stored).sort()).toEqual([
-      'brand-copy.primary',
-      'brand-copy.secondary',
-      'brand.primary',
-      'brand.secondary',
-    ]);
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand-copy.primary')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand-copy.secondary')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.primary')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.secondary')).toBeDefined();
   });
 
   it('Rename: collision with another folder is rejected — originals untouched, error visible', async () => {
     const { user, doc } = await renderWithDoc(<ManagerHarness />, {
       setup: (doc) => {
-        doc.variableStore.addSet({
+        addTestSet(doc.variableStore, {
           id: SET_ID,
           name: SET_NAME,
           variables: {
@@ -187,8 +186,8 @@ describe('VariableManager — folder row context menu', () => {
     await screen.findByText(/already exist/i);
 
     // Original variables both still present — no half-rename.
-    const stored = doc.variableStore.getSet(SET_ID)?.variables ?? {};
-    expect(Object.keys(stored).sort()).toEqual(['brand.primary', 'tone.primary']);
+    expect(getTestVariable(doc.variableStore, SET_ID, 'brand.primary')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'tone.primary')).toBeDefined();
   });
 });
 
@@ -228,7 +227,7 @@ describe('VariableManager — variable row context menu', () => {
     // (leaf) name. The exact content isn't load-bearing here, only that the
     // modal opened in edit mode for this variable.
     const nameInput = (await screen.findByLabelText('Name')) as HTMLInputElement;
-    expect(nameInput.value).toBe('primary');
+    expect(nameInput.value).toBe('brand.primary');
   });
 
   it('left-click on a variable row in the manager does NOT open the modal', async () => {

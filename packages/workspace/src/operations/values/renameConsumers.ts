@@ -13,15 +13,17 @@
 
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
 import type { ValueSource } from '@repo/engine/nodes';
+import * as Y from 'yjs';
 import {
   rewriteRefsInVariableValue,
   replaceReference,
   type RemapReport,
+  type VariableId,
 } from '@repo/engine/variables';
 
 export function renameVariableWithConsumers(
   doc: WorkspaceDoc,
-  setId: string,
+  variableId: VariableId,
   oldPath: string,
   newPath: string,
   opts: { updateConsumers: boolean },
@@ -37,64 +39,87 @@ export function renameVariableWithConsumers(
 
   if (oldPath === newPath) return report;
 
-  // Step 1: move the entry. Bail on conflict.
-  const { conflict } = store.renameVariable(setId, oldPath, newPath);
-  if (conflict) {
+  const renamePreflight = store.preflightVariableRename(variableId, oldPath, newPath);
+  if (!renamePreflight.ok) {
     report.conflict = true;
     return report;
   }
-  if (!opts.updateConsumers) return report;
 
-  // Step 2: rewrite references in every variable (across every set).
-  for (const [otherSetId, set] of store.getSets()) {
-    for (const [path, variable] of Object.entries(set.variables)) {
-      const nextValue = rewriteRefsInVariableValue(variable.value, oldPath, newPath);
-      if (nextValue !== variable.value) {
-        store.setVariable(otherSetId, path, { ...variable, value: nextValue });
-        report.variablesUpdated.push(path);
-      }
-    }
-  }
-
-  // Step 3: rewrite node value sources across all pages. Use the value-source
-  // index to limit the walk to nodes whose sources actually reference oldPath.
-  const affected = doc.valueSourceIndex.getNodesForVariable(oldPath);
-  // Group by pageId so we can use one batchUpdate per page.
-  const byPage = new Map<string, string[]>();
-  for (const ref of affected) {
-    let ids = byPage.get(ref.pageId);
-    if (!ids) {
-      ids = [];
-      byPage.set(ref.pageId, ids);
-    }
-    ids.push(ref.nodeId);
-  }
-  for (const [pageId, nodeIds] of byPage) {
-    const page = doc.getPage(pageId);
-    if (!page) continue;
-    page.sceneGraph.batchUpdate(() => {
-      for (const nodeId of nodeIds) {
-        const node = page.sceneGraph.getNode(nodeId);
-        const sources = node?.components.valueSources?.sources;
-        if (!sources) continue;
-        const next: Record<string, ValueSource> = {};
-        let mutated = false;
-        for (const [key, entry] of Object.entries(sources)) {
-          const nextSource = replaceReference(entry.source, oldPath, newPath);
-          if (nextSource !== entry.source) {
-            next[key] = { ...entry, source: nextSource };
-            mutated = true;
-          } else {
-            next[key] = entry;
+  const variableWrites: Array<{
+    setId: string;
+    variableId: VariableId;
+    variable: Parameters<typeof store.setVariable>[2];
+    reportPath: string;
+  }> = [];
+  if (opts.updateConsumers) {
+    for (const [otherSetId, set] of store.getSets()) {
+      for (const variable of Object.values(set.variables)) {
+        const path = variable.path ?? variable.name;
+        const nextValue = rewriteRefsInVariableValue(variable.value, oldPath, newPath);
+        if (nextValue !== variable.value) {
+          if (!variable.id) throw new Error(`MissingVariableId: ${otherSetId}/${path}`);
+          // Apply a self-reference value rewrite at its current path before
+          // the planned rename. Store shadows intentionally stay at their
+          // pre-transaction state until the outer Yjs transaction completes.
+          const nextPath = variable.id === variableId ? oldPath : path;
+          const nextVariable = { ...variable, path: nextPath, value: nextValue };
+          const writePreflight = store.preflightVariableWrite(
+            otherSetId,
+            variable.id,
+            nextVariable,
+          );
+          if (!writePreflight.ok) {
+            report.conflict = true;
+            return report;
           }
-        }
-        if (mutated) {
-          page.sceneGraph.updateComponent(nodeId, 'valueSources', { sources: next });
-          report.nodesUpdated.push(nodeId);
+          variableWrites.push({
+            setId: otherSetId,
+            variableId: variable.id,
+            variable: nextVariable,
+            reportPath: variable.id === variableId ? newPath : path,
+          });
         }
       }
-    });
+    }
   }
+
+  const nodeWrites: Array<{
+    pageId: string;
+    nodeId: string;
+    sources: Record<string, ValueSource>;
+  }> = [];
+  if (opts.updateConsumers) {
+    const affected = doc.valueSourceIndex.getNodesForVariable(oldPath);
+    for (const { pageId, nodeId } of affected) {
+      const sources = doc.getPage(pageId)?.sceneGraph.getNode(nodeId)?.components.valueSources?.sources;
+      if (!sources) continue;
+      const next: Record<string, ValueSource> = {};
+      let mutated = false;
+      for (const [key, entry] of Object.entries(sources)) {
+        const nextSource = replaceReference(entry.source, oldPath, newPath);
+        next[key] = nextSource === entry.source ? entry : { ...entry, source: nextSource };
+        mutated ||= nextSource !== entry.source;
+      }
+      if (mutated) nodeWrites.push({ pageId, nodeId, sources: next });
+    }
+  }
+
+  Y.transact(doc.ydoc, () => {
+    for (const write of variableWrites) {
+      const written = store.setVariable(write.setId, write.variableId, write.variable);
+      if (!written.ok) throw new Error('Variable consumer changed after synchronous preflight');
+    }
+    const renamed = store.renameVariable(variableId, oldPath, newPath);
+    if (!renamed.ok) throw new Error('Variable rename changed after synchronous preflight');
+    for (const write of nodeWrites) {
+      const page = doc.getPage(write.pageId);
+      if (!page) throw new Error('Node page changed after synchronous preflight');
+      page.sceneGraph.updateComponent(write.nodeId, 'valueSources', { sources: write.sources });
+    }
+  }, doc);
+
+  for (const write of variableWrites) report.variablesUpdated.push(write.reportPath);
+  for (const write of nodeWrites) report.nodesUpdated.push(write.nodeId);
 
   return report;
 }

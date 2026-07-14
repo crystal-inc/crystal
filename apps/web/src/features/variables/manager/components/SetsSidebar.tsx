@@ -17,6 +17,7 @@ import { useSetsDrag } from '../hooks/useSetsDrag';
 import { buildSetsTree } from '../../shared/setsTree';
 import { hasCollapsedAncestor } from '../../shared/domain/pathUtils';
 import { CreateSetDialog } from './CreateSetDialog';
+import { notify } from '@repo/ui-kit/feedback/notify';
 
 interface SetsSidebarProps {
   activeSetId: string | null;
@@ -61,7 +62,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     setRenamingSetId(setId);
   }
 
-  function handleDuplicate(setId: string) {
+  async function handleDuplicate(setId: string) {
     const set = sets.get(setId);
     if (!set) return;
     const newSet = {
@@ -69,24 +70,38 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
       name: `${set.name} copy`,
       variables: structuredClone(set.variables),
     };
-    addVariableSet(newSet);
-    onActiveSetChange(newSet.id);
-  }
-
-  function handleDelete(setId: string) {
-    if (sets.size <= 1) return;
-    removeVariableSet(setId);
-    if (activeSetId === setId) {
-      const remaining = [...sets.keys()].filter((id) => id !== setId);
-      onActiveSetChange(remaining[0] ?? null);
+    try {
+      await addVariableSet(newSet);
+      onActiveSetChange(newSet.id);
+    } catch {
+      notify('Could not duplicate variable set', { error: true });
     }
   }
 
-  function handleConfirmCreate(name: string) {
+  async function handleDelete(setId: string) {
+    if (sets.size <= 1) return;
+    try {
+      await removeVariableSet(setId);
+      if (activeSetId === setId) {
+        const remaining = [...sets.keys()].filter((id) => id !== setId);
+        onActiveSetChange(remaining[0] ?? null);
+      }
+    } catch {
+      notify('Could not delete variable set', { error: true });
+    }
+  }
+
+  async function handleConfirmCreate(name: string): Promise<boolean> {
     const id = generateId();
-    addVariableSet({ id, name, variables: {} });
-    onActiveSetChange(id);
-    setIsCreating(false);
+    try {
+      await addVariableSet({ id, name, variables: {} });
+      onActiveSetChange(id);
+      setIsCreating(false);
+      return true;
+    } catch {
+      notify('Could not create variable set', { error: true });
+      return false;
+    }
   }
 
   function handleCancelCreate() {
@@ -171,8 +186,8 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
               >
                 <RenameDuplicateDeleteMenu
                   onRename={() => handleRename(set.id)}
-                  onDuplicate={() => handleDuplicate(set.id)}
-                  onDelete={() => handleDelete(set.id)}
+                  onDuplicate={() => void handleDuplicate(set.id)}
+                  onDelete={() => void handleDelete(set.id)}
                   disableDelete={sets.size <= 1}
                 >
                   <SetRow
@@ -180,7 +195,15 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
                     level={node.level}
                     selected={set.id === activeSetId}
                     isRenaming={renamingSetId === set.id}
-                    onRename={(next) => updateVariableSet(set.id, { name: next })}
+                    onRename={async (next) => {
+                      try {
+                        await updateVariableSet(set.id, { name: next });
+                        return true;
+                      } catch {
+                        notify('Could not rename variable set', { error: true });
+                        return false;
+                      }
+                    }}
                     onRenameDone={() => setRenamingSetId(null)}
                     onClick={() => onActiveSetChange(set.id)}
                     badge={searchMatches ? String(searchMatches.get(set.id) ?? 0) : undefined}

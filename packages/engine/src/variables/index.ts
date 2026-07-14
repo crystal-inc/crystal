@@ -1,6 +1,7 @@
 export * from './types';
 export {
   createVariableId,
+  parseVariableId,
   deriveLegacyVariableId,
   encodeLegacyVariableIdentityInput,
 } from './identity';
@@ -30,9 +31,28 @@ export {
   dtcgToInternalType,
   internalToDtcgType,
   type FlattenResult,
+  VariableExportConflictError,
+  type VariableExportConflictKind,
 } from './serialization';
 export { specializeDTCGDimension } from './dtcg-import';
-export { SET_VARIABLES } from './keys';
+export {
+  decodePersistedVariableRecord,
+  PersistedVariableDecodeError,
+  type PersistedVariableDecodeBudget,
+  type PersistedVariableDecodeOptions,
+} from './persistedVariable';
+export {
+  SET_VARIABLES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_VERSION,
+  VAR_DESCRIPTION,
+  VAR_PATH,
+  VAR_SCOPES,
+  VAR_TYPE,
+  VAR_VALUE,
+} from './keys';
 export {
   computeUsageIndex,
   type UsageInfo,

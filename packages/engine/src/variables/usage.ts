@@ -4,8 +4,7 @@ import { asPureReference, findReferences } from './source/references';
 import { forEachSource } from './walk';
 import { hasSource, hasParts } from './predicates';
 
-/** Minimal store surface consumed by `computeUsageIndex`. Compatible with
- *  both the legacy engine VariableStore and the Y-backed @repo/workspace one. */
+/** Minimal canonical store surface consumed by `computeUsageIndex`. */
 interface VariableStoreLike {
   getSets(): ReadonlyMap<string, VariableSet>;
 }
@@ -94,7 +93,8 @@ export function computeUsageIndex(
 
   // 1. Variable-to-variable references (every set)
   for (const set of store.getSets().values()) {
-    for (const [varPath, variable] of Object.entries(set.variables)) {
+    for (const variable of Object.values(set.variables)) {
+      const varPath = variable.path ?? variable.name;
       const referenced = collectReferencedPaths(variable.value);
       if (referenced.length === 0) continue;
 

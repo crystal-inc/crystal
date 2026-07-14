@@ -8,12 +8,18 @@
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
+import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import type { WorkspaceDoc } from '@repo/workspace';
-import { GENERAL_TYPE_OPTIONS, type Variable, type VariableType } from '@repo/engine/variables';
+import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
+import { GENERAL_TYPE_OPTIONS, createVariableId, parseVariableId, type Variable, type VariableId, type VariableType } from '@repo/engine/variables';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useVariableDraft } from '@/features/variables/shared/hooks/useVariableDraft';
+import {
+  useVariableActions,
+  VariableEditPreconditionError,
+} from '@/features/editor/core/variables';
+import { getTestVariable, setTestVariable } from '../../_variableTestUtils';
 
 const SET_ID = 'draft-set';
 
@@ -33,15 +39,18 @@ async function setup(seed?: (doc: WorkspaceDoc) => void): Promise<{
 
 function renderDraft(
   wrapper: ({ children }: { children: ReactNode }) => JSX.Element,
-  init: { editPath: string | null; defaultType: VariableType | null },
+  init: { editVariableId: VariableId | null; editPath: string | null; defaultType: VariableType | null },
 ) {
-  return renderHook(() => useVariableDraft(SET_ID, init), { wrapper });
+  return renderHook(() => useVariableDraft(SET_ID, {
+    editSetId: init.editVariableId === null ? null : SET_ID,
+    ...init,
+  }), { wrapper });
 }
 
 describe('useVariableDraft', () => {
   it('Number specialized to Spacing resolves type=spacing', async () => {
     const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editPath: null, defaultType: null });
+    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
 
     // Start = first bucket (Color).
     expect(result.current.generalOption.general).toBe('color');
@@ -59,7 +68,7 @@ describe('useVariableDraft', () => {
 
   it('unspecialized Number resolves type=number', async () => {
     const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editPath: null, defaultType: null });
+    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
 
     act(() => {
       result.current.selectGeneral(findGeneral('number'));
@@ -72,7 +81,7 @@ describe('useVariableDraft', () => {
 
   it('a grouping (Combination) has resolvedType null until a child is chosen; canSave gated', async () => {
     const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editPath: null, defaultType: null });
+    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
 
     act(() => {
       result.current.selectGeneral(findGeneral('combination'));
@@ -95,7 +104,7 @@ describe('useVariableDraft', () => {
 
   it('selectGeneral clears scopes and resets the value', async () => {
     const { wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editPath: null, defaultType: null });
+    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
 
     // Move to a numeric type that has scopes, set one.
     act(() => {
@@ -119,7 +128,7 @@ describe('useVariableDraft', () => {
 
   it('save (create) writes the variable to the store', async () => {
     const { doc, wrapper } = await setup();
-    const { result } = renderDraft(wrapper, { editPath: null, defaultType: null });
+    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: null });
 
     act(() => {
       result.current.selectGeneral(findGeneral('number'));
@@ -137,16 +146,34 @@ describe('useVariableDraft', () => {
     });
 
     expect(outcome.conflict).toBeUndefined();
-    const stored = doc.variableStore.getVariable(SET_ID, 'gap');
+    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
     expect(stored?.type).toBe('spacing');
+  });
+
+  it('awaits a failed create, keeps the draft, and exposes a visible save error', async () => {
+    const { doc, wrapper } = await setup();
+    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: 'string' });
+    act(() => result.current.setName('message'));
+    doc.variableStore.removeSet(SET_ID);
+
+    let outcome: { conflict?: boolean; error?: string } = {};
+    await act(async () => {
+      outcome = await result.current.save();
+    });
+
+    expect(outcome.error).toBeTruthy();
+    expect(result.current.saveError).toBe(outcome.error);
+    expect(result.current.name).toBe('message');
   });
 
   // Re-targeting at runtime is a REMOUNT with a fresh init (the modal is keyed on
   // its target — reset-with-key), so seeding is verified by MOUNTING with each
   // init, which is exactly the path a remount takes.
   it('seeds edit mode from an existing target at mount', async () => {
+    const brandId = parseVariableId('var-brand-draft');
     const seed = (doc: WorkspaceDoc) => {
-      doc.variableStore.setVariable(SET_ID, 'brand', {
+      setTestVariable(doc.variableStore, SET_ID, 'brand', {
+        id: brandId,
         name: 'brand',
         type: 'color',
         value: { type: 'color', source: '#ff0000ff' },
@@ -155,7 +182,7 @@ describe('useVariableDraft', () => {
     };
     const { wrapper } = await setup(seed);
 
-    const { result } = renderDraft(wrapper, { editPath: 'brand', defaultType: null });
+    const { result } = renderDraft(wrapper, { editVariableId: brandId, editPath: 'brand', defaultType: null });
 
     expect(result.current.isEditMode).toBe(true);
     expect(result.current.name).toBe('brand');
@@ -166,11 +193,58 @@ describe('useVariableDraft', () => {
   it('seeds create mode from a default type at mount', async () => {
     const { wrapper } = await setup();
 
-    const { result } = renderDraft(wrapper, { editPath: null, defaultType: 'spacing' });
+    const { result } = renderDraft(wrapper, { editVariableId: null, editPath: null, defaultType: 'spacing' });
 
     expect(result.current.isEditMode).toBe(false);
     expect(result.current.name).toBe('');
     expect(result.current.type).toBe('spacing');
+  });
+
+  it('the atomic edit precondition never mutates a replacement at the same path', async () => {
+    const originalId = parseVariableId('var-precondition-original');
+    const { doc, wrapper } = await setup((workspace) => {
+      setTestVariable(workspace.variableStore, SET_ID, 'brand', {
+        id: originalId,
+        name: 'brand',
+        type: 'color',
+        value: { type: 'color', source: '#ff0000ff' },
+      });
+    });
+    const { result } = renderHook(() => useVariableActions(), { wrapper });
+    const set = doc.ydoc.getMap<Y.Map<unknown>>('sets').get(SET_ID)!;
+    const variables = set.get('variables') as Y.Map<Y.Map<unknown>>;
+    const replacementId = createVariableId();
+    doc.ydoc.transact(() => {
+      variables.delete(originalId);
+      const replacement = new Y.Map<unknown>();
+      replacement.set('path', 'brand');
+      replacement.set('type', 'string');
+      replacement.set('value', { type: 'string', source: 'remote' });
+      variables.set(replacementId, replacement);
+    }, 'remote');
+    const before = Y.encodeStateAsUpdate(doc.ydoc);
+
+    try {
+      await result.current.updateVariableAtomic({
+        variableId: originalId,
+        setId: SET_ID,
+        expectedPath: 'brand',
+        newPath: 'brand',
+        variable: {
+          name: 'brand',
+          type: 'color',
+          value: { type: 'color', source: '#00ff00ff' },
+        },
+      });
+      throw new Error('expected stale edit rejection');
+    } catch (error) {
+      expect(error).toBeInstanceOf(AtomicError);
+      expect((error as AtomicError).cause).toBeInstanceOf(VariableEditPreconditionError);
+    }
+    expect([...Y.encodeStateAsUpdate(doc.ydoc)]).toEqual([...before]);
+    expect(doc.variableStore.getVariable(replacementId)?.value).toEqual({
+      type: 'string', source: 'remote',
+    });
   });
 });
 

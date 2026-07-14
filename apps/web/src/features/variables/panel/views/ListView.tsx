@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import type { VariableSet, VariableType } from '@repo/engine/variables';
+import type { VariableId, VariableSet, VariableType } from '@repo/engine/variables';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { VariableList } from '../../shared/components/VariableList';
 import { buildSetSelectTree } from '../../shared/setsTree';
@@ -14,7 +14,7 @@ interface ListViewProps {
   activeSetId: string | null;
   onSelectSet: (id: string) => void;
   /** Open the EDIT popup for an existing variable, anchored at the trigger. */
-  onEditVariable: (path: string, anchor?: TriggerAnchor) => void;
+  onEditVariable: (setId: string, variableId: VariableId, path: string, anchor?: TriggerAnchor) => void;
   /** Open the CREATE popup, anchored at the trigger, optionally seeding the type. */
   onCreateVariable: (type?: VariableType, anchor?: TriggerAnchor) => void;
   /** Group/variable mutation handlers shared with the manager. */

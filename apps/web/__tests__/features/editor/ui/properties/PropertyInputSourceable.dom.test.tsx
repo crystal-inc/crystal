@@ -19,6 +19,7 @@ import React from 'react';
 import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
+import { parseVariableId } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';
@@ -127,13 +128,21 @@ describe('PropertyInput — sourceable delegation', () => {
   });
 
   it('a pure-reference binding still shows the variable pill (owned by PropertyInput), no `=` glyph', async () => {
+    const variableId = parseVariableId('var_base');
     const { doc } = await renderWithDoc(<div />, {
       setup: (doc) => {
         doc.variableStore.addSet({
           id: 's',
           name: 'Sizing',
           variables: {
-            base: { name: 'base', type: 'sizing', value: { type: 'sizing', source: '40px' } },
+            [variableId]: {
+              id: variableId,
+              setId: 's',
+              path: 'base',
+              name: 'base',
+              type: 'sizing',
+              value: { type: 'sizing', source: '40px' },
+            },
           },
         });
       },

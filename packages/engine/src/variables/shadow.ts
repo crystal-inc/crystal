@@ -1,8 +1,8 @@
 /**
  * Y.Map → POJO rebuild for variable sets / modes / collections.
  *
- * Sets hold a nested `variables: Y.Map<dotPath, Y.Map>`; each variable is
- * stored with plain JSON fields. Mode and collection records are flat.
+ * Sets hold a nested `variables: Y.Map<variableId, Y.Map>`; each variable is
+ * stored with its path and plain JSON fields. Mode and collection records are flat.
  */
 
 import type * as Y from 'yjs';
@@ -11,7 +11,6 @@ import type {
   VariableCollection,
   VariableMode,
   VariableSet,
-  VariableType,
   ModeSetConfig,
 } from './types';
 import {
@@ -21,18 +20,16 @@ import {
   SET_VARIABLES,
   SYS_ID,
   SYS_NAME,
-  VAR_DESCRIPTION,
-  VAR_SCOPES,
-  VAR_TYPE,
-  VAR_VALUE,
 } from './keys';
+import { decodePersistedVariableRecord } from './persistedVariable';
 
 export function rebuildSetShadow(ySet: Y.Map<unknown>): VariableSet {
   const ySetVars = ySet.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
-  const variables: Record<string, Variable> = {};
+  const variables: Record<string, Variable> = Object.create(null);
   if (ySetVars) {
-    ySetVars.forEach((yVar, path) => {
-      variables[path] = rebuildVariable(yVar, path);
+    const setId = ySet.get(SYS_ID) as string;
+    ySetVars.forEach((yVar, variableId) => {
+      variables[variableId] = rebuildVariable(yVar, variableId, setId);
     });
   }
   return {
@@ -42,16 +39,8 @@ export function rebuildSetShadow(ySet: Y.Map<unknown>): VariableSet {
   };
 }
 
-function rebuildVariable(yVar: Y.Map<unknown>, path: string): Variable {
-  const dotIdx = path.lastIndexOf('.');
-  const name = dotIdx >= 0 ? path.slice(dotIdx + 1) : path;
-  return {
-    name,
-    type: yVar.get(VAR_TYPE) as VariableType,
-    description: yVar.get(VAR_DESCRIPTION) as string | undefined,
-    scopes: yVar.get(VAR_SCOPES) as string[] | undefined,
-    value: yVar.get(VAR_VALUE) as Variable['value'],
-  };
+function rebuildVariable(yVar: Y.Map<unknown>, variableId: string, setId: string): Variable {
+  return decodePersistedVariableRecord(yVar, { setId, variableId });
 }
 
 export function rebuildModeShadow(yMode: Y.Map<unknown>): VariableMode {

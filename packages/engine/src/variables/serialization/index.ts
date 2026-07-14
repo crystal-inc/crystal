@@ -11,4 +11,6 @@ export {
   serializeVariableStore,
   deserializeIntoVariableStore,
   type FlattenResult,
+  VariableExportConflictError,
+  type VariableExportConflictKind,
 } from './storeCodec';

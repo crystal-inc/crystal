@@ -8,6 +8,7 @@ import { createDefaultStroke } from '@repo/paint';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setValueSource, clearValueSource } from '@/features/editor/core/operations/values';
+import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
 
 /**
  * Integration tests for `setValueSource` / `clearValueSource`. Each test boots
@@ -46,9 +47,9 @@ async function addNode(doc: WorkspaceDoc, graph: SceneGraph, node: BaseNode): Pr
 async function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable) {
   await doc.atomic('seed variable', () => {
     if (!doc.variableStore.getSet(setId)) {
-      doc.variableStore.addSet(makeSet(setId, {}));
+      addTestSet(doc.variableStore, makeSet(setId, {}));
     }
-    doc.variableStore.setVariable(setId, variable.name, variable);
+    setTestVariable(doc.variableStore, setId, variable.name, variable);
   });
 }
 

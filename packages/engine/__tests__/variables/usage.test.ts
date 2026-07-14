@@ -2,7 +2,18 @@ import { describe, it, expect } from 'vitest';
 import { collectReferencedPaths, computeUsageIndex } from '../../src/variables/usage';
 import { createStandaloneSceneGraph, createStandaloneVariableStore } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
+import { parseVariableId } from '../../src/variables/identity';
 import type { AnyVariableValue, Variable } from '../../src/variables/types';
+
+function canonicalVariables(
+  setId: string,
+  variablesByPath: Record<string, Variable>,
+): Record<string, Variable> {
+  return Object.fromEntries(Object.entries(variablesByPath).map(([path, variable], index) => {
+    const id = parseVariableId(`var-${setId}-${index}`);
+    return [id, { ...variable, id, setId, path, name: path }];
+  }));
+}
 
 describe('collectReferencedPaths', () => {
   it('reference token (pure reference source)', () => {
@@ -43,11 +54,11 @@ describe('computeUsageIndex', () => {
     s.addSet({
       id: 's1',
       name: 'primitives',
-      variables: {
+      variables: canonicalVariables('s1', {
         'base.gap': { name: 'base.gap', type: 'spacing', value: { type: 'spacing', source: '8' } },
         'semantic.gap': { name: 'semantic.gap', type: 'spacing', value: { type: 'spacing', source: '{base.gap}' } },
         'semantic.double': { name: 'semantic.double', type: 'spacing', value: { type: 'spacing', source: '{base.gap} * 2' } },
-      } as Record<string, Variable>,
+      }),
     });
     return s;
   }
@@ -85,9 +96,9 @@ describe('computeUsageIndex', () => {
     s.addSet({
       id: 's',
       name: 't',
-      variables: {
+      variables: canonicalVariables('s', {
         'a': { name: 'a', type: 'number', value: { type: 'number', source: '{a} + 1' } },
-      } as Record<string, Variable>,
+      }),
     });
     const idx = computeUsageIndex(s);
     expect(idx.get('a')?.total ?? 0).toBe(0);

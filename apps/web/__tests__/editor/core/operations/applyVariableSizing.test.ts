@@ -11,6 +11,7 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { applyVariable } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
+import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
 
 describe('applyVariable — sizing/color parity', () => {
   let doc: WorkspaceDoc;
@@ -21,7 +22,7 @@ describe('applyVariable — sizing/color parity', () => {
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
 
-    doc.variableStore.addSet({
+    addTestSet(doc.variableStore, {
       id: 's',
       name: 'Tokens',
       variables: {
@@ -68,7 +69,7 @@ describe('applyVariable — sizing/color parity', () => {
     expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(120);
 
     // Now mutate the variable's source: 120 → 240, expect bound nodes to follow.
-    doc.variableStore.setVariable('s', 'size.lg', {
+    setTestVariable(doc.variableStore, 's', 'size.lg', {
       name: 'size.lg',
       type: 'sizing',
       value: { type: 'sizing', source: '240' },
@@ -113,7 +114,7 @@ describe('applyVariable — sizing/color parity', () => {
     const expectedWidth = Math.round(expectedPx);
     it(`writes ${expectedWidth} to width`, () => {
       const page = doc.getPages()[0]!;
-      doc.variableStore.setVariable('s', 'width.token', {
+      setTestVariable(doc.variableStore, 's', 'width.token', {
         name: 'width.token',
         type: 'sizing',
         value: { type: 'sizing', source },

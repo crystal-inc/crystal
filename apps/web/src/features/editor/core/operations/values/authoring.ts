@@ -43,7 +43,13 @@ export async function createVariableSet(input: CreateVariableSetInput): Promise<
 
 async function _setVariable(doc: WorkspaceDoc, input: SetVariableInput): Promise<OperationResult> {
   try {
-    doc.variableStore.setVariable(input.setId, input.path, input.variable);
+    const result = doc.variableStore.setVariable(input.setId, input.variableId, {
+      ...input.variable,
+      id: input.variableId,
+      setId: input.setId,
+      path: input.path,
+    });
+    if (!result.ok) return mutationFailure('set-variable-failed', result);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'set-variable-failed', message: e instanceof Error ? e.message : String(e) } };
@@ -63,7 +69,16 @@ export async function setVariable(input: SetVariableInput): Promise<OperationRes
 
 async function _removeVariable(doc: WorkspaceDoc, input: RemoveVariableInput): Promise<OperationResult> {
   try {
-    doc.variableStore.removeVariable(input.setId, input.path);
+    const result = doc.variableStore.removeVariable(input.variableId);
+    if (result.kind !== 'Found') {
+      return {
+        ok: false,
+        error: {
+          code: 'remove-variable-failed',
+          message: formatStoreResult(result),
+        },
+      };
+    }
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'remove-variable-failed', message: e instanceof Error ? e.message : String(e) } };
@@ -83,9 +98,12 @@ export async function removeVariable(input: RemoveVariableInput): Promise<Operat
 
 async function _renameVariable(doc: WorkspaceDoc, input: RenameVariableInput): Promise<OperationResult> {
   try {
-    const { conflict } = doc.variableStore.renameVariable(input.setId, input.oldPath, input.newPath);
-    if (conflict) {
-      return { ok: false, error: { code: 'rename-conflict', message: `Path ${input.newPath} already exists in set ${input.setId}` } };
+    const result = doc.variableStore.renameVariable(input.variableId, input.oldPath, input.newPath);
+    if (!result.ok) {
+      return mutationFailure(
+        result.reason === 'VariablePathConflict' ? 'rename-conflict' : 'rename-variable-failed',
+        result,
+      );
     }
     return { ok: true };
   } catch (e) {
@@ -106,6 +124,24 @@ export async function renameVariable(input: RenameVariableInput): Promise<Operat
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
   return doc.atomic('Rename variable', () => _renameVariable(doc, input));
+}
+
+function mutationFailure(
+  code: string,
+  result: { readonly reason: string; readonly conflictingIds?: readonly string[] },
+): OperationResult {
+  return {
+    ok: false,
+    error: { code, message: formatStoreResult(result) },
+  };
+}
+
+function formatStoreResult(
+  result: { readonly kind?: string; readonly reason?: string; readonly variableIds?: readonly string[]; readonly conflictingIds?: readonly string[] },
+): string {
+  const label = result.reason ?? result.kind ?? 'UnknownVariableStoreFailure';
+  const ids = result.conflictingIds ?? result.variableIds;
+  return ids && ids.length > 0 ? `${label}: ${ids.join(', ')}` : label;
 }
 
 // ── createVariableCollection ───────────────────────────────────────────────

@@ -18,7 +18,15 @@ import type {
   SetStatus,
   Variable,
   VariableCollection,
+  VariableBatchRenameFailure,
+  VariableBatchRenameMove,
+  VariableId,
+  VariableIdentityPolicy,
+  VariableLocation,
+  VariableLocationResult,
   VariableMode,
+  VariablePathConflictFailure,
+  VariablePathResult,
   VariableSet,
 } from './types';
 import { resolveFromContext } from './resolution';
@@ -33,6 +41,7 @@ import {
   SYS_NAME,
   SYS_VERSION,
   VAR_DESCRIPTION,
+  VAR_PATH,
   VAR_SCOPES,
   VAR_TYPE,
   VAR_VALUE,
@@ -45,6 +54,7 @@ import {
 import { indexAfter, sortedEntriesBySysIndex } from '../crdt/FractionalIndex';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
+import { createVariableId, parseVariableId } from './identity';
 
 type Listener = () => void;
 
@@ -60,6 +70,10 @@ export class VariableStore {
   private readonly setShadow = new Map<string, VariableSet>();
   private readonly modeShadow = new Map<string, VariableMode>();
   private readonly collectionShadow = new Map<string, VariableCollection>();
+  /** Derived from canonical ID-keyed set maps. Never persisted as competing truth. */
+  private readonly locationsByVariableId = new Map<VariableId, readonly VariableLocation[]>();
+  /** Derived same-set visible-path ownership. Never persisted as competing truth. */
+  private readonly variableIdsBySetAndPath = new Map<string, Map<string, readonly VariableId[]>>();
 
   private flatContext: Map<string, Variable> | null = null;
   private enabledPaths: Set<string> | null = null;
@@ -94,6 +108,7 @@ export class VariableStore {
     this.origin = origin;
 
     this.ySets.forEach((yMap, id) => this.setShadow.set(id, rebuildSetShadow(yMap)));
+    this.rebuildLocationIndex();
     this.yModes.forEach((yMap, id) => this.modeShadow.set(id, rebuildModeShadow(yMap)));
     this.yCollections.forEach((yMap, id) => this.collectionShadow.set(id, rebuildCollectionShadow(yMap)));
 
@@ -147,16 +162,41 @@ export class VariableStore {
   }
 
   addSet(set: VariableSet): void {
+    if (this.ySets.has(set.id)) return;
+    const preparedVariables: Array<readonly [string, Variable, string]> = [];
+    const idsByPath = new Map<string, VariableId[]>();
+    for (const [variableId, variable] of Object.entries(set.variables)) {
+      const path = variable.path;
+      if (variable.id !== variableId || typeof path !== 'string') {
+        throw new Error(
+          `VariableStore rejected legacy path-keyed variable shape at ${set.id}/${variableId}`,
+        );
+      }
+      if (this.getVariableLocation(variable.id).kind !== 'Missing') {
+        throw new Error(`IdentityAlreadyLive: ${variableId}`);
+      }
+      const pathIds = idsByPath.get(path) ?? [];
+      pathIds.push(variable.id);
+      idsByPath.set(path, pathIds);
+      preparedVariables.push([variableId, variable, path]);
+    }
+    for (const [path, variableIds] of idsByPath) {
+      if (variableIds.length > 1) {
+        variableIds.sort(compareStrings);
+        throw new Error(
+          `VariablePathConflict: ${set.id}/${path} (${variableIds.join(', ')})`,
+        );
+      }
+    }
     transact(this.ydoc, this.origin, () => {
-      if (this.ySets.has(set.id)) return;
       const yMap = new Y.Map<unknown>();
       yMap.set(SYS_ID, set.id);
       yMap.set(SYS_NAME, set.name);
       yMap.set(SYS_VERSION, 1);
       yMap.set(SYS_INDEX, indexAfter(this.lastSetIndex()));
       const yVars = new Y.Map<Y.Map<unknown>>();
-      for (const [path, variable] of Object.entries(set.variables)) {
-        yVars.set(path, this.buildVariableYMap(variable));
+      for (const [variableId, variable, path] of preparedVariables) {
+        yVars.set(variableId, this.buildVariableYMap(variable, path));
       }
       yMap.set(SET_VARIABLES, yVars);
       this.ySets.set(set.id, yMap);
@@ -213,12 +253,77 @@ export class VariableStore {
 
   // --- Variables inside a set ---
 
-  getVariable(setId: string, path: string): Variable | undefined {
-    return this.setShadow.get(setId)?.variables[path];
+  getVariableLocation(variableId: VariableId): VariableLocationResult {
+    const locations = this.locationsByVariableId.get(variableId) ?? [];
+    if (locations.length === 0) return { kind: 'Missing', variableId };
+    if (locations.length === 1) {
+      return { kind: 'Found', variableId, location: locations[0]! };
+    }
+    return { kind: 'VariableLocationConflict', variableId, locations };
   }
 
-  setVariable(setId: string, path: string, variable: Variable): void {
-    if (!path.trim()) return;
+  getVariableLocationConflicts(): readonly Extract<
+    VariableLocationResult,
+    { readonly kind: 'VariableLocationConflict' }
+  >[] {
+    const conflicts: Extract<
+      VariableLocationResult,
+      { readonly kind: 'VariableLocationConflict' }
+    >[] = [];
+    for (const variableId of [...this.locationsByVariableId.keys()].sort(compareStrings)) {
+      const result = this.getVariableLocation(variableId);
+      if (result.kind === 'VariableLocationConflict') conflicts.push(result);
+    }
+    return conflicts;
+  }
+
+  getVariableAtPath(setId: string, path: string): VariablePathResult {
+    const variableIds = this.variableIdsBySetAndPath.get(setId)?.get(path) ?? [];
+    if (variableIds.length === 0) return { kind: 'Missing', setId, path };
+    if (variableIds.length === 1) {
+      const variableId = variableIds[0];
+      if (variableId) return { kind: 'Found', setId, path, variableId };
+    }
+    return { kind: 'VariablePathConflict', setId, path, variableIds };
+  }
+
+  getVariablePathConflicts(): readonly Extract<
+    VariablePathResult,
+    { readonly kind: 'VariablePathConflict' }
+  >[] {
+    const conflicts: Extract<
+      VariablePathResult,
+      { readonly kind: 'VariablePathConflict' }
+    >[] = [];
+    for (const setId of [...this.variableIdsBySetAndPath.keys()].sort(compareStrings)) {
+      const paths = this.variableIdsBySetAndPath.get(setId);
+      if (!paths) continue;
+      for (const path of [...paths.keys()].sort(compareStrings)) {
+        const result = this.getVariableAtPath(setId, path);
+        if (result.kind === 'VariablePathConflict') conflicts.push(result);
+      }
+    }
+    return conflicts;
+  }
+
+  getVariable(variableId: VariableId): Variable | undefined {
+    const location = this.getVariableLocation(variableId);
+    if (location.kind !== 'Found') return undefined;
+    const path = this.getVariableAtPath(location.location.setId, location.location.path);
+    if (path.kind !== 'Found' || path.variableId !== variableId) return undefined;
+    return this.setShadow.get(location.location.setId)?.variables[variableId];
+  }
+
+  setVariable(
+    setId: string,
+    variableId: VariableId,
+    variable: Variable & { readonly path: string },
+  ):
+    | { readonly ok: true }
+    | VariablePathConflictFailure
+    | { readonly ok: false; readonly reason: 'VariableLocationConflict' | 'StaleSource' | 'DestinationMissing' } {
+    const preflight = this.preflightVariableWrite(setId, variableId, variable);
+    if (!preflight.ok) return preflight;
     transact(this.ydoc, this.origin, () => {
       const ySet = this.ySets.get(setId);
       if (!ySet) return;
@@ -227,21 +332,54 @@ export class VariableStore {
         yVars = new Y.Map<Y.Map<unknown>>();
         ySet.set(SET_VARIABLES, yVars);
       }
-      const existing = yVars.get(path);
+      const existing = yVars.get(variableId);
       if (existing) {
-        patchVariableFields(existing, variable);
+        patchVariableFields(existing, variable, variable.path);
       } else {
-        yVars.set(path, this.buildVariableYMap(variable));
+        yVars.set(variableId, this.buildVariableYMap(variable, variable.path));
       }
     });
+    return { ok: true };
   }
 
-  removeVariable(setId: string, path: string): void {
+  preflightVariableWrite(
+    setId: string,
+    variableId: VariableId,
+    variable: Variable & { readonly path: string },
+  ):
+    | { readonly ok: true }
+    | VariablePathConflictFailure
+    | { readonly ok: false; readonly reason: 'VariableLocationConflict' | 'StaleSource' | 'DestinationMissing' } {
+    if (!variable.path.trim()) return { ok: false, reason: 'StaleSource' };
+    const located = this.getVariableLocation(variableId);
+    if (located.kind === 'VariableLocationConflict') {
+      return { ok: false, reason: 'VariableLocationConflict' };
+    }
+    if (located.kind === 'Found' && (
+      located.location.setId !== setId || located.location.path !== variable.path
+    )) {
+      return { ok: false, reason: 'StaleSource' };
+    }
+    if (!this.ySets.has(setId)) return { ok: false, reason: 'DestinationMissing' };
+    const path = this.getVariableAtPath(setId, variable.path);
+    if (path.kind === 'VariablePathConflict') return pathConflictFailure(path.variableIds);
+    if (path.kind === 'Found' && path.variableId !== variableId) {
+      return pathConflictFailure([path.variableId]);
+    }
+    return { ok: true };
+  }
+
+  removeVariable(variableId: VariableId): VariableLocationResult | VariablePathResult {
+    const location = this.getVariableLocation(variableId);
+    if (location.kind !== 'Found') return location;
+    const path = this.getVariableAtPath(location.location.setId, location.location.path);
+    if (path.kind === 'VariablePathConflict') return path;
     transact(this.ydoc, this.origin, () => {
-      const ySet = this.ySets.get(setId);
+      const ySet = this.ySets.get(location.location.setId);
       const yVars = ySet?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
-      yVars?.delete(path);
+      yVars?.delete(variableId);
     });
+    return location;
   }
 
   /**
@@ -250,21 +388,201 @@ export class VariableStore {
    * helpers and is invoked by higher-level store actions, not by this
    * method.
    */
-  renameVariable(setId: string, oldPath: string, newPath: string): { conflict: boolean } {
-    if (oldPath === newPath) return { conflict: false };
-    let conflict = false;
+  renameVariable(
+    variableId: VariableId,
+    expectedPath: string,
+    newPath: string,
+  ): { ok: true } | VariablePathConflictFailure | { ok: false; reason: 'Missing' | 'VariableLocationConflict' | 'StaleSource' } {
+    const preflight = this.preflightVariableRename(variableId, expectedPath, newPath);
+    if (!preflight.ok) return preflight;
+    const location = this.getVariableLocation(variableId);
+    if (location.kind !== 'Found') return { ok: false, reason: 'StaleSource' };
     transact(this.ydoc, this.origin, () => {
-      const ySet = this.ySets.get(setId);
+      const ySet = this.ySets.get(location.location.setId);
       const yVars = ySet?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
       if (!yVars) return;
-      if (yVars.has(newPath)) { conflict = true; return; }
-      const existing = yVars.get(oldPath);
-      if (!existing) return;
-      const clone = cloneYMap(existing);
-      yVars.delete(oldPath);
-      yVars.set(newPath, clone);
+      yVars.get(variableId)?.set(VAR_PATH, newPath);
     });
-    return { conflict };
+    return { ok: true };
+  }
+
+  /**
+   * Atomically rename a complete set-local move plan. Every source and final
+   * destination is validated against one current snapshot before the single
+   * synchronous Yjs transaction begins, including destinations vacated by
+   * another move in the same plan.
+   */
+  renameVariablesBatch(
+    setId: string,
+    moves: readonly VariableBatchRenameMove[],
+  ): { readonly ok: true } | VariableBatchRenameFailure {
+    if (moves.length === 0) return { ok: true };
+    const yVariables = this.getVariableYMap(setId);
+    if (!yVariables) return { ok: false, reason: 'DestinationMissing' };
+    const sortedMoves = [...moves].sort((a, b) => compareStrings(a.variableId, b.variableId));
+    const byId = new Map<VariableId, (typeof sortedMoves)[number]>();
+    const byDestination = new Map<string, VariableId>();
+    const records: Array<{ readonly record: Y.Map<unknown>; readonly newPath: string }> = [];
+
+    for (const move of sortedMoves) {
+      if (byId.has(move.variableId)) return { ok: false, reason: 'DuplicateVariable' };
+      byId.set(move.variableId, move);
+      const priorDestination = byDestination.get(move.newPath);
+      if (priorDestination && priorDestination !== move.variableId) {
+        return pathConflictFailure([priorDestination, move.variableId].sort(compareStrings));
+      }
+      byDestination.set(move.newPath, move.variableId);
+    }
+
+    for (const move of sortedMoves) {
+      const location = this.getVariableLocation(move.variableId);
+      if (location.kind === 'Missing') return { ok: false, reason: 'Missing' };
+      if (location.kind === 'VariableLocationConflict') {
+        return { ok: false, reason: 'VariableLocationConflict' };
+      }
+      if (location.location.setId !== setId || location.location.path !== move.expectedPath) {
+        return { ok: false, reason: 'StaleSource' };
+      }
+      const source = this.getVariableAtPath(setId, move.expectedPath);
+      if (source.kind === 'VariablePathConflict') {
+        return pathConflictFailure(source.variableIds);
+      }
+      if (source.kind !== 'Found' || source.variableId !== move.variableId) {
+        return { ok: false, reason: 'StaleSource' };
+      }
+      const destination = this.getVariableAtPath(setId, move.newPath);
+      if (destination.kind === 'VariablePathConflict') {
+        return pathConflictFailure(destination.variableIds);
+      }
+      if (destination.kind === 'Found' && destination.variableId !== move.variableId) {
+        const occupantMove = byId.get(destination.variableId);
+        if (!occupantMove || occupantMove.expectedPath !== move.newPath
+          || occupantMove.newPath === occupantMove.expectedPath) {
+          return pathConflictFailure([destination.variableId]);
+        }
+      }
+      const record = yVariables.get(move.variableId);
+      if (!record) return { ok: false, reason: 'StaleSource' };
+      records.push({ record, newPath: move.newPath });
+    }
+
+    transact(this.ydoc, this.origin, () => {
+      for (const { record, newPath } of records) record.set(VAR_PATH, newPath);
+    });
+    return { ok: true };
+  }
+
+  preflightVariableRename(
+    variableId: VariableId,
+    expectedPath: string,
+    newPath: string,
+  ): { ok: true } | VariablePathConflictFailure | { ok: false; reason: 'Missing' | 'VariableLocationConflict' | 'StaleSource' } {
+    const location = this.getVariableLocation(variableId);
+    if (location.kind === 'Missing') return { ok: false, reason: 'Missing' };
+    if (location.kind === 'VariableLocationConflict') {
+      return { ok: false, reason: 'VariableLocationConflict' };
+    }
+    const sourcePath = this.getVariableAtPath(location.location.setId, location.location.path);
+    if (sourcePath.kind === 'VariablePathConflict') {
+      return pathConflictFailure(sourcePath.variableIds);
+    }
+    if (location.location.path !== expectedPath) return { ok: false, reason: 'StaleSource' };
+    if (expectedPath === newPath) return { ok: true };
+    const destinationPath = this.getVariableAtPath(location.location.setId, newPath);
+    if (destinationPath.kind === 'VariablePathConflict') {
+      return pathConflictFailure(destinationPath.variableIds);
+    }
+    if (destinationPath.kind === 'Found' && destinationPath.variableId !== variableId) {
+      return pathConflictFailure([destinationPath.variableId]);
+    }
+    return { ok: true };
+  }
+
+  moveVariable(input: {
+    readonly variableId: VariableId;
+    readonly expectedSource: VariableLocation;
+    readonly destination: VariableLocation;
+  }):
+    | { readonly ok: true; readonly location: VariableLocation }
+    | VariablePathConflictFailure
+    | { readonly ok: false; readonly reason: 'Missing' | 'VariableLocationConflict' | 'StaleSource' | 'DestinationMissing' } {
+    const located = this.getVariableLocation(input.variableId);
+    if (located.kind === 'Missing') return { ok: false, reason: 'Missing' };
+    if (located.kind === 'VariableLocationConflict') {
+      return { ok: false, reason: 'VariableLocationConflict' };
+    }
+    const sourcePath = this.getVariableAtPath(located.location.setId, located.location.path);
+    if (sourcePath.kind === 'VariablePathConflict') {
+      return pathConflictFailure(sourcePath.variableIds);
+    }
+    if (!sameLocation(located.location, input.expectedSource)) {
+      return { ok: false, reason: 'StaleSource' };
+    }
+    const sourceVariables = this.getVariableYMap(located.location.setId);
+    const destinationVariables = this.getVariableYMap(input.destination.setId);
+    if (!sourceVariables?.has(input.variableId)) return { ok: false, reason: 'StaleSource' };
+    if (!destinationVariables) return { ok: false, reason: 'DestinationMissing' };
+    const destinationPath = this.getVariableAtPath(
+      input.destination.setId,
+      input.destination.path,
+    );
+    if (destinationPath.kind === 'VariablePathConflict') {
+      return pathConflictFailure(destinationPath.variableIds);
+    }
+    if (destinationPath.kind === 'Found' && destinationPath.variableId !== input.variableId) {
+      return pathConflictFailure([destinationPath.variableId]);
+    }
+
+    const replacement = cloneYMap(sourceVariables.get(input.variableId)!);
+    replacement.set(VAR_PATH, input.destination.path);
+    transact(this.ydoc, this.origin, () => {
+      sourceVariables.delete(input.variableId);
+      destinationVariables.set(input.variableId, replacement);
+    });
+    return { ok: true, location: input.destination };
+  }
+
+  chooseVariableIdentity(
+    variableId: VariableId,
+    policy: VariableIdentityPolicy,
+  ): VariableId {
+    return policy === 'preserve' ? variableId : createVariableId();
+  }
+
+  duplicateVariableAsNew(input: {
+    readonly variableId: VariableId;
+    readonly destination: VariableLocation;
+  }):
+    | { readonly ok: true; readonly variableId: VariableId }
+    | VariablePathConflictFailure
+    | { readonly ok: false; readonly reason: 'Missing' | 'VariableLocationConflict' | 'DestinationMissing' } {
+    const located = this.getVariableLocation(input.variableId);
+    if (located.kind === 'Missing') return { ok: false, reason: 'Missing' };
+    if (located.kind === 'VariableLocationConflict') {
+      return { ok: false, reason: 'VariableLocationConflict' };
+    }
+    const sourcePath = this.getVariableAtPath(located.location.setId, located.location.path);
+    if (sourcePath.kind === 'VariablePathConflict') {
+      return pathConflictFailure(sourcePath.variableIds);
+    }
+    const source = this.getVariableYMap(located.location.setId)?.get(input.variableId);
+    const destination = this.getVariableYMap(input.destination.setId);
+    if (!source || !destination) return { ok: false, reason: 'DestinationMissing' };
+    const destinationPath = this.getVariableAtPath(
+      input.destination.setId,
+      input.destination.path,
+    );
+    if (destinationPath.kind === 'VariablePathConflict') {
+      return pathConflictFailure(destinationPath.variableIds);
+    }
+    if (destinationPath.kind === 'Found') {
+      return pathConflictFailure([destinationPath.variableId]);
+    }
+    const variableId = this.chooseVariableIdentity(input.variableId, 'remap');
+    const replacement = cloneYMap(source);
+    replacement.set(VAR_PATH, input.destination.path);
+    transact(this.ydoc, this.origin, () => destination.set(variableId, replacement));
+    return { ok: true, variableId };
   }
 
   // --- Modes ---
@@ -452,7 +770,9 @@ export class VariableStore {
       if (status === 'disabled') continue;
       const set = this.setShadow.get(setId);
       if (!set) continue;
-      for (const [path, variable] of Object.entries(set.variables)) {
+      for (const variable of Object.values(set.variables)) {
+        if (!this.isVariableResolvable(variable)) continue;
+        const path = variable.path ?? variable.name;
         context.set(path, variable);
         if (status === 'enabled') enabled.add(path);
         else enabled.delete(path);
@@ -482,8 +802,9 @@ export class VariableStore {
     return last ? (last[1].get(SYS_INDEX) as string | undefined) ?? null : null;
   }
 
-  private buildVariableYMap(variable: Variable): Y.Map<unknown> {
+  private buildVariableYMap(variable: Variable, path: string): Y.Map<unknown> {
     const yVar = new Y.Map<unknown>();
+    yVar.set(VAR_PATH, path);
     yVar.set(VAR_TYPE, variable.type);
     if (variable.description !== undefined) yVar.set(VAR_DESCRIPTION, variable.description);
     if (variable.scopes !== undefined) yVar.set(VAR_SCOPES, [...variable.scopes]);
@@ -520,6 +841,7 @@ export class VariableStore {
       const ySet = this.ySets.get(setId);
       if (ySet) this.setShadow.set(setId, rebuildSetShadow(ySet));
     }
+    this.rebuildLocationIndex();
     // `observeDeep` fires for both set-level changes (add/remove, sys:index)
     // and variable-level changes. Invalidate set-order + caches on every tick.
     this.setOrderCache = null;
@@ -564,7 +886,9 @@ export class VariableStore {
       if (status === 'disabled') continue;
       const set = this.setShadow.get(setId);
       if (!set) continue;
-      for (const [path, variable] of Object.entries(set.variables)) {
+      for (const variable of Object.values(set.variables)) {
+        if (!this.isVariableResolvable(variable)) continue;
+        const path = variable.path ?? variable.name;
         context.set(path, variable);
         if (status === 'enabled') enabled.add(path);
         else enabled.delete(path);
@@ -578,6 +902,56 @@ export class VariableStore {
   private bumpAndNotify(): void {
     this.versionCounter++;
     for (const cb of [...this.listeners]) cb();
+  }
+
+  private getVariableYMap(setId: string): Y.Map<Y.Map<unknown>> | undefined {
+    return this.ySets.get(setId)?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
+  }
+
+  private rebuildLocationIndex(): void {
+    const next = new Map<VariableId, VariableLocation[]>();
+    const nextPaths = new Map<string, Map<string, VariableId[]>>();
+    for (const [setId, set] of this.setShadow) {
+      for (const [rawId, variable] of Object.entries(set.variables)) {
+        const variableId = parseVariableId(rawId);
+        const path = variable.path;
+        if (typeof path !== 'string') {
+          throw new Error(`VariableStore rejected legacy path-keyed variable shape at ${setId}/${rawId}`);
+        }
+        const locations = next.get(variableId) ?? [];
+        locations.push({ setId, path });
+        next.set(variableId, locations);
+        const paths = nextPaths.get(setId) ?? new Map<string, VariableId[]>();
+        const variableIds = paths.get(path) ?? [];
+        variableIds.push(variableId);
+        paths.set(path, variableIds);
+        nextPaths.set(setId, paths);
+      }
+    }
+    this.locationsByVariableId.clear();
+    for (const [variableId, locations] of next) {
+      locations.sort(compareLocations);
+      this.locationsByVariableId.set(variableId, Object.freeze([...locations]));
+    }
+    this.variableIdsBySetAndPath.clear();
+    for (const [setId, paths] of nextPaths) {
+      const frozenPaths = new Map<string, readonly VariableId[]>();
+      for (const [path, variableIds] of paths) {
+        variableIds.sort(compareStrings);
+        frozenPaths.set(path, Object.freeze([...variableIds]));
+      }
+      this.variableIdsBySetAndPath.set(setId, frozenPaths);
+    }
+  }
+
+  private isVariableResolvable(variable: Variable): boolean {
+    if (variable.id === undefined || variable.setId === undefined || variable.path === undefined) {
+      return false;
+    }
+    const location = this.getVariableLocation(variable.id);
+    if (location.kind !== 'Found') return false;
+    const path = this.getVariableAtPath(variable.setId, variable.path);
+    return path.kind === 'Found' && path.variableId === variable.id;
   }
 }
 
@@ -594,7 +968,8 @@ function cloneYMap(src: Y.Map<unknown>): Y.Map<unknown> {
  * incoming value differs from the current one. Preserves CRDT history on
  * unchanged fields and avoids bumping the Y.Map version for no-op edits.
  */
-function patchVariableFields(yMap: Y.Map<unknown>, v: Variable): void {
+function patchVariableFields(yMap: Y.Map<unknown>, v: Variable, path: string): void {
+  if (yMap.get(VAR_PATH) !== path) yMap.set(VAR_PATH, path);
   if (yMap.get(VAR_TYPE) !== v.type) yMap.set(VAR_TYPE, v.type);
   if (!shallowEqual(yMap.get(VAR_VALUE), v.value)) {
     yMap.set(VAR_VALUE, deepClone(v.value));
@@ -607,4 +982,22 @@ function patchVariableFields(yMap: Y.Map<unknown>, v: Variable): void {
     if (v.scopes === undefined) yMap.delete(VAR_SCOPES);
     else yMap.set(VAR_SCOPES, [...v.scopes]);
   }
+}
+
+function compareLocations(left: VariableLocation, right: VariableLocation): number {
+  return compareStrings(left.setId, right.setId) || compareStrings(left.path, right.path);
+}
+
+function sameLocation(left: VariableLocation, right: VariableLocation): boolean {
+  return left.setId === right.setId && left.path === right.path;
+}
+
+function pathConflictFailure(
+  conflictingIds: readonly VariableId[],
+): VariablePathConflictFailure {
+  return { ok: false, reason: 'VariablePathConflict', conflictingIds };
+}
+
+function compareStrings(left: string, right: string): number {
+  return left < right ? -1 : left > right ? 1 : 0;
 }

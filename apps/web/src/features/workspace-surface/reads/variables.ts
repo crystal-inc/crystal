@@ -12,8 +12,11 @@ export function createVariableReads(doc: WorkspaceDoc) {
       if (setId !== undefined) {
         const set = variableStore.getSet(setId);
         if (!set) return [];
-        for (const [path, variable] of Object.entries(set.variables)) {
+        for (const variable of Object.values(set.variables)) {
+          if (!variable.id) continue;
+          const path = variable.path ?? variable.name;
           result.push({
+            variableId: variable.id,
             setId,
             path,
             name: variable.name,
@@ -23,8 +26,11 @@ export function createVariableReads(doc: WorkspaceDoc) {
         }
       } else {
         for (const [sid, set] of variableStore.getSets()) {
-          for (const [path, variable] of Object.entries(set.variables)) {
+          for (const variable of Object.values(set.variables)) {
+            if (!variable.id) continue;
+            const path = variable.path ?? variable.name;
             result.push({
+              variableId: variable.id,
               setId: sid,
               path,
               name: variable.name,
@@ -39,9 +45,12 @@ export function createVariableReads(doc: WorkspaceDoc) {
     },
 
     async getVariable(setId: string, path: string): Promise<VariableView | null> {
-      const variable = store().getVariable(setId, path);
+      const located = store().getVariableAtPath(setId, path);
+      if (located.kind !== 'Found') return null;
+      const variable = store().getVariable(located.variableId);
       if (!variable) return null;
       return {
+        variableId: located.variableId,
         setId,
         path,
         name: variable.name,

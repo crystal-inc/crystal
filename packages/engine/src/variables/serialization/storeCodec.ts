@@ -1,4 +1,5 @@
 import type { VariableStore } from '../VariableStore';
+import { createVariableId } from '../identity';
 import { specializeDTCGDimension } from '../dtcg-import';
 import {
   type Variable,
@@ -30,8 +31,25 @@ export interface FlattenResult {
   report: ImportReport;
 }
 
+export type VariableExportConflictKind =
+  | 'ExactPathConflict'
+  | 'TokenGroupConflict'
+  | 'VariablePathConflict'
+  | 'VariableLocationConflict';
+
+export class VariableExportConflictError extends Error {
+  readonly code = 'VariableExportConflict' as const;
+  readonly kind: VariableExportConflictKind;
+
+  constructor(kind: VariableExportConflictKind) {
+    super(`Variable export conflict: ${kind}`);
+    this.name = 'VariableExportConflictError';
+    this.kind = kind;
+  }
+}
+
 export function flattenDTCG(json: object): FlattenResult {
-  const variables: Record<string, Variable> = {};
+  const variables: Record<string, Variable> = Object.create(null);
   const skipped: ImportSkippedEntry[] = [];
   const migrated: ImportMigratedEntry[] = [];
 
@@ -134,30 +152,33 @@ export function flattenDTCG(json: object): FlattenResult {
 // --- unflattenToJSON ---
 
 export function unflattenToJSON(variables: Record<string, Variable>): object {
-  const root: Record<string, unknown> = {};
+  const entries = Object.entries(variables).sort(([left], [right]) => (
+    left < right ? -1 : left > right ? 1 : 0
+  ));
+  preflightExportPaths(entries.map(([path]) => path));
+  const root: Record<string, unknown> = Object.create(null);
 
-  for (const [path, variable] of Object.entries(variables)) {
+  for (const [path, variable] of entries) {
     const parts = path.split('.');
     let current = root;
 
     for (let i = 0; i < parts.length - 1; i++) {
       const part = parts[i]!;
-      if (!(part in current) || typeof current[part] !== 'object') {
-        current[part] = {};
+      if (!Object.prototype.hasOwnProperty.call(current, part)) {
+        current[part] = Object.create(null);
       }
       current = current[part] as Record<string, unknown>;
     }
 
-    const entry: Record<string, unknown> = {
-      $value: serializeVariableValue(variable.value, variable.type),
-      $type: internalToDtcgType(variable.type),
-    };
+    const entry: Record<string, unknown> = Object.create(null);
+    entry.$value = serializeVariableValue(variable.value, variable.type);
+    entry.$type = internalToDtcgType(variable.type);
 
     if (variable.description) {
       entry.$description = variable.description;
     }
 
-    const extensions: Record<string, unknown> = {};
+    const extensions: Record<string, unknown> = Object.create(null);
     if (variable.scopes && variable.scopes.length > 0) {
       extensions.scopes = variable.scopes;
     }
@@ -180,28 +201,65 @@ export function unflattenToJSON(variables: Record<string, Variable>): object {
   return root;
 }
 
+interface ExportPathNode {
+  token: boolean;
+  readonly children: Map<string, ExportPathNode>;
+}
+
+function preflightExportPaths(paths: readonly string[]): void {
+  const root: ExportPathNode = { token: false, children: new Map() };
+  for (const path of paths) {
+    let node = root;
+    for (const segment of path.split('.')) {
+      if (node.token) throw new VariableExportConflictError('TokenGroupConflict');
+      let child = node.children.get(segment);
+      if (!child) {
+        child = { token: false, children: new Map() };
+        node.children.set(segment, child);
+      }
+      node = child;
+    }
+    if (node.token) throw new VariableExportConflictError('ExactPathConflict');
+    if (node.children.size > 0) throw new VariableExportConflictError('TokenGroupConflict');
+    node.token = true;
+  }
+}
+
 // --- VariableStore serialization ---
 
 export function serializeVariableStore(store: VariableStore): SerializedVariableStore {
-  const sets: SerializedVariableStore['sets'] = {};
+  const pathConflicts = store.getVariablePathConflicts();
+  if (pathConflicts.length > 0) {
+    throw new VariableExportConflictError('VariablePathConflict');
+  }
+  const locationConflicts = store.getVariableLocationConflicts();
+  if (locationConflicts.length > 0) {
+    throw new VariableExportConflictError('VariableLocationConflict');
+  }
+  const sets: SerializedVariableStore['sets'] = Object.create(null);
   for (const [id, set] of store.getSets()) {
+    const variablesByPath: Record<string, Variable> = Object.create(null);
+    for (const variable of Object.values(set.variables)) {
+      const path = variable.path ?? variable.name;
+      variablesByPath[path] = variable;
+    }
     sets[id] = {
       name: set.name,
-      variables: unflattenToJSON(set.variables),
+      variables: unflattenToJSON(variablesByPath),
     };
   }
 
-  const modes: SerializedVariableStore['modes'] = {};
+  const modes: SerializedVariableStore['modes'] = Object.create(null);
   for (const [id, mode] of store.getVariableModes()) {
     modes[id] = structuredClone(mode);
   }
 
-  const collections: SerializedVariableStore['collections'] = {};
+  const collections: SerializedVariableStore['collections'] = Object.create(null);
   for (const [id, collection] of store.getVariableCollections()) {
     collections[id] = structuredClone(collection);
   }
 
-  const activeModes: Record<string, string> = {};
+  const activeModes: Record<string, string> = Object.create(null);
   for (const [collectionId, modeId] of store.getActiveVariableModes()) {
     activeModes[collectionId] = modeId;
   }
@@ -227,7 +285,14 @@ export function deserializeIntoVariableStore(
     const flat = flattenDTCG(setData.variables);
     const variables: Record<string, Variable> = {};
     for (const [path, variable] of Object.entries(flat.variables)) {
-      variables[path] = specializeDTCGDimension(variable);
+      const variableId = createVariableId();
+      variables[variableId] = {
+        ...specializeDTCGDimension(variable),
+        id: variableId,
+        setId: id,
+        path,
+        name: path,
+      };
     }
     const set: VariableSet = { id, name: setData.name, variables };
     store.addSet(set);
