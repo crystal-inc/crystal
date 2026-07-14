@@ -1,5 +1,6 @@
 import {
   createNativeSceneResourceBundle,
+  NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneResourceBundleV1,
   type NativeSceneSnapshotV1,
 } from '@repo/engine/serialization';
@@ -73,6 +74,94 @@ function resourcesWithHostileHash(bytes: number[], onHash: () => void): NativeSc
 }
 
 describe('SceneRasterizer contract preflight', () => {
+  it.each([
+    ['null', null],
+    ['primitive', 1],
+    ['unknown field', { ...request(), extra: true }],
+    ['symbol field', Object.assign(request(), { [Symbol('extra')]: true })],
+    ['inherited request', Object.assign(Object.create({ inherited: true }), request())],
+    ['malformed signal', { ...request(), signal: { aborted: false } }],
+  ])('is total for hostile request boundary shapes: %s', (_label, input) => {
+    expect(() => preflightSceneRasterizerRequest(input as never)).not.toThrow();
+    expect(preflightSceneRasterizerRequest(input as never)).toMatchObject({
+      ok: false,
+      errors: [{ code: 'invalid-request' }],
+    });
+  });
+
+  it('rejects accessor-backed request layers without invoking their getters', () => {
+    let invoked = 0;
+    const input = request() as unknown as Record<string, unknown>;
+    Object.defineProperty(input, 'options', {
+      enumerable: true,
+      get() {
+        invoked++;
+        throw new Error('must not run');
+      },
+    });
+
+    const result = preflightSceneRasterizerRequest(input as never);
+    expect(result).toMatchObject({ ok: false, errors: [{ code: 'invalid-request' }] });
+    expect(invoked).toBe(0);
+  });
+
+  it('maps reflection failures from proxies to invalid-request', () => {
+    const hostile = new Proxy(request(), {
+      ownKeys() {
+        throw new Error('reflection denied');
+      },
+    });
+    expect(() => preflightSceneRasterizerRequest(hostile)).not.toThrow();
+    expect(preflightSceneRasterizerRequest(hostile)).toMatchObject({
+      ok: false,
+      errors: [{ code: 'invalid-request' }],
+    });
+  });
+
+  it('rejects the raw node bound before scanning node entries', () => {
+    let invoked = 0;
+    const hostileNode = {};
+    Object.defineProperty(hostileNode, 'id', {
+      enumerable: true,
+      get() {
+        invoked++;
+        throw new Error('must not scan');
+      },
+    });
+    const nodes = Array.from(
+      { length: NATIVE_SCENE_SNAPSHOT_LIMITS.maxNodes + 1 },
+      () => hostileNode,
+    );
+    const result = preflightSceneRasterizerRequest(request({
+      snapshot: { ...snapshot(), nodes } as never,
+    }));
+    expect(result.ok).toBe(false);
+    expect(invoked).toBe(0);
+    if (!result.ok) expect(result.errors).toContainEqual(expect.objectContaining({
+      code: 'limit-exceeded',
+    }));
+  });
+
+  it('bounds the complete canonical resource DTO before decoding or hashing', () => {
+    const shared = 'x'.repeat(16_384);
+    const variables = Object.fromEntries(
+      Array.from({ length: 4_100 }, (_, index) => [
+        `token.${index}`,
+        { name: shared, type: 'number', value: { type: 'number', source: '1' } },
+      ]),
+    );
+    const oversized = {
+      ...resources(),
+      variableSets: [{ id: 'set', name: 'Set', variables }],
+    } as unknown as NativeSceneResourceBundleV1;
+
+    const result = preflightSceneRasterizerRequest(request({ resources: oversized }));
+    expect(result).toMatchObject({
+      ok: false,
+      errors: [{ code: 'limit-exceeded', limit: 'maxInputResourceBytes' }],
+    });
+  });
+
   it.each([
     { roots: [], code: 'invalid-root' },
     { roots: ['missing'], code: 'invalid-root' },

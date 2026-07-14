@@ -1,4 +1,5 @@
 import {
+  canonicalJsonByteLength,
   decodeNativeSceneResourceBundle,
   hashNativeSceneResourceEntry,
   parseNativeSceneSnapshot,
@@ -11,7 +12,6 @@ import {
   isCandidateDimensionWithinLimits,
   isCandidateOutputBytesWithinLimits,
   isCandidatePixelCountWithinLimits,
-  isCandidateResourceBudgetWithinLimits,
   isCandidateRootCountWithinLimits,
   isCandidateScaleWithinLimits,
   isCandidateWallTimeWithinLimits,
@@ -147,20 +147,10 @@ function failure(
   return deepFreeze({ ok: false, errors: [...errors], diagnostics: [...diagnostics] });
 }
 
-function rawResourceArrays(resources: unknown): readonly [NativeSceneResourceEntryKind, string, unknown[]][] {
-  if (!resources || typeof resources !== 'object') return [];
-  const value = resources as Record<string, unknown>;
-  return [
-    ['font', 'fonts', Array.isArray(value.fonts) ? value.fonts : []],
-    ['image', 'images', Array.isArray(value.images) ? value.images : []],
-    ['variable-set', 'variableSets', Array.isArray(value.variableSets) ? value.variableSets : []],
-    ['variable-mode', 'variableModes', Array.isArray(value.variableModes) ? value.variableModes : []],
-    ['variable-collection', 'variableCollections', Array.isArray(value.variableCollections) ? value.variableCollections : []],
-    ['active-variable-mode', 'activeVariableModes', Array.isArray(value.activeVariableModes) ? value.activeVariableModes : []],
-  ];
-}
-
 const OPTION_KEYS = new Set(['scale', 'width', 'height', 'contentsOnly', 'background', 'maxOutputBytes']);
+const REQUEST_KEYS = new Set(['snapshot', 'resources', 'options', 'timeoutMs', 'signal']);
+const SNAPSHOT_KEYS = new Set(['schemaVersion', 'nodes', 'rootIds']);
+const BACKGROUND_KEYS = new Set(['kind', 'rgba']);
 const RESOURCE_KEYS = new Set([
   'schemaVersion',
   'fonts',
@@ -171,12 +161,78 @@ const RESOURCE_KEYS = new Set([
   'activeVariableModes',
 ]);
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === 'object' && !Array.isArray(value);
+interface BoundaryRequest {
+  readonly snapshot: Record<string, unknown>;
+  readonly resources: Record<string, unknown>;
+  readonly options: Record<string, unknown>;
+  readonly timeoutMs: number;
+  readonly signal?: AbortSignal;
+  readonly resourceArrays: readonly [NativeSceneResourceEntryKind, string, unknown[]][];
 }
 
-function unknownKeys(value: Record<string, unknown>, allowed: ReadonlySet<string>): string[] {
-  return Object.keys(value).filter((key) => !allowed.has(key));
+function readExactDataObject(
+  value: unknown,
+  label: string,
+  allowed: ReadonlySet<string>,
+  required: ReadonlySet<string>,
+): Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new Error(`${label} must be an object`);
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null)
+    throw new Error(`${label} has an unsupported prototype`);
+  const out: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string') throw new Error(`${label} has a symbol field`);
+    if (!allowed.has(key)) throw new Error(`${label} contains unknown field "${key}"`);
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !('value' in descriptor))
+      throw new Error(`${label}.${key} must be an enumerable data field`);
+    out[key] = descriptor.value;
+  }
+  for (const key of required)
+    if (!Object.hasOwn(out, key)) throw new Error(`${label}.${key} is required`);
+  return out;
+}
+
+function arrayLength(value: unknown, label: string): number {
+  if (!Array.isArray(value)) throw new Error(`${label} must be an array`);
+  const descriptor = Object.getOwnPropertyDescriptor(value, 'length');
+  if (!descriptor || !('value' in descriptor) || !Number.isSafeInteger(descriptor.value))
+    throw new Error(`${label} has an invalid length`);
+  return descriptor.value as number;
+}
+
+function readDataField(value: unknown, key: string, label: string): unknown {
+  if (value === null || typeof value !== 'object' || Array.isArray(value))
+    throw new Error(`${label} must be an object`);
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  if (!descriptor || !descriptor.enumerable || !('value' in descriptor))
+    throw new Error(`${label}.${key} must be an enumerable data field`);
+  return descriptor.value;
+}
+
+function isAbortSignalLike(value: unknown): value is AbortSignal {
+  if (value === undefined) return true;
+  if (typeof AbortSignal !== 'undefined' && value instanceof AbortSignal) return true;
+  if (value === null || typeof value !== 'object') return false;
+  const descriptor = Object.getOwnPropertyDescriptor(value, 'aborted');
+  const add = Object.getOwnPropertyDescriptor(value, 'addEventListener');
+  const remove = Object.getOwnPropertyDescriptor(value, 'removeEventListener');
+  return !!descriptor && 'value' in descriptor && typeof descriptor.value === 'boolean' &&
+    !!add && 'value' in add && typeof add.value === 'function' &&
+    !!remove && 'value' in remove && typeof remove.value === 'function';
+}
+
+function rawResourceArrays(resources: Record<string, unknown>): readonly [NativeSceneResourceEntryKind, string, unknown[]][] {
+  return [
+    ['font', 'fonts', resources.fonts as unknown[]],
+    ['image', 'images', resources.images as unknown[]],
+    ['variable-set', 'variableSets', resources.variableSets as unknown[]],
+    ['variable-mode', 'variableModes', resources.variableModes as unknown[]],
+    ['variable-collection', 'variableCollections', resources.variableCollections as unknown[]],
+    ['active-variable-mode', 'activeVariableModes', resources.activeVariableModes as unknown[]],
+  ];
 }
 
 function invalidNumber(
@@ -202,16 +258,48 @@ function invalidNumber(
   return undefined;
 }
 
-function inspectCheapRequest(input: SceneRasterizerRequest): SceneRasterizerPreflightError[] {
+function inspectCheapRequest(input: unknown): {
+  readonly errors: SceneRasterizerPreflightError[];
+  readonly request?: BoundaryRequest;
+} {
   const errors: SceneRasterizerPreflightError[] = [];
   const invalid = (message: string): void => { errors.push({ code: 'invalid-request', message }); };
-  if (!isRecord(input)) return [{ code: 'invalid-request', message: 'request must be an object' }];
-
-  const options = input.options;
-  if (!isRecord(options)) return [{ code: 'invalid-request', message: 'options must be an object' }];
-  const optionUnknown = unknownKeys(options, OPTION_KEYS);
-  if (optionUnknown.length > 0) invalid(`options contains unknown field "${optionUnknown[0]}"`);
-  for (const key of OPTION_KEYS) if (!(key in options)) invalid(`options.${key} is required`);
+  let requestValue: Record<string, unknown>;
+  let options: Record<string, unknown>;
+  let background: Record<string, unknown>;
+  let snapshot: Record<string, unknown>;
+  let resources: Record<string, unknown>;
+  try {
+    requestValue = readExactDataObject(
+      input,
+      'request',
+      REQUEST_KEYS,
+      new Set(['snapshot', 'resources', 'options']),
+    );
+    options = readExactDataObject(requestValue.options, 'options', OPTION_KEYS, OPTION_KEYS);
+    background = readExactDataObject(
+      options.background,
+      'options.background',
+      BACKGROUND_KEYS,
+      new Set(['kind']),
+    );
+    snapshot = readExactDataObject(
+      requestValue.snapshot,
+      'snapshot',
+      SNAPSHOT_KEYS,
+      SNAPSHOT_KEYS,
+    );
+    resources = readExactDataObject(
+      requestValue.resources,
+      'resources',
+      RESOURCE_KEYS,
+      RESOURCE_KEYS,
+    );
+  } catch (error) {
+    return {
+      errors: [{ code: 'invalid-request', message: error instanceof Error ? error.message : String(error) }],
+    };
+  }
 
   for (const error of [
     invalidNumber('scale', options.scale, isCandidateScaleWithinLimits, 'maxScale'),
@@ -231,13 +319,10 @@ function inspectCheapRequest(input: SceneRasterizerRequest): SceneRasterizerPref
   }
   if (typeof options.contentsOnly !== 'boolean') invalid('options.contentsOnly must be a boolean');
 
-  const background = options.background;
-  if (!isRecord(background)) invalid('options.background must be an object');
-  else if (background.kind === 'transparent') {
-    if (Object.keys(background).length !== 1)
-      invalid('transparent background has unknown fields');
+  if (background.kind === 'transparent') {
+    if (Object.hasOwn(background, 'rgba')) invalid('transparent background has unknown fields');
   } else if (background.kind === 'solid') {
-    if (Object.keys(background).length !== 2 || !Object.hasOwn(background, 'rgba'))
+    if (!Object.hasOwn(background, 'rgba'))
       invalid('solid background requires exactly kind and rgba');
     else if (
       !Number.isInteger(background.rgba) ||
@@ -246,26 +331,46 @@ function inspectCheapRequest(input: SceneRasterizerRequest): SceneRasterizerPref
     ) invalid('options.background.rgba must be an integer between 0 and 4294967295');
   } else invalid('options.background kind is invalid');
 
-  const timeoutMs = input.timeoutMs ?? CANDIDATE_RENDER_LIMITS.defaultWallTimeMs;
+  const timeoutMs = requestValue.timeoutMs ?? CANDIDATE_RENDER_LIMITS.defaultWallTimeMs;
   if (typeof timeoutMs !== 'number' || !isCandidateWallTimeWithinLimits(timeoutMs))
     errors.push({
       code: 'invalid-timeout',
       message: 'timeoutMs is outside the candidate wall-time bounds',
     });
 
-  const snapshot = input.snapshot;
-  if (!isRecord(snapshot) || !Array.isArray(snapshot.rootIds) || !Array.isArray(snapshot.nodes))
-    invalid('snapshot nodes/rootIds must be arrays');
-  else {
-    if (snapshot.rootIds.length === 0)
+  let nodeCount = 0;
+  let rootCount = 0;
+  try {
+    nodeCount = arrayLength(snapshot.nodes, 'snapshot.nodes');
+    rootCount = arrayLength(snapshot.rootIds, 'snapshot.rootIds');
+  } catch (error) {
+    invalid(error instanceof Error ? error.message : String(error));
+  }
+  if (nodeCount > CANDIDATE_RENDER_LIMITS.maxNodes)
+    errors.push({ code: 'limit-exceeded', limit: 'maxNodes', message: 'Node count exceeds maxNodes' });
+  if (rootCount > 0 || Array.isArray(snapshot.rootIds)) {
+    if (rootCount === 0)
       errors.push({ code: 'invalid-root', message: 'At least one root is required' });
-    else if (!isCandidateRootCountWithinLimits(snapshot.rootIds.length))
+    else if (!isCandidateRootCountWithinLimits(rootCount))
       errors.push({ code: 'limit-exceeded', limit: 'maxRoots', message: 'Root count exceeds maxRoots' });
+  }
+  if (errors.length > 0) return { errors };
+
+  try {
+    canonicalJsonByteLength(snapshot, CANDIDATE_RENDER_LIMITS.maxInputResourceBytes, 'snapshot');
     const roots = new Set<string>();
     const nodeIds = new Set(
-      snapshot.nodes.flatMap((node) => (isRecord(node) && typeof node.id === 'string' ? [node.id] : [])),
+      (snapshot.nodes as unknown[]).flatMap((node) => {
+        const value = readExactDataObject(
+          node,
+          'snapshot node',
+          new Set(['id', 'type', 'name', 'parentId', 'components']),
+          new Set(['id', 'type', 'name', 'parentId', 'components']),
+        );
+        return typeof value.id === 'string' ? [value.id] : [];
+      }),
     );
-    for (const rootId of snapshot.rootIds) {
+    for (const rootId of snapshot.rootIds as unknown[]) {
       if (typeof rootId !== 'string' || rootId.length === 0) {
         errors.push({ code: 'invalid-root', message: 'Snapshot roots must be non-empty strings' });
         continue;
@@ -276,16 +381,11 @@ function inspectCheapRequest(input: SceneRasterizerRequest): SceneRasterizerPref
         errors.push({ code: 'invalid-root', rootId, message: `Root "${rootId}" is missing from snapshot nodes` });
       roots.add(rootId);
     }
+  } catch (error) {
+    invalid(error instanceof Error ? error.message : String(error));
   }
+  if (errors.length > 0) return { errors };
 
-  const resources = input.resources;
-  if (!isRecord(resources)) {
-    invalid('resources must be an object');
-    return errors;
-  }
-  const resourceUnknown = unknownKeys(resources, RESOURCE_KEYS);
-  if (resourceUnknown.length > 0) invalid(`resources contains unknown field "${resourceUnknown[0]}"`);
-  for (const key of RESOURCE_KEYS) if (!(key in resources)) invalid(`resources.${key} is required`);
   for (const key of [
     'fonts',
     'images',
@@ -294,37 +394,72 @@ function inspectCheapRequest(input: SceneRasterizerRequest): SceneRasterizerPref
     'variableCollections',
     'activeVariableModes',
   ]) {
-    if (Object.hasOwn(resources, key) && !Array.isArray(resources[key])) invalid(`resources.${key} must be an array`);
+    try {
+      arrayLength(resources[key], `resources.${key}`);
+    } catch (error) {
+      invalid(error instanceof Error ? error.message : String(error));
+    }
   }
-  if (errors.some((error) => error.code === 'invalid-request' && error.message.startsWith('resources.'))) return errors;
+  if (errors.length > 0) return { errors };
   const arrays = rawResourceArrays(resources);
-  const count = arrays.reduce((total, [, , entries]) => total + entries.length, 0);
-  if (!isCandidateResourceBudgetWithinLimits(count, 0)) {
-    errors.push({ code: 'limit-exceeded', limit: 'maxResources', message: 'Resource count exceeds maxResources' });
-    return errors;
+  let count = 0;
+  for (const [, field, entries] of arrays) {
+    const length = arrayLength(entries, `resources.${field}`);
+    if (length > CANDIDATE_RENDER_LIMITS.maxResources - count) {
+      errors.push({ code: 'limit-exceeded', limit: 'maxResources', message: 'Resource count exceeds maxResources' });
+      return { errors };
+    }
+    count += length;
   }
   let byteCount = 0;
   for (const [kind, , entries] of arrays) {
     for (const entry of entries) {
-      if (!isRecord(entry)) {
-        invalid(`${kind} resource must be an object`);
-        continue;
-      }
       if (kind !== 'font' && kind !== 'image') continue;
-      if (!Array.isArray(entry.bytes)) {
-        invalid(`${kind} resource bytes must be an array`);
-        continue;
+      try {
+        const bytes = readDataField(entry, 'bytes', `${kind} resource`);
+        const length = arrayLength(bytes, `${kind} resource bytes`);
+        if (length > CANDIDATE_RENDER_LIMITS.maxInputResourceBytes - byteCount) {
+          errors.push({
+            code: 'limit-exceeded',
+            limit: 'maxInputResourceBytes',
+            message: 'Resource bytes exceed maxInputResourceBytes',
+          });
+          return { errors };
+        }
+        byteCount += length;
+      } catch (error) {
+        invalid(error instanceof Error ? error.message : String(error));
       }
-      byteCount += entry.bytes.length;
     }
   }
-  if (!isCandidateResourceBudgetWithinLimits(count, byteCount))
-    errors.push({
-      code: 'limit-exceeded',
-      limit: 'maxInputResourceBytes',
-      message: 'Resource bytes exceed maxInputResourceBytes',
-    });
-  return errors;
+  if (errors.length > 0) return { errors };
+  try {
+    canonicalJsonByteLength(
+      resources,
+      CANDIDATE_RENDER_LIMITS.maxInputResourceBytes,
+      'resources',
+    );
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error);
+    return {
+      errors: [/canonical JSON byte bound exceeds limit/.test(message)
+        ? { code: 'limit-exceeded', limit: 'maxInputResourceBytes', message: 'Resource payload exceeds maxInputResourceBytes' }
+        : { code: 'invalid-request', message }],
+    };
+  }
+  if (!isAbortSignalLike(requestValue.signal))
+    return { errors: [{ code: 'invalid-request', message: 'signal must be AbortSignal-like or omitted' }] };
+  return {
+    errors,
+    request: {
+      snapshot,
+      resources,
+      options: { ...options, background },
+      timeoutMs: timeoutMs as number,
+      ...(requestValue.signal === undefined ? {} : { signal: requestValue.signal }),
+      resourceArrays: arrays,
+    },
+  };
 }
 
 function resourceId(kind: NativeSceneResourceEntryKind, entry: unknown): string {
@@ -334,7 +469,7 @@ function resourceId(kind: NativeSceneResourceEntryKind, entry: unknown): string 
     : String(value.id ?? 'unknown');
 }
 
-function inspectResources(resources: unknown): SceneRasterizerPreflightError[] {
+function inspectResources(resources: Record<string, unknown>): SceneRasterizerPreflightError[] {
   const errors: SceneRasterizerPreflightError[] = [];
   const arrays = rawResourceArrays(resources);
   for (const [kind, _field, entries] of arrays) {
@@ -384,40 +519,49 @@ function inspectResources(resources: unknown): SceneRasterizerPreflightError[] {
 
 /** Pure validation/ownership boundary run before host allocation or rendering. */
 export function preflightSceneRasterizerRequest(
-  input: SceneRasterizerRequest,
+  input: unknown,
 ): SceneRasterizerPreflightResult {
-  const cheapErrors = inspectCheapRequest(input);
-  if (cheapErrors.length > 0) return failure(cheapErrors);
-
-  const options = input.options;
-  const timeoutMs = input.timeoutMs ?? CANDIDATE_RENDER_LIMITS.defaultWallTimeMs;
-  const resourceErrors = inspectResources(input.resources);
-  if (resourceErrors.length > 0) return failure(resourceErrors);
-
-  let snapshot: NativeSceneSnapshotV1;
-  let resources: NativeSceneResourceBundleV1;
   try {
-    snapshot = parseNativeSceneSnapshot(input.snapshot);
+    const boundary = inspectCheapRequest(input);
+    if (boundary.errors.length > 0 || !boundary.request) return failure(boundary.errors);
+    const { request } = boundary;
+    const resourceErrors = inspectResources(request.resources);
+    if (resourceErrors.length > 0) return failure(resourceErrors);
+
+    let snapshot: NativeSceneSnapshotV1;
+    let resources: NativeSceneResourceBundleV1;
+    try {
+      snapshot = parseNativeSceneSnapshot(request.snapshot);
+    } catch (error) {
+      return failure([{ code: 'invalid-request', message: error instanceof Error ? error.message : String(error) }]);
+    }
+    try {
+      resources = decodeNativeSceneResourceBundle(request.resources);
+    } catch (error) {
+      return failure([{ code: 'invalid-request', message: error instanceof Error ? error.message : String(error) }]);
+    }
+    const discovered = collectSceneResources(snapshot, resources);
+    const prepared: PreparedSceneRasterizerRequest = {
+      snapshot,
+      resources: discovered.resources,
+      options: deepFreeze({
+        scale: request.options.scale as number,
+        width: request.options.width as number,
+        height: request.options.height as number,
+        contentsOnly: request.options.contentsOnly as boolean,
+        background: { ...(request.options.background as SceneRasterizerOptions['background']) },
+        maxOutputBytes: request.options.maxOutputBytes as number,
+      }),
+      timeoutMs: request.timeoutMs,
+      ...(request.signal === undefined ? {} : { signal: request.signal }),
+    };
+    return deepFreeze({ ok: true, request: prepared, diagnostics: [...discovered.diagnostics] });
   } catch (error) {
-    return failure([{ code: 'invalid-request', message: error instanceof Error ? error.message : String(error) }]);
+    return failure([{
+      code: 'invalid-request',
+      message: error instanceof Error ? error.message : String(error),
+    }]);
   }
-  try {
-    resources = decodeNativeSceneResourceBundle(input.resources);
-  } catch (error) {
-    return failure([{ code: 'invalid-request', message: error instanceof Error ? error.message : String(error) }]);
-  }
-  const discovered = collectSceneResources(snapshot, resources);
-  const prepared: PreparedSceneRasterizerRequest = {
-    snapshot,
-    resources: discovered.resources,
-    options: deepFreeze({
-      ...options,
-      background: { ...options.background },
-    }),
-    timeoutMs,
-    signal: input.signal,
-  };
-  return deepFreeze({ ok: true, request: prepared, diagnostics: [...discovered.diagnostics] });
 }
 
 function deepFreeze<T>(value: T): T {

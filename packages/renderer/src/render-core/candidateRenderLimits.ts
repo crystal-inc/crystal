@@ -7,6 +7,7 @@
  * authority.
  */
 export const CANDIDATE_RENDER_LIMITS = Object.freeze({
+  maxNodes: 10_000,
   maxRoots: 32,
   maxScale: 8,
   maxDimension: 8_192,
