@@ -1,4 +1,9 @@
 export * from './types';
+export {
+  createVariableId,
+  deriveLegacyVariableId,
+  encodeLegacyVariableIdentityInput,
+} from './identity';
 export { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue, evaluateExpression, applyColorModifier, applyColorModifierDirect, makeEvalContext, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export { type ParsedLiteral } from './source/literalParsers';

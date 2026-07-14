@@ -1,5 +1,7 @@
 import type { RGBA } from '@repo/paint';
 
+export type VariableId = string & { readonly __variableId: unique symbol };
+
 // --- Variable type discriminants ---
 
 export type AtomicVariableType =
