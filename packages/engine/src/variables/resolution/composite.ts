@@ -15,13 +15,13 @@ import type { RGBA } from '@repo/paint';
 import type { EvalContext } from '../source/evalSource';
 import {
   resolveFromContext,
+  resolveReferenceLiteral,
   resolveTokenSource,
   literalToResolvedValue,
-  resolvedValueToParsedLiteral,
+  type VariableResolutionMemo,
 } from './references';
 import { makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
-import type { ParsedLiteral } from '../source/literalParsers';
 import { hasSource, hasParts, isMultiShadow } from '../predicates';
 import { narrowDimension } from '../narrowing';
 
@@ -39,7 +39,7 @@ export function resolveCompositeVariableValue(
   type: CompositeVariableType,
   context: ReadonlyMap<string, Variable>,
   visited: Set<string>,
-  memo?: Map<string, ResolvedValue>,
+  memo?: VariableResolutionMemo,
 ): ResolvedValue | undefined {
   if (hasSource(compositeValue)) {
     // Composite-as-reference: the source is "{path}" or similar.
@@ -56,14 +56,8 @@ export function resolveCompositeVariableValue(
   if (!hasParts(compositeValue)) return undefined;
   const parts = (compositeValue as { parts: unknown }).parts;
 
-  const resolve = memo
-    ? (path: string): ParsedLiteral | null => {
-        const resolved = resolveFromContext(path, context, visited, memo);
-        return resolved === undefined
-          ? null
-          : resolvedValueToParsedLiteral(resolved);
-      }
-    : undefined;
+  const resolve = (path: string, expectedType: VariableType) =>
+    resolveReferenceLiteral(path, expectedType, context, visited, memo);
   const ctx = makeEvalContext(context, visited, resolve);
 
   switch (type) {

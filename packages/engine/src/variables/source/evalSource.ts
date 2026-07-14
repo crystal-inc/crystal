@@ -9,7 +9,7 @@ import type { VariableType } from '../types';
 export type EvalContext = {
   lookup: (path: string) => string | null;
   visited: Set<string>;
-  resolve?: (path: string) => ParsedLiteral | null;
+  resolve?: (path: string, expectedType: VariableType) => ParsedLiteral | null;
 };
 
 type EvalResult =
@@ -35,7 +35,7 @@ export function evalSource(
           error: `cycle: ${[...ctx.visited].join(' → ')} → ${ast.path}`,
         };
       }
-      const resolved = ctx.resolve?.(ast.path);
+      const resolved = ctx.resolve?.(ast.path, type);
       if (ctx.resolve)
         return resolved
           ? { ok: true, value: resolved }
@@ -56,7 +56,7 @@ export function evalSource(
       // Color expressions (darken/mix/etc.) will be broadened in Phase 3.
       try {
         const substituted = substituteReferences(ast.expr, (path) => {
-          const resolved = ctx.resolve?.(path);
+          const resolved = ctx.resolve?.(path, 'number');
           if (ctx.resolve) {
             if (!resolved) throw new Error(`unresolved: ${path}`);
             if (resolved.type !== 'dimension')

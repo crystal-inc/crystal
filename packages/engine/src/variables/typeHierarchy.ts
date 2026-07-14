@@ -2,7 +2,9 @@ import { DIMENSION_SUBTYPES } from './helpers';
 import type { VariableType } from './types';
 
 /** General "umbrella" types → the set of specific types they are an ancestor of. */
-export const GENERAL_TYPE_CHILDREN: Readonly<Record<string, ReadonlySet<string>>> = {
+export const GENERAL_TYPE_CHILDREN: Readonly<
+  Record<string, ReadonlySet<string>>
+> = {
   number: new Set<string>([...DIMENSION_SUBTYPES, 'opacity']),
 };
 
@@ -11,8 +13,24 @@ export const GENERAL_TYPE_CHILDREN: Readonly<Record<string, ReadonlySet<string>>
  * `specific` type — e.g. a general `number` is an ancestor of `sizing`,
  * `spacing`, `opacity`, etc. A type is never its own ancestor.
  */
-export function isGeneralAncestorOf(general: string, specific: string): boolean {
+export function isGeneralAncestorOf(
+  general: string,
+  specific: string,
+): boolean {
   return GENERAL_TYPE_CHILDREN[general]?.has(specific) ?? false;
+}
+
+/** True when two variable types belong to the same reference-compatible family. */
+export function areVariableReferenceTypesCompatible(
+  referenced: VariableType,
+  expected: VariableType,
+): boolean {
+  if (referenced === expected) return true;
+  return Object.entries(GENERAL_TYPE_CHILDREN).some(
+    ([general, children]) =>
+      (referenced === general || children.has(referenced)) &&
+      (expected === general || children.has(expected)),
+  );
 }
 
 // --- Create-funnel vocabulary ---

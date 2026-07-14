@@ -14,6 +14,15 @@ import { resolveCompositeVariableValue } from './composite';
 import { applyColorModifier } from './modifier';
 import { makeEvalContext } from './context';
 import { narrowDimension } from '../narrowing';
+import { areVariableReferenceTypesCompatible } from '../typeHierarchy';
+
+export interface VariableResolutionMemoEntry {
+  readonly declaredType: VariableType;
+  readonly resolved: ResolvedValue;
+  readonly literal: ParsedLiteral | null;
+}
+
+export type VariableResolutionMemo = Map<string, VariableResolutionMemoEntry>;
 
 /**
  * Result of resolving a token — either a concrete ParsedLiteral (for
@@ -53,10 +62,10 @@ export function resolveFromContext(
   path: string,
   context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
-  memo?: Map<string, ResolvedValue>,
+  memo?: VariableResolutionMemo,
 ): ResolvedValue | undefined {
   const cached = memo?.get(path);
-  if (cached !== undefined) return cached;
+  if (cached !== undefined) return cached.resolved;
   if (visited?.has(path)) return undefined; // genuine cycle detected
   const branch = new Set(visited);
   branch.add(path);
@@ -71,8 +80,34 @@ export function resolveFromContext(
     branch,
     memo,
   );
-  if (resolved !== undefined) memo?.set(path, resolved);
+  if (resolved !== undefined)
+    memo?.set(path, {
+      declaredType: variable.type,
+      resolved,
+      literal: resolvedValueToParsedLiteral(resolved, variable.type),
+    });
   return resolved;
+}
+
+export function resolveReferenceLiteral(
+  path: string,
+  expectedType: VariableType,
+  context: ReadonlyMap<string, Variable>,
+  visited: Set<string>,
+  memo?: VariableResolutionMemo,
+): ParsedLiteral | null {
+  const referenced = context.get(path);
+  if (
+    !referenced ||
+    !areVariableReferenceTypesCompatible(referenced.type, expectedType)
+  )
+    return null;
+  const resolved = resolveFromContext(path, context, visited, memo);
+  if (resolved === undefined) return null;
+  return (
+    memo?.get(path)?.literal ??
+    resolvedValueToParsedLiteral(resolved, referenced.type)
+  );
 }
 
 /**
@@ -86,7 +121,7 @@ export function resolveVariableValue(
   type: VariableType,
   context: ReadonlyMap<string, Variable>,
   visited?: Set<string>,
-  memo?: Map<string, ResolvedValue>,
+  memo?: VariableResolutionMemo,
 ): ResolvedValue | undefined {
   const branch = visited ?? new Set<string>();
 
@@ -101,14 +136,8 @@ export function resolveVariableValue(
     modifier?: unknown;
   };
 
-  const resolve = memo
-    ? (path: string): ParsedLiteral | null => {
-        const resolved = resolveFromContext(path, context, branch, memo);
-        return resolved === undefined
-          ? null
-          : resolvedValueToParsedLiteral(resolved);
-      }
-    : undefined;
+  const resolve = (path: string, expectedType: VariableType) =>
+    resolveReferenceLiteral(path, expectedType, context, branch, memo);
   const evalCtx = makeEvalContext(context, branch, resolve);
   const result = resolveTokenSource(primitiveToken.source, type, evalCtx);
   if (!result.ok) return undefined;
@@ -158,8 +187,11 @@ export function literalToResolvedValue(literal: ParsedLiteral): ResolvedValue {
  */
 export function resolvedValueToParsedLiteral(
   value: ResolvedValue,
+  declaredType?: VariableType,
 ): ParsedLiteral | null {
   if (isRGBA(value)) return { type: 'color', rgba: value };
+  if (typeof value === 'number' && declaredType === 'fontWeight')
+    return { type: 'fontWeight', value };
   if (typeof value === 'number')
     return { type: 'dimension', value, unit: 'px' };
   if (typeof value === 'boolean') return { type: 'boolean', value };

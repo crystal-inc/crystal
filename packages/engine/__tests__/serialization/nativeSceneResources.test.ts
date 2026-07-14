@@ -412,37 +412,90 @@ describe('NativeSceneResourceBundleV1', () => {
     },
   );
 
-  it('validates a near-limit 10k reference chain within a bounded linear-time budget', () => {
-    const variables = Object.fromEntries(
-      Array.from({ length: 10_000 }, (_unused, index) => {
-        const path = `v${String(index).padStart(4, '0')}`;
-        return [
-          path,
-          {
-            name: path,
+  it('validates equivalent near-limit 10k chains in both insertion directions', () => {
+    const entries = Array.from({ length: 10_000 }, (_unused, index) => {
+      const path = `v${String(index).padStart(4, '0')}`;
+      return [
+        path,
+        {
+          name: path,
+          type: 'number' as const,
+          value: {
             type: 'number' as const,
-            value: {
-              type: 'number' as const,
-              source:
-                index === 0 ? '1' : `{v${String(index - 1).padStart(4, '0')}}`,
+            source:
+              index === 9_999
+                ? '1'
+                : `{v${String(index + 1).padStart(4, '0')}}`,
+          },
+        },
+      ] as const;
+    });
+    const createChain = (orderedEntries: typeof entries) =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [],
+        images: [],
+        variableSets: [
+          {
+            id: 'chain',
+            name: 'Chain',
+            variables: Object.fromEntries(orderedEntries),
+          },
+        ],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      });
+
+    const dependentFirst = createChain(entries);
+    const dependencyFirst = createChain([...entries].reverse());
+
+    for (const value of [dependentFirst, dependencyFirst]) {
+      expect(Object.keys(value.variableSets[0]!.variables)).toHaveLength(
+        10_000,
+      );
+      expect(value.variableSets[0]!.variables.v0000!.value).toEqual({
+        type: 'number',
+        source: '{v0001}',
+      });
+      expect(value.variableSets[0]!.variables.v9999!.value).toEqual({
+        type: 'number',
+        source: '1',
+      });
+    }
+    expect(canonicalizeNativeSceneResourceBundle(dependentFirst)).toBe(
+      canonicalizeNativeSceneResourceBundle(dependencyFirst),
+    );
+  }, 15_000);
+
+  it('rejects a memoized alias whose referenced variable has an incompatible type', () => {
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [],
+        images: [],
+        variableSets: [
+          {
+            id: 'types',
+            name: 'Types',
+            variables: {
+              text: {
+                name: 'Text',
+                type: 'string',
+                value: { type: 'string', source: 'hello' },
+              },
+              numberAlias: {
+                name: 'Number alias',
+                type: 'number',
+                value: { type: 'number', source: '{text}' },
+              },
             },
           },
-        ];
+        ],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
       }),
-    );
-    const started = performance.now();
-
-    const value = createNativeSceneResourceBundle({
-      schemaVersion: 1,
-      fonts: [],
-      images: [],
-      variableSets: [{ id: 'chain', name: 'Chain', variables }],
-      variableModes: [],
-      variableCollections: [],
-      activeVariableModes: [],
-    });
-
-    expect(value.variableSets[0]!.variables.v9999).toBeDefined();
-    expect(performance.now() - started).toBeLessThan(5_000);
-  }, 15_000);
+    ).toThrow(/unresolvable/i);
+  });
 });

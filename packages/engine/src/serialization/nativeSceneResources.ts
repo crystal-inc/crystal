@@ -1,6 +1,9 @@
-import type { ResolvedValue, Variable } from '../variables/types';
+import type { Variable } from '../variables/types';
 import { collectReferencedPaths } from '../variables/usage';
-import { resolveFromContext } from '../variables/resolution/references';
+import {
+  resolveFromContext,
+  type VariableResolutionMemo,
+} from '../variables/resolution/references';
 import {
   assertCanonicalJsonValue,
   canonicalJsonByteLength,
@@ -632,25 +635,44 @@ export function decodeNativeSceneResourceBundle(
     label: string,
   ): void => {
     const state = new Map<string, 0 | 1 | 2>();
-    const visit = (path: string): void => {
-      if (state.get(path) === 1)
-        throw new Error(`${label} variable "${path}" has a cycle`);
-      if (state.get(path) === 2) return;
-      const variable = context.get(path)!;
-      state.set(path, 1);
-      for (const reference of collectReferencedPaths(variable.value)) {
+    const order: string[] = [];
+    for (const root of context.keys()) {
+      if (state.get(root) === 2) continue;
+      const stack = [
+        {
+          path: root,
+          references: collectReferencedPaths(context.get(root)!.value),
+          nextReference: 0,
+        },
+      ];
+      state.set(root, 1);
+      while (stack.length > 0) {
+        const current = stack.at(-1)!;
+        const reference = current.references[current.nextReference++];
+        if (reference === undefined) {
+          state.set(current.path, 2);
+          order.push(current.path);
+          stack.pop();
+          continue;
+        }
         if (!context.has(reference))
           throw new Error(
-            `${label} variable "${path}" references missing variable "${reference}"`,
+            `${label} variable "${current.path}" references missing variable "${reference}"`,
           );
-        visit(reference);
+        if (state.get(reference) === 1)
+          throw new Error(`${label} variable "${reference}" has a cycle`);
+        if (state.get(reference) === 2) continue;
+        state.set(reference, 1);
+        stack.push({
+          path: reference,
+          references: collectReferencedPaths(context.get(reference)!.value),
+          nextReference: 0,
+        });
       }
-      state.set(path, 2);
-    };
-    for (const path of context.keys()) visit(path);
+    }
 
-    const memo = new Map<string, ResolvedValue>();
-    for (const path of context.keys()) {
+    const memo: VariableResolutionMemo = new Map();
+    for (const path of order) {
       if (resolveFromContext(path, context, undefined, memo) === undefined)
         throw new Error(
           `${label} variable "${path}" has an unresolvable source`,
