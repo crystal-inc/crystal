@@ -67,6 +67,7 @@ pub fn effective_layout_box(
 /// single-pass behavior (the common case + every non-truncated node — they get
 /// `box_h` but ignore it). The truncated paragraphs are what's cached, so
 /// `paint_text` stays layout-free.
+// TODO: Add text-on-path projection after the text editing model is approved.
 pub fn layout_text(
     fonts: &FontStore,
     text: &TextData,
