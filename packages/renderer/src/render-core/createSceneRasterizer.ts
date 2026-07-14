@@ -9,8 +9,10 @@ import {
   type SceneRasterizerHostSession,
   type SceneRasterizerOrderedRootExport,
   type SceneRasterizerResult,
+  type SceneRasterizerRootExport,
   type SceneRasterizerRootOptions,
   type SceneRasterizerVariableState,
+  type SceneResourceDiagnosticKind,
 } from './SceneRasterizer';
 import {
   isCandidateDimensionWithinLimits,
@@ -28,6 +30,7 @@ export interface CreateSceneRasterizerDependencies {
     signal: AbortSignal,
   ) => MaybePromise<SceneGraph>;
   readonly hash?: (bytes: Uint8Array) => Promise<string>;
+  readonly now?: () => number;
 }
 
 export type {
@@ -90,7 +93,10 @@ function awaitStage<T>(
 ): Promise<T> {
   if (signal.aborted) return Promise.reject(new AbortedStageError('Rasterization aborted'));
 
-  const pending = Promise.resolve().then(operation);
+  const pending = Promise.resolve().then(() => {
+    throwIfAborted(signal);
+    return operation();
+  });
   return new Promise<T>((resolve, reject) => {
     let settled = false;
     const finish = (callback: () => void): void => {
@@ -137,6 +143,150 @@ function ownDataField(
   return descriptor.value;
 }
 
+function exactDataObject(
+  value: unknown,
+  label: string,
+  keys: readonly string[],
+): Record<string, unknown> {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new RasterizerFailure({ code: 'host-error', message: `${label} must be an object` });
+  }
+  const prototype = Object.getPrototypeOf(value);
+  if (prototype !== Object.prototype && prototype !== null) {
+    throw new RasterizerFailure({ code: 'host-error', message: `${label} has an unsupported prototype` });
+  }
+  const expected = new Set(keys);
+  const output: Record<string, unknown> = Object.create(null) as Record<string, unknown>;
+  for (const key of Reflect.ownKeys(value)) {
+    if (typeof key !== 'string' || !expected.has(key)) {
+      throw new RasterizerFailure({ code: 'host-error', message: `${label} has an unknown field` });
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(value, key);
+    if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+      throw new RasterizerFailure({
+        code: 'host-error',
+        message: `${label}.${key} must be an enumerable data field`,
+      });
+    }
+    output[key] = descriptor.value;
+  }
+  for (const key of keys) {
+    if (!Object.hasOwn(output, key)) {
+      throw new RasterizerFailure({ code: 'host-error', message: `${label}.${key} is required` });
+    }
+  }
+  return output;
+}
+
+const RESOURCE_KINDS: ReadonlySet<SceneResourceDiagnosticKind> = new Set([
+  'font',
+  'image',
+  'variable',
+  'variable-set',
+  'variable-mode',
+  'variable-collection',
+]);
+
+function stringField(value: unknown, label: string): string {
+  if (typeof value !== 'string') {
+    throw new RasterizerFailure({ code: 'host-error', message: `${label} must be a string` });
+  }
+  return value;
+}
+
+function snapshotDiagnostic(value: unknown, label: string): SceneRasterizerDiagnostic {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+    throw new RasterizerFailure({ code: 'host-error', message: `${label} must be an object` });
+  }
+  const codeDescriptor = Object.getOwnPropertyDescriptor(value, 'code');
+  if (!codeDescriptor || !codeDescriptor.enumerable || !('value' in codeDescriptor)) {
+    throw new RasterizerFailure({ code: 'host-error', message: `${label}.code must be an enumerable data field` });
+  }
+  if (codeDescriptor.value === 'missing-resource') {
+    const hasReferencedBy = Object.hasOwn(value, 'referencedBy');
+    const data = exactDataObject(
+      value,
+      label,
+      hasReferencedBy ? ['code', 'resourceKind', 'id', 'referencedBy'] : ['code', 'resourceKind', 'id'],
+    );
+    const resourceKind = stringField(data.resourceKind, `${label}.resourceKind`);
+    if (!RESOURCE_KINDS.has(resourceKind as SceneResourceDiagnosticKind)) {
+      throw new RasterizerFailure({ code: 'host-error', message: `${label}.resourceKind is invalid` });
+    }
+    return Object.freeze({
+      code: 'missing-resource',
+      resourceKind: resourceKind as SceneResourceDiagnosticKind,
+      id: stringField(data.id, `${label}.id`),
+      ...(hasReferencedBy
+        ? { referencedBy: stringField(data.referencedBy, `${label}.referencedBy`) }
+        : {}),
+    }) as SceneRasterizerDiagnostic;
+  }
+  if (codeDescriptor.value === 'unsupported-resource') {
+    const data = exactDataObject(value, label, ['code', 'resourceKind', 'id', 'reason']);
+    const resourceKind = stringField(data.resourceKind, `${label}.resourceKind`);
+    if (!RESOURCE_KINDS.has(resourceKind as SceneResourceDiagnosticKind)) {
+      throw new RasterizerFailure({ code: 'host-error', message: `${label}.resourceKind is invalid` });
+    }
+    return Object.freeze({
+      code: 'unsupported-resource',
+      resourceKind: resourceKind as SceneResourceDiagnosticKind,
+      id: stringField(data.id, `${label}.id`),
+      reason: stringField(data.reason, `${label}.reason`),
+    }) as SceneRasterizerDiagnostic;
+  }
+  if (codeDescriptor.value === 'lossy-rendering') {
+    const hasNodeId = Object.hasOwn(value, 'nodeId');
+    const data = exactDataObject(value, label, hasNodeId ? ['code', 'feature', 'nodeId'] : ['code', 'feature']);
+    return Object.freeze({
+      code: 'lossy-rendering',
+      feature: stringField(data.feature, `${label}.feature`),
+      ...(hasNodeId ? { nodeId: stringField(data.nodeId, `${label}.nodeId`) } : {}),
+    });
+  }
+  throw new RasterizerFailure({ code: 'host-error', message: `${label}.code is invalid` });
+}
+
+function snapshotHostDiagnostics(value: unknown, label: string): SceneRasterizerDiagnostic[] {
+  if (!Array.isArray(value) || Object.getPrototypeOf(value) !== Array.prototype) {
+    throw new RasterizerFailure({ code: 'host-error', message: `${label} must be a plain array` });
+  }
+  const lengthDescriptor = Object.getOwnPropertyDescriptor(value, 'length');
+  if (!lengthDescriptor || !('value' in lengthDescriptor) || !Number.isSafeInteger(lengthDescriptor.value)) {
+    throw new RasterizerFailure({ code: 'host-error', message: `${label} has an invalid length` });
+  }
+  const length = lengthDescriptor.value as number;
+  const keys = Reflect.ownKeys(value);
+  if (keys.length !== length + 1 || keys.some((key) =>
+    key !== 'length' && (typeof key !== 'string' || !/^\d+$/.test(key) || Number(key) >= length))) {
+    throw new RasterizerFailure({ code: 'host-error', message: `${label} has an unknown or missing field` });
+  }
+  const diagnostics: SceneRasterizerDiagnostic[] = [];
+  for (let index = 0; index < length; index++) {
+    const descriptor = Object.getOwnPropertyDescriptor(value, String(index));
+    if (!descriptor || !descriptor.enumerable || !('value' in descriptor)) {
+      throw new RasterizerFailure({
+        code: 'host-error',
+        message: `${label}[${index}] must be an enumerable data field`,
+      });
+    }
+    diagnostics.push(snapshotDiagnostic(descriptor.value, `${label}[${index}]`));
+  }
+  return diagnostics;
+}
+
+function snapshotRegisteredDiagnostics(value: unknown): SceneRasterizerDiagnostic[] {
+  return value === undefined ? [] : snapshotHostDiagnostics(value, 'Host registration diagnostics');
+}
+
+function snapshotRootExport(value: unknown): SceneRasterizerRootExport {
+  const data = exactDataObject(value, 'Host root export', ['value', 'diagnostics']);
+  return Object.freeze({
+    value: data.value,
+    diagnostics: Object.freeze(snapshotHostDiagnostics(data.diagnostics, 'Host root export diagnostics')),
+  });
+}
+
 function snapshotHostIdentity(host: SceneRasterizerHostSession): {
   readonly rendererId: string;
   readonly buildId: string;
@@ -166,26 +316,20 @@ function snapshotEncodedPng(
   readonly height: number;
   readonly diagnostics: readonly SceneRasterizerDiagnostic[];
 } {
-  if (!encoded || typeof encoded !== 'object')
-    throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG result must be an object' });
-  if (Object.getOwnPropertyDescriptor(encoded, 'sha256'))
-    throw new RasterizerFailure({ code: 'host-error', message: 'Host must not provide the final PNG hash' });
-  const pngBytes = ownDataField(encoded, 'pngBytes', 'Host PNG result');
-  const width = ownDataField(encoded, 'width', 'Host PNG result');
-  const height = ownDataField(encoded, 'height', 'Host PNG result');
-  const diagnostics = ownDataField(encoded, 'diagnostics', 'Host PNG result');
+  const data = exactDataObject(encoded, 'Host PNG result', ['pngBytes', 'width', 'height', 'diagnostics']);
+  const { pngBytes, width, height, diagnostics } = data;
   if (!(pngBytes instanceof Uint8Array))
     throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG bytes must be a Uint8Array' });
-  const ownedBytes = Uint8Array.from(pngBytes);
-  if (ownedBytes.byteLength === 0)
+  if (pngBytes.byteLength === 0)
     throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG bytes must not be empty' });
-  if (ownedBytes.byteLength > maxOutputBytes) {
+  if (pngBytes.byteLength > maxOutputBytes) {
     throw new RasterizerFailure({
       code: 'limit-exceeded',
       limit: 'maxOutputBytes',
       message: 'Host PNG bytes exceed maxOutputBytes',
     });
   }
+  const ownedBytes = Uint8Array.from(pngBytes);
   if (
     typeof width !== 'number' ||
     typeof height !== 'number' ||
@@ -216,14 +360,20 @@ function snapshotEncodedPng(
       message: 'Host PNG pixels exceed maxPixels',
     });
   }
-  if (!Array.isArray(diagnostics))
-    throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG diagnostics must be an array' });
   return Object.freeze({
     pngBytes: ownedBytes,
     width,
     height,
-    diagnostics: Object.freeze(copyDiagnostics(diagnostics)),
+    diagnostics: Object.freeze(snapshotHostDiagnostics(diagnostics, 'Host PNG diagnostics')),
   });
+}
+
+function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
+  if (left.byteLength !== right.byteLength) return false;
+  for (let index = 0; index < left.byteLength; index++) {
+    if (left[index] !== right[index]) return false;
+  }
+  return true;
 }
 
 function failure(
@@ -288,9 +438,11 @@ export function createSceneRasterizer(
 ): SceneRasterizer {
   const decode = dependencies.decodeSnapshot ?? ((snapshot) => decodeNativeSceneSnapshot(snapshot));
   const hash = dependencies.hash ?? sha256;
+  const now = dependencies.now ?? (() => performance.now());
 
   return {
     async rasterize(input): Promise<SceneRasterizerResult> {
+      const startedAt = now();
       const preflight = preflightSceneRasterizerRequest(input);
       if (!preflight.ok) {
         return Object.freeze({
@@ -302,18 +454,37 @@ export function createSceneRasterizer(
 
       const prepared = preflight.request;
       const diagnostics = copyDiagnostics(preflight.diagnostics);
+      const controller = new AbortController();
+      let timedOut = false;
+      const elapsed = (): number => Math.max(0, now() - startedAt);
+      const markTimedOut = (): void => {
+        timedOut = true;
+        controller.abort();
+      };
+      const throwIfDeadlineExceeded = (): void => {
+        if (elapsed() >= prepared.timeoutMs) {
+          markTimedOut();
+          throw new AbortedStageError('Rasterization timed out');
+        }
+      };
+      const elapsedAfterPreflight = elapsed();
+      if (elapsedAfterPreflight >= prepared.timeoutMs) {
+        markTimedOut();
+        return failure({
+          code: 'timeout',
+          timeoutMs: prepared.timeoutMs,
+          message: `Rasterization timed out after ${prepared.timeoutMs}ms`,
+        }, diagnostics);
+      }
       if (prepared.signal?.aborted) {
         return failure({ code: 'cancelled', message: 'Rasterization was cancelled' }, diagnostics);
       }
 
-      const controller = new AbortController();
-      let timedOut = false;
       const onExternalAbort = (): void => controller.abort();
       prepared.signal?.addEventListener('abort', onExternalAbort, { once: true });
       const timer = setTimeout(() => {
-        timedOut = true;
-        controller.abort();
-      }, prepared.timeoutMs);
+        markTimedOut();
+      }, prepared.timeoutMs - elapsedAfterPreflight);
       let graph: SceneGraph | undefined;
       let host: SceneRasterizerHostSession | undefined;
       let identity: { readonly rendererId: string; readonly buildId: string } | undefined;
@@ -325,40 +496,59 @@ export function createSceneRasterizer(
           () => decode(prepared.snapshot, controller.signal),
           (lateGraph) => { lateGraph.destroy(); },
         );
+        throwIfDeadlineExceeded();
         throwIfAborted(controller.signal);
         host = await awaitStage(
           controller.signal,
           () => dependencies.hostFactory.create(graph!, controller.signal),
           (lateHost) => lateHost.dispose(),
         );
+        throwIfDeadlineExceeded();
         identity = snapshotHostIdentity(host);
+        throwIfDeadlineExceeded();
         throwIfAborted(controller.signal);
 
         const source = createFrozenSceneResourceSource(prepared.resources);
         const registered = await awaitStage(controller.signal, () =>
           host!.registerResources(source, variableState(prepared.resources), controller.signal));
-        diagnostics.push(...copyDiagnostics(registered));
+        throwIfDeadlineExceeded();
+        diagnostics.push(...snapshotRegisteredDiagnostics(registered));
+        throwIfDeadlineExceeded();
         throwIfAborted(controller.signal);
 
         const options = rootOptions(prepared.options);
         const roots: SceneRasterizerOrderedRootExport[] = [];
         for (const rootId of prepared.snapshot.rootIds) {
-          const exported = await awaitStage(controller.signal, () => host!.exportRoot({
+          const hostExport = await awaitStage(controller.signal, () => host!.exportRoot({
             graph: graph!,
             rootId,
             options,
             signal: controller.signal,
           }));
-          diagnostics.push(...copyDiagnostics(exported.diagnostics));
-          roots.push(Object.freeze({ rootId, value: exported.value, diagnostics: copyDiagnostics(exported.diagnostics) }));
+          throwIfDeadlineExceeded();
+          const exported = snapshotRootExport(hostExport);
+          throwIfDeadlineExceeded();
+          diagnostics.push(...exported.diagnostics);
+          roots.push(Object.freeze({ rootId, value: exported.value, diagnostics: exported.diagnostics }));
           throwIfAborted(controller.signal);
         }
 
         const encoded = await awaitStage(controller.signal, () =>
           host!.encodePng(Object.freeze([...roots]), options, controller.signal));
+        throwIfDeadlineExceeded();
         const ownedEncoded = snapshotEncodedPng(encoded, prepared.options.maxOutputBytes);
+        throwIfDeadlineExceeded();
         diagnostics.push(...ownedEncoded.diagnostics);
-        const digest = await awaitStage(controller.signal, () => hash(ownedEncoded.pngBytes));
+        const hashInput = Uint8Array.from(ownedEncoded.pngBytes);
+        const hashBaseline = Uint8Array.from(hashInput);
+        const digest = await awaitStage(controller.signal, () => hash(hashInput));
+        throwIfDeadlineExceeded();
+        if (!equalBytes(hashInput, hashBaseline)) {
+          throw new RasterizerFailure({
+            code: 'host-error',
+            message: 'SHA-256 dependency mutated its input bytes',
+          });
+        }
         if (!isSha256(digest)) {
           throw new RasterizerFailure({
             code: 'host-error',
@@ -370,7 +560,7 @@ export function createSceneRasterizer(
         result = Object.freeze({
           ok: true,
           artifact: Object.freeze({
-            pngBytes: ownedEncoded.pngBytes,
+            pngBytes: Uint8Array.from(ownedEncoded.pngBytes),
             sha256: digest,
             width: ownedEncoded.width,
             height: ownedEncoded.height,
@@ -401,9 +591,10 @@ export function createSceneRasterizer(
 
       const cleanupCompletion = startCleanup(host, graph);
       const cleanupErrors = await awaitCleanupUntilAbort(cleanupCompletion, controller.signal);
+      if (elapsed() >= prepared.timeoutMs) markTimedOut();
       clearTimeout(timer);
       prepared.signal?.removeEventListener('abort', onExternalAbort);
-      if (result.ok && controller.signal.aborted) {
+      if (timedOut || (result.ok && controller.signal.aborted)) {
         result = failure(
           timedOut
             ? {

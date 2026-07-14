@@ -13,9 +13,10 @@ import {
   CANDIDATE_RENDER_LIMITS,
   isCandidateDimensionWithinLimits,
   isCandidateOutputBytesWithinLimits,
-  isCandidatePixelCountWithinLimits,
   isCandidateRootCountWithinLimits,
   isCandidateScaleWithinLimits,
+  isCandidateScaledDimensionWithinLimits,
+  isCandidateScaledPixelCountWithinLimits,
   isCandidateWallTimeWithinLimits,
 } from './candidateRenderLimits';
 import { collectSceneResources } from './collectSceneResources';
@@ -363,13 +364,29 @@ function inspectCheapRequest(input: unknown): {
   ])
     if (error) errors.push(error);
   if (
+    typeof options.scale === 'number' &&
     typeof options.width === 'number' &&
     typeof options.height === 'number' &&
+    isCandidateScaleWithinLimits(options.scale) &&
     isCandidateDimensionWithinLimits(options.width) &&
-    isCandidateDimensionWithinLimits(options.height) &&
-    !isCandidatePixelCountWithinLimits(options.width, options.height)
+    isCandidateDimensionWithinLimits(options.height)
   ) {
-    errors.push({ code: 'limit-exceeded', limit: 'maxPixels', message: 'Output pixels exceed maxPixels' });
+    if (
+      !isCandidateScaledDimensionWithinLimits(options.width, options.scale) ||
+      !isCandidateScaledDimensionWithinLimits(options.height, options.scale)
+    ) {
+      errors.push({
+        code: 'limit-exceeded',
+        limit: 'maxDimension',
+        message: 'Scale-adjusted output dimensions exceed maxDimension',
+      });
+    } else if (!isCandidateScaledPixelCountWithinLimits(options.width, options.height, options.scale)) {
+      errors.push({
+        code: 'limit-exceeded',
+        limit: 'maxPixels',
+        message: 'Scale-adjusted output pixels exceed maxPixels',
+      });
+    }
   }
   if (typeof options.contentsOnly !== 'boolean') invalid('options.contentsOnly must be a boolean');
 

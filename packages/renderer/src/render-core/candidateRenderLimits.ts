@@ -46,7 +46,33 @@ export function isCandidatePixelCountWithinLimits(width: number, height: number)
     width > 0 &&
     Number.isFinite(height) &&
     height > 0 &&
-    width * height <= CANDIDATE_RENDER_LIMITS.maxPixels
+    width <= CANDIDATE_RENDER_LIMITS.maxPixels / height
+  );
+}
+
+export function isCandidateScaledDimensionWithinLimits(dimension: number, scale: number): boolean {
+  return (
+    Number.isFinite(dimension) &&
+    dimension > 0 &&
+    Number.isFinite(scale) &&
+    scale > 0 &&
+    dimension <= CANDIDATE_RENDER_LIMITS.maxDimension / scale
+  );
+}
+
+export function isCandidateScaledPixelCountWithinLimits(
+  width: number,
+  height: number,
+  scale: number,
+): boolean {
+  return (
+    Number.isFinite(width) &&
+    width > 0 &&
+    Number.isFinite(height) &&
+    height > 0 &&
+    Number.isFinite(scale) &&
+    scale > 0 &&
+    width <= CANDIDATE_RENDER_LIMITS.maxPixels / height / scale / scale
   );
 }
 
