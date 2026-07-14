@@ -3,9 +3,11 @@ import {
   canonicalizeNativeSceneResourceBundle,
   createNativeSceneResourceBundle,
   decodeNativeSceneResourceBundle,
+  hashNativeSceneResourceEntry,
   hashNativeSceneResourceBundle,
   hashCanonicalJsonValue,
   NATIVE_SCENE_RESOURCE_LIMITS,
+  type NativeSceneResourceEntryKind,
 } from '../../src/serialization';
 
 function bundle() {
@@ -100,6 +102,78 @@ describe('NativeSceneResourceBundleV1', () => {
     expect(hashNativeSceneResourceBundle(changedMetadata)).not.toBe(
       hashNativeSceneResourceBundle(original),
     );
+  });
+
+  it('validates every public resource-entry hash kind and existing hash', () => {
+    const value = bundle();
+    const entries: Array<
+      [NativeSceneResourceEntryKind, { readonly contentHash: string }]
+    > = [
+      ['font', value.fonts[0]!],
+      ['image', value.images[0]!],
+      ['variable-set', value.variableSets[0]!],
+      ['variable-mode', value.variableModes[0]!],
+      ['variable-collection', value.variableCollections[0]!],
+      ['active-variable-mode', value.activeVariableModes[0]!],
+    ];
+
+    for (const [kind, entry] of entries)
+      expect(hashNativeSceneResourceEntry(kind, entry)).toBe(entry.contentHash);
+
+    expect(() =>
+      hashNativeSceneResourceEntry('font', {
+        ...value.fonts[0],
+        contentHash: `sha256:${'0'.repeat(64)}`,
+      }),
+    ).toThrow(/hash mismatch/i);
+  });
+
+  it('rejects hostile public resource-entry hash inputs without invoking accessors', () => {
+    const font = {
+      id: 'font',
+      family: 'Inter',
+      weight: 400,
+      style: 'normal',
+      bytes: [0, 1, 255],
+    };
+    let getterInvoked = false;
+    const accessor = { ...font };
+    Object.defineProperty(accessor, 'family', {
+      enumerable: true,
+      configurable: true,
+      get() {
+        getterInvoked = true;
+        return 'Inter';
+      },
+    });
+    expect(() => hashNativeSceneResourceEntry('font', accessor)).toThrow(
+      /data property/i,
+    );
+    expect(getterInvoked).toBe(false);
+
+    const symbol = { ...font, [Symbol('hostile')]: true };
+    expect(() => hashNativeSceneResourceEntry('font', symbol)).toThrow(
+      /symbol/i,
+    );
+
+    const inherited = Object.assign(Object.create({ hostile: true }), font);
+    expect(() => hashNativeSceneResourceEntry('font', inherited)).toThrow(
+      /prototype/i,
+    );
+
+    const sparseBytes = Array(2) as number[];
+    sparseBytes[1] = 1;
+    expect(() =>
+      hashNativeSceneResourceEntry('font', { ...font, bytes: sparseBytes }),
+    ).toThrow(/sparse/i);
+
+    expect(() =>
+      hashNativeSceneResourceEntry('font', { ...font, unexpected: true }),
+    ).toThrow(/unknown field/i);
+    expect(() => hashNativeSceneResourceEntry('image', font)).toThrow();
+    expect(() =>
+      hashNativeSceneResourceEntry('unknown' as never, font),
+    ).toThrow(/kind/i);
   });
 
   it('decodes without aliasing input records or byte arrays', () => {

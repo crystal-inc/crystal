@@ -111,32 +111,18 @@ const BUNDLE_KEYS = new Set([
   'variableCollections',
   'activeVariableModes',
 ]);
-const FONT_KEYS = new Set([
-  'id',
-  'family',
-  'weight',
-  'style',
-  'bytes',
-  'contentHash',
-]);
-const IMAGE_KEYS = new Set([
+const FONT_PAYLOAD_KEYS = new Set(['id', 'family', 'weight', 'style', 'bytes']);
+const IMAGE_PAYLOAD_KEYS = new Set([
   'id',
   'mimeType',
   'width',
   'height',
   'bytes',
-  'contentHash',
 ]);
-const SET_KEYS = new Set(['id', 'name', 'variables', 'contentHash']);
-const MODE_KEYS = new Set([
-  'id',
-  'name',
-  'group',
-  'selectedSets',
-  'contentHash',
-]);
-const COLLECTION_KEYS = new Set(['id', 'name', 'modeIds', 'contentHash']);
-const ACTIVE_KEYS = new Set(['collectionId', 'modeId', 'contentHash']);
+const SET_PAYLOAD_KEYS = new Set(['id', 'name', 'variables']);
+const MODE_PAYLOAD_KEYS = new Set(['id', 'name', 'group', 'selectedSets']);
+const COLLECTION_PAYLOAD_KEYS = new Set(['id', 'name', 'modeIds']);
+const ACTIVE_PAYLOAD_KEYS = new Set(['collectionId', 'modeId']);
 
 function deepFreeze<T>(value: T): T {
   if (value && typeof value === 'object' && !Object.isFrozen(value)) {
@@ -247,12 +233,181 @@ export type NativeSceneResourceEntryKind =
   | 'variable-collection'
   | 'active-variable-mode';
 
+function resourceEntryPayloadKeys(
+  kind: NativeSceneResourceEntryKind,
+): ReadonlySet<string> {
+  switch (kind) {
+    case 'font':
+      return FONT_PAYLOAD_KEYS;
+    case 'image':
+      return IMAGE_PAYLOAD_KEYS;
+    case 'variable-set':
+      return SET_PAYLOAD_KEYS;
+    case 'variable-mode':
+      return MODE_PAYLOAD_KEYS;
+    case 'variable-collection':
+      return COLLECTION_PAYLOAD_KEYS;
+    case 'active-variable-mode':
+      return ACTIVE_PAYLOAD_KEYS;
+    default:
+      throw new Error(`Unknown native scene resource entry kind "${kind}"`);
+  }
+}
+
+function validateResourceEntryShape(
+  kind: NativeSceneResourceEntryKind,
+  entry: Record<string, unknown>,
+  label: string,
+  requireHash: boolean,
+): void {
+  const payloadKeys = resourceEntryPayloadKeys(kind);
+  const allowed = new Set([...payloadKeys, 'contentHash']);
+  if (requireHash) exactKeys(entry, allowed, label);
+  else {
+    allowedKeys(entry, allowed, label);
+    for (const key of payloadKeys)
+      if (!(key in entry)) throw new Error(`${label}.${key} is required`);
+  }
+
+  switch (kind) {
+    case 'font':
+      string(entry.id, `${label}.id`);
+      string(entry.family, `${label}.family`);
+      integer(entry.weight, `${label}.weight`, 1, 1000);
+      if (entry.style !== 'normal' && entry.style !== 'italic')
+        throw new Error(`${label}.style is unsupported`);
+      bytes(entry.bytes, `${label}.bytes`);
+      break;
+    case 'image':
+      string(entry.id, `${label}.id`);
+      if (
+        !['image/png', 'image/jpeg', 'image/webp'].includes(
+          entry.mimeType as string,
+        )
+      )
+        throw new Error(`${label}.mimeType is unsupported`);
+      integer(
+        entry.width,
+        `${label}.width`,
+        1,
+        NATIVE_SCENE_RESOURCE_LIMITS.maxImageDimension,
+      );
+      integer(
+        entry.height,
+        `${label}.height`,
+        1,
+        NATIVE_SCENE_RESOURCE_LIMITS.maxImageDimension,
+      );
+      if (
+        (entry.width as number) * (entry.height as number) >
+        NATIVE_SCENE_RESOURCE_LIMITS.maxImagePixels
+      )
+        throw new Error(`${label} exceeds the image pixel bound`);
+      bytes(entry.bytes, `${label}.bytes`);
+      break;
+    case 'variable-set':
+      string(entry.id, `${label}.id`);
+      string(entry.name, `${label}.name`);
+      object(entry.variables, `${label}.variables`);
+      if (
+        Object.keys(entry.variables).length >
+        NATIVE_SCENE_RESOURCE_LIMITS.maxVariablesPerSet
+      )
+        throw new Error(`${label} has too many variables`);
+      for (const [path, variable] of Object.entries(entry.variables)) {
+        string(path, `${label}.variables path`);
+        validateVariable(variable, `${label}.variables.${path}`);
+      }
+      break;
+    case 'variable-mode': {
+      string(entry.id, `${label}.id`);
+      string(entry.name, `${label}.name`);
+      string(entry.group, `${label}.group`);
+      if (!Array.isArray(entry.selectedSets))
+        throw new Error(`${label}.selectedSets must be an array`);
+      if (
+        entry.selectedSets.length > NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets
+      )
+        throw new Error(`${label}.selectedSets has too many entries`);
+      const selectedSetIds = new Set<string>();
+      entry.selectedSets.forEach((selected, selectedIndex) => {
+        const selectedLabel = `${label}.selectedSets[${selectedIndex}]`;
+        object(selected, selectedLabel);
+        exactKeys(selected, new Set(['setId', 'status']), selectedLabel);
+        string(selected.setId, `${selectedLabel}.setId`);
+        if (selectedSetIds.has(selected.setId))
+          throw new Error(
+            `${label}.selectedSets has duplicate set "${selected.setId}"`,
+          );
+        selectedSetIds.add(selected.setId);
+        if (
+          !['enabled', 'source', 'disabled'].includes(selected.status as string)
+        )
+          throw new Error(`${selectedLabel}.status is invalid`);
+      });
+      break;
+    }
+    case 'variable-collection': {
+      string(entry.id, `${label}.id`);
+      string(entry.name, `${label}.name`);
+      if (!Array.isArray(entry.modeIds))
+        throw new Error(`${label}.modeIds must be an array`);
+      if (entry.modeIds.length > NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes)
+        throw new Error(`${label}.modeIds has too many entries`);
+      const modeIds = new Set<string>();
+      entry.modeIds.forEach((modeId, modeIndex) => {
+        string(modeId, `${label}.modeIds[${modeIndex}]`);
+        if (modeIds.has(modeId))
+          throw new Error(`${label}.modeIds has duplicate mode "${modeId}"`);
+        modeIds.add(modeId);
+      });
+      break;
+    }
+    case 'active-variable-mode':
+      string(entry.collectionId, `${label}.collectionId`);
+      string(entry.modeId, `${label}.modeId`);
+      break;
+  }
+}
+
+function computeNativeSceneResourceEntryHash(
+  kind: NativeSceneResourceEntryKind,
+  entry: Record<string, unknown>,
+): string {
+  const payload = payloadWithoutHash(entry);
+  return hashCanonicalJsonValue({ kind, payload });
+}
+
+function validateResourceEntryHash(
+  kind: NativeSceneResourceEntryKind,
+  entry: Record<string, unknown>,
+  label: string,
+  required: boolean,
+): string {
+  const expected = computeNativeSceneResourceEntryHash(kind, entry);
+  if (!Object.hasOwn(entry, 'contentHash')) {
+    if (required) throw new Error(`${label}.contentHash is required`);
+    return expected;
+  }
+  if (
+    typeof entry.contentHash !== 'string' ||
+    !HASH_PATTERN.test(entry.contentHash)
+  )
+    throw new Error(`${label} has an invalid content hash`);
+  if (entry.contentHash !== expected)
+    throw new Error(`${label} content hash mismatch`);
+  return expected;
+}
+
 export function hashNativeSceneResourceEntry(
   kind: NativeSceneResourceEntryKind,
   entry: object,
 ): string {
-  const payload = payloadWithoutHash(entry as Record<string, unknown>);
-  return hashCanonicalJsonValue({ kind, payload });
+  resourceEntryPayloadKeys(kind);
+  assertCanonicalJsonValue(entry, 'resource entry');
+  object(entry, 'resource entry');
+  validateResourceEntryShape(kind, entry, 'resource entry', false);
+  return validateResourceEntryHash(kind, entry, 'resource entry', false);
 }
 
 function withHash<T extends object>(
@@ -367,66 +522,19 @@ export function decodeNativeSceneResourceBundle(
     throw new Error('Too many active variable modes');
 
   let totalBytes = 0;
-  const validateHash = (
-    kind: NativeSceneResourceEntryKind,
-    entry: Record<string, unknown>,
-    label: string,
-  ): void => {
-    if (
-      typeof entry.contentHash !== 'string' ||
-      !HASH_PATTERN.test(entry.contentHash)
-    )
-      throw new Error(`${label} has an invalid content hash`);
-    const expected = hashNativeSceneResourceEntry(kind, entry);
-    if (entry.contentHash !== expected)
-      throw new Error(`${label} content hash mismatch`);
-  };
-
   fonts.forEach((candidate, index) => {
     const label = `resource bundle.fonts[${index}]`;
     object(candidate, label);
-    exactKeys(candidate, FONT_KEYS, label);
-    string(candidate.id, `${label}.id`);
-    string(candidate.family, `${label}.family`);
-    integer(candidate.weight, `${label}.weight`, 1, 1000);
-    if (candidate.style !== 'normal' && candidate.style !== 'italic')
-      throw new Error(`${label}.style is unsupported`);
-    bytes(candidate.bytes, `${label}.bytes`);
-    totalBytes += candidate.bytes.length;
-    validateHash('font', candidate, label);
+    validateResourceEntryShape('font', candidate, label, true);
+    totalBytes += (candidate.bytes as number[]).length;
+    validateResourceEntryHash('font', candidate, label, true);
   });
   images.forEach((candidate, index) => {
     const label = `resource bundle.images[${index}]`;
     object(candidate, label);
-    exactKeys(candidate, IMAGE_KEYS, label);
-    string(candidate.id, `${label}.id`);
-    if (
-      !['image/png', 'image/jpeg', 'image/webp'].includes(
-        candidate.mimeType as string,
-      )
-    )
-      throw new Error(`${label}.mimeType is unsupported`);
-    integer(
-      candidate.width,
-      `${label}.width`,
-      1,
-      NATIVE_SCENE_RESOURCE_LIMITS.maxImageDimension,
-    );
-    integer(
-      candidate.height,
-      `${label}.height`,
-      1,
-      NATIVE_SCENE_RESOURCE_LIMITS.maxImageDimension,
-    );
-    if (
-      (candidate.width as number) * (candidate.height as number) >
-      NATIVE_SCENE_RESOURCE_LIMITS.maxImagePixels
-    ) {
-      throw new Error(`${label} exceeds the image pixel bound`);
-    }
-    bytes(candidate.bytes, `${label}.bytes`);
-    totalBytes += candidate.bytes.length;
-    validateHash('image', candidate, label);
+    validateResourceEntryShape('image', candidate, label, true);
+    totalBytes += (candidate.bytes as number[]).length;
+    validateResourceEntryHash('image', candidate, label, true);
   });
   assertNativeSceneLimit(
     totalBytes,
@@ -437,81 +545,26 @@ export function decodeNativeSceneResourceBundle(
   variableSets.forEach((candidate, index) => {
     const label = `resource bundle.variableSets[${index}]`;
     object(candidate, label);
-    exactKeys(candidate, SET_KEYS, label);
-    string(candidate.id, `${label}.id`);
-    string(candidate.name, `${label}.name`);
-    object(candidate.variables, `${label}.variables`);
-    if (
-      Object.keys(candidate.variables).length >
-      NATIVE_SCENE_RESOURCE_LIMITS.maxVariablesPerSet
-    )
-      throw new Error(`${label} has too many variables`);
-    for (const [path, variable] of Object.entries(candidate.variables)) {
-      string(path, `${label}.variables path`);
-      validateVariable(variable, `${label}.variables.${path}`);
-    }
-    validateHash('variable-set', candidate, label);
+    validateResourceEntryShape('variable-set', candidate, label, true);
+    validateResourceEntryHash('variable-set', candidate, label, true);
   });
   variableModes.forEach((candidate, index) => {
     const label = `resource bundle.variableModes[${index}]`;
     object(candidate, label);
-    exactKeys(candidate, MODE_KEYS, label);
-    string(candidate.id, `${label}.id`);
-    string(candidate.name, `${label}.name`);
-    string(candidate.group, `${label}.group`);
-    if (!Array.isArray(candidate.selectedSets))
-      throw new Error(`${label}.selectedSets must be an array`);
-    if (
-      candidate.selectedSets.length >
-      NATIVE_SCENE_RESOURCE_LIMITS.maxVariableSets
-    )
-      throw new Error(`${label}.selectedSets has too many entries`);
-    const selectedSetIds = new Set<string>();
-    candidate.selectedSets.forEach((selected, selectedIndex) => {
-      const selectedLabel = `${label}.selectedSets[${selectedIndex}]`;
-      object(selected, selectedLabel);
-      exactKeys(selected, new Set(['setId', 'status']), selectedLabel);
-      string(selected.setId, `${selectedLabel}.setId`);
-      if (selectedSetIds.has(selected.setId))
-        throw new Error(
-          `${label}.selectedSets has duplicate set "${selected.setId}"`,
-        );
-      selectedSetIds.add(selected.setId);
-      if (
-        !['enabled', 'source', 'disabled'].includes(selected.status as string)
-      )
-        throw new Error(`${selectedLabel}.status is invalid`);
-    });
-    validateHash('variable-mode', candidate, label);
+    validateResourceEntryShape('variable-mode', candidate, label, true);
+    validateResourceEntryHash('variable-mode', candidate, label, true);
   });
   variableCollections.forEach((candidate, index) => {
     const label = `resource bundle.variableCollections[${index}]`;
     object(candidate, label);
-    exactKeys(candidate, COLLECTION_KEYS, label);
-    string(candidate.id, `${label}.id`);
-    string(candidate.name, `${label}.name`);
-    if (!Array.isArray(candidate.modeIds))
-      throw new Error(`${label}.modeIds must be an array`);
-    if (
-      candidate.modeIds.length > NATIVE_SCENE_RESOURCE_LIMITS.maxVariableModes
-    )
-      throw new Error(`${label}.modeIds has too many entries`);
-    const collectionModeIds = new Set<string>();
-    candidate.modeIds.forEach((modeId, modeIndex) => {
-      string(modeId, `${label}.modeIds[${modeIndex}]`);
-      if (collectionModeIds.has(modeId))
-        throw new Error(`${label}.modeIds has duplicate mode "${modeId}"`);
-      collectionModeIds.add(modeId);
-    });
-    validateHash('variable-collection', candidate, label);
+    validateResourceEntryShape('variable-collection', candidate, label, true);
+    validateResourceEntryHash('variable-collection', candidate, label, true);
   });
   activeVariableModes.forEach((candidate, index) => {
     const label = `resource bundle.activeVariableModes[${index}]`;
     object(candidate, label);
-    exactKeys(candidate, ACTIVE_KEYS, label);
-    string(candidate.collectionId, `${label}.collectionId`);
-    string(candidate.modeId, `${label}.modeId`);
-    validateHash('active-variable-mode', candidate, label);
+    validateResourceEntryShape('active-variable-mode', candidate, label, true);
+    validateResourceEntryHash('active-variable-mode', candidate, label, true);
   });
 
   const value = input as unknown as NativeSceneResourceBundleV1;
