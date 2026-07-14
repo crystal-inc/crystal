@@ -1,6 +1,10 @@
 import fc from 'fast-check';
-import { createNativeSceneResourceBundle, type NativeSceneSnapshotV1 } from '@repo/engine/serialization';
-import { describe, expect, it } from 'vitest';
+import {
+  createNativeSceneResourceBundle,
+  decodeNativeSceneSnapshot,
+  type NativeSceneSnapshotV1,
+} from '@repo/engine/serialization';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createSceneRasterizer,
   type SceneRasterizerHostSession,
@@ -12,6 +16,30 @@ const EMPTY_RESOURCES = createNativeSceneResourceBundle({
   schemaVersion: 1,
   fonts: [], images: [], variableSets: [], variableModes: [], variableCollections: [],
   activeVariableModes: [],
+});
+
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+async function flushMicrotasks(count = 30): Promise<void> {
+  for (let index = 0; index < count; index++) await Promise.resolve();
+}
+
+afterEach(() => {
+  vi.useRealTimers();
 });
 
 function snapshot(rootIds: readonly string[]): NativeSceneSnapshotV1 {
@@ -136,5 +164,97 @@ describe('createSceneRasterizer invariants', () => {
         expect(disposals).toBe(1);
       },
     ), { numRuns: 20 });
+  });
+
+  it('timeout schedules never publish and handle every late resolution or rejection', async () => {
+    await fc.assert(fc.asyncProperty(
+      fc.constantFrom('decode', 'create', 'register', 'export', 'encode', 'hash', 'dispose'),
+      fc.constantFrom('resolve', 'reject'),
+      async (stage, lateOutcome) => {
+        vi.useFakeTimers();
+        const unhandled: unknown[] = [];
+        const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+        process.on('unhandledRejection', onUnhandled);
+        const rootIds = ['root'];
+        const graph = decodeNativeSceneSnapshot(snapshot(rootIds));
+        const pendingStage = deferred<unknown>();
+        let disposeCalls = 0;
+        let encodeCalls = 0;
+        const base = deterministicSession();
+        const session: SceneRasterizerHostSession = {
+          ...base,
+          registerResources: async () => stage === 'register' ? pendingStage.promise as Promise<never> : [],
+          exportRoot: async ({ rootId }) => stage === 'export'
+            ? pendingStage.promise as Promise<never>
+            : { value: rootId, diagnostics: [] },
+          encodePng: async () => {
+            encodeCalls++;
+            return stage === 'encode'
+              ? pendingStage.promise as Promise<never>
+              : { pngBytes: new Uint8Array([1]), width: 1, height: 1, diagnostics: [] };
+          },
+          dispose: async () => {
+            disposeCalls++;
+            if (stage === 'dispose') await pendingStage.promise;
+          },
+        };
+        const create = vi.fn(async () => stage === 'create'
+          ? pendingStage.promise as Promise<SceneRasterizerHostSession>
+          : session);
+        const rasterizer = createSceneRasterizer({
+          decodeSnapshot: stage === 'decode'
+            ? async () => pendingStage.promise as Promise<typeof graph>
+            : async () => graph,
+          hostFactory: { create },
+          hash: async () => stage === 'hash' ? pendingStage.promise as Promise<string> : HASH,
+        });
+        let result: Awaited<ReturnType<typeof rasterizer.rasterize>> | undefined;
+        try {
+          const rendering = rasterizer.rasterize({
+            ...request(rootIds, {
+              scale: 1, width: 1, height: 1, contentsOnly: true,
+              background: { kind: 'transparent' }, maxOutputBytes: 10,
+            }),
+            timeoutMs: 5,
+          });
+          void rendering.then((value) => { result = value; });
+          await vi.advanceTimersByTimeAsync(0);
+          await flushMicrotasks(100);
+          await vi.advanceTimersByTimeAsync(5);
+          await flushMicrotasks();
+
+          expect(result).toMatchObject({ ok: false, errors: [{ code: 'timeout', timeoutMs: 5 }] });
+          expect(disposeCalls).toBe(stage === 'decode' || stage === 'create' ? 0 : 1);
+          const encodeCallsAtSettlement = encodeCalls;
+
+          if (lateOutcome === 'reject') pendingStage.reject(new Error(`late ${stage} rejection`));
+          else if (stage === 'decode') pendingStage.resolve(graph);
+          else if (stage === 'create') pendingStage.resolve(session);
+          else if (stage === 'register') pendingStage.resolve([]);
+          else if (stage === 'export') pendingStage.resolve({ value: 'root', diagnostics: [] });
+          else if (stage === 'encode') pendingStage.resolve({
+            pngBytes: new Uint8Array([1]), width: 1, height: 1, diagnostics: [],
+          });
+          else if (stage === 'hash') pendingStage.resolve(HASH);
+          else pendingStage.resolve(undefined);
+          await flushMicrotasks();
+
+          expect(result).toMatchObject({ ok: false, errors: [{ code: 'timeout' }] });
+          expect(encodeCalls).toBe(encodeCallsAtSettlement);
+          const expectedDisposals = stage === 'decode'
+            ? 0
+            : stage === 'create'
+              ? lateOutcome === 'resolve' ? 1 : 0
+              : 1;
+          expect(disposeCalls).toBe(expectedDisposals);
+          expect(unhandled).toEqual([]);
+          await rendering;
+        } finally {
+          process.off('unhandledRejection', onUnhandled);
+          if (lateOutcome === 'reject') pendingStage.promise.catch(() => {});
+          vi.useRealTimers();
+        }
+      },
+    ), { numRuns: 28 });
   });
 });

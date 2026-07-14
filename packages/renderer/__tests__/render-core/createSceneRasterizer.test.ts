@@ -19,6 +19,26 @@ import type {
 const PNG = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
 const HASH = `sha256:${'a'.repeat(64)}`;
 
+interface Deferred<T> {
+  readonly promise: Promise<T>;
+  readonly resolve: (value: T) => void;
+  readonly reject: (reason: unknown) => void;
+}
+
+function deferred<T>(): Deferred<T> {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((onResolve, onReject) => {
+    resolve = onResolve;
+    reject = onReject;
+  });
+  return { promise, resolve, reject };
+}
+
+async function flushMicrotasks(count = 20): Promise<void> {
+  for (let index = 0; index < count; index++) await Promise.resolve();
+}
+
 function node(
   id: string,
   components: Partial<NativeSceneNodeSnapshot['components']> = {},
@@ -390,6 +410,185 @@ describe('createSceneRasterizer', () => {
       else await vi.waitFor(() => expect(dispose).toHaveBeenCalledOnce());
     },
   );
+
+  it.each(['decode', 'create'] as const)(
+    'handles a synchronous throw from late %s cleanup without unhandled rejection',
+    async (stage) => {
+      const unhandled: unknown[] = [];
+      const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+      process.on('unhandledRejection', onUnhandled);
+      try {
+        const controller = new AbortController();
+        const graph = decodeNativeSceneSnapshot(snapshot());
+        const pendingDecode = deferred<typeof graph>();
+        const pendingCreate = deferred<SceneRasterizerHostSession>();
+        if (stage === 'decode') {
+          vi.spyOn(graph, 'destroy').mockImplementation(() => { throw new Error('late destroy failed'); });
+        }
+        const { session } = successfulFactory();
+        if (stage === 'create') {
+          vi.spyOn(session, 'dispose').mockImplementation(() => { throw new Error('late dispose failed'); });
+        }
+        const create = vi.fn(async () => pendingCreate.promise);
+        const rasterizer = createSceneRasterizer({
+          decodeSnapshot: stage === 'decode' ? async () => pendingDecode.promise : async () => graph,
+          hostFactory: { create: stage === 'create' ? create : async () => session },
+        });
+
+        const result = rasterizer.rasterize(request({ signal: controller.signal }));
+        if (stage === 'create') await vi.waitFor(() => expect(create).toHaveBeenCalledOnce());
+        controller.abort();
+        await expect(result).resolves.toMatchObject({ ok: false, errors: [{ code: 'cancelled' }] });
+        if (stage === 'decode') pendingDecode.resolve(graph);
+        else pendingCreate.resolve(session);
+        await new Promise((resolve) => setTimeout(resolve, 0));
+
+        expect(unhandled).toEqual([]);
+      } finally {
+        process.off('unhandledRejection', onUnhandled);
+      }
+    },
+  );
+
+  it('settles cancellation while disposal hangs and handles its late rejection', async () => {
+    vi.useFakeTimers();
+    const unhandled: unknown[] = [];
+    const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+    process.on('unhandledRejection', onUnhandled);
+    const hangingDispose = deferred<void>();
+    try {
+      const { session } = successfulFactory();
+      const dispose = vi.fn(async () => hangingDispose.promise);
+      const rasterizer = createSceneRasterizer({
+        hostFactory: { create: async () => ({ ...session, dispose }) },
+        hash: async () => HASH,
+      });
+      let result: Awaited<ReturnType<typeof rasterizer.rasterize>> | undefined;
+      const pending = rasterizer.rasterize(request({ timeoutMs: 5 }));
+      void pending.then((value) => { result = value; });
+      await vi.advanceTimersByTimeAsync(0);
+      await flushMicrotasks(100);
+      expect(dispose).toHaveBeenCalledOnce();
+
+      await vi.advanceTimersByTimeAsync(5);
+      await flushMicrotasks();
+      try {
+        expect(result).toMatchObject({ ok: false, errors: [{ code: 'timeout', timeoutMs: 5 }] });
+        expect(dispose).toHaveBeenCalledOnce();
+      } finally {
+        hangingDispose.reject(new Error('late cleanup rejection'));
+        await flushMicrotasks();
+        await pending;
+      }
+      expect(unhandled).toEqual([]);
+    } finally {
+      process.off('unhandledRejection', onUnhandled);
+    }
+  });
+
+  it('awaits normal cleanup and converts its failure to host-error', async () => {
+    const { session } = successfulFactory();
+    const cleanup = deferred<void>();
+    const rasterizer = createSceneRasterizer({
+      hostFactory: { create: async () => ({ ...session, dispose: async () => cleanup.promise }) },
+      hash: async () => HASH,
+    });
+    let result: Awaited<ReturnType<typeof rasterizer.rasterize>> | undefined;
+    const pending = rasterizer.rasterize(request());
+    void pending.then((value) => { result = value; });
+    await flushMicrotasks();
+    expect(result).toBeUndefined();
+
+    cleanup.reject(new Error('cleanup failed'));
+
+    await expect(pending).resolves.toMatchObject({ ok: false, errors: [{ code: 'host-error' }] });
+  });
+
+  it.each(['rendererId', 'buildId'] as const)(
+    'rejects accessor-backed host %s without invoking it',
+    async (field) => {
+      let invoked = 0;
+      const { session } = successfulFactory();
+      Object.defineProperty(session, field, {
+        enumerable: true,
+        get() {
+          invoked++;
+          return 'mutable';
+        },
+      });
+      const rasterizer = createSceneRasterizer({ hostFactory: { create: async () => session } });
+
+      await expect(rasterizer.rasterize(request())).resolves.toMatchObject({
+        ok: false, errors: [{ code: 'host-error' }],
+      });
+      expect(invoked).toBe(0);
+    },
+  );
+
+  it('snapshots primitive host identity immediately after creation', async () => {
+    const { session } = successfulFactory();
+    const mutable = { ...session };
+    mutable.registerResources = async () => {
+      Object.assign(mutable, { rendererId: 'changed-renderer', buildId: 'changed-build' });
+      return [];
+    };
+    const rasterizer = createSceneRasterizer({
+      hostFactory: { create: async () => mutable },
+      hash: async () => HASH,
+    });
+
+    await expect(rasterizer.rasterize(request())).resolves.toMatchObject({
+      ok: true,
+      artifact: { rendererId: 'render-core', buildId: 'build-1' },
+    });
+  });
+
+  it('snapshots encoded output before hashing and rejects accessor-backed output', async () => {
+    const { session } = successfulFactory();
+    const encoded = {
+      pngBytes: Uint8Array.from(PNG),
+      width: 40,
+      height: 20,
+      diagnostics: [{ code: 'lossy-rendering' as const, feature: 'initial' }],
+    };
+    const rasterizer = createSceneRasterizer({
+      hostFactory: { create: async () => ({ ...session, encodePng: async () => encoded }) },
+      hash: async (bytes) => {
+        encoded.pngBytes[0] = 0;
+        encoded.width = 1;
+        encoded.height = 1;
+        encoded.diagnostics[0] = { code: 'lossy-rendering', feature: 'changed' };
+        expect(bytes[0]).toBe(137);
+        return HASH;
+      },
+    });
+
+    await expect(rasterizer.rasterize(request())).resolves.toMatchObject({
+      ok: true,
+      artifact: { width: 40, height: 20, pngBytes: PNG },
+      diagnostics: [{ code: 'lossy-rendering', feature: 'initial' }],
+    });
+
+    let invoked = 0;
+    const accessorOutput = { pngBytes: PNG, height: 20, diagnostics: [] } as Record<string, unknown>;
+    Object.defineProperty(accessorOutput, 'width', {
+      enumerable: true,
+      get() {
+        invoked++;
+        return 40;
+      },
+    });
+    const accessorRasterizer = createSceneRasterizer({
+      hostFactory: {
+        create: async () => ({ ...session, encodePng: async () => accessorOutput as never }),
+      },
+    });
+
+    await expect(accessorRasterizer.rasterize(request())).resolves.toMatchObject({
+      ok: false, errors: [{ code: 'host-error' }],
+    });
+    expect(invoked).toBe(0);
+  });
 
   it('times out an in-flight host and does not publish its late result', async () => {
     vi.useFakeTimers();

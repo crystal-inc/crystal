@@ -104,7 +104,11 @@ function awaitStage<T>(
     pending.then(
       (value) => {
         if (settled) {
-          if (disposeLateValue) void Promise.resolve(disposeLateValue(value)).catch(() => {});
+          if (disposeLateValue) {
+            void Promise.resolve()
+              .then(() => disposeLateValue(value))
+              .catch(() => {});
+          }
           return;
         }
         finish(() => resolve(value));
@@ -118,10 +122,45 @@ function throwIfAborted(signal: AbortSignal): void {
   if (signal.aborted) throw new AbortedStageError('Rasterization aborted');
 }
 
-function validateEncodedPng(
+function ownDataField(
+  value: object,
+  key: string,
+  label: string,
+): unknown {
+  const descriptor = Object.getOwnPropertyDescriptor(value, key);
+  if (!descriptor || !('value' in descriptor)) {
+    throw new RasterizerFailure({
+      code: 'host-error',
+      message: `${label}.${key} must be an own data property`,
+    });
+  }
+  return descriptor.value;
+}
+
+function snapshotHostIdentity(host: SceneRasterizerHostSession): {
+  readonly rendererId: string;
+  readonly buildId: string;
+} {
+  const rendererId = ownDataField(host, 'rendererId', 'Host');
+  const buildId = ownDataField(host, 'buildId', 'Host');
+  if (
+    typeof rendererId !== 'string' ||
+    typeof buildId !== 'string' ||
+    rendererId.length === 0 ||
+    buildId.length === 0
+  ) {
+    throw new RasterizerFailure({
+      code: 'host-error',
+      message: 'Host rendererId and buildId must be non-empty primitive strings',
+    });
+  }
+  return Object.freeze({ rendererId, buildId });
+}
+
+function snapshotEncodedPng(
   encoded: unknown,
   maxOutputBytes: number,
-): asserts encoded is {
+): {
   readonly pngBytes: Uint8Array;
   readonly width: number;
   readonly height: number;
@@ -129,14 +168,18 @@ function validateEncodedPng(
 } {
   if (!encoded || typeof encoded !== 'object')
     throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG result must be an object' });
-  if (Object.hasOwn(encoded, 'sha256'))
+  if (Object.getOwnPropertyDescriptor(encoded, 'sha256'))
     throw new RasterizerFailure({ code: 'host-error', message: 'Host must not provide the final PNG hash' });
-  const value = encoded as Record<string, unknown>;
-  if (!(value.pngBytes instanceof Uint8Array))
+  const pngBytes = ownDataField(encoded, 'pngBytes', 'Host PNG result');
+  const width = ownDataField(encoded, 'width', 'Host PNG result');
+  const height = ownDataField(encoded, 'height', 'Host PNG result');
+  const diagnostics = ownDataField(encoded, 'diagnostics', 'Host PNG result');
+  if (!(pngBytes instanceof Uint8Array))
     throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG bytes must be a Uint8Array' });
-  if (value.pngBytes.byteLength === 0)
+  const ownedBytes = Uint8Array.from(pngBytes);
+  if (ownedBytes.byteLength === 0)
     throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG bytes must not be empty' });
-  if (value.pngBytes.byteLength > maxOutputBytes) {
+  if (ownedBytes.byteLength > maxOutputBytes) {
     throw new RasterizerFailure({
       code: 'limit-exceeded',
       limit: 'maxOutputBytes',
@@ -144,12 +187,12 @@ function validateEncodedPng(
     });
   }
   if (
-    typeof value.width !== 'number' ||
-    typeof value.height !== 'number' ||
-    !Number.isInteger(value.width) ||
-    !Number.isInteger(value.height) ||
-    value.width <= 0 ||
-    value.height <= 0
+    typeof width !== 'number' ||
+    typeof height !== 'number' ||
+    !Number.isInteger(width) ||
+    !Number.isInteger(height) ||
+    width <= 0 ||
+    height <= 0
   ) {
     throw new RasterizerFailure({
       code: 'host-error',
@@ -157,8 +200,8 @@ function validateEncodedPng(
     });
   }
   if (
-    !isCandidateDimensionWithinLimits(value.width) ||
-    !isCandidateDimensionWithinLimits(value.height)
+    !isCandidateDimensionWithinLimits(width) ||
+    !isCandidateDimensionWithinLimits(height)
   ) {
     throw new RasterizerFailure({
       code: 'limit-exceeded',
@@ -166,15 +209,21 @@ function validateEncodedPng(
       message: 'Host PNG dimensions exceed maxDimension',
     });
   }
-  if (!isCandidatePixelCountWithinLimits(value.width, value.height)) {
+  if (!isCandidatePixelCountWithinLimits(width, height)) {
     throw new RasterizerFailure({
       code: 'limit-exceeded',
       limit: 'maxPixels',
       message: 'Host PNG pixels exceed maxPixels',
     });
   }
-  if (!Array.isArray(value.diagnostics))
+  if (!Array.isArray(diagnostics))
     throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG diagnostics must be an array' });
+  return Object.freeze({
+    pngBytes: ownedBytes,
+    width,
+    height,
+    diagnostics: Object.freeze(copyDiagnostics(diagnostics)),
+  });
 }
 
 function failure(
@@ -188,26 +237,49 @@ function failure(
   });
 }
 
-async function cleanup(
+function startCleanup(
   host: SceneRasterizerHostSession | undefined,
   graph: SceneGraph | undefined,
 ): Promise<unknown[]> {
-  const errors: unknown[] = [];
+  const tasks: Promise<unknown | undefined>[] = [];
   if (host) {
-    try {
-      await host.dispose();
-    } catch (error) {
-      errors.push(error);
-    }
+    tasks.push(
+      Promise.resolve()
+        .then(() => host.dispose())
+        .then(() => undefined, (error: unknown) => error),
+    );
   }
   if (graph) {
-    try {
-      graph.destroy();
-    } catch (error) {
-      errors.push(error);
-    }
+    tasks.push(
+      Promise.resolve()
+        .then(() => graph.destroy())
+        .then(() => undefined, (error: unknown) => error),
+    );
   }
-  return errors;
+  return Promise.all(tasks).then((results) =>
+    results.filter((error): error is unknown => error !== undefined));
+}
+
+function awaitCleanupUntilAbort(
+  completion: Promise<unknown[]>,
+  signal: AbortSignal,
+): Promise<unknown[] | undefined> {
+  if (signal.aborted) return Promise.resolve(undefined);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value: unknown[] | undefined): void => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', abort);
+      resolve(value);
+    };
+    const abort = (): void => finish(undefined);
+    signal.addEventListener('abort', abort, { once: true });
+    completion.then(
+      (errors) => finish(errors),
+      () => finish([new Error('Rasterization cleanup failed')]),
+    );
+  });
 }
 
 /** Build an isolated, one-host-per-call scene rasterizer. */
@@ -244,6 +316,7 @@ export function createSceneRasterizer(
       }, prepared.timeoutMs);
       let graph: SceneGraph | undefined;
       let host: SceneRasterizerHostSession | undefined;
+      let identity: { readonly rendererId: string; readonly buildId: string } | undefined;
       let result: SceneRasterizerResult;
 
       try {
@@ -258,13 +331,8 @@ export function createSceneRasterizer(
           () => dependencies.hostFactory.create(graph!, controller.signal),
           (lateHost) => lateHost.dispose(),
         );
+        identity = snapshotHostIdentity(host);
         throwIfAborted(controller.signal);
-        if (host.rendererId.length === 0 || host.buildId.length === 0) {
-          throw new RasterizerFailure({
-            code: 'host-error',
-            message: 'Host rendererId and buildId must be non-empty',
-          });
-        }
 
         const source = createFrozenSceneResourceSource(prepared.resources);
         const registered = await awaitStage(controller.signal, () =>
@@ -288,10 +356,9 @@ export function createSceneRasterizer(
 
         const encoded = await awaitStage(controller.signal, () =>
           host!.encodePng(Object.freeze([...roots]), options, controller.signal));
-        validateEncodedPng(encoded, prepared.options.maxOutputBytes);
-        diagnostics.push(...copyDiagnostics(encoded.diagnostics));
-        const pngBytes = Uint8Array.from(encoded.pngBytes);
-        const digest = await awaitStage(controller.signal, () => hash(pngBytes));
+        const ownedEncoded = snapshotEncodedPng(encoded, prepared.options.maxOutputBytes);
+        diagnostics.push(...ownedEncoded.diagnostics);
+        const digest = await awaitStage(controller.signal, () => hash(ownedEncoded.pngBytes));
         if (!isSha256(digest)) {
           throw new RasterizerFailure({
             code: 'host-error',
@@ -303,12 +370,12 @@ export function createSceneRasterizer(
         result = Object.freeze({
           ok: true,
           artifact: Object.freeze({
-            pngBytes,
+            pngBytes: ownedEncoded.pngBytes,
             sha256: digest,
-            width: encoded.width,
-            height: encoded.height,
-            rendererId: host.rendererId,
-            buildId: host.buildId,
+            width: ownedEncoded.width,
+            height: ownedEncoded.height,
+            rendererId: identity.rendererId,
+            buildId: identity.buildId,
             rootIds: Object.freeze([...prepared.snapshot.rootIds]),
             options: Object.freeze({
               ...prepared.options,
@@ -332,7 +399,8 @@ export function createSceneRasterizer(
         result = failure(detail, diagnostics);
       }
 
-      const cleanupErrors = await cleanup(host, graph);
+      const cleanupCompletion = startCleanup(host, graph);
+      const cleanupErrors = await awaitCleanupUntilAbort(cleanupCompletion, controller.signal);
       clearTimeout(timer);
       prepared.signal?.removeEventListener('abort', onExternalAbort);
       if (result.ok && controller.signal.aborted) {
@@ -346,7 +414,7 @@ export function createSceneRasterizer(
             : { code: 'cancelled', message: 'Rasterization was cancelled' },
           diagnostics,
         );
-      } else if (result.ok && cleanupErrors.length > 0) {
+      } else if (result.ok && cleanupErrors && cleanupErrors.length > 0) {
         result = failure({
           code: 'host-error',
           message: `Rasterization cleanup failed: ${cleanupErrors.map(message).join('; ')}`,
