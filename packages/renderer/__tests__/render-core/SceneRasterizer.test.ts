@@ -49,14 +49,11 @@ function resources(): NativeSceneResourceBundleV1 {
   });
 }
 
-function request(
-  overrides: Partial<SceneRasterizerRequest> = {},
-): SceneRasterizerRequest {
+function request(overrides: Partial<SceneRasterizerRequest> = {}): SceneRasterizerRequest {
   return {
     snapshot: snapshot(),
     resources: resources(),
     options: {
-      rootIds: ['root'],
       scale: 1,
       width: 10,
       height: 20,
@@ -69,17 +66,62 @@ function request(
   };
 }
 
+function resourcesWithHostileHash(bytes: number[], onHash: () => void): NativeSceneResourceBundleV1 {
+  const font = { id: 'font', family: 'Inter', weight: 400, style: 'normal', bytes } as Record<string, unknown>;
+  Object.defineProperty(font, 'contentHash', { enumerable: true, get: onHash });
+  return { ...resources(), fonts: [font] } as unknown as NativeSceneResourceBundleV1;
+}
+
 describe('SceneRasterizer contract preflight', () => {
   it.each([
     { roots: [], code: 'invalid-root' },
     { roots: ['missing'], code: 'invalid-root' },
     { roots: ['root', 'root'], code: 'invalid-root' },
   ] as const)('rejects invalid roots %#', ({ roots, code }) => {
-    const result = preflightSceneRasterizerRequest(
-      request({ options: { ...request().options, rootIds: roots } }),
-    );
+    const result = preflightSceneRasterizerRequest(request({ snapshot: snapshot(roots) }));
     expect(result.ok).toBe(false);
     if (!result.ok) expect(result.errors.map((error) => error.code)).toContain(code);
+  });
+
+  it.each([
+    { options: { contentsOnly: 'yes' }, message: /contentsOnly/ },
+    { options: { background: { kind: 'transparent', rgba: 0 } }, message: /background/ },
+    { options: { background: { kind: 'solid' } }, message: /background/ },
+    { options: { background: { kind: 'solid', rgba: -1 } }, message: /rgba/ },
+    { options: { background: { kind: 'solid', rgba: 0x1_0000_0000 } }, message: /rgba/ },
+    { options: { background: { kind: 'pattern' } }, message: /background/ },
+    { options: { extra: true }, message: /unknown field/ },
+  ])('runtime-validates exact raster options %#', ({ options, message }) => {
+    const input = request();
+    const result = preflightSceneRasterizerRequest({
+      ...input,
+      options: { ...input.options, ...options } as SceneRasterizerRequest['options'],
+    });
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors[0]?.message).toMatch(message);
+  });
+
+  it.each([
+    { snapshot: snapshot([]) },
+    { snapshot: snapshot(['missing']) },
+    { options: { scale: 0 } },
+    { options: { contentsOnly: 'yes' } },
+    { options: { background: { kind: 'solid', rgba: -1 } } },
+    { timeoutMs: 0 },
+  ])('completes cheap preflight before inspecting resource hashes %#', (override) => {
+    let inspected = false;
+    const input = request();
+    const result = preflightSceneRasterizerRequest({
+      ...input,
+      ...override,
+      options: {
+        ...input.options,
+        ...('options' in override ? override.options : {}),
+      } as SceneRasterizerRequest['options'],
+      resources: resourcesWithHostileHash([1], () => { inspected = true; }),
+    });
+    expect(result.ok).toBe(false);
+    expect(inspected).toBe(false);
   });
 
   it('maps a per-entry content hash mismatch to a typed error', () => {
@@ -135,10 +177,7 @@ describe('SceneRasterizer contract preflight', () => {
     });
     const oversized = {
       ...resources(),
-      fonts: Array.from(
-        { length: CANDIDATE_RENDER_LIMITS.maxResources + 1 },
-        () => hostileEntry,
-      ),
+      fonts: Array.from({ length: CANDIDATE_RENDER_LIMITS.maxResources + 1 }, () => hostileEntry),
     } as unknown as NativeSceneResourceBundleV1;
 
     const result = preflightSceneRasterizerRequest(request({ resources: oversized }));
@@ -149,6 +188,20 @@ describe('SceneRasterizer contract preflight', () => {
         expect.objectContaining({ code: 'limit-exceeded', limit: 'maxResources' }),
       ]));
     }
+  });
+
+  it('rejects oversized aggregate bytes before inspecting a hostile hash', () => {
+    let inspected = false;
+    const sparseBytes: number[] = [];
+    sparseBytes.length = CANDIDATE_RENDER_LIMITS.maxInputResourceBytes + 1;
+    const result = preflightSceneRasterizerRequest(request({
+      resources: resourcesWithHostileHash(sparseBytes, () => { inspected = true; }),
+    }));
+    expect(result.ok).toBe(false);
+    expect(inspected).toBe(false);
+    if (!result.ok) expect(result.errors).toContainEqual(expect.objectContaining({
+      code: 'limit-exceeded', limit: 'maxInputResourceBytes',
+    }));
   });
 
   it.each([
@@ -196,7 +249,7 @@ describe('SceneRasterizer contract preflight', () => {
     expect(result.request.resources).not.toBe(input.resources);
     expect(result.request.options).not.toBe(input.options);
     expect(Object.isFrozen(result.request)).toBe(true);
-    expect(Object.isFrozen(result.request.options.rootIds)).toBe(true);
+    expect(Object.isFrozen(result.request.snapshot.rootIds)).toBe(true);
   });
 
   it('defines Task 3 host, cancellation, artifact identity, hash, and typed diagnostics', () => {
@@ -224,6 +277,7 @@ describe('SceneRasterizer contract preflight', () => {
           height: 20,
           rendererId: host.rendererId,
           buildId: host.buildId,
+          rootIds: request().snapshot.rootIds,
           options: request().options,
         },
         diagnostics: [],

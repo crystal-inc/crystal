@@ -19,10 +19,45 @@ export const CANDIDATE_RENDER_LIMITS = Object.freeze({
   maxWallTimeMs: 30_000,
 });
 
-export function isCandidateResourceBudgetWithinLimits(
-  resourceCount: number,
-  inputBytes: number,
-): boolean {
+function isPositiveFiniteAtMost(value: number, maximum: number): boolean {
+  return Number.isFinite(value) && value > 0 && value <= maximum;
+}
+
+export function isCandidateScaleWithinLimits(value: number): boolean {
+  return isPositiveFiniteAtMost(value, CANDIDATE_RENDER_LIMITS.maxScale);
+}
+
+export function isCandidateDimensionWithinLimits(value: number): boolean {
+  return isPositiveFiniteAtMost(value, CANDIDATE_RENDER_LIMITS.maxDimension);
+}
+
+export function isCandidateOutputBytesWithinLimits(value: number): boolean {
+  return Number.isInteger(value) && isPositiveFiniteAtMost(value, CANDIDATE_RENDER_LIMITS.maxOutputBytes);
+}
+
+export function isCandidateRootCountWithinLimits(value: number): boolean {
+  return Number.isInteger(value) && value > 0 && value <= CANDIDATE_RENDER_LIMITS.maxRoots;
+}
+
+export function isCandidatePixelCountWithinLimits(width: number, height: number): boolean {
+  return (
+    Number.isFinite(width) &&
+    width > 0 &&
+    Number.isFinite(height) &&
+    height > 0 &&
+    width * height <= CANDIDATE_RENDER_LIMITS.maxPixels
+  );
+}
+
+export function isCandidateWallTimeWithinLimits(value: number): boolean {
+  return (
+    Number.isFinite(value) &&
+    value >= CANDIDATE_RENDER_LIMITS.minWallTimeMs &&
+    value <= CANDIDATE_RENDER_LIMITS.maxWallTimeMs
+  );
+}
+
+export function isCandidateResourceBudgetWithinLimits(resourceCount: number, inputBytes: number): boolean {
   return (
     Number.isInteger(resourceCount) &&
     resourceCount >= 0 &&

@@ -60,7 +60,13 @@ export {
 } from './render-core/SceneRasterizer';
 export {
   CANDIDATE_RENDER_LIMITS,
+  isCandidateDimensionWithinLimits,
+  isCandidateOutputBytesWithinLimits,
+  isCandidatePixelCountWithinLimits,
   isCandidateResourceBudgetWithinLimits,
+  isCandidateRootCountWithinLimits,
+  isCandidateScaleWithinLimits,
+  isCandidateWallTimeWithinLimits,
 } from './render-core/candidateRenderLimits';
 export {
   createFrozenSceneResourceSource,

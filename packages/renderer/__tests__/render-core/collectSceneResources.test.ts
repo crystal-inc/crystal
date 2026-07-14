@@ -47,6 +47,13 @@ function scene(nodes: readonly NativeSceneNodeSnapshot[], rootIds = ['root']): N
   return { schemaVersion: 1, nodes, rootIds };
 }
 
+function componentSet(id: string, variantId: string): NativeSceneNodeSnapshot[] {
+  return [
+    node(id, null, { component: { isComponent: true }, componentSet: { defaultVariantId: variantId } }),
+    node(variantId, id, { component: { isComponent: true } }),
+  ];
+}
+
 function bundle() {
   return createNativeSceneResourceBundle({
     schemaVersion: 1,
@@ -84,7 +91,7 @@ describe('collectSceneResources', () => {
       node('unrelated', null, { image: { src: 'unused.png', fit: 'cover' } }),
     ]);
 
-    const result = collectSceneResources(snapshot, bundle(), ['root']);
+    const result = collectSceneResources(snapshot, bundle());
     expect(result.nodeIds).toEqual(['root', 'component', 'component-image', 'component-text']);
     expect(result.resources.fonts.map(({ id }) => id)).toEqual(['inter-bold-italic']);
     expect(result.resources.images.map(({ id }) => id)).toEqual(['hero.png']);
@@ -109,13 +116,176 @@ describe('collectSceneResources', () => {
         schemaVersion: 1, fonts: [], images: [], variableSets: [], variableModes: [],
         variableCollections: [], activeVariableModes: [],
       }),
-      ['root'],
     );
     expect(result.diagnostics).toEqual(expect.arrayContaining([
       expect.objectContaining({ code: 'missing-resource', resourceKind: 'font' }),
       expect.objectContaining({ code: 'missing-resource', resourceKind: 'image', id: 'missing.png' }),
       expect.objectContaining({ code: 'missing-resource', resourceKind: 'variable', id: 'missing.path' }),
     ]));
+  });
+
+  it('follows default and overridden instance swaps without treating text values as node ids', () => {
+    const snapshot = scene([
+      node('root', null, {
+        instance: { mainComponentId: 'source-set', activeVariantId: 'source-variant' },
+        componentProperties: { values: { swap: 'override-set', label: 'node-named-like-text' } },
+      }),
+      node('source-set', null, {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'source-variant' },
+        componentPropertyDefs: {
+          definitions: [
+            { id: 'swap', name: 'Icon', type: 'instanceSwap', defaultValue: 'default-set', preferredValues: ['preferred-set'] },
+            { id: 'label', name: 'Label', type: 'text', defaultValue: 'node-named-like-text' },
+          ],
+        },
+      }),
+      node('source-variant', 'source-set', { component: { isComponent: true } }),
+      ...componentSet('default-set', 'default'),
+      ...componentSet('preferred-set', 'preferred'),
+      ...componentSet('override-set', 'override'),
+      node('node-named-like-text', null),
+    ]);
+
+    expect(collectSceneResources(snapshot, bundle()).nodeIds).toEqual([
+      'root',
+      'source-set',
+      'source-variant',
+      'default-set',
+      'default',
+      'preferred-set',
+      'preferred',
+      'override-set',
+      'override',
+    ]);
+  });
+
+  it('follows a nested main-component property reference to its definition owner', () => {
+    const snapshot = scene(
+      [
+        node('nested', 'source-variant', {
+          instance: { mainComponentId: 'default-set', activeVariantId: 'default' },
+          componentPropertyRefs: { mainComponent: 'swap' },
+        }),
+        node('source-set', null, {
+          component: { isComponent: true },
+          componentSet: { defaultVariantId: 'source-variant' },
+          componentPropertyDefs: {
+            definitions: [{
+              id: 'swap', name: 'Icon', type: 'instanceSwap', defaultValue: 'default-set',
+              preferredValues: ['preferred-set'],
+            }],
+          },
+        }),
+        node('source-variant', 'source-set', { component: { isComponent: true } }),
+        ...componentSet('default-set', 'default'),
+        ...componentSet('preferred-set', 'preferred'),
+        node('swap', null),
+      ],
+      ['nested'],
+    );
+
+    const result = collectSceneResources(snapshot, bundle());
+    expect(result.nodeIds).toEqual([
+      'nested',
+      'default-set',
+      'default',
+      'source-set',
+      'source-variant',
+      'preferred-set',
+      'preferred',
+    ]);
+    expect(result.nodeIds).not.toContain('swap');
+  });
+
+  it('discovers node expressions and variable composite/modifier references', () => {
+    const resources = createNativeSceneResourceBundle({
+      schemaVersion: 1, fonts: [], images: [], variableModes: [], variableCollections: [], activeVariableModes: [],
+      variableSets: [
+        {
+          id: 'tokens', name: 'Tokens',
+          variables: {
+            seed: { name: 'Seed', type: 'number', value: { type: 'number', source: '1' } },
+            modified: {
+              name: 'Modified', type: 'color',
+              value: {
+                type: 'color', source: '#fff',
+                modifier: { type: 'mix', value: '{missing.alpha}', color: '{missing.color}', space: 'srgb' },
+              },
+            },
+            type: {
+              name: 'Type', type: 'typography',
+              value: {
+                type: 'typography',
+                parts: {
+                  fontFamily: 'Inter', fontSize: '{missing.size}', fontWeight: '400',
+                  lineHeight: '{missing.line}', letterSpacing: '0',
+                },
+              },
+            },
+          },
+        },
+        {
+          id: 'dependencies', name: 'Dependencies',
+          variables: {
+            'missing.alpha': { name: 'Alpha', type: 'opacity', value: { type: 'opacity', source: '0.5' } },
+            'missing.color': { name: 'Color', type: 'color', value: { type: 'color', source: '#000' } },
+            'missing.size': { name: 'Size', type: 'fontSize', value: { type: 'fontSize', source: '16' } },
+            'missing.line': { name: 'Line', type: 'lineHeight', value: { type: 'lineHeight', source: '20' } },
+            'missing.node': { name: 'Node', type: 'number', value: { type: 'number', source: '1' } },
+          },
+        },
+      ],
+    });
+    const result = collectSceneResources(
+      scene([
+        node('root', null, {
+          valueSources: { sources: { opacity: { source: 'clamp({seed}, {missing.node}, 1)' } } },
+        }),
+      ]),
+      resources,
+    );
+    expect(result.resources.variableSets.map(({ id }) => id)).toEqual(['dependencies', 'tokens']);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it.each([
+    {
+      expected: { resourceKind: 'variable-collection', id: 'missing-collection' },
+      resources: () => bundle(),
+      overrides: { 'missing-collection': 'light' },
+    },
+    {
+      expected: { resourceKind: 'variable-mode', id: 'missing-mode' },
+      resources: () => bundle(),
+      overrides: { appearance: 'missing-mode' },
+    },
+    {
+      expected: { resourceKind: 'variable-set', id: 'missing-set' },
+      resources: () => ({
+        ...bundle(),
+        variableSets: [],
+        variableModes: [{
+          ...bundle().variableModes[0]!,
+          selectedSets: [{ setId: 'missing-set', status: 'enabled' as const }],
+        }],
+      }),
+      overrides: { appearance: 'light' },
+    },
+  ])('reports missing variable override closure resources %#', ({ expected, resources, overrides }) => {
+    const result = collectSceneResources(
+      scene([
+        node('root', null, {
+          variableModeOverrides: {
+            overrides: Object.fromEntries(
+              Object.entries(overrides).filter((entry): entry is [string, string] => typeof entry[1] === 'string'),
+            ),
+          },
+        }),
+      ]),
+      resources() as ReturnType<typeof bundle>,
+    );
+    expect(result.diagnostics).toContainEqual(expect.objectContaining({ code: 'missing-resource', ...expected }));
   });
 
   it('closes selected variable modes over every set they reference', () => {
@@ -154,10 +324,10 @@ describe('collectSceneResources', () => {
       const nodes = ids.map((id) => node(id, null));
       const input = scene(nodes, ids);
       const before = JSON.stringify(input);
-      const result = collectSceneResources(input, bundle(), ids);
+      const result = collectSceneResources(input, bundle());
       expect(result.nodeIds).toEqual(['a', 'b', 'c']);
       expect(JSON.stringify(input)).toBe(before);
-      expect(collectSceneResources(input, bundle(), ids)).toEqual(result);
+      expect(collectSceneResources(input, bundle())).toEqual(result);
     }));
   });
 });

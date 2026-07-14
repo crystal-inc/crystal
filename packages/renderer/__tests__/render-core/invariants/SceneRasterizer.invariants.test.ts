@@ -4,7 +4,13 @@ import { describe, expect, it } from 'vitest';
 import { preflightSceneRasterizerRequest, type SceneRasterizerRequest } from '../../../src/render-core/SceneRasterizer';
 import {
   CANDIDATE_RENDER_LIMITS,
+  isCandidateDimensionWithinLimits,
+  isCandidateOutputBytesWithinLimits,
+  isCandidatePixelCountWithinLimits,
   isCandidateResourceBudgetWithinLimits,
+  isCandidateRootCountWithinLimits,
+  isCandidateScaleWithinLimits,
+  isCandidateWallTimeWithinLimits,
 } from '../../../src/render-core/candidateRenderLimits';
 
 function snapshot(rootCount = 1): NativeSceneSnapshotV1 {
@@ -32,7 +38,6 @@ function request(overrides: Partial<SceneRasterizerRequest['options']> = {}, roo
     snapshot: scene,
     resources: emptyResources,
     options: {
-      rootIds: scene.rootIds,
       scale: 1,
       width: 1,
       height: 1,
@@ -50,27 +55,26 @@ function accepted(value: SceneRasterizerRequest): boolean {
 }
 
 describe('SceneRasterizer candidate-bound invariants', () => {
-  it('checks every numeric bound at the actual boundary and +/- 1', () => {
+  it('checks every scalar predicate at its actual limit -1/limit/+1', () => {
     const cases = [
-      { field: 'scale', limit: CANDIDATE_RENDER_LIMITS.maxScale },
-      { field: 'width', limit: CANDIDATE_RENDER_LIMITS.maxDimension },
-      { field: 'height', limit: CANDIDATE_RENDER_LIMITS.maxDimension },
-      { field: 'maxOutputBytes', limit: CANDIDATE_RENDER_LIMITS.maxOutputBytes },
+      { predicate: isCandidateScaleWithinLimits, limit: CANDIDATE_RENDER_LIMITS.maxScale },
+      { predicate: isCandidateDimensionWithinLimits, limit: CANDIDATE_RENDER_LIMITS.maxDimension },
+      { predicate: isCandidateOutputBytesWithinLimits, limit: CANDIDATE_RENDER_LIMITS.maxOutputBytes },
+      { predicate: isCandidateRootCountWithinLimits, limit: CANDIDATE_RENDER_LIMITS.maxRoots },
+      { predicate: isCandidateWallTimeWithinLimits, limit: CANDIDATE_RENDER_LIMITS.maxWallTimeMs },
     ] as const;
-    fc.assert(fc.property(fc.constantFrom(...cases), ({ field, limit }) => {
-      expect(accepted(request({ [field]: limit }))).toBe(true);
-      expect(accepted(request({ [field]: limit + 1 }))).toBe(false);
-      expect(accepted(request({ [field]: 0 }))).toBe(false);
+    fc.assert(fc.property(fc.constantFrom(...cases), ({ predicate, limit }) => {
+      expect(predicate(limit - 1)).toBe(true);
+      expect(predicate(limit)).toBe(true);
+      expect(predicate(limit + 1)).toBe(false);
     }), { numRuns: cases.length });
   });
 
-  it('checks the pixel bound exactly and at +1 without probabilistic branching', () => {
-    const width = CANDIDATE_RENDER_LIMITS.maxDimension;
-    const height = Math.floor(CANDIDATE_RENDER_LIMITS.maxPixels / width);
-    fc.assert(fc.property(fc.constant({ width, height }), (size) => {
-      expect(size.width * size.height).toBeLessThanOrEqual(CANDIDATE_RENDER_LIMITS.maxPixels);
-      expect(accepted(request(size))).toBe(true);
-      expect(accepted(request({ width: size.width, height: size.height + 1 }))).toBe(false);
+  it('checks the exact pixel-product limit -1/limit/+1', () => {
+    fc.assert(fc.property(fc.constant(CANDIDATE_RENDER_LIMITS.maxPixels), (limit) => {
+      expect(isCandidatePixelCountWithinLimits(1, limit - 1)).toBe(true);
+      expect(isCandidatePixelCountWithinLimits(1, limit)).toBe(true);
+      expect(isCandidatePixelCountWithinLimits(1, limit + 1)).toBe(false);
     }), { numRuns: 1 });
   });
 
@@ -83,6 +87,21 @@ describe('SceneRasterizer candidate-bound invariants', () => {
       expect(accepted({ ...request(), timeoutMs: CANDIDATE_RENDER_LIMITS.maxWallTimeMs })).toBe(true);
       expect(accepted({ ...request(), timeoutMs: CANDIDATE_RENDER_LIMITS.maxWallTimeMs + 1 })).toBe(false);
     }), { numRuns: 1 });
+  });
+
+  it('uses the shared predicates in representative end-to-end preflight', () => {
+    expect(accepted(request({ scale: CANDIDATE_RENDER_LIMITS.maxScale }))).toBe(true);
+    expect(accepted(request({ scale: CANDIDATE_RENDER_LIMITS.maxScale + 1 }))).toBe(false);
+    expect(accepted(request({ width: CANDIDATE_RENDER_LIMITS.maxDimension + 1 }))).toBe(false);
+    expect(accepted({ ...request(), timeoutMs: CANDIDATE_RENDER_LIMITS.maxWallTimeMs + 1 })).toBe(false);
+
+    const sparseBytes: number[] = [];
+    sparseBytes.length = CANDIDATE_RENDER_LIMITS.maxInputResourceBytes + 1;
+    const oversizedBytes = {
+      ...emptyResources,
+      fonts: [{ id: 'font', family: 'Inter', weight: 400, style: 'normal', bytes: sparseBytes }],
+    } as unknown as SceneRasterizerRequest['resources'];
+    expect(preflightSceneRasterizerRequest({ ...request(), resources: oversizedBytes }).ok).toBe(false);
   });
 
   it('checks total resource-count and exact input-byte boundaries at limit +/-1', () => {
