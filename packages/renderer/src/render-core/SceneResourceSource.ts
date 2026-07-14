@@ -53,7 +53,12 @@ export type SceneResourceSource =
   | FrozenSceneResourceSource;
 
 function fontId(font: Pick<RegisteredFont, 'family' | 'weight' | 'italic' | 'hash' | 'subsetTag'>): string {
-  return `${font.family}|${font.weight}|${font.italic ? 'italic' : 'normal'}|${font.subsetTag ?? font.hash}`;
+  return JSON.stringify([
+    font.family,
+    font.weight,
+    font.italic,
+    font.subsetTag ?? font.hash,
+  ]);
 }
 
 function productFont(font: RegisteredFont): SceneFontResource {

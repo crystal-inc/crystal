@@ -129,6 +129,22 @@ describe('SceneResourceSource adapters', () => {
     expect(source.listAssets()).toHaveLength(1);
   });
 
+  it('keeps delimiter-containing product font identities distinct', () => {
+    vi.spyOn(fontRegistry, 'getAllRegistered').mockReturnValue([
+      {
+        family: 'x', weight: 400, italic: false, hash: 'hash-a',
+        subsetTag: 'a|400|normal|b', buffer: new Uint8Array([1]).buffer,
+      } as fontRegistry.RegisteredFont,
+      {
+        family: 'x|400|normal|a', weight: 400, italic: false, hash: 'hash-b',
+        subsetTag: 'b', buffer: new Uint8Array([2]).buffer,
+      } as fontRegistry.RegisteredFont,
+    ]);
+
+    const ids = createProductSceneResourceSource().listFonts().map(({ id }) => id);
+    expect(new Set(ids)).toHaveLength(2);
+  });
+
   it('DeltaSerializerV2 defaults to the product adapter', async () => {
     const fetchSpy = vi.fn().mockResolvedValue({ ok: false, arrayBuffer: async () => new ArrayBuffer(0) });
     vi.stubGlobal('fetch', fetchSpy);
