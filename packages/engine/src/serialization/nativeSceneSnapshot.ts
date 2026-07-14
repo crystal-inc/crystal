@@ -28,7 +28,6 @@ import {
   type NativeSceneSnapshotV1,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
-import { assertNativeSceneLimit } from './nativeSceneLimitValidation';
 import {
   componentPropertyDefinitionOwnerOf,
   indexComponentPropertyDefinitionOwners,
@@ -62,11 +61,10 @@ function deepFreeze<T>(value: T): T {
 }
 
 function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
-  assertCanonicalJsonValue(input, 'snapshot');
-  assertNativeSceneLimit(
-    canonicalJsonByteLength(input),
+  canonicalJsonByteLength(
+    input,
     NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
-    'Snapshot canonical JSON byte bound',
+    'snapshot',
   );
   assertPlainObject(input, 'snapshot');
   assertExactKeys(

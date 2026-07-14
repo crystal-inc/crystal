@@ -319,11 +319,10 @@ function compareCanonicalStrings(a: string, b: string): number {
 export function decodeNativeSceneResourceBundle(
   input: unknown,
 ): NativeSceneResourceBundleV1 {
-  assertCanonicalJsonValue(input, 'resource bundle');
-  assertNativeSceneLimit(
-    canonicalJsonByteLength(input),
+  canonicalJsonByteLength(
+    input,
     NATIVE_SCENE_RESOURCE_LIMITS.maxCanonicalJsonBytes,
-    'Resource bundle canonical JSON byte bound',
+    'resource bundle',
   );
   object(input, 'resource bundle');
   exactKeys(input, BUNDLE_KEYS, 'resource bundle');
