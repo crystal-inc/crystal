@@ -75,7 +75,6 @@ export {
   type CreateSceneRasterizerDependencies,
 } from './render-core/createSceneRasterizer';
 export { sha256 } from './render-core/sha256';
-export { getSceneExportBounds } from './render-core/sceneExportBounds';
 export {
   CANDIDATE_RENDER_LIMITS,
   isCandidateDimensionWithinLimits,

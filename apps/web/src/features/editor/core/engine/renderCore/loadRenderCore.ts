@@ -157,6 +157,10 @@ export interface RenderCoreModule {
   // non-positive scale / over-cap size).
   _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
   _export_node_len: () => number;
+  _export_node_bounds_x: () => number;
+  _export_node_bounds_y: () => number;
+  _export_node_bounds_w: () => number;
+  _export_node_bounds_h: () => number;
 }
 
 export interface LoadedRenderCore {

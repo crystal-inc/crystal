@@ -106,7 +106,7 @@ function geometrySnapshot(): NativeSceneSnapshotV1 {
         parentId: null,
         components: {
           transform: { x: 12.25, y: -4.25, width: 3, height: 3, rotation: 0 },
-          appearance,
+          appearance: { ...appearance, blendMode: 'multiply' },
         },
       },
     ],
@@ -159,15 +159,27 @@ function variableState(bundle: NativeSceneResourceBundleV1): SceneRasterizerVari
   };
 }
 
-function recordingCore(rootBytes: Readonly<Record<number, Uint8Array>> = {}) {
+interface ExactWorldBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+function recordingCore(
+  rootBytes: Readonly<Record<number, Uint8Array>> = {},
+  rootBounds: Readonly<Record<number, ExactWorldBounds>> = {},
+) {
   const heap = new Uint8Array(1_024);
   let exportLength = 0;
+  let exportBounds: ExactWorldBounds = { x: 0, y: 0, width: 1, height: 1 };
   const calls = {
     applyDeltas: vi.fn(() => 0),
     registerFont: vi.fn(),
     registerAsset: vi.fn(),
     exportNode: vi.fn((id: number, scale: number, format: number, quality: number, contentsOnly: number) => {
       const bytes = rootBytes[id] ?? Uint8Array.from([id, scale, format, quality, contentsOnly]);
+      exportBounds = rootBounds[id] ?? { x: id * 10, y: 0, width: 1, height: 1 };
       exportLength = bytes.length;
       heap.set(bytes, 128);
       return 128;
@@ -184,6 +196,10 @@ function recordingCore(rootBytes: Readonly<Record<number, Uint8Array>> = {}) {
         HEAPU8: heap,
         _export_node: calls.exportNode,
         _export_node_len: () => exportLength,
+        _export_node_bounds_x: () => exportBounds.x,
+        _export_node_bounds_y: () => exportBounds.y,
+        _export_node_bounds_w: () => exportBounds.width,
+        _export_node_bounds_h: () => exportBounds.height,
       },
       teardown: calls.teardown,
     },
@@ -434,11 +450,15 @@ describe('createDetachedRenderCoreHost', () => {
     graph.destroy();
   });
 
-  it('places separated, overlapping, and negative-position roots from world visual bounds', async () => {
+  it('places separated and negative-position roots from exact Rust world visual bounds', async () => {
     const loaded = recordingCore({
       1: new Uint8Array([11]),
       2: new Uint8Array([22]),
-      4: new Uint8Array([33]),
+    }, {
+      // Deliberately differs from SceneGraph geometry: this models exact Rust
+      // stroke/effect/arrowhead reach and proves the host does not approximate it.
+      1: { x: -18.25, y: 4.5, width: 12, height: 12 },
+      2: { x: 10, y: -5, width: 12, height: 7 },
     });
     const canvases: HTMLCanvasElement[] = [];
     const draws: Array<{ label: string; x: number; y: number; argumentCount: number }> = [];
@@ -464,7 +484,7 @@ describe('createDetachedRenderCoreHost', () => {
       }
       return canvas;
     };
-    const labels = ['left', 'right', 'overlap'];
+    const labels = ['left', 'right'];
     let bitmapIndex = 0;
     vi.stubGlobal('createImageBitmap', vi.fn(async () => ({
       label: labels[bitmapIndex++]!,
@@ -483,11 +503,10 @@ describe('createDetachedRenderCoreHost', () => {
     };
     const left = await session.exportRoot({ graph, rootId: 'left', options, signal });
     const right = await session.exportRoot({ graph, rootId: 'right', options, signal });
-    const overlap = await session.exportRoot({ graph, rootId: 'overlap', options, signal });
 
     expect(left.value).toEqual({
       pngBytes: new Uint8Array([11]),
-      worldBounds: { x: -10, y: 5, width: 4, height: 4 },
+      worldBounds: { x: -18.25, y: 4.5, width: 12, height: 12 },
     });
     expect(right.value).toEqual({
       pngBytes: new Uint8Array([22]),
@@ -496,19 +515,59 @@ describe('createDetachedRenderCoreHost', () => {
     await session.encodePng([
       { rootId: 'left', ...left },
       { rootId: 'right', ...right },
-      { rootId: 'overlap', ...overlap },
     ], { ...options, maxOutputBytes: 64 }, signal);
 
     // Canvas world origin is fixed at (0, 0). Product-compatible placement
     // floors each scaled visual-bounds origin; negative roots stay negative and
     // are clipped by the requested output viewport rather than re-based.
     expect(draws).toEqual([
-      { label: 'left', x: -20, y: 10, argumentCount: 3 },
+      { label: 'left', x: -37, y: 9, argumentCount: 3 },
       { label: 'right', x: 20, y: -10, argumentCount: 3 },
-      // SceneGraph quantizes authored transforms before the host floors scaled
-      // world bounds, so -4.25 materializes as -4 and draws at -8 at 2x.
-      { label: 'overlap', x: 24, y: -8, argumentCount: 3 },
     ]);
+
+    await session.dispose();
+    graph.destroy();
+  });
+
+  it('rejects overlapping normal/blend roots before lossy 2D composition', async () => {
+    const loaded = recordingCore({
+      2: new Uint8Array([22]),
+      4: new Uint8Array([44]),
+    }, {
+      2: { x: 10, y: -5, width: 12, height: 7 },
+      4: { x: 12, y: -4, width: 3, height: 3 },
+    });
+    const composePng = vi.fn(async () => ({
+      pngBytes: PNG,
+      width: 64,
+      height: 28,
+      diagnostics: [],
+    }));
+    const factory = createTestHost({
+      load: async () => loaded.core,
+      createCanvas: detachedCanvas,
+      composePng,
+    });
+    const graph = decodeNativeSceneSnapshot(geometrySnapshot());
+    const signal = new AbortController().signal;
+    const session = await factory.create(graph, signal);
+    const options = {
+      scale: 2,
+      width: 32,
+      height: 14,
+      contentsOnly: false,
+      background: { kind: 'transparent' as const },
+    };
+    const normal = await session.exportRoot({ graph, rootId: 'right', options, signal });
+    const blended = await session.exportRoot({ graph, rootId: 'overlap', options, signal });
+
+    await expect(session.encodePng([
+      { rootId: 'right', ...normal },
+      { rootId: 'overlap', ...blended },
+    ], { ...options, maxOutputBytes: 64 }, signal)).rejects.toThrow(
+      'Detached render-core cannot compose overlapping root exports',
+    );
+    expect(composePng).not.toHaveBeenCalled();
 
     await session.dispose();
     graph.destroy();

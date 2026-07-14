@@ -1,8 +1,8 @@
 import { LocalScene, type SceneGraph } from '@repo/engine';
+import { getIntersectionArea } from '@repo/engine/geometry';
 import { cloneCanonicalJson, hashCanonicalJsonValue } from '@repo/engine/serialization';
 import {
   createRenderCoreExportChannel,
-  getSceneExportBounds,
   sha256,
   type RenderCoreExportExports,
   type SceneRasterizerDiagnostic,
@@ -374,31 +374,23 @@ function createSession(
     async exportRoot({ graph: requestedGraph, rootId, options, signal }) {
       throwIfUnavailable(disposed, signal);
       if (requestedGraph !== graph) throw new Error('Detached render-core session received another graph');
-      const pngBytes = await exportChannel.exportNode(rootId, {
+      const exported = await exportChannel.exportNodeWithBounds(rootId, {
         format: 'png',
         scale: options.scale,
         contentsOnly: options.contentsOnly,
       });
       throwIfUnavailable(disposed, signal);
-      if (!pngBytes) {
+      if (!exported) {
         return {
           value: null,
           diagnostics: [{ code: 'lossy-rendering', feature: 'render-core-export-unavailable', nodeId: rootId }],
         };
       }
-      const worldBounds = getSceneExportBounds(requestedGraph, rootId, options.contentsOnly);
-      if (!worldBounds) {
-        return {
-          value: null,
-          diagnostics: [{
-            code: 'lossy-rendering',
-            feature: 'render-core-export-bounds-unavailable',
-            nodeId: rootId,
-          }],
-        };
-      }
       return {
-        value: { pngBytes: Uint8Array.from(pngBytes), worldBounds },
+        value: {
+          pngBytes: Uint8Array.from(exported.bytes),
+          worldBounds: { ...exported.worldBounds },
+        },
         diagnostics: [],
       };
     },
@@ -417,7 +409,11 @@ function createSession(
           throw new Error(`Detached render-core root export "${rootId}" is unavailable`);
         }
         const bounds = value.worldBounds as DetachedRenderCoreRootPng['worldBounds'];
-        if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) {
+        if (
+          ![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite) ||
+          bounds.width <= 0 ||
+          bounds.height <= 0
+        ) {
           throw new Error(`Detached render-core root export "${rootId}" has invalid bounds`);
         }
         return {
@@ -426,6 +422,17 @@ function createSession(
           worldBounds: { ...bounds },
         };
       });
+      for (let left = 0; left < orderedRoots.length; left += 1) {
+        for (let right = left + 1; right < orderedRoots.length; right += 1) {
+          const first = orderedRoots[left]!;
+          const second = orderedRoots[right]!;
+          if (getIntersectionArea(first.worldBounds, second.worldBounds) > 0) {
+            throw new Error(
+              `Detached render-core cannot compose overlapping root exports "${first.rootId}" and "${second.rootId}"`,
+            );
+          }
+        }
+      }
       const encoded = await composePng({ roots: orderedRoots, options, signal, createCanvas });
       throwIfUnavailable(disposed, signal);
       if (encoded.pngBytes.byteLength > options.maxOutputBytes) {
