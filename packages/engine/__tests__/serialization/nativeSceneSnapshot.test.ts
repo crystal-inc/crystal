@@ -260,7 +260,7 @@ describe('NativeSceneSnapshotV1', () => {
   });
 
   it.each([
-    ['variant', ['variant', 'bound-child', 'set']],
+    ['variant', ['set', 'variant', 'bound-child']],
     ['bound-child', ['bound-child', 'set', 'variant']],
   ] as const)(
     'includes only the component-property definition owner when selecting %s directly',
@@ -390,6 +390,10 @@ describe('NativeSceneSnapshotV1', () => {
       }),
     );
     graph.addNode(
+      node('frame', 'other-variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
       node('frame', 'variant', { component: { isComponent: true } }),
       'set',
     );
@@ -403,19 +407,19 @@ describe('NativeSceneSnapshotV1', () => {
 
     expect(snapshot.rootIds).toEqual(['variant', 'instance']);
     expect(snapshot.nodes.map(({ id }) => id)).toEqual([
+      'set',
+      'other-variant',
       'variant',
       'instance',
-      'set',
     ]);
     expect(snapshot.nodes.find(({ id }) => id === 'variant')?.parentId).toBe(
       'set',
     );
-    expect(
-      encodeNativeSceneSnapshot(
-        decodeNativeSceneSnapshot(snapshot),
-        snapshot.rootIds,
-      ),
-    ).toEqual(snapshot);
+    const decoded = decodeNativeSceneSnapshot(snapshot);
+    expect(decoded.getChildIds('set')).toEqual(['other-variant', 'variant']);
+    expect(encodeNativeSceneSnapshot(decoded, snapshot.rootIds)).toEqual(
+      snapshot,
+    );
   });
 
   it('rejects a selected component that falsely claims component-set membership', () => {

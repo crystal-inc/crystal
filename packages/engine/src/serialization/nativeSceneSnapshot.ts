@@ -227,7 +227,11 @@ function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
     expected.push(id);
     for (const child of children.get(id) ?? []) append(child, depth + 1);
   };
-  for (const id of rootIds as string[]) append(id);
+  for (const id of rootIds as string[]) {
+    const root = byId.get(id)!;
+    if (root.parentId) append(root.parentId);
+    append(id);
+  }
   for (const id of detached.filter((id) => !seenRoots.has(id)).sort())
     append(id);
   const actual = nodes.map(
@@ -382,13 +386,14 @@ export function encodeNativeSceneSnapshot(
   for (const id of rootIds) {
     const runtime = graph.getNode(id)!;
     const parent = graph.getParent(id);
-    const retainedComponentSetParentId =
+    const retainedComponentSetParent =
       runtime.components.component?.isComponent === true &&
       parent?.components.componentSet &&
       dependencyIds.has(parent.id)
-        ? parent.id
-        : null;
-    emit(id, retainedComponentSetParentId);
+        ? parent
+        : undefined;
+    if (retainedComponentSetParent) emit(retainedComponentSetParent.id, null);
+    emit(id, retainedComponentSetParent?.id ?? null);
   }
   for (const id of dependencies) emit(id, null);
 
