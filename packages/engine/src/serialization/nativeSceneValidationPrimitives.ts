@@ -76,6 +76,9 @@ export function validateRgba(value: unknown, label: string): void {
   assertPlainObject(value, label);
   assertExactKeys(value, new Set(['r', 'g', 'b', 'a']), label);
   assertRequiredKeys(value, ['r', 'g', 'b', 'a'], label);
-  for (const key of ['r', 'g', 'b', 'a'])
+  for (const key of ['r', 'g', 'b', 'a']) {
     assertNumber(value[key], `${label}.${key}`);
+    if ((value[key] as number) < 0 || (value[key] as number) > 1)
+      throw new Error(`${label}.${key} must be in the range [0, 1]`);
+  }
 }

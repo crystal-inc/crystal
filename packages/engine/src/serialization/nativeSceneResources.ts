@@ -10,6 +10,7 @@ import {
 } from './canonicalJson';
 import type { NativeSceneReadonly } from './nativeSceneSnapshotTypes';
 import { validateVariable } from './nativeSceneVariableValidation';
+import { assertNativeSceneLimit } from './nativeSceneLimitValidation';
 
 export const NATIVE_SCENE_RESOURCE_LIMITS = Object.freeze({
   maxFonts: 128,
@@ -200,8 +201,11 @@ function integer(
 function bytes(value: unknown, label: string): asserts value is number[] {
   if (!Array.isArray(value)) throw new Error(`${label} must be a byte array`);
   if (value.length === 0) throw new Error(`${label} must not be empty`);
-  if (value.length > NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes)
-    throw new Error(`${label} exceeds the per-entry byte bound`);
+  assertNativeSceneLimit(
+    value.length,
+    NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+    `${label} per-entry byte bound`,
+  );
   value.forEach((item, index) =>
     integer(item, `${label}[${index}] byte`, 0, 255),
   );
@@ -316,12 +320,11 @@ export function decodeNativeSceneResourceBundle(
   input: unknown,
 ): NativeSceneResourceBundleV1 {
   assertCanonicalJsonValue(input, 'resource bundle');
-  if (
-    canonicalJsonByteLength(input) >
-    NATIVE_SCENE_RESOURCE_LIMITS.maxCanonicalJsonBytes
-  ) {
-    throw new Error('Resource bundle exceeds the canonical JSON byte bound');
-  }
+  assertNativeSceneLimit(
+    canonicalJsonByteLength(input),
+    NATIVE_SCENE_RESOURCE_LIMITS.maxCanonicalJsonBytes,
+    'Resource bundle canonical JSON byte bound',
+  );
   object(input, 'resource bundle');
   exactKeys(input, BUNDLE_KEYS, 'resource bundle');
   if (input.schemaVersion !== 1)
@@ -426,8 +429,11 @@ export function decodeNativeSceneResourceBundle(
     totalBytes += candidate.bytes.length;
     validateHash('image', candidate, label);
   });
-  if (totalBytes > NATIVE_SCENE_RESOURCE_LIMITS.maxBundleBytes)
-    throw new Error('Resource bundle exceeds the total byte bound');
+  assertNativeSceneLimit(
+    totalBytes,
+    NATIVE_SCENE_RESOURCE_LIMITS.maxBundleBytes,
+    'Resource bundle total byte bound',
+  );
 
   variableSets.forEach((candidate, index) => {
     const label = `resource bundle.variableSets[${index}]`;
@@ -542,9 +548,7 @@ export function decodeNativeSceneResourceBundle(
             `Variable "${path}" references missing variable "${reference}"`,
           );
       }
-      const context = new Map(variableContext);
-      context.set(path, variable as Variable);
-      if (resolveFromContext(path, context) === undefined)
+      if (resolveFromContext(path, variableContext) === undefined)
         throw new Error(`Variable "${path}" has an unresolvable source`);
     }
   }

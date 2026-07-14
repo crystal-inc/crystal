@@ -6,6 +6,10 @@ import type { BaseNode, ComponentPropertyDef } from '../nodes/types';
 import { deriveVariantAxes } from '../scene/componentProperties';
 
 type PropertyDefinition = NativeSceneReadonly<ComponentPropertyDef>;
+export type ComponentPropertyDefinitionOwners = ReadonlyMap<
+  string,
+  readonly NativeSceneNodeSnapshot[]
+>;
 
 function isComponent(node: NativeSceneNodeSnapshot): boolean {
   return node.components.component?.isComponent === true;
@@ -41,20 +45,44 @@ function instanceDefinitions(
   return [...definitions.values()];
 }
 
-function definitionOwnerOf(
+export function componentPropertyDefinitionOwnerOf(
   start: NativeSceneNodeSnapshot,
+  definitionId: string,
   byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
+  ownersByDefinitionId?: ComponentPropertyDefinitionOwners,
 ): NativeSceneNodeSnapshot | undefined {
   let current: NativeSceneNodeSnapshot | undefined = start;
   while (current) {
     if (
-      current.components.componentPropertyDefs &&
+      definitionsOf(current).some(({ id }) => id === definitionId) &&
       (isComponent(current) || current.components.componentSet)
     )
       return current;
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }
-  return undefined;
+  const detachedOwners =
+    ownersByDefinitionId?.get(definitionId) ??
+    [...byId.values()].filter(
+      (candidate) =>
+        (isComponent(candidate) || candidate.components.componentSet) &&
+        definitionsOf(candidate).some(({ id }) => id === definitionId),
+    );
+  return detachedOwners.length === 1 ? detachedOwners[0] : undefined;
+}
+
+export function indexComponentPropertyDefinitionOwners(
+  nodes: Iterable<NativeSceneNodeSnapshot>,
+): ComponentPropertyDefinitionOwners {
+  const owners = new Map<string, NativeSceneNodeSnapshot[]>();
+  for (const node of nodes) {
+    if (!isComponent(node) && !node.components.componentSet) continue;
+    for (const definition of definitionsOf(node)) {
+      const candidates = owners.get(definition.id) ?? [];
+      candidates.push(node);
+      owners.set(definition.id, candidates);
+    }
+  }
+  return owners;
 }
 
 function requireDefinition(
@@ -62,8 +90,14 @@ function requireDefinition(
   definitionId: string,
   expectedType: PropertyDefinition['type'],
   byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
+  ownersByDefinitionId: ComponentPropertyDefinitionOwners,
 ): void {
-  const owner = definitionOwnerOf(node, byId);
+  const owner = componentPropertyDefinitionOwnerOf(
+    node,
+    definitionId,
+    byId,
+    ownersByDefinitionId,
+  );
   const definition = definitionsOf(owner).find(({ id }) => id === definitionId);
   if (!definition)
     throw new Error(
@@ -78,6 +112,8 @@ function requireDefinition(
 export function validateNativeSceneReferenceSemantics(
   byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
   children: ReadonlyMap<string, readonly string[]>,
+  selectedRootIds: ReadonlySet<string>,
+  ownersByDefinitionId: ComponentPropertyDefinitionOwners,
 ): void {
   for (const node of byId.values()) {
     const { componentSet, instance, componentPropertyDefs } = node.components;
@@ -85,7 +121,11 @@ export function validateNativeSceneReferenceSemantics(
       if (!isComponent(node))
         throw new Error(`Component set "${node.id}" must be a component`);
       const defaultVariant = byId.get(componentSet.defaultVariantId)!;
-      if (defaultVariant.parentId !== node.id || !isComponent(defaultVariant))
+      if (
+        (!selectedRootIds.has(defaultVariant.id) &&
+          defaultVariant.parentId !== node.id) ||
+        !isComponent(defaultVariant)
+      )
         throw new Error(
           `Component set "${node.id}" default variant must be a direct component child`,
         );
@@ -144,20 +184,39 @@ export function validateNativeSceneReferenceSemantics(
     }
 
     const refs = node.components.componentPropertyRefs;
-    if (refs?.visible) requireDefinition(node, refs.visible, 'boolean', byId);
+    if (refs?.visible)
+      requireDefinition(
+        node,
+        refs.visible,
+        'boolean',
+        byId,
+        ownersByDefinitionId,
+      );
     if (refs?.characters) {
       if (!node.components.text)
         throw new Error(
           `Node "${node.id}" has a characters property reference without text`,
         );
-      requireDefinition(node, refs.characters, 'text', byId);
+      requireDefinition(
+        node,
+        refs.characters,
+        'text',
+        byId,
+        ownersByDefinitionId,
+      );
     }
     if (refs?.mainComponent) {
       if (!instance)
         throw new Error(
           `Node "${node.id}" has a main-component property reference without an instance`,
         );
-      requireDefinition(node, refs.mainComponent, 'instanceSwap', byId);
+      requireDefinition(
+        node,
+        refs.mainComponent,
+        'instanceSwap',
+        byId,
+        ownersByDefinitionId,
+      );
     }
 
     if (instance && node.components.componentProperties) {

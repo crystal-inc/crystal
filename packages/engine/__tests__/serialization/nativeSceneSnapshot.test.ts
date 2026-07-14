@@ -59,7 +59,14 @@ describe('NativeSceneSnapshotV1', () => {
   it('round-trips every component used by the locked capability profile', () => {
     const graph = createStandaloneSceneGraph();
     const frame = node('frame', 'frame', {
-      transform: { x: 10, y: 20, width: 640, height: 480, rotation: 15 },
+      transform: {
+        x: 10,
+        y: 20,
+        width: 640,
+        height: 480,
+        rotation: 15,
+        flipHorizontal: true,
+      },
       appearance: { opacity: 0.75, blendMode: 'multiply' },
       fills: {
         fills: [
@@ -72,33 +79,41 @@ describe('NativeSceneSnapshotV1', () => {
                 { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
               ],
               angle: 45,
+              transform: [1, 0.1, 0.2, -0.1, 1, 0.3],
             },
             opacity: 0.8,
             visible: true,
+            blendMode: 'screen',
           },
         ],
       },
       strokes: {
         strokes: [
           {
+            referenceId: 'stroke-ref',
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
             width: 2,
             opacity: 1,
             position: 'inside',
             visible: true,
+            blendMode: 'overlay',
             dashPattern: [4, 2],
+            dashCap: 'round',
+            dashOffset: 1,
           },
         ],
       },
       effects: {
         effects: [
           {
+            referenceId: 'effect-ref',
             type: 'dropShadow',
             visible: true,
             radius: 12,
             spread: 2,
             offset: { x: 2, y: 4 },
             color: { r: 0, g: 0, b: 0, a: 0.25 },
+            blendMode: 'multiply',
           },
         ],
       },
@@ -121,6 +136,20 @@ describe('NativeSceneSnapshotV1', () => {
         },
       },
       constraints: { horizontal: 'stretch', vertical: 'center' },
+      layoutGrids: {
+        grids: [
+          {
+            pattern: 'columns',
+            visible: true,
+            color: { r: 1, g: 0, b: 0, a: 0.1 },
+            count: 12,
+            size: 48,
+            gutter: 16,
+            margin: 24,
+            alignment: 'stretch',
+          },
+        ],
+      },
       component: { isComponent: true },
       componentPropertyDefs: {
         definitions: [
@@ -144,7 +173,9 @@ describe('NativeSceneSnapshotV1', () => {
       },
       variableModeOverrides: { overrides: { theme: 'dark' } },
       exportSettings: {
-        settings: [{ format: 'png', scale: 2, suffix: '@2x' }],
+        settings: [
+          { format: 'png', scale: 2, suffix: '@2x', contentsOnly: true },
+        ],
       },
     });
     graph.addNode(frame);
@@ -152,13 +183,67 @@ describe('NativeSceneSnapshotV1', () => {
       node('image', 'image', {
         image: {
           src: 'sha256:image-bytes',
-          fit: 'crop',
+          fit: 'tile',
+          adjustments: {
+            exposure: 0.1,
+            contrast: -0.2,
+            saturation: 0.3,
+            temperature: -0.4,
+            tint: 0.5,
+            highlights: -0.6,
+            shadows: 0.7,
+          },
           cropTransform: [1, 0, 0, 0, 1, 0],
+          tileScale: 1.5,
         },
         layoutChild: {
           sizingAlongPrimary: 'fill',
           sizingAlongCross: 'fixed',
           isAbsolute: false,
+          primaryGrow: 1,
+          minWidth: 20,
+          maxWidth: 400,
+          minHeight: 10,
+          maxHeight: 300,
+        },
+      }),
+      'frame',
+    );
+    graph.addNode(
+      node('path', 'path', {
+        points: {
+          points: [
+            [0, 0],
+            [10, 20],
+          ],
+        },
+        arrowheads: {
+          startArrowhead: 'circle',
+          endArrowhead: 'arrow',
+        },
+        path: {
+          fillRule: 'evenodd',
+          subPaths: [
+            {
+              closed: true,
+              vertices: [
+                {
+                  x: 0,
+                  y: 0,
+                  handleIn: null,
+                  handleOut: { x: 5, y: 0 },
+                  vertexType: 'disconnected',
+                },
+                {
+                  x: 10,
+                  y: 10,
+                  handleIn: { x: 5, y: 10 },
+                  handleOut: null,
+                  vertexType: 'asymmetric',
+                },
+              ],
+            },
+          ],
         },
       }),
       'frame',
@@ -171,6 +256,129 @@ describe('NativeSceneSnapshotV1', () => {
     expect(decoded.getNode('image')?.components.image?.src).toBe(
       'sha256:image-bytes',
     );
+    expect(decoded.getNode('path')?.components.path?.fillRule).toBe('evenodd');
+  });
+
+  it.each([
+    ['variant', ['variant', 'bound-child', 'set']],
+    ['bound-child', ['bound-child', 'set', 'variant']],
+  ] as const)(
+    'includes only the component-property definition owner when selecting %s directly',
+    (selectedId, expectedIds) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        node('frame', 'set', {
+          component: { isComponent: true },
+          componentSet: { defaultVariantId: 'variant' },
+          componentPropertyDefs: {
+            definitions: [
+              {
+                id: 'visible',
+                name: 'Visible',
+                type: 'boolean',
+                defaultValue: true,
+              },
+            ],
+          },
+        }),
+      );
+      graph.addNode(
+        node('frame', 'variant', { component: { isComponent: true } }),
+        'set',
+      );
+      graph.addNode(
+        node('rect', 'bound-child', {
+          componentPropertyRefs: { visible: 'visible' },
+        }),
+        'variant',
+      );
+      graph.addNode(node('frame', 'unrelated'));
+
+      const snapshot = encodeNativeSceneSnapshot(graph, [selectedId]);
+
+      expect(snapshot.nodes.map(({ id }) => id)).toEqual(expectedIds);
+      expect(
+        encodeNativeSceneSnapshot(
+          decodeNativeSceneSnapshot(snapshot),
+          snapshot.rootIds,
+        ),
+      ).toEqual(snapshot);
+    },
+  );
+
+  it('re-encodes every direct selected-root role after decoding', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('rect', 'ordinary'));
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+        componentPropertyDefs: {
+          definitions: [
+            {
+              id: 'set-visible',
+              name: 'Visible',
+              type: 'boolean',
+              defaultValue: true,
+            },
+          ],
+        },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('rect', 'variant-bound', {
+        componentPropertyRefs: { visible: 'set-visible' },
+      }),
+      'variant',
+    );
+    graph.addNode(
+      node('frame', 'standalone', {
+        component: { isComponent: true },
+        componentPropertyDefs: {
+          definitions: [
+            {
+              id: 'standalone-visible',
+              name: 'Visible',
+              type: 'boolean',
+              defaultValue: true,
+            },
+          ],
+        },
+      }),
+    );
+    graph.addNode(
+      node('rect', 'standalone-bound', {
+        componentPropertyRefs: { visible: 'standalone-visible' },
+      }),
+      'standalone',
+    );
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+    );
+
+    for (const selectedId of [
+      'ordinary',
+      'set',
+      'variant',
+      'variant-bound',
+      'standalone',
+      'standalone-bound',
+      'instance',
+    ]) {
+      const snapshot = encodeNativeSceneSnapshot(graph, [selectedId]);
+      expect(
+        encodeNativeSceneSnapshot(
+          decodeNativeSceneSnapshot(snapshot),
+          snapshot.rootIds,
+        ),
+      ).toEqual(snapshot);
+    }
   });
 
   it('extracts and hydrates paragraphs, lists, and marks without aliasing text JSON', () => {
@@ -461,6 +669,48 @@ describe('NativeSceneSnapshotV1', () => {
     };
     expect(() => decodeNativeSceneSnapshot(malformedGradient)).toThrow(
       /angle.*required/i,
+    );
+
+    const outOfRangeColor = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    outOfRangeColor.nodes[0].components.fills = {
+      fills: [
+        {
+          paint: {
+            type: 'solid',
+            color: { r: 1.01, g: 0, b: 0, a: 1 },
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+    expect(() => decodeNativeSceneSnapshot(outOfRangeColor)).toThrow(
+      /color|range|r/i,
+    );
+
+    const nonCanonicalStops = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['root'])),
+    );
+    nonCanonicalStops.nodes[0].components.fills = {
+      fills: [
+        {
+          paint: {
+            type: 'linear-gradient',
+            stops: [
+              { position: 0.75, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { position: 0.25, color: { r: 0, g: 0, b: 1, a: 1 } },
+            ],
+            angle: 0,
+          },
+          opacity: 1,
+          visible: true,
+        },
+      ],
+    };
+    expect(() => decodeNativeSceneSnapshot(nonCanonicalStops)).toThrow(
+      /stop|position|order|ascending/i,
     );
 
     const textGraph = createStandaloneSceneGraph();

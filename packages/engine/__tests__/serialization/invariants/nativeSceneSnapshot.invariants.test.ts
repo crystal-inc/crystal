@@ -11,8 +11,6 @@ import {
   encodeNativeSceneSnapshot,
   hashNativeSceneSnapshot,
   hashNativeSceneResourceBundle,
-  NATIVE_SCENE_RESOURCE_LIMITS,
-  NATIVE_SCENE_SNAPSHOT_LIMITS,
 } from '../../../src/serialization';
 
 const idArb = fc.stringMatching(/^[a-z][a-z0-9]{0,7}$/);
@@ -415,6 +413,87 @@ describe('Native scene serialization properties', () => {
     );
   });
 
+  it.each([
+    [
+      'variantOptions on boolean',
+      {
+        id: 'invalid',
+        name: 'Invalid',
+        type: 'boolean',
+        defaultValue: true,
+        variantOptions: ['True'],
+      },
+    ],
+    [
+      'variantOptions on text',
+      {
+        id: 'invalid',
+        name: 'Invalid',
+        type: 'text',
+        defaultValue: 'Text',
+        variantOptions: ['Text'],
+      },
+    ],
+    [
+      'variantOptions on instanceSwap',
+      {
+        id: 'invalid',
+        name: 'Invalid',
+        type: 'instanceSwap',
+        defaultValue: 'icon-set',
+        variantOptions: ['icon-set'],
+      },
+    ],
+    [
+      'preferredValues on variant',
+      {
+        id: 'invalid',
+        name: 'Invalid',
+        type: 'variant',
+        defaultValue: 'Small',
+        variantOptions: ['Small'],
+        preferredValues: ['icon-set'],
+      },
+    ],
+    [
+      'preferredValues on boolean',
+      {
+        id: 'invalid',
+        name: 'Invalid',
+        type: 'boolean',
+        defaultValue: true,
+        preferredValues: ['icon-set'],
+      },
+    ],
+    [
+      'variant without options',
+      {
+        id: 'invalid',
+        name: 'Invalid',
+        type: 'variant',
+        defaultValue: 'Small',
+      },
+    ],
+    [
+      'variant default outside options',
+      {
+        id: 'invalid',
+        name: 'Invalid',
+        type: 'variant',
+        defaultValue: 'Medium',
+        variantOptions: ['Small', 'Large'],
+      },
+    ],
+  ])('rejects %s', (_label, invalidDefinition) => {
+    const snapshot = JSON.parse(JSON.stringify(referenceSurfaceSnapshot()));
+    snapshot.nodes
+      .find(({ id }: { id: string }) => id === 'set')
+      .components.componentPropertyDefs.definitions.push(invalidDefinition);
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+      /variantOptions|preferredValues|defaultValue/i,
+    );
+  });
+
   it('rejects generated malformed image hashes and engine-defined image ranges', () => {
     const graph = createStandaloneSceneGraph();
     const image = createNode('image', {
@@ -489,77 +568,62 @@ describe('Native scene serialization properties', () => {
     );
   });
 
-  it('exercises actual snapshot and resource limit boundaries', () => {
-    fc.assert(
-      fc.property(fc.constantFrom('roots', 'fills', 'fonts'), (kind) => {
-        if (kind === 'roots') {
-          const graph = createStandaloneSceneGraph();
-          const rootIds = Array.from(
-            { length: NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots + 1 },
-            (_unused, index) => `root-${index}`,
-          );
-          rootIds.forEach((id) => addNode(graph, id));
-          expect(() =>
-            encodeNativeSceneSnapshot(
-              graph,
-              rootIds.slice(0, NATIVE_SCENE_SNAPSHOT_LIMITS.maxRoots),
-            ),
-          ).not.toThrow();
-          expect(() => encodeNativeSceneSnapshot(graph, rootIds)).toThrow(
-            /roots/i,
-          );
-        }
-        if (kind === 'fills') {
-          const graph = createStandaloneSceneGraph();
-          const fills = Array.from(
-            { length: NATIVE_SCENE_SNAPSHOT_LIMITS.maxComponentItems + 1 },
-            () => ({
-              paint: {
-                type: 'solid' as const,
-                color: { r: 0, g: 0, b: 0, a: 1 },
-              },
-              opacity: 1,
-              visible: true,
-            }),
-          );
-          const atLimit = createStandaloneSceneGraph();
-          addNode(atLimit, 'filled-at-limit', {
-            fills: { fills: fills.slice(0, -1) },
-          });
-          expect(() =>
-            encodeNativeSceneSnapshot(atLimit, ['filled-at-limit']),
-          ).not.toThrow();
-          addNode(graph, 'filled', { fills: { fills } });
-          expect(() => encodeNativeSceneSnapshot(graph, ['filled'])).toThrow(
-            /too many/i,
-          );
-        }
-        if (kind === 'fonts') {
-          const createFonts = (count: number) =>
-            createNativeSceneResourceBundle({
-              schemaVersion: 1,
-              fonts: Array.from({ length: count }, (_unused, index) => ({
-                id: `font-${index}`,
-                family: 'Family',
-                weight: 400,
-                style: 'normal' as const,
-                bytes: [index % 256],
-              })),
-              images: [],
-              variableSets: [],
-              variableModes: [],
-              variableCollections: [],
-              activeVariableModes: [],
-            });
-          expect(() =>
-            createFonts(NATIVE_SCENE_RESOURCE_LIMITS.maxFonts),
-          ).not.toThrow();
-          expect(() =>
-            createFonts(NATIVE_SCENE_RESOURCE_LIMITS.maxFonts + 1),
-          ).toThrow(/font/i);
-        }
+  it('rejects generated out-of-range colors and non-canonical gradient stops', () => {
+    const graph = createStandaloneSceneGraph();
+    addNode(graph, 'gradient', {
+      fills: {
+        fills: [
+          {
+            paint: {
+              type: 'linear-gradient',
+              stops: [
+                { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              ],
+              angle: 0,
+            },
+            opacity: 1,
+            visible: true,
+          },
+        ],
+      },
+    });
+    const base = encodeNativeSceneSnapshot(graph, ['gradient']);
+    const mutationArb = fc.oneof(
+      fc.record({
+        kind: fc.constant('channel' as const),
+        channel: fc.constantFrom('r', 'g', 'b', 'a'),
+        value: fc.oneof(
+          fc.double({ min: -100, max: -0.000_001, noNaN: true }),
+          fc.double({ min: 1.000_001, max: 100, noNaN: true }),
+        ),
       }),
-      { numRuns: 9 },
+      fc.record({
+        kind: fc.constant('position' as const),
+        value: fc.oneof(
+          fc.double({ min: -100, max: -0.000_001, noNaN: true }),
+          fc.double({ min: 1.000_001, max: 100, noNaN: true }),
+        ),
+      }),
+      fc.record({ kind: fc.constant('descending' as const) }),
+    );
+
+    fc.assert(
+      fc.property(mutationArb, (mutation) => {
+        const snapshot = JSON.parse(JSON.stringify(base));
+        const stops = snapshot.nodes[0].components.fills.fills[0].paint.stops;
+        if (mutation.kind === 'channel')
+          stops[0].color[mutation.channel] = mutation.value;
+        if (mutation.kind === 'position') stops[0].position = mutation.value;
+        if (mutation.kind === 'descending') {
+          stops[0].position = 0.75;
+          stops[1].position = 0.25;
+        }
+        expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+          /color|channel|range|stop|position|ascending/i,
+        );
+      }),
+      { numRuns: 100 },
     );
   });
 

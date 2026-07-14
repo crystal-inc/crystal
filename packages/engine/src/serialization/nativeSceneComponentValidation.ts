@@ -175,11 +175,17 @@ function validatePaint(value: unknown, label: string): void {
         : ['type', 'stops', 'center', 'radius', 'transform'];
   assertExactKeys(value, new Set(gradientKeys), label);
   assertArray(value.stops, `${label}.stops`);
+  let previousPosition = Number.NEGATIVE_INFINITY;
   value.stops.forEach((stop, index) => {
     const stopLabel = `${label}.stops[${index}]`;
     assertPlainObject(stop, stopLabel);
     assertExactKeys(stop, new Set(['position', 'color']), stopLabel);
     assertNumber(stop.position, `${stopLabel}.position`);
+    if (stop.position < 0 || stop.position > 1)
+      throw new Error(`${stopLabel}.position must be in the range [0, 1]`);
+    if (stop.position < previousPosition)
+      throw new Error(`${label}.stops must be in ascending position order`);
+    previousPosition = stop.position;
     validateRgba(stop.color, `${stopLabel}.color`);
   });
   if (value.angle !== undefined) assertNumber(value.angle, `${label}.angle`);
@@ -830,6 +836,26 @@ export function validateComponents(
           `${definitionLabel}.defaultValue does not match its type`,
         );
       }
+      if (definition.type === 'variant') {
+        if (!Array.isArray(definition.variantOptions))
+          throw new Error(`${definitionLabel}.variantOptions is required`);
+        if (!definition.variantOptions.includes(definition.defaultValue))
+          throw new Error(
+            `${definitionLabel}.defaultValue must be one of variantOptions`,
+          );
+      } else if (definition.variantOptions !== undefined) {
+        throw new Error(
+          `${definitionLabel}.variantOptions is only valid for variant definitions`,
+        );
+      }
+      if (
+        definition.type !== 'instanceSwap' &&
+        definition.preferredValues !== undefined
+      ) {
+        throw new Error(
+          `${definitionLabel}.preferredValues is only valid for instanceSwap definitions`,
+        );
+      }
       for (const field of ['variantOptions', 'preferredValues']) {
         if (definition[field] === undefined) continue;
         assertArray(definition[field], `${definitionLabel}.${field}`);
@@ -848,6 +874,10 @@ export function validateComponents(
 export function referencedNodeIds(
   node: NativeSceneNodeSnapshot,
   lookup?: (id: string) => NativeSceneNodeSnapshot | undefined,
+  definitionOwner?: (
+    node: NativeSceneNodeSnapshot,
+    definitionId: string,
+  ) => NativeSceneNodeSnapshot | undefined,
 ): string[] {
   const refs: string[] = [];
   const { componentSet, instance, componentPropertyDefs } = node.components;
@@ -858,6 +888,12 @@ export function referencedNodeIds(
     if (typeof definition.defaultValue === 'string')
       refs.push(definition.defaultValue);
     refs.push(...(definition.preferredValues ?? []));
+  }
+  for (const definitionId of Object.values(
+    node.components.componentPropertyRefs ?? {},
+  )) {
+    const owner = definitionOwner?.(node, definitionId);
+    if (owner && owner.id !== node.id) refs.push(owner.id);
   }
   if (lookup && instance && node.components.componentProperties) {
     const main = lookup(instance.mainComponentId);

@@ -28,7 +28,12 @@ import {
   type NativeSceneSnapshotV1,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
-import { validateNativeSceneReferenceSemantics } from './nativeSceneReferenceValidation';
+import { assertNativeSceneLimit } from './nativeSceneLimitValidation';
+import {
+  componentPropertyDefinitionOwnerOf,
+  indexComponentPropertyDefinitionOwners,
+  validateNativeSceneReferenceSemantics,
+} from './nativeSceneReferenceValidation';
 
 export {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
@@ -58,12 +63,11 @@ function deepFreeze<T>(value: T): T {
 
 function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
   assertCanonicalJsonValue(input, 'snapshot');
-  if (
-    canonicalJsonByteLength(input) >
-    NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes
-  ) {
-    throw new Error('Snapshot exceeds the canonical JSON byte bound');
-  }
+  assertNativeSceneLimit(
+    canonicalJsonByteLength(input),
+    NATIVE_SCENE_SNAPSHOT_LIMITS.maxCanonicalJsonBytes,
+    'Snapshot canonical JSON byte bound',
+  );
   assertPlainObject(input, 'snapshot');
   assertExactKeys(
     input,
@@ -145,15 +149,34 @@ function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
   };
   for (const id of byId.keys()) visitCycle(id);
 
+  const definitionOwners = indexComponentPropertyDefinitionOwners(
+    byId.values(),
+  );
+
   for (const node of byId.values()) {
-    for (const ref of referencedNodeIds(node, (id) => byId.get(id))) {
+    for (const ref of referencedNodeIds(
+      node,
+      (id) => byId.get(id),
+      (candidate, definitionId) =>
+        componentPropertyDefinitionOwnerOf(
+          candidate,
+          definitionId,
+          byId,
+          definitionOwners,
+        ),
+    )) {
       if (!byId.has(ref))
         throw new Error(
           `Node "${node.id}" has missing component reference "${ref}"`,
         );
     }
   }
-  validateNativeSceneReferenceSemantics(byId, children);
+  validateNativeSceneReferenceSemantics(
+    byId,
+    children,
+    seenRoots,
+    definitionOwners,
+  );
 
   const permitted = new Set<string>();
   const dependencyQueue = [...(rootIds as string[])];
@@ -168,8 +191,16 @@ function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
     if (permitted.has(id)) return;
     permitted.add(id);
     const node = byId.get(id)!;
-    for (const ref of referencedNodeIds(node, (candidateId) =>
-      byId.get(candidateId),
+    for (const ref of referencedNodeIds(
+      node,
+      (candidateId) => byId.get(candidateId),
+      (candidate, definitionId) =>
+        componentPropertyDefinitionOwnerOf(
+          candidate,
+          definitionId,
+          byId,
+          definitionOwners,
+        ),
     )) {
       enqueueDependencyRoot(ref);
     }
@@ -248,6 +279,34 @@ export function encodeNativeSceneSnapshot(
   const included = new Set<string>();
   const dependencyCandidates = new Set<string>();
   const pending = [...rootIds];
+  const definitionOwner = (
+    snapshotNode: NativeSceneNodeSnapshot,
+    definitionId: string,
+  ): NativeSceneNodeSnapshot | undefined => {
+    let current = graph.getNode(snapshotNode.id);
+    while (current) {
+      if (
+        (current.components.component?.isComponent === true ||
+          current.components.componentSet) &&
+        current.components.componentPropertyDefs?.definitions.some(
+          ({ id }) => id === definitionId,
+        )
+      ) {
+        return runtimeNodeToSnapshot(current, current.parentId);
+      }
+      current = current.parentId ? graph.getNode(current.parentId) : undefined;
+    }
+    const detachedOwners = [...graph.getAllNodes().values()].filter(
+      (candidate) =>
+        (candidate.components.component?.isComponent === true ||
+          candidate.components.componentSet) &&
+        candidate.components.componentPropertyDefs?.definitions.some(
+          ({ id }) => id === definitionId,
+        ),
+    );
+    const owner = detachedOwners.length === 1 ? detachedOwners[0] : undefined;
+    return owner ? runtimeNodeToSnapshot(owner, owner.parentId) : undefined;
+  };
   const includeSubtree = (rootId: string): void => {
     const walk = (id: string, depth: number): void => {
       if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
@@ -265,7 +324,11 @@ export function encodeNativeSceneSnapshot(
           ? runtimeNodeToSnapshot(candidate, candidate.parentId)
           : undefined;
       };
-      for (const ref of referencedNodeIds(snapshotNode, lookup)) {
+      for (const ref of referencedNodeIds(
+        snapshotNode,
+        lookup,
+        definitionOwner,
+      )) {
         if (!graph.getNode(ref))
           throw new Error(
             `Node "${id}" has missing component reference "${ref}"`,
