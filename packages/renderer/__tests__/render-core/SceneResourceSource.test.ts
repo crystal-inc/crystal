@@ -117,12 +117,16 @@ describe('SceneResourceSource adapters', () => {
     source.getAsset('image')!.bytes[0] = 93;
     source.listAssets()[0]!.bytes[1] = 94;
     subscribedAsset!.bytes[0] = 95;
+    (source.listFonts() as SceneFontResource[]).splice(0);
+    (source.listAssets() as SceneAssetResource[]).splice(0);
 
     expect(fontBytes).toEqual(new Uint8Array([1, 2]));
     expect(source.getFont({ family: 'Inter', weight: 400, italic: false })!.bytes)
       .toEqual(new Uint8Array([1, 2]));
     expect(registryAssetBytes).toEqual(new Uint8Array([3, 4]));
     expect(source.getAsset('image')!.bytes).toEqual(new Uint8Array([3, 4]));
+    expect(source.listFonts()).toHaveLength(1);
+    expect(source.listAssets()).toHaveLength(1);
   });
 
   it('DeltaSerializerV2 defaults to the product adapter', async () => {

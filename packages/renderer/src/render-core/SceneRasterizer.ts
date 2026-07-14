@@ -167,7 +167,6 @@ interface BoundaryRequest {
   readonly options: Record<string, unknown>;
   readonly timeoutMs: number;
   readonly signal?: AbortSignal;
-  readonly resourceArrays: readonly [NativeSceneResourceEntryKind, string, unknown[]][];
 }
 
 function readExactDataObject(
@@ -457,7 +456,6 @@ function inspectCheapRequest(input: unknown): {
       options: { ...options, background },
       timeoutMs: timeoutMs as number,
       ...(requestValue.signal === undefined ? {} : { signal: requestValue.signal }),
-      resourceArrays: arrays,
     },
   };
 }

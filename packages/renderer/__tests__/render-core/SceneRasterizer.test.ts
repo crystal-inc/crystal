@@ -105,6 +105,46 @@ describe('SceneRasterizer contract preflight', () => {
     expect(invoked).toBe(0);
   });
 
+  it.each(['options', 'background', 'resource'] as const)(
+    'rejects an accessor at the %s layer without invoking it',
+    (layer) => {
+      let invoked = 0;
+      const getter = {
+        enumerable: true,
+        get() {
+          invoked++;
+          throw new Error('must not run');
+        },
+      } as const;
+      const input = request() as unknown as Record<string, unknown>;
+      if (layer === 'options') Object.defineProperty(input.options, 'scale', getter);
+      if (layer === 'background') {
+        Object.defineProperty(
+          (input.options as SceneRasterizerRequest['options']).background,
+          'kind',
+          getter,
+        );
+      }
+      if (layer === 'resource') {
+        const font = { id: 'font', family: 'Inter', weight: 400, style: 'normal', bytes: [1] };
+        Object.defineProperty(font, 'contentHash', getter);
+        input.resources = { ...(input.resources as object), fonts: [font] };
+      }
+
+      const result = preflightSceneRasterizerRequest(input);
+      expect(result).toMatchObject({ ok: false, errors: [{ code: 'invalid-request' }] });
+      expect(invoked).toBe(0);
+    },
+  );
+
+  it('accepts a native AbortSignal without cloning or freezing it', () => {
+    const signal = new AbortController().signal;
+    const result = preflightSceneRasterizerRequest(request({ signal }));
+    expect(result.ok).toBe(true);
+    if (result.ok) expect(result.request.signal).toBe(signal);
+    expect(Object.isFrozen(signal)).toBe(false);
+  });
+
   it('maps reflection failures from proxies to invalid-request', () => {
     const hostile = new Proxy(request(), {
       ownKeys() {
