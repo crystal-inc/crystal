@@ -1,5 +1,11 @@
 import { textSchema } from '../nodes/text/schema';
+import {
+  createStandaloneTextFragment,
+  textFragmentToPmJson,
+  type TextDocJson,
+} from '../nodes/text/textDocFragment';
 import type { NativeTextComponentSnapshot } from './nativeSceneSnapshotTypes';
+import { canonicalJsonStringify } from './canonicalJson';
 import {
   assertArray,
   assertBoolean,
@@ -53,8 +59,10 @@ export function validateText(
   )
     throw new Error(`${label} hanging flags are invalid`);
   validatePmJsonShape(value.doc, `${label}.doc`);
+  validateUniquePmMarks(value.doc, `${label}.doc`);
+  let parsed: ReturnType<typeof textSchema.nodeFromJSON>;
   try {
-    const parsed = textSchema.nodeFromJSON(value.doc);
+    parsed = textSchema.nodeFromJSON(value.doc);
     if (parsed.type !== textSchema.topNodeType)
       throw new Error('not a document');
   } catch (error) {
@@ -62,6 +70,32 @@ export function validateText(
       cause: error,
     });
   }
+  const canonicalDoc = textFragmentToPmJson(
+    createStandaloneTextFragment(parsed.toJSON() as TextDocJson),
+  );
+  if (
+    canonicalJsonStringify(canonicalDoc) !== canonicalJsonStringify(value.doc)
+  )
+    throw new Error(`${label}.doc is not canonical ProseMirror JSON`);
+}
+
+function validateUniquePmMarks(value: unknown, label: string): void {
+  const node = value as Record<string, unknown>;
+  if (Array.isArray(node.marks)) {
+    const seen = new Set<string>();
+    for (const [index, mark] of node.marks.entries()) {
+      const type = (mark as Record<string, unknown>).type as string;
+      if (seen.has(type))
+        throw new Error(
+          `${label}.marks[${index}] is a non-canonical duplicate mark`,
+        );
+      seen.add(type);
+    }
+  }
+  if (Array.isArray(node.content))
+    node.content.forEach((child, index) =>
+      validateUniquePmMarks(child, `${label}.content[${index}]`),
+    );
 }
 
 function validatePmJsonShape(value: unknown, label: string): void {

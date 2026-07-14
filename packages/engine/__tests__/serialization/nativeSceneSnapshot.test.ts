@@ -23,6 +23,22 @@ function node(
   return value;
 }
 
+interface MutableMarkedTextDoc {
+  content: [
+    {
+      attrs: { textAlign?: string };
+      content: [
+        {
+          marks: Array<{
+            type: string;
+            attrs: Record<string, unknown>;
+          }>;
+        },
+      ];
+    },
+  ];
+}
+
 describe('NativeSceneSnapshotV1', () => {
   it('encodes and decodes an empty graph', () => {
     const graph = createStandaloneSceneGraph();
@@ -677,6 +693,57 @@ describe('NativeSceneSnapshotV1', () => {
     );
     decoded.getNode('text')!.components.transform.x = 999;
     expect(canonicalizeNativeSceneSnapshot(snapshot)).not.toContain('999');
+  });
+
+  it.each([
+    [
+      'omitted default paragraph attrs',
+      (doc: MutableMarkedTextDoc) => {
+        delete doc.content[0].attrs.textAlign;
+      },
+    ],
+    [
+      'non-canonical mark order',
+      (doc: MutableMarkedTextDoc) => {
+        doc.content[0].content[0].marks.reverse();
+      },
+    ],
+    [
+      'duplicate marks',
+      (doc: MutableMarkedTextDoc) => {
+        const marks = doc.content[0].content[0].marks;
+        const firstMark = marks[0]!;
+        marks.push({ ...firstMark, attrs: { ...firstMark.attrs } });
+      },
+    ],
+  ])('rejects ProseMirror JSON with %s', (_label, mutate) => {
+    const graph = createStandaloneSceneGraph();
+    const text = node('text', 'text');
+    text.components.text!.doc = buildTextListDocFragment(
+      [
+        {
+          runs: [
+            {
+              text: 'Canonical',
+              marks: [
+                { type: 'color', attrs: { value: '#ff0000' } },
+                { type: 'fontWeight', attrs: { value: 700 } },
+              ],
+            },
+          ],
+        },
+      ],
+      [{ type: 'plain', level: 0 }],
+    );
+    graph.addNode(text);
+    const snapshot = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['text'])),
+    );
+    const doc = snapshot.nodes[0].components.text.doc;
+    expect(doc.content[0].content[0].marks).toHaveLength(2);
+    mutate(doc);
+
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(/canonical/i);
   });
 
   it('includes child and referenced component-definition closure exactly once', () => {
