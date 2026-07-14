@@ -7,7 +7,6 @@ import {
 } from '../nodes/text/textDocFragment';
 import { SceneGraph } from '../scene/SceneGraph';
 import {
-  assertCanonicalJsonValue,
   canonicalJsonByteLength,
   canonicalJsonStringify,
   cloneCanonicalJson,
