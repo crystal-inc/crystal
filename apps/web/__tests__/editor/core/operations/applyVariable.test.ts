@@ -9,6 +9,7 @@ import { asPureReference } from '@repo/engine/variables';
 import { createNode, textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
 import {
   applyVariable,
   removeVariable,
@@ -82,9 +83,9 @@ async function seedTextRun(
 async function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable) {
   await doc.atomic('seed variable', () => {
     if (!doc.variableStore.getSet(setId)) {
-      doc.variableStore.addSet(makeSet(setId, {}));
+      addTestSet(doc.variableStore, makeSet(setId, {}));
     }
-    doc.variableStore.setVariable(setId, variable.name, variable);
+    setTestVariable(doc.variableStore, setId, variable.name, variable);
   });
 }
 

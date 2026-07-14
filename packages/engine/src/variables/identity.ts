@@ -19,6 +19,14 @@ export function createVariableId(): VariableId {
   return createVariableIdFrom(generateId);
 }
 
+/** Validate an untyped persistence/protocol string at the VariableId boundary. */
+export function parseVariableId(value: unknown): VariableId {
+  if (typeof value !== 'string' || value.length === 0) {
+    throw new TypeError('VariableId must be a non-empty string');
+  }
+  return value as VariableId;
+}
+
 export function encodeLegacyVariableIdentityInput(
   setId: string,
   originalPath: string,

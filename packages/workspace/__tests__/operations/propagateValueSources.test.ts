@@ -13,7 +13,23 @@ import { WorkspaceTesting } from '../../src/testing';
 import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
 import { textSchema, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import type { Variable } from '@repo/engine/variables';
+import { parseVariableId, type Variable } from '@repo/engine/variables';
+
+function setVariable(
+  doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>,
+  setId: string,
+  path: string,
+  variable: Variable,
+): void {
+  const variableId = parseVariableId(`var-${path}`);
+  doc.variableStore.setVariable(setId, variableId, {
+    ...variable,
+    id: variableId,
+    setId,
+    path,
+    name: path,
+  });
+}
 
 function rect(id: string): BaseNode {
   return {
@@ -67,7 +83,7 @@ describe('propagateValueSources', () => {
     const graph = page.sceneGraph;
 
     doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
-    doc.variableStore.setVariable('s', 'spacing.base', {
+    setVariable(doc, 's', 'spacing.base', {
       name: 'base', type: 'number', value: { type: 'number', source: '8' },
     });
 
@@ -83,7 +99,7 @@ describe('propagateValueSources', () => {
     expect(graph.getNode('n1')?.components.transform.width).toBe(16);
 
     // Change the variable → propagate → 10 * 2 = 20.
-    doc.variableStore.setVariable('s', 'spacing.base', {
+    setVariable(doc, 's', 'spacing.base', {
       name: 'base', type: 'number', value: { type: 'number', source: '10' },
     });
     propagateValueSources(doc, new Set(['spacing.base']));
@@ -98,7 +114,7 @@ describe('propagateValueSources', () => {
     const graph = page.sceneGraph;
 
     doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
-    doc.variableStore.setVariable('s', 'spacing.base', {
+    setVariable(doc, 's', 'spacing.base', {
       name: 'base', type: 'number', value: { type: 'number', source: '8' },
     });
 
@@ -127,7 +143,7 @@ describe('propagateValueSources', () => {
     const graph = page.sceneGraph;
 
     doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
-    doc.variableStore.setVariable('s', 'lh.tight', {
+    setVariable(doc, 's', 'lh.tight', {
       name: 'tight', type: 'lineHeight', value: { type: 'lineHeight', source: '120%' },
     });
 
@@ -205,7 +221,7 @@ describe('propagateValueSources', () => {
     });
 
     doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
-    doc.variableStore.setVariable('s', 'type.body', bodyVar('16'));
+    setVariable(doc, 's', 'type.body', bodyVar('16'));
 
     const text: BaseNode = {
       id: 't1',
@@ -230,7 +246,7 @@ describe('propagateValueSources', () => {
     expect(readTextMarkValue(graph, 't1', 'fontSize')).toBe(16);
 
     // Change the composite's fontSize part → propagate → mark follows.
-    doc.variableStore.setVariable('s', 'type.body', bodyVar('24'));
+    setVariable(doc, 's', 'type.body', bodyVar('24'));
     propagateValueSources(doc, new Set(['type.body']));
     expect(readTextMarkValue(graph, 't1', 'fontSize')).toBe(24);
 

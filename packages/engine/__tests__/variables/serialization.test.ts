@@ -4,6 +4,7 @@ import {
   parseVariableValue,
   flattenDTCG,
   unflattenToJSON,
+  VariableExportConflictError,
   serializeVariableStore,
   deserializeIntoVariableStore,
   COLOR_MODIFY_EXTENSION_KEY as MOD_KEY,
@@ -12,6 +13,12 @@ import type { VariableStore } from '../../src/variables/VariableStore';
 import { createStandaloneVariableStore } from '../../src/testing';
 import type { Variable } from '../../src/variables/types';
 import dtcgFixture from './fixtures/dtcg-export-roundtrip.json';
+
+function getVariableAtPath(store: VariableStore, setId: string, path: string): Variable | undefined {
+  return Object.values(store.getSet(setId)?.variables ?? {}).find(
+    (variable) => variable.path === path,
+  );
+}
 
 // --- serializeVariableValue ---
 //
@@ -302,6 +309,36 @@ describe('flattenDTCG', () => {
 // --- unflattenToJSON ---
 
 describe('unflattenToJSON', () => {
+  const stringVariable = (name: string): Variable => ({
+    name,
+    type: 'string',
+    value: { type: 'string', source: name },
+  });
+
+  it.each(['__proto__.polluted', 'constructor.prototype']) (
+    'exports the hostile path %s without prototype mutation',
+    (path) => {
+      delete (Object.prototype as Record<string, unknown>).polluted;
+      try {
+        const result = unflattenToJSON({ [path]: stringVariable(path) });
+        expect((Object.prototype as Record<string, unknown>).polluted).toBeUndefined();
+        expect(Object.getPrototypeOf(result)).toBeNull();
+        expect(() => JSON.parse(JSON.stringify(result))).not.toThrow();
+      } finally {
+        delete (Object.prototype as Record<string, unknown>).polluted;
+      }
+    },
+  );
+
+  it.each([
+    ['token first', ['a', 'a.b']],
+    ['group first', ['a.b', 'a']],
+  ] as const)('rejects token/group prefix conflict in either insertion order: %s', (_label, paths) => {
+    const variables: Record<string, Variable> = {};
+    for (const path of paths) variables[path] = stringVariable(path);
+    expect(() => unflattenToJSON(variables)).toThrow(VariableExportConflictError);
+  });
+
   it('simple variables to nested JSON', () => {
     const variables: Record<string, Variable> = {
       'color.blue.500': {
@@ -438,12 +475,18 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
       id: 'set1',
       name: 'global',
       variables: {
-        'color.blue.500': {
+        'var-blue': {
+          id: 'var-blue' as import('../../src/variables/types').VariableId,
+          setId: 'set1',
+          path: 'color.blue.500',
           name: 'color.blue.500',
           type: 'color',
           value: { type: 'color', source: '#0066ff' },
         },
-        'spacing.base': {
+        'var-spacing': {
+          id: 'var-spacing' as import('../../src/variables/types').VariableId,
+          setId: 'set1',
+          path: 'spacing.base',
           name: 'spacing.base',
           type: 'dimension',
           value: { type: 'dimension', source: '8' },
@@ -473,6 +516,34 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     expect(serialized.activeModes['g1']).toBe('t1');
   });
 
+  it('preserves exact __proto__ set IDs and variable paths as own JSON keys', () => {
+    const store = createStandaloneVariableStore();
+    const variableId = 'var-hostile' as import('../../src/variables/types').VariableId;
+    store.addSet({
+      id: '__proto__',
+      name: 'hostile',
+      variables: {
+        [variableId]: {
+          id: variableId,
+          setId: '__proto__',
+          path: '__proto__',
+          name: '__proto__',
+          type: 'string',
+          value: { type: 'string', source: 'safe' },
+        },
+      },
+    });
+
+    const roundTripped = JSON.parse(JSON.stringify(serializeVariableStore(store))) as {
+      sets: Record<string, { variables: Record<string, unknown> }>;
+    };
+    expect(Object.prototype.hasOwnProperty.call(roundTripped.sets, '__proto__')).toBe(true);
+    expect(Object.prototype.hasOwnProperty.call(
+      roundTripped.sets.__proto__!.variables,
+      '__proto__',
+    )).toBe(true);
+  });
+
   it('deserializes back to VariableStore', () => {
     const store = createPopulatedStore();
     const serialized = serializeVariableStore(store);
@@ -480,10 +551,10 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     deserializeIntoVariableStore(restored, serialized);
 
     expect(restored.getSet('set1')?.name).toBe('global');
-    expect(restored.getVariable('set1', 'color.blue.500')?.type).toBe('color');
+    expect(getVariableAtPath(restored, 'set1', 'color.blue.500')?.type).toBe('color');
     // DTCG generic `dimension` is specialized during deserialize; with no
     // scope tags, it falls back to `spacing`.
-    expect(restored.getVariable('set1', 'spacing.base')?.type).toBe('spacing');
+    expect(getVariableAtPath(restored, 'set1', 'spacing.base')?.type).toBe('spacing');
     expect(restored.getVariableMode('t1')?.name).toBe('Light');
     expect(restored.getVariableCollection('g1')?.name).toBe('Color');
     expect(restored.getActiveVariableModes().get('g1')).toBe('t1');
@@ -497,6 +568,17 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
 
     const resolved = restored.resolve('spacing.base');
     expect(resolved).toBe(8);
+  });
+
+  it('imports into a second live store with remapped variable identities', () => {
+    const source = createPopulatedStore();
+    const restored = createStandaloneVariableStore();
+    deserializeIntoVariableStore(restored, serializeVariableStore(source));
+
+    const sourceIds = new Set(Object.keys(source.getSet('set1')!.variables));
+    const restoredIds = Object.keys(restored.getSet('set1')!.variables);
+    expect(restoredIds).toHaveLength(sourceIds.size);
+    expect(restoredIds.every((id) => !sourceIds.has(id))).toBe(true);
   });
 
   it('handles empty store', () => {
@@ -922,7 +1004,7 @@ describe('deserializeIntoVariableStore — DTCG dimension specialization', () =>
     };
     const store = createStandaloneVariableStore();
     deserializeIntoVariableStore(store, data as any);
-    expect(store.getVariable('s1', 'gap')!.type).toBe('spacing');
+    expect(getVariableAtPath(store, 's1', 'gap')!.type).toBe('spacing');
   });
 
   it('specializes via explicit scope tag', () => {
@@ -939,7 +1021,7 @@ describe('deserializeIntoVariableStore — DTCG dimension specialization', () =>
     };
     const store = createStandaloneVariableStore();
     deserializeIntoVariableStore(store, data as any);
-    expect(store.getVariable('s1', 'leading')!.type).toBe('lineHeight');
+    expect(getVariableAtPath(store, 's1', 'leading')!.type).toBe('lineHeight');
   });
 });
 

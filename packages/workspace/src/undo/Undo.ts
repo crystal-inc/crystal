@@ -87,7 +87,7 @@ export class Undo {
    */
   readonly manager: Y.UndoManager;
 
-  constructor(scope: Y.AbstractType<unknown> | Y.AbstractType<unknown>[], trackedOrigin: object) {
+  constructor(scope: Y.AbstractType<any> | Y.AbstractType<any>[], trackedOrigin: object) {
     this.manager = new Y.UndoManager(scope, {
       trackedOrigins: new Set([trackedOrigin]),
       captureTimeout: CAPTURE_TIMEOUT,
@@ -130,7 +130,7 @@ export class Undo {
   }
 
   /** Add a scope member after construction (e.g. new page added). */
-  addToScope(scope: Y.AbstractType<unknown>): void {
+  addToScope(scope: Y.AbstractType<any>): void {
     this.manager.addToScope(scope);
   }
 

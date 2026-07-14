@@ -29,7 +29,8 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
     if (!set || !find.trim()) return [] as Array<{ oldPath: string; newPath: string }>;
     const needle = find.trim();
     const repl = replace.trim();
-    return Object.keys(set.variables)
+    return Object.values(set.variables)
+      .map((variable) => variable.path ?? variable.name)
       .filter((p) => p.includes(needle))
       .map((oldPath) => ({
         oldPath,

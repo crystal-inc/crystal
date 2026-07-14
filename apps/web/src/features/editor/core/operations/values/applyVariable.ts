@@ -9,9 +9,24 @@ import { applyVariable as opApplyVariable } from './apply';
  */
 async function _applyVariable(input: ApplyVariableInput): Promise<OperationResult> {
   try {
-    const doc = getCurrentDoc()!;
+    const doc = getCurrentDoc();
+    if (!doc) {
+      return { ok: false, error: { code: 'apply-variable-failed', message: 'No active workspace document' } };
+    }
     const variableStore = doc.variableStore;
-    const variable = variableStore.getVariable(input.variableSetId, input.variablePath);
+    const located = variableStore.getVariableAtPath(input.variableSetId, input.variablePath);
+    if (located.kind === 'VariablePathConflict') {
+      return {
+        ok: false,
+        error: {
+          code: 'apply-variable-failed',
+          message: `VariablePathConflict: ${located.variableIds.join(', ')}`,
+        },
+      };
+    }
+    const variable = located.kind === 'Found'
+      ? variableStore.getVariable(located.variableId)
+      : undefined;
     if (!variable) {
       return { ok: false, error: { code: 'apply-variable-failed', message: `Variable not found: ${input.variableSetId}/${input.variablePath}` } };
     }

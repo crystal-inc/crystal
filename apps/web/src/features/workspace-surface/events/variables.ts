@@ -14,7 +14,9 @@ export function createVariableEvents(doc: WorkspaceDoc) {
         const snapshot = () => {
           const result = new Map<string, Set<string>>();
           for (const [setId, set] of doc.variableStore.getSets()) {
-            result.set(setId, new Set(Object.keys(set.variables)));
+            result.set(setId, new Set(Object.values(set.variables).map(
+              (variable) => variable.path ?? variable.name,
+            )));
           }
           return result;
         };

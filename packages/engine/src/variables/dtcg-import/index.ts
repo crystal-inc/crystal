@@ -14,9 +14,10 @@ import { inferFromScopes, DEFAULT_SUBTYPE } from './dimension-split';
  * from the output — the subtype now carries the semantic.
  */
 export function specializeDTCGDimension(variable: Variable): Variable {
-  if (variable.type !== 'dimension') return variable;
+  if (variable.type !== 'dimension' || variable.value.type !== 'dimension') return variable;
 
   const fromScope = inferFromScopes(variable.scopes);
   const { scopes: _scopes, ...rest } = variable;
-  return { ...rest, type: fromScope ?? DEFAULT_SUBTYPE };
+  const type = fromScope ?? DEFAULT_SUBTYPE;
+  return { ...rest, type, value: { ...variable.value, type } };
 }

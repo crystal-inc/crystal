@@ -9,6 +9,7 @@ import { DEFAULT_LAYOUT_CONFIG } from '../../../src/layout/defaults';
 import type { Fill, Stroke, Effect, RGBA } from '@repo/paint';
 import type { ParsedLiteral } from '../../../src/variables/source/literalParsers';
 import { textSchema } from '../../../src/nodes/text/schema';
+import { parseVariableId } from '../../../src/variables/identity';
 import type { Variable, ColorModifier } from '../../../src/variables/types';
 
 /**
@@ -852,7 +853,13 @@ describe('resolveAndWriteSource', () => {
           },
         },
       };
-      store.setVariable('s', 'type.body', typographyVar);
+      const variableId = parseVariableId('var-type-body');
+      store.setVariable('s', variableId, {
+        ...typographyVar,
+        id: variableId,
+        setId: 's',
+        path: 'type.body',
+      });
 
       const ok = resolveAndWriteSource(
         graph,

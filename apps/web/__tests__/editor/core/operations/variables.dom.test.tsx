@@ -7,6 +7,7 @@ import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { applyVariable } from '@/features/editor/core/operations/values/applyVariable';
 import { clearVariableBinding } from '@/features/editor/core/operations/values/clearVariableBinding';
 import { hasComponent } from '@repo/engine/nodes';
+import { setTestVariable } from '../../../_variableTestUtils';
 
 let cleanups: Array<() => void> = [];
 
@@ -33,7 +34,7 @@ describe('variables canonical ops', () => {
     const setId = 'set-1';
     await doc.atomic('seed', () => {
       doc.variableStore.addSet({ id: setId, name: 'global', variables: {} });
-      doc.variableStore.setVariable(setId, 'colors.primary', {
+      setTestVariable(doc.variableStore, setId, 'colors.primary', {
         name: 'colors.primary',
         type: 'color',
         value: { type: 'color', source: '#ff0000ff' },
@@ -124,7 +125,7 @@ describe('variables canonical ops', () => {
     const setId = 'set-2';
     await doc.atomic('seed', () => {
       doc.variableStore.addSet({ id: setId, name: 'tokens', variables: {} });
-      doc.variableStore.setVariable(setId, 'spacing.md', {
+      setTestVariable(doc.variableStore, setId, 'spacing.md', {
         name: 'spacing.md',
         type: 'sizing',
         value: { type: 'sizing', source: '48' },

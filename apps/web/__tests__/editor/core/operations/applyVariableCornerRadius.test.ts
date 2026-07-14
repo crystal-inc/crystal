@@ -16,6 +16,7 @@ import { propagateValueSources, type WorkspaceDoc } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
 import { asPureReference } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
 import { applyVariable } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
@@ -29,7 +30,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
     const page = doc.getPages()[0]!;
     attachSceneGraph(page.sceneGraph);
 
-    doc.variableStore.addSet({
+    addTestSet(doc.variableStore, {
       id: 's',
       name: 'Radii',
       variables: {
@@ -78,7 +79,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
     applyVariable(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { variableStore: doc.variableStore });
     expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toBe(12);
 
-    doc.variableStore.setVariable('s', 'radius.lg', {
+    setTestVariable(doc.variableStore, 's', 'radius.lg', {
       name: 'radius.lg',
       type: 'borderRadius',
       value: { type: 'borderRadius', source: '24' },
@@ -93,7 +94,7 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
   describe.each(DIMENSION_CASES)('uniform bind with source "$source"', ({ source, expectedPx }) => {
     it(`writes cornerRadius=${expectedPx}`, () => {
       const page = doc.getPages()[0]!;
-      doc.variableStore.setVariable('s', 'r', {
+      setTestVariable(doc.variableStore, 's', 'r', {
         name: 'r',
         type: 'borderRadius',
         value: { type: 'borderRadius', source },

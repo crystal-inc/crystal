@@ -25,6 +25,11 @@ import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import { indexAfter } from '@repo/engine/scene';
 import {
+  CURRENT_WORKSPACE_STORE_VERSION,
+  migrateVariableIdentityV2,
+  WorkspaceSchemaVersionError,
+} from '../migrations/variableIdentityV2';
+import {
   COMPONENT_SET_DEFAULT_VARIANT_ID,
   INSTANCE_ACTIVE_VARIANT_ID,
   INSTANCE_MAIN_COMPONENT_ID,
@@ -55,6 +60,32 @@ const META_CREATED_AT = 'createdAt';
 const META_STORE_VERSION = 'storeVersion';
 const META_BASE_FONT_SIZE = 'baseFontSize';
 
+const KNOWN_ROOTS = new Set([
+  META,
+  PAGES,
+  SETS,
+  MODES,
+  COLLECTIONS,
+  ACTIVE_MODES,
+  SET_STATUSES,
+  CANVAS_BACKGROUND,
+  EDITING_SESSIONS,
+  IMAGES,
+]);
+
+interface WorkspaceRoots {
+  readonly meta: Y.Map<unknown>;
+  readonly pages: Y.Map<Y.Map<unknown>>;
+  readonly sets: Y.Map<Y.Map<unknown>>;
+  readonly modes: Y.Map<Y.Map<unknown>>;
+  readonly collections: Y.Map<Y.Map<unknown>>;
+  readonly activeModes: Y.Map<string>;
+  readonly setStatuses: Y.Map<string>;
+  readonly canvasBackground: Y.Map<unknown>;
+  readonly editingSessions: Y.Map<string | null>;
+  readonly images: Y.Map<Uint8Array>;
+}
+
 export type CanvasBackgroundPattern = 'dots' | 'plain';
 
 export interface CanvasBackground {
@@ -70,6 +101,38 @@ const DEFAULT_CANVAS_BACKGROUND: CanvasBackground = {
 export interface WorkspaceDocOptions {
   workspaceId: string;
   workspaceName?: string;
+}
+
+export interface WorkspacePersistenceProvider {
+  whenSynced(): Promise<void>;
+  destroy(): Promise<void>;
+}
+
+export type WorkspacePersistenceFactory = (
+  dbName: string,
+  doc: Y.Doc,
+) => WorkspacePersistenceProvider;
+
+export class WorkspacePersistenceError extends Error {
+  readonly code = 'WorkspacePersistenceFailed' as const;
+  readonly stage: 'construction' | 'synchronization';
+  readonly cause: unknown;
+
+  constructor(stage: 'construction' | 'synchronization', cause: unknown) {
+    super(`Workspace persistence ${stage} failed`);
+    this.name = 'WorkspacePersistenceError';
+    this.stage = stage;
+    this.cause = cause;
+  }
+}
+
+/** @internal Observable only through the test-only WorkspaceTesting seam. */
+export interface WorkspaceRuntimeAttachmentState {
+  pageObserverAttached: boolean;
+  canvasObserverAttached: boolean;
+  editingObserverAttached: boolean;
+  undoInitialized: boolean;
+  variableStoreInitialized: boolean;
 }
 
 /**
@@ -89,7 +152,7 @@ const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
  * id into one shared instance. React 19 StrictMode double-mounts effects
  * in dev, so `useBootstrapWorkspace` fires `open()` twice in parallel;
  * without coalescing, each call would build its own `IndexeddbPersistence`,
- * run `bootstrapIfEmpty` independently, and seed a duplicate page on
+   * run initialization independently, and seed a duplicate page on
  * every refresh.
  *
  * The pool also defers teardown briefly so a release-then-reacquire (the
@@ -103,13 +166,19 @@ export class WorkspaceDoc {
   readonly ydoc: Y.Doc;
   readonly valueSourceIndex: ValueSourceIndex;
   readonly componentRegistry: ComponentRegistry;
-  readonly variableStore: VariableStore;
+  private _variableStore: VariableStore | null = null;
+  /** Canonical runtime store is unavailable until hydration + schema gating finish. */
+  get variableStore(): VariableStore {
+    if (!this._variableStore) {
+      throw new Error('WorkspaceDoc variableStore is unavailable before schema initialization');
+    }
+    return this._variableStore;
+  }
 
   /** Run a labeled atomic action — see `src/atomic/attachAtomic.ts`. The
-   *  real implementation is installed by `attachAtomic(this)` in the
-   *  constructor. The placeholder below catches the corner case where some
-   *  subsystem set up earlier in the constructor (observer, listener, hook
-   *  fan-out) tries to call `.atomic(...)` before `attachAtomic` ran —
+   *  real implementation is installed by `attachAtomic(this)` after the
+   *  schema gate succeeds. The placeholder below catches the corner case where
+   *  a caller tries to call `.atomic(...)` before initialization completed —
    *  surfacing a diagnosable error instead of `this.atomic is not a function`.
    *
    *  ISOLATE by default: `AtomicContext` brackets every action with
@@ -162,7 +231,7 @@ export class WorkspaceDoc {
   }
 
   private readonly pages = new Map<string, WorkspacePage>();
-  private readonly pageObserver: () => void;
+  private pageObserver: (() => void) | null = null;
   /**
    * Per-page shallow observers for SYS_NAME / SYS_INDEX changes. Attached in
    * `bootstrapPage`, detached in `reconcilePages` when a page is removed.
@@ -173,9 +242,17 @@ export class WorkspaceDoc {
    * instead of relative to themselves).
    */
   private readonly pageMetaObservers = new Map<string, () => void>();
-  private readonly yMeta: Y.Map<unknown>;
-  private readonly yPages: Y.Map<Y.Map<unknown>>;
-  private readonly yCanvasBackground: Y.Map<unknown>;
+  private roots: WorkspaceRoots | null = null;
+  private get yMeta(): Y.Map<unknown> { return this.requireRoots().meta; }
+  private get yPages(): Y.Map<Y.Map<unknown>> { return this.requireRoots().pages; }
+  private get ySets(): Y.Map<Y.Map<unknown>> { return this.requireRoots().sets; }
+  private get yModes(): Y.Map<Y.Map<unknown>> { return this.requireRoots().modes; }
+  private get yCollections(): Y.Map<Y.Map<unknown>> { return this.requireRoots().collections; }
+  private get yActiveModes(): Y.Map<string> { return this.requireRoots().activeModes; }
+  private get ySetStatuses(): Y.Map<string> { return this.requireRoots().setStatuses; }
+  private get yCanvasBackground(): Y.Map<unknown> {
+    return this.requireRoots().canvasBackground;
+  }
   /**
    * Per-client text-editing sessions. Each Y.Doc client (one per user in a
    * future multiplayer world) writes its current editing target into its own
@@ -191,8 +268,10 @@ export class WorkspaceDoc {
    * `trackedOrigins` keeps cross-client undo isolated: only writes from this
    * `WorkspaceDoc` instance go on our local undo stack.
    */
-  private readonly yEditingSessions: Y.Map<string | null>;
-  private readonly editingSessionsObserver: () => void;
+  private get yEditingSessions(): Y.Map<string | null> {
+    return this.requireRoots().editingSessions;
+  }
+  private editingSessionsObserver: (() => void) | null = null;
   private readonly editingSessionsListeners = new Set<() => void>();
   /**
    * Document image registry: content-hash → raw image bytes. Populated by the
@@ -201,16 +280,17 @@ export class WorkspaceDoc {
    * stored as a plain `Uint8Array`, which Yjs persists/syncs natively. Minimal
    * by design — no eviction / GC; the hash is computed by the caller.
    */
-  private readonly yImages: Y.Map<Uint8Array>;
+  private get yImages(): Y.Map<Uint8Array> { return this.requireRoots().images; }
   private readonly canvasBackgroundListeners = new Set<() => void>();
-  private readonly canvasBackgroundObserver: () => void;
+  private canvasBackgroundObserver: (() => void) | null = null;
   /** Reference-stable snapshot of the canvas background; invalidated by the
    *  Y observer so `useSyncExternalStore` consumers don't loop. */
   private canvasBackgroundCache: CanvasBackground | null = null;
   private readonly workspaceId: string;
   private readonly workspaceName: string;
-  private persistence?: Persistence;
+  private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
+  private runtimeInitialized = false;
   private sortedPagesCache: readonly WorkspacePage[] | null = null;
   private readonly pageListListeners = new Set<() => void>();
 
@@ -231,8 +311,14 @@ export class WorkspaceDoc {
   static open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
     return docPool.acquire(opts.workspaceId, async () => {
       const doc = new WorkspaceDoc(opts);
-      await doc.attachPersistence(workspaceDbName(opts.workspaceId));
-      return doc;
+      try {
+        await doc.attachPersistence(workspaceDbName(opts.workspaceId));
+        await doc.initializeAfterHydration();
+        return doc;
+      } catch (error) {
+        await doc.teardown(error);
+        throw error;
+      }
     });
   }
 
@@ -250,104 +336,116 @@ export class WorkspaceDoc {
    */
   static async __openInMemoryForTesting(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
     const doc = new WorkspaceDoc(opts);
-    doc.bootstrapIfEmpty();
-    return doc;
+    try {
+      await doc.initializeAfterHydration();
+      return doc;
+    } catch (error) {
+      await doc.teardown(error);
+      throw error;
+    }
+  }
+
+  /** @internal Test seam that mirrors a persistence update arriving after construction. */
+  static async __openFromUpdateForTesting(
+    opts: WorkspaceDocOptions,
+    update: Uint8Array,
+  ): Promise<WorkspaceDoc> {
+    const doc = new WorkspaceDoc(opts);
+    try {
+      await Promise.resolve();
+      Y.applyUpdate(doc.ydoc, update);
+      await doc.initializeAfterHydration();
+      return doc;
+    } catch (error) {
+      await doc.teardown(error);
+      throw error;
+    }
+  }
+
+  /** @internal Diagnostic seam for fail-closed persistence lifecycle tests. */
+  static async __inspectPersistentOpenFailureForTesting(
+    opts: WorkspaceDocOptions,
+    factory: WorkspacePersistenceFactory,
+  ): Promise<{
+    error: unknown;
+    attachments: WorkspaceRuntimeAttachmentState;
+    hasPersistence: boolean;
+    update: Uint8Array;
+    stateVector: Uint8Array;
+    ydocDestroyed: boolean;
+  }> {
+    const doc = new WorkspaceDoc(opts);
+    let ydocDestroyed = false;
+    doc.ydoc.on('destroy', () => { ydocDestroyed = true; });
+    let error: unknown;
+    try {
+      await doc.attachPersistence(workspaceDbName(opts.workspaceId), factory);
+      await doc.initializeAfterHydration();
+    } catch (caught) {
+      error = caught;
+      await doc.teardown(caught);
+    }
+    const diagnostic = {
+      error,
+      attachments: doc.runtimeAttachmentState(),
+      hasPersistence: doc.hasPersistence(),
+      update: Y.encodeStateAsUpdate(doc.ydoc),
+      stateVector: Y.encodeStateVector(doc.ydoc),
+      ydocDestroyed,
+    };
+    if (!error) await doc.teardown();
+    return diagnostic;
+  }
+
+  /** @internal Diagnostic seam proving the schema gate precedes runtime attachment. */
+  static async __inspectUpdateGateForTesting(
+    opts: WorkspaceDocOptions,
+    update: Uint8Array,
+  ): Promise<{
+    error: unknown;
+    beforeGate: WorkspaceRuntimeAttachmentState;
+    afterFailure: WorkspaceRuntimeAttachmentState;
+    stateChanged: boolean;
+    stateVectorChanged: boolean;
+  }> {
+    const doc = new WorkspaceDoc(opts);
+    Y.applyUpdate(doc.ydoc, update);
+    const beforeState = Y.encodeStateAsUpdate(doc.ydoc);
+    const beforeStateVector = Y.encodeStateVector(doc.ydoc);
+    const beforeGate = doc.runtimeAttachmentState();
+    let error: unknown;
+    try {
+      await doc.initializeAfterHydration();
+    } catch (caught) {
+      error = caught;
+    }
+    const afterState = Y.encodeStateAsUpdate(doc.ydoc);
+    const afterStateVector = Y.encodeStateVector(doc.ydoc);
+    const afterFailure = doc.runtimeAttachmentState();
+    await doc.teardown();
+    return {
+      error,
+      beforeGate,
+      afterFailure,
+      stateChanged: !uint8ArraysEqual(beforeState, afterState),
+      stateVectorChanged: !uint8ArraysEqual(beforeStateVector, afterStateVector),
+    };
   }
 
   /**
    * Low-level constructor. Prefer `WorkspaceDoc.open(...)` — it handles
    * seeding and persistence lifecycle correctly.
    *
-   * Direct construction yields an un-seeded doc; callers must invoke
-   * `bootstrapIfEmpty()` (cold start) or `attachPersistence()` (hot start)
-   * before reading pages. This constructor remains exposed only for tests
-   * that need to observe the pre-seed state.
+   * Direct construction yields an unseeded, schema-ungated doc. Async factory
+   * initialization must complete before the instance can escape.
    */
   private constructor(opts: WorkspaceDocOptions) {
     this.ydoc = new Y.Doc();
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
 
-    // Initialize top-level maps (cold docs).
-    const yMeta = this.ydoc.getMap<unknown>(META);
-    const yPages = this.ydoc.getMap<Y.Map<unknown>>(PAGES);
-    const ySets = this.ydoc.getMap<Y.Map<unknown>>(SETS);
-    const yModes = this.ydoc.getMap<Y.Map<unknown>>(MODES);
-    const yCollections = this.ydoc.getMap<Y.Map<unknown>>(COLLECTIONS);
-    // Per-collection active mode selection and derived per-set status. Shared
-    // across clients — theme context is part of the document, not per-user
-    // UI state.
-    const yActiveModes = this.ydoc.getMap<string>(ACTIVE_MODES);
-    const ySetStatuses = this.ydoc.getMap<string>(SET_STATUSES);
-    const yCanvasBackground = this.ydoc.getMap<unknown>(CANVAS_BACKGROUND);
-    const yEditingSessions = this.ydoc.getMap<string | null>(EDITING_SESSIONS);
-    const yImages = this.ydoc.getMap<Uint8Array>(IMAGES);
-    this.yMeta = yMeta;
-    this.yPages = yPages;
-    this.yCanvasBackground = yCanvasBackground;
-    this.yEditingSessions = yEditingSessions;
-    this.yImages = yImages;
-
     this.valueSourceIndex = new ValueSourceIndex();
     this.componentRegistry = new ComponentRegistry();
-
-    this.variableStore = new VariableStore(
-      this.ydoc,
-      ySets,
-      yModes,
-      yCollections,
-      yActiveModes,
-      ySetStatuses,
-      this,
-    );
-
-    // Bootstrap any pre-existing pages in the empty doc. For cold-start with
-    // no persistence, `bootstrapIfEmpty` below will seed meta + default page;
-    // the post-seed observer fires `reconcilePages` which bootstraps the new
-    // page. For hot-start with persistence, the persisted pages get bootstrapped
-    // by a second `bootstrapIfEmpty` call after sync (it no-ops on seeding and
-    // `reconcilePages` picks up the loaded pages).
-    yPages.forEach((yPage, id) => {
-      this.bootstrapPage(id, yPage);
-    });
-
-    // Observe page add/remove at the registry level ONLY. Per-page name/index
-    // changes are observed via shallow `observe` on each individual yPage
-    // (wired in `bootstrapPage`). Using `observeDeep` here would pollute
-    // SceneGraph's own `yNodes.observeDeep` path semantics (Yjs delivers
-    // paths relative to the outermost observed ancestor).
-    this.pageObserver = () => {
-      this.reconcilePages(yPages);
-      this.notifyPageListListeners();
-    };
-    yPages.observe(this.pageObserver);
-
-    this.canvasBackgroundObserver = () => this.notifyCanvasBackgroundListeners();
-    this.yCanvasBackground.observe(this.canvasBackgroundObserver);
-
-    this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
-    this.yEditingSessions.observe(this.editingSessionsObserver);
-
-    // UndoManager scope covers everything in the doc. Y.UndoManager accepts
-    // heterogeneous AbstractType instances; we widen to AbstractType<unknown>
-    // because the different Y.Map value types don't unify otherwise.
-    const scope: Y.AbstractType<unknown>[] = [
-      ...[...this.pages.values()].map((p) => p.yNodes as Y.AbstractType<unknown>),
-      ySets as Y.AbstractType<unknown>,
-      yModes as Y.AbstractType<unknown>,
-      yCollections as Y.AbstractType<unknown>,
-      yActiveModes as Y.AbstractType<unknown>,
-      ySetStatuses as Y.AbstractType<unknown>,
-      yMeta as Y.AbstractType<unknown>,
-      yCanvasBackground as Y.AbstractType<unknown>,
-      yEditingSessions as Y.AbstractType<unknown>,
-    ];
-    this._undo = new Undo(scope, this);
-
-    // Install `doc.atomic` — serializes top-level atomic actions through an
-    // ActionQueue. `doc.undo.undo` / `doc.undo.redo` currently bypass that
-    // queue (see TODO(queue-protect-undo) in attachAtomic.ts).
-    attachAtomic(this);
 
     // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
     // happen AFTER `attachPersistence` has synced the IndexedDB state, so
@@ -356,38 +454,42 @@ export class WorkspaceDoc {
     // fresh seed page UUID on top of the persisted ones, then Yjs merges
     // both, leading to N+1 pages per visit — plus 2× under React StrictMode).
     //
-    // Cold-start callers that don't use persistence must call
-    // `bootstrapIfEmpty()` explicitly right after construction.
-    // `attachPersistence()` calls it automatically once the sync resolves.
+    // Cold-start callers without persistence still enter through the async
+    // factory so the schema gate completes before the instance escapes.
   }
 
   /**
    * Bind an IndexedDB provider. Resolves when initial sync is done.
-   * Failures (private browsing, quota, unsupported) are logged and the doc
-   * continues to run without a local cache.
+   * Construction and synchronization failures reject the open operation so
+   * callers never receive a document that silently fell back to memory only.
    *
    * Private — call `WorkspaceDoc.open({ ..., persistence: { dbName } })`
    * instead. The open-time factory guarantees correct sequencing of
    * construct → attach → sync → seed.
    */
-  private async attachPersistence(dbName: string): Promise<void> {
+  private async attachPersistence(
+    dbName: string,
+    factory: WorkspacePersistenceFactory = (name, doc) => new Persistence(name, doc),
+  ): Promise<void> {
     if (this.destroyed) return;
     if (this.persistence) return;
+    let provider: WorkspacePersistenceProvider;
     try {
-      this.persistence = new Persistence(dbName, this.ydoc);
-      await this.persistence.whenSynced();
+      provider = factory(dbName, this.ydoc);
+    } catch (cause) {
+      throw new WorkspacePersistenceError('construction', cause);
+    }
+    try {
+      await provider.whenSynced();
       if (this.destroyed) {
-        await this.persistence.destroy();
+        await provider.destroy();
         return;
       }
-      // Post-sync: if the persisted doc was empty, seed defaults. If it had
-      // content, the guard skips seeding and the loaded pages are already
-      // bootstrapped via the pages observer.
-      this.bootstrapIfEmpty();
-    } catch (err) {
-      console.error('[WorkspaceDoc] Persistence failed; continuing without local cache', err);
-      this.persistence = undefined;
+    } catch (cause) {
+      await provider.destroy().catch(() => undefined);
+      throw new WorkspacePersistenceError('synchronization', cause);
     }
+    this.persistence = provider;
   }
 
   hasPersistence(): boolean {
@@ -436,20 +538,20 @@ export class WorkspaceDoc {
       yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
       yPage.set(SYS_VERSION, 1);
       yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
-      this.ydoc.getMap<Y.Map<unknown>>(PAGES).set(id, yPage);
+      this.yPages.set(id, yPage);
     });
     return id;
   }
 
   removePage(id: string): void {
     transact(this.ydoc, this, () => {
-      this.ydoc.getMap<Y.Map<unknown>>(PAGES).delete(id);
+      this.yPages.delete(id);
     });
   }
 
   renamePage(id: string, name: string): void {
     transact(this.ydoc, this, () => {
-      const yPage = this.ydoc.getMap<Y.Map<unknown>>(PAGES).get(id);
+      const yPage = this.yPages.get(id);
       yPage?.set(SYS_NAME, name);
     });
   }
@@ -461,7 +563,7 @@ export class WorkspaceDoc {
    */
   reorderPages(newOrder: readonly string[]): void {
     transact(this.ydoc, this, () => {
-      const yPages = this.ydoc.getMap<Y.Map<unknown>>(PAGES);
+      const yPages = this.yPages;
       let prev: string | null = null;
       for (const id of newOrder) {
         const yPage = yPages.get(id);
@@ -489,7 +591,7 @@ export class WorkspaceDoc {
   duplicatePage(id: string, newName?: string): string {
     const newPageId = `page-${crypto.randomUUID()}`;
     transact(this.ydoc, this, () => {
-      const yPages = this.ydoc.getMap<Y.Map<unknown>>(PAGES);
+      const yPages = this.yPages;
       const source = yPages.get(id);
       if (!source) return;
 
@@ -683,9 +785,17 @@ export class WorkspaceDoc {
     return docPool.release(this.workspaceId, () => this.teardown());
   }
 
-  private async teardown(): Promise<void> {
+  private async teardown(primaryError?: unknown): Promise<void> {
     if (this.destroyed) return;
     this.destroyed = true;
+    const cleanupErrors: unknown[] = [];
+    const attempt = async (cleanup: () => void | Promise<void>): Promise<void> => {
+      try {
+        await cleanup();
+      } catch (error) {
+        cleanupErrors.push(error);
+      }
+    };
     // Best-effort: clear our local editing-session slot before tearing down
     // so the persisted Y.Doc doesn't accumulate one stale `clientID → null`
     // key per browser session over the workspace's lifetime. Untracked
@@ -698,22 +808,51 @@ export class WorkspaceDoc {
     // run a periodic / on-connect sweep here that deletes slots from
     // clients not in `awareness.getStates()`. That covers crash-leaks
     // and stale entries from peers who dropped without clean disconnect.
-    this.ephemeralLive(() => {
-      this.yEditingSessions.delete(String(this.ydoc.clientID));
+    await attempt(() => {
+      if (this.runtimeInitialized) {
+        this.ephemeralLive(() => {
+          this.yEditingSessions.delete(String(this.ydoc.clientID));
+        });
+      }
     });
-    this.yPages.unobserve(this.pageObserver);
-    this.yCanvasBackground.unobserve(this.canvasBackgroundObserver);
-    this.yEditingSessions.unobserve(this.editingSessionsObserver);
+    await attempt(() => { if (this.pageObserver) this.yPages.unobserve(this.pageObserver); });
+    this.pageObserver = null;
+    if (this.canvasBackgroundObserver) {
+      await attempt(() => this.yCanvasBackground.unobserve(this.canvasBackgroundObserver!));
+    }
+    this.canvasBackgroundObserver = null;
+    if (this.editingSessionsObserver) {
+      await attempt(() => this.yEditingSessions.unobserve(this.editingSessionsObserver!));
+    }
+    this.editingSessionsObserver = null;
     for (const [id, observer] of this.pageMetaObservers) {
-      this.yPages.get(id)?.unobserve(observer);
+      await attempt(() => this.yPages.get(id)?.unobserve(observer));
     }
     this.pageMetaObservers.clear();
-    for (const page of this.pages.values()) page.destroy();
+    for (const page of this.pages.values()) await attempt(() => page.destroy());
     this.pages.clear();
-    this._undo?.destroy();
-    this.variableStore.destroy();
-    await this.persistence?.destroy();
-    this.ydoc.destroy();
+    await attempt(() => this._undo?.destroy());
+    this._undo = null;
+    await attempt(() => this._variableStore?.destroy());
+    this._variableStore = null;
+    await attempt(() => this.persistence?.destroy());
+    this.persistence = undefined;
+    await attempt(() => this.ydoc.destroy());
+    if (cleanupErrors.length === 0) return;
+    if (primaryError !== undefined) {
+      if (typeof primaryError === 'object' || typeof primaryError === 'function') {
+        try {
+          Object.defineProperty(primaryError, 'cleanupErrors', {
+            configurable: true,
+            value: cleanupErrors,
+          });
+        } catch {
+          // A frozen/non-extensible primary error still remains the public error.
+        }
+      }
+      return;
+    }
+    throw new AggregateError(cleanupErrors, 'Workspace teardown failed');
   }
 
   // --- Internals ---
@@ -729,18 +868,18 @@ export class WorkspaceDoc {
    * Writes use a dedicated `BOOTSTRAP_ORIGIN` so `Y.UndoManager` (trackedOrigin
    * is `this`) skips them — user's first undo can't revert seeding.
    */
-  private bootstrapIfEmpty(): void {
+  private bootstrapFreshV2(): void {
     if (this.destroyed) return;
     if (this.yMeta.size > 0 || this.yPages.size > 0) return;
     const pageId = `page-${crypto.randomUUID()}`;
     const setId = `set-${crypto.randomUUID()}`;
-    const ySets = this.ydoc.getMap<Y.Map<unknown>>(SETS);
+    const ySets = this.ySets;
     transact(this.ydoc, BOOTSTRAP_ORIGIN, () => {
       this.yMeta.set(META_WORKSPACE_ID, this.workspaceId);
       this.yMeta.set(META_WORKSPACE_NAME, this.workspaceName);
       this.yMeta.set(META_CREATED_AT, Date.now());
       this.yMeta.set(META_UPDATED_AT, Date.now());
-      this.yMeta.set(META_STORE_VERSION, 1);
+      this.yMeta.set(META_STORE_VERSION, CURRENT_WORKSPACE_STORE_VERSION);
       this.yMeta.set(META_BASE_FONT_SIZE, 16);
       const yPage = new Y.Map<unknown>();
       yPage.set(SYS_ID, pageId);
@@ -769,6 +908,115 @@ export class WorkspaceDoc {
     });
   }
 
+  /**
+   * Runs exactly once after persistence has synchronized, or immediately for
+   * documents opened without persistence.
+   * A truly empty root is bootstrapped at v2; any root evidence requires an
+   * explicit version and passes through the fail-closed migration gate.
+   */
+  private async initializeAfterHydration(): Promise<void> {
+    if (this.destroyed) return;
+    const hydrationKind = this.inspectHydratedRootTypes();
+    this.bindCanonicalRoots();
+    if (hydrationKind === 'fresh') this.bootstrapFreshV2();
+    await migrateVariableIdentityV2(this.ydoc);
+    if (this.destroyed) return;
+    this.initializeRuntime();
+  }
+
+  private initializeRuntime(): void {
+    if (this.runtimeInitialized || this.destroyed) return;
+
+    this.yPages.forEach((yPage, id) => {
+      this.bootstrapPage(id, yPage);
+    });
+
+    // Observe page add/remove at the registry level ONLY. Per-page name/index
+    // changes are observed via shallow `observe` on each individual yPage.
+    this.pageObserver = () => {
+      this.reconcilePages(this.yPages);
+      this.notifyPageListListeners();
+    };
+    this.yPages.observe(this.pageObserver);
+
+    this.canvasBackgroundObserver = () => this.notifyCanvasBackgroundListeners();
+    this.yCanvasBackground.observe(this.canvasBackgroundObserver);
+
+    this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
+    this.yEditingSessions.observe(this.editingSessionsObserver);
+
+    const scope: Y.AbstractType<any>[] = [
+      ...[...this.pages.values()].map((page) => page.yNodes),
+      this.ySets,
+      this.yModes,
+      this.yCollections,
+      this.yActiveModes,
+      this.ySetStatuses,
+      this.yMeta,
+      this.yCanvasBackground,
+      this.yEditingSessions,
+    ];
+    this._undo = new Undo(scope, this);
+
+    attachAtomic(this);
+    this._variableStore = new VariableStore(
+      this.ydoc,
+      this.ySets,
+      this.yModes,
+      this.yCollections,
+      this.yActiveModes,
+      this.ySetStatuses,
+      this,
+    );
+    this.runtimeInitialized = true;
+  }
+
+  private inspectHydratedRootTypes(): 'fresh' | 'persisted' {
+    if (this.ydoc.share.size === 0) return 'fresh';
+    for (const [name, root] of this.ydoc.share) {
+      if (!KNOWN_ROOTS.has(name)) {
+        throw new WorkspaceSchemaVersionError(`unknown root ${name}`);
+      }
+      if (!isMapCompatibleHydratedRoot(root)) {
+        throw new WorkspaceSchemaVersionError(`invalid root type ${name}`);
+      }
+    }
+    return 'persisted';
+  }
+
+  private bindCanonicalRoots(): void {
+    if (this.roots) return;
+    this.roots = {
+      meta: bindRootMap<unknown>(this.ydoc, META),
+      pages: bindRootMap<Y.Map<unknown>>(this.ydoc, PAGES),
+      sets: bindRootMap<Y.Map<unknown>>(this.ydoc, SETS),
+      modes: bindRootMap<Y.Map<unknown>>(this.ydoc, MODES),
+      collections: bindRootMap<Y.Map<unknown>>(this.ydoc, COLLECTIONS),
+      activeModes: bindRootMap<string>(this.ydoc, ACTIVE_MODES),
+      setStatuses: bindRootMap<string>(this.ydoc, SET_STATUSES),
+      canvasBackground: bindRootMap<unknown>(this.ydoc, CANVAS_BACKGROUND),
+      editingSessions: bindRootMap<string | null>(this.ydoc, EDITING_SESSIONS),
+      images: bindRootMap<Uint8Array>(this.ydoc, IMAGES),
+    };
+  }
+
+  private requireRoots(): WorkspaceRoots {
+    if (!this.roots) {
+      throw new Error('WorkspaceDoc roots are unavailable before schema initialization');
+    }
+    return this.roots;
+  }
+
+  private runtimeAttachmentState(): WorkspaceRuntimeAttachmentState {
+    return {
+      pageObserverAttached: this.pageObserver !== null,
+      canvasObserverAttached: this.canvasBackgroundObserver !== null,
+      editingObserverAttached: this.editingSessionsObserver !== null,
+      undoInitialized: this._undo !== null,
+      variableStoreInitialized: this._variableStore !== null,
+    };
+  }
+
   private bootstrapPage(id: string, yPage: Y.Map<unknown>): void {
     const page = new WorkspacePage(this.ydoc, yPage, this);
     this.pages.set(id, page);
@@ -778,7 +1026,7 @@ export class WorkspaceDoc {
     // `reconcilePages` (runtime page add), the UndoManager exists and accepts
     // scope additions mid-transaction per Yjs docs — this ensures node adds
     // in the same transaction that created the page are tracked.
-    if (this._undo) this._undo.addToScope(page.yNodes as Y.AbstractType<unknown>);
+    if (this._undo) this._undo.addToScope(page.yNodes);
     // Shallow observer: sys:name / sys:index changes on this yPage trigger a
     // page-list re-sort and listener fan-out. Must be `observe` (not
     // `observeDeep`) to avoid polluting SceneGraph's nested path semantics.
@@ -838,6 +1086,26 @@ export class WorkspaceDoc {
   }
 }
 
+function bindRootMap<T>(doc: Y.Doc, name: string): Y.Map<T> {
+  const existing = doc.share.get(name);
+  if (existing === undefined) return doc.getMap<T>(name);
+  if (!isMapCompatibleHydratedRoot(existing)) {
+    throw new WorkspaceSchemaVersionError(`invalid root type ${name}`);
+  }
+  return existing instanceof Y.Map ? existing : doc.getMap<T>(name);
+}
+
+/**
+ * Roots decoded from an update initially use Yjs's bare AbstractType. Map
+ * operations populate its keyed store while sequence types populate `_start`.
+ * Inspect that evidence before asking Yjs for a typed getter, since the getter
+ * itself would otherwise mask an incompatible persisted root type.
+ */
+function isMapCompatibleHydratedRoot(root: Y.AbstractType<any>): boolean {
+  if (root instanceof Y.Map) return true;
+  return Object.getPrototypeOf(root) === Y.AbstractType.prototype && root._start === null;
+}
+
 /**
  * Deep-clone a Y.Map, recreating any nested Y.Map / Y.Array / Y.Text values.
  * Plain JSON values are copied via structured-clone (JSON round-trip is used
@@ -888,4 +1156,12 @@ function mergeHooks(a: NodeLifecycleHooks, b: NodeLifecycleHooks): NodeLifecycle
       b.onComponentChanged?.(id, key);
     },
   };
+}
+
+function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  for (let index = 0; index < a.length; index += 1) {
+    if (a[index] !== b[index]) return false;
+  }
+  return true;
 }

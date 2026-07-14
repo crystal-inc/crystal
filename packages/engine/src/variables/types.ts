@@ -191,6 +191,12 @@ export type AnyVariableValue =
 // --- Variable ---
 
 export interface Variable {
+  /** Stable identity when materialized from the canonical store. */
+  id?: VariableId;
+  /** Containing set when materialized from the canonical store. */
+  setId?: string;
+  /** Full user-facing path; canonical records persist this independently of the map key. */
+  path?: string;
   name: string;
   value: AnyVariableValue;
   type: VariableType;
@@ -205,6 +211,83 @@ export interface VariableSet {
   name: string;
   variables: Record<string, Variable>;
 }
+
+export interface VariableLocation {
+  readonly setId: string;
+  readonly path: string;
+}
+
+export type VariableLocationResult =
+  | {
+      readonly kind: 'Missing';
+      readonly variableId: VariableId;
+    }
+  | {
+      readonly kind: 'Found';
+      readonly variableId: VariableId;
+      readonly location: VariableLocation;
+    }
+  | {
+      readonly kind: 'VariableLocationConflict';
+      readonly variableId: VariableId;
+      readonly locations: readonly VariableLocation[];
+    };
+
+export type VariablePathResult =
+  | {
+      readonly kind: 'Missing';
+      readonly setId: string;
+      readonly path: string;
+    }
+  | {
+      readonly kind: 'Found';
+      readonly setId: string;
+      readonly path: string;
+      readonly variableId: VariableId;
+    }
+  | {
+      readonly kind: 'VariablePathConflict';
+      readonly setId: string;
+      readonly path: string;
+      readonly variableIds: readonly VariableId[];
+    };
+
+export interface VariablePathConflictFailure {
+  readonly ok: false;
+  readonly reason: 'VariablePathConflict';
+  readonly conflictingIds: readonly VariableId[];
+}
+
+export interface VariableBatchRenameMove {
+  readonly variableId: VariableId;
+  readonly expectedPath: string;
+  readonly newPath: string;
+}
+
+export type VariableBatchRenameFailure =
+  | VariablePathConflictFailure
+  | {
+      readonly ok: false;
+      readonly reason:
+        | 'Missing'
+        | 'VariableLocationConflict'
+        | 'StaleSource'
+        | 'DestinationMissing'
+        | 'DuplicateVariable';
+    };
+
+export class VariableBatchRenameError extends Error {
+  readonly code = 'VariableBatchRenameFailed' as const;
+  readonly failure: VariableBatchRenameFailure;
+
+  constructor(failure: VariableBatchRenameFailure) {
+    super(`Variable batch rename failed: ${failure.reason}`);
+    this.name = 'VariableBatchRenameError';
+    this.failure = failure;
+  }
+}
+
+export type VariableIdentityPolicy = 'preserve' | 'remap';
 
 // --- Modes ---
 

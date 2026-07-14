@@ -20,7 +20,8 @@ export function filterVariables(
   const results: VariableMatch[] = [];
 
   for (const [, set] of sets) {
-    for (const [path, variable] of Object.entries(set.variables)) {
+    for (const variable of Object.values(set.variables)) {
+      const path = variable.path ?? variable.name;
       if (path === options.excludePath) continue;
       if (options.compatibleTypes && !options.compatibleTypes.includes(variable.type)) continue;
       if (lower && !path.toLowerCase().includes(lower)) continue;

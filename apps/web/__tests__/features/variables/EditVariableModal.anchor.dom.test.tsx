@@ -18,7 +18,7 @@ const SET_ID = 'anchor-set';
 
 function renderModal(anchor?: { x: number; y: number }) {
   return renderWithDoc(
-    <EditVariableModal setId={SET_ID} editPath={null} defaultType={null} onClose={() => {}} anchor={anchor} />,
+    <EditVariableModal setId={SET_ID} editSetId={null} editVariableId={null} editPath={null} defaultType={null} onClose={() => {}} anchor={anchor} />,
     {
       setup: (doc) => {
         doc.variableStore.addSet({ id: SET_ID, name: 'Tokens', variables: {} });

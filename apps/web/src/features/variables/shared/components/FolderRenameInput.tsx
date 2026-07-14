@@ -1,4 +1,5 @@
-import { useDraftEditor, type ParseResult } from '@repo/ui-kit/hooks';
+import { useRef, useState } from 'react';
+import type { ParseResult } from '@repo/ui-kit/hooks';
 
 interface FolderRenameInputProps {
   /** The folder's current dot-path (e.g. `"brand"` or `"brand.tone"`). */
@@ -10,7 +11,7 @@ interface FolderRenameInputProps {
    */
   parse?: (input: string) => ParseResult<string>;
   /** Fires with the parsed (validated, trimmed) new path. */
-  onCommit: (newPath: string) => void;
+  onCommit: (newPath: string) => Promise<boolean>;
   /** Fires when the user presses Escape — parent should tear down editing. */
   onCancel: () => void;
 }
@@ -21,14 +22,10 @@ const defaultParse = (input: string): ParseResult<string> => ({
 });
 
 /**
- * Inline rename input for a folder row. Mirrors `SetRow.tsx`'s in-place
- * rename pattern: `useDraftEditor` handles Enter→commit + blur→commit +
- * Escape→cancel; we wrap onKeyDown to also bubble Escape so the parent can
- * tear down the editing state.
- *
+ * Inline rename input for a folder row. It waits for persistence before the
+ * parent closes editing and retains a failed draft so the user can retry.
  * Validation lives in the parent's `parse` (rejecting empty / unchanged /
- * colliding new paths) — `useDraftEditor` keeps the draft and surfaces the
- * error string so we render it inline below the input.
+ * colliding new paths).
  */
 export function FolderRenameInput({
   currentPath,
@@ -36,21 +33,59 @@ export function FolderRenameInput({
   onCommit,
   onCancel,
 }: FolderRenameInputProps) {
-  const { error, bindings } = useDraftEditor<string, string>({
-    external: currentPath,
-    parse,
-    onCommit,
-  });
+  const [draft, setDraft] = useState(currentPath);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const savingRef = useRef(false);
+  const failedDraftRef = useRef<string | null>(null);
+  const skipBlur = useRef(false);
+
+  const commit = async () => {
+    if (savingRef.current || failedDraftRef.current === draft) return;
+    const parsed = parse(draft);
+    if (!parsed.ok) {
+      setError(parsed.error);
+      return;
+    }
+    savingRef.current = true;
+    setSaving(true);
+    const succeeded = await onCommit(parsed.value).catch(() => false);
+    savingRef.current = false;
+    setSaving(false);
+    if (!succeeded) {
+      failedDraftRef.current = draft;
+      setError('Could not rename group');
+    }
+  };
   return (
     <label className="flex flex-col gap-0.5 w-full pr-3 py-1 text-label">
       <span className="sr-only">New name</span>
       <input
         autoFocus
         onFocus={(e) => e.currentTarget.select()}
-        {...bindings}
+        value={draft}
+        readOnly={saving}
+        onChange={(e) => {
+          setDraft(e.currentTarget.value);
+          failedDraftRef.current = null;
+          if (error) setError(null);
+        }}
+        onBlur={() => {
+          if (skipBlur.current) {
+            skipBlur.current = false;
+            return;
+          }
+          void commit();
+        }}
         onKeyDown={(e) => {
-          bindings.onKeyDown(e);
-          if (e.key === 'Escape') onCancel();
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            void commit();
+          }
+          if (e.key === 'Escape') {
+            skipBlur.current = true;
+            onCancel();
+          }
         }}
         className={`h-5 w-full px-1 rounded text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none ${
           error ? 'ring-1 ring-red-400/50' : ''

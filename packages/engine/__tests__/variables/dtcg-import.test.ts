@@ -13,6 +13,7 @@ describe('specializeDTCGDimension — scope-tag priority', () => {
   it('FONT_SIZE scope → fontSize', () => {
     const result = specializeDTCGDimension(dim(['FONT_SIZE']));
     expect(result.type).toBe('fontSize');
+    expect(result.value.type).toBe('fontSize');
     expect(result.scopes).toBeUndefined();
   });
   it('LINE_HEIGHT → lineHeight', () => expect(specializeDTCGDimension(dim(['LINE_HEIGHT'])).type).toBe('lineHeight'));
@@ -27,7 +28,9 @@ describe('specializeDTCGDimension — scope-tag priority', () => {
 
 describe('specializeDTCGDimension — fallback', () => {
   it('no scope → spacing fallback', () => {
-    expect(specializeDTCGDimension(dim()).type).toBe('spacing');
+    const result = specializeDTCGDimension(dim());
+    expect(result.type).toBe('spacing');
+    expect(result.value.type).toBe('spacing');
   });
   it('non-dimension variable is returned untouched', () => {
     const color: Variable = { name: 'c', type: 'color', value: { type: 'color', source: '#ff0000' } };

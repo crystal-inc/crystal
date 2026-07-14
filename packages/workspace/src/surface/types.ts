@@ -61,6 +61,7 @@ import type {
   SetActiveVariableModeInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
+import type { VariableId } from '@repo/engine/variables';
 
 // ── Subscriptions ───────────────────────────────────────────────
 export interface SubscriptionOptions { signal?: AbortSignal }
@@ -99,7 +100,7 @@ export interface SceneSnapshot {
   nodes: ReadonlyMap<NodeId, BaseNode>;
   rootIds: readonly NodeId[];
 }
-export interface VariableView { setId: string; path: string; name: string; type: string; value: unknown }
+export interface VariableView { variableId: VariableId; setId: string; path: string; name: string; type: string; value: unknown }
 export interface ModeView { id: string; collectionId: string; name: string }
 export interface PageMeta { id: string; name: string }
 export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }

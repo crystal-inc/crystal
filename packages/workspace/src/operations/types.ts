@@ -12,7 +12,7 @@
  */
 import type { BaseNode, NodeComponents, NodeId, ListKind, ComponentPropertyType } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
-import type { Variable, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
+import type { Variable, VariableId, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
 /**
  * Standard envelope returned from every operation invocation. Pairs the
@@ -289,17 +289,17 @@ export interface CreateVariableSetInput {
 
 export interface SetVariableInput {
   setId: string;
+  variableId: VariableId;
   path: string;
   variable: Variable;
 }
 
 export interface RemoveVariableInput {
-  setId: string;
-  path: string;
+  variableId: VariableId;
 }
 
 export interface RenameVariableInput {
-  setId: string;
+  variableId: VariableId;
   oldPath: string;
   newPath: string;
 }

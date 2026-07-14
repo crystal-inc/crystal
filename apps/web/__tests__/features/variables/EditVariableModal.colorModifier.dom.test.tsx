@@ -8,12 +8,15 @@
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
-import type { ColorModifier, PrimitiveVariableValue } from '@repo/engine/variables';
+import { parseVariableId, type ColorModifier } from '@repo/engine/variables';
 import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';
+import { addTestSet, getTestVariable } from '../../_variableTestUtils';
+import type { WorkspaceDoc } from '@repo/workspace';
 
 const SET_ID = 'colors';
 const VAR_PATH = 'brand';
+const VAR_ID = parseVariableId('var-brand-modifier');
 
 const SEED_MODIFIER: ColorModifier = { type: 'alpha', value: '0.5', space: 'srgb' };
 
@@ -21,17 +24,20 @@ function openModalWithModifier() {
   return renderWithDoc(
     <EditVariableModal
       setId={SET_ID}
+      editSetId={SET_ID}
+      editVariableId={VAR_ID}
       editPath={VAR_PATH}
       defaultType="color"
       onClose={() => {}}
     />,
     {
       setup: (doc) => {
-        doc.variableStore.addSet({
+        addTestSet(doc.variableStore, {
           id: SET_ID,
           name: 'Colors',
           variables: {
             [VAR_PATH]: {
+              id: VAR_ID,
               name: VAR_PATH,
               type: 'color',
               value: { type: 'color', source: '#ff0000ff', modifier: SEED_MODIFIER },
@@ -43,11 +49,9 @@ function openModalWithModifier() {
   );
 }
 
-function readModifier(doc: { variableStore: { getSet: (id: string) => unknown } }) {
-  const set = doc.variableStore.getSet(SET_ID) as
-    | { variables: Record<string, { value: PrimitiveVariableValue<'color'> }> }
-    | undefined;
-  return set?.variables[VAR_PATH]?.value.modifier;
+function readModifier(doc: WorkspaceDoc) {
+  const variable = getTestVariable(doc.variableStore, SET_ID, VAR_PATH);
+  return variable?.value.type === 'color' ? variable.value.modifier : undefined;
 }
 
 describe('EditVariableModal — color modifier Amount field', () => {

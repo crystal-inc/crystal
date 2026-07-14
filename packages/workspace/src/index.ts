@@ -26,9 +26,20 @@ export {
   WorkspaceDoc,
   workspaceDbName,
   type WorkspaceDocOptions,
+  WorkspacePersistenceError,
+  type WorkspacePersistenceFactory,
+  type WorkspacePersistenceProvider,
   type CanvasBackground,
   type CanvasBackgroundPattern,
 } from './doc/WorkspaceDoc';
+export {
+  CURRENT_WORKSPACE_STORE_VERSION,
+  WorkspaceSchemaVersionError,
+  VariableIdentityMigrationError,
+  WorkspaceMigrationConcurrentModificationError,
+  WorkspaceMigrationLimitError,
+  type WorkspaceMigrationLimitKind,
+} from './migrations/variableIdentityV2';
 export { WorkspacePage } from './doc/WorkspacePage';
 export { ValueSourceIndex, type BoundNodeRef } from './indexes/ValueSourceIndex';
 export { ComponentRegistry } from './indexes/ComponentRegistry';

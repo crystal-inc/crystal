@@ -3,6 +3,8 @@ export {
   useVariableVersion,
   useVariableSets,
   useVariableSet,
+  useVariableAtPath,
+  useVariableById,
   useOrderedSets,
   useVariableModes,
   useVariableCollections,
@@ -12,4 +14,7 @@ export {
   useNodeHasUnresolvedBinding,
   useBaseFontSize,
   type SetStatus,
+  type VariableAtPathLookup,
+  type VariableByIdLookup,
+  VariableEditPreconditionError,
 } from './useVariables';
