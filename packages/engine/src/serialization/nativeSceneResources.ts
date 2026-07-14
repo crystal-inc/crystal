@@ -1,4 +1,6 @@
 import type { Variable } from '../variables/types';
+import { collectReferencedPaths } from '../variables/usage';
+import { resolveFromContext } from '../variables/resolution/references';
 import {
   assertCanonicalJsonValue,
   canonicalJsonByteLength,
@@ -522,6 +524,30 @@ export function decodeNativeSceneResourceBundle(
     ({ collectionId }) => collectionId,
     'active variable mode',
   );
+
+  const variablePaths = new Set(
+    value.variableSets.flatMap(({ variables }) => Object.keys(variables)),
+  );
+  const variableContext = new Map<string, Variable>();
+  for (const set of value.variableSets)
+    for (const [path, variable] of Object.entries(set.variables))
+      variableContext.set(path, variable as Variable);
+  for (const set of value.variableSets) {
+    for (const [path, variable] of Object.entries(set.variables)) {
+      for (const reference of collectReferencedPaths(
+        variable.value as Variable['value'],
+      )) {
+        if (!variablePaths.has(reference))
+          throw new Error(
+            `Variable "${path}" references missing variable "${reference}"`,
+          );
+      }
+      const context = new Map(variableContext);
+      context.set(path, variable as Variable);
+      if (resolveFromContext(path, context) === undefined)
+        throw new Error(`Variable "${path}" has an unresolvable source`);
+    }
+  }
 
   const setIds = new Set(value.variableSets.map(({ id }) => id));
   const modeIds = new Set(value.variableModes.map(({ id }) => id));

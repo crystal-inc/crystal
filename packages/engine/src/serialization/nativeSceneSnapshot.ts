@@ -28,6 +28,7 @@ import {
   type NativeSceneSnapshotV1,
   type NativeTextComponentSnapshot,
 } from './nativeSceneSnapshotTypes';
+import { validateNativeSceneReferenceSemantics } from './nativeSceneReferenceValidation';
 
 export {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
@@ -152,14 +153,16 @@ function validateAndCloneSnapshot(input: unknown): NativeSceneSnapshotV1 {
         );
     }
   }
+  validateNativeSceneReferenceSemantics(byId, children);
 
   const permitted = new Set<string>();
   const dependencyQueue = [...(rootIds as string[])];
   const enqueueDependencyRoot = (targetId: string): void => {
-    let dependency = byId.get(targetId)!;
-    while (dependency.parentId !== null)
-      dependency = byId.get(dependency.parentId)!;
-    dependencyQueue.push(dependency.id);
+    const target = byId.get(targetId)!;
+    const parent = target.parentId ? byId.get(target.parentId) : undefined;
+    dependencyQueue.push(
+      parent?.components.componentSet ? parent.id : target.id,
+    );
   };
   const permitSubtree = (id: string): void => {
     if (permitted.has(id)) return;

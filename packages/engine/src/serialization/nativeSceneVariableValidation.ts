@@ -1,3 +1,6 @@
+import { parseSource } from '../variables/source/parseSource';
+import type { VariableType } from '../variables/types';
+
 function object(
   value: unknown,
   label: string,
@@ -76,6 +79,17 @@ const VARIABLE_SCOPES = new Set([
   'NONE',
 ]);
 
+function validateSource(
+  source: unknown,
+  type: VariableType,
+  label: string,
+): asserts source is string {
+  if (typeof source !== 'string') throw new Error(`${label} must be a string`);
+  const parsed = parseSource(source, type);
+  if (parsed.kind === 'invalid')
+    throw new Error(`${label} is invalid: ${parsed.error}`);
+}
+
 export function validateVariable(value: unknown, label: string): void {
   object(value, label);
   allowedKeys(
@@ -109,8 +123,11 @@ export function validateVariable(value: unknown, label: string): void {
       new Set(['type', 'source', 'modifier']),
       `${label}.value`,
     );
-    if (typeof variableValue.source !== 'string')
-      throw new Error(`${label}.value.source must be a string`);
+    validateSource(
+      variableValue.source,
+      value.type as VariableType,
+      `${label}.value.source`,
+    );
     if (variableValue.modifier !== undefined) {
       if (value.type !== 'color')
         throw new Error(`${label}.value.modifier is only valid for color`);
@@ -128,6 +145,11 @@ export function validateVariable(value: unknown, label: string): void {
   if (hasSource === hasParts)
     throw new Error(`${label}.value must have exactly one of source or parts`);
   if (hasSource) {
+    validateSource(
+      variableValue.source,
+      value.type as VariableType,
+      `${label}.value.source`,
+    );
     return;
   }
   if (value.type === 'boxShadow') {
@@ -157,8 +179,22 @@ export function validateVariable(value: unknown, label: string): void {
         ])
       : new Set(['color', 'width', 'style']);
   allowedKeys(variableValue.parts, allowed, `${label}.value.parts`);
+  const partTypes: Record<string, VariableType> =
+    value.type === 'typography'
+      ? {
+          fontFamily: 'fontFamily',
+          fontSize: 'fontSize',
+          fontWeight: 'fontWeight',
+          lineHeight: 'lineHeight',
+          letterSpacing: 'letterSpacing',
+          paragraphSpacing: 'paragraphSpacing',
+          paragraphIndent: 'paragraphIndent',
+          textCase: 'textCase',
+          textDecoration: 'textDecoration',
+        }
+      : { color: 'color', width: 'borderWidth', style: 'string' };
   for (const [part, source] of Object.entries(variableValue.parts))
-    string(source, `${label}.value.parts.${part}`);
+    validateSource(source, partTypes[part]!, `${label}.value.parts.${part}`);
 }
 
 function validateColorModifier(value: unknown, label: string): void {
@@ -174,6 +210,9 @@ function validateColorModifier(value: unknown, label: string): void {
   if (value.type === 'mix') string(value.color, `${label}.color`);
   else if (value.color !== undefined)
     throw new Error(`${label}.color is only valid for mix`);
+  validateSource(value.value, 'number', `${label}.value`);
+  if (value.type === 'mix')
+    validateSource(value.color, 'color', `${label}.color`);
 }
 
 function validateBoxShadowPart(value: unknown, label: string): void {
@@ -188,5 +227,8 @@ function validateBoxShadowPart(value: unknown, label: string): void {
   if (value.type !== 'innerShadow' && value.type !== 'dropShadow')
     throw new Error(`${label}.type is invalid`);
   if (value.blendMode !== undefined)
-    string(value.blendMode, `${label}.blendMode`);
+    validateSource(value.blendMode, 'string', `${label}.blendMode`);
+  validateSource(value.color, 'color', `${label}.color`);
+  for (const field of ['x', 'y', 'blur', 'spread'])
+    validateSource(value[field], 'dimension', `${label}.${field}`);
 }

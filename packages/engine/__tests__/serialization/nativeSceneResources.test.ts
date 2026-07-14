@@ -39,6 +39,11 @@ function bundle() {
             type: 'color',
             value: { type: 'color', source: '#ff0000' },
           },
+          'brand.alias': {
+            name: 'Alias',
+            type: 'color',
+            value: { type: 'color', source: '{brand.primary}' },
+          },
         },
       },
     ],
@@ -216,7 +221,7 @@ describe('NativeSceneResourceBundleV1', () => {
 
   it('preserves JSON-owned __proto__ variable paths and rejects malformed variables', () => {
     const variables = JSON.parse(
-      '{"__proto__":{"name":"Safe","type":"string","value":{"type":"string","source":""}}}',
+      '{"__proto__":{"name":"Safe","type":"string","value":{"type":"string","source":"safe"}}}',
     );
     const value = createNativeSceneResourceBundle({
       schemaVersion: 1,

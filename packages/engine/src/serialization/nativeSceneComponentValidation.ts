@@ -1,4 +1,5 @@
 import type { NodeType } from '../nodes/types';
+import { IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
 import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
@@ -132,6 +133,10 @@ const BLEND_MODES = [
   'linear-dodge',
 ] as const;
 
+// Workspace image registries use the engine's five-lane FNV-1a handle:
+// exactly 40 lowercase hexadecimal characters.
+const IMAGE_CONTENT_HASH_PATTERN = /^[a-f0-9]{40}$/;
+
 function validatePaint(value: unknown, label: string): void {
   assertPlainObject(value, label);
   assertString(value.type, `${label}.type`);
@@ -143,6 +148,8 @@ function validatePaint(value: unknown, label: string): void {
   if (value.type === 'image') {
     assertExactKeys(value, new Set(['type', 'imageHash', 'scaleMode']), label);
     assertNonEmptyString(value.imageHash, `${label}.imageHash`);
+    if (!IMAGE_CONTENT_HASH_PATTERN.test(value.imageHash))
+      throw new Error(`${label}.imageHash is not a valid content hash`);
     assertEnum(
       value.scaleMode,
       ['fill', 'fit', 'crop', 'tile'],
@@ -543,23 +550,23 @@ function validateComponentPayload(
       if (value.cropTransform !== undefined)
         validateNumberTuple(value.cropTransform, 6, `${label}.cropTransform`);
       if (value.tileScale !== undefined)
-        assertNumber(value.tileScale, `${label}.tileScale`);
+        if (typeof value.tileScale !== 'number' || value.tileScale <= 0)
+          throw new Error(`${label}.tileScale must be positive`);
       if (value.adjustments !== undefined) {
         assertPlainObject(value.adjustments, `${label}.adjustments`);
         const adjustments = value.adjustments;
-        const fields = [
-          'exposure',
-          'contrast',
-          'saturation',
-          'temperature',
-          'tint',
-          'highlights',
-          'shadows',
-        ];
+        const fields = IMAGE_ADJUSTMENT_ORDER;
         assertExactKeys(adjustments, new Set(fields), `${label}.adjustments`);
-        fields.forEach((field) =>
-          assertNumber(adjustments[field], `${label}.adjustments.${field}`),
-        );
+        fields.forEach((field) => {
+          assertNumber(adjustments[field], `${label}.adjustments.${field}`);
+          if (
+            (adjustments[field] as number) < -1 ||
+            (adjustments[field] as number) > 1
+          )
+            throw new Error(
+              `${label}.adjustments.${field} must be in the range [-1, 1]`,
+            );
+        });
       }
       return;
     case 'path':

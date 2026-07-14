@@ -122,7 +122,23 @@ describe('NativeSceneSnapshotV1', () => {
       },
       constraints: { horizontal: 'stretch', vertical: 'center' },
       component: { isComponent: true },
-      componentPropertyRefs: { visible: 'def-visible', characters: 'def-text' },
+      componentPropertyDefs: {
+        definitions: [
+          {
+            id: 'def-visible',
+            name: 'Visible',
+            type: 'boolean',
+            defaultValue: true,
+          },
+          {
+            id: 'def-text',
+            name: 'Text',
+            type: 'text',
+            defaultValue: 'Frame',
+          },
+        ],
+      },
+      componentPropertyRefs: { visible: 'def-visible' },
       valueSources: {
         sources: { 'fills.fill-ref.color': { source: '{brand.primary}' } },
       },
@@ -207,33 +223,55 @@ describe('NativeSceneSnapshotV1', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(node('frame', 'screen'));
     graph.addNode(
-      node('frame', 'button', {
+      node('frame', 'button-set', {
         component: { isComponent: true },
+        componentSet: { defaultVariantId: 'button' },
         componentPropertyDefs: {
           definitions: [
             {
               id: 'icon-swap',
               name: 'Icon',
               type: 'instanceSwap',
-              defaultValue: 'default-icon',
+              defaultValue: 'default-icon-set',
             },
           ],
         },
       }),
     );
+    graph.addNode(
+      node('frame', 'button', { component: { isComponent: true } }),
+      'button-set',
+    );
     graph.addNode(node('rect', 'button-bg'), 'button');
     graph.addNode(
       node('frame', 'instance', {
-        instance: { mainComponentId: 'button', activeVariantId: 'button' },
-        componentProperties: { values: { 'icon-swap': 'swapped-icon' } },
+        instance: {
+          mainComponentId: 'button-set',
+          activeVariantId: 'button',
+        },
+        componentProperties: { values: { 'icon-swap': 'swapped-icon-set' } },
       }),
       'screen',
     );
     graph.addNode(
+      node('frame', 'default-icon-set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'default-icon' },
+      }),
+    );
+    graph.addNode(
       node('frame', 'default-icon', { component: { isComponent: true } }),
+      'default-icon-set',
+    );
+    graph.addNode(
+      node('frame', 'swapped-icon-set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'swapped-icon' },
+      }),
     );
     graph.addNode(
       node('frame', 'swapped-icon', { component: { isComponent: true } }),
+      'swapped-icon-set',
     );
 
     const snapshot = encodeNativeSceneSnapshot(graph, ['screen']);
@@ -242,17 +280,101 @@ describe('NativeSceneSnapshotV1', () => {
     expect(snapshot.nodes.map(({ id }) => id)).toEqual([
       'screen',
       'instance',
+      'button-set',
       'button',
       'button-bg',
+      'default-icon-set',
       'default-icon',
+      'swapped-icon-set',
       'swapped-icon',
     ]);
     expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
       snapshot.nodes.length,
     );
     expect(
-      snapshot.nodes.find(({ id }) => id === 'button')?.parentId,
+      snapshot.nodes.find(({ id }) => id === 'button-set')?.parentId,
     ).toBeNull();
+  });
+
+  it('rejects detached ancestors and siblings outside the exact encoded dependency closure', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(node('frame', 'screen'));
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+      'screen',
+    );
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+
+    const snapshot = JSON.parse(
+      JSON.stringify(encodeNativeSceneSnapshot(graph, ['screen'])),
+    );
+    const setIndex = snapshot.nodes.findIndex(
+      ({ id }: { id: string }) => id === 'set',
+    );
+    snapshot.nodes[setIndex].parentId = 'extra-ancestor';
+    snapshot.nodes.splice(setIndex, 0, {
+      ...snapshot.nodes[0],
+      id: 'extra-ancestor',
+      name: 'extra-ancestor',
+      parentId: null,
+      components: node('frame', 'extra-ancestor').components,
+    });
+    snapshot.nodes.push({
+      ...snapshot.nodes[0],
+      id: 'extra-sibling',
+      name: 'extra-sibling',
+      parentId: 'extra-ancestor',
+      components: node('rect', 'extra-sibling').components,
+    });
+
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+      /closure|unreferenced/i,
+    );
+  });
+
+  it('accepts instance values for variant axes derived from component child names', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'small' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'small', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.getNode('small')!.name = 'Size=Small';
+    graph.addNode(
+      node('frame', 'large', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.getNode('large')!.name = 'Size=Large';
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'large' },
+        componentProperties: { values: { 'variant:Size': 'Large' } },
+      }),
+    );
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['instance']);
+    expect(
+      encodeNativeSceneSnapshot(
+        decodeNativeSceneSnapshot(snapshot),
+        snapshot.rootIds,
+      ),
+    ).toEqual(snapshot);
   });
 
   it.each([
