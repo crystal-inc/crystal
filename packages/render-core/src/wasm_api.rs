@@ -854,6 +854,11 @@ pub extern "C" fn sample_pixels_len() -> usize {
 /// the call; overwritten on the next `export_node` (JS reads synchronously first).
 static mut EXPORT_NODE_BUF: Vec<u8> = Vec::new();
 
+/// Exact WORLD visual bounds paired with the last successful `export_node`.
+/// `None` after an empty/failed export, so the scalar readbacks return zero and
+/// can never leak geometry from a previous image.
+static mut EXPORT_NODE_BOUNDS: Option<(f32, f32, f32, f32)> = None;
+
 /// Render node `id`'s subtree offscreen at `scale`× its world visual bounds, encode
 /// it (`format` 0 = PNG, 1 = JPEG @ `quality`), stash the bytes into the static
 /// buffer, and return its pointer. Pair with `export_node_len` (call AFTER).
@@ -866,12 +871,18 @@ pub extern "C" fn export_node(
     contents_only: u32,
 ) -> *const u8 {
     STATE.with(|s| {
-        let buf = match s.borrow_mut().as_mut() {
-            Some(state) => state.export_node(id, scale, format, quality, contents_only != 0),
-            None => Vec::new(),
+        let (buf, bounds) = match s.borrow_mut().as_mut() {
+            Some(state) => {
+                let bounds = state.node_export_bounds(id, contents_only != 0);
+                let buf = state.export_node(id, scale, format, quality, contents_only != 0);
+                let successful_bounds = if buf.is_empty() { None } else { bounds };
+                (buf, successful_bounds)
+            }
+            None => (Vec::new(), None),
         };
         unsafe {
             EXPORT_NODE_BUF = buf;
+            EXPORT_NODE_BOUNDS = bounds;
         }
     });
     // SAFETY: single-threaded; the static Vec's buffer outlives the call, JS reads
@@ -886,6 +897,26 @@ pub extern "C" fn export_node(
 pub extern "C" fn export_node_len() -> usize {
     // SAFETY: single-threaded read of the static buffer's length.
     unsafe { (*&raw const EXPORT_NODE_BUF).len() }
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_bounds_x() -> f32 {
+    unsafe { (*(&raw const EXPORT_NODE_BOUNDS)).map_or(0.0, |bounds| bounds.0) }
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_bounds_y() -> f32 {
+    unsafe { (*(&raw const EXPORT_NODE_BOUNDS)).map_or(0.0, |bounds| bounds.1) }
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_bounds_w() -> f32 {
+    unsafe { (*(&raw const EXPORT_NODE_BOUNDS)).map_or(0.0, |bounds| bounds.2) }
+}
+
+#[no_mangle]
+pub extern "C" fn export_node_bounds_h() -> f32 {
+    unsafe { (*(&raw const EXPORT_NODE_BOUNDS)).map_or(0.0, |bounds| bounds.3) }
 }
 
 /// Rendered width of the UTF-8 label string at `[ptr, len)` measured with the

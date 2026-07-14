@@ -115,6 +115,8 @@ export {
   type ExportFormat,
   type ExportNodeOptions,
   type ExportNodeIdResolver,
+  type RenderCoreExportBounds,
+  type RenderCoreExportResult,
   type RenderCoreExportExports,
   type RenderCoreAsyncExport,
 } from './render-core/ExportChannel';

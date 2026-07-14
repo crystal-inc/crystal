@@ -31,6 +31,9 @@ use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 pub const EXPORT_FORMAT_PNG: u32 = 0;
 pub const EXPORT_FORMAT_JPEG: u32 = 1;
 
+/// Exact world visual bounds `(x, y, width, height)` of one node export.
+pub type NodeExportBounds = (f32, f32, f32, f32);
+
 /// The offscreen export texture cap — the same 4096² device limit the snapshot
 /// bake honors. A `bounds × scale` device size exceeding it in either axis is
 /// rejected (empty bytes → the TS caller reports), NEVER silently downscaled to a
@@ -62,7 +65,7 @@ fn export_bounds(
     modifiers: &Modifiers,
     id: u32,
     contents_only: bool,
-) -> Option<(f32, f32, f32, f32)> {
+) -> Option<NodeExportBounds> {
     pool.get(id)?;
     let mut stack = vec![id];
     let mut union: Option<(f32, f32, f32, f32)> = None;
@@ -161,6 +164,14 @@ fn encode_export(
 }
 
 impl RenderState {
+    /// Exact world visual bounds used by [`RenderState::export_node`] for the
+    /// same `id` / `contents_only` request. This is the public readback seam for
+    /// hosts that must position the encoded pixels without reimplementing Rust's
+    /// stroke, effect, arrowhead, modifier, and descendant-union rules.
+    pub fn node_export_bounds(&self, id: u32, contents_only: bool) -> Option<NodeExportBounds> {
+        export_bounds(&self.pool, &self.modifiers, id, contents_only)
+    }
+
     /// Render node `id`'s subtree to an OFFSCREEN Skia surface at `scale`× its
     /// world visual bounds, encode it (`format`: 0 = PNG, 1 = JPEG @ `quality`),
     /// and return the encoded bytes. The bake REUSES `paint_export_subtree` (the
@@ -187,9 +198,7 @@ impl RenderState {
         if scale <= 0.0 || export_encoded_format(format).is_none() {
             return Vec::new();
         }
-        let Some((origin_x, origin_y, w, h)) =
-            export_bounds(&self.pool, &self.modifiers, id, contents_only)
-        else {
+        let Some((origin_x, origin_y, w, h)) = self.node_export_bounds(id, contents_only) else {
             return Vec::new();
         };
         let Some((dw, dh)) = export_device_size(w, h, scale) else {
@@ -322,7 +331,7 @@ mod tests {
     use crate::render::images::EmptyImageProvider;
     use crate::render::instances::EmptyInstanceProvider;
     use crate::render::text::EmptyTextLayoutProvider;
-    use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
     use crate::scene::shape::{Kind, Shape};
     use crate::text::fonts::FontStore;
 
@@ -452,6 +461,32 @@ mod tests {
         assert!(
             export_bounds(&pool, &modifiers, 999, true).is_none(),
             "unknown id → None"
+        );
+    }
+
+    #[test]
+    fn node_export_bounds_api_is_the_effect_aware_export_bounds_contract() {
+        let _public_api: fn(&RenderState, u32, bool) -> Option<NodeExportBounds> =
+            RenderState::node_export_bounds;
+
+        let mut pool = ShapesPool::new();
+        let mut shape = solid_rect(1, 100.0, 100.0, 10.0, 10.0, 0xFF0000FF);
+        shape.effects = vec![Effect {
+            kind: EffectKind::DropShadow,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            rgba: 0x00000080,
+            offset: (0.0, 4.0),
+            radius: 8.0,
+            spread: 2.0,
+        }];
+        pool.upsert(shape);
+
+        // Drop-shadow reach is 18 world units, so the exact export contract is
+        // the painted box rather than the uninflated 10×10 transform box.
+        assert_eq!(
+            export_bounds(&pool, &Modifiers::new(), 1, true),
+            Some((82.0, 82.0, 46.0, 46.0))
         );
     }
 

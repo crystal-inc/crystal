@@ -26,6 +26,10 @@ const EXPORTS_WITHOUT_MSG_TWIN: &[&str] = &[
     "text_layout_snapshot_len",
     "sample_pixels_len",
     "export_node_len",
+    "export_node_bounds_x",
+    "export_node_bounds_y",
+    "export_node_bounds_w",
+    "export_node_bounds_h",
     "unregister_font",
 ];
 

@@ -24,14 +24,25 @@ function mockModule(payload: number[]): {
   const heap = new Uint8Array(1024);
   heap.set(payload, PTR);
   const calls: { id: number; scale: number; format: number; quality: number; contentsOnly: number }[] = [];
-  const mod: RenderCoreExportExports = {
-    _export_node: (id, scale, format, quality, contentsOnly) => {
+  const wasmExports = {
+    _export_node: (
+      id: number,
+      scale: number,
+      format: number,
+      quality: number,
+      contentsOnly: number,
+    ) => {
       calls.push({ id, scale, format, quality, contentsOnly });
       return PTR;
     },
     _export_node_len: () => payload.length,
+    _export_node_bounds_x: () => -18.25,
+    _export_node_bounds_y: () => 4.5,
+    _export_node_bounds_w: () => 93.75,
+    _export_node_bounds_h: () => 51.125,
     HEAPU8: heap,
   };
+  const mod: RenderCoreExportExports = wasmExports;
   return { mod, calls };
 }
 
@@ -41,6 +52,31 @@ const FAKE_PNG = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x01, 0x02, 0x
 const FAKE_JPG = [0xff, 0xd8, 0xff, 0xe0, 0xaa, 0xbb];
 
 describe('createRenderCoreExportChannel', () => {
+  it('returns owned bytes and exact effect-aware bounds from one export call', () => {
+    const { mod, calls } = mockModule(FAKE_PNG);
+    const channel = createRenderCoreExportChannel(mod, () => 7);
+
+    const exported = channel.exportNodeWithBounds('effect-node', {
+      scale: 2,
+      format: 'png',
+      contentsOnly: false,
+    });
+
+    expect(exported).toEqual({
+      bytes: Uint8Array.from(FAKE_PNG),
+      worldBounds: { x: -18.25, y: 4.5, width: 93.75, height: 51.125 },
+    });
+    mod.HEAPU8.fill(0);
+    expect(Array.from(exported!.bytes)).toEqual(FAKE_PNG);
+    expect(calls).toEqual([{
+      id: 7,
+      scale: 2,
+      format: EXPORT_FORMAT_CODE.png,
+      quality: DEFAULT_JPEG_QUALITY,
+      contentsOnly: 0,
+    }]);
+  });
+
   it('copies the exact encoded bytes off the heap (PNG)', () => {
     const { mod, calls } = mockModule(FAKE_PNG);
     const channel = createRenderCoreExportChannel(mod, () => 7);
@@ -111,6 +147,10 @@ describe('createRenderCoreExportChannel', () => {
     const mod: RenderCoreExportExports = {
       _export_node: () => 0,
       _export_node_len: () => 4,
+      _export_node_bounds_x: () => 0,
+      _export_node_bounds_y: () => 0,
+      _export_node_bounds_w: () => 4,
+      _export_node_bounds_h: () => 4,
       HEAPU8: heap,
     };
     const channel = createRenderCoreExportChannel(mod, () => 9);
@@ -125,6 +165,10 @@ describe('createRenderCoreExportChannel', () => {
         throw new Error('wasm abort');
       },
       _export_node_len: () => 0,
+      _export_node_bounds_x: () => 0,
+      _export_node_bounds_y: () => 0,
+      _export_node_bounds_w: () => 0,
+      _export_node_bounds_h: () => 0,
       HEAPU8: new Uint8Array(0),
     };
     const channel = createRenderCoreExportChannel(mod, () => 5);

@@ -12,6 +12,8 @@
  *     a static return buffer and returns its pointer;
  *   - `_export_node_len()` reports that buffer's byte length — read AFTER the
  *     serialize (order contract);
+ *   - `_export_node_bounds_{x,y,w,h}()` report the exact world visual bounds
+ *     paired with that successful serialization;
  *   - the bytes are copied off `HEAPU8` before returning (the heap can be
  *     detached/grown, and the static buffer is overwritten by the next call).
  *
@@ -93,6 +95,20 @@ export interface ExportChannel {
  */
 export interface SyncExportChannel {
   exportNode(nodeId: string, opts: ExportNodeOptions): Uint8Array | null;
+  /** Bytes plus exact Rust-computed world bounds from the same wasm export. */
+  exportNodeWithBounds(nodeId: string, opts: ExportNodeOptions): RenderCoreExportResult | null;
+}
+
+export interface RenderCoreExportBounds {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface RenderCoreExportResult {
+  readonly bytes: Uint8Array;
+  readonly worldBounds: RenderCoreExportBounds;
 }
 
 /** Wasm exports the export channel reaches (leading-underscore C ABI fns). */
@@ -105,6 +121,11 @@ export interface RenderCoreExportExports {
   _export_node(id: number, scale: number, format: number, quality: number, contentsOnly: number): number;
   /** Byte length of the last `_export_node` buffer (call AFTER it). */
   _export_node_len(): number;
+  /** Exact bounds paired with the last successful `_export_node` call. */
+  _export_node_bounds_x(): number;
+  _export_node_bounds_y(): number;
+  _export_node_bounds_w(): number;
+  _export_node_bounds_h(): number;
   HEAPU8: Uint8Array;
 }
 
@@ -133,8 +154,11 @@ export function createRenderCoreExportChannel(
   mod: RenderCoreExportExports,
   idResolver: ExportNodeIdResolver,
 ): SyncExportChannel {
-  return {
+  const channel: SyncExportChannel = {
     exportNode(nodeId: string, opts: ExportNodeOptions): Uint8Array | null {
+      return channel.exportNodeWithBounds(nodeId, opts)?.bytes ?? null;
+    },
+    exportNodeWithBounds(nodeId: string, opts: ExportNodeOptions): RenderCoreExportResult | null {
       const id = idResolver(nodeId);
       if (id === undefined) return null;
       if (!(opts.scale > 0)) return null;
@@ -156,7 +180,21 @@ export function createRenderCoreExportChannel(
         // detached/grown by a later wasm call, and the static return buffer is
         // overwritten by the next `export_node` call. `.slice` copies into a fresh
         // ArrayBuffer the caller owns.
-        return mod.HEAPU8.slice(ptr, ptr + len);
+        const worldBounds = {
+          x: mod._export_node_bounds_x(),
+          y: mod._export_node_bounds_y(),
+          width: mod._export_node_bounds_w(),
+          height: mod._export_node_bounds_h(),
+        };
+        if (
+          !Object.values(worldBounds).every(Number.isFinite) ||
+          worldBounds.width <= 0 ||
+          worldBounds.height <= 0
+        ) return null;
+        return {
+          bytes: mod.HEAPU8.slice(ptr, ptr + len),
+          worldBounds,
+        };
       } catch {
         // A wasm trap in `_export_node` (OOM / abort) degrades to "unavailable",
         // never a throw that escapes as an unhandled rejection (the export op is
@@ -165,6 +203,7 @@ export function createRenderCoreExportChannel(
       }
     },
   };
+  return channel;
 }
 
 /**
@@ -212,6 +251,9 @@ export function createAsyncRenderCoreExportChannel(
 export function createStubExportChannel(): SyncExportChannel {
   return {
     exportNode(): Uint8Array | null {
+      return null;
+    },
+    exportNodeWithBounds(): RenderCoreExportResult | null {
       return null;
     },
   };

@@ -1376,6 +1376,10 @@ describe('RenderCoreCanvasEngine', () => {
           return PTR;
         },
         _export_node_len: () => payload.length,
+        _export_node_bounds_x: () => 0,
+        _export_node_bounds_y: () => 0,
+        _export_node_bounds_w: () => 1,
+        _export_node_bounds_h: () => 1,
         HEAPU8: heap,
       };
       const core: RenderCoreHandle = {
