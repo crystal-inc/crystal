@@ -375,19 +375,8 @@ export function encodeNativeSceneSnapshot(
     )
     .sort();
   const dependencyIds = new Set(dependencies);
-
-  const nodes: NativeSceneNodeSnapshot[] = [];
-  const emitted = new Set<string>();
-  const emit = (id: string, parentId: string | null, depth = 0): void => {
-    if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
-      throw new Error('Scene hierarchy exceeds maximum depth');
-    if (emitted.has(id)) return;
-    const runtime = graph.getNode(id);
-    if (!runtime) throw new Error(`Missing scene node "${id}"`);
-    emitted.add(id);
-    nodes.push(runtimeNodeToSnapshot(runtime, parentId));
-    for (const childId of graph.getChildIds(id)) emit(childId, id, depth + 1);
-  };
+  const selectedRootParentIds = new Map<string, string | null>();
+  const retainedDependencyRootIds = new Map<string, string>();
   for (const id of rootIds) {
     const runtime = graph.getNode(id)!;
     const parent = graph.getParent(id);
@@ -397,11 +386,32 @@ export function encodeNativeSceneSnapshot(
       [parent, ...graph.getAncestors(parent.id)].find((candidate) =>
         dependencyIds.has(candidate.id),
       );
-    const retainedComponentSetParent = retainedDependencyRoot
-      ? parent
-      : undefined;
-    if (retainedDependencyRoot) emit(retainedDependencyRoot.id, null);
-    emit(id, retainedComponentSetParent?.id ?? null);
+    selectedRootParentIds.set(id, retainedDependencyRoot ? parent.id : null);
+    if (retainedDependencyRoot)
+      retainedDependencyRootIds.set(id, retainedDependencyRoot.id);
+  }
+
+  const nodes: NativeSceneNodeSnapshot[] = [];
+  const emitted = new Set<string>();
+  const emit = (id: string, parentId: string | null, depth = 0): void => {
+    if (depth > NATIVE_SCENE_SNAPSHOT_LIMITS.maxDepth)
+      throw new Error('Scene hierarchy exceeds maximum depth');
+    if (
+      selectedRootParentIds.has(id) &&
+      selectedRootParentIds.get(id) !== parentId
+    )
+      return;
+    if (emitted.has(id)) return;
+    const runtime = graph.getNode(id);
+    if (!runtime) throw new Error(`Missing scene node "${id}"`);
+    emitted.add(id);
+    nodes.push(runtimeNodeToSnapshot(runtime, parentId));
+    for (const childId of graph.getChildIds(id)) emit(childId, id, depth + 1);
+  };
+  for (const id of rootIds) {
+    const retainedDependencyRootId = retainedDependencyRootIds.get(id);
+    if (retainedDependencyRootId) emit(retainedDependencyRootId, null);
+    emit(id, selectedRootParentIds.get(id)!);
   }
   for (const id of dependencies) emit(id, null);
 

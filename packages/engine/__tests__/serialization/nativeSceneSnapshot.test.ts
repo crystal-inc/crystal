@@ -496,6 +496,108 @@ describe('NativeSceneSnapshotV1', () => {
     );
   });
 
+  it.each([
+    [
+      'variant before ordinary',
+      'ordinary before set',
+      ['variant', 'ordinary', 'component-instance'],
+      true,
+    ],
+    [
+      'variant before ordinary',
+      'ordinary after set',
+      ['variant', 'ordinary', 'component-instance'],
+      false,
+    ],
+    [
+      'ordinary before variant',
+      'ordinary before set',
+      ['ordinary', 'variant', 'component-instance'],
+      true,
+    ],
+    [
+      'ordinary before variant',
+      'ordinary after set',
+      ['ordinary', 'variant', 'component-instance'],
+      false,
+    ],
+  ] as const)(
+    'keeps selected roots detached with %s and %s',
+    (_rootOrder, _siblingPosition, rootIds, ordinaryBeforeSet) => {
+      const graph = createStandaloneSceneGraph();
+      graph.addNode(
+        node('frame', 'component', { component: { isComponent: true } }),
+      );
+      if (ordinaryBeforeSet)
+        graph.addNode(node('rect', 'ordinary'), 'component');
+      graph.addNode(
+        node('frame', 'set', {
+          component: { isComponent: true },
+          componentSet: { defaultVariantId: 'variant' },
+        }),
+        'component',
+      );
+      graph.addNode(
+        node('frame', 'other-variant', { component: { isComponent: true } }),
+        'set',
+      );
+      graph.addNode(
+        node('frame', 'variant', { component: { isComponent: true } }),
+        'set',
+      );
+      if (!ordinaryBeforeSet)
+        graph.addNode(node('rect', 'ordinary'), 'component');
+      graph.addNode(
+        node('frame', 'component-instance', {
+          instance: {
+            mainComponentId: 'component',
+            activeVariantId: 'component',
+          },
+        }),
+      );
+      graph.addNode(node('frame', 'unrelated'));
+
+      const snapshot = encodeNativeSceneSnapshot(graph, rootIds);
+
+      expect(snapshot.rootIds).toEqual(rootIds);
+      expect(snapshot.nodes.map(({ id }) => id)).toEqual(
+        rootIds[0] === 'variant'
+          ? [
+              'component',
+              'set',
+              'other-variant',
+              'variant',
+              'ordinary',
+              'component-instance',
+            ]
+          : [
+              'ordinary',
+              'component',
+              'set',
+              'other-variant',
+              'variant',
+              'component-instance',
+            ],
+      );
+      expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
+        snapshot.nodes.length,
+      );
+      expect(snapshot.nodes.some(({ id }) => id === 'unrelated')).toBe(false);
+      expect(snapshot.nodes.find(({ id }) => id === 'ordinary')?.parentId).toBe(
+        null,
+      );
+      expect(snapshot.nodes.find(({ id }) => id === 'variant')?.parentId).toBe(
+        'set',
+      );
+
+      const decoded = decodeNativeSceneSnapshot(snapshot);
+      expect(decoded.getParent('ordinary')).toBeNull();
+      expect(decoded.getChildIds('component')).toEqual(['set']);
+      expect(decoded.getChildIds('set')).toEqual(['other-variant', 'variant']);
+      expect(encodeNativeSceneSnapshot(decoded, rootIds)).toEqual(snapshot);
+    },
+  );
+
   it('rejects a selected component that falsely claims component-set membership', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(

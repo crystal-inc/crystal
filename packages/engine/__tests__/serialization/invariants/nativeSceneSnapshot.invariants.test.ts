@@ -143,19 +143,25 @@ describe('Native scene serialization properties', () => {
         fc.record({
           selectComponentInstance: fc.boolean(),
           selectSetInstance: fc.boolean(),
+          selectOrdinary: fc.boolean(),
           selectedVariantFirst: fc.boolean(),
           selectedVariantBeforeSibling: fc.boolean(),
+          ordinaryBeforeSet: fc.boolean(),
         }),
         ({
           selectComponentInstance,
           selectSetInstance,
+          selectOrdinary,
           selectedVariantFirst,
           selectedVariantBeforeSibling,
+          ordinaryBeforeSet,
         }) => {
           const graph = createStandaloneSceneGraph();
           addNode(graph, 'component', {
             component: { isComponent: true },
           });
+          if (ordinaryBeforeSet)
+            addNode(graph, 'ordinary', undefined, 'component');
           addNode(
             graph,
             'set',
@@ -176,6 +182,8 @@ describe('Native scene serialization properties', () => {
               'set',
             );
           }
+          if (!ordinaryBeforeSet)
+            addNode(graph, 'ordinary', undefined, 'component');
           addNode(graph, 'component-instance', {
             instance: {
               mainComponentId: 'component',
@@ -191,6 +199,7 @@ describe('Native scene serialization properties', () => {
           addNode(graph, 'unrelated');
 
           const instanceRootIds = [
+            ...(selectOrdinary ? ['ordinary'] : []),
             ...(selectComponentInstance ? ['component-instance'] : []),
             ...(selectSetInstance ? ['set-instance'] : []),
           ];
@@ -205,6 +214,7 @@ describe('Native scene serialization properties', () => {
             expectedIds.add('set');
             expectedIds.add('variant');
             expectedIds.add('other-variant');
+            expectedIds.add('ordinary');
           } else if (selectSetInstance) {
             expectedIds.add('set');
             expectedIds.add('variant');
@@ -222,12 +232,23 @@ describe('Native scene serialization properties', () => {
             retainsSet ? 'set' : null,
           );
           if (retainsSet) expect(decoded.getChildIds('set')).toEqual(variants);
-          if (selectComponentInstance)
+          if (selectComponentInstance) {
             expect(decoded.getParent('set')?.id).toBe('component');
+            expect(decoded.getChildIds('component')).toEqual(
+              selectOrdinary
+                ? ['set']
+                : ordinaryBeforeSet
+                  ? ['ordinary', 'set']
+                  : ['set', 'ordinary'],
+            );
+          }
+          if (selectOrdinary) expect(decoded.getParent('ordinary')).toBeNull();
+          else if (!selectComponentInstance)
+            expect(decoded.getNode('ordinary')).toBeUndefined();
           expect(encodeNativeSceneSnapshot(decoded, rootIds)).toEqual(snapshot);
         },
       ),
-      { numRuns: 64 },
+      { numRuns: 128 },
     );
   });
 
