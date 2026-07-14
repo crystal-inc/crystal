@@ -4,6 +4,7 @@ import {
   preflightSceneRasterizerRequest,
   type SceneRasterizer,
   type SceneRasterizerDiagnostic,
+  type SceneRasterizerEncodeOptions,
   type SceneRasterizerError,
   type SceneRasterizerHostFactory,
   type SceneRasterizerHostSession,
@@ -20,8 +21,20 @@ import {
 } from './candidateRenderLimits';
 import { createFrozenSceneResourceSource } from './SceneResourceSource';
 import { isSha256, sha256 } from './sha256';
+import {
+  addAbortSignalListener,
+  isAbortSignalAborted,
+  removeAbortSignalListener,
+} from './abortSignalBoundary';
 
 type MaybePromise<T> = T | Promise<T>;
+
+const TYPED_ARRAY_PROTOTYPE = Object.getPrototypeOf(Uint8Array.prototype) as object;
+const TYPED_ARRAY_BYTE_LENGTH_GETTER =
+  Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTOTYPE, 'byteLength')?.get;
+const TYPED_ARRAY_TAG_GETTER =
+  Object.getOwnPropertyDescriptor(TYPED_ARRAY_PROTOTYPE, Symbol.toStringTag)?.get;
+const UINT8_ARRAY_SET = Uint8Array.prototype.set;
 
 export interface CreateSceneRasterizerDependencies {
   readonly hostFactory: SceneRasterizerHostFactory;
@@ -53,7 +66,7 @@ function message(error: unknown): string {
 function copyDiagnostics(
   diagnostics: readonly SceneRasterizerDiagnostic[] | void,
 ): SceneRasterizerDiagnostic[] {
-  return diagnostics?.map((diagnostic) => ({ ...diagnostic })) ?? [];
+  return diagnostics?.map((diagnostic) => Object.freeze({ ...diagnostic })) ?? [];
 }
 
 function rootOptions(options: {
@@ -69,6 +82,20 @@ function rootOptions(options: {
     height: options.height,
     contentsOnly: options.contentsOnly,
     background: Object.freeze({ ...options.background }),
+  });
+}
+
+function encodeOptions(options: {
+  readonly scale: number;
+  readonly width: number;
+  readonly height: number;
+  readonly contentsOnly: boolean;
+  readonly background: SceneRasterizerRootOptions['background'];
+  readonly maxOutputBytes: number;
+}): SceneRasterizerEncodeOptions {
+  return Object.freeze({
+    ...rootOptions(options),
+    maxOutputBytes: options.maxOutputBytes,
   });
 }
 
@@ -91,7 +118,7 @@ function awaitStage<T>(
   operation: () => MaybePromise<T>,
   disposeLateValue?: (value: T) => MaybePromise<void>,
 ): Promise<T> {
-  if (signal.aborted) return Promise.reject(new AbortedStageError('Rasterization aborted'));
+  if (isAbortSignalAborted(signal)) return Promise.reject(new AbortedStageError('Rasterization aborted'));
 
   const pending = Promise.resolve().then(() => {
     throwIfAborted(signal);
@@ -102,11 +129,14 @@ function awaitStage<T>(
     const finish = (callback: () => void): void => {
       if (settled) return;
       settled = true;
-      signal.removeEventListener('abort', abort);
-      callback();
+      try {
+        removeAbortSignalListener(signal, abort);
+      } finally {
+        callback();
+      }
     };
     const abort = (): void => finish(() => reject(new AbortedStageError('Rasterization aborted')));
-    signal.addEventListener('abort', abort, { once: true });
+    addAbortSignalListener(signal, abort);
     pending.then(
       (value) => {
         if (settled) {
@@ -125,7 +155,7 @@ function awaitStage<T>(
 }
 
 function throwIfAborted(signal: AbortSignal): void {
-  if (signal.aborted) throw new AbortedStageError('Rasterization aborted');
+  if (isAbortSignalAborted(signal)) throw new AbortedStageError('Rasterization aborted');
 }
 
 function ownDataField(
@@ -307,6 +337,30 @@ function snapshotHostIdentity(host: SceneRasterizerHostSession): {
   return Object.freeze({ rendererId, buildId });
 }
 
+function intrinsicUint8ArrayByteLength(value: unknown): number {
+  if (
+    value === null ||
+    typeof value !== 'object' ||
+    !TYPED_ARRAY_BYTE_LENGTH_GETTER ||
+    !TYPED_ARRAY_TAG_GETTER
+  ) {
+    throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG bytes must be a Uint8Array' });
+  }
+  try {
+    const tag = Reflect.apply(TYPED_ARRAY_TAG_GETTER, value, []) as unknown;
+    if (tag !== 'Uint8Array') throw new TypeError('Unexpected typed-array brand');
+    return Reflect.apply(TYPED_ARRAY_BYTE_LENGTH_GETTER, value, []) as number;
+  } catch {
+    throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG bytes must be a genuine Uint8Array' });
+  }
+}
+
+function copyUint8Array(value: Uint8Array, byteLength = intrinsicUint8ArrayByteLength(value)): Uint8Array {
+  const copy = new Uint8Array(byteLength);
+  Reflect.apply(UINT8_ARRAY_SET, copy, [value]);
+  return copy;
+}
+
 function snapshotEncodedPng(
   encoded: unknown,
   maxOutputBytes: number,
@@ -318,18 +372,17 @@ function snapshotEncodedPng(
 } {
   const data = exactDataObject(encoded, 'Host PNG result', ['pngBytes', 'width', 'height', 'diagnostics']);
   const { pngBytes, width, height, diagnostics } = data;
-  if (!(pngBytes instanceof Uint8Array))
-    throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG bytes must be a Uint8Array' });
-  if (pngBytes.byteLength === 0)
+  const byteLength = intrinsicUint8ArrayByteLength(pngBytes);
+  if (byteLength === 0)
     throw new RasterizerFailure({ code: 'host-error', message: 'Host PNG bytes must not be empty' });
-  if (pngBytes.byteLength > maxOutputBytes) {
+  if (byteLength > maxOutputBytes) {
     throw new RasterizerFailure({
       code: 'limit-exceeded',
       limit: 'maxOutputBytes',
       message: 'Host PNG bytes exceed maxOutputBytes',
     });
   }
-  const ownedBytes = Uint8Array.from(pngBytes);
+  const ownedBytes = copyUint8Array(pngBytes as Uint8Array, byteLength);
   if (
     typeof width !== 'number' ||
     typeof height !== 'number' ||
@@ -369,8 +422,10 @@ function snapshotEncodedPng(
 }
 
 function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
-  if (left.byteLength !== right.byteLength) return false;
-  for (let index = 0; index < left.byteLength; index++) {
+  const leftByteLength = intrinsicUint8ArrayByteLength(left);
+  const rightByteLength = intrinsicUint8ArrayByteLength(right);
+  if (leftByteLength !== rightByteLength) return false;
+  for (let index = 0; index < leftByteLength; index++) {
     if (left[index] !== right[index]) return false;
   }
   return true;
@@ -414,17 +469,20 @@ function awaitCleanupUntilAbort(
   completion: Promise<unknown[]>,
   signal: AbortSignal,
 ): Promise<unknown[] | undefined> {
-  if (signal.aborted) return Promise.resolve(undefined);
+  if (isAbortSignalAborted(signal)) return Promise.resolve(undefined);
   return new Promise((resolve) => {
     let settled = false;
     const finish = (value: unknown[] | undefined): void => {
       if (settled) return;
       settled = true;
-      signal.removeEventListener('abort', abort);
-      resolve(value);
+      try {
+        removeAbortSignalListener(signal, abort);
+      } finally {
+        resolve(value);
+      }
     };
     const abort = (): void => finish(undefined);
-    signal.addEventListener('abort', abort, { once: true });
+    addAbortSignalListener(signal, abort);
     completion.then(
       (errors) => finish(errors),
       () => finish([new Error('Rasterization cleanup failed')]),
@@ -476,12 +534,26 @@ export function createSceneRasterizer(
           message: `Rasterization timed out after ${prepared.timeoutMs}ms`,
         }, diagnostics);
       }
-      if (prepared.signal?.aborted) {
-        return failure({ code: 'cancelled', message: 'Rasterization was cancelled' }, diagnostics);
+      if (prepared.signal) {
+        try {
+          if (isAbortSignalAborted(prepared.signal)) {
+            return failure({ code: 'cancelled', message: 'Rasterization was cancelled' }, diagnostics);
+          }
+        } catch (error) {
+          return failure({ code: 'invalid-request', message: message(error) }, diagnostics);
+        }
       }
 
       const onExternalAbort = (): void => controller.abort();
-      prepared.signal?.addEventListener('abort', onExternalAbort, { once: true });
+      let externalListenerAttached = false;
+      if (prepared.signal) {
+        try {
+          addAbortSignalListener(prepared.signal, onExternalAbort);
+          externalListenerAttached = true;
+        } catch (error) {
+          return failure({ code: 'host-error', message: message(error) }, diagnostics);
+        }
+      }
       const timer = setTimeout(() => {
         markTimedOut();
       }, prepared.timeoutMs - elapsedAfterPreflight);
@@ -517,6 +589,7 @@ export function createSceneRasterizer(
         throwIfAborted(controller.signal);
 
         const options = rootOptions(prepared.options);
+        const pngOptions = encodeOptions(prepared.options);
         const roots: SceneRasterizerOrderedRootExport[] = [];
         for (const rootId of prepared.snapshot.rootIds) {
           const hostExport = await awaitStage(controller.signal, () => host!.exportRoot({
@@ -534,13 +607,13 @@ export function createSceneRasterizer(
         }
 
         const encoded = await awaitStage(controller.signal, () =>
-          host!.encodePng(Object.freeze([...roots]), options, controller.signal));
+          host!.encodePng(Object.freeze([...roots]), pngOptions, controller.signal));
         throwIfDeadlineExceeded();
         const ownedEncoded = snapshotEncodedPng(encoded, prepared.options.maxOutputBytes);
         throwIfDeadlineExceeded();
         diagnostics.push(...ownedEncoded.diagnostics);
-        const hashInput = Uint8Array.from(ownedEncoded.pngBytes);
-        const hashBaseline = Uint8Array.from(hashInput);
+        const hashInput = copyUint8Array(ownedEncoded.pngBytes);
+        const hashBaseline = copyUint8Array(hashInput);
         const digest = await awaitStage(controller.signal, () => hash(hashInput));
         throwIfDeadlineExceeded();
         if (!equalBytes(hashInput, hashBaseline)) {
@@ -560,7 +633,7 @@ export function createSceneRasterizer(
         result = Object.freeze({
           ok: true,
           artifact: Object.freeze({
-            pngBytes: Uint8Array.from(ownedEncoded.pngBytes),
+            pngBytes: copyUint8Array(ownedEncoded.pngBytes),
             sha256: digest,
             width: ownedEncoded.width,
             height: ownedEncoded.height,
@@ -593,8 +666,15 @@ export function createSceneRasterizer(
       const cleanupErrors = await awaitCleanupUntilAbort(cleanupCompletion, controller.signal);
       if (elapsed() >= prepared.timeoutMs) markTimedOut();
       clearTimeout(timer);
-      prepared.signal?.removeEventListener('abort', onExternalAbort);
-      if (timedOut || (result.ok && controller.signal.aborted)) {
+      let externalRemovalError: unknown;
+      if (prepared.signal && externalListenerAttached) {
+        try {
+          removeAbortSignalListener(prepared.signal, onExternalAbort);
+        } catch (error) {
+          externalRemovalError = error;
+        }
+      }
+      if (timedOut || (result.ok && isAbortSignalAborted(controller.signal))) {
         result = failure(
           timedOut
             ? {
@@ -609,6 +689,11 @@ export function createSceneRasterizer(
         result = failure({
           code: 'host-error',
           message: `Rasterization cleanup failed: ${cleanupErrors.map(message).join('; ')}`,
+        }, diagnostics);
+      } else if (result.ok && externalRemovalError) {
+        result = failure({
+          code: 'host-error',
+          message: `Rasterization signal cleanup failed: ${message(externalRemovalError)}`,
         }, diagnostics);
       }
       return result;

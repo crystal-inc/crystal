@@ -20,6 +20,7 @@ import {
   isCandidateWallTimeWithinLimits,
 } from './candidateRenderLimits';
 import { collectSceneResources } from './collectSceneResources';
+import { isGenuineAbortSignal } from './abortSignalBoundary';
 
 export type SceneResourceDiagnosticKind =
   | 'font'
@@ -101,6 +102,10 @@ export interface SceneRasterizerRootOptions {
   readonly background: SceneRasterizerOptions['background'];
 }
 
+export interface SceneRasterizerEncodeOptions extends SceneRasterizerRootOptions {
+  readonly maxOutputBytes: number;
+}
+
 export interface SceneRasterizerVariableState {
   readonly variableSets: NativeSceneResourceBundleV1['variableSets'];
   readonly variableModes: NativeSceneResourceBundleV1['variableModes'];
@@ -144,7 +149,7 @@ export interface SceneRasterizerHostSession {
   ): SceneRasterizerRootExport | Promise<SceneRasterizerRootExport>;
   encodePng(
     roots: readonly SceneRasterizerOrderedRootExport[],
-    options: SceneRasterizerRootOptions,
+    options: SceneRasterizerEncodeOptions,
     signal: AbortSignal,
   ): SceneRasterizerEncodedPng | Promise<SceneRasterizerEncodedPng>;
   dispose(): void | Promise<void>;
@@ -265,18 +270,6 @@ function readDataField(value: unknown, key: string, label: string): unknown {
   if (!descriptor || !descriptor.enumerable || !('value' in descriptor))
     throw new Error(`${label}.${key} must be an enumerable data field`);
   return descriptor.value;
-}
-
-function isAbortSignalLike(value: unknown): value is AbortSignal {
-  if (value === undefined) return true;
-  if (typeof AbortSignal !== 'undefined' && value instanceof AbortSignal) return true;
-  if (value === null || typeof value !== 'object') return false;
-  const descriptor = Object.getOwnPropertyDescriptor(value, 'aborted');
-  const add = Object.getOwnPropertyDescriptor(value, 'addEventListener');
-  const remove = Object.getOwnPropertyDescriptor(value, 'removeEventListener');
-  return !!descriptor && 'value' in descriptor && typeof descriptor.value === 'boolean' &&
-    !!add && 'value' in add && typeof add.value === 'function' &&
-    !!remove && 'value' in remove && typeof remove.value === 'function';
 }
 
 function rawResourceArrays(resources: Record<string, unknown>): readonly [NativeSceneResourceEntryKind, string, unknown[]][] {
@@ -518,8 +511,8 @@ function inspectCheapRequest(input: unknown): {
         : { code: 'invalid-request', message }],
     };
   }
-  if (!isAbortSignalLike(requestValue.signal))
-    return { errors: [{ code: 'invalid-request', message: 'signal must be AbortSignal-like or omitted' }] };
+  if (requestValue.signal !== undefined && !isGenuineAbortSignal(requestValue.signal))
+    return { errors: [{ code: 'invalid-request', message: 'signal must be a genuine AbortSignal or omitted' }] };
   return {
     errors,
     request: {

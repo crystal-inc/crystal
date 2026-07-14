@@ -81,6 +81,18 @@ describe('SceneRasterizer contract preflight', () => {
     ['symbol field', Object.assign(request(), { [Symbol('extra')]: true })],
     ['inherited request', Object.assign(Object.create({ inherited: true }), request())],
     ['malformed signal', { ...request(), signal: { aborted: false } }],
+    ['throwing signal-like object', {
+      ...request(),
+      signal: {
+        aborted: false,
+        addEventListener() { throw new Error('hostile add'); },
+        removeEventListener() { throw new Error('hostile remove'); },
+      },
+    }],
+    ['proxied native signal', {
+      ...request(),
+      signal: new Proxy(new AbortController().signal, {}),
+    }],
   ])('is total for hostile request boundary shapes: %s', (_label, input) => {
     expect(() => preflightSceneRasterizerRequest(input as never)).not.toThrow();
     expect(preflightSceneRasterizerRequest(input as never)).toMatchObject({

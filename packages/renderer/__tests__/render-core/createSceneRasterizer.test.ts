@@ -140,7 +140,14 @@ function successfulFactory(
       events.push(`encode:${roots.map(({ rootId }) => rootId).join(',')}`);
       expect(roots.map(({ rootId }) => rootId)).toEqual(['root-b', 'root-a']);
       expect(roots.map(({ value }) => value)).toEqual(['root-b', 'root-a']);
-      expect(options.background).toEqual({ kind: 'solid', rgba: 0x11223344 });
+      expect(options).toEqual({
+        scale: 2,
+        width: 20,
+        height: 10,
+        contentsOnly: true,
+        background: { kind: 'solid', rgba: 0x11223344 },
+        maxOutputBytes: 1024,
+      });
       return { pngBytes: encodedBytes, width: 40, height: 20, diagnostics: [] };
     },
     dispose: async () => { events.push('dispose-host'); },
@@ -383,6 +390,67 @@ describe('createSceneRasterizer', () => {
 
     expect(result).toMatchObject({ ok: false, errors: [{ code: 'limit-exceeded' }] });
     expect(from).not.toHaveBeenCalledWith(oversized);
+  });
+
+  it('uses intrinsic Uint8Array slots for size checks and copying', async () => {
+    const { session } = successfulFactory();
+    const oversized = new Uint8Array(1_025);
+    Object.defineProperty(oversized, 'byteLength', { value: 1, enumerable: true });
+    const hash = vi.fn(async () => HASH);
+    const oversizedRasterizer = createSceneRasterizer({
+      hostFactory: {
+        create: async () => ({
+          ...session,
+          encodePng: async () => ({ pngBytes: oversized, width: 1, height: 1, diagnostics: [] }),
+        }),
+      },
+      hash,
+    });
+
+    await expect(oversizedRasterizer.rasterize(request())).resolves.toMatchObject({
+      ok: false,
+      errors: [{ code: 'limit-exceeded', limit: 'maxOutputBytes' }],
+    });
+    expect(hash).not.toHaveBeenCalled();
+
+    const iterableTrap = Uint8Array.from(PNG);
+    Object.defineProperty(iterableTrap, Symbol.iterator, {
+      value: () => { throw new Error('iterator must not run'); },
+    });
+    const safeCopyRasterizer = createSceneRasterizer({
+      hostFactory: {
+        create: async () => ({
+          ...session,
+          encodePng: async () => ({ pngBytes: iterableTrap, width: 1, height: 1, diagnostics: [] }),
+        }),
+      },
+      hash: async () => HASH,
+    });
+
+    await expect(safeCopyRasterizer.rasterize(request())).resolves.toMatchObject({
+      ok: true,
+      artifact: { pngBytes: PNG },
+    });
+
+    const proxyRasterizer = createSceneRasterizer({
+      hostFactory: {
+        create: async () => ({
+          ...session,
+          encodePng: async () => ({
+            pngBytes: new Proxy(Uint8Array.from(PNG), {}),
+            width: 1,
+            height: 1,
+            diagnostics: [],
+          }),
+        }),
+      },
+      hash: async () => HASH,
+    });
+
+    await expect(proxyRasterizer.rasterize(request())).resolves.toMatchObject({
+      ok: false,
+      errors: [{ code: 'host-error' }],
+    });
   });
 
   it.each(['rendererId', 'buildId'] as const)('rejects an empty host %s', async (field) => {
@@ -726,6 +794,82 @@ describe('createSceneRasterizer', () => {
       errors: [{ code: 'cancelled' }],
     });
     expect(decode).not.toHaveBeenCalled();
+  });
+
+  it('uses AbortSignal intrinsics instead of hostile own properties', async () => {
+    const controller = new AbortController();
+    let hostileCalls = 0;
+    Object.defineProperties(controller.signal, {
+      aborted: {
+        configurable: true,
+        get() {
+          hostileCalls++;
+          throw new Error('hostile aborted getter');
+        },
+      },
+      addEventListener: {
+        configurable: true,
+        value: () => {
+          hostileCalls++;
+          throw new Error('hostile addEventListener');
+        },
+      },
+      removeEventListener: {
+        configurable: true,
+        value: () => {
+          hostileCalls++;
+          throw new Error('hostile removeEventListener');
+        },
+      },
+    });
+    const { factory } = successfulFactory();
+    const rasterizer = createSceneRasterizer({ hostFactory: factory, hash: async () => HASH });
+
+    await expect(rasterizer.rasterize(request({ signal: controller.signal }))).resolves.toMatchObject({
+      ok: true,
+    });
+    expect(hostileCalls).toBe(0);
+  });
+
+  it.each([
+    ['throwing signal-like object', {
+      get aborted() { throw new Error('hostile getter'); },
+      addEventListener() { throw new Error('hostile add'); },
+      removeEventListener() { throw new Error('hostile remove'); },
+    }],
+    ['proxied native signal', new Proxy(new AbortController().signal, {})],
+  ] as const)('returns invalid-request for a %s without rejecting', async (_label, signal) => {
+    const create = vi.fn();
+    const rasterizer = createSceneRasterizer({ hostFactory: { create } });
+
+    await expect(rasterizer.rasterize(request({ signal: signal as AbortSignal }))).resolves.toMatchObject({
+      ok: false,
+      errors: [{ code: 'invalid-request' }],
+    });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it('freezes each diagnostic object in the final result', async () => {
+    const { session } = successfulFactory();
+    const rasterizer = createSceneRasterizer({
+      hostFactory: {
+        create: async () => ({
+          ...session,
+          registerResources: async () => [{ code: 'lossy-rendering', feature: 'fallback' }],
+        }),
+      },
+      hash: async () => HASH,
+    });
+
+    const result = await rasterizer.rasterize(request());
+
+    expect(result).toMatchObject({
+      ok: true,
+      diagnostics: [{ code: 'lossy-rendering', feature: 'fallback' }],
+    });
+    expect(Object.isFrozen(result.diagnostics[0])).toBe(true);
+    expect(() => Object.assign(result.diagnostics[0]!, { feature: 'mutated' })).toThrow(TypeError);
+    expect(result.diagnostics[0]).toEqual({ code: 'lossy-rendering', feature: 'fallback' });
   });
 
   it('counts synchronous preflight and host work against a monotonic deadline', async () => {
