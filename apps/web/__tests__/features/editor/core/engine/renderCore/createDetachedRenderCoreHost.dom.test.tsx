@@ -16,6 +16,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDetachedRenderCoreHost } from '@/features/editor/core/engine/renderCore/createDetachedRenderCoreHost';
 
 const PNG = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
+const TEST_IDENTITY = {
+  rendererId: 'render-core',
+  buildId: `sha256:${'d'.repeat(64)}`,
+  backend: 'wasm-webgl2',
+  devicePixelRatio: 1,
+  colorProfile: 'srgb',
+} as const;
+
+function createTestHost(
+  dependencies: Parameters<typeof createDetachedRenderCoreHost>[0] = {},
+) {
+  return createDetachedRenderCoreHost({ ...dependencies, identity: TEST_IDENTITY });
+}
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -47,6 +60,57 @@ function snapshot(rootIds: readonly string[] = ['root-b', 'root-a']): NativeScen
       },
     })),
     rootIds,
+  };
+}
+
+function geometrySnapshot(): NativeSceneSnapshotV1 {
+  const appearance = { opacity: 1, visible: true, locked: false, blendMode: 'normal' as const };
+  return {
+    schemaVersion: 1,
+    nodes: [
+      {
+        id: 'left',
+        type: 'rect',
+        name: 'left',
+        parentId: null,
+        components: {
+          transform: { x: -10, y: 5, width: 4, height: 4, rotation: 0 },
+          appearance,
+        },
+      },
+      {
+        id: 'right',
+        type: 'frame',
+        name: 'right',
+        parentId: null,
+        components: {
+          transform: { x: 10, y: -5, width: 5, height: 5, rotation: 0 },
+          appearance,
+          children: { clipContent: false, layout: null },
+        },
+      },
+      {
+        id: 'child',
+        type: 'rect',
+        name: 'child',
+        parentId: 'right',
+        components: {
+          transform: { x: 8, y: 3, width: 4, height: 4, rotation: 0 },
+          appearance,
+        },
+      },
+      {
+        id: 'overlap',
+        type: 'rect',
+        name: 'overlap',
+        parentId: null,
+        components: {
+          transform: { x: 12.25, y: -4.25, width: 3, height: 3, rotation: 0 },
+          appearance,
+        },
+      },
+    ],
+    rootIds: ['left', 'right', 'overlap'],
   };
 }
 
@@ -138,10 +202,17 @@ afterEach(() => {
 });
 
 describe('createDetachedRenderCoreHost', () => {
+  it('requires a real immutable build identity', () => {
+    expect(() => createDetachedRenderCoreHost()).toThrow('buildId');
+    expect(() => createDetachedRenderCoreHost({
+      identity: { ...TEST_IDENTITY, buildId: 'test-build' },
+    })).toThrow('buildId');
+  });
+
   it('creates one isolated loaded host per render and registers only exact frozen bytes', async () => {
     const loaded: ReturnType<typeof recordingCore>[] = [];
     const canvases: HTMLCanvasElement[] = [];
-    const factory = createDetachedRenderCoreHost({
+    const factory = createTestHost({
       load: async (canvas) => {
         expect(canvas.isConnected).toBe(false);
         const next = recordingCore();
@@ -159,13 +230,6 @@ describe('createDetachedRenderCoreHost', () => {
         height: options.height * options.scale,
         diagnostics: [],
       }),
-      identity: {
-        rendererId: 'render-core',
-        buildId: 'test-build',
-        backend: 'wasm-webgl2',
-        devicePixelRatio: 1,
-        colorProfile: 'srgb',
-      },
     });
     const graph = decodeNativeSceneSnapshot(snapshot());
     const first = await factory.create(graph, new AbortController().signal);
@@ -237,7 +301,7 @@ describe('createDetachedRenderCoreHost', () => {
       });
       return { pngBytes: PNG, width: 40, height: 20, diagnostics: [] };
     });
-    const factory = createDetachedRenderCoreHost({
+    const factory = createTestHost({
       load: async () => loaded.core,
       createCanvas: detachedCanvas,
       composePng,
@@ -270,7 +334,7 @@ describe('createDetachedRenderCoreHost', () => {
 
   it('rejects an injected encoder result before publishing bytes over maxOutputBytes', async () => {
     const loaded = recordingCore();
-    const factory = createDetachedRenderCoreHost({
+    const factory = createTestHost({
       load: async () => loaded.core,
       createCanvas: detachedCanvas,
       composePng: async () => ({
@@ -335,7 +399,7 @@ describe('createDetachedRenderCoreHost', () => {
       const label = bitmapIndex++ === 0 ? 'root-b' : 'root-a';
       return { label, close: () => closed.push(label) } as unknown as ImageBitmap;
     }));
-    const factory = createDetachedRenderCoreHost({
+    const factory = createTestHost({
       load: async () => loaded.core,
       createCanvas,
     });
@@ -344,8 +408,8 @@ describe('createDetachedRenderCoreHost', () => {
     const session = await factory.create(graph, signal);
     const rootOptions = {
       scale: 2,
-      width: 20,
-      height: 10,
+      width: 20.2,
+      height: 10.2,
       contentsOnly: true,
       background: { kind: 'solid' as const, rgba: 0x11223344 },
     };
@@ -356,11 +420,11 @@ describe('createDetachedRenderCoreHost', () => {
       { rootId: 'root-a', ...second },
     ], { ...rootOptions, maxOutputBytes: 64 }, signal);
 
-    expect(encodedSize).toEqual({ width: 40, height: 20 });
+    expect(encodedSize).toEqual({ width: 41, height: 21 });
     expect(context.fillStyle).toBe(`rgba(17, 34, 51, ${0x44 / 255})`);
     expect(draws).toEqual(['root-b', 'root-a']);
     expect(closed).toEqual(['root-b', 'root-a']);
-    expect(encoded).toEqual({ pngBytes: PNG, width: 40, height: 20, diagnostics: [] });
+    expect(encoded).toEqual({ pngBytes: PNG, width: 41, height: 21, diagnostics: [] });
     expect(canvases).toHaveLength(2);
     expect(canvases.every((canvas) => !canvas.isConnected)).toBe(true);
     expect(canvases[1]!.width).toBe(0);
@@ -370,9 +434,89 @@ describe('createDetachedRenderCoreHost', () => {
     graph.destroy();
   });
 
+  it('places separated, overlapping, and negative-position roots from world visual bounds', async () => {
+    const loaded = recordingCore({
+      1: new Uint8Array([11]),
+      2: new Uint8Array([22]),
+      4: new Uint8Array([33]),
+    });
+    const canvases: HTMLCanvasElement[] = [];
+    const draws: Array<{ label: string; x: number; y: number; argumentCount: number }> = [];
+    const context = {
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      fillStyle: '',
+      drawImage: vi.fn(function (bitmap: { label: string }, x: number, y: number) {
+        draws.push({ label: bitmap.label, x, y, argumentCount: arguments.length });
+      }),
+    };
+    const createCanvas = (): HTMLCanvasElement => {
+      const canvas = detachedCanvas();
+      canvases.push(canvas);
+      if (canvases.length > 1) {
+        Object.defineProperty(canvas, 'getContext', { value: () => context });
+        Object.defineProperty(canvas, 'toBlob', {
+          value: (callback: BlobCallback) => callback({
+            size: PNG.byteLength,
+            arrayBuffer: async () => Uint8Array.from(PNG).buffer,
+          } as Blob),
+        });
+      }
+      return canvas;
+    };
+    const labels = ['left', 'right', 'overlap'];
+    let bitmapIndex = 0;
+    vi.stubGlobal('createImageBitmap', vi.fn(async () => ({
+      label: labels[bitmapIndex++]!,
+      close: vi.fn(),
+    }) as unknown as ImageBitmap));
+    const factory = createTestHost({ load: async () => loaded.core, createCanvas });
+    const graph = decodeNativeSceneSnapshot(geometrySnapshot());
+    const signal = new AbortController().signal;
+    const session = await factory.create(graph, signal);
+    const options = {
+      scale: 2,
+      width: 32,
+      height: 14,
+      contentsOnly: false,
+      background: { kind: 'transparent' as const },
+    };
+    const left = await session.exportRoot({ graph, rootId: 'left', options, signal });
+    const right = await session.exportRoot({ graph, rootId: 'right', options, signal });
+    const overlap = await session.exportRoot({ graph, rootId: 'overlap', options, signal });
+
+    expect(left.value).toEqual({
+      pngBytes: new Uint8Array([11]),
+      worldBounds: { x: -10, y: 5, width: 4, height: 4 },
+    });
+    expect(right.value).toEqual({
+      pngBytes: new Uint8Array([22]),
+      worldBounds: { x: 10, y: -5, width: 12, height: 7 },
+    });
+    await session.encodePng([
+      { rootId: 'left', ...left },
+      { rootId: 'right', ...right },
+      { rootId: 'overlap', ...overlap },
+    ], { ...options, maxOutputBytes: 64 }, signal);
+
+    // Canvas world origin is fixed at (0, 0). Product-compatible placement
+    // floors each scaled visual-bounds origin; negative roots stay negative and
+    // are clipped by the requested output viewport rather than re-based.
+    expect(draws).toEqual([
+      { label: 'left', x: -20, y: 10, argumentCount: 3 },
+      { label: 'right', x: 20, y: -10, argumentCount: 3 },
+      // SceneGraph quantizes authored transforms before the host floors scaled
+      // world bounds, so -4.25 materializes as -4 and draws at -8 at 2x.
+      { label: 'overlap', x: 24, y: -8, argumentCount: 3 },
+    ]);
+
+    await session.dispose();
+    graph.destroy();
+  });
+
   it('tears down a late loader result after abort without publishing a session', async () => {
     const pending = deferred<ReturnType<typeof recordingCore>['core']>();
-    const factory = createDetachedRenderCoreHost({
+    const factory = createTestHost({
       load: () => pending.promise,
       createCanvas: detachedCanvas,
       composePng: async () => ({ pngBytes: PNG, width: 1, height: 1, diagnostics: [] }),
@@ -394,7 +538,7 @@ describe('createDetachedRenderCoreHost', () => {
   it('never publishes an encoder result after disposal', async () => {
     const loaded = recordingCore();
     const pending = deferred<{ pngBytes: Uint8Array; width: number; height: number; diagnostics: [] }>();
-    const factory = createDetachedRenderCoreHost({
+    const factory = createTestHost({
       load: async () => loaded.core,
       createCanvas: detachedCanvas,
       composePng: () => pending.promise,
@@ -426,7 +570,7 @@ describe('createDetachedRenderCoreHost', () => {
       const loaded = recordingCore();
       const pending = deferred<{ pngBytes: Uint8Array; width: number; height: number; diagnostics: [] }>();
       const controller = new AbortController();
-      const factory = createDetachedRenderCoreHost({
+      const factory = createTestHost({
         load: async () => loaded.core,
         createCanvas: detachedCanvas,
         composePng: outcome === 'success'

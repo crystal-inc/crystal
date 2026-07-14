@@ -2,6 +2,7 @@ import { LocalScene, type SceneGraph } from '@repo/engine';
 import { cloneCanonicalJson, hashCanonicalJsonValue } from '@repo/engine/serialization';
 import {
   createRenderCoreExportChannel,
+  getSceneExportBounds,
   sha256,
   type RenderCoreExportExports,
   type SceneRasterizerDiagnostic,
@@ -39,6 +40,12 @@ export interface DetachedRenderCoreIdentity {
 export interface DetachedRenderCoreRootPng {
   readonly rootId: string;
   readonly pngBytes: Uint8Array;
+  readonly worldBounds: {
+    readonly x: number;
+    readonly y: number;
+    readonly width: number;
+    readonly height: number;
+  };
 }
 
 export interface DetachedRenderCoreComposeRequest {
@@ -56,7 +63,9 @@ export interface CreateDetachedRenderCoreHostDependencies {
   readonly load?: (canvas: HTMLCanvasElement) => Promise<DetachedRenderCoreLoadResult>;
   readonly createCanvas?: () => HTMLCanvasElement;
   readonly composePng?: DetachedRenderCorePngComposer;
-  readonly identity?: DetachedRenderCoreIdentity;
+  readonly identity?: Partial<Omit<DetachedRenderCoreIdentity, 'buildId'>> & {
+    readonly buildId: string;
+  };
 }
 
 interface MutableHostMetadata {
@@ -75,13 +84,33 @@ const EMPTY_VARIABLE_STATE: SceneRasterizerVariableState = {
   activeVariableModes: [],
 };
 
-const DEFAULT_IDENTITY: DetachedRenderCoreIdentity = {
+const DEFAULT_IDENTITY = {
   rendererId: 'render-core',
-  buildId: 'bundled-render-core',
   backend: 'wasm-webgl2',
   devicePixelRatio: 1,
   colorProfile: 'srgb',
-};
+} as const;
+
+const BUILD_ID_PATTERN = /^(?:sha256:[a-f0-9]{64}|[a-f0-9]{7,64})$/;
+
+function resolveIdentity(
+  identity: CreateDetachedRenderCoreHostDependencies['identity'],
+): DetachedRenderCoreIdentity {
+  if (!identity || !BUILD_ID_PATTERN.test(identity.buildId)) {
+    throw new Error('Detached render-core buildId must be a real hash identity');
+  }
+  const resolved = { ...DEFAULT_IDENTITY, ...identity };
+  if (
+    resolved.rendererId.length === 0 ||
+    resolved.backend.length === 0 ||
+    resolved.colorProfile.length === 0 ||
+    !Number.isFinite(resolved.devicePixelRatio) ||
+    resolved.devicePixelRatio <= 0
+  ) {
+    throw new Error('Detached render-core identity is invalid');
+  }
+  return Object.freeze(resolved);
+}
 
 async function defaultLoadRenderCore(
   canvas: HTMLCanvasElement,
@@ -179,8 +208,8 @@ async function defaultComposePng({
   createCanvas,
 }: DetachedRenderCoreComposeRequest): Promise<SceneRasterizerEncodedPng> {
   throwIfUnavailable(false, signal);
-  const width = Math.round(options.width * options.scale);
-  const height = Math.round(options.height * options.scale);
+  const width = Math.ceil(options.width * options.scale);
+  const height = Math.ceil(options.height * options.scale);
   const canvas = requireDetachedCanvas(createCanvas);
   canvas.width = width;
   canvas.height = height;
@@ -214,7 +243,11 @@ async function defaultComposePng({
       // Product export already applied `scale`. Draw its natural pixels once;
       // applying scale here again would double-scale each root. Requested root
       // order is the deterministic back-to-front composition order.
-      context.drawImage(bitmap, 0, 0);
+      context.drawImage(
+        bitmap,
+        Math.floor(root.worldBounds.x * options.scale),
+        Math.floor(root.worldBounds.y * options.scale),
+      );
     }
     const blob = await canvasPngBlob(canvas, signal);
     throwIfUnavailable(false, signal);
@@ -353,23 +386,53 @@ function createSession(
           diagnostics: [{ code: 'lossy-rendering', feature: 'render-core-export-unavailable', nodeId: rootId }],
         };
       }
-      return { value: Uint8Array.from(pngBytes), diagnostics: [] };
+      const worldBounds = getSceneExportBounds(requestedGraph, rootId, options.contentsOnly);
+      if (!worldBounds) {
+        return {
+          value: null,
+          diagnostics: [{
+            code: 'lossy-rendering',
+            feature: 'render-core-export-bounds-unavailable',
+            nodeId: rootId,
+          }],
+        };
+      }
+      return {
+        value: { pngBytes: Uint8Array.from(pngBytes), worldBounds },
+        diagnostics: [],
+      };
     },
     async encodePng(roots: readonly SceneRasterizerOrderedRootExport[], options, signal) {
       throwIfUnavailable(disposed, signal);
       const orderedRoots = roots.map(({ rootId, value }) => {
-        if (!(value instanceof Uint8Array)) {
+        if (
+          !value ||
+          typeof value !== 'object' ||
+          !('pngBytes' in value) ||
+          !(value.pngBytes instanceof Uint8Array) ||
+          !('worldBounds' in value) ||
+          !value.worldBounds ||
+          typeof value.worldBounds !== 'object'
+        ) {
           throw new Error(`Detached render-core root export "${rootId}" is unavailable`);
         }
-        return { rootId, pngBytes: Uint8Array.from(value) };
+        const bounds = value.worldBounds as DetachedRenderCoreRootPng['worldBounds'];
+        if (![bounds.x, bounds.y, bounds.width, bounds.height].every(Number.isFinite)) {
+          throw new Error(`Detached render-core root export "${rootId}" has invalid bounds`);
+        }
+        return {
+          rootId,
+          pngBytes: Uint8Array.from(value.pngBytes),
+          worldBounds: { ...bounds },
+        };
       });
       const encoded = await composePng({ roots: orderedRoots, options, signal, createCanvas });
       throwIfUnavailable(disposed, signal);
       if (encoded.pngBytes.byteLength > options.maxOutputBytes) {
         throw new Error('Detached render-core PNG exceeds maxOutputBytes');
       }
-      const expectedWidth = Math.round(options.width * options.scale);
-      const expectedHeight = Math.round(options.height * options.scale);
+      const expectedWidth = Math.ceil(options.width * options.scale);
+      const expectedHeight = Math.ceil(options.height * options.scale);
       if (encoded.width !== expectedWidth || encoded.height !== expectedHeight) {
         throw new Error('Detached render-core PNG compositor returned unexpected dimensions');
       }
@@ -401,7 +464,7 @@ export function createDetachedRenderCoreHost(
   const load = dependencies.load ?? defaultLoadRenderCore;
   const createCanvas = dependencies.createCanvas ?? (() => document.createElement('canvas'));
   const composePng = dependencies.composePng ?? defaultComposePng;
-  const identity = dependencies.identity ?? DEFAULT_IDENTITY;
+  const identity = resolveIdentity(dependencies.identity);
   return {
     async create(graph, signal) {
       if (signal.aborted) throw abortError();
