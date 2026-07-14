@@ -710,6 +710,40 @@ describe('LocalScene — orthogonality (cross-mechanic combinations)', () => {
     expect(local.getEffectiveParentId(real.id)).toBe(ghost.id);
   });
 
+  it('releaseOverride removes only the matching owner layer and restores the previous same-node preview', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect', { appearance: { opacity: 1 } });
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const firstOwner = Symbol('first-preview');
+    const secondOwner = Symbol('second-preview');
+
+    local.override(real.id, { appearance: { opacity: 0.3 } }, firstOwner);
+    local.override(real.id, { appearance: { opacity: 0.6 } }, secondOwner);
+    expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(0.6);
+
+    local.releaseOverride(real.id, secondOwner);
+
+    expect(local.isOverridden(real.id)).toBe(true);
+    expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(0.3);
+  });
+
+  it('an unowned producer can release its layer without deleting an owned same-node preview', () => {
+    const graph = createStandaloneSceneGraph();
+    const real = createNode('rect', { appearance: { opacity: 1 } });
+    graph.addNode(real);
+    const local = new LocalScene(graph);
+    const gestureOwner = Symbol('gesture');
+
+    local.override(real.id, { appearance: { opacity: 0.4 } }, gestureOwner);
+    local.override(real.id, { cornerRadius: { cornerRadius: 12 } });
+    local.releaseOverride(real.id);
+
+    expect(local.isOverridden(real.id)).toBe(true);
+    expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(0.4);
+    expect(local.getEffectiveNode(real.id)!.components.cornerRadius?.cornerRadius).toBe(0);
+  });
+
   it('removeNode on a real id releases all overlay state keyed on it', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect');

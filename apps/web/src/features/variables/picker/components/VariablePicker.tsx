@@ -51,7 +51,7 @@ export function VariablePicker({
         <div className="flex items-center gap-2 px-3 py-2 border-b border-[var(--panel-separator)]">
           <Search size={12} className="text-[var(--foreground-muted)] shrink-0" />
           <input
-            className="flex-1 bg-transparent text-[11px] text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
+            className="flex-1 bg-transparent text-label text-[var(--foreground)] outline-none placeholder:text-[var(--foreground-muted)]"
             placeholder="Search..."
             autoFocus
             value={search}
@@ -66,7 +66,7 @@ export function VariablePicker({
         {currentBinding && (
           <button
             type="button"
-            className="w-full px-3 py-2 text-left text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors border-t border-[var(--panel-separator)]"
+            className="w-full px-3 py-2 text-left text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors border-t border-[var(--panel-separator)]"
             onClick={onDetach}
           >
             Detach variable

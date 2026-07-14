@@ -15,12 +15,12 @@
 import fc from 'fast-check';
 import { vi } from 'vitest';
 
-import type { BaseNode } from '@repo/engine/nodes';
+import type { BaseNode, TransformComponent } from '@repo/engine/nodes';
 import { LocalScene, SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
 import type { CanvasStateProvider } from '../../../src/types';
-import type { GesturePresence, KeyedPresence, NodeTransformOverride, PresenceProvider } from '../../../src/core/PresenceProvider';
+import type { GesturePresence, KeyedPresence, NodeComponentOverride, PresenceProvider } from '../../../src/core/PresenceProvider';
 import type { EngineContext } from '../../../src/core/EnginePlugin';
 
 // ---------------------------------------------------------------------------
@@ -214,13 +214,27 @@ export class FakePresenceProvider implements PresenceProvider {
   }
 }
 
+/**
+ * Build a `GesturePresence` from a sparse per-node transform patch. Callers pass
+ * only the transform fields they exercise (e.g. `{ x: 999 }`); the helper fills
+ * the rest of the `TransformComponent` with neutral defaults and wraps it in the
+ * component-override shape (`{ transform: {...} }`) the renderer reads. The patch
+ * x/y are treated as WORLD-space, matching the override contract — the renderer
+ * subtracts the effective parent offset on merge (zero for rooted nodes).
+ */
 export function makeGesturePresence(
-  overrides: ReadonlyMap<string, NodeTransformOverride>,
+  patches: ReadonlyMap<string, Partial<TransformComponent>>,
 ): GesturePresence {
+  const overrides = new Map<string, NodeComponentOverride>();
+  for (const [id, patch] of patches) {
+    overrides.set(id, {
+      transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0, ...patch },
+    });
+  }
   return {
     gestureId: 'gesture-test',
     kind: 'drag',
-    nodeIds: [...overrides.keys()],
+    nodeIds: [...patches.keys()],
     overrides,
   };
 }
@@ -289,6 +303,7 @@ export function freshRendererHarness(): {
     setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
+    setCanvasBackground: vi.fn(),
     setLock: vi.fn(),
     clearLock: vi.fn(),
     tryReleaseLock: vi.fn(),

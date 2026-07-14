@@ -2,6 +2,7 @@ import { type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import { asPureReference, type BindingTarget } from '@repo/engine/variables';
+import { useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { useVariablePicker } from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
@@ -40,6 +41,7 @@ export function PropertyInput({
 }: PropertyInputProps) {
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
     useVariablePicker(nodeId, target);
+  const { begin, end, cancel } = useOwnedLiveGesture();
 
   // A field is "sourceable" only when it carries both a node id and a binding
   // target — then advanced values (math, units, refs) + the variable picker
@@ -114,6 +116,9 @@ export function PropertyInput({
       <Input.Provider
         value={value}
         onChange={onChange}
+        onScrubStart={begin}
+        onScrubEnd={end}
+        onScrubCancel={cancel}
         min={min}
         max={max}
         step={step}

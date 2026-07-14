@@ -19,7 +19,12 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { IMAGE_PAINT_PLACEHOLDER } from '@repo/paint';
+import { cropTransformIsIdentity } from '@repo/engine/nodes';
+import {
+  IMAGE_ADJUSTMENT_ORDER,
+  IMAGE_PAINT_PLACEHOLDER,
+  imageAdjustmentsAreNeutral,
+} from '@repo/paint';
 import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/DeltaSerializerV2';
@@ -36,6 +41,7 @@ import {
   LIST_STYLES,
   PAINT_TYPES,
   STROKE_POSITIONS,
+  STROKE_CAPS,
   TEXT_ALIGNS,
   TEXT_CASES,
   TEXT_DECORATIONS,
@@ -85,6 +91,7 @@ function paintToDecoded(paint: Paint): DecodedPaintV2 {
         type: PAINT_TYPES.linear,
         stops: paint.stops.map((s) => ({ position: s.position, rgba: packRgba(s.color) })),
         angle: paint.angle,
+        transform: paint.transform ? [...paint.transform] : null,
       };
     case 'angular-gradient':
       return {
@@ -92,6 +99,7 @@ function paintToDecoded(paint: Paint): DecodedPaintV2 {
         stops: paint.stops.map((s) => ({ position: s.position, rgba: packRgba(s.color) })),
         center: [paint.center.x, paint.center.y],
         angle: paint.angle,
+        transform: paint.transform ? [...paint.transform] : null,
       };
     case 'radial-gradient':
     case 'diamond-gradient':
@@ -100,6 +108,7 @@ function paintToDecoded(paint: Paint): DecodedPaintV2 {
         stops: paint.stops.map((s) => ({ position: s.position, rgba: packRgba(s.color) })),
         center: [paint.center.x, paint.center.y],
         radius: [paint.radius.x, paint.radius.y],
+        transform: paint.transform ? [...paint.transform] : null,
       };
   }
 }
@@ -118,8 +127,11 @@ function strokeToDecoded(stroke: Stroke) {
     visible: stroke.visible,
     blendMode: BLEND_MODES[stroke.blendMode ?? 'normal'],
     position: STROKE_POSITIONS[stroke.position],
+    cap: STROKE_CAPS[stroke.dashCap ?? 'butt'],
     opacity: stroke.opacity,
     width: stroke.width,
+    dash: stroke.dashPattern ?? [],
+    dashPhase: stroke.dashOffset ?? 0,
     paint: paintToDecoded(stroke.paint),
   };
 }
@@ -128,6 +140,8 @@ function effectToDecoded(effect: Effect) {
   return {
     type: EFFECT_TYPES[effect.type],
     visible: effect.visible,
+    // Absent → normal (1), mirroring the encoder's `paintBlendByte`.
+    blendMode: BLEND_MODES[effect.blendMode ?? 'normal'],
     rgba: effect.color !== undefined ? packRgba(effect.color) : 0,
     offset: [effect.offset?.x ?? 0, effect.offset?.y ?? 0] as [number, number],
     radius: effect.radius,
@@ -246,9 +260,40 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
           }
         : null;
     const imageComp = node.components.image;
+    // Replicate `encodeImageRef`'s fit byte (crop=3/tile=4 extend the enum) and
+    // its flags-gating (which optional blocks ride the wire) as the INDEPENDENT
+    // expected value the decoder must reproduce.
+    const imageFitByte =
+      imageComp === undefined
+        ? 0
+        : imageComp.fit === 'crop'
+          ? 3
+          : imageComp.fit === 'tile'
+            ? 4
+            : IMAGE_FITS[imageComp.fit];
     const image =
       imageComp !== undefined
-        ? { assetId: assetIdFor(imageComp.src), fit: IMAGE_FITS[imageComp.fit] }
+        ? {
+            assetId: assetIdFor(imageComp.src),
+            fit: imageFitByte,
+            adjust:
+              imageComp.adjustments !== undefined &&
+              !imageAdjustmentsAreNeutral(imageComp.adjustments)
+                ? IMAGE_ADJUSTMENT_ORDER.map((k) => imageComp.adjustments![k])
+                : null,
+            crop:
+              imageComp.fit === 'crop' &&
+              imageComp.cropTransform !== undefined &&
+              !cropTransformIsIdentity(imageComp.cropTransform)
+                ? [...imageComp.cropTransform]
+                : null,
+            tileScale:
+              imageComp.fit === 'tile' &&
+              imageComp.tileScale !== undefined &&
+              imageComp.tileScale !== 1
+                ? imageComp.tileScale
+                : null,
+          }
         : null;
 
     const textComp = node.components.text;
@@ -306,6 +351,11 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
       image,
       text,
       instanceVariant,
+      // The forest arbitrary generates no component-property bindings, so these
+      // are always null here (the decode path returns null for a node without
+      // the componentProps section).
+      componentPropRefs: null,
+      componentProps: null,
     };
     pool.upsert(shape);
     for (const childId of graph.getChildIds(id)) visit(childId);

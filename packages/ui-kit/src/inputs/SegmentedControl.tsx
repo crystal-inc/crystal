@@ -46,7 +46,7 @@ export function SegmentedControl<T extends string>({
             disabled={option.disabled}
             title={option.title}
             className={cn(
-              'flex flex-1 items-center justify-center py-1 rounded text-[11px] font-medium transition-all duration-200 cursor-pointer',
+              'flex flex-1 items-center justify-center py-1 rounded text-label font-medium transition-all duration-200 cursor-pointer',
               active
                 ? 'bg-surface-hover text-foreground shadow-sm'
                 : 'text-foreground-muted hover:text-foreground-secondary',

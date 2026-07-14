@@ -3,9 +3,13 @@ import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { LocalScene } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useEffects } from '@/features/editor/ui/properties/hooks/useEffects';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { createNode } from '@repo/engine/nodes';
 import { BLACK, type Effect } from '@repo/paint';
 
@@ -70,6 +74,9 @@ describe('useEffects', () => {
       id: 'b',
     });
 
+    // Fresh discrete action after the seed (the >500ms gap a real user leaves);
+    // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
+    doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useEffects(['a', 'b']), { wrapper });
     await act(async () => {
@@ -87,5 +94,106 @@ describe('useEffects', () => {
     });
     expect(page.sceneGraph.getNode('a')?.components.effects?.effects[0]?.radius).toBe(4);
     expect(page.sceneGraph.getNode('b')?.components.effects?.effects[0]?.radius).toBe(4);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Scrub — an effect radius / spread / offset (or shadow color) DRAG previews on
+// the LocalScene overlay and batches on release. See `useFill.dom.test.tsx`.
+// ---------------------------------------------------------------------------
+
+async function setupGesture(): Promise<{
+  doc: WorkspaceDoc;
+  localScene: LocalScene;
+  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+}> {
+  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const page = doc.getPages()[0];
+  page.sceneGraph.addNode({ ...createNode('rect', { effects: { effects: [shadow] } }), id: 'a' });
+  page.sceneGraph.addNode({ ...createNode('rect', { effects: { effects: [shadow] } }), id: 'b' });
+  attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
+  const localScene = new LocalScene(page.sceneGraph);
+  setCurrentLocalScene(localScene);
+  doc.undo.stopCapturing();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+  );
+  return { doc, localScene, wrapper };
+}
+
+const radiusOf = (doc: WorkspaceDoc, id: string) =>
+  doc.getPages()[0].sceneGraph.getNode(id)?.components.effects?.effects[0]?.radius;
+
+const useEffectsHarness = (ids: readonly string[]) => ({
+  effects: useEffects(ids),
+  gesture: useLiveGesture(),
+});
+
+describe('useEffects — scrub (gesture preview batches on release)', () => {
+  it('previews on LocalScene, keeps the committed graph pristine, and lands ONE undo entry', async () => {
+    const { doc, localScene, wrapper } = await setupGesture();
+    const graph = doc.getPages()[0].sceneGraph;
+    const baseline = doc.undo.undoStackLength;
+    const version = graph.getVersion();
+    const { result } = renderHook(() => useEffectsHarness(['a', 'b']), { wrapper });
+
+    act(() => {
+      result.current.gesture.begin();
+      for (const r of [6, 9, 12, 16]) result.current.effects.updateEffect(0, { radius: r });
+    });
+
+    expect(radiusOf(doc, 'a')).toBe(4);
+    expect(radiusOf(doc, 'b')).toBe(4);
+    expect(graph.getVersion()).toBe(version);
+    expect(doc.undo.undoStackLength).toBe(baseline);
+    expect(localScene.getEffectiveNode('a')!.components.effects!.effects[0]!.radius).toBe(16);
+    expect(localScene.getEffectiveNode('b')!.components.effects!.effects[0]!.radius).toBe(16);
+
+    await act(async () => {
+      await result.current.gesture.commit();
+    });
+
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(radiusOf(doc, 'a')).toBe(16);
+    expect(radiusOf(doc, 'b')).toBe(16);
+    expect(localScene.isOverridden('a')).toBe(false);
+
+    act(() => doc.undo.undo());
+    expect(radiusOf(doc, 'a')).toBe(4);
+    expect(radiusOf(doc, 'b')).toBe(4);
+  });
+
+  it('a discrete addEffect (no active gesture) is its OWN one undo entry', async () => {
+    const { doc, wrapper } = await setupGesture();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useEffectsHarness(['a', 'b']), { wrapper });
+
+    await act(async () => {
+      result.current.effects.addEffect('blur');
+    });
+
+    expect(doc.getPages()[0].sceneGraph.getNode('a')?.components.effects?.effects).toHaveLength(2);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('cancel reverts the preview and commits nothing', async () => {
+    const { doc, localScene, wrapper } = await setupGesture();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useEffectsHarness(['a']), { wrapper });
+
+    act(() => {
+      result.current.gesture.begin();
+      result.current.effects.updateEffect(0, { radius: 20 });
+    });
+    expect(localScene.isOverridden('a')).toBe(true);
+
+    act(() => {
+      result.current.gesture.cancel();
+    });
+
+    expect(radiusOf(doc, 'a')).toBe(4);
+    expect(doc.undo.undoStackLength).toBe(baseline);
+    expect(localScene.isOverridden('a')).toBe(false);
   });
 });

@@ -12,7 +12,7 @@ import {
   type NodeType,
   type NodeComponents,
 } from '@repo/engine/nodes';
-import { deepCloneSubtree, indexBetween, indicesBetween, resolveDropPoint, type LocalScene, type LocalSceneComponentPatch, type SceneGraphLike } from '@repo/engine/scene';
+import { deepCloneSubtree, deriveVariantAxes, getVariantsOf, indexBetween, indicesBetween, resolveDropPoint, resolveVariantId, type LocalScene, type LocalSceneComponentPatch, type SceneGraphLike } from '@repo/engine/scene';
 import { alignNodes, distributeNodes } from '@repo/engine/operations';
 import { DEFAULT_LAYOUT_CONFIG, hasAutoLayout, type LayoutConfig } from '@repo/engine/layout';
 import type { TransformComponent } from '@repo/engine/nodes';
@@ -529,6 +529,45 @@ export function applyOpToLocalScene(
     case 'renameSelection':
       return;
 
+    // ── setInstanceProperty — override the instance's resolved values ─────
+    case 'setInstanceProperty': {
+      const { instanceId, defId, value } = op.input;
+      const instance = mainScene.getNode(instanceId);
+      if (!instance || !hasComponent(instance, 'instance')) return;
+      const currentValues = hasComponent(instance, 'componentProperties')
+        ? instance.components.componentProperties.values
+        : {};
+      const nextValues = { ...currentValues, [defId]: value };
+      const patch: LocalSceneComponentPatch = { componentProperties: { values: nextValues } };
+
+      // A variant-axis change also swaps the rendered variant snapshot — resolve
+      // the combo → variant id and override `activeVariantId` so the preview
+      // reflects the switch (BOOLEAN/TEXT/INSTANCE_SWAP take effect only after
+      // the renderer rework, so they just store the value here).
+      const setId = instance.components.instance.mainComponentId;
+      const setNode = mainScene.getNode(setId);
+      if (setNode && hasComponent(setNode, 'componentSet') && hasComponent(setNode, 'children')) {
+        const defaultVariantId = setNode.components.componentSet.defaultVariantId;
+        const getChildren = (parentId: string): BaseNode[] =>
+          mainScene.getChildIds(parentId)
+            .map((id) => mainScene.getNode(id))
+            .filter((n): n is BaseNode => !!n);
+        const variantAxes = deriveVariantAxes(setId, getChildren, defaultVariantId);
+        if (variantAxes.some((d) => d.id === defId)) {
+          const variants = getVariantsOf(setId, getChildren);
+          const resolved = resolveVariantId(
+            variantAxes,
+            nextValues,
+            variants,
+            defaultVariantId || instance.components.instance.activeVariantId,
+          );
+          patch.instance = { activeVariantId: resolved };
+        }
+      }
+      localScene.override(instanceId, patch);
+      return;
+    }
+
     // ── detachInstance — intentional no-op ────────────────────────────────
     // Detaching swaps the read-only instance texture for editable cloned
     // children, but the RENDERED appearance is identical before and after —
@@ -536,6 +575,18 @@ export function applyOpToLocalScene(
     // visible changes in the preview, so this is a deliberate no-op rather
     // than a half-modelled ghost.
     case 'detachInstance':
+      return;
+
+    // ── Component-property authoring — set/child metadata, no canvas ghost ──
+    // Creating/editing/deleting a typed property def, or binding a child's
+    // visibility/text/swap to one, mutates the component set's defs or a child's
+    // refs — authoring-time changes with no live-gesture ghost to draw (the
+    // instance re-render is a committed effect, not a preview overlay).
+    // Intentional no-op, like the variable-authoring group below.
+    case 'addComponentProperty':
+    case 'editComponentProperty':
+    case 'deleteComponentProperty':
+    case 'setComponentPropertyRef':
       return;
 
     // ── Group D: lock ops — no visual representation, intentional no-op ──

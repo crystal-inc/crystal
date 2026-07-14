@@ -1,0 +1,140 @@
+import type { HostId } from '../host';
+import type { Capabilities } from '../capabilities';
+import type { CornerRadius, NodeId, NodeKind, NodeSnapshot, Operation } from '../ir/operation';
+import type { RichNodeSnapshot } from '../ir/read';
+import type { Paint } from '../paint';
+import type { Stroke } from '../stroke';
+import type { Effect } from '../effect';
+import type { Constraints } from '../constraints';
+import type { LayoutGrid } from '../layoutGrid';
+import type { DegradeDetail } from '../degrade';
+
+/**
+ * The ENTIRE host-specific backend surface. The shared engine (`engine.ts`) owns
+ * the op-kind dispatch, the atomic pre-flight, external-ref pre-hydration, and
+ * the commit flow ONCE for every host; a new host writes ONLY this adapter.
+ *
+ * The mutating members (`createNode` / `set*` / `remove`) run in the engine's
+ * apply pass. The pure validators (`assert*`) run in the engine's read-only
+ * pre-flight over the WHOLE op stream BEFORE any mutation, so a stream that
+ * degrades partway rejects before the first node is materialized (no orphan).
+ * Each validator MUST throw EXACTLY what its paired mutator would throw.
+ *
+ * Each `set*` mutator returns the SOFT losses it incurred as {@link DegradeDetail}[]
+ * (empty when lossless) — the engine's apply pass enriches each with `{ host, ref }`
+ * and returns them from `commit`. A HARD "can't map" stays a thrown `Unavailable`,
+ * caught by pre-flight; a soft loss lands the write AND reports the nuance. A new
+ * degrade producer is a converter returning a non-empty array — no engine change.
+ */
+export interface HostAdapter<Handle> {
+  readonly host: HostId;
+
+  // --- create + mutate (used by the engine's apply pass) ---
+  /** Create AND parent the node into the host's page/root; return the live handle. */
+  createNode(kind: NodeKind): Handle;
+  setScalar(handle: Handle, prop: string, value: number | string | boolean): DegradeDetail[];
+  setFills(handle: Handle, paints: Paint[]): DegradeDetail[];
+  setStrokes(handle: Handle, strokes: Stroke[]): DegradeDetail[];
+  /**
+   * Replace the WHOLE effect array on a handle (the neutral `Effect[]` — every
+   * kind). figma → `node.effects = [...]` (native ambient `Effect[]`); penpot →
+   * PARTITIONS into `shape.shadows` + a single `shape.blur` (its two disjoint
+   * effect surfaces); glaze → buffers the `effects` collection. A neutral
+   * `backgroundBlur` throws on penpot (no background blur); the effect converters
+   * have no lossy-continue case, so this returns `[]` on every host that maps.
+   */
+  setEffects(handle: Handle, effects: Effect[]): DegradeDetail[];
+  setCorner(handle: Handle, value: CornerRadius): DegradeDetail[];
+  /**
+   * Set BOTH constraint axes on a handle (the neutral `{ horizontal, vertical }`).
+   * figma → `node.constraints = { horizontal, vertical }` (neutral→figma enum);
+   * penpot → `shape.constraintsHorizontal`/`constraintsVertical` (neutral→penpot
+   * enums); glaze → buffers the `constraints` component. The 5-value model is
+   * identical across hosts, so this never degrades (returns `[]`).
+   */
+  setConstraints(handle: Handle, value: Constraints): DegradeDetail[];
+  /**
+   * Replace the WHOLE layout-grid overlay array on a frame handle (the neutral
+   * `LayoutGrid[]`). figma → `frame.layoutGrids = [...]` (neutral→figma grids);
+   * penpot → `board.guides = [...]` (neutral→penpot column/row/square guides);
+   * glaze → buffers the `layoutGrids` component. The neutral superset covers both
+   * hosts, so this never degrades on a frame (returns `[]`); a non-frame host node rejects it.
+   */
+  setLayoutGrids(handle: Handle, value: LayoutGrid[]): DegradeDetail[];
+  /**
+   * Set ONE component/variant property on an instance handle (`defId` = the
+   * property's stable host key). figma → `instance.setProperties({ [defId]: value })`;
+   * glaze → buffers a `componentProperties.values[defId]` write; penpot → throws
+   * `Unavailable` (its plugin API has no per-instance typed/variant setter).
+   */
+  setComponentProperty(handle: Handle, defId: string, value: string | boolean): DegradeDetail[];
+  remove(handle: Handle): void;
+
+  // --- pure validators (no handle; the engine's atomic pre-flight) ---
+  assertNodeKind(kind: NodeKind): void;
+  /**
+   * Mirror {@link setScalar} — throw EXACTLY what its mutator would, WITHOUT a
+   * handle. Validates BOTH the prop NAME (the adapter's scalar allowlist) AND the
+   * VALUE (via the shared `assertScalarValue` seam — today the neutral-16 blendMode
+   * domain), so a constrained-domain scalar with a bad value is rejected in
+   * pre-flight, before any node is written. Handle-dependent facts (a `clipContent`
+   * target's container-ness) still surface at apply.
+   */
+  assertScalar(prop: string, value: number | string | boolean): void;
+  assertFills(paints: Paint[]): void;
+  assertStrokes(strokes: Stroke[]): void;
+  /**
+   * Mirror {@link setEffects} — throw EXACTLY what its mutator would, WITHOUT a
+   * handle (a `backgroundBlur` on penpot, a >1-blur set on penpot). Handle-free,
+   * so it runs in pre-flight before any node is materialized.
+   */
+  assertEffects(effects: Effect[]): void;
+  assertCorner(value: CornerRadius): void;
+  /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */
+  assertConstraints(value: Constraints): void;
+  /** Mirror {@link setLayoutGrids} — throw EXACTLY what its mutator would (a bad grid pattern/color). */
+  assertLayoutGrids(value: LayoutGrid[]): void;
+  /** Mirror {@link setComponentProperty} — throw EXACTLY what its mutator would. */
+  assertComponentProperty(defId: string, value: string | boolean): void;
+  /** Read-only validation that depends on an already-resolved live target. */
+  assertTarget?(handle: Handle, op: Operation): void;
+
+  // --- optional immediate-host transaction journal ---
+  /** Capture reversible state for a pre-existing handle before apply begins. */
+  checkpoint?(handle: Handle): unknown;
+  /** Restore a checkpoint after any later apply/flush failure. */
+  restore?(handle: Handle, checkpoint: unknown): void | Promise<void>;
+
+  // --- reads + identity ---
+  /** Live handle for an already-existing node (external-ref pre-hydration); null when absent. */
+  resolveExisting(id: NodeId): Promise<Handle | null>;
+  hydrate(ids: readonly NodeId[]): Promise<ReadonlyMap<NodeId, NodeSnapshot>>;
+  selection(): Promise<readonly NodeId[]>;
+  newId(): NodeId;
+  capabilities: Capabilities;
+
+  // --- optional: deferred / command hosts ---
+  /**
+   * Optional. Deferred hosts (async command surfaces) buffer mutations during
+   * apply and translate them to awaited host calls here, after the whole op
+   * stream is applied. Immediate hosts (live-handle mutation) omit it.
+   */
+  flush?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
+  /** Compensate any writes performed by a failed flush. Called best-effort. */
+  rollback?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
+
+  // --- optional: RICH read port (R1) — only session / reading hosts implement it ---
+  //
+  // The one-shot recorder path (figma / penpot adapters today) never reads richer
+  // than the scalar `hydrate`, so it OMITS these — the existing sync run is
+  // untouched. A reading host (glaze) implements them; an unmappable host paint /
+  // stroke / effect on read throws a typed `Unavailable` (never a silent drop).
+  /** The rich snapshot of one existing node, or `null` when absent. */
+  getNodeRich?(id: NodeId): Promise<RichNodeSnapshot | null>;
+  /** Every node in the page tree, optionally narrowed by a neutral predicate. */
+  findAll?(filter?: (n: RichNodeSnapshot) => boolean): Promise<RichNodeSnapshot[]>;
+  /** The current selection, rich. */
+  getSelectionRich?(): Promise<RichNodeSnapshot[]>;
+  /** The page root, rich (or `null` for an empty page). */
+  getPageRoot?(): Promise<RichNodeSnapshot | null>;
+}

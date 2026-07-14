@@ -284,12 +284,13 @@ pub fn draw_backdrop_pass(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::scene::paint_data::Effect;
+    use crate::scene::paint_data::{BlendMode, Effect};
     use crate::scene::shape::Kind;
 
     fn background_blur(radius: f32) -> Effect {
         Effect {
             kind: EffectKind::BackgroundBlur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
@@ -310,6 +311,7 @@ mod tests {
         assert_eq!(max_visible_background_blur_radius(&s), None, "no effect → None");
         s.effects = vec![Effect {
             kind: EffectKind::Blur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
@@ -328,6 +330,7 @@ mod tests {
         assert!(is_backdrop_node(&s), "a node with a visible backgroundBlur is a backdrop node");
         s.effects = vec![Effect {
             kind: EffectKind::DropShadow,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0x000000FF,
             offset: (0.0, 0.0),

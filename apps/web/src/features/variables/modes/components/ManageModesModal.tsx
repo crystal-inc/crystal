@@ -70,7 +70,7 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
     <Dialog open={open} onClose={onClose} ariaLabel="Manage modes" closeOnOutsideClick glass={false} className="w-[480px] max-h-[520px] p-0 flex flex-col">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
-        <span className="text-sm font-medium text-[var(--foreground)]">Manage Modes</span>
+        <span className="text-title font-medium text-[var(--foreground)]">Manage Modes</span>
         <button
           type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors"
@@ -96,7 +96,7 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
         ))}
 
         {collections.size === 0 && (
-          <div className="text-[11px] text-[var(--foreground-muted)] py-4 text-center">
+          <div className="text-label text-[var(--foreground-muted)] py-4 text-center">
             No modes yet
           </div>
         )}
@@ -104,7 +104,7 @@ export function ManageModesModal({ open, onClose }: ManageModesModalProps) {
         {/* New Mode button */}
         <button
           type="button"
-          className="flex items-center gap-1 h-7 px-1 text-[11px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors"
+          className="flex items-center gap-1 h-7 px-1 text-label text-[var(--foreground-muted)] hover:text-[var(--foreground)] transition-colors"
           onClick={() => { setCreatingInCollection(''); setEditingModeId(null); }}
         >
           <Plus size={12} />

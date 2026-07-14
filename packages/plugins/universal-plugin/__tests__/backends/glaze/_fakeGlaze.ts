@@ -1,0 +1,161 @@
+import type { GlazeRichNode, GlazeSurface } from '../../../src/backends/glaze/surface';
+
+/**
+ * A PURE in-memory {@link GlazeSurface} — the glaze equivalent of `_fakeFigma` /
+ * `_fakePenpot`. Underscore-prefixed so vitest's test discovery ignores it.
+ *
+ * glaze is a DEFERRED / async-command host: the adapter buffers every mutation
+ * during the engine's sync apply pass and drains the buffer into awaited
+ * `surface.*` calls in `flush`. This fake records those calls into a live
+ * `nodes` array so a test can assert what the adapter ACTUALLY sent.
+ *
+ * It NEVER converts paints. `insertNode` stores whatever `components` bag the
+ * adapter handed it (the real `glazeConverter` already produced the glaze
+ * fill/stroke shapes), so the assertions verify the REAL converter, not a fake
+ * stand-in. Reads (`getNodeSnapshot` / `getSelection`) come from a seedable
+ * store so an edit stream can hydrate + target pre-existing nodes.
+ */
+
+/** A glaze snapshot as `getNodeSnapshot` returns it (no `id` — the caller keys by id). */
+export type GlazeSnapshot = NonNullable<ReturnType<GlazeSurface['getNodeSnapshot']>>;
+
+/** A seedable node: a snapshot plus the id it is stored under. */
+export type SeedNode = GlazeSnapshot & { id: string };
+
+/** One recorded node the fake materialized from an `insertNode` call. */
+export interface RecordedNode {
+  id: string;
+  type: string;
+  name?: string;
+  components: Record<string, unknown>;
+}
+
+/** One recorded `updateComponent` call — lets a test prove a fresh create used NO per-component write. */
+export interface UpdateComponentCall {
+  nodeId: string;
+  key: string;
+  patch: Record<string, unknown>;
+}
+
+/** One recorded `setInstanceProperty` call — a DESIGN component-property write (not the ECS bag). */
+export interface SetInstancePropertyCall {
+  nodeId: string;
+  defId: string;
+  value: string | boolean;
+}
+
+export interface FakeGlaze {
+  surface: GlazeSurface;
+  /** Live array of every node materialized via `insertNode` (post-flush). */
+  nodes: RecordedNode[];
+  /** Every `updateComponent` the adapter sent — empty for a fresh NEW-node create. */
+  updateComponentCalls: UpdateComponentCall[];
+  /** Every `setInstanceProperty` (DESIGN component-property write) the adapter sent. */
+  setInstancePropertyCalls: SetInstancePropertyCall[];
+  removeNodeCalls: string[][];
+  /** Register a pre-existing node so `getNodeSnapshot(id)` resolves it (hydrate / resolveExisting). */
+  seed(node: SeedNode): void;
+  /** Set what `getSelection()` returns. */
+  setSelection(ids: readonly string[]): void;
+  /** Register a RICH existing node so `getNodeRich` / `findAll` / `getSelectionRich` resolve it (R1). */
+  seedRich(node: GlazeRichNode): void;
+  /** Set the id `getPageRoot()` resolves (a seeded rich node), or `null` for an empty page. */
+  setPageRoot(id: string | null): void;
+}
+
+export function createFakeGlaze(): FakeGlaze {
+  const nodes: RecordedNode[] = [];
+  const updateComponentCalls: UpdateComponentCall[] = [];
+  const setInstancePropertyCalls: SetInstancePropertyCall[] = [];
+  const removeNodeCalls: string[][] = [];
+  const snapshots = new Map<string, GlazeSnapshot>();
+  const richNodes = new Map<string, GlazeRichNode>();
+  let selection: readonly string[] = [];
+  let pageRootId: string | null = null;
+  let n = 0;
+
+  const findById = (id: string): RecordedNode | undefined => nodes.find((r) => r.id === id);
+
+  const surface: GlazeSurface = {
+    insertNode: async (input) => {
+      const id = `glz-${++n}`;
+      nodes.push({
+        id,
+        type: input.node.type,
+        name: input.node.name,
+        components: input.node.components ?? {},
+      });
+      return { ok: true, data: { nodeId: id } };
+    },
+    updateComponent: async ({ nodeId, key, patch }) => {
+      updateComponentCalls.push({ nodeId, key, patch });
+      const rec = findById(nodeId);
+      if (rec) {
+        const bucket = (rec.components[key] as Record<string, unknown> | undefined) ?? {};
+        Object.assign(bucket, patch);
+        rec.components[key] = bucket;
+      }
+      return { ok: true };
+    },
+    insertCollectionItem: async ({ nodeId, collection, item }) => {
+      const rec = findById(nodeId);
+      if (rec) {
+        const arr = (rec.components[collection] as unknown[] | undefined) ?? [];
+        arr.push(item);
+        rec.components[collection] = arr;
+      }
+      return { ok: true };
+    },
+    setInstanceProperty: async ({ nodeId, defId, value }) => {
+      setInstancePropertyCalls.push({ nodeId, defId, value });
+      // Mirror the real op onto a `componentProperties.values` bag on the record so
+      // a test can also read the resulting state (not just the call log).
+      const rec = findById(nodeId);
+      if (rec) {
+        const props = (rec.components.componentProperties as { values?: Record<string, unknown> } | undefined) ?? {};
+        const values = props.values ?? {};
+        values[defId] = value;
+        rec.components.componentProperties = { ...props, values };
+      }
+      return { ok: true };
+    },
+    removeNode: async ({ nodeIds }) => {
+      removeNodeCalls.push([...nodeIds]);
+      for (const id of nodeIds) {
+        const i = nodes.findIndex((r) => r.id === id);
+        if (i >= 0) nodes.splice(i, 1);
+      }
+      return { ok: true };
+    },
+    getNodeSnapshot: (id) => snapshots.get(id) ?? null,
+    getSelection: () => selection,
+    getNodeRich: async (id) => richNodes.get(id) ?? null,
+    findAll: async () => [...richNodes.values()],
+    getSelectionRich: async () =>
+      selection.flatMap((id) => {
+        const r = richNodes.get(id);
+        return r ? [r] : [];
+      }),
+    getPageRoot: async () => (pageRootId === null ? null : (richNodes.get(pageRootId) ?? null)),
+  };
+
+  return {
+    surface,
+    nodes,
+    updateComponentCalls,
+    setInstancePropertyCalls,
+    removeNodeCalls,
+    seed: ({ id, ...snap }) => {
+      snapshots.set(id, snap);
+    },
+    setSelection: (ids) => {
+      selection = ids;
+    },
+    seedRich: (node) => {
+      richNodes.set(node.id, node);
+    },
+    setPageRoot: (id) => {
+      pageRootId = id;
+    },
+  };
+}

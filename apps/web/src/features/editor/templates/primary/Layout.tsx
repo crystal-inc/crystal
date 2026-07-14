@@ -1,3 +1,4 @@
+import { Toaster } from '@repo/ui-kit/feedback/Toaster';
 import { Editor } from '@/features/editor/ui/editor';
 import { Panel } from '@/features/editor/ui/panel';
 import { PrimaryLayersPanel } from './LayersPanel';
@@ -20,7 +21,7 @@ import { LeftGlassTray } from './shell/LeftGlassTray';
 import { WorkspacePill } from './shell/WorkspacePill';
 import { PanelsCollapsedProvider } from './shell/PanelsCollapsedProvider';
 import { usePanelsCollapsed } from './shell/PanelsCollapsedContext';
-import { SIDE_PANEL_WIDTH, LEFT_PANEL_OFFSET } from './shell/metrics';
+import { SIDE_PANEL_WIDTH, PROPERTIES_PANEL_WIDTH, LEFT_PANEL_OFFSET } from './shell/metrics';
 
 interface PrimaryLayoutProps {
   workspaceId: string;
@@ -35,12 +36,12 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   if (boot.state === 'error') {
     return (
       <div className="min-h-screen bg-bg flex flex-col items-center justify-center gap-4">
-        <p className="text-foreground-muted text-sm">Workspace failed to load</p>
-        <p className="text-foreground-muted text-xs">{boot.error}</p>
+        <p className="text-foreground-muted text-title">Workspace failed to load</p>
+        <p className="text-foreground-muted text-section-label">{boot.error}</p>
         <button
           type="button"
           onClick={() => navigate({ screen: 'picker' })}
-          className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-sm font-medium hover:bg-primary/90 transition-colors cursor-pointer"
+          className="px-4 py-2 rounded-lg bg-primary text-primary-foreground text-title font-medium hover:bg-primary/90 transition-colors cursor-pointer"
         >
           Back to workspaces
         </button>
@@ -51,7 +52,7 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
   if (boot.state === 'loading') {
     return (
       <div className="min-h-screen bg-bg flex items-center justify-center">
-        <p className="text-foreground-muted text-sm">Loading...</p>
+        <p className="text-foreground-muted text-title">Loading...</p>
       </div>
     );
   }
@@ -77,6 +78,9 @@ function PrimaryEditor() {
         <PanelsCollapsedProvider>
           <PrimaryEditorBody />
           <VariableManager />
+          {/* The one app-wide toast host — the plugin `notify` side-channel and
+              the variable-apply counts both surface here (mounted once). */}
+          <Toaster />
         </PanelsCollapsedProvider>
       </PrimaryNavProvider>
     </VariableManagerVisibilityProvider>
@@ -134,7 +138,7 @@ function PrimaryEditorBody() {
           {(!collapsed || inspectorVisible) && (
             <Panel.Provider
               side="right"
-              defaultWidth={SIDE_PANEL_WIDTH}
+              defaultWidth={PROPERTIES_PANEL_WIDTH}
               minWidth={200}
               maxWidth={600}
               storageKey={EDITOR_STORAGE_KEYS.panelWidth('right')}

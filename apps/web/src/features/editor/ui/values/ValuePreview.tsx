@@ -36,7 +36,7 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
 
   // Primitive with modifier (color token with modifier)
   if (type === 'color' && 'modifier' in value && value.modifier) {
-    return <span className="text-[10px] text-[var(--foreground-muted)]">modifier</span>;
+    return <span className="text-caption text-[var(--foreground-muted)]">modifier</span>;
   }
 
   // Primitive reference or expression
@@ -52,7 +52,7 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
   if (hasParts(value)) {
     const parts = (value as { parts: unknown }).parts;
     return (
-      <span className="text-[10px] text-[var(--foreground-muted)] truncate max-w-[140px]">
+      <span className="text-caption text-[var(--foreground-muted)] truncate max-w-[140px]">
         {Array.isArray(parts)
           ? `${parts.length} shadow${parts.length === 1 ? '' : 's'}`
           : Object.keys(parts as object).slice(0, 3).join(', ')}
@@ -73,7 +73,7 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
               className="w-3 h-3 rounded-sm border border-[var(--panel-separator)] shrink-0"
               style={{ backgroundColor: rgbaToCss(rgba) }}
             />
-            <span className="text-[10px] font-mono text-[var(--foreground-muted)]">{rgbaToHex(rgba)}</span>
+            <span className="text-caption font-mono text-[var(--foreground-muted)]">{rgbaToHex(rgba)}</span>
           </span>
         );
       }
@@ -81,7 +81,7 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
 
     if (type === 'boolean') {
       return (
-        <span className="text-[10px] text-[var(--foreground-muted)]">
+        <span className="text-caption text-[var(--foreground-muted)]">
           {src === 'true' ? 'true' : 'false'}
         </span>
       );
@@ -89,11 +89,11 @@ export function ValuePreview({ variable }: ValuePreviewProps) {
 
     const num = parseFloat(src);
     if (!Number.isNaN(num) && (type === 'dimension' || type === 'number' || type === 'opacity')) {
-      return <span className="text-[10px] font-mono text-[var(--foreground-muted)]">{src}</span>;
+      return <span className="text-caption font-mono text-[var(--foreground-muted)]">{src}</span>;
     }
 
     return (
-      <span className="text-[10px] text-[var(--foreground-muted)] truncate max-w-[140px]">
+      <span className="text-caption text-[var(--foreground-muted)] truncate max-w-[140px]">
         {src}
       </span>
     );
@@ -114,7 +114,7 @@ function ResolvedBadge({ resolved }: { resolved: { text: string; error: boolean 
 function ReferencePreview({ path, value }: { path: string; value: AnyVariableValue }) {
   const resolved = useResolvedValue(value);
   return (
-    <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
+    <span className="flex items-center gap-1.5 text-caption text-[var(--foreground-muted)] truncate max-w-[180px]">
       <span className="truncate">→ {path}</span>
       {resolved && <ResolvedBadge resolved={resolved} />}
     </span>
@@ -124,7 +124,7 @@ function ReferencePreview({ path, value }: { path: string; value: AnyVariableVal
 function ExpressionPreview({ source, value }: { source: string; value: AnyVariableValue }) {
   const resolved = useResolvedValue(value);
   return (
-    <span className="flex items-center gap-1.5 text-[10px] text-[var(--foreground-muted)] truncate max-w-[180px]">
+    <span className="flex items-center gap-1.5 text-caption text-[var(--foreground-muted)] truncate max-w-[180px]">
       <span className="font-mono truncate">{source}</span>
       {resolved && <ResolvedBadge resolved={resolved} />}
     </span>

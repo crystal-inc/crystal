@@ -16,7 +16,33 @@ export function buildTree(nodeChanges: NodeChange[]): FigmaTreeNode {
   for (const nc of nodeChanges) {
     if (!nc.guid) continue;
     const key = guidKey(nc.guid);
+    if (nodeMap.has(key)) {
+      throw new Error(`Invalid .fig tree: duplicate GUID ${key}`);
+    }
     nodeMap.set(key, { node: nc, type: nc.type ?? 'NONE', children: [] });
+  }
+
+  // Validate the parent graph before linking children. Corrupt archives can
+  // otherwise create recursive structures that overflow during conversion.
+  const parents = new Map<string, string>();
+  for (const nc of nodeChanges) {
+    if (!nc.guid || !nc.parentIndex) continue;
+    const key = guidKey(nc.guid);
+    const parentKey = guidKey(nc.parentIndex.guid);
+    if (key === parentKey) throw new Error(`Invalid .fig tree: self-parent ${key}`);
+    if (nodeMap.has(parentKey)) parents.set(key, parentKey);
+  }
+  const done = new Set<string>();
+  for (const start of parents.keys()) {
+    if (done.has(start)) continue;
+    const path = new Set<string>();
+    let current: string | undefined = start;
+    while (current && !done.has(current)) {
+      if (path.has(current)) throw new Error(`Invalid .fig tree: parent cycle at ${current}`);
+      path.add(current);
+      current = parents.get(current);
+    }
+    for (const key of path) done.add(key);
   }
 
   let root: FigmaTreeNode | null = null;

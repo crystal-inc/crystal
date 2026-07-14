@@ -239,6 +239,30 @@ describe('applyOpToLocalScene', () => {
 
       expect(localScene.size().ghosts).toBe(1);
       const containerId = [...localScene.ghostIds()][0]!;
+      expect(localScene.getNode(containerId)!.type).toBe('frame');
+      expect(localScene.getEffectiveParentId(a.id)).toBe(containerId);
+      expect(localScene.getEffectiveParentId(b.id)).toBe(containerId);
+    });
+
+    it('wrapInContainer with type "group" ghosts a GROUP container (Cmd+G preview path)', () => {
+      const graph = createStandaloneSceneGraph();
+      const a = createNode('rect');
+      const b = createNode('rect');
+      graph.addNode(a);
+      graph.addNode(b);
+      const localScene = new LocalScene(graph);
+
+      applyOpToLocalScene(
+        { kind: 'wrapInContainer', input: { nodeIds: [a.id, b.id], type: 'group' } },
+        localScene,
+        graph,
+      );
+
+      expect(localScene.size().ghosts).toBe(1);
+      const containerId = [...localScene.ghostIds()][0]!;
+      // The widened WrapInContainerInput.type flows through createNode(type)
+      // generically — the ghost is a GROUP, not the default frame.
+      expect(localScene.getNode(containerId)!.type).toBe('group');
       expect(localScene.getEffectiveParentId(a.id)).toBe(containerId);
       expect(localScene.getEffectiveParentId(b.id)).toBe(containerId);
     });

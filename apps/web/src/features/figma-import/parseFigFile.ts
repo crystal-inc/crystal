@@ -1,12 +1,38 @@
 import { decodeBinarySchema, compileSchema } from 'kiwi-schema';
-import { inflate, inflateRaw } from 'pako';
-import { decompress as zstdDecompress } from 'fzstd';
+import { Inflate } from 'pako';
+import { Decompress as ZstdDecompress } from 'fzstd';
 import JSZip from 'jszip';
 
 export interface ParsedFigFile {
   nodeChanges: FigmaNodeChange[];
   blobs: FigmaBlob[];
   zipImages: Map<string, Uint8Array>; // hash → image bytes from ZIP images/ folder
+}
+
+export interface FigImportLimits {
+  maxInputBytes: number;
+  maxEntries: number;
+  maxEntryExpandedBytes: number;
+  maxTotalExpandedBytes: number;
+  maxCompressionRatio: number;
+}
+
+export const DEFAULT_FIG_IMPORT_LIMITS: Readonly<FigImportLimits> = Object.freeze({
+  maxInputBytes: 256 * 1024 * 1024,
+  maxEntries: 20_000,
+  maxEntryExpandedBytes: 64 * 1024 * 1024,
+  maxTotalExpandedBytes: 512 * 1024 * 1024,
+  maxCompressionRatio: 200,
+});
+
+export interface FigImportBudgetLedger { expandedBytes: number }
+
+export function createFigImportBudgetLedger(): FigImportBudgetLedger {
+  return { expandedBytes: 0 };
+}
+
+function budgetError(detail: string): Error {
+  return new Error(`This .fig file is too large or compressed too heavily (${detail}).`);
 }
 
 // Minimal types for what we use from Figma's schema (replaces fig-kiwi/schema-defs)
@@ -82,8 +108,57 @@ export interface FigmaFontName {
   postscript: string;
 }
 
+/**
+ * One entry of a text node's `styleOverrideTable` — a SPARSE per-run style
+ * override. In the `.fig` kiwi schema each entry is itself a (partial)
+ * `NodeChange` carrying a `styleID` plus ONLY the text fields that differ from
+ * the node's base style; every unset field falls back to the base. `styleID`
+ * matches the values stored in `characterStyleIDs`. We type only the fields we
+ * read; the index signature keeps the rest of the dynamically-decoded entry
+ * accessible for never-silent detection (e.g. `fontVariations`).
+ *
+ * Confirmed against the fig-kiwi schema (`TextData.styleOverrideTable: NodeChange[]`).
+ */
+export interface FigmaTextStyleOverride {
+  styleID?: number;
+  fontName?: FigmaFontName;
+  fontSize?: number;
+  textDecoration?: string;
+  textCase?: string;
+  letterSpacing?: FigmaNumberValue;
+  lineHeight?: FigmaNumberValue;
+  fillPaints?: FigmaPaint[];
+  hyperlink?: unknown;
+  fontVariations?: unknown[];
+  [key: string]: unknown;
+}
+
+/**
+ * Per-line list/paragraph metadata (`TextData.lines[]` in the kiwi schema),
+ * one entry per hard-break line of `characters`. `lineType` gives the list
+ * membership; `indentationLevel` gives the 0-based nesting depth (Figma
+ * reconstructs the list tree from consecutive indentation, not structural
+ * nesting). There is NO per-line ordered-list start offset in the schema —
+ * ordered lists always begin at 1.
+ */
+export interface FigmaTextLineData {
+  /** 'PLAIN' | 'ORDERED_LIST' | 'UNORDERED_LIST' */
+  lineType?: string;
+  indentationLevel?: number;
+}
+
 export interface FigmaTextData {
   characters?: string;
+  /**
+   * One styleID per UTF-16 code unit of `characters` (`0` = the node's base
+   * style). Each value indexes `styleOverrideTable`. Length should equal
+   * `characters.length` (both code-unit based).
+   */
+  characterStyleIDs?: number[];
+  /** Sparse per-run style overrides, keyed by `styleID`. */
+  styleOverrideTable?: FigmaTextStyleOverride[];
+  /** Per-line list/paragraph metadata, parallel to the hard-break lines. */
+  lines?: FigmaTextLineData[];
 }
 
 export interface FigmaVectorData {
@@ -102,13 +177,96 @@ export interface FigmaNumberValue {
   units: string;
 }
 
+/**
+ * A single entry of a node's `exportSettings` in the `.fig` kiwi schema.
+ * `imageType` is the format enum (`PNG` / `JPG` / `SVG` / `PDF`), `constraint`
+ * carries the size rule (`CONTENT_SCALE` / `CONTENT_WIDTH` / `CONTENT_HEIGHT`
+ * + a numeric `value`). Every field is optional — Figma omits defaults.
+ */
+export interface FigmaExportSettings {
+  suffix?: string;
+  imageType?: string;
+  contentsOnly?: boolean;
+  constraint?: { type?: string; value?: number };
+}
+
 export interface FigmaBlob {
   bytes?: Uint8Array;
+}
+
+/**
+ * A single entry of a frame's `layoutGrids` in the `.fig` kiwi schema. The
+ * internal enum names mirror the plugin API (verified for constraints, which
+ * share this uppercase convention): `pattern` ∈ `COLUMNS`/`ROWS`/`GRID`,
+ * `alignment` ∈ `MIN`/`MAX`/`STRETCH`/`CENTER`. `sectionSize` is the band width /
+ * cell edge, `gutterSize` the gap, `offset` the outer margin, `count` the number
+ * of columns/rows. Every field is optional — Figma omits defaults.
+ */
+export interface FigmaLayoutGrid {
+  pattern?: string;
+  alignment?: string;
+  sectionSize?: number;
+  gutterSize?: number;
+  offset?: number;
+  count?: number;
+  visible?: boolean;
+  color?: FigmaColor;
+}
+
+// ---- Component properties (fig-kiwi names) ----
+//
+// The `.fig` kiwi schema names these `componentPropDefs` / `componentPropRefs` /
+// `componentPropAssignments` (verified against the reverse-engineered kiwi
+// schema — NOT the plugin-API `componentPropertyDefinitions`). A def's identity
+// is a GUID; its display name may carry Figma's `#X:Y` collision suffix.
+
+/** BOOL / TEXT / COLOR / INSTANCE_SWAP — there is NO `VARIANT` type here (variant
+ *  axes are derived from variant child names). `COLOR` has no glaze equivalent. */
+export type FigmaComponentPropType = 'BOOL' | 'TEXT' | 'COLOR' | 'INSTANCE_SWAP';
+
+/** Which node field a child binds to its property. */
+export type FigmaComponentPropNodeField =
+  | 'VISIBLE'
+  | 'TEXT_DATA'
+  | 'OVERRIDDEN_SYMBOL_ID'
+  | 'INHERIT_FILL_STYLE_ID';
+
+/** A property value — exactly one of the three fields is populated per the kiwi
+ *  union (bool → BOOL, text → TEXT, guid → INSTANCE_SWAP / COLOR-style). */
+export interface FigmaComponentPropValue {
+  boolValue?: boolean;
+  textValue?: FigmaTextData;
+  guidValue?: FigmaGUID;
+}
+
+/** A typed property definition, on a component set (or standalone component). */
+export interface FigmaComponentPropDef {
+  id?: FigmaGUID;
+  name?: string;
+  initialValue?: FigmaComponentPropValue;
+  type?: FigmaComponentPropType;
+  isDeleted?: boolean;
+  preferredValues?: { stringValues?: string[] };
+}
+
+/** A child node's binding of one node field to a property def. */
+export interface FigmaComponentPropRef {
+  defID?: FigmaGUID;
+  componentPropNodeField?: FigmaComponentPropNodeField;
+  isDeleted?: boolean;
+}
+
+/** An instance's assigned value for one property def. */
+export interface FigmaComponentPropAssignment {
+  defID?: FigmaGUID;
+  value?: FigmaComponentPropValue;
 }
 
 export interface FigmaNodeChange {
   guid?: FigmaGUID;
   componentID?: FigmaGUID;
+  /** External asset key used by instance-swap preferred values. */
+  componentKey?: string;
   parentIndex?: FigmaParentIndex;
   type?: string;
   name?: string;
@@ -123,6 +281,10 @@ export interface FigmaNodeChange {
   strokePaints?: FigmaPaint[];
   strokeWeight?: number;
   strokeAlign?: string;
+  /** Node-level dash pattern (alternating on/off arc-lengths). */
+  dashPattern?: number[];
+  /** Node-level stroke cap: 'NONE' | 'ROUND' | 'SQUARE' | arrow caps. */
+  strokeCap?: string;
   effects?: FigmaEffect[];
   cornerRadius?: number;
   rectangleTopLeftCornerRadius?: number;
@@ -159,14 +321,35 @@ export interface FigmaNodeChange {
   stackPositioning?: string;
   stackChildPrimaryGrow?: number;
   stackChildAlignSelf?: string;
+  // Per-child ABSOLUTE min/max clamps (auto-layout children). Figma: `number |
+  // null`, positive; null ⇒ no clamp. Map 1:1 onto our LayoutChildConfig.
+  minWidth?: number | null;
+  maxWidth?: number | null;
+  minHeight?: number | null;
+  maxHeight?: number | null;
+  // Constraints (pin/scale relative to the containing frame). Enum:
+  // 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE'.
+  horizontalConstraint?: string;
+  verticalConstraint?: string;
+  // Layout grids (columns / rows / grid overlay on a frame).
+  layoutGrids?: FigmaLayoutGrid[];
   vectorData?: FigmaVectorData;
   // Instance → main-component link. Figma stores it on `symbolData.symbolID`
   // (Sketch-era "symbol" naming), NOT a top-level `componentID`.
   symbolData?: {
     symbolID?: FigmaGUID;
-    // Per-descendant overrides applied on this instance. `guidPath.guids` is the
-    // path of source guids to the overridden node; we match the deepest.
-    symbolOverrides?: Array<{ guidPath?: { guids?: FigmaGUID[] }; fillPaints?: FigmaPaint[] }>;
+    // Per-descendant overrides applied on this instance. Each entry is a (sparse)
+    // NodeChange keyed by `guidPath.guids` (the path of source guids to the
+    // overridden node; we match the deepest). We type only the fields we read:
+    // fill recolor (`fillPaints`), child visibility (`visible`), text content
+    // (`textData.characters`), and a nested-instance swap (`symbolData.symbolID`).
+    symbolOverrides?: Array<{
+      guidPath?: { guids?: FigmaGUID[] };
+      fillPaints?: FigmaPaint[];
+      visible?: boolean;
+      textData?: FigmaTextData;
+      symbolData?: { symbolID?: FigmaGUID };
+    }>;
   };
   // Figma's RESOLVED per-descendant instance content (flattened through nesting):
   // each entry shares the override `guidPath` space AND carries the same LOCAL
@@ -191,6 +374,14 @@ export interface FigmaNodeChange {
   arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
   startArrowhead?: string;
   endArrowhead?: string;
+  // Per-node export instructions (PNG/JPG/SVG/PDF @ scale/width/height + suffix).
+  exportSettings?: FigmaExportSettings[];
+  // Component properties. `componentPropDefs` on a component set / standalone
+  // component; `componentPropRefs` on a child that binds a node field to a def;
+  // `componentPropAssignments` on an instance (its per-property values).
+  componentPropDefs?: FigmaComponentPropDef[];
+  componentPropRefs?: FigmaComponentPropRef[];
+  componentPropAssignments?: FigmaComponentPropAssignment[];
   // Many more fields exist but we only type what we use
   [key: string]: unknown;
 }
@@ -232,19 +423,42 @@ interface ExtractResult {
   zipImages: Map<string, Uint8Array>;
 }
 
-async function extractFromFile(buffer: ArrayBuffer): Promise<ExtractResult> {
+async function extractFromFile(
+  buffer: ArrayBuffer,
+  limits: FigImportLimits,
+  ledger: FigImportBudgetLedger,
+): Promise<ExtractResult> {
   const bytes = new Uint8Array(buffer);
   const zipImages = new Map<string, Uint8Array>();
 
   // Check if ZIP (modern .fig format)
   if (bytes.length >= 2 && (bytes[0] << 8 | bytes[1]) === ZIP_SIGNATURE) {
     const zip = await JSZip.loadAsync(buffer);
+    const entries = Object.values(zip.files);
+    if (entries.length > limits.maxEntries) throw budgetError('too many ZIP entries');
+    const advertisedEntries = new Set<string>();
+    for (const entry of entries) {
+      if (entry.dir) continue;
+      const data = (entry as unknown as { _data?: { compressedSize?: number; uncompressedSize?: number } })._data;
+      const compressed = data?.compressedSize;
+      const expanded = data?.uncompressedSize;
+      if (typeof expanded === 'number') {
+        advertisedEntries.add(entry.name);
+        if (expanded > limits.maxEntryExpandedBytes) throw budgetError(`entry ${entry.name} exceeds the expanded-size limit`);
+        ledger.expandedBytes += expanded;
+        if (ledger.expandedBytes > limits.maxTotalExpandedBytes) throw budgetError('ZIP expanded-size total exceeds the limit');
+        if (typeof compressed === 'number' && compressed > 0 && expanded / compressed > limits.maxCompressionRatio) {
+          throw budgetError(`entry ${entry.name} exceeds the compression-ratio limit`);
+        }
+      }
+    }
 
     // Extract images from images/ folder
     for (const [name, entry] of Object.entries(zip.files)) {
       if (name.startsWith('images/') && !entry.dir) {
         const hash = name.replace('images/', '');
         const data = await entry.async('uint8array');
+        if (!advertisedEntries.has(name)) accountExpanded(data.length, limits, ledger, `entry ${name}`);
         zipImages.set(hash, data);
       }
     }
@@ -252,13 +466,16 @@ async function extractFromFile(buffer: ArrayBuffer): Promise<ExtractResult> {
     // Try canvas.fig first
     const figEntry = zip.file('canvas.fig');
     if (figEntry) {
-      return { archiveBytes: await figEntry.async('uint8array'), zipImages };
+      const archiveBytes = await figEntry.async('uint8array');
+      if (!advertisedEntries.has('canvas.fig')) accountExpanded(archiveBytes.length, limits, ledger, 'entry canvas.fig');
+      return { archiveBytes, zipImages };
     }
 
     // Try any file with fig-kiwi prelude
     for (const name of Object.keys(zip.files)) {
       if (zip.files[name].dir) continue;
       const data = await zip.files[name].async('uint8array');
+      if (!advertisedEntries.has(name)) accountExpanded(data.length, limits, ledger, `entry ${name}`);
       const pre = String.fromCharCode(...data.slice(0, FIG_KIWI_PRELUDE.length));
       if (pre === FIG_KIWI_PRELUDE) {
         return { archiveBytes: data, zipImages };
@@ -277,9 +494,12 @@ async function extractFromFile(buffer: ArrayBuffer): Promise<ExtractResult> {
   throw new Error('Invalid .fig file: unrecognized format');
 }
 
-export async function parseFigFile(file: File): Promise<ParsedFigFile> {
+export async function parseFigFile(file: File, overrides: Partial<FigImportLimits> = {}): Promise<ParsedFigFile> {
+  const limits = { ...DEFAULT_FIG_IMPORT_LIMITS, ...overrides };
+  const ledger = createFigImportBudgetLedger();
+  if (file.size > limits.maxInputBytes) throw budgetError('input-size limit exceeded');
   const buffer = await file.arrayBuffer();
-  const { archiveBytes, zipImages } = await extractFromFile(buffer);
+  const { archiveBytes, zipImages } = await extractFromFile(buffer, limits, ledger);
   const files = parseFigKiwiArchive(archiveBytes);
 
   if (files.length < 2) {
@@ -292,16 +512,17 @@ export async function parseFigFile(file: File): Promise<ParsedFigFile> {
   function decompress(data: Uint8Array): Uint8Array {
     // Zstandard: magic bytes 28 b5 2f fd
     if (data.length >= 4 && data[0] === 0x28 && data[1] === 0xb5 && data[2] === 0x2f && data[3] === 0xfd) {
-      return zstdDecompress(data);
+      return decompressFigChunk(data, 'zstd', limits, ledger);
     }
     // Zlib: first byte 78 (deflate with zlib header)
     if (data.length >= 2 && data[0] === 0x78) {
-      return inflate(data);
+      return decompressFigChunk(data, 'zlib', limits, ledger);
     }
     // Raw deflate
     try {
-      return inflateRaw(data);
-    } catch {
+      return decompressFigChunk(data, 'raw', limits, ledger);
+    } catch (error) {
+      if (error instanceof Error && error.message.startsWith('This .fig file is too large')) throw error;
       // Not compressed — return as-is
       return data;
     }
@@ -319,4 +540,51 @@ export async function parseFigFile(file: File): Promise<ParsedFigFile> {
     blobs: message.blobs ?? [],
     zipImages,
   };
+}
+
+export function decompressFigChunk(
+  data: Uint8Array,
+  format: 'zstd' | 'zlib' | 'raw',
+  overrides: Partial<FigImportLimits> = {},
+  ledger: FigImportBudgetLedger = createFigImportBudgetLedger(),
+): Uint8Array {
+  const limits = { ...DEFAULT_FIG_IMPORT_LIMITS, ...overrides };
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const onData = (chunk: Uint8Array) => {
+    total += chunk.length;
+    if (total > limits.maxEntryExpandedBytes) {
+      throw budgetError('inflated chunk exceeds the expanded-size limit');
+    }
+    accountExpanded(chunk.length, limits, ledger, 'inflated chunks');
+    if (data.length > 0 && total / data.length > limits.maxCompressionRatio) {
+      throw budgetError('inflated chunk exceeds the compression-ratio limit');
+    }
+    chunks.push(chunk.slice());
+  };
+  if (format === 'zstd') {
+    const decoder = new ZstdDecompress((chunk) => onData(chunk));
+    decoder.push(data, true);
+  } else {
+    const decoder = new Inflate({ raw: format === 'raw', chunkSize: 64 * 1024 });
+    decoder.onData = onData;
+    decoder.push(data, true);
+    if (decoder.err) throw new Error(decoder.msg || 'Invalid compressed .fig data');
+  }
+  const out = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { out.set(chunk, offset); offset += chunk.length; }
+  return out;
+}
+
+function accountExpanded(
+  bytes: number,
+  limits: FigImportLimits,
+  ledger: FigImportBudgetLedger,
+  label: string,
+): void {
+  ledger.expandedBytes += bytes;
+  if (ledger.expandedBytes > limits.maxTotalExpandedBytes) {
+    throw budgetError(`${label} exceed the cumulative expanded-size limit`);
+  }
 }

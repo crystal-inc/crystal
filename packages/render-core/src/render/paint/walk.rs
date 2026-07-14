@@ -14,7 +14,7 @@ use crate::render::images::draw_image;
 use crate::render::instances::draw_instance;
 use crate::render::paints::skia_blend;
 use crate::render::strokes::draw_shape_strokes;
-use crate::render::text::{paint_text, paint_text_shadows, text_extent_height};
+use crate::render::text::{override_text_hash, paint_text, paint_text_shadows, text_extent_height};
 use crate::render::transform::local_matrix;
 use crate::scene::paint_data::{AutoResize, BlendMode, VerticalAlign};
 use crate::scene::shape::Kind;
@@ -24,7 +24,7 @@ use super::fills::draw_shape_fills;
 use super::group::effective_drawables;
 use super::slice::draw_slice_marker;
 use super::telemetry::{bump_paint_kind, bump_save_layer_count, tracked_save_layer};
-use super::PaintPass;
+use super::{OverrideContext, PaintPass};
 
 /// Recursion-depth cap for `paint_subtree` (P0 #13, defense-in-depth). This
 /// function recurses through the REAL Rust call stack (unlike the explicit-
@@ -65,7 +65,32 @@ pub(super) fn paint_subtree(
     };
 
     // Skip invisible subtrees entirely (children inherit invisibility).
-    if !s.visible {
+    //
+    // ── B.1a — PER-INSTANCE VISIBILITY OVERRIDE (bidirectional) ───────────────
+    // EFFECTIVE visibility = the instance's override if it carries one, ELSE the
+    // node's own wire flag. When painting inside an instance's variant subtree
+    // (`pass.overrides` set) a node whose `componentPropertyRefs.visible` (slot 0)
+    // has an explicit boolean in THIS instance's `componentProperties` uses that
+    // value — in BOTH directions: an explicit `true` SHOWS a child whose wire
+    // `visible` is FALSE (the CP-C-resolved default-hidden case), and a `false`
+    // HIDES a default-shown one. (The old code short-circuited on `!s.visible`
+    // BEFORE the lens, so a default-hidden bound child could never be un-hidden.)
+    // A node with no visible ref, no override in scope, or a missing/non-bool
+    // value falls back to its own `s.visible`, so ordinary tile content and
+    // un-overridden instances paint byte-identically to before. This is a lens on
+    // the existing inline walk, never a materialized override-applied clone, so
+    // instance A can hide a child while instance B (same variant) shows it.
+    // (characters / mainComponent refs ride the SAME `component_prop_refs`; their
+    // PAINT resolution is CP-D / CP-E — decoded now, not acted on here.)
+    let effective_visible = pass
+        .overrides
+        .and_then(|ov| {
+            s.component_prop_refs
+                .and_then(|refs| refs[0])
+                .and_then(|visible_def| ov.resolve_visible(visible_def))
+        })
+        .unwrap_or(s.visible);
+    if !effective_visible {
         return;
     }
 
@@ -326,7 +351,7 @@ pub(super) fn paint_subtree(
                         canvas,
                         &eff,
                         pass.images.image(image.asset_id),
-                        image.fit,
+                        image,
                         s.corner_smoothing,
                         body_opacity,
                     );
@@ -358,10 +383,38 @@ pub(super) fn paint_subtree(
             // the `instance` component carries none on the wire), so the fill/
             // stroke passes below are no-ops and the child loop is empty.
             if matches!(s.kind, Kind::Instance) {
-                if let Some(variant) = s.instance_variant {
-                    if let Some(snapshot) = pass.instances.variant_snapshot(variant) {
+                // CP-E — INSTANCE-SWAP. When this instance is painted INSIDE an
+                // outer instance's subtree (`pass.overrides` set) AND it binds its
+                // `mainComponent` (slot 2) to a swap def the outer instance
+                // overrides, repoint to the target componentSet's default variant —
+                // the SAME override lens B.1a uses for `visible`, extended from
+                // "hide a child" to "swap a child's identity". Outside an instance
+                // scope, or with no swap override, `swapped` is `None` and the
+                // effective variant is the instance's own `instance_variant` —
+                // UNCHANGED (the un-swapped path is byte-identical to before).
+                let swapped = pass.overrides.and_then(|ov| {
+                    s.component_prop_refs
+                        .and_then(|refs| refs[2])
+                        .and_then(|swap_def| ov.resolve_swap(swap_def))
+                });
+                if let Some(variant) = swapped.or(s.instance_variant) {
+                    // B.1a — the RESOLVED-instance snapshot key: (variant, props_hash).
+                    // The pre-pass computed `props_hash` (a stable digest of the
+                    // REFERENCED value subset) and the walk reads it back so the
+                    // lookup key matches the bake key exactly. `props_hash == 0` is
+                    // the zero-override shared-per-variant snapshot (common case).
+                    let props_hash = pass.instances.props_hash(id);
+                    if let Some(snapshot) =
+                        pass.instances.resolved_instance_snapshot(variant, props_hash)
+                    {
                         draw_instance(canvas, Some(snapshot), body_opacity);
                     } else if let Some(v) = pass.pool.get(variant) {
+                        // INLINE FALLBACK (below the snapshot promotion threshold):
+                        // walk the variant subtree live THROUGH this instance's
+                        // override lens, so a per-instance-hidden child is skipped.
+                        // `component_props` present ⇒ build the lens; absent ⇒ None
+                        // (renders the variant as-is, exactly as before B.1a).
+                        let overrides = s.component_props.as_deref().map(OverrideContext::new);
                         let (vx, vy) = (v.x, v.y);
                         canvas.save();
                         canvas.translate((-vx, -vy));
@@ -369,6 +422,7 @@ pub(super) fn paint_subtree(
                             world_matrix * Matrix::translate((-vx, -vy));
                         let inline_pass = PaintPass {
                             relevant: None,
+                            overrides: overrides.as_ref(),
                             ..*pass
                         };
                         paint_subtree(
@@ -419,7 +473,28 @@ pub(super) fn paint_subtree(
                 // extreme zoom-out a glyph just collapses into a cheap sub-pixel
                 // smudge (Skia clips it) — never a box. A cache miss (text not laid
                 // out yet) simply paints nothing.
-                if let Some(cached) = pass.text_layout.layout(id) {
+                // CP-D — TEXT (characters). Inside an instance's variant subtree
+                // (`pass.overrides` set), a text node whose `characters` ref
+                // (slot 1) resolves an override STRING re-lays-out that string in
+                // the node's BASE STYLE — baked by the render pre-pass, keyed by
+                // `(id, override_text_hash)`. Paint THAT layout instead of the
+                // node's own. Any miss — no override lens (ordinary text), an
+                // un-overridden instance (`resolve_text` → None), a base style the
+                // node lacks (override not baked), or the snapshot path (never bakes
+                // override text) — falls back to `layout(id)` (the node's own base
+                // text). So the un-overridden path is byte-identical to before.
+                let cached = pass
+                    .overrides
+                    .and_then(|ov| {
+                        s.component_prop_refs
+                            .and_then(|refs| refs[1])
+                            .and_then(|char_def| ov.resolve_text(char_def))
+                            .and_then(|text| {
+                                pass.text_layout.layout_override(id, override_text_hash(text))
+                            })
+                    })
+                    .or_else(|| pass.text_layout.layout(id));
+                if let Some(cached) = cached {
                     // Vertical-align shift (B.7) — CHEAP, computed here per frame,
                     // NO layout (reads the cached `total_height`). Only a FIXED box
                     // has slack to distribute; auto modes hug content so the box

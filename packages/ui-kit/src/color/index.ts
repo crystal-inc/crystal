@@ -1,6 +1,10 @@
 export { ColorPickerPopover } from './ColorPickerPopover';
 export { ColorSwatch } from './ColorSwatch';
-export { GradientPanel } from './GradientPanel';
+export {
+  GradientPanel,
+  rotationToGradientTransform,
+  rotationFromGradientTransform,
+} from './GradientPanel';
 export { GradientStopBar } from './GradientStopBar';
 export { SaturationBrightnessArea } from './SaturationBrightnessArea';
 export { HueSlider } from './HueSlider';

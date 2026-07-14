@@ -5,6 +5,7 @@ import { useSceneStore } from '@/features/editor/core/stores/scene'
 
 vi.mock('@repo/engine/operations', () => ({
   moveNodePreservingWorldPosition: vi.fn(),
+  pruneEmptyAncestors: vi.fn(() => []),
 }))
 
 import { moveNodePreservingWorldPosition } from '@repo/engine/operations'

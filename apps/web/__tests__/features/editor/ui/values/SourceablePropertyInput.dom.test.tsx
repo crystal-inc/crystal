@@ -20,10 +20,13 @@ import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
-import { attachSceneGraph, useSceneNode } from '@/features/editor/core/stores/scene';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { attachSceneGraph, requireGraph, useSceneNode } from '@/features/editor/core/stores/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { renderWithDoc } from '../../../../_test-utils';
 
@@ -38,6 +41,9 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
+  // Publish a LocalScene so a scrub's `begin()` builds a live gesture whose
+  // previews land here (the same handle production publishes at engine boot).
+  setCurrentLocalScene(new LocalScene(page.sceneGraph));
   const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 } });
   page.sceneGraph.addNode(rect);
   return { page, rect };
@@ -302,17 +308,47 @@ describe('SourceablePropertyInput', () => {
     expect(screen.queryByText('=')).toBeNull();
   });
 
-  it('scrubbing the label collapses a `1rem` field to a plain number and drops the entry', async () => {
-    // jsdom lacks the Pointer Lock API the `useScrub` hook relies on, so we
-    // stub it on the prototypes and drive a real pointerdown → mousemove →
-    // mouseup through the actual DragLabel scrub wiring. This exercises the
-    // end-to-end collapse path (scrub start drops the entry; ticks land the px).
+  // jsdom lacks the Pointer Lock API `useScrub` relies on, so stub it and drive
+  // the real pointerdown → mousemove → (mouseup | Escape) sequence through the
+  // actual DragLabel scrub wiring. The `onChange` mirrors `useTransform`: it
+  // builds a full-transform patch and routes it through the live gesture's
+  // `write`, so the drag PREVIEWS on the overlay (committed graph untouched) and
+  // lands as ONE atomic on release — the source-entry detach riding the same
+  // gesture. This exercises the end-to-end batch-on-release collapse path.
+  function withPointerLockStubbed(fn: () => Promise<void>): Promise<void> {
     const origRPL = (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock;
     const origEPL = (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock;
     (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = () => {};
     (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = () => {};
+    return fn().finally(() => {
+      (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = origRPL;
+      (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = origEPL;
+    });
+  }
 
-    try {
+  /** A harness whose `onChange` routes the dragged px through the live gesture
+   *  (full-transform patch), exactly as `useTransform().setWidth` does. */
+  function ScrubInner({ nodeId }: { nodeId: string }) {
+    const node = useSceneNode(nodeId);
+    const width = node?.components.transform.width ?? 0;
+    const { write } = useLiveGesture();
+    return (
+      <SourceablePropertyInput
+        nodeId={nodeId}
+        target={WIDTH_TARGET}
+        value={width}
+        onChange={(n) => {
+          const cur = requireGraph().getNode(nodeId)!.components.transform;
+          write('Width', [{ kind: 'node', id: nodeId, patch: { transform: { ...cur, width: n } } }]);
+        }}
+        label="W"
+        ariaLabel="Width"
+      />
+    );
+  }
+
+  it('scrubbing a `1rem` field lands ONE undo entry that sets px AND drops the source', async () => {
+    await withPointerLockStubbed(async () => {
       const { doc } = await renderWithDoc(<div />);
       const { page, rect } = seedRect(doc, 16);
       await doc.atomic('seed', () => {
@@ -321,25 +357,6 @@ describe('SourceablePropertyInput', () => {
         });
       });
       cleanup();
-      // Drive the live value through a real `onChange` (bare updateComponent) —
-      // mirrors how the property section's setter writes width, so the gesture
-      // coalesces into ~one undo entry instead of one atomic per tick.
-      function ScrubInner({ nodeId }: { nodeId: string }) {
-        const node = useSceneNode(nodeId);
-        const width = node?.components.transform.width ?? 0;
-        return (
-          <SourceablePropertyInput
-            nodeId={nodeId}
-            target={WIDTH_TARGET}
-            value={width}
-            onChange={(n) => {
-              page.sceneGraph.updateComponent(nodeId, 'transform', { width: n });
-            }}
-            label="W"
-            ariaLabel="Width"
-          />
-        );
-      }
       render(
         <WorkspaceDocProvider value={doc}>
           <ScrubInner nodeId={rect.id} />
@@ -347,10 +364,9 @@ describe('SourceablePropertyInput', () => {
       );
 
       const undoBefore = doc.undo.undoStackLength;
-
       const label = screen.getByText('W');
       fireEvent.pointerDown(label);
-      // Several ticks of a single drag → +10 total from the starting value (16).
+      // A single drag → +10 total from 16, released with mouseup.
       act(() => {
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
         window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
@@ -360,20 +376,52 @@ describe('SourceablePropertyInput', () => {
 
       await waitFor(() => {
         const stored = page.sceneGraph.getNode(rect.id);
-        // Final value landed.
-        expect(stored?.components.transform.width).toBe(26);
-        // Source entry dropped (detach-on-edit).
+        expect(stored?.components.transform.width).toBe(26); // final px landed
+        // Source entry dropped (detach-on-edit rode the same gesture).
         expect(stored?.components.valueSources?.sources['transform:width']).toBeUndefined();
       });
 
-      // The whole multi-tick gesture coalesced into ~ONE undo entry, not one
-      // per tick. (Allow a small slack for the entry-clear + the px writes
-      // collapsing into the same capture window.)
-      const undoGrew = doc.undo.undoStackLength - undoBefore;
-      expect(undoGrew).toBeLessThanOrEqual(1);
-    } finally {
-      (HTMLElement.prototype as { requestPointerLock?: () => void }).requestPointerLock = origRPL;
-      (Document.prototype as { exitPointerLock?: () => void }).exitPointerLock = origEPL;
-    }
+      // The whole multi-tick gesture = exactly ONE undo entry (batch-on-release),
+      // and undoing it restores BOTH the width AND the source.
+      expect(doc.undo.undoStackLength - undoBefore).toBe(1);
+      act(() => doc.undo.undo());
+      const reverted = page.sceneGraph.getNode(rect.id);
+      expect(reverted?.components.transform.width).toBe(16);
+      expect(reverted?.components.valueSources?.sources['transform:width']?.source).toBe('1rem');
+    });
+  });
+
+  it('Escape mid-scrub reverts the px AND restores the source (nothing committed)', async () => {
+    await withPointerLockStubbed(async () => {
+      const { doc } = await renderWithDoc(<div />);
+      const { page, rect } = seedRect(doc, 16);
+      await doc.atomic('seed', () => {
+        page.sceneGraph.updateComponent(rect.id, 'valueSources', {
+          sources: { 'transform:width': { source: '1rem' } },
+        });
+      });
+      cleanup();
+      render(
+        <WorkspaceDocProvider value={doc}>
+          <ScrubInner nodeId={rect.id} />
+        </WorkspaceDocProvider>,
+      );
+
+      const undoBefore = doc.undo.undoStackLength;
+      const label = screen.getByText('W');
+      fireEvent.pointerDown(label);
+      act(() => {
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 5 }));
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 5 }));
+        // Abandon the gesture — useScrub fires onScrubCancel on Escape.
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+      });
+
+      // Nothing committed — width and source are untouched, no undo entry.
+      const stored = page.sceneGraph.getNode(rect.id);
+      expect(stored?.components.transform.width).toBe(16);
+      expect(stored?.components.valueSources?.sources['transform:width']?.source).toBe('1rem');
+      expect(doc.undo.undoStackLength).toBe(undoBefore);
+    });
   });
 });

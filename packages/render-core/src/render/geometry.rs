@@ -438,8 +438,11 @@ pub fn silhouette_lod(shape: &Shape, eff: &EffectiveLocal, path_area_threshold: 
             .as_ref()
             .map(|p| bezier_path(p, path_area_threshold)),
         // Text (phase 5) has no box silhouette — its glyphs are painted by the
-        // text render pass, not as a fill/stroke body.
-        Kind::Text => None,
+        // text render pass, not as a fill/stroke body. Group is body-less by
+        // definition (a pass-through container with no fill/stroke/clip on the
+        // wire), so it likewise has no box silhouette — its children paint their
+        // own; any consumer (fills/strokes/clip/shadow) skips a group anyway.
+        Kind::Text | Kind::Group => None,
     }
 }
 

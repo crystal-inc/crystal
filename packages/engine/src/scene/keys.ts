@@ -56,6 +56,14 @@ export const CHILDREN_LAYOUT = 'children:layout';
 // --- Layout child (per-item flex-style sizing inside an auto-layout parent) ---
 
 export const LAYOUT_CHILD = 'layoutChild';
+export const CONSTRAINTS = 'constraints';
+export const CONSTRAINTS_HORIZONTAL = 'constraints:horizontal';
+export const CONSTRAINTS_VERTICAL = 'constraints:vertical';
+
+// --- Layout grids (frames only; keyed internal rows, public ordered array) ---
+
+export const LAYOUT_GRIDS = 'layoutGrids';
+export const LAYOUT_GRID_ROW_PREFIX = `${LAYOUT_GRIDS}:row:`;
 
 // --- Text ---
 
@@ -72,6 +80,9 @@ export const TEXT_DOC = 'text:doc';
 
 export const IMAGE_SRC = 'image:src';
 export const IMAGE_FIT = 'image:fit';
+export const IMAGE_ADJUSTMENTS = 'image:adjustments';
+export const IMAGE_CROP = 'image:crop';
+export const IMAGE_TILE_SCALE = 'image:tileScale';
 
 // --- Components / variants / instances ---
 
@@ -79,6 +90,23 @@ export const COMPONENT_IS_COMPONENT = 'component:isComponent';
 export const COMPONENT_SET_DEFAULT_VARIANT_ID = 'componentSet:defaultVariantId';
 export const INSTANCE_MAIN_COMPONENT_ID = 'instance:mainComponentId';
 export const INSTANCE_ACTIVE_VARIANT_ID = 'instance:activeVariantId';
+
+// --- Component properties ---
+
+/** Legacy whole-carrier key. Readers retain array/nested-map values for
+ * persisted documents; new writes keep `null` here as a data-free presence
+ * marker and store definitions in independently mergeable prefixed keys. */
+export const COMPONENT_PROPERTY_DEFS = 'componentPropertyDefs';
+export const COMPONENT_PROPERTY_DEF_PREFIX = `${COMPONENT_PROPERTY_DEFS}:`;
+export const componentPropertyDefKey = (id: string): string =>
+  `${COMPONENT_PROPERTY_DEF_PREFIX}${encodeURIComponent(id)}`;
+/** Per-child references (each a def id) — 3 prefixed scalars, like `arrowheads:*`. */
+export const COMPONENT_PROPERTY_REF_VISIBLE = 'componentPropertyRefs:visible';
+export const COMPONENT_PROPERTY_REF_CHARACTERS = 'componentPropertyRefs:characters';
+export const COMPONENT_PROPERTY_REF_MAIN_COMPONENT = 'componentPropertyRefs:mainComponent';
+/** Resolved per-property values on the instance — nested `Y.Map<defId, value>`
+ *  (per-property merge, like `modeOverrides`). */
+export const COMPONENT_PROPERTIES = 'componentProperties';
 
 // --- Line / arrow ---
 
@@ -89,6 +117,11 @@ export const ARROWHEADS_END = 'arrowheads:endArrowhead';
 // --- Path ---
 
 export const PATH = 'path';
+
+// --- Export settings (keyed internal rows, public ordered array) ---
+
+export const EXPORT_SETTINGS = 'exportSettings';
+export const EXPORT_SETTING_ROW_PREFIX = `${EXPORT_SETTINGS}:row:`;
 
 // --- Collections ---
 
@@ -122,12 +155,18 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'image',
   'effects',
   'path',
+  'exportSettings',
   'component',
   'componentSet',
   'instance',
+  'componentPropertyDefs',
+  'componentPropertyRefs',
+  'componentProperties',
   'valueSources',
   'variableModeOverrides',
   'layoutChild',
+  'constraints',
+  'layoutGrids',
 ];
 
 /**
@@ -142,10 +181,15 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === EFFECTS) return 'effects';
   if (key === POINTS) return 'points';
   if (key === PATH) return 'path';
+  if (key === EXPORT_SETTINGS) return 'exportSettings';
+  if (key === COMPONENT_PROPERTY_DEFS) return 'componentPropertyDefs';
+  if (key === COMPONENT_PROPERTIES) return 'componentProperties';
   if (key === VALUE_SOURCES) return 'valueSources';
   if (key === MODE_OVERRIDES) return 'variableModeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';
   if (key === LAYOUT_CHILD) return 'layoutChild';
+  if (key === CONSTRAINTS) return 'constraints';
+  if (key === LAYOUT_GRIDS) return 'layoutGrids';
 
   // Prefixed keys: `<component>:<field>`
   const colonIdx = key.indexOf(':');

@@ -18,8 +18,8 @@
 use crate::render::Viewport;
 use crate::render::paints::rgba_color;
 use crate::scene::chrome_state::{
-    ChromeBox, ChromeCornerHandles, ChromeMeasureLine, ChromePathVertex, ChromePenGuide,
-    ChromeRemoteSelection, ChromeState,
+    ChromeBox, ChromeCornerHandles, ChromeLayoutGrid, ChromeMeasureLine, ChromePathVertex,
+    ChromePenGuide, ChromeRemoteSelection, ChromeState,
 };
 use crate::text::fonts::FontStore;
 use skia_safe::{Canvas, Color, Font, Paint, PaintStyle, PathBuilder, Rect, TextBlob};
@@ -161,8 +161,10 @@ fn stroke_corner_quad(canvas: &Canvas, corners: &[(f32, f32); 4], paint: &Paint)
 
 /// Paint the full chrome over the already-composited content. Every size is in
 /// DEVICE px (`* dpr`) so the chrome is crisp + constant-size at any zoom. Draws
-/// in back-to-front order: snap lines → marquee → hover → selection (+ handles)
-/// → remote selections → labels → cursors. A non-finite-or-zero `dpr` is clamped
+/// in back-to-front order: layout grids → snap lines → marquee → hover → selection
+/// (+ handles) → remote selections → labels → cursors. Layout-grid bands are the
+/// ONE world-scaled element (they track the content at every zoom); everything
+/// else is constant device px. A non-finite-or-zero `dpr` is clamped
 /// to 1. `show_labels` is the held LOD flag (8c.1): when false (far zoom-out,
 /// below `LOD_MIN_LABEL`) the container-label pass is skipped.
 pub fn paint_chrome(
@@ -179,6 +181,15 @@ pub fn paint_chrome(
     };
     let hairline = HAIRLINE_PX * dpr;
     let selection_color = rgba_color(chrome.selection_color);
+
+    // ── LAYOUT-GRID OVERLAY BANDS (L2b) ─────────────────────────────────
+    // Drawn FIRST — the design-aid grid sits UNDER every other chrome element
+    // (snap lines, selection, handles) so it never obscures the interaction
+    // chrome. World→device (scales with content), fills each band with the grid's
+    // own low-alpha color.
+    if !chrome.layout_grids.is_empty() {
+        draw_layout_grids(canvas, &chrome.layout_grids, viewport);
+    }
 
     // ── SNAP LINES (red, span the whole screen) ─────────────────────────
     if !chrome.snap_lines.is_empty() {
@@ -744,6 +755,25 @@ fn draw_remote_selection(canvas: &Canvas, remote: &ChromeRemoteSelection, vp: &V
     stroke_corner_quad(canvas, &corners, &stroke);
 }
 
+/// Draw the layout-grid overlay bands (L2b): each band is an axis-aligned WORLD
+/// rect projected with the SAME `world_to_device` as everything else (no swim),
+/// filled with the grid's own color (RGBA straight, usually low alpha → the
+/// translucent overlay look). Bands scale with content (world→device), unlike the
+/// constant-px interaction chrome — a grid line tracks the frame at every zoom.
+/// The producer already skipped invisible grids + frames without a grid, so this
+/// unconditionally fills whatever bands it's handed.
+fn draw_layout_grids(canvas: &Canvas, grids: &[ChromeLayoutGrid], vp: &Viewport) {
+    let mut fill = Paint::default();
+    fill.set_anti_alias(true);
+    fill.set_style(PaintStyle::Fill);
+    for g in grids {
+        fill.set_color(rgba_color(g.color));
+        let (x0, y0) = world_to_device(g.x, g.y, vp);
+        let (x1, y1) = world_to_device(g.x + g.w, g.y + g.h, vp);
+        canvas.draw_rect(Rect::new(x0, y0, x1, y1), &fill);
+    }
+}
+
 /// A small filled arrow (pointer) at device `(px, py)`, pointing down-right like a
 /// standard OS cursor. Size is constant device px (`* dpr`).
 fn draw_cursor_arrow(canvas: &Canvas, px: f32, py: f32, color: Color, dpr: f32) {
@@ -1065,6 +1095,60 @@ mod tests {
             on_cross != [255, 255, 255, 255],
             "connect cross pixel is still white: {on_cross:?}"
         );
+    }
+
+    /// L2b: layout-grid bands fill INSIDE each band but leave the GAP between them
+    /// unpainted. GPU-free: rasterize two vertical bands (with a gap) via
+    /// `draw_layout_grids`, read a pixel inside band A (tinted toward the band
+    /// color), a pixel in the gap (still white), and a pixel inside band B (tinted).
+    /// A 2-column grid must paint exactly its two bands, not the space between.
+    #[test]
+    fn layout_grid_bands_fill_inside_not_gap() {
+        use crate::scene::chrome_state::ChromeLayoutGrid;
+        use skia_safe::surfaces;
+
+        let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+        surface.canvas().clear(Color::WHITE);
+
+        // scale 1, dpr 1 — world maps 1:1 to device.
+        let v = vp(1.0, 1.0);
+        // Two vertical bands: x 8..20 and 40..52, with a gap at x 20..40. An OPAQUE
+        // red so the tint is unambiguous over white (the real overlay uses low
+        // alpha; opacity handling is Skia's, not this test's concern).
+        let grids = vec![
+            ChromeLayoutGrid { x: 8.0, y: 8.0, w: 12.0, h: 48.0, color: 0xFF0000FF },
+            ChromeLayoutGrid { x: 40.0, y: 8.0, w: 12.0, h: 48.0, color: 0xFF0000FF },
+        ];
+        draw_layout_grids(surface.canvas(), &grids, &v);
+
+        let image = surface.image_snapshot();
+        let info = skia_safe::ImageInfo::new(
+            (1, 1),
+            skia_safe::ColorType::RGBA8888,
+            skia_safe::AlphaType::Unpremul,
+            None,
+        );
+        let read = |x: i32, y: i32| -> [u8; 4] {
+            let mut px = [0u8; 4];
+            assert!(image.read_pixels(
+                &info,
+                &mut px,
+                4,
+                (x, y),
+                skia_safe::image::CachingHint::Allow
+            ));
+            px
+        };
+
+        // Inside band A (x=14) → red (r high, g/b low).
+        let in_a = read(14, 32);
+        assert!(in_a[0] > 200 && in_a[1] < 60 && in_a[2] < 60, "band A not red: {in_a:?}");
+        // In the gap (x=30) → still white (unpainted).
+        let gap = read(30, 32);
+        assert_eq!(gap, [255, 255, 255, 255], "gap between bands must stay white: {gap:?}");
+        // Inside band B (x=46) → red.
+        let in_b = read(46, 32);
+        assert!(in_b[0] > 200 && in_b[1] < 60 && in_b[2] < 60, "band B not red: {in_b:?}");
     }
 
     #[test]

@@ -354,6 +354,28 @@ impl RenderHost {
         self.request(|reply| Msg::SamplePixels { x, y, w, h, reply })
     }
 
+    /// Raster-export a node subtree to encoded image bytes (the native twin of
+    /// the wasm `export_node` FFI). A read-back — the loop renders-until-`Full`
+    /// first when dirty, so an `apply_deltas` → `export_node` sequence exports
+    /// the fresh frame. `format`/`quality` mirror the wasm contract.
+    pub fn export_node(
+        &self,
+        id: u32,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    ) -> Result<Vec<u8>, HostDead> {
+        self.request(|reply| Msg::ExportNode {
+            id,
+            scale,
+            format,
+            quality,
+            contents_only,
+            reply,
+        })
+    }
+
     pub fn measure_label(&self, text: &str, font_size: f32) -> Result<f32, HostDead> {
         let text = text.to_string();
         self.request(|reply| Msg::MeasureLabel {
@@ -670,6 +692,17 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             reply,
         } => {
             let _ = reply.send(state.measure_label(&text, font_size));
+            false
+        }
+        Msg::ExportNode {
+            id,
+            scale,
+            format,
+            quality,
+            contents_only,
+            reply,
+        } => {
+            let _ = reply.send(state.export_node(id, scale, format, quality, contents_only));
             false
         }
         // The loop intercepts Shutdown; it never reaches the handler.

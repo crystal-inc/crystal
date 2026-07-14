@@ -20,6 +20,40 @@ export interface ParentingConfig {
   /** When this container resizes, do its descendants scale with the new bounds?
    *  Frames: true (default). Sections: false. */
   scalesDescendants: boolean;
+  /** When this container resizes, do its children reflow per their own
+   *  constraints (`true`) or scale rigidly with the container (`false`)?
+   *  Frame / section: true (children honour their constraints). Group: false
+   *  (a group is constraint-less — its children move/scale with it as one).
+   *  Read by the renderer fan-out's ConstraintsSystem + TransformInteraction;
+   *  the engine only owns the field + default. Default: true. */
+  constrainsChildren: boolean;
+  /** This container has NO paintable box: no fills, strokes, clip, or corner
+   *  radius. It may still carry effects / opacity / blend (whole-subtree
+   *  treatments). Group: true. Frame / section: false — they own a box the
+   *  designer paints. Read via `getParentingConfig(node).boxless` by consumers
+   *  (e.g. the .fig importer) that must decide whether to attach box paint.
+   *  Distinct from `autoFitsToChildren`: box-less ("no paint box") and
+   *  auto-fitting ("bounds hug children") are INDEPENDENT axes — a future
+   *  container could auto-fit AND own a paintable box, or vice versa. Don't
+   *  collapse them. Default: false. */
+  boxless: boolean;
+  /** Does this container continuously refit its own bounds to the union of its
+   *  children (`true`) or keep an author-set box (`false`)? Group: true (a
+   *  group has no independent box — it always hugs its content). Also true for
+   *  the componentSet marker (see `ComponentConfig.autoFitsToChildren`), which
+   *  generalizes the renderer's former `hasComponent(node,'componentSet')`
+   *  hardcode. Resolve with `isAutoFittingContainer(node)` (ORs this type flag
+   *  with any auto-fitting component). Default: false. */
+  autoFitsToChildren: boolean;
+  /** When this type auto-fits its bounds to its children (see
+   *  `autoFitsToChildren`), the inset in world-units it leaves around the
+   *  children's union. Group: 0 (hugs its content tight). The componentSet
+   *  marker carries its own non-zero pad on `ComponentConfig.autoFitPadding`
+   *  (it rides on a frame-typed node, so the value can't live on the type).
+   *  Resolve with `getAutoFitPadding(node)`, which maxes this type value with
+   *  any auto-fitting component's pad — the numeric twin of
+   *  `isAutoFittingContainer`. Default: 0. */
+  autoFitPadding: number;
   /** When this node is placed in a new location — creation (draw, programmatic
    *  insert, paste, duplicate) or move (canvas drag-end, layer-panel reparent)
    *  — the engine sweeps its new siblings and absorbs any that pass the
@@ -34,6 +68,32 @@ export interface ParentingConfig {
    *  for frames and sections. Can be flipped on for any container type
    *  whose UX should support this gesture. */
   unwrappable: boolean;
+  /**
+   * A CLICK or HOVER on ANY DESCENDANT of this container selects the CONTAINER,
+   * not the descendant — the container is an atomic "selection unit" (a group).
+   * You pick the whole thing as one object. To reach a child you must first ENTER
+   * the unit (select it, then click again), which drills exactly one level per
+   * click. When units NEST, a hit on the deepest descendant resolves to the
+   * OUTERMOST unit, and each subsequent click steps one level inward.
+   *
+   * `false` — a "click-into" container (frame / section): clicking inside it
+   * selects the child directly; the container is entered by default.
+   *
+   * Example: a group wrapping rects A + B → clicking A selects the GROUP; with the
+   * group selected, clicking A again selects A. A frame wrapping A + B → clicking
+   * A selects A straight away.
+   *
+   * Read via `getParentingConfig(node).selectsAsUnit`; consumed by
+   * `findClickTarget` (the shared hit → selection-target resolver behind click,
+   * hover, and drag-grab).
+   */
+  selectsAsUnit: boolean;
+  /** This container cannot exist without children — when its last child is
+   *  removed or reparented out, the container itself is removed (cascading to
+   *  its own parent). Group: true. Frame / section: false — they may be empty.
+   *  Read via `getParentingConfig(node).removeWhenEmpty`; the cascade itself
+   *  is the `pruneEmptyAncestors` operation. Default: false. */
+  removeWhenEmpty: boolean;
   /** Where hover highlight applies on this type.
    *  - 'body': cursor anywhere over the node triggers hover (leaves, instances).
    *  - 'label-only': only the name label triggers hover; body is "see-through" for
@@ -147,6 +207,16 @@ export interface DisplayConfig {
    * this — section is organizational, so its children get their labels.
    */
   hidesChildContainerLabels: boolean;
+  /**
+   * When true, this type shows a screen-space container name label above its
+   * bounding box (frame / section / componentSet). Box-less containers set
+   * this false — a group has no persistent box for the label to anchor to, so
+   * (like Figma groups) it shows none. Distinct from `parenting.acceptsChildren`
+   * and `parenting.constrainsChildren` — the label is a pure DISPLAY concern,
+   * decoupled from whether the node holds or scales children. Read via
+   * `getDisplayConfig(node).showsContainerLabel`. Default: true.
+   */
+  showsContainerLabel: boolean;
 }
 
 export interface NodeTypeConfig {
@@ -177,6 +247,21 @@ export interface ComponentConfig {
   /** When this component is on a node, the node is "inert" — skipped by snap
    *  targeting, hit-testing bubbles through, drop-target detection excludes it. */
   inertContainer: boolean;
+  /** When this component is on a node, the node continuously refits its bounds
+   *  to the union of its children — the component-anchored twin of
+   *  `ParentingConfig.autoFitsToChildren`. Set on `componentSet` (a frame-typed
+   *  node carrying the marker), which is why the flag can't live on the node
+   *  type alone. `isAutoFittingContainer(node)` ORs the two surfaces so the
+   *  renderer fan-out reads one predicate instead of the old
+   *  `hasComponent(node,'componentSet')` hardcode. */
+  autoFitsToChildren: boolean;
+  /** The inset in world-units this component-anchored auto-fitting container
+   *  leaves around its children's union — the component twin of
+   *  `ParentingConfig.autoFitPadding`. Set on `componentSet` (a set insets its
+   *  variants), replacing the renderer's former
+   *  `hasComponent(node,'componentSet') ? COMPONENT_SET_PADDING : 0` hardcode.
+   *  `getAutoFitPadding(node)` maxes this with the type value. Default: 0. */
+  autoFitPadding: number;
   /** Coarse policy for children when this component is on the parent:
    *  - 'any':  no blanket restriction (specific rules may still apply via validate)
    *  - 'none': read-only — no children accepted at all */

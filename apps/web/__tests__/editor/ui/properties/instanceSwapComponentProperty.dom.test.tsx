@@ -1,0 +1,156 @@
+/**
+ * Integration test — the INSTANCE_SWAP component property (CP-E), driven
+ * end-to-end through the property panel exactly as a user would:
+ *
+ *   1. build target components Alpha (X) + Beta (Y) and a source component S
+ *      holding a NESTED instance
+ *   2. select S → create an instance-swap property ("Icon", default target = X)
+ *   3. select the NESTED instance → apply the property to its identity
+ *      (bind its `mainComponent`)
+ *   4. create TWO instances of S → on instance A, the component picker swaps the
+ *      nested instance to Beta (Y); instance B is untouched
+ *   5. assert A's nested instance resolves to Y's default variant while B's stays
+ *      X's default variant (via `resolveInstanceSwapTarget` — jsdom can't run
+ *      render-core)
+ *   6. delete the property → the nested instance's `mainComponent` ref + instance
+ *      value cascade away (no dangling ref)
+ *
+ * Assertions read `doc.scene` directly, never callback spies (Trophy, not Pyramid).
+ */
+import { describe, expect, it, afterEach } from 'vitest';
+import React from 'react';
+import { screen, cleanup, waitFor } from '@testing-library/react';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { insertNode } from '@/features/editor/core/operations/insertNode';
+import { createComponent } from '@/features/editor/core/operations/component-nodes/createComponent';
+import { createInstance } from '@/features/editor/core/operations/component-nodes/createInstance';
+import { ComponentSection } from '@/features/editor/ui/properties/sections/ComponentSection';
+import { resolveInstanceSwapTarget } from '@repo/engine/scene';
+import type { WorkspaceDoc } from '@repo/workspace';
+import { renderWithDoc } from '../../../_test-utils';
+
+afterEach(cleanup);
+
+async function makeSet(name: string): Promise<{ setId: string; variantId: string }> {
+  const f = await insertNode({
+    parentId: null,
+    node: {
+      type: 'frame',
+      name,
+      components: { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 } },
+    } as never,
+  });
+  const c = await createComponent({ nodeIds: [f.data!.nodeId] });
+  return { setId: c.data!.setId as string, variantId: c.data!.variantIds[0] as string };
+}
+
+async function seed(doc: WorkspaceDoc) {
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  attachSceneGraph(page.sceneGraph);
+
+  // Two swap TARGET components + one SOURCE component S.
+  const alpha = await makeSet('Alpha'); // X
+  const beta = await makeSet('Beta'); // Y
+  const source = await makeSet('Source'); // S
+
+  // A NESTED instance inside S's variant — an instance of Alpha (X) by default.
+  const nested = await insertNode({
+    parentId: source.variantId,
+    node: {
+      type: 'frame',
+      name: 'Nested',
+      components: {
+        transform: { x: 10, y: 10, width: 40, height: 40, rotation: 0 },
+        instance: { mainComponentId: alpha.setId, activeVariantId: alpha.variantId },
+      },
+    } as never,
+  });
+  const nestedId = nested.data!.nodeId as string;
+
+  // Two placed instances of S.
+  const ia = await createInstance({ componentSetId: source.setId, position: { x: 300, y: 0 } });
+  const ib = await createInstance({ componentSetId: source.setId, position: { x: 500, y: 0 } });
+
+  return {
+    alpha,
+    beta,
+    sourceSetId: source.setId,
+    nestedId,
+    iaId: ia.data!.instanceId as string,
+    ibId: ib.data!.instanceId as string,
+  };
+}
+
+const defsOf = (doc: WorkspaceDoc, setId: string) =>
+  doc.getPages()[0]!.sceneGraph.getNode(setId)!.components.componentPropertyDefs?.definitions ?? [];
+
+describe('CP-E — instance-swap component property', () => {
+  it('author on set → apply to nested instance → swap per instance → delete cascades', async () => {
+    const rendered = await renderWithDoc(<div />);
+    const { user, doc } = rendered;
+    const { alpha, beta, sourceSetId, nestedId, iaId, ibId } = await seed(doc);
+    const page = doc.getPages()[0]!;
+
+    // 1. Create the instance-swap property on the SOURCE set (default target = Alpha).
+    rendered.rerender(<ComponentSection nodeId={sourceSetId} />);
+    await user.click(await screen.findByRole('button', { name: '+ Instance-swap property' }));
+    await user.type(await screen.findByRole('textbox', { name: 'Swap property name' }), 'Icon');
+    await user.click(await screen.findByRole('combobox', { name: 'Default target component' }));
+    await user.click(await screen.findByRole('option', { name: 'Alpha' }));
+    await user.click(screen.getByRole('button', { name: 'Create' }));
+
+    await waitFor(() => {
+      expect(defsOf(doc, sourceSetId).find((d) => d.type === 'instanceSwap')).toBeTruthy();
+    });
+    const def = defsOf(doc, sourceSetId).find((d) => d.type === 'instanceSwap')!;
+    expect(def).toMatchObject({ name: 'Icon', type: 'instanceSwap', defaultValue: alpha.setId });
+    const defId = def.id;
+
+    // 2. Apply the swap property to the NESTED instance's identity.
+    rendered.rerender(<ComponentSection nodeId={nestedId} />);
+    await user.click(await screen.findByRole('combobox', { name: 'Apply instance-swap property' }));
+    await user.click(await screen.findByRole('option', { name: 'Icon' }));
+
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(nestedId)!.components.componentPropertyRefs?.mainComponent).toBe(
+        defId,
+      );
+    });
+
+    // 3. On instance A, the component picker swaps the nested instance to Beta.
+    rendered.rerender(<ComponentSection nodeId={iaId} />);
+    await user.click(await screen.findByRole('combobox', { name: 'Icon' }));
+    await user.click(await screen.findByRole('option', { name: 'Beta' }));
+
+    await waitFor(() => {
+      expect(page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[defId]).toBe(
+        beta.setId,
+      );
+    });
+
+    // 4. A's nested instance resolves to Beta's default variant; B (untouched)
+    //    stays Alpha's default variant.
+    const defs = defsOf(doc, sourceSetId);
+    const nested = page.sceneGraph.getNode(nestedId)!;
+    expect(
+      resolveInstanceSwapTarget(page.sceneGraph.getNode(iaId)!, nested, defs, page.sceneGraph),
+    ).toBe(beta.variantId);
+    expect(
+      resolveInstanceSwapTarget(page.sceneGraph.getNode(ibId)!, nested, defs, page.sceneGraph),
+    ).toBe(alpha.variantId);
+
+    // 5. Delete the property → nested ref + instance value cascade away.
+    rendered.rerender(<ComponentSection nodeId={sourceSetId} />);
+    await user.click(await screen.findByRole('button', { name: 'Delete Icon' }));
+
+    await waitFor(() => {
+      expect(defsOf(doc, sourceSetId).some((d) => d.id === defId)).toBe(false);
+    });
+    expect(
+      page.sceneGraph.getNode(nestedId)!.components.componentPropertyRefs?.mainComponent,
+    ).toBeUndefined();
+    expect(page.sceneGraph.getNode(iaId)!.components.componentProperties?.values[defId]).toBeUndefined();
+  });
+});

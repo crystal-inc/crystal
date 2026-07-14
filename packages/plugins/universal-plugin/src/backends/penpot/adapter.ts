@@ -1,0 +1,462 @@
+import type { Blur, Penpot, Shadow, Shape } from '@penpot/plugin-types';
+import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
+import { type Capabilities, type Capability } from '../../capabilities';
+import { assertNeutralBlendMode } from '../../blendMode';
+import type { Constraints } from '../../constraints';
+import type { Effect } from '../../effect';
+import type { LayoutGrid as NeutralLayoutGrid } from '../../layoutGrid';
+import { Unavailable } from '../../errors';
+import type { DegradeDetail } from '../../degrade';
+import { supportFor } from '../../capabilities/descriptor';
+import { assertScalarValue } from '../scalarValue';
+import { penpotConverter } from '../../convert/penpot';
+import {
+  neutralConstraintToPenpotHorizontal,
+  neutralConstraintToPenpotVertical,
+  neutralLayoutGridsToPenpotGuides,
+} from '../../convert/penpot';
+import type { HostAdapter } from '../HostAdapter';
+
+/**
+ * Every prop this adapter writes (`x`/`y`/`resize`/`rotation`/`name`/`opacity`/
+ * `hidden`/`blocked`/`borderRadius*`/`fills`/`remove`) lives on Penpot's
+ * `ShapeBase`, which EVERY member of the `Shape` union extends — so unlike the
+ * Figma `SceneNode` union (whose Slice/Section members lack `resize`/`fills`),
+ * `Shape` needs no narrowing cast. The mutation sites stay honestly typed.
+ */
+
+// ---------------------------------------------------------------------------
+// Single-source throwing checks.
+//
+// Each "what can this op NOT map?" decision lives in exactly ONE place below and
+// is consumed by BOTH the engine's mutating apply path (via the `set*` members)
+// and its pure read-only pre-flight (via the `assert*` members). The two passes
+// therefore can never diverge: adding a new mappable scalar / node kind / paint
+// case updates a single registry (or the single converter) and both pick it up.
+// ---------------------------------------------------------------------------
+
+/**
+ * `NodeKind` → penpot factory. PARTIAL on purpose: `line` has NO faithful penpot
+ * primitive (`createPath` yields a generic bezier, not a 2-point line, and the
+ * op surface can't set path points), so it is absent here and `nodeFactory`
+ * resolves it to a typed {@link Unavailable} — an honest per-host gap. `frame`
+ * maps to penpot's board (its frame primitive).
+ */
+const NODE_FACTORIES: Partial<Record<NodeKind, (penpot: Penpot) => Shape | null>> = {
+  rect: (p) => p.createRectangle(),
+  ellipse: (p) => p.createEllipse(),
+  frame: (p) => p.createBoard(),
+  // createText requires a content string + can return null; the neutral create
+  // op carries no text yet, so seed an empty text node.
+  text: (p) => p.createText(''),
+};
+
+/** Resolve the factory for a node kind, or throw the honest degrade (line). */
+const nodeFactory = (kind: NodeKind): ((penpot: Penpot) => Shape | null) => {
+  const factory = NODE_FACTORIES[kind];
+  if (!factory) {
+    throw new Unavailable('node.create', 'penpot', `penpot has no primitive for node kind "${kind}"`);
+  }
+  return factory;
+};
+
+const assertKnownNodeKind = (kind: NodeKind): void => {
+  nodeFactory(kind); // resolve-or-throw, discard the factory
+};
+
+type ScalarValue = number | string | boolean;
+type ScalarSetter = (shape: Shape, value: ScalarValue) => void;
+
+/**
+ * Mappable scalar prop → its writer. The Record's keys are the SOLE source of
+ * truth for "which scalars have a faithful penpot mapping". `scalarSetter`
+ * resolves a writer or throws, so the validate pass and the apply pass share the
+ * exact same allowlist and error.
+ *
+ * Penpot stores visibility as `hidden` (INVERSE polarity of the neutral
+ * `visible`) and lock as `blocked` — the setter inverts, and {@link toSnapshot}
+ * inverts back, so the neutral `visible`/`locked` round-trips. (`ShapeBase` also
+ * carries a `visible` prop, but `hidden` is the canonical stored property.)
+ */
+const SCALAR_SETTERS: Record<string, ScalarSetter> = {
+  x: (n, v) => {
+    n.x = v as number;
+  },
+  y: (n, v) => {
+    n.y = v as number;
+  },
+  rotation: (n, v) => {
+    n.rotation = v as number;
+  },
+  width: (n, v) => {
+    n.resize(v as number, n.height);
+  },
+  height: (n, v) => {
+    n.resize(n.width, v as number);
+  },
+  name: (n, v) => {
+    n.name = v as string;
+  },
+  opacity: (n, v) => {
+    n.opacity = v as number;
+  },
+  visible: (n, v) => {
+    n.hidden = !(v as boolean);
+  },
+  locked: (n, v) => {
+    n.blocked = v as boolean;
+  },
+  // Penpot's `ShapeBase.blendMode` IS the neutral 16 lowercase CSS modes 1:1 (on
+  // every shape) — a straight identity assignment after the value is validated
+  // against the neutral vocabulary (an out-of-16 value throws, never a silent write).
+  blendMode: (n, v) => {
+    assertNeutralBlendMode('penpot', v);
+    n.blendMode = v;
+  },
+};
+
+/**
+ * Resolve the writer for a scalar prop, or throw the honest degrade.
+ *
+ * `clipContent` is NOT in this registry — it is a board-only, handle-dependent
+ * write, routed by `setScalar` through {@link setClipContent} so its container
+ * guard fires at APPLY (not pre-flight).
+ */
+const scalarSetter = (prop: string): ScalarSetter => {
+  const setter = SCALAR_SETTERS[prop];
+  if (!setter) {
+    // characters (async setter) — no faithful converter yet, so degrade honestly
+    // instead of writing garbage.
+    throw new Unavailable('node.' + prop, 'penpot', `scalar "${prop}" has no faithful penpot mapping yet`);
+  }
+  return setter;
+};
+
+/**
+ * Board-only `clipContent` write. `clipContent` lives on penpot's `Board` (its
+ * frame primitive), so `handle.type === 'board'` narrows the `Shape` union to
+ * `Board` (no cast) AND rejects a non-board target with a typed {@link Unavailable}
+ * — mirroring the `setLayoutGrids` board guard. Native Penpot silently ignores the
+ * assignment on a non-board shape (the prop isn't there); we throw instead (never
+ * silent). Container-ness is a live-handle fact, so this fires at apply —
+ * `assertScalar('clipContent')` passes pre-flight.
+ */
+const setClipContent = (handle: Shape, value: boolean): void => {
+  if (handle.type !== 'board') {
+    throw new Unavailable('node.clipContent', 'penpot', `clipContent requires a board; got shape type "${handle.type}"`);
+  }
+  handle.clipContent = value;
+};
+
+const applyCorner = (shape: Shape, value: CornerRadius): void => {
+  if (typeof value === 'number') {
+    shape.borderRadius = value;
+    return;
+  }
+  const [tl, tr, br, bl] = value; // [topLeft, topRight, bottomRight, bottomLeft]
+  shape.borderRadiusTopLeft = tl;
+  shape.borderRadiusTopRight = tr;
+  shape.borderRadiusBottomRight = br;
+  shape.borderRadiusBottomLeft = bl;
+};
+
+interface ImmediateCheckpoint {
+  width: number;
+  height: number;
+  values: Map<string, unknown>;
+}
+
+const PENPOT_MUTABLE_KEYS = [
+  'x', 'y', 'rotation', 'name', 'opacity', 'hidden', 'blocked', 'blendMode',
+  'fills', 'strokes', 'shadows', 'blur', 'borderRadius', 'borderRadiusTopLeft',
+  'borderRadiusTopRight', 'borderRadiusBottomRight', 'borderRadiusBottomLeft',
+  'constraintsHorizontal', 'constraintsVertical', 'guides', 'clipContent',
+] as const;
+
+const checkpointPenpotShape = (handle: Shape): ImmediateCheckpoint => {
+  const values = new Map<string, unknown>();
+  const record = handle as Shape & Record<string, unknown>;
+  for (const key of PENPOT_MUTABLE_KEYS) {
+    if (key in record) {
+      const value = record[key];
+      values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
+    }
+  }
+  return { width: handle.width, height: handle.height, values };
+};
+
+const restorePenpotShape = (handle: Shape, raw: unknown): void => {
+  const checkpoint = raw as ImmediateCheckpoint;
+  handle.resize(checkpoint.width, checkpoint.height);
+  const record = handle as Shape & Record<string, unknown>;
+  for (const [key, value] of checkpoint.values) Reflect.set(record, key, value);
+};
+
+/**
+ * Partition a neutral effect array onto penpot's TWO disjoint effect surfaces —
+ * `shadows: Shadow[]` and a SINGLE `blur: Blur`. Each effect crosses through the
+ * (lossless) `penpotConverter.effectToHost`, which throws a typed {@link Unavailable}
+ * for a `backgroundBlur` (penpot has no background blur). Because penpot holds only
+ * ONE blur slot, a set carrying MORE THAN ONE blur can't map faithfully — a typed
+ * `Unavailable`, never a silent last-wins collapse (there is no per-effect degrade
+ * channel to report the drop through). Shared by BOTH `setEffects` (apply) and
+ * `assertEffects` (handle-free pre-flight) so the two passes can never diverge.
+ */
+function partitionPenpotEffects(effects: Effect[]): { shadows: Shadow[]; blur?: Blur; degrades: DegradeDetail[] } {
+  const shadows: Shadow[] = [];
+  const degrades: DegradeDetail[] = [];
+  let blur: Blur | undefined;
+  let blurCount = 0;
+  for (const e of effects) {
+    const converted = penpotConverter.effectToHost(e); // throws Unavailable for backgroundBlur
+    degrades.push(...converted.degrades);
+    const pe = converted.value;
+    if (pe.kind === 'shadow') {
+      shadows.push(pe.shadow);
+    } else {
+      if (++blurCount > 1) {
+        throw new Unavailable('effect', 'penpot', 'penpot has a single blur slot; cannot hold more than one blur effect on a shape');
+      }
+      blur = pe.blur;
+    }
+  }
+  return { shadows, blur, degrades };
+}
+
+// ---------------------------------------------------------------------------
+// Reads + capability profile.
+// ---------------------------------------------------------------------------
+
+const PENPOT_TYPE_TO_KIND: Record<string, NodeKind> = {
+  rectangle: 'rect',
+  ellipse: 'ellipse',
+  board: 'frame',
+  text: 'text',
+};
+
+const penpotTypeToKind = (type: string): NodeKind => {
+  const kind = PENPOT_TYPE_TO_KIND[type];
+  if (kind === undefined) {
+    throw new Unavailable('node.hydrate', 'penpot', `penpot shape type "${type}" is not a mappable neutral kind`);
+  }
+  return kind;
+};
+
+const toSnapshot = (id: NodeId, shape: Shape): NodeSnapshot => ({
+  id,
+  kind: penpotTypeToKind(shape.type),
+  x: shape.x,
+  y: shape.y,
+  width: shape.width,
+  height: shape.height,
+  rotation: shape.rotation,
+  name: shape.name,
+  opacity: shape.opacity,
+  visible: !shape.hidden, // inverse of the `hidden` write in SCALAR_SETTERS
+  locked: shape.blocked,
+});
+
+/**
+ * Penpot's capability profile, derived from the ONE per-host support table in the
+ * descriptor (never a parallel list). `map` → native, `emulate`/`degrade` →
+ * emulated, `unavailable`/unknown → none (and `has === false`).
+ */
+const penpotCapabilities = (): Capabilities => {
+  const support = (c: Capability) => supportFor(String(c), 'penpot');
+  return {
+    host: 'penpot',
+    has: (c) => {
+      const s = support(c);
+      return s !== undefined && s !== 'unavailable';
+    },
+    fidelity: (c) => {
+      const s = support(c);
+      if (s === undefined || s === 'unavailable') return 'none';
+      return s === 'map' ? 'native' : 'emulated';
+    },
+  };
+};
+
+/**
+ * The ONLY penpot-specific backend code. Everything host-neutral (op dispatch,
+ * atomic pre-flight, external-ref pre-hydration, commit) lives in the shared
+ * engine (`../engine.ts`); this adapter just answers each host primitive. A
+ * degrade we lack a converter for surfaces a typed {@link Unavailable} — never a
+ * silent no-op. Penpot auto-places a freshly created shape on the current page,
+ * so `createNode` never needs an explicit append (a board child would use
+ * `board.appendChild`).
+ */
+export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
+  let tmp = 0;
+  return {
+    host: 'penpot',
+    capabilities: penpotCapabilities(),
+
+    createNode: (kind) => {
+      const shape = nodeFactory(kind)(penpot);
+      if (shape === null) {
+        throw new Unavailable('node.create', 'penpot', `penpot failed to create node kind "${kind}"`);
+      }
+      return shape;
+    },
+    setScalar: (handle, prop, value) => {
+      if (prop === 'clipContent') {
+        setClipContent(handle, value as boolean);
+        return [];
+      }
+      scalarSetter(prop)(handle, value);
+      return [];
+    },
+    setFills: (handle, paints) => {
+      // penpotConverter.paintToHost handles solid + linear + radial (penpot is
+      // native radial) — let any typed Unavailable / InvalidPaintError propagate.
+      // A sheared linear gradient still renders axis-aligned but reports a soft
+      // `gradientShear` degrade — collected here and returned to the engine.
+      const degrades: DegradeDetail[] = [];
+      handle.fills = paints.map((p) => {
+        const converted = penpotConverter.paintToHost(p);
+        degrades.push(...converted.degrades);
+        return converted.value;
+      });
+      return degrades;
+    },
+    setStrokes: (handle, strokes) => {
+      // Penpot's `Shape.strokes` holds per-stroke width/alignment → a clean N:N map,
+      // no node-level scalar conflict. convertStrokeToPenpot reports a dash-preset
+      // collapse (arbitrary interval → strokeStyle enum) as a soft `strokeDash`
+      // degrade — collected here and returned to the engine (never a silent reshape).
+      const degrades: DegradeDetail[] = [];
+      handle.strokes = strokes.map((s) => {
+        const converted = penpotConverter.strokeToHost(s);
+        degrades.push(...converted.degrades);
+        return converted.value;
+      });
+      return degrades;
+    },
+    setEffects: (handle, effects) => {
+      // Penpot splits effects across TWO surfaces: `shadows[]` + a single `blur`.
+      // partitionPenpotEffects routes each converted effect (throws Unavailable for
+      // backgroundBlur / a >1-blur set). `shadows` is a whole-array replace; `blur`
+      // is assigned only when a blur is present (a create starts blur-less).
+      const { shadows, blur, degrades } = partitionPenpotEffects(effects);
+      handle.shadows = shadows;
+      // Shape.blur is optional in @penpot/plugin-types. Whole-array replacement
+      // must clear the previous slot when the new neutral set contains no blur.
+      handle.blur = blur;
+      return degrades;
+    },
+    setCorner: (handle, value) => {
+      applyCorner(handle, value);
+      return [];
+    },
+    setConstraints: (handle, value) => {
+      // `constraintsHorizontal`/`constraintsVertical` live on penpot's `ShapeBase`.
+      handle.constraintsHorizontal = neutralConstraintToPenpotHorizontal(value.horizontal);
+      handle.constraintsVertical = neutralConstraintToPenpotVertical(value.vertical);
+      return [];
+    },
+    setLayoutGrids: (handle, value) => {
+      // Penpot's layout-grid overlay is a `Board`'s `guides` array. Only a board
+      // carries them — a non-board shape has no faithful surface, so degrade
+      // honestly (mirrors the `line`-create gap) rather than dropping silently.
+      if (handle.type !== 'board') {
+        throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
+      }
+      handle.guides = neutralLayoutGridsToPenpotGuides(value);
+      return [];
+    },
+    setComponentProperty: (_handle, defId, _value) => {
+      // Honest degrade: penpot's plugin API has NO per-instance component/variant
+      // property setter — its variant surface is library-granularity + position-keyed
+      // (`LibraryVariantComponent.setVariantProperty(pos, value)`), not a per-Shape
+      // `setProperties`. So a neutral per-instance write can't map faithfully. The
+      // penpot FAÇADE already throws Unavailable for typed props before emitting an
+      // op; a variant op reaching the penpot BACKEND degrades honestly here.
+      throw new Unavailable(
+        'node.componentProperties',
+        'penpot',
+        `no per-instance component-property setter for "${defId}" (penpot variant API is library-granularity, penpot#7518)`,
+      );
+    },
+    remove: (handle) => {
+      handle.remove();
+    },
+
+    assertNodeKind: assertKnownNodeKind,
+    assertScalar: (prop, value) => {
+      // Prop-NAME allowlist: `clipContent` is board-only; whether the TARGET is a
+      // board is a live-handle fact, so that guard fires at apply (see
+      // setClipContent), not here — everything else resolves-or-throws its writer.
+      if (prop !== 'clipContent') scalarSetter(prop);
+      // Prop-VALUE domain (mirrors the mutator's value throw — blendMode's neutral 16).
+      assertScalarValue('penpot', prop, value);
+    },
+    assertFills: (paints) => {
+      // Run the converter and DISCARD — throws the same typed error the write
+      // path throws (bad hex → InvalidPaintError), no node touched.
+      for (const paint of paints) penpotConverter.paintToHost(paint);
+    },
+    assertStrokes: (strokes) => {
+      // Mirror setStrokes: run the converter per stroke and DISCARD — throws the same
+      // typed error the write path would (an unreadable construct); a dash-preset
+      // collapse is a SOFT degrade reported at apply, NOT a pre-flight throw.
+      for (const s of strokes) penpotConverter.strokeToHost(s);
+    },
+    assertEffects: (effects) => {
+      // Mirror setEffects: run the partition and DISCARD — throws the SAME typed
+      // Unavailable the write path would (a backgroundBlur, or a >1-blur set), so a
+      // stream with an unmappable effect is rejected before any node materializes.
+      partitionPenpotEffects(effects);
+    },
+    assertCorner: (_value) => {
+      // corner is always mappable on penpot (uniform borderRadius + per-corner) — no degrade.
+    },
+    assertConstraints: (_value: Constraints) => {
+      // penpot's per-axis constraints are the neutral 5-value model 1:1 — always mappable.
+    },
+    assertLayoutGrids: (value: NeutralLayoutGrid[]) => {
+      // Run the (outbound-total) converter and DISCARD — throws the same
+      // InvalidPaintError on a malformed grid color the write path would. The
+      // board-only handle check surfaces at apply (no handle in pre-flight),
+      // matching the setComponentProperty non-instance pattern.
+      neutralLayoutGridsToPenpotGuides(value);
+    },
+    assertComponentProperty: (defId, _value) => {
+      // Mirror setComponentProperty: penpot has no per-instance setter → the whole
+      // stream degrades in pre-flight, before any node is touched (never a partial).
+      throw new Unavailable(
+        'node.componentProperties',
+        'penpot',
+        `no per-instance component-property setter for "${defId}" (penpot variant API is library-granularity, penpot#7518)`,
+      );
+    },
+    assertTarget: (handle, op) => {
+      if (op.kind === 'set-scalar' && op.prop === 'clipContent' && handle.type !== 'board') {
+        throw new Unavailable('node.clipContent', 'penpot', `clipContent requires a board; got shape type "${handle.type}"`);
+      }
+      if (op.kind === 'set-layout-grids' && handle.type !== 'board') {
+        throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
+      }
+    },
+    checkpoint: checkpointPenpotShape,
+    restore: restorePenpotShape,
+
+    resolveExisting: async (id) => {
+      const page = penpot.currentPage;
+      if (page === null) return null;
+      return page.getShapeById(String(id));
+    },
+    hydrate: async (ids) => {
+      const out = new Map<NodeId, NodeSnapshot>();
+      const page = penpot.currentPage;
+      if (page === null) return out;
+      for (const id of ids) {
+        const shape = page.getShapeById(String(id));
+        if (shape) out.set(id, toSnapshot(id, shape));
+      }
+      return out;
+    },
+    selection: async () => penpot.selection.map((s) => nodeId(s.id)),
+    newId: () => nodeId(`penpot-tmp-${++tmp}`),
+  };
+}

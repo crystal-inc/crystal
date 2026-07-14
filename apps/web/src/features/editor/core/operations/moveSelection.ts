@@ -1,5 +1,5 @@
 import type { MoveSelectionInput, OperationResult } from '@repo/workspace/operations';
-import { moveNodePreservingWorldPosition, maybeAbsorbAfterPlace } from '@repo/engine/operations';
+import { moveNodePreservingWorldPosition, maybeAbsorbAfterPlace, pruneEmptyAncestors } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
@@ -23,6 +23,12 @@ export async function _moveSelection(input: MoveSelectionInput): Promise<Operati
     if (anchorPos < 0) {
       return { ok: false, error: { code: 'move-failed', message: 'anchorId not in nodeIds' } };
     }
+    // Snapshot each moved node's OLD parent BEFORE the moves — after the
+    // reparent we prune any that can't exist empty (a group), cascading up.
+    const oldParents = new Set<string | null>();
+    for (const id of ordered) {
+      oldParents.add(graph.getNode(id)?.parentId ?? null);
+    }
     let cursor = input.dropIndex;
     for (const id of ordered) {
       moveNodePreservingWorldPosition(graph, id, input.targetParentId, cursor);
@@ -30,6 +36,9 @@ export async function _moveSelection(input: MoveSelectionInput): Promise<Operati
     }
     for (const id of ordered) {
       maybeAbsorbAfterPlace(graph, id);
+    }
+    for (const parentId of oldParents) {
+      pruneEmptyAncestors(graph, parentId);
     }
     return { ok: true };
   } catch (e) {

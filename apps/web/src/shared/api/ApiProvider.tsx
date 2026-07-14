@@ -16,7 +16,9 @@ export function ApiProvider({ children }: { children: ReactNode }) {
   return (
     <QueryClientProvider client={queryClient}>
       {children}
-      {env.MODE !== 'production' && <ReactQueryDevtools initialIsOpen={false} />}
+      {env.MODE !== 'production' && (
+        <ReactQueryDevtools initialIsOpen={false} buttonPosition="bottom-left" />
+      )}
     </QueryClientProvider>
   );
 }

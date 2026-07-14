@@ -19,12 +19,16 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 
+interface TransformOverride {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  rotation: number;
+  flipHorizontal?: boolean;
+}
 interface PresenceOverride {
-  x?: number;
-  y?: number;
-  width?: number;
-  height?: number;
-  rotation?: number;
+  transform?: TransformOverride;
 }
 interface Presence {
   kind: string;
@@ -93,14 +97,14 @@ describe('TransformInteraction resize modifiers', () => {
     t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
     // Drag +100 x, +0 y WITHOUT shift → free resize: width 200, height 80.
     t.onPointerMove(ptr('pointermove', 300, 130), { x: 300, y: 130 }, RECT);
-    const free = getPresence()!.overrides.get('a')!;
+    const free = getPresence()!.overrides.get('a')!.transform!;
     expect(free.width).toBe(200);
     expect(free.height).toBe(80);
 
     // Same drag WITH shift → proportional: width scales 2×, height scales 2× too
     // (aspect ratio 100/80 = 1.25 preserved → 200×160).
     t.onPointerMove(ptr('pointermove', 300, 130, { shiftKey: true }), { x: 300, y: 130 }, RECT);
-    const prop = getPresence()!.overrides.get('a')!;
+    const prop = getPresence()!.overrides.get('a')!.transform!;
     expect(prop.width).toBe(200);
     expect(prop.height).toBe(160);
   });
@@ -112,14 +116,14 @@ describe('TransformInteraction resize modifiers', () => {
     t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
     // Drag +40 x WITHOUT alt → width 140, x unchanged at 100.
     t.onPointerMove(ptr('pointermove', 240, 90), { x: 240, y: 90 }, RECT);
-    const free = getPresence()!.overrides.get('a')!;
+    const free = getPresence()!.overrides.get('a')!.transform!;
     expect(free.width).toBe(140);
     expect(free.x).toBe(100);
 
     // Same drag WITH alt → symmetric: both edges move, width grows by 2×40 = 80
     // → width 180, x shifts left to keep center fixed (100 - 40 = 60).
     t.onPointerMove(ptr('pointermove', 240, 90, { altKey: true }), { x: 240, y: 90 }, RECT);
-    const sym = getPresence()!.overrides.get('a')!;
+    const sym = getPresence()!.overrides.get('a')!.transform!;
     expect(sym.width).toBe(180);
     expect(sym.x).toBe(60);
   });
@@ -136,10 +140,10 @@ describe('TransformInteraction rotate modifiers', () => {
     // of 15). WITH shift it snaps to the nearest 15° multiple.
     // Place the cursor straight left of center for a clean angle.
     t.onPointerMove(ptr('pointermove', 60, 96), { x: 60, y: 96 }, RECT);
-    const free = getPresence()!.overrides.get('a')!.rotation!;
+    const free = getPresence()!.overrides.get('a')!.transform!.rotation;
 
     t.onPointerMove(ptr('pointermove', 60, 96, { shiftKey: true }), { x: 60, y: 96 }, RECT);
-    const snapped = getPresence()!.overrides.get('a')!.rotation!;
+    const snapped = getPresence()!.overrides.get('a')!.transform!.rotation;
     // Snapped rotation must be a multiple of 15°.
     expect(Math.abs(snapped % 15)).toBeLessThan(1e-6);
     // And it differs from the free (unsnapped) value.
@@ -154,11 +158,11 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
     t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
     // Free drag to the se: width 200, height 80.
     t.onPointerMove(ptr('pointermove', 300, 130), { x: 300, y: 130 }, RECT);
-    expect(getPresence()!.overrides.get('a')!.height).toBe(80);
+    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(80);
 
     // Press Shift WITHOUT moving the pointer → recompute to proportional.
     fireKeydown({ key: 'Shift', shiftKey: true, altKey: false, metaKey: false, ctrlKey: false });
-    expect(getPresence()!.overrides.get('a')!.height).toBe(160);
+    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(160);
   });
 
   it('Shift keyup mid-resize recomputes back to free WITHOUT a pointer move', () => {
@@ -167,14 +171,14 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
     t.onPointerDown(ptr('pointerdown', 200, 130), { x: 200, y: 130 }, RECT);
     // Drag WITH shift held → proportional (height 160).
     t.onPointerMove(ptr('pointermove', 300, 130, { shiftKey: true }), { x: 300, y: 130 }, RECT);
-    expect(getPresence()!.overrides.get('a')!.height).toBe(160);
+    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(160);
 
     // Release Shift WITHOUT moving the pointer. The keyup event reports
     // shiftKey:false — the old code's `isKey(e, 'shift')` went false and the
     // physical 'Shift' key was filtered out, so NO recompute fired and the
     // proportional lock stuck. It must now recompute back to free (height 80).
     fireKeyup({ key: 'Shift', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
-    expect(getPresence()!.overrides.get('a')!.height).toBe(80);
+    expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(80);
   });
 
   it('Alt keyup mid-resize recomputes back to corner-anchored WITHOUT a pointer move', () => {
@@ -183,10 +187,10 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
     t.onPointerDown(ptr('pointerdown', 200, 90), { x: 200, y: 90 }, RECT);
     // Drag WITH alt held → symmetric (x 60, width 180).
     t.onPointerMove(ptr('pointermove', 240, 90, { altKey: true }), { x: 240, y: 90 }, RECT);
-    expect(getPresence()!.overrides.get('a')!.x).toBe(60);
+    expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(60);
 
     // Release Alt without moving → recompute back to corner-anchored (x 100).
     fireKeyup({ key: 'Alt', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
-    expect(getPresence()!.overrides.get('a')!.x).toBe(100);
+    expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(100);
   });
 });

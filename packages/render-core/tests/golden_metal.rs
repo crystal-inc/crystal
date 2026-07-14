@@ -126,6 +126,12 @@ mod metal_golden {
             .join("chrome_pathedit.png")
     }
 
+    fn chrome_layout_grids_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("chrome_layout_grids.png")
+    }
+
     fn chrome_labels_golden_path() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("golden")
@@ -190,6 +196,24 @@ mod metal_golden {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("golden")
             .join("background_blur.png")
+    }
+
+    fn gradient_rotated_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("gradient_rotated.png")
+    }
+
+    fn gradient_sheared_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("gradient_sheared.png")
+    }
+
+    fn stroke_dash_golden_path() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("golden")
+            .join("stroke_dash.png")
     }
 
     /// Build an offscreen Metal surface, draw `f` into it, encode to PNG. `None`
@@ -756,6 +780,41 @@ mod metal_golden {
         render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
     }
 
+    /// L2b: the LAYOUT-GRID overlay chrome pass — a frame's column/row grid drawn
+    /// as low-alpha world-space bands. Renders a 2-column grid (two vertical red
+    /// bands with a white gap) + a full-width row band via the production
+    /// `paint_chrome` at dpr 2 and compares against the committed golden. Proves:
+    /// the bands fill at world→device (scaling with content, not constant-px), a
+    /// 2-column grid draws exactly 2 vertical bands, and the gap between them stays
+    /// unpainted. The COMPUTE lives in the engine (`computeGridLines`) + the TS
+    /// producer (`collectLayoutGridsChrome`); this proves the render.
+    #[test]
+    fn golden_chrome_layout_grids() {
+        let Some(png) = render_offscreen(render_core::testing::draw_chrome_layout_grids) else {
+            eprintln!(
+                "golden_chrome_layout_grids: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = chrome_layout_grids_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_chrome_layout_grids: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
     /// 7b.5: the CONTAINER-LABELS chrome pass — name labels above frames /
     /// sections / component-sets. Renders five labels (gray idle, blue selected,
     /// purple component, an ellipsized one, a rotated one) via the production
@@ -1098,6 +1157,99 @@ mod metal_golden {
             std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
             std::fs::write(&path, &png).expect("write golden");
             eprintln!("golden_background_blur: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// P4: a red→blue linear gradient with a 45° ROTATION transform — the ramp
+    /// runs along the main diagonal (red top-left, blue bottom-right), proving
+    /// the 2×3 transform re-orients the gradient through the production
+    /// `skia_paint` shader path.
+    #[test]
+    fn golden_gradient_rotated() {
+        let Some(png) = render_offscreen(render_core::testing::draw_gradient_rotated) else {
+            eprintln!(
+                "golden_gradient_rotated: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = gradient_rotated_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_gradient_rotated: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// P4: the same gradient with a SHEAR transform — the iso-lines slant (a look
+    /// the axis-aligned `angle` alone can't produce; this closes the documented
+    /// linear shear gap).
+    #[test]
+    fn golden_gradient_sheared() {
+        let Some(png) = render_offscreen(render_core::testing::draw_gradient_sheared) else {
+            eprintln!(
+                "golden_gradient_sheared: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = gradient_sheared_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_gradient_sheared: wrote baseline to {}", path.display());
+            return;
+        }
+
+        assert!(
+            path.exists(),
+            "missing golden {} — run with UPDATE_GOLDEN=1 to (re)generate",
+            path.display()
+        );
+        let expected = std::fs::read(&path).expect("read golden");
+        render_core::testing::assert_image_close(&png, &expected, 2, 0.01);
+    }
+
+    /// P1: per-stroke DASH (pattern + cap + phase). Three dashed strokes — a
+    /// dashed-center rounded rect, a round-cap "dotted" ellipse, and a dashed
+    /// OUTSIDE stroke on a sharp rect (the offscreen-layer route). Renders via
+    /// the production per-stroke paint path (`draw_shape_strokes` reads the
+    /// dash off the wire mirror) and compares against the committed golden.
+    #[test]
+    fn golden_stroke_dash() {
+        let Some(png) = render_offscreen(render_core::testing::draw_stroke_dash) else {
+            eprintln!(
+                "golden_stroke_dash: no system-default Metal device available; \
+                 skipping offscreen render (needs a GUI/GPU session)"
+            );
+            return;
+        };
+
+        let path = stroke_dash_golden_path();
+        if render_core::testing::golden_update_requested() {
+            std::fs::create_dir_all(path.parent().unwrap()).expect("create golden dir");
+            std::fs::write(&path, &png).expect("write golden");
+            eprintln!("golden_stroke_dash: wrote baseline to {}", path.display());
             return;
         }
 

@@ -56,17 +56,45 @@ interface ColorPickerPopoverProps {
    * occlude it). Purely presentational.
    */
   className?: string;
+  /**
+   * Fired when a drag on ANY of the picker's drag surfaces (SB area / hue /
+   * alpha / gradient stop bar) begins — before the first `onChange`. One pair
+   * covers every surface. A consumer routing `onChange` to a scene write opens a
+   * batch-on-release write session here so the whole drag lands as ONE undo
+   * entry. Purely a callback out; the picker holds no session state.
+   */
+  onInteractionStart?: () => void;
+  /** Fired when the drag ends (pointer up / cancel) on any surface. */
+  onInteractionEnd?: () => void;
 }
 
-function paintToDefaultGradient(
+/**
+ * Build a gradient of `type` from the current paint. Switching BETWEEN gradient
+ * kinds preserves the user's existing stops and only swaps the per-kind geometry
+ * fields (angle / center / radius); default stops are synthesized only when
+ * coming FROM a solid/image paint. This is what lets the popover's single
+ * SegmentedControl be the sole type selector without discarding edited stops.
+ *
+ * The kind-agnostic `transform` (the affine that carries a gradient's rotation —
+ * a radial/diamond's ONLY rotate control, see GradientPanel) is preserved across
+ * a switch INTO the transform-driven kinds (radial ⇄ diamond), so rotating a
+ * radial then switching to diamond keeps the rotation. It is deliberately NOT
+ * carried onto the angle-driven kinds (linear / angular): those represent rotation
+ * via their own `angle` field and expose no Rotate control, so a carried transform
+ * would apply an invisible, uneditable rotation there.
+ */
+function paintToGradient(
   paint: Paint,
   type: GradientPaint['type'],
 ): GradientPaint {
-  const baseColor = representativeColor(paint);
-  const stops: ColorStop[] = [
-    { position: 0, color: baseColor },
-    { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
-  ];
+  const fromGradient = paint.type !== 'solid' && paint.type !== 'image';
+  const stops: ColorStop[] = fromGradient
+    ? paint.stops
+    : [
+        { position: 0, color: representativeColor(paint) },
+        { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+      ];
+  const transform = fromGradient ? paint.transform : undefined;
   switch (type) {
     case 'linear-gradient':
       return { type, stops, angle: 0 };
@@ -76,6 +104,7 @@ function paintToDefaultGradient(
         stops,
         center: { x: 0.5, y: 0.5 },
         radius: { x: 0.5, y: 0.5 },
+        ...(transform && { transform }),
       };
     case 'angular-gradient':
       return { type, stops, center: { x: 0.5, y: 0.5 }, angle: 0 };
@@ -85,6 +114,7 @@ function paintToDefaultGradient(
         stops,
         center: { x: 0.5, y: 0.5 },
         radius: { x: 0.5, y: 0.5 },
+        ...(transform && { transform }),
       };
   }
 }
@@ -99,6 +129,8 @@ export function ColorPickerPopover({
   extraTabs,
   advanced,
   className,
+  onInteractionStart,
+  onInteractionEnd,
 }: ColorPickerPopoverProps) {
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: true,
@@ -118,7 +150,7 @@ export function ColorPickerPopover({
         const gradientPaint =
           paint.type !== 'solid' && paint.type !== 'image' && paint.type === tab
             ? paint
-            : paintToDefaultGradient(paint, tab);
+            : paintToGradient(paint, tab);
         onChange(gradientPaint, opacity);
       }
     },
@@ -181,13 +213,30 @@ export function ColorPickerPopover({
             <SaturationBrightnessArea
               hsva={solidHsva}
               onChange={handleSolidChange}
+              onInteractionStart={onInteractionStart}
+              onInteractionEnd={onInteractionEnd}
             />
-            <HueSlider hsva={solidHsva} onChange={handleSolidChange} />
-            <AlphaSlider hsva={solidHsva} onChange={handleSolidChange} />
+            <HueSlider
+              hsva={solidHsva}
+              onChange={handleSolidChange}
+              onInteractionStart={onInteractionStart}
+              onInteractionEnd={onInteractionEnd}
+            />
+            <AlphaSlider
+              hsva={solidHsva}
+              onChange={handleSolidChange}
+              onInteractionStart={onInteractionStart}
+              onInteractionEnd={onInteractionEnd}
+            />
             <ColorInputs hsva={solidHsva} onChange={handleSolidChange} />
           </div>
         ) : (
-          <GradientPanel paint={paint} onChange={handleGradientChange} />
+          <GradientPanel
+            paint={paint}
+            onChange={handleGradientChange}
+            onInteractionStart={onInteractionStart}
+            onInteractionEnd={onInteractionEnd}
+          />
         )}
 
         {extraTabs}

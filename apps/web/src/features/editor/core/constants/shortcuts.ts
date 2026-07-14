@@ -2,6 +2,7 @@ import type { ToolId } from '@/features/editor/core/types/tools';
 import type { ModifierKey } from '@/shared/utils/keyboard';
 import { openImagePicker } from '@/features/editor/core/utils/imagePicker';
 import { unwrapContainerFromSelection } from '@/features/editor/core/operations/interactive/unwrapContainerFromSelection';
+import { wrapInContainerFromSelection } from '@/features/editor/core/operations/interactive/wrapInContainerFromSelection';
 
 export interface Shortcut {
   key: string;
@@ -26,6 +27,11 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 'c', tool: 'comment' },
   { key: 'k', modifiers: ['ctrl', 'shift'], tool: 'shapes', subTool: 'image', onSelect: openImagePicker, action: true },
   { key: 's', modifiers: ['shift'], tool: 'section' },
+  // Cmd/Ctrl+G WRAPS the selection in a new group (selection becomes children) —
+  // NOT an in-place type flip. Cmd/Ctrl+Shift+G ungroups (group is `unwrappable`),
+  // mirroring the existing Cmd/Ctrl+Backspace ungroup.
+  { key: 'g', modifiers: ['ctrl'], tool: 'move', subTool: 'group', onSelect: () => wrapInContainerFromSelection('group'), action: true },
+  { key: 'g', modifiers: ['ctrl', 'shift'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
   { key: 'backspace', modifiers: ['ctrl'], tool: 'move', subTool: 'ungroup', onSelect: unwrapContainerFromSelection, action: true },
 ];
 

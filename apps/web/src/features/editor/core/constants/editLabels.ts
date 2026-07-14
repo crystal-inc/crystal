@@ -70,6 +70,9 @@ export const EDIT_LABEL = {
   // Image
   image: field('Image'),
   removeImage: field('Remove image'),
+  imageFit: field('Image fit'),
+  imageAdjust: field('Image adjustment'),
+  imageTileScale: field('Image tile scale'),
 
   // Arrowheads
   startArrowhead: field('Start arrowhead'),
@@ -79,6 +82,8 @@ export const EDIT_LABEL = {
   autoLayout: field('Auto-layout'),
   padding: field('Padding'),
   layoutChildSizing: field('Layout child sizing'),
+  layoutChildGrow: field('Layout child grow'),
+  layoutChildSizeLimit: field('Layout child size limit'),
   absolutePosition: field('Absolute position'),
 } as const;
 

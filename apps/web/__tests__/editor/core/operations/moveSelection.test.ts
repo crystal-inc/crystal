@@ -174,4 +174,45 @@ describe('moveSelection', () => {
     expect(graph.getNode('a')!.parentId).toBe('target');
     expect(graph.getNode('b')!.parentId).toBe('target');
   });
+
+  it('prunes a group left empty when its children are reparented OUT (cascading)', async () => {
+    graph.addNode({ ...createNode('frame'), id: 'target' });
+    graph.addNode({ ...createNode('group'), id: 'outer' });
+    graph.addNode({ ...createNode('group'), id: 'inner' }, 'outer');
+    graph.addNode({ ...createNode('rect'), id: 'a' }, 'inner');
+    graph.addNode({ ...createNode('rect'), id: 'b' }, 'inner');
+
+    // Move BOTH of inner's children out to `target` → inner empties → removed,
+    // which empties outer → removed too.
+    const result = await _moveSelection({
+      nodeIds: ['a', 'b'] as NodeId[],
+      anchorId: 'a' as NodeId,
+      targetParentId: 'target' as NodeId,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getNode('a')!.parentId).toBe('target');
+    expect(graph.getNode('b')!.parentId).toBe('target');
+    expect(graph.getNode('inner')).toBeUndefined();
+    expect(graph.getNode('outer')).toBeUndefined();
+  });
+
+  it('keeps a group when only SOME children are reparented out', async () => {
+    graph.addNode({ ...createNode('frame'), id: 'target' });
+    graph.addNode({ ...createNode('group'), id: 'grp' });
+    graph.addNode({ ...createNode('rect'), id: 'a' }, 'grp');
+    graph.addNode({ ...createNode('rect'), id: 'b' }, 'grp');
+
+    const result = await _moveSelection({
+      nodeIds: ['a'] as NodeId[],
+      anchorId: 'a' as NodeId,
+      targetParentId: 'target' as NodeId,
+      dropIndex: 0,
+    });
+
+    expect(result.ok).toBe(true);
+    expect(graph.getNode('grp')).toBeDefined();
+    expect(graph.getChildIds('grp')).toEqual(['b']);
+  });
 });

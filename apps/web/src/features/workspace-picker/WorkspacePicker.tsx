@@ -3,8 +3,9 @@ import { Plus, Trash2, FileUp } from 'lucide-react';
 import { workspaceDbName } from '@repo/workspace';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
 import { useNavigation } from '@/app/router';
-import { importFigFile } from '@/features/figma-import';
+import { importFigFile, type ImportWarning } from '@/features/figma-import';
 import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButton';
+import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { previewStyle } from '@/shared/utils/workspaceGradient';
 import blueLogo from '@/assets/icons/blue_logo.svg';
 
@@ -27,6 +28,10 @@ export function WorkspacePicker() {
   const { entries, createWorkspace, removeWorkspace } = useWorkspaceIndex();
   const [importing, setImporting] = useState(false);
   const [importError, setImportError] = useState<string | null>(null);
+  // A completed-but-imperfect `.fig` import awaiting the user's acknowledgement.
+  // The workspace already exists (persisted); navigation is gated so its fidelity
+  // losses are seen first — the same "Open workspace" gate web-import uses.
+  const [pending, setPending] = useState<{ workspaceId: string; warnings: ImportWarning[] } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const { navigate } = useNavigation();
 
@@ -42,9 +47,13 @@ export function WorkspacePicker() {
     if (!file) return;
     setImporting(true);
     setImportError(null);
+    setPending(null);
     try {
-      const { workspaceId } = await importFigFile(file);
-      openEditor(workspaceId);
+      const { workspaceId, warnings } = await importFigFile(file);
+      // Clean import → open straight away (unchanged UX). Imperfect import →
+      // hold on the picker with an amber summary until the user proceeds.
+      if (warnings.length > 0) setPending({ workspaceId, warnings });
+      else openEditor(workspaceId);
     } catch (err) {
       console.error('.fig import error:', err);
       setImportError(err instanceof Error ? err.message : 'Import failed');
@@ -75,10 +84,10 @@ export function WorkspacePicker() {
           <div className="flex items-center gap-3">
             <img src={blueLogo} alt="" className="h-10 w-auto" />
             <div>
-              <h1 className="font-display text-[22px] font-medium leading-tight text-foreground">
+              <h1 className="font-display text-display font-medium leading-tight text-foreground">
                 Workspaces
               </h1>
-              <p className="text-[13px] text-foreground-subtle">
+              <p className="text-title text-foreground-subtle">
                 Pick up where you left off
               </p>
             </div>
@@ -90,7 +99,7 @@ export function WorkspacePicker() {
               type="button"
               onClick={() => fileInputRef.current?.click()}
               disabled={importing}
-              className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-[13px] font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 cursor-pointer"
+              className="flex items-center gap-1.5 rounded-lg px-3 py-2 text-title font-medium text-foreground-secondary transition-colors hover:bg-surface-hover hover:text-foreground disabled:opacity-50 cursor-pointer"
             >
               <FileUp size={15} />
               {importing ? 'Importing…' : 'Import .fig'}
@@ -106,8 +115,30 @@ export function WorkspacePicker() {
         </header>
 
         {importError && (
-          <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-[13px] text-red-500">
+          <div className="mb-4 rounded-lg border border-red-500/20 bg-red-500/10 p-3 text-title text-red-500">
             {importError}
+          </div>
+        )}
+
+        {pending && (
+          <div className="mb-4 flex flex-col gap-2">
+            <ImportWarningsSummary warnings={pending.warnings.map((w) => w.reason)} />
+            <div className="flex items-center justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setPending(null)}
+                className="h-8 rounded-lg px-3 text-section-label text-foreground-muted transition-colors hover:bg-surface-hover"
+              >
+                Dismiss
+              </button>
+              <button
+                type="button"
+                onClick={() => openEditor(pending.workspaceId)}
+                className="h-8 rounded-lg bg-primary px-4 text-section-label font-medium text-primary-foreground transition-colors hover:bg-primary/90"
+              >
+                Open workspace
+              </button>
+            </div>
           </div>
         )}
 
@@ -121,7 +152,7 @@ export function WorkspacePicker() {
             <span className="flex h-9 w-9 items-center justify-center rounded-full bg-foreground/[0.06] transition-colors group-hover:bg-foreground/10">
               <Plus size={18} strokeWidth={2.25} />
             </span>
-            <span className="text-[12px] font-medium">New workspace</span>
+            <span className="text-section-label font-medium">New workspace</span>
           </button>
 
           {loading
@@ -134,7 +165,7 @@ export function WorkspacePicker() {
                   <div key={ws.id} className="group cursor-pointer" onClick={() => openEditor(ws.id)}>
                     <div className="relative aspect-[16/10] overflow-hidden rounded-2xl ring-1 ring-foreground/[0.06] transition-all duration-200 group-hover:-translate-y-1 group-hover:ring-foreground/10 group-hover:shadow-[0_12px_32px_rgba(0,0,0,0.12)]">
                       <div className="absolute inset-0" style={previewStyle(ws.id)} />
-                      <span className="absolute inset-0 flex select-none items-center justify-center font-display text-[64px] font-medium leading-none text-white/55">
+                      <span className="absolute inset-0 flex select-none items-center justify-center font-display text-display-lg font-medium leading-none text-white/55">
                         {initial}
                       </span>
                       {/* soft top sheen */}
@@ -153,10 +184,10 @@ export function WorkspacePicker() {
                     </div>
 
                     <div className="mt-2.5 px-0.5">
-                      <div className="truncate font-display text-[13px] font-medium text-foreground">
+                      <div className="truncate font-display text-title font-medium text-foreground">
                         {ws.name}
                       </div>
-                      <div className="text-[11px] text-foreground-subtle">
+                      <div className="text-label text-foreground-subtle">
                         {relativeDate(ws.lastOpened)}
                       </div>
                     </div>

@@ -38,7 +38,7 @@ async function setup(): Promise<{
  * no characters to attach the mark to, so we have to put text in first.
  */
 function seedText(doc: WorkspaceDoc, graph: SceneGraph, id: string, text: string) {
-  doc.ephemeralTransact(() => {
+  doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
     const docNode = textSchema.nodes.doc!.create(null, [
@@ -49,7 +49,7 @@ function seedText(doc: WorkspaceDoc, graph: SceneGraph, id: string, text: string
 }
 
 function setMarkOnAll(doc: WorkspaceDoc, graph: SceneGraph, id: string, mark: string, value: unknown) {
-  doc.ephemeralTransact(() => {
+  doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
     applyMarkToYFragment(node.components.text.doc, mark, value);
@@ -57,7 +57,7 @@ function setMarkOnAll(doc: WorkspaceDoc, graph: SceneGraph, id: string, mark: st
 }
 
 function setParagraphAttrOnAll(doc: WorkspaceDoc, graph: SceneGraph, id: string, attr: string, value: unknown) {
-  doc.ephemeralTransact(() => {
+  doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
     applyParagraphAttrToYFragment(node.components.text.doc, attr, value);
@@ -72,7 +72,7 @@ function setParagraphAttrOnAll(doc: WorkspaceDoc, graph: SceneGraph, id: string,
  * actual chars start at pos 1).
  */
 function makeWithinNodeMixed(doc: WorkspaceDoc, graph: SceneGraph, id: string, mark: string, value: unknown) {
-  doc.ephemeralTransact(() => {
+  doc.ephemeralLive(() => {
     const node = graph.getNode(id);
     if (!node?.components.text) throw new Error(`no text on ${id}`);
     applyMarkToYFragment(node.components.text.doc, mark, value, { range: { from: 1, to: 4 } });
@@ -173,7 +173,7 @@ describe('useText', () => {
       graph.addNode({ ...createNode('text'), id: 't1' });
       seedText(doc, graph, 't1', 'hello world');
       // Bold (fontWeight 700) just "hello" (positions 1..6 in doc with one paragraph wrapper).
-      doc.ephemeralTransact(() => {
+      doc.ephemeralLive(() => {
         const node = graph.getNode('t1');
         applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
       });
@@ -203,7 +203,7 @@ describe('useText', () => {
       const { doc, graph, wrapper } = await setup();
       graph.addNode({ ...createNode('text'), id: 't1' });
       seedText(doc, graph, 't1', 'hello world');
-      doc.ephemeralTransact(() => {
+      doc.ephemeralLive(() => {
         const node = graph.getNode('t1');
         applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
       });
@@ -227,7 +227,7 @@ describe('useText', () => {
       graph.addNode({ ...createNode('text'), id: 't1' });
       graph.addNode({ ...createNode('text'), id: 't2' });
       seedText(doc, graph, 't1', 'hello world');
-      doc.ephemeralTransact(() => {
+      doc.ephemeralLive(() => {
         const node = graph.getNode('t1');
         applyMarkToYFragment(node!.components.text!.doc, 'fontWeight', 700, { range: { from: 1, to: 6 } });
       });

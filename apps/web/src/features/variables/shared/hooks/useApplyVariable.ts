@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { notify } from '@repo/ui-kit/feedback/notify';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
@@ -69,6 +70,8 @@ export function useApplyVariable() {
     }
 
     if (applicable.length === 0) {
+      // The counts have a home now: the shared toast host (see `<Toaster/>`).
+      notify(`No selected layer accepts “${variable.name}”`);
       return { applied: 0, skipped: ids.length, total: ids.length, toggledOff: false };
     }
 
@@ -83,6 +86,10 @@ export function useApplyVariable() {
         else applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target: targetOverride });
       }
     }).catch((e) => console.error(`${label} failed:`, e));
+
+    const n = applicable.length;
+    const layers = `${n} layer${n === 1 ? '' : 's'}`;
+    notify(allBound ? `Removed “${variable.name}” from ${layers}` : `Applied “${variable.name}” to ${layers}`);
 
     return {
       applied: applicable.length,

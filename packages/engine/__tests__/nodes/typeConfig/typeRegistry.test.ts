@@ -60,4 +60,14 @@ describe('NODE_TYPE_CONFIG', () => {
       expect(NODE_TYPE_CONFIG[type].parenting.hoverBehavior).toBe('body');
     }
   });
+
+  it('group selects as a unit; frame / section are click-into containers', () => {
+    expect(NODE_TYPE_CONFIG.group.parenting.selectsAsUnit).toBe(true);
+    expect(NODE_TYPE_CONFIG.frame.parenting.selectsAsUnit).toBe(false);
+    expect(NODE_TYPE_CONFIG.section.parenting.selectsAsUnit).toBe(false);
+  });
+
+  it('group hides its child container labels (like frame-in-frame)', () => {
+    expect(NODE_TYPE_CONFIG.group.display.hidesChildContainerLabels).toBe(true);
+  });
 });
