@@ -136,9 +136,32 @@ export interface SceneRasterizerEncodedPng {
   readonly diagnostics: readonly SceneRasterizerDiagnostic[];
 }
 
+export interface SceneRasterizerResourceTraceEntry {
+  readonly resourceKind: 'font' | 'image';
+  readonly id: string;
+  readonly byteLength: number;
+  readonly sha256: string;
+}
+
+export interface SceneRasterizerActiveVariableModeTrace {
+  readonly collectionId: string;
+  readonly modeId: string;
+}
+
+/** Reproducibility facts supplied by one isolated renderer session. */
+export interface SceneRasterizerHostMetadata {
+  readonly backend: string;
+  readonly devicePixelRatio: number;
+  readonly colorProfile: string;
+  readonly resourceTrace: readonly SceneRasterizerResourceTraceEntry[];
+  readonly variableStateHash: string;
+  readonly activeVariableModes: readonly SceneRasterizerActiveVariableModeTrace[];
+}
+
 export interface SceneRasterizerHostSession {
   readonly rendererId: string;
   readonly buildId: string;
+  readonly metadata: SceneRasterizerHostMetadata;
   registerResources(
     source: FrozenSceneResourceSource,
     variables: SceneRasterizerVariableState,
@@ -175,6 +198,7 @@ export interface SceneRasterizerArtifact {
   readonly height: number;
   readonly rendererId: string;
   readonly buildId: string;
+  readonly metadata: SceneRasterizerHostMetadata;
   readonly rootIds: readonly string[];
   readonly options: SceneRasterizerOptions;
 }

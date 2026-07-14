@@ -19,6 +19,19 @@ import type {
 
 const PNG = new Uint8Array([137, 80, 78, 71, 1, 2, 3]);
 const HASH = `sha256:${'a'.repeat(64)}`;
+const HOST_METADATA = {
+  backend: 'wasm-webgl2',
+  devicePixelRatio: 1,
+  colorProfile: 'srgb',
+  resourceTrace: [{
+    resourceKind: 'image' as const,
+    id: 'hero.png',
+    byteLength: 3,
+    sha256: `sha256:${'b'.repeat(64)}`,
+  }],
+  variableStateHash: `sha256:${'c'.repeat(64)}`,
+  activeVariableModes: [],
+};
 
 interface Deferred<T> {
   readonly promise: Promise<T>;
@@ -115,6 +128,7 @@ function successfulFactory(
   const session: SceneRasterizerHostSession = {
     rendererId: 'render-core',
     buildId: 'build-1',
+    metadata: HOST_METADATA,
     registerResources: async (source, variables) => {
       events.push('register');
       expect(source.kind).toBe('frozen');
@@ -216,6 +230,7 @@ describe('createSceneRasterizer', () => {
         height: 20,
         rendererId: 'render-core',
         buildId: 'build-1',
+        metadata: HOST_METADATA,
         rootIds: ['root-b', 'root-a'],
         options: input.options,
       },

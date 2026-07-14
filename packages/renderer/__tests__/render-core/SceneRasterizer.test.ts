@@ -418,6 +418,14 @@ describe('SceneRasterizer contract preflight', () => {
     const host: SceneRasterizerHost = {
       rendererId: 'render-core',
       buildId: 'test-build',
+      metadata: {
+        backend: 'wasm-webgl2',
+        devicePixelRatio: 1,
+        colorProfile: 'srgb',
+        resourceTrace: [],
+        variableStateHash: `sha256:${'b'.repeat(64)}`,
+        activeVariableModes: [],
+      },
       registerResources: async () => [],
       exportRoot: async () => ({ value: 'root', diagnostics: [] }),
       encodePng: async () => ({
@@ -441,6 +449,7 @@ describe('SceneRasterizer contract preflight', () => {
           height: 20,
           rendererId: host.rendererId,
           buildId: host.buildId,
+          metadata: host.metadata,
           rootIds: request().snapshot.rootIds,
           options: request().options,
         },

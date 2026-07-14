@@ -7,6 +7,7 @@ import {
   type SceneRasterizerEncodeOptions,
   type SceneRasterizerError,
   type SceneRasterizerHostFactory,
+  type SceneRasterizerHostMetadata,
   type SceneRasterizerHostSession,
   type SceneRasterizerOrderedRootExport,
   type SceneRasterizerResult,
@@ -54,8 +55,11 @@ export type {
 class AbortedStageError extends Error {}
 
 class RasterizerFailure extends Error {
-  constructor(readonly detail: SceneRasterizerError) {
+  readonly detail: SceneRasterizerError;
+
+  constructor(detail: SceneRasterizerError) {
     super(detail.message);
+    this.detail = detail;
   }
 }
 
@@ -335,6 +339,88 @@ function snapshotHostIdentity(host: SceneRasterizerHostSession): {
     });
   }
   return Object.freeze({ rendererId, buildId });
+}
+
+function snapshotHostMetadata(host: SceneRasterizerHostSession): SceneRasterizerHostMetadata {
+  const raw = ownDataField(host, 'metadata', 'Host');
+  const data = exactDataObject(raw, 'Host metadata', [
+    'backend',
+    'devicePixelRatio',
+    'colorProfile',
+    'resourceTrace',
+    'variableStateHash',
+    'activeVariableModes',
+  ]);
+  const backend = stringField(data.backend, 'Host metadata.backend');
+  const colorProfile = stringField(data.colorProfile, 'Host metadata.colorProfile');
+  const devicePixelRatio = data.devicePixelRatio;
+  if (!Number.isFinite(devicePixelRatio) || !(devicePixelRatio as number > 0)) {
+    throw new RasterizerFailure({
+      code: 'host-error',
+      message: 'Host metadata.devicePixelRatio must be a positive finite number',
+    });
+  }
+  const variableStateHash = stringField(
+    data.variableStateHash,
+    'Host metadata.variableStateHash',
+  );
+  if (!isSha256(variableStateHash)) {
+    throw new RasterizerFailure({
+      code: 'host-error',
+      message: 'Host metadata.variableStateHash must be a SHA-256 digest',
+    });
+  }
+
+  if (!Array.isArray(data.resourceTrace) || Object.getPrototypeOf(data.resourceTrace) !== Array.prototype) {
+    throw new RasterizerFailure({ code: 'host-error', message: 'Host metadata.resourceTrace must be a plain array' });
+  }
+  const resourceTrace = data.resourceTrace.map((entry, index) => {
+    const trace = exactDataObject(entry, `Host metadata.resourceTrace[${index}]`, [
+      'resourceKind', 'id', 'byteLength', 'sha256',
+    ]);
+    if (trace.resourceKind !== 'font' && trace.resourceKind !== 'image') {
+      throw new RasterizerFailure({
+        code: 'host-error',
+        message: `Host metadata.resourceTrace[${index}].resourceKind is invalid`,
+      });
+    }
+    const id = stringField(trace.id, `Host metadata.resourceTrace[${index}].id`);
+    const sha = stringField(trace.sha256, `Host metadata.resourceTrace[${index}].sha256`);
+    if (!Number.isSafeInteger(trace.byteLength) || (trace.byteLength as number) < 0 || !isSha256(sha)) {
+      throw new RasterizerFailure({
+        code: 'host-error',
+        message: `Host metadata.resourceTrace[${index}] is invalid`,
+      });
+    }
+    return Object.freeze({
+      resourceKind: trace.resourceKind,
+      id,
+      byteLength: trace.byteLength as number,
+      sha256: sha,
+    });
+  });
+
+  if (!Array.isArray(data.activeVariableModes) || Object.getPrototypeOf(data.activeVariableModes) !== Array.prototype) {
+    throw new RasterizerFailure({ code: 'host-error', message: 'Host metadata.activeVariableModes must be a plain array' });
+  }
+  const activeVariableModes = data.activeVariableModes.map((entry, index) => {
+    const mode = exactDataObject(entry, `Host metadata.activeVariableModes[${index}]`, [
+      'collectionId', 'modeId',
+    ]);
+    return Object.freeze({
+      collectionId: stringField(mode.collectionId, `Host metadata.activeVariableModes[${index}].collectionId`),
+      modeId: stringField(mode.modeId, `Host metadata.activeVariableModes[${index}].modeId`),
+    });
+  });
+
+  return Object.freeze({
+    backend,
+    devicePixelRatio: devicePixelRatio as number,
+    colorProfile,
+    resourceTrace: Object.freeze(resourceTrace),
+    variableStateHash,
+    activeVariableModes: Object.freeze(activeVariableModes),
+  });
 }
 
 function intrinsicUint8ArrayByteLength(value: unknown): number {
@@ -639,6 +725,7 @@ export function createSceneRasterizer(
             height: ownedEncoded.height,
             rendererId: identity.rendererId,
             buildId: identity.buildId,
+            metadata: snapshotHostMetadata(host),
             rootIds: Object.freeze([...prepared.snapshot.rootIds]),
             options: Object.freeze({
               ...prepared.options,

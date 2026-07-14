@@ -68,6 +68,14 @@ function deterministicSession(): SceneRasterizerHostSession {
   return {
     rendererId: 'fake',
     buildId: 'deterministic',
+    metadata: {
+      backend: 'fake',
+      devicePixelRatio: 1,
+      colorProfile: 'srgb',
+      resourceTrace: [],
+      variableStateHash: HASH,
+      activeVariableModes: [],
+    },
     registerResources: async () => [],
     exportRoot: async ({ rootId }) => ({ value: new TextEncoder().encode(rootId), diagnostics: [] }),
     encodePng: async (roots, options) => ({
