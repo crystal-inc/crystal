@@ -35,7 +35,7 @@ function collectFonts(value: unknown, inherited: FontTuple, out: Map<string, Fon
       const mark = rawMark as Record<string, unknown>;
       const attrs = mark.attrs as Record<string, unknown> | undefined;
       const markValue = attrs?.value;
-      if (mark.type === 'fontFamily' && typeof markValue === 'string') tuple.family = markValue;
+      if (mark.type === 'fontFamily' && typeof markValue === 'string' && markValue.length > 0) tuple.family = markValue;
       if (mark.type === 'fontWeight' && typeof markValue === 'number') tuple.weight = markValue;
       if (mark.type === 'fontStyle') tuple.italic = markValue === 'italic';
     }
@@ -175,7 +175,9 @@ export function collectSceneResources(
 
   const diagnostics: SceneRasterizerDiagnostic[] = [];
   const selectedFonts: NativeSceneFontResourceV1[] = [];
-  for (const tuple of [...fonts.values()].sort((a, b) => fontKey(a).localeCompare(fontKey(b)))) {
+  for (const tuple of [...fonts.values()].sort((a, b) =>
+    fontKey(a) < fontKey(b) ? -1 : fontKey(a) > fontKey(b) ? 1 : 0,
+  )) {
     const matches = bundle.fonts.filter((font) =>
       font.family === tuple.family && font.weight === tuple.weight && (font.style === 'italic') === tuple.italic,
     );

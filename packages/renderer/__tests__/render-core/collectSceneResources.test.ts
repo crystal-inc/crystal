@@ -4,6 +4,7 @@ import {
   type NativeSceneNodeSnapshot,
   type NativeSceneSnapshotV1,
 } from '@repo/engine/serialization';
+import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_ITALIC } from '@repo/engine/nodes';
 import { describe, expect, it } from 'vitest';
 import { collectSceneResources } from '../../src/render-core/collectSceneResources';
 
@@ -42,6 +43,22 @@ const text = {
     }],
   },
 } as const;
+
+function textWithFamilies(families: readonly string[]): NonNullable<NativeSceneNodeSnapshot['components']['text']> {
+  return {
+    ...text,
+    doc: {
+      type: 'doc',
+      content: [{
+        type: 'paragraph',
+        content: families.map((family) => ({
+          type: 'text', text: family || 'empty',
+          marks: [{ type: 'fontFamily', attrs: { value: family } }],
+        })),
+      }],
+    },
+  };
+}
 
 function scene(nodes: readonly NativeSceneNodeSnapshot[], rootIds = ['root']): NativeSceneSnapshotV1 {
   return { schemaVersion: 1, nodes, rootIds };
@@ -122,6 +139,37 @@ describe('collectSceneResources', () => {
       expect.objectContaining({ code: 'missing-resource', resourceKind: 'image', id: 'missing.png' }),
       expect.objectContaining({ code: 'missing-resource', resourceKind: 'variable', id: 'missing.path' }),
     ]));
+  });
+
+  it('ignores an empty font-family mark and selects the default font tuple', () => {
+    const resources = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [{
+        id: 'default', family: DEFAULT_FONT_FAMILY, weight: DEFAULT_FONT_WEIGHT,
+        style: DEFAULT_ITALIC ? 'italic' : 'normal', bytes: [1],
+      }],
+      images: [], variableSets: [], variableModes: [], variableCollections: [], activeVariableModes: [],
+    });
+    const result = collectSceneResources(scene([
+      node('root', null, { text: textWithFamilies(['']) }),
+    ]), resources);
+
+    expect(result.resources.fonts.map(({ id }) => id)).toEqual(['default']);
+    expect(result.diagnostics).toEqual([]);
+  });
+
+  it('orders missing font diagnostics by deterministic code-unit tuple order', () => {
+    const result = collectSceneResources(scene([
+      node('root', null, { text: textWithFamilies(['alpha', '!bang', '_under', 'Alpha']) }),
+    ]), createNativeSceneResourceBundle({
+      schemaVersion: 1, fonts: [], images: [], variableSets: [], variableModes: [],
+      variableCollections: [], activeVariableModes: [],
+    }));
+    const suffix = `\0${DEFAULT_FONT_WEIGHT}\0${DEFAULT_ITALIC ? 1 : 0}`;
+
+    expect(result.diagnostics.flatMap((item) => item.code === 'missing-resource' ? [item.id] : [])).toEqual([
+      `!bang${suffix}`, `Alpha${suffix}`, `_under${suffix}`, `alpha${suffix}`,
+    ]);
   });
 
   it('follows default and overridden instance swaps without treating text values as node ids', () => {
