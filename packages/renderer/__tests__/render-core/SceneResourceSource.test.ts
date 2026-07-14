@@ -3,6 +3,7 @@ import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fontRegistry from '../../src/shapes/text/harfbuzzjs/fontRegistry';
 import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
 import { RenderCoreCanvasEngine } from '../../src/render-core/RenderCoreCanvasEngine';
 import type { RenderCoreHost } from '../../src/render-core/RenderCoreHost';
@@ -10,6 +11,8 @@ import { clearAssetRegistry, registerAsset } from '../../src/render-core/assetRe
 import {
   createFrozenSceneResourceSource,
   createProductSceneResourceSource,
+  type SceneAssetResource,
+  type SceneFontResource,
 } from '../../src/render-core/SceneResourceSource';
 
 describe('SceneResourceSource adapters', () => {
@@ -29,6 +32,36 @@ describe('SceneResourceSource adapters', () => {
     expect(Array.from(source.getAsset('image')!.bytes)).toEqual([3, 4]);
     expect(source.getFont({ family: 'Inter', weight: 400, italic: false })?.id).toBe('font');
     expect(source.getAsset('image')!.bytes).not.toBe(input.images[0]!.bytes);
+  });
+
+  it('returns caller-owned frozen objects, arrays, and bytes on every read', () => {
+    const source = createFrozenSceneResourceSource(createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [{ id: 'font', family: 'Inter', weight: 400, style: 'normal', bytes: [1, 2] }],
+      images: [{ id: 'image', mimeType: 'image/png', width: 1, height: 1, bytes: [3, 4] }],
+      variableSets: [], variableModes: [], variableCollections: [], activeVariableModes: [],
+    }));
+
+    const asset = source.getAsset('image')!;
+    asset.bytes[0] = 99;
+    (asset as { id: string }).id = 'changed';
+    const listedAssets = source.listAssets() as SceneAssetResource[];
+    listedAssets[0]!.bytes[1] = 88;
+    listedAssets.splice(0);
+
+    const font = source.getFont({ family: 'Inter', weight: 400, italic: false })!;
+    font.bytes[0] = 77;
+    (font as { family: string }).family = 'Changed';
+    const listedFonts = source.listFonts() as SceneFontResource[];
+    listedFonts[0]!.bytes[1] = 66;
+    listedFonts.splice(0);
+
+    expect(source.getAsset('image')).toMatchObject({ id: 'image', bytes: new Uint8Array([3, 4]) });
+    expect(source.listAssets()).toHaveLength(1);
+    expect(source.getFont({ family: 'Inter', weight: 400, italic: false })).toMatchObject({
+      family: 'Inter', bytes: new Uint8Array([1, 2]),
+    });
+    expect(source.listFonts()).toHaveLength(1);
   });
 
   it('the frozen serializer path never fetches when an image is missing', () => {
@@ -64,6 +97,32 @@ describe('SceneResourceSource adapters', () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     expect(Array.from(source.getAsset('https://example.test/product.png')!.bytes)).toEqual([8, 9]);
     vi.unstubAllGlobals();
+  });
+
+  it('copies product registry bytes for get, list, and subscription payloads', () => {
+    const fontBytes = new Uint8Array([1, 2]);
+    vi.spyOn(fontRegistry, 'getAllRegistered').mockReturnValue([{
+      family: 'Inter', weight: 400, italic: false, hash: 'hash',
+      buffer: fontBytes.buffer,
+    } as fontRegistry.RegisteredFont]);
+    const source = createProductSceneResourceSource();
+    const registryAssetBytes = new Uint8Array([3, 4]);
+    let subscribedAsset: SceneAssetResource | undefined;
+    const off = source.subscribeAssets((asset) => { subscribedAsset = asset; });
+    registerAsset('image', registryAssetBytes);
+    off();
+
+    source.getFont({ family: 'Inter', weight: 400, italic: false })!.bytes[0] = 91;
+    source.listFonts()[0]!.bytes[1] = 92;
+    source.getAsset('image')!.bytes[0] = 93;
+    source.listAssets()[0]!.bytes[1] = 94;
+    subscribedAsset!.bytes[0] = 95;
+
+    expect(fontBytes).toEqual(new Uint8Array([1, 2]));
+    expect(source.getFont({ family: 'Inter', weight: 400, italic: false })!.bytes)
+      .toEqual(new Uint8Array([1, 2]));
+    expect(registryAssetBytes).toEqual(new Uint8Array([3, 4]));
+    expect(source.getAsset('image')!.bytes).toEqual(new Uint8Array([3, 4]));
   });
 
   it('DeltaSerializerV2 defaults to the product adapter', async () => {

@@ -62,12 +62,12 @@ function productFont(font: RegisteredFont): SceneFontResource {
     family: font.family,
     weight: font.weight,
     italic: font.italic,
-    bytes: new Uint8Array(font.buffer),
+    bytes: Uint8Array.from(new Uint8Array(font.buffer)),
   };
 }
 
 function productAsset(asset: RegisteredAsset): SceneAssetResource {
-  return { id: asset.src, bytes: asset.bytes };
+  return { id: asset.src, bytes: Uint8Array.from(asset.bytes) };
 }
 
 export function createProductSceneResourceSource(): ProductSceneResourceSource {
@@ -95,6 +95,20 @@ function copyBytes(bytes: readonly number[]): Uint8Array {
   return Uint8Array.from(bytes);
 }
 
+function copyFont(font: SceneFontResource): SceneFontResource {
+  return {
+    id: font.id,
+    family: font.family,
+    weight: font.weight,
+    italic: font.italic,
+    bytes: Uint8Array.from(font.bytes),
+  };
+}
+
+function copyAsset(asset: SceneAssetResource): SceneAssetResource {
+  return { id: asset.id, bytes: Uint8Array.from(asset.bytes) };
+}
+
 export function createFrozenSceneResourceSource(
   bundle: NativeSceneResourceBundleV1,
 ): FrozenSceneResourceSource {
@@ -117,10 +131,16 @@ export function createFrozenSceneResourceSource(
   const noSubscription = (): (() => void) => () => {};
   return {
     kind: 'frozen',
-    getFont: (key) => fontsById.get(`${key.family}\u0000${key.weight}\u0000${key.italic ? 1 : 0}`),
-    getAsset: (id) => assetsById.get(id),
-    listFonts: () => fonts,
-    listAssets: () => assets,
+    getFont: (key) => {
+      const font = fontsById.get(`${key.family}\u0000${key.weight}\u0000${key.italic ? 1 : 0}`);
+      return font ? copyFont(font) : undefined;
+    },
+    getAsset: (id) => {
+      const asset = assetsById.get(id);
+      return asset ? copyAsset(asset) : undefined;
+    },
+    listFonts: () => fonts.map(copyFont),
+    listAssets: () => assets.map(copyAsset),
     subscribeFonts: noSubscription,
     subscribeAssets: noSubscription,
   };
