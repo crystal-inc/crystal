@@ -588,7 +588,7 @@ describe('workspace variable identity v2 migration', () => {
     const before = encoded(doc);
 
     await expect(migrateVariableIdentityV2(doc)).rejects.toThrow(
-      'originalPath must be well-formed UTF-16',
+      'Invalid persisted variable: malformed path',
     );
     expect(bytes(encoded(doc))).toEqual(bytes(before));
   });
@@ -860,7 +860,7 @@ describe('workspace variable identity v2 migration', () => {
     expect(() => serializeVariableStore(store)).toThrow('VariableLocationConflict');
   });
 
-  it('detects a remote same-set path conflict deterministically and blocks every ID mutation lane', async () => {
+  it('detects a remote same-set name conflict while preserving ID reads and ID-addressed resolution', async () => {
     const doc = makeLegacyDoc([
       { setId: 'same', path: 'first', source: 'one' },
       { setId: 'same', path: 'second', source: 'two' },
@@ -877,13 +877,13 @@ describe('workspace variable identity v2 migration', () => {
     variableMap(doc, 'same').get(secondId)?.set(VAR_PATH, 'first');
 
     expect(store.getVariableAtPath('same', 'first')).toEqual({
-      kind: 'VariablePathConflict',
+      kind: 'VariableNameConflict',
       setId: 'same',
       path: 'first',
-      variableIds: ids,
+      conflictingIds: ids,
     });
-    expect(store.getVariable(firstId)).toBeUndefined();
-    expect(store.getVariable(conflictingId)).toBeUndefined();
+    expect(store.getVariable(firstId)?.id).toBe(firstId);
+    expect(store.getVariable(conflictingId)?.id).toBe(conflictingId);
     expect(store.resolve('first')).toBeUndefined();
     expect(store.setVariable('same', firstId, {
       id: firstId,
@@ -892,32 +892,17 @@ describe('workspace variable identity v2 migration', () => {
       name: 'first',
       type: 'string',
       value: { type: 'string', source: 'edited' },
-    })).toEqual({ ok: false, reason: 'VariablePathConflict', conflictingIds: ids });
-    expect(store.renameVariable(firstId, 'first', 'renamed')).toEqual({
-      ok: false,
-      reason: 'VariablePathConflict',
-      conflictingIds: ids,
-    });
-    expect(store.moveVariable({
-      variableId: firstId,
-      expectedSource: { setId: 'same', path: 'first' },
-      destination: { setId: 'destination', path: 'moved' },
-    })).toEqual({ ok: false, reason: 'VariablePathConflict', conflictingIds: ids });
-    expect(store.duplicateVariableAsNew({
-      variableId: firstId,
-      destination: { setId: 'destination', path: 'copy' },
-    })).toEqual({ ok: false, reason: 'VariablePathConflict', conflictingIds: ids });
-    expect(store.removeVariable(firstId)).toEqual({
-      kind: 'VariablePathConflict',
-      setId: 'same',
-      path: 'first',
-      variableIds: ids,
-    });
+    })).toEqual({ ok: true });
     expect(() => serializeVariableStore(store)).toThrow(VariableExportConflictError);
     expect(() => serializeVariableStore(store)).toThrow(
-      expect.objectContaining({ kind: 'VariablePathConflict' }),
+      expect.objectContaining({ kind: 'VariableNameConflict' }),
     );
+    expect(store.renameVariable(firstId, 'first', 'renamed')).toEqual({
+      ok: true,
+    });
     expect(variableMap(doc, 'same').size).toBe(2);
+    expect(store.getNameConflicts()).toEqual([]);
+    expect(() => serializeVariableStore(store)).not.toThrow();
   });
 
   it('rejects occupied same-set destinations locally while allowing the same path across sets', async () => {
@@ -942,12 +927,12 @@ describe('workspace variable identity v2 migration', () => {
       value: { type: 'string', source: 'new' },
     })).toEqual({
       ok: false,
-      reason: 'VariablePathConflict',
+      reason: 'VariableNameConflict',
       conflictingIds: [occupied],
     });
     expect(store.renameVariable(movable, 'movable', 'occupied')).toEqual({
       ok: false,
-      reason: 'VariablePathConflict',
+      reason: 'VariableNameConflict',
       conflictingIds: [occupied],
     });
     expect(store.moveVariable({
@@ -956,7 +941,7 @@ describe('workspace variable identity v2 migration', () => {
       destination: { setId: 'a', path: 'occupied' },
     })).toEqual({
       ok: false,
-      reason: 'VariablePathConflict',
+      reason: 'VariableNameConflict',
       conflictingIds: [occupied],
     });
     expect(store.duplicateVariableAsNew({
@@ -964,7 +949,7 @@ describe('workspace variable identity v2 migration', () => {
       destination: { setId: 'a', path: 'occupied' },
     })).toEqual({
       ok: false,
-      reason: 'VariablePathConflict',
+      reason: 'VariableNameConflict',
       conflictingIds: [occupied],
     });
     expect(variableMap(doc, 'a').has(newcomer)).toBe(false);

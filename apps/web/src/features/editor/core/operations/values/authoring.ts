@@ -14,16 +14,24 @@ import type {
   CreateVariableCollectionInput,
   AddVariableModeInput,
   SetActiveVariableModeInput,
-  OperationResult,
 } from '@repo/workspace/operations';
 import type { WorkspaceDoc } from '@repo/workspace';
+import type {
+  VariableCollectionCreateResult,
+  VariableModeCreateResult,
+  VariableRemoveResult,
+  VariableRenameResult,
+  VariableSetCreateResult,
+  VariableWriteResult,
+} from '@repo/engine/variables';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
 // ── createVariableSet ──────────────────────────────────────────────────────
 
-async function _createVariableSet(doc: WorkspaceDoc, input: CreateVariableSetInput): Promise<OperationResult> {
+async function _createVariableSet(doc: WorkspaceDoc, input: CreateVariableSetInput): Promise<VariableAuthoringResult> {
   try {
-    doc.variableStore.addSet(input.set);
+    const result = doc.variableStore.addSet(input.set);
+    if (!result.ok) return mutationFailure('create-set-failed', result);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'create-set-failed', message: e instanceof Error ? e.message : String(e) } };
@@ -31,7 +39,7 @@ async function _createVariableSet(doc: WorkspaceDoc, input: CreateVariableSetInp
 }
 
 /** Adds a variable set to the store. */
-export async function createVariableSet(input: CreateVariableSetInput): Promise<OperationResult> {
+export async function createVariableSet(input: CreateVariableSetInput): Promise<VariableAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
@@ -41,7 +49,7 @@ export async function createVariableSet(input: CreateVariableSetInput): Promise<
 
 // ── setVariable ────────────────────────────────────────────────────────────
 
-async function _setVariable(doc: WorkspaceDoc, input: SetVariableInput): Promise<OperationResult> {
+async function _setVariable(doc: WorkspaceDoc, input: SetVariableInput): Promise<VariableAuthoringResult> {
   try {
     const result = doc.variableStore.setVariable(input.setId, input.variableId, {
       ...input.variable,
@@ -57,7 +65,7 @@ async function _setVariable(doc: WorkspaceDoc, input: SetVariableInput): Promise
 }
 
 /** Writes a variable at `path` inside `setId` (creates or replaces). */
-export async function setVariable(input: SetVariableInput): Promise<OperationResult> {
+export async function setVariable(input: SetVariableInput): Promise<VariableAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
@@ -67,7 +75,7 @@ export async function setVariable(input: SetVariableInput): Promise<OperationRes
 
 // ── removeVariable ─────────────────────────────────────────────────────────
 
-async function _removeVariable(doc: WorkspaceDoc, input: RemoveVariableInput): Promise<OperationResult> {
+async function _removeVariable(doc: WorkspaceDoc, input: RemoveVariableInput): Promise<VariableAuthoringResult> {
   try {
     const result = doc.variableStore.removeVariable(input.variableId);
     if (result.kind !== 'Found') {
@@ -75,7 +83,8 @@ async function _removeVariable(doc: WorkspaceDoc, input: RemoveVariableInput): P
         ok: false,
         error: {
           code: 'remove-variable-failed',
-          message: formatStoreResult(result),
+          message: formatVariableLookupFailure(result),
+          cause: result,
         },
       };
     }
@@ -86,7 +95,7 @@ async function _removeVariable(doc: WorkspaceDoc, input: RemoveVariableInput): P
 }
 
 /** Removes the variable at `path` inside `setId`. */
-export async function removeVariable(input: RemoveVariableInput): Promise<OperationResult> {
+export async function removeVariable(input: RemoveVariableInput): Promise<VariableAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
@@ -96,12 +105,12 @@ export async function removeVariable(input: RemoveVariableInput): Promise<Operat
 
 // ── renameVariable ─────────────────────────────────────────────────────────
 
-async function _renameVariable(doc: WorkspaceDoc, input: RenameVariableInput): Promise<OperationResult> {
+async function _renameVariable(doc: WorkspaceDoc, input: RenameVariableInput): Promise<VariableAuthoringResult> {
   try {
     const result = doc.variableStore.renameVariable(input.variableId, input.oldPath, input.newPath);
     if (!result.ok) {
       return mutationFailure(
-        result.reason === 'VariablePathConflict' ? 'rename-conflict' : 'rename-variable-failed',
+        result.reason === 'VariableNameConflict' ? 'rename-conflict' : 'rename-variable-failed',
         result,
       );
     }
@@ -118,7 +127,7 @@ async function _renameVariable(doc: WorkspaceDoc, input: RenameVariableInput): P
  * variables' refs + node bindings) is NOT performed here — that's the separate
  * `renameVariableWithConsumers` operation.
  */
-export async function renameVariable(input: RenameVariableInput): Promise<OperationResult> {
+export async function renameVariable(input: RenameVariableInput): Promise<VariableAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
@@ -127,28 +136,90 @@ export async function renameVariable(input: RenameVariableInput): Promise<Operat
 }
 
 function mutationFailure(
-  code: string,
-  result: { readonly reason: string; readonly conflictingIds?: readonly string[] },
-): OperationResult {
+  code: VariableMutationErrorCode,
+  result: VariableMutationFailure,
+): VariableAuthoringResult {
   return {
     ok: false,
-    error: { code, message: formatStoreResult(result) },
+    error: { code, message: formatVariableMutationFailure(result), cause: result },
   };
 }
 
-function formatStoreResult(
-  result: { readonly kind?: string; readonly reason?: string; readonly variableIds?: readonly string[]; readonly conflictingIds?: readonly string[] },
-): string {
-  const label = result.reason ?? result.kind ?? 'UnknownVariableStoreFailure';
-  const ids = result.conflictingIds ?? result.variableIds;
-  return ids && ids.length > 0 ? `${label}: ${ids.join(', ')}` : label;
+type VariableMutationErrorCode =
+  | 'create-set-failed'
+  | 'set-variable-failed'
+  | 'rename-conflict'
+  | 'rename-variable-failed'
+  | 'create-collection-failed'
+  | 'add-mode-failed';
+
+type VariableAuthoringErrorCode =
+  | VariableMutationErrorCode
+  | 'remove-variable-failed'
+  | 'set-active-mode-failed'
+  | 'no-doc';
+
+type VariableMutationResult =
+  | VariableSetCreateResult
+  | VariableWriteResult
+  | VariableRenameResult
+  | VariableCollectionCreateResult
+  | VariableModeCreateResult;
+
+type VariableMutationFailure = Extract<VariableMutationResult, { readonly ok: false }>;
+type VariableLookupFailure = Exclude<VariableRemoveResult, { readonly kind: 'Found' }>;
+
+export type VariableAuthoringResult =
+  | { readonly ok: true }
+  | {
+      readonly ok: false;
+      readonly error: {
+        readonly code: VariableAuthoringErrorCode;
+        readonly message: string;
+        readonly cause?: VariableMutationFailure | VariableLookupFailure;
+      };
+    };
+
+function formatVariableMutationFailure(failure: VariableMutationFailure): string {
+  switch (failure.reason) {
+    case 'VariableNameConflict':
+    case 'VariableSetNameConflict':
+    case 'VariableCollectionNameConflict':
+    case 'VariableModeNameConflict':
+      return `${failure.reason}: ${failure.conflictingIds.join(', ')}`;
+    case 'InvalidName':
+      return `${failure.reason}: ${failure.validationError}`;
+    case 'Missing':
+    case 'VariableLocationConflict':
+    case 'StaleSource':
+    case 'DestinationMissing':
+      return failure.reason;
+    default:
+      return assertNever(failure);
+  }
+}
+
+function formatVariableLookupFailure(failure: VariableLookupFailure): string {
+  switch (failure.kind) {
+    case 'Missing':
+      return `${failure.kind}: ${failure.variableId}`;
+    case 'VariableLocationConflict':
+      return `${failure.kind}: ${failure.variableId}`;
+    default:
+      return assertNever(failure);
+  }
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled variable failure: ${JSON.stringify(value)}`);
 }
 
 // ── createVariableCollection ───────────────────────────────────────────────
 
-async function _createVariableCollection(doc: WorkspaceDoc, input: CreateVariableCollectionInput): Promise<OperationResult> {
+async function _createVariableCollection(doc: WorkspaceDoc, input: CreateVariableCollectionInput): Promise<VariableAuthoringResult> {
   try {
-    doc.variableStore.addVariableCollection(input.collection);
+    const result = doc.variableStore.addVariableCollection(input.collection);
+    if (!result.ok) return mutationFailure('create-collection-failed', result);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'create-collection-failed', message: e instanceof Error ? e.message : String(e) } };
@@ -156,7 +227,7 @@ async function _createVariableCollection(doc: WorkspaceDoc, input: CreateVariabl
 }
 
 /** Adds a variable collection to the store. */
-export async function createVariableCollection(input: CreateVariableCollectionInput): Promise<OperationResult> {
+export async function createVariableCollection(input: CreateVariableCollectionInput): Promise<VariableAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
@@ -166,9 +237,10 @@ export async function createVariableCollection(input: CreateVariableCollectionIn
 
 // ── addVariableMode ────────────────────────────────────────────────────────
 
-async function _addVariableMode(doc: WorkspaceDoc, input: AddVariableModeInput): Promise<OperationResult> {
+async function _addVariableMode(doc: WorkspaceDoc, input: AddVariableModeInput): Promise<VariableAuthoringResult> {
   try {
-    doc.variableStore.addVariableMode(input.mode);
+    const result = doc.variableStore.addVariableMode(input.mode);
+    if (!result.ok) return mutationFailure('add-mode-failed', result);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'add-mode-failed', message: e instanceof Error ? e.message : String(e) } };
@@ -176,7 +248,7 @@ async function _addVariableMode(doc: WorkspaceDoc, input: AddVariableModeInput):
 }
 
 /** Adds a variable mode to the store. */
-export async function addVariableMode(input: AddVariableModeInput): Promise<OperationResult> {
+export async function addVariableMode(input: AddVariableModeInput): Promise<VariableAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
@@ -186,7 +258,7 @@ export async function addVariableMode(input: AddVariableModeInput): Promise<Oper
 
 // ── setActiveVariableMode ──────────────────────────────────────────────────
 
-async function _setActiveVariableMode(doc: WorkspaceDoc, input: SetActiveVariableModeInput): Promise<OperationResult> {
+async function _setActiveVariableMode(doc: WorkspaceDoc, input: SetActiveVariableModeInput): Promise<VariableAuthoringResult> {
   try {
     doc.variableStore.setActiveVariableMode(input.collectionId, input.modeId);
     return { ok: true };
@@ -196,7 +268,7 @@ async function _setActiveVariableMode(doc: WorkspaceDoc, input: SetActiveVariabl
 }
 
 /** Sets the active mode for a collection (shared theme context). */
-export async function setActiveVariableMode(input: SetActiveVariableModeInput): Promise<OperationResult> {
+export async function setActiveVariableMode(input: SetActiveVariableModeInput): Promise<VariableAuthoringResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };

@@ -63,4 +63,7 @@ export {
   propagateValueSources,
   propagateAllValueSources,
   renameVariableWithConsumers,
+  renameVariablesWithConsumersBatch,
+  type VariableConsumersBatchRenameInput,
+  type VariableConsumersBatchRenameResult,
 } from './operations/values';

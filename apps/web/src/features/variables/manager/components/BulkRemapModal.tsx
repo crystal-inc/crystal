@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import { X } from 'lucide-react';
+import type { VariableBatchRenameFailure } from '@repo/engine/variables';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
 
@@ -7,6 +8,54 @@ interface BulkRemapModalProps {
   open: boolean;
   setId: string;
   onClose: () => void;
+}
+
+interface RemapPath {
+  readonly oldPath: string;
+  readonly newPath: string;
+}
+
+interface BulkRemapFailureState {
+  readonly report: VariableBatchRenameFailure;
+  readonly affected: readonly RemapPath[];
+}
+
+interface BulkRemapFailurePresentation {
+  readonly message: string;
+  readonly paths?: readonly RemapPath[];
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled bulk remap failure: ${String(value)}`);
+}
+
+function presentFailure({
+  report,
+  affected,
+}: BulkRemapFailureState): BulkRemapFailurePresentation {
+  const reason = report.reason;
+
+  switch (reason) {
+    case 'VariableNameConflict':
+      return {
+        message: `${affected.length} path${affected.length === 1 ? '' : 's'} skipped — target already exists:`,
+        paths: affected,
+      };
+    case 'InvalidName':
+      return { message: report.validationError };
+    case 'Missing':
+      return { message: 'A source variable no longer exists.' };
+    case 'VariableLocationConflict':
+      return { message: 'A source variable has conflicting locations.' };
+    case 'StaleSource':
+      return { message: 'A source variable changed before the remap was applied.' };
+    case 'DestinationMissing':
+      return { message: 'The destination variable set no longer exists.' };
+    case 'DuplicateVariable':
+      return { message: 'The remap contains the same variable more than once.' };
+    default:
+      return assertNever(reason);
+  }
 }
 
 /**
@@ -21,7 +70,8 @@ interface BulkRemapModalProps {
 export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
   const set = useVariableSet(setId);
   const { bulkRenameVariables } = useVariableActions();
-  const [conflicts, setConflicts] = useState<Array<{ oldPath: string; newPath: string }>>([]);
+  const [failure, setFailure] = useState<BulkRemapFailureState | null>(null);
+  const [unexpectedError, setUnexpectedError] = useState<string | null>(null);
   const [find, setFind] = useState('');
   const [replace, setReplace] = useState('');
 
@@ -40,19 +90,24 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
   }, [set, find, replace]);
 
   async function commit() {
-    const report = await bulkRenameVariables(setId, affected);
-    if (report.conflicts.length > 0) {
-      // Leave the dialog open so the user can see which paths clashed and
-      // adjust the Find/Replace inputs. Successful renames are already
-      // committed as part of the same batch — the engine skipped only the
-      // conflicting pairs.
-      setConflicts(report.conflicts);
-      return;
+    try {
+      const report = await bulkRenameVariables(setId, affected);
+      if (!report.ok) {
+        // Leave the dialog open so the user can correct the complete atomic plan.
+        setFailure({ report, affected });
+        setUnexpectedError(null);
+        return;
+      }
+      onClose();
+    } catch {
+      setFailure(null);
+      setUnexpectedError('Bulk remap failed. Please try again.');
     }
-    onClose();
   }
 
   if (!open) return null;
+
+  const failurePresentation = failure ? presentFailure(failure) : null;
 
   return (
     <Dialog open={open} onClose={onClose} ariaLabel="Bulk remap variables" closeOnOutsideClick glass={false} className="w-[460px] p-0">
@@ -101,8 +156,8 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
           {affected.length === 0 ? (
             <span className="text-[var(--foreground-muted)]">No matches</span>
           ) : (
-            affected.map(({ oldPath, newPath }) => (
-              <div key={oldPath} className="flex items-center gap-1.5 font-mono">
+            affected.map(({ oldPath, newPath }, index) => (
+              <div key={`${oldPath}:${newPath}:${index}`} className="flex items-center gap-1.5 font-mono">
                 <span className="text-[var(--foreground-muted)] line-through truncate">{oldPath}</span>
                 <span className="text-[var(--foreground-muted)] shrink-0">&rarr;</span>
                 <span className="text-[var(--foreground)] truncate">{newPath}</span>
@@ -116,18 +171,21 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
           (other variables + node bindings) will be updated automatically.
         </span>
 
-        {conflicts.length > 0 && (
+        {failurePresentation && (
           <div className="flex flex-col gap-1 text-label p-2 rounded-md bg-red-500/10 border border-red-400/30">
-            <span className="text-red-400">
-              {conflicts.length} path{conflicts.length === 1 ? '' : 's'} skipped — target already exists:
-            </span>
-            {conflicts.map(({ oldPath, newPath }) => (
-              <div key={oldPath} className="flex items-center gap-1.5 font-mono text-caption text-red-400/80">
+            <span className="text-red-400">{failurePresentation.message}</span>
+            {failurePresentation.paths?.map(({ oldPath, newPath }, index) => (
+              <div key={`${oldPath}:${newPath}:${index}`} className="flex items-center gap-1.5 font-mono text-caption text-red-400/80">
                 <span className="truncate">{oldPath}</span>
                 <span className="shrink-0">&rarr;</span>
                 <span className="truncate">{newPath}</span>
               </div>
             ))}
+          </div>
+        )}
+        {unexpectedError && (
+          <div className="text-label p-2 rounded-md bg-red-500/10 border border-red-400/30 text-red-400">
+            {unexpectedError}
           </div>
         )}
       </div>

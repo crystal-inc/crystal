@@ -23,15 +23,35 @@ import type {
   VariableId,
   VariablePathResult,
   VariableLocationResult,
+  VariableRemoveResult,
+  VariableSetCreateResult,
+  VariableSetUpdateResult,
+  VariableWriteResult,
+  VariableModeCreateResult,
+  VariableModeUpdateResult,
+  VariableCollectionCreateResult,
+  VariableCollectionUpdateResult,
 } from '@repo/engine/variables';
-import { createVariableId, VariableBatchRenameError } from '@repo/engine/variables';
+import {
+  allocateDuplicateGroupPrefix,
+  createVariableId,
+  deepFreezePersistedData,
+  VariableBatchDuplicateError,
+  VariableBatchRemoveError,
+  VariableBatchRenameError,
+} from '@repo/engine/variables';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   type WorkspaceDoc,
   propagateValueSources,
   propagateAllValueSources,
   renameVariableWithConsumers,
+  renameVariablesWithConsumersBatch,
 } from '@repo/workspace';
+
+function freezePublicResult<T extends object>(result: T): T {
+  return deepFreezePersistedData(result);
+}
 
 export type SetStatus = EngineSetStatus;
 
@@ -68,13 +88,14 @@ export function useVariableActions() {
 
     return {
       addVariableSet: (variableSet: VariableSet) =>
-        transact('Add variable set', () => store.addSet(variableSet)),
+        transact('Add variable set', () => assertMutationSucceeded(store.addSet(variableSet))),
 
       updateVariableSet: (id: string, partial: Partial<Omit<VariableSet, 'id'>>) =>
-        transact('Rename variable set', () => store.updateSet(id, partial)),
+        transact('Rename variable set', () =>
+          assertMutationSucceeded(store.updateSet(id, partial)),
+        ),
 
-      removeVariableSet: (id: string) =>
-        transact('Delete variable set', () => store.removeSet(id)),
+      removeVariableSet: (id: string) => transact('Delete variable set', () => store.removeSet(id)),
 
       reorderVariableSets: (newOrder: string[]) =>
         transact('Reorder variable sets', () => {
@@ -93,13 +114,16 @@ export function useVariableActions() {
 
       setVariable: (setId: string, path: string, variable: Variable) =>
         transact('Edit variable', () => {
-          const variableId = variable.id ?? findVariableId(store, setId, path) ?? createVariableId();
-          assertMutationSucceeded(store.setVariable(setId, variableId, {
-            ...variable,
-            id: variableId,
-            setId,
-            path,
-          }));
+          const variableId =
+            variable.id ?? findVariableId(store, setId, path) ?? createVariableId();
+          assertMutationSucceeded(
+            store.setVariable(setId, variableId, {
+              ...variable,
+              id: variableId,
+              setId,
+              path,
+            }),
+          );
           propagateValueSources(doc, new Set([path]));
         }),
 
@@ -133,19 +157,31 @@ export function useVariableActions() {
         newPath: string;
         variable: Variable;
         opts?: { updateConsumers: boolean };
-      },
-      ): Promise<{ conflict: boolean }> =>
+      }) =>
         doc.atomic('Edit variable', () => {
           const located = store.getVariableLocation(input.variableId);
           const pathOwner = store.getVariableAtPath(input.setId, input.expectedPath);
+          const updateConsumers = input.opts?.updateConsumers ?? true;
+          const selectedByPath =
+            (pathOwner.kind === 'Found' && pathOwner.variableId === input.variableId) ||
+            (pathOwner.kind === 'VariableNameConflict' &&
+              pathOwner.conflictingIds.includes(input.variableId));
           if (
-            located.kind !== 'Found'
-            || located.location.setId !== input.setId
-            || located.location.path !== input.expectedPath
-            || pathOwner.kind !== 'Found'
-            || pathOwner.variableId !== input.variableId
+            located.kind !== 'Found' ||
+            located.location.setId !== input.setId ||
+            located.location.path !== input.expectedPath ||
+            !selectedByPath
           ) {
             throw new VariableEditPreconditionError();
+          }
+          if (updateConsumers && pathOwner.kind === 'VariableNameConflict') {
+            return renameVariableWithConsumers(
+              doc,
+              input.variableId,
+              input.expectedPath,
+              input.newPath,
+              { updateConsumers: true },
+            );
           }
           if (input.expectedPath !== input.newPath) {
             const report = renameVariableWithConsumers(
@@ -153,55 +189,62 @@ export function useVariableActions() {
               input.variableId,
               input.expectedPath,
               input.newPath,
-              input.opts ?? { updateConsumers: true },
+              { updateConsumers },
             );
             if (report.conflict) {
-              return { conflict: true };
+              return report;
             }
           }
-          assertMutationSucceeded(store.setVariable(input.setId, input.variableId, {
-            ...input.variable,
-            id: input.variableId,
-            setId: input.setId,
-            path: input.newPath,
-          }));
+          assertMutationSucceeded(
+            store.setVariable(input.setId, input.variableId, {
+              ...input.variable,
+              id: input.variableId,
+              setId: input.setId,
+              path: input.newPath,
+            }),
+          );
           propagateValueSources(doc, new Set([input.expectedPath, input.newPath]));
-          return { conflict: false };
+          return freezePublicResult({ conflict: false });
         }),
 
-      bulkRenameVariables: (
-        setId: string,
-        pairs: Array<{ oldPath: string; newPath: string }>,
-      ): Promise<{
-        variablesUpdated: string[];
-        nodesUpdated: string[];
-        conflicts: Array<{ oldPath: string; newPath: string }>;
-      }> =>
+      bulkRenameVariables: (setId: string, pairs: Array<{ oldPath: string; newPath: string }>) =>
         doc.atomic(`Bulk rename ${pairs.length} variables`, () => {
-          const result = {
-            variablesUpdated: [] as string[],
-            nodesUpdated: [] as string[],
-            conflicts: [] as Array<{ oldPath: string; newPath: string }>,
-          };
-          const touched = new Set<string>();
+          const moves = [] as Array<{
+            variableId: VariableId;
+            expectedPath: string;
+            newPath: string;
+          }>;
           for (const { oldPath, newPath } of pairs) {
             if (oldPath === newPath) continue;
-            const variableId = findVariableId(store, setId, oldPath);
-            if (!variableId) {
-              result.conflicts.push({ oldPath, newPath });
-              continue;
+            const lookup = store.getVariableAtPath(setId, oldPath);
+            if (lookup.kind === 'Missing')
+              return freezePublicResult({ ok: false as const, reason: 'Missing' as const });
+            if (lookup.kind === 'VariableNameConflict') {
+              return freezePublicResult({
+                ok: false as const,
+                reason: 'VariableNameConflict' as const,
+                conflictingIds: lookup.conflictingIds,
+              });
             }
-            const renamed = store.renameVariable(variableId, oldPath, newPath);
-            if (!renamed.ok) {
-              result.conflicts.push({ oldPath, newPath });
-              continue;
-            }
-            result.variablesUpdated.push(newPath);
-            touched.add(oldPath);
-            touched.add(newPath);
+            moves.push({
+              variableId: lookup.variableId,
+              expectedPath: oldPath,
+              newPath,
+            });
           }
+          const renamed = renameVariablesWithConsumersBatch(doc, {
+            setId,
+            moves,
+            updateConsumers: true,
+          });
+          if (!renamed.ok) return renamed;
+          const touched = new Set(pairs.flatMap(({ oldPath, newPath }) => [oldPath, newPath]));
           propagateValueSources(doc, touched);
-          return result;
+          return freezePublicResult({
+            ok: true as const,
+            variablesUpdated: renamed.variablesUpdated,
+            nodesUpdated: [...renamed.nodesUpdated],
+          });
         }),
 
       renameVariableGroup: (
@@ -210,12 +253,14 @@ export function useVariableActions() {
         newPrefix: string,
       ): Promise<{ variablesUpdated: string[]; nodesUpdated: string[] }> =>
         doc.atomic(`Rename group ${oldPrefix}`, () => {
-          const out = { variablesUpdated: [] as string[], nodesUpdated: [] as string[] };
+          const out = {
+            variablesUpdated: [] as string[],
+            nodesUpdated: [] as string[],
+          };
           const variableSet = store.getSet(setId);
-          if (!variableSet) return out;
-          const matching = Object.entries(variableSet.variables).flatMap(([variableId, variable]) => {
-            const path = variable.path ?? variable.name;
-            if (!variable.id) throw new Error(`MissingVariableId: ${setId}/${variableId}`);
+          if (!variableSet) return freezePublicResult(out);
+          const matching = Object.values(variableSet.variables).flatMap((variable) => {
+            const path = variable.path;
             return path === oldPrefix || path.startsWith(oldPrefix + '.')
               ? [{ variableId: variable.id, path }]
               : [];
@@ -225,48 +270,47 @@ export function useVariableActions() {
             expectedPath: path,
             newPath: newPrefix + path.slice(oldPrefix.length),
           }));
-          const renamed = store.renameVariablesBatch(setId, moves);
+          const renamed = renameVariablesWithConsumersBatch(doc, {
+            setId,
+            moves,
+            updateConsumers: true,
+          });
           if (!renamed.ok) throw new VariableBatchRenameError(renamed);
+          out.variablesUpdated.push(...renamed.variablesUpdated);
+          out.nodesUpdated.push(...renamed.nodesUpdated);
           const touched = new Set<string>();
           for (const { path: oldPath } of matching) {
             const newPath = newPrefix + oldPath.slice(oldPrefix.length);
-            out.variablesUpdated.push(newPath);
             touched.add(oldPath);
             touched.add(newPath);
           }
           propagateValueSources(doc, touched);
-          return out;
+          return freezePublicResult(out);
         }),
 
       duplicateVariableGroup: (setId: string, prefix: string) =>
         transact(`Duplicate group ${prefix}`, () => {
           const variableSet = store.getSet(setId);
           if (!variableSet) return;
+          const paths: string[] = [];
           const matching = Object.values(variableSet.variables).flatMap((variable) => {
             const path = variable.path ?? variable.name;
+            paths.push(path);
             return path === prefix || path.startsWith(prefix + '.') ? [{ variable, path }] : [];
           });
-          let newPrefix = `${prefix}-copy`;
-          let i = 1;
-          while (
-            Object.values(variableSet.variables).some(
-              (variable) => {
-                const path = variable.path ?? variable.name;
-                return path === newPrefix || path.startsWith(newPrefix + '.');
-              },
-            )
-          ) {
-            i++;
-            newPrefix = `${prefix}-copy-${i}`;
-          }
-          for (const { variable, path: oldPath } of matching) {
-            if (!variable.id) throw new Error(`MissingVariableId: ${setId}/${oldPath}`);
-            const newPath = newPrefix + oldPath.slice(prefix.length);
-            assertMutationSucceeded(store.duplicateVariableAsNew({
+          const { prefix: newPrefix } = allocateDuplicateGroupPrefix(paths, prefix);
+          const inputs = matching.map(({ variable, path: oldPath }) => {
+            return {
               variableId: variable.id,
-              destination: { setId, path: newPath },
-            }));
-          }
+              destination: {
+                setId,
+                path: newPrefix + oldPath.slice(prefix.length),
+              },
+            };
+          });
+          const duplicated = store.duplicateVariablesBatch(inputs);
+          if (!duplicated.ok) throw new VariableBatchDuplicateError(duplicated);
+          return duplicated;
         }),
 
       deleteVariableGroup: (setId: string, prefix: string) =>
@@ -277,33 +321,37 @@ export function useVariableActions() {
             const path = variable.path ?? variable.name;
             return path === prefix || path.startsWith(prefix + '.') ? [{ variable, path }] : [];
           });
-          for (const { variable, path } of matching) {
-            if (!variable.id) throw new Error(`MissingVariableId: ${setId}/${path}`);
-            assertVariableRemovalSucceeded(store.removeVariable(variable.id));
-          }
+          const removed = store.removeVariablesBatch(
+            matching.map(({ variable, path }) => {
+              return {
+                variableId: variable.id,
+                expectedLocation: { setId, path },
+              };
+            }),
+          );
+          if (!removed.ok) throw new VariableBatchRemoveError(removed);
           propagateValueSources(doc, new Set(matching.map(({ path }) => path)));
         }),
 
       addVariableMode: (mode: VariableMode) =>
-        transact('Add mode', () => store.addVariableMode(mode)),
+        transact('Add mode', () => assertMutationSucceeded(store.addVariableMode(mode))),
 
       updateVariableMode: (id: string, partial: Partial<Omit<VariableMode, 'id'>>) =>
-        transact('Update mode', () => store.updateVariableMode(id, partial)),
+        transact('Update mode', () =>
+          assertMutationSucceeded(store.updateVariableMode(id, partial)),
+        ),
 
       removeVariableMode: (id: string) =>
         transact('Delete mode', () => store.removeVariableMode(id)),
 
       addVariableCollection: (collection: VariableCollection) =>
         transact('Add collection', () =>
-          store.addVariableCollection(collection),
+          assertMutationSucceeded(store.addVariableCollection(collection)),
         ),
 
-      updateVariableCollection: (
-        id: string,
-        partial: Partial<Omit<VariableCollection, 'id'>>,
-      ) =>
+      updateVariableCollection: (id: string, partial: Partial<Omit<VariableCollection, 'id'>>) =>
         transact('Update collection', () =>
-          store.updateVariableCollection(id, partial),
+          assertMutationSucceeded(store.updateVariableCollection(id, partial)),
         ),
 
       removeVariableCollection: (id: string) =>
@@ -335,41 +383,124 @@ export function useVariableActions() {
 function findVariableId(store: VariableStore, setId: string, path: string): VariableId | null {
   const result = store.getVariableAtPath(setId, path);
   if (result.kind === 'Missing') return null;
-  if (result.kind === 'VariablePathConflict') {
-    throw new Error(`VariablePathConflict: ${result.variableIds.join(', ')}`);
+  if (result.kind === 'VariableNameConflict') {
+    throw new VariablePathLookupError(result);
   }
   return result.variableId;
 }
 
 function requireVariableId(store: VariableStore, setId: string, path: string): VariableId {
-  const variableId = findVariableId(store, setId, path);
-  if (!variableId) throw new Error(`MissingVariable: ${setId}/${path}`);
-  return variableId;
+  const result = store.getVariableAtPath(setId, path);
+  if (result.kind !== 'Found') throw new VariablePathLookupError(result);
+  return result.variableId;
 }
 
-function assertMutationSucceeded(
-  result: { readonly ok: true } | { readonly ok: false; readonly reason: string; readonly conflictingIds?: readonly VariableId[] },
-): void {
+function assertMutationSucceeded(result: VariableMutationResult): void {
   if (result.ok) return;
-  const ids = result.conflictingIds;
-  throw new Error(ids ? `${result.reason}: ${ids.join(', ')}` : result.reason);
+  throw new VariableMutationError(result);
 }
 
-function assertVariableRemovalSucceeded(
-  result: { readonly kind: string; readonly variableIds?: readonly VariableId[] },
-): void {
-  if (result.kind === 'Found') return;
-  const ids = result.variableIds;
-  throw new Error(ids ? `${result.kind}: ${ids.join(', ')}` : result.kind);
+function assertVariableRemovalSucceeded(result: VariableRemoveResult): void {
+  switch (result.kind) {
+    case 'Found':
+      return;
+    case 'Missing':
+    case 'VariableLocationConflict':
+      throw new VariableRemovalError(result);
+    default:
+      assertNever(result);
+  }
+}
+
+type VariableMutationResult =
+  | VariableSetCreateResult
+  | VariableSetUpdateResult
+  | VariableWriteResult
+  | VariableModeCreateResult
+  | VariableModeUpdateResult
+  | VariableCollectionCreateResult
+  | VariableCollectionUpdateResult;
+
+type VariableMutationFailure = Extract<VariableMutationResult, { readonly ok: false }>;
+type VariableRemovalFailure = Exclude<VariableRemoveResult, { readonly kind: 'Found' }>;
+
+class VariableMutationError extends Error {
+  readonly code = 'VariableMutationFailed' as const;
+  readonly failure: VariableMutationFailure;
+
+  constructor(failure: VariableMutationFailure) {
+    super(formatVariableMutationFailure(failure), { cause: failure });
+    this.name = 'VariableMutationError';
+    this.failure = failure;
+  }
+}
+
+class VariableRemovalError extends Error {
+  readonly code = 'VariableRemovalFailed' as const;
+  readonly failure: VariableRemovalFailure;
+
+  constructor(failure: VariableRemovalFailure) {
+    super(formatVariableRemovalFailure(failure), { cause: failure });
+    this.name = 'VariableRemovalError';
+    this.failure = failure;
+  }
+}
+
+class VariablePathLookupError extends Error {
+  readonly code = 'VariablePathLookupFailed' as const;
+  readonly failure: Exclude<VariablePathResult, { readonly kind: 'Found' }>;
+
+  constructor(failure: Exclude<VariablePathResult, { readonly kind: 'Found' }>) {
+    super(
+      failure.kind === 'VariableNameConflict'
+        ? `${failure.kind}: ${failure.conflictingIds.join(', ')}`
+        : `${failure.kind}: ${failure.setId}/${failure.path}`,
+      { cause: failure },
+    );
+    this.name = 'VariablePathLookupError';
+    this.failure = failure;
+  }
+}
+
+function formatVariableMutationFailure(failure: VariableMutationFailure): string {
+  switch (failure.reason) {
+    case 'VariableNameConflict':
+    case 'VariableSetNameConflict':
+    case 'VariableCollectionNameConflict':
+    case 'VariableModeNameConflict':
+      return `${failure.reason}: ${failure.conflictingIds.join(', ')}`;
+    case 'InvalidName':
+      return `${failure.reason}: ${failure.validationError}`;
+    case 'Missing':
+    case 'VariableLocationConflict':
+    case 'StaleSource':
+    case 'DestinationMissing':
+      return failure.reason;
+    default:
+      return assertNever(failure);
+  }
+}
+
+function formatVariableRemovalFailure(failure: VariableRemovalFailure): string {
+  switch (failure.kind) {
+    case 'Missing':
+      return `${failure.kind}: ${failure.variableId}`;
+    case 'VariableLocationConflict':
+      return `${failure.kind}: ${failure.variableId}`;
+    default:
+      return assertNever(failure);
+  }
+}
+
+function assertNever(value: never): never {
+  throw new Error(`Unhandled variable failure: ${JSON.stringify(value)}`);
 }
 
 // ---------------------------------------------------------------------------
 // Snapshot helper — re-read the store each time the version bumps.
 // ---------------------------------------------------------------------------
 
-function useVariableSnapshot<T>(
-  selector: (store: VariableStore, doc: WorkspaceDoc) => T,
-): T {
+function useVariableSnapshot<T>(selector: (store: VariableStore, doc: WorkspaceDoc) => T): T {
   const doc = useWorkspaceDoc();
   const v = useVariableVersion();
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -387,7 +518,7 @@ export function useBaseFontSize(): [number, (v: number) => void] {
   return [value, setBaseFontSize];
 }
 
-const selectSets = (store: VariableStore) => new Map(store.getSets());
+const selectSets = (store: VariableStore) => store.getSets();
 export function useVariableSets(): ReadonlyMap<string, VariableSet> {
   return useVariableSnapshot(selectSets);
 }
@@ -396,10 +527,7 @@ export function useOrderedSets(): readonly VariableSet[] {
   const setOrder = useSetOrder();
   const sets = useVariableSets();
   return useMemo(
-    () =>
-      setOrder
-        .map((id) => sets.get(id))
-        .filter((s): s is VariableSet => !!s),
+    () => setOrder.map((id) => sets.get(id)).filter((s): s is VariableSet => !!s),
     [setOrder, sets],
   );
 }
@@ -410,22 +538,25 @@ export function useVariableSet(setId: string): VariableSet | undefined {
 }
 
 export type VariableAtPathLookup =
-  | Extract<VariablePathResult, { readonly kind: 'Missing' | 'VariablePathConflict' }>
+  | Extract<VariablePathResult, { readonly kind: 'Missing' | 'VariableNameConflict' }>
   | (Extract<VariablePathResult, { readonly kind: 'Found' }> & {
       readonly variable: Variable;
     });
 
 /** Canonical reactive visible-path lookup; never selects by object iteration order. */
 export function useVariableAtPath(setId: string, path: string | null): VariableAtPathLookup {
-  const selector = useCallback((store: VariableStore): VariableAtPathLookup => {
-    if (path === null) return { kind: 'Missing', setId, path: '' };
-    const located = store.getVariableAtPath(setId, path);
-    if (located.kind !== 'Found') return located;
-    const variable = store.getVariable(located.variableId);
-    return variable
-      ? { ...located, variable }
-      : { kind: 'Missing', setId, path };
-  }, [path, setId]);
+  const selector = useCallback(
+    (store: VariableStore): VariableAtPathLookup => {
+      if (path === null) return freezePublicResult({ kind: 'Missing', setId, path: '' });
+      const located = store.getVariableAtPath(setId, path);
+      if (located.kind !== 'Found') return located;
+      const variable = store.getVariable(located.variableId);
+      return variable
+        ? freezePublicResult({ ...located, variable })
+        : freezePublicResult({ kind: 'Missing', setId, path });
+    },
+    [path, setId],
+  );
   return useVariableSnapshot(selector);
 }
 
@@ -438,39 +569,36 @@ export type VariableByIdLookup =
 
 /** Canonical reactive identity lookup; never falls back to a visible path. */
 export function useVariableById(variableId: VariableId | null): VariableByIdLookup {
-  const selector = useCallback((store: VariableStore): VariableByIdLookup => {
-    if (variableId === null) return { kind: 'Missing', variableId };
-    const located = store.getVariableLocation(variableId);
-    if (located.kind !== 'Found') return located;
-    const pathOwner = store.getVariableAtPath(
-      located.location.setId,
-      located.location.path,
-    );
-    const variable = store.getVariable(variableId);
-    return pathOwner.kind === 'Found' && pathOwner.variableId === variableId && variable
-      ? { ...located, variable }
-      : {
-          kind: 'VariableLocationConflict',
-          variableId,
-          locations: [located.location],
-        };
-  }, [variableId]);
+  const selector = useCallback(
+    (store: VariableStore): VariableByIdLookup => {
+      if (variableId === null) return freezePublicResult({ kind: 'Missing', variableId });
+      const located = store.getVariableLocation(variableId);
+      if (located.kind !== 'Found') return located;
+      const variable = store.getVariable(variableId);
+      return variable
+        ? freezePublicResult({ ...located, variable })
+        : freezePublicResult({
+            kind: 'VariableLocationConflict',
+            variableId,
+            locations: [located.location],
+          });
+    },
+    [variableId],
+  );
   return useVariableSnapshot(selector);
 }
 
-const selectModes = (store: VariableStore) => new Map(store.getVariableModes());
+const selectModes = (store: VariableStore) => store.getVariableModes();
 export function useVariableModes(): ReadonlyMap<string, VariableMode> {
   return useVariableSnapshot(selectModes);
 }
 
-const selectCollections = (store: VariableStore) =>
-  new Map(store.getVariableCollections());
+const selectCollections = (store: VariableStore) => store.getVariableCollections();
 export function useVariableCollections(): ReadonlyMap<string, VariableCollection> {
   return useVariableSnapshot(selectCollections);
 }
 
-const selectActiveModes = (store: VariableStore) =>
-  new Map(store.getActiveVariableModes());
+const selectActiveModes = (store: VariableStore) => new Map(store.getActiveVariableModes());
 export function useActiveVariableModes(): ReadonlyMap<string, string> {
   return useVariableSnapshot(selectActiveModes);
 }

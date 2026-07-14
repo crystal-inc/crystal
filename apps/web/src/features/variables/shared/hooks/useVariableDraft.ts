@@ -4,8 +4,10 @@ import {
   validateVariableValue,
   validateName,
   GENERAL_TYPE_OPTIONS,
+  toggleVariableScopeSelection,
   type Variable,
   type VariableId,
+  type VariableScope,
   type VariableType,
   type AnyVariableValue,
   type GeneralTypeOption,
@@ -63,7 +65,7 @@ export interface VariableDraft {
   name: string;
   value: AnyVariableValue;
   description: string;
-  scopes: string[];
+  scopes: VariableScope[];
   updateConsumers: boolean;
   // derived flags
   isEditMode: boolean;
@@ -81,7 +83,7 @@ export interface VariableDraft {
   setName: (name: string) => void;
   setValue: (value: AnyVariableValue) => void;
   setDescription: (description: string) => void;
-  toggleScope: (scope: string) => void;
+  toggleScope: (scope: VariableScope) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
   save: () => Promise<{ conflict?: boolean; error?: string }>;
 }
@@ -113,10 +115,11 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
   const [editVariableId] = useState<VariableId | null>(init.editVariableId);
 
   const existingLookup = useVariableById(editVariableId);
-  const hasExpectedLocation = existingLookup.kind === 'Found'
-    && editSetId !== null
-    && existingLookup.location.setId === editSetId
-    && existingLookup.location.path === editPath;
+  const hasExpectedLocation =
+    existingLookup.kind === 'Found' &&
+    editSetId !== null &&
+    existingLookup.location.setId === editSetId &&
+    existingLookup.location.path === editPath;
   const existing = hasExpectedLocation ? existingLookup.variable : undefined;
   const isEditMode = editSetId !== null || editVariableId !== null || editPath !== null;
   const resolutionError = !isEditMode
@@ -162,7 +165,7 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     existing?.value ?? getDefaultVariableValue(type),
   );
   const [description, setDescription] = useState(existing?.description ?? '');
-  const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
+  const [scopes, setScopes] = useState<VariableScope[]>(existing?.scopes ?? []);
   const [updateConsumers, setUpdateConsumers] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
 
@@ -190,7 +193,7 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     (next: VariableType | null) => {
       setChildType(next);
       setScopes([]);
-      setValue(getDefaultVariableValue((next ?? generalOption.defaultType) ?? 'color'));
+      setValue(getDefaultVariableValue(next ?? generalOption.defaultType ?? 'color'));
     },
     [generalOption],
   );
@@ -215,16 +218,17 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
   // Groupings (Combination / Option) have no generic value — Save stays
   // disabled until a child specialization is chosen (resolvedType becomes
   // non-null). Leaves / umbrellas always have a concrete resolvedType.
-  const canSave = !resolutionError && !isEmpty && !isDuplicate
-    && !validationError && resolvedType !== null;
+  const canSave =
+    !resolutionError && !isEmpty && !isDuplicate && !validationError && resolvedType !== null;
 
-  const toggleScope = useCallback((scope: string) => {
-    setScopes((prev) =>
-      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
-    );
+  const toggleScope = useCallback((scope: VariableScope) => {
+    setScopes((prev) => toggleVariableScopeSelection(prev, scope));
   }, []);
 
-  const save = useCallback(async (): Promise<{ conflict?: boolean; error?: string }> => {
+  const save = useCallback(async (): Promise<{
+    conflict?: boolean;
+    error?: string;
+  }> => {
     if (!canSave) return {};
     setSaveError(null);
 
@@ -238,9 +242,9 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
 
     try {
       if (isEditMode && editSetId !== null && editPath !== null && editVariableId !== null) {
-      // Rename (if path changed) + field update in ONE history entry. The
-      // consent flag controls whether other variables' refs and node
-      // bindings get rewritten to the new path.
+        // Rename (if path changed) + field update in ONE history entry. The
+        // consent flag controls whether other variables' refs and node
+        // bindings get rewritten to the new path.
         const result = await updateVariableAtomic({
           variableId: editVariableId,
           setId: editSetId,

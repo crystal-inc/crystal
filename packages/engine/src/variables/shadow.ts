@@ -21,41 +21,73 @@ import {
   SYS_ID,
   SYS_NAME,
 } from './keys';
-import { decodePersistedVariableRecord } from './persistedVariable';
+import { decodePersistedVariableRecord, deepFreezePersistedData } from './persistedVariable';
+import { prepareVariableCollection, prepareVariableMode } from './preparedEntities';
+import {
+  assertMatchingIdentityString,
+  assertValidEntityName,
+  assertValidIdentityString,
+} from './validation';
 
-export function rebuildSetShadow(ySet: Y.Map<unknown>): VariableSet {
+export function rebuildSetShadow(ySet: Y.Map<unknown>, expectedId?: string): VariableSet {
+  const embeddedId = ySet.get(SYS_ID);
+  if (expectedId === undefined) assertValidIdentityString(embeddedId, 'sets.id');
+  else assertMatchingIdentityString(embeddedId, expectedId, 'sets.id');
+  const setId = embeddedId;
+  const name = ySet.get(SYS_NAME);
+  assertValidEntityName(name, 'sets.name');
   const ySetVars = ySet.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
   const variables: Record<string, Variable> = Object.create(null);
   if (ySetVars) {
-    const setId = ySet.get(SYS_ID) as string;
     ySetVars.forEach((yVar, variableId) => {
       variables[variableId] = rebuildVariable(yVar, variableId, setId);
     });
   }
-  return {
-    id: ySet.get(SYS_ID) as string,
-    name: (ySet.get(SYS_NAME) as string | undefined) ?? '',
+  return deepFreezePersistedData({
+    id: setId,
+    name,
     variables,
-  };
+  });
 }
 
 function rebuildVariable(yVar: Y.Map<unknown>, variableId: string, setId: string): Variable {
-  return decodePersistedVariableRecord(yVar, { setId, variableId });
+  return deepFreezePersistedData(decodePersistedVariableRecord(yVar, { setId, variableId }));
 }
 
-export function rebuildModeShadow(yMode: Y.Map<unknown>): VariableMode {
-  return {
-    id: yMode.get(SYS_ID) as string,
-    name: (yMode.get(SYS_NAME) as string | undefined) ?? '',
-    group: (yMode.get(MODE_GROUP) as string | undefined) ?? '',
-    selectedSets: (yMode.get(MODE_SELECTED_SETS) as ModeSetConfig[] | undefined) ?? [],
-  };
+export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): VariableMode {
+  const id = yMode.get(SYS_ID);
+  if (expectedId === undefined) assertValidIdentityString(id, 'modes.id');
+  else assertMatchingIdentityString(id, expectedId, 'modes.id');
+  const name = yMode.get(SYS_NAME);
+  const group = yMode.get(MODE_GROUP);
+  assertValidEntityName(name, 'modes.name');
+  assertValidEntityName(group, 'modes.group');
+  return prepareVariableMode({
+    id,
+    name,
+    group,
+    selectedSets: structuredClone(
+      yMode.get(MODE_SELECTED_SETS) === undefined
+        ? []
+        : (yMode.get(MODE_SELECTED_SETS) as ModeSetConfig[]),
+    ),
+  });
 }
 
-export function rebuildCollectionShadow(yColl: Y.Map<unknown>): VariableCollection {
-  return {
-    id: yColl.get(SYS_ID) as string,
-    name: (yColl.get(SYS_NAME) as string | undefined) ?? '',
-    modeIds: (yColl.get(COLLECTION_MODE_IDS) as string[] | undefined) ?? [],
-  };
+export function rebuildCollectionShadow(
+  yColl: Y.Map<unknown>,
+  expectedId?: string,
+): VariableCollection {
+  const id = yColl.get(SYS_ID);
+  if (expectedId === undefined) assertValidIdentityString(id, 'collections.id');
+  else assertMatchingIdentityString(id, expectedId, 'collections.id');
+  const name = yColl.get(SYS_NAME);
+  assertValidEntityName(name, 'collections.name');
+  return prepareVariableCollection({
+    id,
+    name,
+    modeIds: (yColl.get(COLLECTION_MODE_IDS) === undefined
+      ? []
+      : yColl.get(COLLECTION_MODE_IDS)) as string[],
+  });
 }
