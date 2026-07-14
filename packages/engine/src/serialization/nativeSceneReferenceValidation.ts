@@ -112,7 +112,6 @@ function requireDefinition(
 export function validateNativeSceneReferenceSemantics(
   byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
   children: ReadonlyMap<string, readonly string[]>,
-  selectedRootIds: ReadonlySet<string>,
   ownersByDefinitionId: ComponentPropertyDefinitionOwners,
 ): void {
   for (const node of byId.values()) {
@@ -121,11 +120,7 @@ export function validateNativeSceneReferenceSemantics(
       if (!isComponent(node))
         throw new Error(`Component set "${node.id}" must be a component`);
       const defaultVariant = byId.get(componentSet.defaultVariantId)!;
-      if (
-        (!selectedRootIds.has(defaultVariant.id) &&
-          defaultVariant.parentId !== node.id) ||
-        !isComponent(defaultVariant)
-      )
+      if (defaultVariant.parentId !== node.id || !isComponent(defaultVariant))
         throw new Error(
           `Component set "${node.id}" default variant must be a direct component child`,
         );

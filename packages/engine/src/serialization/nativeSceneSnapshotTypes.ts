@@ -97,7 +97,10 @@ export interface NativeSceneNodeSnapshot {
   readonly id: string;
   readonly type: NodeType;
   readonly name: string;
-  /** Null for selected roots and detached component-dependency roots. */
+  /**
+   * Null for detached roots. A selected component-set variant retains the set
+   * parent when that set is included as a dependency, preserving membership.
+   */
   readonly parentId: string | null;
   readonly components: NativeSceneNodeComponentsSnapshot;
 }

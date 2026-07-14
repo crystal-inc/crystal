@@ -381,6 +381,78 @@ describe('NativeSceneSnapshotV1', () => {
     }
   });
 
+  it('round-trips a selected variant together with an instance using it', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+    );
+
+    const snapshot = encodeNativeSceneSnapshot(graph, ['variant', 'instance']);
+
+    expect(snapshot.rootIds).toEqual(['variant', 'instance']);
+    expect(snapshot.nodes.map(({ id }) => id)).toEqual([
+      'variant',
+      'instance',
+      'set',
+    ]);
+    expect(snapshot.nodes.find(({ id }) => id === 'variant')?.parentId).toBe(
+      'set',
+    );
+    expect(
+      encodeNativeSceneSnapshot(
+        decodeNativeSceneSnapshot(snapshot),
+        snapshot.rootIds,
+      ),
+    ).toEqual(snapshot);
+  });
+
+  it('rejects a selected component that falsely claims component-set membership', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'impostor', { component: { isComponent: true } }),
+    );
+    const snapshot = JSON.parse(
+      JSON.stringify(
+        encodeNativeSceneSnapshot(graph, ['instance', 'impostor']),
+      ),
+    );
+    const byId = (id: string) =>
+      snapshot.nodes.find((candidate: { id: string }) => candidate.id === id);
+    byId('set').components.componentSet.defaultVariantId = 'impostor';
+    byId('instance').components.instance.activeVariantId = 'impostor';
+
+    expect(() => decodeNativeSceneSnapshot(snapshot)).toThrow(
+      /member|variant/i,
+    );
+  });
+
   it('extracts and hydrates paragraphs, lists, and marks without aliasing text JSON', () => {
     const graph = createStandaloneSceneGraph();
     const text = node('text', 'text');
