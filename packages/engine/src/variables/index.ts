@@ -1,11 +1,26 @@
 export * from './types';
+export * from './conflicts';
 export {
   createVariableId,
+  allocateVariableIds,
   parseVariableId,
   deriveLegacyVariableId,
   encodeLegacyVariableIdentityInput,
+  VariableIdentityAllocationError,
+  VARIABLE_ID_ALLOCATION_ATTEMPTS,
+  type VariableIdentityAllocationFailure,
 } from './identity';
-export { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue, evaluateExpression, applyColorModifier, applyColorModifierDirect, makeEvalContext, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
+export {
+  resolveVariableValue,
+  resolveFromContext,
+  resolveCompositeVariableValue,
+  evaluateExpression,
+  applyColorModifier,
+  applyColorModifierDirect,
+  makeEvalContext,
+  literalToResolvedValue,
+  resolvedValueToParsedLiteral,
+} from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export { type ParsedLiteral } from './source/literalParsers';
 export {
@@ -13,12 +28,15 @@ export {
   containsReference,
   asPureReference,
   replaceReference,
+  replaceReferences,
   substituteReferences,
 } from './source/references';
 export { VariableStore } from './VariableStore';
 export {
   rewriteRefsInVariableValue,
+  rewriteRefsInVariableValueBatch,
   type RemapReport,
+  type VariableConsumerRenameFailure,
 } from './rename';
 export * from './binding';
 export {
@@ -31,15 +49,29 @@ export {
   dtcgToInternalType,
   internalToDtcgType,
   type FlattenResult,
+  type FlattenDTCGOptions,
+  VariableImportConflictError,
+  type VariableImportConflictKind,
+  VariableImportReferenceError,
+  VariableImportValidationError,
+  type VariableImportValidationFailure,
+  type VariableImportReferenceFailure,
+  type VariableImportReferenceKind,
+  type VariableImportReferenceRelation,
   VariableExportConflictError,
   type VariableExportConflictKind,
 } from './serialization';
 export { specializeDTCGDimension } from './dtcg-import';
 export {
   decodePersistedVariableRecord,
+  deepFreezePersistedData,
+  preparePersistedVariableRecord,
   PersistedVariableDecodeError,
+  type PersistedVariableDecodeFailure,
   type PersistedVariableDecodeBudget,
   type PersistedVariableDecodeOptions,
+  type PersistedVariableRecordReader,
+  type PreparedPersistedVariableRecord,
 } from './persistedVariable';
 export {
   SET_VARIABLES,
@@ -53,12 +85,36 @@ export {
   VAR_TYPE,
   VAR_VALUE,
 } from './keys';
+export { computeUsageIndex, type UsageInfo, type UsageLocation } from './usage';
 export {
-  computeUsageIndex,
-  type UsageInfo,
-  type UsageLocation,
-} from './usage';
-export { validateVariableValue, validateName, type ValidationResult } from './validation';
+  assertWellFormedUtf16,
+  assertValidIdentityString,
+  assertValidDataString,
+  assertValidEntityName,
+  assertMatchingIdentityString,
+  assertOptionalMatchingIdentityString,
+  isWellFormedUtf16,
+  VariableDataValidationError,
+  type VariableDataValidationFailure,
+  validateVariableValue,
+  validateName,
+  validateVariablePath,
+  type ValidationResult,
+} from './validation';
+export {
+  VARIABLE_SCOPES_BY_TYPE,
+  VARIABLE_SCOPE_VALUES,
+  isScopeApplicableToType,
+  isVariableScope,
+  isCanonicalVariableScopeSelection,
+  toggleVariableScopeSelection,
+  variableScopesForExport,
+} from './scopes';
+export { isSetStatus, prepareVariableCollection, prepareVariableMode } from './preparedEntities';
+export {
+  allocateDuplicateGroupPrefix,
+  type DuplicateGroupPrefixAllocation,
+} from './pathAllocation';
 export { defaultTargetsForVariable, compatibleTargetsForVariable } from './apply';
 export { hasSource, hasParts, isMultiShadow } from './predicates';
 export { forEachSource, mapSources } from './walk';

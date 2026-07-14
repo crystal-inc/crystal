@@ -1,4 +1,8 @@
-import type { VariableType } from '@repo/engine/variables';
+import {
+  VARIABLE_SCOPES_BY_TYPE,
+  type VariableScope,
+  type VariableType,
+} from '@repo/engine/variables';
 
 /**
  * Per-type scope lists. Every entry leads with `NONE` (= "no restriction
@@ -6,7 +10,7 @@ import type { VariableType } from '@repo/engine/variables';
  * narrows by type so the picker only surfaces scopes that match.
  */
 
-export const SCOPE_LABELS: Record<string, string> = {
+export const SCOPE_LABELS: Readonly<Record<VariableScope, string>> = {
   NONE: 'None',
   ALL_SCOPES: 'Show in all supported properties',
   TEXT_CONTENT: 'Text content',
@@ -26,31 +30,30 @@ export const SCOPE_LABELS: Record<string, string> = {
   FRAME_FILL: 'Frame',
   SHAPE_FILL: 'Shape',
   TEXT_FILL: 'Text',
+  ALL_STROKES: 'All strokes',
   STROKE_COLOR: 'Stroke',
   EFFECT_COLOR: 'Effects',
   FONT_FAMILY: 'Font family',
   FONT_STYLE: 'Font style',
 };
 
-function scopes(...values: string[]) {
-  return values.map((value) => ({ value, label: SCOPE_LABELS[value] ?? value }));
+function scopes(values: readonly VariableScope[]) {
+  return Object.freeze(
+    values.map((value) =>
+      Object.freeze({
+        value,
+        label: SCOPE_LABELS[value] ?? value,
+      }),
+    ),
+  );
 }
 
-export const SCOPES_BY_TYPE: Partial<Record<VariableType, { value: string; label: string }[]>> = {
-  color:            scopes('NONE', 'ALL_SCOPES', 'ALL_FILLS', 'FRAME_FILL', 'SHAPE_FILL', 'TEXT_FILL', 'STROKE_COLOR', 'EFFECT_COLOR'),
-  borderRadius:     scopes('NONE', 'ALL_SCOPES', 'CORNER_RADIUS'),
-  sizing:           scopes('NONE', 'ALL_SCOPES', 'WIDTH_HEIGHT', 'GAP'),
-  spacing:          scopes('NONE', 'ALL_SCOPES', 'WIDTH_HEIGHT', 'GAP'),
-  dimension:        scopes('NONE', 'ALL_SCOPES', 'WIDTH_HEIGHT', 'GAP', 'CORNER_RADIUS'),
-  borderWidth:      scopes('NONE', 'ALL_SCOPES', 'STROKE_FLOAT'),
-  opacity:          scopes('NONE', 'ALL_SCOPES', 'OPACITY'),
-  fontFamily:       scopes('NONE', 'ALL_SCOPES', 'FONT_FAMILY'),
-  fontWeight:       scopes('NONE', 'ALL_SCOPES', 'FONT_WEIGHT'),
-  fontSize:         scopes('NONE', 'ALL_SCOPES', 'FONT_SIZE'),
-  lineHeight:       scopes('NONE', 'ALL_SCOPES', 'LINE_HEIGHT'),
-  letterSpacing:    scopes('NONE', 'ALL_SCOPES', 'LETTER_SPACING'),
-  paragraphSpacing: scopes('NONE', 'ALL_SCOPES', 'PARAGRAPH_SPACING'),
-  string:           scopes('NONE', 'ALL_SCOPES', 'TEXT_CONTENT', 'FONT_FAMILY', 'FONT_STYLE', 'FONT_WEIGHT'),
-  boolean:          scopes('NONE'),
-  number:           scopes('NONE', 'ALL_SCOPES', 'TEXT_CONTENT', 'WIDTH_HEIGHT', 'GAP', 'CORNER_RADIUS', 'STROKE_FLOAT', 'EFFECT_FLOAT', 'OPACITY', 'FONT_WEIGHT', 'FONT_SIZE', 'LINE_HEIGHT', 'LETTER_SPACING', 'PARAGRAPH_SPACING', 'PARAGRAPH_INDENT'),
-};
+export const SCOPES_BY_TYPE: Partial<
+  Readonly<
+    Record<VariableType, readonly { readonly value: VariableScope; readonly label: string }[]>
+  >
+> = Object.freeze(
+  Object.fromEntries(
+    Object.entries(VARIABLE_SCOPES_BY_TYPE).map(([type, values]) => [type, scopes(values)]),
+  ),
+);

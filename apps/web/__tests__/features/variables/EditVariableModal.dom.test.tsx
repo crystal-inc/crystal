@@ -116,7 +116,7 @@ describe('EditVariableModal — rename consumer consent', () => {
     expect(getTestVariable(doc.variableStore, COLORS_SET, 'primary')).toBeDefined();
   });
 
-  it('blocks editing when the canonical path lookup reports multiple remote IDs', async () => {
+  it('keeps stable-ID editing available when the visible path has multiple remote IDs', async () => {
     await renderWithDoc(
       <EditVariableModal setId={COLORS_SET} editSetId={COLORS_SET} editVariableId={BRAND_ID} editPath="brand" defaultType={null} onClose={() => {}} />,
       {
@@ -134,9 +134,46 @@ describe('EditVariableModal — rename consumer consent', () => {
       },
     );
 
-    expect(screen.getByRole('alert').textContent).toMatch(/conflicting locations/i);
-    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('brand');
     expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('');
+  });
+
+  it('saves the exact ID out of a same-path conflict when consumer updates are disabled', async () => {
+    const onClose = vi.fn();
+    const remoteId = parseVariableId('var-remote-brand-conflict');
+    const { user, doc } = await renderWithDoc(
+      <EditVariableModal setId={COLORS_SET} editSetId={COLORS_SET} editVariableId={BRAND_ID} editPath="brand" defaultType={null} onClose={onClose} />,
+      {
+        setup: (workspace) => {
+          seedRenamableColor(workspace);
+          const set = workspace.ydoc.getMap<Y.Map<unknown>>('sets').get(COLORS_SET)!;
+          const variables = set.get('variables') as Y.Map<Y.Map<unknown>>;
+          const duplicate = new Y.Map<unknown>();
+          duplicate.set('path', 'brand');
+          duplicate.set('type', 'color');
+          duplicate.set('value', { type: 'color', source: '#000000ff' });
+          variables.set(remoteId, duplicate);
+        },
+      },
+    );
+
+    const name = screen.getByLabelText('Name');
+    await user.clear(name);
+    await user.type(name, 'selected-brand');
+    await user.type(screen.getByLabelText('Description'), 'selected exact id');
+    const checkbox = screen.getByRole<HTMLInputElement>('checkbox', { name: /Update 2 usages/i });
+    await user.click(checkbox);
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+
+    expect(doc.variableStore.getVariable(BRAND_ID)).toMatchObject({
+      path: 'selected-brand',
+      description: 'selected exact id',
+    });
+    expect(doc.variableStore.getVariable(remoteId)).toMatchObject({ path: 'brand' });
+    expect(doc.variableStore.getNameConflicts()).toEqual([]);
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it('does not retarget an open edit when a remote peer replaces its ID at the same path', async () => {

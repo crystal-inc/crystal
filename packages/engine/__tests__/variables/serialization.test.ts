@@ -5,6 +5,7 @@ import {
   flattenDTCG,
   unflattenToJSON,
   VariableExportConflictError,
+  VariableImportConflictError,
   serializeVariableStore,
   deserializeIntoVariableStore,
   COLOR_MODIFY_EXTENSION_KEY as MOD_KEY,
@@ -14,7 +15,11 @@ import { createStandaloneVariableStore } from '../../src/testing';
 import type { Variable } from '../../src/variables/types';
 import dtcgFixture from './fixtures/dtcg-export-roundtrip.json';
 
-function getVariableAtPath(store: VariableStore, setId: string, path: string): Variable | undefined {
+function getVariableAtPath(
+  store: VariableStore,
+  setId: string,
+  path: string,
+): Variable | undefined {
   return Object.values(store.getSet(setId)?.variables ?? {}).find(
     (variable) => variable.path === path,
   );
@@ -44,15 +49,21 @@ describe('serializeVariableValue', () => {
   });
 
   it('fontFamily token → string', () => {
-    expect(serializeVariableValue({ type: 'fontFamily', source: 'Inter' }, 'fontFamily')).toBe('Inter');
+    expect(serializeVariableValue({ type: 'fontFamily', source: 'Inter' }, 'fontFamily')).toBe(
+      'Inter',
+    );
   });
 
   it('reference token → {path}', () => {
-    expect(serializeVariableValue({ type: 'color', source: '{color.blue.500}' }, 'color')).toBe('{color.blue.500}');
+    expect(serializeVariableValue({ type: 'color', source: '{color.blue.500}' }, 'color')).toBe(
+      '{color.blue.500}',
+    );
   });
 
   it('expression token → string as-is', () => {
-    expect(serializeVariableValue({ type: 'dimension', source: '{spacing.base} * 2' }, 'dimension')).toBe('{spacing.base} * 2');
+    expect(
+      serializeVariableValue({ type: 'dimension', source: '{spacing.base} * 2' }, 'dimension'),
+    ).toBe('{spacing.base} * 2');
   });
 });
 
@@ -113,6 +124,24 @@ describe('parseVariableValue', () => {
 // --- flattenDTCG ---
 
 describe('flattenDTCG', () => {
+  it.each([false, true])(
+    'rejects colliding literal and nested projections before materializing (%s)',
+    (reverse) => {
+      const literal = { $type: 'number', $value: 1 };
+      const nested = { a: { b: { $type: 'number', $value: 2 } } };
+      const input = reverse ? { ...nested, 'a.b': literal } : { 'a.b': literal, ...nested };
+
+      expect(() => flattenDTCG(input, { setId: 'set-projection' })).toThrow(
+        expect.objectContaining({
+          code: 'VariableImportConflict',
+          kind: 'PathProjectionConflict',
+          setId: 'set-projection',
+          path: 'a.b',
+          sourceProjections: [['a', 'b'], ['a.b']],
+        } satisfies Partial<VariableImportConflictError>),
+      );
+    },
+  );
   it('simple nested color tokens', () => {
     const json = {
       color: {
@@ -242,8 +271,22 @@ describe('flattenDTCG', () => {
       shadow: {
         complex: {
           $value: [
-            { x: 0, y: 2, blur: 4, spread: 0, color: '#00000020', type: 'dropShadow' },
-            { x: 0, y: 8, blur: 16, spread: 0, color: '#00000010', type: 'dropShadow' },
+            {
+              x: 0,
+              y: 2,
+              blur: 4,
+              spread: 0,
+              color: '#00000020',
+              type: 'dropShadow',
+            },
+            {
+              x: 0,
+              y: 8,
+              blur: 16,
+              spread: 0,
+              color: '#00000010',
+              type: 'dropShadow',
+            },
           ],
           $type: 'boxShadow',
         },
@@ -315,7 +358,7 @@ describe('unflattenToJSON', () => {
     value: { type: 'string', source: name },
   });
 
-  it.each(['__proto__.polluted', 'constructor.prototype']) (
+  it.each(['__proto__.polluted', 'constructor.prototype'])(
     'exports the hostile path %s without prototype mutation',
     (path) => {
       delete (Object.prototype as Record<string, unknown>).polluted;
@@ -333,11 +376,14 @@ describe('unflattenToJSON', () => {
   it.each([
     ['token first', ['a', 'a.b']],
     ['group first', ['a.b', 'a']],
-  ] as const)('rejects token/group prefix conflict in either insertion order: %s', (_label, paths) => {
-    const variables: Record<string, Variable> = {};
-    for (const path of paths) variables[path] = stringVariable(path);
-    expect(() => unflattenToJSON(variables)).toThrow(VariableExportConflictError);
-  });
+  ] as const)(
+    'rejects token/group prefix conflict in either insertion order: %s',
+    (_label, paths) => {
+      const variables: Record<string, Variable> = {};
+      for (const path of paths) variables[path] = stringVariable(path);
+      expect(() => unflattenToJSON(variables)).toThrow(VariableExportConflictError);
+    },
+  );
 
   it('simple variables to nested JSON', () => {
     const variables: Record<string, Variable> = {
@@ -403,14 +449,27 @@ describe('unflattenToJSON', () => {
         name: 'base',
         type: 'dimension',
         value: { type: 'dimension', source: '8' },
-        scopes: ['SPACING', 'GAP'],
+        scopes: ['WIDTH_HEIGHT', 'GAP'],
       },
     };
 
     const result = unflattenToJSON(variables) as Record<string, unknown>;
     const spacingGroup = result.spacing as Record<string, unknown>;
     const token = spacingGroup.base as Record<string, unknown>;
-    expect(token.$extensions).toEqual({ scopes: ['SPACING', 'GAP'] });
+    expect(token.$extensions).toEqual({ scopes: ['WIDTH_HEIGHT', 'GAP'] });
+  });
+
+  it('exports NONE as the documented empty scope list', () => {
+    const result = unflattenToJSON({
+      token: {
+        name: 'token',
+        type: 'number',
+        value: { type: 'number', source: '1' },
+        scopes: ['NONE'],
+      },
+    }) as Record<string, unknown>;
+    const token = result.token as Record<string, unknown>;
+    expect(token.$extensions).toEqual({ scopes: [] });
   });
 
   it('description preserved', () => {
@@ -496,7 +555,9 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
 
     store.addVariableCollection({ id: 'g1', name: 'Color', modeIds: ['t1'] });
     store.addVariableMode({
-      id: 't1', name: 'Light', group: 'g1',
+      id: 't1',
+      name: 'Light',
+      group: 'g1',
       selectedSets: [{ setId: 'set1', status: 'enabled' }],
     });
     store.setActiveVariableMode('g1', 't1');
@@ -538,10 +599,9 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
       sets: Record<string, { variables: Record<string, unknown> }>;
     };
     expect(Object.prototype.hasOwnProperty.call(roundTripped.sets, '__proto__')).toBe(true);
-    expect(Object.prototype.hasOwnProperty.call(
-      roundTripped.sets.__proto__!.variables,
-      '__proto__',
-    )).toBe(true);
+    expect(
+      Object.prototype.hasOwnProperty.call(roundTripped.sets.__proto__!.variables, '__proto__'),
+    ).toBe(true);
   });
 
   it('deserializes back to VariableStore', () => {
@@ -645,7 +705,11 @@ describe('color modifier round-trip', () => {
     expect(hover.$value).toBe('{brand.base}');
     const ext = hover.$extensions as Record<string, unknown>;
     const studio = ext[MOD_KEY] as Record<string, unknown>;
-    expect(studio.modify).toEqual({ type: 'lighten', value: 0.2, space: 'srgb' });
+    expect(studio.modify).toEqual({
+      type: 'lighten',
+      value: 0.2,
+      space: 'srgb',
+    });
   });
 
   it('round-trips an alpha modifier', () => {
@@ -698,7 +762,11 @@ describe('color modifier round-trip', () => {
         $value: '{brand.base}',
         $extensions: {
           [MOD_KEY]: {
-            modify: { type: 'lighten', value: '{motion.hoverShift}', space: 'srgb' },
+            modify: {
+              type: 'lighten',
+              value: '{motion.hoverShift}',
+              space: 'srgb',
+            },
           },
         },
       },
@@ -719,7 +787,9 @@ describe('color modifier round-trip', () => {
         $type: 'color',
         $value: '#ff0000',
         $extensions: {
-          [MOD_KEY]: { modify: { type: 'unknown-op', value: 0.1, space: 'srgb' } },
+          [MOD_KEY]: {
+            modify: { type: 'unknown-op', value: 0.1, space: 'srgb' },
+          },
         },
       },
     };
@@ -805,7 +875,14 @@ describe('DTCG plural↔singular type mapping', () => {
       shadow: {
         md: {
           $type: 'shadow',
-          $value: { x: 0, y: 4, blur: 6, spread: 0, color: '#000000', type: 'dropShadow' },
+          $value: {
+            x: 0,
+            y: 4,
+            blur: 6,
+            spread: 0,
+            color: '#000000',
+            type: 'dropShadow',
+          },
         },
       },
     };
@@ -825,12 +902,18 @@ describe('flattenDTCG — import report', () => {
   it('skips transition / duration / cubicBezier / gradient with reason', () => {
     const json = {
       anim: {
-        slow: { $type: 'transition', $value: { duration: 250, timingFunction: [0, 0, 1, 1], delay: 0 } },
+        slow: {
+          $type: 'transition',
+          $value: { duration: 250, timingFunction: [0, 0, 1, 1], delay: 0 },
+        },
         ms: { $type: 'duration', $value: 200 },
         ease: { $type: 'cubicBezier', $value: [0.4, 0, 0.2, 1] },
       },
       bg: {
-        sunset: { $type: 'gradient', $value: { type: 'linear', stops: [], angle: 0 } },
+        sunset: {
+          $type: 'gradient',
+          $value: { type: 'linear', stops: [], angle: 0 },
+        },
       },
     };
     const result = flattenDTCG(json);
@@ -888,7 +971,14 @@ describe('flattenDTCG — import report', () => {
       cards: {
         elevation: {
           $type: 'composition',
-          $value: { x: 0, y: 4, blur: 6, spread: 0, color: '#000000', type: 'dropShadow' },
+          $value: {
+            x: 0,
+            y: 4,
+            blur: 6,
+            spread: 0,
+            color: '#000000',
+            type: 'dropShadow',
+          },
         },
       },
     };
@@ -902,7 +992,12 @@ describe('flattenDTCG — import report', () => {
         // Mixed bag — typography + border + boxShadow keys all together.
         kitchen: {
           $type: 'composition',
-          $value: { fontSize: 16, padding: 8, backgroundColor: '#fff', borderRadius: 4 },
+          $value: {
+            fontSize: 16,
+            padding: 8,
+            backgroundColor: '#fff',
+            borderRadius: 4,
+          },
         },
       },
     };
@@ -964,15 +1059,20 @@ describe('flattenDTCG — import report', () => {
   it('aggregates report across sets via deserializeIntoVariableStore', () => {
     const data = {
       sets: {
-        's1': {
+        s1: {
           name: 'tokens',
           variables: {
-            'a': { $type: 'duration', $value: 200 },
-            'b': { $type: 'composition', $value: { color: '#000', width: 1, style: 'solid' } },
+            a: { $type: 'duration', $value: 200 },
+            b: {
+              $type: 'composition',
+              $value: { color: '#000', width: 1, style: 'solid' },
+            },
           },
         },
       },
-      collections: {}, modes: {}, activeModes: {},
+      collections: {},
+      modes: {},
+      activeModes: {},
     };
     const store = createStandaloneVariableStore();
     const report = deserializeIntoVariableStore(store, data as any);
@@ -993,14 +1093,16 @@ describe('deserializeIntoVariableStore — DTCG dimension specialization', () =>
   it('falls back to spacing when no scope tags are present', () => {
     const data = {
       sets: {
-        's1': {
+        s1: {
           name: 'tokens',
           variables: {
-            'gap': { $type: 'dimension', $value: 8 },
+            gap: { $type: 'dimension', $value: 8 },
           },
         },
       },
-      collections: {}, modes: {}, activeModes: {},
+      collections: {},
+      modes: {},
+      activeModes: {},
     };
     const store = createStandaloneVariableStore();
     deserializeIntoVariableStore(store, data as any);
@@ -1010,18 +1112,153 @@ describe('deserializeIntoVariableStore — DTCG dimension specialization', () =>
   it('specializes via explicit scope tag', () => {
     const data = {
       sets: {
-        's1': {
+        s1: {
           name: 'tokens',
           variables: {
-            'leading': { $type: 'dimension', $value: 24, $extensions: { scopes: ['LINE_HEIGHT'] } },
+            leading: {
+              $type: 'dimension',
+              $value: 24,
+              $extensions: { scopes: ['LINE_HEIGHT'] },
+            },
           },
         },
       },
-      collections: {}, modes: {}, activeModes: {},
+      collections: {},
+      modes: {},
+      activeModes: {},
     };
     const store = createStandaloneVariableStore();
     deserializeIntoVariableStore(store, data as any);
     expect(getVariableAtPath(store, 's1', 'leading')!.type).toBe('lineHeight');
+  });
+});
+
+describe('deserializeIntoVariableStore — name preflight atomicity', () => {
+  it('restores duplicate set names losslessly because IDs remain the serialized keys', () => {
+    const store = createStandaloneVariableStore();
+    const data = {
+      sets: {
+        first: { name: 'Tokens', variables: {} },
+        second: { name: 'Tokens', variables: {} },
+      },
+      collections: {},
+      modes: {},
+      activeModes: {},
+    };
+
+    expect(() => deserializeIntoVariableStore(store, data)).not.toThrow();
+    expect(store.getSets().size).toBe(2);
+    expect(store.getNameConflicts()).toEqual([
+      {
+        kind: 'VariableSetNameConflict',
+        name: 'Tokens',
+        conflictingIds: ['first', 'second'],
+      },
+    ]);
+  });
+
+  it('rejects malformed DTCG path UTF-16 before persisting its set', () => {
+    const store = createStandaloneVariableStore();
+    const data = {
+      sets: {
+        first: {
+          name: 'Tokens',
+          variables: { ['bad\uD800']: { $type: 'number', $value: 1 } },
+        },
+      },
+      collections: {},
+      modes: {},
+      activeModes: {},
+    };
+
+    let caught: unknown;
+    try {
+      deserializeIntoVariableStore(store, data);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({
+      name: 'VariableDataValidationError',
+      code: 'VariableDataValidationFailed',
+      failure: { reason: 'MalformedUtf16', field: 'DTCG path segment' },
+    });
+    const typed = caught as Error & { failure: object };
+    expect(typed.cause).toBe(typed.failure);
+    expect(Object.isFrozen(typed.failure)).toBe(true);
+    expect(store.getSets().size).toBe(0);
+  });
+
+  it('rejects malformed export path UTF-16 through the same typed boundary', () => {
+    let caught: unknown;
+    try {
+      unflattenToJSON({
+        ['bad\uD800']: {
+          name: 'bad',
+          type: 'number',
+          value: { type: 'number', source: '1' },
+        },
+      });
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toMatchObject({
+      name: 'VariableDataValidationError',
+      code: 'VariableDataValidationFailed',
+      failure: { reason: 'MalformedUtf16', field: 'DTCG path segment' },
+    });
+    const typed = caught as Error & { failure: object };
+    expect(typed.cause).toBe(typed.failure);
+    expect(Object.isFrozen(typed.failure)).toBe(true);
+  });
+
+  it.each([false, true])(
+    'rejects a complete colliding projection plan before any write (%s)',
+    (reverse) => {
+      const literal = { $type: 'number', $value: 1 };
+      const nested = { a: { b: { $type: 'number', $value: 2 } } };
+      const variables = reverse ? { ...nested, 'a.b': literal } : { 'a.b': literal, ...nested };
+      const store = createStandaloneVariableStore();
+
+      expect(() =>
+        deserializeIntoVariableStore(store, {
+          sets: { projection: { name: 'Projection', variables } },
+          collections: {},
+          modes: {},
+          activeModes: {},
+        }),
+      ).toThrow(
+        expect.objectContaining({
+          code: 'VariableImportConflict',
+          setId: 'projection',
+          path: 'a.b',
+        }),
+      );
+      expect(store.getSets().size).toBe(0);
+    },
+  );
+
+  it('imports distinct literal a and literal a.b paths even though this exporter cannot nest both', () => {
+    const store = createStandaloneVariableStore();
+    deserializeIntoVariableStore(store, {
+      sets: {
+        projection: {
+          name: 'Projection',
+          variables: {
+            a: { $type: 'number', $value: 1 },
+            'a.b': { $type: 'number', $value: 2 },
+          },
+        },
+      },
+      collections: {},
+      modes: {},
+      activeModes: {},
+    });
+
+    expect(getVariableAtPath(store, 'projection', 'a')).toBeDefined();
+    expect(getVariableAtPath(store, 'projection', 'a.b')).toBeDefined();
+    expect(() => serializeVariableStore(store)).toThrow(
+      expect.objectContaining({ kind: 'TokenGroupConflict' }),
+    );
   });
 });
 
@@ -1063,7 +1300,11 @@ describe('DTCG fixture round-trip', () => {
     expect(redDark?.type).toBe('color');
     const tok = redDark?.value as any;
     expect(tok.source).toBe('{color.red}');
-    expect(tok.modifier).toEqual({ type: 'darken', value: '0.1', space: 'lch' });
+    expect(tok.modifier).toEqual({
+      type: 'darken',
+      value: '0.1',
+      space: 'lch',
+    });
 
     // Re-export restores the $extensions[KEY].modify shape.
     const reExported = unflattenToJSON(variables) as any;

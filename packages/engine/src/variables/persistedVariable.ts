@@ -1,34 +1,59 @@
 import * as Y from 'yjs';
 
 import { parseVariableId } from './identity';
-import {
-  VAR_DESCRIPTION,
-  VAR_PATH,
-  VAR_SCOPES,
-  VAR_TYPE,
-  VAR_VALUE,
-} from './keys';
+import { isWellFormedUtf16 } from './validation';
+import { VAR_DESCRIPTION, VAR_PATH, VAR_SCOPES, VAR_TYPE, VAR_VALUE } from './keys';
 import type {
   AnyVariableValue,
   BoxShadowPart,
   ColorModifier,
   Variable,
+  VariableScope,
   VariableType,
 } from './types';
+import {
+  isCanonicalVariableScopeSelection,
+  isScopeApplicableToType,
+  isVariableScope,
+} from './scopes';
 
 const VARIABLE_TYPES = new Set<VariableType>([
-  'color', 'number', 'boolean', 'string', 'dimension', 'opacity', 'sizing',
-  'spacing', 'borderRadius', 'borderWidth', 'fontSize', 'lineHeight',
-  'letterSpacing', 'paragraphSpacing', 'paragraphIndent', 'fontFamily',
-  'fontWeight', 'textCase', 'textDecoration', 'asset', 'other', 'typography',
-  'boxShadow', 'border',
+  'color',
+  'number',
+  'boolean',
+  'string',
+  'dimension',
+  'opacity',
+  'sizing',
+  'spacing',
+  'borderRadius',
+  'borderWidth',
+  'fontSize',
+  'lineHeight',
+  'letterSpacing',
+  'paragraphSpacing',
+  'paragraphIndent',
+  'fontFamily',
+  'fontWeight',
+  'textCase',
+  'textDecoration',
+  'asset',
+  'other',
+  'typography',
+  'boxShadow',
+  'border',
 ]);
-const RECORD_FIELDS = new Set([
-  VAR_PATH, VAR_TYPE, VAR_DESCRIPTION, VAR_SCOPES, VAR_VALUE,
-]);
+const RECORD_FIELDS = new Set([VAR_PATH, VAR_TYPE, VAR_DESCRIPTION, VAR_SCOPES, VAR_VALUE]);
 const TYPOGRAPHY_FIELDS = new Set([
-  'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
-  'paragraphSpacing', 'paragraphIndent', 'textCase', 'textDecoration',
+  'fontFamily',
+  'fontSize',
+  'fontWeight',
+  'lineHeight',
+  'letterSpacing',
+  'paragraphSpacing',
+  'paragraphIndent',
+  'textCase',
+  'textDecoration',
 ]);
 const BORDER_FIELDS = new Set(['color', 'width', 'style']);
 const SHADOW_FIELDS = new Set(['type', 'color', 'x', 'y', 'blur', 'spread', 'blendMode']);
@@ -46,19 +71,38 @@ export interface PersistedVariableDecodeOptions {
   readonly budget?: PersistedVariableDecodeBudget;
 }
 
+export interface PersistedVariableRecordReader {
+  keys(): IterableIterator<string>;
+  get(key: string): unknown;
+}
+
+export type PreparedPersistedVariableRecord = Variable & {
+  readonly id: NonNullable<Variable['id']>;
+  readonly setId: string;
+  readonly path: string;
+};
+
+export interface PersistedVariableDecodeFailure {
+  readonly reason: 'InvalidPersistedVariable';
+  readonly detail: string;
+}
+
 export class PersistedVariableDecodeError extends Error {
   readonly code = 'InvalidPersistedVariable' as const;
   readonly reason: string;
+  readonly failure: PersistedVariableDecodeFailure;
 
   constructor(reason: string) {
-    super(`Invalid persisted variable: ${reason}`);
+    const failure = Object.freeze({ reason: 'InvalidPersistedVariable' as const, detail: reason });
+    super(`Invalid persisted variable: ${reason}`, { cause: failure });
     this.name = 'PersistedVariableDecodeError';
     this.reason = reason;
+    this.failure = failure;
   }
 }
 
 export function decodePersistedVariableRecord(
-  record: Y.Map<unknown>,
+  record: PersistedVariableRecordReader,
   options: PersistedVariableDecodeOptions,
 ): Variable {
   requireString(options.setId, 'set id', true);
@@ -104,12 +148,59 @@ export function decodePersistedVariableRecord(
   const rawScopes = record.get(VAR_SCOPES);
   if (rawScopes !== undefined) {
     const scopes = clonePersistedValue(rawScopes, options.budget);
-    if (!Array.isArray(scopes) || scopes.some((scope) => typeof scope !== 'string')) {
+    if (!Array.isArray(scopes) || scopes.some((scope) => !isVariableScope(scope))) {
       fail('invalid scopes');
     }
-    variable.scopes = scopes;
+    if (scopes.some((scope) => !isScopeApplicableToType(scope, type))) {
+      fail('scope is not applicable to variable type');
+    }
+    if (!isCanonicalVariableScopeSelection(scopes as VariableScope[])) {
+      fail('exclusive scope cannot be combined with another scope');
+    }
+    variable.scopes = scopes as VariableScope[];
   }
   return variable;
+}
+
+/**
+ * Canonical fail-before-write materialization for every variable mutation.
+ * The decoder owns validation and iterative deep cloning; writers consume
+ * only its fresh plain-data result.
+ */
+export function preparePersistedVariableRecord(
+  variable: Variable & {
+    readonly id: NonNullable<Variable['id']>;
+    readonly path: string;
+  },
+  setId: string,
+): PreparedPersistedVariableRecord {
+  const record = new Map<string, unknown>();
+  record.set(VAR_PATH, variable.path);
+  record.set(VAR_TYPE, variable.type);
+  record.set(VAR_VALUE, variable.value);
+  if (variable.description !== undefined) record.set(VAR_DESCRIPTION, variable.description);
+  if (variable.scopes !== undefined) record.set(VAR_SCOPES, variable.scopes);
+  return decodePersistedVariableRecord(record, {
+    setId,
+    variableId: variable.id,
+  }) as PreparedPersistedVariableRecord;
+}
+
+/** Freeze a prepared plain-data graph without cloning it again. */
+export function deepFreezePersistedData<T>(value: T): T {
+  if (value === null || typeof value !== 'object') return value;
+  const pending: object[] = [value];
+  const seen = new WeakSet<object>();
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    for (const child of Object.values(current)) {
+      if (child !== null && typeof child === 'object') pending.push(child);
+    }
+    Object.freeze(current);
+  }
+  return value;
 }
 
 function parseId(value: string) {
@@ -131,9 +222,10 @@ function validateVariableValueShape(type: VariableType, value: unknown): void {
 }
 
 function validatePrimitiveValue(type: VariableType, value: Record<string, unknown>): void {
-  requireExactKeys(value, type === 'color'
-    ? new Set(['type', 'source', 'modifier'])
-    : new Set(['type', 'source']));
+  requireExactKeys(
+    value,
+    type === 'color' ? new Set(['type', 'source', 'modifier']) : new Set(['type', 'source']),
+  );
   requireString(value.source, 'source', true);
   if (type === 'color' && value.modifier !== undefined) validateColorModifier(value.modifier);
 }
@@ -144,9 +236,10 @@ function validateColorModifier(value: unknown): asserts value is ColorModifier {
     fail('unknown color modifier');
   }
   const isMix = modifier.type === 'mix';
-  requireExactKeys(modifier, new Set(isMix
-    ? ['type', 'value', 'space', 'color']
-    : ['type', 'value', 'space']));
+  requireExactKeys(
+    modifier,
+    new Set(isMix ? ['type', 'value', 'space', 'color'] : ['type', 'value', 'space']),
+  );
   requireString(modifier.value, 'modifier value');
   requireString(modifier.space, 'modifier space');
   if (!COLOR_SPACES.has(modifier.space)) fail('unknown modifier color space');
@@ -200,11 +293,13 @@ function clonePersistedValue(
 ): unknown {
   if (isScalar(source)) return cloneScalar(source, budget, 1);
   assertContainer(source, budget, 1);
-  const root = Array.isArray(source) ? [] : {} as Record<string, unknown>;
+  const root = Array.isArray(source) ? [] : ({} as Record<string, unknown>);
   const seen = new WeakSet<object>([source]);
-  const work: Array<{ source: object; target: unknown[] | Record<string, unknown>; depth: number }> = [
-    { source, target: root, depth: 1 },
-  ];
+  const work: Array<{
+    source: object;
+    target: unknown[] | Record<string, unknown>;
+    depth: number;
+  }> = [{ source, target: root, depth: 1 }];
   while (work.length > 0) {
     const current = work.pop()!;
     const entries = ownDataEntries(current.source);
@@ -218,7 +313,7 @@ function clonePersistedValue(
       assertContainer(child, budget, current.depth + 1);
       if (seen.has(child)) fail('shared or cyclic value');
       seen.add(child);
-      const clone = Array.isArray(child) ? [] : {} as Record<string, unknown>;
+      const clone = Array.isArray(child) ? [] : ({} as Record<string, unknown>);
       setCloneValue(target, key, clone);
       work.push({ source: child, target: clone, depth: current.depth + 1 });
     }
@@ -274,7 +369,7 @@ function ownDataEntries(value: object): Array<[string, unknown]> {
     }
     result.push([key, descriptor.value]);
   }
-  result.sort(([left], [right]) => left < right ? -1 : left > right ? 1 : 0);
+  result.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
   return result;
 }
 
@@ -328,16 +423,7 @@ function requireString(value: unknown, label: string, allowEmpty = false): asser
 }
 
 function assertWellFormed(value: string, label: string): void {
-  for (let index = 0; index < value.length; index += 1) {
-    const unit = value.charCodeAt(index);
-    if (unit >= 0xd800 && unit <= 0xdbff) {
-      const next = value.charCodeAt(index + 1);
-      if (next < 0xdc00 || next > 0xdfff) fail(`malformed ${label}`);
-      index += 1;
-    } else if (unit >= 0xdc00 && unit <= 0xdfff) {
-      fail(`malformed ${label}`);
-    }
-  }
+  if (!isWellFormedUtf16(value)) fail(`malformed ${label}`);
 }
 
 function accountString(value: string, budget: PersistedVariableDecodeBudget | undefined): void {

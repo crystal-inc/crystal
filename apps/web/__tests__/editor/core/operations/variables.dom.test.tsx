@@ -6,10 +6,11 @@ import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { insertNode } from '@/features/editor/core/operations/insertNode';
 import { applyVariable } from '@/features/editor/core/operations/values/applyVariable';
 import { clearVariableBinding } from '@/features/editor/core/operations/values/clearVariableBinding';
+import { createVariableSet } from '@/features/editor/core/operations/values/authoring';
 import { hasComponent } from '@repo/engine/nodes';
 import { setTestVariable } from '../../../_variableTestUtils';
 
-let cleanups: Array<() => void> = [];
+const cleanups: Array<() => void> = [];
 
 beforeEach(() => {
   useSceneStore.setState({ graph: null } as never);
@@ -21,6 +22,30 @@ afterEach(() => {
 });
 
 describe('variables canonical ops', () => {
+  it('preserves the exact store failure as structured operation error cause', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    setCurrentDoc(doc);
+    cleanups.push(() => setCurrentDoc(null));
+    doc.variableStore.addSet({ id: 'existing', name: 'Tokens', variables: {} });
+
+    const result = await createVariableSet({
+      set: { id: 'new', name: 'Tokens', variables: {} },
+    });
+
+    expect(result).toEqual({
+      ok: false,
+      error: {
+        code: 'create-set-failed',
+        message: 'VariableSetNameConflict: existing',
+        cause: {
+          ok: false,
+          reason: 'VariableSetNameConflict',
+          conflictingIds: ['existing'],
+        },
+      },
+    });
+  });
+
   it('applyVariable returns ok when binding a color variable to a rect node', async () => {
     const { doc } = await renderWithDoc(<div />);
     const page = doc.getPages()[0]!;
@@ -33,7 +58,7 @@ describe('variables canonical ops', () => {
 
     const setId = 'set-1';
     await doc.atomic('seed', () => {
-      doc.variableStore.addSet({ id: setId, name: 'global', variables: {} });
+      doc.variableStore.addSet({ id: setId, name: 'operation-tokens', variables: {} });
       setTestVariable(doc.variableStore, setId, 'colors.primary', {
         name: 'colors.primary',
         type: 'color',

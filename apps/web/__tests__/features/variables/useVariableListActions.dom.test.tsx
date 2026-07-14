@@ -9,11 +9,13 @@
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import React from 'react';
+import * as Y from 'yjs';
 import { screen, cleanup, waitFor } from '@testing-library/react';
 import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { parseVariableId, type Variable } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { useVariableListActions } from '@/features/variables/shared/hooks';
+import { useVariableActions } from '@/features/editor/core/variables';
 import { renderWithDoc } from '../../_test-utils';
 import { addTestSet, getTestVariable, setTestVariable } from '../../_variableTestUtils';
 
@@ -54,6 +56,7 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
     handleDeleteGroup,
     confirmDialog,
   } = useVariableListActions(activeSetId);
+  const { bulkRenameVariables } = useVariableActions();
 
   return (
     <>
@@ -71,6 +74,18 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
       </button>
       <button type="button" onClick={() => handleDeleteGroup('color')}>
         Trigger delete group
+      </button>
+      <button type="button" onClick={() => bulkRenameVariables(SET_ID, [
+        { oldPath: 'color.brand', newPath: 'color.cta' },
+        { oldPath: 'color.cta', newPath: 'color.brand' },
+      ])}>
+        Swap variables
+      </button>
+      <button type="button" onClick={() => bulkRenameVariables(SET_ID, [
+        { oldPath: 'color.brand', newPath: 'next.brand' },
+        { oldPath: 'color.cta', newPath: 'palette.blocked' },
+      ])}>
+        Late conflict rename
       </button>
       <button type="button" onClick={() => startEdit(SET_ID, BRAND_ID, 'color.brand')}>
         Edit brand
@@ -145,6 +160,59 @@ describe('useVariableListActions', () => {
     expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
     expect(getTestVariable(doc.variableStore, SET_ID, 'color-copy.brand')).toBeDefined();
     expect(getTestVariable(doc.variableStore, SET_ID, 'color-copy.cta')).toBeDefined();
+  });
+
+  it('bulk group rename supports swaps through one complete batch plan', async () => {
+    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
+      setup: seedSet,
+    });
+    const brandBefore = getTestVariable(doc.variableStore, SET_ID, 'color.brand');
+    const ctaBefore = getTestVariable(doc.variableStore, SET_ID, 'color.cta');
+
+    await user.click(screen.getByRole('button', { name: 'Swap variables' }));
+
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')?.id).toBe(ctaBefore?.id);
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.cta')?.id).toBe(brandBefore?.id);
+  });
+
+  it('bulk group rename leaves every source untouched when a later destination conflicts', async () => {
+    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
+      setup: (workspace) => {
+        seedSet(workspace);
+        setTestVariable(workspace.variableStore, SET_ID, 'palette.blocked', {
+          name: 'palette.blocked',
+          type: 'color',
+          value: { type: 'color', source: '#000000ff' },
+        });
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Late conflict rename' }));
+
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.cta')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'next.brand')).toBeUndefined();
+  });
+
+  it('duplicate group persists zero copies when remote duplicate sources project to one destination', async () => {
+    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
+      setup: seedSet,
+    });
+    const ySet = doc.ydoc.getMap<Y.Map<unknown>>('sets').get(SET_ID)!;
+    const yVariables = ySet.get('variables') as Y.Map<Y.Map<unknown>>;
+    const duplicate = new Y.Map<unknown>();
+    duplicate.set('path', 'color.brand');
+    duplicate.set('type', 'color');
+    duplicate.set('value', { type: 'color', source: '#ffffffff' });
+    yVariables.set(parseVariableId('var-list-brand-remote'), duplicate);
+
+    await user.click(screen.getByRole('button', { name: 'Duplicate group' }));
+
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color-copy.brand')).toBeUndefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color-copy.cta')).toBeUndefined();
+    await waitFor(() => expect(getToastsSnapshot()).toEqual([
+      expect.objectContaining({ error: true, message: expect.stringContaining('duplicate') }),
+    ]));
   });
 
   it('deleting a group asks for confirmation, then removes every member on confirm', async () => {

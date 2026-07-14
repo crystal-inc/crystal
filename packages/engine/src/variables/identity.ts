@@ -1,14 +1,31 @@
 import { generateId } from '@repo/shared';
 
 import type { VariableId } from './types';
+import { assertValidIdentityString, assertWellFormedUtf16 } from './validation';
 
 const LEGACY_ID_DOMAIN = 'glaze-variable-v2';
 const BASE64URL_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
 const UINT32_MAX = 0xffff_ffff;
-const HIGH_SURROGATE_START = 0xd800;
-const HIGH_SURROGATE_END = 0xdbff;
-const LOW_SURROGATE_START = 0xdc00;
-const LOW_SURROGATE_END = 0xdfff;
+export const VARIABLE_ID_ALLOCATION_ATTEMPTS = 32;
+
+export interface VariableIdentityAllocationFailure {
+  readonly reason: 'Exhausted';
+  readonly attempts: number;
+}
+
+export class VariableIdentityAllocationError extends Error {
+  readonly code = 'VariableIdentityAllocationFailed' as const;
+  readonly failure: VariableIdentityAllocationFailure;
+
+  constructor(attempts: number) {
+    const failure = Object.freeze({ reason: 'Exhausted' as const, attempts });
+    super(`Variable identity allocation exhausted after ${attempts} attempts`, {
+      cause: failure,
+    });
+    this.name = 'VariableIdentityAllocationError';
+    this.failure = failure;
+  }
+}
 
 /** @internal Narrow dependency-injection seam for deterministic unit tests. */
 export function createVariableIdFrom(generator: () => string): VariableId {
@@ -19,11 +36,36 @@ export function createVariableId(): VariableId {
   return createVariableIdFrom(generateId);
 }
 
+/** Allocate collision-free IDs against live and earlier planned identities. */
+export function allocateVariableIds(
+  count: number,
+  reservedIds: Iterable<VariableId>,
+  generator: () => string = generateId,
+): readonly VariableId[] {
+  const reserved = new Set<VariableId>(reservedIds);
+  const allocated: VariableId[] = [];
+  for (let index = 0; index < count; index += 1) {
+    let candidate: VariableId | undefined;
+    for (let attempt = 0; attempt < VARIABLE_ID_ALLOCATION_ATTEMPTS; attempt += 1) {
+      try {
+        const next = parseVariableId(generator());
+        assertWellFormedUtf16(next, 'variableId');
+        if (!reserved.has(next)) candidate = next;
+      } catch {
+        // Invalid candidates consume an attempt exactly like collisions.
+      }
+      if (candidate) break;
+    }
+    if (!candidate) throw new VariableIdentityAllocationError(VARIABLE_ID_ALLOCATION_ATTEMPTS);
+    reserved.add(candidate);
+    allocated.push(candidate);
+  }
+  return Object.freeze(allocated);
+}
+
 /** Validate an untyped persistence/protocol string at the VariableId boundary. */
 export function parseVariableId(value: unknown): VariableId {
-  if (typeof value !== 'string' || value.length === 0) {
-    throw new TypeError('VariableId must be a non-empty string');
-  }
+  assertValidIdentityString(value, 'variableId');
   return value as VariableId;
 }
 
@@ -41,22 +83,6 @@ export function encodeLegacyVariableIdentityInput(
   );
 }
 
-function assertWellFormedUtf16(value: string, fieldName: 'setId' | 'originalPath'): void {
-  for (let index = 0; index < value.length; index += 1) {
-    const codeUnit = value.charCodeAt(index);
-
-    if (codeUnit >= HIGH_SURROGATE_START && codeUnit <= HIGH_SURROGATE_END) {
-      const nextCodeUnit = value.charCodeAt(index + 1);
-      if (!(nextCodeUnit >= LOW_SURROGATE_START && nextCodeUnit <= LOW_SURROGATE_END)) {
-        throw new RangeError(`${fieldName} must be well-formed UTF-16`);
-      }
-      index += 1;
-    } else if (codeUnit >= LOW_SURROGATE_START && codeUnit <= LOW_SURROGATE_END) {
-      throw new RangeError(`${fieldName} must be well-formed UTF-16`);
-    }
-  }
-}
-
 /** @internal Byte-level seam for framing-boundary tests. */
 export function encodeLegacyVariableIdentityInputFromBytes(
   setIdBytes: Uint8Array,
@@ -67,9 +93,7 @@ export function encodeLegacyVariableIdentityInputFromBytes(
 
   const domainBytes = new TextEncoder().encode(`${LEGACY_ID_DOMAIN}\0`);
   const input = new Uint8Array(
-    domainBytes.byteLength
-      + 4 + setIdBytes.byteLength
-      + 4 + originalPathBytes.byteLength,
+    domainBytes.byteLength + 4 + setIdBytes.byteLength + 4 + originalPathBytes.byteLength,
   );
   const lengths = new DataView(input.buffer, input.byteOffset, input.byteLength);
   let offset = 0;

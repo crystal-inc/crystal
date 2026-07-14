@@ -2,4 +2,9 @@ export {
   propagateValueSources,
   propagateAllValueSources,
 } from './propagateValueSources';
-export { renameVariableWithConsumers } from './renameConsumers';
+export {
+  renameVariableWithConsumers,
+  renameVariablesWithConsumersBatch,
+  type VariableConsumersBatchRenameInput,
+  type VariableConsumersBatchRenameResult,
+} from './renameConsumers';

@@ -2,21 +2,55 @@ import type { RGBA } from '@repo/paint';
 
 export type VariableId = string & { readonly __variableId: unique symbol };
 
+export interface VariableStoreOptions {
+  /** Narrow deterministic seam; production uses the shared ID generator. */
+  readonly variableIdGenerator?: () => string;
+  /** Optional instrumentation for domain-bounded ownership rebuilds. */
+  readonly onOwnershipIndexRebuild?: (
+    domain: 'sets' | 'modes' | 'collections',
+    stats: { readonly variablesVisited: number },
+  ) => void;
+  /** Per-observer instrumentation proving work is bounded by changed records/buckets. */
+  readonly onVariableStoreWork?: (stats: VariableStoreWorkStats) => void;
+}
+
+export interface VariableStoreWorkStats {
+  readonly shadowVariablesDecoded: number;
+  readonly ownershipVariablesChanged: number;
+  readonly pathBucketsVisited: number;
+  readonly entityNameBucketsVisited: number;
+  readonly conflictBucketsVisited: number;
+  readonly snapshotVariablesVisited: number;
+  readonly snapshotLookupSteps: number;
+  readonly flatVariablesVisited: number;
+}
+
 // --- Variable type discriminants ---
 
 export type AtomicVariableType =
-  | 'color' | 'number' | 'boolean' | 'string'
-  | 'dimension' | 'opacity'
-  | 'sizing' | 'spacing'
-  | 'borderRadius' | 'borderWidth'
-  | 'fontSize' | 'lineHeight' | 'letterSpacing'
-  | 'paragraphSpacing' | 'paragraphIndent'
-  | 'fontFamily' | 'fontWeight'
-  | 'textCase' | 'textDecoration'
-  | 'asset' | 'other';
+  | 'color'
+  | 'number'
+  | 'boolean'
+  | 'string'
+  | 'dimension'
+  | 'opacity'
+  | 'sizing'
+  | 'spacing'
+  | 'borderRadius'
+  | 'borderWidth'
+  | 'fontSize'
+  | 'lineHeight'
+  | 'letterSpacing'
+  | 'paragraphSpacing'
+  | 'paragraphIndent'
+  | 'fontFamily'
+  | 'fontWeight'
+  | 'textCase'
+  | 'textDecoration'
+  | 'asset'
+  | 'other';
 
-export type CompositeVariableType =
-  | 'typography' | 'boxShadow' | 'border';
+export type CompositeVariableType = 'typography' | 'boxShadow' | 'border';
 
 export type VariableType = AtomicVariableType | CompositeVariableType;
 
@@ -77,8 +111,14 @@ export interface ResolvedBorderValue {
 
 // Union of all possible RESOLVED values (output of resolution)
 export type ResolvedValue =
-  | RGBA | number | boolean | string | string[]
-  | ResolvedTypographyValue | ResolvedBoxShadowValue | ResolvedBoxShadowValue[]
+  | RGBA
+  | number
+  | boolean
+  | string
+  | string[]
+  | ResolvedTypographyValue
+  | ResolvedBoxShadowValue
+  | ResolvedBoxShadowValue[]
   | ResolvedBorderValue;
 
 // --- Token model (source-as-string AST) ---
@@ -105,21 +145,19 @@ export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
  */
 export type ColorModifier =
   | { type: 'lighten'; value: string; space: ColorSpace }
-  | { type: 'darken';  value: string; space: ColorSpace }
-  | { type: 'alpha';   value: string; space: ColorSpace }
-  | { type: 'mix';     value: string; space: ColorSpace; color: string };
+  | { type: 'darken'; value: string; space: ColorSpace }
+  | { type: 'alpha'; value: string; space: ColorSpace }
+  | { type: 'mix'; value: string; space: ColorSpace; color: string };
 
 export type ModifiableType = 'color';
 
-export type ModifierFor<T extends ModifiableType> =
-  T extends 'color' ? ColorModifier : never;
+export type ModifierFor<T extends ModifiableType> = T extends 'color' ? ColorModifier : never;
 
 export type PrimitiveVariableType = Exclude<VariableType, CompositeVariableType>;
 
-export type PrimitiveVariableValue<T extends PrimitiveVariableType> =
-  T extends ModifiableType
-    ? { type: T; source: string; modifier?: ModifierFor<T> }
-    : { type: T; source: string; modifier?: never };
+export type PrimitiveVariableValue<T extends PrimitiveVariableType> = T extends ModifiableType
+  ? { type: T; source: string; modifier?: ModifierFor<T> }
+  : { type: T; source: string; modifier?: never };
 
 export type TypographyParts = {
   fontFamily?: string;
@@ -149,18 +187,17 @@ export type BoxShadowPart = {
   blendMode?: string;
 };
 
-export type PartsFor<T extends CompositeVariableType> =
-  T extends 'typography' ? TypographyParts
-  : T extends 'border'   ? BorderParts
-  : T extends 'boxShadow' ? BoxShadowPart | BoxShadowPart[]
-  : never;
+export type PartsFor<T extends CompositeVariableType> = T extends 'typography'
+  ? TypographyParts
+  : T extends 'border'
+    ? BorderParts
+    : T extends 'boxShadow'
+      ? BoxShadowPart | BoxShadowPart[]
+      : never;
 
 export type CompositeVariableValue<T extends CompositeVariableType> = {
   type: T;
-} & (
-  | { source: string; parts?: never }
-  | { parts: PartsFor<T>; source?: never }
-);
+} & ({ source: string; parts?: never } | { parts: PartsFor<T>; source?: never });
 
 export type AnyVariableValue =
   | PrimitiveVariableValue<'color'>
@@ -201,8 +238,11 @@ export interface Variable {
   value: AnyVariableValue;
   type: VariableType;
   description?: string;
-  scopes?: string[];
+  scopes?: VariableScope[];
 }
+
+/** Canonical input accepted by a variable-record write. */
+export type VariableWriteRecord = Variable & { readonly path: string };
 
 // --- Variable Set ---
 
@@ -210,6 +250,19 @@ export interface VariableSet {
   id: string;
   name: string;
   variables: Record<string, Variable>;
+}
+
+/** Exact public shape guaranteed by canonical shadow preparation. */
+export type MaterializedVariable = Variable & {
+  readonly id: VariableId;
+  readonly setId: string;
+  readonly path: string;
+};
+
+export interface MaterializedVariableSet {
+  readonly id: string;
+  readonly name: string;
+  readonly variables: Readonly<Record<string, MaterializedVariable>>;
 }
 
 export interface VariableLocation {
@@ -246,17 +299,65 @@ export type VariablePathResult =
       readonly variableId: VariableId;
     }
   | {
-      readonly kind: 'VariablePathConflict';
+      readonly kind: 'VariableNameConflict';
       readonly setId: string;
       readonly path: string;
-      readonly variableIds: readonly VariableId[];
+      readonly conflictingIds: readonly VariableId[];
     };
 
-export interface VariablePathConflictFailure {
+export interface VariableNameConflictFailure {
   readonly ok: false;
-  readonly reason: 'VariablePathConflict';
+  readonly reason: 'VariableNameConflict';
   readonly conflictingIds: readonly VariableId[];
 }
+
+export type VariableWriteFailure =
+  | VariableNameConflictFailure
+  | {
+      readonly ok: false;
+      readonly reason: 'InvalidName';
+      readonly validationError: string;
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'VariableLocationConflict' | 'StaleSource' | 'DestinationMissing';
+    };
+
+export type VariableWriteResult = { readonly ok: true } | VariableWriteFailure;
+
+export type VariableRemoveResult = VariableLocationResult;
+
+export type VariableRenameFailure =
+  | VariableNameConflictFailure
+  | Extract<VariableWriteFailure, { readonly reason: 'InvalidName' }>
+  | {
+      readonly ok: false;
+      readonly reason: 'Missing' | 'VariableLocationConflict' | 'StaleSource';
+    };
+
+export type VariableRenameResult = { readonly ok: true } | VariableRenameFailure;
+
+export interface VariableMoveInput {
+  readonly variableId: VariableId;
+  readonly expectedSource: VariableLocation;
+  readonly destination: VariableLocation;
+}
+
+export type VariableMoveFailure =
+  | VariableNameConflictFailure
+  | Extract<VariableWriteFailure, { readonly reason: 'InvalidName' }>
+  | {
+      readonly ok: false;
+      readonly reason:
+        | 'Missing'
+        | 'VariableLocationConflict'
+        | 'StaleSource'
+        | 'DestinationMissing';
+    };
+
+export type VariableMoveResult =
+  | { readonly ok: true; readonly location: VariableLocation }
+  | VariableMoveFailure;
 
 export interface VariableBatchRenameMove {
   readonly variableId: VariableId;
@@ -264,8 +365,41 @@ export interface VariableBatchRenameMove {
   readonly newPath: string;
 }
 
+export interface VariableBatchDuplicateInput {
+  readonly variableId: VariableId;
+  readonly destination: VariableLocation;
+}
+
+export type VariableDuplicateInput = VariableBatchDuplicateInput;
+
+export type VariableDuplicateFailure =
+  | VariableNameConflictFailure
+  | Extract<VariableWriteFailure, { readonly reason: 'InvalidName' }>
+  | {
+      readonly ok: false;
+      readonly reason: 'Missing' | 'VariableLocationConflict' | 'DestinationMissing';
+    };
+
+export type VariableDuplicateResult =
+  | { readonly ok: true; readonly variableId: VariableId }
+  | VariableDuplicateFailure;
+
+export interface VariableBatchRemoveInput {
+  readonly variableId: VariableId;
+  readonly expectedLocation: VariableLocation;
+}
+
+export type VariableBatchRemoveFailure = {
+  readonly ok: false;
+  readonly reason: 'Missing' | 'VariableLocationConflict' | 'StaleSource' | 'DuplicateVariable';
+};
+
+export type VariableBatchRemoveResult =
+  | { readonly ok: true; readonly removed: readonly VariableBatchRemoveInput[] }
+  | VariableBatchRemoveFailure;
+
 export type VariableBatchRenameFailure =
-  | VariablePathConflictFailure
+  | VariableNameConflictFailure
   | {
       readonly ok: false;
       readonly reason:
@@ -274,16 +408,179 @@ export type VariableBatchRenameFailure =
         | 'StaleSource'
         | 'DestinationMissing'
         | 'DuplicateVariable';
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'InvalidName';
+      readonly validationError: string;
     };
+
+export type VariableBatchRenameResult = { readonly ok: true } | VariableBatchRenameFailure;
+
+export type VariableBatchDuplicateFailure =
+  | VariableNameConflictFailure
+  | {
+      readonly ok: false;
+      readonly reason:
+        | 'Missing'
+        | 'VariableLocationConflict'
+        | 'DestinationMissing'
+        | 'DuplicateVariable';
+    }
+  | {
+      readonly ok: false;
+      readonly reason: 'InvalidName';
+      readonly validationError: string;
+    };
+
+export type VariableBatchDuplicateResult =
+  | {
+      readonly ok: true;
+      readonly duplicates: readonly {
+        readonly sourceVariableId: VariableId;
+        readonly variableId: VariableId;
+        readonly location: VariableLocation;
+      }[];
+    }
+  | VariableBatchDuplicateFailure;
+
+export type VariableBatchApplyInvariantFailure =
+  | {
+      readonly stage: 'VariableWrite';
+      readonly setId: string;
+      readonly variableId: VariableId;
+      readonly failure: VariableWriteFailure;
+    }
+  | {
+      readonly stage: 'VariableRename';
+      readonly setId: string;
+      readonly failure: VariableBatchRenameFailure;
+    };
+
+function freezeErrorPayload<T extends object>(payload: T): T {
+  const copy = structuredClone(payload);
+  const pending: object[] = [copy];
+  const seen = new WeakSet<object>();
+  while (pending.length > 0) {
+    const current = pending.pop()!;
+    if (seen.has(current)) continue;
+    seen.add(current);
+    for (const child of Object.values(current)) {
+      if (child !== null && typeof child === 'object') pending.push(child);
+    }
+    Object.freeze(current);
+  }
+  return copy;
+}
+
+export class VariableBatchApplyInvariantError extends Error {
+  readonly code = 'VariableBatchApplyInvariantFailed' as const;
+  readonly failure: VariableBatchApplyInvariantFailure;
+
+  constructor(failure: VariableBatchApplyInvariantFailure) {
+    const frozenFailure = freezeErrorPayload(failure);
+    super(`Prepared variable batch changed during ${failure.stage}`, {
+      cause: frozenFailure,
+    });
+    this.name = 'VariableBatchApplyInvariantError';
+    this.failure = frozenFailure;
+  }
+}
+
+export type VariableConsumerApplyInvariantFailure =
+  | {
+      readonly stage: 'VariableWrite';
+      readonly setId: string;
+      readonly variableId: VariableId;
+      readonly failure: VariableWriteFailure;
+    }
+  | {
+      readonly stage: 'VariableRename';
+      readonly variableId: VariableId;
+      readonly oldPath: string;
+      readonly newPath: string;
+      readonly failure: VariableRenameFailure;
+    }
+  | {
+      readonly stage: 'NodeWrite';
+      readonly pageId: string;
+      readonly nodeId: string;
+      readonly reason: 'PageMissing';
+    };
+
+export class VariableConsumerApplyInvariantError extends Error {
+  readonly code = 'VariableConsumerApplyInvariantFailed' as const;
+  readonly failure: VariableConsumerApplyInvariantFailure;
+
+  constructor(failure: VariableConsumerApplyInvariantFailure) {
+    const frozenFailure = freezeErrorPayload(failure);
+    super(`Prepared variable consumer rename changed during ${failure.stage}`, {
+      cause: frozenFailure,
+    });
+    this.name = 'VariableConsumerApplyInvariantError';
+    this.failure = frozenFailure;
+  }
+}
+
+export interface VariableSetPreparationFailure {
+  readonly reason: 'LegacyVariableShape' | 'IdentityAlreadyLive' | 'PreparedImportVariableInvalid';
+  readonly setId: string;
+  readonly variableId: string;
+}
+
+export class VariableSetPreparationError extends Error {
+  readonly code = 'VariableSetPreparationFailed' as const;
+  readonly failure: VariableSetPreparationFailure;
+
+  constructor(failure: VariableSetPreparationFailure) {
+    const frozenFailure = freezeErrorPayload(failure);
+    super(`Variable set preparation failed: ${failure.reason}`, {
+      cause: frozenFailure,
+    });
+    this.name = 'VariableSetPreparationError';
+    this.failure = frozenFailure;
+  }
+}
+
+export class VariableBatchRemoveError extends Error {
+  readonly code = 'VariableBatchRemoveFailed' as const;
+  readonly failure: VariableBatchRemoveFailure;
+
+  constructor(failure: VariableBatchRemoveFailure) {
+    const frozenFailure = freezeErrorPayload(failure);
+    super(`Variable batch remove failed: ${failure.reason}`, {
+      cause: frozenFailure,
+    });
+    this.name = 'VariableBatchRemoveError';
+    this.failure = frozenFailure;
+  }
+}
 
 export class VariableBatchRenameError extends Error {
   readonly code = 'VariableBatchRenameFailed' as const;
   readonly failure: VariableBatchRenameFailure;
 
   constructor(failure: VariableBatchRenameFailure) {
-    super(`Variable batch rename failed: ${failure.reason}`);
+    const frozenFailure = freezeErrorPayload(failure);
+    super(`Variable batch rename failed: ${failure.reason}`, {
+      cause: frozenFailure,
+    });
     this.name = 'VariableBatchRenameError';
-    this.failure = failure;
+    this.failure = frozenFailure;
+  }
+}
+
+export class VariableBatchDuplicateError extends Error {
+  readonly code = 'VariableBatchDuplicateFailed' as const;
+  readonly failure: VariableBatchDuplicateFailure;
+
+  constructor(failure: VariableBatchDuplicateFailure) {
+    const frozenFailure = freezeErrorPayload(failure);
+    super(`Variable batch duplicate failed: ${failure.reason}`, {
+      cause: frozenFailure,
+    });
+    this.name = 'VariableBatchDuplicateError';
+    this.failure = frozenFailure;
   }
 }
 
@@ -350,10 +647,7 @@ export type ColorScope =
   | 'EFFECT_COLOR';
 
 /** String scopes — apply to STRING-resolved variables. */
-export type StringScope =
-  | 'TEXT_CONTENT'
-  | 'FONT_FAMILY'
-  | 'FONT_STYLE';
+export type StringScope = 'TEXT_CONTENT' | 'FONT_FAMILY' | 'FONT_STYLE';
 
 /** Generic scopes — apply across resolved-types. */
 export type GeneralScope = 'ALL_SCOPES' | 'NONE';
@@ -364,10 +658,12 @@ export type VariableScope = DimensionScope | ColorScope | StringScope | GeneralS
 // --- Runtime helpers (moved to helpers.ts) ---
 export {
   getDefaultVariableValue,
-  COMPOSITE_VARIABLE_TYPES, isCompositeType,
-  DIMENSION_SUBTYPES, isDimensionSubtype, type DimensionSubtype,
+  COMPOSITE_VARIABLE_TYPES,
+  isCompositeType,
+  DIMENSION_SUBTYPES,
+  isDimensionSubtype,
+  type DimensionSubtype,
 } from './helpers';
-
 
 // --- Import report (DTCG import) ---
 //
@@ -403,13 +699,25 @@ export interface ImportReport {
 // --- Serialized format (for workspace persistence) ---
 
 export interface SerializedVariableStore {
-  sets: Record<string, { name: string; variables: object }>;  // setId → { name, variables: DTCG JSON }
+  sets: Record<string, { name: string; variables: object }>; // setId → { name, variables: DTCG JSON }
   modes: Record<string, VariableMode>;
   collections: Record<string, VariableCollection>;
-  activeModes: Record<string, string>;  // collectionId → modeId
+  activeModes: Record<string, string>; // collectionId → modeId
+  /** Explicit per-set state. Optional for backward-compatible snapshots. */
+  setStatuses?: Record<string, SetStatus>;
   /** DTCG metadata carried through export/import. */
   metadata?: {
     /** Base font size (px) for rem-unit resolution. Defaults to 16. */
     baseFontSize?: number;
   };
+}
+
+/** Fully validated graph passed to the store's non-branching import apply lane. */
+export interface VariableImportPlan {
+  readonly sets: readonly VariableSet[];
+  readonly modes: readonly VariableMode[];
+  readonly collections: readonly VariableCollection[];
+  readonly activeModes: ReadonlyMap<string, string>;
+  readonly setStatuses: ReadonlyMap<string, SetStatus>;
+  readonly baseFontSize: number;
 }

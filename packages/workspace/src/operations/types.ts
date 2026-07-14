@@ -21,7 +21,7 @@ import type { Variable, VariableId, VariableSet, VariableMode, VariableCollectio
 export interface OperationResult<T = unknown> {
   ok: boolean;
   data?: T;
-  error?: { code: string; message: string };
+  error?: { code: string; message: string; cause?: unknown };
 }
 
 // ── Per-kind input shapes ──────────────────────────────────────

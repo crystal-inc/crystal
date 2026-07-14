@@ -6,23 +6,43 @@
  * to wrap the whole rewrite in a single labeled undo transaction.
  */
 
-import type { AnyVariableValue } from './types';
-import { replaceReference } from './source/references';
+import type { InvalidVariableNameFailure } from './conflicts';
+import type { AnyVariableValue, VariableNameConflictFailure } from './types';
+import { replaceReference, replaceReferences } from './source/references';
 import { mapSources } from './walk';
 
 /**
  * Report returned by a rename-with-consumers operation.
  */
-export interface RemapReport {
-  oldPath: string;
-  newPath: string;
+interface RemapReportBase {
+  readonly oldPath: string;
+  readonly newPath: string;
   /** Dot-paths of variables whose Token was rewritten. */
-  variablesUpdated: string[];
+  readonly variablesUpdated: readonly string[];
   /** Node IDs whose `valueSources` component was rewritten. */
-  nodesUpdated: string[];
-  /** True when newPath already existed in the same set — rename is aborted. */
-  conflict: boolean;
+  readonly nodesUpdated: readonly string[];
 }
+
+export type VariableConsumerRenameFailure =
+  | VariableNameConflictFailure
+  | InvalidVariableNameFailure
+  | {
+      readonly ok: false;
+      readonly reason:
+        | 'VariableLocationConflict'
+        | 'Missing'
+        | 'StaleSource'
+        | 'DestinationMissing';
+    };
+
+export type RemapReport =
+  | (RemapReportBase & {
+      readonly conflict: false;
+    })
+  | (RemapReportBase & {
+      readonly conflict: true;
+      readonly failure: VariableConsumerRenameFailure;
+    });
 
 /**
  * Rewrite every reference to `oldPath` into `newPath` within an AnyVariableValue's
@@ -37,6 +57,13 @@ export function rewriteRefsInVariableValue(
   newPath: string,
 ): AnyVariableValue {
   return mapSources(value, (src) => rewriteExpression(src, oldPath, newPath));
+}
+
+export function rewriteRefsInVariableValueBatch(
+  value: AnyVariableValue,
+  paths: ReadonlyMap<string, string>,
+): AnyVariableValue {
+  return mapSources(value, (source) => replaceReferences(source, paths));
 }
 
 export function rewriteExpression(expr: string, oldPath: string, newPath: string): string {

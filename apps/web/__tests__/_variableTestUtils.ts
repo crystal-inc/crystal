@@ -13,7 +13,7 @@ export function setTestVariable(
   variable: Variable,
 ): VariableId {
   const located = store.getVariableAtPath(setId, path);
-  if (located.kind === 'VariablePathConflict') throw new Error(located.kind);
+  if (located.kind === 'VariableNameConflict') throw new Error(located.kind);
   const variableId = variable.id
     ?? (located.kind === 'Found' ? located.variableId : createVariableId());
   const result = store.setVariable(setId, variableId, {

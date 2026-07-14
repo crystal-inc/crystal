@@ -15,12 +15,12 @@ async function _applyVariable(input: ApplyVariableInput): Promise<OperationResul
     }
     const variableStore = doc.variableStore;
     const located = variableStore.getVariableAtPath(input.variableSetId, input.variablePath);
-    if (located.kind === 'VariablePathConflict') {
+    if (located.kind === 'VariableNameConflict') {
       return {
         ok: false,
         error: {
           code: 'apply-variable-failed',
-          message: `VariablePathConflict: ${located.variableIds.join(', ')}`,
+          message: `VariableNameConflict: ${located.conflictingIds.join(', ')}`,
         },
       };
     }
