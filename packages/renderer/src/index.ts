@@ -43,6 +43,39 @@ export {
   type FrameMetricsSample,
 } from './render-core/RenderCoreCanvasEngine';
 export type { RenderCoreHost } from './render-core/RenderCoreHost';
+export {
+  preflightSceneRasterizerRequest,
+  type PreparedSceneRasterizerRequest,
+  type SceneRasterizer,
+  type SceneRasterizerArtifact,
+  type SceneRasterizerDiagnostic,
+  type SceneRasterizerError,
+  type SceneRasterizerHost,
+  type SceneRasterizerHostArtifact,
+  type SceneRasterizerOptions,
+  type SceneRasterizerPreflightError,
+  type SceneRasterizerPreflightResult,
+  type SceneRasterizerRequest,
+  type SceneRasterizerResult,
+} from './render-core/SceneRasterizer';
+export {
+  CANDIDATE_RENDER_LIMITS,
+  isCandidateResourceBudgetWithinLimits,
+} from './render-core/candidateRenderLimits';
+export {
+  createFrozenSceneResourceSource,
+  createProductSceneResourceSource,
+  type FrozenSceneResourceSource,
+  type ProductSceneResourceSource,
+  type SceneAssetResource,
+  type SceneFontKey,
+  type SceneFontResource,
+  type SceneResourceSource,
+} from './render-core/SceneResourceSource';
+export {
+  collectSceneResources,
+  type CollectedSceneResources,
+} from './render-core/collectSceneResources';
 // Raster-export channel (X2 → Phase-7 export layer E). `RenderCoreCanvasEngine
 // .getExportChannel()` returns an `ExportChannel`; the host registers it into its
 // export seam. `RenderCoreExportExports` is the wasm-export shape the host injects

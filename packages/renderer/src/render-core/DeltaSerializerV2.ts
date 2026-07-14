@@ -51,7 +51,10 @@ import {
 } from './encodeSections';
 import { flattenTextDoc } from './flattenTextDoc';
 import { mergedEntries } from './mergeLocalScene';
-import { ensureAssetLoaded } from './assetRegistry';
+import {
+  defaultSceneResourceSource,
+  type SceneResourceSource,
+} from './SceneResourceSource';
 
 /** REORDER body header: parent u32 + child count u32. */
 const REORDER_BODY_HEADER_SIZE = 8;
@@ -91,6 +94,7 @@ const REORDER_CHILD_ID_SIZE = 4;
 export class DeltaSerializerV2 {
   private readonly graph: SceneGraph;
   private readonly localScene: LocalScene;
+  private readonly resourceSource: SceneResourceSource;
 
   /**
    * Intern table mapping string node ids to compact u32 ids the binary
@@ -173,9 +177,14 @@ export class DeltaSerializerV2 {
    * the incremental diff read the committed scene directly (a `LocalScene`
    * doesn't expose its mainScene).
    */
-  constructor(graph: SceneGraph, localScene: LocalScene) {
+  constructor(
+    graph: SceneGraph,
+    localScene: LocalScene,
+    resourceSource: SceneResourceSource = defaultSceneResourceSource,
+  ) {
     this.graph = graph;
     this.localScene = localScene;
+    this.resourceSource = resourceSource;
     // The overlay diff recomputes the overlay-affected set directly each frame,
     // so it does NOT need a change flag. The subscription is retained only so
     // `dispose()` has something to release (and to keep the serializer in the
@@ -995,7 +1004,8 @@ export class DeltaSerializerV2 {
     if (existing !== undefined) return existing;
     const id = this.nextAssetId++;
     this.assetIds.set(src, id);
-    void ensureAssetLoaded(src);
+    if (this.resourceSource.kind === 'product')
+      void this.resourceSource.acquireAsset(src);
     return id;
   }
 

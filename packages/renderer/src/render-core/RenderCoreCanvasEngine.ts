@@ -17,8 +17,11 @@ import { DeltaSerializerV2 } from './DeltaSerializerV2';
 import { createPresenceModifierBridge, type PresenceModifierBridge } from './PresenceModifierBridge';
 import { effectiveBodyParentOffset } from './effectiveBodyParentOffset';
 import { ChromeProducer } from './ChromeProducer';
-import { onFontRegistered, getAllRegistered } from '../shapes/text/harfbuzzjs/fontRegistry';
-import { onAssetRegistered, getAllRegisteredAssets } from './assetRegistry';
+import {
+  defaultSceneResourceSource,
+  type SceneFontResource,
+  type SceneResourceSource,
+} from './SceneResourceSource';
 import { decodeToRgba, isOffThreadDecodeAvailable } from './decodeImageBitmap';
 import {
   reportImageDecodeEnqueued,
@@ -207,6 +210,7 @@ export class RenderCoreCanvasEngine {
 
   private canvas: HTMLCanvasElement | null = null;
   private core: RenderCoreHandle | null = null;
+  private readonly resourceSource: SceneResourceSource;
   private serializer: DeltaSerializerV2 | null = null;
   private bridge: PresenceModifierBridge | null = null;
   private chromeProducer: ChromeProducer | null = null;
@@ -274,9 +278,14 @@ export class RenderCoreCanvasEngine {
    * @param canvas the GL canvas render-core's WebGL surface is bound to. The host
    *               sizes it (device pixels) + runs `init_gl` before calling `init`.
    */
-  constructor(core: RenderCoreHandle, canvas: HTMLCanvasElement) {
+  constructor(
+    core: RenderCoreHandle,
+    canvas: HTMLCanvasElement,
+    resourceSource: SceneResourceSource = defaultSceneResourceSource,
+  ) {
     this.core = core;
     this.canvas = canvas;
+    this.resourceSource = resourceSource;
   }
 
   init(
@@ -450,7 +459,7 @@ export class RenderCoreCanvasEngine {
     // ghosts/overrides feed the serializer's merged view.
     const localScene = ls ?? new LocalScene(graph);
     localScene.rebind(graph);
-    const serializer = new DeltaSerializerV2(graph, localScene);
+    const serializer = new DeltaSerializerV2(graph, localScene, this.resourceSource);
     this.serializer = serializer;
     this.serializerGraph = graph;
     this.needsBulk = true;
@@ -500,22 +509,22 @@ export class RenderCoreCanvasEngine {
     // Push EVERY already-loaded face now (factored so the GL-restore re-push
     // can reuse it — the fresh RenderState has an empty font pool).
     this.pushAllFonts(serializer);
-    return onFontRegistered((entry) => this.pushFont(serializer, entry));
+    return this.resourceSource.subscribeFonts((entry) => this.pushFont(serializer, entry));
   }
 
   /** Push every face currently in the font registry under `serializer`'s ids. */
   private pushAllFonts(serializer: DeltaSerializerV2): void {
-    for (const entry of getAllRegistered()) this.pushFont(serializer, entry);
+    for (const entry of this.resourceSource.listFonts()) this.pushFont(serializer, entry);
   }
 
   /** Push one font face's bytes under `serializer`'s wire fontId. */
   private pushFont(
     serializer: DeltaSerializerV2,
-    entry: { family: string; weight: number; italic: boolean; buffer: ArrayBuffer },
+    entry: SceneFontResource,
   ): void {
     if (!this.core) return;
     const id = serializer.resolveFontId(entry.family, entry.weight, entry.italic);
-    this.core.registerFont(id, new Uint8Array(entry.buffer), {
+    this.core.registerFont(id, entry.bytes, {
       weight: entry.weight,
       italic: entry.italic,
     });
@@ -544,19 +553,19 @@ export class RenderCoreCanvasEngine {
    */
   private installAssetPush(serializer: DeltaSerializerV2): () => void {
     this.pushAllAssets(serializer);
-    return onAssetRegistered((entry) => {
+    return this.resourceSource.subscribeAssets((entry) => {
       // The bytes arrived outside a frame — `pushAsset` markDirty()s once the
       // pixels are registered (synchronously for the encoded fallback, after the
       // off-thread decode resolves for the RGBA path). Throttled so a burst of
       // late-loading images doesn't stall the main thread (see LoAF note above).
-      void this.pushAssetThrottled(serializer, entry.src, entry.bytes);
+      void this.pushAssetThrottled(serializer, entry.id, entry.bytes);
     });
   }
 
   /** Push every asset currently in the asset registry under `serializer`'s ids. */
   private pushAllAssets(serializer: DeltaSerializerV2): void {
-    for (const entry of getAllRegisteredAssets()) {
-      void this.pushAssetThrottled(serializer, entry.src, entry.bytes);
+    for (const entry of this.resourceSource.listAssets()) {
+      void this.pushAssetThrottled(serializer, entry.id, entry.bytes);
     }
   }
 

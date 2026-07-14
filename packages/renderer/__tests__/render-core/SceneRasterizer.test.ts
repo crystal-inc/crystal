@@ -1,0 +1,235 @@
+import {
+  createNativeSceneResourceBundle,
+  type NativeSceneResourceBundleV1,
+  type NativeSceneSnapshotV1,
+} from '@repo/engine/serialization';
+import { describe, expect, it } from 'vitest';
+import {
+  preflightSceneRasterizerRequest,
+  type SceneRasterizer,
+  type SceneRasterizerHost,
+  type SceneRasterizerRequest,
+  type SceneRasterizerResult,
+} from '../../src/render-core/SceneRasterizer';
+import { CANDIDATE_RENDER_LIMITS } from '../../src/render-core/candidateRenderLimits';
+
+function snapshot(rootIds: readonly string[] = ['root']): NativeSceneSnapshotV1 {
+  return {
+    schemaVersion: 1,
+    nodes: [
+      {
+        id: 'root',
+        type: 'rect',
+        name: 'Root',
+        parentId: null,
+        components: {
+          transform: { x: 0, y: 0, width: 10, height: 20, rotation: 0 },
+          appearance: {
+            opacity: 1,
+            visible: true,
+            locked: false,
+            blendMode: 'normal',
+          },
+        },
+      },
+    ],
+    rootIds,
+  };
+}
+
+function resources(): NativeSceneResourceBundleV1 {
+  return createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: [],
+    images: [],
+    variableSets: [],
+    variableModes: [],
+    variableCollections: [],
+    activeVariableModes: [],
+  });
+}
+
+function request(
+  overrides: Partial<SceneRasterizerRequest> = {},
+): SceneRasterizerRequest {
+  return {
+    snapshot: snapshot(),
+    resources: resources(),
+    options: {
+      rootIds: ['root'],
+      scale: 1,
+      width: 10,
+      height: 20,
+      contentsOnly: true,
+      background: { kind: 'transparent' },
+      maxOutputBytes: CANDIDATE_RENDER_LIMITS.maxOutputBytes,
+    },
+    timeoutMs: CANDIDATE_RENDER_LIMITS.defaultWallTimeMs,
+    ...overrides,
+  };
+}
+
+describe('SceneRasterizer contract preflight', () => {
+  it.each([
+    { roots: [], code: 'invalid-root' },
+    { roots: ['missing'], code: 'invalid-root' },
+    { roots: ['root', 'root'], code: 'invalid-root' },
+  ] as const)('rejects invalid roots %#', ({ roots, code }) => {
+    const result = preflightSceneRasterizerRequest(
+      request({ options: { ...request().options, rootIds: roots } }),
+    );
+    expect(result.ok).toBe(false);
+    if (!result.ok) expect(result.errors.map((error) => error.code)).toContain(code);
+  });
+
+  it('maps a per-entry content hash mismatch to a typed error', () => {
+    const valid = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [
+        { id: 'font', family: 'Inter', weight: 400, style: 'normal', bytes: [1] },
+      ],
+      images: [],
+      variableSets: [],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    const tampered = JSON.parse(JSON.stringify(valid));
+    tampered.fonts[0].bytes[0] = 2;
+
+    const result = preflightSceneRasterizerRequest(request({ resources: tampered }));
+    expect(result).toMatchObject({
+      ok: false,
+      errors: [{ code: 'resource-hash-mismatch', resourceKind: 'font', id: 'font' }],
+    });
+  });
+
+  it('rejects duplicate font tuple resources even when their ids differ', () => {
+    const duplicate = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [
+        { id: 'font-a', family: 'Inter', weight: 400, style: 'normal', bytes: [1] },
+        { id: 'font-b', family: 'Inter', weight: 400, style: 'normal', bytes: [2] },
+      ],
+      images: [], variableSets: [], variableModes: [], variableCollections: [],
+      activeVariableModes: [],
+    });
+    const result = preflightSceneRasterizerRequest(request({ resources: duplicate }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'duplicate-resource', resourceKind: 'font' }),
+      ]));
+    }
+  });
+
+  it('rejects an oversized resource count before inspecting or hashing entries', () => {
+    let inspected = false;
+    const hostileEntry = {};
+    Object.defineProperty(hostileEntry, 'id', {
+      enumerable: true,
+      get() {
+        inspected = true;
+        throw new Error('entry should not be inspected');
+      },
+    });
+    const oversized = {
+      ...resources(),
+      fonts: Array.from(
+        { length: CANDIDATE_RENDER_LIMITS.maxResources + 1 },
+        () => hostileEntry,
+      ),
+    } as unknown as NativeSceneResourceBundleV1;
+
+    const result = preflightSceneRasterizerRequest(request({ resources: oversized }));
+    expect(result.ok).toBe(false);
+    expect(inspected).toBe(false);
+    if (!result.ok) {
+      expect(result.errors).toEqual(expect.arrayContaining([
+        expect.objectContaining({ code: 'limit-exceeded', limit: 'maxResources' }),
+      ]));
+    }
+  });
+
+  it.each([
+    ['font', 'style', 'oblique'],
+    ['image', 'mimeType', 'image/svg+xml'],
+  ] as const)('reports unsupported %s resource kinds', (kind, field, value) => {
+    const bundle = JSON.parse(JSON.stringify(resources()));
+    if (kind === 'font') {
+      const valid = createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [{ id: 'font', family: 'Inter', weight: 400, style: 'normal', bytes: [1] }],
+        images: [], variableSets: [], variableModes: [], variableCollections: [],
+        activeVariableModes: [],
+      });
+      const font = JSON.parse(JSON.stringify(valid.fonts[0]));
+      font[field] = value;
+      bundle.fonts.push(font);
+    } else {
+      bundle.images.push({
+        id: 'image', mimeType: value, width: 1, height: 1, bytes: [1],
+        contentHash: `sha256:${'0'.repeat(64)}`,
+      });
+    }
+
+    const result = preflightSceneRasterizerRequest(request({ resources: bundle }));
+    expect(result.ok).toBe(false);
+    if (!result.ok) {
+      expect(result.errors).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ code: 'unsupported-resource', resourceKind: kind }),
+        ]),
+      );
+    }
+  });
+
+  it('does not mutate or alias request-owned scene data', () => {
+    const input = request();
+    const before = JSON.stringify(input);
+    const result = preflightSceneRasterizerRequest(input);
+    expect(result.ok).toBe(true);
+    expect(JSON.stringify(input)).toBe(before);
+    if (!result.ok) return;
+    expect(result.request).not.toBe(input);
+    expect(result.request.snapshot).not.toBe(input.snapshot);
+    expect(result.request.resources).not.toBe(input.resources);
+    expect(result.request.options).not.toBe(input.options);
+    expect(Object.isFrozen(result.request)).toBe(true);
+    expect(Object.isFrozen(result.request.options.rootIds)).toBe(true);
+  });
+
+  it('defines Task 3 host, cancellation, artifact identity, hash, and typed diagnostics', () => {
+    const host: SceneRasterizerHost = {
+      rendererId: 'render-core',
+      buildId: 'test-build',
+      render: async () => ({
+        pngBytes: new Uint8Array([137, 80, 78, 71]),
+        sha256: `sha256:${'a'.repeat(64)}`,
+        width: 10,
+        height: 20,
+        diagnostics: [
+          { code: 'missing-resource', resourceKind: 'image', id: 'missing' },
+          { code: 'lossy-rendering', feature: 'color-font' },
+        ],
+      }),
+    };
+    const rasterizer: SceneRasterizer = {
+      rasterize: async (_request): Promise<SceneRasterizerResult> => ({
+        ok: true,
+        artifact: {
+          pngBytes: new Uint8Array([137, 80, 78, 71]),
+          sha256: `sha256:${'a'.repeat(64)}`,
+          width: 10,
+          height: 20,
+          rendererId: host.rendererId,
+          buildId: host.buildId,
+          options: request().options,
+        },
+        diagnostics: [],
+      }),
+    };
+    expect(host.render).toBeTypeOf('function');
+    expect(rasterizer.rasterize).toBeTypeOf('function');
+  });
+});
