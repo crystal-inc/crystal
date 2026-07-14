@@ -130,20 +130,18 @@ describe('capability descriptor SSOT', () => {
     }
   });
 
-  it('node.variantProps: glaze now native (map), figma native (map), penpot degrades to its library-level model', () => {
+  it('node.variantProps: glaze and figma map, penpot is unavailable without a per-instance setter', () => {
     // C1 gave glaze a real VARIANT-axis model (parse `Prop=Value` names → axes +
     // a total combo→variant resolver), so the glaze cell flips degrade → map.
     expect(supportFor('node.variantProps', 'glaze')).toBe('map');
     // figma: instance.variantProperties (read) + setProperties (write) map 1:1.
     expect(supportFor('node.variantProps', 'figma')).toBe('map');
-    // penpot v1.4.2 shipped a variant plugin API (Variants + LibraryVariantComponent.
-    // variantProps/setVariantProperty), so penpot#7518 is PARTIALLY addressed — but
-    // at the Variant/library granularity, not a per-instance setProperties on a
-    // Shape, so it's a lossy map → degrade (NOT the old `map`, NOT `unavailable`).
-    expect(supportFor('node.variantProps', 'penpot')).toBe('degrade');
+    // Penpot's variant API is library-granularity, while this neutral operation
+    // targets an instance. Its real adapter preflight always rejects the write.
+    expect(supportFor('node.variantProps', 'penpot')).toBe('unavailable');
     const d = CAPABILITIES.find((c) => c.method === 'node.variantProps');
     expect(d?.tier).toBe('host-specific');
-    expect(d?.op).toBeNull();
+    expect(d?.op).toBe('set-component-property');
   });
 
   it('node.componentProperties: typed props map on figma/glaze, unavailable on penpot (penpot#7518)', () => {
@@ -156,13 +154,14 @@ describe('capability descriptor SSOT', () => {
     expect(supportFor('node.componentProperties', 'penpot')).toBe('unavailable');
     const d = CAPABILITIES.find((c) => c.method === 'node.componentProperties');
     expect(d?.tier).toBe('host-specific');
-    expect(d?.op).toBeNull();
+    expect(d?.op).toBe('set-component-property');
   });
 
-  it('node.dropShadow OWNS the shared `effects` field + a set-effects op; innerShadow/layerBlur stay unrouted', () => {
+  it('node.dropShadow OWNS the shared `effects` field; innerShadow/layerBlur share its set-effects route', () => {
     // The effects-write flip: `node.dropShadow` is the representative row that owns
     // the `effects` create-config field (like solidFill owns `fills`). ONE field
-    // carries every effect kind, so innerShadow/layerBlur need no configField/op.
+    // carries every effect kind, so innerShadow/layerBlur need no configField but
+    // explicitly name the shared set-effects operation.
     const drop = CAPABILITIES.find((c) => c.method === 'node.dropShadow');
     expect(drop?.op).toBe('set-effects');
     expect(drop?.configField).toBe('effects');
@@ -170,7 +169,7 @@ describe('capability descriptor SSOT', () => {
 
     for (const method of ['node.innerShadow', 'node.layerBlur']) {
       const d = CAPABILITIES.find((c) => c.method === method);
-      expect(d?.op).toBeNull();
+      expect(d?.op).toBe('set-effects');
       expect(d?.configField).toBeNull();
       for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
     }
@@ -228,9 +227,9 @@ describe('compat facts (folded into the descriptor)', () => {
     }
   });
 
-  it('records the factual gap: variables are unavailable on penpot', () => {
+  it('records the current route gap: variables are unavailable on every host', () => {
     expect(supportFor('variables.set', 'penpot')).toBe('unavailable');
-    expect(supportFor('variables.set', 'figma')).toBe('map');
+    expect(supportFor('variables.set', 'figma')).toBe('unavailable');
   });
 
   it('records the corner-radius Core row (per-corner)', () => {
@@ -238,28 +237,28 @@ describe('compat facts (folded into the descriptor)', () => {
     expect(e?.tier).toBe('core');
   });
 
-  it('degrade-catches boolean ops as host-specific on glaze', () => {
-    expect(supportFor('node.booleanOp', 'glaze')).toBe('degrade');
+  it('keeps deferred boolean ops unavailable on every host', () => {
+    for (const host of HOST_IDS) expect(supportFor('node.booleanOp', host)).toBe('unavailable');
   });
 
   it('rejects a Core entry that is not "map" on every host', () => {
     const bad: CapabilityDescriptor[] = [
-      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'degrade' } },
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'degrade' } },
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });
 
   it('rejects a duplicate method', () => {
     const bad: CapabilityDescriptor[] = [
-      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
-      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });
 
   it('rejects an entry missing a host key', () => {
     const bad = [
-      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map' } } as CapabilityDescriptor,
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map' } } as unknown as CapabilityDescriptor,
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });

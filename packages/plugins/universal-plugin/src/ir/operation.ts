@@ -64,3 +64,6 @@ export type Operation =
   // by the façade's `setProperties`/`setVariantProperty`, never via `routeSetOp`.
   | { kind: 'set-component-property'; ref: NodeId; defId: string; value: string | boolean }
   | { kind: 'remove'; ref: NodeId };
+
+/** Canonical operation-kind union for compile-time-total validators and routers. */
+export type OperationKind = Operation['kind'];

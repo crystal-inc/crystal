@@ -7,9 +7,9 @@ describe('buildReports', () => {
     expect(reports.map((r) => r.host)).toEqual(['figma', 'glaze', 'penpot']);
   });
 
-  it('resolves support from the registry (variables unavailable on penpot)', () => {
+  it('resolves support from the registry (unrouted variables unavailable everywhere)', () => {
     const [figma, , penpot] = buildReports(new Set(['variables.set']));
-    expect(figma!.entries[0]!.support).toBe('map');
+    expect(figma!.entries[0]!.support).toBe('unavailable');
     expect(penpot!.entries[0]!.support).toBe('unavailable');
     expect(penpot!.unavailable).toContain('variables.set');
   });

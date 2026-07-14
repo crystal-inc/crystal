@@ -41,8 +41,8 @@ describe('runCheck', () => {
     expect(out.join('\n').toLowerCase()).toContain('usage');
   });
 
-  it('--strict does not fail this fixture (nothing is unavailable on ALL hosts)', () => {
+  it('--strict fails this fixture because its unrouted variable write is unavailable on every host', () => {
     const { io: h } = io();
-    expect(runCheck([fixture, '--strict'], h)).toBe(0);
+    expect(runCheck([fixture, '--strict'], h)).toBe(1);
   });
 });
