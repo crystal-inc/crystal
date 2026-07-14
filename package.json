@@ -14,7 +14,7 @@
     "web:test": "pnpm --filter=web test",
     "web:test:watch": "pnpm --filter=web test:watch",
     "web:check-types": "pnpm --filter=web check-types",
-    "native:dev": "cd apps/native/src-tauri && cargo tauri dev",
+    "native:dev": "turbo run web#dev native#dev:native",
     "native:ios": "cd apps/native/src-tauri && cargo tauri ios dev 'iPad Pro 11-inch (M5)'",
     "server:dev": "pnpm --filter=server dev",
     "server:build": "pnpm --filter=server build",

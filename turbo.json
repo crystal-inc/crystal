@@ -30,6 +30,11 @@
       "persistent": true,
       "dependsOn": ["//#ensure:links"]
     },
+    "dev:native": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": ["//#ensure:links"]
+    },
     "web#dev": {
       "cache": false,
       "persistent": true,
