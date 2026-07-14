@@ -393,6 +393,83 @@ describe('collectSceneResources', () => {
     expect(metrics.dependencyDequeues).toBeLessThanOrEqual(104);
   });
 
+  it('builds shared-definition candidate membership once for many owners and references', () => {
+    const ownerCount = 80;
+    const referencesPerOwner = 20;
+    const nodes = Array.from({ length: ownerCount }, (_, ownerIndex) => {
+      const ownerId = `owner-${ownerIndex}`;
+      return [
+        node(ownerId, null, {
+          component: { isComponent: true },
+          componentPropertyDefs: {
+            definitions: [{
+              id: 'shared-swap', name: 'Swap', type: 'instanceSwap',
+              defaultValue: ownerId, preferredValues: [],
+            }],
+          },
+        }),
+        ...Array.from({ length: referencesPerOwner }, (_, referenceIndex) =>
+          node(`${ownerId}-ref-${referenceIndex}`, ownerId, {
+            componentPropertyRefs: { mainComponent: 'shared-swap' },
+          }),
+        ),
+      ];
+    }).flat();
+    const metrics = {
+      nodeDequeues: 0,
+      definitionOwnerLookups: 0,
+      variableOwnerLookups: 0,
+      dependencyDequeues: 0,
+      definitionOwnerCandidateSetBuilds: 0,
+    };
+
+    const result = collectSceneResources(
+      scene(nodes, Array.from({ length: ownerCount }, (_, index) => `owner-${index}`)),
+      bundle(),
+      metrics,
+    );
+
+    expect(result.nodeIds).toHaveLength(ownerCount * (referencesPerOwner + 1));
+    expect(metrics.definitionOwnerLookups).toBe(ownerCount * referencesPerOwner);
+    expect(metrics.definitionOwnerCandidateSetBuilds).toBe(1);
+  });
+
+  it('keeps NUL-containing diagnostic tuples distinct and canonically ordered when shuffled', () => {
+    const resources = createNativeSceneResourceBundle({
+      schemaVersion: 1, fonts: [], images: [], variableSets: [], variableModes: [],
+      variableCollections: [{ id: 'collection', name: 'Collection', modeIds: [] }],
+      activeVariableModes: [],
+    });
+    const firstNode = node('c', null, {
+      variableModeOverrides: { overrides: { collection: 'a\u0000b' } },
+    });
+    const secondNode = node('b\u0000c', null, {
+      variableModeOverrides: { overrides: { collection: 'a' } },
+    });
+    const first = collectSceneResources(scene([firstNode, secondNode], ['c', 'b\u0000c']), resources);
+    const second = collectSceneResources(scene([secondNode, firstNode], ['b\u0000c', 'c']), resources);
+
+    expect(first.diagnostics).toEqual([
+      expect.objectContaining({ resourceKind: 'variable-mode', id: 'a', referencedBy: 'b\u0000c' }),
+      expect.objectContaining({ resourceKind: 'variable-mode', id: 'a\u0000b', referencedBy: 'c' }),
+    ]);
+    expect(second).toEqual(first);
+  });
+
+  it('orders NUL-containing font families by structured tuple fields', () => {
+    const result = collectSceneResources(scene([
+      node('root', null, { text: textWithFamilies(['A\u0000', 'A']) }),
+    ]), createNativeSceneResourceBundle({
+      schemaVersion: 1, fonts: [], images: [], variableSets: [], variableModes: [],
+      variableCollections: [], activeVariableModes: [],
+    }));
+    const suffix = `\u0000${DEFAULT_FONT_WEIGHT}\u0000${DEFAULT_ITALIC ? 1 : 0}`;
+
+    expect(result.diagnostics.map((diagnostic) =>
+      diagnostic.code === 'missing-resource' ? diagnostic.id : '',
+    )).toEqual([`A${suffix}`, `A\u0000${suffix}`]);
+  });
+
   it.each([
     {
       expected: { resourceKind: 'variable-collection', id: 'missing-collection' },

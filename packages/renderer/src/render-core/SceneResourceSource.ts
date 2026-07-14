@@ -109,6 +109,24 @@ function copyAsset(asset: SceneAssetResource): SceneAssetResource {
   return { id: asset.id, bytes: Uint8Array.from(asset.bytes) };
 }
 
+type SceneFontIndex = Map<string, Map<number, Map<boolean, SceneFontResource>>>;
+
+function indexFonts(fonts: readonly SceneFontResource[]): SceneFontIndex {
+  const index: SceneFontIndex = new Map();
+  for (const font of fonts) {
+    const weights = index.get(font.family) ?? new Map<number, Map<boolean, SceneFontResource>>();
+    const styles = weights.get(font.weight) ?? new Map<boolean, SceneFontResource>();
+    styles.set(font.italic, font);
+    weights.set(font.weight, styles);
+    index.set(font.family, weights);
+  }
+  return index;
+}
+
+function findFont(index: SceneFontIndex, key: SceneFontKey): SceneFontResource | undefined {
+  return index.get(key.family)?.get(key.weight)?.get(key.italic);
+}
+
 export function createFrozenSceneResourceSource(
   bundle: NativeSceneResourceBundleV1,
 ): FrozenSceneResourceSource {
@@ -123,16 +141,13 @@ export function createFrozenSceneResourceSource(
     id: asset.id,
     bytes: copyBytes(asset.bytes),
   }));
-  const fontsById = new Map(fonts.map((font) => [
-    `${font.family}\u0000${font.weight}\u0000${font.italic ? 1 : 0}`,
-    font,
-  ]));
+  const fontsByTuple = indexFonts(fonts);
   const assetsById = new Map(assets.map((asset) => [asset.id, asset]));
   const noSubscription = (): (() => void) => () => {};
   return {
     kind: 'frozen',
     getFont: (key) => {
-      const font = fontsById.get(`${key.family}\u0000${key.weight}\u0000${key.italic ? 1 : 0}`);
+      const font = findFont(fontsByTuple, key);
       return font ? copyFont(font) : undefined;
     },
     getAsset: (id) => {

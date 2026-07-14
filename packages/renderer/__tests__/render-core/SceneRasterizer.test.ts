@@ -294,6 +294,27 @@ describe('SceneRasterizer contract preflight', () => {
     }
   });
 
+  it('does not collide colon-containing active variable mode identities', () => {
+    const bundle = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [], images: [], variableSets: [],
+      variableModes: [
+        { id: 'b:c', name: 'Nested', group: 'Group', selectedSets: [] },
+        { id: 'c', name: 'Colon', group: 'Group', selectedSets: [] },
+      ],
+      variableCollections: [
+        { id: 'a', name: 'A', modeIds: ['b:c'] },
+        { id: 'a:b', name: 'AB', modeIds: ['c'] },
+      ],
+      activeVariableModes: [
+        { collectionId: 'a', modeId: 'b:c' },
+        { collectionId: 'a:b', modeId: 'c' },
+      ],
+    });
+
+    expect(preflightSceneRasterizerRequest(request({ resources: bundle })).ok).toBe(true);
+  });
+
   it('rejects an oversized resource count before inspecting or hashing entries', () => {
     let inspected = false;
     const hostileEntry = {};

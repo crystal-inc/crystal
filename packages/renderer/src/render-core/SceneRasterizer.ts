@@ -463,8 +463,37 @@ function inspectCheapRequest(input: unknown): {
 function resourceId(kind: NativeSceneResourceEntryKind, entry: unknown): string {
   const value = entry as Record<string, unknown>;
   return kind === 'active-variable-mode'
-    ? `${String(value.collectionId)}:${String(value.modeId)}`
+    ? JSON.stringify([String(value.collectionId), String(value.modeId)])
     : String(value.id ?? 'unknown');
+}
+
+function addActiveVariableModeIdentity(
+  seen: Map<string, Set<string>>,
+  value: Record<string, unknown>,
+): boolean {
+  const collectionId = String(value.collectionId);
+  const modeId = String(value.modeId);
+  const modes = seen.get(collectionId) ?? new Set<string>();
+  const duplicate = modes.has(modeId);
+  modes.add(modeId);
+  seen.set(collectionId, modes);
+  return duplicate;
+}
+
+function addFontTupleIdentity(
+  seen: Map<string, Map<string, Set<string>>>,
+  value: Record<string, unknown>,
+): boolean {
+  const family = String(value.family);
+  const weight = String(value.weight);
+  const style = String(value.style);
+  const weights = seen.get(family) ?? new Map<string, Set<string>>();
+  const styles = weights.get(weight) ?? new Set<string>();
+  const duplicate = styles.has(style);
+  styles.add(style);
+  weights.set(weight, styles);
+  seen.set(family, weights);
+  return duplicate;
 }
 
 function inspectResources(resources: Record<string, unknown>): SceneRasterizerPreflightError[] {
@@ -472,27 +501,30 @@ function inspectResources(resources: Record<string, unknown>): SceneRasterizerPr
   const arrays = rawResourceArrays(resources);
   for (const [kind, _field, entries] of arrays) {
     const seen = new Set<string>();
-    const seenFontTuples = new Set<string>();
+    const seenActiveVariableModes = new Map<string, Set<string>>();
+    const seenFontTuples = new Map<string, Map<string, Set<string>>>();
     for (const entry of entries) {
       const id = resourceId(kind, entry);
-      if (seen.has(id))
+      const value = entry as Record<string, unknown>;
+      const duplicate = kind === 'active-variable-mode'
+        ? addActiveVariableModeIdentity(seenActiveVariableModes, value)
+        : seen.has(id);
+      if (duplicate)
         errors.push({ code: 'duplicate-resource', resourceKind: kind, id, message: `Duplicate ${kind} resource "${id}"` });
       seen.add(id);
-      const value = entry as Record<string, unknown>;
       if (kind === 'font' && value.style !== 'normal' && value.style !== 'italic') {
         errors.push({ code: 'unsupported-resource', resourceKind: 'font', id, message: `Unsupported font style for "${id}"` });
         continue;
       }
       if (kind === 'font') {
-        const tuple = `${String(value.family)}\u0000${String(value.weight)}\u0000${String(value.style)}`;
-        if (seenFontTuples.has(tuple))
+        const tuple = JSON.stringify([String(value.family), String(value.weight), String(value.style)]);
+        if (addFontTupleIdentity(seenFontTuples, value))
           errors.push({
             code: 'duplicate-resource',
             resourceKind: 'font',
             id: tuple,
             message: `Duplicate font tuple "${String(value.family)} ${String(value.weight)} ${String(value.style)}"`,
           });
-        seenFontTuples.add(tuple);
       }
       if (kind === 'image' && !['image/png', 'image/jpeg', 'image/webp'].includes(String(value.mimeType))) {
         errors.push({ code: 'unsupported-resource', resourceKind: 'image', id, message: `Unsupported image type for "${id}"` });

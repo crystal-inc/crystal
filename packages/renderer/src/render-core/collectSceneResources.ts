@@ -24,15 +24,42 @@ export interface SceneResourceCollectionMetrics {
   definitionOwnerLookups: number;
   variableOwnerLookups: number;
   dependencyDequeues: number;
+  definitionOwnerCandidateSetBuilds?: number;
 }
 
 interface FontTuple { family: string; weight: number; italic: boolean }
 
-function fontKey(tuple: FontTuple): string {
+function fontDiagnosticId(tuple: FontTuple): string {
   return `${tuple.family}\u0000${tuple.weight}\u0000${tuple.italic ? 1 : 0}`;
 }
 
-function collectFonts(value: unknown, inherited: FontTuple, out: Map<string, FontTuple>): void {
+type FontTupleIndex<T> = Map<string, Map<number, Map<boolean, T>>>;
+
+function getFontTuple<T>(index: FontTupleIndex<T>, tuple: FontTuple): T | undefined {
+  return index.get(tuple.family)?.get(tuple.weight)?.get(tuple.italic);
+}
+
+function setFontTuple<T>(index: FontTupleIndex<T>, tuple: FontTuple, value: T): void {
+  const weights = index.get(tuple.family) ?? new Map<number, Map<boolean, T>>();
+  const styles = weights.get(tuple.weight) ?? new Map<boolean, T>();
+  styles.set(tuple.italic, value);
+  weights.set(tuple.weight, styles);
+  index.set(tuple.family, weights);
+}
+
+function fontTupleValues<T>(index: FontTupleIndex<T>): T[] {
+  return [...index.values()].flatMap((weights) =>
+    [...weights.values()].flatMap((styles) => [...styles.values()]),
+  );
+}
+
+function compareFontTuples(left: FontTuple, right: FontTuple): number {
+  return compareCodeUnits(left.family, right.family) ||
+    left.weight - right.weight ||
+    Number(left.italic) - Number(right.italic);
+}
+
+function collectFonts(value: unknown, inherited: FontTuple, out: FontTupleIndex<FontTuple>): void {
   if (!value || typeof value !== 'object') return;
   const node = value as Record<string, unknown>;
   let tuple = inherited;
@@ -46,7 +73,7 @@ function collectFonts(value: unknown, inherited: FontTuple, out: Map<string, Fon
       if (mark.type === 'fontWeight' && typeof markValue === 'number') tuple.weight = markValue;
       if (mark.type === 'fontStyle') tuple.italic = markValue === 'italic';
     }
-    out.set(fontKey(tuple), tuple);
+    setFontTuple(out, tuple, tuple);
   }
   for (const child of Array.isArray(node.content) ? node.content : []) collectFonts(child, tuple, out);
 }
@@ -63,10 +90,23 @@ function compareCodeUnits(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
 }
 
-type DefinitionOwners = ReadonlyMap<string, readonly NativeSceneNodeSnapshot[]>;
+function compareOptionalCodeUnits(left: string | undefined, right: string | undefined): number {
+  if (left === right) return 0;
+  if (left === undefined) return -1;
+  if (right === undefined) return 1;
+  return compareCodeUnits(left, right);
+}
+
+interface DefinitionOwnerCandidates {
+  readonly owners: readonly NativeSceneNodeSnapshot[];
+  readonly ownerIds: ReadonlySet<string>;
+}
+
+type DefinitionOwners = ReadonlyMap<string, DefinitionOwnerCandidates>;
 
 function indexDefinitionOwners(
   nodes: readonly NativeSceneNodeSnapshot[],
+  metrics?: SceneResourceCollectionMetrics,
 ): DefinitionOwners {
   const owners = new Map<string, NativeSceneNodeSnapshot[]>();
   for (const node of nodes) {
@@ -77,9 +117,17 @@ function indexDefinitionOwners(
       owners.set(definition.id, entries);
     }
   }
-  for (const entries of owners.values())
+  const indexed = new Map<string, DefinitionOwnerCandidates>();
+  for (const [definitionId, entries] of owners) {
     entries.sort((left, right) => compareCodeUnits(left.id, right.id));
-  return owners;
+    indexed.set(definitionId, {
+      owners: entries,
+      ownerIds: new Set(entries.map(({ id }) => id)),
+    });
+    if (metrics?.definitionOwnerCandidateSetBuilds !== undefined)
+      metrics.definitionOwnerCandidateSetBuilds++;
+  }
+  return indexed;
 }
 
 function definitionOwnerOf(
@@ -88,13 +136,12 @@ function definitionOwnerOf(
   byId: ReadonlyMap<string, NativeSceneNodeSnapshot>,
   ownersByDefinition: DefinitionOwners,
 ): NativeSceneNodeSnapshot | undefined {
-  const candidates = ownersByDefinition.get(definitionId) ?? [];
-  if (candidates.length === 0) return undefined;
-  if (candidates.length === 1) return candidates[0];
-  const candidateIds = new Set(candidates.map(({ id }) => id));
+  const candidates = ownersByDefinition.get(definitionId);
+  if (!candidates) return undefined;
+  if (candidates.owners.length === 1) return candidates.owners[0];
   let current: NativeSceneNodeSnapshot | undefined = start;
   while (current) {
-    if (candidateIds.has(current.id)) return current;
+    if (candidates.ownerIds.has(current.id)) return current;
     current = current.parentId ? byId.get(current.parentId) : undefined;
   }
   return undefined;
@@ -181,7 +228,7 @@ export function collectSceneResources(
   metrics?: SceneResourceCollectionMetrics,
 ): CollectedSceneResources {
   const byId = new Map(snapshot.nodes.map((item) => [item.id, item]));
-  const ownersByDefinition = indexDefinitionOwners(snapshot.nodes);
+  const ownersByDefinition = indexDefinitionOwners(snapshot.nodes, metrics);
   const children = new Map<string, string[]>();
   for (const item of snapshot.nodes) if (item.parentId) {
     const ids = children.get(item.parentId) ?? [];
@@ -212,7 +259,7 @@ export function collectSceneResources(
     }
   }
 
-  const fonts = new Map<string, FontTuple>();
+  const fonts: FontTupleIndex<FontTuple> = new Map();
   const images = new Set<string>();
   const variablePaths = new Set<string>();
   const overrideModes: { collectionId: string; modeId: string; nodeId: string }[] = [];
@@ -232,39 +279,65 @@ export function collectSceneResources(
       overrideModes.push({ collectionId, modeId, nodeId: item.id });
   }
   overrideModes.sort((left, right) =>
-    compareCodeUnits(
-      `${left.collectionId}\u0000${left.modeId}\u0000${left.nodeId}`,
-      `${right.collectionId}\u0000${right.modeId}\u0000${right.nodeId}`,
-    ),
+    compareCodeUnits(left.collectionId, right.collectionId) ||
+    compareCodeUnits(left.modeId, right.modeId) ||
+    compareCodeUnits(left.nodeId, right.nodeId),
   );
 
   const diagnostics: SceneRasterizerDiagnostic[] = [];
-  const diagnosticKeys = new Set<string>();
+  const diagnosticSortFields = new Map<SceneRasterizerDiagnostic, readonly (string | undefined)[]>();
+  const pushDiagnostic = (
+    diagnostic: SceneRasterizerDiagnostic,
+    sortFields: readonly (string | undefined)[],
+  ): void => {
+    diagnostics.push(diagnostic);
+    diagnosticSortFields.set(diagnostic, sortFields);
+  };
+  const diagnosticKeys = new Map<string, Map<string, Set<string | undefined>>>();
   const addMissing = (
     resourceKind: 'variable' | 'variable-set' | 'variable-mode' | 'variable-collection',
     id: string,
     referencedBy?: string,
   ): void => {
-    const key = `${resourceKind}\u0000${id}\u0000${referencedBy ?? ''}`;
-    if (diagnosticKeys.has(key)) return;
-    diagnosticKeys.add(key);
-    diagnostics.push({ code: 'missing-resource', resourceKind, id, referencedBy });
+    const byId = diagnosticKeys.get(resourceKind) ?? new Map<string, Set<string | undefined>>();
+    const references = byId.get(id) ?? new Set<string | undefined>();
+    if (references.has(referencedBy)) return;
+    references.add(referencedBy);
+    byId.set(id, references);
+    diagnosticKeys.set(resourceKind, byId);
+    const diagnostic = { code: 'missing-resource', resourceKind, id, referencedBy } as const;
+    pushDiagnostic(diagnostic, [diagnostic.code, resourceKind, id, referencedBy]);
   };
   const selectedFonts: NativeSceneFontResourceV1[] = [];
-  const fontsByTuple = new Map<string, NativeSceneFontResourceV1[]>();
+  const fontsByTuple: FontTupleIndex<NativeSceneFontResourceV1[]> = new Map();
   for (const font of bundle.fonts) {
-    const key = `${font.family}\u0000${font.weight}\u0000${font.style === 'italic' ? 1 : 0}`;
-    const entries = fontsByTuple.get(key) ?? [];
+    const tuple = {
+      family: font.family,
+      weight: font.weight,
+      italic: font.style === 'italic',
+    };
+    const entries = getFontTuple(fontsByTuple, tuple) ?? [];
     entries.push(font);
-    fontsByTuple.set(key, entries);
+    setFontTuple(fontsByTuple, tuple, entries);
   }
-  for (const entries of fontsByTuple.values())
+  for (const entries of fontTupleValues(fontsByTuple))
     entries.sort((left, right) => compareCodeUnits(left.id, right.id));
-  for (const tuple of [...fonts.values()].sort((a, b) =>
-    compareCodeUnits(fontKey(a), fontKey(b)),
-  )) {
-    const matches = fontsByTuple.get(fontKey(tuple)) ?? [];
-    if (matches.length === 0) diagnostics.push({ code: 'missing-resource', resourceKind: 'font', id: fontKey(tuple) });
+  for (const tuple of fontTupleValues(fonts).sort(compareFontTuples)) {
+    const matches = getFontTuple(fontsByTuple, tuple) ?? [];
+    if (matches.length === 0) {
+      const diagnostic = {
+        code: 'missing-resource',
+        resourceKind: 'font',
+        id: fontDiagnosticId(tuple),
+      } as const;
+      pushDiagnostic(diagnostic, [
+        diagnostic.code,
+        diagnostic.resourceKind,
+        tuple.family,
+        String(tuple.weight),
+        tuple.italic ? '1' : '0',
+      ]);
+    }
     else selectedFonts.push(matches[0]!);
   }
   const imagesById = new Map(bundle.images.map((image) => [image.id, image]));
@@ -273,8 +346,10 @@ export function collectSceneResources(
     return image ? [image] : [];
   });
   for (const id of [...images].sort(compareCodeUnits))
-    if (!imagesById.has(id))
-      diagnostics.push({ code: 'missing-resource', resourceKind: 'image', id });
+    if (!imagesById.has(id)) {
+      const diagnostic = { code: 'missing-resource', resourceKind: 'image', id } as const;
+      pushDiagnostic(diagnostic, [diagnostic.code, diagnostic.resourceKind, id]);
+    }
 
   const selectedSetIds = new Set<string>();
   const selectedModeIds = new Set<string>();
@@ -414,15 +489,21 @@ export function collectSceneResources(
   const validCollectionIds = new Set(selectedCollections.map(({ id }) => id));
   const selectedActive = bundle.activeVariableModes.filter(
     ({ collectionId, modeId }) => validCollectionIds.has(collectionId) && validModeIds.has(modeId),
-  ).sort((left, right) => compareCodeUnits(
-    `${left.collectionId}\u0000${left.modeId}`,
-    `${right.collectionId}\u0000${right.modeId}`,
-  ));
+  ).sort((left, right) =>
+    compareCodeUnits(left.collectionId, right.collectionId) ||
+    compareCodeUnits(left.modeId, right.modeId),
+  );
 
-  diagnostics.sort((left, right) => compareCodeUnits(
-    `${left.code}\u0000${'resourceKind' in left ? left.resourceKind : ''}\u0000${'id' in left ? left.id : ''}\u0000${'referencedBy' in left ? left.referencedBy ?? '' : ''}`,
-    `${right.code}\u0000${'resourceKind' in right ? right.resourceKind : ''}\u0000${'id' in right ? right.id : ''}\u0000${'referencedBy' in right ? right.referencedBy ?? '' : ''}`,
-  ));
+  diagnostics.sort((left, right) => {
+    const leftFields = diagnosticSortFields.get(left) ?? [left.code];
+    const rightFields = diagnosticSortFields.get(right) ?? [right.code];
+    const length = Math.max(leftFields.length, rightFields.length);
+    for (let index = 0; index < length; index++) {
+      const comparison = compareOptionalCodeUnits(leftFields[index], rightFields[index]);
+      if (comparison !== 0) return comparison;
+    }
+    return 0;
+  });
 
   return {
     nodeIds: ordered,

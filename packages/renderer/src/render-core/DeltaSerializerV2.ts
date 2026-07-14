@@ -118,7 +118,7 @@ export class DeltaSerializerV2 {
    * — like `assetIds` — font identity outlives the node id space and is NOT
    * reset by a bulk.
    */
-  private readonly fontIds = new Map<string, number>();
+  private readonly fontIds = new Map<string, Map<number, Map<boolean, number>>>();
   private nextFontId = 1;
 
   /**
@@ -1015,11 +1015,14 @@ export class DeltaSerializerV2 {
    * identity (what `register_font` keys on) outlives the node id space.
    */
   private fontIdFor(family: string, weight: number, italic: boolean): number {
-    const key = `${family}|${weight}|${italic ? 1 : 0}`;
-    const existing = this.fontIds.get(key);
+    const weights = this.fontIds.get(family) ?? new Map<number, Map<boolean, number>>();
+    const styles = weights.get(weight) ?? new Map<boolean, number>();
+    const existing = styles.get(italic);
     if (existing !== undefined) return existing;
     const id = this.nextFontId++;
-    this.fontIds.set(key, id);
+    styles.set(italic, id);
+    weights.set(weight, styles);
+    this.fontIds.set(family, weights);
     return id;
   }
 
