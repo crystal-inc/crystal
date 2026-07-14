@@ -1,0 +1,872 @@
+import type { NodeType } from '../nodes/types';
+import {
+  NATIVE_SCENE_SNAPSHOT_LIMITS,
+  type NativeSceneNodeComponentsSnapshot,
+  type NativeSceneNodeSnapshot,
+} from './nativeSceneSnapshotTypes';
+import { validateText } from './nativeSceneTextValidation';
+import {
+  assertArray,
+  assertBoolean,
+  assertEnum,
+  assertExactKeys,
+  assertNonEmptyString,
+  assertNumber,
+  assertPlainObject,
+  assertRequiredKeys,
+  assertString,
+  validateRgba,
+} from './nativeSceneValidationPrimitives';
+
+export {
+  assertExactKeys,
+  assertNonEmptyString,
+  assertPlainObject,
+} from './nativeSceneValidationPrimitives';
+
+export const NODE_TYPES = new Set<NodeType>([
+  'frame',
+  'group',
+  'rect',
+  'ellipse',
+  'text',
+  'line',
+  'arrow',
+  'image',
+  'path',
+  'slice',
+  'section',
+]);
+
+const COMPONENT_KEYS = new Set<keyof NativeSceneNodeComponentsSnapshot>([
+  'transform',
+  'appearance',
+  'fills',
+  'strokes',
+  'effects',
+  'cornerRadius',
+  'cornerSmoothing',
+  'children',
+  'layoutChild',
+  'constraints',
+  'layoutGrids',
+  'text',
+  'points',
+  'arrowheads',
+  'image',
+  'path',
+  'exportSettings',
+  'component',
+  'componentSet',
+  'instance',
+  'componentPropertyDefs',
+  'componentPropertyRefs',
+  'componentProperties',
+  'valueSources',
+  'variableModeOverrides',
+]);
+
+const COMPONENT_FIELD_KEYS: Record<
+  Exclude<keyof NativeSceneNodeComponentsSnapshot, 'text'>,
+  ReadonlySet<string>
+> = {
+  transform: new Set([
+    'x',
+    'y',
+    'width',
+    'height',
+    'rotation',
+    'flipHorizontal',
+  ]),
+  appearance: new Set(['opacity', 'visible', 'locked', 'blendMode']),
+  fills: new Set(['fills']),
+  strokes: new Set(['strokes']),
+  effects: new Set(['effects']),
+  cornerRadius: new Set(['cornerRadius']),
+  cornerSmoothing: new Set(['cornerSmoothing']),
+  children: new Set(['clipContent', 'layout']),
+  layoutChild: new Set([
+    'sizingAlongPrimary',
+    'sizingAlongCross',
+    'isAbsolute',
+    'primaryGrow',
+    'minWidth',
+    'maxWidth',
+    'minHeight',
+    'maxHeight',
+  ]),
+  constraints: new Set(['horizontal', 'vertical']),
+  layoutGrids: new Set(['grids']),
+  points: new Set(['points']),
+  arrowheads: new Set(['startArrowhead', 'endArrowhead']),
+  image: new Set(['src', 'fit', 'adjustments', 'cropTransform', 'tileScale']),
+  path: new Set(['subPaths', 'fillRule']),
+  exportSettings: new Set(['settings']),
+  component: new Set(['isComponent']),
+  componentSet: new Set(['defaultVariantId']),
+  instance: new Set(['mainComponentId', 'activeVariantId']),
+  componentPropertyDefs: new Set(['definitions']),
+  componentPropertyRefs: new Set(['visible', 'characters', 'mainComponent']),
+  componentProperties: new Set(['values']),
+  valueSources: new Set(['sources']),
+  variableModeOverrides: new Set(['overrides']),
+};
+
+const BLEND_MODES = [
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'color-dodge',
+  'color-burn',
+  'hard-light',
+  'soft-light',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+  'linear-dodge',
+] as const;
+
+function validatePaint(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertString(value.type, `${label}.type`);
+  if (value.type === 'solid') {
+    assertExactKeys(value, new Set(['type', 'color']), label);
+    validateRgba(value.color, `${label}.color`);
+    return;
+  }
+  if (value.type === 'image') {
+    assertExactKeys(value, new Set(['type', 'imageHash', 'scaleMode']), label);
+    assertNonEmptyString(value.imageHash, `${label}.imageHash`);
+    assertEnum(
+      value.scaleMode,
+      ['fill', 'fit', 'crop', 'tile'],
+      `${label}.scaleMode`,
+    );
+    return;
+  }
+  assertEnum(
+    value.type,
+    [
+      'linear-gradient',
+      'radial-gradient',
+      'angular-gradient',
+      'diamond-gradient',
+    ],
+    `${label}.type`,
+  );
+  const gradientKeys =
+    value.type === 'linear-gradient'
+      ? ['type', 'stops', 'angle', 'transform']
+      : value.type === 'angular-gradient'
+        ? ['type', 'stops', 'center', 'angle', 'transform']
+        : ['type', 'stops', 'center', 'radius', 'transform'];
+  assertExactKeys(value, new Set(gradientKeys), label);
+  assertArray(value.stops, `${label}.stops`);
+  value.stops.forEach((stop, index) => {
+    const stopLabel = `${label}.stops[${index}]`;
+    assertPlainObject(stop, stopLabel);
+    assertExactKeys(stop, new Set(['position', 'color']), stopLabel);
+    assertNumber(stop.position, `${stopLabel}.position`);
+    validateRgba(stop.color, `${stopLabel}.color`);
+  });
+  if (value.angle !== undefined) assertNumber(value.angle, `${label}.angle`);
+  if (value.center !== undefined)
+    validatePoint(value.center, `${label}.center`);
+  if (value.radius !== undefined)
+    validatePoint(value.radius, `${label}.radius`);
+  if (value.transform !== undefined)
+    validateNumberTuple(value.transform, 6, `${label}.transform`);
+  if (
+    (value.type === 'linear-gradient' || value.type === 'angular-gradient') &&
+    value.angle === undefined
+  )
+    throw new Error(`${label}.angle is required`);
+  if (value.type !== 'linear-gradient' && value.center === undefined)
+    throw new Error(`${label}.center is required`);
+  if (
+    (value.type === 'radial-gradient' || value.type === 'diamond-gradient') &&
+    value.radius === undefined
+  ) {
+    throw new Error(`${label}.radius is required`);
+  }
+}
+
+function validatePoint(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertExactKeys(value, new Set(['x', 'y']), label);
+  assertNumber(value.x, `${label}.x`);
+  assertNumber(value.y, `${label}.y`);
+}
+
+function validateNumberTuple(
+  value: unknown,
+  length: number,
+  label: string,
+): void {
+  assertArray(value, label);
+  if (value.length !== length)
+    throw new Error(`${label} must contain ${length} numbers`);
+  value.forEach((item, index) => assertNumber(item, `${label}[${index}]`));
+}
+
+function validateFill(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertExactKeys(
+    value,
+    new Set(['referenceId', 'paint', 'opacity', 'visible', 'blendMode']),
+    label,
+  );
+  assertRequiredKeys(value, ['paint', 'opacity', 'visible'], label);
+  validatePaint(value.paint, `${label}.paint`);
+  assertNumber(value.opacity, `${label}.opacity`);
+  assertBoolean(value.visible, `${label}.visible`);
+  if (value.referenceId !== undefined)
+    assertNonEmptyString(value.referenceId, `${label}.referenceId`);
+  if (value.blendMode !== undefined)
+    assertEnum(value.blendMode, BLEND_MODES, `${label}.blendMode`);
+}
+
+function validateStroke(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertExactKeys(
+    value,
+    new Set([
+      'referenceId',
+      'paint',
+      'width',
+      'opacity',
+      'position',
+      'visible',
+      'blendMode',
+      'dashPattern',
+      'dashCap',
+      'dashOffset',
+    ]),
+    label,
+  );
+  assertRequiredKeys(
+    value,
+    ['paint', 'width', 'opacity', 'position', 'visible'],
+    label,
+  );
+  validatePaint(value.paint, `${label}.paint`);
+  assertNumber(value.width, `${label}.width`);
+  assertNumber(value.opacity, `${label}.opacity`);
+  assertEnum(
+    value.position,
+    ['inside', 'outside', 'center'],
+    `${label}.position`,
+  );
+  assertBoolean(value.visible, `${label}.visible`);
+  if (value.referenceId !== undefined)
+    assertNonEmptyString(value.referenceId, `${label}.referenceId`);
+  if (value.blendMode !== undefined)
+    assertEnum(value.blendMode, BLEND_MODES, `${label}.blendMode`);
+  if (value.dashPattern !== undefined) {
+    assertArray(value.dashPattern, `${label}.dashPattern`);
+    value.dashPattern.forEach((item, index) =>
+      assertNumber(item, `${label}.dashPattern[${index}]`),
+    );
+  }
+  if (value.dashCap !== undefined)
+    assertEnum(value.dashCap, ['butt', 'round', 'square'], `${label}.dashCap`);
+  if (value.dashOffset !== undefined)
+    assertNumber(value.dashOffset, `${label}.dashOffset`);
+}
+
+function validateEffect(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertExactKeys(
+    value,
+    new Set([
+      'referenceId',
+      'type',
+      'visible',
+      'color',
+      'offset',
+      'radius',
+      'spread',
+      'blendMode',
+    ]),
+    label,
+  );
+  assertRequiredKeys(value, ['type', 'visible', 'radius'], label);
+  assertEnum(
+    value.type,
+    ['dropShadow', 'innerShadow', 'blur', 'backgroundBlur'],
+    `${label}.type`,
+  );
+  assertBoolean(value.visible, `${label}.visible`);
+  assertNumber(value.radius, `${label}.radius`);
+  if (value.referenceId !== undefined)
+    assertNonEmptyString(value.referenceId, `${label}.referenceId`);
+  if (value.color !== undefined) validateRgba(value.color, `${label}.color`);
+  if (value.offset !== undefined)
+    validatePoint(value.offset, `${label}.offset`);
+  if (value.spread !== undefined) assertNumber(value.spread, `${label}.spread`);
+  if (value.blendMode !== undefined)
+    assertEnum(value.blendMode, BLEND_MODES, `${label}.blendMode`);
+}
+
+function validateComponentPayload(
+  key: Exclude<keyof NativeSceneNodeComponentsSnapshot, 'text'>,
+  value: Record<string, unknown>,
+  label: string,
+): void {
+  const requiredNumbers = (keys: readonly string[]): void => {
+    assertRequiredKeys(value, keys, label);
+    keys.forEach((field) => assertNumber(value[field], `${label}.${field}`));
+  };
+  switch (key) {
+    case 'transform':
+      requiredNumbers(['x', 'y', 'width', 'height', 'rotation']);
+      if (value.flipHorizontal !== undefined)
+        assertBoolean(value.flipHorizontal, `${label}.flipHorizontal`);
+      return;
+    case 'appearance':
+      assertRequiredKeys(
+        value,
+        ['opacity', 'visible', 'locked', 'blendMode'],
+        label,
+      );
+      assertNumber(value.opacity, `${label}.opacity`);
+      assertBoolean(value.visible, `${label}.visible`);
+      assertBoolean(value.locked, `${label}.locked`);
+      assertEnum(value.blendMode, BLEND_MODES, `${label}.blendMode`);
+      return;
+    case 'fills':
+    case 'strokes':
+    case 'effects': {
+      const field = key;
+      assertArray(value[field], `${label}.${field}`);
+      if (
+        value[field].length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxComponentItems
+      ) {
+        throw new Error(`${label}.${field} has too many items`);
+      }
+      value[field].forEach((item, index) => {
+        if (key === 'fills') validateFill(item, `${label}.${field}[${index}]`);
+        else if (key === 'strokes')
+          validateStroke(item, `${label}.${field}[${index}]`);
+        else validateEffect(item, `${label}.${field}[${index}]`);
+      });
+      return;
+    }
+    case 'cornerRadius':
+      if (Array.isArray(value.cornerRadius))
+        validateNumberTuple(value.cornerRadius, 4, `${label}.cornerRadius`);
+      else assertNumber(value.cornerRadius, `${label}.cornerRadius`);
+      return;
+    case 'cornerSmoothing':
+      assertNumber(value.cornerSmoothing, `${label}.cornerSmoothing`);
+      return;
+    case 'children': {
+      if (value.clipContent !== undefined)
+        assertBoolean(value.clipContent, `${label}.clipContent`);
+      if (value.layout !== undefined && value.layout !== null) {
+        assertPlainObject(value.layout, `${label}.layout`);
+        assertExactKeys(
+          value.layout,
+          new Set([
+            'mode',
+            'primaryAxisAlign',
+            'crossAxisAlign',
+            'paddingTop',
+            'paddingRight',
+            'paddingBottom',
+            'paddingLeft',
+            'gap',
+            'itemReverseZIndex',
+            'widthSizing',
+            'heightSizing',
+          ]),
+          `${label}.layout`,
+        );
+        assertEnum(
+          value.layout.mode,
+          ['horizontal', 'vertical'],
+          `${label}.layout.mode`,
+        );
+        assertEnum(
+          value.layout.primaryAxisAlign,
+          [
+            'min',
+            'center',
+            'max',
+            'space-between',
+            'space-around',
+            'space-evenly',
+          ],
+          `${label}.layout.primaryAxisAlign`,
+        );
+        assertEnum(
+          value.layout.crossAxisAlign,
+          ['min', 'center', 'max', 'baseline'],
+          `${label}.layout.crossAxisAlign`,
+        );
+        for (const field of [
+          'paddingTop',
+          'paddingRight',
+          'paddingBottom',
+          'paddingLeft',
+          'gap',
+        ]) {
+          assertNumber(value.layout[field], `${label}.layout.${field}`);
+        }
+        assertBoolean(
+          value.layout.itemReverseZIndex,
+          `${label}.layout.itemReverseZIndex`,
+        );
+        assertEnum(
+          value.layout.widthSizing,
+          ['fixed', 'hug'],
+          `${label}.layout.widthSizing`,
+        );
+        assertEnum(
+          value.layout.heightSizing,
+          ['fixed', 'hug'],
+          `${label}.layout.heightSizing`,
+        );
+      }
+      return;
+    }
+    case 'layoutChild':
+      assertRequiredKeys(
+        value,
+        ['sizingAlongPrimary', 'sizingAlongCross', 'isAbsolute'],
+        label,
+      );
+      assertEnum(
+        value.sizingAlongPrimary,
+        ['fixed', 'hug', 'fill'],
+        `${label}.sizingAlongPrimary`,
+      );
+      assertEnum(
+        value.sizingAlongCross,
+        ['fixed', 'hug', 'fill'],
+        `${label}.sizingAlongCross`,
+      );
+      assertBoolean(value.isAbsolute, `${label}.isAbsolute`);
+      for (const field of [
+        'primaryGrow',
+        'minWidth',
+        'maxWidth',
+        'minHeight',
+        'maxHeight',
+      ]) {
+        if (value[field] !== undefined)
+          assertNumber(value[field], `${label}.${field}`);
+      }
+      return;
+    case 'constraints':
+      assertEnum(
+        value.horizontal,
+        ['min', 'max', 'center', 'stretch', 'scale'],
+        `${label}.horizontal`,
+      );
+      assertEnum(
+        value.vertical,
+        ['min', 'max', 'center', 'stretch', 'scale'],
+        `${label}.vertical`,
+      );
+      return;
+    case 'layoutGrids':
+      assertArray(value.grids, `${label}.grids`);
+      if (value.grids.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxComponentItems)
+        throw new Error(`${label}.grids has too many items`);
+      value.grids.forEach((grid, index) => {
+        const gridLabel = `${label}.grids[${index}]`;
+        assertPlainObject(grid, gridLabel);
+        assertExactKeys(
+          grid,
+          new Set([
+            'pattern',
+            'visible',
+            'color',
+            'count',
+            'size',
+            'gutter',
+            'margin',
+            'alignment',
+          ]),
+          gridLabel,
+        );
+        assertEnum(
+          grid.pattern,
+          ['columns', 'rows', 'grid'],
+          `${gridLabel}.pattern`,
+        );
+        assertBoolean(grid.visible, `${gridLabel}.visible`);
+        validateRgba(grid.color, `${gridLabel}.color`);
+        for (const field of ['count', 'size', 'gutter', 'margin'])
+          assertNumber(grid[field], `${gridLabel}.${field}`);
+        assertEnum(
+          grid.alignment,
+          ['min', 'max', 'center', 'stretch'],
+          `${gridLabel}.alignment`,
+        );
+      });
+      return;
+    case 'points':
+      assertArray(value.points, `${label}.points`);
+      if (value.points.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxPathVertices)
+        throw new Error(`${label}.points has too many items`);
+      value.points.forEach((point, index) =>
+        validateNumberTuple(point, 2, `${label}.points[${index}]`),
+      );
+      return;
+    case 'arrowheads':
+      assertEnum(
+        value.startArrowhead,
+        ['none', 'arrow', 'circle'],
+        `${label}.startArrowhead`,
+      );
+      assertEnum(
+        value.endArrowhead,
+        ['none', 'arrow', 'circle'],
+        `${label}.endArrowhead`,
+      );
+      return;
+    case 'image':
+      assertNonEmptyString(value.src, `${label}.src`);
+      assertEnum(
+        value.fit,
+        ['fill', 'contain', 'cover', 'crop', 'tile'],
+        `${label}.fit`,
+      );
+      if (value.cropTransform !== undefined)
+        validateNumberTuple(value.cropTransform, 6, `${label}.cropTransform`);
+      if (value.tileScale !== undefined)
+        assertNumber(value.tileScale, `${label}.tileScale`);
+      if (value.adjustments !== undefined) {
+        assertPlainObject(value.adjustments, `${label}.adjustments`);
+        const adjustments = value.adjustments;
+        const fields = [
+          'exposure',
+          'contrast',
+          'saturation',
+          'temperature',
+          'tint',
+          'highlights',
+          'shadows',
+        ];
+        assertExactKeys(adjustments, new Set(fields), `${label}.adjustments`);
+        fields.forEach((field) =>
+          assertNumber(adjustments[field], `${label}.adjustments.${field}`),
+        );
+      }
+      return;
+    case 'path':
+      assertEnum(value.fillRule, ['nonzero', 'evenodd'], `${label}.fillRule`);
+      assertArray(value.subPaths, `${label}.subPaths`);
+      let vertexCount = 0;
+      value.subPaths.forEach((subPath, subPathIndex) => {
+        const subPathLabel = `${label}.subPaths[${subPathIndex}]`;
+        assertPlainObject(subPath, subPathLabel);
+        assertExactKeys(subPath, new Set(['vertices', 'closed']), subPathLabel);
+        assertBoolean(subPath.closed, `${subPathLabel}.closed`);
+        assertArray(subPath.vertices, `${subPathLabel}.vertices`);
+        vertexCount += subPath.vertices.length;
+        if (vertexCount > NATIVE_SCENE_SNAPSHOT_LIMITS.maxPathVertices)
+          throw new Error(`${label}.subPaths has too many vertices`);
+        subPath.vertices.forEach((vertex, vertexIndex) => {
+          const vertexLabel = `${subPathLabel}.vertices[${vertexIndex}]`;
+          assertPlainObject(vertex, vertexLabel);
+          assertExactKeys(
+            vertex,
+            new Set(['x', 'y', 'handleIn', 'handleOut', 'vertexType']),
+            vertexLabel,
+          );
+          assertNumber(vertex.x, `${vertexLabel}.x`);
+          assertNumber(vertex.y, `${vertexLabel}.y`);
+          if (vertex.handleIn !== null)
+            validatePoint(vertex.handleIn, `${vertexLabel}.handleIn`);
+          if (vertex.handleOut !== null)
+            validatePoint(vertex.handleOut, `${vertexLabel}.handleOut`);
+          assertEnum(
+            vertex.vertexType,
+            ['straight', 'mirrored', 'asymmetric', 'disconnected'],
+            `${vertexLabel}.vertexType`,
+          );
+        });
+      });
+      return;
+    case 'exportSettings':
+      assertArray(value.settings, `${label}.settings`);
+      if (
+        value.settings.length > NATIVE_SCENE_SNAPSHOT_LIMITS.maxComponentItems
+      )
+        throw new Error(`${label}.settings has too many items`);
+      value.settings.forEach((setting, index) => {
+        const settingLabel = `${label}.settings[${index}]`;
+        assertPlainObject(setting, settingLabel);
+        assertExactKeys(
+          setting,
+          new Set(['format', 'scale', 'suffix', 'contentsOnly']),
+          settingLabel,
+        );
+        assertEnum(
+          setting.format,
+          ['png', 'jpg', 'svg', 'pdf'],
+          `${settingLabel}.format`,
+        );
+        assertNumber(setting.scale, `${settingLabel}.scale`);
+        assertString(setting.suffix, `${settingLabel}.suffix`);
+        if (setting.contentsOnly !== undefined)
+          assertBoolean(setting.contentsOnly, `${settingLabel}.contentsOnly`);
+      });
+      return;
+    case 'component':
+      if (value.isComponent !== true)
+        throw new Error(`${label}.isComponent must be true`);
+      return;
+    case 'componentSet':
+      assertNonEmptyString(value.defaultVariantId, `${label}.defaultVariantId`);
+      return;
+    case 'instance':
+      assertNonEmptyString(value.mainComponentId, `${label}.mainComponentId`);
+      assertNonEmptyString(value.activeVariantId, `${label}.activeVariantId`);
+      return;
+    case 'componentPropertyDefs':
+      return;
+    case 'componentPropertyRefs':
+      for (const field of ['visible', 'characters', 'mainComponent']) {
+        if (value[field] !== undefined)
+          assertNonEmptyString(value[field], `${label}.${field}`);
+      }
+      return;
+    case 'componentProperties':
+      assertPlainObject(value.values, `${label}.values`);
+      for (const [id, propertyValue] of Object.entries(value.values)) {
+        assertNonEmptyString(id, `${label}.values key`);
+        if (
+          typeof propertyValue !== 'string' &&
+          typeof propertyValue !== 'boolean'
+        )
+          throw new Error(`${label}.values.${id} is invalid`);
+      }
+      return;
+    case 'valueSources':
+      assertPlainObject(value.sources, `${label}.sources`);
+      for (const [target, source] of Object.entries(value.sources)) {
+        const sourceLabel = `${label}.sources.${target}`;
+        assertPlainObject(source, sourceLabel);
+        assertExactKeys(
+          source,
+          new Set(['source', 'subField', 'modifier']),
+          sourceLabel,
+        );
+        assertString(source.source, `${sourceLabel}.source`);
+        if (source.subField !== undefined)
+          assertNonEmptyString(source.subField, `${sourceLabel}.subField`);
+        if (source.modifier !== undefined) {
+          assertPlainObject(source.modifier, `${sourceLabel}.modifier`);
+          assertExactKeys(
+            source.modifier,
+            new Set(['type', 'value', 'space', 'color']),
+            `${sourceLabel}.modifier`,
+          );
+          assertEnum(
+            source.modifier.type,
+            ['lighten', 'darken', 'alpha', 'mix'],
+            `${sourceLabel}.modifier.type`,
+          );
+          assertString(source.modifier.value, `${sourceLabel}.modifier.value`);
+          assertEnum(
+            source.modifier.space,
+            ['srgb', 'hsl', 'lch', 'p3'],
+            `${sourceLabel}.modifier.space`,
+          );
+          if (source.modifier.type === 'mix')
+            assertString(
+              source.modifier.color,
+              `${sourceLabel}.modifier.color`,
+            );
+          else if (source.modifier.color !== undefined)
+            throw new Error(
+              `${sourceLabel}.modifier.color is only valid for mix`,
+            );
+        }
+      }
+      return;
+    case 'variableModeOverrides':
+      assertPlainObject(value.overrides, `${label}.overrides`);
+      for (const [collectionId, modeId] of Object.entries(value.overrides)) {
+        assertNonEmptyString(collectionId, `${label}.overrides key`);
+        assertNonEmptyString(modeId, `${label}.overrides.${collectionId}`);
+      }
+      return;
+  }
+}
+
+export function validateComponents(
+  value: unknown,
+  label: string,
+): asserts value is NativeSceneNodeComponentsSnapshot {
+  assertPlainObject(value, label);
+  assertExactKeys(value, COMPONENT_KEYS, label);
+  if (!('transform' in value) || !('appearance' in value)) {
+    throw new Error(`${label} requires transform and appearance`);
+  }
+  assertPlainObject(value.transform, `${label}.transform`);
+  assertPlainObject(value.appearance, `${label}.appearance`);
+  for (const [key, component] of Object.entries(value)) {
+    if (key === 'text') continue;
+    assertPlainObject(component, `${label}.${key}`);
+    assertExactKeys(
+      component,
+      COMPONENT_FIELD_KEYS[
+        key as Exclude<keyof NativeSceneNodeComponentsSnapshot, 'text'>
+      ],
+      `${label}.${key}`,
+    );
+    validateComponentPayload(
+      key as Exclude<keyof NativeSceneNodeComponentsSnapshot, 'text'>,
+      component,
+      `${label}.${key}`,
+    );
+  }
+  for (const key of ['x', 'y', 'width', 'height', 'rotation'] as const) {
+    if (typeof value.transform[key] !== 'number')
+      throw new Error(`${label}.transform.${key} is required`);
+  }
+  if (
+    typeof value.appearance.opacity !== 'number' ||
+    typeof value.appearance.visible !== 'boolean' ||
+    typeof value.appearance.locked !== 'boolean' ||
+    typeof value.appearance.blendMode !== 'string'
+  ) {
+    throw new Error(`${label}.appearance is invalid`);
+  }
+  const componentSet = value.componentSet as
+    | Record<string, unknown>
+    | undefined;
+  const instance = value.instance as Record<string, unknown> | undefined;
+  const image = value.image as Record<string, unknown> | undefined;
+  const propertyDefs = value.componentPropertyDefs as
+    | Record<string, unknown>
+    | undefined;
+  if (componentSet !== undefined)
+    assertNonEmptyString(
+      componentSet.defaultVariantId,
+      `${label}.componentSet.defaultVariantId`,
+    );
+  if (instance !== undefined) {
+    assertNonEmptyString(
+      instance.mainComponentId,
+      `${label}.instance.mainComponentId`,
+    );
+    assertNonEmptyString(
+      instance.activeVariantId,
+      `${label}.instance.activeVariantId`,
+    );
+  }
+  if (image !== undefined)
+    assertNonEmptyString(image.src, `${label}.image.src`);
+  if (propertyDefs !== undefined && !Array.isArray(propertyDefs.definitions)) {
+    throw new Error(
+      `${label}.componentPropertyDefs.definitions must be an array`,
+    );
+  }
+  if (Array.isArray(propertyDefs?.definitions)) {
+    if (
+      propertyDefs.definitions.length >
+      NATIVE_SCENE_SNAPSHOT_LIMITS.maxComponentItems
+    ) {
+      throw new Error(
+        `${label}.componentPropertyDefs.definitions has too many items`,
+      );
+    }
+    propertyDefs.definitions.forEach((definition, index) => {
+      const definitionLabel = `${label}.componentPropertyDefs.definitions[${index}]`;
+      assertPlainObject(definition, definitionLabel);
+      assertExactKeys(
+        definition,
+        new Set([
+          'id',
+          'name',
+          'type',
+          'defaultValue',
+          'variantOptions',
+          'preferredValues',
+        ]),
+        definitionLabel,
+      );
+      assertNonEmptyString(definition.id, `${definitionLabel}.id`);
+      assertNonEmptyString(definition.name, `${definitionLabel}.name`);
+      if (
+        !['variant', 'boolean', 'text', 'instanceSwap'].includes(
+          definition.type as string,
+        )
+      ) {
+        throw new Error(`${definitionLabel}.type is invalid`);
+      }
+      if (
+        typeof definition.defaultValue !== 'string' &&
+        typeof definition.defaultValue !== 'boolean'
+      ) {
+        throw new Error(`${definitionLabel}.defaultValue is invalid`);
+      }
+      if (
+        (definition.type === 'boolean' &&
+          typeof definition.defaultValue !== 'boolean') ||
+        (definition.type !== 'boolean' &&
+          typeof definition.defaultValue !== 'string')
+      ) {
+        throw new Error(
+          `${definitionLabel}.defaultValue does not match its type`,
+        );
+      }
+      for (const field of ['variantOptions', 'preferredValues']) {
+        if (definition[field] === undefined) continue;
+        assertArray(definition[field], `${definitionLabel}.${field}`);
+        definition[field].forEach((option, optionIndex) =>
+          assertNonEmptyString(
+            option,
+            `${definitionLabel}.${field}[${optionIndex}]`,
+          ),
+        );
+      }
+    });
+  }
+  if (value.text !== undefined) validateText(value.text, `${label}.text`);
+}
+
+export function referencedNodeIds(
+  node: NativeSceneNodeSnapshot,
+  lookup?: (id: string) => NativeSceneNodeSnapshot | undefined,
+): string[] {
+  const refs: string[] = [];
+  const { componentSet, instance, componentPropertyDefs } = node.components;
+  if (componentSet) refs.push(componentSet.defaultVariantId);
+  if (instance) refs.push(instance.mainComponentId, instance.activeVariantId);
+  for (const definition of componentPropertyDefs?.definitions ?? []) {
+    if (definition.type !== 'instanceSwap') continue;
+    if (typeof definition.defaultValue === 'string')
+      refs.push(definition.defaultValue);
+    refs.push(...(definition.preferredValues ?? []));
+  }
+  if (lookup && instance && node.components.componentProperties) {
+    const main = lookup(instance.mainComponentId);
+    const definitionOwner = main?.components.componentPropertyDefs
+      ? main
+      : main?.parentId
+        ? lookup(main.parentId)
+        : undefined;
+    for (const definition of definitionOwner?.components.componentPropertyDefs
+      ?.definitions ?? []) {
+      if (definition.type !== 'instanceSwap') continue;
+      const override =
+        node.components.componentProperties.values[definition.id];
+      const target = override ?? definition.defaultValue;
+      if (typeof target === 'string') refs.push(target);
+    }
+  }
+  return [...new Set(refs.filter((id) => id.length > 0))];
+}

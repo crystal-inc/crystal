@@ -1,0 +1,276 @@
+import { describe, expect, it } from 'vitest';
+import {
+  canonicalizeNativeSceneResourceBundle,
+  createNativeSceneResourceBundle,
+  decodeNativeSceneResourceBundle,
+  hashNativeSceneResourceBundle,
+  hashCanonicalJsonValue,
+  NATIVE_SCENE_RESOURCE_LIMITS,
+} from '../../src/serialization';
+
+function bundle() {
+  return createNativeSceneResourceBundle({
+    schemaVersion: 1,
+    fonts: [
+      {
+        id: 'font-a',
+        family: 'Inter',
+        weight: 400,
+        style: 'normal',
+        bytes: [0, 1, 255],
+      },
+    ],
+    images: [
+      {
+        id: 'image-a',
+        mimeType: 'image/png',
+        width: 2,
+        height: 3,
+        bytes: [137, 80, 78, 71],
+      },
+    ],
+    variableSets: [
+      {
+        id: 'set-a',
+        name: 'Theme',
+        variables: {
+          'brand.primary': {
+            name: 'Primary',
+            type: 'color',
+            value: { type: 'color', source: '#ff0000' },
+          },
+        },
+      },
+    ],
+    variableModes: [
+      {
+        id: 'mode-a',
+        name: 'Light',
+        group: 'Theme',
+        selectedSets: [{ setId: 'set-a', status: 'enabled' }],
+      },
+    ],
+    variableCollections: [
+      { id: 'collection-a', name: 'Theme', modeIds: ['mode-a'] },
+    ],
+    activeVariableModes: [{ collectionId: 'collection-a', modeId: 'mode-a' }],
+  });
+}
+
+describe('NativeSceneResourceBundleV1', () => {
+  it('uses standard SHA-256 over canonical UTF-8 JSON', () => {
+    expect(hashCanonicalJsonValue('abc')).toBe(
+      'sha256:6cc43f858fbb763301637b5af970e2a46b46f461f27e5a0f41e009c59b827b25',
+    );
+  });
+
+  it('owns exact bytes, frozen variable state, hashes every entry, and sorts canonically', () => {
+    const value = bundle();
+
+    expect(value.fonts[0]!.bytes).toEqual([0, 1, 255]);
+    expect(value.images[0]!.bytes).toEqual([137, 80, 78, 71]);
+    expect(value.fonts[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(value.images[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(value.variableSets[0]!.contentHash).toMatch(/^sha256:[a-f0-9]{64}$/);
+    expect(Object.isFrozen(value.variableSets[0]!.variables)).toBe(true);
+    expect(hashNativeSceneResourceBundle(value)).toMatch(
+      /^sha256:[a-f0-9]{64}$/,
+    );
+  });
+
+  it('canonical hashes cover exact bytes and metadata', () => {
+    const original = bundle();
+    const changedBytes = createNativeSceneResourceBundle({
+      ...original,
+      fonts: [{ ...original.fonts[0]!, bytes: [0, 1, 254] }],
+    });
+    const changedMetadata = createNativeSceneResourceBundle({
+      ...original,
+      fonts: [{ ...original.fonts[0]!, family: 'Inter Display' }],
+    });
+
+    expect(hashNativeSceneResourceBundle(changedBytes)).not.toBe(
+      hashNativeSceneResourceBundle(original),
+    );
+    expect(hashNativeSceneResourceBundle(changedMetadata)).not.toBe(
+      hashNativeSceneResourceBundle(original),
+    );
+  });
+
+  it('decodes without aliasing input records or byte arrays', () => {
+    const input = JSON.parse(JSON.stringify(bundle()));
+    const decoded = decodeNativeSceneResourceBundle(input);
+
+    expect(decoded).not.toBe(input);
+    expect(decoded.fonts[0]!.bytes).not.toBe(input.fonts[0].bytes);
+    const canonicalBeforeMutation =
+      canonicalizeNativeSceneResourceBundle(decoded);
+    input.fonts[0].bytes[0] = 99;
+    expect(decoded.fonts[0]!.bytes[0]).toBe(0);
+    expect(() => {
+      (decoded.fonts[0]!.bytes as number[])[0] = 77;
+    }).toThrow();
+    expect(canonicalizeNativeSceneResourceBundle(decoded)).toBe(
+      canonicalBeforeMutation,
+    );
+  });
+
+  it('rejects hash mismatches, duplicate ids, non-byte values, and explicit bound violations', () => {
+    const hashMismatch = JSON.parse(JSON.stringify(bundle()));
+    hashMismatch.images[0].bytes[0] = 0;
+    expect(() => decodeNativeSceneResourceBundle(hashMismatch)).toThrow(
+      /hash/i,
+    );
+
+    const duplicate = JSON.parse(JSON.stringify(bundle()));
+    duplicate.fonts.push({ ...duplicate.fonts[0] });
+    expect(() => decodeNativeSceneResourceBundle(duplicate)).toThrow(
+      /duplicate/i,
+    );
+
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [
+          { id: 'f', family: 'F', weight: 400, style: 'normal', bytes: [256] },
+        ],
+        images: [],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      }),
+    ).toThrow(/byte/i);
+
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [],
+        images: [],
+        variableSets: [],
+        variableModes: [
+          {
+            id: 'mode',
+            name: 'Mode',
+            group: 'Group',
+            selectedSets: [{ setId: 'missing', status: 'enabled' }],
+          },
+        ],
+        variableCollections: [],
+        activeVariableModes: [],
+      }),
+    ).toThrow(/missing set/i);
+
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 2,
+        fonts: [],
+        images: [],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      } as never),
+    ).toThrow(/schemaVersion/i);
+
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [],
+        images: [],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+        unexpected: true,
+      } as never),
+    ).toThrow(/unknown field/i);
+
+    const sparseBytes = Array(2) as number[];
+    sparseBytes[1] = 1;
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [
+          {
+            id: 'sparse',
+            family: 'Sparse',
+            weight: 400,
+            style: 'normal',
+            bytes: sparseBytes,
+          },
+        ],
+        images: [],
+        variableSets: [],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      }),
+    ).toThrow(/sparse/i);
+
+    expect(NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes).toBeGreaterThan(0);
+    expect(NATIVE_SCENE_RESOURCE_LIMITS.maxBundleBytes).toBeGreaterThan(
+      NATIVE_SCENE_RESOURCE_LIMITS.maxEntryBytes,
+    );
+  });
+
+  it('preserves JSON-owned __proto__ variable paths and rejects malformed variables', () => {
+    const variables = JSON.parse(
+      '{"__proto__":{"name":"Safe","type":"string","value":{"type":"string","source":""}}}',
+    );
+    const value = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [],
+      images: [],
+      variableSets: [{ id: 'set', name: 'Set', variables }],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    expect(Object.hasOwn(value.variableSets[0]!.variables, '__proto__')).toBe(
+      true,
+    );
+
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [],
+        images: [],
+        variableSets: [
+          { id: 'set', name: 'Set', variables: { broken: {} as never } },
+        ],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      }),
+    ).toThrow(/required/i);
+
+    expect(() =>
+      createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [],
+        images: [],
+        variableSets: [
+          {
+            id: 'set',
+            name: 'Set',
+            variables: {
+              broken: {
+                name: 'Broken',
+                type: 'number',
+                value: {
+                  type: 'number',
+                  source: '1',
+                  modifier: { type: 'alpha', value: '0.5', space: 'srgb' },
+                } as never,
+              },
+            },
+          },
+        ],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      }),
+    ).toThrow(/only valid for color/i);
+  });
+});
