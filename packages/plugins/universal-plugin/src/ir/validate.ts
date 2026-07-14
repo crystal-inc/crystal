@@ -1,4 +1,4 @@
-import { type Operation } from './operation';
+import { type Operation, type OperationKind } from './operation';
 
 export class InvalidOpError extends Error {
   constructor(msg: string) { super(msg); this.name = 'InvalidOpError'; }
@@ -13,6 +13,23 @@ const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Num
 const NUMBER_SCALARS = new Set(['x', 'y', 'width', 'height', 'rotation', 'opacity']);
 const STRING_SCALARS = new Set(['name', 'blendMode', 'characters']);
 const BOOLEAN_SCALARS = new Set(['visible', 'locked', 'clipContent']);
+
+/**
+ * Compile-time total validation ledger. Adding an Operation variant requires an
+ * explicit validator decision here as well as an exhaustive switch case below.
+ */
+export const VALIDATED_OPERATION_KINDS = {
+  create: true,
+  'set-scalar': true,
+  'set-fills': true,
+  'set-strokes': true,
+  'set-effects': true,
+  'set-corner': true,
+  'set-constraints': true,
+  'set-layout-grids': true,
+  'set-component-property': true,
+  remove: true,
+} as const satisfies Record<OperationKind, true>;
 
 /** Structural verifier for the IR — every op well-formed before it reaches a backend. */
 export function validateOps(ops: readonly Operation[]): void {

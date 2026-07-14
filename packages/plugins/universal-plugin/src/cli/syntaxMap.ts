@@ -1,44 +1,59 @@
+import {
+  CAPABILITIES,
+  type AnalyzerCallSelector,
+  type AnalyzerSyntax,
+} from '../capabilities/descriptor';
+
+type SyntaxChannel = Exclude<keyof AnalyzerSyntax, 'callSelectors'>;
+
+export interface SelectedCallRoute extends AnalyzerCallSelector {
+  method: string;
+}
+
+function buildSyntaxIndex(channel: SyntaxChannel): Readonly<Record<string, readonly string[]>> {
+  const mutable: Record<string, string[]> = {};
+  for (const descriptor of CAPABILITIES) {
+    for (const spelling of descriptor.syntax?.[channel] ?? []) {
+      const methods = (mutable[spelling] ??= []);
+      if (!methods.includes(descriptor.method)) methods.push(descriptor.method);
+    }
+  }
+  return mutable;
+}
+
+/** Analyzer indexes derived from descriptor syntax: no parallel capability allowlist. */
+export const CALL_SYNTAX_TO_METHODS = buildSyntaxIndex('calls');
+export const QUALIFIED_CALL_SYNTAX_TO_METHODS = buildSyntaxIndex('qualifiedCalls');
+export const WRITE_SYNTAX_TO_METHODS = buildSyntaxIndex('writes');
+export const READ_SYNTAX_TO_METHODS = buildSyntaxIndex('reads');
+export const CONFIG_SYNTAX_TO_METHODS = buildSyntaxIndex('config');
+
+function buildSelectedCallIndex(): Readonly<Record<string, readonly SelectedCallRoute[]>> {
+  const mutable: Record<string, SelectedCallRoute[]> = {};
+  for (const descriptor of CAPABILITIES) {
+    for (const selector of descriptor.syntax?.callSelectors ?? []) {
+      (mutable[selector.call] ??= []).push({ ...selector, method: descriptor.method });
+    }
+  }
+  return mutable;
+}
+
+export const SELECTED_CALL_SYNTAX_TO_ROUTES = buildSelectedCallIndex();
+
 /**
- * Maps a syntactic name a plugin author writes (a method call or a settable
- * property) to a capability-descriptor method key. Extend this table as the
- * universal.* surface grows; keys on the right MUST exist in the descriptor.
+ * Backwards-compatible one-method view used only by the small SSOT assertion.
+ * The analyzer consumes the plural indexes above so conservative aliases such as
+ * `effects` and `setProperties` can report every implicated capability.
  */
-export const SYNTAX_TO_METHOD: Record<string, string> = {
-  // creation
-  createRectangle: 'node.create',
-  createEllipse: 'node.create',
-  createFrame: 'node.create',
-  createBoard: 'node.create',
-  createText: 'node.create',
-  createLine: 'node.create.line',
-  // structure
-  remove: 'node.remove',
-  appendChild: 'node.reparent',
-  // transform (settable props + resize)
-  x: 'node.transform',
-  y: 'node.transform',
-  width: 'node.transform',
-  height: 'node.transform',
-  rotation: 'node.transform',
-  resize: 'node.transform',
-  name: 'node.transform',
-  // appearance
-  opacity: 'node.opacity',
-  visible: 'node.visible',
-  locked: 'node.locked',
-  blendMode: 'node.blendMode',
-  cornerRadius: 'node.cornerRadius',
-  // paint — a settable `fills` maps to the gradient-capable key (the widest
-  // fill capability); a pure-solid classification is a runtime concern.
-  fills: 'node.gradientFill',
-  strokes: 'node.solidStroke',
-  // text / selection / plugin data / variables
-  characters: 'text.characters',
-  selection: 'selection.read',
-  setPluginData: 'pluginData.set',
-  setVariable: 'variables.set',
-  // host-specific
-  booleanOp: 'node.booleanOp',
-  addFlexLayout: 'node.autoLayoutFlex',
-  addGridLayout: 'node.autoLayoutGrid',
-};
+export const SYNTAX_TO_METHOD: Readonly<Record<string, string>> = Object.fromEntries(
+  [
+    CALL_SYNTAX_TO_METHODS,
+    QUALIFIED_CALL_SYNTAX_TO_METHODS,
+    WRITE_SYNTAX_TO_METHODS,
+    READ_SYNTAX_TO_METHODS,
+    CONFIG_SYNTAX_TO_METHODS,
+    Object.fromEntries(
+      Object.entries(SELECTED_CALL_SYNTAX_TO_ROUTES).map(([name, routes]) => [name, routes.map((route) => route.method)]),
+    ),
+  ].flatMap((index) => Object.entries(index).map(([name, methods]) => [name, methods[0]!] as const)),
+);

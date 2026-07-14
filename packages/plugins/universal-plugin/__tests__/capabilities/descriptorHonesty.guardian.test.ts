@@ -1,0 +1,348 @@
+import { describe, expect, it } from 'vitest';
+import {
+  CAPABILITIES,
+  type CapabilityDescriptor,
+  type NonOperationProbe,
+} from '../../src/capabilities/descriptor';
+import { HOST_IDS, type HostId } from '../../src/host';
+import { analyzeSource } from '../../src/cli/analyze';
+import { nodeId, type Operation } from '../../src/ir/operation';
+import { componentPropertyOp, OPERATION_ROUTE_KINDS, routeSetOp } from '../../src/ir/route';
+import { VALIDATED_OPERATION_KINDS, validateOps } from '../../src/ir/validate';
+import { createRecorder } from '../../src/frontends/universal/recorder';
+import { figmaAdapter } from '../../src/backends/figma/adapter';
+import { glazeAdapter } from '../../src/backends/glaze/adapter';
+import { penpotAdapter } from '../../src/backends/penpot/adapter';
+import { createFakeFigma } from '../backends/figma/_fakeFigma';
+import { createFakeGlaze } from '../backends/glaze/_fakeGlaze';
+import { createFakePenpot } from '../backends/penpot/_fakePenpot';
+import {
+  figmaSessionFacade,
+  runFigmaPluginRich,
+  type FigmaSessionLike,
+} from '../../src/frontends/facade/figma/figmaFacade';
+import {
+  penpotSessionFacade,
+  runPenpotPluginRich,
+  type PenpotSessionLike,
+} from '../../src/frontends/facade/penpot/penpotFacade';
+import { makeSideChannelRuntime } from '../frontends/facade/_fakeSideChannelRuntime';
+import { stubActionRunner } from '../frontends/facade/_fakeUi';
+import { makeFakeSessionBackend, rich } from '../session/_fakeSessionBackend';
+import { openPluginSession } from '../../src/frontends/session/openPluginSession';
+import type { PluginModule } from '../../src/frontends/session/types';
+
+type AdapterProbe = ReturnType<typeof figmaAdapter> | ReturnType<typeof glazeAdapter> | ReturnType<typeof penpotAdapter>;
+
+function preflight(adapter: AdapterProbe, op: Operation): void {
+  switch (op.kind) {
+    case 'create': return adapter.assertNodeKind(op.nodeKind);
+    case 'set-scalar': return adapter.assertScalar(op.prop, op.value);
+    case 'set-fills': return adapter.assertFills(op.value);
+    case 'set-strokes': return adapter.assertStrokes(op.value);
+    case 'set-effects': return adapter.assertEffects(op.value);
+    case 'set-corner': return adapter.assertCorner(op.value);
+    case 'set-constraints': return adapter.assertConstraints(op.value);
+    case 'set-layout-grids': return adapter.assertLayoutGrids(op.value);
+    case 'set-component-property': return adapter.assertComponentProperty(op.defId, op.value);
+    case 'remove': return;
+    default: {
+      const neverOp: never = op;
+      return neverOp;
+    }
+  }
+}
+
+async function probeRichRead(probe: NonOperationProbe, host: HostId): Promise<void> {
+  const parent = rich({
+    id: 'parent',
+    kind: 'frame',
+    childrenIds: [nodeId('child')],
+    renderedBounds: { x: 1, y: 2, width: 30, height: 40 },
+  });
+  const child = rich({ id: 'child', parentId: nodeId('parent') });
+  const text = rich({ id: 'text', kind: 'text', characters: 'Guardian' });
+  const { backend } = makeFakeSessionBackend({ nodes: [parent, child, text], selection: ['parent'] });
+
+  if (host === 'penpot') {
+    await runPenpotPluginRich(backend, (penpot) => {
+      switch (probe) {
+        case 'read.characters': void penpot.currentPage.getShapeById('text')!.characters; return;
+        case 'read.children': void penpot.currentPage.getShapeById('parent')!.children; return;
+        case 'read.parent': void penpot.currentPage.getShapeById('child')!.parent; return;
+        case 'read.bounds': void penpot.currentPage.getShapeById('parent')!.bounds; return;
+        case 'read.selection': void penpot.selection; return;
+        default: throw new Error(`not a rich-read probe: ${probe}`);
+      }
+    });
+    return;
+  }
+
+  await runFigmaPluginRich(backend, (figma) => {
+    switch (probe) {
+      case 'read.characters': void figma.getNodeById('text')!.characters; return;
+      case 'read.children': void figma.getNodeById('parent')!.children; return;
+      case 'read.parent': void figma.getNodeById('child')!.parent; return;
+      case 'read.bounds': void figma.getNodeById('parent')!.absoluteBoundingBox; return;
+      case 'read.selection': void figma.currentPage.selection; return;
+      default: throw new Error(`not a rich-read probe: ${probe}`);
+    }
+  });
+}
+
+async function probeExport(format: 'png' | 'jpg' | 'svg', host: HostId): Promise<void> {
+  const { runtime } = makeSideChannelRuntime();
+  const { backend } = makeFakeSessionBackend({ nodes: [rich({ id: 'node' })], selection: ['node'] });
+  backend.export = runtime.export;
+  const plugin: PluginModule = host === 'penpot'
+    ? {
+        main: async (api) => {
+          const type = format === 'jpg' ? 'jpeg' : format;
+          await (api as PenpotSessionLike).currentPage.getShapeById('node')!.export({ type });
+        },
+      }
+    : {
+        main: async (api) => {
+          const figmaFormat = format === 'jpg' ? 'JPG' : format.toUpperCase() as 'PNG' | 'SVG';
+          await (api as FigmaSessionLike).getNodeById('node')!.exportAsync({ format: figmaFormat });
+        },
+      };
+  const session = await openPluginSession(backend, host === 'penpot' ? 'penpot' : 'figma', plugin);
+  session.close();
+}
+
+async function probeRuntime(probe: NonOperationProbe, host: HostId): Promise<void> {
+  if (probe.startsWith('runtime.export.')) {
+    await probeExport(probe.slice('runtime.export.'.length) as 'png' | 'jpg' | 'svg', host);
+    return;
+  }
+
+  const { runtime } = makeSideChannelRuntime();
+  if (host === 'penpot') {
+    const penpot = penpotSessionFacade(runtime, stubActionRunner());
+    switch (probe) {
+      case 'runtime.events': penpot.on('selectionchange', () => {}); return;
+      case 'runtime.ui': penpot.ui.open('Guardian', 'https://example.test'); return;
+      case 'runtime.notify': penpot.notify('Guardian'); return;
+      case 'runtime.viewport': penpot.viewport.scrollAndZoomIntoView([]); return;
+      case 'runtime.image': await penpot.uploadMediaData('guardian', new Uint8Array(), 'image/png'); return;
+      case 'runtime.storage': await (penpot as unknown as { clientStorage: { getAsync(key: string): Promise<unknown> } }).clientStorage.getAsync('guardian'); return;
+      case 'runtime.fonts': await penpot.fonts.all(); return;
+      default: throw new Error(`not a runtime probe: ${probe}`);
+    }
+  }
+
+  const figma = figmaSessionFacade(runtime, stubActionRunner());
+  switch (probe) {
+    case 'runtime.events': figma.on('selectionchange', () => {}); return;
+    case 'runtime.ui': figma.showUI('<html></html>'); return;
+    case 'runtime.notify': figma.notify('Guardian'); return;
+    case 'runtime.viewport': figma.viewport.scrollAndZoomIntoView([]); return;
+    case 'runtime.image': await figma.createImage(new Uint8Array()); return;
+    case 'runtime.storage': await figma.clientStorage.getAsync('guardian'); return;
+    case 'runtime.fonts': await figma.listAvailableFontsAsync(); return;
+    default: throw new Error(`not a runtime probe: ${probe}`);
+  }
+}
+
+interface NonOperationProbeContract {
+  execute(host: HostId): Promise<void>;
+  source(host: HostId): string;
+}
+
+function probeContract(
+  probe: NonOperationProbe,
+  execute: (probe: NonOperationProbe, host: HostId) => Promise<void>,
+  figmaSource: string,
+  penpotSource: string = figmaSource,
+): NonOperationProbeContract {
+  return {
+    execute: (host) => execute(probe, host),
+    source: (host) => host === 'penpot' ? penpotSource : figmaSource,
+  };
+}
+
+const NON_OPERATION_PROBES = {
+  'read.characters': probeContract('read.characters', probeRichRead, `figma.getNodeById('text')!.characters`, `penpot.currentPage.getShapeById('text')!.characters`),
+  'read.children': probeContract('read.children', probeRichRead, `figma.getNodeById('parent')!.children`, `penpot.currentPage.getShapeById('parent')!.children`),
+  'read.parent': probeContract('read.parent', probeRichRead, `figma.getNodeById('child')!.parent`, `penpot.currentPage.getShapeById('child')!.parent`),
+  'read.bounds': probeContract('read.bounds', probeRichRead, `figma.getNodeById('parent')!.absoluteBoundingBox`, `penpot.currentPage.getShapeById('parent')!.bounds`),
+  'read.selection': probeContract('read.selection', probeRichRead, `figma.currentPage.selection`, `penpot.selection`),
+  'runtime.events': probeContract('runtime.events', probeRuntime, `figma.on('selectionchange', () => {})`, `penpot.on('selectionchange', () => {})`),
+  'runtime.ui': probeContract('runtime.ui', probeRuntime, `figma.showUI('<html></html>')`, `penpot.ui.open('Guardian', 'https://example.test')`),
+  'runtime.notify': probeContract('runtime.notify', probeRuntime, `figma.notify('Guardian')`, `penpot.notify('Guardian')`),
+  'runtime.viewport': probeContract('runtime.viewport', probeRuntime, `figma.viewport.scrollAndZoomIntoView([])`, `penpot.viewport.scrollAndZoomIntoView([])`),
+  'runtime.image': probeContract('runtime.image', probeRuntime, `figma.createImage(new Uint8Array())`, `penpot.uploadMediaData('guardian', new Uint8Array(), 'image/png')`),
+  'runtime.storage': probeContract('runtime.storage', probeRuntime, `figma.clientStorage.getAsync('guardian')`),
+  'runtime.fonts': probeContract('runtime.fonts', probeRuntime, `figma.listAvailableFontsAsync()`, `penpot.fonts.all()`),
+  'runtime.export.png': probeContract('runtime.export.png', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'PNG' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'png' })`),
+  'runtime.export.jpg': probeContract('runtime.export.jpg', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'JPG' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'jpeg' })`),
+  'runtime.export.svg': probeContract('runtime.export.svg', probeRuntime, `figma.getNodeById('node')!.exportAsync({ format: 'SVG' })`, `penpot.currentPage.getShapeById('node')!.export({ type: 'svg' })`),
+} satisfies Record<NonOperationProbe, NonOperationProbeContract>;
+
+type AuditedRoute = 'operation' | 'read' | 'runtime' | 'unavailable';
+function honestyFailures(entries: readonly CapabilityDescriptor[]): string[] {
+  const failures: string[] = [];
+
+  for (const descriptor of entries) {
+    const route = Reflect.get(descriptor, 'route') as AuditedRoute | undefined;
+    const advertised = HOST_IDS.filter((host) => descriptor.hosts[host] !== 'unavailable');
+
+    if (route === undefined) {
+      for (const host of advertised) {
+        failures.push(`${descriptor.method}.${host}: advertised ${descriptor.hosts[host]} without an explicit route`);
+      }
+      continue;
+    }
+
+    if (route === 'operation') {
+      if (descriptor.op === null) failures.push(`${descriptor.method}: operation route has op:null`);
+      if (descriptor.syntax === undefined) failures.push(`${descriptor.method}: operation route has no analyzer syntax`);
+      continue;
+    }
+
+    if (route === 'unavailable') {
+      for (const host of advertised) {
+        failures.push(`${descriptor.method}.${host}: unavailable route is advertised ${descriptor.hosts[host]}`);
+      }
+      if (descriptor.op !== null) failures.push(`${descriptor.method}: unavailable route carries op:${descriptor.op}`);
+      continue;
+    }
+
+    if (descriptor.op !== null) failures.push(`${descriptor.method}: ${route} route carries write op:${descriptor.op}`);
+  }
+
+  return failures.sort();
+}
+
+describe('capability descriptor honesty guardian', () => {
+  it('requires every advertised cell to name its complete route and every other cell to be explicitly unavailable', () => {
+    expect(honestyFailures(CAPABILITIES)).toEqual([]);
+  });
+
+  it('keeps not-yet-routed writes unavailable until Phase 1 supplies the complete path', () => {
+    const deferredWrites = [
+      'pluginData.set',
+      'node.group',
+      'node.ungroup',
+      'node.booleanOp',
+      'variables.set',
+    ];
+
+    for (const method of deferredWrites) {
+      const descriptor = CAPABILITIES.find((candidate) => candidate.method === method);
+      expect(descriptor, `missing descriptor for ${method}`).toBeDefined();
+      for (const host of HOST_IDS) {
+        expect(descriptor?.hosts[host], `${method}.${host}`).toBe('unavailable');
+      }
+    }
+  });
+
+  it('proves each operation descriptor reaches neutral routing, validation, staging syntax, and the analyzer', () => {
+    const ref = nodeId('guardian-node');
+    const adapters: Record<HostId, AdapterProbe> = {
+      figma: figmaAdapter(createFakeFigma().figma),
+      glaze: glazeAdapter(createFakeGlaze().surface),
+      penpot: penpotAdapter(createFakePenpot().penpot),
+    };
+    const scalarValue = (field: string): number | string | boolean => {
+      if (['visible', 'locked', 'clipContent'].includes(field)) return true;
+      if (['name', 'blendMode'].includes(field)) return field === 'name' ? 'Guardian' : 'normal';
+      return 1;
+    };
+    const valueFor = (kind: CapabilityDescriptor['op'], field: string): unknown => {
+      switch (kind) {
+        case 'set-scalar': return scalarValue(field);
+        case 'set-fills':
+        case 'set-strokes':
+        case 'set-effects':
+        case 'set-layout-grids': return [];
+        case 'set-corner': return 0;
+        case 'set-constraints': return { horizontal: 'min', vertical: 'min' };
+        case 'create':
+        case 'set-component-property': return undefined;
+        case null: return undefined;
+      }
+    };
+
+    for (const descriptor of CAPABILITIES) {
+      if (descriptor.route !== 'operation') continue;
+
+      expect(VALIDATED_OPERATION_KINDS[descriptor.op], `${descriptor.method}: validator`).toBe(true);
+      expect(OPERATION_ROUTE_KINDS[descriptor.op], `${descriptor.method}: public route`).not.toBe('internal');
+
+      let op: Operation;
+      if (descriptor.op === 'create') {
+        op = { kind: 'create', ref, nodeKind: 'rect', config: {} };
+      } else if (descriptor.op === 'set-component-property') {
+        op = componentPropertyOp(ref, 'guardian-prop', 'guardian-value');
+      } else {
+        const owner = descriptor.configField === null
+          ? CAPABILITIES.find((candidate) => candidate.route === 'operation' && candidate.op === descriptor.op && candidate.configField !== null)
+          : descriptor;
+        expect(owner?.configField, `${descriptor.method}: recorder/config route`).not.toBeNull();
+        const field = owner!.configField!;
+        op = routeSetOp(field, ref, valueFor(descriptor.op, field));
+      }
+      expect(op.kind, `${descriptor.method}: neutral op`).toBe(descriptor.op);
+      expect(() => validateOps([op]), `${descriptor.method}: validator accepts routed fixture`).not.toThrow();
+
+      const recorder = createRecorder(new Map(), [], () => ref);
+      const staged = recorder.tx.createRectangle();
+      if (descriptor.op === 'set-component-property') {
+        staged.setComponentProperty('guardian-prop', 'guardian-value');
+      } else if (descriptor.op !== 'create') {
+        const owner = descriptor.configField === null
+          ? CAPABILITIES.find((candidate) => candidate.route === 'operation' && candidate.op === descriptor.op && candidate.configField !== null)
+          : descriptor;
+        const field = owner!.configField!;
+        expect(Reflect.set(staged, field, valueFor(descriptor.op, field)), `${descriptor.method}: staged facade write`).toBe(true);
+      }
+      expect(recorder.drain().some((candidate) => candidate.kind === descriptor.op), `${descriptor.method}: recorder staging`).toBe(true);
+
+      for (const host of HOST_IDS) {
+        if (descriptor.hosts[host] === 'unavailable') continue;
+        expect(() => preflight(adapters[host], op), `${descriptor.method}.${host}: functional adapter preflight`).not.toThrow();
+      }
+
+      const snippets = [
+        ...(descriptor.syntax.calls ?? []).map((name) => `api.${name}();`),
+        ...(descriptor.syntax.writes ?? []).map((name) => `node.${name} = undefined;`),
+        ...(descriptor.syntax.config ?? []).map((name) => `tx.createRectangle({ ${name}: undefined });`),
+      ];
+      expect(snippets.length, `${descriptor.method}: analyzer spelling`).toBeGreaterThan(0);
+      expect(analyzeSource(snippets.join('\n')).methods, `${descriptor.method}: analyzer path`).toContain(descriptor.method);
+    }
+  });
+
+  it('executes the canonical facade probe for every advertised read and runtime cell', async () => {
+    for (const descriptor of CAPABILITIES) {
+      if (descriptor.route !== 'read' && descriptor.route !== 'runtime') continue;
+
+      const probe = Reflect.get(descriptor, 'probe') as NonOperationProbe | undefined;
+      expect(probe, `${descriptor.method}: canonical non-operation probe`).toBeDefined();
+      if (!probe) continue;
+
+      for (const host of HOST_IDS) {
+        if (descriptor.hosts[host] === 'unavailable') continue;
+        const contract = NON_OPERATION_PROBES[probe];
+        expect(
+          analyzeSource(contract.source(host)).methods,
+          `${descriptor.method}.${host}: exact facade source reaches analyzer`,
+        ).toContain(descriptor.method);
+        await expect(contract.execute(host), `${descriptor.method}.${host}: facade/host probe`).resolves.toBeUndefined();
+      }
+    }
+  });
+
+  it('does not retain stale Pixi, pre-group, or pre-render-core claims', () => {
+    const stale = CAPABILITIES.flatMap((descriptor) => {
+      const note = descriptor.note ?? '';
+      return /pixi|no group primitive|pre-render-core|render-core (?:missing|not ready)/i.test(note)
+        ? [`${descriptor.method}: ${note}`]
+        : [];
+    });
+
+    expect(stale).toEqual([]);
+  });
+});
