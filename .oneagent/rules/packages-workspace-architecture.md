@@ -169,14 +169,14 @@ await doc.atomic('Move', () => {
 });
 ```
 
-- **`doc.ephemeralTransact(fn)`** — drag-tick presence writes during a gesture. NOT
+- **`doc.ephemeralLive(fn)`** — drag-tick presence writes during a gesture. NOT
   tracked by undo. Bypasses the action queue. Paired with one `doc.atomic` on pointerup
   to land the whole gesture as a single labeled undo step.
 
 ```ts
 // Live-preview gesture (pointermove). NOT tracked by undo. Paired with a
 // single doc.atomic on pointerup.
-doc.ephemeralTransact(() => {
+doc.ephemeralLive(() => {
   page.sceneGraph.updateComponent(id, 'transform', { x, y });
 });
 ```
@@ -234,11 +234,11 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 
 ## Editing sessions
 
-`doc.setLocalEditingNodeId(nodeId | null)` writes the local client's slot of `editingSessions` under the WorkspaceDoc-as-tracked-origin, so it lands on the undo stack when wrapped in `doc.atomic(...)`. `doc.setLocalEditingNodeIdSilently(nodeId | null)` writes the same slot through `ephemeralTransact` (untracked), used by system-driven exits — page switch, selection pruning on external node removal — where layering an "Exit editing" undo entry on top of the source action would create noise. `doc.getLocalEditingNodeId()` reads the local slot; `doc.subscribeEditingSessions(cb)` fans Y.Map changes out for consumers (the apps/web editing-store bridge plus future multiplayer awareness UI).
+`doc.setLocalEditingNodeId(nodeId | null)` writes the local client's slot of `editingSessions` under the WorkspaceDoc-as-tracked-origin, so it lands on the undo stack when wrapped in `doc.atomic(...)`. `doc.setLocalEditingNodeIdSilently(nodeId | null)` writes the same slot through `ephemeralLive` (untracked), used by system-driven exits — page switch, selection pruning on external node removal — where layering an "Exit editing" undo entry on top of the source action would create noise. `doc.getLocalEditingNodeId()` reads the local slot; `doc.subscribeEditingSessions(cb)` fans Y.Map changes out for consumers (the apps/web editing-store bridge plus future multiplayer awareness UI).
 
 ## House rules
 
-- **Every mutation goes through `transact(...)`** (or `await doc.atomic(...)` / `doc.ephemeralTransact`). Use `doc.atomic` for user-visible actions so the undo label is set.
+- **Every mutation goes through `transact(...)`** (or `await doc.atomic(...)` / `doc.ephemeralLive`). Use `doc.atomic` for user-visible actions so the undo label is set.
 - **Never attach `observeDeep` on an ancestor of `yNodes`** — use shallow `observe` + per-entity observers. (See the engine README's observer pipeline notes for why.)
 - **Hooks must not mutate synchronously**. Defer with `queueMicrotask()` if you must.
 - **Respect the constructor's privacy** — go through `WorkspaceDoc.open()` (production) or `WorkspaceTesting.open()` (tests).

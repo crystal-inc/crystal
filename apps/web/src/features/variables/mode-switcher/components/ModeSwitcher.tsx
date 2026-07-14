@@ -33,7 +33,7 @@ export function ModeSwitcher() {
 
         return (
           <div key={collectionId} className="flex items-center gap-1.5">
-            <span className="text-[10px] text-[var(--foreground-muted)]">{collection.name}:</span>
+            <span className="text-caption text-[var(--foreground-muted)]">{collection.name}:</span>
             <select
               value={activeModeId ?? ''}
               onChange={(e) => {
@@ -44,7 +44,7 @@ export function ModeSwitcher() {
                   setActiveVariableMode(collectionId, v);
                 }
               }}
-              className="h-5 px-1 rounded text-[10px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+              className="h-5 px-1 rounded text-caption bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
             >
               <option value="">None</option>
               {collectionModes.map((mode) => (

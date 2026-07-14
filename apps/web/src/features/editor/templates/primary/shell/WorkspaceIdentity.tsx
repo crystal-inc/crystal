@@ -42,7 +42,7 @@ export function WorkspaceIdentity({
         displayClassName={nameDisplayClassName}
         inputClassName={nameInputClassName}
       />
-      <span className='truncate text-[9px] font-[350] leading-tight text-foreground-subtle'>
+      <span className='truncate text-caption font-[350] leading-tight text-foreground-subtle'>
         Personal Team
       </span>
     </motion.div>

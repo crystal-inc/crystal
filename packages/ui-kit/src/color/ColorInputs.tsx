@@ -45,7 +45,7 @@ export function ColorInputs({ hsva, onChange }: ColorInputsProps) {
     <div className="flex items-center gap-1">
       <button
         type="button" onClick={cycleMode}
-        className="text-[10px] text-foreground-muted hover:text-foreground font-mono uppercase w-7 shrink-0"
+        className="text-caption text-foreground-muted hover:text-foreground font-mono uppercase w-7 shrink-0"
       >
         {mode}
       </button>
@@ -86,7 +86,7 @@ function HexField({ value, onChange }: { value: string; onChange: (v: string) =>
   });
   return (
     <input
-      className="bg-surface-secondary text-foreground text-xs font-mono px-1.5 py-0.5 rounded w-full"
+      className="bg-surface-secondary text-foreground text-section-label font-mono px-1.5 py-0.5 rounded w-full"
       {...bindings}
     />
   );
@@ -105,7 +105,7 @@ function NumberField({ value, onChange, min, max }: { value: number; onChange: (
   });
   return (
     <input
-      className="bg-surface-secondary text-foreground text-xs font-mono px-1.5 py-0.5 rounded w-full text-center"
+      className="bg-surface-secondary text-foreground text-section-label font-mono px-1.5 py-0.5 rounded w-full text-center"
       {...bindings}
     />
   );

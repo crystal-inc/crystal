@@ -146,6 +146,14 @@ pub(crate) enum Msg {
         font_size: f32,
         reply: Reply<f32>,
     },
+    ExportNode {
+        id: u32,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+        reply: Reply<Vec<u8>>,
+    },
 
     // ── lifecycle ────────────────────────────────────────────────────────────
     Shutdown,
@@ -174,6 +182,7 @@ impl Msg {
                 | Msg::TextExtents { .. }
                 | Msg::SamplePixels { .. }
                 | Msg::MeasureLabel { .. }
+                | Msg::ExportNode { .. }
         )
     }
 }

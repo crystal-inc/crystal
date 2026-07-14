@@ -3,11 +3,29 @@ import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { LocalScene } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useStroke } from '@/features/editor/ui/properties/hooks/useStroke';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { createNode } from '@repo/engine/nodes';
-import { createDefaultStroke } from '@repo/paint';
+import { createDefaultStroke, type Stroke } from '@repo/paint';
+
+const stroke = (
+  r: number,
+  g: number,
+  b: number,
+  width = 1,
+  position: Stroke['position'] = 'center',
+): Stroke => ({
+  paint: { type: 'solid', color: { r, g, b, a: 1 } },
+  width,
+  opacity: 1,
+  position,
+  visible: true,
+});
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -61,6 +79,9 @@ describe('useStroke', () => {
       id: 'b',
     });
 
+    // Fresh discrete action after the seed (the >500ms gap a real user leaves);
+    // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
+    doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
     await act(async () => {
@@ -78,5 +99,182 @@ describe('useStroke', () => {
     });
     expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes[0]?.width).toBe(1);
     expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes[0]?.width).toBe(1);
+  });
+});
+
+describe('useStroke — mixed (whole-section)', () => {
+  it('reports mixed=true when nodes carry different stroke lists', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(1, 0, 0)] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(0, 0, 1)] } }), id: 'b' });
+
+    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    expect(result.current.mixed).toBe(true);
+    expect(result.current.strokes).toHaveLength(0);
+  });
+
+  it('is NOT mixed when strokes are identical but carry different referenceIds', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    const s = stroke(1, 0, 0);
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [{ ...s, referenceId: 'r1' }] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [{ ...s, referenceId: 'r2' }] } }), id: 'b' });
+
+    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    expect(result.current.mixed).toBe(false);
+    expect(result.current.strokes).toHaveLength(1);
+  });
+
+  it('collapseTo replaces every list with one stroke, keeping seed geometry, in ONE undo', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    // a's first stroke seeds the collapsed geometry (width 4, inside).
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(1, 0, 0, 4, 'inside'), stroke(0, 0, 1)] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(0, 1, 0)] } }), id: 'b' });
+
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    expect(result.current.mixed).toBe(true);
+
+    await act(async () => {
+      result.current.collapseTo({ type: 'solid', color: { r: 1, g: 1, b: 0, a: 1 } }, 0.5);
+    });
+
+    const sa = page.sceneGraph.getNode('a')?.components.strokes?.strokes;
+    const sb = page.sceneGraph.getNode('b')?.components.strokes?.strokes;
+    expect(sa).toHaveLength(1);
+    expect(sb).toHaveLength(1);
+    expect(sa?.[0]?.paint).toEqual({ type: 'solid', color: { r: 1, g: 1, b: 0, a: 1 } });
+    expect(sa?.[0]?.opacity).toBe(0.5);
+    // Seed geometry (width 4 / inside) preserved on BOTH — a color pick never
+    // resets the stroke's weight or alignment.
+    expect(sa?.[0]?.width).toBe(4);
+    expect(sa?.[0]?.position).toBe('inside');
+    expect(sb?.[0]?.width).toBe(4);
+    expect(sb?.[0]?.position).toBe('inside');
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    await act(async () => {
+      doc.undo.undo();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes).toHaveLength(2);
+    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes).toHaveLength(1);
+  });
+
+  it('clearAll removes every stroke from every selected node', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(1, 0, 0), stroke(0, 0, 1)] } }), id: 'a' });
+    page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(0, 1, 0)] } }), id: 'b' });
+
+    const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
+    await act(async () => {
+      result.current.clearAll();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes ?? []).toHaveLength(0);
+    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes ?? []).toHaveLength(0);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Scrub — a stroke width (or color) DRAG previews on the LocalScene overlay and
+// batches on release. See `useFill.dom.test.tsx` for the shared pattern.
+// ---------------------------------------------------------------------------
+
+async function setupGesture(): Promise<{
+  doc: WorkspaceDoc;
+  localScene: LocalScene;
+  wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
+}> {
+  const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
+  const page = doc.getPages()[0];
+  page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(0, 0, 0, 1)] } }), id: 'a' });
+  page.sceneGraph.addNode({ ...createNode('rect', { strokes: { strokes: [stroke(0, 0, 0, 1)] } }), id: 'b' });
+  attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
+  const localScene = new LocalScene(page.sceneGraph);
+  setCurrentLocalScene(localScene);
+  doc.undo.stopCapturing();
+  const wrapper = ({ children }: { children: ReactNode }) => (
+    <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
+  );
+  return { doc, localScene, wrapper };
+}
+
+const widthOf = (doc: WorkspaceDoc, id: string) =>
+  doc.getPages()[0].sceneGraph.getNode(id)?.components.strokes?.strokes[0]?.width;
+
+const useStrokeHarness = (ids: readonly string[]) => ({
+  stroke: useStroke(ids),
+  gesture: useLiveGesture(),
+});
+
+describe('useStroke — scrub (gesture preview batches on release)', () => {
+  it('previews on LocalScene, keeps the committed graph pristine, and lands ONE undo entry', async () => {
+    const { doc, localScene, wrapper } = await setupGesture();
+    const graph = doc.getPages()[0].sceneGraph;
+    const baseline = doc.undo.undoStackLength;
+    const version = graph.getVersion();
+    const { result } = renderHook(() => useStrokeHarness(['a', 'b']), { wrapper });
+
+    act(() => {
+      result.current.gesture.begin();
+      for (const w of [2, 4, 6, 8]) result.current.stroke.updateStroke(0, { width: w });
+    });
+
+    expect(widthOf(doc, 'a')).toBe(1);
+    expect(widthOf(doc, 'b')).toBe(1);
+    expect(graph.getVersion()).toBe(version);
+    expect(doc.undo.undoStackLength).toBe(baseline);
+    expect(localScene.getEffectiveNode('a')!.components.strokes!.strokes[0]!.width).toBe(8);
+    expect(localScene.getEffectiveNode('b')!.components.strokes!.strokes[0]!.width).toBe(8);
+
+    await act(async () => {
+      await result.current.gesture.commit();
+    });
+
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(widthOf(doc, 'a')).toBe(8);
+    expect(widthOf(doc, 'b')).toBe(8);
+    expect(localScene.isOverridden('a')).toBe(false);
+
+    act(() => doc.undo.undo());
+    expect(widthOf(doc, 'a')).toBe(1);
+    expect(widthOf(doc, 'b')).toBe(1);
+  });
+
+  it('a discrete addStroke (no active gesture) is its OWN one undo entry', async () => {
+    const { doc, wrapper } = await setupGesture();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useStrokeHarness(['a', 'b']), { wrapper });
+
+    await act(async () => {
+      result.current.stroke.addStroke();
+    });
+
+    expect(doc.getPages()[0].sceneGraph.getNode('a')?.components.strokes?.strokes).toHaveLength(2);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('cancel reverts the preview and commits nothing', async () => {
+    const { doc, localScene, wrapper } = await setupGesture();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useStrokeHarness(['a']), { wrapper });
+
+    act(() => {
+      result.current.gesture.begin();
+      result.current.stroke.updateStroke(0, { width: 12 });
+    });
+    expect(localScene.isOverridden('a')).toBe(true);
+
+    act(() => {
+      result.current.gesture.cancel();
+    });
+
+    expect(widthOf(doc, 'a')).toBe(1);
+    expect(doc.undo.undoStackLength).toBe(baseline);
+    expect(localScene.isOverridden('a')).toBe(false);
   });
 });

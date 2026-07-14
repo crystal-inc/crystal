@@ -1,11 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
+import { LocalScene } from '@repo/engine/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useImage } from '@/features/editor/ui/properties/hooks/useImage';
+import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
 
@@ -21,6 +25,13 @@ async function setup(): Promise<{
   );
   return { doc, wrapper };
 }
+
+// The scrub test drives the module-level live-gesture controller; reset the
+// engine singletons after each so no gesture / doc / overlay leaks into the next.
+afterEach(() => {
+  setCurrentDoc(null);
+  setCurrentLocalScene(null);
+});
 
 describe('useImage', () => {
   it('returns single image src for 1-id selection', async () => {
@@ -49,6 +60,9 @@ describe('useImage', () => {
     page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'data:a' } }), id: 'a' });
     page.sceneGraph.addNode({ ...createNode('image', { image: { src: 'data:b' } }), id: 'b' });
 
+    // Fresh discrete action after the seed (the >500ms gap a real user leaves);
+    // the fan-out is now a synchronous, undo-tracked `graph.batchUpdate`.
+    doc.undo.stopCapturing();
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useImage(['a', 'b']), { wrapper });
     await act(async () => {
@@ -76,5 +90,82 @@ describe('useImage', () => {
 
     const { result } = renderHook(() => useImage(['a', 'b']), { wrapper });
     expect(result.current.exists).toBe(false);
+  });
+
+  it('setTileScale SCRUB previews on LocalScene (graph pristine) and batches to ONE undo entry', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createNode('image', { image: { src: 'data:a', tileScale: 1 } }),
+      id: 'a',
+    });
+    const localScene = new LocalScene(page.sceneGraph);
+    setCurrentDoc(doc);
+    setCurrentLocalScene(localScene);
+
+    const { result } = renderHook(
+      () => ({ img: useImage(['a']), gesture: useLiveGesture() }),
+      { wrapper },
+    );
+
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    const versionBefore = page.sceneGraph.getVersion();
+
+    act(() => {
+      result.current.gesture.begin();
+      result.current.img.setTileScale(2);
+      result.current.img.setTileScale(3);
+    });
+
+    // INVARIANT: no graph write during the preview — committed tileScale + the
+    // sibling `src` are untouched, version stable; the overlay carries the live
+    // value (and keeps the other image fields via the full-component patch).
+    expect(page.sceneGraph.getNode('a')?.components.image?.tileScale).toBe(1);
+    expect(page.sceneGraph.getVersion()).toBe(versionBefore);
+    const eff = localScene.getEffectiveNode('a')?.components.image;
+    expect(eff?.tileScale).toBe(3);
+    expect(eff?.src).toBe('data:a');
+
+    await act(async () => {
+      await result.current.gesture.commit();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.image?.tileScale).toBe(3);
+    expect(page.sceneGraph.getNode('a')?.components.image?.src).toBe('data:a');
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+    expect(localScene.isOverridden('a')).toBe(false);
+
+    await act(async () => {
+      doc.undo.undo();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.image?.tileScale).toBe(1);
+  });
+
+  it('setFit DISCRETE edit is its own single undo entry', async () => {
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({
+      ...createNode('image', { image: { src: 'data:a', fit: 'fill' } }),
+      id: 'a',
+    });
+
+    doc.undo.stopCapturing();
+    const baseline = doc.undo.undoStackLength;
+    const { result } = renderHook(() => useImage(['a']), { wrapper });
+
+    // A select (no gesture) → one discrete atomic.
+    await act(async () => {
+      result.current.setFit('cover');
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(page.sceneGraph.getNode('a')?.components.image?.fit).toBe('cover');
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+
+    await act(async () => {
+      doc.undo.undo();
+    });
+    expect(page.sceneGraph.getNode('a')?.components.image?.fit).toBe('fill');
   });
 });

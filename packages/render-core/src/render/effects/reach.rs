@@ -8,7 +8,7 @@
 //! engine-parity scalar:
 //!
 //! * **Blur write-extent is 1.5·radius, not radius.** Our shadow/blur σ is
-//!   `radius / 2` (`shadow_sigma`, Figma-parity goldens) and a Gaussian writes
+//!   `radius / 2` (`shadow_sigma`, mainstream-tool-parity goldens) and a Gaussian writes
 //!   out to ~3σ — so the painted tail reaches `1.5 × radius` past the
 //!   silhouette. Inflating by `radius` under-covered the faint 2σ..3σ band: a
 //!   large shadow whose box+radius ended just before a tile boundary was never

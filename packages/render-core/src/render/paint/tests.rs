@@ -13,7 +13,7 @@ use crate::scene::modifiers::Modifiers;
 use crate::scene::paint_data::{
     BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef, Paint as PaintData,
 };
-use crate::scene::shape::{Kind, Shape};
+use crate::scene::shape::{Kind, PropValue, Shape};
 use crate::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
 use crate::testing::{assert_image_close, golden_update_requested};
 use crate::tiles::grid::TILE_SIZE;
@@ -60,6 +60,21 @@ use crate::tiles::grid::TILE_SIZE;
         }
     }
 
+    /// A body-less group container — no fills/strokes/clip on the wire; its
+    /// children paint THROUGH it (container is structure-driven, not per-kind).
+    fn group(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
+        Shape {
+            id,
+            parent,
+            kind: Kind::Group,
+            x,
+            y,
+            w,
+            h,
+            ..Shape::default()
+        }
+    }
+
     /// An unregistered image node (no `ImageProvider` entry → the opaque gray
     /// placeholder, `#E8E8E8`) — no fills/strokes, so this exercises the
     /// image-specific drawable path in `effective_drawables`, not the
@@ -73,7 +88,7 @@ use crate::tiles::grid::TILE_SIZE;
             y,
             w,
             h,
-            image: Some(ImageRef { asset_id: 1, fit: ImageFit::Fill }),
+            image: Some(ImageRef { asset_id: 1, fit: ImageFit::Fill, ..Default::default() }),
             ..Shape::default()
         }
     }
@@ -315,6 +330,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut s = rect(1, 0, 10.0, 10.0, 0.6, 0.6, 0xFF0000FF);
         s.effects = vec![Effect {
             kind: EffectKind::DropShadow,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0x000000FF,
             offset: (0.0, 0.0),
@@ -387,6 +403,24 @@ use crate::tiles::grid::TILE_SIZE;
         assert_eq!(read_px(&mut surface, 130, 130), [255, 0, 0, 255]);
         // The raw local position must be empty (the pre-fix behavior painted here).
         assert_eq!(read_px(&mut surface, 30, 30), [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn group_is_body_less_and_its_children_paint_through() {
+        // A group at (100,100) 200×200 has NO body (no fills/strokes/clip); its
+        // child rect at LOCAL (10,10) 50×50 → painted at WORLD (110,110)-(160,160).
+        // Mirrors `nested_child_paints_at_accumulated_world_position` but with a
+        // group parent — the container is structure-driven, so the child paints
+        // through exactly as under a fill-less frame.
+        let mut pool = ShapesPool::new();
+        pool.upsert(group(1, 0, 100.0, 100.0, 200.0, 200.0));
+        pool.upsert(rect(2, 1, 10.0, 10.0, 50.0, 50.0, 0xFF0000FF));
+
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
+        // Child paints at accumulated world position.
+        assert_eq!(read_px(&mut surface, 130, 130), [255, 0, 0, 255]);
+        // The group's OWN box (outside the child) is empty — it paints no body.
+        assert_eq!(read_px(&mut surface, 250, 250), [0, 0, 0, 0]);
     }
 
     #[test]
@@ -500,6 +534,7 @@ use crate::tiles::grid::TILE_SIZE;
                     GradientStop { position: 1.0, rgba: 0x0000FFFF },
                 ],
                 angle: 0.0,
+                transform: None,
             },
         }];
         pool.upsert(child);
@@ -823,6 +858,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut blurred = rect(6, 0, 300.0, 0.0, 80.0, 80.0, 0xFF0000FF);
         blurred.effects = vec![Effect {
             kind: EffectKind::Blur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
@@ -833,6 +869,9 @@ use crate::tiles::grid::TILE_SIZE;
             paint: crate::scene::paint_data::Paint::Solid { rgba: 0x000000FF },
             width: 2.0,
             position: crate::scene::paint_data::StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             visible: true,
             blend_mode: BlendMode::Normal,
             opacity: 1.0,
@@ -843,6 +882,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut fused = rect(7, 0, 450.0, 0.0, 80.0, 80.0, 0x00FF00FF);
         fused.effects = vec![Effect {
             kind: EffectKind::Blur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
@@ -1085,6 +1125,7 @@ use crate::tiles::grid::TILE_SIZE;
                         GradientStop { position: 1.0, rgba: 0x0000FFFF },
                     ],
                     angle: 0.0,
+                    transform: None,
                 },
             },
         ];
@@ -1202,6 +1243,7 @@ use crate::tiles::grid::TILE_SIZE;
                     GradientStop { position: 1.0, rgba: 0x0000FFFF },
                 ],
                 angle: 0.0,
+                transform: None,
             },
         }];
         pool.upsert(r);
@@ -1249,8 +1291,11 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position: StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width: 8.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba: 0xFF0000FF },
         }];
         pool.upsert(r);
@@ -1272,8 +1317,11 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba },
         }
     }
@@ -1286,6 +1334,7 @@ use crate::tiles::grid::TILE_SIZE;
                 GradientStop { position: 1.0, rgba: 0x0000FFFF },
             ],
             angle: 0.0,
+            transform: None,
         }
     }
 
@@ -1395,8 +1444,11 @@ use crate::tiles::grid::TILE_SIZE;
                 visible: true,
                 blend_mode: BlendMode::Normal,
                 position: StrokePosition::Center,
+                cap: crate::scene::paint_data::StrokeCap::Butt,
                 opacity: 1.0,
                 width: 8.0,
+                dash: Vec::new(),
+                dash_phase: 0.0,
                 paint: red_blue_gradient(),
             }];
             let mut pool = ShapesPool::new();
@@ -1539,8 +1591,11 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position: StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width: 4.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: red_blue_gradient(),
         }];
         let mut pool = ShapesPool::new();
@@ -1701,8 +1756,11 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position: StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width: 8.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba: 0x0000FFFF },
         }];
         let mut pool = ShapesPool::new();
@@ -2194,13 +2252,17 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             position: StrokePosition::Center,
+            cap: crate::scene::paint_data::StrokeCap::Butt,
             opacity: 1.0,
             width: 8.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
             paint: PaintData::Solid { rgba: 0xFF0000FF },
         }];
         f.effects = vec![
             Effect {
                 kind: EffectKind::DropShadow,
+                blend_mode: BlendMode::Normal,
                 visible: true,
                 rgba: 0x000000FF,
                 offset: (40.0, 40.0),
@@ -2209,6 +2271,7 @@ use crate::tiles::grid::TILE_SIZE;
             },
             Effect {
                 kind: EffectKind::InnerShadow,
+                blend_mode: BlendMode::Normal,
                 visible: true,
                 rgba: 0x000000CC,
                 offset: (0.0, 20.0),
@@ -2217,6 +2280,7 @@ use crate::tiles::grid::TILE_SIZE;
             },
             Effect {
                 kind: EffectKind::Blur,
+                blend_mode: BlendMode::Normal,
                 visible: true,
                 rgba: 0,
                 offset: (0.0, 0.0),
@@ -2374,6 +2438,7 @@ use crate::tiles::grid::TILE_SIZE;
         // x ∈ [80, 100], outside the body's left edge (x = 100).
         r.effects = vec![Effect {
             kind: EffectKind::DropShadow,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0x000000FF,
             offset: (-20.0, 0.0),
@@ -2405,6 +2470,7 @@ use crate::tiles::grid::TILE_SIZE;
         let mut r = rect(1, ROOT_PARENT, 100.0, 100.0, 100.0, 100.0, 0xFF0000FF);
         r.effects = vec![Effect {
             kind: EffectKind::Blur,
+            blend_mode: BlendMode::Normal,
             visible: true,
             rgba: 0,
             offset: (0.0, 0.0),
@@ -2425,4 +2491,134 @@ use crate::tiles::grid::TILE_SIZE;
                 "the layer blur must bleed past the edge in the bake (fast={fast}, got {outside:?})"
             );
         }
+    }
+
+    // ── B.1a — bidirectional per-instance visibility override ────────────────
+    //
+    // An instance paints its variant subtree through the override lens. A variant
+    // child bound to a `visible` component-property resolves its EFFECTIVE
+    // visibility from the instance's value, in BOTH directions:
+    //   * a default-HIDDEN child (wire `visible == false`) is SHOWN when the
+    //     instance sets the prop TRUE — the regression this pins (the old
+    //     `if !s.visible { return }` short-circuited before the lens could un-hide);
+    //   * a default-SHOWN child is HIDDEN when the instance sets the prop FALSE.
+    //
+    // Below the snapshot promotion threshold (`EmptyInstanceProvider` → no baked
+    // snapshot) the instance paints the variant subtree INLINE through the lens —
+    // the exact production path for the bug.
+    #[test]
+    fn instance_visibility_override_is_bidirectional() {
+        const VISIBLE_DEF: u32 = 7;
+
+        // A variant root frame (transparent, at world (0,0)) with one child rect
+        // bound to VISIBLE_DEF, plus an instance of it at world (200,200) that
+        // overrides the prop. `child_default_visible` seeds the child's wire flag;
+        // `instance_prop` is the value the instance sets it to.
+        fn scene(child_default_visible: bool, instance_prop: bool) -> ShapesPool {
+            let mut pool = ShapesPool::new();
+            // Variant root: a fill-less 100×100 frame at world (0,0). Its own body
+            // paints nothing and its DIRECT walk (overrides = None) never touches
+            // the read pixel at (240,240).
+            pool.upsert(frame(10, ROOT_PARENT, 0.0, 0.0, 100.0, 100.0, 0));
+            // Variant child: a 40×40 red rect at LOCAL (20,20), bound to VISIBLE_DEF.
+            let mut child = rect(11, 10, 20.0, 20.0, 40.0, 40.0, 0xFF0000FF);
+            child.visible = child_default_visible;
+            child.component_prop_refs = Some([Some(VISIBLE_DEF), None, None]);
+            pool.upsert(child);
+            // Instance: 100×100 at world (200,200), variant = 10, prop override set.
+            let inst = Shape {
+                id: 20,
+                parent: ROOT_PARENT,
+                kind: Kind::Instance,
+                x: 200.0,
+                y: 200.0,
+                w: 100.0,
+                h: 100.0,
+                instance_variant: Some(10),
+                component_props: Some(vec![(VISIBLE_DEF, PropValue::Bool(instance_prop))]),
+                ..Shape::default()
+            };
+            pool.upsert(inst);
+            pool
+        }
+
+        let vp = test_viewport();
+        let modifiers = Modifiers::new();
+        // The instance blits the variant at its origin: the child's LOCAL (20,20)
+        // lands at world (220,220)..(260,260); read its centre.
+        let (px, py) = (240, 240);
+
+        // SHOW: default-hidden child (visible=false), instance sets TRUE → paints.
+        let mut shown = paint_to_surface(&scene(false, true), &modifiers, &vp);
+        assert_px_close(
+            read_px(&mut shown, px, py),
+            [255, 0, 0, 255],
+            2,
+            "default-hidden child must PAINT when the instance overrides visible=true",
+        );
+
+        // HIDE: default-shown child (visible=true), instance sets FALSE → skipped.
+        let mut hidden = paint_to_surface(&scene(true, false), &modifiers, &vp);
+        assert_eq!(
+            read_px(&mut hidden, px, py),
+            [0, 0, 0, 0],
+            "default-shown child must be HIDDEN when the instance overrides visible=false",
+        );
+    }
+
+    // ── B.1a override lens: resolve_visible / resolve_text / resolve_swap edges ──
+    // The lens methods are pure lookups over an instance's componentProperties
+    // values. The bidirectional visibility PAINT is covered above; the swap/text
+    // PAINT lives behind the metal integration tests. These pin the DEFENSIVE
+    // "wrong value kind / unbound target → None (keep base)" rules directly so
+    // they run in the default (non-metal) test build.
+
+    #[test]
+    fn resolve_visible_returns_bool_or_none_on_wrong_kind_or_missing() {
+        let values = vec![
+            (7u32, PropValue::Bool(true)),
+            (8u32, PropValue::Text("x".into())), // wrong kind for a visible def
+        ];
+        let ctx = OverrideContext::new(&values);
+        assert_eq!(ctx.resolve_visible(7), Some(true), "explicit bool wins");
+        assert_eq!(
+            ctx.resolve_visible(8),
+            None,
+            "a non-bool value never drives visible (falls back to the base flag)"
+        );
+        assert_eq!(ctx.resolve_visible(9), None, "an unbound def keeps the base flag");
+    }
+
+    #[test]
+    fn resolve_text_returns_str_or_none_on_wrong_kind_or_missing() {
+        let values = vec![
+            (3u32, PropValue::Text("Hi".into())),
+            (4u32, PropValue::Bool(true)), // wrong kind for a characters def
+        ];
+        let ctx = OverrideContext::new(&values);
+        assert_eq!(ctx.resolve_text(3), Some("Hi"), "explicit text overrides characters");
+        assert_eq!(
+            ctx.resolve_text(4),
+            None,
+            "a non-text value never overrides characters (keeps the base string)"
+        );
+        assert_eq!(ctx.resolve_text(5), None, "an unbound characters def keeps the base string");
+    }
+
+    #[test]
+    fn resolve_swap_ignores_zero_target_and_wrong_kind() {
+        let values = vec![
+            (1u32, PropValue::Ref(42)),
+            (2u32, PropValue::Ref(0)),     // 0 = unresolvable → keep own variant
+            (3u32, PropValue::Bool(true)), // wrong kind for a swap def
+        ];
+        let ctx = OverrideContext::new(&values);
+        assert_eq!(ctx.resolve_swap(1), Some(42), "a non-zero ref target swaps the variant");
+        assert_eq!(
+            ctx.resolve_swap(2),
+            None,
+            "a zero target is unresolvable → no swap (keep the nested instance's own variant)"
+        );
+        assert_eq!(ctx.resolve_swap(3), None, "a non-ref value never swaps");
+        assert_eq!(ctx.resolve_swap(9), None, "an unbound swap def keeps the instance's own variant");
     }

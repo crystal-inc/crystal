@@ -1,0 +1,60 @@
+import { describe, expect, it, afterEach } from 'vitest';
+import React from 'react';
+import { screen, waitFor, cleanup } from '@testing-library/react';
+import { renderWithDoc } from '../../../../_test-utils';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
+import { createNode } from '@repo/engine/nodes';
+import type { LayoutConfig } from '@repo/engine/layout';
+
+function makeLayout(mode: 'horizontal' | 'vertical'): LayoutConfig {
+  return {
+    mode,
+    gap: 8,
+    paddingTop: 8,
+    paddingRight: 8,
+    paddingBottom: 8,
+    paddingLeft: 8,
+    primaryAxisAlign: 'min',
+    crossAxisAlign: 'min',
+    itemReverseZIndex: false,
+    widthSizing: 'fixed',
+    heightSizing: 'fixed',
+  };
+}
+
+async function renderDetails(mode: 'horizontal' | 'vertical') {
+  const utils = await renderWithDoc(<AutoLayoutDetails ids={['a']} />, {
+    setup: (doc) => {
+      const page = doc.getPages()[0];
+      attachSceneGraph(page.sceneGraph);
+      page.sceneGraph.addNode({
+        ...createNode('frame', { children: { clipContent: true, layout: makeLayout(mode) } }),
+        id: 'a',
+      });
+    },
+  });
+  const page = utils.doc.getPages()[0];
+  const readCross = () =>
+    page.sceneGraph.getNode('a')?.components.children?.layout?.crossAxisAlign;
+  return { ...utils, readCross };
+}
+
+afterEach(() => cleanup());
+
+describe('AutoLayout baseline cross-align cell', () => {
+  it('shows the Baseline cell for a HORIZONTAL layout and writes crossAxisAlign', async () => {
+    const { user, readCross } = await renderDetails('horizontal');
+
+    const baseline = screen.getByRole('button', { name: 'Baseline' });
+    expect(baseline).toBeTruthy();
+
+    await user.click(baseline);
+    await waitFor(() => expect(readCross()).toBe('baseline'));
+  });
+
+  it('hides the Baseline cell for a VERTICAL layout (host gating)', async () => {
+    await renderDetails('vertical');
+    expect(screen.queryByRole('button', { name: 'Baseline' })).toBeNull();
+  });
+});

@@ -164,6 +164,7 @@ interface SchemaV2 {
   blendModes: Record<string, number>;
   sectionBits: Record<string, number>;
   strokePositions: Record<string, number>;
+  strokeCaps: Record<string, number>;
   arrowheads: Record<string, number>;
   vertexTypes: Record<string, number>;
   fillRules: Record<string, number>;
@@ -193,6 +194,7 @@ interface SchemaV2 {
     measureLineRecord: Field[];
     remoteSelectionRecord: Field[];
     penGuideRecord: Field[];
+    layoutGridRecord: Field[];
   };
   textLayout: {
     containerHeader: Field[];
@@ -245,6 +247,7 @@ const chromePathVertexRecord = layout(schemaV2.chromeLayout.pathVertexRecord);
 const chromeMeasureLineRecord = layout(schemaV2.chromeLayout.measureLineRecord);
 const chromeRemoteSelectionRecord = layout(schemaV2.chromeLayout.remoteSelectionRecord);
 const chromePenGuideRecord = layout(schemaV2.chromeLayout.penGuideRecord);
+const chromeLayoutGridRecord = layout(schemaV2.chromeLayout.layoutGridRecord);
 
 const CHROME_HEADER_SIZE = chromeHeader.size;
 const CHROME_SELECTION_RECORD_SIZE = chromeSelectionRecord.size;
@@ -258,6 +261,7 @@ const CHROME_PATH_VERTEX_RECORD_SIZE = chromePathVertexRecord.size;
 const CHROME_MEASURE_LINE_RECORD_SIZE = chromeMeasureLineRecord.size;
 const CHROME_REMOTE_SELECTION_RECORD_SIZE = chromeRemoteSelectionRecord.size;
 const CHROME_PEN_GUIDE_RECORD_SIZE = chromePenGuideRecord.size;
+const CHROME_LAYOUT_GRID_RECORD_SIZE = chromeLayoutGridRecord.size;
 
 const magicBytesV2 = [...schemaV2.magic].map((c) => c.charCodeAt(0));
 const MAGIC_V2_LE =
@@ -344,6 +348,7 @@ function emitTsV2(): string {
   const chromeMeasureLineOffsets = chromeOffsetsBlock(chromeMeasureLineRecord);
   const chromeRemoteSelectionOffsets = chromeOffsetsBlock(chromeRemoteSelectionRecord);
   const chromePenGuideOffsets = chromeOffsetsBlock(chromePenGuideRecord);
+  const chromeLayoutGridOffsets = chromeOffsetsBlock(chromeLayoutGridRecord);
 
   const chromeHeaderFlagConsts = tsFlagConsts(
     "CHROME_HEADER",
@@ -411,6 +416,10 @@ ${tsDictEntries(schemaV2.sectionBits)}
 // rules, image fits) — shared with the Rust reader through this one schema.
 export const STROKE_POSITIONS = {
 ${tsDictEntries(schemaV2.strokePositions)}
+} as const;
+
+export const STROKE_CAPS = {
+${tsDictEntries(schemaV2.strokeCaps)}
 } as const;
 
 export const ARROWHEADS = {
@@ -518,6 +527,7 @@ export const CHROME_PATH_VERTEX_RECORD_SIZE = ${CHROME_PATH_VERTEX_RECORD_SIZE};
 export const CHROME_MEASURE_LINE_RECORD_SIZE = ${CHROME_MEASURE_LINE_RECORD_SIZE};
 export const CHROME_REMOTE_SELECTION_RECORD_SIZE = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
 export const CHROME_PEN_GUIDE_RECORD_SIZE = ${CHROME_PEN_GUIDE_RECORD_SIZE};
+export const CHROME_LAYOUT_GRID_RECORD_SIZE = ${CHROME_LAYOUT_GRID_RECORD_SIZE};
 
 export const CHROME_HEADER_OFFSETS = {
 ${chromeHeaderOffsets}
@@ -565,6 +575,10 @@ ${chromeRemoteSelectionOffsets}
 
 export const CHROME_PEN_GUIDE_OFFSETS = {
 ${chromePenGuideOffsets}
+} as const;
+
+export const CHROME_LAYOUT_GRID_OFFSETS = {
+${chromeLayoutGridOffsets}
 } as const;
 
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
@@ -679,6 +693,10 @@ function emitRustV2(): string {
     "PEN_GUIDE",
     chromePenGuideRecord,
   );
+  const chromeLayoutGridOffsetConsts = chromeOffsetConsts(
+    "LAYOUT_GRID",
+    chromeLayoutGridRecord,
+  );
 
   const chromeHeaderFlagConsts = rustFlagConsts(
     "CHROME_HEADER",
@@ -734,6 +752,8 @@ ${rustDictConsts("SECTION_BIT", schemaV2.sectionBits, "u16")}
 // Section sub-enums (stroke alignment, arrowheads, path vertex types, fill
 // rules, image fits) — shared with the TS writer through this one schema.
 ${rustDictConsts("STROKE_POSITION", schemaV2.strokePositions, "u8")}
+
+${rustDictConsts("STROKE_CAP", schemaV2.strokeCaps, "u8")}
 
 ${rustDictConsts("ARROWHEAD", schemaV2.arrowheads, "u8")}
 
@@ -804,6 +824,7 @@ pub const CHROME_PATH_VERTEX_RECORD_SIZE: usize = ${CHROME_PATH_VERTEX_RECORD_SI
 pub const CHROME_MEASURE_LINE_RECORD_SIZE: usize = ${CHROME_MEASURE_LINE_RECORD_SIZE};
 pub const CHROME_REMOTE_SELECTION_RECORD_SIZE: usize = ${CHROME_REMOTE_SELECTION_RECORD_SIZE};
 pub const CHROME_PEN_GUIDE_RECORD_SIZE: usize = ${CHROME_PEN_GUIDE_RECORD_SIZE};
+pub const CHROME_LAYOUT_GRID_RECORD_SIZE: usize = ${CHROME_LAYOUT_GRID_RECORD_SIZE};
 
 ${chromeHeaderOffsetConsts}
 
@@ -828,6 +849,8 @@ ${chromeMeasureLineOffsetConsts}
 ${chromeRemoteSelectionOffsetConsts}
 
 ${chromePenGuideOffsetConsts}
+
+${chromeLayoutGridOffsetConsts}
 
 // CHROME flag-mask bits, derived from each record's \`bits\` declaration.
 ${chromeHeaderFlagConsts}
@@ -861,7 +884,7 @@ mod tests {
     #[test]
     fn layout_constants_v2() {
         assert_eq!(DELTA_MAGIC_LE, 0x445a4c47);
-        assert_eq!(DELTA_V2_VERSION, 2);
+        assert_eq!(DELTA_V2_VERSION, 3);
         assert_eq!(HEADER_SIZE, 12);
         assert_eq!(RECORD_TAG_V2_SIZE, 8);
         assert_eq!(UPSERT_CORE_SIZE, 64);
@@ -888,6 +911,7 @@ mod tests {
         assert_eq!(SECTION_BIT_FILLS, 1);
         assert_eq!(SECTION_BIT_IMAGE, 32);
         assert_eq!(SECTION_BIT_TEXT, 64);
+        assert_eq!(SECTION_BIT_COMPONENT_PROPS, 128);
         assert_eq!(TEXT_ALIGN_JUSTIFY, 3);
         assert_eq!(TEXT_CASE_SMALL_CAPS, 4);
         assert_eq!(TEXT_DECORATION_UNDERLINE_STRIKE, 3);
@@ -918,6 +942,12 @@ mod tests {
         assert_eq!(CHROME_MEASURE_LINE_RECORD_SIZE, 20);
         assert_eq!(CHROME_REMOTE_SELECTION_RECORD_SIZE, 24);
         assert_eq!(CHROME_PEN_GUIDE_RECORD_SIZE, 20);
+        assert_eq!(CHROME_LAYOUT_GRID_RECORD_SIZE, 20);
+        // layoutGridCount reuses the former header pad slot @30 — the header size
+        // stays 32, so every earlier record's byte position is unchanged.
+        assert_eq!(CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT, 30);
+        assert_eq!(CHROME_LAYOUT_GRID_OFFSET_X, 0);
+        assert_eq!(CHROME_LAYOUT_GRID_OFFSET_COLOR, 16);
         assert_eq!(CHROME_HEADER_OFFSET_PENGUIDECOUNT, 28);
         assert_eq!(CHROME_PEN_GUIDE_OFFSET_FLAGS, 16);
         assert_eq!(CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, 0x01);
@@ -961,6 +991,9 @@ mod tests {
         assert_eq!(STROKE_POSITION_CENTER, 0);
         assert_eq!(STROKE_POSITION_INSIDE, 1);
         assert_eq!(STROKE_POSITION_OUTSIDE, 2);
+        assert_eq!(STROKE_CAP_BUTT, 0);
+        assert_eq!(STROKE_CAP_ROUND, 1);
+        assert_eq!(STROKE_CAP_SQUARE, 2);
         assert_eq!(ARROWHEAD_NONE, 0);
         assert_eq!(ARROWHEAD_ARROW, 1);
         assert_eq!(ARROWHEAD_CIRCLE, 2);

@@ -273,6 +273,7 @@ mod tests {
             image: Some(ImageRef {
                 asset_id,
                 fit: ImageFit::Fill,
+                ..Default::default()
             }),
             ..Shape::default()
         }

@@ -33,6 +33,70 @@ export function boundsFromPoints(points: readonly Point[]): Bounds {
   return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
 }
 
+/** Rotation-aware AABB for one rectangular box. This is the reusable primitive
+ * for consumers that need the bounds of the same translate/center-rotate
+ * transform emitted by the canvas and SVG serializers. */
+export function boundsForTransformedBox(
+  x: number,
+  y: number,
+  width: number,
+  height: number,
+  rotation: number,
+): Bounds {
+  return boundsFromPoints(getRotatedCornersWorld(x, y, width, height, rotation));
+}
+
+/** Apply one node's local translate / center-rotation / horizontal flip to a
+ * point expressed in that node's local coordinate space. */
+function transformPointByNodeBox(
+  point: Point,
+  transform: TransformSnapshot & { flipHorizontal?: boolean },
+): Point {
+  const cx = transform.width / 2;
+  const cy = transform.height / 2;
+  const px = transform.flipHorizontal ? transform.width - point.x : point.x;
+  const dx = px - cx;
+  const dy = point.y - cy;
+  const rad = (transform.rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  return {
+    x: transform.x + cx + dx * cos - dy * sin,
+    y: transform.y + cy + dx * sin + dy * cos,
+  };
+}
+
+/**
+ * Exact axis-aligned bounds of `id` in `ancestorId`'s LOCAL coordinate space.
+ * The ancestor's own transform is intentionally excluded. Every intermediate
+ * local transform is composed point-by-point, so nested rotations/flips move
+ * descendant translations exactly as SVG nested groups do.
+ */
+export function getNodeBoundsRelativeToAncestor(
+  graph: SceneGraphLike,
+  id: string,
+  ancestorId: string,
+): Bounds {
+  const node = graph.getNode(id);
+  if (!node) return { x: 0, y: 0, width: 0, height: 0 };
+  const t = node.components.transform;
+  let points: Point[] = [
+    { x: 0, y: 0 },
+    { x: t.width, y: 0 },
+    { x: t.width, y: t.height },
+    { x: 0, y: t.height },
+  ];
+  let current = node;
+  while (current.id !== ancestorId) {
+    points = points.map((point) => transformPointByNodeBox(point, current.components.transform));
+    if (current.parentId === null) break;
+    const parent = graph.getNode(current.parentId);
+    if (!parent) break;
+    current = parent;
+  }
+  return boundsFromPoints(points);
+}
+
 export function computeCombinedBounds(
   graph: SceneGraphLike,
   ids: Set<string>,
@@ -44,8 +108,10 @@ export function computeCombinedBounds(
     if (!node) continue;
     const world = getWorldTransform(graph, id);
     const { width, height } = node.components.transform;
+    const bounds = boundsForTransformedBox(world.x, world.y, width, height, world.rotation);
     points.push(
-      ...getRotatedCornersWorld(world.x, world.y, width, height, world.rotation),
+      { x: bounds.x, y: bounds.y },
+      { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
     );
   }
 

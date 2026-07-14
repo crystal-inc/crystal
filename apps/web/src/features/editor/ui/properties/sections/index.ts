@@ -1,6 +1,8 @@
 export { NodeNameInput } from './NodeNameInput';
 export { FramePresetsGrid } from './FramePresetsGrid';
 export { TransformInputs } from './TransformInputs';
+export { ConstraintsSection } from './ConstraintsSection';
+export { LayoutGridSection } from './LayoutGridSection';
 export { FillInputs } from './FillInputs';
 export { StrokeInputs } from './StrokeInputs';
 export { CornerRadiusInputs } from './CornerRadiusInputs';
@@ -17,3 +19,4 @@ export { ModeOverrideSection } from './ModeOverrideSection';
 export { AutoLayoutModeSelector, AutoLayoutDetails } from './AutoLayoutSection';
 export { LayoutChildInputs } from './LayoutChildInputs';
 export { AlignDistributeSection } from './AlignDistributeSection';
+export { ExportSection } from './ExportSection';

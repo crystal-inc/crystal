@@ -48,9 +48,9 @@ export function getEffectiveWorldTransform(
   if (!override) return { x: world.x, y: world.y, rotation: world.rotation };
 
   return {
-    x: override.x ?? world.x,
-    y: override.y ?? world.y,
-    rotation: override.rotation ?? world.rotation,
+    x: override.transform?.x ?? world.x,
+    y: override.transform?.y ?? world.y,
+    rotation: override.transform?.rotation ?? world.rotation,
   };
 }
 
@@ -68,7 +68,7 @@ export function getEffectiveLocalSize(
   const t = node.components.transform;
   const override = presence.getLocalPresence()?.overrides.get(nodeId);
   return {
-    width: override?.width ?? t.width,
-    height: override?.height ?? t.height,
+    width: override?.transform?.width ?? t.width,
+    height: override?.transform?.height ?? t.height,
   };
 }

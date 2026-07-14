@@ -40,7 +40,7 @@ import {
   type RegisteredFont,
 } from '@repo/renderer';
 import type { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
-import type { LoadedRenderCore } from './loadRenderCore';
+import type { LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 
 /** The render-core surface this module needs (subset of `LoadedRenderCore`). */
 type FontPushTarget = Pick<LoadedRenderCore, 'registerFont'>;

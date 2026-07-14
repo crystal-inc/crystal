@@ -101,6 +101,17 @@ describe('eligibleForLabel', () => {
     expect(eligibleForLabel(node, makeGraph({ r: node }))).toBe(false);
   });
 
+  it('returns false for a group (box-less container, no label)', () => {
+    // A group acceptsChildren but is constraint-less (constrainsChildren: false)
+    // — it has no persistent box to anchor a label to, so it must show none.
+    const node = makeNode({ id: 'g', type: 'group', components: {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+    } });
+    expect(eligibleForLabel(node, makeGraph({ g: node }))).toBe(false);
+  });
+
   it('returns false for a hidden frame', () => {
     const node = makeNode({ id: 'f', type: 'frame', components: {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
@@ -150,6 +161,20 @@ describe('eligibleForLabel', () => {
       children: { clipContent: true },
     } });
     expect(eligibleForLabel(inner, makeGraph({ outer, inner }))).toBe(false);
+  });
+
+  it('returns false for a frame nested inside a group (group hides child labels, like a frame)', () => {
+    const group = makeNode({ id: 'g', type: 'group', parentId: null, components: {
+      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: false },
+    } });
+    const inner = makeNode({ id: 'inner', type: 'frame', parentId: 'g', components: {
+      transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
+      appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
+      children: { clipContent: true },
+    } });
+    expect(eligibleForLabel(inner, makeGraph({ g: group, inner }))).toBe(false);
   });
 
   it('returns true for a frame inside a section (section is organizational)', () => {

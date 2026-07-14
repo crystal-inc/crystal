@@ -74,7 +74,7 @@ export class CornerRadiusRenderer extends BaseRenderer {
     const world = getEffectiveWorldTransform(graph, this.context.worldTransformCache, this.context.presence, id);
 
     const presenceOverride = this.context.presence.getLocalPresence()?.overrides.get(id);
-    const cr = presenceOverride?.cornerRadius
+    const cr = presenceOverride?.cornerRadius?.cornerRadius
       ?? node.components.cornerRadius?.cornerRadius
       ?? 0;
     const stored: [number, number, number, number] = Array.isArray(cr)

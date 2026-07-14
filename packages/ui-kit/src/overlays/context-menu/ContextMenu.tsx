@@ -361,7 +361,7 @@ function Item({ children, onSelect, destructive, disabled }: ItemProps): JSX.Ele
       data-disabled={disabled || undefined}
       disabled={disabled}
       className={cn(
-        'flex w-full items-center px-3 py-1.5 text-[11px] text-left outline-none',
+        'flex w-full items-center px-3 py-1.5 text-label text-left outline-none',
         disabled
           ? 'text-foreground-muted cursor-default'
           : destructive
@@ -430,7 +430,7 @@ function SubTrigger({ children }: { children: ReactNode }): JSX.Element {
       aria-expanded={level.open}
       tabIndex={isActive ? 0 : -1}
       className={cn(
-        'flex w-full items-center justify-between px-3 py-1.5 text-[11px] text-left outline-none',
+        'flex w-full items-center justify-between px-3 py-1.5 text-label text-left outline-none',
         'text-foreground hover:bg-foreground/8 focus:bg-foreground/8 cursor-default',
         (isActive || level.open) && 'bg-foreground/8',
       )}

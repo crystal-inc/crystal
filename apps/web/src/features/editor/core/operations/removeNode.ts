@@ -1,4 +1,5 @@
 import type { RemoveNodeInput, OperationResult } from '@repo/workspace/operations';
+import { pruneEmptyAncestors } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 
@@ -19,8 +20,17 @@ async function _removeNode(input: RemoveNodeInput): Promise<OperationResult> {
         return { ok: false, error: { code: 'remove-failed', message: `Node ${id} not found` } };
       }
     }
+    // Capture each removed node's parent BEFORE mutating — after removal we
+    // prune any parent that can't exist empty (a group), cascading up.
+    const parentIds = new Set<string | null>();
+    for (const id of input.nodeIds) {
+      parentIds.add(graph.getNode(id)?.parentId ?? null);
+    }
     for (const id of input.nodeIds) {
       graph.removeNode(id);
+    }
+    for (const parentId of parentIds) {
+      pruneEmptyAncestors(graph, parentId);
     }
     return { ok: true };
   } catch (e) {

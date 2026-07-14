@@ -28,6 +28,7 @@ import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import type { EngineContext } from '../../../core/EnginePlugin';
 import { BaseShape } from '../../BaseShape';
 import { layoutTextDoc } from '../layout';
+import { firstLineBaselineOffset } from '../baseline';
 import type {
   AutoResizeMode,
   LayoutOptions,
@@ -220,12 +221,23 @@ export class TextShape extends BaseShape {
   /**
    * Returns the latest `LayoutResult` and its source `Y.XmlFragment` for
    * editor / caret / selection consumers. Stable shape — same contract as
-   * the previous PIXI.Text-based TextShape; consumers (TextEditOverlayRenderer,
-   * mapPMPosToLayout, screenPosToPMPos, TextAutoResizeSystem) need no change.
+   * the previous PIXI.Text-based TextShape; consumers (the apps/web DOM
+   * caret/selection overlay, mapPMPosToLayout, screenPosToPMPos,
+   * TextAutoResizeSystem) need no change.
    */
   getLayoutSnapshot(): { layout: LayoutResult; fragment: Y.XmlFragment } | null {
     if (!this.layoutCache || !this.currentDoc) return null;
     return { layout: this.layoutCache, fragment: this.currentDoc };
+  }
+
+  /**
+   * First-line text baseline offset from the box top (px), or `undefined` when
+   * this shape has no laid-out layout yet. Read off {@link getLayoutSnapshot}'s
+   * `LayoutResult` via the shared {@link firstLineBaselineOffset}. Drives
+   * auto-layout's `baseline` cross-align for text children.
+   */
+  getFirstBaselineOffset(): number | undefined {
+    return this.layoutCache ? firstLineBaselineOffset(this.layoutCache) : undefined;
   }
 
   private markDirty(): void {

@@ -1,0 +1,145 @@
+import type { OperationResult } from '@repo/workspace/operations';
+import type { ExportSetting } from '@repo/engine/nodes';
+import { serializeNodeToSvg } from '@repo/engine/svg-export';
+import { notify } from '@repo/ui-kit/feedback/notify';
+import { requireGraph } from '@/features/editor/core/stores/scene';
+import { getActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
+import { createTextGeometryProvider } from '@/features/editor/core/operations/textGeometryProvider';
+import { saveFile } from '@/shared/utils/saveFile';
+
+export interface RunExportInput {
+  nodeId: string;
+  setting: ExportSetting;
+}
+
+/** What a successful export produced (returned for the caller / tests; the file
+ *  is already saved by the time this resolves). Exactly one of
+ *  `svg` / `bytes` is set. */
+export interface ExportPayload {
+  filename: string;
+  svg?: string;
+  bytes?: Uint8Array;
+}
+
+const MIME: Record<ExportSetting['format'], string> = {
+  svg: 'image/svg+xml',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  pdf: 'application/pdf',
+};
+
+/** `${name}${suffix}${@Nx if scale>1}.${format}`, name sanitized for a filename
+ *  (matches common design-tool naming). */
+function exportFilename(name: string, setting: ExportSetting): string {
+  const scaleTag = setting.format !== 'svg' && setting.scale > 1 ? `@${setting.scale}x` : '';
+  const extension = `.${setting.format}`;
+  let stem = Array.from(`${name || 'export'}${setting.suffix}${scaleTag}`, (char) => {
+    const code = char.codePointAt(0)!;
+    return code <= 0x1f || (code >= 0x7f && code <= 0x9f) || /[\\/:*?"<>|]/.test(char) ? '-' : char;
+  }).join('')
+    .replace(/\.{2,}/g, '-')
+    .replace(/[. ]+$/g, '')
+    .trim();
+  if (!stem || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(stem)) stem = 'export';
+  const maxStemBytes = 128 - new TextEncoder().encode(extension).length;
+  let boundedStem = '';
+  for (const char of stem) {
+    if (new TextEncoder().encode(boundedStem + char).length > maxStemBytes) break;
+    boundedStem += char;
+  }
+  stem = boundedStem.replace(/[. ]+$/g, '') || 'export';
+  return `${stem}${extension}`;
+}
+
+/**
+ * EXPORT one node in one format, then save the file via the host-aware `saveFile`
+ * (a browser download on web, the native save dialog + fs write under Tauri —
+ * layer E, the point of the feature). Not a scene mutation — export is a READ, so
+ * there is no `doc.atomic` / undo entry.
+ *
+ *  - `svg`      → X1 pure-engine serializer (`serializeNodeToSvg`) with apps/web's
+ *                 `TextGeometryProvider`; downloads the SVG text. Lossy conversions
+ *                 (angular gradients, backdrop blur, …) are surfaced via `notify`
+ *                 (never-silent), the file still downloads.
+ *  - `png`/`jpg`→ X2 render-core offscreen raster via the active export channel.
+ *                 A `null` (no live render-core channel registered / unknown id /
+ *                 over-cap) reports via `notify` and returns `ok:false` — never a
+ *                 truncated/empty file.
+ *  - `pdf`      → documented v1 gap (the web Skia build lacks the `pdf` feature) →
+ *                 `notify('PDF export…')`, `ok:false`. Never a broken file.
+ */
+export async function runExport(input: RunExportInput): Promise<OperationResult<ExportPayload>> {
+  try {
+    return await runExportUnsafe(input);
+  } catch (error) {
+    console.error('runExport: export failed', error);
+    notify('Export failed', { error: true });
+    return { ok: false, error: { code: 'export-failed', message: error instanceof Error ? error.message : 'Export failed' } };
+  }
+}
+
+async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<ExportPayload>> {
+  const { nodeId, setting } = input;
+  const graph = requireGraph();
+  const node = graph.getNode(nodeId);
+  if (!node) {
+    return { ok: false, error: { code: 'no-node', message: `Node ${nodeId} not found` } };
+  }
+  const filename = exportFilename(node.name, setting);
+
+  if (setting.format === 'svg') {
+    const { svg, report } = serializeNodeToSvg(graph, nodeId, {
+      text: createTextGeometryProvider(graph),
+      contentsOnly: setting.contentsOnly ?? true,
+    });
+    const save = await saveFile(svg, filename, MIME.svg);
+    if (save !== 'saved') {
+      return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
+    }
+    if (report.lossy.length > 0) {
+      const approx = report.lossy.reduce((n, e) => n + e.count, 0);
+      notify(`Exported ${filename} with ${approx} approximation${approx === 1 ? '' : 's'}`);
+    }
+    return { ok: true, data: { filename, svg } };
+  }
+
+  if (setting.format === 'png' || setting.format === 'jpg') {
+    const channel = getActiveExportChannel();
+    if (!channel) {
+      // No active raster channel — the PixiJS fallback is mounted, or the engine
+      // isn't up yet. Raster export genuinely needs the render-core renderer.
+      notify(`${setting.format.toUpperCase()} export needs the render-core renderer`, {
+        error: true,
+      });
+      return {
+        ok: false,
+        error: { code: 'raster-unavailable', message: `${setting.format} export unavailable` },
+      };
+    }
+    // `await` covers both hosts: the wasm channel returns bytes inline, the native
+    // (Tauri Metal) channel returns a Promise over the `export_node` IPC round-trip.
+    const bytes = await channel.exportNode(nodeId, {
+      scale: setting.scale,
+      format: setting.format,
+      contentsOnly: setting.contentsOnly ?? true,
+    });
+    if (!bytes) {
+      // render-core IS active but produced no image — an unknown / over-cap node,
+      // or a dead native host. A real failure, not "not implemented yet".
+      notify(`${setting.format.toUpperCase()} export failed`, { error: true });
+      return {
+        ok: false,
+        error: { code: 'raster-failed', message: `${setting.format} export produced no image` },
+      };
+    }
+    const save = await saveFile(bytes, filename, MIME[setting.format]);
+    if (save !== 'saved') {
+      return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
+    }
+    return { ok: true, data: { filename, bytes } };
+  }
+
+  // pdf — documented v1 gap.
+  notify('PDF export coming soon');
+  return { ok: false, error: { code: 'pdf-unavailable', message: 'PDF export not available in v1' } };
+}

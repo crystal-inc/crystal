@@ -57,7 +57,7 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
     <Dialog open={open} onClose={onClose} ariaLabel="Bulk remap variables" closeOnOutsideClick glass={false} className="w-[460px] p-0">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
-        <span className="text-sm font-medium text-[var(--foreground)]">Bulk Remap</span>
+        <span className="text-title font-medium text-[var(--foreground)]">Bulk Remap</span>
         <button
           type="button"
           className="p-1 rounded-md hover:bg-[var(--surface-hover)] text-[var(--foreground-muted)] transition-colors shrink-0"
@@ -69,7 +69,7 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
 
       {/* Body */}
       <div className="flex flex-col gap-3 px-4 py-3">
-        <label className="flex flex-col gap-1 text-[11px]">
+        <label className="flex flex-col gap-1 text-label">
           <span className="text-[var(--foreground-muted)]">Find (substring match)</span>
           <input
             autoFocus
@@ -79,11 +79,11 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
               if (e.key === 'Escape') onClose();
             }}
             placeholder="colors."
-            className="h-7 px-2 rounded-md text-[12px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+            className="h-7 px-2 rounded-md text-section-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
           />
         </label>
 
-        <label className="flex flex-col gap-1 text-[11px]">
+        <label className="flex flex-col gap-1 text-label">
           <span className="text-[var(--foreground-muted)]">Replace with</span>
           <input
             value={replace}
@@ -92,11 +92,11 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
               if (e.key === 'Escape') onClose();
             }}
             placeholder="brand."
-            className="h-7 px-2 rounded-md text-[12px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
+            className="h-7 px-2 rounded-md text-section-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none"
           />
         </label>
 
-        <div className="flex flex-col gap-1 text-[11px] max-h-[240px] overflow-y-auto border border-[var(--panel-separator)] rounded-md p-2">
+        <div className="flex flex-col gap-1 text-label max-h-[240px] overflow-y-auto border border-[var(--panel-separator)] rounded-md p-2">
           {affected.length === 0 ? (
             <span className="text-[var(--foreground-muted)]">No matches</span>
           ) : (
@@ -110,18 +110,18 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
           )}
         </div>
 
-        <span className="text-[11px] text-[var(--foreground-muted)]">
+        <span className="text-label text-[var(--foreground-muted)]">
           {affected.length} variable{affected.length === 1 ? '' : 's'} will be renamed. Consumers
           (other variables + node bindings) will be updated automatically.
         </span>
 
         {conflicts.length > 0 && (
-          <div className="flex flex-col gap-1 text-[11px] p-2 rounded-md bg-red-500/10 border border-red-400/30">
+          <div className="flex flex-col gap-1 text-label p-2 rounded-md bg-red-500/10 border border-red-400/30">
             <span className="text-red-400">
               {conflicts.length} path{conflicts.length === 1 ? '' : 's'} skipped — target already exists:
             </span>
             {conflicts.map(({ oldPath, newPath }) => (
-              <div key={oldPath} className="flex items-center gap-1.5 font-mono text-[10px] text-red-400/80">
+              <div key={oldPath} className="flex items-center gap-1.5 font-mono text-caption text-red-400/80">
                 <span className="truncate">{oldPath}</span>
                 <span className="shrink-0">&rarr;</span>
                 <span className="truncate">{newPath}</span>
@@ -135,7 +135,7 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
       <div className="flex items-center justify-end gap-2 px-4 py-3 border-t border-[var(--panel-separator)]">
         <button
           type="button"
-          className="h-7 px-3 rounded-md text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
+          className="h-7 px-3 rounded-md text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] transition-colors"
           onClick={onClose}
         >
           Cancel
@@ -143,7 +143,7 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
         <button
           type="button"
           disabled={affected.length === 0}
-          className="h-7 px-3 rounded-md text-[11px] bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors disabled:opacity-40"
+          className="h-7 px-3 rounded-md text-label bg-[var(--foreground)] text-[var(--panel-bg)] font-medium transition-colors disabled:opacity-40"
           onClick={commit}
         >
           Remap {affected.length}

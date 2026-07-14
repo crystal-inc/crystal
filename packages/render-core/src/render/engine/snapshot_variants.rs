@@ -1,9 +1,15 @@
+use std::collections::hash_map::DefaultHasher;
+use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
+
 use skia_safe::Image;
 use crate::render::snapshot_variant;
 use crate::render::effects::painted_outset;
 use crate::render::instances::{referenced_variant_ids, snapshot_factor_stepped};
 use crate::render::snapshot_cache::{SnapshotKey, stepped_snapshot_step};
+use crate::render::OverrideContext;
 use crate::scene::modifiers::Modifiers;
+use crate::scene::shape::PropValue;
 use crate::scene::shapes_pool::ShapesPool;
 use crate::tiles::grid::{Bounds, TileRange, world_to_tiles};
 use super::{MAX_SNAPSHOT_BAKES_PER_FRAME, RenderState, SETTLE_FRAMES, alloc_render_target};
@@ -11,6 +17,94 @@ use super::providers::DecodedAssets;
 use super::tile_space::visible_interest_rects;
 use super::tiles::update_subtree_tiles;
 
+/// The extracted snapshots for the paint walk this frame (B.1a):
+/// `(variant_id, props_hash) → (Image, local_w, local_h)`.
+type ResolvedSnapshots = std::collections::HashMap<(u32, u64), (Image, f32, f32)>;
+/// Per-instance `props_hash` map the walk reads back so its lookup key matches
+/// the bake key: `instance_id → props_hash`.
+type InstancePropsHashes = std::collections::HashMap<u32, u64>;
+/// One instance's component-property override VALUES (B.1a).
+type OverrideValues = Vec<(u32, PropValue)>;
+
+/// Walk a VARIANT subtree collecting the DISTINCT component-property def-ids any
+/// descendant BINDS to (`component_prop_refs`, any of the three slots) — the props
+/// that ACTUALLY affect this variant's rendered output. Deduped + SORTED so the
+/// `props_hash` over them is order-stable. Iterative DFS with a hop cap (matching
+/// the crate's `owning_variants_of` convention) so a pathological/cyclic subtree
+/// can't hang. Empty when no child carries a ref (the overwhelming common case →
+/// every instance of the variant hashes to 0 = the shared bake).
+fn collect_referenced_defids(pool: &ShapesPool, variant_id: u32) -> Vec<u32> {
+    const MAX_HOPS: usize = 10_000;
+    let mut refs: Vec<u32> = Vec::new();
+    let mut stack: Vec<u32> = vec![variant_id];
+    let mut hops = 0usize;
+    while let Some(id) = stack.pop() {
+        hops += 1;
+        if hops > MAX_HOPS {
+            break;
+        }
+        if let Some(s) = pool.get(id) {
+            if let Some(node_refs) = s.component_prop_refs {
+                for slot in node_refs.into_iter().flatten() {
+                    refs.push(slot);
+                }
+            }
+        }
+        stack.extend(pool.children_of(id).iter().copied());
+    }
+    refs.sort_unstable();
+    refs.dedup();
+    refs
+}
+
+/// A STABLE digest of an instance's component-property values over ONLY the
+/// `referenced` def-ids (B.1a) — the snapshot cache key's second half. Editing an
+/// UNREFERENCED value must NOT change the hash (or the cache thrashes), so values
+/// whose def isn't in `referenced` are excluded; `referenced` is pre-sorted, so
+/// the digest is order-independent of the instance's value list. `0` when no
+/// referenced value is present (the instance uses defaults for every bound prop →
+/// it SHARES the zero-override snapshot). A computed digest that lands on `0` is
+/// bumped to `1` so a real override never collides with the shared key.
+fn compute_props_hash(values: &[(u32, PropValue)], referenced: &[u32]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    let mut any = false;
+    // Iterate `referenced` (sorted) so the fold order is stable regardless of the
+    // instance's value ordering; look each up in the instance's values.
+    for &def_id in referenced {
+        if let Some((_, value)) = values.iter().find(|(d, _)| *d == def_id) {
+            any = true;
+            def_id.hash(&mut hasher);
+            value.hash(&mut hasher);
+        }
+    }
+    if !any {
+        return 0;
+    }
+    let h = hasher.finish();
+    if h == 0 {
+        1
+    } else {
+        h
+    }
+}
+
+
+/// CP-D — whether a `(variant, props_hash)` GROUP carries a characters (text)
+/// override on a REFERENCED def, in which case it must be FORCED INLINE rather than
+/// snapshot-promoted: the snapshot bake path renders NO text (`EmptyTextLayoutProvider`),
+/// so a promoted group would drop its override text entirely. The inline paint path
+/// DOES render text (and resolves the per-(node, string) override layout), so routing
+/// these groups inline is where the override string actually paints. `rep` is the
+/// group's representative override values (`None` for the zero-override key → never a
+/// text override); `refs` is the variant subtree's referenced def-ids. A `PropValue::Text`
+/// is produced ONLY by a characters property, so its presence on a referenced def marks
+/// the group. ("text in snapshots" is the documented v1 follow-up — see the module note.)
+fn group_has_char_override(rep: Option<&[(u32, PropValue)]>, refs: &[u32]) -> bool {
+    let Some(props) = rep else { return false };
+    props
+        .iter()
+        .any(|(d, v)| matches!(v, PropValue::Text(_)) && refs.contains(d))
+}
 
 /// Snapshot bakes performed SO FAR this frame, across BOTH pre-passes (variant
 /// snapshots + effect leaves). Read off the per-frame metrics — each ACTUAL bake
@@ -123,165 +217,182 @@ pub(super) fn is_mid_zoom_sweep(state: &RenderState) -> bool {
 /// used-once-or-twice component.
 pub(super) const VARIANT_SNAPSHOT_MIN_INSTANCES: u32 = 3;
 
+
 pub(super) fn snapshot_referenced_variants(
     state: &mut RenderState,
-) -> std::collections::HashMap<u32, (Image, f32, f32)> {
-    let mut out: std::collections::HashMap<u32, (Image, f32, f32)> =
-        std::collections::HashMap::new();
+) -> (ResolvedSnapshots, InstancePropsHashes) {
+    let mut out: ResolvedSnapshots = HashMap::new();
+    let mut instance_hashes: InstancePropsHashes = HashMap::new();
 
     // O(1) SHORT-CIRCUIT: no instance nodes → no variant is referenced. The pool
     // keeps `instance_count` incrementally on delta apply, so a scene without
-    // instances (flat-100k) pays nothing here. Any lingering variant snapshot was
-    // already dropped by the no-longer-referenced retain on the last delta /
-    // invalidation; the pool ages cold entries out under pressure regardless.
+    // instances (flat-100k) pays nothing here.
     if state.pool.instance_count() == 0 {
-        return out;
+        return (out, instance_hashes);
     }
 
-    // Referenced variant ids (each instance's `instance_variant`) — distinct
-    // instances of one variant collapse to a single id → one shared snapshot.
+    // Referenced variant ids (each instance's `instance_variant`).
     let referenced = referenced_variant_ids(&state.pool);
 
-    // Drop snapshots for variants no longer referenced (every instance of them was
-    // deleted / re-pointed) — keeps the pool from growing unbounded across edits.
-    // The pool drops every `Variant` key NOT in the referenced set in one pass.
+    // Drop snapshots for variants no longer referenced (every instance deleted /
+    // re-pointed) — retention is by variant, so ALL of a dropped variant's B.1a
+    // override groups go in one pass.
     state
         .snapshot_pool
         .retain_variants(|id| referenced.contains(&id));
 
-    // DEBOUNCED BAKE STEP (mirrors the tile re-tiling debounce): the snapshot
-    // step is derived from the EXACT settled `bake_scale` (the same anchor tiles
-    // bake at), NOT the live scale — so a continuous zoom SWEEP keeps every
-    // snapshot at its current step and the blit just stretches it (the canvas
-    // matrix re-projects to the live scale), and a mass re-bake happens once the
-    // zoom SETTLES and the grid re-tiles — landing the snapshot exactly as sharp
-    // as the surrounding tiles (no intra-band softness pulsing).
+    // ── B.1a — per-variant REFERENCED def-ids + per-instance props_hash + groups ──
+    // The referenced set (which props a variant subtree actually binds) is a
+    // per-variant structural property; the props_hash filters each instance's
+    // values to it. Grouping instances by (variant, props_hash) is what lets
+    // identical-override instances SHARE one bake while different overrides split.
+    //
+    // CACHED across frames (finding #3): `collect_referenced_defids` walks the whole
+    // variant subtree, so recomputing it EVERY frame cost O(Σ variant-subtree) on the
+    // zoom-interaction-hot path. The referenced set only changes on a delta, which
+    // sets `variant_refs_dirty`; a continuous zoom sweep applies no delta, so the
+    // subtree walks run ONCE after an edit and are skipped on every sweep frame.
+    // Output is byte-identical either way — the cached values are exactly what the
+    // per-frame rebuild produced.
+    if state.variant_refs_dirty {
+        state.variant_refs.clear();
+        for &vid in &referenced {
+            let defids = collect_referenced_defids(&state.pool, vid);
+            state.variant_refs.insert(vid, defids);
+        }
+        state.variant_refs_dirty = false;
+    }
+    let variant_refs = &state.variant_refs;
+    let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
+    // group → total instance count (camera-independent — the P7 promotion gate,
+    // generalized per-GROUP; a zero-override variant is exactly one group, so this
+    // is identical to the old per-variant count when nothing overrides).
+    let mut group_counts: HashMap<(u32, u64), u32> = HashMap::new();
+    // group → its instance ids (drives the post-bake instance repaint).
+    let mut group_instances: HashMap<(u32, u64), Vec<u32>> = HashMap::new();
+    // group → a representative instance's override values (None for the
+    // zero-override key — that bake applies no lens, exactly today's behavior).
+    let mut group_rep_props: HashMap<(u32, u64), Option<OverrideValues>> = HashMap::new();
+    for &iid in &instance_ids {
+        let Some(s) = state.pool.get(iid) else {
+            continue;
+        };
+        let Some(vid) = s.instance_variant else {
+            continue;
+        };
+        let refs = variant_refs.get(&vid).map(|v| v.as_slice()).unwrap_or(&[]);
+        let h = s
+            .component_props
+            .as_deref()
+            .map(|p| compute_props_hash(p, refs))
+            .unwrap_or(0);
+        instance_hashes.insert(iid, h);
+        *group_counts.entry((vid, h)).or_insert(0) += 1;
+        group_instances.entry((vid, h)).or_default().push(iid);
+        group_rep_props
+            .entry((vid, h))
+            .or_insert_with(|| if h == 0 { None } else { s.component_props.clone() });
+    }
+
+    // DEBOUNCED BAKE STEP (mirrors the tile re-tiling debounce): derived from the
+    // settled `bake_scale`, not the live scale — a continuous zoom sweep keeps each
+    // snapshot at its current step and the blit stretches it; a mass re-bake fires
+    // on settle, landing the snapshot exactly as sharp as the surrounding tiles.
     let step = band_snapshot_step(state);
     let frame = state.frame_counter;
 
-    // MID-ZOOM-SWEEP SKIP (mirrors `bake_effect_leaves`). While the zoom is still
-    // moving (`render_settle_frames < SETTLE_FRAMES`, past the cold first frame) we do
-    // NOT bake new variant snapshots: a fast zoom that brings many instances on-screen
-    // at once would be a bake storm. Instead, hand the paint walk every snapshot already
-    // valid at the baked step so mid-sweep frames BLIT (stretched) the cached variants;
-    // variants without one paint nothing this frame and bake once the zoom SETTLES.
-    // Render-driven, not the event-driven `stable_frames` that froze after a zoom-stop
-    // (re-bake then only fired on a later pan); lockstep with `start_settle_retile`,
-    // which advances `bake_scale` earlier in the same settle frame.
+    // PROMOTED groups: total instance count ≥ the P7 threshold. Below it a group's
+    // instances paint the variant subtree INLINE (through their own override lens),
+    // sharper at zoom and cheaper in VRAM for the common used-once-or-twice case.
+    // CP-D FORCE-INLINE: a group with a characters (text) override is NEVER promoted —
+    // the snapshot bake renders no text, so it would drop the override; the inline path
+    // is where the override string paints (see `group_has_char_override`).
+    let promoted: HashSet<(u32, u64)> = group_counts
+        .iter()
+        .filter(|(&(vid, h), &c)| {
+            c >= VARIANT_SNAPSHOT_MIN_INSTANCES
+                && !group_has_char_override(
+                    group_rep_props.get(&(vid, h)).and_then(|p| p.as_deref()),
+                    variant_refs.get(&vid).map(|v| v.as_slice()).unwrap_or(&[]),
+                )
+        })
+        .map(|(&g, _)| g)
+        .collect();
+
+    // MID-ZOOM-SWEEP SKIP (mirrors the C.7 path): never bake mid-sweep — a fast
+    // zoom bringing many instances on-screen would be a bake storm. Blit whatever
+    // step each promoted group last baked (`peek_any` — soft fallback, never BLANK).
     if is_mid_zoom_sweep(state) {
-        for variant_id in &referenced {
-            let Some(variant) = state.pool.get(*variant_id) else {
+        for &(vid, h) in &promoted {
+            let Some(variant) = state.pool.get(vid) else {
                 continue;
             };
             let (vw, vh) = (variant.w, variant.h);
-            // We never BAKE mid-sweep. Blit whatever step this variant last baked —
-            // the current band's snapshot if it's valid, OR an earlier step as a soft
-            // fallback (#1-instance): once the sweep's `step` reflects the new band,
-            // a variant only holding the OLD band's snapshot is NOT valid here, and
-            // blitting nothing flashed it BLANK. `peek_any` blits the old band stretched
-            // (the canvas matrix re-projects to the live scale) until the settle bakes it.
-            if let Some(img) = state
-                .snapshot_pool
-                .peek_any(SnapshotKey::Variant(*variant_id), frame)
-            {
-                out.insert(*variant_id, (img.clone(), vw, vh));
+            if let Some(img) = state.snapshot_pool.peek_any(
+                SnapshotKey::ResolvedInstance { variant_id: vid, props_hash: h },
+                frame,
+            ) {
+                out.insert((vid, h), (img.clone(), vw, vh));
             }
         }
-        return out;
+        return (out, instance_hashes);
     }
 
-    // PHASE 8b.2: only bake (and LRU-stamp) variants referenced by a VISIBLE
-    // instance — an off-screen instance's snapshot isn't sampled this frame, so
-    // baking it would just be re-evicted. A cold cached snapshot stays in the pool
-    // (un-stamped, ages out under pressure) until an instance scrolls on-screen.
-    // BAKE space (matches the schedule's visible range, see decode pre-pass).
+    // VISIBLE gate (phase 8b.2): only bake a promoted group with ≥ 1 VISIBLE
+    // instance this frame — an off-screen group's snapshot isn't sampled, so baking
+    // it would just be re-evicted. (Promotion above is camera-INDEPENDENT; this only
+    // decides WHICH promoted groups bake this frame.)
     let bake_vp = state.bake_viewport();
     let (_, interest) = visible_interest_rects(&bake_vp);
     let scale = bake_vp.scale;
     let dpr = bake_vp.dpr;
-    // Iterate ONLY the instance-node bucket (O(nodes-per-kind), not O(scene)) — same working set as
-    // `referenced_variant_ids`, gated to the visible/interest ring here.
-    let instance_ids: Vec<u32> = state.pool.instance_ids().collect();
-    // P7 PROMOTION GATE: count ALL instances per variant (scene-wide, NOT
-    // visibility-filtered). A variant referenced by fewer than
-    // `VARIANT_SNAPSHOT_MIN_INSTANCES` instances TOTAL is never baked — its
-    // instances paint the variant subtree INLINE in the walk (always sharp at
-    // any zoom, no snapshot VRAM). Counting only VISIBLE instances here was a
-    // measured mistake: the camera position flipped variants between snapshot
-    // and inline mid-scene (zoom-1x sees 2 of a variant's 50 instances → the
-    // SSIM corpus caught the inline/snapshot pixel divergence as a NEW parity
-    // failure). The promotion decision must be camera-independent; VISIBILITY
-    // still gates WHICH promoted variants bake this frame (below) — an
-    // off-screen variant's snapshot isn't sampled, so baking it would just be
-    // re-evicted.
-    let mut total_variant_counts: std::collections::HashMap<u32, u32> =
-        std::collections::HashMap::new();
-    for &id in &instance_ids {
-        if let Some(variant) = state.pool.get(id).and_then(|s| s.instance_variant) {
-            *total_variant_counts.entry(variant).or_insert(0) += 1;
-        }
-    }
-    let visible_variants: std::collections::HashSet<u32> = instance_ids
+    let visible_groups: Vec<(u32, u64)> = promoted
         .iter()
-        .filter(|&&id| node_overlaps_range(&state.pool, &state.modifiers, id, interest, scale, dpr))
-        .filter_map(|&id| state.pool.get(id).and_then(|s| s.instance_variant))
-        .filter(|v| total_variant_counts.get(v).copied().unwrap_or(0) >= VARIANT_SNAPSHOT_MIN_INSTANCES)
+        .filter(|&&(vid, h)| {
+            group_instances.get(&(vid, h)).is_some_and(|ids| {
+                ids.iter().any(|&iid| {
+                    node_overlaps_range(&state.pool, &state.modifiers, iid, interest, scale, dpr)
+                })
+            })
+        })
+        .copied()
         .collect();
 
-    // Variants whose snapshot ACTUALLY (re)baked this frame — their instances must
-    // repaint with the new pixels (the post-loop dirty below). #1-instance.
-    let mut baked_now: Vec<u32> = Vec::new();
-    for variant_id in referenced {
-        if !visible_variants.contains(&variant_id) {
-            continue; // off-screen this frame — don't bake/stamp (let it age out)
-        }
+    // Groups whose snapshot ACTUALLY (re)baked this frame — their instances repaint.
+    let mut baked_now: Vec<(u32, u64)> = Vec::new();
+    for (vid, h) in visible_groups {
+        let key = SnapshotKey::ResolvedInstance { variant_id: vid, props_hash: h };
         // SETTLE-BAKE BUDGET (shared with `bake_effect_leaves`). Over budget → blit
-        // only an already-valid snapshot, never bake a new one this frame; the rest
-        // bake on later frames as the budget refreshes (the settle storm is spread).
+        // only an already-valid snapshot (peek_any); defer a needed re-bake.
         if snapshot_bakes_this_frame() >= MAX_SNAPSHOT_BAKES_PER_FRAME {
-            let Some(variant) = state.pool.get(variant_id) else {
+            let Some(variant) = state.pool.get(vid) else {
                 continue;
             };
             let (vw, vh) = (variant.w, variant.h);
-            // Over budget: never bake here. If the current-step snapshot isn't valid,
-            // DEFER the re-bake (record it so `render` forces `Partial` and the loop
-            // stays awake to bake it next frame; no tile re-dirty — the instance is
-            // painted THIS frame from the fallback below). EITHER WAY blit whatever
-            // step this variant last baked (`peek_any`) — the current band's snapshot
-            // if valid, else the old band's as a soft fallback (#1-instance) — so a
-            // deferred instance never flashes BLANK while its re-bake is pending.
-            if !state
-                .snapshot_pool
-                .is_valid(SnapshotKey::Variant(variant_id), step, 0)
-            {
-                state.deferred_bake_ids.push(variant_id);
+            if !state.snapshot_pool.is_valid(key, step, 0) {
+                state.deferred_bake_ids.push(vid);
             }
-            if let Some(img) = state
-                .snapshot_pool
-                .peek_any(SnapshotKey::Variant(variant_id), frame)
-            {
-                out.insert(variant_id, (img.clone(), vw, vh));
+            if let Some(img) = state.snapshot_pool.peek_any(key, frame) {
+                out.insert((vid, h), (img.clone(), vw, vh));
             }
             continue;
         }
-        // Whether the current-step snapshot was ALREADY valid before this bake — if
-        // not, the closure below produces FRESH pixels and the instances must repaint.
-        let was_valid = state
-            .snapshot_pool
-            .is_valid(SnapshotKey::Variant(variant_id), step, 0);
-        let Some(variant) = state.pool.get(variant_id).cloned() else {
+        let was_valid = state.snapshot_pool.is_valid(key, step, 0);
+        let Some(variant) = state.pool.get(vid).cloned() else {
             continue; // stale variant id — the subtree left the scene
         };
         let (vx, vy, vw, vh) = (variant.x, variant.y, variant.w, variant.h);
-        // Zoom-stepped factor + device size, capped at MAX_SNAPSHOT_PX (4096). A
-        // large variant at a high band has its step reduced to fit (down to flat 1.0).
         let Some((factor, surf_w, surf_h)) = snapshot_factor_stepped(vw, vh, step) else {
-            continue; // degenerate variant box — nothing to snapshot
+            continue; // degenerate variant box
         };
+        // The group's override values (None for the zero-override key). Any
+        // representative works: all instances in a group share every REFERENCED
+        // value, so the visible-skip is identical regardless of which is chosen.
+        let rep_props: Option<OverrideValues> =
+            group_rep_props.get(&(vid, h)).cloned().flatten();
 
-        // Split the borrow: `get_or_bake` needs `&mut snapshot_pool`; the bake
-        // closure needs `&mut ctx` + `&pool` + `&assets` + `&fonts`. Destructure so
-        // the closure captures only those, not all of `state`.
+        // Split the borrow (see the C.7 note): `get_or_bake` needs `&mut
+        // snapshot_pool`; the closure needs `&mut ctx` + `&pool`/`&assets`/`&fonts`.
         let RenderState {
             ctx,
             snapshot_pool,
@@ -292,60 +403,177 @@ pub(super) fn snapshot_referenced_variants(
             ..
         } = state;
         let image = snapshot_pool
-            .get_or_bake(SnapshotKey::Variant(variant_id), step, 0, frame, || {
+            .get_or_bake(key, step, 0, frame, || {
                 let surface = alloc_render_target(ctx, surf_w, surf_h);
-                // GPU alloc failure → no cache this frame (the instance paints
-                // nothing, retried next frame). Never panic on the render thread.
                 let mut surface = surface?;
-                // Render the variant subtree into the offscreen surface. The image
-                // provider lets nested images in the variant resolve; nested
-                // instances get an empty provider inside `snapshot_variant`.
                 let images = DecodedAssets(assets);
+                // B.1a — apply THIS group's override lens to the bake so the
+                // snapshot honors its hidden children (None = the shared bake).
+                let overrides = rep_props.as_deref().map(OverrideContext::new);
                 snapshot_variant(
                     surface.canvas(),
                     pool,
                     modifiers,
                     &images,
                     fonts,
-                    variant_id,
+                    vid,
                     vx,
                     vy,
                     factor,
+                    overrides.as_ref(),
                 );
                 let snapshot = surface.image_snapshot();
-                // METRICS (8d.3): one ACTUAL variant re-bake. A cache hit / shared
-                // blit never reaches this closure, so `instance_rebakes` counts
-                // re-bakes — the cold frame bakes once per variant (shared across its
-                // instances), a warm idle frame bakes 0.
                 crate::metrics::bump_instance_rebakes();
-                // Exact VRAM footprint: surf_w × surf_h × 4 (RGBA8) — the SAME
-                // number `vram_report`'s snapshot estimate sums.
                 let bytes = (surf_w as usize) * (surf_h as usize) * 4;
                 Some((snapshot, bytes))
             })
             .cloned();
 
         if let Some(image) = image {
-            out.insert(variant_id, (image, vw, vh));
+            out.insert((vid, h), (image, vw, vh));
             if !was_valid {
-                baked_now.push(variant_id);
+                baked_now.push((vid, h));
             }
         }
     }
 
-    // #1-instance: a variant that JUST (re)baked has NEW snapshot pixels its instances
-    // must show. The instances sit elsewhere on the canvas, so on a non-cold frame
-    // (a budget-DEFERRED bake landing a frame late, or a band-step re-bake) their tiles
-    // are already clean and would keep showing the pre-bake state — blank on the first
-    // bake, the old step after a band cross. Dirty them HERE, before `render` builds
-    // the tile schedule (which drains `grid.take_dirty()`), so the SAME frame repaints
-    // them with the fresh snapshot. `instances_of` returns an owned Vec, so the `&pool`
-    // borrow ends before `update_subtree_tiles` takes `&mut state`.
-    for v in baked_now {
-        for inst in state.pool.instances_of(v) {
+    // A group that JUST (re)baked has NEW pixels its instances must show. The
+    // instances sit elsewhere on the canvas, so dirty them HERE (before `render`
+    // builds the tile schedule) so the SAME frame repaints them (mirrors C.7 #1).
+    for (vid, h) in baked_now {
+        let ids = group_instances.get(&(vid, h)).cloned().unwrap_or_default();
+        for inst in ids {
             update_subtree_tiles(state, inst);
         }
     }
 
-    out
+    (out, instance_hashes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene::shape::{Kind, Shape};
+
+    // ── compute_props_hash — referenced-only, order-stable, zero fast-path ──
+
+    #[test]
+    fn props_hash_zero_when_no_referenced_value_present() {
+        // A value for an UNREFERENCED def → hash 0 (the instance shares the
+        // zero-override / shared-per-variant bake).
+        let values = vec![(5u32, PropValue::Bool(false))];
+        let referenced = vec![7u32]; // def 5 is not bound by any child
+        assert_eq!(compute_props_hash(&values, &referenced), 0);
+        // No values at all → 0.
+        assert_eq!(compute_props_hash(&[], &referenced), 0);
+    }
+
+    #[test]
+    fn props_hash_same_for_same_referenced_values_regardless_of_order() {
+        let referenced = vec![7u32, 8u32];
+        let a = vec![(7u32, PropValue::Bool(false)), (8u32, PropValue::Bool(true))];
+        // Same referenced values, DIFFERENT value-list order → SAME hash.
+        let b = vec![(8u32, PropValue::Bool(true)), (7u32, PropValue::Bool(false))];
+        assert_eq!(
+            compute_props_hash(&a, &referenced),
+            compute_props_hash(&b, &referenced),
+        );
+        assert_ne!(compute_props_hash(&a, &referenced), 0, "a real override is non-zero");
+    }
+
+    #[test]
+    fn props_hash_ignores_an_unreferenced_value_change() {
+        // Two instances agree on the REFERENCED value (def 7) but differ on an
+        // UNREFERENCED value (def 99) → SAME hash (no cache thrash — the task's
+        // load-bearing property).
+        let referenced = vec![7u32];
+        let a = vec![
+            (7u32, PropValue::Bool(false)),
+            (99u32, PropValue::Text("x".into())),
+        ];
+        let b = vec![
+            (7u32, PropValue::Bool(false)),
+            (99u32, PropValue::Text("DIFFERENT".into())),
+        ];
+        assert_eq!(
+            compute_props_hash(&a, &referenced),
+            compute_props_hash(&b, &referenced),
+        );
+    }
+
+    #[test]
+    fn props_hash_differs_for_different_referenced_values() {
+        // visible=false vs visible=true on the SAME referenced def → distinct hashes
+        // → distinct snapshots (so instance A hides the child, instance B shows it).
+        let referenced = vec![7u32];
+        let a = vec![(7u32, PropValue::Bool(false))];
+        let b = vec![(7u32, PropValue::Bool(true))];
+        assert_ne!(
+            compute_props_hash(&a, &referenced),
+            compute_props_hash(&b, &referenced),
+        );
+    }
+
+    // ── collect_referenced_defids — subtree walk, deduped + sorted ──
+
+    fn frame(id: u32, parent: u32) -> Shape {
+        Shape { id, parent, kind: Kind::Frame, ..Shape::default() }
+    }
+    fn child_visible(id: u32, parent: u32, def: u32) -> Shape {
+        Shape {
+            id,
+            parent,
+            kind: Kind::Rect,
+            component_prop_refs: Some([Some(def), None, None]),
+            ..Shape::default()
+        }
+    }
+
+    #[test]
+    fn collect_referenced_defids_gathers_subtree_refs_sorted_deduped() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(frame(10, 0)); // variant root
+        pool.upsert(child_visible(11, 10, 8)); // binds def 8
+        pool.upsert(child_visible(12, 10, 8)); // binds def 8 (dup)
+        pool.upsert(child_visible(13, 10, 3)); // binds def 3
+        assert_eq!(collect_referenced_defids(&pool, 10), vec![3, 8]);
+    }
+
+    #[test]
+    fn collect_referenced_defids_empty_when_no_child_binds() {
+        let mut pool = ShapesPool::new();
+        pool.upsert(frame(10, 0));
+        pool.upsert(frame(11, 10));
+        assert!(collect_referenced_defids(&pool, 10).is_empty());
+    }
+
+    // ── CP-D — group_has_char_override (force-inline predicate) ──
+
+    #[test]
+    fn char_override_group_forces_inline() {
+        // A referenced Text value → the group is a characters override → force inline.
+        let refs = [1u32];
+        let props = vec![(1u32, PropValue::Text("Submit".into()))];
+        assert!(group_has_char_override(Some(&props), &refs));
+    }
+
+    #[test]
+    fn zero_override_and_non_text_groups_stay_promotable() {
+        let refs = [1u32];
+        // The zero-override key (None rep) never forces inline.
+        assert!(!group_has_char_override(None, &refs));
+        // A Bool (visibility) override on the same referenced def does NOT force inline
+        // — visibility resolves in the snapshot bake fine (CP-C).
+        let bool_props = vec![(1u32, PropValue::Bool(false))];
+        assert!(!group_has_char_override(Some(&bool_props), &refs));
+    }
+
+    #[test]
+    fn a_text_value_on_an_unreferenced_def_does_not_force_inline() {
+        // A Text value whose def is NOT bound by any characters ref in the variant
+        // subtree doesn't affect the render → it stays promotable.
+        let refs = [7u32];
+        let props = vec![(3u32, PropValue::Text("stray".into()))];
+        assert!(!group_has_char_override(Some(&props), &refs));
+    }
 }

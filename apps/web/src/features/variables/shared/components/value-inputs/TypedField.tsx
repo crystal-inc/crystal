@@ -56,7 +56,7 @@ export function TypedField({
 
   return (
     <div className="flex items-center gap-2">
-      <span className={`text-[10px] text-[var(--foreground-muted)] ${labelWidth} shrink-0`}>{label}</span>
+      <span className={`text-caption text-[var(--foreground-muted)] ${labelWidth} shrink-0`}>{label}</span>
       <ReferenceInput
         referencePath={refPath}
         expectedType={expectedType}

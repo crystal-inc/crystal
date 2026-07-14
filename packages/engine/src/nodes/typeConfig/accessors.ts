@@ -2,6 +2,7 @@ import { hasComponent } from '../guards';
 import type { BaseNode, NodeType } from '../types';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import {
+  AUTO_FITTING_COMPONENTS,
   COMPONENT_CONFIG,
   COMPONENTS_SUPPRESSING_HOVER_OVERRIDE,
   COMPONENTS_WITH_HOVER_OVERRIDE,
@@ -144,6 +145,52 @@ export function isInertContainer(node: BaseNode): boolean {
     if (hasComponent(node, key)) return true;
   }
   return false;
+}
+
+/**
+ * Does this node continuously refit its bounds to the union of its children?
+ *
+ * ORs the two config surfaces that can carry the flag:
+ *  - `getParentingConfig(node).autoFitsToChildren` — node-type level (group).
+ *  - any component on the node whose `COMPONENT_CONFIG` sets
+ *    `autoFitsToChildren` (componentSet — a frame-typed node with the marker).
+ *
+ * Mirrors `isInertContainer`. The renderer fan-out's ComponentSetResizer reads
+ * this instead of the former `hasComponent(node,'componentSet')` hardcode, so
+ * the auto-fit behaviour now covers groups for free.
+ */
+export function isAutoFittingContainer(node: BaseNode): boolean {
+  if (getParentingConfig(node).autoFitsToChildren) return true;
+  for (const key of AUTO_FITTING_COMPONENTS) {
+    if (hasComponent(node, key)) return true;
+  }
+  return false;
+}
+
+/**
+ * The inset (world-units) an auto-fitting container leaves around its
+ * children's union when it refits. The numeric twin of
+ * `isAutoFittingContainer`: where that ORs the two config surfaces, this MAXes
+ * their padding values —
+ *  - `getParentingConfig(node).autoFitPadding` — node-type level (group: 0).
+ *  - any auto-fitting component on the node whose `COMPONENT_CONFIG` sets a
+ *    non-zero `autoFitPadding` (componentSet: 20 — a frame-typed node with the
+ *    marker).
+ *
+ * Yields 20 for a componentSet-flagged frame (max of frame's 0 + componentSet's
+ * 20) and 0 for a group. The renderer's BoundsFitSystem reads this instead of
+ * the former `hasComponent(node,'componentSet') ? COMPONENT_SET_PADDING : 0`
+ * hardcode. Only meaningful for auto-fitting nodes (the caller gates on
+ * `isAutoFittingContainer` first).
+ */
+export function getAutoFitPadding(node: BaseNode): number {
+  let pad = getParentingConfig(node).autoFitPadding;
+  for (const key of AUTO_FITTING_COMPONENTS) {
+    if (hasComponent(node, key)) {
+      pad = Math.max(pad, COMPONENT_CONFIG[key].autoFitPadding);
+    }
+  }
+  return pad;
 }
 
 /**

@@ -1,33 +1,86 @@
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
-import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
+import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
+import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
-import type { Fill } from '@repo/paint';
+import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
+import { equalFill, type Fill, type Paint } from '@repo/paint';
+
+const EMPTY_FILLS: readonly Fill[] = [];
+
+/**
+ * Two fill LISTS are equal when they're the same length and every slot is
+ * `equalFill` (which intentionally IGNORES `referenceId` — a lazy per-node
+ * handle, not part of the fill's rendered identity). Without that, two nodes
+ * with visually identical fills but different handles would read as MIXED.
+ */
+const sameFillList = (a: readonly Fill[], b: readonly Fill[]): boolean =>
+  a.length === b.length && a.every((f, i) => equalFill(f, b[i]!));
 
 /**
  * Reactive fill bindings for a selection.
  *
- * The `fills` list shown in the section is read from the first selected node
- * — fills are a collection (per-node array), so reducing across nodes via
- * `commonOrMixed` doesn't yield a meaningful result. Item-level updates
- * (`updateFill(index, …)`) fan out to every selected id; add and remove also
- * fan out via `useEditSelection` so multi-selection users can add a fill to
- * every selected node in one undo entry.
+ * `fills` is the selection's COMMON fill list, or `[]` when the selection is
+ * `mixed` (nodes carry different fill lists — the whole-section "Mixed" state).
+ * A single selection is never mixed, so this collapses to "the node's fills".
+ *
+ * Two write paths, split by whether the edit is DRAGGED:
+ * - **SCRUB / drag** (`updateFill`, `toggleFillVisibility`, `collapseTo` — the
+ *   opacity scrub AND the color-picker drag reach `updateFill`/`collapseTo`
+ *   every frame) → `useEditSelection`, which emits a FULL `fills` component patch
+ *   per node through the live gesture. During a gesture the patch PREVIEWS on the
+ *   `LocalScene` overlay (committed graph pristine) and the whole drag lands as
+ *   ONE undo entry on release; a one-shot call with no active gesture is a single
+ *   discrete atomic.
+ * - **DISCRETE structural** (`addFill`, `removeFill`, `clearAll` — one-shot
+ *   collection length changes, never dragged) → `useImperativeEdit`.
  */
 export function useFill(ids: readonly string[]) {
   const insertItem = useSceneStore((s) => s.insertCollectionItem);
   const removeItem = useSceneStore((s) => s.removeCollectionItem);
-  const updateItem = useSceneStore((s) => s.updateCollectionItem);
-  const edit = useEditSelection(ids);
+  const editImperative = useImperativeEdit(ids);
+  const editPatch = useEditSelection(ids);
   const nodes = useSceneNodes(ids);
+  const nodeById = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
 
-  const fills = useMemo(
-    () => nodes[0]?.components.fills?.fills ?? [],
+  const fillsOrMixed = useMemo(
+    () =>
+      reduceToMixed<readonly Fill[]>(
+        nodes.map((n) => n.components.fills?.fills ?? EMPTY_FILLS),
+        EMPTY_FILLS,
+        sameFillList,
+      ),
     [nodes],
   );
+  const mixed = isMixed(fillsOrMixed);
+  const fills = mixed ? EMPTY_FILLS : fillsOrMixed;
+
+  /**
+   * Build the FULL `fills` component for `id` with item `index` patched
+   * (replace-semantics), or `undefined` to skip a node that has no such fill.
+   * Reads the COMMITTED node — pristine during a preview — so each frame's
+   * override is ABSOLUTE (committed base + this frame's patch), never
+   * incremental; `LocalScene.override` replaces the fills component wholesale.
+   */
+  const patchItem = (
+    id: string,
+    index: number,
+    patch: Partial<Fill>,
+  ): { fills: { fills: Fill[] } } | undefined => {
+    const cur = nodeById.get(id)?.components.fills?.fills;
+    if (!cur || !cur[index]) return undefined;
+    const next = cur.map((f, i) => (i === index ? { ...f, ...patch } : f));
+    return { fills: { fills: next } };
+  };
 
   const writeUpdate = (label: string, index: number, patch: Partial<Fill>) =>
-    edit(label, (id) => updateItem(id, 'fills', index, patch));
+    editPatch(label, (id) => patchItem(id, index, patch));
+
+  /** Remove every fill on `id` (high→low so indices stay valid mid-loop). */
+  const clearFillsOn = (id: string) => {
+    const count = requireGraph().getNode(id)?.components.fills?.fills.length ?? 0;
+    for (let i = count - 1; i >= 0; i--) removeItem(id, 'fills', i);
+  };
 
   const newFill: Fill = {
     paint: { type: 'solid', color: { r: 0.851, g: 0.851, b: 0.851, a: 1 } },
@@ -37,9 +90,10 @@ export function useFill(ids: readonly string[]) {
 
   return {
     fills,
-    addFill: () => edit('Add fill', (id) => insertItem(id, 'fills', newFill)),
+    mixed,
+    addFill: () => editImperative('Add fill', (id) => insertItem(id, 'fills', newFill)),
     removeFill: (index: number) =>
-      edit('Remove fill', (id) => removeItem(id, 'fills', index)),
+      editImperative('Remove fill', (id) => removeItem(id, 'fills', index)),
     updateFill: (index: number, patch: Partial<Fill>) => {
       writeUpdate(EDIT_LABEL.fill, index, patch);
     },
@@ -48,5 +102,15 @@ export function useFill(ids: readonly string[]) {
       if (!current) return;
       writeUpdate(EDIT_LABEL.fillVisibility, index, { visible: !current.visible });
     },
+    /**
+     * Collapse a mixed selection to ONE paint: replace every node's whole fill
+     * list with a single `{ paint, opacity }`. Routes through the gesture patch
+     * path, so the Mixed-picker DRAG previews live and lands as one undo entry,
+     * while the one-click "Replace mixed fills" button is a single discrete atomic.
+     */
+    collapseTo: (paint: Paint, opacity: number) =>
+      editPatch('Replace fill', () => ({ fills: { fills: [{ paint, opacity, visible: true }] } })),
+    /** Remove every fill from every selected node. */
+    clearAll: () => editImperative('Clear fills', clearFillsOn),
   };
 }

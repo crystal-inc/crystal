@@ -11,6 +11,12 @@ interface SectionProps {
   onOpenChange?: (next: boolean) => void;
   /** Override body container classes (default: `px-3 pb-3`). */
   bodyClassName?: string;
+  /**
+   * Label typography tier. `'section'` (default) is a top-level section header;
+   * `'label'` is a smaller sub-header for a section revealed under another (e.g.
+   * Constraints under Position). Both read from the shared `--text-*` scale.
+   */
+  labelSize?: 'section' | 'label';
 }
 
 export function Section({
@@ -21,6 +27,7 @@ export function Section({
   open: controlledOpen,
   onOpenChange,
   bodyClassName = 'px-3 pb-3',
+  labelSize = 'section',
 }: SectionProps): JSX.Element {
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const isControlled = controlledOpen !== undefined;
@@ -39,14 +46,18 @@ export function Section({
       className='last:border-b-0'
       style={{ borderBottom: '0.5px solid var(--panel-separator)' }}
     >
-      <div className='flex items-center w-full px-5 py-3'>
+      {/* Header right inset (pr-3) matches the body's, so a header action (+, a
+          toggle) lands in the SAME right column as the rows' gutter buttons. */}
+      <div className='flex items-center w-full pl-5 pr-3 py-3'>
         <button
           type='button'
           onClick={handleToggle}
           aria-expanded={open}
           className='flex items-center gap-1 flex-1 cursor-pointer'
         >
-          <span className='text-[12px] font-medium text-foreground-secondary'>
+          <span
+            className={`${labelSize === 'section' ? 'text-section-label' : 'text-label'} font-medium text-foreground-secondary`}
+          >
             {label}
           </span>
           <ChevronDown

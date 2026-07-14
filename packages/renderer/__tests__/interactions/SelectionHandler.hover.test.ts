@@ -258,6 +258,42 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     expect(h.selection.hoveredId).toBe(section.id);
   });
 
+  it('hovers the GROUP (not the descendant) when the cursor is over a group child', () => {
+    // A group is an atomic selection unit — hover mirrors click, so hovering a
+    // group's descendant highlights the group. Both routes share findClickTarget.
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('group', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    graph.addNode(group);
+    const child = createNode('rect', { transform: { x: 50, y: 50, width: 100, height: 80 } });
+    graph.addNode(child, group.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    // (100, 90) is inside the child rect.
+    handler.onPointerMove(move(100, 90), canvas);
+
+    expect(h.selection.hoveredId).toBe(group.id);
+  });
+
+  it('hovers the child once the group is selected (you have entered the unit)', () => {
+    const graph = createStandaloneSceneGraph();
+    const group = createNode('group', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    graph.addNode(group);
+    const child = createNode('rect', { transform: { x: 50, y: 50, width: 100, height: 80 } });
+    graph.addNode(child, group.id);
+
+    const h = makeHarness(graph);
+    handler.init(h.ctx);
+    const canvas = makeCanvas();
+
+    h.selection.selectedIds = new Set([group.id]);
+    handler.onPointerMove(move(100, 90), canvas);
+
+    expect(h.selection.hoveredId).toBe(child.id);
+  });
+
   it('skips hover and clears any previous hoveredId when activeTool !== "move"', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', { transform: { x: 50, y: 50, width: 100, height: 80 } });

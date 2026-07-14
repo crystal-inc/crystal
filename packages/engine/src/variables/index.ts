@@ -1,5 +1,5 @@
 export * from './types';
-export { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue, evaluateExpression, applyColorModifier, applyColorModifierDirect, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
+export { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue, evaluateExpression, applyColorModifier, applyColorModifierDirect, makeEvalContext, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export { type ParsedLiteral } from './source/literalParsers';
 export {

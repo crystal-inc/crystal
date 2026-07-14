@@ -11,6 +11,8 @@ import {
   CHROME_LABEL_FLAGS,
   CHROME_LABEL_OFFSETS,
   CHROME_LABEL_RECORD_SIZE,
+  CHROME_LAYOUT_GRID_OFFSETS,
+  CHROME_LAYOUT_GRID_RECORD_SIZE,
   CHROME_MARQUEE_OFFSETS,
   CHROME_MARQUEE_RECT_SIZE,
   CHROME_MEASURE_LINE_FLAGS,
@@ -47,12 +49,13 @@ import { assertU16Count } from './encodeSections';
  * `cursorCount` cursor records, `cornerHandleCount` corner-handle records,
  * `pathVertexCount` path-vertex records, `measureLineCount` measure-line records,
  * `remoteSelectionCount` remote-selection records, `penGuideCount` pen-guide
- * records, then ONE trailing UTF-8 blob holding each label's text then each
- * cursor's name in record order (slice = its `textByteLen` / `nameByteLen`).
- * Corner-handle, path-vertex, measure-line, remote-selection, AND pen-guide
- * records carry NO blob content — they sit after the cursors, before the blob
- * (corner handles, then path vertices, then measure lines, then remote selections,
- * then pen guides).
+ * records, `layoutGridCount` layout-grid records, then ONE trailing UTF-8 blob
+ * holding each label's text then each cursor's name in record order (slice = its
+ * `textByteLen` / `nameByteLen`). Corner-handle, path-vertex, measure-line,
+ * remote-selection, pen-guide, AND layout-grid records carry NO blob content —
+ * they sit after the cursors, before the blob (corner handles, then path
+ * vertices, then measure lines, then remote selections, then pen guides, then
+ * layout grids — layout grids APPENDED last so earlier positions are unchanged).
  *
  * Two-pass like the section encoders: `measureChrome` sizes the buffer, then
  * `encodeChrome` writes it and returns the END offset. All multi-byte values are
@@ -237,6 +240,26 @@ export interface FlatPenGuide {
   isConnect: boolean;
 }
 
+/**
+ * One layout-grid overlay band (L2b): an axis-aligned WORLD-space band rect
+ * (x/y top-left, w/h) plus its fill color. The producer
+ * (`collectLayoutGridsChrome`) projects the engine's frame-local
+ * `computeGridLines` bands to world by the frame's world offset (rotation is not
+ * applied — bands are axis-aligned, the documented v1 limitation), so this rides
+ * the wire as a plain world rect. The render-core chrome pass fills each rect at
+ * `world_to_device` (zoom-crisp, scales with content). `color` is the grid's own
+ * RGBA packed straight (`0xRRGGBBAA`) — its own (usually low) alpha carries the
+ * translucent overlay look, no extra alpha applied render-side.
+ */
+export interface FlatLayoutGrid {
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** 0xRRGGBBAA straight — the grid's own (usually low-alpha) fill color. */
+  color: number;
+}
+
 /** The full chrome snapshot for one frame — mirrors the Rust `ChromeState`. */
 export interface FlatChromeState {
   selection: FlatChromeSelection[];
@@ -257,6 +280,8 @@ export interface FlatChromeState {
   remoteSelections: FlatRemoteSelection[];
   /** Pen-creation affordances for the active pen gesture (empty otherwise). */
   penGuides: FlatPenGuide[];
+  /** Layout-grid overlay bands for every frame-with-grids (empty otherwise). */
+  layoutGrids: FlatLayoutGrid[];
   /** Theme selection accent color, 0xRRGGBBAA straight. */
   selectionColor: number;
   /** Theme primary accent color, 0xRRGGBBAA straight. */
@@ -284,6 +309,7 @@ export function measureChrome(state: FlatChromeState): number {
   size += state.measureLines.length * CHROME_MEASURE_LINE_RECORD_SIZE;
   size += state.remoteSelections.length * CHROME_REMOTE_SELECTION_RECORD_SIZE;
   size += state.penGuides.length * CHROME_PEN_GUIDE_RECORD_SIZE;
+  size += state.layoutGrids.length * CHROME_LAYOUT_GRID_RECORD_SIZE;
   for (const label of state.labels) size += utf8ByteLength(label.text);
   for (const cursor of state.cursors) size += utf8ByteLength(cursor.name);
   return size;
@@ -341,6 +367,11 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
   view.setUint16(
     off + CHROME_HEADER_OFFSETS.penGuideCount,
     assertU16Count(state.penGuides.length, 'chrome pen guide'),
+    true,
+  );
+  view.setUint16(
+    off + CHROME_HEADER_OFFSETS.layoutGridCount,
+    assertU16Count(state.layoutGrids.length, 'chrome layout grid'),
     true,
   );
   let flags = 0;
@@ -412,7 +443,8 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     state.pathVertices.length * CHROME_PATH_VERTEX_RECORD_SIZE +
     state.measureLines.length * CHROME_MEASURE_LINE_RECORD_SIZE +
     state.remoteSelections.length * CHROME_REMOTE_SELECTION_RECORD_SIZE +
-    state.penGuides.length * CHROME_PEN_GUIDE_RECORD_SIZE;
+    state.penGuides.length * CHROME_PEN_GUIDE_RECORD_SIZE +
+    state.layoutGrids.length * CHROME_LAYOUT_GRID_RECORD_SIZE;
 
   for (const label of state.labels) {
     const bytes = utf8Encoder.encode(label.text);
@@ -524,6 +556,18 @@ export function encodeChrome(view: DataView, off: number, state: FlatChromeState
     view.setUint8(off + CHROME_PEN_GUIDE_OFFSETS.flags, recFlags);
     // _pad u8x3 stays zero.
     off += CHROME_PEN_GUIDE_RECORD_SIZE;
+  }
+
+  // -- layout-grid records (no blob content; APPENDED after pen guides, before
+  //    the blob — the last no-blob record group, so every earlier record's byte
+  //    position is unchanged) --
+  for (const grid of state.layoutGrids) {
+    view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.x, grid.x, true);
+    view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.y, grid.y, true);
+    view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.w, grid.w, true);
+    view.setFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.h, grid.h, true);
+    view.setUint32(off + CHROME_LAYOUT_GRID_OFFSETS.color, grid.color >>> 0, true);
+    off += CHROME_LAYOUT_GRID_RECORD_SIZE;
   }
 
   // `blobOff` is now at the end of the buffer (= start + measureChrome).

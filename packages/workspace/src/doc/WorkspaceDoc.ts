@@ -110,7 +110,22 @@ export class WorkspaceDoc {
    *  constructor. The placeholder below catches the corner case where some
    *  subsystem set up earlier in the constructor (observer, listener, hook
    *  fan-out) tries to call `.atomic(...)` before `attachAtomic` ran —
-   *  surfacing a diagnosable error instead of `this.atomic is not a function`. */
+   *  surfacing a diagnosable error instead of `this.atomic is not a function`.
+   *
+   *  ISOLATE by default: `AtomicContext` brackets every action with
+   *  `stopCapturing()` (open + commit) → exactly one undo entry, never merged
+   *  with neighbours. This is the ONLY tracked write path for user actions —
+   *  discrete edits (typed field commits, menu actions) and, via the
+   *  batch-on-release `LiveGesture` primitive (`apps/web` `useLiveGesture` +
+   *  the renderer gestures), the single commit that lands a whole drag gesture
+   *  as one entry.
+   *
+   *  COALESCE (time-adjacent tracked writes folding into one entry inside
+   *  `Undo.CAPTURE_TIMEOUT`) = this MINUS the stopCapturing boundary. The only
+   *  coalescing writer is per-keystroke text typing, via a tracked `ySyncPlugin`
+   *  origin (`currentDoc.ts`) — NOT this method. `atomic` need not expose the
+   *  choice; a first non-text coalesce caller ⇒ add an optional
+   *  `{ capture?: 'isolate' | 'coalesce' }` (default `'isolate'`), non-breaking. */
   atomic: <T>(label: string, fn: () => T | Promise<T>) => Promise<T> = () => {
     throw new Error(
       'WorkspaceDoc.atomic invoked before attachAtomic — likely a constructor-ordering bug',
@@ -118,7 +133,7 @@ export class WorkspaceDoc {
   };
 
   /** Run an async write that should NOT appear in the undo stack — the async,
-   *  untracked counterpart of `ephemeralTransact` (which is sync-only). All
+   *  untracked counterpart of `ephemeralLive` (which is sync-only). All
    *  Yjs writes inside `fn` (including SceneGraph mutations that would
    *  normally route through the tracked WorkspaceDoc origin) are made
    *  untracked for the duration of the call, so `Y.UndoManager` records no
@@ -385,7 +400,7 @@ export class WorkspaceDoc {
    * polluting history — the `drag` origin is never added to UndoManager's
    * tracked set, so the manager skips these transactions.
    *
-   * On `pointerup`, the gesture pairs one `ephemeralTransact(revert)` with
+   * On `pointerup`, the gesture pairs one `ephemeralLive(revert)` with
    * one `doc.atomic('Move', reapply)` to land the whole gesture as a
    * single A→B stack item.
    *
@@ -393,7 +408,7 @@ export class WorkspaceDoc {
    * themselves call `transact(ydoc, workspaceDoc, …)`) inherit the outermost
    * origin, so the `drag` tag propagates without the engine needing to know.
    */
-  ephemeralTransact(fn: () => void): void {
+  ephemeralLive(fn: () => void): void {
     transact(this.ydoc, DRAG_ORIGIN, fn);
   }
 
@@ -544,6 +559,22 @@ export class WorkspaceDoc {
   }
 
   // --- Canvas background (shared doc state) ---
+  //
+  // TODO(per-user-canvas): canvas VIEWING settings should be PER-USER, not shared
+  // doc state. Today `canvasBackground` lives in the shared `ydoc` (synced to
+  // every collaborator + on the undo stack), so a team working on ONE design all
+  // see the same background. That is wrong for a viewing preference: each person
+  // should pick their own — background colour/pattern AND the rest of the canvas
+  // config (e.g. whether the pixel/dot grid shows when zoomed in, etc.), like an
+  // app theme, NOT a design element.
+  //
+  // The planned move: relocate the whole canvas configuration out of `ydoc` into
+  // a per-user store (localStorage / a per-user awareness slot) — NOT synced, NOT
+  // a document-undo action. The batch-on-release gesture then commits to that
+  // per-user store instead of `setCanvasBackground` here, and the renderer reads
+  // the per-user config. The live-preview overlay (the `gesture/canvasBackground`
+  // keyed slot, already local-only) stays; only the COMMIT target changes from
+  // the shared doc to the per-user store.
 
   getCanvasBackground(): CanvasBackground {
     if (this.canvasBackgroundCache) return this.canvasBackgroundCache;
@@ -603,7 +634,7 @@ export class WorkspaceDoc {
    * node removal) or where undoing wouldn't make sense (page switch).
    */
   setLocalEditingNodeIdSilently(nodeId: string | null): void {
-    this.ephemeralTransact(() => {
+    this.ephemeralLive(() => {
       this.yEditingSessions.set(String(this.ydoc.clientID), nodeId);
     });
   }
@@ -667,7 +698,7 @@ export class WorkspaceDoc {
     // run a periodic / on-connect sweep here that deletes slots from
     // clients not in `awareness.getStates()`. That covers crash-leaks
     // and stale entries from peers who dropped without clean disconnect.
-    this.ephemeralTransact(() => {
+    this.ephemeralLive(() => {
       this.yEditingSessions.delete(String(this.ydoc.clientID));
     });
     this.yPages.unobserve(this.pageObserver);

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { convertBlendMode } from '@/features/figma-import/convertBlendMode';
 
 describe('convertBlendMode', () => {
@@ -19,10 +19,18 @@ describe('convertBlendMode', () => {
     expect(convertBlendMode('LUMINOSITY')).toBe('luminosity');
   });
 
-  it('falls back to normal for Figma modes with no engine equivalent', () => {
-    // "Plus darker" / "Plus lighter" — not in the CSS/engine BlendMode set.
-    expect(convertBlendMode('LINEAR_BURN')).toBe('normal');
-    expect(convertBlendMode('LINEAR_DODGE')).toBe('normal');
+  it('maps LINEAR_DODGE to linear-dodge (native Skia Plus) without a warning', () => {
+    // Previously fell back to 'normal' silently; now a first-class engine mode.
+    const push = vi.fn();
+    expect(convertBlendMode('LINEAR_DODGE', push)).toBe('linear-dodge');
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('falls back to normal + warns for Figma modes with no engine equivalent', () => {
+    // LINEAR_BURN ("Plus darker") needs a custom SkSL blender — not yet mapped.
+    const push = vi.fn();
+    expect(convertBlendMode('LINEAR_BURN', push)).toBe('normal');
+    expect(push).toHaveBeenCalledWith('Blend mode', expect.stringContaining('LINEAR_BURN'));
   });
 
   it('falls back to normal for an unknown mode instead of producing an invalid value', () => {

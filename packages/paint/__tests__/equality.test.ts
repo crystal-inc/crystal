@@ -78,6 +78,24 @@ describe('equalPaint', () => {
     };
     expect(equalPaint(linearA, altered)).toBe(false);
   });
+  it('treats a gradient transform as identity when absent (both-absent are equal)', () => {
+    expect(equalPaint(linearA, linearB)).toBe(true);
+    expect(linearA.transform).toBeUndefined();
+  });
+  it('returns false when one gradient carries a transform and the other does not', () => {
+    const rotated: LinearGradientPaint = {
+      ...linearA,
+      transform: [0, -1, 1, 1, 0, 0],
+    };
+    expect(equalPaint(linearA, rotated)).toBe(false);
+  });
+  it('returns true for two gradients with the same transform, false when it differs', () => {
+    const rotatedA: LinearGradientPaint = { ...linearA, transform: [0, -1, 1, 1, 0, 0] };
+    const rotatedB: LinearGradientPaint = { ...linearA, transform: [0, -1, 1, 1, 0, 0] };
+    const shear: LinearGradientPaint = { ...linearA, transform: [1, 0.5, 0, 0, 1, 0] };
+    expect(equalPaint(rotatedA, rotatedB)).toBe(true);
+    expect(equalPaint(rotatedA, shear)).toBe(false);
+  });
   it('compares radial gradient center + radius', () => {
     const a: RadialGradientPaint = {
       type: 'radial-gradient',

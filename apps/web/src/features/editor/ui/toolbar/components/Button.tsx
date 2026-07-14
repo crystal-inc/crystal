@@ -49,7 +49,7 @@ export function ToolbarButton({
         `}
       >
         {children}
-        {label && <span className="text-sm whitespace-nowrap">{label}</span>}
+        {label && <span className="text-title whitespace-nowrap">{label}</span>}
         {shortcut && <ToolbarShortcutBadge keys={shortcut} active={active} />}
       </button>
     )

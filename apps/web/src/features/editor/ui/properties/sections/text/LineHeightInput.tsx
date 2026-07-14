@@ -41,12 +41,12 @@ export function LineHeightInput({
   });
   return (
     <InputRow className="group">
-      <span className="text-foreground-muted shrink-0 text-[11px]">Line</span>
+      <span className="text-foreground-muted shrink-0 text-label">Line</span>
       <input
         type="text"
         placeholder={isMixed ? 'Mixed' : ''}
         {...bindings}
-        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-[11px] text-foreground-secondary"
+        className="flex-1 min-w-0 bg-transparent border-none focus:outline-none text-right text-label text-foreground-secondary"
       />
       {nodeId && target && (
         <VariableBindTrigger nodeId={nodeId} target={target} binding={binding} />

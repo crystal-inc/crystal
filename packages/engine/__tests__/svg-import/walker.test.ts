@@ -47,7 +47,11 @@ describe('walker — groups', () => {
     const children = (tree as any)._children;
     expect(children).toHaveLength(1);
     const groupFrame = children[0];
-    expect(groupFrame.type).toBe('frame');
+    expect(groupFrame.type).toBe('group');
+    // A group is a box-less container: children bag present, no fills/strokes.
+    expect(groupFrame.components.children.clipContent).toBe(false);
+    expect(groupFrame.components.fills).toBeUndefined();
+    expect(groupFrame.components.strokes).toBeUndefined();
     expect((groupFrame as any)._children).toHaveLength(1);
     const path = (groupFrame as any)._children[0];
     expect(path.type).toBe('path');

@@ -1,10 +1,11 @@
 import type * as Y from 'yjs';
-import type { Fill, Stroke, Effect, BlendMode } from '@repo/paint';
+import type { Fill, Stroke, Effect, BlendMode, RGBA, ImageAdjustments } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 import type { ColorModifier } from '../variables/types';
 
 export type NodeType =
   | 'frame'
+  | 'group'
   | 'rect'
   | 'ellipse'
   | 'text'
@@ -55,6 +56,61 @@ export interface CornerSmoothingComponent {
 export interface ChildrenComponent {
   clipContent?: boolean;
   layout?: LayoutConfig | null;
+}
+
+/**
+ * Per-axis pin/scale behaviour for a child when its (non-auto-layout) parent
+ * frame resizes — the classic design-tool constraints model. Glaze-neutral
+ * superset that BOTH the mainstream tool (`MIN|CENTER|MAX|STRETCH|SCALE`) and Penpot
+ * (`left/right/leftright/center/scale`) map to losslessly.
+ */
+export type ConstraintValue = 'min' | 'max' | 'center' | 'stretch' | 'scale';
+
+export interface ConstraintsComponent {
+  horizontal: ConstraintValue;
+  vertical: ConstraintValue;
+}
+
+/**
+ * Column / row / uniform-grid overlay on a frame — a design aid (and future snap
+ * target). Glaze-neutral superset that BOTH the mainstream tool
+ * (`RowsColsLayoutGrid`/`GridLayoutGrid`) and Penpot (`GuideColumn`/`GuideRow`/
+ * `GuideSquare`) map to losslessly.
+ *
+ * - `columns` → vertical bands on the x-axis; `rows` → horizontal bands on the
+ *   y-axis; `grid` → a repeating square cell grid on BOTH axes.
+ * - `count`/`size`/`gutter`/`margin`/`alignment` drive the columns/rows patterns;
+ *   `grid` uses only `size` (the cell edge) and ignores the rest.
+ */
+export type LayoutGridPattern = 'columns' | 'rows' | 'grid';
+
+/**
+ * How fixed-size column/row bands are placed within the frame. `stretch`
+ * distributes `count` bands across the available extent (size auto-computed);
+ * `min`/`max`/`center` place `count` fixed-`size` bands packed against the
+ * start / end / middle. Ignored for the `grid` pattern.
+ */
+export type LayoutGridAlignment = 'min' | 'max' | 'center' | 'stretch';
+
+export interface LayoutGrid {
+  pattern: LayoutGridPattern;
+  visible: boolean;
+  /** Band / cell color (usually a low-alpha red). */
+  color: RGBA;
+  /** Number of columns/rows; ignored for `grid`. */
+  count: number;
+  /** Band width (columns) / height (rows) / cell edge (grid); ignored when `alignment === 'stretch'`. */
+  size: number;
+  /** Gap between bands; ignored for `grid`. */
+  gutter: number;
+  /** Outer margin from the frame edges; ignored for `grid`. */
+  margin: number;
+  /** Placement of fixed-size bands; ignored for `grid`. */
+  alignment: LayoutGridAlignment;
+}
+
+export interface LayoutGridComponent {
+  grids: LayoutGrid[];
 }
 
 export interface TextComponent {
@@ -108,9 +164,63 @@ export interface ArrowheadComponent {
   endArrowhead: 'none' | 'arrow' | 'circle';
 }
 
+/**
+ * How the raster fits the node box.
+ *   * `fill` / `contain` / `cover` — scale the whole image (stretch / letterbox
+ *     / max-cover-clip).
+ *   * `crop` — select a sub-region of the source via `cropTransform`.
+ *   * `tile` — repeat the source across the box, scaled by `tileScale`.
+ */
+export type ImageFit = 'fill' | 'contain' | 'cover' | 'crop' | 'tile';
+
+/**
+ * Crop transform: a row-major 2×3 affine matrix `[a, b, tx, c, d, ty]` mapping
+ * the node box's unit square into the source image's normalized (0..1) space.
+ * Identity (`IDENTITY_CROP_TRANSFORM`) selects the full image. Mirrors the
+ * mainstream tool's `imageTransform` (used under its CROP scale mode) so an
+ * imported crop round-trips losslessly. Only meaningful when `fit === 'crop'`.
+ */
+export type ImageCropTransform = readonly [
+  number,
+  number,
+  number,
+  number,
+  number,
+  number,
+];
+
+/** The identity 2×3 crop transform — selects the whole source image. */
+export const IDENTITY_CROP_TRANSFORM: ImageCropTransform = [1, 0, 0, 0, 1, 0];
+
+/** True when a crop transform is (within epsilon) the identity — full image. */
+export function cropTransformIsIdentity(t: ImageCropTransform): boolean {
+  const EPS = 1e-6;
+  const [a, b, tx, c, d, ty] = t;
+  return (
+    Math.abs(a - 1) <= EPS &&
+    Math.abs(b) <= EPS &&
+    Math.abs(tx) <= EPS &&
+    Math.abs(c) <= EPS &&
+    Math.abs(d - 1) <= EPS &&
+    Math.abs(ty) <= EPS
+  );
+}
+
 export interface ImageComponent {
   src: string;
-  fit: 'fill' | 'contain' | 'cover';
+  fit: ImageFit;
+  /**
+   * Tone adjustments (7 floats, each `-1..1`). Absent = neutral (no tone
+   * filter). Applied to every fit mode.
+   */
+  adjustments?: ImageAdjustments;
+  /**
+   * Crop sub-region (2×3 affine, normalized source space). Absent = full
+   * image. Consumed when `fit === 'crop'`.
+   */
+  cropTransform?: ImageCropTransform;
+  /** Tile repetition scale (`> 0`). Absent = 1. Consumed when `fit === 'tile'`. */
+  tileScale?: number;
 }
 
 export interface EffectsComponent {
@@ -145,6 +255,27 @@ export interface PathComponent {
   fillRule: FillRule;
 }
 
+/**
+ * A single export instruction: render this node to `format` at `scale`,
+ * appending `suffix` to the filename. A vendor-neutral superset of the
+ * mainstream tool's `ExportSettings` (`format` + `constraint {SCALE|WIDTH|HEIGHT, value}` +
+ * `suffix` + `contentsOnly`) and Penpot's `Export` (`type` + `scale` +
+ * `suffix`). Purely data — never rendered; consumed by the future export
+ * panel + `exportAsync`.
+ */
+export interface ExportSetting {
+  format: 'png' | 'jpg' | 'svg' | 'pdf';
+  /** Output scale multiplier (1 = 1×). WIDTH/HEIGHT constraints normalize to 1. */
+  scale: number;
+  suffix: string;
+  /** When true, export only the node's contents (exclude the node's own frame). */
+  contentsOnly?: boolean;
+}
+
+export interface ExportSettingsComponent {
+  settings: ExportSetting[];
+}
+
 export interface ComponentComponent {
   isComponent: true;
 }
@@ -156,6 +287,52 @@ export interface ComponentSetComponent {
 export interface InstanceComponent {
   mainComponentId: string;
   activeVariantId: string;
+}
+
+// --- Component properties ---
+
+/**
+ * The four component-property kinds. `variant` is derived from variant child
+ * names (`Prop=Value`); the other three are typed properties that bind a child
+ * node's visibility / text content / nested-instance target to a value on the
+ * instance.
+ */
+export type ComponentPropertyType = 'variant' | 'boolean' | 'text' | 'instanceSwap';
+
+export interface ComponentPropertyDef {
+  /** Stable generated id — the identity of the def. NOT a name suffix; a rename
+   *  edits `name` only and refs never re-key. */
+  id: string;
+  /** Display name; for `'variant'`, the axis name used in child names. */
+  name: string;
+  type: ComponentPropertyType;
+  /** variant→string | boolean→boolean | text→string | instanceSwap→componentSetId */
+  defaultValue: string | boolean;
+  /** `'variant'` only — the axis's values. */
+  variantOptions?: string[];
+  /** `'instanceSwap'` only — candidate componentSet ids, shown first. */
+  preferredValues?: string[];
+}
+
+/** On the componentSet node (the frame carrying the `componentSet` flag). */
+export interface ComponentPropertyDefsComponent {
+  definitions: ComponentPropertyDef[];   // ordered; identity = def.id
+}
+
+/**
+ * On a child node inside a component/variant subtree. Each field is a `def.id`
+ * that binds this node's visibility / text content / nested-instance target to
+ * a component property.
+ */
+export interface ComponentPropertyRefsComponent {
+  visible?: string;        // a 'boolean' def id → drives this node's visibility
+  characters?: string;     // a 'text' def id → drives this text node's content
+  mainComponent?: string;  // an 'instanceSwap' def id → drives this nested instance's target
+}
+
+/** On the instance node — resolved per-property values (incl. variant-axis values). */
+export interface ComponentPropertiesComponent {
+  values: Record<string, string | boolean>;   // def.id → value
 }
 
 // --- Value sources ---
@@ -199,6 +376,8 @@ export interface NodeComponents {
   // ── Layout ────────────────────────────
   children?: ChildrenComponent;
   layoutChild?: LayoutChildConfig;
+  constraints?: ConstraintsComponent;
+  layoutGrids?: LayoutGridComponent;
 
   // ── Content ───────────────────────────
   text?: TextComponent;
@@ -207,10 +386,18 @@ export interface NodeComponents {
   image?: ImageComponent;
   path?: PathComponent;
 
+  // ── Export ────────────────────────────
+  exportSettings?: ExportSettingsComponent;
+
   // ── Component system ──────────────────
   component?: ComponentComponent;
   componentSet?: ComponentSetComponent;
   instance?: InstanceComponent;
+
+  // ── Component properties ──────────────
+  componentPropertyDefs?: ComponentPropertyDefsComponent;    // on the set
+  componentPropertyRefs?: ComponentPropertyRefsComponent;    // on child nodes
+  componentProperties?: ComponentPropertiesComponent;        // on the instance
 
   // ── Variables ──────────────────────
   valueSources?: ValueSourcesComponent;

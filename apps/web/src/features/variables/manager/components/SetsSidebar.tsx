@@ -134,7 +134,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
       {/* Sidebar header — mirrors the right-panel `Section` pattern: label
        *  on the left, `+` action on the right, hairline below. */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--panel-separator)] shrink-0">
-        <span className="text-[12px] font-semibold text-[var(--foreground-secondary)]">Sets</span>
+        <span className="text-section-label font-semibold text-[var(--foreground-secondary)]">Sets</span>
         <button
           type="button"
           onClick={() => setIsCreating(true)}
@@ -218,7 +218,7 @@ function SidebarFolderRow({ label, level, collapsed, onToggle }: SidebarFolderRo
       type="button"
       onClick={onToggle}
       style={{ paddingLeft: 8 + 5 * level }}
-      className="flex items-center gap-1.5 w-full pr-2 py-1 text-[11px] text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
+      className="flex items-center gap-1.5 w-full pr-2 py-1 text-label text-[var(--foreground-muted)] hover:bg-[var(--surface-hover)] rounded-md transition-colors"
     >
       <Chevron size={10} />
       <span className="truncate flex-1 text-left">{label}</span>

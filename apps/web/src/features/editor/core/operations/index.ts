@@ -20,12 +20,21 @@ import { createComponent } from './component-nodes/createComponent';
 import { addVariant } from './component-nodes/addVariant';
 import { createInstance } from './component-nodes/createInstance';
 import { detachInstance } from './component-nodes/detachInstance';
+import { setInstanceProperty } from './component-nodes/setInstanceProperty';
+import {
+  addComponentProperty,
+  editComponentProperty,
+  deleteComponentProperty,
+} from './component-nodes/componentPropertyDefs';
+import { setComponentPropertyRef } from './component-nodes/setComponentPropertyRef';
 import { applyVariable } from './values/applyVariable';
 import { clearVariableBinding } from './values/clearVariableBinding';
 import { convertNodeType } from './convertNodeType';
 import { removeNode } from './removeNode';
 import { reorderChildren } from './reorderChildren';
 import { updateComponent } from './updateComponent';
+import { setConstraints } from './setConstraints';
+import { setLayoutGrids } from './setLayoutGrids';
 import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
 import { duplicateNodes } from './duplicateNodes';
 import { moveSelection } from './moveSelection';
@@ -65,6 +74,11 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'addVariant': return addVariant(op.input);
     case 'createInstance': return createInstance(op.input);
     case 'detachInstance': return detachInstance(op.input);
+    case 'setInstanceProperty': return setInstanceProperty(op.input);
+    case 'addComponentProperty': return addComponentProperty(op.input);
+    case 'editComponentProperty': return editComponentProperty(op.input);
+    case 'deleteComponentProperty': return deleteComponentProperty(op.input);
+    case 'setComponentPropertyRef': return setComponentPropertyRef(op.input);
     case 'applyVariable': return applyVariable(op.input);
     case 'clearVariableBinding': return clearVariableBinding(op.input);
     case 'convertNodeType': return convertNodeType(op.input);
@@ -115,12 +129,19 @@ export {
   addVariant,
   createInstance,
   detachInstance,
+  setInstanceProperty,
+  addComponentProperty,
+  editComponentProperty,
+  deleteComponentProperty,
+  setComponentPropertyRef,
   applyVariable,
   clearVariableBinding,
   convertNodeType,
   removeNode,
   reorderChildren,
   updateComponent,
+  setConstraints,
+  setLayoutGrids,
   insertCollectionItem,
   updateCollectionItem,
   removeCollectionItem,

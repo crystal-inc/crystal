@@ -1,7 +1,8 @@
-import type { Stroke, BlendMode, RGBA } from '@repo/paint';
+import { useState } from 'react';
+import type { Stroke, BlendMode, Paint, RGBA } from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
-import { PropertyInput, PaintRow } from '../inputs';
+import { PropertyInput, PaintRow, MixedPaintRow } from '../inputs';
 import { SectionAddButton } from '@repo/ui-kit/buttons/SectionAddButton';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
@@ -17,44 +18,96 @@ const POSITION_OPTIONS = [
   { value: 'outside', label: 'Outside' },
 ];
 
+type DashStyle = 'solid' | 'dashed' | 'dotted' | 'custom';
+
+const DASH_STYLE_OPTIONS = [
+  { value: 'solid', label: 'Solid' },
+  { value: 'dashed', label: 'Dashed' },
+  { value: 'dotted', label: 'Dotted' },
+  { value: 'custom', label: 'Custom' },
+];
+
+/** Canonical "Dashed" preset (butt-cap on/off) — the seed the preset applies. */
+const DASHED_PATTERN = [8, 4] as const;
+
+/**
+ * Classify a stroke's dash for the dropdown. Derived purely from the data (no
+ * local UI state): absent/empty = Solid, a `[0, gap]` round-cap array = Dotted,
+ * any other array = Custom (its dash/gap/offset become editable). "Dashed" is a
+ * one-click PRESET action, not a derived state — it seeds `[8, 4]`, which then
+ * reads back as Custom so the user can tweak the exact numbers (mirrors common
+ * design tools, whose stroke UI is ultimately dash + gap number fields).
+ */
+function dashStyleOf(stroke: Stroke): DashStyle {
+  const p = stroke.dashPattern;
+  if (!p || p.length === 0) return 'solid';
+  if (p.length === 2 && p[0] === 0) return 'dotted';
+  return 'custom';
+}
+
+// The stroke "+" seeds when collapsing a mixed selection — a black solid,
+// matching `useStroke`'s own `newStroke` paint.
+const DEFAULT_STROKE_PAINT: Paint = { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } };
+
 export function StrokeInputs({ ids }: { ids: readonly string[] }) {
-  const { strokes, addStroke, removeStroke, updateStroke, toggleStrokeVisibility } = useStroke(ids);
+  const { strokes, mixed, addStroke, removeStroke, updateStroke, toggleStrokeVisibility, collapseTo, clearAll } =
+    useStroke(ids);
   const nodeId = ids.length === 1 ? ids[0] : '';
+
+  // Keep the Mixed row mounted while its collapse picker is open (see FillInputs).
+  const [collapsing, setCollapsing] = useState(false);
+  const showMixed = mixed || collapsing;
 
   return (
     <Properties.Section
       label="Stroke"
       action={
         ids.length >= 1 ? (
-          <SectionAddButton label="Add stroke" onClick={addStroke} />
+          <SectionAddButton
+            label={mixed ? 'Replace mixed strokes' : 'Add stroke'}
+            onClick={mixed ? () => collapseTo(DEFAULT_STROKE_PAINT, 1) : addStroke}
+          />
         ) : null
       }
     >
       <Properties.Stack gap="1.5">
-        {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning as
-            FillInputs: a stroke gains a `referenceId` mid-session on the first
-            bind / color modifier from the OPEN picker, and a referenceId-derived
-            key would flip there → remount → close the popover. `referenceId` is
-            owned by the binding subsystem (not stable, not present at creation),
-            so it can't be the key. Trade-off: a middle removal briefly bleeds
-            transient row-local UI state onto the shifted item, never data. */}
-        {strokes.map((stroke, i) => (
-          <StrokeRow
-            key={i}
-            nodeId={nodeId}
-            stroke={stroke}
-            onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
-            onOpacityChange={(opacity) => updateStroke(i, { opacity })}
-            onWidthChange={(width) => updateStroke(i, { width })}
-            onPositionChange={(position) => updateStroke(i, { position })}
-            onBlendModeChange={(blendMode) => updateStroke(i, { blendMode })}
-            onToggleVisibility={() => toggleStrokeVisibility(i)}
-            onRemove={() => removeStroke(i)}
-            onPickColor={(color) => updateStroke(i, { paint: { type: 'solid', color } })}
+        {showMixed ? (
+          <MixedPaintRow
+            onCollapse={collapseTo}
+            onClearAll={clearAll}
+            onPickerOpenChange={setCollapsing}
+            extraPickerTabs={<DocumentColors onSelect={(color) => collapseTo({ type: 'solid', color }, 1)} />}
           />
-        ))}
-        {strokes.length === 0 && (
-          <div className="flex items-center h-7 text-[11px] text-foreground-muted italic opacity-60">No strokes</div>
+        ) : (
+          <>
+            {/* Index key (deliberately NOT `referenceId ?? i`) — same reasoning as
+                FillInputs: a stroke gains a `referenceId` mid-session on the first
+                bind / color modifier from the OPEN picker, and a referenceId-derived
+                key would flip there → remount → close the popover. `referenceId` is
+                owned by the binding subsystem (not stable, not present at creation),
+                so it can't be the key. Trade-off: a middle removal briefly bleeds
+                transient row-local UI state onto the shifted item, never data. */}
+            {strokes.map((stroke, i) => (
+              <StrokeRow
+                key={i}
+                index={i}
+                nodeId={nodeId}
+                stroke={stroke}
+                onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
+                onOpacityChange={(opacity) => updateStroke(i, { opacity })}
+                onWidthChange={(width) => updateStroke(i, { width })}
+                onPositionChange={(position) => updateStroke(i, { position })}
+                onBlendModeChange={(blendMode) => updateStroke(i, { blendMode })}
+                onToggleVisibility={() => toggleStrokeVisibility(i)}
+                onRemove={() => removeStroke(i)}
+                onPickColor={(color) => updateStroke(i, { paint: { type: 'solid', color } })}
+                onPatch={(patch) => updateStroke(i, patch)}
+              />
+            ))}
+            {strokes.length === 0 && (
+              <div className="flex items-center h-7 text-label text-foreground-muted italic opacity-60">No strokes</div>
+            )}
+          </>
         )}
       </Properties.Stack>
     </Properties.Section>
@@ -66,10 +119,14 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
  * (see `FillInputs` for the same pattern).
  */
 function StrokeRow({
-  nodeId, stroke,
+  index, nodeId, stroke,
   onPaintChange, onOpacityChange, onWidthChange, onPositionChange, onBlendModeChange,
-  onToggleVisibility, onRemove, onPickColor,
+  onToggleVisibility, onRemove, onPickColor, onPatch,
 }: {
+  /** This stroke's position in `strokes[]` — passed to the write-back as
+   * `itemIndex` so a commit targets THIS stroke even when several strokes are
+   * still unstamped (see engine `ensureCollectionReferenceId`). */
+  index: number;
   nodeId: string;
   stroke: Stroke;
   onPaintChange: (paint: Stroke['paint'], opacity: number) => void;
@@ -80,11 +137,38 @@ function StrokeRow({
   onToggleVisibility: () => void;
   onRemove: () => void;
   onPickColor: (color: RGBA) => void;
+  onPatch: (patch: Partial<Stroke>) => void;
 }) {
   const strokeKey = useStableTargetKey(stroke.referenceId);
-  const paintTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'paint' };
-  const opacityTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'opacity' };
-  const widthTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'width' };
+  const paintTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'paint', itemIndex: index };
+  const opacityTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'opacity', itemIndex: index };
+  const widthTarget: BindingTarget = { kind: 'stroke', strokeKey, field: 'width', itemIndex: index };
+
+  const dashStyle = dashStyleOf(stroke);
+  const dashLen = stroke.dashPattern?.[0] ?? 0;
+  const dashGap = stroke.dashPattern?.[1] ?? 0;
+  const dashOffset = stroke.dashOffset ?? 0;
+
+  const onDashStyleChange = (style: DashStyle) => {
+    switch (style) {
+      case 'solid':
+        // Empty pattern = solid (the wire + engine both read empty as solid).
+        onPatch({ dashPattern: [], dashCap: 'butt', dashOffset: 0 });
+        break;
+      case 'dashed':
+        onPatch({ dashPattern: [...DASHED_PATTERN], dashCap: 'butt' });
+        break;
+      case 'dotted':
+        // A zero-length dash with a round cap paints dots.
+        onPatch({ dashPattern: [0, Math.max(2, Math.round(stroke.width * 2))], dashCap: 'round' });
+        break;
+      case 'custom':
+        onPatch({
+          dashPattern: stroke.dashPattern?.length ? [...stroke.dashPattern] : [...DASHED_PATTERN],
+        });
+        break;
+    }
+  };
 
   return (
     <Properties.Stack>
@@ -101,35 +185,86 @@ function StrokeRow({
         onRemove={onRemove}
         extraPickerTabs={<DocumentColors onSelect={onPickColor} />}
       />
-      <InputRow className="group">
-        <PropertyInput
-          nodeId={nodeId}
-          target={widthTarget}
-          label={<StrokeWidthIcon />}
-          value={stroke.width}
-          onChange={onWidthChange}
-          min={0}
-          variant="inline"
-          className="!w-14 !px-1"
-        />
-        <Select
-          aria-label="Stroke position"
-          value={stroke.position}
-          onChange={(v) => onPositionChange(v as Stroke['position'])}
-          options={POSITION_OPTIONS}
-          className="flex-1"
-        />
-      </InputRow>
-      {stroke.blendMode && stroke.blendMode !== 'normal' && (
-        <InputRow>
+      <Properties.Field>
+        <InputRow className="group">
+          <PropertyInput
+            nodeId={nodeId}
+            target={widthTarget}
+            label={<StrokeWidthIcon />}
+            ariaLabel="Stroke width"
+            value={stroke.width}
+            onChange={onWidthChange}
+            min={0}
+            variant="inline"
+            className="!w-14 !px-1"
+          />
           <Select
-            aria-label="Stroke blend mode"
-            value={stroke.blendMode}
-            onChange={(v) => onBlendModeChange(v as BlendMode)}
-            options={BLEND_OPTIONS}
-            className="text-[10px] flex-1"
+            aria-label="Stroke position"
+            value={stroke.position}
+            onChange={(v) => onPositionChange(v as Stroke['position'])}
+            options={POSITION_OPTIONS}
+            className="flex-1"
           />
         </InputRow>
+      </Properties.Field>
+      <Properties.Field>
+        <InputRow className="group">
+          <Select
+            aria-label="Stroke style"
+            value={dashStyle}
+            onChange={(v) => onDashStyleChange(v as DashStyle)}
+            options={DASH_STYLE_OPTIONS}
+            className="flex-1"
+          />
+        </InputRow>
+      </Properties.Field>
+      {dashStyle === 'custom' && (
+        <Properties.Field>
+          <InputRow className="group">
+            <PropertyInput
+              nodeId={nodeId}
+              label="Dash"
+              ariaLabel="Dash length"
+              value={dashLen}
+              onChange={(d) => onPatch({ dashPattern: [d, dashGap] })}
+              min={0}
+              variant="inline"
+              className="!w-14 !px-1"
+            />
+            <PropertyInput
+              nodeId={nodeId}
+              label="Gap"
+              ariaLabel="Dash gap"
+              value={dashGap}
+              onChange={(g) => onPatch({ dashPattern: [dashLen, g] })}
+              min={0}
+              variant="inline"
+              className="!w-14 !px-1"
+            />
+            <PropertyInput
+              nodeId={nodeId}
+              label="Offset"
+              ariaLabel="Dash offset"
+              value={dashOffset}
+              onChange={(o) => onPatch({ dashOffset: o })}
+              variant="inline"
+              className="!w-14 !px-1"
+            />
+          </InputRow>
+        </Properties.Field>
+      )}
+      {stroke.blendMode && stroke.blendMode !== 'normal' && (
+        <Properties.Field>
+          <InputRow>
+            <Select
+              aria-label="Stroke blend mode"
+              value={stroke.blendMode}
+              onChange={(v) => onBlendModeChange(v as BlendMode)}
+              options={BLEND_OPTIONS}
+              className="text-caption flex-1"
+            />
+          </InputRow>
+        </Properties.Field>
       )}
     </Properties.Stack>
   );

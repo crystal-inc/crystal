@@ -41,8 +41,37 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
 
   return (
     <Properties.Section label="Corner Radius">
-      <div className="flex items-start gap-0.5">
-        <div className="flex-1 flex flex-col gap-0.5">
+      <Properties.Field
+        className="!items-start"
+        gutter={
+          <>
+            {hasRadius && (
+              <button
+                type="button"
+                onClick={toggleSmoothing}
+                title={smoothingVisible ? 'Remove corner smoothing' : 'Corner smoothing'}
+                aria-pressed={smoothingVisible}
+                className={`flex items-center justify-center w-5 h-5 rounded-md transition-colors cursor-pointer shrink-0 ${
+                  smoothingVisible
+                    ? 'text-foreground bg-surface-hover'
+                    : 'text-foreground-muted hover:text-foreground hover:bg-surface-hover'
+                }`}
+              >
+                <SmoothingIcon />
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={toggleMode}
+              title={perCorner ? 'Uniform radius' : 'Per-corner radius'}
+              className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
+            >
+              {perCorner ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
+            </button>
+          </>
+        }
+      >
+        <div className="flex flex-col gap-0.5">
           {perCorner ? (
             <Properties.Grid>
               {([
@@ -73,30 +102,7 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
             />
           )}
         </div>
-        {hasRadius && (
-          <button
-            type="button"
-            onClick={toggleSmoothing}
-            title={smoothingVisible ? 'Remove corner smoothing' : 'Corner smoothing'}
-            aria-pressed={smoothingVisible}
-            className={`flex items-center justify-center w-7 h-7 rounded-md transition-colors cursor-pointer shrink-0 mt-px ${
-              smoothingVisible
-                ? 'text-foreground bg-surface-hover'
-                : 'text-foreground-muted hover:text-foreground hover:bg-surface-hover'
-            }`}
-          >
-            <SmoothingIcon />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={toggleMode}
-          title={perCorner ? 'Uniform radius' : 'Per-corner radius'}
-          className="flex items-center justify-center w-7 h-7 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0 mt-px"
-        >
-          {perCorner ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
-        </button>
-      </div>
+      </Properties.Field>
       {hasRadius && smoothingVisible && (
         <SmoothingSlider value={Math.round(smoothing * 100)} onChange={setSmoothing} />
       )}
@@ -127,8 +133,8 @@ function SmoothingSlider({
   return (
     <div className="px-1 pt-3">
       <div className="mb-2 flex items-center justify-between">
-        <span className="text-[11px] text-foreground-muted">Smoothing</span>
-        <span className="text-[11px] tabular-nums text-foreground">{value}%</span>
+        <span className="text-label text-foreground-muted">Smoothing</span>
+        <span className="text-label tabular-nums text-foreground">{value}%</span>
       </div>
 
       <div
@@ -159,7 +165,7 @@ function SmoothingSlider({
 
       <div className="relative mt-1 h-3">
         <span
-          className="absolute -translate-x-1/2 text-[9px] font-medium text-foreground-muted"
+          className="absolute -translate-x-1/2 text-caption font-medium text-foreground-muted"
           style={{ left: `${IOS_SMOOTHING}%` }}
         >
           iOS

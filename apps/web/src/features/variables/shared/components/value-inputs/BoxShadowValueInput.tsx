@@ -60,7 +60,7 @@ function ShadowEntry({
         >
           {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         </button>
-        <span className="text-[10px] text-[var(--foreground-muted)] flex-1">Shadow {index + 1}</span>
+        <span className="text-caption text-[var(--foreground-muted)] flex-1">Shadow {index + 1}</span>
         {canRemove && (
           <button
             type="button"
@@ -74,7 +74,7 @@ function ShadowEntry({
       {expanded && (
         <div className="flex flex-col gap-1.5 p-2">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] text-[var(--foreground-muted)] w-16 shrink-0">Type</span>
+            <span className="text-caption text-[var(--foreground-muted)] w-16 shrink-0">Type</span>
             <VariableSelect
               className="flex-1 min-w-0"
               value={shadow.type}
@@ -101,7 +101,7 @@ export function BoxShadowValueInput({ value, onChange }: Props) {
   if (hasSource(value)) {
     return (
       <input
-        className="h-7 w-full px-2 rounded-md text-[11px] bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
+        className="h-7 w-full px-2 rounded-md text-label bg-[var(--panel-input-bg)] text-[var(--foreground)] border-none outline-none font-mono"
         value={value.source}
         onChange={(e) => onChange({ type: 'boxShadow', source: e.target.value })}
         placeholder="{variable.reference}"
@@ -150,7 +150,7 @@ export function BoxShadowValueInput({ value, onChange }: Props) {
       ))}
       <button
         type="button"
-        className="flex items-center gap-1 text-[10px] text-[var(--foreground-muted)] hover:text-[var(--foreground)] self-start"
+        className="flex items-center gap-1 text-caption text-[var(--foreground-muted)] hover:text-[var(--foreground)] self-start"
         onClick={handleAdd}
       >
         <Plus size={10} />
