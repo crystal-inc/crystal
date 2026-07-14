@@ -25,6 +25,7 @@ export abstract class BaseInputHandler implements InputHandler {
   destroy(): void {}
 }
 
+// TODO: Add prototyping after the interaction and presentation runtime model are approved.
 export class InteractionLayer extends EngineLayer {
   private mode: InteractionMode = 'select';
   private activeHandler: InputHandler | null = null;
