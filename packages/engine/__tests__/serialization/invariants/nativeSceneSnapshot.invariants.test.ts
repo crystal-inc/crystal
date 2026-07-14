@@ -137,6 +137,100 @@ describe('Native scene serialization properties', () => {
     );
   });
 
+  it('nested component-set closure round-trips across selected-root and sibling-order combinations', () => {
+    fc.assert(
+      fc.property(
+        fc.record({
+          selectComponentInstance: fc.boolean(),
+          selectSetInstance: fc.boolean(),
+          selectedVariantFirst: fc.boolean(),
+          selectedVariantBeforeSibling: fc.boolean(),
+        }),
+        ({
+          selectComponentInstance,
+          selectSetInstance,
+          selectedVariantFirst,
+          selectedVariantBeforeSibling,
+        }) => {
+          const graph = createStandaloneSceneGraph();
+          addNode(graph, 'component', {
+            component: { isComponent: true },
+          });
+          addNode(
+            graph,
+            'set',
+            {
+              component: { isComponent: true },
+              componentSet: { defaultVariantId: 'variant' },
+            },
+            'component',
+          );
+          const variants = selectedVariantBeforeSibling
+            ? ['variant', 'other-variant']
+            : ['other-variant', 'variant'];
+          for (const variantId of variants) {
+            addNode(
+              graph,
+              variantId,
+              { component: { isComponent: true } },
+              'set',
+            );
+          }
+          addNode(graph, 'component-instance', {
+            instance: {
+              mainComponentId: 'component',
+              activeVariantId: 'component',
+            },
+          });
+          addNode(graph, 'set-instance', {
+            instance: {
+              mainComponentId: 'set',
+              activeVariantId: 'variant',
+            },
+          });
+          addNode(graph, 'unrelated');
+
+          const instanceRootIds = [
+            ...(selectComponentInstance ? ['component-instance'] : []),
+            ...(selectSetInstance ? ['set-instance'] : []),
+          ];
+          const rootIds = selectedVariantFirst
+            ? ['variant', ...instanceRootIds]
+            : [...instanceRootIds, 'variant'];
+          const snapshot = encodeNativeSceneSnapshot(graph, rootIds);
+          const actualIds = snapshot.nodes.map(({ id }) => id);
+          const expectedIds = new Set(rootIds);
+          if (selectComponentInstance) {
+            expectedIds.add('component');
+            expectedIds.add('set');
+            expectedIds.add('variant');
+            expectedIds.add('other-variant');
+          } else if (selectSetInstance) {
+            expectedIds.add('set');
+            expectedIds.add('variant');
+            expectedIds.add('other-variant');
+          }
+
+          expect(snapshot.rootIds).toEqual(rootIds);
+          expect(new Set(actualIds)).toEqual(expectedIds);
+          expect(actualIds).toHaveLength(expectedIds.size);
+          expect(actualIds).not.toContain('unrelated');
+
+          const decoded = decodeNativeSceneSnapshot(snapshot);
+          const retainsSet = selectComponentInstance || selectSetInstance;
+          expect(decoded.getParent('variant')?.id ?? null).toBe(
+            retainsSet ? 'set' : null,
+          );
+          if (retainsSet) expect(decoded.getChildIds('set')).toEqual(variants);
+          if (selectComponentInstance)
+            expect(decoded.getParent('set')?.id).toBe('component');
+          expect(encodeNativeSceneSnapshot(decoded, rootIds)).toEqual(snapshot);
+        },
+      ),
+      { numRuns: 64 },
+    );
+  });
+
   it('decode(encode(graph)) preserves canonical supported state without aliasing the DTO', () => {
     fc.assert(
       fc.property(forestArb, ({ ids, xs, parents }) => {

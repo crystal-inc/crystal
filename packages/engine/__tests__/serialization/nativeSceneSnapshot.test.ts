@@ -422,6 +422,80 @@ describe('NativeSceneSnapshotV1', () => {
     );
   });
 
+  it('preserves a selected variant nested inside an ancestor component dependency', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(
+      node('frame', 'component', { component: { isComponent: true } }),
+    );
+    graph.addNode(
+      node('frame', 'set', {
+        component: { isComponent: true },
+        componentSet: { defaultVariantId: 'variant' },
+      }),
+      'component',
+    );
+    graph.addNode(
+      node('frame', 'other-variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'variant', { component: { isComponent: true } }),
+      'set',
+    );
+    graph.addNode(
+      node('frame', 'component-instance', {
+        instance: {
+          mainComponentId: 'component',
+          activeVariantId: 'component',
+        },
+      }),
+    );
+    graph.addNode(
+      node('frame', 'set-instance', {
+        instance: { mainComponentId: 'set', activeVariantId: 'variant' },
+      }),
+    );
+    graph.addNode(node('frame', 'unrelated'));
+
+    const snapshot = encodeNativeSceneSnapshot(graph, [
+      'variant',
+      'component-instance',
+      'set-instance',
+    ]);
+
+    expect(snapshot.rootIds).toEqual([
+      'variant',
+      'component-instance',
+      'set-instance',
+    ]);
+    expect(snapshot.nodes.map(({ id }) => id)).toEqual([
+      'component',
+      'set',
+      'other-variant',
+      'variant',
+      'component-instance',
+      'set-instance',
+    ]);
+    expect(new Set(snapshot.nodes.map(({ id }) => id)).size).toBe(
+      snapshot.nodes.length,
+    );
+    expect(snapshot.nodes.some(({ id }) => id === 'unrelated')).toBe(false);
+    expect(snapshot.nodes.find(({ id }) => id === 'set')?.parentId).toBe(
+      'component',
+    );
+    expect(snapshot.nodes.find(({ id }) => id === 'variant')?.parentId).toBe(
+      'set',
+    );
+
+    const decoded = decodeNativeSceneSnapshot(snapshot);
+    expect(decoded.getParent('set')?.id).toBe('component');
+    expect(decoded.getParent('variant')?.id).toBe('set');
+    expect(decoded.getChildIds('set')).toEqual(['other-variant', 'variant']);
+    expect(encodeNativeSceneSnapshot(decoded, snapshot.rootIds)).toEqual(
+      snapshot,
+    );
+  });
+
   it('rejects a selected component that falsely claims component-set membership', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(
