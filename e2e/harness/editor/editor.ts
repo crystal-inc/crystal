@@ -1,5 +1,16 @@
-import { findUniqueByAccessibleName } from "../core/element.js";
-import { waitUntilValue } from "../core/wait.js";
+import { browser } from "@wdio/globals";
+
+import {
+  findAllByAccessibleName,
+  isRetryableElementLookupError,
+} from "../core/element.js";
+import type { E2ETarget } from "../core/target.js";
+import {
+  observedValue,
+  retryableObservation,
+  waitUntilValue,
+  type WaitObservation,
+} from "../core/wait.js";
 import { createEditorCanvas, type EditorCanvas } from "./canvas.js";
 import { createEditorNode, type EditorNode } from "./node.js";
 
@@ -31,33 +42,73 @@ export function parseVisiblePositionValue(
   return parsed;
 }
 
-async function readPosition(): Promise<Position> {
-  const [xInput, yInput] = await Promise.all([
-    findUniqueByAccessibleName("X"),
-    findUniqueByAccessibleName("Y"),
-  ]);
-  const [xValue, yValue] = await Promise.all([
-    xInput.getValue(),
-    yInput.getValue(),
-  ]);
-  return Object.freeze({
-    x: parseVisiblePositionValue("X", xValue),
-    y: parseVisiblePositionValue("Y", yValue),
-  });
+async function observePosition(
+  target: Readonly<E2ETarget>,
+): Promise<WaitObservation<Position>> {
+  let xInputs: readonly WebdriverIO.Element[];
+  let yInputs: readonly WebdriverIO.Element[];
+  try {
+    [xInputs, yInputs] = await Promise.all([
+      findAllByAccessibleName(target, "X", browser),
+      findAllByAccessibleName(target, "Y", browser),
+    ]);
+  } catch (error: unknown) {
+    if (isRetryableElementLookupError(error))
+      return retryableObservation(error);
+    throw error;
+  }
+
+  if (xInputs.length > 1 || yInputs.length > 1) {
+    throw new Error(
+      `Expected one visible position input per axis; found X=${xInputs.length}, Y=${yInputs.length}`,
+    );
+  }
+  const xInput = xInputs[0];
+  const yInput = yInputs[0];
+  if (xInput === undefined || yInput === undefined) {
+    return retryableObservation(
+      new Error(
+        `Visible position inputs are not materialized; found X=${xInputs.length}, Y=${yInputs.length}`,
+      ),
+    );
+  }
+
+  try {
+    const [xValue, yValue] = await Promise.all([
+      xInput.getValue(),
+      yInput.getValue(),
+    ]);
+    return observedValue(
+      Object.freeze({
+        x: parseVisiblePositionValue("X", xValue),
+        y: parseVisiblePositionValue("Y", yValue),
+      }),
+    );
+  } catch (error: unknown) {
+    if (isRetryableElementLookupError(error))
+      return retryableObservation(error);
+    throw error;
+  }
 }
 
-export function createEditor(): EditorHarness {
-  const canvas = createEditorCanvas();
+async function readPosition(target: Readonly<E2ETarget>): Promise<Position> {
+  const observation = await observePosition(target);
+  if (observation.kind === "retryable") throw observation.error;
+  return observation.value;
+}
+
+export function createEditor(target: Readonly<E2ETarget>): EditorHarness {
+  const canvas = createEditorCanvas(target);
   return Object.freeze({
     canvas,
-    node: createEditorNode,
-    position: readPosition,
+    node: (name: string) => createEditorNode(target, name),
+    position: () => readPosition(target),
     async waitForPosition(expected: Position): Promise<Position> {
       if (!Number.isFinite(expected.x) || !Number.isFinite(expected.y)) {
         throw new Error("Expected editor position must be finite");
       }
       return waitUntilValue(
-        readPosition,
+        () => observePosition(target),
         (position) => position.x === expected.x && position.y === expected.y,
         { description: `position ${JSON.stringify(expected)}` },
       );

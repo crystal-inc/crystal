@@ -12,7 +12,7 @@ export function createHarness(): Harness {
   const target = currentTarget();
   return Object.freeze({
     app: createApp(target),
-    editor: createEditor(),
+    editor: createEditor(target),
     target,
   });
 }

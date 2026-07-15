@@ -1,10 +1,14 @@
 import { browser } from "@wdio/globals";
 
-import { elementBounds, findAllByAccessibleName } from "./element.js";
+import {
+  elementBounds,
+  findAllByAccessibleName,
+  isRetryableElementLookupError,
+} from "./element.js";
 import { clickBounds } from "./input.js";
 import { createKeyboard, type Keyboard } from "./keyboard.js";
 import type { E2ETarget } from "./target.js";
-import { waitUntilValue } from "./wait.js";
+import { observedValue, retryableObservation, waitUntilValue } from "./wait.js";
 
 export type FixtureName = "single-rectangle";
 
@@ -27,16 +31,34 @@ const PREFERENCES_HEADER_NAME = "Preferences";
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 const CANVAS_NAME = "Canvas";
 
-async function waitForUniqueByName(name: string): Promise<WebdriverIO.Element> {
+async function waitForUniqueByName(
+  target: Readonly<E2ETarget>,
+  name: string,
+): Promise<WebdriverIO.Element> {
   const matches = await waitUntilValue(
     async () => {
-      const current = await findAllByAccessibleName(name);
+      let current: readonly WebdriverIO.Element[];
+      try {
+        current = await findAllByAccessibleName(target, name, browser);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
       if (current.length > 1) {
         throw new Error(
           `Expected one accessible name ${JSON.stringify(name)}, found ${current.length}`,
         );
       }
-      return current;
+      if (current.length === 0) {
+        return retryableObservation(
+          new Error(
+            `Accessible name ${JSON.stringify(name)} is not materialized`,
+          ),
+        );
+      }
+      return observedValue(current);
     },
     (current) => current.length === 1,
     { description: `one accessible name ${JSON.stringify(name)}` },
@@ -50,14 +72,25 @@ async function waitForUniqueByName(name: string): Promise<WebdriverIO.Element> {
   return match;
 }
 
-async function waitForExpectedBackend(target: Readonly<E2ETarget>): Promise<void> {
+async function waitForExpectedBackend(
+  target: Readonly<E2ETarget>,
+): Promise<void> {
   const expectedName = BACKEND_NAMES[target.renderer];
   await waitUntilValue(
     async () => {
-      const [expected, pixi] = await Promise.all([
-        findAllByAccessibleName(expectedName),
-        findAllByAccessibleName(PIXI_BACKEND_NAME),
-      ]);
+      let expected: readonly WebdriverIO.Element[];
+      let pixi: readonly WebdriverIO.Element[];
+      try {
+        [expected, pixi] = await Promise.all([
+          findAllByAccessibleName(target, expectedName, browser),
+          findAllByAccessibleName(target, PIXI_BACKEND_NAME, browser),
+        ]);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
       if (expected.length > 1) {
         throw new Error(
           `Expected one accessible name ${JSON.stringify(expectedName)}, found ${expected.length}`,
@@ -68,15 +101,28 @@ async function waitForExpectedBackend(target: Readonly<E2ETarget>): Promise<void
           `Canvas renderer Pixi is forbidden for target ${target.id}; expected ${expectedName}`,
         );
       }
-      return expected.length;
+      if (expected.length === 0) {
+        return retryableObservation(
+          new Error(
+            `Backend diagnostic ${JSON.stringify(expectedName)} is not materialized`,
+          ),
+        );
+      }
+      return observedValue(expected.length);
     },
     (count) => count === 1,
     { description: `exact backend ${JSON.stringify(expectedName)}` },
   );
 }
 
-async function enableCanvasAccessibility(): Promise<void> {
-  let toggles = await findAllByAccessibleName(ACCESSIBILITY_PREFERENCE_NAME);
+async function enableCanvasAccessibility(
+  target: Readonly<E2ETarget>,
+): Promise<void> {
+  let toggles = await findAllByAccessibleName(
+    target,
+    ACCESSIBILITY_PREFERENCE_NAME,
+    browser,
+  );
   if (toggles.length > 1) {
     throw new Error(
       `Expected one accessible name ${JSON.stringify(ACCESSIBILITY_PREFERENCE_NAME)}, found ${toggles.length}`,
@@ -84,9 +130,11 @@ async function enableCanvasAccessibility(): Promise<void> {
   }
 
   if (toggles.length === 0) {
-    const header = await waitForUniqueByName(PREFERENCES_HEADER_NAME);
+    const header = await waitForUniqueByName(target, PREFERENCES_HEADER_NAME);
     await clickBounds(await elementBounds(header));
-    toggles = [await waitForUniqueByName(ACCESSIBILITY_PREFERENCE_NAME)];
+    toggles = [
+      await waitForUniqueByName(target, ACCESSIBILITY_PREFERENCE_NAME),
+    ];
   }
 
   const toggle = toggles[0];
@@ -96,11 +144,14 @@ async function enableCanvasAccessibility(): Promise<void> {
     );
   }
   if (!(await toggle.isSelected())) {
-    const currentToggle = await waitForUniqueByName(ACCESSIBILITY_PREFERENCE_NAME);
+    const currentToggle = await waitForUniqueByName(
+      target,
+      ACCESSIBILITY_PREFERENCE_NAME,
+    );
     await clickBounds(await elementBounds(currentToggle));
   }
 
-  await waitForUniqueByName(CANVAS_NAME);
+  await waitForUniqueByName(target, CANVAS_NAME);
 }
 
 export function createApp(target: Readonly<E2ETarget>): AppHarness {
@@ -111,11 +162,12 @@ export function createApp(target: Readonly<E2ETarget>): AppHarness {
       if (target.host === "web") await browser.url("/");
 
       const fixtureButton = await waitForUniqueByName(
+        target,
         FIXTURE_BUTTON_NAMES[fixture],
       );
       await clickBounds(await elementBounds(fixtureButton));
       await waitForExpectedBackend(target);
-      await enableCanvasAccessibility();
+      await enableCanvasAccessibility(target);
     },
   });
 }

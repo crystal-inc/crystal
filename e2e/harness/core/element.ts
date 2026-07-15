@@ -1,6 +1,6 @@
 import { browser } from "@wdio/globals";
 
-import { currentTarget, type E2ETarget } from "./target.js";
+import type { E2ETarget } from "./target.js";
 
 interface AccessibleNameResults<Element> {
   readonly length: number;
@@ -17,6 +17,15 @@ type AccessibleNameQuery<Element> =
 
 export interface AccessibleNameSearchRoot<Element> {
   $$(selector: string): AccessibleNameQuery<Element>;
+}
+
+export function isRetryableElementLookupError(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    /(?:stale element reference|no such element)/i.test(
+      `${error.name}: ${error.message}`,
+    )
+  );
 }
 
 function isWdioQuery<Element>(
@@ -51,39 +60,23 @@ export function selectorForAccessibleName(
   return `aria/${name}`;
 }
 
-export function findAllByAccessibleName(
-  name: string,
-): Promise<readonly WebdriverIO.Element[]>;
-export function findAllByAccessibleName<Element>(
+export async function findAllByAccessibleName<Element>(
+  target: Readonly<E2ETarget>,
   name: string,
   root: AccessibleNameSearchRoot<Element>,
-): Promise<readonly Element[]>;
-export async function findAllByAccessibleName(
-  name: string,
-  root?: AccessibleNameSearchRoot<unknown>,
-): Promise<readonly unknown[]> {
-  const selector = selectorForAccessibleName(currentTarget(), name);
-  const searchRoot: AccessibleNameSearchRoot<unknown> = root ?? browser;
-  const query = searchRoot.$$(selector);
+): Promise<readonly Element[]> {
+  const selector = selectorForAccessibleName(target, name);
+  const query = root.$$(selector);
   const matches = isWdioQuery(query) ? await query.getElements() : await query;
   return Array.from(matches);
 }
 
-export function findUniqueByAccessibleName(
-  name: string,
-): Promise<WebdriverIO.Element>;
-export function findUniqueByAccessibleName<Element>(
+export async function findUniqueByAccessibleName<Element>(
+  target: Readonly<E2ETarget>,
   name: string,
   root: AccessibleNameSearchRoot<Element>,
-): Promise<Element>;
-export async function findUniqueByAccessibleName(
-  name: string,
-  root?: AccessibleNameSearchRoot<unknown>,
-): Promise<unknown> {
-  const matches =
-    root === undefined
-      ? await findAllByAccessibleName(name)
-      : await findAllByAccessibleName(name, root);
+): Promise<Element> {
+  const matches = await findAllByAccessibleName(target, name, root);
 
   if (matches.length !== 1) {
     throw new Error(
@@ -91,7 +84,13 @@ export async function findUniqueByAccessibleName(
     );
   }
 
-  return matches[0];
+  const match = matches[0];
+  if (match === undefined) {
+    throw new Error(
+      `Accessible-name query lost its sole match for ${JSON.stringify(name)}`,
+    );
+  }
+  return match;
 }
 
 export async function elementBounds(

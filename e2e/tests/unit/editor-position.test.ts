@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { _setGlobal } from "@wdio/globals";
+
+import { WEB_TARGET } from "../../harness/core/target.js";
+import { createEditor } from "../../harness/editor/editor.js";
+
+test("waitForPosition retries absent visible inputs until they materialize", async () => {
+  let materialized = false;
+  let observations = 0;
+  const xInput = {
+    async getValue() {
+      return "320";
+    },
+  };
+  const yInput = {
+    async getValue() {
+      return "280";
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        if (!materialized) return [];
+        if (selector === "aria/X") return [xInput];
+        if (selector === "aria/Y") return [yInput];
+        return [];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        observations += 1;
+        assert.equal(await condition(), false);
+        materialized = true;
+        observations += 1;
+        assert.equal(await condition(), true);
+        return true;
+      },
+    },
+    false,
+  );
+
+  assert.deepEqual(
+    await createEditor(WEB_TARGET).waitForPosition({ x: 320, y: 280 }),
+    { x: 320, y: 280 },
+  );
+  assert.equal(observations, 2);
+});
+
+test("non-finite visible position is terminal on the first WDIO callback", async () => {
+  let callbacks = 0;
+  const xInput = {
+    async getValue() {
+      return "Infinity";
+    },
+  };
+  const yInput = {
+    async getValue() {
+      return "280";
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        return selector === "aria/X" ? [xInput] : [yInput];
+      },
+      async waitUntil(condition: () => Promise<boolean>) {
+        for (let attempt = 0; attempt < 5; attempt += 1) {
+          callbacks += 1;
+          if (await condition()) return true;
+        }
+        throw new Error("fake timeout");
+      },
+    },
+    false,
+  );
+
+  await assert.rejects(
+    createEditor(WEB_TARGET).waitForPosition({ x: 320, y: 280 }),
+    /Visible X position value must be finite/,
+  );
+  assert.equal(callbacks, 1);
+});
