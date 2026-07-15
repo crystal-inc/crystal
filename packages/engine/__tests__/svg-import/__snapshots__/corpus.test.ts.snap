@@ -1346,6 +1346,9 @@ exports[`SVG corpus snapshots > parses multi-path-transform.svg to a stable tree
             "clipContent": false,
             "layout": null,
           },
+          "effects": {
+            "effects": [],
+          },
           "transform": {
             "height": 28,
             "rotation": 0,

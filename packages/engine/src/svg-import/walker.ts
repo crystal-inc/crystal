@@ -86,10 +86,10 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       // SVG <g> is a pure grouping primitive — a transform + children container
       // with no box of its own (no fill, no stroke, no clip). The engine's
       // 'group' node is the faithful mapping: `getNodeDefaults('group')` seeds
-      // ONLY the container discriminator (`children.clipContent: false`) and
-      // DELIBERATELY no fills/strokes/cornerRadius/effects (a group has no body
-      // to cast a shadow from — effects forward to children), so the downstream
-      // box-gates skip it. No frame-only semantics are grafted on.
+      // the container discriminator (`children.clipContent: false`) plus the
+      // group-owned subtree-effects bag. It deliberately has no fills, strokes,
+      // or corner radius, so paint-box gates skip it. No frame-only semantics
+      // are grafted on.
       //
       // Transform stays {0,0,0,0} here — `parseSvg` runs a post-pass
       // (`relocalizeFrame`) that computes the tight bbox bottom-up (a group
