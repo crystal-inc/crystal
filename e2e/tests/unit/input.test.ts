@@ -254,7 +254,7 @@ test("web drag uses one duration-based BiDi move and never classic actions", asy
   ]);
 });
 
-test("native drag keeps the exact classic W3C move/down/move/up sequence", async () => {
+test("native drag uses Mac2's effective 2ms minimum for an instantaneous classic W3C move", async () => {
   clearActionTrace();
   const recording = installRecordingBrowser();
   const input = createInput(MACOS_TARGET);
@@ -273,7 +273,7 @@ test("native drag keeps the exact classic W3C move/down/move/up sequence", async
   assert.deepEqual(recording.action.steps, [
     {
       kind: "move",
-      parameters: { origin: "viewport", x: 140, y: 220, duration: 0 },
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
     },
     { kind: "down", parameters: { button: 0 } },
     {

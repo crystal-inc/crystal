@@ -26,7 +26,7 @@ export function createNativeInputBinding(
               origin: step.origin,
               x: step.x,
               y: step.y,
-              duration: step.duration,
+              duration: Math.max(2, step.duration),
             });
             break;
           case "pointerDown":
