@@ -20,6 +20,18 @@ export interface VariableHostAdapter<SetHandle, VariableHandle> {
   assertVariable(name: string, value: NeutralVariableValue): void;
 }
 
+export interface PluginDataHostAdapter<Handle> {
+  setPrivate(handle: Handle, key: string, value: string): void;
+  setShared(handle: Handle, namespace: string, key: string, value: string): void;
+  assertPrivate(key: string, value: string): void;
+  assertShared(namespace: string, key: string, value: string): void;
+  checkpoint?(
+    handle: Handle,
+    op: Extract<Operation, { kind: 'set-private-plugin-data' | 'set-shared-plugin-data' }>,
+  ): unknown;
+  restore?(handle: Handle, checkpoint: unknown): void | Promise<void>;
+}
+
 export interface HostCommitContext<NodeHandle, SetHandle, VariableHandle> {
   readonly nodes: ReadonlyMap<NodeId, NodeHandle>;
   readonly variableSets: ReadonlyMap<VariableSetRef, SetHandle>;
@@ -46,6 +58,7 @@ export interface HostCommitContext<NodeHandle, SetHandle, VariableHandle> {
 export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unknown> {
   readonly host: HostId;
   readonly variables: VariableHostAdapter<SetHandle, VariableHandle>;
+  readonly pluginData: PluginDataHostAdapter<Handle>;
 
   // --- create + mutate (used by the engine's apply pass) ---
   /** Create AND parent the node into the host's page/root; return the live handle. */

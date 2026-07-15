@@ -34,7 +34,8 @@ import { openPluginSession } from '../../src/frontends/session/openPluginSession
 import type { PluginModule } from '../../src/frontends/session/types';
 import { flexChildLayout, flexLayout } from '../../src/flexLayout';
 
-type AdapterProbe = ReturnType<typeof figmaAdapter> | ReturnType<typeof glazeAdapter> | ReturnType<typeof penpotAdapter>;
+type AdapterProbe =
+  | ReturnType<typeof figmaAdapter> | ReturnType<typeof glazeAdapter> | ReturnType<typeof penpotAdapter>;
 
 function preflight(adapter: AdapterProbe, op: Operation): void {
   switch (op.kind) {
@@ -52,6 +53,10 @@ function preflight(adapter: AdapterProbe, op: Operation): void {
     case 'set-flex-child': return adapter.assertFlexChild(op.value);
     case 'create-variable-set': return adapter.variables.assertSet(op.name);
     case 'create-variable': return adapter.variables.assertVariable(op.name, op.value);
+    case 'set-private-plugin-data':
+      return adapter.pluginData.assertPrivate(op.key, op.value);
+    case 'set-shared-plugin-data':
+      return adapter.pluginData.assertShared(op.namespace, op.key, op.value);
     case 'set-corner': return adapter.assertCorner(op.value);
     case 'set-constraints': return adapter.assertConstraints(op.value);
     case 'set-layout-grids': return adapter.assertLayoutGrids(op.value);
@@ -114,7 +119,7 @@ async function probeExport(format: 'png' | 'jpg' | 'svg', host: HostId): Promise
       }
     : {
         main: async (api) => {
-          const figmaFormat = format === 'jpg' ? 'JPG' : format.toUpperCase() as 'PNG' | 'SVG';
+          const figmaFormat = format === 'jpg' ? 'JPG' : (format.toUpperCase() as 'PNG' | 'SVG');
           await (api as FigmaSessionLike).getNodeById('node')!.exportAsync({ format: figmaFormat });
         },
       };
@@ -137,7 +142,8 @@ async function probeRuntime(probe: NonOperationProbe, host: HostId): Promise<voi
       case 'runtime.notify': penpot.notify('Guardian'); return;
       case 'runtime.viewport': penpot.viewport.scrollAndZoomIntoView([]); return;
       case 'runtime.image': await penpot.uploadMediaData('guardian', new Uint8Array(), 'image/png'); return;
-      case 'runtime.storage': await (penpot as unknown as { clientStorage: { getAsync(key: string): Promise<unknown> } }).clientStorage.getAsync('guardian'); return;
+      case 'runtime.storage': await (penpot as unknown as { clientStorage: { getAsync(key: string): Promise<unknown> };
+          }).clientStorage.getAsync('guardian'); return;
       case 'runtime.fonts': await penpot.fonts.all(); return;
       default: throw new Error(`not a runtime probe: ${probe}`);
     }
@@ -169,7 +175,7 @@ function probeContract(
 ): NonOperationProbeContract {
   return {
     execute: (host) => execute(probe, host),
-    source: (host) => host === 'penpot' ? penpotSource : figmaSource,
+    source: (host) => (host === 'penpot' ? penpotSource : figmaSource),
   };
 }
 
@@ -232,9 +238,7 @@ describe('capability descriptor honesty guardian', () => {
   });
 
   it('keeps intentionally deferred writes unavailable until their planned phase', () => {
-    const deferredWrites = [
-      'pluginData.set',
-      'node.booleanOp',
+    const deferredWrites = ['node.booleanOp',
     ];
 
     for (const method of deferredWrites) {
@@ -251,7 +255,7 @@ describe('capability descriptor honesty guardian', () => {
     const adapters: Record<HostId, AdapterProbe> = {
       figma: figmaAdapter(createFakeFigma().figma),
       glaze: glazeAdapter(createFakeGlaze().surface),
-      penpot: penpotAdapter(createFakePenpot().penpot),
+      penpot: penpotAdapter(createFakePenpot().penpot, 'plugin.test'),
     };
     const scalarValue = (field: string): number | string | boolean => {
       if (['visible', 'locked', 'clipContent'].includes(field)) return true;
@@ -271,6 +275,9 @@ describe('capability descriptor honesty guardian', () => {
         case 'set-flex-child': return flexChildLayout();
         case 'create-variable-set':
         case 'create-variable': return undefined;
+        case 'set-private-plugin-data':
+        case 'set-shared-plugin-data':
+          return undefined;
         case 'set-corner': return 0;
         case 'set-constraints': return { horizontal: 'min', vertical: 'min' };
         case 'create':
@@ -318,6 +325,21 @@ describe('capability descriptor honesty guardian', () => {
           name: 'guardian.value',
           value: numberVariable(1),
         };
+      } else if (descriptor.op === 'set-private-plugin-data') {
+        op = {
+          kind: 'set-private-plugin-data',
+          ref,
+          key: 'state',
+          value: 'private',
+        };
+      } else if (descriptor.op === 'set-shared-plugin-data') {
+        op = {
+          kind: 'set-shared-plugin-data',
+          ref,
+          namespace: 'com.example',
+          key: 'state',
+          value: 'shared',
+        };
       } else {
         const owner = descriptor.configField === null
           ? CAPABILITIES.find((candidate) => candidate.route === 'operation' && candidate.op === descriptor.op && candidate.configField !== null)
@@ -337,6 +359,10 @@ describe('capability descriptor honesty guardian', () => {
       if (descriptor.op === 'create-variable-set' || descriptor.op === 'create-variable') {
         const set = recorder.tx.createVariableSet('Guardian');
         if (descriptor.op === 'create-variable') recorder.tx.createVariable(set, 'guardian.value', numberVariable(1));
+      } else if (descriptor.op === 'set-private-plugin-data') {
+        staged.setPrivatePluginData('state', 'private');
+      } else if (descriptor.op === 'set-shared-plugin-data') {
+        staged.setSharedPluginData('com.example', 'state', 'shared');
       } else if (descriptor.op === 'set-component-property') {
         staged.setComponentProperty('guardian-prop', 'guardian-value');
       } else if (descriptor.op === 'set-image-properties') {

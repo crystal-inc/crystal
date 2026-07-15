@@ -124,7 +124,8 @@ const DESCRIPTORS = [
   { method: 'node.parent', route: 'read', probe: 'read.parent', tier: 'core', configField: null, op: null, syntax: { reads: ['parent'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rich read — parentId' },
   { method: 'node.renderedBounds', route: 'read', probe: 'read.bounds', tier: 'core', configField: null, op: null, syntax: { reads: ['absoluteBoundingBox', 'bounds'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rich read — rendered bounds' },
   { method: 'selection.read', route: 'read', probe: 'read.selection', tier: 'core', configField: null, op: null, syntax: { reads: ['selection'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }) },
-  { method: 'pluginData.set', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { calls: ['setPluginData'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'Phase 1 owns the private namespaced store, quota, undo, observer, facade, and adapter route' },
+  { method: 'pluginData.set', route: 'operation', tier: 'extended', configField: null, op: 'set-private-plugin-data', syntax: { calls: ['setPluginData'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'private scope is injected by the installed plugin identity and never carried in guest payloads' },
+  { method: 'pluginData.shared.set', route: 'operation', tier: 'extended', configField: null, op: 'set-shared-plugin-data', syntax: { calls: ['setSharedPluginData'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'separately permissioned shared namespace with portable validation' },
 
   // ---- Extended (emulate/degrade per host) ----
   // `node.gradientFill` shares the `fills` config field with `node.solidFill`

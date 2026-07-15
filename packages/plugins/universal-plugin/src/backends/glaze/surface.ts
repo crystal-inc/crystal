@@ -53,7 +53,8 @@ export type GlazeImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
  */
 export type GlazePaint =
   | { type: 'solid'; color: GlazeRGBA }
-  | { type: 'linear-gradient'; angle: number; stops: GlazeColorStop[]; transform?: GlazeGradientTransform }
+  | { type: 'linear-gradient'; angle: number; stops: GlazeColorStop[]; transform?: GlazeGradientTransform;
+    }
   | {
       type: 'radial-gradient';
       center: { x: number; y: number };
@@ -124,7 +125,8 @@ export interface GlazeStroke {
 /** A glaze corner radius — uniform, or a per-corner bag (mirrors the engine's `CornerRadiusComponent`). */
 export type GlazeCornerRadius =
   | { radius: number }
-  | { topLeft: number; topRight: number; bottomRight: number; bottomLeft: number };
+  | { topLeft: number; topRight: number; bottomRight: number; bottomLeft: number;
+    };
 
 /**
  * A glaze layer effect — mirrors `@repo/paint`'s `Effect` by structure. `color` /
@@ -169,6 +171,14 @@ export interface GlazeOpResult<T = unknown> {
  * / `getSelection`) are synchronous snapshots.
  */
 export interface GlazeSurface {
+  readonly pluginId?: string;
+  setPrivatePluginData(input: { targetId: string; key: string; value: string }): Promise<GlazeOpResult>;
+  setSharedPluginData(input: {
+    targetId: string;
+    namespace: string;
+    key: string;
+    value: string;
+  }): Promise<GlazeOpResult>;
   createVariableSet(input: { name: string }): Promise<GlazeOpResult<{ setId: string }>>;
   createVariable(input: {
     setId: string;
@@ -196,7 +206,8 @@ export interface GlazeSurface {
   replaceCollectionItems(input:
     | { nodeId: string; collection: 'fills'; items: readonly GlazeFill[] }
     | { nodeId: string; collection: 'strokes'; items: readonly GlazeStroke[] }
-    | { nodeId: string; collection: 'effects'; items: readonly GlazeEffect[] }
+    | { nodeId: string; collection: 'effects'; items: readonly GlazeEffect[];
+        }
   ): Promise<GlazeOpResult>;
   setTextContent(input: { nodeId: string; text: string }): Promise<GlazeOpResult>;
   /**
@@ -319,6 +330,8 @@ export interface GlazeHandle {
   ungrouped?: boolean;
   characters?: string;
   componentProperties?: Record<string, string | boolean>;
+  privatePluginData?: Map<string, string>;
+  sharedPluginData?: Map<string, { namespace: string; key: string; value: string }>;
   removed?: boolean;
 }
 

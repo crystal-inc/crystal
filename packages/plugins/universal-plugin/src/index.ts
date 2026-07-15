@@ -33,6 +33,9 @@ export * from './flexLayout';
 export * from './variable';
 
 // --- Convert (host paint/stroke conversion contract) ---
+export * from './pluginData';
+
+// --- Convert (host paint/stroke conversion contract) ---
 export type { ConversionResult, HostConverter } from './convert/HostConverter';
 
 // --- Backend (host apply engine + adapter contract) ---

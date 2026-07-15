@@ -43,6 +43,8 @@ const _cover = {
   'set-flex-child': true,
   'create-variable-set': true,
   'create-variable': true,
+  'set-private-plugin-data': true,
+  'set-shared-plugin-data': true,
   'set-corner': true,
   'set-constraints': true,
   'set-layout-grids': true,

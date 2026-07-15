@@ -130,6 +130,12 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         variables.set(op.ref, adapter.variables.createVariable(set, op.name, op.value));
         return [];
       }
+      case 'set-private-plugin-data':
+        adapter.pluginData.setPrivate(resolve(ctx, op.ref), op.key, op.value);
+        return [];
+      case 'set-shared-plugin-data':
+        adapter.pluginData.setShared(resolve(ctx, op.ref), op.namespace, op.key, op.value);
+        return [];
       case 'set-corner':
         return enrich(adapter.setCorner(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-constraints':
@@ -202,6 +208,12 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         return;
       case 'create-variable':
         adapter.variables.assertVariable(op.name, op.value);
+        return;
+      case 'set-private-plugin-data':
+        adapter.pluginData.assertPrivate(op.key, op.value);
+        return;
+      case 'set-shared-plugin-data':
+        adapter.pluginData.assertShared(op.namespace, op.key, op.value);
         return;
       case 'set-corner':
         adapter.assertCorner(op.value);
@@ -299,6 +311,19 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
         for (const id of external) checkpoints.set(id, adapter.checkpoint(resolve(ctx, id)));
       }
 
+      const pluginDataCheckpoints: Array<{ handle: H; checkpoint: unknown }> = [];
+      if (adapter.pluginData.checkpoint && adapter.pluginData.restore) {
+        for (const op of ops) {
+          if ((op.kind !== 'set-private-plugin-data' && op.kind !== 'set-shared-plugin-data') || !external.has(op.ref))
+            continue;
+          const handle = resolve(ctx, op.ref);
+          pluginDataCheckpoints.push({
+            handle,
+            checkpoint: adapter.pluginData.checkpoint(handle, op),
+          });
+        }
+      }
+
       // Accumulate the soft degrade warnings across the apply pass. Returned ONLY
       // if the commit LANDS (below) — a rollback-throw discards them, since the
       // writes they described were reverted.
@@ -358,6 +383,15 @@ export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBacke
             if (handle === undefined) continue;
             try {
               await adapter.restore(handle, checkpoint);
+            } catch {
+              // Best effort; preserve the original failure.
+            }
+          }
+        }
+        if (adapter.pluginData.restore) {
+          for (const { handle, checkpoint } of pluginDataCheckpoints.reverse()) {
+            try {
+              await adapter.pluginData.restore(handle, checkpoint);
             } catch {
               // Best effort; preserve the original failure.
             }

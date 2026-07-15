@@ -14,6 +14,28 @@ import { colorVariable, numberVariable, variableRef, variableSetRef } from '../.
 const rectsOf = (page: FakePage) => page.children.filter((c) => c.type === 'rectangle');
 
 describe('createPenpotBackend — op stream → penpot.*', () => {
+  it('writes private and shared plugin data through distinct native methods', async () => {
+    const fake = createFakePenpot();
+    const shape = fake.makeShape('rectangle');
+    await createPenpotBackend(fake.penpot, 'plugin.test').commit('plugin data', [
+      {
+        kind: 'set-private-plugin-data',
+        ref: nodeId(shape.id),
+        key: 'state',
+        value: 'private',
+      },
+      {
+        kind: 'set-shared-plugin-data',
+        ref: nodeId(shape.id),
+        namespace: 'com.example',
+        key: 'state',
+        value: 'shared',
+      },
+    ]);
+    expect(shape.getPluginData?.('state')).toBe('private');
+    expect(shape.getSharedPluginData?.('com.example', 'state')).toBe('shared');
+  });
+
   it.each([numberVariable(8), colorVariable('#ff0080')])(
     'creates a Penpot token set and exact literal token',
     async (value) => {

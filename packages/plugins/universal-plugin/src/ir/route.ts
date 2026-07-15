@@ -26,6 +26,8 @@ export const OPERATION_ROUTE_KINDS = {
   'set-flex-child': 'direct',
   'create-variable-set': 'direct',
   'create-variable': 'direct',
+  'set-private-plugin-data': 'direct',
+  'set-shared-plugin-data': 'direct',
   'set-corner': 'config',
   'set-constraints': 'config',
   'set-layout-grids': 'config',
@@ -44,6 +46,8 @@ type ConfigOpKind = Exclude<
   | 'set-flex-child'
   | 'create-variable-set'
   | 'create-variable'
+  | 'set-private-plugin-data'
+  | 'set-shared-plugin-data'
   | 'set-component-property'
   | 'remove'
 >;
@@ -115,6 +119,14 @@ export function routeSetOp(field: string, ref: NodeId, value: unknown): Operatio
  */
 export function componentPropertyOp(ref: NodeId, defId: string, value: string | boolean): Operation {
   return { kind: 'set-component-property', ref, defId, value };
+}
+
+export function privatePluginDataOp(ref: NodeId, key: string, value: string): Operation {
+  return { kind: 'set-private-plugin-data', ref, key, value };
+}
+
+export function sharedPluginDataOp(ref: NodeId, namespace: string, key: string, value: string): Operation {
+  return { kind: 'set-shared-plugin-data', ref, namespace, key, value };
 }
 
 export function placeNodeOp(ref: NodeId, parent: NodeId | null, index?: number): Operation {

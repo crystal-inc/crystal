@@ -152,6 +152,8 @@ export interface PenpotShape {
   get componentProperties(): Record<string, ComponentPropertyValue>;
   /** Figma-style bulk typed setter — UNAVAILABLE on penpot; always throws `Unavailable`. */
   setProperties(values: Record<string, string | boolean>): void;
+  setPluginData(key: string, value: string): void;
+  setSharedPluginData(namespace: string, key: string, value: string): void;
 
   // --- RICH read getters (present only on a rich run; read-only). Penpot names:
   // its effect vocabulary is `shadows` (drop / inner), its rendered box `bounds`. ---
@@ -265,6 +267,12 @@ export function penpotShapeProxy(
     resize(w: number, h: number): void {
       staged.width = w;
       staged.height = h;
+    },
+    setPluginData(key: string, value: string): void {
+      staged.setPrivatePluginData(key, value);
+    },
+    setSharedPluginData(namespace: string, key: string, value: string): void {
+      staged.setSharedPluginData(namespace, key, value);
     },
     // VARIANT axis set maps (penpot's variant model); the neutral op is per-property.
     setVariantProperty(property: string, value: string): void {

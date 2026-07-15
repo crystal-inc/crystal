@@ -48,3 +48,12 @@ export type {
   RpcAuthorizationInput,
   RpcAuthorizationResult,
 } from './permissions/types';
+export {
+  PLUGIN_DATA_ENTRY_MAX_BYTES,
+  PLUGIN_DATA_KEY_MAX_BYTES,
+  PLUGIN_ID_PATTERN,
+  SHARED_PLUGIN_DATA_NAMESPACE_PATTERN,
+  validatePrivatePluginDataEntry,
+  validateSharedPluginDataEntry,
+} from './pluginData/contract';
+export type { PluginDataContractError, PluginDataContractResult } from './pluginData/contract';

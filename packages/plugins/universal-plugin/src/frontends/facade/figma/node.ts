@@ -138,6 +138,8 @@ export interface FigmaNode {
    * `Unavailable` at commit — never a silent no-op at the host.
    */
   setProperties(values: Record<string, string | boolean>): void;
+  setPluginData(key: string, value: string): void;
+  setSharedPluginData(namespace: string, key: string, value: string): void;
 
   // --- RICH read getters (present only on a rich run; read-only) ---
   get strokes(): readonly NeutralStroke[];
@@ -255,6 +257,12 @@ export function figmaNodeProxy(
       // figma's setProperties writes many at once; the neutral op is per-property,
       // so fan the record out into one `set-component-property` op per entry.
       for (const [defId, value] of Object.entries(values)) staged.setComponentProperty(defId, value);
+    },
+    setPluginData(key: string, value: string): void {
+      staged.setPrivatePluginData(key, value);
+    },
+    setSharedPluginData(namespace: string, key: string, value: string): void {
+      staged.setSharedPluginData(namespace, key, value);
     },
   };
 

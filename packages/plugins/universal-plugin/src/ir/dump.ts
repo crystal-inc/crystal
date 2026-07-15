@@ -31,6 +31,10 @@ function lineForOp(op: Operation): string {
       return `create-variable-set ${op.ref} ${JSON.stringify(op.name)}`;
     case 'create-variable':
       return `create-variable ${op.ref} set=${op.set} ${op.value.type}`;
+    case 'set-private-plugin-data':
+      return `set-private-plugin-data ${op.ref} ${JSON.stringify(op.key)}`;
+    case 'set-shared-plugin-data':
+      return `set-shared-plugin-data ${op.ref} ${JSON.stringify(op.namespace)} ${JSON.stringify(op.key)}`;
     case 'set-corner':
       return `set-corner ${op.ref} ${String(op.value)}`;
     case 'set-constraints':

@@ -23,6 +23,8 @@ import type {
 } from '../../flexLayout';
 import type { NeutralVariableValue } from '../../variable';
 import { assertValidVariableValue } from '../../variable';
+import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
+import { assertValidPluginData } from '../../pluginData';
 
 interface CurrentPenpotToken {
   readonly id: string;
@@ -422,7 +424,8 @@ const setPenpotText = (handle: Shape, characters: string): void => {
  * channel to report the drop through). Shared by BOTH `setEffects` (apply) and
  * `assertEffects` (handle-free pre-flight) so the two passes can never diverge.
  */
-function partitionPenpotEffects(effects: Effect[]): { shadows: Shadow[]; blur?: Blur; degrades: DegradeDetail[] } {
+function partitionPenpotEffects(effects: Effect[]): { shadows: Shadow[]; blur?: Blur; degrades: DegradeDetail[];
+} {
   const shadows: Shadow[] = [];
   const degrades: DegradeDetail[] = [];
   let blur: Blur | undefined;
@@ -506,11 +509,50 @@ const penpotCapabilities = (): Capabilities => {
  * so `createNode` never needs an explicit append (a board child would use
  * `board.appendChild`).
  */
-export function penpotAdapter(penpot: Penpot): HostAdapter<Shape, CurrentPenpotTokenSet, CurrentPenpotToken> {
+export function penpotAdapter(penpot: Penpot,
+  pluginId?: string,
+): HostAdapter<Shape, CurrentPenpotTokenSet, CurrentPenpotToken> {
   let tmp = 0;
   return {
     host: 'penpot',
     capabilities: penpotCapabilities(),
+    pluginData: {
+      setPrivate: (handle, key, value) => handle.setPluginData(key, value),
+      setShared: (handle, namespace, key, value) => handle.setSharedPluginData(namespace, key, value),
+      assertPrivate: (key, value) => {
+        if (!pluginId)
+          throw new Unavailable(
+            'pluginData.set',
+            'penpot',
+            'private plugin data requires an installed plugin identity',
+          );
+        assertValidPluginData(validatePrivatePluginDataEntry({ pluginId, key, value }));
+      },
+      assertShared: (namespace, key, value) => {
+        assertValidPluginData(validateSharedPluginDataEntry({ namespace, key, value }));
+      },
+      checkpoint: (handle, op) =>
+        op.kind === 'set-private-plugin-data'
+          ? { kind: op.kind, key: op.key, value: handle.getPluginData(op.key) }
+          : {
+              kind: op.kind,
+              namespace: op.namespace,
+              key: op.key,
+              value: handle.getSharedPluginData(op.namespace, op.key),
+            },
+      restore: (handle, checkpoint) => {
+        const saved = checkpoint as
+          | { kind: 'set-private-plugin-data'; key: string; value: string }
+          | {
+              kind: 'set-shared-plugin-data';
+              namespace: string;
+              key: string;
+              value: string;
+            };
+        if (saved.kind === 'set-private-plugin-data') handle.setPluginData(saved.key, saved.value);
+        else handle.setSharedPluginData(saved.namespace, saved.key, saved.value);
+      },
+    },
     variables: {
       createSet: (name) => currentTokenCatalog(penpot).addSet({ name }),
       createVariable: (set, name, value) => set.addToken({ type: value.type, name, value: String(value.value) }),

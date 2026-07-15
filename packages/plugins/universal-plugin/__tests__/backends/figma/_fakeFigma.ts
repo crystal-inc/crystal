@@ -75,6 +75,10 @@ export interface FakeNode {
   insertChild?(index: number, node: FakeNode): void;
   resize(width: number, height: number): void;
   remove(): void;
+  getPluginData?(key: string): string;
+  setPluginData?(key: string, value: string): void;
+  getSharedPluginData?(namespace: string, key: string): string;
+  setSharedPluginData?(namespace: string, key: string, value: string): void;
 }
 
 export interface FakePage {
@@ -147,6 +151,8 @@ export function createFakeFigma(): FakeFigma {
   };
 
   const make = (type: string, name: string, width: number, height: number): FakeNode => {
+    const privatePluginData = new Map<string, string>();
+    const sharedPluginData = new Map<string, string>();
     const node: FakeNode = {
       id: `fake-${++idCounter}`,
       type,
@@ -229,6 +235,17 @@ export function createFakeFigma(): FakeFigma {
         detach(node);
         byId.delete(node.id);
       },
+      getPluginData: (key) => privatePluginData.get(key) ?? '',
+      setPluginData: (key, value) => {
+        if (value === '') privatePluginData.delete(key);
+        else privatePluginData.set(key, value);
+      },
+      getSharedPluginData: (namespace, key) => sharedPluginData.get(`${namespace}\0${key}`) ?? '',
+      setSharedPluginData: (namespace, key, value) => {
+        const composite = `${namespace}\0${key}`;
+    if (value === '') sharedPluginData.delete(composite);
+        else sharedPluginData.set(composite, value);
+      },
     };
     if (type === 'FRAME') {
       let layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL' = 'NONE';
@@ -260,6 +277,7 @@ export function createFakeFigma(): FakeFigma {
   };
 
   const figma = {
+    pluginId: 'plugin.test',
     createRectangle: () => make('RECTANGLE', 'Rectangle', 100, 100),
     createEllipse: () => make('ELLIPSE', 'Ellipse', 100, 100),
     createFrame: () => make('FRAME', 'Frame', 100, 100),

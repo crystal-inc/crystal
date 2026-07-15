@@ -23,6 +23,7 @@
     "lint": "eslint . --max-warnings 0"
   },
   "dependencies": {
+    "@glaze/plugin-runtime": "workspace:*",
     "ts-morph": "^24.0.0"
   },
   "devDependencies": {

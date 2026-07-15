@@ -59,7 +59,10 @@ export interface FakeGlaze {
   replaceCollectionItemsCalls: Parameters<GlazeSurface['replaceCollectionItems']>[0][];
   setTextContentCalls: Parameters<GlazeSurface['setTextContent']>[0][];
   variableSets: Array<{ id: string; name: string }>;
-  variables: Array<{ id: string; setId: string; name: string; value: Parameters<GlazeSurface['createVariable']>[0]['value'] }>;
+  variables: Array<{ id: string; setId: string; name: string; value: Parameters<GlazeSurface['createVariable']>[0]['value'];
+  }>;
+  privatePluginData: Array<Parameters<GlazeSurface['setPrivatePluginData']>[0]>;
+  sharedPluginData: Array<Parameters<GlazeSurface['setSharedPluginData']>[0]>;
   /** Register a pre-existing node so `getNodeSnapshot(id)` resolves it (hydrate / resolveExisting). */
   seed(node: SeedNode): void;
   /** Set what `getSelection()` returns. */
@@ -80,7 +83,10 @@ export function createFakeGlaze(): FakeGlaze {
   const replaceCollectionItemsCalls: Parameters<GlazeSurface['replaceCollectionItems']>[0][] = [];
   const setTextContentCalls: Parameters<GlazeSurface['setTextContent']>[0][] = [];
   const variableSets: Array<{ id: string; name: string }> = [];
-  const variables: Array<{ id: string; setId: string; name: string; value: Parameters<GlazeSurface['createVariable']>[0]['value'] }> = [];
+  const variables: Array<{ id: string; setId: string; name: string; value: Parameters<GlazeSurface['createVariable']>[0]['value'];
+  }> = [];
+  const privatePluginData: Array<Parameters<GlazeSurface['setPrivatePluginData']>[0]> = [];
+  const sharedPluginData: Array<Parameters<GlazeSurface['setSharedPluginData']>[0]> = [];
   const snapshots = new Map<string, GlazeSnapshot>();
   const richNodes = new Map<string, GlazeRichNode>();
   let selection: readonly string[] = [];
@@ -90,6 +96,15 @@ export function createFakeGlaze(): FakeGlaze {
   const findById = (id: string): RecordedNode | undefined => nodes.find((r) => r.id === id);
 
   const surface: GlazeSurface = {
+    pluginId: 'plugin.test',
+    setPrivatePluginData: async (input) => {
+      privatePluginData.push(input);
+      return { ok: true };
+    },
+    setSharedPluginData: async (input) => {
+      sharedPluginData.push(input);
+      return { ok: true };
+    },
     createVariableSet: async ({ name }) => {
       const id = `set-${++n}`;
       variableSets.push({ id, name });
@@ -200,6 +215,8 @@ export function createFakeGlaze(): FakeGlaze {
     setTextContentCalls,
     variableSets,
     variables,
+    privatePluginData,
+    sharedPluginData,
     seed: ({ id, ...snap }) => {
       snapshots.set(id, snap);
     },
