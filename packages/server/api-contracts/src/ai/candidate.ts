@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { WebImportLayerTreeSchema, type WebImportLayerNode, type WebImportLayerTree } from '../web-import/layer-tree'
+import type { WebImportLayerNode, WebImportLayerTree } from '../web-import/layer-tree'
 import { SchemaVersionSchema, Sha256HashSchema, WireIdSchema } from './evidence'
 import { UsageSummarySchema } from './planning'
 
@@ -125,7 +125,6 @@ const NativeCandidateVariableRefSchema = z.strictObject({
 const NativeNodeCommonFields = {
   id: WireIdSchema,
   parentId: WireIdSchema.nullable(),
-  decisionId: WireIdSchema,
   name: CandidateStringSchema,
   geometry: NativeCandidateGeometrySchema,
   opacity: z.number().finite().min(CANDIDATE_LIMITS.minNormalizedScalar).max(CANDIDATE_LIMITS.maxNormalizedScalar).optional(),
@@ -247,7 +246,99 @@ export const CandidateWarningSchema = z.strictObject({
 })
 export type CandidateWarning = z.infer<typeof CandidateWarningSchema>
 
-const CandidateWebImportLayerTreeSchema = WebImportLayerTreeSchema.superRefine(validateCandidateLayerTree)
+const INVALID_CANDIDATE_LAYER_TREE = Object.freeze({})
+const CandidateWebRectSchema = z.strictObject({
+  x: GeometryCoordinateSchema,
+  y: GeometryCoordinateSchema,
+  width: GeometryNonnegativeSchema,
+  height: GeometryNonnegativeSchema,
+})
+const CandidateWebFillSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('solid'), color: ColorSchema }),
+  z.strictObject({ type: z.literal('image'), assetId: CandidateStringSchema }),
+])
+const CandidateWebStrokeSchema = z.strictObject({
+  color: ColorSchema,
+  weight: GeometryNonnegativeSchema,
+})
+const CandidateWebEffectSchema = z.strictObject({
+  type: z.enum(['drop-shadow', 'inner-shadow']),
+  color: ColorSchema,
+  offset: z.strictObject({ x: GeometryCoordinateSchema, y: GeometryCoordinateSchema }),
+  blur: GeometryNonnegativeSchema.default(0),
+  spread: GeometryCoordinateSchema.default(0),
+})
+const CandidateWebCornerRadiusSchema = z.union([
+  GeometryNonnegativeSchema,
+  z.tuple([
+    GeometryNonnegativeSchema,
+    GeometryNonnegativeSchema,
+    GeometryNonnegativeSchema,
+    GeometryNonnegativeSchema,
+  ]),
+])
+const CandidateWebLineHeightSchema = z.strictObject({
+  unit: z.enum(['px', 'percent']),
+  value: GeometryLengthSchema,
+})
+const CandidateWebLetterSpacingSchema = z.strictObject({
+  unit: z.enum(['px', 'percent']),
+  value: GeometryCoordinateSchema,
+})
+const CandidateWebBaseNodeFields = {
+  name: CandidateStringSchema,
+  rect: CandidateWebRectSchema,
+  opacity: z.number().finite()
+    .min(CANDIDATE_LIMITS.minNormalizedScalar)
+    .max(CANDIDATE_LIMITS.maxNormalizedScalar)
+    .default(1),
+  fills: z.array(CandidateWebFillSchema).max(CANDIDATE_LIMITS.maxPaints).default([]),
+  strokes: z.array(CandidateWebStrokeSchema).max(CANDIDATE_LIMITS.maxPaints).optional(),
+  effects: z.array(CandidateWebEffectSchema).max(CANDIDATE_LIMITS.maxEffects).optional(),
+  cornerRadius: CandidateWebCornerRadiusSchema.default(0),
+  clipsContent: z.boolean().optional(),
+} as const
+const CandidateWebTextSchema = z.strictObject({
+  characters: CandidateStringSchema,
+  fontSize: GeometryLengthSchema,
+  fontFamily: z.string().min(1).max(CANDIDATE_LIMITS.maxFontFamilyLength),
+  color: ColorSchema,
+  fontWeight: z.number().int().safe()
+    .min(CANDIDATE_LIMITS.minFontWeight)
+    .max(CANDIDATE_LIMITS.maxFontWeight)
+    .optional(),
+  fontStyle: z.enum(['normal', 'italic']).optional(),
+  lineHeight: CandidateWebLineHeightSchema.optional(),
+  letterSpacing: CandidateWebLetterSpacingSchema.optional(),
+  textAlign: z.enum(['left', 'center', 'right', 'justify']).optional(),
+  textCase: z.enum(['none', 'upper', 'lower', 'title', 'small-caps']).optional(),
+  textDecoration: z.enum(['none', 'underline', 'strike']).optional(),
+})
+const CandidateWebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, z.ZodTypeDef, unknown> = z.lazy(() =>
+  z.discriminatedUnion('kind', [
+    z.strictObject({
+      ...CandidateWebBaseNodeFields,
+      kind: z.literal('frame'),
+      children: z.array(CandidateWebImportLayerNodeSchema).default([]),
+    }),
+    z.strictObject({ ...CandidateWebBaseNodeFields, kind: z.literal('rect') }),
+    z.strictObject({ ...CandidateWebBaseNodeFields, kind: z.literal('ellipse') }),
+    z.strictObject({ ...CandidateWebBaseNodeFields, kind: z.literal('image'), assetId: CandidateStringSchema }),
+    z.strictObject({ ...CandidateWebBaseNodeFields, kind: z.literal('svg'), svg: CandidateStringSchema }),
+    z.strictObject({ ...CandidateWebBaseNodeFields, kind: z.literal('text'), text: CandidateWebTextSchema }),
+  ]),
+)
+const CandidateWebImportLayerTreeObjectSchema = z.strictObject({
+  root: CandidateWebImportLayerNodeSchema,
+  assets: z.array(z.strictObject({
+    id: CandidateStringSchema,
+    dataUrl: z.string().startsWith('data:').max(CANDIDATE_LIMITS.maxDocumentLength),
+  })).max(CANDIDATE_LIMITS.maxNodes).default([]),
+})
+const CandidateWebImportLayerTreeSchema = z.preprocess(
+  guardCandidateLayerTreeInput,
+  CandidateWebImportLayerTreeObjectSchema.superRefine(validateCandidateLayerTree),
+)
 
 const HtmlCandidateSourceObjectSchema = z.strictObject({
   kind: z.literal('html-css-v1'),
@@ -381,7 +472,9 @@ export function createCandidateTurnResultSchema(authorizationInput: unknown) {
         if (!materials.has(ref)) addIssue(context, ['decisionManifest', 'entries', entryIndex, 'materialRefs', index], `Unauthorized material reference: ${ref}`)
       }
     }
-    if (result.source.kind === 'native-dsl-v1') validateNativeMaterialAuthority(result.source.program, materials, context)
+    if (result.source.kind === 'native-dsl-v1') {
+      validateNativeMaterialAuthority(result.source.program, result.decisionManifest, materials, context)
+    }
   }).brand<'ArtifactAuthorizedCandidateTurnResult'>()
 }
 export type AuthorizedCandidateTurnResult = z.infer<ReturnType<typeof createCandidateTurnResultSchema>>
@@ -412,17 +505,13 @@ export type CancelCandidateResult = z.infer<typeof CancelCandidateResultSchema>
 
 function validateNativeCandidateProgram(program: z.infer<typeof NativeCandidateProgramObjectSchema>, context: z.RefinementCtx): void {
   const byId = new Map<string, NativeCandidateNode>()
-  const decisionIds: string[] = []
   for (const [index, node] of program.nodes.entries()) {
     if (byId.has(node.id)) addIssue(context, ['nodes', index, 'id'], `Duplicate native candidate element ID: ${node.id}`)
     byId.set(node.id, node)
-    decisionIds.push(node.decisionId)
     if (node.materialRefs) validateUnique(node.materialRefs, context, ['nodes', index, 'materialRefs'], 'node material reference')
     if (node.variableRefs) validateUnique(node.variableRefs.map(({ property }) => property), context, ['nodes', index, 'variableRefs'], 'variable-bound property')
     validatePaintStops(node, index, context)
   }
-  validateUnique(decisionIds, context, ['nodes'], 'native decision ID')
-
   const root = byId.get(program.rootId)
   if (!root) addIssue(context, ['rootId'], `Unknown native program root: ${program.rootId}`)
   else if (root.parentId !== null) addIssue(context, ['rootId'], 'Native program root must not have a parent')
@@ -473,26 +562,50 @@ function validatePaintStops(node: NativeCandidateNode, nodeIndex: number, contex
   }
 }
 
-function validateNativeMaterialAuthority(program: NativeCandidateProgram, materials: ReadonlySet<string>, context: z.RefinementCtx): void {
+function validateNativeMaterialAuthority(
+  program: NativeCandidateProgram,
+  decisionManifest: CandidateDecisionManifest,
+  materials: ReadonlySet<string>,
+  context: z.RefinementCtx,
+): void {
+  const materialRefsByNodeId = new Map(decisionManifest.entries.map((entry) => [
+    entry.candidateElementId,
+    new Set(entry.materialRefs),
+  ]))
   for (const [nodeIndex, node] of program.nodes.entries()) {
-    const refs = [
-      ...(node.componentRef === undefined ? [] : [node.componentRef]),
-      ...(node.materialRefs ?? []),
-      ...(node.variableRefs ?? []).map(({ variableRef }) => variableRef),
-      ...(node.kind === 'image-placeholder' ? [node.materialRef] : []),
+    const refs: Array<{ ref: string; path: (string | number)[] }> = [
+      ...(node.componentRef === undefined ? [] : [{ ref: node.componentRef, path: ['componentRef'] }]),
+      ...(node.materialRefs ?? []).map((ref, index) => ({ ref, path: ['materialRefs', index] })),
+      ...(node.variableRefs ?? []).map(({ variableRef }, index) => ({ ref: variableRef, path: ['variableRefs', index, 'variableRef'] })),
+      ...(node.kind === 'image-placeholder' ? [{ ref: node.materialRef, path: ['materialRef'] }] : []),
     ]
-    for (const [index, ref] of refs.entries()) {
-      if (!materials.has(ref)) addIssue(context, ['source', 'program', 'nodes', nodeIndex, 'refs', index], `Unauthorized native material reference: ${ref}`)
+    const declaredRefs = materialRefsByNodeId.get(node.id)
+    for (const { ref, path } of refs) {
+      const issuePath = ['source', 'program', 'nodes', nodeIndex, ...path]
+      if (!materials.has(ref)) addIssue(context, issuePath, `Unauthorized native material reference: ${ref}`)
+      if (!declaredRefs?.has(ref)) {
+        addIssue(context, issuePath, `Native material reference is missing from the ${node.id} decision: ${ref}`)
+      }
     }
   }
 }
 
 function validateCandidateLayerTree(tree: WebImportLayerTree, context: z.RefinementCtx): void {
   let count = 0
-  const visit = (node: WebImportLayerNode, depth: number, path: (string | number)[]): void => {
+  const stack: Array<{ node: WebImportLayerNode; depth: number; path: (string | number)[] }> = [
+    { node: tree.root, depth: 1, path: ['root'] },
+  ]
+  while (stack.length > 0) {
+    const { node, depth, path } = stack.pop()!
     count += 1
-    if (count > CANDIDATE_LIMITS.maxNodes) addIssue(context, path, `Candidate layer tree exceeds ${CANDIDATE_LIMITS.maxNodes} nodes`)
-    if (depth > CANDIDATE_LIMITS.maxTreeDepth) addIssue(context, path, `Candidate layer tree exceeds depth ${CANDIDATE_LIMITS.maxTreeDepth}`)
+    if (count > CANDIDATE_LIMITS.maxNodes) {
+      addIssue(context, path, `Candidate layer tree exceeds ${CANDIDATE_LIMITS.maxNodes} nodes`)
+      return
+    }
+    if (depth > CANDIDATE_LIMITS.maxTreeDepth) {
+      addIssue(context, path, `Candidate layer tree exceeds depth ${CANDIDATE_LIMITS.maxTreeDepth}`)
+      return
+    }
     if (node.fills.length > CANDIDATE_LIMITS.maxPaints) addIssue(context, [...path, 'fills'], 'Candidate layer has too many fills')
     if ((node.strokes?.length ?? 0) > CANDIDATE_LIMITS.maxPaints) addIssue(context, [...path, 'strokes'], 'Candidate layer has too many strokes')
     if ((node.effects?.length ?? 0) > CANDIDATE_LIMITS.maxEffects) addIssue(context, [...path, 'effects'], 'Candidate layer has too many effects')
@@ -500,17 +613,66 @@ function validateCandidateLayerTree(tree: WebImportLayerTree, context: z.Refinem
       if (key !== 'children') validateLayerScalars(value, context, [...path, key])
     }
     validateRect(node.rect, context, [...path, 'rect'])
-    if (node.kind === 'frame') node.children.forEach((child, index) => visit(child, depth + 1, [...path, 'children', index]))
+    if (node.kind === 'frame') {
+      for (let index = node.children.length - 1; index >= 0; index -= 1) {
+        stack.push({ node: node.children[index]!, depth: depth + 1, path: [...path, 'children', index] })
+      }
+    }
   }
-  visit(tree.root, 1, ['root'])
-  if (tree.assets.length > CANDIDATE_LIMITS.maxNodes) addIssue(context, ['assets'], 'Candidate layer tree has too many assets')
+  if (tree.assets.length > CANDIDATE_LIMITS.maxNodes) {
+    addIssue(context, ['assets'], 'Candidate layer tree has too many assets')
+    return
+  }
   let totalAssetLength = 0
   for (const [index, asset] of tree.assets.entries()) {
     validateLayerString(asset.id, context, ['assets', index, 'id'])
     if (asset.dataUrl.length > CANDIDATE_LIMITS.maxDocumentLength) addIssue(context, ['assets', index, 'dataUrl'], 'Candidate asset data URL is too long')
     totalAssetLength += asset.dataUrl.length
+    if (totalAssetLength > CANDIDATE_LIMITS.maxDocumentLength) {
+      addIssue(context, ['assets'], 'Candidate asset data exceeds protocol bounds')
+      return
+    }
   }
-  if (totalAssetLength > CANDIDATE_LIMITS.maxDocumentLength) addIssue(context, ['assets'], 'Candidate asset data exceeds protocol bounds')
+}
+
+function guardCandidateLayerTreeInput(input: unknown): unknown {
+  try {
+    if (!isRecord(input)) return INVALID_CANDIDATE_LAYER_TREE
+    const assets = Reflect.get(input, 'assets')
+    if (assets !== undefined && (!Array.isArray(assets) || assets.length > CANDIDATE_LIMITS.maxNodes)) {
+      return INVALID_CANDIDATE_LAYER_TREE
+    }
+    const root = Reflect.get(input, 'root')
+    const stack: Array<{ node: unknown; depth: number }> = [{ node: root, depth: 1 }]
+    let visited = 0
+    while (stack.length > 0) {
+      const { node, depth } = stack.pop()!
+      if (!isRecord(node)) return INVALID_CANDIDATE_LAYER_TREE
+      visited += 1
+      if (visited > CANDIDATE_LIMITS.maxNodes || depth > CANDIDATE_LIMITS.maxTreeDepth) {
+        return INVALID_CANDIDATE_LAYER_TREE
+      }
+      if (Reflect.get(node, 'kind') !== 'frame') continue
+      const children = Reflect.get(node, 'children')
+      if (children === undefined) continue
+      if (!Array.isArray(children)
+        || children.length > CANDIDATE_LIMITS.maxNodes
+        || visited + stack.length + children.length > CANDIDATE_LIMITS.maxNodes
+        || (depth >= CANDIDATE_LIMITS.maxTreeDepth && children.length > 0)) {
+        return INVALID_CANDIDATE_LAYER_TREE
+      }
+      for (let index = children.length - 1; index >= 0; index -= 1) {
+        stack.push({ node: children[index], depth: depth + 1 })
+      }
+    }
+    return input
+  } catch {
+    return INVALID_CANDIDATE_LAYER_TREE
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === 'object' && !Array.isArray(value)
 }
 
 function validateHtmlSourceMapPaths(

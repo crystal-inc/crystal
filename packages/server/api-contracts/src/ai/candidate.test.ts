@@ -70,6 +70,85 @@ describe('AI candidate transport', () => {
     expect(CandidateTurnResultSchema.safeParse(withHtmlPaths(result, [[]])).success).toBe(false)
   })
 
+  it('rejects deeply hostile raw HTML trees without throwing', () => {
+    const result = htmlCompleteResult()
+    const input = { ...result, source: { ...result.source, layerTree: deepRawLayerTree(1_000) } }
+    let parsed: ReturnType<typeof CandidateTurnResultSchema.safeParse> | undefined
+
+    expect(() => { parsed = CandidateTurnResultSchema.safeParse(input) }).not.toThrow()
+    expect(parsed?.success).toBe(false)
+  })
+
+  it('rejects wide raw HTML children and assets before visiting their elements', () => {
+    const result = htmlCompleteResult()
+    const hostileChildren = hostileArray(CANDIDATE_LIMITS.maxNodes + 1)
+    const hostileAssets = hostileArray(CANDIDATE_LIMITS.maxNodes + 1)
+    let childParsed: ReturnType<typeof CandidateTurnResultSchema.safeParse> | undefined
+    let assetParsed: ReturnType<typeof CandidateTurnResultSchema.safeParse> | undefined
+
+    expect(() => { childParsed = CandidateTurnResultSchema.safeParse({
+      ...result,
+      source: {
+        ...result.source,
+        layerTree: { root: { ...result.source.layerTree.root, children: hostileChildren }, assets: [] },
+      },
+    }) }).not.toThrow()
+    expect(childParsed?.success).toBe(false)
+    expect(() => { assetParsed = CandidateTurnResultSchema.safeParse({
+      ...result,
+      source: {
+        ...result.source,
+        layerTree: { root: result.source.layerTree.root, assets: hostileAssets },
+      },
+    }) }).not.toThrow()
+    expect(assetParsed?.success).toBe(false)
+  })
+
+  it('rejects unknown fields at every candidate HTML layer boundary', () => {
+    const result = strictHtmlBoundaryResult()
+    expect(CandidateTurnResultSchema.safeParse(result).success).toBe(true)
+    const paths = [
+      ['source', 'layerTree'],
+      ['source', 'layerTree', 'root'],
+      ['source', 'layerTree', 'root', 'rect'],
+      ['source', 'layerTree', 'root', 'fills', 0],
+      ['source', 'layerTree', 'root', 'fills', 0, 'color'],
+      ['source', 'layerTree', 'root', 'strokes', 0],
+      ['source', 'layerTree', 'root', 'strokes', 0, 'color'],
+      ['source', 'layerTree', 'root', 'effects', 0],
+      ['source', 'layerTree', 'root', 'effects', 0, 'color'],
+      ['source', 'layerTree', 'root', 'effects', 0, 'offset'],
+      ['source', 'layerTree', 'root', 'text'],
+      ['source', 'layerTree', 'root', 'text', 'color'],
+      ['source', 'layerTree', 'root', 'text', 'lineHeight'],
+      ['source', 'layerTree', 'assets', 0],
+    ] as const
+    for (const path of paths) {
+      expect(CandidateTurnResultSchema.safeParse(injectAtPath(result, path, 'unknownField', true)).success).toBe(false)
+    }
+    expect(CandidateTurnResultSchema.safeParse(injectAtPath(result, ['source', 'layerTree', 'root', 'cornerRadius'], 4, 1)).success).toBe(false)
+  })
+
+  it('enforces field-aware color, typography, and effect semantics for HTML candidates', () => {
+    const result = strictHtmlBoundaryResult()
+    const mutations = [
+      injectAtPath(result, ['source', 'layerTree', 'root', 'fills', 0, 'color'], 'r', 1.01),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'text', 'color'], 'a', -0.01),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'text'], 'fontSize', 0),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'text', 'lineHeight'], 'value', -1),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'text'], 'fontWeight', CANDIDATE_LIMITS.maxFontWeight + 1),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'text'], 'fontWeight', 1.5),
+      injectAtPath(result, ['source', 'layerTree', 'root'], 'opacity', -0.01),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'strokes', 0], 'weight', -1),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'effects', 0], 'blur', -1),
+      injectAtPath(result, ['source', 'layerTree', 'root'], 'cornerRadius', -1),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'rect'], 'x', Number.POSITIVE_INFINITY),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'rect'], 'x', CANDIDATE_LIMITS.maxGeometryMagnitude + 1),
+      injectAtPath(result, ['source', 'layerTree', 'root', 'text', 'letterSpacing'], 'value', CANDIDATE_LIMITS.maxGeometryMagnitude + 1),
+    ]
+    for (const mutation of mutations) expect(CandidateTurnResultSchema.safeParse(mutation).success).toBe(false)
+  })
+
   it('returns native candidates as only a validated program and its hash', () => {
     const result = nativeCompleteResult()
     expect(CandidateTurnResultSchema.parse(result)).toEqual(result)
@@ -121,6 +200,17 @@ describe('AI candidate transport', () => {
     }).success).toBe(false)
   })
 
+  it('uses the native node ID as decision identity without a duplicate decision ID', () => {
+    const program = nativeCompleteResult().source.program
+    const nodes = program.nodes
+
+    expect(NativeCandidateProgramSchema.safeParse({ ...program, nodes }).success).toBe(true)
+    expect(NativeCandidateProgramSchema.safeParse({
+      ...program,
+      nodes: nodes.map((node) => ({ ...node, decisionId: `legacy-${node.id}` })),
+    }).success).toBe(false)
+  })
+
   it('authorizes every evidence and material reference at the trust boundary', () => {
     const schema = createCandidateTurnResultSchema({ authorizedEvidenceIds: ['evidence-1'], authorizedMaterialRefs: ['paint-1'] })
     const result = nativeCompleteResult()
@@ -141,6 +231,32 @@ describe('AI candidate transport', () => {
         },
       },
     }).success).toBe(false)
+  })
+
+  it('requires every native reference in the same node decision that uses it', () => {
+    const result = nativeMaterialAuthorityResult()
+    const schema = createCandidateTurnResultSchema({
+      authorizedEvidenceIds: [],
+      authorizedMaterialRefs: ['component-card', 'paint-brand', 'variable-space-2', 'image-hero'],
+    })
+    expect(schema.safeParse(result).success).toBe(true)
+
+    const rootRefs = ['component-card', 'paint-brand', 'variable-space-2']
+    for (const omittedRef of rootRefs) {
+      expect(schema.safeParse(withNodeDecisionMaterialRefs(
+        result,
+        'root',
+        rootRefs.filter((ref) => ref !== omittedRef),
+      )).success).toBe(false)
+    }
+    expect(schema.safeParse(withNodeDecisionMaterialRefs(result, 'image', [])).success).toBe(false)
+
+    const crossNodeOnly = withNodeDecisionMaterialRefs(
+      withNodeDecisionMaterialRefs(result, 'root', ['paint-brand', 'variable-space-2']),
+      'image',
+      ['image-hero', 'component-card'],
+    )
+    expect(schema.safeParse(crossNodeOnly).success).toBe(false)
   })
 
   it('records a durably-started but unrecoverable provider call as a terminal outcome', () => {
@@ -220,7 +336,7 @@ function nativeCompleteResult() {
         schemaVersion: 1,
         rootId: 'root',
         nodes: [{
-          id: 'root', parentId: null, decisionId: 'decision-root', kind: 'frame' as const, name: 'Root',
+          id: 'root', parentId: null, kind: 'frame' as const, name: 'Root',
           geometry: { x: 0, y: 0, width: 320, height: 200, rotation: 0 },
           fixedArtboard: true,
           layout: { kind: 'freeform' as const },
@@ -234,6 +350,43 @@ function nativeCompleteResult() {
     },
     usage: { schemaVersion: 1, inputTokens: 10, outputTokens: 5, totalTokens: 15 },
     traceId: 'trace-1',
+  }
+}
+
+function nativeMaterialAuthorityResult() {
+  const result = nativeCompleteResult()
+  return {
+    ...result,
+    source: {
+      ...result.source,
+      program: {
+        ...result.source.program,
+        nodes: [
+          {
+            ...result.source.program.nodes[0]!,
+            componentRef: 'component-card',
+            materialRefs: ['paint-brand'],
+            variableRefs: [{ property: 'gap', variableRef: 'variable-space-2' }],
+          },
+          {
+            id: 'image',
+            parentId: 'root',
+            kind: 'image-placeholder' as const,
+            name: 'Image',
+            geometry: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+            materialRef: 'image-hero',
+            fit: 'cover' as const,
+          },
+        ],
+      },
+    },
+    decisionManifest: {
+      schemaVersion: 1,
+      entries: [
+        { candidateElementId: 'root', evidenceIds: [], materialRefs: ['component-card', 'paint-brand', 'variable-space-2'] },
+        { candidateElementId: 'image', evidenceIds: [], materialRefs: ['image-hero'] },
+      ],
+    },
   }
 }
 
@@ -271,6 +424,79 @@ function withHtmlPaths(result: ReturnType<typeof htmlCompleteResultWithChildren>
   }
 }
 
+function deepRawLayerTree(depth: number) {
+  let node: Record<string, unknown> = {
+    kind: 'rect', name: 'Leaf', rect: { x: 0, y: 0, width: 1, height: 1 },
+  }
+  for (let index = 1; index < depth; index += 1) {
+    node = {
+      kind: 'frame', name: `Frame ${index}`, rect: { x: 0, y: 0, width: 1, height: 1 }, children: [node],
+    }
+  }
+  return { root: node, assets: [] }
+}
+
+function hostileArray(length: number): unknown[] {
+  const items = new Array<unknown>(length)
+  Object.defineProperty(items, 0, { get: () => { throw new Error('Traversed hostile collection') } })
+  return items
+}
+
+function strictHtmlBoundaryResult() {
+  const result = htmlCompleteResult()
+  return {
+    ...result,
+    source: {
+      ...result.source,
+      layerTree: {
+        root: {
+          kind: 'text' as const,
+          name: 'Text',
+          rect: { x: 0, y: 0, width: 320, height: 80 },
+          opacity: 1,
+          fills: [{ type: 'solid' as const, color: { r: 0.2, g: 0.3, b: 0.4, a: 1 } }],
+          strokes: [{ color: { r: 0, g: 0, b: 0, a: 1 }, weight: 1 }],
+          effects: [{
+            type: 'drop-shadow' as const,
+            color: { r: 0, g: 0, b: 0, a: 0.2 },
+            offset: { x: 0, y: 2 },
+            blur: 8,
+            spread: 0,
+          }],
+          cornerRadius: [4, 4, 4, 4] as [number, number, number, number],
+          text: {
+            characters: 'Hello',
+            fontSize: 16,
+            fontFamily: 'Inter',
+            color: { r: 0, g: 0, b: 0, a: 1 },
+            fontWeight: 600,
+            fontStyle: 'normal' as const,
+            lineHeight: { unit: 'px' as const, value: 20 },
+            letterSpacing: { unit: 'px' as const, value: 0 },
+            textAlign: 'left' as const,
+            textCase: 'none' as const,
+            textDecoration: 'none' as const,
+          },
+        },
+        assets: [{ id: 'asset-1', dataUrl: 'data:image/png;base64,AAAA' }],
+      },
+    },
+  }
+}
+
+function injectAtPath(
+  input: unknown,
+  path: readonly (string | number)[],
+  key: string | number,
+  value: unknown,
+): unknown {
+  const clone = structuredClone(input) as Record<string | number, unknown>
+  let target = clone
+  for (const segment of path) target = target[segment] as Record<string | number, unknown>
+  target[key] = value
+  return clone
+}
+
 function deepProgram(nodeCount: number) {
   return {
     schemaVersion: 1,
@@ -278,7 +504,6 @@ function deepProgram(nodeCount: number) {
     nodes: Array.from({ length: nodeCount }, (_, index) => ({
       id: `node-${index}`,
       parentId: index === 0 ? null : `node-${index - 1}`,
-      decisionId: `decision-${index}`,
       kind: 'frame' as const,
       name: `Node ${index}`,
       geometry: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
@@ -295,14 +520,14 @@ function nativeCapabilityProgram() {
     rootId: 'artboard',
     nodes: [
       {
-        id: 'artboard', parentId: null, decisionId: 'decision-artboard', kind: 'frame' as const,
+        id: 'artboard', parentId: null, kind: 'frame' as const,
         name: 'Artboard', geometry, fixedArtboard: true,
         layout: { kind: 'grid' as const, columns: 2, rows: 2, columnGap: 8, rowGap: 8 },
         componentRef: 'component-card',
         variableRefs: [{ property: 'gap', variableRef: 'variable-space-2' }],
       },
       {
-        id: 'rectangle', parentId: 'artboard', decisionId: 'decision-rectangle', kind: 'rectangle' as const,
+        id: 'rectangle', parentId: 'artboard', kind: 'rectangle' as const,
         name: 'Rectangle', geometry,
         fills: [
           { kind: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } },
@@ -321,11 +546,11 @@ function nativeCapabilityProgram() {
         materialRefs: ['paint-brand'],
       },
       {
-        id: 'ellipse', parentId: 'artboard', decisionId: 'decision-ellipse', kind: 'ellipse' as const,
+        id: 'ellipse', parentId: 'artboard', kind: 'ellipse' as const,
         name: 'Ellipse', geometry,
       },
       {
-        id: 'text', parentId: 'artboard', decisionId: 'decision-text', kind: 'text' as const,
+        id: 'text', parentId: 'artboard', kind: 'text' as const,
         name: 'Text', geometry, characters: 'Hello',
         typography: {
           fontFamily: 'Inter', fontSize: 16, fontWeight: 600, lineHeight: 20,
@@ -333,7 +558,7 @@ function nativeCapabilityProgram() {
         },
       },
       {
-        id: 'image', parentId: 'artboard', decisionId: 'decision-image', kind: 'image-placeholder' as const,
+        id: 'image', parentId: 'artboard', kind: 'image-placeholder' as const,
         name: 'Image', geometry, materialRef: 'image-hero', fit: 'cover' as const,
       },
     ],
@@ -350,6 +575,22 @@ function withDecisionRefs(
     decisionManifest: {
       schemaVersion: 1,
       entries: [{ candidateElementId: 'root', evidenceIds, materialRefs }],
+    },
+  }
+}
+
+function withNodeDecisionMaterialRefs(
+  result: ReturnType<typeof nativeMaterialAuthorityResult>,
+  candidateElementId: string,
+  materialRefs: string[],
+) {
+  return {
+    ...result,
+    decisionManifest: {
+      ...result.decisionManifest,
+      entries: result.decisionManifest.entries.map((entry) => entry.candidateElementId === candidateElementId
+        ? { ...entry, materialRefs }
+        : entry),
     },
   }
 }

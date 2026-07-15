@@ -58,7 +58,6 @@ export const GenerateCandidateErrorMap = {
 export const CancelCandidateErrorMap = {
   PILOT_DISABLED: StartPlanErrorMap.PILOT_DISABLED,
   PILOT_UNAUTHORIZED: StartPlanErrorMap.PILOT_UNAUTHORIZED,
-  PROVIDER_UNAVAILABLE: GenerateCandidateErrorMap.PROVIDER_UNAVAILABLE,
 } as const
 
 export const aiContract = {

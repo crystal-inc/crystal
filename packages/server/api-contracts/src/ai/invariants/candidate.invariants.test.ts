@@ -175,8 +175,7 @@ describe('candidate wire invariants', () => {
     }), { numRuns: 2 })
   })
 
-  it('accepts each inclusive numeric boundary and rejects its immediate successor', () => {
-    fc.assert(fc.property(fc.constantFrom(
+  it.each([
       'geometry-coordinate',
       'geometry-length',
       'rotation',
@@ -197,7 +196,7 @@ describe('candidate wire invariants', () => {
       'browser-bytes',
       'browser-width',
       'path-index',
-    ), (boundary) => {
+  ] as const)('accepts the %s boundary and rejects its immediate successor', (boundary) => {
       switch (boundary) {
         case 'geometry-coordinate': {
           expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), x: CANDIDATE_LIMITS.maxGeometryMagnitude }).success).toBe(true)
@@ -300,11 +299,15 @@ describe('candidate wire invariants', () => {
           expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths: [[0, -1]] }] }).success).toBe(false)
           break
       }
-    }))
   })
 
-  it('accepts each inline string boundary and rejects empty or oversized values', () => {
-    fc.assert(fc.property(fc.constantFrom('candidate-name', 'document', 'variable-property', 'font-family', 'warning-message'), (boundary) => {
+  it.each([
+    'candidate-name',
+    'document',
+    'variable-property',
+    'font-family',
+    'warning-message',
+  ] as const)('accepts the %s string boundary and rejects empty or oversized values', (boundary) => {
       switch (boundary) {
         case 'candidate-name':
           expect(NativeCandidateNodeSchema.safeParse(frameNode({ name: 'x'.repeat(CANDIDATE_LIMITS.maxStringLength) })).success).toBe(true)
@@ -338,7 +341,6 @@ describe('candidate wire invariants', () => {
           expect(CandidateWarningSchema.safeParse({ code: 'FUTURE_WARNING', message: 'warning' }).success).toBe(false)
           break
       }
-    }))
   })
 
   it('accepts aggregate values at every public maximum and rejects the next value', () => {
@@ -448,7 +450,7 @@ describe('candidate wire invariants', () => {
       const nodes = [
         frameNode(),
         ...Array.from({ length: CANDIDATE_LIMITS.maxNodes - 1 }, (_, index) => ({
-          id: `rectangle-${index}`, parentId: 'root', decisionId: `decision-${index}`, kind: 'rectangle',
+          id: `rectangle-${index}`, parentId: 'root', kind: 'rectangle',
           name: `Rectangle ${index}`, geometry: geometry(),
         })),
       ]
@@ -456,7 +458,7 @@ describe('candidate wire invariants', () => {
       expect(NativeCandidateProgramSchema.safeParse({
         schemaVersion: 1,
         rootId: 'root',
-        nodes: [...nodes, { id: 'rectangle-over', parentId: 'root', decisionId: 'decision-over', kind: 'rectangle', name: 'Over', geometry: geometry() }],
+        nodes: [...nodes, { id: 'rectangle-over', parentId: 'root', kind: 'rectangle', name: 'Over', geometry: geometry() }],
       }).success).toBe(false)
     }), { numRuns: 1 })
   })
@@ -659,14 +661,14 @@ function gridLayout(overrides: Record<string, unknown> = {}) {
 
 function frameNode(overrides: Record<string, unknown> = {}) {
   return {
-    id: 'root', parentId: null, decisionId: 'decision-root', kind: 'frame', name: 'Root',
+    id: 'root', parentId: null, kind: 'frame', name: 'Root',
     geometry: geometry(), fixedArtboard: true, layout: { kind: 'freeform' }, ...overrides,
   }
 }
 
 function textNode(typographyOverrides: Record<string, unknown> = {}) {
   return {
-    id: 'text', parentId: 'root', decisionId: 'decision-text', kind: 'text', name: 'Text',
+    id: 'text', parentId: 'root', kind: 'text', name: 'Text',
     geometry: geometry(), characters: 'Hello',
     typography: {
       fontFamily: 'Inter', fontSize: 16, fontWeight: 400, fontStyle: 'normal',
@@ -689,7 +691,6 @@ function nativeChain(count: number) {
     nodes: Array.from({ length: count }, (_, index) => ({
       id: `node-${index}`,
       parentId: index === 0 ? null : `node-${index - 1}`,
-      decisionId: `decision-${index}`,
       kind: 'frame',
       name: `Node ${index}`,
       geometry: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
@@ -763,7 +764,7 @@ function nativeCompleteResult() {
         schemaVersion: 1,
         rootId: 'root',
         nodes: [{
-          id: 'root', parentId: null, decisionId: 'decision-root', kind: 'frame' as const, name: 'Root',
+          id: 'root', parentId: null, kind: 'frame' as const, name: 'Root',
           geometry: { x: 0, y: 0, width: 320, height: 200, rotation: 0 },
           fixedArtboard: true,
           layout: { kind: 'freeform' as const },
