@@ -6,6 +6,7 @@
  */
 
 import type * as Y from 'yjs';
+import { deepFreeze } from '@repo/shared';
 import type {
   VariableCollection,
   VariableId,
@@ -23,7 +24,7 @@ import {
   SYS_ID,
   SYS_NAME,
 } from './keys';
-import { decodePersistedVariableRecord, deepFreezePersistedData } from './persistedVariable';
+import { decodePersistedVariableRecord } from './persistedVariable';
 import { prepareVariableCollection, prepareVariableMode } from './preparedEntities';
 import {
   assertMatchingIdentityString,
@@ -48,7 +49,7 @@ export function rebuildSetShadow(
       variables.push([variableId as VariableId, rebuildVariable(yVar, variableId, setId)]);
     });
   }
-  return deepFreezePersistedData({
+  return deepFreeze({
     id: setId,
     name,
     variables: persistentOrderedMapFrom(variables),
@@ -60,7 +61,7 @@ function rebuildVariable(
   variableId: string,
   setId: string,
 ): MaterializedVariable {
-  return deepFreezePersistedData(
+  return deepFreeze(
     decodePersistedVariableRecord(yVar, { setId, variableId }),
   ) as MaterializedVariable;
 }

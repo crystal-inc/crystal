@@ -1,5 +1,5 @@
 import type { ModeSetConfig, VariableCollection, VariableMode } from './types';
-import { deepFreezePersistedData } from './persistedVariable';
+import { deepFreeze } from '@repo/shared';
 import { assertValidIdentityString, VariableDataValidationError } from './validation';
 
 const MODE_SET_STATUSES = new Set<ModeSetConfig['status']>(['enabled', 'source', 'disabled']);
@@ -53,7 +53,7 @@ export function prepareVariableMode(mode: VariableMode): VariableMode {
     selectedSets.push({ setId: selected.setId, status: selected.status });
   }
 
-  return deepFreezePersistedData({
+  return deepFreeze({
     id: mode.id,
     name: mode.name,
     group: mode.group,
@@ -85,7 +85,7 @@ export function prepareVariableCollection(collection: VariableCollection): Varia
     seen.add(modeId);
     modeIds.push(modeId);
   }
-  return deepFreezePersistedData({
+  return deepFreeze({
     id: collection.id,
     name: collection.name,
     modeIds,

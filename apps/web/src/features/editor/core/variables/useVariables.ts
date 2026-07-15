@@ -11,6 +11,7 @@
  */
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
+import { deepFreeze } from '@repo/shared';
 import type {
   Variable,
   VariableSet,
@@ -35,7 +36,6 @@ import type {
 import {
   allocateDuplicateGroupPrefix,
   createVariableId,
-  deepFreezePersistedData,
   VariableBatchDuplicateError,
   VariableBatchRemoveError,
   VariableBatchRenameError,
@@ -52,7 +52,7 @@ import {
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 function freezePublicResult<T extends object>(result: T): T {
-  return deepFreezePersistedData(result);
+  return deepFreeze(result);
 }
 
 export type SetStatus = EngineSetStatus;

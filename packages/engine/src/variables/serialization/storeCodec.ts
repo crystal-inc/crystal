@@ -1,6 +1,7 @@
 import type { VariableStore } from '../VariableStore';
+import { deepFreeze } from '@repo/shared';
 import { deriveNameConflicts } from '../conflicts';
-import { deepFreezePersistedData, preparePersistedVariableRecord } from '../persistedVariable';
+import { preparePersistedVariableRecord } from '../persistedVariable';
 import {
   assertMatchingIdentityString,
   assertValidIdentityString,
@@ -165,7 +166,7 @@ export class VariableImportValidationError extends Error {
   readonly failure: VariableImportValidationFailure;
 
   constructor(failure: VariableImportValidationFailure) {
-    const frozenFailure = deepFreezePersistedData(structuredClone(failure));
+    const frozenFailure = deepFreeze(structuredClone(failure));
     super(`Variable import validation failed: ${failure.kind}`, {
       cause: frozenFailure,
     });
@@ -481,7 +482,7 @@ export function serializeVariableStore(store: VariableStore): SerializedVariable
     setStatuses,
     ...(baseFontSize === 16 ? {} : { metadata: { baseFontSize } }),
   };
-  return deepFreezePersistedData(result);
+  return deepFreeze(result);
 }
 
 /** Project the store to standard DTCG. This path is name-based and rejects ambiguity. */
@@ -508,7 +509,7 @@ export function serializeVariableStoreToDtcg(store: VariableStore): DtcgVariable
     }
     sets[setId] = { name: set.name, variables: unflattenToJSON(variablesByPath) };
   }
-  return deepFreezePersistedData({
+  return deepFreeze({
     sets,
     modes: canonical.modes,
     collections: canonical.collections,

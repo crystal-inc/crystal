@@ -13,6 +13,7 @@
  */
 
 import * as Y from 'yjs';
+import { deepFreeze } from '@repo/shared';
 import type {
   ResolvedValue,
   SetStatus,
@@ -96,7 +97,6 @@ import { shallowEqual } from '../utils/equality';
 import { allocateVariableIds, createVariableId } from './identity';
 import {
   decodePersistedVariableRecord,
-  deepFreezePersistedData,
   preparePersistedVariableRecord,
   type PreparedPersistedVariableRecord,
 } from './persistedVariable';
@@ -120,7 +120,92 @@ import {
 } from './preview/VariablePreviewStore';
 import { VariableDependencyIndex } from './VariableDependencyIndex';
 
-type Listener = () => void;
+export interface VariableRecordChange {
+  readonly kind: 'added' | 'changed' | 'removed';
+  readonly variableId: VariableId;
+  readonly previousSetId?: string;
+  readonly previousPath?: string;
+  readonly setId?: string;
+  readonly path?: string;
+}
+
+export interface VariableActiveModeChange {
+  readonly collectionId: string;
+  readonly previousModeId?: string;
+  readonly modeId?: string;
+}
+
+export interface VariableStoreChange {
+  readonly version: number;
+  readonly storeVersion: number;
+  readonly variableChanges: readonly VariableRecordChange[];
+  readonly changedPaths: readonly string[];
+  readonly affectedPaths: readonly string[];
+  readonly changedSetIds: readonly string[];
+  readonly changedModeIds: readonly string[];
+  readonly changedCollectionIds: readonly string[];
+  readonly activeModeChanges: readonly VariableActiveModeChange[];
+  readonly changedSetStatusIds: readonly string[];
+  readonly previewVariableIds: readonly VariableId[];
+  readonly previewOwners: readonly VariablePreviewOwner[];
+  readonly origins: readonly unknown[];
+  readonly baseFontSizeChanged: boolean;
+  readonly resolutionContextChanged: boolean;
+}
+
+interface MutableVariableRecordChange {
+  readonly variableId: VariableId;
+  readonly hadPrevious: boolean;
+  readonly previousSetId?: string;
+  readonly previousPath?: string;
+  hasCurrent: boolean;
+  setId?: string;
+  path?: string;
+}
+
+interface MutableActiveModeChange {
+  readonly collectionId: string;
+  readonly hadPrevious: boolean;
+  readonly previousModeId?: string;
+  hasCurrent: boolean;
+  modeId?: string;
+}
+
+interface MutableVariableStoreChange {
+  canonicalChanged: boolean;
+  readonly variableChanges: Map<VariableId, MutableVariableRecordChange>;
+  readonly changedPaths: Set<string>;
+  readonly changedSetIds: Set<string>;
+  readonly changedModeIds: Set<string>;
+  readonly changedCollectionIds: Set<string>;
+  readonly activeModeChanges: Map<string, MutableActiveModeChange>;
+  readonly changedSetStatusIds: Set<string>;
+  readonly previewVariableIds: Set<VariableId>;
+  readonly previewOwners: Set<VariablePreviewOwner>;
+  readonly origins: Set<unknown>;
+  baseFontSizeChanged: boolean;
+  resolutionContextChanged: boolean;
+}
+
+type VariableStoreChangeInput = Partial<
+  Pick<
+    MutableVariableStoreChange,
+    'baseFontSizeChanged' | 'resolutionContextChanged'
+  >
+> & {
+  readonly variableChanges?: Iterable<MutableVariableRecordChange>;
+  readonly changedPaths?: Iterable<string>;
+  readonly changedSetIds?: Iterable<string>;
+  readonly changedModeIds?: Iterable<string>;
+  readonly changedCollectionIds?: Iterable<string>;
+  readonly activeModeChanges?: Iterable<MutableActiveModeChange>;
+  readonly changedSetStatusIds?: Iterable<string>;
+  readonly previewVariableIds?: Iterable<VariableId>;
+  readonly previewOwners?: Iterable<VariablePreviewOwner>;
+  readonly origins?: Iterable<unknown>;
+};
+
+type Listener = (change: VariableStoreChange) => void;
 
 export interface VariableResolutionSnapshotOptions {
   readonly modeOverrides?: Readonly<Record<string, string>>;
@@ -173,7 +258,7 @@ export class VariableStore {
   private versionCounter = 0;
   private storeVersionCounter = 0;
   private notificationBatchDepth = 0;
-  private notificationPending = false;
+  private pendingChange: MutableVariableStoreChange | null = null;
 
   private readonly listeners = new Set<Listener>();
   private readonly resolutionSnapshots = new Map<
@@ -181,13 +266,12 @@ export class VariableStore {
     Map<string, VariableResolutionSnapshot>
   >();
   private readonly dependencyIndex = new VariableDependencyIndex();
-  private dependencyIndexKey = '';
 
   private readonly setsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
   private readonly modesObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
   private readonly collectionsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
   private readonly activeModesObserver: (event: Y.YMapEvent<string>) => void;
-  private readonly setStatusesObserver: () => void;
+  private readonly setStatusesObserver: (event: Y.YMapEvent<string>) => void;
 
   constructor(
     ydoc: Y.Doc,
@@ -211,7 +295,18 @@ export class VariableStore {
     this.previewStore = options.previewStore ?? new VariablePreviewStore();
     this.unsubscribePreviews = this.previewStore.subscribe((change) => {
       this.invalidatePreviewCache(change.affectedOwners);
-      this.notifyEffectiveChange();
+      for (const variableId of change.affectedVariableIds) {
+        this.refreshDependencyEntries(variableId);
+      }
+      const changedPaths = change.affectedVariableIds.flatMap((variableId) => {
+        const variable = this.getVariable(variableId);
+        return variable?.path === undefined ? [] : [variable.path];
+      });
+      this.notifyPreviewChange({
+        changedPaths,
+        previewVariableIds: change.affectedVariableIds,
+        previewOwners: change.affectedOwners,
+      });
     });
 
     this.ySets.forEach((yMap, id) => {
@@ -237,12 +332,19 @@ export class VariableStore {
     this.ownershipIndex.rebuildSetEntries(setOwnershipSources);
     this.ownershipIndex.rebuildModes(this.modeShadow);
     this.ownershipIndex.rebuildCollections(this.collectionShadow);
+    this.dependencyIndex.rebuild(
+      [...this.setStates.values()].flatMap((state) =>
+        [...state.variables.values()].map((variable) =>
+          this.previewStore.getEffective(variable),
+        ),
+      ),
+    );
 
     this.setsObserver = (events) => this.onSetsChanged(events);
     this.modesObserver = (events) => this.onModesChanged(events);
     this.collectionsObserver = (events) => this.onCollectionsChanged(events);
     this.activeModesObserver = (event) => this.onActiveModesChanged(event);
-    this.setStatusesObserver = () => this.onSetStatusesChanged();
+    this.setStatusesObserver = (event) => this.onSetStatusesChanged(event);
 
     this.ySets.observeDeep(this.setsObserver);
     this.yModes.observeDeep(this.modesObserver);
@@ -388,22 +490,6 @@ export class VariableStore {
       collectionRecords.push([collection.id, yCollection]);
     }
 
-    const activeModesChanged = !sameStringMap(this.yActiveModes, plan.activeModes);
-    const setStatusesChanged = !sameStringMap(this.ySetStatuses, plan.setStatuses);
-    const replacementClearsObservedState =
-      replaceExisting &&
-      (this.ySets.size > 0 ||
-        this.yModes.size > 0 ||
-        this.yCollections.size > 0 ||
-        this.yActiveModes.size > 0 ||
-        this.ySetStatuses.size > 0);
-    const hasObservedWrite =
-      replacementClearsObservedState ||
-      setRecords.length > 0 ||
-      modeRecords.length > 0 ||
-      collectionRecords.length > 0 ||
-      activeModesChanged ||
-      setStatusesChanged;
     const baseFontSizeChanged = this.baseFontSize !== plan.baseFontSize;
 
     this.batchNotifications(() => {
@@ -423,9 +509,13 @@ export class VariableStore {
         this.writeSetStatuses(plan.setStatuses);
       });
 
-      if (baseFontSizeChanged && !hasObservedWrite) {
+      if (baseFontSizeChanged) {
         this.invalidateCache();
-        this.bumpAndNotify();
+        this.bumpAndNotify({
+          baseFontSizeChanged: true,
+          resolutionContextChanged: true,
+          origins: [this.origin],
+        });
       }
     });
   }
@@ -777,14 +867,14 @@ export class VariableStore {
       if (!variables?.has(input.variableId))
         return freezeResult({ ok: false, reason: 'StaleSource' });
       plan.push({
-        input: deepFreezePersistedData(structuredClone(input)),
+        input: deepFreeze(structuredClone(input)),
         variables,
       });
     }
     transact(this.ydoc, this.origin, () => {
       for (const item of plan) item.variables.delete(item.input.variableId);
     });
-    return deepFreezePersistedData({
+    return deepFreeze({
       ok: true,
       removed: plan.map(({ input }) => input),
     });
@@ -1129,7 +1219,7 @@ export class VariableStore {
     transact(this.ydoc, this.origin, () => {
       for (const item of plan) item.destination.set(item.variableId, item.replacement);
     });
-    return deepFreezePersistedData({
+    return deepFreeze({
       ok: true,
       duplicates: plan.map(({ sourceVariableId, variableId, location }) => ({
         sourceVariableId,
@@ -1429,14 +1519,6 @@ export class VariableStore {
   }
 
   getAffectedVariablePaths(changedPaths: Iterable<string>): readonly string[] {
-    const key = `${this.storeVersionCounter}:${this.previewStore.getRevision()}`;
-    if (this.dependencyIndexKey !== key) {
-      const variables: MaterializedVariable[] = [];
-      for (const set of this.setStates.values())
-        variables.push(...this.uniqueEffectiveVariables(set));
-      this.dependencyIndex.rebuild(variables);
-      this.dependencyIndexKey = key;
-    }
     return this.dependencyIndex.getAffectedPaths(changedPaths);
   }
 
@@ -1524,9 +1606,14 @@ export class VariableStore {
 
   setBaseFontSize(v: number): void {
     if (!Number.isFinite(v) || v <= 0) return;
+    if (this.baseFontSize === v) return;
     this.baseFontSize = v;
     this.invalidateCache();
-    this.bumpAndNotify();
+    this.bumpAndNotify({
+      baseFontSizeChanged: true,
+      resolutionContextChanged: true,
+      origins: [this.origin],
+    });
   }
 
   // --- Internals ---
@@ -1611,16 +1698,46 @@ export class VariableStore {
   private onSetsChanged(events: Y.YEvent<Y.AbstractType<unknown>>[]): void {
     const ownershipChanges: SetOwnershipChange[] = [];
     const changedSetSnapshots = new Set<string>();
+    const changedSetIds = new Set<string>();
     const flatPathsChanged = new Set<string>();
+    const variableChanges: MutableVariableRecordChange[] = [];
     let invalidateAllFlatCaches = false;
+    let resolutionContextChanged = false;
     let shadowVariablesDecoded = 0;
+    const recordVariableChange = (
+      variableId: VariableId,
+      previous: MaterializedVariable | undefined,
+      current: MaterializedVariable | undefined,
+    ): void => {
+      if (previous) this.dependencyIndex.remove(previous);
+      if (current) {
+        this.dependencyIndex.upsert(this.previewStore.getEffective(current));
+      }
+      variableChanges.push({
+        variableId,
+        hadPrevious: previous !== undefined,
+        ...(previous?.setId === undefined ? {} : { previousSetId: previous.setId }),
+        ...(previous?.path === undefined ? {} : { previousPath: previous.path }),
+        hasCurrent: current !== undefined,
+        ...(current?.setId === undefined ? {} : { setId: current.setId }),
+        ...(current?.path === undefined ? {} : { path: current.path }),
+      });
+    };
     for (const event of events) {
       if (event.target === this.ySets) {
         invalidateAllFlatCaches = true;
+        resolutionContextChanged = true;
         for (const [key, change] of event.changes.keys) {
           const previous = this.setStates.get(key);
+          changedSetIds.add(key);
           if (previous) ownershipChanges.push({ kind: 'remove', setId: key });
           if (change.action === 'delete') {
+            if (previous) {
+              for (const [variableId, variable] of previous.variables) {
+                flatPathsChanged.add(variable.path);
+                recordVariableChange(variableId, variable, undefined);
+              }
+            }
             this.setStates.delete(key);
             this.setSnapshots = this.setSnapshots.without(key);
             continue;
@@ -1631,6 +1748,17 @@ export class VariableStore {
           shadowVariablesDecoded += next.variables.size;
           this.setStates.set(key, next);
           changedSetSnapshots.add(key);
+          const variableIds = new Set<VariableId>([
+            ...(previous?.variables.keys() ?? []),
+            ...next.variables.keys(),
+          ]);
+          for (const variableId of variableIds) {
+            const before = previous?.variables.get(variableId);
+            const after = next.variables.get(variableId);
+            if (before?.path !== undefined) flatPathsChanged.add(before.path);
+            if (after?.path !== undefined) flatPathsChanged.add(after.path);
+            recordVariableChange(variableId, before, after);
+          }
           ownershipChanges.push({
             kind: 'add',
             setId: key,
@@ -1644,6 +1772,7 @@ export class VariableStore {
       const state = this.setStates.get(setId);
       const ySet = this.ySets.get(setId);
       if (!state || !ySet) continue;
+      changedSetIds.add(setId);
 
       if (event.path.length === 1) {
         for (const key of event.changes.keys.keys()) {
@@ -1658,13 +1787,27 @@ export class VariableStore {
             }
           } else if (key === SYS_INDEX) {
             invalidateAllFlatCaches = true;
+            resolutionContextChanged = true;
           } else if (key === SET_VARIABLES) {
             invalidateAllFlatCaches = true;
+            resolutionContextChanged = true;
             ownershipChanges.push({ kind: 'remove', setId });
+            const previousVariables = state.variables;
             const next = rebuildSetState(ySet, setId);
             shadowVariablesDecoded += next.variables.size;
             this.setStates.set(setId, next);
             changedSetSnapshots.add(setId);
+            const variableIds = new Set<VariableId>([
+              ...previousVariables.keys(),
+              ...next.variables.keys(),
+            ]);
+            for (const variableId of variableIds) {
+              const before = previousVariables.get(variableId);
+              const after = next.variables.get(variableId);
+              if (before?.path !== undefined) flatPathsChanged.add(before.path);
+              if (after?.path !== undefined) flatPathsChanged.add(after.path);
+              recordVariableChange(variableId, before, after);
+            }
             ownershipChanges.push({
               kind: 'add',
               setId,
@@ -1698,11 +1841,12 @@ export class VariableStore {
               variableId,
               previousPath: previous.path,
             });
+            recordVariableChange(variableId, previous, undefined);
             continue;
           }
           const yVariable = yVariables.get(variableId);
           if (!yVariable) continue;
-          const variable = deepFreezePersistedData(
+          const variable = deepFreeze(
             decodePersistedVariableRecord(yVariable, {
               setId,
               variableId,
@@ -1723,6 +1867,7 @@ export class VariableStore {
               ...(variable.path === undefined ? {} : { path: variable.path }),
             });
           }
+          recordVariableChange(variableId, previous, variable);
         }
         continue;
       }
@@ -1734,7 +1879,7 @@ export class VariableStore {
       const yVariable = yVariables.get(variableId);
       if (!yVariable) continue;
       const previous = state.variables.get(variableId);
-      const variable = deepFreezePersistedData(
+      const variable = deepFreeze(
         decodePersistedVariableRecord(yVariable, {
           setId,
           variableId,
@@ -1755,6 +1900,7 @@ export class VariableStore {
           ...(variable.path === undefined ? {} : { path: variable.path }),
         });
       }
+      recordVariableChange(variableId, previous, variable);
     }
 
     const ownershipStats =
@@ -1785,7 +1931,13 @@ export class VariableStore {
     // `observeDeep` fires for both set-level changes (add/remove, sys:index)
     // and variable-level changes. Invalidate set-order + caches on every tick.
     this.setOrderCache = null;
-    this.bumpAndNotify();
+    this.bumpAndNotify({
+      variableChanges,
+      changedPaths: flatPathsChanged,
+      changedSetIds,
+      resolutionContextChanged,
+      origins: events.map((event) => event.transaction.origin),
+    });
   }
 
   private onModesChanged(events: Y.YEvent<Y.AbstractType<unknown>>[]): void {
@@ -1805,7 +1957,11 @@ export class VariableStore {
     }
     this.ownershipIndex.applyModeChanges(changes);
     this.invalidateCache();
-    this.bumpAndNotify();
+    this.bumpAndNotify({
+      changedModeIds: changedIds,
+      resolutionContextChanged: true,
+      origins: events.map((event) => event.transaction.origin),
+    });
   }
 
   private onCollectionsChanged(events: Y.YEvent<Y.AbstractType<unknown>>[]): void {
@@ -1825,33 +1981,70 @@ export class VariableStore {
     }
     this.ownershipIndex.applyCollectionChanges(changes);
     // Collections don't alter cascade — no cache invalidation (§5.1).
-    this.bumpAndNotify();
+    this.bumpAndNotify({
+      changedCollectionIds: changedIds,
+      resolutionContextChanged: true,
+      origins: events.map((event) => event.transaction.origin),
+    });
   }
 
   private onActiveModesChanged(event: Y.YMapEvent<string>): void {
+    const activeModeChanges: MutableActiveModeChange[] = [];
     for (const [collectionId, change] of event.changes.keys) {
       if (change.action === 'delete') {
+        activeModeChanges.push({
+          collectionId,
+          hadPrevious: change.oldValue !== undefined,
+          ...(change.oldValue === undefined ? {} : { previousModeId: change.oldValue }),
+          hasCurrent: false,
+        });
         this.activeModesShadow = this.activeModesShadow.without(collectionId);
         continue;
       }
       const modeId = this.yActiveModes.get(collectionId);
       if (modeId !== undefined) {
+        activeModeChanges.push({
+          collectionId,
+          hadPrevious: change.oldValue !== undefined,
+          ...(change.oldValue === undefined ? {} : { previousModeId: change.oldValue }),
+          hasCurrent: true,
+          modeId,
+        });
         this.activeModesShadow = this.activeModesShadow.withEntry(collectionId, modeId);
       }
     }
     this.invalidateCache();
-    this.bumpAndNotify();
+    this.bumpAndNotify({
+      activeModeChanges,
+      resolutionContextChanged: true,
+      origins: [event.transaction.origin],
+    });
   }
 
-  private onSetStatusesChanged(): void {
+  private onSetStatusesChanged(event: Y.YMapEvent<string>): void {
     this.invalidateCache();
-    this.bumpAndNotify();
+    this.bumpAndNotify({
+      changedSetStatusIds: event.changes.keys.keys(),
+      resolutionContextChanged: true,
+      origins: [event.transaction.origin],
+    });
   }
 
   private invalidateCache(): void {
     this.flatContext = null;
     this.enabledPaths = null;
     this.resolutionSnapshots.clear();
+  }
+
+  private refreshDependencyEntries(variableId: VariableId): void {
+    for (const location of this.ownershipIndex.getLocations(variableId)) {
+      const canonical = this.setStates
+        .get(location.setId)
+        ?.variables.get(variableId);
+      if (canonical) {
+        this.dependencyIndex.upsert(this.previewStore.getEffective(canonical));
+      }
+    }
   }
 
   private invalidatePreviewCache(
@@ -1920,18 +2113,36 @@ export class VariableStore {
     };
   }
 
-  private bumpAndNotify(): void {
-    if (this.notificationBatchDepth > 0) {
-      this.notificationPending = true;
-      return;
-    }
-    this.storeVersionCounter++;
-    this.notifyEffectiveChange();
+  private bumpAndNotify(input: VariableStoreChangeInput): void {
+    this.enqueueChange(input, true);
   }
 
-  private notifyEffectiveChange(): void {
+  private notifyPreviewChange(input: VariableStoreChangeInput): void {
+    this.enqueueChange(input, false);
+  }
+
+  private enqueueChange(input: VariableStoreChangeInput, canonical: boolean): void {
+    const pending = this.pendingChange ?? createMutableVariableStoreChange();
+    pending.canonicalChanged ||= canonical;
+    mergeVariableStoreChange(pending, input);
+    if (this.notificationBatchDepth > 0) {
+      this.pendingChange = pending;
+      return;
+    }
+    this.emitChange(pending);
+  }
+
+  private emitChange(change: MutableVariableStoreChange): void {
+    this.pendingChange = null;
+    if (change.canonicalChanged) this.storeVersionCounter++;
     this.versionCounter++;
-    for (const cb of [...this.listeners]) cb();
+    const materialized = materializeVariableStoreChange(
+      change,
+      this.versionCounter,
+      this.storeVersionCounter,
+      (paths) => this.getAffectedVariablePaths(paths),
+    );
+    for (const cb of [...this.listeners]) cb(materialized);
   }
 
   private batchNotifications<T>(fn: () => T): T {
@@ -1940,9 +2151,8 @@ export class VariableStore {
       return fn();
     } finally {
       this.notificationBatchDepth -= 1;
-      if (this.notificationBatchDepth === 0 && this.notificationPending) {
-        this.notificationPending = false;
-        this.bumpAndNotify();
+      if (this.notificationBatchDepth === 0 && this.pendingChange) {
+        this.emitChange(this.pendingChange);
       }
     }
   }
@@ -1994,15 +2204,6 @@ export class VariableStore {
     return freezeResult({ flatContext: context, enabledPaths: enabled });
   }
 
-  private uniqueEffectiveVariables(
-    set: VariableSetState,
-    excludePreviewOwner?: VariablePreviewOwner,
-  ): MaterializedVariable[] {
-    return [
-      ...this.getEffectiveVariablesByPath(set, excludePreviewOwner).values(),
-    ].flatMap((variables) => (variables.length === 1 ? variables : []));
-  }
-
   private getEffectiveVariablesByPath(
     set: VariableSetState,
     excludePreviewOwner?: VariablePreviewOwner,
@@ -2044,6 +2245,132 @@ function normalizedModeKey(modes: Readonly<Record<string, string>>): string {
 
 // ---------------------------------------------------------------------------
 
+function createMutableVariableStoreChange(): MutableVariableStoreChange {
+  return {
+    canonicalChanged: false,
+    variableChanges: new Map(),
+    changedPaths: new Set(),
+    changedSetIds: new Set(),
+    changedModeIds: new Set(),
+    changedCollectionIds: new Set(),
+    activeModeChanges: new Map(),
+    changedSetStatusIds: new Set(),
+    previewVariableIds: new Set(),
+    previewOwners: new Set(),
+    origins: new Set(),
+    baseFontSizeChanged: false,
+    resolutionContextChanged: false,
+  };
+}
+
+function mergeVariableStoreChange(
+  target: MutableVariableStoreChange,
+  input: VariableStoreChangeInput,
+): void {
+  for (const change of input.variableChanges ?? []) {
+    const existing = target.variableChanges.get(change.variableId);
+    if (!existing) {
+      target.variableChanges.set(change.variableId, { ...change });
+      continue;
+    }
+    existing.hasCurrent = change.hasCurrent;
+    existing.setId = change.setId;
+    existing.path = change.path;
+  }
+  for (const path of input.changedPaths ?? []) target.changedPaths.add(path);
+  for (const setId of input.changedSetIds ?? []) target.changedSetIds.add(setId);
+  for (const modeId of input.changedModeIds ?? []) target.changedModeIds.add(modeId);
+  for (const collectionId of input.changedCollectionIds ?? [])
+    target.changedCollectionIds.add(collectionId);
+  for (const change of input.activeModeChanges ?? []) {
+    const existing = target.activeModeChanges.get(change.collectionId);
+    if (!existing) {
+      target.activeModeChanges.set(change.collectionId, { ...change });
+      continue;
+    }
+    existing.hasCurrent = change.hasCurrent;
+    existing.modeId = change.modeId;
+  }
+  for (const setId of input.changedSetStatusIds ?? [])
+    target.changedSetStatusIds.add(setId);
+  for (const variableId of input.previewVariableIds ?? [])
+    target.previewVariableIds.add(variableId);
+  for (const owner of input.previewOwners ?? []) target.previewOwners.add(owner);
+  for (const origin of input.origins ?? []) target.origins.add(origin);
+  target.baseFontSizeChanged ||= input.baseFontSizeChanged === true;
+  target.resolutionContextChanged ||= input.resolutionContextChanged === true;
+}
+
+function materializeVariableStoreChange(
+  source: MutableVariableStoreChange,
+  version: number,
+  storeVersion: number,
+  affectedPathsFor: (paths: Iterable<string>) => readonly string[],
+): VariableStoreChange {
+  const variableChanges = [...source.variableChanges.values()]
+    .sort((left, right) => compareCodeUnits(left.variableId, right.variableId))
+    .flatMap((change): VariableRecordChange[] => {
+      if (!change.hadPrevious && !change.hasCurrent) return [];
+      const kind = !change.hadPrevious
+        ? 'added'
+        : !change.hasCurrent
+          ? 'removed'
+          : 'changed';
+      return [
+        Object.freeze({
+          kind,
+          variableId: change.variableId,
+          ...(change.previousSetId === undefined
+            ? {}
+            : { previousSetId: change.previousSetId }),
+          ...(change.previousPath === undefined ? {} : { previousPath: change.previousPath }),
+          ...(change.setId === undefined ? {} : { setId: change.setId }),
+          ...(change.path === undefined ? {} : { path: change.path }),
+        }),
+      ];
+    });
+  const changedPaths = Object.freeze([...source.changedPaths].sort(compareCodeUnits));
+  const activeModeChanges = [...source.activeModeChanges.values()]
+    .sort((left, right) => compareCodeUnits(left.collectionId, right.collectionId))
+    .flatMap((change): VariableActiveModeChange[] => {
+      if (!change.hadPrevious && !change.hasCurrent) return [];
+      return [
+        Object.freeze({
+          collectionId: change.collectionId,
+          ...(change.previousModeId === undefined
+            ? {}
+            : { previousModeId: change.previousModeId }),
+          ...(change.modeId === undefined ? {} : { modeId: change.modeId }),
+        }),
+      ];
+    });
+  return Object.freeze({
+    version,
+    storeVersion,
+    variableChanges: Object.freeze(variableChanges),
+    changedPaths,
+    affectedPaths: Object.freeze([...affectedPathsFor(changedPaths)]),
+    changedSetIds: Object.freeze([...source.changedSetIds].sort(compareCodeUnits)),
+    changedModeIds: Object.freeze([...source.changedModeIds].sort(compareCodeUnits)),
+    changedCollectionIds: Object.freeze(
+      [...source.changedCollectionIds].sort(compareCodeUnits),
+    ),
+    activeModeChanges: Object.freeze(activeModeChanges),
+    changedSetStatusIds: Object.freeze(
+      [...source.changedSetStatusIds].sort(compareCodeUnits),
+    ),
+    previewVariableIds: Object.freeze(
+      [...source.previewVariableIds].sort(compareCodeUnits),
+    ),
+    previewOwners: Object.freeze([...source.previewOwners]),
+    origins: Object.freeze([...source.origins]),
+    baseFontSizeChanged: source.baseFontSizeChanged,
+    resolutionContextChanged: source.resolutionContextChanged,
+  });
+}
+
+// ---------------------------------------------------------------------------
+
 function changedTopLevelIds(
   events: readonly Y.YEvent<Y.AbstractType<unknown>>[],
   root: Y.Map<Y.Map<unknown>>,
@@ -2069,7 +2396,7 @@ function rebuildSetState(ySet: Y.Map<unknown>, setId: string): VariableSetState 
     const variableId = rawVariableId as VariableId;
     variables.push([
       variableId,
-      deepFreezePersistedData(
+      deepFreeze(
         decodePersistedVariableRecord(yVariable, {
           setId,
           variableId,
@@ -2103,14 +2430,6 @@ function materializeVariableSet(state: VariableSetState): MaterializedVariableSe
   return state.snapshot;
 }
 
-function sameStringMap(source: Y.Map<string>, target: ReadonlyMap<string, string>): boolean {
-  if (source.size !== target.size) return false;
-  for (const [key, value] of target) {
-    if (source.get(key) !== value) return false;
-  }
-  return true;
-}
-
 function syncStringMap(target: Y.Map<string>, source: ReadonlyMap<string, string>): void {
   for (const key of [...target.keys()]) {
     if (!source.has(key)) target.delete(key);
@@ -2121,7 +2440,7 @@ function syncStringMap(target: Y.Map<string>, source: ReadonlyMap<string, string
 }
 
 function freezeResult<T extends object>(result: T): T {
-  return deepFreezePersistedData(result);
+  return deepFreeze(result);
 }
 
 /**
@@ -2156,7 +2475,7 @@ function framedLocation(location: VariableLocation): string {
 function variableNameConflictFailure(
   conflictingIds: readonly VariableId[],
 ): VariableNameConflictFailure {
-  return deepFreezePersistedData({
+  return deepFreeze({
     ok: false,
     reason: 'VariableNameConflict',
     conflictingIds: Object.freeze([...conflictingIds].sort(compareCodeUnits)),
