@@ -143,6 +143,29 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   ]);
 });
 
+test("web WDIO config enables baseline writes only for the explicit update flag", () => {
+  process.argv.push("--update-visual-baseline");
+  try {
+    const config = createWdioConfig(WEB_TARGET);
+    assert.deepEqual(config.services, [
+      [
+        "visual",
+        {
+          baselineFolder: resolve(e2eRoot, "baselines/web-chromium-wasm"),
+          screenshotPath: resolve(e2eRoot, "artifacts/web-chromium-wasm/visual"),
+          formatImageName: "{tag}",
+          autoSaveBaseline: true,
+        },
+      ],
+    ]);
+  } finally {
+    process.argv.splice(
+      process.argv.lastIndexOf("--update-visual-baseline"),
+      1,
+    );
+  }
+});
+
 test("native base WDIO config does not initialize the web visual service", () => {
   const config = createWdioConfig(MACOS_TARGET);
 

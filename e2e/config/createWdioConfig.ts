@@ -6,6 +6,7 @@ import type { VisualServiceOptions } from "@wdio/visual-service";
 
 import type { E2ETarget } from "../harness/core/target.js";
 import { createFailureArtifactHooks } from "../harness/core/artifacts.js";
+import { isVisualBaselineUpdate } from "../harness/core/visualBaselineUpdate.js";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = resolve(e2eRoot, "..");
@@ -27,7 +28,7 @@ export function createWdioConfig(
     baselineFolder: resolve(e2eRoot, "baselines", target.baselineKey),
     screenshotPath: artifactPath(target, "visual"),
     formatImageName: "{tag}",
-    autoSaveBaseline: false,
+    autoSaveBaseline: isVisualBaselineUpdate(),
   } satisfies VisualServiceOptions;
 
   return {
