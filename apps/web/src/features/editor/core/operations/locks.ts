@@ -23,7 +23,6 @@ import type { NodeLockInput, OperationResult } from '@repo/workspace/operations'
 import type { NodeId } from '@repo/engine/nodes';
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { requireGraph } from '@/features/editor/core/stores/scene';
-import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { getNodeWorldBounds, overlapsFrame } from '@repo/engine/geometry';
 import { DROP_OVERLAP_THRESHOLD } from '@repo/renderer/config';
 
@@ -32,10 +31,19 @@ export { useFrameLockStore };
 // ─── Escape Lock ──────────────────────────────────────────────────────────────
 
 /**
- * Internal logic for setEscapeLock — pure work, no atomic boundary.
- * Use `setEscapeLock` (without underscore) from external callers.
+ * Sets an escape lock — only if the node currently overlaps the frame
+ * (otherwise there's nothing for canvas drag to re-absorb it into).
+ *
+ * Frame locks are per-user SESSION state (`useFrameLockStore`), not document
+ * state — like selection/hover, they never enter `WorkspaceDoc`, so they do
+ * NOT open a labeled workspace action (that also lets them run inside another
+ * action, e.g. as a side effect of a layer-panel reparent, without the runner
+ * rejecting a nested action). Signature stays `Promise<OperationResult>` for
+ * the `WorkspaceActions` contract.
+ *
+ * Call after reparenting a node away from a frame via the layers panel.
  */
-async function _setEscapeLock(input: NodeLockInput): Promise<OperationResult> {
+export async function setEscapeLock(input: NodeLockInput): Promise<OperationResult> {
   try {
     const graph = requireGraph();
     const itemBounds = getNodeWorldBounds(graph, input.nodeId);
@@ -50,27 +58,16 @@ async function _setEscapeLock(input: NodeLockInput): Promise<OperationResult> {
   }
 }
 
-/**
- * Sets an escape lock — only if the node currently overlaps the frame
- * (otherwise there's nothing for canvas drag to re-absorb it into).
- *
- * Call after reparenting a node away from a frame via the layers panel.
- */
-export async function setEscapeLock(input: NodeLockInput): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  }
-  return doc.atomic('Set escape lock', () => _setEscapeLock(input));
-}
-
 // ─── Enter Lock ───────────────────────────────────────────────────────────────
 
 /**
- * Internal logic for setEnterLock — pure work, no atomic boundary.
- * Use `setEnterLock` (without underscore) from external callers.
+ * Sets an enter lock — only if the node does NOT yet overlap the frame
+ * (if it already overlaps, canvas drag won't pull it out anyway). Session
+ * state, not a document action (see `setEscapeLock`).
+ *
+ * Call after reparenting a node into a frame via the layers panel.
  */
-async function _setEnterLock(input: NodeLockInput): Promise<OperationResult> {
+export async function setEnterLock(input: NodeLockInput): Promise<OperationResult> {
   try {
     const graph = requireGraph();
     const itemBounds = getNodeWorldBounds(graph, input.nodeId);
@@ -83,20 +80,6 @@ async function _setEnterLock(input: NodeLockInput): Promise<OperationResult> {
   } catch (e) {
     return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
   }
-}
-
-/**
- * Sets an enter lock — only if the node does NOT yet overlap the frame
- * (if it already overlaps, canvas drag won't pull it out anyway).
- *
- * Call after reparenting a node into a frame via the layers panel.
- */
-export async function setEnterLock(input: NodeLockInput): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  }
-  return doc.atomic('Set enter lock', () => _setEnterLock(input));
 }
 
 // ─── Release (shared) ─────────────────────────────────────────────────────────
@@ -131,24 +114,13 @@ export function tryReleaseFrameLock(nodeId: string): void {
 
 // ─── Cleanup ──────────────────────────────────────────────────────────────────
 
-/**
- * Internal logic for clearLocks — pure work, no atomic boundary.
- * Use `clearLocks` (without underscore) from external callers.
- */
-async function _clearLocks(input: { nodeId: NodeId }): Promise<OperationResult> {
+/** Clears any lock for nodeId — call when the node is removed from the scene.
+ *  Session state, not a document action (see `setEscapeLock`). */
+export async function clearLocks(input: { nodeId: NodeId }): Promise<OperationResult> {
   try {
     useFrameLockStore.getState().clearLock(input.nodeId);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'lock-failed', message: e instanceof Error ? e.message : String(e) } };
   }
-}
-
-/** Clears any lock for nodeId — call when the node is removed from the scene. */
-export async function clearLocks(input: { nodeId: NodeId }): Promise<OperationResult> {
-  const doc = getCurrentDoc();
-  if (!doc) {
-    return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  }
-  return doc.atomic('Clear locks', () => _clearLocks(input));
 }

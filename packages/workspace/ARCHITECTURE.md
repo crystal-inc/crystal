@@ -28,13 +28,13 @@ current implementation only.
 
 | Current writer family | Classification | Canonical owner / cutover |
 | --- | --- | --- |
-| `WorkspaceDoc.atomic` and `attachAtomic` | Existing command primitive | Encapsulate behind `WorkspaceActionRunner`; remove production call sites outside the runner. |
-| Web operation modules, page hooks, variable hooks, layer drag, text editing, plugin operation commit | Command owners today | Route each logical command through `WorkspaceMutationContext` in Task 3.3/3.11. No compatibility facade remains. |
-| Direct Yjs `set`/`delete` inside document, scene-graph, variable, text, and undo internals | Storage implementation | Keep private below the mutation capability; reject any UI, renderer, plugin, or import call site. |
-| `LocalScene` public `addNode`, `override`, `reparent`, `reorder`, `hide`, `clear`, global enabled flag | Preview-only state with ambient authority | Replace with owner-bound mutation methods in Task 3.2; move every producer atomically and delete unowned/global mutation. |
+| `WorkspaceDoc.atomic` and `attachAtomic` | Labeled-action mechanism | Done. `attachAtomic` installs `doc.atomic`; the ONLY production `.atomic(` call sites are the atomic mechanism (`src/atomic/`) and the runner (`src/mutations/`). `atomicWithStackItemMeta` (in `src/atomic/`) is the mechanism variant that stamps stack-item meta the runner deliberately does not — consumed only by the selection sidecar. Every other production caller commits through `WorkspaceActionRunner`. Enforced by `__tests__/mutations/mutation-boundary.architecture.test.ts`. |
+| Web operation modules, page hooks, variable hooks, layer drag, text editing, plugin operation commit | Command owners | Done (Task 3.3/3.11). Each logical command commits through `WorkspaceActionRunner` — web via `runWorkspaceAction` (a shared per-doc runner), plugins/AI via the workspace-surface runner. No compatibility facade remains. |
+| Direct Yjs `set`/`delete` inside document, scene-graph, variable, text, and undo internals | Storage implementation | Keep private below the mutation capability; reject any UI, renderer, plugin, or import call site. The raw `transact` primitive is imported only by the scene / variable / crdt / doc storage owners (+ each package's public barrel) — guarded by the boundary test. |
+| `LocalScene` public `addNode`, `override`, `reparent`, `reorder`, `hide`, `clear`, global enabled flag | Preview-only state with ambient authority | Done (Task 3.2). Every ephemeral writer takes an `OwnedLocalScene` from `forOwner(owner)`; the ambient mutators are gone (private, owner-keyed) and the boundary test guards they do not return. |
 | Generic `LiveEditSession` plus domain-specific projections | Lifecycle owner plus domain-specific preview/commit policies | Node, variable, text, layout, and local canvas-preference edits use explicit projections; canvas preferences do not enter `WorkspaceDoc`. |
-| `SceneGeometrySystem` | Sole derived-geometry writer | Runs the ordered, pure `SceneGeometryProjection` stages and applies one graph-local ephemeral patch plan. |
-| Import parsing/building | External-import staging | Keep detached and side-effect-free; one validated final commit through the mutation context in Phase 5. |
+| `SceneGeometrySystem` | Sole derived-geometry writer | Runs the ordered, pure `SceneGeometryProjection` stages and applies one graph-local ephemeral patch plan. The retired `AutoLayoutSystem` / `BoundsFitSystem` / `ConstraintsSystem` / `TextAutoResizeSystem` are deleted; the boundary test guards their names never reappear. |
+| Import parsing/building | External-import staging | Done (Task 3.11). `insertNodeForest` is a pure batch insert into a `mutation.scene(pageId)` capability — it opens no document action of its own; the importer wraps the whole (multi-page) import in one `WorkspaceActionRunner` action. Staging (parse/convert) stays detached and side-effect-free. |
 | Canvas background and grid visibility | Local view preference | Owned by web `canvasPreferences`; absent from `WorkspaceDoc`, Yjs, persistence, collaboration updates, and undo. |
 | Spikes, benches, and explicit test harnesses | Non-production harness | May construct low-level state only when unreachable from product builds and clearly named as a harness. |
 
@@ -91,5 +91,12 @@ geometry registrations. Any new direct writer must fail the test and be routed
 through the existing owner. After every task, review the complete diff for
 compatibility readers, migrations, fallbacks, temporary adapters, duplicated
 owners, stale vocabulary, and responsibilities in the wrong package.
+
+`WorkspaceActionRunner` is the only public labeled logical-action boundary, with
+one sanctioned mechanism variant beside it: `atomicWithStackItemMeta` (and its
+apps/web wrapper `atomicWithPreSelectionSnapshot`), used solely by the selection
+sidecar's editing-exit path to stamp pre-write stack-item meta the runner does
+not expose. It opens a real `doc.atomic` with no `.atomic(` at the call site, so
+the architecture test guards its callers to that sanctioned set explicitly.
 
 // TODO: Add collaboration transport at the document-sync seam after its authenticated protocol and server are approved.

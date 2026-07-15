@@ -12,6 +12,7 @@ import {
 } from '@repo/engine/layout';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { _wrapInContainer } from './wrapInContainer';
 
 /**
@@ -83,7 +84,7 @@ export async function applyAutoLayout(input: ApplyAutoLayoutInput): Promise<Oper
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Apply auto-layout', () => _applyAutoLayout(input));
+  return runWorkspaceAction(doc, 'Apply auto-layout', () => _applyAutoLayout(input));
 }
 
 /** Write a `LayoutConfig` (defaults + overrides) onto a frame's `children` component. */

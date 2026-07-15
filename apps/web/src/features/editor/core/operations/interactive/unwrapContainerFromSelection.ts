@@ -5,7 +5,7 @@ import { unwrapContainer } from '@/features/editor/core/operations/unwrapContain
 /**
  * Interactive Cmd+Backspace behavior — reads from the selection store and
  * delegates to the canonical unwrapContainer op, then sets selection to the
- * promoted children. The canonical op wraps itself in `doc.atomic` so the
+ * promoted children. The canonical op wraps itself in one labeled workspace action so the
  * resulting mutation lands as a single undo entry.
  */
 export async function unwrapContainerFromSelection(): Promise<void> {

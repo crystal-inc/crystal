@@ -178,7 +178,7 @@ export function LayersRow({ nodeId, depth, isDropTarget }: LayersRowProps) {
  * Inline rename input. Branches on selection size at commit time:
  *  - 1 selected → updates this node's name.
  *  - 2+ selected → expands the pattern across the full DFS-ordered
- *    selection inside a single `doc.atomic('Rename layers')`.
+ *    selection inside a single `runWorkspaceAction('Rename layers')`.
  */
 function RenameInput({
   name,

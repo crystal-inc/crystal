@@ -50,7 +50,7 @@ export type {
   SetActiveVariableModeInput,
 } from './types';
 export { applyOpToLocalScene } from './applyOpToLocalScene';
-export { insertNodeForest, type InsertNodeForestOptions } from './insertNodeForest';
+export { insertNodeForest } from './insertNodeForest';
 export {
   createImportedWorkspace,
   claimImportHandoff,

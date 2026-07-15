@@ -15,7 +15,7 @@
  *    (the hex as a literal color source). The literal resolves via
  *    `resolveTokenSource` (color literal → base RGBA), then `applyColorModifier`.
  *
- * Capabilities (each one labeled `doc.atomic('Edit color modifier', …)`):
+ * Capabilities (each one labeled `runWorkspaceAction(doc, 'Edit color modifier', …)`):
  *
  *  1. Add/edit modifier, entry EXISTS (bound or already-has-entry) — keep
  *     `source`, set `modifier`, resolve.
@@ -46,6 +46,7 @@ import {
 import type { OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '../../stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 
 export interface SetColorModifierInput {
@@ -236,7 +237,7 @@ export async function setColorModifier(input: SetColorModifierInput): Promise<Op
   if (!doc || !env) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Edit color modifier', () => _setColorModifier(input, env));
+  return runWorkspaceAction(doc, 'Edit color modifier', () => _setColorModifier(input, env));
 }
 
 /**
@@ -251,5 +252,5 @@ export async function setColorBase(input: SetColorBaseInput): Promise<OperationR
   if (!doc || !env) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Edit color modifier', () => _setColorBase(input, env));
+  return runWorkspaceAction(doc, 'Edit color modifier', () => _setColorBase(input, env));
 }

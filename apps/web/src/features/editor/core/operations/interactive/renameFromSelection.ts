@@ -5,7 +5,7 @@ import { renameSelection } from '@/features/editor/core/operations/renameSelecti
 /**
  * Interactive layer-row rename behavior — reads the current selection from
  * the store and delegates to the canonical renameSelection op. The canonical
- * op wraps itself in `doc.atomic` so the resulting mutation lands as a
+ * op wraps itself in one labeled workspace action so the resulting mutation lands as a
  * single undo entry. No-op when nothing is selected.
  */
 export async function renameFromSelection(pattern: string): Promise<void> {

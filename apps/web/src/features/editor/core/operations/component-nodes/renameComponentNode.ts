@@ -2,6 +2,7 @@ import type { OperationResult } from '@repo/workspace/operations';
 import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { isComponentSetVariant } from '@repo/engine/scene';
 import { syncVariantDefs } from './syncVariantDefs';
 
@@ -46,5 +47,5 @@ export async function renameComponentNode(input: { nodeId: NodeId; name: string 
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Rename', () => _renameComponentNode(input));
+  return runWorkspaceAction(doc, 'Rename', () => _renameComponentNode(input));
 }

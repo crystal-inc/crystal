@@ -3,6 +3,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * Switch an instance's active variant — the manual variant picker in the
@@ -42,5 +43,5 @@ export async function switchInstanceVariant(
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Switch variant', () => _switchInstanceVariant(input));
+  return runWorkspaceAction(doc, 'Switch variant', () => _switchInstanceVariant(input));
 }

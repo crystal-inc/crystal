@@ -2,6 +2,7 @@ import type { MoveSelectionInput, OperationResult } from '@repo/workspace/operat
 import { moveNodePreservingWorldPosition, maybeAbsorbAfterPlace, pruneEmptyAncestors } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
 
 /**
@@ -60,5 +61,5 @@ export async function moveSelection(input: MoveSelectionInput): Promise<Operatio
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   const label = input.nodeIds.length > 1 ? 'Move layers' : 'Move layer';
-  return doc.atomic(label, () => _moveSelection(input));
+  return runWorkspaceAction(doc, label, () => _moveSelection(input));
 }
