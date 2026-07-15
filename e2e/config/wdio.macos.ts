@@ -37,6 +37,7 @@ const capabilities = {
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
+  mochaOpts: { timeout: 30_000 },
   services: [...(baseConfig.services ?? []), ["appium", appiumServiceConfig]],
   capabilities: [capabilities],
 };
