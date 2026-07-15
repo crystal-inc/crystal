@@ -330,8 +330,8 @@ describe('cloneNode — gradient transform', () => {
             type: 'linear-gradient',
             angle: 0,
             stops: [
-              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
             ],
             transform: [0, -1, 1, 1, 0, 0],
           },
@@ -365,7 +365,7 @@ describe('cloneNode — gradient transform', () => {
           paint: {
             type: 'linear-gradient',
             angle: 45,
-            stops: [{ position: 0, color: { r: 1, g: 1, b: 1, a: 1 } }],
+            stops: [{ id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } }],
           },
           opacity: 1,
           visible: true,

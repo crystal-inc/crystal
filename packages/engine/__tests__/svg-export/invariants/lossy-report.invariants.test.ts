@@ -13,7 +13,7 @@ const rgbaArb: fc.Arbitrary<RGBA> = fc.record({
 });
 
 const stopsArb = fc.array(
-  fc.record({ position: fc.float({ min: 0, max: 1, noNaN: true }), color: rgbaArb }),
+  fc.record({ id: fc.uuid(), position: fc.float({ min: 0, max: 1, noNaN: true }), color: rgbaArb }),
   { minLength: 2, maxLength: 5 },
 );
 

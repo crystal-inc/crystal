@@ -18,6 +18,10 @@ const gesture = vi.hoisted(() => ({
   }),
   write: vi.fn(),
 }));
+const fixture = vi.hoisted(() => ({
+  node: undefined as undefined | { components: { valueSources?: { sources: Record<string, unknown> } } },
+  binding: undefined as undefined | { source: string },
+}));
 
 vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
   useLiveEditSession: () => gesture,
@@ -44,13 +48,12 @@ vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
   },
 }));
 vi.mock('@/features/editor/core/workspace/WorkspaceDocContext', () => ({
-  useWorkspaceDoc: () => ({ variableStore: { getFlatContext: () => new Map() } }),
+  useWorkspaceDoc: () => ({ variableStore: { getResolutionContext: () => ({}) } }),
 }));
-vi.mock('@/features/editor/core/stores/scene', () => ({ useSceneNode: () => undefined }));
+vi.mock('@/features/editor/core/stores/scene', () => ({ useSceneNode: () => fixture.node }));
 vi.mock('@/features/editor/core/values/hooks', () => ({
-  useDetachOnEdit: () => vi.fn(),
   useVariablePicker: () => ({
-    binding: undefined,
+    binding: fixture.binding,
     anchorRect: null,
     openPicker: vi.fn(),
     closePicker: vi.fn(),
@@ -63,17 +66,23 @@ vi.mock('@repo/ui-kit/color', () => ({
     <button aria-label="Open color" onClick={onClick}>open</button>
   ),
   ColorPickerPopover: ({
+    onChange,
     onClose,
     onInteractionStart,
     onInteractionEnd,
+    onInteractionCancel,
   }: {
+    onChange: (paint: typeof paint, opacity: number) => void;
     onClose: () => void;
     onInteractionStart: () => void;
     onInteractionEnd: () => void;
+    onInteractionCancel: () => void;
   }) => (
     <div>
       <button aria-label="Start color gesture" onClick={onInteractionStart}>start</button>
+      <button aria-label="Change color" onClick={() => onChange(paint, 0.5)}>change</button>
       <button aria-label="End color gesture" onClick={onInteractionEnd}>end</button>
+      <button aria-label="Cancel color gesture" onClick={onInteractionCancel}>cancel</button>
       <button aria-label="Close color" onClick={onClose}>close</button>
     </div>
   ),
@@ -89,6 +98,8 @@ const paint = { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } };
 beforeEach(() => {
   vi.clearAllMocks();
   gesture.activeOwner = null;
+  fixture.node = undefined;
+  fixture.binding = undefined;
 });
 afterEach(cleanup);
 
@@ -133,5 +144,60 @@ describe('ColorInput live-edit lifecycle', () => {
     await user.click(screen.getByLabelText('End color gesture'));
     expect(gesture.end).toHaveBeenCalledWith(secondOwner);
     expect(gesture.activeOwner).toBeNull();
+  });
+
+  it('cancels instead of committing when a color surface loses pointer ownership', async () => {
+    const user = userEvent.setup();
+    render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);
+    await user.click(screen.getByLabelText('Open color'));
+    await user.click(screen.getByLabelText('Start color gesture'));
+    await user.click(screen.getByLabelText('Cancel color gesture'));
+
+    expect(gesture.cancel).toHaveBeenCalledTimes(1);
+    expect(gesture.end).not.toHaveBeenCalled();
+  });
+
+  it('previews binding removal and paint inside the same owned gesture', async () => {
+    const user = userEvent.setup();
+    const target = { kind: 'fill' as const, fillKey: 'fill-1', field: 'paint' as const };
+    const source = { source: 'theme.primary' };
+    fixture.binding = source;
+    fixture.node = {
+      components: {
+        valueSources: {
+          sources: {
+            'fill:fill-1:paint': source,
+            'transform:width': { source: '100' },
+          },
+        },
+      },
+    };
+    const onPaintChange = vi.fn();
+    render(
+      <ColorInput
+        paint={paint}
+        opacity={1}
+        onPaintChange={onPaintChange}
+        nodeId="node-1"
+        target={target}
+      />,
+    );
+
+    await user.click(screen.getByLabelText('Open color'));
+    await user.click(screen.getByLabelText('Start color gesture'));
+    await user.click(screen.getByLabelText('Change color'));
+    await user.click(screen.getByLabelText('End color gesture'));
+
+    expect(gesture.write).toHaveBeenCalledWith('Edit color', [{
+      kind: 'node',
+      id: 'node-1',
+      patch: {
+        valueSources: {
+          sources: { 'transform:width': { source: '100' } },
+        },
+      },
+    }]);
+    expect(onPaintChange).toHaveBeenCalledWith(paint, 0.5);
+    expect(gesture.end).toHaveBeenCalledTimes(1);
   });
 });

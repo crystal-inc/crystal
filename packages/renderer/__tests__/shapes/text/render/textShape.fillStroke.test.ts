@@ -424,8 +424,8 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
           type: 'linear-gradient',
           angle: 0,
           stops: [
-            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
           ],
         },
         opacity: 1,
@@ -485,8 +485,8 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
           type: 'linear-gradient',
           angle: 0,
           stops: [
-            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
           ],
         },
         opacity: 1,

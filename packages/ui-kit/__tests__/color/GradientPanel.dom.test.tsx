@@ -1,5 +1,5 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, it, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import type { GradientPaint } from '@repo/paint';
@@ -8,8 +8,8 @@ import { GradientPanel, rotationToGradientTransform } from '../../src/color/Grad
 afterEach(cleanup);
 
 const STOPS = [
-  { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-  { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+  { id: 'red', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+  { id: 'blue', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
 ];
 
 /** Stateful harness so the controlled Rotate input tracks the edited paint. */
@@ -119,5 +119,49 @@ describe('<GradientPanel> single rotation control per kind', () => {
 
     expect(screen.getByLabelText('Rotate')).toBeTruthy();
     expect(screen.queryByLabelText('Angle')).toBeNull();
+  });
+});
+
+describe('<GradientPanel> stable stop identity', () => {
+  it('keeps the captured stop identity when its position crosses another stop', () => {
+    let latest: GradientPaint = { type: 'linear-gradient', stops: STOPS, angle: 0 };
+    const view = render(
+      <Harness initial={latest} onPaint={(paint) => { latest = paint; }} />,
+    );
+    const bar = view.container.querySelector('[data-testid="gradient-stop-bar"]') as HTMLElement;
+    vi.spyOn(bar, 'getBoundingClientRect').mockReturnValue({
+      left: 0,
+      top: 0,
+      width: 100,
+      height: 24,
+    } as DOMRect);
+    const redBefore = view.container.querySelector('[data-gradient-stop-id="red"]') as HTMLElement;
+    redBefore.setPointerCapture = vi.fn();
+    redBefore.hasPointerCapture = vi.fn(() => true);
+    redBefore.releasePointerCapture = vi.fn();
+
+    fireEvent.pointerDown(redBefore, { pointerId: 7, clientX: 0 });
+    fireEvent.pointerMove(redBefore, { pointerId: 7, clientX: 90 });
+    fireEvent.pointerUp(redBefore, { pointerId: 7, clientX: 90 });
+
+    expect(latest.stops.find((stop) => stop.id === 'red')?.position).toBe(0.9);
+    expect(view.container.querySelector('[data-gradient-stop-id="red"]')).toBe(redBefore);
+  });
+
+  it('a stop drag click does not bubble into adding another stop', () => {
+    let latest: GradientPaint = { type: 'linear-gradient', stops: STOPS, angle: 0 };
+    const view = render(
+      <Harness initial={latest} onPaint={(paint) => { latest = paint; }} />,
+    );
+    const red = view.container.querySelector('[data-gradient-stop-id="red"]') as HTMLElement;
+    red.setPointerCapture = vi.fn();
+    red.hasPointerCapture = vi.fn(() => true);
+    red.releasePointerCapture = vi.fn();
+
+    fireEvent.pointerDown(red, { pointerId: 5 });
+    fireEvent.pointerUp(red, { pointerId: 5 });
+    fireEvent.click(red);
+
+    expect(latest.stops).toHaveLength(2);
   });
 });

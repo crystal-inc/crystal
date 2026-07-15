@@ -11,9 +11,9 @@ import {
   type BindingTarget,
 } from '@repo/engine/variables';
 import {
-  useDetachOnEdit,
   useVariablePicker,
 } from '@/features/editor/core/values/hooks';
+import type { NodeLiveEditIntent } from '@repo/renderer';
 import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setColorBase } from '@/features/editor/core/operations/values';
@@ -33,7 +33,6 @@ interface ColorInputProps {
 export function ColorInput({
   paint, opacity, onPaintChange, nodeId, target, extraPickerTabs,
 }: ColorInputProps) {
-  const detach = useDetachOnEdit(nodeId ?? '');
   const doc = useWorkspaceDoc();
   const node = useSceneNode(nodeId ?? '');
   // A color drag fires onChange every frame; open a batch-on-release session so
@@ -62,6 +61,20 @@ export function ColorInput({
 
   function openColorPicker(e: React.MouseEvent) {
     setColorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
+  }
+
+  function bindingRemovalIntent(): NodeLiveEditIntent | null {
+    if (!binding || !target || !nodeId || !node) return null;
+    const key = bindingTargetKey(target);
+    const current = node.components.valueSources?.sources;
+    if (!current?.[key]) return null;
+    const sources = { ...current };
+    delete sources[key];
+    return {
+      kind: 'node',
+      id: nodeId,
+      patch: { valueSources: { sources } },
+    };
   }
 
   function handlePaintChange(p: Paint, o: number) {
@@ -96,8 +109,23 @@ export function ColorInput({
       if (o !== opacity) onPaintChange(paint, o);
       return;
     }
-    if (hasBinding && target) detach(target);
+    const detachIntent = bindingRemovalIntent();
+    if (!detachIntent) {
+      onPaintChange(p, o);
+      return;
+    }
+    if (interactionActive.current) {
+      write('Edit color', [detachIntent]);
+      onPaintChange(p, o);
+      return;
+    }
+
+    // Discrete edits use the same owner as a drag so binding removal and the
+    // replacement paint enter one canonical workspace action.
+    begin();
+    write('Edit color', [detachIntent]);
     onPaintChange(p, o);
+    end();
   }
 
   return (
@@ -121,6 +149,10 @@ export function ColorInput({
           onInteractionEnd={() => {
             interactionActive.current = false;
             end();
+          }}
+          onInteractionCancel={() => {
+            interactionActive.current = false;
+            cancel();
           }}
           extraTabs={extraPickerTabs}
           advanced={

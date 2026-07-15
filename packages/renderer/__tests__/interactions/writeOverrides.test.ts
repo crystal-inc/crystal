@@ -26,6 +26,22 @@ describe('writeOverridesToGraph', () => {
     expect(graph.getNode('r1')?.components.appearance.opacity).toBe(0.5);
   });
 
+  it('removes an empty value-sources component instead of persisting an empty shell', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({
+      ...createNode('rect', {
+        valueSources: { sources: { 'transform:width': { source: '100' } } },
+      }),
+      id: 'r1',
+    });
+
+    writeOverridesToGraph(graph, new Map([
+      ['r1', { valueSources: { sources: {} } }],
+    ]));
+
+    expect(graph.getNode('r1')?.components.valueSources).toBeUndefined();
+  });
+
   it('writes a fills collection override per-item when lengths match', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode({

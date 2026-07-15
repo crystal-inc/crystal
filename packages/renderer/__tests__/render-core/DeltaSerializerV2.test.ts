@@ -70,8 +70,8 @@ describe('DeltaSerializerV2', () => {
                 type: 'linear-gradient',
                 angle: 45,
                 stops: [
-                  { position: 0, color: { r: 0, g: 0, b: 1, a: 1 } },
-                  { position: 1, color: { r: 0, g: 0, b: 1, a: 0 } },
+                  { id: 'stop-0', position: 0, color: { r: 0, g: 0, b: 1, a: 1 } },
+                  { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 0 } },
                 ],
               },
               opacity: 1,
@@ -587,9 +587,9 @@ describe('DeltaSerializerV2', () => {
                 center: { x: 0.5, y: 0.5 },
                 radius: { x: 0.5, y: 0.5 },
                 stops: [
-                  { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-                  { position: 0.5, color: { r: 0, g: 1, b: 0, a: 1 } },
-                  { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+                  { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                  { id: 'stop-0.5', position: 0.5, color: { r: 0, g: 1, b: 0, a: 1 } },
+                  { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
                 ],
               },
               opacity: 1,

@@ -158,6 +158,40 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     expect([...graph.getAllNodes().values()].filter((n) => n.type === 'rect')).toHaveLength(1);
   });
 
+  it('creates internal gradient-stop identities without exposing them to plugin code', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    let observedStop: unknown;
+
+    await openPlugin({
+      main(api) {
+        const figma = api as FigmaSessionLike;
+        const rect = figma.createRectangle();
+        rect.fills = [{
+          type: 'GRADIENT_LINEAR',
+          gradientTransform: [[1, 0, 0], [0, 1, 0]],
+          gradientStops: [
+            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+          ],
+        }];
+      },
+    }, 'figma', surface);
+
+    const rect = [...graph.getAllNodes().values()].find((node) => node.type === 'rect')!;
+    const paint = rect.components.fills?.fills[0]?.paint;
+    expect(paint?.type).toBe('linear-gradient');
+    if (paint?.type !== 'linear-gradient') throw new Error('expected internal gradient');
+    expect(paint.stops.map((stop) => stop.id)).toEqual([
+      expect.any(String),
+      expect.any(String),
+    ]);
+    expect(new Set(paint.stops.map((stop) => stop.id)).size).toBe(2);
+
+    const pluginNode = (await createPluginBackend(surface).findAll()).find((node) => node.id === rect.id)!;
+    observedStop = (pluginNode.fills[0] as { stops: unknown[] }).stops[0];
+    expect(observedStop).not.toHaveProperty('id');
+  });
+
   it('creates plugin variables with workspace-owned identities inside one undoable action', async () => {
     const baseUndo = doc.undo.undoStackLength;
     const baseSetIds = [...doc.variableStore.getSets().keys()];
