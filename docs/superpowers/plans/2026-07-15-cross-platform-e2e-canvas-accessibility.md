@@ -421,22 +421,29 @@ git commit -m "feat(engine): project canvas accessibility semantics"
 - [ ] **Step 1: Write the failing preference behavior test**
 
 ```tsx
+import React from 'react';
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it } from 'vitest';
+import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
 import { CanvasAccessibilityPreference } from '@/features/editor/ui/properties/sections/CanvasAccessibilityPreference';
 
 describe('CanvasAccessibilityPreference', () => {
-  beforeEach(() => window.localStorage.clear());
+  beforeEach(() => {
+    window.localStorage.clear();
+    useCanvasAccessibilityStore.setState(useCanvasAccessibilityStore.getInitialState(), true);
+  });
 
   it('persists the user-visible screen-reader adaptation setting', async () => {
     render(<CanvasAccessibilityPreference />);
-    const toggle = screen.getByRole('checkbox', { name: 'Adapt canvas for screen readers' });
-    expect(toggle).not.toBeChecked();
+    const toggle = screen.getByRole('checkbox', {
+      name: 'Adapt canvas for screen readers',
+    }) as HTMLInputElement;
+    expect(toggle.checked).toBe(false);
 
     await userEvent.click(toggle);
 
-    expect(toggle).toBeChecked();
+    expect(toggle.checked).toBe(true);
     expect(window.localStorage.getItem('editor:canvasAccessibility')).toBe('true');
   });
 });
@@ -472,19 +479,22 @@ export function CanvasAccessibilityPreference() {
   const enabled = useCanvasAccessibilityStore((state) => state.enabled);
   const setEnabled = useCanvasAccessibilityStore((state) => state.setEnabled);
   return (
-    <label className="flex items-center justify-between gap-3 text-section-label text-foreground-secondary">
-      <span>Adapt canvas for screen readers</span>
+    <div className="flex items-center justify-between gap-3 text-section-label text-foreground-secondary">
+      <span>{ACCESSIBLE_NAME}</span>
       <Toggle
-        aria-label="Adapt canvas for screen readers"
+        aria-label={ACCESSIBLE_NAME}
         checked={enabled}
         onChange={setEnabled}
       />
-    </label>
+    </div>
   );
 }
 ```
 
-Render this component as a third `Properties.Field` in `PreferencesSection`.
+`Toggle` already owns its native `<label>`, so the row wrapper is a `<div>` rather than a nested
+label. Keep visible text and `aria-label` on the same `ACCESSIBLE_NAME` constant. Render this
+component as a third `Properties.Field` in `PreferencesSection`. Tests reset the module-scoped
+Zustand singleton through its existing `getInitialState()` API; do not add a production reset hook.
 
 - [ ] **Step 4: Verify persistence and existing storage behavior**
 
