@@ -18,6 +18,7 @@ const pixiEngine = {
   destroy: vi.fn(),
   markDirty: vi.fn(),
   getLocalScene: vi.fn(() => null),
+  getApplication: vi.fn(() => ({})),
 };
 const createEngine = vi.fn(() => pixiEngine);
 
@@ -81,6 +82,7 @@ vi.mock('@/features/editor/core/accessibility', () => ({
 
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { canvasBackendStatus } from '@/features/editor/core/engine/canvasBackendStatus';
 
 function mountWithContainer() {
   const ref = createRef<HTMLDivElement>();
@@ -94,6 +96,7 @@ function mountWithContainer() {
 describe('useCanvasEngine — flip branch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    canvasBackendStatus.set('loading');
     loadRenderCore.mockImplementation(() => Promise.resolve(loadedCore));
     window.history.replaceState({}, '', '/');
     vi.unstubAllEnvs();
@@ -120,6 +123,7 @@ describe('useCanvasEngine — flip branch', () => {
     expect(loadRenderCore).toHaveBeenCalledTimes(1);
     expect(createEngine).not.toHaveBeenCalled();
     await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
+    expect(canvasBackendStatus.get()).toBe('render-core');
     expect(forkInit).toHaveBeenCalledWith(
       expect.any(HTMLElement),
       realStateProvider,
@@ -181,6 +185,7 @@ describe('useCanvasEngine — flip branch', () => {
         presenceProvider,
       ),
     );
+    expect(canvasBackendStatus.get()).toBe('pixi');
   });
 
   it('mounts accessibility once beside the renderer and preserves it across fallback', async () => {
@@ -210,6 +215,31 @@ describe('useCanvasEngine — flip branch', () => {
     await waitFor(() => expect(createEngine).toHaveBeenCalledTimes(1));
     expect(forkEngine.destroy).toHaveBeenCalled();
     expect(loadedCore.teardown).toHaveBeenCalled();
+  });
+
+  it('keeps failed attempts loading until a fallback initializes successfully', async () => {
+    let resolvePixi!: () => void;
+    pixiInit.mockImplementationOnce(() => new Promise<void>((resolve) => {
+      resolvePixi = resolve;
+    }));
+    loadRenderCore.mockImplementation(() => Promise.reject(new Error('wasm fetch failed')));
+
+    mountWithContainer();
+
+    await waitFor(() => expect(createEngine).toHaveBeenCalledTimes(1));
+    expect(canvasBackendStatus.get()).toBe('loading');
+
+    resolvePixi();
+    await waitFor(() => expect(canvasBackendStatus.get()).toBe('pixi'));
+  });
+
+  it('returns to loading when the successful backend tears down', async () => {
+    const { result } = mountWithContainer();
+    await waitFor(() => expect(canvasBackendStatus.get()).toBe('render-core'));
+
+    result.unmount();
+
+    expect(canvasBackendStatus.get()).toBe('loading');
   });
 
   it('kill-switch: ?renderer=pixi forces PixiJS even with the env flag ON', () => {

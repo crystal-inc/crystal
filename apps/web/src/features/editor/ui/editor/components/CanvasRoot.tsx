@@ -1,8 +1,15 @@
-import { useRef, useMemo, type ReactNode } from 'react';
+import { lazy, Suspense, useRef, useMemo, type ReactNode } from 'react';
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
 import { RenderProfilerOverlay } from '@/features/editor/devtools/profiler/RenderProfilerOverlay';
+
+// Keep the build constant direct: the validated `env` object is runtime-created,
+// which prevents Rolldown from eliminating this lazy import from normal builds.
+const CanvasBackendDiagnostic = import.meta.env.VITE_E2E === '1'
+  ? lazy(() => import('@/features/e2e-fixtures/CanvasBackendDiagnostic')
+      .then((module) => ({ default: module.CanvasBackendDiagnostic })))
+  : null;
 
 /** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -26,6 +33,11 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
 
   return (
     <CanvasContext value={value}>
+      {CanvasBackendDiagnostic ? (
+        <Suspense fallback={null}>
+          <CanvasBackendDiagnostic />
+        </Suspense>
+      ) : null}
       <div
         ref={containerRef}
         className="absolute inset-0"
