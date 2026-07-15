@@ -1,10 +1,12 @@
 import type { SceneGraphLike } from '@repo/engine/scene';
+import type { VariableStore } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 
 const INACTIVE_CONTEXT_ERROR = 'WorkspaceMutationContext is no longer active';
 
 export interface WorkspaceMutationContext {
   scene(pageId: string): SceneGraphLike;
+  variables(): VariableStore;
 }
 
 interface WorkspaceMutationScope {
@@ -16,23 +18,42 @@ interface WorkspaceMutationScope {
 export function createWorkspaceMutationContext(doc: WorkspaceDoc): WorkspaceMutationScope {
   let active = true;
   const scenes = new Map<string, SceneGraphLike>();
+  let variables: VariableStore | null = null;
+  const guardedCapabilities = new WeakMap<object, object>();
 
   const assertActive = (): void => {
     if (!active) throw new Error(INACTIVE_CONTEXT_ERROR);
   };
 
-  const guardScene = (scene: SceneGraphLike): SceneGraphLike =>
-    new Proxy(scene, {
+  const isCapability = (value: object): boolean => {
+    if (Array.isArray(value)) return false;
+    const prototype = Object.getPrototypeOf(value) as object | null;
+    if (prototype !== null && prototype !== Object.prototype) return true;
+    return Object.values(value).some((entry) => typeof entry === 'function');
+  };
+
+  const guardReturnedValue = (value: unknown): unknown =>
+    value !== null && typeof value === 'object' && isCapability(value)
+      ? guardCapability(value)
+      : value;
+
+  const guardCapability = <T extends object>(capability: T): T => {
+    const existing = guardedCapabilities.get(capability);
+    if (existing) return existing as T;
+    const guarded = new Proxy(capability, {
       get: (target, property) => {
         assertActive();
         const value = Reflect.get(target, property, target) as unknown;
         if (typeof value !== 'function') return value;
         return (...args: unknown[]) => {
           assertActive();
-          return Reflect.apply(value, target, args);
+          return guardReturnedValue(Reflect.apply(value, target, args));
         };
       },
     });
+    guardedCapabilities.set(capability, guarded);
+    return guarded;
+  };
 
   const context: WorkspaceMutationContext = Object.freeze({
     scene(pageId: string): SceneGraphLike {
@@ -42,9 +63,14 @@ export function createWorkspaceMutationContext(doc: WorkspaceDoc): WorkspaceMuta
 
       const page = doc.getPage(pageId);
       if (!page) throw new Error(`Workspace page not found: ${pageId}`);
-      const scene = guardScene(page.sceneGraph);
+      const scene = guardCapability(page.sceneGraph);
       scenes.set(pageId, scene);
       return scene;
+    },
+    variables(): VariableStore {
+      assertActive();
+      if (!variables) variables = guardCapability(doc.variableStore);
+      return variables;
     },
   });
 
@@ -53,6 +79,7 @@ export function createWorkspaceMutationContext(doc: WorkspaceDoc): WorkspaceMuta
     close(): void {
       active = false;
       scenes.clear();
+      variables = null;
     },
   };
 }

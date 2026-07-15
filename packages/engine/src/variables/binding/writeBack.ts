@@ -23,6 +23,14 @@ import { expectedTypeForTarget } from './scoping';
 import { ensureCollectionReferenceId } from './valueSourceEntries';
 import type { Variable, VariableType, ColorModifier, ResolvedValue } from '../types';
 
+export type ValueSourceWritePort = Pick<
+  SceneGraphLike,
+  | 'getNode'
+  | 'updateComponent'
+  | 'findCollectionItemIndex'
+  | 'updateCollectionItem'
+>;
+
 /**
  * Convert a parsed literal into the tagged-union shape the text-mark schema
  * stores for `lineHeight` / `letterSpacing` (and any future
@@ -91,7 +99,7 @@ function narrowToTaggedDimension(
  * literals. Defaults to 16 (the CSS browser default).
  */
 export function writeResolvedValue(
-  graph: SceneGraphLike,
+  graph: ValueSourceWritePort,
   nodeId: string,
   target: BindingTarget,
   literal: ParsedLiteral,
@@ -297,7 +305,7 @@ export function writeResolvedValue(
  * Returns false (writes nothing) when the source can't be resolved.
  */
 export function resolveAndWriteSource(
-  graph: SceneGraphLike,
+  graph: ValueSourceWritePort,
   nodeId: string,
   target: BindingTarget,
   source: string,

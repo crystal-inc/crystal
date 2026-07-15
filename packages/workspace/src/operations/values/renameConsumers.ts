@@ -3,18 +3,16 @@
  * `{ref}` / `$ref` / reference-kind values AND node `valueSources`
  * across all pages in the workspace.
  *
- * Caller is responsible for wrapping in `doc.atomic(...)` so the
- * whole rewrite lands as a single undo entry. The operation performs only
- * VariableStore + SceneGraph mutations; no propagation is triggered here —
- * callsites run `propagateValueSources(doc, touched)` after returning.
+ * The caller supplies the callback-scoped workspace mutation capability, so
+ * the whole rewrite belongs to its already-open logical action. No propagation
+ * is triggered here; callsites run it through the same capability afterward.
  *
  * Pure doc / store / graph orchestration: no React, no editor state.
  */
 
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
-import type { WorkspacePage } from '../../doc/WorkspacePage';
+import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
 import type { ValueSource } from '@repo/engine/nodes';
-import * as Y from 'yjs';
 import {
   rewriteRefsInVariableValue,
   rewriteRefsInVariableValueBatch,
@@ -47,10 +45,14 @@ export type VariableConsumersBatchRenameResult =
 /** Simultaneous, swap-safe variable and consumer rename plan. */
 export function renameVariablesWithConsumersBatch(
   doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
   input: VariableConsumersBatchRenameInput,
 ): VariableConsumersBatchRenameResult {
-  const store = doc.variableStore;
-  const renamePreflight = store.preflightRenameVariablesBatch(input.setId, input.moves);
+  const store = mutation.variables();
+  const renamePreflight = store.preflightRenameVariablesBatch(
+    input.setId,
+    input.moves,
+  );
   if (!renamePreflight.ok) return renamePreflight;
 
   const paths = new Map(input.moves.map((move) => [move.expectedPath, move.newPath]));
@@ -97,7 +99,7 @@ export function renameVariablesWithConsumersBatch(
   }
 
   const nodeWrites: Array<{
-    readonly sceneGraph: WorkspacePage['sceneGraph'];
+    readonly pageId: string;
     readonly nodeId: string;
     readonly sources: Record<string, ValueSource>;
   }> = [];
@@ -119,40 +121,38 @@ export function renameVariablesWithConsumersBatch(
         next[key] = nextSource === entry.source ? entry : { ...entry, source: nextSource };
         mutated ||= nextSource !== entry.source;
       }
-      if (mutated) nodeWrites.push({ sceneGraph, nodeId, sources: next });
+      if (mutated) nodeWrites.push({ pageId, nodeId, sources: next });
     }
   }
 
-  Y.transact(
-    doc.ydoc,
-    () => {
-      for (const write of variableWrites) {
-        const written = store.setVariable(write.setId, write.variableId, write.variable);
-        if (!written.ok) {
-          throw new VariableBatchApplyInvariantError({
-            stage: 'VariableWrite',
-            setId: write.setId,
-            variableId: write.variableId,
-            failure: written,
-          });
-        }
-      }
-      const renamed = store.renameVariablesBatch(input.setId, input.moves);
-      if (!renamed.ok) {
-        throw new VariableBatchApplyInvariantError({
-          stage: 'VariableRename',
-          setId: input.setId,
-          failure: renamed,
-        });
-      }
-      for (const write of nodeWrites) {
-        write.sceneGraph.updateComponent(write.nodeId, 'valueSources', {
-          sources: write.sources,
-        });
-      }
-    },
-    doc,
-  );
+  for (const write of variableWrites) {
+    const written = store.setVariable(
+      write.setId,
+      write.variableId,
+      write.variable,
+    );
+    if (!written.ok) {
+      throw new VariableBatchApplyInvariantError({
+        stage: 'VariableWrite',
+        setId: write.setId,
+        variableId: write.variableId,
+        failure: written,
+      });
+    }
+  }
+  const renamed = store.renameVariablesBatch(input.setId, input.moves);
+  if (!renamed.ok) {
+    throw new VariableBatchApplyInvariantError({
+      stage: 'VariableRename',
+      setId: input.setId,
+      failure: renamed,
+    });
+  }
+  for (const write of nodeWrites) {
+    mutation.scene(write.pageId).updateComponent(write.nodeId, 'valueSources', {
+      sources: write.sources,
+    });
+  }
 
   return Object.freeze({
     ok: true,
@@ -168,12 +168,13 @@ export function renameVariablesWithConsumersBatch(
 
 export function renameVariableWithConsumers(
   doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
   variableId: VariableId,
   oldPath: string,
   newPath: string,
   opts: { updateConsumers: boolean },
 ): RemapReport {
-  const store = doc.variableStore;
+  const store = mutation.variables();
   const variablesUpdated: string[] = [];
   const nodesUpdated: string[] = [];
 
@@ -270,47 +271,47 @@ export function renameVariableWithConsumers(
     }
   }
 
-  Y.transact(
-    doc.ydoc,
-    () => {
-      for (const write of variableWrites) {
-        const written = store.setVariable(write.setId, write.variableId, write.variable);
-        if (!written.ok) {
-          throw new VariableConsumerApplyInvariantError({
-            stage: 'VariableWrite',
-            setId: write.setId,
-            variableId: write.variableId,
-            failure: written,
-          });
-        }
-      }
-      const renamed = store.renameVariable(variableId, oldPath, newPath);
-      if (!renamed.ok) {
-        throw new VariableConsumerApplyInvariantError({
-          stage: 'VariableRename',
-          variableId,
-          oldPath,
-          newPath,
-          failure: renamed,
-        });
-      }
-      for (const write of nodeWrites) {
-        const page = doc.getPage(write.pageId);
-        if (!page) {
-          throw new VariableConsumerApplyInvariantError({
-            stage: 'NodeWrite',
-            pageId: write.pageId,
-            nodeId: write.nodeId,
-            reason: 'PageMissing',
-          });
-        }
-        page.sceneGraph.updateComponent(write.nodeId, 'valueSources', {
+  for (const write of variableWrites) {
+    const written = store.setVariable(
+      write.setId,
+      write.variableId,
+      write.variable,
+    );
+    if (!written.ok) {
+      throw new VariableConsumerApplyInvariantError({
+        stage: 'VariableWrite',
+        setId: write.setId,
+        variableId: write.variableId,
+        failure: written,
+      });
+    }
+  }
+  const renamed = store.renameVariable(variableId, oldPath, newPath);
+  if (!renamed.ok) {
+    throw new VariableConsumerApplyInvariantError({
+      stage: 'VariableRename',
+      variableId,
+      oldPath,
+      newPath,
+      failure: renamed,
+    });
+  }
+  for (const write of nodeWrites) {
+    try {
+      mutation
+        .scene(write.pageId)
+        .updateComponent(write.nodeId, 'valueSources', {
           sources: write.sources,
         });
-      }
-    },
-    doc,
-  );
+    } catch {
+      throw new VariableConsumerApplyInvariantError({
+        stage: 'NodeWrite',
+        pageId: write.pageId,
+        nodeId: write.nodeId,
+        reason: 'PageMissing',
+      });
+    }
+  }
 
   for (const write of variableWrites) variablesUpdated.push(write.reportPath);
   for (const write of nodeWrites) nodesUpdated.push(write.nodeId);

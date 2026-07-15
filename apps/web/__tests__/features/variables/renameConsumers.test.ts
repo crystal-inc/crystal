@@ -1,13 +1,30 @@
 import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { renameVariableWithConsumers } from '@repo/workspace';
+import {
+  renameVariableWithConsumers,
+  WorkspaceActionRunner,
+  type WorkspaceDoc,
+  type WorkspaceMutationContext,
+} from '@repo/workspace';
 import { asPureReference } from '@repo/engine/variables';
 import type { Variable, VariableSet } from '@repo/engine/variables';
 import { addTestSet, getTestVariable } from '../../_variableTestUtils';
 
 function makeSet(id: string, variables: Record<string, Variable>): VariableSet {
   return { id, name: id, variables };
+}
+
+async function runAction<T>(
+  doc: WorkspaceDoc,
+  action: (mutation: WorkspaceMutationContext) => T,
+): Promise<T> {
+  const result = await new WorkspaceActionRunner(doc).run(
+    'test action',
+    action,
+  );
+  if (!result.ok) throw result.error.cause;
+  return result.value;
 }
 
 describe('renameVariableWithConsumers', () => {
@@ -64,11 +81,16 @@ describe('renameVariableWithConsumers', () => {
     });
 
     // Rename.
-    const primaryId = doc.variableStore.getVariableAtPath('colors', 'colors.primary');
-    if (primaryId.kind !== 'Found') throw new Error('expected primary variable');
-    await doc.atomic('rename', () => {
+    const primaryId = doc.variableStore.getVariableAtPath(
+      'colors',
+      'colors.primary',
+    );
+    if (primaryId.kind !== 'Found')
+      throw new Error('expected primary variable');
+    await runAction(doc, (mutation) => {
       renameVariableWithConsumers(
         doc,
+        mutation,
         primaryId.variableId,
         'colors.primary',
         'colors.brand.primary',
@@ -118,12 +140,23 @@ describe('renameVariableWithConsumers', () => {
         }),
       );
     });
-    const primaryId = doc.variableStore.getVariableAtPath('s', 'colors.primary');
-    if (primaryId.kind !== 'Found') throw new Error('expected primary variable');
-    await doc.atomic('rename', () => {
-      renameVariableWithConsumers(doc, primaryId.variableId, 'colors.primary', 'colors.brand', {
-        updateConsumers: false,
-      });
+    const primaryId = doc.variableStore.getVariableAtPath(
+      's',
+      'colors.primary',
+    );
+    if (primaryId.kind !== 'Found')
+      throw new Error('expected primary variable');
+    await runAction(doc, (mutation) => {
+      renameVariableWithConsumers(
+        doc,
+        mutation,
+        primaryId.variableId,
+        'colors.primary',
+        'colors.brand',
+        {
+          updateConsumers: false,
+        },
+      );
     });
     const bg = getTestVariable(doc.variableStore, 's', 'colors.background');
     expect((bg!.value as { source: string }).source).toBe('{colors.primary}');
@@ -149,10 +182,17 @@ describe('renameVariableWithConsumers', () => {
     const self = doc.variableStore.getVariableAtPath('s', 'self');
     if (self.kind !== 'Found') throw new Error('expected self variable');
 
-    const report = await doc.atomic('rename', () =>
-      renameVariableWithConsumers(doc, self.variableId, 'self', 'renamed', {
-        updateConsumers: true,
-      }),
+    const report = await runAction(doc, (mutation) =>
+      renameVariableWithConsumers(
+        doc,
+        mutation,
+        self.variableId,
+        'self',
+        'renamed',
+        {
+          updateConsumers: true,
+        },
+      ),
     );
 
     expect(report.conflict).toBe(false);
@@ -184,8 +224,8 @@ describe('renameVariableWithConsumers', () => {
     });
     const aId = doc.variableStore.getVariableAtPath('s', 'a');
     if (aId.kind !== 'Found') throw new Error('expected variable a');
-    const report = await doc.atomic('rename', () =>
-      renameVariableWithConsumers(doc, aId.variableId, 'a', 'b', {
+    const report = await runAction(doc, (mutation) =>
+      renameVariableWithConsumers(doc, mutation, aId.variableId, 'a', 'b', {
         updateConsumers: true,
       }),
     );
@@ -242,10 +282,17 @@ describe('renameVariableWithConsumers', () => {
     doc.ydoc.getMap<Y.Map<unknown>>('sets').set('duplicate', duplicateSet);
 
     const before = Y.encodeStateAsUpdate(doc.ydoc);
-    const report = await doc.atomic('rename', () =>
-      renameVariableWithConsumers(doc, primary.variableId, 'primary', 'renamed', {
-        updateConsumers: true,
-      }),
+    const report = await runAction(doc, (mutation) =>
+      renameVariableWithConsumers(
+        doc,
+        mutation,
+        primary.variableId,
+        'primary',
+        'renamed',
+        {
+          updateConsumers: true,
+        },
+      ),
     );
 
     expect(report.conflict).toBe(true);
@@ -290,10 +337,17 @@ describe('renameVariableWithConsumers', () => {
     const owners = [selected.variableId, remoteId].sort();
     const before = Y.encodeStateAsUpdate(doc.ydoc);
 
-    const report = await doc.atomic('rename with consumers', () =>
-      renameVariableWithConsumers(doc, selected.variableId, 'primary', 'renamed', {
-        updateConsumers: true,
-      }),
+    const report = await runAction(doc, (mutation) =>
+      renameVariableWithConsumers(
+        doc,
+        mutation,
+        selected.variableId,
+        'primary',
+        'renamed',
+        {
+          updateConsumers: true,
+        },
+      ),
     );
 
     expect(report).toEqual({
@@ -344,9 +398,18 @@ describe('renameVariableWithConsumers', () => {
     const selected = doc.variableStore.getVariableAtPath('s', 'primary');
     if (selected.kind !== 'Found') throw new Error('expected selected variable');
 
-    const report = renameVariableWithConsumers(doc, selected.variableId, 'primary', 'bad.\uD800', {
-      updateConsumers: true,
-    });
+    const report = await runAction(doc, (mutation) =>
+      renameVariableWithConsumers(
+        doc,
+        mutation,
+        selected.variableId,
+        'primary',
+        'bad.\uD800',
+        {
+          updateConsumers: true,
+        },
+      ),
+    );
 
     expect(report).toMatchObject({
       conflict: true,
@@ -379,12 +442,15 @@ describe('renameVariableWithConsumers', () => {
     if (selected.kind !== 'Found') throw new Error('expected selected variable');
     const opts = { updateConsumers: true };
 
-    const report = renameVariableWithConsumers(
-      doc,
-      selected.variableId,
-      'primary',
-      'primary',
-      opts,
+    const report = await runAction(doc, (mutation) =>
+      renameVariableWithConsumers(
+        doc,
+        mutation,
+        selected.variableId,
+        'primary',
+        'primary',
+        opts,
+      ),
     );
 
     expect(Object.isFrozen(report)).toBe(true);
@@ -421,9 +487,18 @@ describe('renameVariableWithConsumers', () => {
 
     let caught: unknown;
     try {
-      renameVariableWithConsumers(doc, selected.variableId, 'primary', 'renamed', {
-        updateConsumers: false,
-      });
+      await runAction(doc, (mutation) =>
+        renameVariableWithConsumers(
+          doc,
+          mutation,
+          selected.variableId,
+          'primary',
+          'renamed',
+          {
+            updateConsumers: false,
+          },
+        ),
+      );
     } catch (error) {
       caught = error;
     }

@@ -314,7 +314,12 @@ describe('EditVariableModal — rename consumer consent', () => {
             id: COLORS_SET,
             name: 'Palette',
             variables: {
-              cta: { name: 'cta', type: 'color', value: { type: 'color', source: '#ffaa00ff' } } satisfies Variable,
+              cta: {
+                id: CTA_ID,
+                name: 'cta',
+                type: 'color',
+                value: { type: 'color', source: '#ffaa00ff' },
+              } satisfies Variable,
             },
           });
         },

@@ -13,7 +13,7 @@ import * as Y from 'yjs';
 import { screen, cleanup, waitFor } from '@testing-library/react';
 import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
 import { parseVariableId, type Variable } from '@repo/engine/variables';
-import type { WorkspaceDoc } from '@repo/workspace';
+import { WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
 import { useVariableListActions } from '@/features/variables/shared/hooks';
 import { useVariableActions } from '@/features/editor/core/variables';
 import { renderWithDoc } from '../../_test-utils';
@@ -266,10 +266,21 @@ describe('useVariableListActions', () => {
   });
 
   it('awaits group action failures and surfaces the existing error toast channel', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
+    vi.spyOn(WorkspaceActionRunner.prototype, 'run').mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: 'WorkspaceActionFailed',
+        message: 'rename failed',
+        cause: new Error('rename failed'),
+        rolledBack: false,
+      },
     });
-    vi.spyOn(doc, 'atomic').mockRejectedValueOnce(new Error('rename failed'));
 
     await user.click(screen.getByRole('button', { name: 'Rename group' }));
 
@@ -280,16 +291,23 @@ describe('useVariableListActions', () => {
   });
 
   it('rechecks actual store conflicts when a queued group rename executes and changes no member', async () => {
-    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
-      setup: seedSet,
-    });
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
     let release!: () => void;
-    const gate = new Promise<void>((resolve) => { release = resolve; });
-    const atomic = doc.atomic.bind(doc);
-    vi.spyOn(doc, 'atomic').mockImplementationOnce(async (label, action) => {
-      await gate;
-      return atomic(label, action);
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
     });
+    const run = WorkspaceActionRunner.prototype.run;
+    vi.spyOn(WorkspaceActionRunner.prototype, 'run').mockImplementationOnce(
+      async function (label, action) {
+        await gate;
+        return run.call(this, label, action);
+      },
+    );
 
     await user.click(screen.getByRole('button', { name: 'Rename group' }));
     setTestVariable(doc.variableStore, SET_ID, 'palette.cta', {

@@ -142,12 +142,6 @@ describe('writeDocStateOverrides', () => {
     expect(setCanvasBackground).not.toHaveBeenCalled();
   });
 
-  it('ignores variable-value slots (deferred phase 7.2)', () => {
-    const { state, setCanvasBackground } = makeState();
-    writeDocStateOverrides(state, new Map([['gesture/variable/color.brand', '#ffffff']]));
-    expect(setCanvasBackground).not.toHaveBeenCalled();
-  });
-
   it('skips a malformed canvas-background value (missing color / bad pattern)', () => {
     const { state, setCanvasBackground } = makeState();
     writeDocStateOverrides(state, new Map([['gesture/canvasBackground', { pattern: 'dots' }]]));

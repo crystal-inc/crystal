@@ -1,4 +1,5 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import {
   getDefaultVariableValue,
   validateVariableValue,
@@ -17,6 +18,13 @@ import {
   useVariableAtPath,
   useVariableById,
 } from '@/features/editor/core/variables';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  getCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { VariableLiveEditSession } from '@/features/editor/core/workspace/projections/VariableLiveEditProjection';
 import { useUsageCount } from './useUsageCount';
 
 /**
@@ -105,8 +113,12 @@ export interface VariableDraft {
  * call sites key it on its target, so this hook re-seeds from `init` naturally
  * (reset-with-key) — there is no imperative reset path.
  */
-export function useVariableDraft(setId: string, init: DraftInit): VariableDraft {
-  const { setVariable, updateVariableAtomic } = useVariableActions();
+export function useVariableDraft(
+  setId: string,
+  init: DraftInit,
+): VariableDraft {
+  const doc = useWorkspaceDoc();
+  const { setVariable } = useVariableActions();
 
   // All state is seeded from `init` at mount; re-targeting is a remount
   // (reset-with-key at the call site), so there's no imperative re-seed.
@@ -168,6 +180,111 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
   const [scopes, setScopes] = useState<VariableScope[]>([...(existing?.scopes ?? [])]);
   const [updateConsumers, setUpdateConsumers] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const liveEditRef = useRef<VariableLiveEditSession | null>(null);
+  const draftRef = useRef({
+    name: initialName,
+    value: existing?.value ?? getDefaultVariableValue(type),
+    description: existing?.description ?? '',
+    scopes: [...(existing?.scopes ?? [])] as VariableScope[],
+    updateConsumers: true,
+    dirty: new Set<'path' | 'name' | 'value' | 'description' | 'scopes'>(),
+  });
+
+  const cancelLiveEdit = useCallback(() => {
+    liveEditRef.current?.cancel();
+    liveEditRef.current = null;
+  }, []);
+
+  useMountEffect(() => {
+    const unsubscribePage = useActivePageStore.subscribe(() =>
+      cancelLiveEdit(),
+    );
+    const unsubscribeScene = subscribeCurrentLocalScene(cancelLiveEdit);
+    return () => {
+      unsubscribePage();
+      unsubscribeScene();
+      cancelLiveEdit();
+    };
+  });
+
+  const previewDraft = useCallback(() => {
+    if (
+      resolutionError ||
+      !isEditMode ||
+      editSetId === null ||
+      editPath === null ||
+      editVariableId === null
+    )
+      return;
+    let session = liveEditRef.current;
+    if (!session) {
+      const localScene = getCurrentLocalScene();
+      const pageId = useActivePageStore.getState().activePageId;
+      session = new VariableLiveEditSession({
+        doc,
+        ...(localScene && pageId ? { localScene, pageId } : {}),
+      });
+      session.begin();
+      liveEditRef.current = session;
+    }
+    const draft = draftRef.current;
+    const changes: Record<string, unknown> = {};
+    if (draft.dirty.has('path')) changes.path = draft.name;
+    if (draft.dirty.has('name')) changes.name = draft.name;
+    if (draft.dirty.has('value')) changes.value = draft.value;
+    if (draft.dirty.has('description')) {
+      changes.description = draft.description.trim() || undefined;
+    }
+    if (draft.dirty.has('scopes')) {
+      changes.scopes = draft.scopes.length > 0 ? draft.scopes : undefined;
+    }
+    session.preview({
+      variableId: editVariableId,
+      expectedLocation: { setId: editSetId, path: editPath },
+      changes,
+      updateConsumers: draft.updateConsumers,
+    });
+  }, [doc, editPath, editSetId, editVariableId, isEditMode, resolutionError]);
+
+  const setDraftName = useCallback(
+    (nextName: string) => {
+      draftRef.current.name = nextName;
+      draftRef.current.dirty.add('path');
+      draftRef.current.dirty.add('name');
+      setName(nextName);
+      previewDraft();
+    },
+    [previewDraft],
+  );
+
+  const setDraftValue = useCallback(
+    (nextValue: AnyVariableValue) => {
+      draftRef.current.value = nextValue;
+      draftRef.current.dirty.add('value');
+      setValue(nextValue);
+      previewDraft();
+    },
+    [previewDraft],
+  );
+
+  const setDraftDescription = useCallback(
+    (nextDescription: string) => {
+      draftRef.current.description = nextDescription;
+      draftRef.current.dirty.add('description');
+      setDescription(nextDescription);
+      previewDraft();
+    },
+    [previewDraft],
+  );
+
+  const setDraftUpdateConsumers = useCallback(
+    (nextUpdateConsumers: boolean) => {
+      draftRef.current.updateConsumers = nextUpdateConsumers;
+      setUpdateConsumers(nextUpdateConsumers);
+      if (draftRef.current.dirty.has('path')) previewDraft();
+    },
+    [previewDraft],
+  );
 
   // Switch the funnel's general bucket: reset specialization, scopes, AND the
   // value. No useEffect — the reset rides the click handler.
@@ -221,9 +338,19 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
   const canSave =
     !resolutionError && !isEmpty && !isDuplicate && !validationError && resolvedType !== null;
 
-  const toggleScope = useCallback((scope: VariableScope) => {
-    setScopes((prev) => toggleVariableScopeSelection(prev, scope));
-  }, []);
+  const toggleScope = useCallback(
+    (scope: VariableScope) => {
+      const nextScopes = toggleVariableScopeSelection(
+        draftRef.current.scopes,
+        scope,
+      );
+      draftRef.current.scopes = nextScopes;
+      draftRef.current.dirty.add('scopes');
+      setScopes(nextScopes);
+      previewDraft();
+    },
+    [previewDraft],
+  );
 
   const save = useCallback(async (): Promise<{
     conflict?: boolean;
@@ -241,23 +368,17 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     };
 
     try {
-      if (isEditMode && editSetId !== null && editPath !== null && editVariableId !== null) {
-        // Rename (if path changed) + field update in ONE history entry. The
-        // consent flag controls whether other variables' refs and node
-        // bindings get rewritten to the new path.
-        const result = await updateVariableAtomic({
-          variableId: editVariableId,
-          setId: editSetId,
-          expectedPath: editPath,
-          newPath: name,
-          variable: nextVariable,
-          opts: { updateConsumers },
-        });
-        if (result.conflict) {
-          const error = 'A variable already uses that path';
-          setSaveError(error);
-          return { conflict: true, error };
-        }
+      if (
+        isEditMode &&
+        editSetId !== null &&
+        editPath !== null &&
+        editVariableId !== null
+      ) {
+        if (draftRef.current.dirty.size === 0) return {};
+        previewDraft();
+        const session = liveEditRef.current;
+        liveEditRef.current = null;
+        await session?.commit('Edit variable');
       } else {
         await setVariable(setId, name, nextVariable);
       }
@@ -281,7 +402,7 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     updateConsumers,
     setId,
     setVariable,
-    updateVariableAtomic,
+    previewDraft,
   ]);
 
   return {
@@ -306,11 +427,11 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     usageTotal,
     selectGeneral,
     selectChild,
-    setName,
-    setValue,
-    setDescription,
+    setName: setDraftName,
+    setValue: setDraftValue,
+    setDescription: setDraftDescription,
     toggleScope,
-    setUpdateConsumers,
+    setUpdateConsumers: setDraftUpdateConsumers,
     save,
   };
 }
