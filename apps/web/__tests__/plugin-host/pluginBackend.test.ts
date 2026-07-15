@@ -10,10 +10,24 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneReads } from '@/features/workspace-surface/reads/scene';
 import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
-import { openPlugin } from '@/features/plugin-host/core/openPlugin';
 import { createPluginBackend } from '@/features/plugin-host/core/pluginBackend';
-import type { FigmaSessionLike } from '@glaze/universal-plugin/session';
-import { colorVariable, nodeId, variableRef, variableSetRef } from '@glaze/universal-plugin';
+import {
+  openPluginSession,
+  type FigmaSessionLike,
+  type OpenPluginSessionOptions,
+  type PluginModule,
+} from '@glaze/universal-plugin/session';
+import { colorVariable, nodeId, variableRef, variableSetRef, type HostId } from '@glaze/universal-plugin';
+
+function openPlugin(
+  module: PluginModule,
+  host: HostId,
+  surface: WorkspaceSurface,
+  opts: OpenPluginSessionOptions & { pluginId?: string; doc?: WorkspaceDoc } = {},
+) {
+  const { pluginId, doc, ...sessionOptions } = opts;
+  return openPluginSession(createPluginBackend(surface, { pluginId, doc, signal: sessionOptions.signal }), host, module, sessionOptions);
+}
 
 /** A push-driven AsyncIterable per event stream (only selectionChanged is exercised). */
 function pushable<T>() {

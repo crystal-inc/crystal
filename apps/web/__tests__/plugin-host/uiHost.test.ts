@@ -32,7 +32,7 @@ function makeFakeBridge() {
 describe('createUiHost', () => {
   beforeEach(() => {
     // Session-local module singleton — reset between tests.
-    usePluginHostStore.setState({ ui: null, openPluginId: null });
+    usePluginHostStore.getState().reset();
   });
 
   describe('show', () => {
