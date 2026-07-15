@@ -67,7 +67,6 @@ export interface PersistedVariableDecodeBudget {
 export interface PersistedVariableDecodeOptions {
   readonly setId: string;
   readonly variableId?: string;
-  readonly fallbackPath?: string;
   readonly budget?: PersistedVariableDecodeBudget;
 }
 
@@ -115,8 +114,7 @@ export function decodePersistedVariableRecord(
     accountString(key, options.budget);
   }
 
-  const persistedPath = record.get(VAR_PATH);
-  const path = persistedPath === undefined ? options.fallbackPath : persistedPath;
+  const path = record.get(VAR_PATH);
   requireString(path, 'path', true);
   accountString(path, options.budget);
 

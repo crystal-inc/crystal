@@ -5,7 +5,7 @@ import {
   WorkspaceDoc,
   WorkspacePersistenceError,
 } from '../src/doc/WorkspaceDoc';
-import { WorkspaceSchemaVersionError } from '../src/migrations/variableIdentityV2';
+import { WorkspaceSchemaVersionError } from '../src/doc/workspaceSchema';
 import { WorkspaceTesting } from '../src/testing';
 
 function makeRect(id: string, parentId: string | null = null, name = 'Rect'): BaseNode {
