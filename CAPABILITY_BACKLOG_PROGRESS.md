@@ -361,10 +361,27 @@ Task 3.13 — Phase 3 gate: PASSED (Phase 3 complete). Evidence (fixes in `9d3d6
 **Phase 3 (workspace and geometry) is COMPLETE.** Do not start Phase 4 production code before refreshing the
 Phase 4 plan's current Figma/Penpot research per the program protocol.
 
-### Phase 4 — shapes and paint: not started
+### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.1 done)
 
-Research/design is written in the detailed plan. Execute polygon/star, rectangular per-side
-stroke and the evidence-gated linear-burn decision only after Phase 3 is green.
+- Task 4.0 (research/ownership gate): re-verified clean start — NodeType has no polygon/star (new), paint
+  stroke is scalar `width` (per-side comes in 4.6), no radial remnants, delta wire at v2 (4.3 resets to v1),
+  no `edgeValues` yet. Host-contract research (Figma PolygonNode/StarNode [3,60]/star-ratio/top-facing;
+  Penpot static-path degradation; linear-burn) carried from spec §8 (checked 2026-07-14, within the
+  no-material-release recheck window). No plan amendment needed.
+- Task 4.1 (`bace3bdd` `feat(engine): add radial shape geometry`): one pure kernel `radialShape.ts`
+  (`radialShapePoints` normalized [0,1] box + `buildRadialContour` scaled + corner radius/smoothing). Single
+  generator for polygon (count only) and star (count+innerRatio); orientation `-π/2` top, clockwise; ratio
+  model `[0,1]` incl. 0, UI `[0.001,1]`, default 0.382; corner radius clamped by adjacent edges (no
+  self-cross). 23 tests (9 golden + ~15 property/invariant in `*.invariants.test.ts` per repo convention, NOT
+  the plan's `.property.test.ts` name). LEAD-VERIFIED: I independently re-derived all 5 golden shapes by hand
+  (triangle/square/hexagon/5-star incl. the implementer's corrected `inner_2.y` = 1.382/1.809 = 0.763951) —
+  exact match, no test-fudge; property tests non-vacuous. engine radial 23/23, geometry suite 129, check-types
+  clean. (No separate task-reviewer — the geometric re-derivation is a stronger gate than a diff review for
+  pure math.)
+
+Next Phase 4: 4.2 polygon/star node types → 4.3 render-core/Rust wire (delta v2→v1 reset — HIGH-RISK: Rust +
+regenerated layouts; do with extra verification or pause cleanly) → 4.4 web tools → 4.5 import → 4.6–4.8
+per-side stroke → 4.9 linear-burn gate → 4.10 phase gate.
 
 ### Phase 5 — import/export: not started
 
