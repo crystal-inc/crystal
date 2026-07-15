@@ -10,6 +10,7 @@ import {
 } from '@repo/workspace';
 import { RouterProvider } from '@/app/router';
 import { E2EFixtureLauncher } from '@/features/e2e-fixtures/E2EFixtureLauncher';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
 
 const WORKSPACE_ID = 'e2e-single-rectangle';
 
@@ -35,6 +36,7 @@ async function clearFixture(): Promise<void> {
 describe('E2EFixtureLauncher', () => {
   beforeEach(async () => {
     window.history.replaceState({}, '', '/');
+    useViewportStore.getState().resetViewport();
     await clearFixture();
   });
 
@@ -75,6 +77,28 @@ describe('E2EFixtureLauncher', () => {
       parentId: null,
       components: { transform: { x: 200, y: 200, width: 100, height: 100 } },
     });
+
+    const { x, y, scale } = useViewportStore.getState();
+    expect({ x, y, scale }).toEqual({ x: 360, y: 0, scale: 1 });
+    const initialScreenBounds = {
+      left: x + 200 * scale,
+      top: y + 200 * scale,
+      right: x + 300 * scale,
+      bottom: y + 300 * scale,
+    };
+    const movedScreenBounds = {
+      left: x + 320 * scale,
+      top: y + 280 * scale,
+      right: x + 420 * scale,
+      bottom: y + 380 * scale,
+    };
+    const unobscuredCanvas = { left: 322, top: 0, right: 928, bottom: 800 };
+    for (const bounds of [initialScreenBounds, movedScreenBounds]) {
+      expect(bounds.left).toBeGreaterThanOrEqual(unobscuredCanvas.left);
+      expect(bounds.top).toBeGreaterThanOrEqual(unobscuredCanvas.top);
+      expect(bounds.right).toBeLessThanOrEqual(unobscuredCanvas.right);
+      expect(bounds.bottom).toBeLessThanOrEqual(unobscuredCanvas.bottom);
+    }
     await fixtureDoc.destroy();
 
     const index = await createWorkspaceIndex();
