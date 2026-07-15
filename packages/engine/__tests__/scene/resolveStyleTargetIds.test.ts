@@ -1,8 +1,13 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { createStandaloneSceneGraph } from '../../src/testing';
-import { resolveStyleTargetIds } from '../../src/scene/hierarchy';
-import { createNode } from '../../src/nodes/factory';
+import fc from 'fast-check';
+import { beforeEach, describe, expect, it } from 'vitest';
 import { setIdGenerator } from '@repo/shared';
+import { createNode, type NodeType } from '../../src/nodes';
+import { resolveStyleTargetIds } from '../../src/scene/hierarchy';
+import {
+  getStyleTargetPolicy,
+  type StyleTargetProperty,
+} from '../../src/scene/styleTargetPolicy';
+import { createStandaloneSceneGraph } from '../../src/testing';
 
 let counter = 0;
 beforeEach(() => {
@@ -10,113 +15,164 @@ beforeEach(() => {
   setIdGenerator(() => `n${++counter}`);
 });
 
-describe('resolveStyleTargetIds', () => {
-  it('a plain rect resolves to itself', () => {
-    const g = createStandaloneSceneGraph();
-    const rect = createNode('rect');
-    g.addNode(rect);
+function groupWithChildren(types: readonly NodeType[]) {
+  const graph = createStandaloneSceneGraph();
+  const group = createNode('group');
+  graph.addNode(group);
+  const children = types.map((type) => {
+    const child = createNode(type);
+    graph.addNode(child, group.id);
+    return child;
+  });
+  return { graph, group, children };
+}
 
-    expect(resolveStyleTargetIds(g, [rect.id])).toEqual([rect.id]);
+describe('style target policy', () => {
+  it.each([
+    ['fill', 'compatible-descendants'],
+    ['stroke', 'compatible-descendants'],
+    ['cornerRadius', 'compatible-descendants'],
+    ['perSideStroke', 'compatible-descendants'],
+    ['effect', 'self'],
+    ['opacity', 'self'],
+    ['blend', 'self'],
+    ['explicit', 'self'],
+  ] satisfies readonly [StyleTargetProperty, string][])(
+    '%s declares the compile-time-total group route %s',
+    (property, groupRoute) => {
+      expect(getStyleTargetPolicy(property).groupRoute).toBe(groupRoute);
+    },
+  );
+
+  it('fill and stroke target only compatible descendants and stop at a frame', () => {
+    const { graph, group, children } = groupWithChildren(['rect', 'ellipse', 'frame', 'line', 'slice']);
+    const [rect, ellipse, frame, line] = children;
+    const nestedRect = createNode('rect');
+    graph.addNode(nestedRect, frame!.id);
+
+    expect(resolveStyleTargetIds(graph, [group.id], 'fill')).toEqual([
+      rect!.id,
+      ellipse!.id,
+      frame!.id,
+    ]);
+    expect(resolveStyleTargetIds(graph, [group.id], 'stroke')).toEqual([
+      rect!.id,
+      ellipse!.id,
+      frame!.id,
+      line!.id,
+    ]);
+    expect(resolveStyleTargetIds(graph, [group.id], 'fill')).not.toContain(nestedRect.id);
   });
 
-  it('a frame resolves to itself (it owns a paint box, not box-less)', () => {
-    const g = createStandaloneSceneGraph();
-    const frame = createNode('frame');
-    g.addNode(frame);
-    const child = createNode('rect');
-    g.addNode(child, frame.id);
+  it('corner radius skips incompatible descendants while per-side stroke is rect-only', () => {
+    const { graph, group, children } = groupWithChildren(['rect', 'ellipse', 'frame', 'image']);
+    const [rect, , frame, image] = children;
 
-    // Frame is a paint target — we do NOT recurse into its children.
-    expect(resolveStyleTargetIds(g, [frame.id])).toEqual([frame.id]);
+    expect(resolveStyleTargetIds(graph, [group.id], 'cornerRadius')).toEqual([
+      rect!.id,
+      frame!.id,
+      image!.id,
+    ]);
+    expect(resolveStyleTargetIds(graph, [group.id], 'perSideStroke')).toEqual([rect!.id]);
   });
 
-  it('a group forwards to its direct paintable children in order', () => {
-    const g = createStandaloneSceneGraph();
-    const group = createNode('group');
-    g.addNode(group);
-    const rect = createNode('rect');
-    g.addNode(rect, group.id);
-    const ellipse = createNode('ellipse');
-    g.addNode(ellipse, group.id);
+  it.each(['effect', 'opacity', 'blend'] as const)(
+    '%s targets the group compositing property itself',
+    (property) => {
+      const { graph, group } = groupWithChildren(['rect', 'ellipse']);
+      expect(resolveStyleTargetIds(graph, [group.id], property)).toEqual([group.id]);
+    },
+  );
 
-    expect(resolveStyleTargetIds(g, [group.id])).toEqual([rect.id, ellipse.id]);
+  it('explicit properties preserve direct selection semantics', () => {
+    const { graph, group, children } = groupWithChildren(['rect']);
+    expect(resolveStyleTargetIds(graph, [group.id, children[0]!.id], 'explicit')).toEqual([
+      group.id,
+      children[0]!.id,
+    ]);
   });
 
-  it('recurses through a nested group, stopping at the paintable leaf', () => {
-    const g = createStandaloneSceneGraph();
+  it('recurses through nested groups, deduplicates explicit overlap, and preserves order', () => {
+    const graph = createStandaloneSceneGraph();
+    const lead = createNode('rect');
+    graph.addNode(lead);
     const outer = createNode('group');
-    g.addNode(outer);
+    graph.addNode(outer);
     const inner = createNode('group');
-    g.addNode(inner, outer.id);
+    graph.addNode(inner, outer.id);
     const rect = createNode('rect');
-    g.addNode(rect, inner.id);
-
-    // Recursion passes through the box-less groups but the rect is a target.
-    expect(resolveStyleTargetIds(g, [outer.id])).toEqual([rect.id]);
-  });
-
-  it('stops at a nested frame — the frame is a paint target, not recursed', () => {
-    const g = createStandaloneSceneGraph();
-    const group = createNode('group');
-    g.addNode(group);
-    const frame = createNode('frame');
-    g.addNode(frame, group.id);
-    const rectInFrame = createNode('rect');
-    g.addNode(rectInFrame, frame.id);
-
-    // The frame owns its own box → it is the target; we do NOT reach rectInFrame.
-    expect(resolveStyleTargetIds(g, [group.id])).toEqual([frame.id]);
-  });
-
-  it('an empty group resolves to nothing', () => {
-    const g = createStandaloneSceneGraph();
-    const group = createNode('group');
-    g.addNode(group);
-
-    expect(resolveStyleTargetIds(g, [group.id])).toEqual([]);
-  });
-
-  it('dedups when a group and one of its children are both selected', () => {
-    const g = createStandaloneSceneGraph();
-    const group = createNode('group');
-    g.addNode(group);
-    const rect = createNode('rect');
-    g.addNode(rect, group.id);
+    graph.addNode(rect, inner.id);
     const ellipse = createNode('ellipse');
-    g.addNode(ellipse, group.id);
+    graph.addNode(ellipse, outer.id);
 
-    // group → [rect, ellipse]; the explicit rect must not duplicate.
-    expect(resolveStyleTargetIds(g, [group.id, rect.id])).toEqual([
+    expect(resolveStyleTargetIds(graph, [lead.id, outer.id, rect.id], 'fill')).toEqual([
+      lead.id,
       rect.id,
       ellipse.id,
     ]);
   });
 
-  it('preserves selection order across mixed paintable + group ids', () => {
-    const g = createStandaloneSceneGraph();
-    const lead = createNode('rect');
-    g.addNode(lead);
+  it('visibility and locking do not change capability targeting', () => {
+    const { graph, group, children } = groupWithChildren(['rect', 'ellipse']);
+    graph.updateComponent(children[0]!.id, 'appearance', { locked: true });
+    graph.updateComponent(children[1]!.id, 'appearance', { visible: false });
+
+    expect(resolveStyleTargetIds(graph, [group.id], 'fill')).toEqual(children.map((node) => node.id));
+  });
+
+  it('skips incompatible direct nodes, missing ids, and empty groups', () => {
+    const { graph, group, children } = groupWithChildren(['slice']);
+    expect(resolveStyleTargetIds(graph, ['missing', group.id, children[0]!.id], 'fill')).toEqual([]);
+    expect(resolveStyleTargetIds(graph, [], 'fill')).toEqual([]);
+  });
+
+  it('Figma oracle: descendant fill/radius survive ungroup and the group owns neither', () => {
+    const { graph, group, children } = groupWithChildren(['rect', 'rect']);
+    const fill = {
+      paint: { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } },
+      opacity: 1,
+      visible: true,
+    };
+    for (const id of resolveStyleTargetIds(graph, [group.id], 'fill')) {
+      graph.insertCollectionItem(id, 'fills', fill);
+    }
+    for (const id of resolveStyleTargetIds(graph, [group.id], 'cornerRadius')) {
+      graph.updateComponent(id, 'cornerRadius', { cornerRadius: 12 });
+    }
+
+    for (const child of children) graph.moveNode(child.id, null);
+    graph.removeNode(group.id);
+
+    for (const child of children) {
+      expect(graph.getNode(child.id)?.components.fills?.fills).toContainEqual(fill);
+      expect(graph.getNode(child.id)?.components.cornerRadius?.cornerRadius).toBe(12);
+    }
+  });
+
+  it('a fresh group owns effects for subtree compositing but no paint box', () => {
     const group = createNode('group');
-    g.addNode(group);
-    const inGroup = createNode('ellipse');
-    g.addNode(inGroup, group.id);
-
-    expect(resolveStyleTargetIds(g, [lead.id, group.id])).toEqual([
-      lead.id,
-      inGroup.id,
-    ]);
+    expect(group.components.effects).toEqual({ effects: [] });
+    expect(group.components.fills).toBeUndefined();
+    expect(group.components.strokes).toBeUndefined();
+    expect(group.components.cornerRadius).toBeUndefined();
   });
 
-  it('skips ids missing from the graph', () => {
-    const g = createStandaloneSceneGraph();
-    const rect = createNode('rect');
-    g.addNode(rect);
-
-    expect(resolveStyleTargetIds(g, ['ghost', rect.id])).toEqual([rect.id]);
-  });
-
-  it('returns [] for empty input', () => {
-    const g = createStandaloneSceneGraph();
-    expect(resolveStyleTargetIds(g, [])).toEqual([]);
+  it('property: duplicate/overlapping selections cannot duplicate descendant targets', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.constantFrom<NodeType>('rect', 'ellipse', 'frame', 'line', 'image', 'slice'), {
+          minLength: 1,
+          maxLength: 12,
+        }),
+        (types) => {
+          const { graph, group } = groupWithChildren(types);
+          const targets = resolveStyleTargetIds(graph, [group.id], 'fill');
+          expect(new Set(targets).size).toBe(targets.length);
+          expect(resolveStyleTargetIds(graph, [group.id, ...targets, group.id], 'fill')).toEqual(targets);
+          expect(targets.every((id) => graph.getNode(id)?.type !== 'group')).toBe(true);
+        },
+      ),
+      { numRuns: 150 },
+    );
   });
 });

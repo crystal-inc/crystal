@@ -36,6 +36,13 @@ export {
   resolveStyleTargetIds,
 } from './hierarchy';
 export {
+  getStyleTargetPolicy,
+  supportsPerSideStroke,
+  type StyleTargetGroupRoute,
+  type StyleTargetPolicy,
+  type StyleTargetProperty,
+} from './styleTargetPolicy';
+export {
   resolveChildrenIds,
   isInsideComponent,
   isComponentSetVariant,

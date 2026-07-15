@@ -111,16 +111,20 @@ function SelectionInspector() {
 
   const has = (type: SectionType) => sectionTypes.includes(type);
 
-  // A box-less container (group) is transparent for visual STYLE: a Fill /
-  // Stroke / Effects edit against a selected group targets its paintable
-  // children, not the group itself (a group has no body to paint or cast a
-  // shadow from — the edit must land where it renders). The remaining sections
-  // (transform, appearance, cornerRadius, …) stay on the raw selection — those
-  // ARE real group properties.
-  const styleIds = useMemo(
-    () => (graph ? resolveStyleTargetIds(graph, ids) : ids),
-    [graph, ids],
-  );
+  // A group has no paint box, but it does own subtree-composited properties.
+  // Resolve every style property through the engine's explicit policy so reads,
+  // mixed-state detection, writes, and future callers cannot drift apart.
+  const styleTargetIds = useMemo(() => {
+    if (!graph) {
+      return { fill: [], stroke: [], cornerRadius: [], effect: [] };
+    }
+    return {
+      fill: resolveStyleTargetIds(graph, ids, 'fill'),
+      stroke: resolveStyleTargetIds(graph, ids, 'stroke'),
+      cornerRadius: resolveStyleTargetIds(graph, ids, 'cornerRadius'),
+      effect: resolveStyleTargetIds(graph, ids, 'effect'),
+    };
+  }, [graph, ids]);
 
   // Empty multi-selection (every node missing from the graph) — render nothing.
   if (ids.length >= 2 && sectionTypes.length === 0) return null;
@@ -133,11 +137,11 @@ function SelectionInspector() {
       {has('transform') && <TransformInputs ids={ids} />}
       {has('layoutGrid') && <LayoutGridSection ids={ids} />}
       {singleNode && <LayoutChildInputs ids={ids} />}
-      {has('fill') && <FillInputs ids={styleIds} />}
-      {has('stroke') && <StrokeInputs ids={styleIds} />}
-      {has('cornerRadius') && <CornerRadiusInputs ids={ids} />}
+      {has('fill') && <FillInputs ids={styleTargetIds.fill} />}
+      {has('stroke') && <StrokeInputs ids={styleTargetIds.stroke} />}
+      {has('cornerRadius') && <CornerRadiusInputs ids={styleTargetIds.cornerRadius} />}
       {has('text') && <TextInputs ids={ids} />}
-      {has('effects') && <EffectsInputs ids={styleIds} />}
+      {has('effects') && <EffectsInputs ids={styleTargetIds.effect} />}
       {singleNode && hasComponent(singleNode, 'children') && (
         <ModeOverrideSection nodeId={singleNode.id} />
       )}

@@ -96,6 +96,7 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
               nodeId={nodeId}
               target={{ kind: 'cornerRadius', field: 'all' }}
               label={<UniformRadiusIcon />}
+              ariaLabel="Corner radius"
               value={uniformValue}
               onChange={setUniform}
               min={0}
