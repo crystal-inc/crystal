@@ -19,7 +19,7 @@ export function createNativeInputBinding(
         parameters: source.parameters,
       });
 
-      for (const step of source.actions) {
+      for (const [index, step] of source.actions.entries()) {
         switch (step.type) {
           case "pointerMove":
             action.move({
@@ -31,6 +31,9 @@ export function createNativeInputBinding(
             break;
           case "pointerDown":
             action.down({ button: step.button });
+            if (source.actions[index + 1]?.type === "pointerUp") {
+              action.pause(10);
+            }
             break;
           case "pointerUp":
             action.up({ button: step.button });

@@ -129,6 +129,9 @@ function installFixtureBrowser(
     down() {
       return this;
     },
+    pause() {
+      return this;
+    },
     up() {
       return this;
     },

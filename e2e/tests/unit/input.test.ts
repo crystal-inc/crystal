@@ -12,7 +12,7 @@ import { createInput, pointInBounds } from "../../harness/core/input.js";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 
 interface RecordedStep {
-  readonly kind: "move" | "down" | "up" | "perform";
+  readonly kind: "move" | "down" | "pause" | "up" | "perform";
   readonly parameters?: Readonly<Record<string, unknown>>;
 }
 
@@ -28,6 +28,11 @@ class RecordingPointerAction {
 
   down(parameters: Readonly<Record<string, unknown>>): this {
     this.steps.push({ kind: "down", parameters });
+    return this;
+  }
+
+  pause(duration: number): this {
+    this.steps.push({ kind: "pause", parameters: { duration } });
     return this;
   }
 
@@ -254,7 +259,26 @@ test("web drag uses one duration-based BiDi move and never classic actions", asy
   ]);
 });
 
-test("native drag uses Mac2's effective 2ms minimum for an instantaneous classic W3C move", async () => {
+test("native click gives Mac2 a real pressed tick", async () => {
+  clearActionTrace();
+  const recording = installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
+
+  await input.clickBounds({ x: 100, y: 200, width: 80, height: 40 });
+
+  assert.deepEqual(recording.action.steps, [
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+    },
+    { kind: "down", parameters: { button: 0 } },
+    { kind: "pause", parameters: { duration: 10 } },
+    { kind: "up", parameters: { button: 0 } },
+    { kind: "perform" },
+  ]);
+});
+
+test("native drag honors Mac2's move floor without an extra pressed tick", async () => {
   clearActionTrace();
   const recording = installRecordingBrowser();
   const input = createInput(MACOS_TARGET);
