@@ -18,6 +18,12 @@ interface RuntimeState {
   readonly editingId: string | null;
 }
 
+interface ScheduledFrame {
+  readonly id: number;
+  readonly generation: number;
+  readonly graph: ObservableGraph;
+}
+
 function sameViewport(
   left: ReturnType<AccessibilityStateProvider['getViewport']>,
   right: ReturnType<AccessibilityStateProvider['getViewport']>,
@@ -33,7 +39,8 @@ export class CanvasAccessibilityController {
   private unsubscribeGraph: (() => void) | null = null;
   private unsubscribeProvider: (() => void) | null = null;
   private pendingDirtyIds = new Set<string>();
-  private animationFrame: number | null = null;
+  private scheduledFrame: ScheduledFrame | null = null;
+  private frameGeneration = 0;
   private viewport: ReturnType<AccessibilityStateProvider['getViewport']> | null = null;
   private selectedIds: ReadonlySet<string> = new Set();
   private editingId: string | null = null;
@@ -143,13 +150,18 @@ export class CanvasAccessibilityController {
   private queueDirty(dirtyIds: ReadonlySet<string>): void {
     if (!this.started || this.destroyed) return;
     for (const id of dirtyIds) this.pendingDirtyIds.add(id);
-    if (this.pendingDirtyIds.size === 0 || this.animationFrame !== null) return;
-    this.animationFrame = requestAnimationFrame(this.flushDirty);
+    if (this.pendingDirtyIds.size === 0 || this.scheduledFrame || !this.graph) return;
+    const generation = ++this.frameGeneration;
+    const graph = this.graph;
+    const id = requestAnimationFrame(() => this.flushDirty(generation, graph));
+    this.scheduledFrame = { id, generation, graph };
   }
 
-  private readonly flushDirty = (): void => {
-    this.animationFrame = null;
-    if (!this.started || this.destroyed || !this.graph || !this.mirror) return;
+  private flushDirty(generation: number, graph: ObservableGraph): void {
+    const scheduled = this.scheduledFrame;
+    if (!scheduled || scheduled.generation !== generation || scheduled.graph !== graph) return;
+    this.scheduledFrame = null;
+    if (!this.started || this.destroyed || this.graph !== graph || !this.mirror) return;
     const dirtyIds = this.pendingDirtyIds;
     this.pendingDirtyIds = new Set();
     const runtime = this.readRuntimeState();
@@ -175,7 +187,28 @@ export class CanvasAccessibilityController {
         }
       }
     }
-  };
+
+    for (const id of dirtyIds) {
+      const node = this.graph.getNode(id);
+      if (node && this.mirror.getElement(id)) this.placeInGraphOrder(id, node.parentId);
+    }
+  }
+
+  private placeInGraphOrder(id: string, parentId: string | null): void {
+    if (!this.graph || !this.mirror) return;
+    const siblingIds = this.graph.getChildIds(parentId);
+    const index = siblingIds.indexOf(id);
+    if (index < 0) return;
+    let nextVisibleId: string | null = null;
+    for (let nextIndex = index + 1; nextIndex < siblingIds.length; nextIndex++) {
+      const candidateId = siblingIds[nextIndex]!;
+      if (this.mirror.getElement(candidateId)) {
+        nextVisibleId = candidateId;
+        break;
+      }
+    }
+    this.mirror.placeBefore(id, nextVisibleId);
+  }
 
   private visibleAncestry(id: string, runtime: RuntimeState): BaseNode[] | null {
     if (!this.graph) return null;
@@ -231,8 +264,8 @@ export class CanvasAccessibilityController {
   }
 
   private cancelPendingFrame(): void {
-    if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
-    this.animationFrame = null;
+    if (this.scheduledFrame) cancelAnimationFrame(this.scheduledFrame.id);
+    this.scheduledFrame = null;
     this.pendingDirtyIds.clear();
   }
 }

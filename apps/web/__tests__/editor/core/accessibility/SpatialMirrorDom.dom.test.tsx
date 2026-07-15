@@ -121,6 +121,27 @@ describe('SpatialMirrorDom', () => {
     expect(host.querySelectorAll('[data-node-id]')).toHaveLength(3);
   });
 
+  it('places an existing handle before a visible sibling without storing order state', () => {
+    const host = document.createElement('div');
+    const mirror = new SpatialMirrorDom(host);
+    const parent = { ...rectangle, id: 'parent', name: 'Parent', role: 'group' } as const;
+    const first = { ...rectangle, id: 'first', parentId: parent.id } as const;
+    const middle = { ...rectangle, id: 'middle', parentId: parent.id } as const;
+    const last = { ...rectangle, id: 'last', parentId: parent.id } as const;
+    mirror.upsert(parent);
+    mirror.upsert(first);
+    mirror.upsert(last);
+    mirror.upsert(middle);
+    const handles = [first.id, middle.id, last.id].map((id) => mirror.getElement(id));
+    expect(typeof mirror.placeBefore).toBe('function');
+
+    mirror.placeBefore(middle.id, last.id);
+
+    expect([...mirror.getElement(parent.id)!.children].map((child) =>
+      (child as HTMLElement).dataset.nodeId)).toEqual(['first', 'middle', 'last']);
+    expect([first.id, middle.id, last.id].map((id) => mirror.getElement(id))).toEqual(handles);
+  });
+
   it('omits hidden nodes and removes an existing hidden branch from the handle map', () => {
     const host = document.createElement('div');
     const mirror = new SpatialMirrorDom(host);
