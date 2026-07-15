@@ -42,9 +42,9 @@ function setup(flipHorizontal = false) {
     }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
-    commit: (label: string, fn: () => void) => {
+    commit: (label: string, fn: (scene: typeof graph) => void) => {
       commits.push({ label });
-      fn();
+      fn(graph);
       return Promise.resolve();
     },
     updateComponent: (id: string, key: string, patch: Record<string, unknown>) =>
@@ -104,7 +104,7 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     expect(started).toBe(true);
     expect(interaction.isActive).toBe(true);
     // The live preview carries the 'corner-radius' kind — written on the first
-    // pointermove, when the LiveGesture primitive pushes the override to presence
+    // pointermove, when the node live-edit projection pushes the override to presence
     // (the render-core bridge dispatches set_modifier_corner off this kind).
     interaction.onPointerMove(pe('pointermove', 40, 40), { x: 40, y: 40 }, RECT);
     expect(ctx.presence.getLocalPresence()?.kind).toBe('corner-radius');

@@ -110,7 +110,7 @@ describe('PluginPanel', () => {
         value: { grants: { permissions: [], networkOrigins: [] } },
       });
     });
-    expect(screen.getByText('Access revoked')).not.toBeNull();
+    expect(await screen.findByText('Access revoked')).not.toBeNull();
   });
 
   it('fully stops an in-flight launch before persisting revocation', async () => {

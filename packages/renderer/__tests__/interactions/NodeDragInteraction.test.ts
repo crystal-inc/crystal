@@ -73,7 +73,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recordin
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: (label, fn) => {
       rec.commits.push({ label });
-      fn();
+      fn(graph);
       return Promise.resolve();
     },
     commitEphemeral: (fn) => {

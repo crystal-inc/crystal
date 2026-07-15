@@ -107,7 +107,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
      */
     function wireAncillary(live: LiveEngine): () => void {
       // Publish the engine's LocalScene so non-canvas code (the property panel's
-      // `useLiveGesture` scrub previews) can mirror onto the SAME overlay the
+      // `useLiveEditSession` scrub previews) can mirror onto the SAME overlay the
       // renderer merges. Cleared on teardown / fallback below.
       setCurrentLocalScene(live.getLocalScene());
 

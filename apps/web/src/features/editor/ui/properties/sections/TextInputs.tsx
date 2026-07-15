@@ -165,7 +165,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   // dispatched through `apply*AtScope`.
   const scope = useTextEditScope(ids);
 
-  // TODO(live-gesture): the numeric typography scrubs (`fontSize`, `lineHeight`,
+  // TODO(live-edit): the numeric typography scrubs (`fontSize`, `lineHeight`,
   // `letterSpacing` — draggable fields that reach `mark(...)` every frame) STAY
   // discrete (one atomic per frame) instead of batching-on-release via the
   // `useEditSelection` LocalScene-preview path like corner-radius / image did.

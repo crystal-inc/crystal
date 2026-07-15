@@ -141,7 +141,7 @@ export function buildSelectionHitGeometry(
   }
 
   if (selectedIds.size > 1) {
-    // The combined bbox: presence-aware world AABB during a live gesture, else the
+    // The combined bbox: presence-aware world AABB during a live edit, else the
     // engine's committed `computeCombinedBounds` (the same source the renderer uses).
     const presenceActive = presence.getLocalPresence() !== null;
     let minX = Infinity;

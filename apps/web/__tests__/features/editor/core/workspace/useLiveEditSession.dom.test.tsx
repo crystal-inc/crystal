@@ -1,6 +1,6 @@
 /**
- * `useLiveGesture` is apps/web's React binding over the renderer's `LiveGesture`
- * primitive (LocalScene overlay backend). It is the batch-on-release write path
+ * `useLiveEditSession` is apps/web's binding over domain-specific live-edit
+ * projections. It is the batch-on-release write path
  * behind every property live-edit.
  *
  * The load-bearing invariant: a gesture NEVER writes the committed document while
@@ -25,12 +25,16 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { CANVAS_BACKGROUND_DOC_STATE_KEY, type GestureTarget } from '@repo/renderer';
+import { CANVAS_BACKGROUND_DOC_STATE_KEY, type NodeLiveEditIntent } from '@repo/renderer';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { useLiveGesture, useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import {
+  useLiveEditSession,
+  useOwnedLiveEditSession,
+  useOwnedDocumentStateLiveEditSession,
+} from '@/features/editor/core/workspace/useLiveEditSession';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -62,19 +66,19 @@ const opacity = (doc: WorkspaceDoc) =>
  * committed appearance — which, mid-gesture, is still the pristine value — so the
  * spread doubles as a check that previews never mutate the committed node.
  */
-const previewOpacity = (doc: WorkspaceDoc, v: number): GestureTarget => ({
+const previewOpacity = (doc: WorkspaceDoc, v: number): NodeLiveEditIntent => ({
   kind: 'node',
   id: 'a',
   patch: { appearance: { ...graphOf(doc).getNode('a')!.components.appearance, opacity: v } },
 });
 
-describe('useLiveGesture', () => {
+describe('useLiveEditSession', () => {
   it('previews on the overlay leaving the committed graph pristine, then commits ONE entry', async () => {
     const { doc, localScene, wrapper } = await setup();
     const graph = graphOf(doc);
     const base = doc.undo.undoStackLength;
     const versionBefore = graph.getVersion();
-    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
 
     act(() => {
       result.current.begin();
@@ -107,7 +111,7 @@ describe('useLiveGesture', () => {
   it('a >500ms PAUSE mid-gesture still commits ONE entry (previews touch no graph state)', async () => {
     const { doc, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
 
     act(() => {
       result.current.begin();
@@ -132,7 +136,7 @@ describe('useLiveGesture', () => {
   it('cancel releases the overlay and commits nothing — the committed graph never moved', async () => {
     const { doc, localScene, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
 
     act(() => {
       result.current.begin();
@@ -150,13 +154,28 @@ describe('useLiveGesture', () => {
     expect(localScene.isOverridden('a')).toBe(false);
   });
 
+  it('cancels and releases the old owner when the active page publishes a new LocalScene', async () => {
+    const { doc, localScene, wrapper } = await setup();
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
+    act(() => {
+      result.current.begin();
+      result.current.preview(previewOpacity(doc, 0.3));
+    });
+    expect(localScene.isOverridden('a')).toBe(true);
+
+    act(() => setCurrentLocalScene(new LocalScene(graphOf(doc))));
+
+    expect(localScene.isOverridden('a')).toBe(false);
+    expect(opacity(doc)).toBe(1);
+  });
+
   it('stays inert when a scrub begins before LocalScene is published', async () => {
     const { doc, localScene, wrapper } = await setup();
     const graph = graphOf(doc);
     const base = doc.undo.undoStackLength;
     const versionBefore = graph.getVersion();
     setCurrentLocalScene(null);
-    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
 
     await act(async () => {
       const owner = result.current.begin();
@@ -175,7 +194,7 @@ describe('useLiveGesture', () => {
   it('ignores cleanup from a stale owner after a newer gesture supersedes it', async () => {
     const { doc, localScene, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
     let firstOwner: ReturnType<typeof result.current.begin>;
     let secondOwner: ReturnType<typeof result.current.begin>;
 
@@ -203,8 +222,8 @@ describe('useLiveGesture', () => {
 
   it('owned hook cleanup cannot cancel a newer hook instance', async () => {
     const { doc, localScene, wrapper } = await setup();
-    const first = renderHook(() => useOwnedLiveGesture(), { wrapper });
-    const second = renderHook(() => useOwnedLiveGesture(), { wrapper });
+    const first = renderHook(() => useOwnedLiveEditSession(), { wrapper });
+    const second = renderHook(() => useOwnedLiveEditSession(), { wrapper });
 
     act(() => {
       first.result.current.begin();
@@ -236,7 +255,7 @@ describe('useLiveGesture', () => {
     // converts local→world by adding the parent's world offset (200).
     const parentOffsetX = 200;
     const localTargetX = 55;
-    const target: GestureTarget = {
+    const target: NodeLiveEditIntent = {
       kind: 'node',
       id: 'c',
       patch: {
@@ -244,7 +263,7 @@ describe('useLiveGesture', () => {
       },
     };
 
-    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    const { result } = renderHook(() => useLiveEditSession(), { wrapper });
     act(() => {
       result.current.begin();
       result.current.preview(target);
@@ -266,12 +285,12 @@ describe('useLiveGesture', () => {
     const { doc, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
     const before = doc.getCanvasBackground().color;
-    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    const { result } = renderHook(() => useOwnedDocumentStateLiveEditSession(), { wrapper });
 
     // Mirror PageSection: each frame previews the pending background (current
     // pattern + new color) on the docState overlay — the committed doc is untouched.
-    const bgAt = (color: string): GestureTarget => ({
-      kind: 'docState',
+    const bgAt = (color: string) => ({
+      kind: 'docState' as const,
       key: CANVAS_BACKGROUND_DOC_STATE_KEY,
       value: { ...doc.getCanvasBackground(), color },
     });
@@ -304,7 +323,7 @@ describe('useLiveGesture', () => {
     const { doc, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
     const before = doc.getCanvasBackground().color;
-    const { result } = renderHook(() => useLiveGesture(), { wrapper });
+    const { result } = renderHook(() => useOwnedDocumentStateLiveEditSession(), { wrapper });
 
     act(() => {
       result.current.begin();
@@ -320,20 +339,4 @@ describe('useLiveGesture', () => {
     expect(doc.undo.undoStackLength).toBe(base);
   });
 
-  it('run (transitional) commits one isolated atomic entry', async () => {
-    const { doc, wrapper } = await setup();
-    const graph = graphOf(doc);
-    const base = doc.undo.undoStackLength;
-    const { result } = renderHook(() => useLiveGesture(), { wrapper });
-
-    await act(async () => {
-      result.current.run('Opacity', () =>
-        graph.updateComponent('a', 'appearance', { opacity: 0.4 }),
-      );
-    });
-
-    expect(opacity(doc)).toBe(0.4);
-    expect(doc.undo.undoStackLength).toBe(base + 1);
-    expect(doc.undo.peekUndoLabel()).toBe('Opacity');
-  });
 });

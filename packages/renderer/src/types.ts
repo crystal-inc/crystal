@@ -110,7 +110,7 @@ export interface CanvasStateProvider {
    * one entry in the undo stack with the given label. Used by gestures on
    * pointerup to commit the accumulated drag/resize state atomically.
    */
-  commit(label: string, fn: () => void): Promise<void>;
+  commit(label: string, fn: (scene: SceneGraphLike) => void | Promise<void>): Promise<void>;
 
   /**
    * Run `fn` as an ephemeral (non-undoable) write batch. Used by gestures

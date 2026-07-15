@@ -113,14 +113,14 @@ export interface KeyedPresence {
 }
 
 // ── Gesture docState keyed slots ───────────────────────────────────────────
-// A `LiveGesture` docState/variable preview lands on a keyed presence slot
-// prefixed `gesture/` (see LiveGesture.preview). These constants are the single
+// A document-state live edit lands on a keyed presence slot prefixed
+// `gesture/`. These constants are the single
 // source of truth for the canvas-background slot, shared by the writer
-// (LiveGesture), the readers (DirtyTracker → dirty flag, BackgroundRenderer →
+// (the live-edit projection), the readers (DirtyTracker → dirty flag, BackgroundRenderer →
 // live preview) and the commit write-back (writeDocStateOverrides), so the slot
 // string can never drift between them.
 
-/** Prefix every LiveGesture docState/variable keyed preview lands under. */
+/** Prefix every document-state live-edit preview lands under. */
 export const GESTURE_KEYED_PREFIX = 'gesture/';
 
 /** The docState KEY a canvas-background gesture previews under — the un-prefixed

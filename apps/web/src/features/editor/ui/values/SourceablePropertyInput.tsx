@@ -9,7 +9,7 @@ import {
 } from '@repo/engine/variables';
 import type { NodeComponents } from '@repo/engine/nodes';
 import { setValueSource } from '@/features/editor/core/operations/values';
-import { useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
@@ -22,7 +22,7 @@ interface SourceablePropertyInputProps {
   /**
    * Plain-number write path used by the scrub live-drag — the SAME setter the
    * plain numeric field uses (e.g. `useTransform().setWidth`), so a drag lands
-   * as one undo entry on release (it routes through `useLiveGesture().write`,
+   * as one undo entry on release (it routes through `useLiveEditSession().write`,
    * previewing during the gesture). Source commits (Enter/blur) route through
    * `setValueSource` instead. The source-entry detach rides the SAME gesture as
    * a `valueSources` preview patch (see `handleScrub`), so commit persists it in
@@ -113,7 +113,7 @@ export function SourceablePropertyInput({
   ariaLabel,
   affordance,
 }: SourceablePropertyInputProps) {
-  const { begin, preview, end, cancel } = useOwnedLiveGesture();
+  const { begin, preview, end, cancel } = useOwnedLiveEditSession();
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
   const entrySource = entry?.source ?? null;
@@ -186,7 +186,7 @@ export function SourceablePropertyInput({
 
   function handleScrub(n: number) {
     // Live drag: preview the dragged px through `onChange` (the setter routes it
-    // through `useLiveGesture().write` → an overlay preview). Then preview the
+    // through `useLiveEditSession().write` → an overlay preview). Then preview the
     // source-entry detach as a `valueSources` patch on the SAME gesture. Neither
     // touches the committed graph — on release both land as ONE atomic; on Escape
     // both revert. Idempotent per tick (the patch is deterministic).

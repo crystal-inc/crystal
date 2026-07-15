@@ -54,7 +54,7 @@ export function writeOverridesToGraph(
  * Commit the doc-level (docState) keyed overlay slots a gesture accumulated to
  * the committed document — the write-back half of a `docState` preview, the
  * sibling of {@link writeOverridesToGraph} for NON-node targets. Called from
- * `LiveGesture.commit` INSIDE the single `state.commit(label, …)` atomic, so a
+ * `NodeLiveEditSession.commit` inside the single `state.commit(label, …)` atomic, so a
  * docState drag (e.g. a canvas-background color scrub) lands as ONE undo entry.
  *
  * `keyed` is the gesture's keyed-slot map (slot → last previewed value), slots

@@ -4,7 +4,7 @@ import type { Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { InputRow } from '@repo/ui-kit/inputs/InputRow';
 import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { Properties } from '../index';
 
 /**
@@ -51,7 +51,7 @@ export function MixedPaintRow({
   // A collapse drag fires onCollapse every frame; open a batch-on-release
   // session so the whole drag lands as ONE undo entry (onCollapse routes through
   // the fill/stroke `collapseTo` → `edit` → live-scrub `run`).
-  const { begin, end } = useOwnedLiveGesture();
+  const { begin, end } = useOwnedLiveEditSession();
 
   const openPicker = (e: React.MouseEvent) => {
     setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());

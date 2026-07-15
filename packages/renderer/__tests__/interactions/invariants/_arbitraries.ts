@@ -1,5 +1,5 @@
 /**
- * fast-check arbitraries + a real-graph harness for the `LiveGesture` invariant
+ * fast-check arbitraries + a real-graph harness for the node live-edit invariant
  * suite.
  *
  * Underscore-prefixed so Vitest's `__tests__/**\/*.test.ts` glob never runs it
@@ -8,7 +8,7 @@
  * The harness is deliberately REAL where it counts: the SceneGraph is a genuine
  * `createStandaloneSceneGraph()` (the same CRDT-backed implementation the app
  * runs), the `state.commit(label, fn)` adapter lands `fn` in ONE `batchUpdate`
- * (one version bump — mirroring production `doc.atomic`), and the `LiveGesture`
+ * (one version bump — mirroring production `doc.atomic`), and the `NodeLiveEditSession`
  * under test is the production class. Only the `PresenceProvider` is an
  * in-memory stand-in — the whole point of the suite is to prove the gesture
  * touches ONLY presence and NEVER the committed graph before `commit`.
@@ -28,7 +28,10 @@ import type {
   NodeComponentOverride,
   PresenceProvider,
 } from '../../../src/core/PresenceProvider';
-import { LiveGesture, type GestureTarget } from '../../../src/interactions/LiveGesture';
+import {
+  NodeLiveEditSession,
+  type NodeLiveEditIntent,
+} from '../../../src/interactions/NodeLiveEditSession';
 import type { CanvasStateProvider } from '../../../src/types';
 
 // ---------------------------------------------------------------------------
@@ -86,12 +89,12 @@ export class InMemoryPresence implements PresenceProvider {
 }
 
 // ---------------------------------------------------------------------------
-// Harness — real graph + real LiveGesture + counting commit adapter
+// Harness — real graph + real NodeLiveEditSession + counting commit adapter
 // ---------------------------------------------------------------------------
 
 export interface GestureHarness {
   graph: SceneGraph;
-  gesture: LiveGesture;
+  gesture: NodeLiveEditSession;
   presence: InMemoryPresence;
   localScene: LocalScene;
   /** How many times `state.commit(...)` actually ran (a bare click must be 0). */
@@ -103,7 +106,7 @@ export type OverlayBackend = 'presence' | 'localScene';
 
 /**
  * Fresh graph seeded with {@link SEEDED_NODE_IDS} (each a rect at opacity
- * {@link SEED_DEFAULT_OPACITY}), a real `LiveGesture`, a real `LocalScene` bound
+ * {@link SEED_DEFAULT_OPACITY}), a real `NodeLiveEditSession`, a real `LocalScene` bound
  * to that graph, and a `commit` adapter that lands the write in a single
  * `batchUpdate` — one version bump per commit, exactly like production
  * `doc.atomic`.
@@ -130,16 +133,16 @@ export function setupGesture(overlay: OverlayBackend = 'localScene'): GestureHar
 
   let commits = 0;
   const state = {
-    commit: async (_label: string, fn: () => void): Promise<void> => {
+    commit: async (_label: string, fn: (scene: SceneGraph) => void): Promise<void> => {
       commits++;
-      graph.batchUpdate(fn);
+      graph.batchUpdate(() => fn(graph));
     },
     getGraph: () => graph,
   } as unknown as CanvasStateProvider;
 
   const presence = new InMemoryPresence();
   const localScene = new LocalScene(graph);
-  const gesture = new LiveGesture({
+  const gesture = new NodeLiveEditSession({
     presence,
     state,
     localScene: localScene.forOwner(Symbol('test-gesture')),
@@ -222,45 +225,23 @@ const richNodePatchArb: fc.Arbitrary<NodeComponentOverride> = fc.oneof(
  *  so the guardian proves even a preview of a non-existent node never writes. */
 const previewNodeIdArb = fc.constantFrom<string>(...SEEDED_NODE_IDS, ...GHOST_NODE_IDS);
 
-const nodeTargetArb: fc.Arbitrary<GestureTarget> = fc.record({
+const nodeTargetArb: fc.Arbitrary<NodeLiveEditIntent> = fc.record({
   kind: fc.constant<'node'>('node'),
   id: previewNodeIdArb,
   patch: richNodePatchArb,
 });
 
-const docStateTargetArb: fc.Arbitrary<GestureTarget> = fc.record({
-  kind: fc.constant<'docState'>('docState'),
-  key: fc.constantFrom('canvasBackground', 'gridColor'),
-  value: fc.oneof(fc.integer(), fc.string(), fc.boolean()),
+/** Broad node-domain mix, including ids absent from the canonical graph. */
+export const previewSeqArb: fc.Arbitrary<NodeLiveEditIntent[]> = fc.array(nodeTargetArb, {
+  minLength: 1,
+  maxLength: 12,
 });
-
-const variableTargetArb: fc.Arbitrary<GestureTarget> = fc.record({
-  kind: fc.constant<'variable'>('variable'),
-  path: fc.constantFrom('color.brand', 'spacing.base', 'radius.md'),
-  value: fc.oneof(fc.integer(), fc.string()),
-});
-
-/** The broadest, most adversarial mix — node overrides (incl. ghosts) plus
- *  keyed docState + variable previews. Every one of these must land on presence
- *  ONLY. This is the guardian's arbitrary. */
-export const previewSeqArb: fc.Arbitrary<GestureTarget[]> = fc.array(
-  fc.oneof(
-    { weight: 5, arbitrary: nodeTargetArb },
-    { weight: 1, arbitrary: docStateTargetArb },
-    { weight: 1, arbitrary: variableTargetArb },
-  ),
-  { minLength: 1, maxLength: 12 },
-);
 
 /** Same mix, but allowed to be empty — for the degenerate-input guard. */
-export const maybeEmptyPreviewSeqArb: fc.Arbitrary<GestureTarget[]> = fc.array(
-  fc.oneof(
-    { weight: 5, arbitrary: nodeTargetArb },
-    { weight: 1, arbitrary: docStateTargetArb },
-    { weight: 1, arbitrary: variableTargetArb },
-  ),
-  { minLength: 0, maxLength: 12 },
-);
+export const maybeEmptyPreviewSeqArb: fc.Arbitrary<NodeLiveEditIntent[]> = fc.array(nodeTargetArb, {
+  minLength: 0,
+  maxLength: 12,
+});
 
 // ---------------------------------------------------------------------------
 // Opacity-scoped preview arbitrary — a node target whose patch is a full

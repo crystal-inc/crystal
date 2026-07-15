@@ -51,7 +51,7 @@ interface Presence {
 
 function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedIds: Set<string>) {
   let lastPresence: Presence | null = null;
-  const commit = vi.fn(async (_label: string, fn: () => void) => fn());
+  const commit = vi.fn(async (_label: string, fn: (scene: typeof graph) => void) => fn(graph));
   const commitEphemeral = vi.fn((fn: () => void) => fn());
   const state = {
     getGraph: () => graph,

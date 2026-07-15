@@ -19,9 +19,9 @@ const gesture = vi.hoisted(() => ({
   write: vi.fn(),
 }));
 
-vi.mock('@/features/editor/core/workspace/useLiveGesture', () => ({
-  useLiveGesture: () => gesture,
-  useOwnedLiveGesture: () => {
+vi.mock('@/features/editor/core/workspace/useLiveEditSession', () => ({
+  useLiveEditSession: () => gesture,
+  useOwnedLiveEditSession: () => {
     const owner = React.useRef<symbol | null>(null);
     React.useEffect(() => () => {
       if (owner.current) gesture.cancel(owner.current);
@@ -92,7 +92,7 @@ beforeEach(() => {
 });
 afterEach(cleanup);
 
-describe('ColorInput live-gesture lifecycle', () => {
+describe('ColorInput live-edit lifecycle', () => {
   it('cancels an in-flight gesture when the popover closes', async () => {
     const user = userEvent.setup();
     render(<ColorInput paint={paint} opacity={1} onPaintChange={vi.fn()} />);

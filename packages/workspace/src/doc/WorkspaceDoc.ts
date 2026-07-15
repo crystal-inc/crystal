@@ -194,7 +194,7 @@ export class WorkspaceDoc {
    *  `stopCapturing()` (open + commit) → exactly one undo entry, never merged
    *  with neighbours. This is the ONLY tracked write path for user actions —
    *  discrete edits (typed field commits, menu actions) and, via the
-   *  batch-on-release `LiveGesture` primitive (`apps/web` `useLiveGesture` +
+   *  batch-on-release `LiveEditSession` primitive (`apps/web` `useLiveEditSession` +
    *  the renderer gestures), the single commit that lands a whole drag gesture
    *  as one entry.
    *

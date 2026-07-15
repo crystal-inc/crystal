@@ -1,0 +1,152 @@
+import { describe, expect, it, vi } from 'vitest';
+import {
+  LiveEditSession,
+  type LiveEditProjection,
+} from '../../src/interactions/LiveEditSession';
+
+interface CanonicalState {
+  value: number;
+  writes: number;
+}
+
+interface Mutation {
+  setValue(value: number): void;
+}
+
+interface Plan {
+  value: number;
+}
+
+function harness() {
+  const canonical: CanonicalState = { value: 10, writes: 0 };
+  const preview = { value: null as number | null };
+  const owner = Symbol('live-edit');
+  const release = vi.fn(() => {
+    preview.value = null;
+  });
+  const projection: LiveEditProjection<number, number, CanonicalState, Plan, Mutation> = {
+    capture: (read) => read.value,
+    begin: (_owner, snapshot) => {
+      preview.value = snapshot;
+    },
+    preview: (_owner, intent) => {
+      preview.value = intent;
+    },
+    prepareCommit: (intent, snapshot, latest) => ({
+      value: latest.value + (intent - snapshot),
+    }),
+    applyCommit: (plan, mutation) => mutation.setValue(plan.value),
+    release,
+  };
+  const runAction = vi.fn(async (_label: string, action: (mutation: Mutation) => void | Promise<void>) => {
+    await action({
+      setValue(value) {
+        canonical.value = value;
+        canonical.writes += 1;
+      },
+    });
+  });
+  const session = new LiveEditSession({
+    owner,
+    projection,
+    readLatest: () => canonical,
+    runAction,
+  });
+  return { canonical, preview, owner, release, projection, runAction, session };
+}
+
+describe('LiveEditSession', () => {
+  it('captures begin state, previews without canonical writes, and commits once against latest state', async () => {
+    const { canonical, preview, runAction, session } = harness();
+    session.begin();
+    session.preview(15);
+    session.preview(20);
+    expect(preview.value).toBe(20);
+    expect(canonical).toEqual({ value: 10, writes: 0 });
+
+    canonical.value = 30; // remote/canonical change while preview is paused
+    await session.commit('Adjust value');
+
+    expect(canonical).toEqual({ value: 40, writes: 1 });
+    expect(runAction).toHaveBeenCalledTimes(1);
+    expect(runAction).toHaveBeenCalledWith('Adjust value', expect.any(Function));
+    expect(preview.value).toBeNull();
+  });
+
+  it('cancels back to the exact canonical view without opening an action', () => {
+    const { canonical, preview, release, runAction, session } = harness();
+    session.begin();
+    session.preview(99);
+
+    session.cancel();
+
+    expect(canonical).toEqual({ value: 10, writes: 0 });
+    expect(preview.value).toBeNull();
+    expect(runAction).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['pointer-loss', 'escape', 'target-deleted'] as const)(
+    'uses the same terminal cleanup for %s',
+    (reason) => {
+      const { release, runAction, session } = harness();
+      session.begin();
+      session.preview(12);
+
+      session.cancel(reason);
+
+      expect(release).toHaveBeenCalledTimes(1);
+      expect(runAction).not.toHaveBeenCalled();
+    },
+  );
+
+  it('consumes commit/cancel/release exactly once across duplicate terminal calls', async () => {
+    const { canonical, release, runAction, session } = harness();
+    session.begin();
+    session.preview(20);
+
+    const first = session.commit('Adjust');
+    const duplicate = session.commit('Adjust again');
+    session.cancel('pointer-loss');
+    await Promise.all([first, duplicate]);
+
+    expect(canonical.writes).toBe(1);
+    expect(runAction).toHaveBeenCalledTimes(1);
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not open an action when the session ends without a preview', async () => {
+    const { release, runAction, session } = harness();
+    session.begin();
+
+    await session.commit('No-op');
+
+    expect(runAction).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases its owner when preparing the commit throws', () => {
+    const { projection, release, runAction, session } = harness();
+    projection.prepareCommit = () => {
+      throw new Error('invalid intent');
+    };
+    session.begin();
+    session.preview(20);
+
+    expect(() => session.commit('Invalid edit')).toThrow('invalid intent');
+
+    expect(runAction).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('releases its owner when projection setup throws', () => {
+    const { projection, release, session } = harness();
+    projection.begin = () => {
+      throw new Error('projection unavailable');
+    };
+
+    expect(() => session.begin()).toThrow('projection unavailable');
+
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+});

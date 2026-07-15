@@ -1,5 +1,5 @@
 /**
- * INVARIANT GUARDIAN for the live-gesture primitive.
+ * INVARIANT GUARDIAN for the live-edit primitive.
  *
  * The whole "preview on presence, commit once" design rests on ONE rule:
  *
@@ -13,7 +13,7 @@
  * a red run here means the PRIMITIVE broke the invariant.
  *
  * The graph is a REAL `createStandaloneSceneGraph()` and the class under test is
- * the production `LiveGesture`; only presence is an in-memory stand-in (see
+ * the production `NodeLiveEditSession`; only presence is an in-memory stand-in (see
  * `_arbitraries.ts`). Property-based via `@fast-check/vitest`'s `it.prop`.
  */
 
@@ -40,7 +40,7 @@ import {
 const BACKENDS: readonly OverlayBackend[] = ['presence', 'localScene'];
 
 describe.each(BACKENDS)(
-  'LiveGesture invariants [%s backend] — a gesture never mutates the committed doc before commit',
+  'NodeLiveEditSession invariants [%s backend] — previews never mutate the committed doc',
   (overlay) => {
     // ── Property 1: the guardian ────────────────────────────────────────────
     it.prop([previewSeqArb], { numRuns: 300 })(

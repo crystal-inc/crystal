@@ -290,7 +290,7 @@ export function freshRendererHarness(): {
     insertCollectionItem: (id, collection, item, index) => graph.insertCollectionItem(id, collection, item, index),
     removeCollectionItem: (id, collection, index) => graph.removeCollectionItem(id, collection, index),
     toggleAutoLayoutOnSelection: vi.fn(),
-    commit: (_label, fn) => Promise.resolve(fn()),
+    commit: (_label, fn) => Promise.resolve(fn(graph)),
     commitEphemeral: (fn) => fn(),
     select: vi.fn(),
     deselect: vi.fn(),

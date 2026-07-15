@@ -9,7 +9,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useCornerRadius } from '@/features/editor/ui/properties/hooks/useCornerRadius';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
 
@@ -20,13 +20,14 @@ async function setup(): Promise<{
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
   return { doc, wrapper };
 }
 
-// The scrub tests drive the module-level live-gesture controller; reset the
+// The scrub tests drive the module-level live-edit controller; reset the
 // engine singletons after each so no gesture / doc / overlay leaks into the next.
 afterEach(() => {
   setCurrentDoc(null);
@@ -111,7 +112,7 @@ describe('useCornerRadius', () => {
     setCurrentLocalScene(localScene);
 
     const { result } = renderHook(
-      () => ({ cr: useCornerRadius(['a']), gesture: useLiveGesture() }),
+      () => ({ cr: useCornerRadius(['a']), gesture: useLiveEditSession() }),
       { wrapper },
     );
 
