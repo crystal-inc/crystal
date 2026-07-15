@@ -8,11 +8,8 @@ import {
   readActionTrace,
   recordAction,
 } from "../../harness/core/actionTrace.js";
-import {
-  clickBounds,
-  dragBoundsBy,
-  pointInBounds,
-} from "../../harness/core/input.js";
+import { createInput, pointInBounds } from "../../harness/core/input.js";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 
 interface RecordedStep {
   readonly kind: "move" | "down" | "up" | "perform";
@@ -70,6 +67,63 @@ function installRecordingBrowser(performError?: Error): {
   return { action, calls };
 }
 
+interface BidiInputCall {
+  readonly context: string;
+  readonly actions?: readonly unknown[];
+}
+
+function installBidiBrowser(options?: {
+  readonly contexts?: readonly string[];
+  readonly isBidi?: boolean;
+  readonly performError?: Error;
+  readonly releaseError?: Error;
+}): {
+  readonly classicCalls: string[];
+  readonly getTreeCalls: Readonly<Record<string, unknown>>[];
+  readonly performCalls: BidiInputCall[];
+  readonly releaseCalls: BidiInputCall[];
+} {
+  const classicCalls: string[] = [];
+  const getTreeCalls: Readonly<Record<string, unknown>>[] = [];
+  const performCalls: BidiInputCall[] = [];
+  const releaseCalls: BidiInputCall[] = [];
+  const contextIds = options?.contexts ?? ["top-level-context"];
+
+  _setGlobal(
+    "browser",
+    {
+      isBidi: options?.isBidi ?? true,
+      action() {
+        classicCalls.push("action");
+        throw new Error("classic browser.action must not be used on web");
+      },
+      async browsingContextGetTree(
+        parameters: Readonly<Record<string, unknown>>,
+      ) {
+        getTreeCalls.push(parameters);
+        return {
+          contexts: contextIds.map((context) => ({ context })),
+        };
+      },
+      async inputPerformActions(parameters: BidiInputCall) {
+        performCalls.push(parameters);
+        if (options?.performError !== undefined) {
+          throw options.performError;
+        }
+      },
+      async inputReleaseActions(parameters: BidiInputCall) {
+        releaseCalls.push(parameters);
+        if (options?.releaseError !== undefined) {
+          throw options.releaseError;
+        }
+      },
+    },
+    false,
+  );
+
+  return { classicCalls, getTreeCalls, performCalls, releaseCalls };
+}
+
 test("relative point defaults to center and rounds fractional viewport coordinates", () => {
   assert.deepEqual(pointInBounds({ x: 100, y: 200, width: 80, height: 40 }), {
     x: 140,
@@ -104,11 +158,111 @@ test("pointInBounds rejects non-finite, empty, outside, and off-viewport coordin
   );
 });
 
-test("clickBounds performs an exact W3C viewport move/down/up sequence", async () => {
+test("web click uses one BiDi viewport move/down/up sequence and releases it", async () => {
+  clearActionTrace();
+  const recording = installBidiBrowser();
+  const input = createInput(WEB_TARGET);
+
+  await input.clickBounds({ x: 100, y: 200, width: 80, height: 40 });
+
+  assert.deepEqual(recording.getTreeCalls, [{ maxDepth: 0 }]);
+  assert.deepEqual(recording.performCalls, [
+    {
+      context: "top-level-context",
+      actions: [
+        {
+          type: "pointer",
+          id: "glaze-mouse",
+          parameters: { pointerType: "mouse" },
+          actions: [
+            {
+              type: "pointerMove",
+              origin: "viewport",
+              x: 140,
+              y: 220,
+              duration: 0,
+            },
+            { type: "pointerDown", button: 0 },
+            { type: "pointerUp", button: 0 },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(recording.releaseCalls, [{ context: "top-level-context" }]);
+  assert.deepEqual(recording.classicCalls, []);
+  assert.deepEqual(readActionTrace(), [
+    {
+      kind: "click",
+      point: { x: 140, y: 220 },
+      transitions: ["move", "down", "up"],
+      outcome: "succeeded",
+    },
+  ]);
+});
+
+test("web drag uses one duration-based BiDi move and never classic actions", async () => {
+  clearActionTrace();
+  const recording = installBidiBrowser();
+  const input = createInput(WEB_TARGET);
+
+  await input.dragBoundsBy(
+    { x: 100, y: 200, width: 80, height: 40 },
+    { x: 120, y: 80 },
+  );
+
+  assert.deepEqual(recording.performCalls, [
+    {
+      context: "top-level-context",
+      actions: [
+        {
+          type: "pointer",
+          id: "glaze-mouse",
+          parameters: { pointerType: "mouse" },
+          actions: [
+            {
+              type: "pointerMove",
+              origin: "viewport",
+              x: 140,
+              y: 220,
+              duration: 0,
+            },
+            { type: "pointerDown", button: 0 },
+            {
+              type: "pointerMove",
+              origin: "viewport",
+              x: 260,
+              y: 300,
+              duration: 300,
+            },
+            { type: "pointerUp", button: 0 },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(recording.releaseCalls, [{ context: "top-level-context" }]);
+  assert.deepEqual(recording.classicCalls, []);
+  assert.deepEqual(readActionTrace(), [
+    {
+      kind: "drag",
+      start: { x: 140, y: 220 },
+      end: { x: 260, y: 300 },
+      transitions: ["move", "down", "move", "up"],
+      outcome: "succeeded",
+    },
+  ]);
+});
+
+test("native drag keeps the exact classic W3C move/down/move/up sequence", async () => {
   clearActionTrace();
   const recording = installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
 
-  await clickBounds({ x: 100, y: 200, width: 80, height: 40 });
+  await input.dragBoundsBy(
+    { x: 100, y: 200, width: 80, height: 40 },
+    { x: 120, y: 80 },
+  );
 
   assert.deepEqual(recording.calls, [
     {
@@ -122,34 +276,6 @@ test("clickBounds performs an exact W3C viewport move/down/up sequence", async (
       parameters: { origin: "viewport", x: 140, y: 220, duration: 0 },
     },
     { kind: "down", parameters: { button: 0 } },
-    { kind: "up", parameters: { button: 0 } },
-    { kind: "perform" },
-  ]);
-  assert.deepEqual(readActionTrace(), [
-    {
-      kind: "click",
-      point: { x: 140, y: 220 },
-      transitions: ["move", "down", "up"],
-      outcome: "succeeded",
-    },
-  ]);
-});
-
-test("dragBoundsBy performs an exact W3C move/down/move/up sequence", async () => {
-  clearActionTrace();
-  const recording = installRecordingBrowser();
-
-  await dragBoundsBy(
-    { x: 100, y: 200, width: 80, height: 40 },
-    { x: 120, y: 80 },
-  );
-
-  assert.deepEqual(recording.action.steps, [
-    {
-      kind: "move",
-      parameters: { origin: "viewport", x: 140, y: 220, duration: 0 },
-    },
-    { kind: "down", parameters: { button: 0 } },
     {
       kind: "move",
       parameters: { origin: "viewport", x: 260, y: 300, duration: 300 },
@@ -157,24 +283,74 @@ test("dragBoundsBy performs an exact W3C move/down/move/up sequence", async () =
     { kind: "up", parameters: { button: 0 } },
     { kind: "perform" },
   ]);
-  assert.deepEqual(readActionTrace(), [
-    {
-      kind: "drag",
-      start: { x: 140, y: 220 },
-      end: { x: 260, y: 300 },
-      transitions: ["move", "down", "move", "up"],
-      outcome: "succeeded",
-    },
-  ]);
+});
+
+test("web input fails closed when the session is not BiDi", async () => {
+  const recording = installBidiBrowser({ isBidi: false });
+  const input = createInput(WEB_TARGET);
+
+  await assert.rejects(
+    input.clickBounds({ x: 10, y: 20, width: 20, height: 10 }),
+    /requires a WebDriver BiDi session/i,
+  );
+  assert.deepEqual(recording.getTreeCalls, []);
+  assert.deepEqual(recording.performCalls, []);
+  assert.deepEqual(recording.classicCalls, []);
+});
+
+test("web input rejects missing or ambiguous top-level browsing contexts", async () => {
+  for (const contexts of [[], ["first", "second"]]) {
+    const recording = installBidiBrowser({ contexts });
+    const input = createInput(WEB_TARGET);
+
+    await assert.rejects(
+      input.clickBounds({ x: 10, y: 20, width: 20, height: 10 }),
+      /exactly one top-level browsing context.*found (0|2)/i,
+    );
+    assert.deepEqual(recording.performCalls, []);
+    assert.deepEqual(recording.releaseCalls, []);
+    assert.deepEqual(recording.classicCalls, []);
+  }
+});
+
+test("web input releases actions after a primary failure without masking it", async () => {
+  clearActionTrace();
+  const primaryError = new Error("BiDi perform failed");
+  const recording = installBidiBrowser({
+    performError: primaryError,
+    releaseError: new Error("BiDi release failed"),
+  });
+  const input = createInput(WEB_TARGET);
+
+  await assert.rejects(
+    input.clickBounds({ x: 10, y: 20, width: 20, height: 10 }),
+    (error: unknown) => error === primaryError,
+  );
+  assert.deepEqual(recording.releaseCalls, [{ context: "top-level-context" }]);
+  assert.equal(readActionTrace()[0]?.outcome, "failed");
+});
+
+test("web input surfaces release failure when the action itself succeeded", async () => {
+  clearActionTrace();
+  const releaseError = new Error("BiDi release failed");
+  installBidiBrowser({ releaseError });
+  const input = createInput(WEB_TARGET);
+
+  await assert.rejects(
+    input.clickBounds({ x: 10, y: 20, width: 20, height: 10 }),
+    (error: unknown) => error === releaseError,
+  );
+  assert.equal(readActionTrace()[0]?.outcome, "failed");
 });
 
 test("a rejected pointer sequence is traced as failed and never as a false success", async () => {
   clearActionTrace();
   const driverError = new Error("driver rejected pointer sequence");
   installRecordingBrowser(driverError);
+  const input = createInput(MACOS_TARGET);
 
   await assert.rejects(
-    clickBounds({ x: 10, y: 20, width: 20, height: 10 }),
+    input.clickBounds({ x: 10, y: 20, width: 20, height: 10 }),
     (error: unknown) => error === driverError,
   );
   assert.deepEqual(readActionTrace(), [
@@ -232,9 +408,10 @@ test("recordAction deep-snapshots caller-provided failure metadata", () => {
 test("dragBoundsBy rejects invalid deltas before creating a pointer source", async () => {
   clearActionTrace();
   const recording = installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
 
   await assert.rejects(
-    dragBoundsBy(
+    input.dragBoundsBy(
       { x: 100, y: 200, width: 80, height: 40 },
       { x: Number.POSITIVE_INFINITY, y: 0 },
     ),

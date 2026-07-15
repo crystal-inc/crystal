@@ -5,7 +5,7 @@ import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
 } from "./element.js";
-import { clickBounds } from "./input.js";
+import type { Input } from "./input.js";
 import { createKeyboard, type Keyboard } from "./keyboard.js";
 import type { E2ETarget } from "./target.js";
 import { observedValue, retryableObservation, waitUntilValue } from "./wait.js";
@@ -117,6 +117,7 @@ async function waitForExpectedBackend(
 
 async function enableCanvasAccessibility(
   target: Readonly<E2ETarget>,
+  input: Input,
 ): Promise<void> {
   let toggles = await findAllByAccessibleName(
     target,
@@ -131,7 +132,7 @@ async function enableCanvasAccessibility(
 
   if (toggles.length === 0) {
     const header = await waitForUniqueByName(target, PREFERENCES_HEADER_NAME);
-    await clickBounds(await elementBounds(header));
+    await input.clickBounds(await elementBounds(header));
     toggles = [
       await waitForUniqueByName(target, ACCESSIBILITY_PREFERENCE_NAME),
     ];
@@ -148,13 +149,16 @@ async function enableCanvasAccessibility(
       target,
       ACCESSIBILITY_PREFERENCE_NAME,
     );
-    await clickBounds(await elementBounds(currentToggle));
+    await input.clickBounds(await elementBounds(currentToggle));
   }
 
   await waitForUniqueByName(target, CANVAS_NAME);
 }
 
-export function createApp(target: Readonly<E2ETarget>): AppHarness {
+export function createApp(
+  target: Readonly<E2ETarget>,
+  input: Input,
+): AppHarness {
   const keyboard = createKeyboard();
   return Object.freeze({
     keyboard,
@@ -165,9 +169,9 @@ export function createApp(target: Readonly<E2ETarget>): AppHarness {
         target,
         FIXTURE_BUTTON_NAMES[fixture],
       );
-      await clickBounds(await elementBounds(fixtureButton));
+      await input.clickBounds(await elementBounds(fixtureButton));
       await waitForExpectedBackend(target);
-      await enableCanvasAccessibility(target);
+      await enableCanvasAccessibility(target, input);
     },
   });
 }

@@ -6,6 +6,11 @@ import { _setGlobal } from "@wdio/globals";
 import { WEB_TARGET } from "../../harness/core/target.js";
 import { createEditor } from "../../harness/editor/editor.js";
 
+const unusedInput = {
+  async clickBounds() {},
+  async dragBoundsBy() {},
+};
+
 test("waitForPosition retries absent visible inputs until they materialize", async () => {
   let materialized = false;
   let observations = 0;
@@ -41,7 +46,10 @@ test("waitForPosition retries absent visible inputs until they materialize", asy
   );
 
   assert.deepEqual(
-    await createEditor(WEB_TARGET).waitForPosition({ x: 320, y: 280 }),
+    await createEditor(WEB_TARGET, unusedInput).waitForPosition({
+      x: 320,
+      y: 280,
+    }),
     { x: 320, y: 280 },
   );
   assert.equal(observations, 2);
@@ -77,7 +85,7 @@ test("non-finite visible position is terminal on the first WDIO callback", async
   );
 
   await assert.rejects(
-    createEditor(WEB_TARGET).waitForPosition({ x: 320, y: 280 }),
+    createEditor(WEB_TARGET, unusedInput).waitForPosition({ x: 320, y: 280 }),
     /Visible X position value must be finite/,
   );
   assert.equal(callbacks, 1);

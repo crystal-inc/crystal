@@ -152,7 +152,10 @@ test("web WDIO config enables baseline writes only for the explicit update flag"
         "visual",
         {
           baselineFolder: resolve(e2eRoot, "baselines/web-chromium-wasm"),
-          screenshotPath: resolve(e2eRoot, "artifacts/web-chromium-wasm/visual"),
+          screenshotPath: resolve(
+            e2eRoot,
+            "artifacts/web-chromium-wasm/visual",
+          ),
           formatImageName: "{tag}",
           autoSaveBaseline: true,
         },
@@ -192,6 +195,7 @@ test("web WDIO config binds the built app to a fixed Chromium window", async () 
     assert.deepEqual(config.capabilities, [
       {
         browserName: "chrome",
+        webSocketUrl: true,
         "goog:chromeOptions": {
           args: ["--window-size=1200,800"],
         },

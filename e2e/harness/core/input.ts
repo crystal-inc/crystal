@@ -6,6 +6,10 @@ import {
   type ActionGeometry,
   type Point,
 } from "./actionTrace.js";
+import type { InputBinding, PointerStep } from "./inputBinding.js";
+import { createNativeInputBinding } from "./nativeInputBinding.js";
+import type { E2ETarget } from "./target.js";
+import { createWebInputBinding } from "./webInputBinding.js";
 
 export type { Point } from "./actionTrace.js";
 
@@ -62,10 +66,11 @@ export function pointInBounds(
 
 async function performWithTrace(
   geometry: ActionGeometry,
-  action: { perform(): Promise<void> },
+  binding: InputBinding,
+  steps: readonly PointerStep[],
 ): Promise<void> {
   try {
-    await action.perform();
+    await binding.perform(steps);
     recordAction({ ...geometry, outcome: "succeeded" });
   } catch (error: unknown) {
     recordAction({
@@ -77,49 +82,80 @@ async function performWithTrace(
   }
 }
 
-export async function clickBounds(
-  bounds: Rect,
-  relative: RelativePoint = CENTER,
-): Promise<void> {
-  const point = pointInBounds(bounds, relative);
-  const geometry = {
-    kind: "click",
-    point,
-    transitions: ["move", "down", "up"],
-  } as const satisfies ActionGeometry;
-  const action = browser
-    .action("pointer", { parameters: { pointerType: "mouse" } })
-    .move({ origin: "viewport", x: point.x, y: point.y, duration: 0 })
-    .down({ button: 0 })
-    .up({ button: 0 });
-
-  await performWithTrace(geometry, action);
+export interface Input {
+  clickBounds(bounds: Rect, relative?: RelativePoint): Promise<void>;
+  dragBoundsBy(bounds: Rect, delta: Point): Promise<void>;
 }
 
-export async function dragBoundsBy(bounds: Rect, delta: Point): Promise<void> {
-  if (!allFinite([delta.x, delta.y])) {
-    throw new Error("Pointer drag requires a finite delta");
-  }
+export function createInput(target: Readonly<E2ETarget>): Input {
+  const binding =
+    target.host === "web"
+      ? createWebInputBinding(browser)
+      : createNativeInputBinding(browser);
 
-  const start = pointInBounds(bounds);
-  const end = {
-    x: Math.round(start.x + delta.x),
-    y: Math.round(start.y + delta.y),
-  };
-  assertViewportPoint(end);
+  return Object.freeze({
+    async clickBounds(
+      bounds: Rect,
+      relative: RelativePoint = CENTER,
+    ): Promise<void> {
+      const point = pointInBounds(bounds, relative);
+      const geometry = {
+        kind: "click",
+        point,
+        transitions: ["move", "down", "up"],
+      } as const satisfies ActionGeometry;
+      const steps = [
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: point.x,
+          y: point.y,
+          duration: 0,
+        },
+        { type: "pointerDown", button: 0 },
+        { type: "pointerUp", button: 0 },
+      ] as const satisfies readonly PointerStep[];
 
-  const geometry = {
-    kind: "drag",
-    start,
-    end,
-    transitions: ["move", "down", "move", "up"],
-  } as const satisfies ActionGeometry;
-  const action = browser
-    .action("pointer", { parameters: { pointerType: "mouse" } })
-    .move({ origin: "viewport", x: start.x, y: start.y, duration: 0 })
-    .down({ button: 0 })
-    .move({ origin: "viewport", x: end.x, y: end.y, duration: 300 })
-    .up({ button: 0 });
+      await performWithTrace(geometry, binding, steps);
+    },
+    async dragBoundsBy(bounds: Rect, delta: Point): Promise<void> {
+      if (!allFinite([delta.x, delta.y])) {
+        throw new Error("Pointer drag requires a finite delta");
+      }
 
-  await performWithTrace(geometry, action);
+      const start = pointInBounds(bounds);
+      const end = {
+        x: Math.round(start.x + delta.x),
+        y: Math.round(start.y + delta.y),
+      };
+      assertViewportPoint(end);
+
+      const geometry = {
+        kind: "drag",
+        start,
+        end,
+        transitions: ["move", "down", "move", "up"],
+      } as const satisfies ActionGeometry;
+      const steps = [
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: start.x,
+          y: start.y,
+          duration: 0,
+        },
+        { type: "pointerDown", button: 0 },
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: end.x,
+          y: end.y,
+          duration: 300,
+        },
+        { type: "pointerUp", button: 0 },
+      ] as const satisfies readonly PointerStep[];
+
+      await performWithTrace(geometry, binding, steps);
+    },
+  });
 }

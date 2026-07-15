@@ -1,7 +1,6 @@
 import { elementBounds, findUniqueByAccessibleName } from "../core/element.js";
 import {
-  clickBounds,
-  dragBoundsBy,
+  type Input,
   type Point,
   type Rect,
   type RelativePoint,
@@ -32,6 +31,7 @@ async function nodeBounds(
 
 export async function createEditorNode(
   target: Readonly<E2ETarget>,
+  input: Input,
   name: string,
 ): Promise<EditorNode> {
   if (name.trim().length === 0) {
@@ -42,10 +42,10 @@ export async function createEditorNode(
   return Object.freeze({
     bounds: () => nodeBounds(target, name),
     async click(relative?: RelativePoint): Promise<void> {
-      await clickBounds(await nodeBounds(target, name), relative);
+      await input.clickBounds(await nodeBounds(target, name), relative);
     },
     async dragBy(delta: Point): Promise<void> {
-      await dragBoundsBy(await nodeBounds(target, name), delta);
+      await input.dragBoundsBy(await nodeBounds(target, name), delta);
     },
   });
 }

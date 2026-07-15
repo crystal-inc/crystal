@@ -27,6 +27,7 @@ export const config: WebdriverIO.Config = {
   capabilities: [
     {
       browserName: "chrome",
+      webSocketUrl: true,
       "goog:chromeOptions": {
         args: ["--window-size=1200,800"],
       },

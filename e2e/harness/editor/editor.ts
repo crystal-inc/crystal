@@ -5,6 +5,7 @@ import {
   isRetryableElementLookupError,
 } from "../core/element.js";
 import type { E2ETarget } from "../core/target.js";
+import type { Input } from "../core/input.js";
 import {
   observedValue,
   retryableObservation,
@@ -97,11 +98,14 @@ async function readPosition(target: Readonly<E2ETarget>): Promise<Position> {
   return observation.value;
 }
 
-export function createEditor(target: Readonly<E2ETarget>): EditorHarness {
+export function createEditor(
+  target: Readonly<E2ETarget>,
+  input: Input,
+): EditorHarness {
   const canvas = createEditorCanvas(target);
   return Object.freeze({
     canvas,
-    node: (name: string) => createEditorNode(target, name),
+    node: (name: string) => createEditorNode(target, input, name),
     position: () => readPosition(target),
     async waitForPosition(expected: Position): Promise<Position> {
       if (!Number.isFinite(expected.x) || !Number.isFinite(expected.y)) {
