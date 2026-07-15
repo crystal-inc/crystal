@@ -6,6 +6,8 @@ import {
   type InstalledPluginArtifact,
   type PluginArtifactStore,
   type PluginArtifactStoreError,
+  type PluginGrantState,
+  type PluginInstallation,
   type PluginInstallProvenance,
 } from './PluginArtifactStore';
 import { trustForInstallSource } from './trust';
@@ -21,6 +23,8 @@ export interface PluginInstallConfirmation {
   readonly provenance: PluginInstallProvenance;
   readonly addedPermissions: readonly string[];
   readonly removedPermissions: readonly string[];
+  readonly addedNetworkOrigins: readonly string[];
+  readonly removedNetworkOrigins: readonly string[];
   readonly trust: { readonly status: 'Unverified' };
 }
 
@@ -47,6 +51,8 @@ export type InstallPluginResult =
       readonly artifact: InstalledPluginArtifact;
       readonly addedPermissions: readonly string[];
       readonly removedPermissions: readonly string[];
+      readonly addedNetworkOrigins: readonly string[];
+      readonly removedNetworkOrigins: readonly string[];
     }
   | { readonly ok: false; readonly error: InstallPluginError };
 
@@ -85,16 +91,46 @@ async function verifyIntegrity(
   return { ok: true };
 }
 
-function permissionDelta(current: readonly string[], next: readonly string[]): {
-  addedPermissions: readonly string[];
-  removedPermissions: readonly string[];
+function setDelta(
+  current: readonly string[],
+  next: readonly string[],
+): {
+  added: readonly string[];
+  removed: readonly string[];
 } {
   const currentSet = new Set(current);
   const nextSet = new Set(next);
   return {
-    addedPermissions: Object.freeze([...nextSet].filter((permission) => !currentSet.has(permission)).sort()),
-    removedPermissions: Object.freeze([...currentSet].filter((permission) => !nextSet.has(permission)).sort()),
+    added: Object.freeze([...nextSet].filter((value) => !currentSet.has(value)).sort()),
+    removed: Object.freeze([...currentSet].filter((value) => !nextSet.has(value)).sort()),
   };
+}
+
+function grantsForInstall(
+  current: PluginInstallation | undefined,
+  artifact: InstalledPluginArtifact,
+  addedPermissions: readonly string[],
+  addedNetworkOrigins: readonly string[],
+): PluginGrantState {
+  const permissions = artifact.manifest.permissions.filter(
+    (permission) =>
+      current === undefined || addedPermissions.includes(permission) || current.grants.permissions.includes(permission),
+  );
+  const declaredOrigins = artifact.manifest.network?.allowedOrigins ?? [];
+  const networkOrigins = permissions.includes('network')
+    ? declaredOrigins.filter(
+        (origin) =>
+          current === undefined ||
+          addedNetworkOrigins.includes(origin) ||
+          current.grants.networkOrigins.includes(origin),
+      )
+    : [];
+  return Object.freeze({
+    pluginId: artifact.pluginId,
+    artifactDigest: artifact.digest,
+    permissions: Object.freeze([...permissions]),
+    networkOrigins: Object.freeze([...networkOrigins]),
+  });
 }
 
 export async function installPlugin(input: InstallPluginInput): Promise<InstallPluginResult> {
@@ -113,7 +149,18 @@ export async function installPlugin(input: InstallPluginInput): Promise<InstallP
   const activeResult = await input.store.getActive(parsed.artifact.manifest.id);
   if (!activeResult.ok) return { ok: false, error: { kind: 'StoreError', cause: activeResult.error } };
   const current = activeResult.value;
-  const delta = permissionDelta(current?.manifest.permissions ?? [], parsed.artifact.manifest.permissions);
+  const currentArtifact = current?.artifact;
+  const permissions = setDelta(currentArtifact?.manifest.permissions ?? [], parsed.artifact.manifest.permissions);
+  const networkOrigins = setDelta(
+    currentArtifact?.manifest.network?.allowedOrigins ?? [],
+    parsed.artifact.manifest.network?.allowedOrigins ?? [],
+  );
+  const delta = Object.freeze({
+    addedPermissions: permissions.added,
+    removedPermissions: permissions.removed,
+    addedNetworkOrigins: networkOrigins.added,
+    removedNetworkOrigins: networkOrigins.removed,
+  });
   const trust = trustForInstallSource(provenance);
   const installed: InstalledPluginArtifact = Object.freeze({
     catalogVersion: PLUGIN_CATALOG_VERSION,
@@ -126,10 +173,10 @@ export async function installPlugin(input: InstallPluginInput): Promise<InstallP
     trust,
   });
 
-  if (current?.digest === digest) {
+  if (currentArtifact?.digest === digest) {
     return { ok: true, status: 'already-installed', artifact: installed, ...delta };
   }
-  if (current?.version === installed.version) {
+  if (currentArtifact?.version === installed.version) {
     return {
       ok: false,
       error: { kind: 'SameVersionDifferentContent', pluginId: installed.pluginId, version: installed.version },
@@ -145,7 +192,8 @@ export async function installPlugin(input: InstallPluginInput): Promise<InstallP
     trust,
   });
   if (!(await input.confirm(confirmation))) return { ok: false, error: { kind: 'UserDeclined' } };
-  const activated = await input.store.activate(installed, current?.digest);
+  const grants = grantsForInstall(current, installed, delta.addedPermissions, delta.addedNetworkOrigins);
+  const activated = await input.store.activate(installed, grants, currentArtifact?.digest);
   if (!activated.ok) return { ok: false, error: { kind: 'StoreError', cause: activated.error } };
   return { ok: true, status: 'installed', artifact: installed, ...delta };
 }

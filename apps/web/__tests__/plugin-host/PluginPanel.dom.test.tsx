@@ -49,7 +49,7 @@ async function installFixture(): Promise<void> {
   });
   expect(result.ok).toBe(true);
   const stored = await new IndexedDbPluginArtifactStore().listActive();
-  expect(stored.ok ? stored.value[0]?.pluginId : JSON.stringify(stored.error)).toBe('plugin.test');
+  expect(stored.ok ? stored.value[0]?.artifact.pluginId : JSON.stringify(stored.error)).toBe('plugin.test');
 }
 
 beforeEach(async () => {

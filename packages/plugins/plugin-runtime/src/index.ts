@@ -20,6 +20,8 @@ export type {
   PluginArtifactStore,
   PluginArtifactStoreError,
   PluginArtifactStoreResult,
+  PluginGrantState,
+  PluginInstallation,
   PluginInstallProvenance,
   PluginTrust,
 } from './install/PluginArtifactStore';
@@ -82,18 +84,8 @@ export type {
   RpcTerminalEnvelope,
 } from './rpc/envelope';
 export { MAX_REQUESTS_PER_SESSION, RequestLedger } from './rpc/RequestLedger';
-export type {
-  RequestBeginResult,
-  RequestLedgerError,
-  RequestTerminalResult,
-} from './rpc/RequestLedger';
-export type {
-  PluginVm,
-  PluginVmExit,
-  PluginVmSession,
-  PluginVmStart,
-  PluginVmStopReason,
-} from './vm/PluginVm';
+export type { RequestBeginResult, RequestLedgerError, RequestTerminalResult } from './rpc/RequestLedger';
+export type { PluginVm, PluginVmExit, PluginVmSession, PluginVmStart, PluginVmStopReason } from './vm/PluginVm';
 export { QuickJsWorkerVm } from './web/QuickJsWorkerVm';
 export { DEFAULT_PLUGIN_STORAGE_POLICY, PluginStorage } from './storage/PluginStorage';
 export type {

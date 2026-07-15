@@ -1,9 +1,9 @@
 import type {
   InstalledPluginArtifact,
+  PluginInstallation,
   PluginArtifactStoreError,
   PluginArtifactStoreResult,
   JsonValue,
-  PermissionName,
   PluginVm,
   PluginVmExit,
   PluginVmSession,
@@ -11,7 +11,7 @@ import type {
 import { createPluginRpcBridge } from './bridge';
 
 export interface InstalledPluginArtifactReader {
-  getActive(pluginId: string): Promise<PluginArtifactStoreResult<InstalledPluginArtifact | undefined>>;
+  getActive(pluginId: string): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>>;
 }
 
 export type OpenPluginError =
@@ -36,22 +36,13 @@ export type OpenPluginResult =
 
 export interface WebPluginRuntimeHost {
   readonly vm: PluginVm;
-  readonly resolveGrants: (artifact: InstalledPluginArtifact) => {
-    readonly permissions: readonly PermissionName[];
-    readonly networkOrigins?: readonly string[];
-  };
   readonly createDispatch: (
     artifact: InstalledPluginArtifact,
     signal: AbortSignal,
   ) => (method: string, params: JsonValue) => Promise<JsonValue>;
 }
 
-/**
- * Open one persisted, re-verified plugin artifact. Phase 1 deliberately has no
- * evaluator: callers receive a typed RuntimeUnavailable after the durable store
- * proves which immutable snapshot would be launched. Phase 2 supplies the sole
- * PluginVm implementation behind this boundary.
- */
+/** Opens one atomically persisted installation through the sole sandbox VM boundary. */
 export async function openPlugin(
   pluginId: string,
   artifacts: InstalledPluginArtifactReader,
@@ -64,7 +55,7 @@ export async function openPlugin(
       error: { kind: 'ArtifactStoreError', cause: active.error },
     };
   if (!active.value) return { ok: false, error: { kind: 'PluginNotInstalled', pluginId } };
-  const artifact = active.value;
+  const { artifact, grants } = active.value;
   if (!host) {
     return {
       ok: false,
@@ -74,16 +65,6 @@ export async function openPlugin(
 
   const sessionId = crypto.randomUUID();
   const abort = new AbortController();
-  const grants = host.resolveGrants(artifact);
-  if (
-    grants.permissions.some((permission) => !artifact.manifest.permissions.includes(permission)) ||
-    grants.networkOrigins?.some((origin) => !artifact.manifest.network?.allowedOrigins.includes(origin))
-  ) {
-    return {
-      ok: false,
-      error: { kind: 'RuntimeUnavailable', pluginId, digest: artifact.digest },
-    };
-  }
   const dispatch = host.createDispatch(artifact, abort.signal);
   let session: PluginVmSession | undefined;
   const bridge = createPluginRpcBridge({

@@ -8,6 +8,7 @@ import {
   type InstalledPluginArtifact,
   type JsonValue,
   type PluginArtifactStore,
+  type PluginInstallation,
   type PluginVm,
 } from '@glaze/plugin-runtime';
 import { createPluginRpcBridge } from '@/features/plugin-host/core/bridge';
@@ -33,10 +34,22 @@ const artifact = (permissions: readonly string[] = ['document.read']): Installed
 });
 
 function storeWith(value: InstalledPluginArtifact | undefined): PluginArtifactStore {
+  const installation: PluginInstallation | undefined = value
+    ? {
+        artifact: value,
+        grants: {
+          pluginId: value.pluginId,
+          artifactDigest: value.digest,
+          permissions: value.manifest.permissions,
+          networkOrigins: value.manifest.network?.allowedOrigins ?? [],
+        },
+      }
+    : undefined;
   return {
-    getActive: vi.fn(async () => ({ ok: true, value })),
-    listActive: vi.fn(async () => ({ ok: true, value: value ? [value] : [] })),
+    getActive: vi.fn(async () => ({ ok: true, value: installation })),
+    listActive: vi.fn(async () => ({ ok: true, value: installation ? [installation] : [] })),
     activate: vi.fn(async () => ({ ok: true, value: undefined })),
+    updateGrants: vi.fn(async () => ({ ok: true, value: undefined })),
     remove: vi.fn(async () => ({ ok: true, value: undefined })),
   };
 }
@@ -54,7 +67,6 @@ describe('web plugin runtime contract', () => {
     };
     const opened = await openPlugin('plugin.test', storeWith(artifact()), {
       vm,
-      resolveGrants: () => ({ permissions: ['document.read'] }),
       createDispatch: () => vi.fn(async () => null),
     });
     expect(opened.ok).toBe(true);
