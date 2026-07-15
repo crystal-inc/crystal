@@ -136,6 +136,20 @@ function requireDetachedCanvas(createCanvas: () => HTMLCanvasElement): HTMLCanva
   return canvas;
 }
 
+function resetDetachedCanvas(canvas: HTMLCanvasElement): void {
+  canvas.width = 0;
+  canvas.height = 0;
+}
+
+function teardownLateCoreBestEffort(core: DetachedRenderCoreLoadResult): void {
+  try {
+    core.teardown();
+  } catch {
+    // The caller already observed abort. A late loader result has no consumer,
+    // so cleanup cannot replace that settled outcome or escape as a rejection.
+  }
+}
+
 function awaitLoad(
   pending: Promise<DetachedRenderCoreLoadResult>,
   signal: AbortSignal,
@@ -153,7 +167,7 @@ function awaitLoad(
     pending.then(
       (core) => {
         if (settled) {
-          core.teardown();
+          teardownLateCoreBestEffort(core);
           return;
         }
         settled = true;
@@ -215,13 +229,11 @@ async function defaultComposePng({
   canvas.height = height;
   const context = canvas.getContext('2d', { alpha: true });
   if (!context) {
-    canvas.width = 0;
-    canvas.height = 0;
+    resetDetachedCanvas(canvas);
     throw new Error('Detached render-core PNG compositor requires a 2D canvas');
   }
   if (typeof createImageBitmap !== 'function') {
-    canvas.width = 0;
-    canvas.height = 0;
+    resetDetachedCanvas(canvas);
     throw new Error('Detached render-core PNG compositor requires createImageBitmap');
   }
 
@@ -238,15 +250,15 @@ async function defaultComposePng({
         [Uint8Array.from(root.pngBytes).buffer],
         { type: 'image/png' },
       ));
-      throwIfUnavailable(false, signal);
       bitmaps.push(bitmap);
+      throwIfUnavailable(false, signal);
       // Product export already applied `scale`. Draw its natural pixels once;
       // applying scale here again would double-scale each root. Requested root
       // order is the deterministic back-to-front composition order.
       context.drawImage(
         bitmap,
-        Math.floor(root.worldBounds.x * options.scale),
-        Math.floor(root.worldBounds.y * options.scale),
+        root.worldBounds.x * options.scale,
+        root.worldBounds.y * options.scale,
       );
     }
     const blob = await canvasPngBlob(canvas, signal);
@@ -267,9 +279,37 @@ async function defaultComposePng({
     };
   } finally {
     for (const bitmap of bitmaps) bitmap.close();
-    canvas.width = 0;
-    canvas.height = 0;
+    resetDetachedCanvas(canvas);
   }
+}
+
+function disposeDetachedSessionResources(
+  serializer: DeltaSerializerV2,
+  core: DetachedRenderCoreLoadResult,
+  canvas: HTMLCanvasElement,
+): void {
+  let firstFailure: { readonly error: unknown } | undefined;
+  const rememberFailure = (error: unknown): void => {
+    firstFailure ??= { error };
+  };
+  try {
+    serializer.dispose();
+  } catch (error) {
+    rememberFailure(error);
+  } finally {
+    try {
+      core.teardown();
+    } catch (error) {
+      rememberFailure(error);
+    } finally {
+      try {
+        resetDetachedCanvas(canvas);
+      } catch (error) {
+        rememberFailure(error);
+      }
+    }
+  }
+  if (firstFailure) throw firstFailure.error;
 }
 
 function createSession(
@@ -453,13 +493,7 @@ function createSession(
     dispose() {
       if (disposed) return;
       disposed = true;
-      serializer.dispose();
-      try {
-        core.teardown();
-      } finally {
-        canvas.width = 0;
-        canvas.height = 0;
-      }
+      disposeDetachedSessionResources(serializer, core, canvas);
     },
   };
 }
@@ -480,14 +514,15 @@ export function createDetachedRenderCoreHost(
       try {
         core = await awaitLoad(load(canvas), signal);
       } catch (error) {
-        canvas.width = 0;
-        canvas.height = 0;
+        resetDetachedCanvas(canvas);
         throw error;
       }
       if (signal.aborted) {
-        core.teardown();
-        canvas.width = 0;
-        canvas.height = 0;
+        try {
+          core.teardown();
+        } finally {
+          resetDetachedCanvas(canvas);
+        }
         throw abortError();
       }
       try {
@@ -496,8 +531,7 @@ export function createDetachedRenderCoreHost(
         try {
           core.teardown();
         } finally {
-          canvas.width = 0;
-          canvas.height = 0;
+          resetDetachedCanvas(canvas);
         }
         throw error;
       }

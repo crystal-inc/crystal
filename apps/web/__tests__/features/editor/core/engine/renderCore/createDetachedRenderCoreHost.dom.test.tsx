@@ -1,3 +1,4 @@
+import { LocalScene } from '@repo/engine';
 import {
   createNativeSceneResourceBundle,
   decodeNativeSceneSnapshot,
@@ -450,6 +451,56 @@ describe('createDetachedRenderCoreHost', () => {
     graph.destroy();
   });
 
+  it('closes a bitmap that resolves after compositor abort without publishing PNG bytes', async () => {
+    const loaded = recordingCore({ 1: new Uint8Array([11]) });
+    const canvases: HTMLCanvasElement[] = [];
+    const toBlob = vi.fn();
+    const context = {
+      clearRect: vi.fn(),
+      fillRect: vi.fn(),
+      fillStyle: '',
+      drawImage: vi.fn(),
+    };
+    const createCanvas = (): HTMLCanvasElement => {
+      const canvas = detachedCanvas();
+      canvases.push(canvas);
+      if (canvases.length > 1) {
+        Object.defineProperty(canvas, 'getContext', { value: () => context });
+        Object.defineProperty(canvas, 'toBlob', { value: toBlob });
+      }
+      return canvas;
+    };
+    const bitmap = deferred<ImageBitmap>();
+    const close = vi.fn();
+    vi.stubGlobal('createImageBitmap', vi.fn(() => bitmap.promise));
+    const controller = new AbortController();
+    const factory = createTestHost({ load: async () => loaded.core, createCanvas });
+    const graph = decodeNativeSceneSnapshot(snapshot(['root-a']));
+    const session = await factory.create(graph, controller.signal);
+    const options = {
+      scale: 1,
+      width: 1,
+      height: 1,
+      contentsOnly: true,
+      background: { kind: 'transparent' as const },
+      maxOutputBytes: 64,
+    };
+    const exported = await session.exportRoot({ graph, rootId: 'root-a', options, signal: controller.signal });
+    const encoding = session.encodePng([{ rootId: 'root-a', ...exported }], options, controller.signal);
+
+    await flushMicrotasks();
+    controller.abort();
+    bitmap.resolve({ close } as unknown as ImageBitmap);
+
+    await expect(encoding).rejects.toMatchObject({ name: 'AbortError' });
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(toBlob).not.toHaveBeenCalled();
+    expect(canvases[1]).toMatchObject({ width: 0, height: 0 });
+
+    await session.dispose();
+    graph.destroy();
+  });
+
   it('places separated and negative-position roots from exact Rust world visual bounds', async () => {
     const loaded = recordingCore({
       1: new Uint8Array([11]),
@@ -517,11 +568,10 @@ describe('createDetachedRenderCoreHost', () => {
       { rootId: 'right', ...right },
     ], { ...options, maxOutputBytes: 64 }, signal);
 
-    // Canvas world origin is fixed at (0, 0). Product-compatible placement
-    // floors each scaled visual-bounds origin; negative roots stay negative and
-    // are clipped by the requested output viewport rather than re-based.
+    // Canvas world origin is fixed at (0, 0). Exact scaled origins preserve the
+    // Rust surface's subpixel phase; negative roots are clipped, not re-based.
     expect(draws).toEqual([
-      { label: 'left', x: -37, y: 9, argumentCount: 3 },
+      { label: 'left', x: -36.5, y: 9, argumentCount: 3 },
       { label: 'right', x: 20, y: -10, argumentCount: 3 },
     ]);
 
@@ -591,6 +641,68 @@ describe('createDetachedRenderCoreHost', () => {
     pending.resolve(late.core);
     await flushMicrotasks();
     expect(late.calls.teardown).toHaveBeenCalledTimes(1);
+    graph.destroy();
+  });
+
+  it('treats a teardown failure from a core that loads after abort as best-effort cleanup', async () => {
+    const pending = deferred<ReturnType<typeof recordingCore>['core']>();
+    const factory = createTestHost({ load: () => pending.promise, createCanvas: detachedCanvas });
+    const graph = decodeNativeSceneSnapshot(snapshot(['root-a']));
+    const controller = new AbortController();
+    const creation = factory.create(graph, controller.signal);
+
+    controller.abort();
+    await expect(creation).rejects.toMatchObject({ name: 'AbortError' });
+
+    const late = recordingCore();
+    late.calls.teardown.mockImplementation(() => { throw new Error('late teardown failed'); });
+    pending.resolve(late.core);
+    await flushMicrotasks();
+
+    expect(late.calls.teardown).toHaveBeenCalledTimes(1);
+    graph.destroy();
+  });
+
+  it('resets the host canvas when abort-after-load teardown throws', async () => {
+    const controller = new AbortController();
+    const removeEventListener = controller.signal.removeEventListener.bind(controller.signal);
+    vi.spyOn(controller.signal, 'removeEventListener').mockImplementation((...args) => {
+      removeEventListener(...args);
+      controller.abort();
+    });
+    const loaded = recordingCore();
+    loaded.calls.teardown.mockImplementation(() => { throw new Error('abort teardown failed'); });
+    const canvas = detachedCanvas();
+    const factory = createTestHost({
+      load: async () => loaded.core,
+      createCanvas: () => canvas,
+    });
+    const graph = decodeNativeSceneSnapshot(snapshot(['root-a']));
+
+    await expect(factory.create(graph, controller.signal)).rejects.toThrow('abort teardown failed');
+    expect(loaded.calls.teardown).toHaveBeenCalledTimes(1);
+    expect(canvas).toMatchObject({ width: 0, height: 0 });
+    graph.destroy();
+  });
+
+  it('attempts every session cleanup and preserves the first cleanup error', async () => {
+    const serializerError = new Error('serializer cleanup failed');
+    const unsubscribe = vi.fn(() => { throw serializerError; });
+    vi.spyOn(LocalScene.prototype, 'subscribe').mockReturnValue(unsubscribe);
+    const loaded = recordingCore();
+    loaded.calls.teardown.mockImplementation(() => { throw new Error('core cleanup failed'); });
+    const canvas = detachedCanvas();
+    const factory = createTestHost({
+      load: async () => loaded.core,
+      createCanvas: () => canvas,
+    });
+    const graph = decodeNativeSceneSnapshot(snapshot(['root-a']));
+    const session = await factory.create(graph, new AbortController().signal);
+
+    expect(() => session.dispose()).toThrow(serializerError);
+    expect(unsubscribe).toHaveBeenCalledTimes(1);
+    expect(loaded.calls.teardown).toHaveBeenCalledTimes(1);
+    expect(canvas).toMatchObject({ width: 0, height: 0 });
     graph.destroy();
   });
 
