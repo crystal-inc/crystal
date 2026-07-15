@@ -472,6 +472,13 @@ editing    = state.getEditingState().nodeId === node.id
 
 Capabilities are never copied into another persisted property bag.
 
+Spatial projection consumes a readonly canonical affine value from engine geometry. Its local
+formula matches render-core's `T(center) · R · F · T(-center)`, and world composition owns a
+guarded direct walk over authoritative `parentId` links. It left-multiplies from child to root,
+rejects a repeated node ID with a deterministic invariant error, and does not depend on the
+order-unstated `SceneGraphLike.getAncestors` result. Renderer parity includes a non-commuting
+grandparent/parent/child corpus, not only a single rotated parent.
+
 ### 13.3 Product-code placement
 
 The intended ownership is:

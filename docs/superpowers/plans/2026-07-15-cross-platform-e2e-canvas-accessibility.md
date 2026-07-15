@@ -18,7 +18,7 @@
 - Accessibility is normal product code, disabled by default, persisted as a user preference, and not compiled behind the E2E flag.
 - When accessibility is disabled there are no mirror nodes, graph subscriptions, per-node caches, or reconciliation frames; one preference-gate subscription is allowed.
 - The mirror has one simple element per exposed scene node, no React component or event listener per node, `pointer-events: none`, no animation, and no `will-change`.
-- Accessibility consumes the same local affine formula as render-core: `T(x + w/2, y + h/2) · R(rotation) · F(flipH) · T(-w/2, -h/2)`; parity includes a child of a rotated parent.
+- Accessibility consumes the same local affine formula as render-core: `T(x + w/2, y + h/2) · R(rotation) · F(flipH) · T(-w/2, -h/2)`; parity includes a non-commuting grandparent/parent/child chain. The affine owner walks authoritative parent links itself, rejects cycles deterministically, and never relies on `getAncestors` ordering.
 - Web target startup fails unless the mounted renderer reports WASM. macOS startup fails unless it reports native Metal. A fallback never silently receives a baseline.
 - Visual baselines are renderer-specific and committed under the target key. Images are assertions, never locators.
 - General E2E code must not import editor harness code. Editor harness may import core E2E code. Product code must never import from `/e2e`.
@@ -157,15 +157,15 @@ Expected: FAIL with `Cannot find module '../../src/geometry/affine'`.
 
 ```ts
 export interface Affine2D {
-  a: number;
-  b: number;
-  c: number;
-  d: number;
-  tx: number;
-  ty: number;
+  readonly a: number;
+  readonly b: number;
+  readonly c: number;
+  readonly d: number;
+  readonly tx: number;
+  readonly ty: number;
 }
 
-export const IDENTITY_AFFINE: Affine2D = { a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 };
+export const IDENTITY_AFFINE: Affine2D = Object.freeze({ a: 1, b: 0, c: 0, d: 1, tx: 0, ty: 0 });
 
 export function concatAffine(left: Affine2D, right: Affine2D): Affine2D {
   return {
@@ -195,7 +195,13 @@ export function nodeLocalAffine(node: BaseNode): Affine2D {
 }
 ```
 
-Complete the file with `translateAffine`, `mapAffinePoint`, ancestor-ordered `nodeWorldAffine`, and four-corner `getNodeWorldAabb`. Normalize values whose absolute magnitude is below `1e-12` to zero so exact right-angle corpus assertions are stable.
+Complete the file with `translateAffine`, `mapAffinePoint`, parent-link-ordered `nodeWorldAffine`,
+and four-corner `getNodeWorldAabb`. `nodeWorldAffine` must walk `getNode(id) -> parentId` itself,
+left-multiply each local matrix, and throw a descriptive invariant error on a repeated node ID; it
+must not consume the order-unstated `getAncestors` API. Add a non-commuting
+grandparent/parent/child order regression plus compile-time readonly, runtime frozen-identity, and
+cycle regressions. Normalize values whose absolute magnitude is below `1e-12` to zero so exact
+right-angle corpus assertions are stable.
 
 - [ ] **Step 4: Make rotated visual bounds consume the canonical world AABB**
 
