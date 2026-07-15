@@ -3,7 +3,7 @@
  * `PluginUI` contract (R4). It is the `ui` capability injected into the R3
  * `SessionBackend`: `pluginBackend.ts` injects this implementation for the
  * active plugin session, while headless/no-document hosts retain the SDK's
- * never-silent fallback ports.
+ * typed unavailable ports.
  *
  * Split of concerns:
  *   - STATE (what UI is shown, its size/visibility) → `pluginHostStore` (R4c's
@@ -19,9 +19,18 @@ import type { PluginUI, PluginUIShowOptions } from '@glaze/universal-plugin/sess
 import type { PluginBridge } from './bridge';
 import { usePluginHostStore } from './pluginHostStore';
 
-/** Figma's default UI size when `showUI` omits dimensions; a sane fallback for penpot too. */
+/** Figma's default UI size when `showUI` omits dimensions. */
 const DEFAULT_UI_WIDTH = 300;
 const DEFAULT_UI_HEIGHT = 200;
+
+export class PluginUiSourceError extends Error {
+  readonly kind = 'RemoteUiSourceDenied' as const;
+
+  constructor() {
+    super('Plugin UI must come from validated installed artifact bytes');
+    this.name = 'PluginUiSourceError';
+  }
+}
 
 /**
  * Build the `PluginUI` for a session over the given bridge. `show` writes the
@@ -57,6 +66,7 @@ export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): Plugin
   return {
     show(source: string, opts: PluginUIShowOptions): void {
       if (closed) return;
+      if (opts.kind !== 'html') throw new PluginUiSourceError();
       usePluginHostStore.getState().setUi({
         owner,
         kind: opts.kind,
