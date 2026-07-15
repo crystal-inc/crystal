@@ -6,6 +6,7 @@ import { _setGlobal } from "@wdio/globals";
 import {
   clearActionTrace,
   readActionTrace,
+  recordAction,
 } from "../../harness/core/actionTrace.js";
 import {
   clickBounds,
@@ -188,6 +189,44 @@ test("a rejected pointer sequence is traced as failed and never as a false succe
       },
     },
   ]);
+});
+
+test("recordAction deep-snapshots caller-provided failure metadata", () => {
+  clearActionTrace();
+  const point = { x: 20, y: 25 };
+  const error = { name: "Before", message: "before" };
+  const entry = {
+    kind: "click" as const,
+    point,
+    transitions: ["move", "down", "up"] as const,
+    outcome: "failed" as const,
+    error,
+  };
+
+  recordAction(entry);
+  point.x = 999;
+  error.name = "After";
+  error.message = "after";
+  entry.point = { x: 888, y: 777 };
+  entry.error = { name: "Replacement", message: "replacement" };
+
+  const [recorded] = readActionTrace();
+  assert.deepEqual(recorded, {
+    kind: "click",
+    point: { x: 20, y: 25 },
+    transitions: ["move", "down", "up"],
+    outcome: "failed",
+    error: { name: "Before", message: "before" },
+  });
+  assert.equal(Object.isFrozen(recorded), true);
+  assert.equal(
+    recorded?.outcome === "failed" && Object.isFrozen(recorded.error),
+    true,
+  );
+  assert.equal(
+    recorded?.kind === "click" && Object.isFrozen(recorded.point),
+    true,
+  );
 });
 
 test("dragBoundsBy rejects invalid deltas before creating a pointer source", async () => {

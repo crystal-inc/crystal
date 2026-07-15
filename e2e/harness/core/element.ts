@@ -25,7 +25,11 @@ function isWdioQuery<Element>(
   return "getElements" in query;
 }
 
-function escapePredicateString(value: string): string {
+function escapeMac2PredicateString(value: string): string {
+  if (value.includes("\0")) {
+    throw new Error("Mac2 accessible names cannot contain NUL (U+0000)");
+  }
+
   return value
     .replaceAll("\\", "\\\\")
     .replaceAll("'", "\\'")
@@ -33,8 +37,7 @@ function escapePredicateString(value: string): string {
     .replaceAll("\f", "\\f")
     .replaceAll("\n", "\\n")
     .replaceAll("\r", "\\r")
-    .replaceAll("\t", "\\t")
-    .replaceAll("\0", "\\0");
+    .replaceAll("\t", "\\t");
 }
 
 export function selectorForAccessibleName(
@@ -42,7 +45,7 @@ export function selectorForAccessibleName(
   name: string,
 ): string {
   if (target.os === "macos") {
-    return `-ios predicate string:label == '${escapePredicateString(name)}'`;
+    return `-ios predicate string:label == '${escapeMac2PredicateString(name)}'`;
   }
 
   return `aria/${name}`;
