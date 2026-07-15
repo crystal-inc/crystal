@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { lazy, Suspense, useRef, useState } from 'react';
 import { Plus, Trash2, FileUp } from 'lucide-react';
 import { workspaceDbName } from '@repo/workspace';
 import { useWorkspaceIndex } from '@/features/editor/core/hooks';
@@ -8,6 +8,13 @@ import { ImportFromWebButton } from '@/features/web-import/ui/ImportFromWebButto
 import { ImportWarningsSummary } from '@/shared/components/ImportWarningsSummary';
 import { previewStyle } from '@/shared/utils/workspaceGradient';
 import blueLogo from '@/assets/icons/blue_logo.svg';
+
+// Keep the build constant direct: the validated `env` object is runtime-created,
+// which prevents Rolldown from eliminating this lazy import from normal builds.
+const E2EFixtureLauncher = import.meta.env.VITE_E2E === '1'
+  ? lazy(() => import('@/features/e2e-fixtures/E2EFixtureLauncher')
+      .then((module) => ({ default: module.E2EFixtureLauncher })))
+  : null;
 
 function relativeDate(ts: number): string {
   const diff = Date.now() - ts;
@@ -141,6 +148,12 @@ export function WorkspacePicker() {
             </div>
           </div>
         )}
+
+        {E2EFixtureLauncher ? (
+          <Suspense fallback={null}>
+            <E2EFixtureLauncher />
+          </Suspense>
+        ) : null}
 
         <div className="grid grid-cols-1 gap-x-4 gap-y-6 sm:grid-cols-2 lg:grid-cols-3">
           {/* New workspace */}

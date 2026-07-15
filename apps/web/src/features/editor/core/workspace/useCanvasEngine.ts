@@ -43,6 +43,7 @@ import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
 import { attachCanvasAccessibility } from '@/features/editor/core/accessibility';
+import { canvasBackendStatus } from '@/features/editor/core/engine/canvasBackendStatus';
 import {
   publishFrameMetrics,
   setProfilerBackend,
@@ -66,6 +67,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     if (!container) return;
 
     let cancelled = false;
+    canvasBackendStatus.set('loading');
 
     // Production state/presence — the SAME instances both backends receive, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
@@ -211,6 +213,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         // __setPage/__PIXI_APP__) for console + headless screenshot driving. PixiJS
         // path only — they expose the Pixi Application; stripped from prod by the DEV guard.
         if (import.meta.env.DEV) installDevCanvasHooks(pixi, provider);
+        canvasBackendStatus.set('pixi');
       }).catch((err) => {
         if (!cancelled) console.error('CanvasEngine init failed:', err);
       });
@@ -224,6 +227,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
      * that resource.
      */
     function teardownCurrentEngine(): void {
+      canvasBackendStatus.set('loading');
       ancillaryTeardown?.();
       ancillaryTeardown = null;
       // The fork owned the raster-export channel — clear it so PNG/JPG export
@@ -254,6 +258,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
      */
     function fallbackFrom(from: CanvasBackend, reason: string, err?: unknown): void {
       if (cancelled || currentBackend !== from) return;
+      canvasBackendStatus.set('loading');
       // [TRAIL-DEBUG] record the full descent so a headless probe can read it.
       const __d = (window as unknown as { __BACKEND_DEBUG?: Record<string, unknown> }).__BACKEND_DEBUG;
       if (__d) {
@@ -349,6 +354,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
             // Let the profiler's phantom-check checkbox drive render-core's probe.
             registerPhantomCheckHandler((on) => fork.setPhantomCheck(on));
           }
+          canvasBackendStatus.set('render-core');
         } catch (err) {
           fallbackFrom('render-core', 'render-core engine init threw', err);
         }
@@ -421,6 +427,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           registerDebugTilesHandler((on) => fork.setDebugTiles(on));
           registerPhantomCheckHandler((on) => fork.setPhantomCheck(on));
         }
+        canvasBackendStatus.set('render-core-native');
       } catch (err) {
         fallbackFrom('render-core-native', 'native host init threw', err);
       }

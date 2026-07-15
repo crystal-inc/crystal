@@ -32,6 +32,7 @@ export const env = createEnv({
     VITE_ANTHROPIC_API_KEY: z.string().min(1).optional(),
     VITE_OPENAI_API_KEY:    z.string().min(1).optional(),
     VITE_GOOGLE_API_KEY:    z.string().min(1).optional(),
+    VITE_E2E:               z.enum(['0', '1']).default('0'),
   },
   shared: {
     // Vite's built-in. 'development' under `vite dev`, 'production' under
