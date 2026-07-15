@@ -980,6 +980,7 @@ test('initial targets pin host, renderer, input, and baseline identity', () => {
     "@wdio/mocha-framework": "9.29.1",
     "@wdio/spec-reporter": "9.29.1",
     "@wdio/static-server-service": "9.29.1",
+    "@wdio/types": "9.29.1",
     "@wdio/visual-service": "10.0.1",
     "cross-env": "7.0.3",
     "tsx": "catalog:",
@@ -1013,20 +1014,22 @@ export interface E2ETarget {
 }
 ```
 
-`currentTarget()` reads `GLAZE_E2E_TARGET`, fails with a message listing both valid IDs when missing/unknown, and returns the frozen target object. Target files contain configuration only; no selectors, editor actions, or gestures.
+`currentTarget()` reads `GLAZE_E2E_TARGET`, fails with a message listing both valid IDs when missing/unknown, and returns the frozen canonical target object. `targetForConfig(expectedId)` resolves through `currentTarget()` exactly once, fails with expected/received IDs if the selected platform config and environment disagree, and returns that same object. Both platform configs call it before constructing any services, capabilities, output paths, or baselines. A run must never contain a platform config for one target while the runtime harness observes another. Target files contain configuration only; no selectors, editor actions, or gestures. Keep the arbitrary-string lookup honest with a `ReadonlyMap<string, Readonly<E2ETarget>>`; do not cast an unknown ID to the literal-ID union.
 
 - [ ] **Step 4: Add minimal WDIO configs**
 
-`createWdioConfig(target)` sets `runner: 'local'`, `framework: 'mocha'`, `maxInstances: 1`, specs under `tests/editor/**/*.e2e.ts`, no implicit timeout, `waitforTimeout: 10_000`, spec reporter, `outputDir` under `e2e/artifacts/<target>`, and a visual service whose `baselineFolder` is `e2e/baselines/<baselineKey>`, `formatImageName: '{tag}'`, and `autoSaveBaseline: false`.
+`createWdioConfig(target)` sets `runner: 'local'`, `framework: 'mocha'`, `maxInstances: 1`, specs under `tests/editor/**/*.e2e.ts`, no implicit timeout, `waitforTimeout: 10_000`, spec reporter, `outputDir` under `e2e/artifacts/<target>`, and a visual service whose `baselineFolder` is `e2e/baselines/<baselineKey>`, `formatImageName: '{tag}'`, and `autoSaveBaseline: false`. `artifactPath(target, ...segments)` always receives that same explicit target; it never re-reads process state.
 
-Web config adds the static-server service for `apps/web/dist` on `127.0.0.1:4173`, `baseUrl: 'http://127.0.0.1:4173'`, Chrome at `1200x800`, and `browserName: 'chrome'`.
+Use `Options.Testrunner` from the directly pinned public `@wdio/types@9.29.1` package for the common result and `WebdriverIO.Config` for complete platform configs. `webdriverio` does not export the `Options` namespace, so do not rely on a transitive type import.
+
+Web config adds the static-server service for `apps/web/dist` on port `4173`, `baseUrl: 'http://127.0.0.1:4173'`, Chrome at `1200x800`, and `browserName: 'chrome'`. The pinned static-server service exposes only `folders`, `port`, and `middleware` and internally calls `listen(port)`; it cannot express a loopback-only bind. Do not add a dead `hostname` property. If loopback-only binding becomes a hard requirement, replace or patch the serving transport explicitly rather than pretending the option is honored.
 
 macOS config adds:
 
 ```ts
 services: [['appium', {
   command: 'appium',
-  logPath: artifactPath('appium'),
+  logPath: artifactPath(target, 'appium'),
 }]],
 capabilities: [{
   platformName: 'Mac',
@@ -1037,6 +1040,10 @@ capabilities: [{
   'appium:showServerLogs': true,
 }]
 ```
+
+WDIO core capabilities do not declare Mac2's `appium:appPath`. Model the exact Mac2 fields with a
+local structural `Mac2Capabilities extends WebdriverIO.Capabilities` interface and validate the
+literal with `satisfies`; do not use `any`, a cast, global augmentation, or compatibility shim.
 
 - [ ] **Step 5: Run unit/type checks and install the lockfile**
 
@@ -2496,6 +2503,13 @@ locations, clean-slate/no-migration rule, cost model, and the procedure for addi
 documented command must be copied from package scripts and executed once; remove superseded
 proposals, including the old vision/fallback directory sketch. README content must describe only
 implemented current behavior or label a future product target explicitly as unavailable.
+
+Because the repository `postinstall` turns every workspace README into agent architecture rules,
+run `pnpm sync:rules` after the final README is tracked and verify the generated
+`.oneagent/rules/e2e-architecture.md` plus its `.github/instructions` output contain the final
+operating documentation rather than the former research proposal. Commit those generated files
+with the README. Until this step, installs may regenerate them from the intentionally untracked
+legacy README; delete/exclude those generated copies from intermediate task commits.
 
 - [ ] **Step 9: Commit each platform adapter only with its passing product proof, then commit docs**
 

@@ -213,10 +213,13 @@ interface E2ETarget {
   os: 'web' | 'macos' | 'ios' | 'android'
   renderer: 'wasm' | 'metal' | string
   input: 'mouse-keyboard' | 'touch'
-  capabilities: WebdriverIO.Capabilities
   baselineKey: string
 }
 ```
+
+The target is immutable identity metadata. Driver capabilities remain in the corresponding
+platform config, which validates the selected target before constructing them; putting capabilities
+inside the target would couple the shared runtime contract back to a particular transport.
 
 Initial targets:
 
@@ -224,6 +227,18 @@ Initial targets:
 web-chromium-wasm
 macos-metal
 ```
+
+`GLAZE_E2E_TARGET` is the single runtime selection. Each platform config resolves it once through
+the canonical frozen target registry, validates that it matches the config file being loaded, and
+passes that same object to runner, baseline, artifact, service, and later harness construction.
+Missing/unknown IDs and a web/macOS config mismatch fail before WDIO creates a session. Helper
+paths never re-read the environment, and arbitrary target lookups do not cast strings into the
+literal-ID union.
+
+The common WDIO config uses the public `Options.Testrunner` type from a directly and exactly pinned
+`@wdio/types` dependency. Complete platform configs use `WebdriverIO.Config`. Mac2-only capability
+fields absent from WDIO core are represented by a local exact structural extension checked with
+`satisfies`, not by `any`, casts, global augmentation, or a compatibility layer.
 
 Each target asserts its renderer identity during startup. `web-chromium-wasm` fails if it is not
 actually running WASM, and `macos-metal` fails if it is not actually running Metal. E2E never
@@ -233,6 +248,11 @@ For the native target, “running Metal” means that the current live native ho
 non-negative acknowledgement for at least one real `applyDeltas` call. Merely constructing the
 host or attempting synchronous initialization is not readiness. Rejected/negative deltas, a dead
 host generation, fallback, and teardown keep or restore the public status to `loading`.
+
+The pinned WDIO static-server service serves the web build on port 4173 and the browser connects to
+`http://127.0.0.1:4173`. That service version has no host option and internally binds by port; a
+loopback-only listener would require an explicit serving-transport replacement or patch, never an
+unsupported configuration property.
 
 Future targets:
 
