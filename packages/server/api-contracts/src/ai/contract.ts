@@ -64,6 +64,7 @@ export const GenerateCandidateErrorMap = {
 export const CancelCandidateErrorMap = {
   PILOT_DISABLED: StartPlanErrorMap.PILOT_DISABLED,
   PILOT_UNAUTHORIZED: StartPlanErrorMap.PILOT_UNAUTHORIZED,
+  PROVIDER_UNAVAILABLE: { status: 503, message: 'Candidate provider is unavailable' },
 } as const
 
 export const aiContract = {

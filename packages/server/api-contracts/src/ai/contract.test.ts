@@ -45,6 +45,7 @@ describe('AI public contract compatibility', () => {
     expect(CancelCandidateErrorMap).toEqual({
       PILOT_DISABLED: StartPlanErrorMap.PILOT_DISABLED,
       PILOT_UNAUTHORIZED: StartPlanErrorMap.PILOT_UNAUTHORIZED,
+      PROVIDER_UNAVAILABLE: { status: 503, message: 'Candidate provider is unavailable' },
     })
     expect(aiContract.generateCandidate['~orpc'].inputSchema).toBe(GenerateCandidateRequestSchema)
     expect(aiContract.generateCandidate['~orpc'].outputSchema).toBe(CandidateTurnResultSchema)
