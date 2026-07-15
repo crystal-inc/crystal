@@ -1,6 +1,6 @@
 # Capability backlog program — execution ledger
 
-Last updated: 2026-07-15, Phase 3 Task 3.11 completed
+Last updated: 2026-07-16, Phase 3 Task 3.12 completed
 Branch: `feat/capability-backlog-program`
 Merge/push policy: do not merge or push without explicit user approval.
 
@@ -299,11 +299,47 @@ Task 3.11 implementation — enforce the mutation boundary:
   multi-page import produces a single undo entry — the runner owns it, verified by inspection; (#4) the
   `.atomic(` regex does not catch call-through indirection (`const a = doc.atomic; a(...)`), unrealistic.
 
+Task 3.12 implementation — enforce one production renderer backend (Pixi retired):
+
+- Completed in `75bed8f1` `refactor(renderer): enforce one production backend` (empty body, user-owned
+  files excluded). User explicitly authorized FULL Pixi removal ("pixi już nigdy u nas się nie będzie
+  pojawiał") — Option 1, no fallback.
+- render-core is the sole production renderer: web = Ganesh/WebGL via WASM, native Tauri = Ganesh/Metal.
+  Deleted the `'pixi'` backend + every URL/localStorage/`VITE_RENDER_CORE` override (`engineFlip` is now
+  just `isTauri() ? 'render-core-native' : 'render-core'`), `mountPixi` + the descending `fallbackFrom`
+  ladder (`useCanvasEngine`), the Pixi `createEngine` builder (`setupEngine`), the PixiJS `CanvasEngine` +
+  all 10 shapes + `ShapeFactory` + 9 scene renderers + `traits/` + their barrel exports (28 source files),
+  the sole Pixi-instantiating spike + its e2e + `installDevCanvasHooks`, and the WASM build's success-exit
+  stub (now `exit 1`).
+- A render-core load/init failure — or an unrecoverable WebGL context loss, or a native host death — now
+  surfaces a VISIBLE typed fatal startup state (new `rendererStatus` store + `useRendererStatus` hook +
+  `RendererFatalOverlay` role="alert"), NOT a silent descent to Pixi. Added the permanent
+  `one-production-backend.architecture.test.ts` (allowlist-style: no `'pixi'` backend, no override machinery,
+  no `mountPixi`/`createEngine`/`new CanvasEngine` reachable in any web/renderer src, barrel free of the
+  retired symbols, build-wasm `exit 1`, 28 deleted files gone).
+- Retained-but-INERT (documented, entangled with the render-core shell, provably never instantiated in
+  production — `createRenderCoreEngine` registers only backend-neutral systems + `SnapGuideStore`):
+  `Marquee/Snap/PenPreviewRenderer` (type-only + string `getPlugin` lookups by shared gestures) and the
+  `shapes/text` + `msdf/sdf` subsystem (harfbuzz font-boot the render-core path depends on;
+  `msdfAtlasTextEnabled()` hardcoded false). `pixi.js` stays a `@repo/renderer` dep (shared infra +
+  retained text still use PIXI types).
+- Lead verification + task review (both clean, NO Critical/Important): reviewer confirmed no orphaned
+  references to deleted symbols, retained Pixi provably never `new`'d, the arch test non-vacuous + comment-safe,
+  and the typed-fatal path total (every failure branch sets fatal + tears down).
+- Evidence (controller re-ran independently): new architecture test green; `@repo/renderer` 1596 passed /
+  1 skipped; renderer + web check-types clean; focused web (engineFlip/useCanvasEngine/rendererStatus/
+  RendererFatalOverlay) 5/5 incl. the typed-FATAL-on-init-throw case.
+- Open Minors deferred to the final whole-branch review (non-blocking): (a) the MSDF/SDF prewarm subsystem
+  is permanently inert (`msdfAtlasTextEnabled()` false) but retained — track a dedicated follow-up so the
+  dead gate doesn't linger; (b) `pixi.js` remains a `@repo/renderer` dependency (retained shared/text infra);
+  (c) the arch test's instantiation scan matches only `CanvasEngine`/`createEngine`/`mountPixi` — narrow but
+  backstopped by the deleted-file + barrel + check-types checks.
+
 Remaining Phase 3:
 
-1. Task 3.12 remove the production renderer fallback ladder (render-core is the only production backend;
-   delete the native→WASM→Pixi ladder, kill-switch overrides, stub export, and production Pixi registration);
-2. Task 3.13 full phase gate and clean-slate architecture audit.
+1. Task 3.13 full phase gate: run the engine/workspace/renderer/web suites + typechecks + lint, randomized
+   two-client convergence + geometry idempotence with a fixed seed, inspect for duplicate mutation/geometry
+   paths and group-owned visual properties, and record the gate evidence before Phase 4.
 
 ### Phase 4 — shapes and paint: not started
 
@@ -342,15 +378,14 @@ import/export goldens, bounded real-host runs and one bounded browser smoke.
 
 ## Immediate next actions
 
-1. Start Task 3.12 from
+1. Execute Task 3.13 (Phase 3 gate) from
    `docs/superpowers/plans/2026-07-14-capability-backlog-phase-3-workspace-geometry.md`:
-   write the RED architecture/startup test proving production has exactly one render-core backend
-   (no native→WASM→Pixi runtime ladder, no URL/localStorage/build kill-switch override, no success-exit
-   WASM stub, no production Pixi painter/registration; a missing/failing canonical render-core is a visible
-   typed unavailable/fatal startup state), prove render-core parity for advertised production content, delete
-   the backend-switch + fallback overrides + stub + production Pixi paths, and commit
-   `refactor(renderer): enforce one production backend`.
-2. Then execute Task 3.13 (phase gate). Do not start Phase 4 before the Phase 3 gate is recorded.
+   run `pnpm --filter @repo/engine test`, `@repo/workspace test`, `@repo/renderer test`, `web test`, their
+   type checks and `pnpm lint`; run randomized two-client convergence + geometry idempotence with a fixed
+   reproducible seed; inspect for duplicate production mutation/geometry paths and group-owned visual
+   properties; record the gate evidence before Phase 4. This is a gate/audit — no new production code unless
+   the gate surfaces a real defect (then a focused RED test + fix).
+2. Do not start Phase 4 before the Phase 3 gate is recorded.
 3. Before Phase 4 production code, reopen the Phase 4 plan and refresh current-source/library/
    host research as required by the program protocol.
 
@@ -374,5 +409,7 @@ state after the migration clarification and is currently clean.
 - `df719ece` `fix(workspace): keep viewing preferences local`
 - `a5cd241a` `refactor(workspace): enforce mutation boundary` (Task 3.11; amended to fold the
   boundary-test hardening fix into one commit — supersedes the pre-fix `582b0b8d`)
+- `75bed8f1` `refactor(renderer): enforce one production backend` (Task 3.12; full Pixi removal,
+  render-core sole production backend + typed fatal state)
 
 No branch merge or push has been performed by the executing agent.
