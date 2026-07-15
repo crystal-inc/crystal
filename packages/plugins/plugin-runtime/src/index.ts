@@ -57,3 +57,40 @@ export {
   validateSharedPluginDataEntry,
 } from './pluginData/contract';
 export type { PluginDataContractError, PluginDataContractResult } from './pluginData/contract';
+export { decodeRpcEnvelope, encodeRpcEnvelope } from './rpc/codec';
+export type { RpcCodecError, RpcDecodeResult, RpcEncodeResult } from './rpc/codec';
+export {
+  MAX_OPAQUE_HANDLE_BYTES,
+  MAX_RPC_ID_BYTES,
+  MAX_RPC_MESSAGE_BYTES,
+  RPC_PROTOCOL,
+  RPC_PROTOCOL_VERSION,
+  isOpaqueRpcId,
+  parseOpaqueDocumentHandle,
+} from './rpc/envelope';
+export type {
+  CancellationReason,
+  JsonPrimitive,
+  JsonValue,
+  OpaqueDocumentHandle,
+  OpaqueDocumentHandleResult,
+  RpcCancelEnvelope,
+  RpcEnvelope,
+  RpcError,
+  RpcRequestEnvelope,
+  RpcTerminal,
+  RpcTerminalEnvelope,
+} from './rpc/envelope';
+export { MAX_REQUESTS_PER_SESSION, RequestLedger } from './rpc/RequestLedger';
+export type {
+  RequestBeginResult,
+  RequestLedgerError,
+  RequestTerminalResult,
+} from './rpc/RequestLedger';
+export type {
+  PluginVm,
+  PluginVmExit,
+  PluginVmSession,
+  PluginVmStart,
+  PluginVmStopReason,
+} from './vm/PluginVm';
