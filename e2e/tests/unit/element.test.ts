@@ -119,19 +119,26 @@ test("checkbox state uses the platform's observable accessibility attribute", as
   const reads: string[] = [];
   const element = {
     async getAttribute(name: string) {
-      reads.push(name);
-      return name === "value" ? "1" : null;
+      reads.push(`attribute:${name}`);
+      return "1";
+    },
+    async getProperty(name: string) {
+      reads.push(`property:${name}`);
+      return false;
     },
   } as unknown as WebdriverIO.Element;
 
   assert.equal(await isCheckboxChecked(MACOS_TARGET, element), true);
   assert.equal(await isCheckboxChecked(WEB_TARGET, element), false);
-  assert.deepEqual(reads, ["value", "checked"]);
+  assert.deepEqual(reads, ["attribute:value", "property:checked"]);
 });
 
 test("checkbox state fails closed on an unknown accessibility value", async () => {
   const element = {
     async getAttribute() {
+      return "mixed";
+    },
+    async getProperty() {
       return "mixed";
     },
   } as unknown as WebdriverIO.Element;
@@ -142,6 +149,6 @@ test("checkbox state fails closed on an unknown accessibility value", async () =
   );
   await assert.rejects(
     isCheckboxChecked(WEB_TARGET, element),
-    /must be "true" or null.*"mixed"/,
+    /must be boolean.*"mixed"/,
   );
 });
