@@ -1,5 +1,27 @@
 import type { InputBinding, InputSource } from "./inputBinding.js";
 
+function coordinateClick(
+  source: InputSource,
+): Readonly<{ x: number; y: number }> | undefined {
+  if (source.type !== "pointer" || source.actions.length !== 3) {
+    return undefined;
+  }
+
+  const [move, down, up] = source.actions;
+  if (
+    move?.type !== "pointerMove" ||
+    move.origin !== "viewport" ||
+    down?.type !== "pointerDown" ||
+    down.button !== 0 ||
+    up?.type !== "pointerUp" ||
+    up.button !== 0
+  ) {
+    return undefined;
+  }
+
+  return Object.freeze({ x: move.x, y: move.y });
+}
+
 export function createNativeInputBinding(
   driver: WebdriverIO.Browser,
 ): InputBinding {
@@ -15,11 +37,17 @@ export function createNativeInputBinding(
         return;
       }
 
+      const clickPoint = coordinateClick(source);
+      if (clickPoint !== undefined) {
+        await driver.execute("macos: click", clickPoint);
+        return;
+      }
+
       const action = driver.action(source.type, {
         parameters: source.parameters,
       });
 
-      for (const [index, step] of source.actions.entries()) {
+      for (const step of source.actions) {
         switch (step.type) {
           case "pointerMove":
             action.move({
@@ -31,9 +59,6 @@ export function createNativeInputBinding(
             break;
           case "pointerDown":
             action.down({ button: step.button });
-            if (source.actions[index + 1]?.type === "pointerUp") {
-              action.pause(100);
-            }
             break;
           case "pointerUp":
             action.up({ button: step.button });

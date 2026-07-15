@@ -12,7 +12,7 @@ import { createInput, pointInBounds } from "../../harness/core/input.js";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 
 interface RecordedStep {
-  readonly kind: "move" | "down" | "pause" | "up" | "perform";
+  readonly kind: "move" | "down" | "up" | "perform";
   readonly parameters?: Readonly<Record<string, unknown>>;
 }
 
@@ -31,11 +31,6 @@ class RecordingPointerAction {
     return this;
   }
 
-  pause(duration: number): this {
-    this.steps.push({ kind: "pause", parameters: { duration } });
-    return this;
-  }
-
   up(parameters: Readonly<Record<string, unknown>>): this {
     this.steps.push({ kind: "up", parameters });
     return this;
@@ -49,27 +44,45 @@ class RecordingPointerAction {
   }
 }
 
-function installRecordingBrowser(performError?: Error): {
+function installRecordingBrowser(options?: {
+  readonly executeError?: Error;
+  readonly performError?: Error;
+}): {
   readonly action: RecordingPointerAction;
   readonly calls: Array<{
     readonly type: string;
     readonly options: Readonly<Record<string, unknown>>;
   }>;
+  readonly executeCalls: Array<{
+    readonly script: string;
+    readonly arguments: Readonly<Record<string, unknown>>;
+  }>;
 } {
-  const action = new RecordingPointerAction(performError);
+  const action = new RecordingPointerAction(options?.performError);
   const calls: Array<{
     readonly type: string;
     readonly options: Readonly<Record<string, unknown>>;
+  }> = [];
+  const executeCalls: Array<{
+    readonly script: string;
+    readonly arguments: Readonly<Record<string, unknown>>;
   }> = [];
   const recordingBrowser = {
     action(type: string, options: Readonly<Record<string, unknown>>) {
       calls.push({ type, options });
       return action;
     },
+    async execute(
+      script: string,
+      commandArguments: Readonly<Record<string, unknown>>,
+    ) {
+      executeCalls.push({ script, arguments: commandArguments });
+      if (options?.executeError !== undefined) throw options.executeError;
+    },
   };
 
   _setGlobal("browser", recordingBrowser, false);
-  return { action, calls };
+  return { action, calls, executeCalls };
 }
 
 interface BidiInputCall {
@@ -259,23 +272,21 @@ test("web drag uses one duration-based BiDi move and never classic actions", asy
   ]);
 });
 
-test("native click gives Mac2 a real pressed tick", async () => {
+test("native click uses the official Mac2 coordinate command and never classic actions", async () => {
   clearActionTrace();
   const recording = installRecordingBrowser();
   const input = createInput(MACOS_TARGET);
 
   await input.clickBounds({ x: 100, y: 200, width: 80, height: 40 });
 
-  assert.deepEqual(recording.action.steps, [
+  assert.deepEqual(recording.executeCalls, [
     {
-      kind: "move",
-      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+      script: "macos: click",
+      arguments: { x: 140, y: 220 },
     },
-    { kind: "down", parameters: { button: 0 } },
-    { kind: "pause", parameters: { duration: 100 } },
-    { kind: "up", parameters: { button: 0 } },
-    { kind: "perform" },
   ]);
+  assert.deepEqual(recording.calls, []);
+  assert.deepEqual(recording.action.steps, []);
 });
 
 test("native drag honors Mac2's move floor without an extra pressed tick", async () => {
@@ -294,6 +305,7 @@ test("native drag honors Mac2's move floor without an extra pressed tick", async
       options: { parameters: { pointerType: "mouse" } },
     },
   ]);
+  assert.deepEqual(recording.executeCalls, []);
   assert.deepEqual(recording.action.steps, [
     {
       kind: "move",
@@ -367,10 +379,10 @@ test("web input surfaces release failure when the action itself succeeded", asyn
   assert.equal(readActionTrace()[0]?.outcome, "failed");
 });
 
-test("a rejected pointer sequence is traced as failed and never as a false success", async () => {
+test("a rejected native coordinate click is traced as failed and preserves the driver error", async () => {
   clearActionTrace();
   const driverError = new Error("driver rejected pointer sequence");
-  installRecordingBrowser(driverError);
+  installRecordingBrowser({ executeError: driverError });
   const input = createInput(MACOS_TARGET);
 
   await assert.rejects(
