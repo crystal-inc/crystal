@@ -6,6 +6,8 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
 import { createNode } from '@repo/engine/nodes';
 import type { LayoutConfig } from '@repo/engine/layout';
+import { LocalScene } from '@repo/engine/scene';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 
 const baseLayout: LayoutConfig = {
   mode: 'horizontal',
@@ -26,6 +28,7 @@ async function renderDetails() {
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
+      setCurrentLocalScene(new LocalScene(page.sceneGraph));
       page.sceneGraph.addNode({
         ...createNode('frame', { children: { clipContent: true, layout: baseLayout } }),
         id: 'a',
@@ -38,7 +41,10 @@ async function renderDetails() {
   return { ...utils, readAlign };
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  setCurrentLocalScene(null);
+  cleanup();
+});
 
 describe('AutoLayout distribution control', () => {
   it('offers space-around and space-evenly and writes the picked mode', async () => {

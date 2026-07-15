@@ -50,7 +50,7 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
     clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
-    setCursor: vi.fn(), setActivePage: vi.fn(), setCanvasBackground: vi.fn(),
+    setCursor: vi.fn(), setActivePage: vi.fn(),
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
     getEditingPathId: () => null, setEditingPathId: vi.fn(),
     getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),

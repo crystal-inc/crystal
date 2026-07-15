@@ -254,7 +254,6 @@ export function ShadowSsimSpikeScreen() {
       setActiveSubTool: () => {},
       setCursor: () => {},
       setActivePage: () => {},
-      setCanvasBackground: () => {},
       setLock: () => {},
       clearLock: () => {},
       tryReleaseLock: () => {},

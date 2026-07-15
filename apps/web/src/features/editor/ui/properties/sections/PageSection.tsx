@@ -1,12 +1,13 @@
-import { useRef, useState, useSyncExternalStore } from 'react';
+import { useRef, useState } from 'react';
 import { Grid3X3, Square } from 'lucide-react';
 import { rgbaToHex, hexToRgba, type Paint } from '@repo/paint';
-import type { CanvasBackground, CanvasBackgroundPattern } from '@repo/workspace';
-import { CANVAS_BACKGROUND_DOC_STATE_KEY } from '@repo/renderer';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useOwnedDocumentStateLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
+import {
+  useCanvasPreferencesStore,
+  type CanvasBackgroundPattern,
+} from '@/features/editor/core/stores/canvasPreferences';
+import { useOwnedCanvasBackgroundLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { Properties } from '../index';
 
 /** Empty-state right-panel section: per-document canvas properties.
@@ -14,42 +15,27 @@ import { Properties } from '../index';
  *  full-width chip rows on `--panel-input-bg`) so the two states feel like
  *  one panel, not two. */
 export function PageSection() {
-  const doc = useWorkspaceDoc();
-  const canvasBg = useSyncExternalStore(
-    (cb) => doc.subscribeCanvasBackground(cb),
-    () => doc.getCanvasBackground(),
-  );
+  const canvasBg = useCanvasPreferencesStore((state) => state.background);
+  const setBackground = useCanvasPreferencesStore((state) => state.setBackground);
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
   // A color-picker DRAG fires onChange every frame; route it through the
   // batch-on-release gesture so the whole drag previews live on the canvas
-  // (docState overlay, doc untouched) and lands as ONE undo entry on release.
-  // Discrete edits (pattern toggle, one-click swatch / typed hex — no drag)
-  // stay a single `doc.atomic` below.
-  const { begin, preview, commit, cancel } = useOwnedDocumentStateLiveEditSession();
+  // while the stored per-user preference stays untouched until release.
+  const { begin, preview, commit, cancel } = useOwnedCanvasBackgroundLiveEditSession();
   const draggingRef = useRef(false);
 
   const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };
   const hex = rgbaToHex(paint.color).toUpperCase();
 
-  const setCanvasBackground = (
-    partial: Parameters<typeof doc.setCanvasBackground>[0],
-  ) => {
-    doc
-      .atomic('Canvas background', () => doc.setCanvasBackground(partial))
-      .catch((e) => console.error('Canvas background failed:', e));
-  };
-
   const handleColorChange = (next: Paint) => {
     if (next.type !== 'solid') return;
     const color = rgbaToHex(next.color);
     if (draggingRef.current) {
-      // Mid-drag: preview the pending background on the docState overlay. Carry
-      // the current committed pattern so the overlay renders a full background.
-      const value: CanvasBackground = { ...canvasBg, color };
-      preview({ kind: 'docState', key: CANVAS_BACKGROUND_DOC_STATE_KEY, value });
+      // Carry the stored pattern so the local overlay renders a full background.
+      preview({ ...canvasBg, color });
     } else {
-      // Discrete change (no drag in flight) — one atomic, one undo entry.
-      setCanvasBackground({ color });
+      // Discrete change writes the local preference immediately.
+      setBackground({ color });
     }
   };
 
@@ -59,7 +45,7 @@ export function PageSection() {
         <Properties.Field>
           <SegmentedControl<CanvasBackgroundPattern>
             value={canvasBg.pattern}
-            onChange={(pattern) => setCanvasBackground({ pattern })}
+            onChange={(pattern) => setBackground({ pattern })}
             options={[
               { value: 'dots', title: 'Dotted', content: <Grid3X3 size={14} /> },
               { value: 'plain', title: 'Plain', content: <Square size={14} /> },
@@ -95,7 +81,7 @@ export function PageSection() {
             }}
             onInteractionEnd={() => {
               draggingRef.current = false;
-              void commit('Canvas background');
+              void commit();
             }}
             onClose={() => {
               // Dismiss (Escape / click-away): abandon any not-yet-committed

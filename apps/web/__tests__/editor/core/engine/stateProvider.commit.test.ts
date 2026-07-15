@@ -29,7 +29,7 @@ describe('CanvasStateProvider.commit', () => {
     expect(page.sceneGraph.getNode('from-capability')).toBeDefined();
     expect(doc.undo.manager.undoStack.at(-1)?.meta.get('origin')).toMatchObject({
       kind: 'local',
-      ownerId: 'canvas-state-provider',
+      ownerId: 'web-workspace',
       label: 'Canvas action',
       actionId: expect.any(String),
     });

@@ -22,8 +22,8 @@ export class BackgroundRenderer extends BaseRenderer {
     super.init(context);
     this.graphics = new Graphics();
     context.layers.background.addChild(this.graphics);
-    // A canvas-background docState gesture writes the new background to a keyed
-    // presence slot (setLocalKey), which the DirtyTracker does NOT wake on. Wake
+    // A canvas-background preference scrub writes the preview to a local keyed
+    // presence slot, which the DirtyTracker does not wake on. Wake
     // the render loop ourselves on every keyed change so the live preview paints;
     // DirtyTracker's poll then flags `background` and this redraws off the slot.
     this.offBgPreview = context.presence.subscribeKeyed(
@@ -47,11 +47,8 @@ export class BackgroundRenderer extends BaseRenderer {
     const theme = this.context.state.getTheme();
     const { dotColor } = theme;
 
-    // Live canvas-background preview: a docState gesture (property-panel color
-    // scrub) writes the pending background to the keyed slot WITHOUT committing.
-    // Render that over the committed background so the drag previews live; on
-    // release the gesture's commit writes it to the doc + clears the slot, and
-    // this reverts to the (now-updated) committed background.
+    // Render the local scrub preview over the stored preference. Release commits
+    // the preference and clears this slot; cancel only clears the slot.
     const override = asCanvasBackground(
       readKeyedPresenceSlot(this.context.presence, CANVAS_BACKGROUND_GESTURE_SLOT),
     );

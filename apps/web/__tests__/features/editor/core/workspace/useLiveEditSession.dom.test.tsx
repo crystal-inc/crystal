@@ -25,7 +25,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
-import { CANVAS_BACKGROUND_DOC_STATE_KEY, type NodeLiveEditIntent } from '@repo/renderer';
+import type { NodeLiveEditIntent } from '@repo/renderer';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -33,14 +33,19 @@ import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocal
 import {
   useLiveEditSession,
   useOwnedLiveEditSession,
-  useOwnedDocumentStateLiveEditSession,
+  useOwnedCanvasBackgroundLiveEditSession,
 } from '@/features/editor/core/workspace/useLiveEditSession';
+import {
+  DEFAULT_CANVAS_PREFERENCES,
+  useCanvasPreferencesStore,
+} from '@/features/editor/core/stores/canvasPreferences';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
   localScene: LocalScene;
   wrapper: ({ children }: { children: ReactNode }) => JSX.Element;
 }> {
+  useCanvasPreferencesStore.setState(DEFAULT_CANVAS_PREFERENCES);
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
   page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
@@ -281,61 +286,43 @@ describe('useLiveEditSession', () => {
     expect(graph.getNode('c')?.components.transform.y).toBe(20);
   });
 
-  it('a canvas-background docState drag leaves the doc pristine while scrubbing, then commits ONE undo entry (was per-frame spam)', async () => {
+  it('a canvas-background drag previews locally and commits only the user preference', async () => {
     const { doc, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
-    const before = doc.getCanvasBackground().color;
-    const { result } = renderHook(() => useOwnedDocumentStateLiveEditSession(), { wrapper });
+    const before = useCanvasPreferencesStore.getState().background;
+    const { result } = renderHook(() => useOwnedCanvasBackgroundLiveEditSession(), { wrapper });
 
-    // Mirror PageSection: each frame previews the pending background (current
-    // pattern + new color) on the docState overlay — the committed doc is untouched.
-    const bgAt = (color: string) => ({
-      kind: 'docState' as const,
-      key: CANVAS_BACKGROUND_DOC_STATE_KEY,
-      value: { ...doc.getCanvasBackground(), color },
-    });
+    const bgAt = (color: string) => ({ ...before, color });
 
     act(() => {
       result.current.begin();
       for (const c of ['#111111', '#222222', '#333333']) result.current.preview(bgAt(c));
     });
 
-    // The whole scrub is invisible to the committed doc + undo stack — the
-    // preview lives only on the keyed overlay (this is what killed the spam).
-    expect(doc.getCanvasBackground().color).toBe(before);
+    expect(useCanvasPreferencesStore.getState().background).toEqual(before);
     expect(doc.undo.undoStackLength).toBe(base);
 
     await act(async () => {
-      await result.current.commit('Canvas background');
+      await result.current.commit();
     });
 
-    // Now — and only now — the net final color lands as exactly ONE undo entry,
-    // routed through the provider's setCanvasBackground → the doc.
-    expect(doc.undo.undoStackLength).toBe(base + 1);
-    expect(doc.undo.peekUndoLabel()).toBe('Canvas background');
-    expect(doc.getCanvasBackground().color).toBe('#333333');
-
-    act(() => doc.undo.undo());
-    expect(doc.getCanvasBackground().color).toBe(before);
+    expect(doc.undo.undoStackLength).toBe(base);
+    expect(useCanvasPreferencesStore.getState().background.color).toBe('#333333');
   });
 
-  it('cancel on a canvas-background docState scrub commits nothing — the doc never moved', async () => {
+  it('cancel on a canvas-background scrub leaves the local preference unchanged', async () => {
     const { doc, wrapper } = await setup();
     const base = doc.undo.undoStackLength;
-    const before = doc.getCanvasBackground().color;
-    const { result } = renderHook(() => useOwnedDocumentStateLiveEditSession(), { wrapper });
+    const before = useCanvasPreferencesStore.getState().background;
+    const { result } = renderHook(() => useOwnedCanvasBackgroundLiveEditSession(), { wrapper });
 
     act(() => {
       result.current.begin();
-      result.current.preview({
-        kind: 'docState',
-        key: CANVAS_BACKGROUND_DOC_STATE_KEY,
-        value: { ...doc.getCanvasBackground(), color: '#abcdef' },
-      });
+      result.current.preview({ ...before, color: '#abcdef' });
       result.current.cancel();
     });
 
-    expect(doc.getCanvasBackground().color).toBe(before);
+    expect(useCanvasPreferencesStore.getState().background).toEqual(before);
     expect(doc.undo.undoStackLength).toBe(base);
   });
 

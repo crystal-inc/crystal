@@ -13,6 +13,7 @@ import { createInstanceSync } from '@/features/editor/core/operations/component-
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
 import { cssToPixi, cssToRgba32 } from '@repo/paint';
 
@@ -55,8 +56,7 @@ export function createStateProvider(): CanvasStateProvider {
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
-      const doc = getCurrentDoc();
-      const canvasBg = doc?.getCanvasBackground() ?? { pattern: 'dots' as const, color: '#f6f7f8' };
+      const canvasBg = useCanvasPreferencesStore.getState().background;
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
       if (cachedTheme === cacheKey && cachedThemeResult) return cachedThemeResult;
 
@@ -162,12 +162,6 @@ export function createStateProvider(): CanvasStateProvider {
     setActivePage: (pageId: string) =>
       useActivePageStore.getState().setActivePageId(pageId),
 
-    // Canvas background (shared doc state). No atomic wrapper here — this is only
-    // ever called from a gesture's `commit(...)` docState write-back, which
-    // already opened the labeled workspace action; the nested doc write
-    // coalesces into it, so a background drag stays ONE undo entry.
-    setCanvasBackground: (bg) => getCurrentDoc()?.setCanvasBackground(bg),
-
     // Editing
     getEditingState: () => {
       const s = useEditingStore.getState();
@@ -204,14 +198,13 @@ export function createStateProvider(): CanvasStateProvider {
     // Observation — re-run whenever any contributing store mutates.
     //
     // Coverage note (render-on-demand wake sources): this aggregate covers the
-    // 8 Zustand stores + canvas background + scene (scene reaches it via
+    // Zustand stores + scene (scene reaches it via
     // useSceneStore, bumped by attachSceneGraph's subscribeAll). It deliberately
     // does NOT cover the VariableStore or the PresenceProvider — CanvasEngine
     // subscribes to those two SEPARATELY (via getVariableStore().subscribe and
     // presence.subscribe) so the wake wiring stays in the renderer and we avoid
     // double-firing the same notification through two channels.
     subscribe: (listener) => {
-      const doc = getCurrentDoc();
       const unsubs = [
         useSceneStore.subscribe(listener),
         useSelectionStore.subscribe(listener),
@@ -221,7 +214,7 @@ export function createStateProvider(): CanvasStateProvider {
         useFrameLockStore.subscribe(listener),
         useActivePageStore.subscribe(listener),
         useEditingStore.subscribe(listener),
-        doc ? doc.subscribeCanvasBackground(listener) : () => {},
+        useCanvasPreferencesStore.subscribe(listener),
       ];
       return () => unsubs.forEach((u) => u());
     },

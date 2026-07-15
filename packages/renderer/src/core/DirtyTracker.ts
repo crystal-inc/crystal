@@ -69,10 +69,9 @@ export class DirtyTracker {
   private lastRemotePresenceSize = 0;
   /**
    * Last value of the ephemeral canvas-background override keyed slot
-   * (`gesture/canvasBackground`). A docState gesture (canvas-background color
-   * scrub) writes it via keyed presence WITHOUT committing; the slot changing —
-   * or clearing to `undefined` on release — flags `_background` so the
-   * BackgroundRenderer redraws off the live override (or reverts to committed).
+   * (`gesture/canvasBackground`). A canvas-preference scrub writes it through
+   * keyed presence without changing the stored preference; clearing the slot on
+   * release makes BackgroundRenderer return to the stored value.
    * Fresh object per preview frame, so reference-compare detects every step.
    */
   private lastBgOverride: unknown = undefined;
@@ -202,9 +201,8 @@ export class DirtyTracker {
     }
 
     if (this.presenceProvider) {
-      // Ephemeral canvas-background override — a docState gesture previews the
-      // new background on a keyed presence slot without committing. Feed it into
-      // the SAME `background` flag the committed theme uses, so BackgroundRenderer
+      // Ephemeral canvas-background preference preview. Feed it into the same
+      // `background` flag the stored theme uses, so BackgroundRenderer
       // redraws the live override (and reverts when the slot clears on release).
       const bgOverride = readKeyedPresenceSlot(this.presenceProvider, CANVAS_BACKGROUND_GESTURE_SLOT);
       if (bgOverride !== this.lastBgOverride) {

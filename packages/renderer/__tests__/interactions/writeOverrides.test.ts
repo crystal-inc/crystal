@@ -1,9 +1,8 @@
-import { describe, it, expect, vi } from 'vitest';
+import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { NodeComponentOverride } from '../../src/core/PresenceProvider';
-import { writeOverridesToGraph, writeDocStateOverrides } from '../../src/interactions/writeOverrides';
-import type { CanvasStateProvider } from '../../src/types';
+import { writeOverridesToGraph } from '../../src/interactions/writeOverrides';
 import { solidFill, WHITE, BLACK } from '@repo/paint';
 import type { RGBA } from '@repo/paint';
 
@@ -134,35 +133,5 @@ describe('writeOverridesToGraph', () => {
       ['ghost', { appearance: { opacity: 0.2, visible: true, locked: false, blendMode: 'normal' } }],
     ]);
     expect(() => writeOverridesToGraph(graph, overrides)).not.toThrow();
-  });
-});
-
-describe('writeDocStateOverrides', () => {
-  const makeState = () => {
-    const setCanvasBackground = vi.fn();
-    const state = { setCanvasBackground } as Pick<CanvasStateProvider, 'setCanvasBackground'>;
-    return { state, setCanvasBackground };
-  };
-
-  it('writes the canvas-background slot to state.setCanvasBackground', () => {
-    const { state, setCanvasBackground } = makeState();
-    const bg = { pattern: 'dots' as const, color: '#123456' };
-    writeDocStateOverrides(state, new Map([['gesture/canvasBackground', bg]]));
-    expect(setCanvasBackground).toHaveBeenCalledTimes(1);
-    expect(setCanvasBackground).toHaveBeenCalledWith(bg);
-  });
-
-  it('does nothing when no canvas-background slot is present', () => {
-    const { state, setCanvasBackground } = makeState();
-    writeDocStateOverrides(state, new Map());
-    expect(setCanvasBackground).not.toHaveBeenCalled();
-  });
-
-  it('skips a malformed canvas-background value (missing color / bad pattern)', () => {
-    const { state, setCanvasBackground } = makeState();
-    writeDocStateOverrides(state, new Map([['gesture/canvasBackground', { pattern: 'dots' }]]));
-    writeDocStateOverrides(state, new Map([['gesture/canvasBackground', { pattern: 'nope', color: '#fff' }]]));
-    writeDocStateOverrides(state, new Map([['gesture/canvasBackground', null]]));
-    expect(setCanvasBackground).not.toHaveBeenCalled();
   });
 });

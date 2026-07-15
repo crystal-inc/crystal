@@ -49,9 +49,6 @@ const MODES = 'modes';
 const COLLECTIONS = 'collections';
 const ACTIVE_MODES = 'activeModes';
 const SET_STATUSES = 'setStatuses';
-const CANVAS_BACKGROUND = 'canvasBackground';
-const CANVAS_BG_PATTERN = 'pattern';
-const CANVAS_BG_COLOR = 'color';
 const EDITING_SESSIONS = 'editingSessions';
 const IMAGES = 'images';
 const PLUGIN_DATA = 'pluginData';
@@ -70,7 +67,6 @@ const KNOWN_ROOTS = new Set([
   COLLECTIONS,
   ACTIVE_MODES,
   SET_STATUSES,
-  CANVAS_BACKGROUND,
   EDITING_SESSIONS,
   IMAGES,
   PLUGIN_DATA,
@@ -84,23 +80,10 @@ interface WorkspaceRoots {
   readonly collections: Y.Map<Y.Map<unknown>>;
   readonly activeModes: Y.Map<string>;
   readonly setStatuses: Y.Map<string>;
-  readonly canvasBackground: Y.Map<unknown>;
   readonly editingSessions: Y.Map<string | null>;
   readonly images: Y.Map<Uint8Array>;
   readonly pluginData: Y.Map<unknown>;
 }
-
-export type CanvasBackgroundPattern = 'dots' | 'plain';
-
-export interface CanvasBackground {
-  pattern: CanvasBackgroundPattern;
-  color: string;
-}
-
-const DEFAULT_CANVAS_BACKGROUND: CanvasBackground = {
-  pattern: 'dots',
-  color: '#f6f7f8',
-};
 
 export interface WorkspaceDocOptions {
   workspaceId: string;
@@ -133,7 +116,6 @@ export class WorkspacePersistenceError extends Error {
 /** @internal Observable only through the test-only WorkspaceTesting seam. */
 export interface WorkspaceRuntimeAttachmentState {
   pageObserverAttached: boolean;
-  canvasObserverAttached: boolean;
   editingObserverAttached: boolean;
   undoInitialized: boolean;
   variableStoreInitialized: boolean;
@@ -259,9 +241,6 @@ export class WorkspaceDoc {
   private get yCollections(): Y.Map<Y.Map<unknown>> { return this.requireRoots().collections; }
   private get yActiveModes(): Y.Map<string> { return this.requireRoots().activeModes; }
   private get ySetStatuses(): Y.Map<string> { return this.requireRoots().setStatuses; }
-  private get yCanvasBackground(): Y.Map<unknown> {
-    return this.requireRoots().canvasBackground;
-  }
   /**
    * Per-client text-editing sessions. Each Y.Doc client (one per user in a
    * future multiplayer world) writes its current editing target into its own
@@ -291,11 +270,6 @@ export class WorkspaceDoc {
    */
   private get yImages(): Y.Map<Uint8Array> { return this.requireRoots().images; }
   private get yPluginData(): Y.Map<unknown> { return this.requireRoots().pluginData; }
-  private readonly canvasBackgroundListeners = new Set<() => void>();
-  private canvasBackgroundObserver: (() => void) | null = null;
-  /** Reference-stable snapshot of the canvas background; invalidated by the
-   *  Y observer so `useSyncExternalStore` consumers don't loop. */
-  private canvasBackgroundCache: CanvasBackground | null = null;
   private readonly workspaceId: string;
   private readonly workspaceName: string;
   private persistence?: WorkspacePersistenceProvider;
@@ -670,51 +644,6 @@ export class WorkspaceDoc {
     return () => this.pageListListeners.delete(cb);
   }
 
-  // --- Canvas background (shared doc state) ---
-  //
-  // TODO(per-user-canvas): canvas VIEWING settings should be PER-USER, not shared
-  // doc state. Today `canvasBackground` lives in the shared `ydoc` (synced to
-  // every collaborator + on the undo stack), so a team working on ONE design all
-  // see the same background. That is wrong for a viewing preference: each person
-  // should pick their own — background colour/pattern AND the rest of the canvas
-  // config (e.g. whether the pixel/dot grid shows when zoomed in, etc.), like an
-  // app theme, NOT a design element.
-  //
-  // The planned move: relocate the whole canvas configuration out of `ydoc` into
-  // a per-user store (localStorage / a per-user awareness slot) — NOT synced, NOT
-  // a document-undo action. The batch-on-release gesture then commits to that
-  // per-user store instead of `setCanvasBackground` here, and the renderer reads
-  // the per-user config. The live-preview overlay (the `gesture/canvasBackground`
-  // keyed slot, already local-only) stays; only the COMMIT target changes from
-  // the shared doc to the per-user store.
-
-  getCanvasBackground(): CanvasBackground {
-    if (this.canvasBackgroundCache) return this.canvasBackgroundCache;
-    const pattern = this.yCanvasBackground.get(CANVAS_BG_PATTERN) as CanvasBackgroundPattern | undefined;
-    const color = this.yCanvasBackground.get(CANVAS_BG_COLOR) as string | undefined;
-    this.canvasBackgroundCache = {
-      pattern: pattern ?? DEFAULT_CANVAS_BACKGROUND.pattern,
-      color: color ?? DEFAULT_CANVAS_BACKGROUND.color,
-    };
-    return this.canvasBackgroundCache;
-  }
-
-  setCanvasBackground(partial: Partial<CanvasBackground>): void {
-    transact(this.ydoc, this, () => {
-      if (partial.pattern !== undefined) {
-        this.yCanvasBackground.set(CANVAS_BG_PATTERN, partial.pattern);
-      }
-      if (partial.color !== undefined) {
-        this.yCanvasBackground.set(CANVAS_BG_COLOR, partial.color);
-      }
-    });
-  }
-
-  subscribeCanvasBackground(cb: () => void): () => void {
-    this.canvasBackgroundListeners.add(cb);
-    return () => this.canvasBackgroundListeners.delete(cb);
-  }
-
   // --- Editing sessions (per-client text-editing marker) ---
 
   /**
@@ -827,10 +756,6 @@ export class WorkspaceDoc {
     });
     await attempt(() => { if (this.pageObserver) this.yPages.unobserve(this.pageObserver); });
     this.pageObserver = null;
-    if (this.canvasBackgroundObserver) {
-      await attempt(() => this.yCanvasBackground.unobserve(this.canvasBackgroundObserver!));
-    }
-    this.canvasBackgroundObserver = null;
     if (this.editingSessionsObserver) {
       await attempt(() => this.yEditingSessions.unobserve(this.editingSessionsObserver!));
     }
@@ -900,10 +825,6 @@ export class WorkspaceDoc {
       yPage.set(SYS_VERSION, 1);
       yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
       this.yPages.set(pageId, yPage);
-      if (this.yCanvasBackground.size === 0) {
-        this.yCanvasBackground.set(CANVAS_BG_PATTERN, DEFAULT_CANVAS_BACKGROUND.pattern);
-        this.yCanvasBackground.set(CANVAS_BG_COLOR, DEFAULT_CANVAS_BACKGROUND.color);
-      }
       // Default `global` variable set — gives the variable manager a target
       // to add tokens to without forcing the user to create a set first.
       // Guarded so that hot-start (which goes through the same bootstrap
@@ -968,9 +889,6 @@ export class WorkspaceDoc {
     };
     this.yPages.observe(this.pageObserver);
 
-    this.canvasBackgroundObserver = () => this.notifyCanvasBackgroundListeners();
-    this.yCanvasBackground.observe(this.canvasBackgroundObserver);
-
     this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
     this.yEditingSessions.observe(this.editingSessionsObserver);
 
@@ -982,7 +900,6 @@ export class WorkspaceDoc {
       this.yActiveModes,
       this.ySetStatuses,
       this.yMeta,
-      this.yCanvasBackground,
       this.yEditingSessions,
       this.yPluginData,
     ];
@@ -1024,7 +941,6 @@ export class WorkspaceDoc {
       collections: bindRootMap<Y.Map<unknown>>(this.ydoc, COLLECTIONS),
       activeModes: bindRootMap<string>(this.ydoc, ACTIVE_MODES),
       setStatuses: bindRootMap<string>(this.ydoc, SET_STATUSES),
-      canvasBackground: bindRootMap<unknown>(this.ydoc, CANVAS_BACKGROUND),
       editingSessions: bindRootMap<string | null>(this.ydoc, EDITING_SESSIONS),
       images: bindRootMap<Uint8Array>(this.ydoc, IMAGES),
       pluginData: bindRootMap<unknown>(this.ydoc, PLUGIN_DATA),
@@ -1041,7 +957,6 @@ export class WorkspaceDoc {
   private runtimeAttachmentState(): WorkspaceRuntimeAttachmentState {
     return {
       pageObserverAttached: this.pageObserver !== null,
-      canvasObserverAttached: this.canvasBackgroundObserver !== null,
       editingObserverAttached: this.editingSessionsObserver !== null,
       undoInitialized: this._undo !== null,
       variableStoreInitialized: this._variableStore !== null,
@@ -1080,11 +995,6 @@ export class WorkspaceDoc {
     // Invalidate sort cache — rename or reorder can change the order.
     this.sortedPagesCache = null;
     for (const cb of [...this.pageListListeners]) cb();
-  }
-
-  private notifyCanvasBackgroundListeners(): void {
-    this.canvasBackgroundCache = null;
-    for (const cb of [...this.canvasBackgroundListeners]) cb();
   }
 
   private notifyEditingSessionsListeners(): void {
