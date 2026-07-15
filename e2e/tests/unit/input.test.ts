@@ -272,7 +272,7 @@ test("native click gives Mac2 a real pressed tick", async () => {
       parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
     },
     { kind: "down", parameters: { button: 0 } },
-    { kind: "pause", parameters: { duration: 10 } },
+    { kind: "pause", parameters: { duration: 100 } },
     { kind: "up", parameters: { button: 0 } },
     { kind: "perform" },
   ]);

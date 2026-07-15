@@ -32,7 +32,7 @@ export function createNativeInputBinding(
           case "pointerDown":
             action.down({ button: step.button });
             if (source.actions[index + 1]?.type === "pointerUp") {
-              action.pause(10);
+              action.pause(100);
             }
             break;
           case "pointerUp":
