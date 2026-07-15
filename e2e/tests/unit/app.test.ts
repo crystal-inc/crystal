@@ -16,6 +16,7 @@ import { createHarness } from "../../harness/index.js";
 interface FakeElement {
   readonly name: string;
   readonly elementId: string;
+  getAttribute?(name: string): Promise<string | null>;
   isSelected?(): Promise<boolean>;
   $$(selector: string): Promise<readonly FakeElement[]>;
 }
@@ -23,10 +24,14 @@ interface FakeElement {
 function installFixtureBrowser(
   target: Readonly<E2ETarget>,
   renderer: "expected" | "pixi" = "expected",
+  options: Readonly<{
+    initialAccessibilityEnabled?: boolean;
+    toggleWorks?: boolean;
+  }> = {},
 ) {
   let screen: "picker" | "editor" = "picker";
   let preferencesOpen = false;
-  let accessibilityEnabled = false;
+  let accessibilityEnabled = options.initialAccessibilityEnabled ?? false;
   let pointerX = -1;
   const urls: string[] = [];
   const clicked: string[] = [];
@@ -62,6 +67,20 @@ function installFixtureBrowser(
   const fixtureButton = element("fixture", 0);
   const preferencesHeader = element("preferences", 100);
   const preferenceToggle = element("toggle", 200, () => accessibilityEnabled);
+  Object.assign(preferenceToggle, {
+    async getAttribute(name: string) {
+      if (target.os === "macos" && name === "value") {
+        return accessibilityEnabled ? "1" : "0";
+      }
+      if (target.os !== "macos" && name === "checked") {
+        return accessibilityEnabled ? "true" : null;
+      }
+      return null;
+    },
+    async isSelected() {
+      return false;
+    },
+  });
   const diagnostic = element("diagnostic", 300);
   const rectangle = element("rectangle", 500);
   const canvasBase = element("canvas", 400);
@@ -117,7 +136,9 @@ function installFixtureBrowser(
       preferencesOpen = true;
     } else if (x === 250) {
       clicked.push("toggle");
-      accessibilityEnabled = true;
+      if (options.toggleWorks !== false) {
+        accessibilityEnabled = !accessibilityEnabled;
+      }
     }
   }
 
@@ -226,6 +247,30 @@ for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
     );
 
     assert.deepEqual(recording.urls, target.host === "web" ? ["/"] : []);
+    assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
+  });
+
+  test(`fixture setup on ${target.id} leaves an already-enabled preference on`, async () => {
+    const recording = installFixtureBrowser(target, "expected", {
+      initialAccessibilityEnabled: true,
+    });
+
+    await createApp(target, createInput(target)).openFixture(
+      "single-rectangle",
+    );
+
+    assert.deepEqual(recording.clicked, ["fixture", "preferences"]);
+  });
+
+  test(`fixture setup on ${target.id} fails if the preference stays disabled after one click`, async () => {
+    const recording = installFixtureBrowser(target, "expected", {
+      toggleWorks: false,
+    });
+
+    await assert.rejects(
+      createApp(target, createInput(target)).openFixture("single-rectangle"),
+      /accessibility preference.*enabled/i,
+    );
     assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
   });
 }

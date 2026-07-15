@@ -2,6 +2,7 @@ import { browser } from "@wdio/globals";
 
 import {
   findAllByAccessibleName,
+  isCheckboxChecked,
   isRetryableElementLookupError,
 } from "./element.js";
 import type { Input } from "./input.js";
@@ -143,12 +144,45 @@ async function enableCanvasAccessibility(
       `Missing accessibility preference ${JSON.stringify(ACCESSIBILITY_PREFERENCE_NAME)}`,
     );
   }
-  if (!(await toggle.isSelected())) {
+  if (!(await isCheckboxChecked(target, toggle))) {
     const currentToggle = await waitForUniqueByName(
       target,
       ACCESSIBILITY_PREFERENCE_NAME,
     );
     await input.clickControl(currentToggle);
+
+    await waitUntilValue(
+      async () => {
+        let matches: readonly WebdriverIO.Element[];
+        try {
+          matches = await findAllByAccessibleName(
+            target,
+            ACCESSIBILITY_PREFERENCE_NAME,
+            browser,
+          );
+        } catch (error: unknown) {
+          if (isRetryableElementLookupError(error)) {
+            return retryableObservation(error);
+          }
+          throw error;
+        }
+
+        if (matches.length > 1) {
+          throw new Error(
+            `Expected one accessible name ${JSON.stringify(ACCESSIBILITY_PREFERENCE_NAME)}, found ${matches.length}`,
+          );
+        }
+        const current = matches[0];
+        if (current === undefined) {
+          return retryableObservation(
+            new Error("Canvas accessibility preference is not materialized"),
+          );
+        }
+        return observedValue(await isCheckboxChecked(target, current));
+      },
+      (enabled) => enabled,
+      { description: "canvas accessibility preference to become enabled" },
+    );
   }
 
   await waitForUniqueByName(target, CANVAS_NAME);

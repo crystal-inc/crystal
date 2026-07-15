@@ -104,3 +104,24 @@ export async function elementBounds(
     height: rect.height,
   });
 }
+
+export async function isCheckboxChecked(
+  target: Readonly<E2ETarget>,
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  if (target.os === "macos") {
+    const value = await element.getAttribute("value");
+    if (value === "1") return true;
+    if (value === "0") return false;
+    throw new Error(
+      `Mac2 checkbox value must be "0" or "1"; received ${JSON.stringify(value)}`,
+    );
+  }
+
+  const checked = await element.getAttribute("checked");
+  if (checked === "true") return true;
+  if (checked === null) return false;
+  throw new Error(
+    `Web checkbox checked attribute must be "true" or null; received ${JSON.stringify(checked)}`,
+  );
+}
