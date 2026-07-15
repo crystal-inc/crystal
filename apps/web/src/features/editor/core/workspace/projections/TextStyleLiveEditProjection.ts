@@ -282,6 +282,7 @@ export class TextStyleLiveEditSession {
       owner,
       projection,
       readLatest: () => page.sceneGraph,
+      getCommitIdentity: () => options.doc.getPage(options.pageId)?.sceneGraph,
       runAction: (label, action) => runWorkspaceAction(options.doc, label, action),
     });
   }

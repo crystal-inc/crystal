@@ -143,6 +143,7 @@ export class NodeLiveEditSession {
       owner: options.owner ?? Symbol('node-live-edit'),
       projection: this.projection,
       readLatest: () => options.state.getGraph(),
+      getCommitIdentity: () => options.state.getGraph(),
       runAction: (label, action) => options.state.commit(label, action),
     });
   }

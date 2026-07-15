@@ -123,6 +123,7 @@ export { PencilCreationHandler } from './interactions/handlers/PencilCreationHan
 
 export {
   LiveEditSession,
+  LiveEditCommitTargetChangedError,
   type LiveEditCancelReason,
   type LiveEditProjection,
   type LiveEditSessionOptions,

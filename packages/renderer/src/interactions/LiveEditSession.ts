@@ -21,6 +21,8 @@ export interface LiveEditSessionOptions<TIntent, TSnapshot, TRead, TPlan, TMutat
   readonly owner: OverlayOwner;
   readonly projection: LiveEditProjection<TIntent, TSnapshot, TRead, TPlan, TMutation>;
   readonly readLatest: () => TRead;
+  /** Stable identity of the workspace/page target captured at begin. */
+  readonly getCommitIdentity: () => unknown;
   readonly runAction: (
     label: string,
     action: (mutation: TMutation) => void | Promise<void>,
@@ -28,6 +30,13 @@ export interface LiveEditSessionOptions<TIntent, TSnapshot, TRead, TPlan, TMutat
 }
 
 type SessionState = 'idle' | 'active' | 'committing' | 'finished';
+
+export class LiveEditCommitTargetChangedError extends Error {
+  constructor() {
+    super('Live-edit commit target changed');
+    this.name = 'LiveEditCommitTargetChangedError';
+  }
+}
 
 /**
  * One-shot lifecycle for a live edit. The session owns terminal ordering only;
@@ -42,6 +51,7 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
   private hasIntent = false;
   private terminalPromise: Promise<void> | null = null;
   private released = false;
+  private commitIdentity: unknown;
 
   constructor(options: LiveEditSessionOptions<TIntent, TSnapshot, TRead, TPlan, TMutation>) {
     this.options = options;
@@ -51,6 +61,7 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
     if (this.state !== 'idle') throw new Error('LiveEditSession can only begin once');
     const read = this.options.readLatest();
     const snapshot = this.options.projection.capture(read);
+    this.commitIdentity = this.options.getCommitIdentity();
     this.snapshot = snapshot;
     this.state = 'active';
     try {
@@ -80,13 +91,17 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
     const intent = this.latestIntent as TIntent;
     const snapshot = this.snapshot as TSnapshot;
     try {
+      this.assertCurrentCommitIdentity();
       const plan = this.options.projection.prepareCommit(
         intent,
         snapshot,
         this.options.readLatest(),
       );
       this.terminalPromise = this.options
-        .runAction(label, (mutation) => this.options.projection.applyCommit(plan, mutation))
+        .runAction(label, (mutation) => {
+          this.assertCurrentCommitIdentity();
+          return this.options.projection.applyCommit(plan, mutation);
+        })
         .finally(() => this.finish());
     } catch (error) {
       this.finish();
@@ -105,5 +120,11 @@ export class LiveEditSession<TIntent, TSnapshot, TRead, TPlan, TMutation> {
     if (this.released) return;
     this.released = true;
     this.options.projection.release(this.options.owner);
+  }
+
+  private assertCurrentCommitIdentity(): void {
+    if (this.options.getCommitIdentity() !== this.commitIdentity) {
+      throw new LiveEditCommitTargetChangedError();
+    }
   }
 }
