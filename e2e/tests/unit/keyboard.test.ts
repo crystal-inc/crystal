@@ -4,7 +4,8 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 import { Key } from "webdriverio";
 
-import { createKeyboard } from "../../harness/core/keyboard.js";
+import { createInput } from "../../harness/core/input.js";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 
 class RecordingKeyAction {
   readonly steps: Array<{
@@ -27,8 +28,57 @@ class RecordingKeyAction {
   }
 }
 
-test("keyboard press uses one W3C key source and releases a chord in reverse order", async () => {
+test("web keyboard uses BiDi key actions and never classic browser.action", async () => {
+  const classicCalls: string[] = [];
+  const performCalls: unknown[] = [];
+  const releaseCalls: unknown[] = [];
+  _setGlobal(
+    "browser",
+    {
+      isBidi: true,
+      action() {
+        classicCalls.push("action");
+        throw new Error("classic action must not be used on web");
+      },
+      async browsingContextGetTree() {
+        return { contexts: [{ context: "keyboard-context" }] };
+      },
+      async inputPerformActions(parameters: unknown) {
+        performCalls.push(parameters);
+      },
+      async inputReleaseActions(parameters: unknown) {
+        releaseCalls.push(parameters);
+      },
+    },
+    false,
+  );
+
+  await createInput(WEB_TARGET).keyboard.press("Meta+Z");
+
+  assert.deepEqual(performCalls, [
+    {
+      context: "keyboard-context",
+      actions: [
+        {
+          type: "key",
+          id: "glaze-keyboard",
+          actions: [
+            { type: "keyDown", value: Key.Command },
+            { type: "keyDown", value: "z" },
+            { type: "keyUp", value: "z" },
+            { type: "keyUp", value: Key.Command },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(releaseCalls, [{ context: "keyboard-context" }]);
+  assert.deepEqual(classicCalls, []);
+});
+
+test("native keyboard uses one classic W3C key source and never BiDi", async () => {
   const action = new RecordingKeyAction();
+  const bidiCalls: string[] = [];
   _setGlobal(
     "browser",
     {
@@ -36,11 +86,17 @@ test("keyboard press uses one W3C key source and releases a chord in reverse ord
         assert.equal(type, "key");
         return action;
       },
+      async inputPerformActions() {
+        bidiCalls.push("perform");
+      },
+      async inputReleaseActions() {
+        bidiCalls.push("release");
+      },
     },
     false,
   );
 
-  await createKeyboard().press("Meta+Z");
+  await createInput(MACOS_TARGET).keyboard.press("Meta+Z");
 
   assert.deepEqual(action.steps, [
     { kind: "down", value: Key.Command },
@@ -49,9 +105,10 @@ test("keyboard press uses one W3C key source and releases a chord in reverse ord
     { kind: "up", value: Key.Command },
     { kind: "perform" },
   ]);
+  assert.deepEqual(bidiCalls, []);
 });
 
-test("keyboard press rejects malformed and unsupported chords before creating input", async () => {
+test("keyboard rejects malformed chords before creating any input source", async () => {
   let actionCalls = 0;
   _setGlobal(
     "browser",
@@ -63,8 +120,9 @@ test("keyboard press rejects malformed and unsupported chords before creating in
     },
     false,
   );
+  const keyboard = createInput(MACOS_TARGET).keyboard;
 
-  await assert.rejects(createKeyboard().press("Meta++Z"), /empty key/i);
-  await assert.rejects(createKeyboard().press("Hyper+Z"), /unsupported key/i);
+  await assert.rejects(keyboard.press("Meta++Z"), /empty key/i);
+  await assert.rejects(keyboard.press("Hyper+Z"), /unsupported key/i);
   assert.equal(actionCalls, 0);
 });

@@ -1,6 +1,4 @@
-import type { InputBinding, PointerStep } from "./inputBinding.js";
-
-const POINTER_SOURCE_ID = "glaze-mouse";
+import type { InputBinding, InputSource } from "./inputBinding.js";
 
 async function topLevelContext(driver: WebdriverIO.Browser): Promise<string> {
   if (driver.isBidi !== true) {
@@ -28,7 +26,7 @@ async function topLevelContext(driver: WebdriverIO.Browser): Promise<string> {
 async function performAndRelease(
   driver: WebdriverIO.Browser,
   context: string,
-  steps: readonly PointerStep[],
+  source: InputSource,
 ): Promise<void> {
   let primaryError: unknown;
   let performFailed = false;
@@ -37,12 +35,18 @@ async function performAndRelease(
     await driver.inputPerformActions({
       context,
       actions: [
-        {
-          type: "pointer",
-          id: POINTER_SOURCE_ID,
-          parameters: { pointerType: "mouse" },
-          actions: [...steps],
-        },
+        source.type === "pointer"
+          ? {
+              type: source.type,
+              id: source.id,
+              parameters: source.parameters,
+              actions: [...source.actions],
+            }
+          : {
+              type: source.type,
+              id: source.id,
+              actions: [...source.actions],
+            },
       ],
     });
   } catch (error: unknown) {
@@ -63,9 +67,9 @@ export function createWebInputBinding(
   driver: WebdriverIO.Browser,
 ): InputBinding {
   return Object.freeze({
-    async perform(steps: readonly PointerStep[]): Promise<void> {
+    async perform(source: InputSource): Promise<void> {
       const context = await topLevelContext(driver);
-      await performAndRelease(driver, context, steps);
+      await performAndRelease(driver, context, source);
     },
   });
 }

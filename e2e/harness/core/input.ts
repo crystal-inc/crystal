@@ -6,6 +6,8 @@ import {
   type ActionGeometry,
   type Point,
 } from "./actionTrace.js";
+import type { Keyboard } from "./keyboard.js";
+import { createKeyboard } from "./keyboard.js";
 import type { InputBinding, PointerStep } from "./inputBinding.js";
 import { createNativeInputBinding } from "./nativeInputBinding.js";
 import type { E2ETarget } from "./target.js";
@@ -70,7 +72,12 @@ async function performWithTrace(
   steps: readonly PointerStep[],
 ): Promise<void> {
   try {
-    await binding.perform(steps);
+    await binding.perform({
+      type: "pointer",
+      id: "glaze-mouse",
+      parameters: { pointerType: "mouse" },
+      actions: steps,
+    });
     recordAction({ ...geometry, outcome: "succeeded" });
   } catch (error: unknown) {
     recordAction({
@@ -82,9 +89,13 @@ async function performWithTrace(
   }
 }
 
-export interface Input {
+export interface PointerInput {
   clickBounds(bounds: Rect, relative?: RelativePoint): Promise<void>;
   dragBoundsBy(bounds: Rect, delta: Point): Promise<void>;
+}
+
+export interface Input extends PointerInput {
+  readonly keyboard: Keyboard;
 }
 
 export function createInput(target: Readonly<E2ETarget>): Input {
@@ -94,6 +105,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       : createNativeInputBinding(browser);
 
   return Object.freeze({
+    keyboard: createKeyboard(binding),
     async clickBounds(
       bounds: Rect,
       relative: RelativePoint = CENTER,

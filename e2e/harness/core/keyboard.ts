@@ -1,5 +1,6 @@
-import { browser } from "@wdio/globals";
 import { Key } from "webdriverio";
+
+import type { InputBinding, KeyStep } from "./inputBinding.js";
 
 export interface Keyboard {
   press(chord: string): Promise<void>;
@@ -30,14 +31,21 @@ function chordKeys(chord: string): readonly string[] {
   });
 }
 
-export function createKeyboard(): Keyboard {
+export function createKeyboard(binding: InputBinding): Keyboard {
   return Object.freeze({
     async press(chord: string): Promise<void> {
       const keys = chordKeys(chord);
-      const action = browser.action("key");
-      for (const key of keys) action.down(key);
-      for (const key of [...keys].reverse()) action.up(key);
-      await action.perform();
+      const actions = [
+        ...keys.map<KeyStep>((value) => ({ type: "keyDown", value })),
+        ...[...keys]
+          .reverse()
+          .map<KeyStep>((value) => ({ type: "keyUp", value })),
+      ] satisfies readonly KeyStep[];
+      await binding.perform({
+        type: "key",
+        id: "glaze-keyboard",
+        actions,
+      });
     },
   });
 }

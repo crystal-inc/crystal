@@ -6,7 +6,7 @@ import {
   isRetryableElementLookupError,
 } from "./element.js";
 import type { Input } from "./input.js";
-import { createKeyboard, type Keyboard } from "./keyboard.js";
+import type { Keyboard } from "./keyboard.js";
 import type { E2ETarget } from "./target.js";
 import { observedValue, retryableObservation, waitUntilValue } from "./wait.js";
 
@@ -159,9 +159,8 @@ export function createApp(
   target: Readonly<E2ETarget>,
   input: Input,
 ): AppHarness {
-  const keyboard = createKeyboard();
   return Object.freeze({
-    keyboard,
+    keyboard: input.keyboard,
     async openFixture(fixture: FixtureName): Promise<void> {
       if (target.host === "web") await browser.url("/");
 
