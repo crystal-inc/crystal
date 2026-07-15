@@ -289,6 +289,7 @@ impl GuestSession {
                     &terminal_error,
                     &cancellation,
                     &deadline_reached,
+                    &turn_deadline,
                 )
             })?;
             let (module, evaluation) = declared.eval().map_err(|error| {
@@ -299,6 +300,7 @@ impl GuestSession {
                     &terminal_error,
                     &cancellation,
                     &deadline_reached,
+                    &turn_deadline,
                 )
             })?;
             let namespace = module
@@ -468,13 +470,6 @@ impl GuestSession {
     }
 
     fn classify(&self, message: impl Into<String>, js_error: Option<&JsError>) -> GuestError {
-        if self
-            .turn_deadline
-            .lock()
-            .is_ok_and(|deadline| deadline.is_some_and(|deadline| Instant::now() >= deadline))
-        {
-            self.deadline_reached.store(true, Ordering::Release);
-        }
         classify_execution_error(
             message.into(),
             js_error,
@@ -482,6 +477,7 @@ impl GuestSession {
             &self.terminal_error,
             &self.cancellation,
             &self.deadline_reached,
+            &self.turn_deadline,
         )
     }
 
@@ -713,7 +709,14 @@ fn classify_execution_error(
     terminal: &Mutex<Option<GuestErrorKind>>,
     cancellation: &CancellationToken,
     deadline_reached: &AtomicBool,
+    turn_deadline: &Mutex<Option<Instant>>,
 ) -> GuestError {
+    if turn_deadline
+        .lock()
+        .is_ok_and(|deadline| deadline.is_some_and(|deadline| Instant::now() >= deadline))
+    {
+        deadline_reached.store(true, Ordering::Release);
+    }
     if let Some(module) = denial.lock().expect("module denial mutex poisoned").take() {
         return GuestError::new(GuestErrorKind::ModuleDenied, module);
     }
