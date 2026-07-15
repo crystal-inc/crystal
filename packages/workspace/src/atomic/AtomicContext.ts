@@ -1,25 +1,23 @@
 import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import type { LocalOrigin } from '@repo/engine/scene';
 import { NetworkUpdateBuffer } from './NetworkUpdateBuffer';
-import { PersistenceBuffer } from './PersistenceBuffer';
 import type { OutboundUpdateBroadcaster } from './types';
+import type { AtomicRedoScope } from '../undo/Undo';
 
 /**
  * Per-action state for one open atomic action. Created when `doc.atomic`
  * opens a top-level context; lives only until commit or rollback. The class
- * orchestrates the existing `Undo` class plus the two real buffers
- * (`NetworkUpdateBuffer` and `PersistenceBuffer`). No bespoke wrapping of
- * `Undo` — we use `doc.undo.*` directly.
+ * orchestrates the existing `Undo` class and outbound network buffer.
  *
  * Lifecycle:
  *
  *   open()      stopCapturing + addTrackedOrigin + record baseline +
  *               subscribe to stack-item-added for label stamping +
- *               activate buffers
+ *               preserve prior redo + activate the network buffer
  *   commit()    stamp label on any unlabeled items above baseline +
- *               unsubscribe handler + flush buffers + removeTrackedOrigin
- *   rollback()  undo() loop until baseline (buffers stay active so inverse
- *               Yjs updates are captured) + clearRedo + discard buffers +
+ *               unsubscribe handler + flush network + removeTrackedOrigin
+ *   rollback()  undo() loop until baseline (network capture stays active) +
+ *               restore prior redo + discard network +
  *               unsubscribe handler + removeTrackedOrigin
  *
  * Label stamping: writes made via `sceneGraph.*` methods use the
@@ -38,7 +36,7 @@ export class AtomicContext {
   baselineUndoStackLen = 0;
   private readonly doc: WorkspaceDoc;
   private readonly networkBuffer: NetworkUpdateBuffer;
-  private readonly persistenceBuffer: PersistenceBuffer;
+  private redoScope: AtomicRedoScope | null = null;
   private unsubscribeStackItem: (() => void) | null = null;
 
   constructor(
@@ -51,7 +49,6 @@ export class AtomicContext {
     this.doc = doc;
     this.localOrigin = origin;
     this.networkBuffer = new NetworkUpdateBuffer(doc.ydoc, broadcaster, doc);
-    this.persistenceBuffer = new PersistenceBuffer();
   }
 
   open(): void {
@@ -64,6 +61,7 @@ export class AtomicContext {
     let networkOpened = false;
     try {
       this.doc.undo.stopCapturing();
+      this.redoScope = this.doc.undo.beginAtomicRedoScope();
       this.doc.undo.addTrackedOrigin(this.localOrigin);
       trackedOriginAdded = true;
       this.baselineUndoStackLen = this.doc.undo.undoStackLength;
@@ -82,7 +80,6 @@ export class AtomicContext {
       listenerAttached = true;
       this.networkBuffer.open();
       networkOpened = true;
-      this.persistenceBuffer.open();
     } catch (e) {
       // Unwind in reverse order of mutation.
       if (networkOpened) this.networkBuffer.discard();
@@ -91,6 +88,10 @@ export class AtomicContext {
         this.unsubscribeStackItem = null;
       }
       if (trackedOriginAdded) this.doc.undo.removeTrackedOrigin(this.localOrigin);
+      if (this.redoScope) {
+        this.doc.undo.rollbackAtomicRedoScope(this.redoScope);
+        this.redoScope = null;
+      }
       throw e;
     }
   }
@@ -104,7 +105,6 @@ export class AtomicContext {
     const step = (fn: () => void) => { try { fn(); } catch (e) { firstError ??= e; } };
     step(() => this.releaseListener());
     step(() => this.networkBuffer.commit());
-    step(() => this.persistenceBuffer.commit());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
     // Boundary AFTER the atomic too, not just before. Y.UndoManager
     // merges writes within `captureTimeout` (500ms) regardless of origin
@@ -115,30 +115,30 @@ export class AtomicContext {
     // direction (no merge of prior writes INTO this atomic).
     step(() => this.doc.undo.stopCapturing());
     if (firstError) throw firstError;
+    if (this.redoScope) {
+      this.doc.undo.commitAtomicRedoScope(this.redoScope);
+      this.redoScope = null;
+    }
   }
 
   rollback(): void {
-    // Buffers stay active during undo() so inverse Yjs updates are captured
-    // alongside the originals; both are discarded together so peers/IDB
-    // never see any byte from the failed atomic. Same collect-errors pattern
-    // as commit() — every cleanup step runs even on partial failure.
+    // Network capture stays active during undo() so inverse Yjs updates are
+    // captured alongside the originals, then discarded together. Same
+    // collect-errors pattern as commit() — every cleanup step runs even on
+    // partial failure.
     let firstError: unknown;
     const step = (fn: () => void) => { try { fn(); } catch (e) { firstError ??= e; } };
     step(() => {
       while (this.doc.undo.undoStackLength > this.baselineUndoStackLen) {
-        this.doc.undo.undo();
+        this.doc.undo.undoImmediately();
       }
     });
-    // TODO(rollback-redo-baseline): clearRedo() wipes the WHOLE redo stack,
-    // including entries the user accumulated BEFORE this atomic ran. In
-    // practice mostly harmless because Yjs auto-clears the redo stack on
-    // any new tracked write — so if fn wrote anything before throwing, the
-    // user's pre-existing redo was already gone. Corner case where it
-    // bites: fn throws BEFORE any tracked write (e.g. early precondition
-    // check). User's redo history dies for nothing.
-    step(() => this.doc.undo.clearRedo());
+    step(() => {
+      if (!this.redoScope) return;
+      this.doc.undo.rollbackAtomicRedoScope(this.redoScope);
+      this.redoScope = null;
+    });
     step(() => this.networkBuffer.discard());
-    step(() => this.persistenceBuffer.discard());
     step(() => this.releaseListener());
     step(() => this.doc.undo.removeTrackedOrigin(this.localOrigin));
     // Mirror `commit()`'s post-step boundary: the undo-loop above pops the
