@@ -1,7 +1,7 @@
 import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import { getWorldTransform } from './worldTransform';
-import { getRotatedCornersWorld, boundsFromPoints } from './transform';
+import { getNodeWorldAabb } from './affine';
 import { hasComponent, type BaseNode } from '../nodes';
 
 /**
@@ -138,16 +138,9 @@ export function getEffectPadding(node: BaseNode): number {
 /**
  * Rotation-aware world-space AABB for a node, expanded by stroke outset and
  * effect padding. Unlike `getNodeVisualBounds` (which returns the unrotated
- * box), this rotates the node's own corners around its own center by the world
- * rotation before taking the axis-aligned min/max — so a rotated node reports
- * the box that actually encloses its painted extent.
- *
- * NOTE: world rotation here follows the existing `getWorldTransform` model,
- * which sums ancestor rotations additively and does NOT rotate child positions
- * by ancestor rotation (scaleX/scaleY are fixed at 1). A node under a rotated
- * parent therefore has an AABB that diverges from true screen geometry — a
- * pre-existing engine limitation. Matching it keeps this index in step with
- * hit-testing and selection bounds.
+ * box), this maps the node's corners through its composed ancestor-chain
+ * affine before taking the axis-aligned min/max, so nested rotations and flips
+ * match the rendered geometry.
  */
 export function getNodeRotatedVisualBounds(
   graph: SceneGraphLike,
@@ -155,11 +148,7 @@ export function getNodeRotatedVisualBounds(
 ): Bounds {
   const node = graph.getNode(id);
   if (!node) return { x: 0, y: 0, width: 0, height: 0 };
-  const t = node.components.transform;
-  const { x, y, rotation } = getWorldTransform(graph, id);
-
-  const aabb = boundsFromPoints(getRotatedCornersWorld(x, y, t.width, t.height, rotation));
-
+  const aabb = getNodeWorldAabb(graph, id);
   const pad = getNodeStrokeOutset(node) + getEffectPadding(node);
   return {
     x: aabb.x - pad,
