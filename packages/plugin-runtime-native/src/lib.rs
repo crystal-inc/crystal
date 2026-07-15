@@ -3,11 +3,9 @@ mod limits;
 pub mod rpc;
 mod wire;
 
-pub use guest::{
-    GuestError, GuestErrorKind, GuestOutput, GuestProgram, execute_guest, execute_guest_with_limits,
-};
+pub use guest::{GuestError, GuestErrorKind, GuestProgram, GuestSession, GuestSessionState};
 pub use limits::{CancellationToken, ExecutionLimits};
-pub use wire::{GuestExecutionRequest, WireExecutionLimits, execute_wire};
+pub use wire::{GuestSessionRequest, WireExecutionLimits, execute_session_wire};
 
 pub const ENGINE_VERSION: &str = "QuickJS-NG 0.15.1";
 
@@ -31,7 +29,7 @@ pub struct GlazeGuestBuffer {
 /// When `request_len` is non-zero, `request_ptr` must point to a readable buffer
 /// of at least that length for the duration of the call. The returned non-empty
 /// buffer must be released exactly once with [`glaze_guest_buffer_free`].
-pub unsafe extern "C" fn glaze_guest_execute_copy(
+pub unsafe extern "C" fn glaze_guest_session_copy(
     request_ptr: *const u8,
     request_len: usize,
 ) -> GlazeGuestBuffer {
@@ -46,7 +44,7 @@ pub unsafe extern "C" fn glaze_guest_execute_copy(
             // SAFETY: The C ABI requires a readable request buffer for the duration of this call.
             unsafe { std::slice::from_raw_parts(request_ptr, request_len) }
         };
-        execute_wire(request)
+        execute_session_wire(request)
     })
     .unwrap_or_else(|_| {
         br#"{"status":"error","kind":"Internal","message":"guest runtime panicked"}"#.to_vec()
@@ -62,18 +60,18 @@ pub unsafe extern "C" fn glaze_guest_execute_copy(
 
 #[cfg(not(target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
-/// Release a response allocated by [`glaze_guest_execute_copy`].
+/// Release a response allocated by [`glaze_guest_session_copy`].
 ///
 /// # Safety
 ///
 /// A non-empty buffer must be the exact allocation returned by
-/// [`glaze_guest_execute_copy`] and must not have been freed previously.
+/// [`glaze_guest_session_copy`] and must not have been freed previously.
 pub unsafe extern "C" fn glaze_guest_buffer_free(buffer: GlazeGuestBuffer) {
     if buffer.ptr.is_null() || buffer.len == 0 {
         return;
     }
     let slice = std::ptr::slice_from_raw_parts_mut(buffer.ptr, buffer.len);
-    // SAFETY: The buffer originated from `glaze_guest_execute_copy` and is freed once.
+    // SAFETY: The buffer originated from `glaze_guest_session_copy` and is freed once.
     drop(unsafe { Box::from_raw(slice) });
 }
 
@@ -85,7 +83,7 @@ mod native_ffi_tests {
     fn native_ffi_owns_a_copy_and_returns_canonical_wire_errors() {
         let request = b"not json";
         // SAFETY: The request is readable for the call and the returned allocation is freed once.
-        let buffer = unsafe { glaze_guest_execute_copy(request.as_ptr(), request.len()) };
+        let buffer = unsafe { glaze_guest_session_copy(request.as_ptr(), request.len()) };
         assert!(!buffer.ptr.is_null());
         let response = unsafe { std::slice::from_raw_parts(buffer.ptr, buffer.len) };
         assert!(
@@ -122,9 +120,9 @@ pub unsafe extern "C" fn glaze_guest_dealloc(ptr: u32, len: u32) {
 
 #[cfg(target_arch = "wasm32")]
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn glaze_guest_execute(ptr: u32, len: u32) -> u64 {
+pub unsafe extern "C" fn glaze_guest_session(ptr: u32, len: u32) -> u64 {
     let request = unsafe { std::slice::from_raw_parts(ptr as *const u8, len as usize) };
-    let response = execute_wire(request).into_boxed_slice();
+    let response = execute_session_wire(request).into_boxed_slice();
     let response_len = response.len() as u32;
     let response_ptr = Box::into_raw(response) as *mut u8 as u32;
     ((response_len as u64) << 32) | response_ptr as u64

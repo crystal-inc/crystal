@@ -5,7 +5,7 @@ typedef struct {
     size_t len;
 } GlazeGuestBuffer;
 
-extern GlazeGuestBuffer glaze_guest_execute_copy(const uint8_t *request, size_t request_len);
+extern GlazeGuestBuffer glaze_guest_session_copy(const uint8_t *request, size_t request_len);
 extern void glaze_guest_buffer_free(GlazeGuestBuffer buffer);
 
 @protocol GlazePluginHostProtocol
@@ -39,7 +39,7 @@ extern void glaze_guest_buffer_free(GlazeGuestBuffer buffer);
         reply([NSData dataWithBytes:denied length:sizeof(denied) - 1]);
         return;
     }
-    GlazeGuestBuffer response = glaze_guest_execute_copy(request.bytes, request.length);
+    GlazeGuestBuffer response = glaze_guest_session_copy(request.bytes, request.length);
     NSData *data = [NSData dataWithBytes:response.ptr length:response.len];
     glaze_guest_buffer_free(response);
     reply(data);

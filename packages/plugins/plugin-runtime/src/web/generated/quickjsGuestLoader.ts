@@ -8,6 +8,7 @@ export interface QuickJsGuestLimits {
   resultBytes: number;
   rpcFrameBytes: number;
   rpcCalls: number;
+  pendingJobs: number;
   heapBytes: number;
   stackBytes: number;
   deadlineMs: number;
@@ -18,17 +19,22 @@ export const DEFAULT_QUICKJS_GUEST_LIMITS: Readonly<QuickJsGuestLimits> = Object
   resultBytes: 4 * 1024 * 1024,
   rpcFrameBytes: 256 * 1024,
   rpcCalls: 1_024,
+  pendingJobs: 4_096,
   heapBytes: 64 * 1024 * 1024,
   stackBytes: 512 * 1024,
   deadlineMs: 2_000,
 });
 
 export type QuickJsGuestResponse =
-  | { status: 'ok'; result: unknown; rpcCalls: readonly unknown[] }
+  | { status: 'waiting'; rpcCalls: readonly unknown[] }
+  | { status: 'completed'; result: unknown; rpcCalls: readonly unknown[] }
+  | { status: 'stopped' }
   | { status: 'error'; kind: string; message: string };
 
 export interface QuickJsGuest {
-  execute(program: QuickJsGuestProgram): QuickJsGuestResponse;
+  start(program: QuickJsGuestProgram): QuickJsGuestResponse;
+  resolve(sequence: number, ok: boolean, payload: unknown): QuickJsGuestResponse;
+  stop(): QuickJsGuestResponse;
 }
 
 export class QuickJsGuestUnavailableError extends Error {
@@ -44,7 +50,7 @@ interface GuestExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   glaze_guest_alloc(length: number): number;
   glaze_guest_dealloc(pointer: number, length: number): void;
-  glaze_guest_execute(pointer: number, length: number): bigint;
+  glaze_guest_session(pointer: number, length: number): bigint;
 }
 
 const WASI_SUCCESS = 0;
@@ -91,11 +97,21 @@ export async function loadQuickJsGuest(
       view().setBigUint64(timePointer, nanoseconds, true);
       return WASI_SUCCESS;
     },
-    fd_close(): number { return WASI_BADF; },
-    fd_fdstat_get(): number { return WASI_BADF; },
-    fd_prestat_get(): number { return WASI_BADF; },
-    fd_prestat_dir_name(): number { return WASI_BADF; },
-    fd_seek(): number { return WASI_BADF; },
+    fd_close(): number {
+      return WASI_BADF;
+    },
+    fd_fdstat_get(): number {
+      return WASI_BADF;
+    },
+    fd_prestat_get(): number {
+      return WASI_BADF;
+    },
+    fd_prestat_dir_name(): number {
+      return WASI_BADF;
+    },
+    fd_seek(): number {
+      return WASI_BADF;
+    },
     fd_write(_fd: number, _iovs: number, _iovsLength: number, writtenPointer: number): number {
       view().setUint32(writtenPointer, 0, true);
       return WASI_BADF;
@@ -112,33 +128,45 @@ export async function loadQuickJsGuest(
   const encoder = new TextEncoder();
   const decoder = new TextDecoder('utf-8', { fatal: true });
 
-  return {
-    execute(program) {
-      const request = encoder.encode(JSON.stringify({ program, limits }));
-      const requestPointer = exports.glaze_guest_alloc(request.length);
+  const call = (command: unknown): QuickJsGuestResponse => {
+    const request = encoder.encode(JSON.stringify(command));
+    const requestPointer = exports.glaze_guest_alloc(request.length);
+    try {
+      new Uint8Array(exports.memory.buffer, requestPointer, request.length).set(request);
+      const packed = exports.glaze_guest_session(requestPointer, request.length);
+      const responsePointer = Number(packed & 0xffff_ffffn);
+      const responseLength = Number(packed >> 32n);
       try {
-        new Uint8Array(exports.memory.buffer, requestPointer, request.length).set(request);
-        const packed = exports.glaze_guest_execute(requestPointer, request.length);
-        const responsePointer = Number(packed & 0xffff_ffffn);
-        const responseLength = Number(packed >> 32n);
-        try {
-          const response = new Uint8Array(exports.memory.buffer, responsePointer, responseLength).slice();
-          return JSON.parse(decoder.decode(response)) as QuickJsGuestResponse;
-        } finally {
-          exports.glaze_guest_dealloc(responsePointer, responseLength);
-        }
+        const response = new Uint8Array(exports.memory.buffer, responsePointer, responseLength).slice();
+        return JSON.parse(decoder.decode(response)) as QuickJsGuestResponse;
       } finally {
-        exports.glaze_guest_dealloc(requestPointer, request.length);
+        exports.glaze_guest_dealloc(responsePointer, responseLength);
       }
+    } finally {
+      exports.glaze_guest_dealloc(requestPointer, request.length);
+    }
+  };
+
+  return {
+    start(program) {
+      return call({ command: 'start', program, limits });
+    },
+    resolve(sequence, ok, payload) {
+      return call({ command: 'resolve', sequence, ok, payload });
+    },
+    stop() {
+      return call({ command: 'stop' });
     },
   };
 }
 
 function assertGuestExports(exports: WebAssembly.Exports): GuestExports {
-  if (!(exports.memory instanceof WebAssembly.Memory)
-    || typeof exports.glaze_guest_alloc !== 'function'
-    || typeof exports.glaze_guest_dealloc !== 'function'
-    || typeof exports.glaze_guest_execute !== 'function') {
+  if (
+    !(exports.memory instanceof WebAssembly.Memory) ||
+    typeof exports.glaze_guest_alloc !== 'function' ||
+    typeof exports.glaze_guest_dealloc !== 'function' ||
+    typeof exports.glaze_guest_session !== 'function'
+  ) {
     throw new QuickJsGuestUnavailableError('WASM module does not expose the pinned Glaze guest ABI');
   }
   return exports as GuestExports;

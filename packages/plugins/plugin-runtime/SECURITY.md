@@ -14,6 +14,11 @@ untrusted. A validated package is well-formed, not trusted.
 - Plugin UI executes in a separate opaque-origin iframe and communicates through
   one session-bound `MessagePort`.
 - Document, storage, UI, and network effects cross the versioned RPC dispatcher.
+- A plugin owns one long-lived QuickJS realm. The virtual capability module turns
+  every host request into a Promise; the native helper or WASM Worker resumes that
+  same realm with a sequence-bound terminal response and drains a bounded number
+  of pending jobs under a fresh per-turn deadline. There is no production
+  one-shot evaluator or fire-and-forget RPC path beside the session protocol.
   The host supplies plugin identity; guest payloads never choose it.
 
 There is no direct-JavaScript, weaker-sandbox, or direct-network execution path.

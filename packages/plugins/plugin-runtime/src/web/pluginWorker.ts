@@ -1,11 +1,13 @@
 /// <reference lib="webworker" />
 
-import { encodeRpcEnvelope } from '../rpc/codec';
+import { decodeRpcEnvelope, encodeRpcEnvelope } from '../rpc/codec';
 import { RPC_PROTOCOL, RPC_PROTOCOL_VERSION, type JsonValue } from '../rpc/envelope';
 import {
   loadQuickJsGuest,
+  type QuickJsGuest,
   type QuickJsGuestLimits,
   type QuickJsGuestProgram,
+  type QuickJsGuestResponse,
 } from './generated/quickjsGuestLoader';
 
 interface StartMessage {
@@ -30,6 +32,8 @@ interface StopMessage {
 type InboundMessage = StartMessage | HostMessage | StopMessage;
 
 let activeSession: string | undefined;
+let activeGuest: QuickJsGuest | undefined;
+const pendingRequests = new Map<string, number>();
 
 self.onmessage = (event: MessageEvent<InboundMessage>): void => {
   const message = event.data;
@@ -38,11 +42,18 @@ self.onmessage = (event: MessageEvent<InboundMessage>): void => {
     return;
   }
   if (message.kind === 'stop') {
-    if (message.sessionId === activeSession) self.close();
+    if (message.sessionId === activeSession) {
+      activeGuest?.stop();
+      self.close();
+    }
     return;
   }
   if (message.kind === 'host') {
-    if (message.sessionId !== activeSession || !(message.bytes instanceof Uint8Array)) self.close();
+    if (message.sessionId !== activeSession || !(message.bytes instanceof Uint8Array) || !activeGuest) {
+      self.close();
+      return;
+    }
+    handleHostResponse(message, activeGuest);
     return;
   }
   if (message.kind !== 'start' || activeSession !== undefined || !(message.wasmBytes instanceof Uint8Array)) {
@@ -56,47 +67,89 @@ self.onmessage = (event: MessageEvent<InboundMessage>): void => {
 async function run(message: StartMessage): Promise<void> {
   try {
     const guest = await loadQuickJsGuest(message.wasmBytes, message.limits);
+    activeGuest = guest;
     self.postMessage({ kind: 'ready', sessionId: message.sessionId });
-    const response = guest.execute(message.program);
-    if (response.status === 'error') {
-      self.postMessage({
-        kind: 'failure',
-        sessionId: message.sessionId,
-        message: `${response.kind}: ${response.message}`,
-      });
-      return;
-    }
-    for (const [index, raw] of response.rpcCalls.entries()) {
+    emitGuestResponse(message.sessionId, guest.start(message.program));
+  } catch (error) {
+    fail(message.sessionId, error instanceof Error ? error.message : 'plugin Worker failed');
+  }
+}
+
+function emitGuestResponse(sessionId: string, response: QuickJsGuestResponse): void {
+  if (response.status === 'error') {
+    fail(sessionId, `${response.kind}: ${response.message}`);
+    return;
+  }
+  if (response.status === 'stopped') return;
+  try {
+    for (const raw of response.rpcCalls) {
       const call = parseGuestCall(raw);
       if (!call) throw new Error('guest emitted an invalid RPC call');
+      const requestId = `${sessionId}:${call.sequence}`;
+      if (pendingRequests.has(requestId)) throw new Error('guest reused an RPC sequence');
+      pendingRequests.set(requestId, call.sequence);
       const encoded = encodeRpcEnvelope({
         protocol: RPC_PROTOCOL,
         version: RPC_PROTOCOL_VERSION,
         kind: 'request',
-        sessionId: message.sessionId,
-        requestId: `${message.sessionId}:${index}`,
+        sessionId,
+        requestId,
         method: call.method,
         params: call.payload,
       });
       if (!encoded.ok) throw new Error(`guest RPC rejected: ${encoded.error.kind}`);
-      self.postMessage(
-        { kind: 'rpc', sessionId: message.sessionId, bytes: encoded.bytes },
-        { transfer: [encoded.bytes.buffer] },
-      );
+      self.postMessage({ kind: 'rpc', sessionId, bytes: encoded.bytes }, { transfer: [encoded.bytes.buffer] });
     }
-    self.postMessage({ kind: 'complete', sessionId: message.sessionId });
+    if (response.status === 'completed') {
+      self.postMessage({ kind: 'complete', sessionId });
+    }
   } catch (error) {
-    self.postMessage({
-      kind: 'failure',
-      sessionId: message.sessionId,
-      message: error instanceof Error ? error.message : 'plugin Worker failed',
-    });
+    fail(sessionId, error instanceof Error ? error.message : 'plugin Worker failed');
   }
 }
 
-function parseGuestCall(value: unknown): { readonly method: string; readonly payload: JsonValue } | undefined {
+function handleHostResponse(message: HostMessage, guest: QuickJsGuest): void {
+  const decoded = decodeRpcEnvelope(message.bytes);
+  if (!decoded.ok || decoded.envelope.sessionId !== message.sessionId || decoded.envelope.kind !== 'terminal') {
+    fail(message.sessionId, 'host RPC protocol violation');
+    return;
+  }
+  const sequence = pendingRequests.get(decoded.envelope.requestId);
+  if (sequence === undefined) {
+    fail(message.sessionId, 'host completed an unknown RPC request');
+    return;
+  }
+  pendingRequests.delete(decoded.envelope.requestId);
+  const terminal = decoded.envelope.terminal;
+  if (terminal.status === 'success') {
+    emitGuestResponse(message.sessionId, guest.resolve(sequence, true, terminal.value));
+  } else if (terminal.status === 'error') {
+    emitGuestResponse(message.sessionId, guest.resolve(sequence, false, terminal.error));
+  } else {
+    emitGuestResponse(
+      message.sessionId,
+      guest.resolve(sequence, false, {
+        kind: 'RuntimeFailure',
+        message: `host cancelled RPC request (${terminal.reason})`,
+      }),
+    );
+  }
+}
+
+function fail(sessionId: string, message: string): void {
+  activeGuest?.stop();
+  activeGuest = undefined;
+  pendingRequests.clear();
+  self.postMessage({ kind: 'failure', sessionId, message });
+}
+
+function parseGuestCall(
+  value: unknown,
+): { readonly sequence: number; readonly method: string; readonly payload: JsonValue } | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
-  const call = value as { readonly method?: unknown; readonly payload?: unknown };
-  if (typeof call.method !== 'string') return undefined;
-  return { method: call.method, payload: call.payload as JsonValue };
+  const call = value as { readonly sequence?: unknown; readonly method?: unknown; readonly payload?: unknown };
+  if (!Number.isSafeInteger(call.sequence) || (call.sequence as number) < 0 || typeof call.method !== 'string') {
+    return undefined;
+  }
+  return { sequence: call.sequence as number, method: call.method, payload: call.payload as JsonValue };
 }
