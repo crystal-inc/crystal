@@ -14,6 +14,7 @@ export default defineConfig({
     host: '127.0.0.1',
   },
   resolve: {
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@': resolve(__dirname, 'src'),
     },
