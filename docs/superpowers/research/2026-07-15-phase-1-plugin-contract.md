@@ -33,7 +33,6 @@ Checked: 2026-07-15. Sources were re-opened during implementation; this record c
 | Durable web/native storage adapter | Web/native applications implementing runtime ports | Runtime contracts contain no browser/Tauri persistence dependency |
 | Plugin manager and running-window presentation | Web/native applications | Runtime package contains no product UI state |
 
-## Archive parser checkpoint
+## Archive parser selection
 
-The current candidate is [`fflate` 0.8.3](https://github.com/101arrowz/fflate), because it is platform-neutral and exposes streaming ZIP entry extraction with per-entry compressed and original sizes. It is not selected for production until the Task 1.2 raw-fixture spike proves that Glaze can observe duplicate central-directory entries, reject local/central metadata conflicts, and stop decompression at a byte ceiling before retaining oversized output. `JSZip` remains confined to the existing Figma import feature and is not an acceptable plugin-package parser.
-
+[`fflate` 0.8.3](https://github.com/101arrowz/fflate) is the single selected DEFLATE implementation. Glaze reads the central directory itself so duplicate raw names and local/central metadata conflicts remain observable before extraction. For DEFLATE, Glaze supplies `fflate` a caller-owned buffer of `declaredSize + 1`; the library's documented `out` contract truncates instead of growing that buffer. The one-byte probe distinguishes exact output from a forged undersized declaration while bounding allocation before decompression. The malicious-fixture suite also proves stored/deflated entries, data descriptors, forged sizes, Unicode-normalized duplicates, entry types, CRC, and every configured ceiling. `JSZip` remains confined to the existing Figma import feature and is not a plugin-package parser.
