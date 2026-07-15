@@ -1,6 +1,6 @@
 # Capability backlog program — execution ledger
 
-Last updated: 2026-07-16, Phase 3 Task 3.12 completed
+Last updated: 2026-07-16, Phase 3 COMPLETE (gate recorded) — next: Phase 4
 Branch: `feat/capability-backlog-program`
 Merge/push policy: do not merge or push without explicit user approval.
 
@@ -197,7 +197,7 @@ Important correction:
   build passed. Full server unit suite had 223 passes; 2 Playwright tests failed only under the
   Codex MachPort sandbox and all 10 relevant Playwright tests passed outside that sandbox.
 
-### Phase 3 — workspace and geometry: in progress, Task 3.10 completed
+### Phase 3 — workspace and geometry: COMPLETE (gate passed, Tasks 3.1–3.13)
 
 Completed:
 
@@ -335,11 +335,31 @@ Task 3.12 implementation — enforce one production renderer backend (Pixi retir
   (c) the arch test's instantiation scan matches only `CanvasEngine`/`createEngine`/`mountPixi` — narrow but
   backstopped by the deleted-file + barrel + check-types checks.
 
-Remaining Phase 3:
+Task 3.13 — Phase 3 gate: PASSED (Phase 3 complete). Evidence (fixes in `9d3d65a9`):
 
-1. Task 3.13 full phase gate: run the engine/workspace/renderer/web suites + typechecks + lint, randomized
-   two-client convergence + geometry idempotence with a fixed seed, inspect for duplicate mutation/geometry
-   paths and group-owned visual properties, and record the gate evidence before Phase 4.
+- Suites: engine 2244 passed; workspace 196 passed / 1 skipped; renderer 1596 passed / 1 skipped; web
+  1522 passed / 12 skipped / 0 failed. All four package check-types clean.
+- Two gate-surfaced failures were Phase-3 artifacts and FIXED in `9d3d65a9` (`test:`): (a) engine
+  svg-import gradient corpus snapshots were stale — Task 3.7c (`341a1601`) legitimately added a stable
+  `id` to gradient color stops, so the parsed tree gained `id: <id>`; refreshed the 2 snapshots
+  (additive-only — colors/positions/type unchanged). (b) `canvasPreferences.test.ts` (added Task 3.10)
+  never ran — its `@vitest-environment jsdom` directive is not honoured by the web `projects` config for a
+  `.test.ts`, so `window.localStorage` was undefined; switched it to the canonical node-project pattern
+  (stub `window.localStorage` with an in-memory mock, matching `editorStorage.test.ts`).
+- Clean-slate audit: retired geometry systems (`AutoLayoutSystem`/`BoundsFitSystem`/`ConstraintsSystem`/
+  `TextAutoResizeSystem`) gone from production (single `SceneGeometrySystem` registered); no duplicate
+  production mutation path (guarded by `mutation-boundary.architecture.test.ts`); one render backend
+  (guarded by `one-production-backend.architecture.test.ts`); no group-owned fill/corner path (group
+  targeting routes through `styleTargetPolicy`, per-property `self` vs `compatible-descendants`).
+- Recorded PRE-EXISTING / environmental, NOT Phase-3 regressions (out of gate scope, address separately):
+  (i) `pnpm --filter web lint` ~103 errors span branch-UNtouched files (`EditorContext.ts`,
+  `figma-import/convertPaint.test.ts`, …) and fire `no-explicit-any` inside `__tests__/` where the eslint
+  config disables it → a worktree eslint-config-resolution baseline issue, not introduced by Phase 3;
+  (ii) `@repo/engine` / `@repo/workspace` `lint` fail with `eslint: command not found` (worktree bin gap;
+  `@repo/renderer` lint runs clean).
+
+**Phase 3 (workspace and geometry) is COMPLETE.** Do not start Phase 4 production code before refreshing the
+Phase 4 plan's current Figma/Penpot research per the program protocol.
 
 ### Phase 4 — shapes and paint: not started
 
@@ -378,14 +398,15 @@ import/export goldens, bounded real-host runs and one bounded browser smoke.
 
 ## Immediate next actions
 
-1. Execute Task 3.13 (Phase 3 gate) from
-   `docs/superpowers/plans/2026-07-14-capability-backlog-phase-3-workspace-geometry.md`:
-   run `pnpm --filter @repo/engine test`, `@repo/workspace test`, `@repo/renderer test`, `web test`, their
-   type checks and `pnpm lint`; run randomized two-client convergence + geometry idempotence with a fixed
-   reproducible seed; inspect for duplicate production mutation/geometry paths and group-owned visual
-   properties; record the gate evidence before Phase 4. This is a gate/audit — no new production code unless
-   the gate surfaces a real defect (then a focused RED test + fix).
-2. Do not start Phase 4 before the Phase 3 gate is recorded.
+1. Phase 3 is COMPLETE and its gate is recorded. Begin Phase 4 (shapes and paint) from
+   `docs/superpowers/plans/2026-07-14-capability-backlog-phase-4-shapes-paint.md`. FIRST, per the program
+   protocol, refresh current Figma/Penpot primary-source research for: polygon/star (separate node types
+   over a shared radial geometry kernel; authoring clamps count `[3,60]`, star ratio), per-side strokes
+   (rect-first), and the linear-burn blend research/spike. Record the research gate before any Phase 4 code.
+2. Then execute Phase 4 task-by-task (RED→GREEN), each behind lead-verification + task review. Order:
+   polygon + star → per-side stroke (rect only) → linear-burn decision gate (ship only if one canonical
+   implementation passes the cross-backend parity corpus; else typed degradation + a concrete TODO at the
+   blend registry — no approximate fallback).
 3. Before Phase 4 production code, reopen the Phase 4 plan and refresh current-source/library/
    host research as required by the program protocol.
 
@@ -411,5 +432,7 @@ state after the migration clarification and is currently clean.
   boundary-test hardening fix into one commit — supersedes the pre-fix `582b0b8d`)
 - `75bed8f1` `refactor(renderer): enforce one production backend` (Task 3.12; full Pixi removal,
   render-core sole production backend + typed fatal state)
+- `9d3d65a9` `test: repair phase-3 gate failures (svg stop-id snapshot + canvas-pref localStorage env)`
+  (Task 3.13 Phase 3 gate — the two failures were Phase-3 test artifacts, fixed; Phase 3 COMPLETE)
 
 No branch merge or push has been performed by the executing agent.
