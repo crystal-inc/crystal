@@ -1,0 +1,5 @@
+schema = 1
+version = 24.0
+release = https://github.com/WebAssembly/wasi-sdk/releases/tag/wasi-sdk-24
+arm64_macos_archive = wasi-sdk-24.0-arm64-macos.tar.gz
+arm64_macos_sha256 = aeae999396d5f5caa5ce419f52e83c35869d5fd21d40af80acba2c80f51b0b3a

@@ -1,0 +1,23 @@
+[package]
+name = "glaze-plugin-runtime-native"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "glaze-plugin-host"
+path = "src/bin/glaze-plugin-host.rs"
+
+[dependencies]
+rquickjs = { version = "=0.12.1", features = ["loader"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+
+[dev-dependencies]
+pretty_assertions = "1"

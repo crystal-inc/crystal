@@ -1,0 +1,118 @@
+export interface QuickJsGuestProgram {
+  entryModule: string;
+  modules: Readonly<Record<string, string>>;
+}
+
+export type QuickJsGuestResponse =
+  | { status: 'ok'; result: unknown; rpcCalls: readonly unknown[] }
+  | { status: 'error'; kind: string; message: string };
+
+export interface QuickJsGuest {
+  execute(program: QuickJsGuestProgram): QuickJsGuestResponse;
+}
+
+export class QuickJsGuestUnavailableError extends Error {
+  readonly kind = 'RuntimeUnavailable' as const;
+
+  constructor(message: string) {
+    super(message);
+    this.name = 'QuickJsGuestUnavailableError';
+  }
+}
+
+interface GuestExports extends WebAssembly.Exports {
+  memory: WebAssembly.Memory;
+  glaze_guest_alloc(length: number): number;
+  glaze_guest_dealloc(pointer: number, length: number): void;
+  glaze_guest_execute(pointer: number, length: number): bigint;
+}
+
+const WASI_SUCCESS = 0;
+const WASI_BADF = 8;
+
+export async function loadQuickJsGuest(bytes: Uint8Array): Promise<QuickJsGuest> {
+  if (typeof WebAssembly === 'undefined') {
+    throw new QuickJsGuestUnavailableError('WebAssembly is unavailable');
+  }
+  if (!globalThis.crypto?.getRandomValues) {
+    throw new QuickJsGuestUnavailableError('cryptographic randomness is unavailable for engine internals');
+  }
+
+  const state: { memory?: WebAssembly.Memory } = {};
+  const view = (): DataView => {
+    if (!state.memory) throw new QuickJsGuestUnavailableError('guest memory is unavailable during WASI call');
+    return new DataView(state.memory.buffer);
+  };
+  const wasi = {
+    random_get(pointer: number, length: number): number {
+      if (!state.memory) throw new QuickJsGuestUnavailableError('guest memory is unavailable during random_get');
+      const target = new Uint8Array(state.memory.buffer, pointer, length);
+      for (let offset = 0; offset < target.length; offset += 65_536) {
+        globalThis.crypto.getRandomValues(target.subarray(offset, Math.min(offset + 65_536, target.length)));
+      }
+      return WASI_SUCCESS;
+    },
+    environ_sizes_get(countPointer: number, sizePointer: number): number {
+      view().setUint32(countPointer, 0, true);
+      view().setUint32(sizePointer, 0, true);
+      return WASI_SUCCESS;
+    },
+    environ_get(): number {
+      return WASI_SUCCESS;
+    },
+    clock_time_get(_clockId: number, _precision: bigint, timePointer: number): number {
+      view().setBigUint64(timePointer, 0n, true);
+      return WASI_SUCCESS;
+    },
+    fd_close(): number { return WASI_BADF; },
+    fd_fdstat_get(): number { return WASI_BADF; },
+    fd_prestat_get(): number { return WASI_BADF; },
+    fd_prestat_dir_name(): number { return WASI_BADF; },
+    fd_seek(): number { return WASI_BADF; },
+    fd_write(_fd: number, _iovs: number, _iovsLength: number, writtenPointer: number): number {
+      view().setUint32(writtenPointer, 0, true);
+      return WASI_BADF;
+    },
+    proc_exit(code: number): never {
+      throw new QuickJsGuestUnavailableError(`guest attempted WASI process exit (${code})`);
+    },
+  };
+
+  const module = await WebAssembly.compile(Uint8Array.from(bytes));
+  const instance = await WebAssembly.instantiate(module, { wasi_snapshot_preview1: wasi });
+  const exports = assertGuestExports(instance.exports);
+  state.memory = exports.memory;
+  const encoder = new TextEncoder();
+  const decoder = new TextDecoder('utf-8', { fatal: true });
+
+  return {
+    execute(program) {
+      const request = encoder.encode(JSON.stringify(program));
+      const requestPointer = exports.glaze_guest_alloc(request.length);
+      try {
+        new Uint8Array(exports.memory.buffer, requestPointer, request.length).set(request);
+        const packed = exports.glaze_guest_execute(requestPointer, request.length);
+        const responsePointer = Number(packed & 0xffff_ffffn);
+        const responseLength = Number(packed >> 32n);
+        try {
+          const response = new Uint8Array(exports.memory.buffer, responsePointer, responseLength).slice();
+          return JSON.parse(decoder.decode(response)) as QuickJsGuestResponse;
+        } finally {
+          exports.glaze_guest_dealloc(responsePointer, responseLength);
+        }
+      } finally {
+        exports.glaze_guest_dealloc(requestPointer, request.length);
+      }
+    },
+  };
+}
+
+function assertGuestExports(exports: WebAssembly.Exports): GuestExports {
+  if (!(exports.memory instanceof WebAssembly.Memory)
+    || typeof exports.glaze_guest_alloc !== 'function'
+    || typeof exports.glaze_guest_dealloc !== 'function'
+    || typeof exports.glaze_guest_execute !== 'function') {
+    throw new QuickJsGuestUnavailableError('WASM module does not expose the pinned Glaze guest ABI');
+  }
+  return exports as GuestExports;
+}
