@@ -7,6 +7,7 @@ import { createEditorNode } from "../../harness/editor/node.js";
 import { WEB_TARGET } from "../../harness/core/target.js";
 
 const unusedInput = {
+  async clickControl() {},
   async clickBounds() {},
   async dragBoundsBy() {},
 };

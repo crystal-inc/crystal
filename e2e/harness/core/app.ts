@@ -1,7 +1,6 @@
 import { browser } from "@wdio/globals";
 
 import {
-  elementBounds,
   findAllByAccessibleName,
   isRetryableElementLookupError,
 } from "./element.js";
@@ -30,7 +29,6 @@ const PIXI_BACKEND_NAME = "Canvas renderer: Pixi";
 const PREFERENCES_HEADER_NAME = "Preferences";
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 const CANVAS_NAME = "Canvas";
-const RIGHT_ALIGNED_TOGGLE_POINT = Object.freeze({ x: 0.96, y: 0.5 });
 
 async function waitForUniqueByName(
   target: Readonly<E2ETarget>,
@@ -133,7 +131,7 @@ async function enableCanvasAccessibility(
 
   if (toggles.length === 0) {
     const header = await waitForUniqueByName(target, PREFERENCES_HEADER_NAME);
-    await input.clickBounds(await elementBounds(header));
+    await input.clickControl(header);
     toggles = [
       await waitForUniqueByName(target, ACCESSIBILITY_PREFERENCE_NAME),
     ];
@@ -150,10 +148,7 @@ async function enableCanvasAccessibility(
       target,
       ACCESSIBILITY_PREFERENCE_NAME,
     );
-    await input.clickBounds(
-      await elementBounds(currentToggle),
-      RIGHT_ALIGNED_TOGGLE_POINT,
-    );
+    await input.clickControl(currentToggle);
   }
 
   await waitForUniqueByName(target, CANVAS_NAME);
@@ -172,7 +167,7 @@ export function createApp(
         target,
         FIXTURE_BUTTON_NAMES[fixture],
       );
-      await input.clickBounds(await elementBounds(fixtureButton));
+      await input.clickControl(fixtureButton);
       await waitForExpectedBackend(target);
       await enableCanvasAccessibility(target, input);
     },

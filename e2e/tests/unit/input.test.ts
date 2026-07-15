@@ -79,6 +79,9 @@ function installRecordingBrowser(options?: {
       executeCalls.push({ script, arguments: commandArguments });
       if (options?.executeError !== undefined) throw options.executeError;
     },
+    async getElementRect() {
+      return { x: 100, y: 200, width: 80, height: 40 };
+    },
   };
 
   _setGlobal("browser", recordingBrowser, false);
@@ -134,6 +137,9 @@ function installBidiBrowser(options?: {
         if (options?.releaseError !== undefined) {
           throw options.releaseError;
         }
+      },
+      async getElementRect() {
+        return { x: 100, y: 200, width: 80, height: 40 };
       },
     },
     false,
@@ -219,6 +225,38 @@ test("web click uses one BiDi viewport move/down/up sequence and releases it", a
   ]);
 });
 
+test("web control click preserves the element contract but still uses BiDi coordinates", async () => {
+  const recording = installBidiBrowser();
+  const input = createInput(WEB_TARGET);
+
+  await input.clickControl({ elementId: "web-control" } as WebdriverIO.Element);
+
+  assert.deepEqual(recording.performCalls, [
+    {
+      context: "top-level-context",
+      actions: [
+        {
+          type: "pointer",
+          id: "glaze-mouse",
+          parameters: { pointerType: "mouse" },
+          actions: [
+            {
+              type: "pointerMove",
+              origin: "viewport",
+              x: 140,
+              y: 220,
+              duration: 0,
+            },
+            { type: "pointerDown", button: 0 },
+            { type: "pointerUp", button: 0 },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(recording.classicCalls, []);
+});
+
 test("web drag uses one duration-based BiDi move and never classic actions", async () => {
   clearActionTrace();
   const recording = installBidiBrowser();
@@ -287,6 +325,23 @@ test("native click uses the official Mac2 coordinate command and never classic a
   ]);
   assert.deepEqual(recording.calls, []);
   assert.deepEqual(recording.action.steps, []);
+});
+
+test("native control click preserves element identity for XCUIElement.click", async () => {
+  const recording = installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
+
+  await input.clickControl(
+    { elementId: "native-control" } as WebdriverIO.Element,
+  );
+
+  assert.deepEqual(recording.executeCalls, [
+    {
+      script: "macos: click",
+      arguments: { elementId: "native-control" },
+    },
+  ]);
+  assert.deepEqual(recording.calls, []);
 });
 
 test("native drag honors Mac2's move floor without an extra pressed tick", async () => {
