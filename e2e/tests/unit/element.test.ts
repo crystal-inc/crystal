@@ -43,7 +43,7 @@ function createSearchRoot<Element>(matches: readonly Element[]): {
   };
 }
 
-test("accessible-name transport is ARIA on web and an escaped label predicate on macOS", () => {
+test("accessible-name transport is ARIA on web and an escaped title predicate on macOS", () => {
   assert.deepEqual(WDIO_ROOT_TYPE_PROOF, [true, true]);
   assert.equal(
     selectorForAccessibleName(WEB_TARGET, "O'Brien"),
@@ -54,7 +54,7 @@ test("accessible-name transport is ARIA on web and an escaped label predicate on
       MACOS_TARGET,
       "Folder \\ O'Brien\nnext\trow\rcarriage\bback\fpage",
     ),
-    "-ios predicate string:label == 'Folder \\\\ O\\'Brien\\nnext\\trow\\rcarriage\\bback\\fpage'",
+    "-ios predicate string:title == 'Folder \\\\ O\\'Brien\\nnext\\trow\\rcarriage\\bback\\fpage'",
   );
 });
 
@@ -78,7 +78,7 @@ test("findUniqueByAccessibleName returns the sole scoped match", async () => {
     await findUniqueByAccessibleName(MACOS_TARGET, "O'Brien", root),
     only,
   );
-  assert.deepEqual(selectors, ["-ios predicate string:label == 'O\\'Brien'"]);
+  assert.deepEqual(selectors, ["-ios predicate string:title == 'O\\'Brien'"]);
 });
 
 test("a NUL accessible name fails before Mac2 selector construction or query", async () => {
