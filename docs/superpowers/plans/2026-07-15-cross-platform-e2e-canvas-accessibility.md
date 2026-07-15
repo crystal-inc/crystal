@@ -1185,14 +1185,28 @@ git commit -m "test(e2e): add accessible lookup and W3C input"
 ### Task 9: Add the small app/editor authoring harness and shared proof spec
 
 **Files:**
+- Create: `e2e/harness/README.md`
 - Create: `e2e/harness/core/app.ts`
 - Create: `e2e/harness/core/keyboard.ts`
+- Create: `e2e/harness/core/wait.ts`
 - Create: `e2e/harness/editor/canvas.ts`
 - Create: `e2e/harness/editor/node.ts`
 - Create: `e2e/harness/editor/editor.ts`
+- Create: `e2e/harness/editor/visual.ts`
 - Create: `e2e/harness/index.ts`
 - Create: `e2e/tests/editor/move-node.e2e.ts`
+- Create: `e2e/tests/unit/app.test.ts`
 - Create: `e2e/tests/unit/editor-contract.test.ts`
+- Create: `e2e/tests/unit/editor-node.test.ts`
+- Create: `e2e/tests/unit/editor-position.test.ts`
+- Create: `e2e/tests/unit/keyboard.test.ts`
+- Create: `e2e/tests/unit/wait.test.ts`
+- Create: `e2e/tests/unit/visual.test.ts`
+- Modify: `e2e/harness/core/element.ts`
+- Modify: `e2e/tests/unit/element.test.ts`
+- Modify: `e2e/package.json`
+- Modify: `e2e/tsconfig.json`
+- Modify: `pnpm-lock.yaml`
 
 **Interfaces:**
 - Consumes: Task 8 primitives and product labels from Tasks 3/6.
@@ -1228,6 +1242,13 @@ describe('canvas accessibility input', () => {
 `editor.waitForPosition` uses the core `waitUntilValue` primitive backed by `browser.waitUntil`,
 with the last observed value included in the timeout error. It never uses a fixed sleep.
 
+`waitUntilValue` accepts an explicit `value` or `retryable` observation. Temporary absence and
+recognized stale/no-such-element failures retry; ambiguity, forbidden renderer state, non-finite
+values, and predicate/programming failures terminate after the first callback. A real WDIO timeout
+is identified by the exact configured `timeoutMsg` and reports the last successful value plus the
+last retryable error. Driver/session failures retain a distinct observable-wait classification and
+the original error as `cause`.
+
 - [ ] **Step 2: Add a unit contract that prevents editor APIs leaking into core**
 
 The unit test reads `e2e/harness/core` source files and asserts none contains `/harness/editor/` or `../editor`. It also asserts the shared spec contains no `browser.`, Appium capability, selector syntax, or product node ID.
@@ -1253,15 +1274,22 @@ No setup step calls product state from the test process.
 
 ```ts
 export async function createEditorNode(name: string): Promise<EditorNode> {
-  const canvasRoot = await findUniqueByAccessibleName('Canvas');
-  const element = await findUniqueByAccessibleName(name, canvasRoot);
+  const resolveElement = async () => {
+    const canvasRoot = await findUniqueByAccessibleName(target, 'Canvas', browser);
+    return findUniqueByAccessibleName(target, name, canvasRoot);
+  };
   return {
-    bounds: () => element.getRect(),
-    click: async (relative) => clickBounds(await element.getRect(), relative),
-    dragBy: async (delta) => dragBoundsBy(await element.getRect(), delta),
+    bounds: async () => elementBounds(await resolveElement()),
+    click: async (relative) => clickBounds(await elementBounds(await resolveElement()), relative),
+    dragBy: async (delta) => dragBoundsBy(await elementBounds(await resolveElement()), delta),
   };
 }
 ```
+
+WDIO 9.29.1 elements do not expose a public atomic `getRect()` helper. The permanent bounds seam is
+the typed W3C command `browser.getElementRect(element.elementId)` wrapped by `elementBounds()`.
+Every operation re-queries the canvas root and semantic node name so a renderer/React refresh cannot
+leave a stored stale element.
 
 `editor.position()` reads the visible property inputs named `X` and `Y` with `getValue()`, parses finite numbers, and returns `{ x, y }`. It does not inspect `data-node-id`, SceneGraph, Zustand, or renderer state.
 
@@ -1278,6 +1306,23 @@ if (target.os === 'macos') {
 ```
 
 Name genuinely different specs `window-management.macos.e2e.ts` or `notifications.ios.e2e.ts`. Do not add empty platform files now.
+
+`createHarness()` resolves `currentTarget()` exactly once. The same canonical frozen object is
+injected into app, editor, locator, position, canvas, and visual bindings; runtime helpers never
+re-read environment state. Configuration startup may separately call `targetForConfig()` to reject
+a mismatched WDIO config before a session exists.
+
+The proof spec already calls `canvas.matchVisual`, so its final transport binding belongs in this
+task. Web uses the pinned visual-service `checkElement` result and applies the `0.5%` threshold in
+the harness because visual-service 10.0.1 does not declare a `misMatchTolerance` method option.
+Mac2 uses its verified W3C element-screenshot route (`takeElementScreenshot`) and local comparison
+through direct exact `fast-png@8.0.0` and `pixelmatch@7.2.0` dependencies. Indexed PNGs are expanded
+with `fast-png.convertIndexedToRgb`; grayscale, gray-alpha, RGB, RGBA, palette alpha, dimensions,
+safe kebab-case tags, and the exact threshold boundary are covered. Baseline update validates the
+PNG before creating or writing a file. Renderer folders remain keyed by `target.baselineKey`.
+
+Mocha scenario globals are owned through direct `@types/mocha@10.0.10` and the explicit `mocha`
+tsconfig type entry rather than a transitive framework dependency.
 
 - [ ] **Step 6: Type-check the exact authoring surface**
 
@@ -1298,14 +1343,14 @@ git commit -m "test(e2e): add shared canvas move scenario"
 
 **Files:**
 - Create: `e2e/harness/core/artifacts.ts`
-- Create: `e2e/harness/editor/visual.ts`
 - Create: `e2e/tests/unit/artifacts.test.ts`
 - Modify: `e2e/config/createWdioConfig.ts`
-- Modify: `e2e/harness/editor/canvas.ts`
+- Verify/expand only if artifact integration requires it: `e2e/harness/editor/visual.ts`
 
 **Interfaces:**
 - Consumes: WDIO `afterTest`, action trace, page source, target metadata, viewport/window data, and visual service.
-- Produces: deterministic failure directory and `canvas.matchVisual(tag)`.
+- Produces: deterministic failure directory and diagnostic evidence around the already functional
+  `canvas.matchVisual(tag)` transport from Task 9.
 
 - [ ] **Step 1: Write artifact path/sanitization tests**
 
@@ -1343,17 +1388,12 @@ webdriver.log
 
 The hook must preserve the original test error if any artifact command fails; append artifact errors to `artifact-errors.txt`.
 
-- [ ] **Step 4: Implement canvas visual assertion**
+- [ ] **Step 4: Verify the existing renderer-specific visual assertion and attach diagnostics**
 
-```ts
-export async function matchCanvasVisual(root: WebdriverIO.Element, tag: string): Promise<void> {
-  const mismatch = await browser.checkElement(root, tag, {
-    ignoreAntialiasing: true,
-    misMatchTolerance: 0.5,
-  });
-  expect(mismatch).toBeLessThanOrEqual(0.5);
-}
-```
+Do not replace Task 9's transport. Web stays on visual-service with the numeric result checked by
+the harness. Mac2 stays on the verified native W3C element screenshot plus local PNG comparison;
+it must never enter visual-service's browser-JavaScript path. Connect actual/expected/diff evidence
+to failure artifacts without creating another visual API.
 
 Because `formatImageName` is `{tag}` and each target has a distinct baseline folder, the committed files are exactly:
 
@@ -1373,7 +1413,7 @@ Temporarily expect position `{ x: 321, y: 280 }`, run `pnpm e2e:web`, and verify
 - [ ] **Step 6: Commit diagnostics and visual API**
 
 ```bash
-git add e2e/harness/core/artifacts.ts e2e/harness/editor/visual.ts e2e/harness/editor/canvas.ts e2e/config/createWdioConfig.ts e2e/tests/unit/artifacts.test.ts
+git add e2e/harness/core/artifacts.ts e2e/harness/editor/visual.ts e2e/config/createWdioConfig.ts e2e/tests/unit/artifacts.test.ts
 git commit -m "test(e2e): capture canvas failure evidence"
 ```
 
@@ -1869,7 +1909,7 @@ git commit -m "feat(accessibility): expose visible canvas controls"
 
 **Files:**
 - Create: `e2e/harness/core/session.ts`
-- Create: `e2e/harness/core/wait.ts`
+- Expand: `e2e/harness/core/wait.ts`
 - Expand: `e2e/harness/core/input.ts`
 - Expand: `e2e/harness/core/keyboard.ts`
 - Create: `e2e/harness/core/wheel.ts`
@@ -1910,9 +1950,10 @@ operation. Wheel uses W3C wheel actions on web/macOS. No primitive uses JavaScri
 - [ ] **Step 3: Add session reset and observable wait behavior**
 
 Reset restarts the target application/browser, returns to the picker, and clears only the fixed
-E2E fixture workspace through its visible launcher path. `waitUntil` reports the last observed
-value and captures artifacts on timeout. Fixed sleeps exist only as protocol-defined hold/pause
-durations inside an input sequence.
+E2E fixture workspace through its visible launcher path. Expand Task 9's existing explicit
+value/retryable/fatal observable wait instead of creating a second wait API; connect its timeout
+and driver/session failure context to artifact capture. Fixed sleeps exist only as protocol-defined
+hold/pause durations inside an input sequence.
 
 - [ ] **Step 4: Prove input primitives on standard controls**
 

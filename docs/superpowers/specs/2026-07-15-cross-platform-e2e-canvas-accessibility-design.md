@@ -332,6 +332,11 @@ Core primitives include:
 - screenshots, logs, and failure artifacts;
 - typed target metadata.
 
+`createHarness()` resolves the runtime target once and injects that same canonical frozen object
+through app, editor, locator, position, canvas, and visual bindings. Runtime helpers never re-read
+the environment. Platform configuration performs its own pre-session consistency check, but a
+running harness cannot silently switch selector or renderer transport.
+
 Editor primitives include:
 
 - the canvas root;
@@ -407,6 +412,11 @@ Action history is outcome-aware: `succeeded` is appended only after `perform()` 
 appends `failed` with a copied error summary and rethrows the original error. Entries are deep
 immutable snapshots, including points, transitions, and failure metadata.
 
+WDIO elements are converted to bounds through the atomic public W3C
+`browser.getElementRect(element.elementId)` command. Nodes retain only their semantic name and
+re-query the Canvas root plus node before every bounds/click/drag operation; separate location/size
+reads or a cached element would create a stale/non-atomic input seam.
+
 Setup is separate from action. A focused test may load a deterministic fixture before the scenario
 begins; every action being tested still travels through UI input.
 
@@ -438,6 +448,19 @@ method; the internal root seam is structurally compatible with both `Browser` an
 not exposed as an author-facing scope API. Mac2 predicate literals escape supported Foundation
 characters. A NUL-containing label fails before query because Foundation rejects the apparent
 `\\0` escape; the resolver does not normalize the name or fall back to another selector.
+
+Observable waits distinguish a successful value, a deliberately retryable materialization/stale
+condition, and a fatal invariant/programming failure. Fatal failures terminate on the first WDIO
+callback. Timeouts report the last value and retryable error, while driver/session failures keep a
+separate classification and original cause. No path relies on the identity of an error rethrown by
+`browser.waitUntil`.
+
+Canvas visual assertions keep one author API but two verified renderer transports. Web uses
+visual-service `checkElement`; Mac2 uses Appium Mac2's standard W3C element-screenshot endpoint and
+local PNG comparison, never browser JavaScript. Both enforce a `0.5%` mismatch threshold and
+renderer-keyed baseline folders. Native PNG normalization supports grayscale, gray-alpha, RGB,
+RGBA, and indexed palettes (including alpha) through the pinned decoder's public palette expansion;
+invalid images, mismatched dimensions, unsafe tags, and invalid baseline updates fail closed.
 
 ### 12.2 Why accessible names, not DOM IDs
 
