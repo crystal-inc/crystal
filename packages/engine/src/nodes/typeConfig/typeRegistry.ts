@@ -12,7 +12,7 @@ export function defineNodeType(overrides: DeepPartial<NodeTypeConfig> = {}): Nod
 }
 
 export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
-  frame:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, hoverBehavior: 'body-when-empty' }, geometry: { alwaysPixelSnaps: true }, autoLayout: { hosts: true }, creation: { clearsFillsWhenUsedAsWrapper: true }, display: { hidesChildContainerLabels: true } }),
+  frame:   defineNodeType({ accessibility: { role: 'group' }, parenting: { acceptsChildren: true, unwrappable: true, hoverBehavior: 'body-when-empty' }, geometry: { alwaysPixelSnaps: true }, autoLayout: { hosts: true }, creation: { clearsFillsWhenUsedAsWrapper: true }, display: { hidesChildContainerLabels: true } }),
   // Box-less auto-fitting container. Only what DIFFERS from the defaults is
   // spelled out (deep-merged): `scalesDescendants: true` / `absorbsSiblingsOnPlace: false`
   // already equal the defaults, so — like `frame` — they're omitted.
@@ -22,7 +22,7 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   // selection unit you must ENTER to reach its children (see selectsAsUnit doc).
   // `hidesChildContainerLabels: true` — a frame/section inside a group skips its
   // container label, matching the frame-in-frame nesting convention.
-  group:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, removeWhenEmpty: true, constrainsChildren: false, boxless: true, autoFitsToChildren: true, selectsAsUnit: true }, geometry: { primitive: 'none' }, display: { showsContainerLabel: false, hidesChildContainerLabels: true } }),
+  group:   defineNodeType({ accessibility: { role: 'group' }, parenting: { acceptsChildren: true, unwrappable: true, removeWhenEmpty: true, constrainsChildren: false, boxless: true, autoFitsToChildren: true, selectsAsUnit: true }, geometry: { primitive: 'none' }, display: { showsContainerLabel: false, hidesChildContainerLabels: true } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
   text:    defineNodeType({
@@ -50,6 +50,9 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
     autoLayout: { participates: false },
   }),
   section: defineNodeType({
+    accessibility: {
+      role: 'group',
+    },
     parenting: {
       acceptsChildren: true,
       allowedParentTypes: ['section'],
