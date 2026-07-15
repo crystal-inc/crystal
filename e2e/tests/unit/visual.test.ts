@@ -9,6 +9,7 @@ import { encode } from "fast-png";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 import {
   matchCanvasVisual,
+  nativeVisualArtifactPaths,
   nativeVisualBaselinePath,
 } from "../../harness/editor/visual.js";
 
@@ -190,6 +191,48 @@ test("macOS visual reports a missing renderer baseline and dimension mismatch", 
   );
 });
 
+test("macOS missing baseline preserves the renderer-keyed actual for review", async () => {
+  const tag = "task10-native-missing-evidence";
+  const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+  _setGlobal(
+    "browser",
+    {
+      async takeElementScreenshot() {
+        return RED_PIXEL_PNG.toString("base64");
+      },
+    },
+    false,
+  );
+
+  try {
+    await assert.rejects(
+      matchCanvasVisual(MACOS_TARGET, root, tag),
+      /Missing macos-metal visual baseline/,
+    );
+    assert.deepEqual(await readFile(paths.actual), RED_PIXEL_PNG);
+    await assert.rejects(
+      readFile(paths.expected),
+      (error: unknown) =>
+        error instanceof Error && "code" in error && error.code === "ENOENT",
+    );
+  } finally {
+    await unlink(paths.actual).catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        return;
+      throw error;
+    });
+    await rmdir(dirname(paths.actual)).catch((error: unknown) => {
+      if (
+        error instanceof Error &&
+        "code" in error &&
+        (error.code === "ENOTEMPTY" || error.code === "ENOENT")
+      )
+        return;
+      throw error;
+    });
+  }
+});
+
 test("macOS visual expands indexed PNG palette colors before comparison", async () => {
   const indexedRed = indexedPixelPng([255, 0, 0, 255]);
   const indexedBlue = indexedPixelPng([0, 0, 255, 255]);
@@ -209,6 +252,64 @@ test("macOS visual expands indexed PNG palette colors before comparison", async 
       /differs by 100%.*maximum is 0\.5%/,
     );
   });
+});
+
+test("macOS visual failure writes renderer-keyed actual and diff diagnostics", async () => {
+  const tag = "task10-native-diagnostics";
+  const indexedRed = indexedPixelPng([255, 0, 0, 255]);
+  const indexedBlue = indexedPixelPng([0, 0, 255, 255]);
+  const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+  _setGlobal(
+    "browser",
+    {
+      async takeElementScreenshot() {
+        return indexedBlue.toString("base64");
+      },
+    },
+    false,
+  );
+
+  try {
+    await withNativeBaseline(tag, indexedRed, async () => {
+      await assert.rejects(
+        matchCanvasVisual(MACOS_TARGET, root, tag),
+        /differs by 100%/,
+      );
+      assert.deepEqual(await readFile(paths.actual), indexedBlue);
+      assert.deepEqual(await readFile(paths.expected), indexedRed);
+      assert.ok((await readFile(paths.diff)).length > 0);
+      assert.match(paths.actual, /artifacts\/macos-metal\/visual\/actual/);
+      assert.match(paths.expected, /artifacts\/macos-metal\/visual\/expected/);
+      assert.match(paths.diff, /artifacts\/macos-metal\/visual\/diff/);
+    });
+  } finally {
+    for (const path of [paths.actual, paths.expected, paths.diff]) {
+      await unlink(path).catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          error.code === "ENOENT"
+        )
+          return;
+        throw error;
+      });
+    }
+    for (const folder of [
+      dirname(paths.actual),
+      dirname(paths.expected),
+      dirname(paths.diff),
+    ]) {
+      await rmdir(folder).catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          (error.code === "ENOTEMPTY" || error.code === "ENOENT")
+        )
+          return;
+        throw error;
+      });
+    }
+  }
 });
 
 test("macOS visual expands indexed PNG palette transparency before comparison", async () => {

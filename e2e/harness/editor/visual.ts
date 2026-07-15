@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { browser } from "@wdio/globals";
-import { convertIndexedToRgb, decode, type DecodedPng } from "fast-png";
+import { convertIndexedToRgb, decode, encode, type DecodedPng } from "fast-png";
 import pixelmatch from "pixelmatch";
 
 import type { E2ETarget } from "../core/target.js";
@@ -31,6 +31,30 @@ export function nativeVisualBaselinePath(
   }
   assertVisualTag(tag);
   return resolve(e2eRoot, "baselines", target.baselineKey, `${tag}.png`);
+}
+
+export interface NativeVisualArtifactPaths {
+  readonly actual: string;
+  readonly expected: string;
+  readonly diff: string;
+}
+
+export function nativeVisualArtifactPaths(
+  target: Readonly<E2ETarget>,
+  tag: string,
+): NativeVisualArtifactPaths {
+  if (target.os !== "macos") {
+    throw new Error(
+      `Native Mac2 visual artifacts require the macOS target; received ${target.id}`,
+    );
+  }
+  assertVisualTag(tag);
+  const root = resolve(e2eRoot, "artifacts", target.id, "visual");
+  return Object.freeze({
+    actual: resolve(root, "actual", `${tag}.png`),
+    expected: resolve(root, "expected", `${tag}.png`),
+    diff: resolve(root, "diff", `${tag}.png`),
+  });
 }
 
 function decodePng(png: Buffer, label: string): DecodedPng {
@@ -168,7 +192,12 @@ function rgba8(image: DecodedPng, label: string): Uint8Array {
   );
 }
 
-function comparePngs(actualPng: Buffer, baselinePng: Buffer): number {
+interface PngComparison {
+  readonly mismatch: number;
+  readonly diffPng: Uint8Array;
+}
+
+function comparePngs(actualPng: Buffer, baselinePng: Buffer): PngComparison {
   const actual = decodePng(actualPng, "Actual Mac2 canvas screenshot");
   const baseline = decodePng(baselinePng, "macos-metal visual baseline");
   if (actual.width !== baseline.width || actual.height !== baseline.height) {
@@ -177,15 +206,25 @@ function comparePngs(actualPng: Buffer, baselinePng: Buffer): number {
     );
   }
 
+  const diff = new Uint8Array(actual.width * actual.height * 4);
   const differentPixels = pixelmatch(
     rgba8(actual, "Actual Mac2 canvas screenshot"),
     rgba8(baseline, "macos-metal visual baseline"),
-    undefined,
+    diff,
     actual.width,
     actual.height,
     { includeAA: false, threshold: 0.1 },
   );
-  return (differentPixels / (actual.width * actual.height)) * 100;
+  return {
+    mismatch: (differentPixels / (actual.width * actual.height)) * 100,
+    diffPng: encode({
+      width: actual.width,
+      height: actual.height,
+      channels: 4,
+      depth: 8,
+      data: diff,
+    }),
+  };
 }
 
 function assertMismatch(tag: string, mismatch: number): void {
@@ -222,6 +261,10 @@ async function matchMac2CanvasVisual(
     baselinePng = await readFile(baselinePath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
+      const { actual } = nativeVisualArtifactPaths(target, tag);
+      await mkdir(dirname(actual), { recursive: true })
+        .then(() => writeFile(actual, actualPng))
+        .catch(() => undefined);
       throw new Error(
         `Missing ${target.baselineKey} visual baseline at ${baselinePath}`,
         { cause: error },
@@ -229,7 +272,33 @@ async function matchMac2CanvasVisual(
     }
     throw error;
   }
-  assertMismatch(tag, comparePngs(actualPng, baselinePng));
+
+  const artifacts = nativeVisualArtifactPaths(target, tag);
+  const writeDiagnostics = async (diffPng?: Uint8Array): Promise<void> => {
+    const files = [
+      [artifacts.actual, actualPng],
+      [artifacts.expected, baselinePng],
+      ...(diffPng === undefined ? [] : ([[artifacts.diff, diffPng]] as const)),
+    ] as const;
+    await Promise.allSettled(
+      files.map(async ([path, contents]) => {
+        await mkdir(dirname(path), { recursive: true });
+        await writeFile(path, contents);
+      }),
+    );
+  };
+
+  let comparison: PngComparison;
+  try {
+    comparison = comparePngs(actualPng, baselinePng);
+  } catch (error: unknown) {
+    await writeDiagnostics();
+    throw error;
+  }
+  if (comparison.mismatch > MAX_MISMATCH_PERCENT) {
+    await writeDiagnostics(comparison.diffPng);
+  }
+  assertMismatch(tag, comparison.mismatch);
 }
 
 export async function matchCanvasVisual(
