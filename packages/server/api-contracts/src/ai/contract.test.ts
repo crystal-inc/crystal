@@ -36,6 +36,8 @@ describe('AI public contract compatibility', () => {
       INVALID_PLAN_HASH: { status: 409, message: 'Plan hash does not match the stored artifact' },
       IDEMPOTENCY_CONFLICT: { status: 409, message: 'Idempotency key conflicts with an existing candidate request' },
       CANDIDATE_CANCELLED: { status: 409, message: 'Candidate request was cancelled' },
+      CANDIDATE_RATE_LIMITED: expect.objectContaining({ status: 429, message: 'Candidate rate limit exceeded' }),
+      CANDIDATE_BUDGET_EXCEEDED: { status: 422, message: 'Candidate cost budget exceeded' },
       PROVIDER_UNAVAILABLE: { status: 503, message: 'Candidate provider is unavailable' },
       PROVIDER_SCHEMA_INVALID: { status: 502, message: 'Candidate provider returned an invalid result' },
       CONTENT_BLOCKED: StartPlanErrorMap.CONTENT_BLOCKED,
