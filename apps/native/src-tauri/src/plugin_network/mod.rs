@@ -3,15 +3,14 @@ mod transport;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
-    io::{Cursor, Read},
     time::Duration,
 };
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use url::{Host, Url};
+use url::Url;
 
-use crate::plugin_store::PluginStoreState;
+use crate::plugin_store::{is_valid_network_origin, read_installed_manifest, PluginStoreState};
 
 const MAX_REDIRECTS: usize = 5;
 const RESPONSE_HEADERS: [&str; 5] = [
@@ -85,21 +84,7 @@ pub enum PluginNetworkError {
 pub(crate) struct NetworkCommand {
     plugin_id: String,
     artifact_digest: String,
-    granted_origins: BTreeSet<String>,
     request: NetworkRequest,
-}
-
-#[derive(Deserialize)]
-struct ManifestNetwork {
-    #[serde(rename = "allowedOrigins")]
-    allowed_origins: BTreeSet<String>,
-}
-
-#[derive(Deserialize)]
-struct InstalledManifest {
-    id: String,
-    permissions: BTreeSet<String>,
-    network: Option<ManifestNetwork>,
 }
 
 #[tauri::command]
@@ -112,20 +97,34 @@ pub(crate) async fn plugin_network_request(
         .await
         .map_err(|_| PluginNetworkError::ArtifactUnavailable)?
         .ok_or(PluginNetworkError::ArtifactUnavailable)?;
-    if snapshot.digest != input.artifact_digest {
+    if snapshot.artifact.digest != input.artifact_digest {
         return Err(PluginNetworkError::ArtifactChanged);
     }
-    let manifest = read_network_manifest(&snapshot.package_bytes)?;
-    if manifest.id != snapshot.plugin_id || !manifest.permissions.contains("network") {
+    let manifest = read_installed_manifest(&snapshot.artifact.package_bytes)
+        .map_err(|_| PluginNetworkError::ArtifactInvalid)?;
+    if manifest.id != snapshot.artifact.plugin_id
+        || manifest.version != snapshot.artifact.version
+        || !manifest
+            .permissions
+            .iter()
+            .any(|permission| permission == "network")
+    {
         return Err(PluginNetworkError::ArtifactInvalid);
     }
     let declared = manifest
         .network
         .ok_or(PluginNetworkError::ArtifactInvalid)?
-        .allowed_origins;
-    if !input.granted_origins.is_subset(&declared)
-        || input
-            .granted_origins
+        .allowed_origins
+        .into_iter()
+        .collect();
+    let granted_origins: BTreeSet<String> = snapshot.grants.network_origins.into_iter().collect();
+    if !snapshot
+        .grants
+        .permissions
+        .iter()
+        .any(|permission| permission == "network")
+        || !granted_origins.is_subset(&declared)
+        || granted_origins
             .iter()
             .any(|origin| parse_origin_grant(origin).is_err())
     {
@@ -138,7 +137,7 @@ pub(crate) async fn plugin_network_request(
         .map(|name| name.to_ascii_lowercase())
         .collect();
     let policy = NetworkPolicy {
-        exact_origins: input.granted_origins,
+        exact_origins: granted_origins,
         methods: BTreeSet::from([input.request.method.clone()]),
         request_headers,
         max_request_bytes: 10 * 1024 * 1024,
@@ -150,33 +149,8 @@ pub(crate) async fn plugin_network_request(
     execute(&policy, input.request).await
 }
 
-fn read_network_manifest(package: &[u8]) -> Result<InstalledManifest, PluginNetworkError> {
-    let mut archive = zip::ZipArchive::new(Cursor::new(package))
-        .map_err(|_| PluginNetworkError::ArtifactInvalid)?;
-    let mut entry = archive
-        .by_name("manifest.json")
-        .map_err(|_| PluginNetworkError::ArtifactInvalid)?;
-    if entry.size() > 256 * 1024 {
-        return Err(PluginNetworkError::ArtifactInvalid);
-    }
-    let mut bytes = Vec::with_capacity(entry.size() as usize);
-    entry
-        .read_to_end(&mut bytes)
-        .map_err(|_| PluginNetworkError::ArtifactInvalid)?;
-    serde_json::from_slice(&bytes).map_err(|_| PluginNetworkError::ArtifactInvalid)
-}
-
 fn parse_origin_grant(raw: &str) -> Result<String, PluginNetworkError> {
-    let url = Url::parse(raw).map_err(|_| PluginNetworkError::GrantMismatch)?;
-    if url.scheme() != "https"
-        || !url.username().is_empty()
-        || url.password().is_some()
-        || url.path() != "/"
-        || url.query().is_some()
-        || url.fragment().is_some()
-        || url.origin().ascii_serialization() != raw
-        || !matches!(url.host(), Some(Host::Domain(host)) if !host.contains('*'))
-    {
+    if !is_valid_network_origin(raw) {
         return Err(PluginNetworkError::GrantMismatch);
     }
     Ok(raw.to_owned())
@@ -272,7 +246,8 @@ fn sanitize_request_headers(
 
 #[cfg(test)]
 mod tests {
-    use super::{authorize_url, parse_origin_grant, read_network_manifest};
+    use super::{authorize_url, parse_origin_grant, NetworkCommand};
+    use crate::plugin_store::read_installed_manifest;
     use std::{
         collections::BTreeSet,
         io::{Cursor, Write},
@@ -330,12 +305,29 @@ mod tests {
             )
             .unwrap();
         let package = archive.finish().unwrap().into_inner();
-        let manifest = read_network_manifest(&package).unwrap();
+        let manifest = read_installed_manifest(&package).unwrap();
         assert_eq!(manifest.id, "example.plugin");
         assert_eq!(
             manifest.network.unwrap().allowed_origins,
-            BTreeSet::from(["https://api.example.com".to_owned()]),
+            ["https://api.example.com"],
         );
-        assert!(read_network_manifest(b"not a package").is_err());
+        assert!(read_installed_manifest(b"not a package").is_err());
+    }
+
+    #[test]
+    fn guest_cannot_supply_or_restore_revoked_network_grants() {
+        let payload = serde_json::json!({
+            "pluginId": "example.plugin",
+            "artifactDigest": "0".repeat(64),
+            "grantedOrigins": ["https://api.example.com"],
+            "request": {
+                "url": "https://api.example.com/v1",
+                "method": "GET",
+                "headers": {},
+                "body": null
+            }
+        });
+
+        assert!(serde_json::from_value::<NetworkCommand>(payload).is_err());
     }
 }

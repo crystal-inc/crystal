@@ -177,6 +177,7 @@ pub fn run() {
             plugin_store::plugin_store_list,
             plugin_store::plugin_store_read,
             plugin_store::plugin_store_activate,
+            plugin_store::plugin_store_update_grants,
             plugin_store::plugin_store_remove,
             #[cfg(target_os = "macos")]
             plugin_sandbox::plugin_sandbox_execute,

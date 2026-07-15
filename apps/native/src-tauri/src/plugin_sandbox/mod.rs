@@ -8,6 +8,9 @@ use serde::{Deserialize, Serialize};
 use tauri::State;
 
 #[cfg(target_os = "macos")]
+use crate::plugin_store::{read_installed_manifest, PluginStoreState};
+
+#[cfg(target_os = "macos")]
 mod macos;
 
 const MAX_EXECUTION_REQUEST_BYTES: usize = 20 * 1024 * 1024;
@@ -95,6 +98,10 @@ pub(crate) enum SandboxLaunchErrorKind {
     IsolationFailed,
     HandshakeFailed,
     PrematureExit,
+    ArtifactUnavailable,
+    ArtifactChanged,
+    ArtifactInvalid,
+    GrantMismatch,
 }
 
 #[derive(Debug)]
@@ -262,8 +269,6 @@ impl PlatformSandboxState {
 pub(crate) struct SandboxExecuteCommand {
     plugin_id: String,
     artifact_digest: String,
-    declared_permissions: BTreeSet<String>,
-    granted_permissions: BTreeSet<String>,
     limits: SandboxLimits,
     request: Vec<u8>,
 }
@@ -288,6 +293,10 @@ impl Serialize for SandboxLaunchErrorKind {
             Self::IsolationFailed => "IsolationFailed",
             Self::HandshakeFailed => "HandshakeFailed",
             Self::PrematureExit => "PrematureExit",
+            Self::ArtifactUnavailable => "ArtifactUnavailable",
+            Self::ArtifactChanged => "ArtifactChanged",
+            Self::ArtifactInvalid => "ArtifactInvalid",
+            Self::GrantMismatch => "GrantMismatch",
         })
     }
 }
@@ -297,6 +306,7 @@ impl Serialize for SandboxLaunchErrorKind {
 pub(crate) async fn plugin_sandbox_execute(
     input: SandboxExecuteCommand,
     state: State<'_, PlatformSandboxState>,
+    store: State<'_, PluginStoreState>,
 ) -> Result<Vec<u8>, SandboxCommandError> {
     if input.request.len() > MAX_EXECUTION_REQUEST_BYTES {
         return Err(command_error(
@@ -310,14 +320,58 @@ pub(crate) async fn plugin_sandbox_execute(
             "artifact digest must be lowercase SHA-256",
         )
     })?;
+    let installation = store
+        .read_active(input.plugin_id.clone())
+        .await
+        .map_err(|_| {
+            command_error(
+                SandboxLaunchErrorKind::ArtifactUnavailable,
+                "installed plugin is unavailable",
+            )
+        })?
+        .ok_or_else(|| {
+            command_error(
+                SandboxLaunchErrorKind::ArtifactUnavailable,
+                "installed plugin is unavailable",
+            )
+        })?;
+    if installation.artifact.digest != input.artifact_digest {
+        return Err(command_error(
+            SandboxLaunchErrorKind::ArtifactChanged,
+            "installed plugin digest changed before launch",
+        ));
+    }
+    let manifest = read_installed_manifest(&installation.artifact.package_bytes).map_err(|_| {
+        command_error(
+            SandboxLaunchErrorKind::ArtifactInvalid,
+            "installed plugin manifest is invalid",
+        )
+    })?;
+    if manifest.id != installation.artifact.plugin_id
+        || manifest.version != installation.artifact.version
+    {
+        return Err(command_error(
+            SandboxLaunchErrorKind::ArtifactInvalid,
+            "installed plugin identity does not match its manifest",
+        ));
+    }
+    let declared_permissions: BTreeSet<String> = manifest.permissions.into_iter().collect();
+    let granted_permissions: BTreeSet<String> =
+        installation.grants.permissions.into_iter().collect();
+    if !granted_permissions.is_subset(&declared_permissions) {
+        return Err(command_error(
+            SandboxLaunchErrorKind::GrantMismatch,
+            "persisted grants are not a subset of the installed manifest",
+        ));
+    }
     let launcher = state.launcher.as_ref().map_err(|message| {
         command_error(SandboxLaunchErrorKind::RuntimeUnavailable, message.clone())
     })?;
     let request = SandboxLaunchRequest {
         plugin_id: input.plugin_id,
         artifact_digest: digest,
-        declared_permissions: input.declared_permissions,
-        granted_permissions: input.granted_permissions,
+        declared_permissions,
+        granted_permissions,
         limits: input.limits,
     };
     let mut handle = launcher
@@ -502,6 +556,21 @@ mod tests {
             .launch(request)
             .unwrap_err();
         assert_eq!(error.kind, SandboxLaunchErrorKind::CapabilityMismatch);
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn command_payload_cannot_supply_declared_or_granted_permissions() {
+        let payload = serde_json::json!({
+            "pluginId": "plugin.example",
+            "artifactDigest": "0".repeat(64),
+            "declaredPermissions": ["network"],
+            "grantedPermissions": ["network"],
+            "limits": { "memoryBytes": 64 * 1024 * 1024, "cpuMillis": 2_000 },
+            "request": []
+        });
+
+        assert!(serde_json::from_value::<SandboxExecuteCommand>(payload).is_err());
     }
 
     #[test]
