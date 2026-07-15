@@ -141,9 +141,9 @@ export function decodePersistedVariableRecord(
   if (description !== undefined) {
     requireString(description, 'description', true);
     accountString(description, options.budget);
-    variable.description = description;
   }
   const rawScopes = record.get(VAR_SCOPES);
+  let preparedScopes: readonly VariableScope[] | undefined;
   if (rawScopes !== undefined) {
     const scopes = clonePersistedValue(rawScopes, options.budget);
     if (!Array.isArray(scopes) || scopes.some((scope) => !isVariableScope(scope))) {
@@ -155,9 +155,13 @@ export function decodePersistedVariableRecord(
     if (!isCanonicalVariableScopeSelection(scopes as VariableScope[])) {
       fail('exclusive scope cannot be combined with another scope');
     }
-    variable.scopes = scopes as VariableScope[];
+    preparedScopes = scopes as VariableScope[];
   }
-  return variable;
+  return {
+    ...variable,
+    ...(description === undefined ? {} : { description }),
+    ...(preparedScopes === undefined ? {} : { scopes: preparedScopes }),
+  };
 }
 
 /**

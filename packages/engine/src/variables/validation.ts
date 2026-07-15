@@ -53,7 +53,11 @@ export function isWellFormedUtf16(value: string): boolean {
 
 export function assertWellFormedUtf16(value: string, fieldName: string): void {
   if (!isWellFormedUtf16(value)) {
-    throw new RangeError(`${fieldName} must be well-formed UTF-16`);
+    throw new VariableDataValidationError({
+      reason: 'MalformedUtf16',
+      field: fieldName,
+      value,
+    });
   }
 }
 

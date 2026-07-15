@@ -13,9 +13,10 @@ import {
   VAR_VALUE,
 } from '../../src/variables/keys';
 import { type ModeSetConfig, type VariableId } from '../../src/variables/types';
-import { deserializeIntoVariableStore } from '../../src/variables/serialization';
+import { deserializeDtcgIntoVariableStore } from '../../src/variables/serialization';
 import { VariableImportReferenceError } from '../../src/variables/serialization/storeCodec';
 import { isVariableScope, VARIABLE_SCOPE_VALUES } from '../../src/variables/scopes';
+import { assertWellFormedUtf16, VariableDataValidationError } from '../../src/variables/validation';
 
 interface VariableStoreOptions {
   readonly variableIdGenerator?: () => string;
@@ -29,8 +30,6 @@ interface VariableStoreOptions {
     readonly pathBucketsVisited: number;
     readonly entityNameBucketsVisited: number;
     readonly conflictBucketsVisited: number;
-    readonly snapshotVariablesVisited: number;
-    readonly snapshotLookupSteps: number;
     readonly flatVariablesVisited: number;
   }) => void;
 }
@@ -71,6 +70,23 @@ function stateOf(ydoc: Y.Doc): number[] {
 }
 
 describe('VariableStore canonical preparation', () => {
+  it('reports malformed UTF-16 through the stable typed validation boundary', () => {
+    expect(() => assertWellFormedUtf16('\uD800', 'variable.name')).toThrow(
+      expect.objectContaining({
+        name: 'VariableDataValidationError',
+        code: 'VariableDataValidationFailed',
+        failure: expect.objectContaining({ reason: 'MalformedUtf16', field: 'variable.name' }),
+      }),
+    );
+    try {
+      assertWellFormedUtf16('\uD800', 'variable.name');
+    } catch (error) {
+      expect(error).toBeInstanceOf(VariableDataValidationError);
+      expect(error).not.toBeInstanceOf(RangeError);
+      expect(Object.isFrozen((error as VariableDataValidationError).failure)).toBe(true);
+    }
+  });
+
   it.each([
     ['set root identity', 'set-id', 'other-id', 'Set', undefined],
     ['set numeric name', 'set-id', 'set-id', 42, undefined],
@@ -151,7 +167,12 @@ describe('VariableStore canonical preparation', () => {
   it('returns frozen InvalidName results for non-string public add and update names', () => {
     const { ydoc, store } = freshStore();
     store.addSet({ id: 'set', name: 'Set', variables: {} });
-    store.addVariableMode({ id: 'mode', name: 'Mode', group: 'Group', selectedSets: [] });
+    store.addVariableMode({
+      id: 'mode',
+      name: 'Mode',
+      group: 'Group',
+      selectedSets: [],
+    });
     store.addVariableCollection({
       id: 'collection',
       name: 'Collection',
@@ -281,6 +302,7 @@ describe('VariableStore canonical preparation', () => {
           },
         },
         activeModes: {},
+        setStatuses: {},
       },
     ],
     [
@@ -289,6 +311,7 @@ describe('VariableStore canonical preparation', () => {
         sets: {},
         collections: {},
         activeModes: {},
+        setStatuses: {},
         modes: {
           mode: {
             id: 'mode',
@@ -306,6 +329,7 @@ describe('VariableStore canonical preparation', () => {
         modes: {},
         collections: {},
         activeModes: { ['\uD800']: 'mode' },
+        setStatuses: {},
       },
     ],
     [
@@ -315,6 +339,7 @@ describe('VariableStore canonical preparation', () => {
         modes: {},
         collections: {},
         activeModes: { collection: '\uD800' },
+        setStatuses: {},
       },
     ],
     [
@@ -333,7 +358,7 @@ describe('VariableStore canonical preparation', () => {
     const listener = vi.fn();
     store.subscribe(listener);
 
-    expect(() => deserializeIntoVariableStore(store, data as never)).toThrow(
+    expect(() => deserializeDtcgIntoVariableStore(store, data as never)).toThrow(
       expect.objectContaining({
         code: 'VariableDataValidationFailed',
       }),
@@ -349,6 +374,7 @@ describe('VariableStore canonical preparation', () => {
         sets: {},
         collections: {},
         activeModes: {},
+        setStatuses: {},
         modes: {
           record: {
             id: 'different',
@@ -365,6 +391,7 @@ describe('VariableStore canonical preparation', () => {
         sets: {},
         modes: {},
         activeModes: {},
+        setStatuses: {},
         collections: {
           record: { id: 'different', name: 'Collection', modeIds: [] },
         },
@@ -378,7 +405,7 @@ describe('VariableStore canonical preparation', () => {
       const listener = vi.fn();
       store.subscribe(listener);
 
-      expect(() => deserializeIntoVariableStore(store, data as never)).toThrow(
+      expect(() => deserializeDtcgIntoVariableStore(store, data as never)).toThrow(
         expect.objectContaining({
           code: 'VariableDataValidationFailed',
           failure: expect.objectContaining({ reason: 'IdentityMismatch' }),
@@ -418,12 +445,12 @@ describe('VariableStore canonical preparation', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it('rejects a restoreImportPlan variable record-key mismatch before any write', () => {
+  it('rejects an applyImportPlan variable record-key mismatch before any write', () => {
     const { ydoc, store } = freshStore();
     const before = stateOf(ydoc);
 
     expect(() =>
-      store.restoreImportPlan({
+      store.applyImportPlan({
         sets: [
           {
             id: 'set',
@@ -446,34 +473,31 @@ describe('VariableStore canonical preparation', () => {
     expect(stateOf(ydoc)).toEqual(before);
   });
 
-  it.each(['add', 'restore'] as const)(
-    '%s mode clones selectedSets without freezing caller-owned input',
-    (lane) => {
-      const { yModes, store } = freshStore();
-      const selected: ModeSetConfig = { setId: 'set', status: 'enabled' };
-      const mode = {
-        id: 'mode',
-        name: 'Mode',
-        group: 'Group',
-        selectedSets: [selected],
-      };
+  it('add mode clones selectedSets without freezing caller-owned input', () => {
+    const { yModes, store } = freshStore();
+    const selected: { setId: string; status: 'enabled' | 'source' | 'disabled' } = {
+      setId: 'set',
+      status: 'enabled',
+    };
+    const mode = {
+      id: 'mode',
+      name: 'Mode',
+      group: 'Group',
+      selectedSets: [selected],
+    };
 
-      if (lane === 'add') store.addVariableMode(mode);
-      else store.restoreVariableMode(mode);
-      selected.status = 'disabled';
-      mode.selectedSets.push({ setId: 'other', status: 'source' });
+    store.addVariableMode(mode);
+    selected.status = 'disabled';
+    mode.selectedSets.push({ setId: 'other', status: 'source' });
 
-      expect(Object.isFrozen(mode)).toBe(false);
-      expect(Object.isFrozen(mode.selectedSets)).toBe(false);
-      expect(Object.isFrozen(selected)).toBe(false);
-      expect(store.getVariableMode('mode')?.selectedSets).toEqual([
-        { setId: 'set', status: 'enabled' },
-      ]);
-      expect(yModes.get('mode')?.get('selectedSets')).toEqual([
-        { setId: 'set', status: 'enabled' },
-      ]);
-    },
-  );
+    expect(Object.isFrozen(mode)).toBe(false);
+    expect(Object.isFrozen(mode.selectedSets)).toBe(false);
+    expect(Object.isFrozen(selected)).toBe(false);
+    expect(store.getVariableMode('mode')?.selectedSets).toEqual([
+      { setId: 'set', status: 'enabled' },
+    ]);
+    expect(yModes.get('mode')?.get('selectedSets')).toEqual([{ setId: 'set', status: 'enabled' }]);
+  });
 
   it('update mode clones selectedSets without freezing caller-owned input', () => {
     const { yModes, store } = freshStore();
@@ -483,7 +507,10 @@ describe('VariableStore canonical preparation', () => {
       group: 'Group',
       selectedSets: [],
     });
-    const selected: ModeSetConfig = { setId: 'set', status: 'source' };
+    const selected: { setId: string; status: 'enabled' | 'source' | 'disabled' } = {
+      setId: 'set',
+      status: 'source',
+    };
     const selectedSets = [selected];
 
     store.updateVariableMode('mode', { selectedSets });
@@ -500,7 +527,10 @@ describe('VariableStore canonical preparation', () => {
 
   it('import mode clones selectedSets without freezing the serialized input', () => {
     const { yModes, store } = freshStore();
-    const selected: ModeSetConfig = { setId: 'set', status: 'enabled' };
+    const selected: { setId: string; status: 'enabled' | 'source' | 'disabled' } = {
+      setId: 'set',
+      status: 'enabled',
+    };
     const data = {
       sets: { set: { name: 'Set', variables: {} } },
       collections: {},
@@ -513,9 +543,10 @@ describe('VariableStore canonical preparation', () => {
         },
       },
       activeModes: {},
+      setStatuses: {},
     };
 
-    deserializeIntoVariableStore(store, data);
+    deserializeDtcgIntoVariableStore(store, data);
     selected.status = 'disabled';
     data.modes.mode.selectedSets.push({ setId: 'set', status: 'source' });
 
@@ -554,7 +585,7 @@ describe('VariableStore canonical preparation', () => {
     expect(listener).not.toHaveBeenCalled();
   });
 
-  it('rejects invalid selectedSets through restore and update without a write', () => {
+  it('rejects invalid selectedSets through update without a write', () => {
     const { ydoc, store } = freshStore();
     store.addVariableMode({
       id: 'existing',
@@ -566,14 +597,6 @@ describe('VariableStore canonical preparation', () => {
     const listener = vi.fn();
     store.subscribe(listener);
 
-    expect(() =>
-      store.restoreVariableMode({
-        id: 'restored',
-        name: 'Mode',
-        group: 'Group',
-        selectedSets: [{ setId: 'set', status: 'invalid' }],
-      } as never),
-    ).toThrow(expect.objectContaining({ code: 'VariableDataValidationFailed' }));
     expect(() =>
       store.updateVariableMode('existing', {
         selectedSets: [
@@ -591,10 +614,11 @@ describe('VariableStore canonical preparation', () => {
     const before = stateOf(ydoc);
 
     expect(() =>
-      deserializeIntoVariableStore(store, {
+      deserializeDtcgIntoVariableStore(store, {
         sets: { set: { name: 'Set', variables: {} } },
         collections: {},
         activeModes: {},
+        setStatuses: {},
         modes: {
           mode: {
             id: 'mode',
@@ -828,11 +852,12 @@ describe('VariableStore canonical preparation', () => {
 
     let caught: unknown;
     try {
-      deserializeIntoVariableStore(store, {
+      deserializeDtcgIntoVariableStore(store, {
         sets: { set: { name: '   ', variables: {} } },
         modes: {},
         collections: {},
         activeModes: {},
+        setStatuses: {},
       });
     } catch (error) {
       caught = error;
@@ -852,7 +877,7 @@ describe('VariableStore canonical preparation', () => {
     const before = stateOf(ydoc);
 
     expect(() =>
-      deserializeIntoVariableStore(store, {
+      deserializeDtcgIntoVariableStore(store, {
         sets: {
           good: {
             name: 'Good',
@@ -866,6 +891,7 @@ describe('VariableStore canonical preparation', () => {
         collections: {},
         modes: {},
         activeModes: {},
+        setStatuses: {},
       }),
     ).toThrow(PersistedVariableDecodeError);
 
@@ -956,16 +982,62 @@ describe('VariableStore canonical preparation', () => {
 
 describe('VariableStore import graph preflight', () => {
   it.each([
-    ['sets', { sets: null, collections: {}, modes: {}, activeModes: {} }],
-    ['collections', { sets: {}, collections: null, modes: {}, activeModes: {} }],
-    ['modes', { sets: {}, collections: {}, modes: null, activeModes: {} }],
-    ['mode record', { sets: {}, collections: {}, modes: { mode: null }, activeModes: {} }],
+    [
+      'sets',
+      {
+        sets: null,
+        collections: {},
+        modes: {},
+        activeModes: {},
+        setStatuses: {},
+      },
+    ],
+    [
+      'collections',
+      {
+        sets: {},
+        collections: null,
+        modes: {},
+        activeModes: {},
+        setStatuses: {},
+      },
+    ],
+    [
+      'modes',
+      {
+        sets: {},
+        collections: {},
+        modes: null,
+        activeModes: {},
+        setStatuses: {},
+      },
+    ],
+    [
+      'mode record',
+      {
+        sets: {},
+        collections: {},
+        modes: { mode: null },
+        activeModes: {},
+        setStatuses: {},
+      },
+    ],
+    [
+      'set statuses',
+      {
+        sets: {},
+        collections: {},
+        modes: {},
+        activeModes: {},
+        setStatuses: null,
+      },
+    ],
   ])('rejects malformed import %s containers through a typed boundary', (_label, data) => {
     const { ydoc, store } = freshStore();
     const before = stateOf(ydoc);
     let caught: unknown;
     try {
-      deserializeIntoVariableStore(store, data as never);
+      deserializeDtcgIntoVariableStore(store, data as never);
     } catch (error) {
       caught = error;
     }
@@ -988,6 +1060,7 @@ describe('VariableStore import graph preflight', () => {
         collections: {},
         modes: {},
         activeModes: {},
+        setStatuses: {},
       },
     },
     {
@@ -1002,6 +1075,7 @@ describe('VariableStore import graph preflight', () => {
         collections: {},
         modes: {},
         activeModes: {},
+        setStatuses: {},
       },
     },
   ])('rejects an import $label through the frozen validation boundary', ({ data }) => {
@@ -1009,7 +1083,7 @@ describe('VariableStore import graph preflight', () => {
     const before = stateOf(ydoc);
     let caught: unknown;
     try {
-      deserializeIntoVariableStore(store, data as never);
+      deserializeDtcgIntoVariableStore(store, data as never);
     } catch (error) {
       caught = error;
     }
@@ -1035,6 +1109,7 @@ describe('VariableStore import graph preflight', () => {
         },
         modes: {},
         activeModes: {},
+        setStatuses: {},
       },
       field: 'collection.modeIds',
     },
@@ -1044,9 +1119,15 @@ describe('VariableStore import graph preflight', () => {
         sets: {},
         collections: {},
         modes: {
-          mode: { id: 'mode', name: 'Mode', group: 'Group', selectedSets: null },
+          mode: {
+            id: 'mode',
+            name: 'Mode',
+            group: 'Group',
+            selectedSets: null,
+          },
         },
         activeModes: {},
+        setStatuses: {},
       },
       field: 'mode.selectedSets',
     },
@@ -1058,7 +1139,7 @@ describe('VariableStore import graph preflight', () => {
 
       let caught: unknown;
       try {
-        deserializeIntoVariableStore(store, data as never);
+        deserializeDtcgIntoVariableStore(store, data as never);
       } catch (error) {
         caught = error;
       }
@@ -1089,6 +1170,7 @@ describe('VariableStore import graph preflight', () => {
         },
         modes: {},
         activeModes: {},
+        setStatuses: {},
       },
       relation: 'collection.modeIds',
     },
@@ -1106,6 +1188,7 @@ describe('VariableStore import graph preflight', () => {
           },
         },
         activeModes: {},
+        setStatuses: {},
       },
       relation: 'mode.selectedSets',
     },
@@ -1131,6 +1214,7 @@ describe('VariableStore import graph preflight', () => {
           mode: { id: 'mode', name: 'Mode', group: 'Group', selectedSets: [] },
         },
         activeModes: { collection: 'mode' },
+        setStatuses: {},
       },
       relation: 'activeModes.membership',
     },
@@ -1138,7 +1222,7 @@ describe('VariableStore import graph preflight', () => {
     const { ydoc, store } = freshStore();
     const before = stateOf(ydoc);
 
-    expect(() => deserializeIntoVariableStore(store, data as never)).toThrow(
+    expect(() => deserializeDtcgIntoVariableStore(store, data as never)).toThrow(
       expect.objectContaining({
         code: 'VariableImportReferenceFailed',
         relation,
@@ -1158,7 +1242,7 @@ describe('VariableStore import graph preflight', () => {
     ydoc.on('afterTransaction', transactions);
     rebuild.mockClear();
 
-    deserializeIntoVariableStore(store, {
+    deserializeDtcgIntoVariableStore(store, {
       sets: {
         set: {
           name: 'Set',
@@ -1237,7 +1321,7 @@ describe('VariableStore collision-safe identity allocation', () => {
       ok: true,
       duplicates: [{ variableId: 'planned' }, { variableId: 'second' }],
     });
-    expect(Object.keys(store.getSet('set')!.variables)).toHaveLength(5);
+    expect(store.getSet('set')!.variables.size).toBe(5);
     expect(store.getVariable('live' as VariableId)?.path).toBe('live');
   });
 
@@ -1268,7 +1352,7 @@ describe('VariableStore collision-safe identity allocation', () => {
   it('imports __proto__ as a safe own variable identity', () => {
     const { store } = freshStore({ variableIdGenerator: () => '__proto__' });
 
-    deserializeIntoVariableStore(store, {
+    deserializeDtcgIntoVariableStore(store, {
       sets: {
         safe: {
           name: 'Safe',
@@ -1278,15 +1362,96 @@ describe('VariableStore collision-safe identity allocation', () => {
       collections: {},
       modes: {},
       activeModes: {},
+      setStatuses: {},
     });
 
     const variables = store.getSet('safe')!.variables;
-    expect(Object.getPrototypeOf(variables)).toBeNull();
-    expect(Object.prototype.hasOwnProperty.call(variables, '__proto__')).toBe(true);
+    expect(variables.has('__proto__' as VariableId)).toBe(true);
+    expect(variables.get('__proto__' as VariableId)?.path).toBe('token');
   });
 });
 
 describe('VariableStore immutable ownership views', () => {
+  it('publishes path-copy snapshots without changing old or unrelated set identities', () => {
+    const { store } = freshStore();
+    store.addSet({
+      id: 'edited',
+      name: 'Edited',
+      variables: { source: numberVariable('source', 'edited', 'before') },
+    });
+    store.addSet({
+      id: 'unrelated',
+      name: 'Unrelated',
+      variables: { other: numberVariable('other', 'unrelated', 'other') },
+    });
+
+    const beforeSets = store.getSets();
+    const beforeEdited = beforeSets.get('edited')!;
+    const beforeUnrelated = beforeSets.get('unrelated')!;
+    const beforeVariables = beforeEdited.variables;
+
+    expect(
+      store.setVariable('edited', 'source' as VariableId, {
+        ...beforeVariables.get('source' as VariableId)!,
+        value: { type: 'number', source: '2' },
+      }),
+    ).toMatchObject({ ok: true });
+
+    const afterSets = store.getSets();
+    const afterEdited = afterSets.get('edited')!;
+    expect(afterSets).not.toBe(beforeSets);
+    expect(afterEdited).not.toBe(beforeEdited);
+    expect(afterEdited.variables).not.toBe(beforeVariables);
+    expect(afterSets.get('unrelated')).toBe(beforeUnrelated);
+    expect(beforeVariables.get('source' as VariableId)?.value).toEqual({
+      type: 'number',
+      source: '1',
+    });
+    expect(afterEdited.variables.get('source' as VariableId)?.value).toEqual({
+      type: 'number',
+      source: '2',
+    });
+  });
+
+  it('changes only the mode, collection, or active-mode snapshot that was edited', () => {
+    const { store } = freshStore();
+    store.addVariableMode({
+      id: 'mode',
+      name: 'Mode',
+      group: 'Group',
+      selectedSets: [],
+    });
+    store.addVariableCollection({
+      id: 'collection',
+      name: 'Collection',
+      modeIds: ['mode'],
+    });
+
+    const initialModes = store.getVariableModes();
+    const initialCollections = store.getVariableCollections();
+    const initialActiveModes = store.getActiveVariableModes();
+    store.setActiveVariableMode('collection', 'mode');
+    const activeModes = store.getActiveVariableModes();
+    expect(activeModes).not.toBe(initialActiveModes);
+    expect(initialActiveModes.size).toBe(0);
+    expect(activeModes.get('collection')).toBe('mode');
+    expect(store.getVariableModes()).toBe(initialModes);
+    expect(store.getVariableCollections()).toBe(initialCollections);
+
+    store.updateVariableMode('mode', { name: 'Renamed mode' });
+    const renamedModes = store.getVariableModes();
+    expect(renamedModes).not.toBe(initialModes);
+    expect(initialModes.get('mode')?.name).toBe('Mode');
+    expect(renamedModes.get('mode')?.name).toBe('Renamed mode');
+    expect(store.getVariableCollections()).toBe(initialCollections);
+    expect(store.getActiveVariableModes()).toBe(activeModes);
+
+    store.updateVariableCollection('collection', { name: 'Renamed collection' });
+    expect(store.getVariableCollections()).not.toBe(initialCollections);
+    expect(store.getVariableModes()).toBe(renamedModes);
+    expect(store.getActiveVariableModes()).toBe(activeModes);
+  });
+
   it('returns a runtime-frozen cached set order', () => {
     const { store } = freshStore();
     store.addSet({ id: 'first', name: 'First', variables: {} });
@@ -1320,7 +1485,7 @@ describe('VariableStore immutable ownership views', () => {
 
     const sets = store.getSets() as Map<string, unknown>;
     const set = store.getSet('set')!;
-    const variables = set.variables as Record<string, unknown>;
+    const variables = set.variables as Map<VariableId, unknown>;
     const source = store.getVariable('source' as VariableId)!;
     const mode = store.getVariableMode('mode')!;
     const collection = store.getVariableCollection('collection')!;
@@ -1333,19 +1498,18 @@ describe('VariableStore immutable ownership views', () => {
       (set as any).name = 'mutated';
     }).toThrow();
     expect(Object.isFrozen(set)).toBe(true);
-    // The variables facade stays lazy, so it is structurally immutable rather
-    // than Object.freeze()-enumerated (which would force an O(N) snapshot).
-    expect(() => {
-      variables.source = undefined;
-    }).toThrow();
-    expect(() => delete variables.source).toThrow();
-    expect(() => Object.defineProperty(variables, 'source', { value: undefined })).toThrow();
-    expect(() => Object.setPrototypeOf(variables, {})).toThrow();
+    expect(Object.isFrozen(variables)).toBe(true);
+    expect(variables.set).toBeUndefined();
+    expect(variables.delete).toBeUndefined();
+    expect(variables.clear).toBeUndefined();
+    expect(() => Object.assign(variables, { source: undefined })).toThrow();
     expect(() => {
       (source.value as any).source = '999';
     }).toThrow();
-    expect(() => mode.selectedSets.push({ setId: 'other', status: 'enabled' })).toThrow();
-    expect(() => collection.modeIds.push('other')).toThrow();
+    expect(() =>
+      (mode.selectedSets as ModeSetConfig[]).push({ setId: 'other', status: 'enabled' }),
+    ).toThrow();
+    expect(() => (collection.modeIds as string[]).push('other')).toThrow();
     expect(() => (store.getActiveVariableModes() as Map<string, string>).clear()).toThrow();
     expect(() => (store.getFlatContext() as Map<string, unknown>).clear()).toThrow();
     expect(() => (store.getEnabledPaths() as Set<string>).add('changed')).toThrow();
@@ -1491,9 +1655,24 @@ describe('VariableStore immutable ownership views', () => {
     expect(pathIndex).toBeDefined();
     expect(() => locationIndex!.clear()).toThrow();
     expect(() => pathIndex!.get('set')!.clear()).toThrow();
+
+    store.renameVariable('source' as VariableId, 'source', 'renamed');
+    const nextLocationIndex = (store as any).getVariableLocationIndex() as Map<
+      VariableId,
+      readonly { readonly path: string }[]
+    >;
+    const nextPathIndex = (store as any).getVariablePathIndex() as Map<
+      string,
+      Map<string, unknown>
+    >;
+    expect(nextLocationIndex).not.toBe(locationIndex);
+    expect(nextPathIndex).not.toBe(pathIndex);
+    expect((locationIndex!.get('source' as VariableId) as any)[0].path).toBe('source');
+    expect(pathIndex!.get('set')!.has('source')).toBe(true);
+    expect(nextLocationIndex.get('source' as VariableId)?.[0]?.path).toBe('renamed');
+    expect(nextPathIndex.get('set')!.has('renamed')).toBe(true);
     expect(store.getVariableAtPath('set', 'source')).toMatchObject({
-      kind: 'Found',
-      variableId: 'source',
+      kind: 'Missing',
     });
   });
 
@@ -1602,20 +1781,15 @@ describe('VariableStore immutable ownership views', () => {
       pathBucketsVisited: 0,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 0,
-      snapshotVariablesVisited: 0,
-      snapshotLookupSteps: 0,
-      flatVariablesVisited: 0,
+      flatVariablesVisited: 1,
     });
     work.mockClear();
     const afterValueEdit = store.getSet('large')!;
-    expect(afterValueEdit.variables['variable-50000']?.value).toEqual({
+    expect(afterValueEdit.variables.get('variable-50000' as VariableId)?.value).toEqual({
       type: 'number',
       source: 'changed',
     });
-    expect(work).toHaveBeenCalledTimes(1);
-    expect(work).toHaveBeenLastCalledWith(
-      expect.objectContaining({ snapshotVariablesVisited: 1, snapshotLookupSteps: 1 }),
-    );
+    expect(work).not.toHaveBeenCalled();
     work.mockClear();
     expect(store.getSets().get('large')).toBe(afterValueEdit);
     expect(work).not.toHaveBeenCalled();
@@ -1630,14 +1804,12 @@ describe('VariableStore immutable ownership views', () => {
       pathBucketsVisited: 2,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 2,
-      snapshotVariablesVisited: 0,
-      snapshotLookupSteps: 0,
       flatVariablesVisited: 2,
     });
     const afterPathChange = store.getSet('large')!;
     expect(afterPathChange).not.toBe(beforePathChange);
-    expect(beforePathChange.variables['variable-50000']?.path).toBe('path-25000');
-    expect(afterPathChange.variables['variable-50000']?.path).toBe('renamed');
+    expect(beforePathChange.variables.get('variable-50000' as VariableId)?.path).toBe('path-25000');
+    expect(afterPathChange.variables.get('variable-50000' as VariableId)?.path).toBe('renamed');
     work.mockClear();
 
     const added = new Y.Map<unknown>();
@@ -1651,8 +1823,6 @@ describe('VariableStore immutable ownership views', () => {
       pathBucketsVisited: 1,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 1,
-      snapshotVariablesVisited: 0,
-      snapshotLookupSteps: 0,
       flatVariablesVisited: 1,
     });
 
@@ -1663,9 +1833,7 @@ describe('VariableStore immutable ownership views', () => {
       pathBucketsVisited: 1,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 1,
-      snapshotVariablesVisited: 0,
-      snapshotLookupSteps: 0,
-      flatVariablesVisited: 0,
+      flatVariablesVisited: 1,
     });
 
     ySet.set(SYS_NAME, 'Renamed');
@@ -1675,8 +1843,6 @@ describe('VariableStore immutable ownership views', () => {
       pathBucketsVisited: 0,
       entityNameBucketsVisited: 2,
       conflictBucketsVisited: 2,
-      snapshotVariablesVisited: 0,
-      snapshotLookupSteps: 0,
       flatVariablesVisited: 0,
     });
 
@@ -1687,8 +1853,6 @@ describe('VariableStore immutable ownership views', () => {
       pathBucketsVisited: 0,
       entityNameBucketsVisited: 0,
       conflictBucketsVisited: 0,
-      snapshotVariablesVisited: 0,
-      snapshotLookupSteps: 0,
       flatVariablesVisited: 0,
     });
 
@@ -1700,11 +1864,10 @@ describe('VariableStore immutable ownership views', () => {
     }
     work.mockClear();
     const afterUnrelatedEdits = store.getSet('large')!;
-    expect(afterUnrelatedEdits.variables['variable-99999']?.path).toBe('path-49999');
-    expect(work).toHaveBeenCalledTimes(1);
-    expect(work).toHaveBeenLastCalledWith(
-      expect.objectContaining({ snapshotVariablesVisited: 1, snapshotLookupSteps: 0 }),
+    expect(afterUnrelatedEdits.variables.get('variable-99999' as VariableId)?.path).toBe(
+      'path-49999',
     );
+    expect(work).not.toHaveBeenCalled();
     store.destroy();
   }, 60_000);
 });

@@ -12,7 +12,7 @@ export function createVariableReads(doc: WorkspaceDoc) {
       if (setId !== undefined) {
         const set = variableStore.getSet(setId);
         if (!set) return [];
-        for (const variable of Object.values(set.variables)) {
+        for (const variable of set.variables.values()) {
           if (!variable.id) continue;
           const path = variable.path ?? variable.name;
           result.push({
@@ -26,7 +26,7 @@ export function createVariableReads(doc: WorkspaceDoc) {
         }
       } else {
         for (const [sid, set] of variableStore.getSets()) {
-          for (const variable of Object.values(set.variables)) {
+          for (const variable of set.variables.values()) {
             if (!variable.id) continue;
             const path = variable.path ?? variable.name;
             result.push({

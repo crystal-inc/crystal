@@ -165,7 +165,7 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     existing?.value ?? getDefaultVariableValue(type),
   );
   const [description, setDescription] = useState(existing?.description ?? '');
-  const [scopes, setScopes] = useState<VariableScope[]>(existing?.scopes ?? []);
+  const [scopes, setScopes] = useState<VariableScope[]>([...(existing?.scopes ?? [])]);
   const [updateConsumers, setUpdateConsumers] = useState(true);
   const [saveError, setSaveError] = useState<string | null>(null);
 

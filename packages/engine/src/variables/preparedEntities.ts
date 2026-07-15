@@ -9,7 +9,7 @@ export function isSetStatus(value: unknown): value is ModeSetConfig['status'] {
 }
 
 /**
- * The sole selectedSets preparation lane for authoring, restore, update,
+ * The sole selectedSets preparation lane for authoring, import, update,
  * import, and CRDT shadow materialization. It validates before cloning and
  * never freezes or aliases caller-owned records.
  */

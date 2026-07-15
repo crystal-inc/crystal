@@ -20,7 +20,7 @@ export function usePickerFilter(target: BindingTarget) {
       if (status !== 'enabled') continue;
 
       const variables: FilteredVariableGroup['variables'] = [];
-      for (const variable of Object.values(set.variables)) {
+      for (const variable of set.variables.values()) {
         const key = variable.path ?? variable.name;
         if (!canBindVariable(variable, target)) continue;
         if (q && !key.toLowerCase().includes(q)) continue;

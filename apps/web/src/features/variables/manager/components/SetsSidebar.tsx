@@ -45,10 +45,7 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
   // a getter that changes each render never churns the drag manager.
   const getSetOrder = useCallback(() => setOrder, [setOrder]);
 
-  const { intent, handleDragStart, handleDragEnd } = useSetsDrag(
-    reorderVariableSets,
-    getSetOrder,
-  );
+  const { intent, handleDragStart, handleDragEnd } = useSetsDrag(reorderVariableSets, getSetOrder);
 
   // Auto-select first set on initial mount only
   useMountEffect(() => {
@@ -68,7 +65,9 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
     const newSet = {
       id: generateId(),
       name: `${set.name} copy`,
-      variables: structuredClone(set.variables),
+      variables: Object.fromEntries(
+        [...set.variables].map(([id, variable]) => [id, structuredClone(variable)]),
+      ),
     };
     try {
       await addVariableSet(newSet);
@@ -149,7 +148,9 @@ export function SetsSidebar({ activeSetId, onActiveSetChange, searchMatches }: S
       {/* Sidebar header — mirrors the right-panel `Section` pattern: label
        *  on the left, `+` action on the right, hairline below. */}
       <div className="flex items-center justify-between px-3 py-2 border-b border-[var(--panel-separator)] shrink-0">
-        <span className="text-section-label font-semibold text-[var(--foreground-secondary)]">Sets</span>
+        <span className="text-section-label font-semibold text-[var(--foreground-secondary)]">
+          Sets
+        </span>
         <button
           type="button"
           onClick={() => setIsCreating(true)}

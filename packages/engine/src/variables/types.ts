@@ -20,8 +20,6 @@ export interface VariableStoreWorkStats {
   readonly pathBucketsVisited: number;
   readonly entityNameBucketsVisited: number;
   readonly conflictBucketsVisited: number;
-  readonly snapshotVariablesVisited: number;
-  readonly snapshotLookupSteps: number;
   readonly flatVariablesVisited: number;
 }
 
@@ -144,10 +142,15 @@ export type ColorSpace = 'srgb' | 'hsl' | 'lch' | 'p3';
  * `color` (for `mix`) is a source string for the mix color.
  */
 export type ColorModifier =
-  | { type: 'lighten'; value: string; space: ColorSpace }
-  | { type: 'darken'; value: string; space: ColorSpace }
-  | { type: 'alpha'; value: string; space: ColorSpace }
-  | { type: 'mix'; value: string; space: ColorSpace; color: string };
+  | { readonly type: 'lighten'; readonly value: string; readonly space: ColorSpace }
+  | { readonly type: 'darken'; readonly value: string; readonly space: ColorSpace }
+  | { readonly type: 'alpha'; readonly value: string; readonly space: ColorSpace }
+  | {
+      readonly type: 'mix';
+      readonly value: string;
+      readonly space: ColorSpace;
+      readonly color: string;
+    };
 
 export type ModifiableType = 'color';
 
@@ -156,35 +159,35 @@ export type ModifierFor<T extends ModifiableType> = T extends 'color' ? ColorMod
 export type PrimitiveVariableType = Exclude<VariableType, CompositeVariableType>;
 
 export type PrimitiveVariableValue<T extends PrimitiveVariableType> = T extends ModifiableType
-  ? { type: T; source: string; modifier?: ModifierFor<T> }
-  : { type: T; source: string; modifier?: never };
+  ? { readonly type: T; readonly source: string; readonly modifier?: ModifierFor<T> }
+  : { readonly type: T; readonly source: string; readonly modifier?: never };
 
 export type TypographyParts = {
-  fontFamily?: string;
-  fontSize?: string;
-  fontWeight?: string;
-  lineHeight?: string;
-  letterSpacing?: string;
-  paragraphSpacing?: string;
-  paragraphIndent?: string;
-  textCase?: string;
-  textDecoration?: string;
+  readonly fontFamily?: string;
+  readonly fontSize?: string;
+  readonly fontWeight?: string;
+  readonly lineHeight?: string;
+  readonly letterSpacing?: string;
+  readonly paragraphSpacing?: string;
+  readonly paragraphIndent?: string;
+  readonly textCase?: string;
+  readonly textDecoration?: string;
 };
 
 export type BorderParts = {
-  color?: string;
-  width?: string;
-  style?: string;
+  readonly color?: string;
+  readonly width?: string;
+  readonly style?: string;
 };
 
 export type BoxShadowPart = {
-  type: 'innerShadow' | 'dropShadow';
-  color: string;
-  x: string;
-  y: string;
-  blur: string;
-  spread: string;
-  blendMode?: string;
+  readonly type: 'innerShadow' | 'dropShadow';
+  readonly color: string;
+  readonly x: string;
+  readonly y: string;
+  readonly blur: string;
+  readonly spread: string;
+  readonly blendMode?: string;
 };
 
 export type PartsFor<T extends CompositeVariableType> = T extends 'typography'
@@ -192,12 +195,15 @@ export type PartsFor<T extends CompositeVariableType> = T extends 'typography'
   : T extends 'border'
     ? BorderParts
     : T extends 'boxShadow'
-      ? BoxShadowPart | BoxShadowPart[]
+      ? BoxShadowPart | readonly BoxShadowPart[]
       : never;
 
 export type CompositeVariableValue<T extends CompositeVariableType> = {
-  type: T;
-} & ({ source: string; parts?: never } | { parts: PartsFor<T>; source?: never });
+  readonly type: T;
+} & (
+  | { readonly source: string; readonly parts?: never }
+  | { readonly parts: PartsFor<T>; readonly source?: never }
+);
 
 export type AnyVariableValue =
   | PrimitiveVariableValue<'color'>
@@ -229,16 +235,16 @@ export type AnyVariableValue =
 
 export interface Variable {
   /** Stable identity when materialized from the canonical store. */
-  id?: VariableId;
+  readonly id?: VariableId;
   /** Containing set when materialized from the canonical store. */
-  setId?: string;
+  readonly setId?: string;
   /** Full user-facing path; canonical records persist this independently of the map key. */
-  path?: string;
-  name: string;
-  value: AnyVariableValue;
-  type: VariableType;
-  description?: string;
-  scopes?: VariableScope[];
+  readonly path?: string;
+  readonly name: string;
+  readonly value: AnyVariableValue;
+  readonly type: VariableType;
+  readonly description?: string;
+  readonly scopes?: readonly VariableScope[];
 }
 
 /** Canonical input accepted by a variable-record write. */
@@ -246,10 +252,11 @@ export type VariableWriteRecord = Variable & { readonly path: string };
 
 // --- Variable Set ---
 
+/** Authoring/import boundary before records enter the canonical ID-keyed store. */
 export interface VariableSet {
-  id: string;
-  name: string;
-  variables: Record<string, Variable>;
+  readonly id: string;
+  readonly name: string;
+  readonly variables: Readonly<Record<string, Variable>>;
 }
 
 /** Exact public shape guaranteed by canonical shadow preparation. */
@@ -262,7 +269,7 @@ export type MaterializedVariable = Variable & {
 export interface MaterializedVariableSet {
   readonly id: string;
   readonly name: string;
-  readonly variables: Readonly<Record<string, MaterializedVariable>>;
+  readonly variables: ReadonlyMap<VariableId, MaterializedVariable>;
 }
 
 export interface VariableLocation {
@@ -589,21 +596,21 @@ export type VariableIdentityPolicy = 'preserve' | 'remap';
 // --- Modes ---
 
 export interface ModeSetConfig {
-  setId: string;
-  status: 'enabled' | 'source' | 'disabled';
+  readonly setId: string;
+  readonly status: 'enabled' | 'source' | 'disabled';
 }
 
 export interface VariableMode {
-  id: string;
-  name: string;
-  group: string;
-  selectedSets: ModeSetConfig[];
+  readonly id: string;
+  readonly name: string;
+  readonly group: string;
+  readonly selectedSets: readonly ModeSetConfig[];
 }
 
 export interface VariableCollection {
-  id: string;
-  name: string;
-  modeIds: string[];
+  readonly id: string;
+  readonly name: string;
+  readonly modeIds: readonly string[];
 }
 
 // --- Set status ---
@@ -699,16 +706,38 @@ export interface ImportReport {
 // --- Serialized format (for workspace persistence) ---
 
 export interface SerializedVariableStore {
-  sets: Record<string, { name: string; variables: object }>; // setId → { name, variables: DTCG JSON }
-  modes: Record<string, VariableMode>;
-  collections: Record<string, VariableCollection>;
-  activeModes: Record<string, string>; // collectionId → modeId
-  /** Explicit per-set state. Optional for backward-compatible snapshots. */
-  setStatuses?: Record<string, SetStatus>;
+  readonly kind: 'glaze-variable-store';
+  readonly schemaVersion: 1;
+  readonly sets: Readonly<
+    Record<
+      string,
+      {
+        readonly name: string;
+        readonly variables: Readonly<Record<string, MaterializedVariable>>;
+      }
+    >
+  >;
+  readonly modes: Readonly<Record<string, VariableMode>>;
+  readonly collections: Readonly<Record<string, VariableCollection>>;
+  readonly activeModes: Readonly<Record<string, string>>; // collectionId → modeId
+  /** Explicit per-set state. */
+  readonly setStatuses: Readonly<Record<string, SetStatus>>;
   /** DTCG metadata carried through export/import. */
-  metadata?: {
+  readonly metadata?: {
     /** Base font size (px) for rem-unit resolution. Defaults to 16. */
-    baseFontSize?: number;
+    readonly baseFontSize?: number;
+  };
+}
+
+/** Standard DTCG projection. IDs are intentionally allocated at this external boundary. */
+export interface DtcgVariableStoreInput {
+  readonly sets: Readonly<Record<string, { readonly name: string; readonly variables: object }>>;
+  readonly modes: Readonly<Record<string, VariableMode>>;
+  readonly collections: Readonly<Record<string, VariableCollection>>;
+  readonly activeModes: Readonly<Record<string, string>>;
+  readonly setStatuses: Readonly<Record<string, SetStatus>>;
+  readonly metadata?: {
+    readonly baseFontSize?: number;
   };
 }
 

@@ -1,5 +1,16 @@
 import { useState, useCallback, useRef, useMemo, useDeferredValue } from 'react';
-import { X, Upload, Download, Minimize2, Maximize2, Braces, Replace, Search, EyeOff, Eye } from 'lucide-react';
+import {
+  X,
+  Upload,
+  Download,
+  Minimize2,
+  Maximize2,
+  Braces,
+  Replace,
+  Search,
+  EyeOff,
+  Eye,
+} from 'lucide-react';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { Dialog } from '@repo/ui-kit/containers/Dialog';
 import type { ImportReport } from '@repo/engine/variables';
@@ -65,11 +76,18 @@ function MinimizedHeader({ onClose }: { onClose: () => void }) {
   const { expand } = useVariableManagerVisibility();
 
   return (
-    <div data-dialog-header className="flex items-center gap-2 px-3 py-2 cursor-grab active:cursor-grabbing">
+    <div
+      data-dialog-header
+      className="flex items-center gap-2 px-3 py-2 cursor-grab active:cursor-grabbing"
+    >
       <Braces size={14} className="text-[var(--foreground-muted)] shrink-0" />
       <span className="text-label font-medium text-[var(--foreground)] flex-1">Variables</span>
-      <HeaderButton title="Expand" onClick={expand}><Maximize2 size={12} /></HeaderButton>
-      <HeaderButton title="Close" onClick={onClose}><X size={12} /></HeaderButton>
+      <HeaderButton title="Expand" onClick={expand}>
+        <Maximize2 size={12} />
+      </HeaderButton>
+      <HeaderButton title="Close" onClick={onClose}>
+        <X size={12} />
+      </HeaderButton>
     </div>
   );
 }
@@ -112,9 +130,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
   // here): otherwise the draft type/value desync and the value input crashes.
   const showEditModal =
     (creatingType !== null && activeSetId !== null) ||
-    (editingPath !== null &&
-      editingVariableId !== null &&
-      editingSetId !== null);
+    (editingPath !== null && editingVariableId !== null && editingSetId !== null);
   const modalSetId = editingVariableId !== null ? editingSetId : activeSetId;
 
   const usageIndex = useUsageIndex();
@@ -122,7 +138,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
   const unusedCount = useMemo(() => {
     if (!activeSet) return 0;
     let n = 0;
-    for (const variable of Object.values(activeSet.variables)) {
+    for (const variable of activeSet.variables.values()) {
       const path = variable.path ?? variable.name;
       if ((usageIndex.get(path)?.total ?? 0) === 0) n++;
     }
@@ -137,9 +153,9 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
     if (!lowerQuery) return undefined;
     const matches = new Map<string, number>();
     for (const [id, set] of sets) {
-      const count = Object.values(set.variables).filter((variable) => (
-        (variable.path ?? variable.name).toLowerCase().includes(lowerQuery)
-      )).length;
+      const count = [...set.variables.values()].filter((variable) =>
+        (variable.path ?? variable.name).toLowerCase().includes(lowerQuery),
+      ).length;
       const nameMatch = set.name.toLowerCase().includes(lowerQuery);
       if (count > 0 || nameMatch) matches.set(id, count);
     }
@@ -148,7 +164,7 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
 
   const handleDeleteAllUnused = useCallback(async () => {
     if (!activeSetId || !activeSet || unusedCount === 0) return;
-    const unused = Object.values(activeSet.variables)
+    const unused = [...activeSet.variables.values()]
       .map((variable) => variable.path ?? variable.name)
       .filter((path) => (usageIndex.get(path)?.total ?? 0) === 0);
     if (unused.length === 0) return;
@@ -238,7 +254,11 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
        *  so content reads cleanly regardless of canvas colour. iOS Settings
        *  pattern (sidebar list + detail pane as separate inset cards). */}
       <div className="flex flex-1 min-h-0 gap-2 p-2">
-        <SetsSidebar activeSetId={activeSetId} onActiveSetChange={setActiveSetId} searchMatches={activeTab === 'list' ? searchMatches : undefined} />
+        <SetsSidebar
+          activeSetId={activeSetId}
+          onActiveSetChange={setActiveSetId}
+          searchMatches={activeTab === 'list' ? searchMatches : undefined}
+        />
 
         <div
           className="flex-1 flex flex-col min-h-0 rounded-lg overflow-hidden border border-[var(--panel-separator)]"
@@ -311,9 +331,11 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
         <EditVariableModal
           // Key on the target so re-pointing (edit A → edit B, edit → create)
           // remounts + re-seeds the draft — reset-with-key, no effect.
-          key={JSON.stringify(editingVariableId !== null
-            ? ['edit', editingSetId, editingVariableId, editingPath]
-            : ['new', creatingType])}
+          key={JSON.stringify(
+            editingVariableId !== null
+              ? ['edit', editingSetId, editingVariableId, editingPath]
+              : ['new', creatingType],
+          )}
           setId={modalSetId}
           editSetId={editingSetId}
           editVariableId={editingVariableId}
@@ -347,7 +369,17 @@ function ExpandedContent({ onClose }: { onClose: () => void }) {
 // Shared
 // ---------------------------------------------------------------------------
 
-function HeaderButton({ title, onClick, active, children }: { title?: string; onClick: () => void; active?: boolean; children: React.ReactNode }) {
+function HeaderButton({
+  title,
+  onClick,
+  active,
+  children,
+}: {
+  title?: string;
+  onClick: () => void;
+  active?: boolean;
+  children: React.ReactNode;
+}) {
   return (
     <button
       type="button"

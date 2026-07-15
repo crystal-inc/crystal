@@ -2,13 +2,16 @@ import type {
   VariableCollection,
   VariableId,
   VariableLocation,
+  MaterializedVariableSet,
   VariableMode,
-  VariableSet,
 } from './types';
 import type { VariableNameConflictState } from './conflicts';
 import { compareCodeUnits } from './ordering';
 import { deepFreezePersistedData } from './persistedVariable';
-import { ReadonlyMapView } from './readonlyMapView';
+import {
+  persistentOrderedMapFrom,
+  type PersistentOrderedMap,
+} from '../collections/PersistentOrderedMap';
 
 export type NameOwnershipDomain = 'sets' | 'modes' | 'collections';
 export interface NameOwnershipRebuildStats {
@@ -68,7 +71,6 @@ export class NameOwnershipIndex {
     | undefined;
   private readonly locations = new Map<VariableId, readonly VariableLocation[]>();
   private readonly paths = new Map<string, Map<string, readonly VariableId[]>>();
-  private readonly publicPaths = new Map<string, ReadonlyMap<string, readonly VariableId[]>>();
   private readonly setNames = new Map<string, readonly string[]>();
   private readonly collectionNames = new Map<string, readonly string[]>();
   private readonly modeNames = new Map<string, readonly string[]>();
@@ -83,8 +85,12 @@ export class NameOwnershipIndex {
   private readonly setConflictRecords = new Map<string, VariableNameConflictState>();
   private readonly collectionConflictRecords = new Map<string, VariableNameConflictState>();
   private readonly modeConflictRecords = new Map<string, VariableNameConflictState>();
-  private readonly locationView = new ReadonlyMapView(this.locations);
-  private readonly pathView = new ReadonlyMapView(this.publicPaths);
+  private locationSnapshot: PersistentOrderedMap<VariableId, readonly VariableLocation[]> | null =
+    null;
+  private pathSnapshot: PersistentOrderedMap<
+    string,
+    ReadonlyMap<string, readonly VariableId[]>
+  > | null = null;
   private conflicts: readonly VariableNameConflictState[] = Object.freeze([]);
   private conflictsDirty = true;
 
@@ -92,14 +98,17 @@ export class NameOwnershipIndex {
     this.onRebuild = onRebuild;
   }
 
-  /** Compatibility/full-projector lane for plain public VariableSet records. */
-  rebuildSets(sets: ReadonlyMap<string, VariableSet>, changedSetIds?: ReadonlySet<string>): void {
+  /** Rebuild the canonical projector from immutable public snapshots. */
+  rebuildSets(
+    sets: ReadonlyMap<string, MaterializedVariableSet>,
+    changedSetIds?: ReadonlySet<string>,
+  ): void {
     if (!changedSetIds) {
       const sources = new Map<string, SetOwnershipSource>();
       for (const [setId, set] of sets) {
         const variables = new Map<VariableId, string>();
-        for (const [rawId, variable] of Object.entries(set.variables)) {
-          variables.set(rawId as VariableId, variable.path!);
+        for (const [variableId, variable] of set.variables) {
+          variables.set(variableId, variable.path!);
         }
         sources.set(setId, { name: set.name, variables });
       }
@@ -113,8 +122,8 @@ export class NameOwnershipIndex {
       const set = sets.get(setId);
       if (!set) continue;
       const variables = new Map<VariableId, string>();
-      for (const [rawId, variable] of Object.entries(set.variables)) {
-        variables.set(rawId as VariableId, variable.path!);
+      for (const [variableId, variable] of set.variables) {
+        variables.set(variableId, variable.path!);
       }
       changes.push({ kind: 'add', setId, name: set.name, variables });
     }
@@ -124,7 +133,6 @@ export class NameOwnershipIndex {
   rebuildSetEntries(sets: ReadonlyMap<string, SetOwnershipSource>): void {
     this.locations.clear();
     this.paths.clear();
-    this.publicPaths.clear();
     this.setNames.clear();
     this.setEntries.clear();
     this.variableConflictRecords.clear();
@@ -150,7 +158,6 @@ export class NameOwnershipIndex {
       const frozenPaths = new Map<string, readonly VariableId[]>();
       for (const [path, owners] of byPath) frozenPaths.set(path, freezeSorted(owners));
       this.paths.set(setId, frozenPaths);
-      this.publicPaths.set(setId, new ReadonlyMapView(frozenPaths));
     }
     replaceOwners(this.setNames, setNameOwners);
     for (const [variableId, locations] of locationOwners) {
@@ -164,6 +171,8 @@ export class NameOwnershipIndex {
     }
     for (const name of this.setNames.keys()) this.refreshSetConflict(name);
     this.conflictsDirty = true;
+    this.locationSnapshot = null;
+    this.pathSnapshot = null;
     this.onRebuild?.('sets', { variablesVisited });
   }
 
@@ -192,7 +201,6 @@ export class NameOwnershipIndex {
         }
         const previousPaths = this.paths.get(change.setId);
         this.paths.delete(change.setId);
-        this.publicPaths.delete(change.setId);
         for (const path of previousPaths?.keys() ?? []) {
           pathBucketsVisited += 1;
           this.refreshVariableConflict(change.setId, path);
@@ -231,7 +239,6 @@ export class NameOwnershipIndex {
         const frozenPaths = new Map<string, readonly VariableId[]>();
         for (const [path, owners] of byPath) frozenPaths.set(path, freezeSorted(owners));
         this.paths.set(change.setId, frozenPaths);
-        this.publicPaths.set(change.setId, new ReadonlyMapView(frozenPaths));
         for (const [variableId, locations] of newLocations) {
           const combined = [...(this.locations.get(variableId) ?? EMPTY_ARRAY), ...locations];
           combined.sort(compareLocations);
@@ -278,6 +285,8 @@ export class NameOwnershipIndex {
     }
 
     this.conflictsDirty = true;
+    this.locationSnapshot = null;
+    this.pathSnapshot = null;
     this.onRebuild?.('sets', { variablesVisited });
     return {
       variablesVisited,
@@ -400,10 +409,18 @@ export class NameOwnershipIndex {
     return this.conflicts;
   }
   getLocationIndex(): ReadonlyMap<VariableId, readonly VariableLocation[]> {
-    return this.locationView;
+    if (!this.locationSnapshot) {
+      this.locationSnapshot = persistentOrderedMapFrom(this.locations);
+    }
+    return this.locationSnapshot;
   }
   getPathIndex(): ReadonlyMap<string, ReadonlyMap<string, readonly VariableId[]>> {
-    return this.pathView;
+    if (!this.pathSnapshot) {
+      this.pathSnapshot = persistentOrderedMapFrom(
+        [...this.paths].map(([setId, paths]) => [setId, persistentOrderedMapFrom(paths)] as const),
+      );
+    }
+    return this.pathSnapshot;
   }
   variableIds(): IterableIterator<VariableId> {
     return this.locations.keys();
@@ -414,7 +431,6 @@ export class NameOwnershipIndex {
     if (!byPath) {
       byPath = new Map();
       this.paths.set(setId, byPath);
-      this.publicPaths.set(setId, new ReadonlyMapView(byPath));
     }
     return byPath;
   }

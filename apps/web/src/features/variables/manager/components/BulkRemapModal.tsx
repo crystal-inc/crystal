@@ -29,10 +29,7 @@ function assertNever(value: never): never {
   throw new Error(`Unhandled bulk remap failure: ${String(value)}`);
 }
 
-function presentFailure({
-  report,
-  affected,
-}: BulkRemapFailureState): BulkRemapFailurePresentation {
+function presentFailure({ report, affected }: BulkRemapFailureState): BulkRemapFailurePresentation {
   const reason = report.reason;
 
   switch (reason) {
@@ -79,7 +76,7 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
     if (!set || !find.trim()) return [] as Array<{ oldPath: string; newPath: string }>;
     const needle = find.trim();
     const repl = replace.trim();
-    return Object.values(set.variables)
+    return [...set.variables.values()]
       .map((variable) => variable.path ?? variable.name)
       .filter((p) => p.includes(needle))
       .map((oldPath) => ({
@@ -110,7 +107,14 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
   const failurePresentation = failure ? presentFailure(failure) : null;
 
   return (
-    <Dialog open={open} onClose={onClose} ariaLabel="Bulk remap variables" closeOnOutsideClick glass={false} className="w-[460px] p-0">
+    <Dialog
+      open={open}
+      onClose={onClose}
+      ariaLabel="Bulk remap variables"
+      closeOnOutsideClick
+      glass={false}
+      className="w-[460px] p-0"
+    >
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-[var(--panel-separator)]">
         <span className="text-title font-medium text-[var(--foreground)]">Bulk Remap</span>
@@ -157,8 +161,13 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
             <span className="text-[var(--foreground-muted)]">No matches</span>
           ) : (
             affected.map(({ oldPath, newPath }, index) => (
-              <div key={`${oldPath}:${newPath}:${index}`} className="flex items-center gap-1.5 font-mono">
-                <span className="text-[var(--foreground-muted)] line-through truncate">{oldPath}</span>
+              <div
+                key={`${oldPath}:${newPath}:${index}`}
+                className="flex items-center gap-1.5 font-mono"
+              >
+                <span className="text-[var(--foreground-muted)] line-through truncate">
+                  {oldPath}
+                </span>
                 <span className="text-[var(--foreground-muted)] shrink-0">&rarr;</span>
                 <span className="text-[var(--foreground)] truncate">{newPath}</span>
               </div>
@@ -175,7 +184,10 @@ export function BulkRemapModal({ open, setId, onClose }: BulkRemapModalProps) {
           <div className="flex flex-col gap-1 text-label p-2 rounded-md bg-red-500/10 border border-red-400/30">
             <span className="text-red-400">{failurePresentation.message}</span>
             {failurePresentation.paths?.map(({ oldPath, newPath }, index) => (
-              <div key={`${oldPath}:${newPath}:${index}`} className="flex items-center gap-1.5 font-mono text-caption text-red-400/80">
+              <div
+                key={`${oldPath}:${newPath}:${index}`}
+                className="flex items-center gap-1.5 font-mono text-caption text-red-400/80"
+              >
                 <span className="truncate">{oldPath}</span>
                 <span className="shrink-0">&rarr;</span>
                 <span className="truncate">{newPath}</span>

@@ -1,4 +1,4 @@
-import type { VariableType, VariableSet, Variable } from '@repo/engine/variables';
+import type { VariableType, MaterializedVariableSet, Variable } from '@repo/engine/variables';
 
 export interface VariableMatch {
   path: string;
@@ -8,7 +8,7 @@ export interface VariableMatch {
 
 /** Filter variables across all sets by query, compatible types, and excluded paths. */
 export function filterVariables(
-  sets: ReadonlyMap<string, VariableSet>,
+  sets: ReadonlyMap<string, MaterializedVariableSet>,
   options: {
     query?: string;
     compatibleTypes?: VariableType[];
@@ -20,7 +20,7 @@ export function filterVariables(
   const results: VariableMatch[] = [];
 
   for (const [, set] of sets) {
-    for (const variable of Object.values(set.variables)) {
+    for (const variable of set.variables.values()) {
       const path = variable.path ?? variable.name;
       if (path === options.excludePath) continue;
       if (options.compatibleTypes && !options.compatibleTypes.includes(variable.type)) continue;

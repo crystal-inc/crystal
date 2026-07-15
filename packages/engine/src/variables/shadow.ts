@@ -7,12 +7,14 @@
 
 import type * as Y from 'yjs';
 import type {
-  Variable,
   VariableCollection,
+  VariableId,
+  MaterializedVariable,
+  MaterializedVariableSet,
   VariableMode,
-  VariableSet,
   ModeSetConfig,
 } from './types';
+import { persistentOrderedMapFrom } from '../collections/PersistentOrderedMap';
 import {
   COLLECTION_MODE_IDS,
   MODE_GROUP,
@@ -29,7 +31,10 @@ import {
   assertValidIdentityString,
 } from './validation';
 
-export function rebuildSetShadow(ySet: Y.Map<unknown>, expectedId?: string): VariableSet {
+export function rebuildSetShadow(
+  ySet: Y.Map<unknown>,
+  expectedId?: string,
+): MaterializedVariableSet {
   const embeddedId = ySet.get(SYS_ID);
   if (expectedId === undefined) assertValidIdentityString(embeddedId, 'sets.id');
   else assertMatchingIdentityString(embeddedId, expectedId, 'sets.id');
@@ -37,21 +42,27 @@ export function rebuildSetShadow(ySet: Y.Map<unknown>, expectedId?: string): Var
   const name = ySet.get(SYS_NAME);
   assertValidEntityName(name, 'sets.name');
   const ySetVars = ySet.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
-  const variables: Record<string, Variable> = Object.create(null);
+  const variables: Array<readonly [VariableId, ReturnType<typeof rebuildVariable>]> = [];
   if (ySetVars) {
     ySetVars.forEach((yVar, variableId) => {
-      variables[variableId] = rebuildVariable(yVar, variableId, setId);
+      variables.push([variableId as VariableId, rebuildVariable(yVar, variableId, setId)]);
     });
   }
   return deepFreezePersistedData({
     id: setId,
     name,
-    variables,
+    variables: persistentOrderedMapFrom(variables),
   });
 }
 
-function rebuildVariable(yVar: Y.Map<unknown>, variableId: string, setId: string): Variable {
-  return deepFreezePersistedData(decodePersistedVariableRecord(yVar, { setId, variableId }));
+function rebuildVariable(
+  yVar: Y.Map<unknown>,
+  variableId: string,
+  setId: string,
+): MaterializedVariable {
+  return deepFreezePersistedData(
+    decodePersistedVariableRecord(yVar, { setId, variableId }),
+  ) as MaterializedVariable;
 }
 
 export function rebuildModeShadow(yMode: Y.Map<unknown>, expectedId?: string): VariableMode {
