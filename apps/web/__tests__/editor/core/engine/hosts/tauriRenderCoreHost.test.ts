@@ -11,6 +11,14 @@ function make(invoke: TauriInvoke, onHostDead?: (reason: string) => void) {
   return createTauriRenderCoreHost({ invoke, onHostDead });
 }
 
+function makeWithReadiness(
+  invoke: TauriInvoke,
+  onReady: () => void,
+  onHostDead?: (reason: string) => void,
+) {
+  return createTauriRenderCoreHost({ invoke, onHostDead, onReady });
+}
+
 describe('createTauriRenderCoreHost — void fire-and-forget + dead latch', () => {
   it('calls invoke synchronously for void methods and returns void', () => {
     const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
@@ -147,6 +155,70 @@ describe('createTauriRenderCoreHost — applyDeltas i32 mapping', () => {
     // Dead path may return a sync number OR a promise — await normalizes both.
     expect(await host.applyDeltas(new Uint8Array().buffer)).toBe(0);
     expect(invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe('createTauriRenderCoreHost — acknowledged readiness', () => {
+  it('stays unready until the first non-negative applyDeltas acknowledgement', async () => {
+    let resolveApply!: (value: unknown) => void;
+    const invoke = vi.fn<TauriInvoke>(() => new Promise((resolve) => {
+      resolveApply = resolve;
+    }));
+    const onReady = vi.fn();
+    const host = makeWithReadiness(invoke, onReady);
+
+    const apply = host.applyDeltas(new Uint8Array([1]).buffer);
+    expect(onReady).not.toHaveBeenCalled();
+
+    resolveApply(0);
+    await apply;
+
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('fires readiness exactly once across later successful delta acknowledgements', async () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(0);
+    const onReady = vi.fn();
+    const host = makeWithReadiness(invoke, onReady);
+
+    await host.applyDeltas(new Uint8Array([1]).buffer);
+    await host.applyDeltas(new Uint8Array([2]).buffer);
+
+    expect(onReady).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not fire readiness for a negative status or rejected IPC', async () => {
+    const onReadyForNegative = vi.fn();
+    const negativeHost = makeWithReadiness(
+      vi.fn<TauriInvoke>().mockResolvedValue(-2),
+      onReadyForNegative,
+    );
+    await negativeHost.applyDeltas(new Uint8Array().buffer);
+    expect(onReadyForNegative).not.toHaveBeenCalled();
+
+    const onReadyForRejection = vi.fn();
+    const rejectedHost = makeWithReadiness(
+      vi.fn<TauriInvoke>().mockRejectedValue(new Error('ipc down')),
+      onReadyForRejection,
+    );
+    await rejectedHost.applyDeltas(new Uint8Array().buffer);
+    expect(onReadyForRejection).not.toHaveBeenCalled();
+  });
+
+  it('drops a successful acknowledgement that resolves after teardown', async () => {
+    let resolveApply!: (value: unknown) => void;
+    const invoke = vi.fn<TauriInvoke>(() => new Promise((resolve) => {
+      resolveApply = resolve;
+    }));
+    const onReady = vi.fn();
+    const host = makeWithReadiness(invoke, onReady);
+
+    const apply = host.applyDeltas(new Uint8Array().buffer);
+    host.teardown();
+    resolveApply(0);
+    await apply;
+
+    expect(onReady).not.toHaveBeenCalled();
   });
 });
 

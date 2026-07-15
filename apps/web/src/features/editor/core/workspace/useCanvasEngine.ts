@@ -391,14 +391,32 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       glCanvas = canvas;
 
       try {
+        const generation: {
+          host?: ReturnType<typeof createTauriRenderCoreHost>;
+          fork?: RenderCoreCanvasEngine;
+        } = {};
         const host = createTauriRenderCoreHost({
+          // Native is not usable merely because construction succeeded. Publish
+          // it only after the host acknowledges the fork's first delta batch,
+          // and ignore callbacks from an older/torn-down mount generation.
+          onReady: () => {
+            if (
+              cancelled
+              || currentBackend !== 'render-core-native'
+              || nativeHost !== generation.host
+              || engine !== generation.fork
+            ) return;
+            canvasBackendStatus.set('render-core-native');
+          },
           // Mid-session native death (IPC hard-failure) descends to the WASM fork
           // for the rest of the session. One-way (see `fallbackFrom`).
           onHostDead: (reason) =>
             fallbackFrom('render-core-native', `native host died (${reason})`),
         });
+        generation.host = host;
         nativeHost = host;
         const fork = createRenderCoreEngine(host, canvas);
+        generation.fork = fork;
         engine = fork;
         // The fork's init is synchronous; it pushes fonts/background/text-layout
         // source internally (see RenderCoreCanvasEngine.init).
@@ -427,7 +445,6 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           registerDebugTilesHandler((on) => fork.setDebugTiles(on));
           registerPhantomCheckHandler((on) => fork.setPhantomCheck(on));
         }
-        canvasBackendStatus.set('render-core-native');
       } catch (err) {
         fallbackFrom('render-core-native', 'native host init threw', err);
       }

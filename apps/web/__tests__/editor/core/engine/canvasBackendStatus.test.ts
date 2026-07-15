@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { canvasBackendStatus } from '@/features/editor/core/engine/canvasBackendStatus';
+
+let canvasBackendStatus: typeof import('@/features/editor/core/engine/canvasBackendStatus')['canvasBackendStatus'];
 
 describe('canvasBackendStatus', () => {
-  beforeEach(() => {
-    canvasBackendStatus.set('loading');
+  beforeEach(async () => {
+    vi.resetModules();
+    ({ canvasBackendStatus } = await import('@/features/editor/core/engine/canvasBackendStatus'));
   });
 
   it('starts in loading state', () => {

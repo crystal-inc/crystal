@@ -59,6 +59,32 @@ vi.mock('@/features/editor/core/engine/renderCore/loadRenderCore', () => ({
   loadRenderCore: (...args: unknown[]) => loadRenderCore(...args),
 }));
 
+interface NativeHostCallbacks {
+  onReady?: () => void;
+  onHostDead?: (reason: string) => void;
+}
+
+const nativeHostRecords: Array<{
+  callbacks: NativeHostCallbacks;
+  host: { teardown: ReturnType<typeof vi.fn> };
+}> = [];
+const createTauriRenderCoreHost = vi.fn((callbacks: NativeHostCallbacks) => {
+  const host = { teardown: vi.fn() };
+  nativeHostRecords.push({ callbacks, host });
+  return host;
+});
+
+vi.mock('@/features/editor/core/engine/hosts/tauriRenderCoreHost', () => ({
+  createTauriRenderCoreHost: (callbacks: NativeHostCallbacks) =>
+    createTauriRenderCoreHost(callbacks),
+}));
+
+const nativeCanvasRectDispose = vi.fn();
+const wireCanvasRect = vi.fn(() => nativeCanvasRectDispose);
+vi.mock('@/features/editor/core/engine/hosts/wireCanvasRect', () => ({
+  wireCanvasRect: (...args: unknown[]) => wireCanvasRect(...args),
+}));
+
 // The state provider is the REAL one — that's the point of the assertion. But
 // guard against it touching a non-existent graph at construction time (it only
 // builds the object; getGraph is lazy).
@@ -93,9 +119,17 @@ function mountWithContainer() {
   return { result, div };
 }
 
+function useNativeBackend(): void {
+  Object.defineProperty(window, '__TAURI_INTERNALS__', {
+    configurable: true,
+    value: {},
+  });
+}
+
 describe('useCanvasEngine — flip branch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    nativeHostRecords.length = 0;
     canvasBackendStatus.set('loading');
     loadRenderCore.mockImplementation(() => Promise.resolve(loadedCore));
     window.history.replaceState({}, '', '/');
@@ -115,6 +149,7 @@ describe('useCanvasEngine — flip branch', () => {
     document.body.innerHTML = '';
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
+    delete (window as unknown as { __TAURI_INTERNALS__?: unknown }).__TAURI_INTERNALS__;
     window.history.replaceState({}, '', '/');
   });
 
@@ -238,6 +273,54 @@ describe('useCanvasEngine — flip branch', () => {
     await waitFor(() => expect(canvasBackendStatus.get()).toBe('render-core'));
 
     result.unmount();
+
+    expect(canvasBackendStatus.get()).toBe('loading');
+  });
+
+  it('keeps native Loading until its host acknowledges the first successful delta', () => {
+    useNativeBackend();
+
+    mountWithContainer();
+
+    expect(createTauriRenderCoreHost).toHaveBeenCalledTimes(1);
+    expect(canvasBackendStatus.get()).toBe('loading');
+    const readiness = nativeHostRecords[0]!.callbacks.onReady;
+    expect(readiness).toBeTypeOf('function');
+
+    readiness!();
+
+    expect(canvasBackendStatus.get()).toBe('render-core-native');
+  });
+
+  it('never publishes native when host death falls back before readiness', async () => {
+    useNativeBackend();
+    const publications: string[] = [];
+    const unsubscribe = canvasBackendStatus.subscribe(() => {
+      publications.push(canvasBackendStatus.get());
+    });
+
+    mountWithContainer();
+    const callbacks = nativeHostRecords[0]!.callbacks;
+    expect(callbacks.onReady).toBeTypeOf('function');
+
+    callbacks.onHostDead!('initial apply rejected');
+    expect(canvasBackendStatus.get()).toBe('loading');
+    callbacks.onReady!();
+    expect(canvasBackendStatus.get()).toBe('loading');
+    await waitFor(() => expect(canvasBackendStatus.get()).toBe('render-core'));
+
+    expect(publications).not.toContain('render-core-native');
+    unsubscribe();
+  });
+
+  it('ignores native readiness that arrives after teardown', () => {
+    useNativeBackend();
+    const { result } = mountWithContainer();
+    const readiness = nativeHostRecords[0]!.callbacks.onReady;
+    expect(readiness).toBeTypeOf('function');
+
+    result.unmount();
+    readiness!();
 
     expect(canvasBackendStatus.get()).toBe('loading');
   });

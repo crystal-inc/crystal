@@ -1,0 +1,229 @@
+import React from 'react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const navigate = vi.fn();
+const createWorkspaceIndex = vi.fn();
+const openWorkspaceDoc = vi.fn();
+const buildE2EFixture = vi.fn();
+
+vi.mock('@/app/router', () => ({
+  useNavigation: () => ({ navigate, route: { screen: 'picker' } }),
+}));
+
+vi.mock('@repo/workspace', () => ({
+  createWorkspaceIndex: () => createWorkspaceIndex(),
+  workspaceDbName: (workspaceId: string) => `workspace-${workspaceId}`,
+  WorkspaceDoc: { open: (options: unknown) => openWorkspaceDoc(options) },
+}));
+
+vi.mock('@/features/e2e-fixtures/buildE2EFixture', () => ({
+  buildE2EFixture: (...args: unknown[]) => buildE2EFixture(...args),
+}));
+
+import { E2EFixtureLauncher } from '@/features/e2e-fixtures/E2EFixtureLauncher';
+
+type DeleteMode = 'success' | 'error' | 'manual';
+
+interface ControlledDeleteRequest extends IDBOpenDBRequest {
+  succeed: () => void;
+  fail: () => void;
+  block: () => void;
+}
+
+let databasePresent = true;
+let indexPresent = true;
+let deleteModes: DeleteMode[] = [];
+let deleteRequests: ControlledDeleteRequest[] = [];
+
+function createDeleteRequest(mode: DeleteMode): ControlledDeleteRequest {
+  const request = {
+    error: new Error('delete failed'),
+    onsuccess: null,
+    onerror: null,
+    onblocked: null,
+    succeed() {
+      databasePresent = false;
+      request.onsuccess?.(new Event('success') as IDBVersionChangeEvent);
+    },
+    fail() {
+      request.onerror?.(new Event('error'));
+    },
+    block() {
+      request.onblocked?.(new Event('blocked') as IDBVersionChangeEvent);
+    },
+  } as unknown as ControlledDeleteRequest;
+
+  if (mode !== 'manual') {
+    queueMicrotask(() => mode === 'success' ? request.succeed() : request.fail());
+  }
+  return request;
+}
+
+function makeIndex() {
+  return {
+    removeWorkspace: vi.fn(() => { indexPresent = false; }),
+    addWorkspace: vi.fn(() => { indexPresent = true; }),
+    destroy: vi.fn(async () => {}),
+  };
+}
+
+function makeDoc(options?: { atomicError?: Error }) {
+  const sceneGraph = {
+    getRootIds: vi.fn(() => ['stale-root']),
+    removeNode: vi.fn(),
+  };
+  return {
+    sceneGraph,
+    getPages: vi.fn(() => [{ sceneGraph }]),
+    atomic: vi.fn(async (_label: string, mutation: () => void) => {
+      if (options?.atomicError) throw options.atomicError;
+      mutation();
+    }),
+    destroy: vi.fn(async () => {}),
+  };
+}
+
+function renderLauncher() {
+  render(<E2EFixtureLauncher />);
+  return screen.getByRole('button', { name: 'Open E2E fixture: single rectangle' });
+}
+
+describe('E2EFixtureLauncher failure lifecycle', () => {
+  beforeEach(() => {
+    databasePresent = true;
+    indexPresent = true;
+    deleteModes = [];
+    deleteRequests = [];
+    navigate.mockReset();
+    createWorkspaceIndex.mockReset().mockImplementation(async () => makeIndex());
+    openWorkspaceDoc.mockReset();
+    buildE2EFixture.mockReset();
+    vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
+      const request = createDeleteRequest(deleteModes.shift() ?? 'success');
+      deleteRequests.push(request);
+      return request;
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.restoreAllMocks();
+  });
+
+  it('single-flights simultaneous activations through one reset, seed, and navigation', async () => {
+    const staleDoc = makeDoc();
+    const fixtureDoc = makeDoc();
+    openWorkspaceDoc.mockResolvedValueOnce(staleDoc).mockImplementationOnce(async () => {
+      databasePresent = true;
+      return fixtureDoc;
+    });
+    deleteModes.push('manual');
+    const button = renderLauncher();
+
+    act(() => {
+      button.click();
+      button.click();
+    });
+
+    await waitFor(() => expect(deleteRequests).toHaveLength(1));
+    expect(button).toHaveProperty('disabled', true);
+    expect(createWorkspaceIndex).toHaveBeenCalledTimes(1);
+    deleteRequests[0]!.succeed();
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    expect(openWorkspaceDoc).toHaveBeenCalledTimes(2);
+    expect(fixtureDoc.atomic).toHaveBeenCalledTimes(1);
+    expect(buildE2EFixture).toHaveBeenCalledTimes(1);
+  });
+
+  it('treats blocked deletion as progress and continues after the request succeeds', async () => {
+    openWorkspaceDoc.mockResolvedValueOnce(makeDoc()).mockResolvedValueOnce(makeDoc());
+    deleteModes.push('manual');
+    renderLauncher().click();
+    await waitFor(() => expect(deleteRequests).toHaveLength(1));
+
+    act(() => deleteRequests[0]!.block());
+    expect((await screen.findByRole('status')).textContent).toContain('Waiting for fixture database');
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
+
+    act(() => deleteRequests[0]!.succeed());
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+  });
+
+  it('compensates to an absent index and database when stale-document opening fails', async () => {
+    openWorkspaceDoc.mockRejectedValueOnce(new Error('stale open failed'));
+    renderLauncher().click();
+
+    expect((await screen.findByRole('alert')).textContent).toContain('stale open failed');
+    expect(indexPresent).toBe(false);
+    expect(databasePresent).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('removes the re-added index entry when opening the fresh document fails', async () => {
+    openWorkspaceDoc
+      .mockResolvedValueOnce(makeDoc())
+      .mockRejectedValueOnce(new Error('fresh open failed'));
+    renderLauncher().click();
+
+    expect((await screen.findByRole('alert')).textContent).toContain('fresh open failed');
+    expect(indexPresent).toBe(false);
+    expect(databasePresent).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('releases the fresh document and deletes partial data when atomic seeding fails', async () => {
+    const fixtureDoc = makeDoc({ atomicError: new Error('atomic failed') });
+    openWorkspaceDoc.mockResolvedValueOnce(makeDoc()).mockImplementationOnce(async () => {
+      databasePresent = true;
+      return fixtureDoc;
+    });
+    renderLauncher().click();
+
+    expect((await screen.findByRole('alert')).textContent).toContain('atomic failed');
+    expect(fixtureDoc.destroy).toHaveBeenCalledTimes(1);
+    expect(indexPresent).toBe(false);
+    expect(databasePresent).toBe(false);
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('compensates a routing failure after seed handles have been released', async () => {
+    const staleDoc = makeDoc();
+    const fixtureDoc = makeDoc();
+    openWorkspaceDoc.mockResolvedValueOnce(staleDoc).mockImplementationOnce(async () => {
+      databasePresent = true;
+      return fixtureDoc;
+    });
+    navigate.mockImplementationOnce(() => { throw new Error('navigation failed'); });
+    renderLauncher().click();
+
+    expect((await screen.findByRole('alert')).textContent).toContain('navigation failed');
+    expect(staleDoc.destroy).toHaveBeenCalledTimes(1);
+    expect(fixtureDoc.destroy).toHaveBeenCalledTimes(1);
+    expect(indexPresent).toBe(false);
+    expect(databasePresent).toBe(false);
+  });
+
+  it('clears the lock after failure so retry starts a fresh successful lifecycle', async () => {
+    openWorkspaceDoc
+      .mockRejectedValueOnce(new Error('first attempt failed'))
+      .mockResolvedValueOnce(makeDoc())
+      .mockImplementationOnce(async () => {
+        databasePresent = true;
+        return makeDoc();
+      });
+    const button = renderLauncher();
+    button.click();
+    expect((await screen.findByRole('alert')).textContent).toContain('first attempt failed');
+
+    await userEvent.setup().click(button);
+
+    await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
+    expect(createWorkspaceIndex).toHaveBeenCalledTimes(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+});
