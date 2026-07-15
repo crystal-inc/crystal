@@ -7,6 +7,7 @@ import {
   type RpcAuthorizationInput,
   type RpcAuthorizationResult,
 } from './types';
+import { parseExactNetworkOrigin } from '../network/originPolicy';
 
 function descriptor<const TMethods extends readonly string[]>(
   name: PermissionName,
@@ -75,23 +76,8 @@ export function permissionForRpcMethod(method: string): PermissionName | undefin
 
 function exactCanonicalOrigin(value: string | undefined): string | undefined {
   if (!value) return undefined;
-  try {
-    const url = new URL(value);
-    if (
-      (url.protocol !== 'https:' && url.protocol !== 'http:' && url.protocol !== 'wss:' && url.protocol !== 'ws:') ||
-      url.username !== '' ||
-      url.password !== '' ||
-      url.pathname !== '/' ||
-      url.search !== '' ||
-      url.hash !== '' ||
-      url.origin !== value
-    ) {
-      return undefined;
-    }
-    return url.origin;
-  } catch {
-    return undefined;
-  }
+  const parsed = parseExactNetworkOrigin(value);
+  return parsed.ok ? parsed.origin : undefined;
 }
 
 export function authorizeRpcMethod(input: RpcAuthorizationInput): RpcAuthorizationResult {

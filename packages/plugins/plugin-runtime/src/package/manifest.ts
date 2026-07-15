@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { PERMISSION_NAMES } from '../permissions/types';
 import type { PluginManifest, PluginPackageError, PluginPackageLimits } from './types';
 import { PLUGIN_ID_PATTERN } from '../pluginData/contract';
+import { parseExactNetworkOrigin } from '../network/originPolicy';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const sha256 = /^[a-f0-9]{64}$/;
@@ -49,20 +50,7 @@ function validateEntrypointPath(path: string, limits: PluginPackageLimits): stri
 }
 
 function validateExactOrigin(value: string): boolean {
-  try {
-    const url = new URL(value);
-    return (
-      (url.protocol === 'https:' || url.protocol === 'http:' || url.protocol === 'wss:' || url.protocol === 'ws:') &&
-      url.username === '' &&
-      url.password === '' &&
-      url.pathname === '/' &&
-      url.search === '' &&
-      url.hash === '' &&
-      url.origin === value
-    );
-  } catch {
-    return false;
-  }
+  return parseExactNetworkOrigin(value).ok;
 }
 
 export function parsePluginManifest(
@@ -98,7 +86,7 @@ export function parsePluginManifest(
   if (parsed.data.ui?.path === parsed.data.main.path) pathIssues.push('main and UI entrypoints must be different files');
   const origins = parsed.data.network?.allowedOrigins ?? [];
   if (new Set(origins).size !== origins.length || origins.some((origin) => !validateExactOrigin(origin))) {
-    pathIssues.push('network.allowedOrigins must contain unique exact HTTP(S) or WS(S) origins');
+    pathIssues.push('network.allowedOrigins must contain unique canonical HTTPS origins');
   }
   if (new Set(parsed.data.permissions).size !== parsed.data.permissions.length) {
     pathIssues.push('permissions must be unique');

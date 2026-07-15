@@ -13,6 +13,7 @@ mod commands;
 mod host;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod layer;
+mod plugin_network;
 mod plugin_sandbox;
 mod plugin_store;
 
@@ -179,6 +180,7 @@ pub fn run() {
             plugin_store::plugin_store_remove,
             #[cfg(target_os = "macos")]
             plugin_sandbox::plugin_sandbox_execute,
+            plugin_network::plugin_network_request,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

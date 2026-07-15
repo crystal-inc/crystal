@@ -59,18 +59,32 @@ it would create an independently patched security boundary.
 - macOS: a bundled XPC service has its own App Sandbox entitlement set and no
   filesystem or network entitlement. XPC is used for privilege separation; a
   generic inherited child process is not accepted as equivalent isolation.
-- Windows: AppContainer supplies default-deny resource isolation. A restricted
-  token and Job Object add process, CPU, memory, handle inheritance, and
-  kill-on-close controls. The process is created suspended and resumes only
-  after all policies and authenticated IPC are installed.
-- Linux: user, mount, PID, and network namespaces provide resource views;
-  `no_new_privs` is set before a seccomp allowlist. Seccomp reduces the syscall
-  surface and is not treated as a complete sandbox on its own. The root is empty
-  and read-only, inherited descriptors are closed, and unsupported kernels fail
-  closed.
+- Windows and Linux are currently `RuntimeUnavailable`. The native product shell
+  is macOS/iPadOS-only and links the Metal render backend unconditionally, so an
+  adapter in this repository could neither be reached nor proven on those
+  platforms today. AppContainer/restricted-token/Job Object and
+  namespaces/`no_new_privs`/seccomp remain the researched target designs, but no
+  source stub or weaker child-process path is shipped. Supporting either platform
+  requires a real native shell target and native CI denial probes first.
 
-Native CI denial probes are completion evidence for Windows and Linux. Compiling
-or mocking those adapters on another OS does not mark a platform supported.
+## Network broker contract
+
+- Manifest grants are unique, canonical, exact HTTPS origins. Wildcards, IP
+  literals, credentials, non-default canonicalization, paths, query strings and
+  fragments are rejected at install time.
+- Hosted egress uses a short-lived HMAC capability bound to user, session,
+  plugin, artifact digest, exact origins, methods, allowed plugin-supplied
+  headers, request/response ceilings, timeout, audience, expiry and a one-use
+  nonce. The broker is not mounted as a public proxy until an authenticated token
+  issuer owns those claims.
+- DNS resolves once per hop; every answer must be public unicast. A request-local
+  transport pins one validated address while retaining the original hostname for
+  TLS/SNI. Redirects are disabled in the HTTP client and reauthorized explicitly.
+- Native egress re-reads the active content-addressed package, extracts network
+  declarations from its manifest, checks the active digest and grant subset, and
+  uses a request-local pinned `reqwest` client with no proxy, cookie jar or
+  automatic redirects. Local-network access is unavailable until it has a
+  separate prominent permission.
 
 ## Research record (2026-07-15)
 
