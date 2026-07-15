@@ -663,7 +663,7 @@ describe('createDetachedRenderCoreHost', () => {
     graph.destroy();
   });
 
-  it('resets the host canvas when abort-after-load teardown throws', async () => {
+  it('preserves cancellation and resets the host canvas when abort-after-load teardown throws', async () => {
     const controller = new AbortController();
     const removeEventListener = controller.signal.removeEventListener.bind(controller.signal);
     vi.spyOn(controller.signal, 'removeEventListener').mockImplementation((...args) => {
@@ -679,7 +679,7 @@ describe('createDetachedRenderCoreHost', () => {
     });
     const graph = decodeNativeSceneSnapshot(snapshot(['root-a']));
 
-    await expect(factory.create(graph, controller.signal)).rejects.toThrow('abort teardown failed');
+    await expect(factory.create(graph, controller.signal)).rejects.toMatchObject({ name: 'AbortError' });
     expect(loaded.calls.teardown).toHaveBeenCalledTimes(1);
     expect(canvas).toMatchObject({ width: 0, height: 0 });
     graph.destroy();

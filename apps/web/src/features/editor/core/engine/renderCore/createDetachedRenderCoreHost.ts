@@ -520,9 +520,10 @@ export function createDetachedRenderCoreHost(
       if (signal.aborted) {
         try {
           core.teardown();
-        } finally {
-          resetDetachedCanvas(canvas);
+        } catch {
+          // Cancellation is the primary outcome; teardown is best-effort here.
         }
+        resetDetachedCanvas(canvas);
         throw abortError();
       }
       try {
