@@ -109,6 +109,9 @@ export type TauriInvoke = (cmd: string, args?: unknown) => Promise<unknown>;
 export interface TauriHostOptions {
   /** Injectable for tests; defaults to `window.__TAURI__.core.invoke`. */
   invoke?: TauriInvoke;
+  /** Fired exactly once after the first acknowledged non-negative delta apply.
+   *  This is the native renderer readiness proof consumed by the mount chain. */
+  onReady?: () => void;
   /** Called once when the host latches dead (IPC hard-failed) — the mount chain
    *  uses it to fall back to the WASM backend mid-session. */
   onHostDead?: (reason: string) => void;
@@ -181,8 +184,10 @@ export function createTauriRenderCoreHost(
     );
   }
   const onHostDead = opts?.onHostDead;
+  const onReady = opts?.onReady;
 
   let dead = false;
+  let ready = false;
 
   // Tauri dispatches async commands independently; Rust blocking-pool scheduling
   // and mutex acquisition therefore cannot preserve the order TS issued them.
@@ -261,7 +266,14 @@ export function createTauriRenderCoreHost(
       if (dead) return 0;
       invalidateCaches();
       return orderedInvoke('apply_deltas', new Uint8Array(buf)).then(
-        (r) => Number(r),
+        (r) => {
+          const status = Number(r);
+          if (status >= 0 && !dead && !ready) {
+            ready = true;
+            onReady?.();
+          }
+          return status;
+        },
         (err) => {
           latchDead(`apply_deltas: ${errMessage(err)}`);
           return -100;
