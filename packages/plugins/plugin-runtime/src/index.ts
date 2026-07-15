@@ -31,3 +31,20 @@ export type {
   PluginInstallConfirmation,
   PluginInstallSource,
 } from './install/installPlugin';
+export {
+  PERMISSION_REGISTRY,
+  authorizeRpcMethod,
+  isPermissionName,
+  permissionForRpcMethod,
+  validatePermissionRegistry,
+} from './permissions/permissionRegistry';
+export { PERMISSION_NAMES } from './permissions/types';
+export type {
+  PermissionDenialReason,
+  PermissionDescriptor,
+  PermissionName,
+  PermissionPrompt,
+  PermissionScope,
+  RpcAuthorizationInput,
+  RpcAuthorizationResult,
+} from './permissions/types';

@@ -1,3 +1,5 @@
+import type { PermissionName } from '../permissions/types';
+
 export type PluginDialect = 'universal' | 'figma' | 'penpot';
 
 export interface PluginEntrypoint {
@@ -21,7 +23,7 @@ export interface PluginManifest {
   readonly dialect: PluginDialect;
   readonly main: PluginEntrypoint;
   readonly ui?: PluginEntrypoint;
-  readonly permissions: readonly string[];
+  readonly permissions: readonly PermissionName[];
   readonly network?: PluginNetworkPolicy;
   readonly integrity?: PluginIntegrity;
 }
