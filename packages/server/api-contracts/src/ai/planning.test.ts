@@ -26,12 +26,19 @@ describe('AI planning transport', () => {
     expect(apiContract.ai).toBe(aiContract)
   })
 
-  it('accepts the four terminal planning result variants including condition rejection', () => {
+  it('accepts the terminal planning result variants including durable outcome unknown', () => {
     const issue = { code: 'invalid-evidence', message: 'Evidence is not eligible' }
     expect(PlanTurnResultSchema.safeParse(completeResult()).success).toBe(true)
     expect(PlanTurnResultSchema.safeParse({ schemaVersion: 1, kind: 'condition-input-rejected', issues: [issue], traceId: 'trace-1' }).success).toBe(true)
     expect(PlanTurnResultSchema.safeParse({ schemaVersion: 1, kind: 'insufficient-context', issues: [issue], traceId: 'trace-1' }).success).toBe(true)
     expect(PlanTurnResultSchema.safeParse(needsContextResult()).success).toBe(true)
+    expect(PlanTurnResultSchema.safeParse({
+      schemaVersion: 1,
+      kind: 'outcome-unknown',
+      code: 'OUTCOME_UNKNOWN',
+      runId: 'run-1',
+      traceId: 'trace-1',
+    }).success).toBe(true)
   })
 
   it('scopes complete plan results to the actual envelope and returns an authorized result type', () => {

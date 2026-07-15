@@ -109,6 +109,15 @@ export const InsufficientContextResultSchema = z.strictObject({
 })
 export type InsufficientContextResult = z.infer<typeof InsufficientContextResultSchema>
 
+export const OutcomeUnknownPlanResultSchema = z.strictObject({
+  schemaVersion: SchemaVersionSchema,
+  kind: z.literal('outcome-unknown'),
+  code: z.literal('OUTCOME_UNKNOWN'),
+  runId: WireIdSchema,
+  traceId: WireIdSchema,
+})
+export type OutcomeUnknownPlanResult = z.infer<typeof OutcomeUnknownPlanResultSchema>
+
 /**
  * Structural transport validation only. This static schema is required by oRPC, but is never
  * sufficient before returning a provider-authored complete result. Server/application code must
@@ -119,6 +128,7 @@ export const PlanTurnResultSchema = z.union([
   NeedsContextPlanResultSchema,
   ConditionInputRejectedResultSchema,
   InsufficientContextResultSchema,
+  OutcomeUnknownPlanResultSchema,
 ])
 export type PlanTurnResult = z.infer<typeof PlanTurnResultSchema>
 
@@ -135,6 +145,7 @@ export function createPlanTurnResultSchema(envelopeInput: unknown) {
     NeedsContextPlanResultSchema,
     ConditionInputRejectedResultSchema,
     InsufficientContextResultSchema,
+    OutcomeUnknownPlanResultSchema,
   ]).brand<'EnvelopeAuthorizedPlanTurnResult'>()
 }
 

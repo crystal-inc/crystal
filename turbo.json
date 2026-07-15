@@ -25,6 +25,10 @@
     "test": {
       "dependsOn": ["^build", "//#ensure:links"]
     },
+    "server#test:integration:postgres": {
+      "cache": false,
+      "env": ["AI_TEST_DATABASE_URL"]
+    },
     "dev": {
       "cache": false,
       "persistent": true,
