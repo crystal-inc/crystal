@@ -36,3 +36,10 @@ Checked: 2026-07-15. Sources were re-opened during implementation; this record c
 ## Archive parser selection
 
 [`fflate` 0.8.3](https://github.com/101arrowz/fflate) is the single selected DEFLATE implementation. Glaze reads the central directory itself so duplicate raw names and local/central metadata conflicts remain observable before extraction. For DEFLATE, Glaze supplies `fflate` a caller-owned buffer of `declaredSize + 1`; the library's documented `out` contract truncates instead of growing that buffer. The one-byte probe distinguishes exact output from a forged undersized declaration while bounding allocation before decompression. The malicious-fixture suite also proves stored/deflated entries, data descriptors, forged sizes, Unicode-normalized duplicates, entry types, CRC, and every configured ceiling. `JSZip` remains confined to the existing Figma import feature and is not a plugin-package parser.
+
+## Install-store decisions
+
+- The content address is SHA-256 of the exact `.glaze-plugin` bytes that are persisted and later launched. Provenance never substitutes for those bytes.
+- An integrity digest cannot cover the ZIP containing that same digest without a circular definition. Optional author integrity is therefore a complete path-to-SHA-256 map for every non-manifest artifact file; `/manifest.json` is excluded by definition and missing/extra paths fail closed.
+- The web adapter uses one IndexedDB transaction to persist the candidate, switch the active digest, and remove the prior snapshot. Every read re-hashes and re-parses persisted bytes.
+- The native adapter stores the same catalog version and content-addressed shape in app data. [`atomic-write-file` 0.3.0](https://docs.rs/atomic-write-file/latest/atomic_write_file/) is the one cross-platform atomic replace implementation; Glaze syncs bytes before commit and the containing directory on Unix. Native reads reject non-regular artifact paths and never follow symlinks.

@@ -23,7 +23,7 @@ const manifestSchema = z
       .strict()
       .optional(),
     integrity: z
-      .object({ algorithm: z.literal('sha256'), digest: z.string().regex(sha256) })
+      .object({ algorithm: z.literal('sha256'), files: z.record(z.string(), z.string().regex(sha256)) })
       .strict()
       .optional(),
   })
@@ -102,6 +102,13 @@ export function parsePluginManifest(
   if (new Set(parsed.data.permissions).size !== parsed.data.permissions.length) {
     pathIssues.push('permissions must be unique');
   }
+  if (parsed.data.integrity) {
+    for (const path of Object.keys(parsed.data.integrity.files)) {
+      const issue = validateEntrypointPath(path, limits);
+      if (issue) pathIssues.push(`integrity.files.${path}: ${issue}`);
+      if (path === '/manifest.json') pathIssues.push('integrity must not contain /manifest.json');
+    }
+  }
   if (pathIssues.length > 0) {
     return { ok: false, error: { kind: 'InvalidManifest', issues: Object.freeze(pathIssues) } };
   }
@@ -114,7 +121,9 @@ export function parsePluginManifest(
     ...(parsed.data.network
       ? { network: Object.freeze({ allowedOrigins: Object.freeze([...parsed.data.network.allowedOrigins]) }) }
       : {}),
-    ...(parsed.data.integrity ? { integrity: Object.freeze({ ...parsed.data.integrity }) } : {}),
+    ...(parsed.data.integrity
+      ? { integrity: Object.freeze({ algorithm: 'sha256' as const, files: Object.freeze({ ...parsed.data.integrity.files }) }) }
+      : {}),
   });
   return { ok: true, manifest };
 }

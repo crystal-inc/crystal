@@ -236,6 +236,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@glaze/plugin-runtime':
+        specifier: workspace:*
+        version: link:../../packages/plugins/plugin-runtime
       '@glaze/universal-plugin':
         specifier: workspace:*
         version: link:../../packages/plugins/universal-plugin

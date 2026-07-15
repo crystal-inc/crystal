@@ -20,6 +20,7 @@
     "precheck-types": "bash ../../scripts/ensure-links.sh"
   },
   "dependencies": {
+    "@glaze/plugin-runtime": "workspace:*",
     "@orpc/client": "catalog:orpc",
     "@orpc/contract": "catalog:orpc",
     "@orpc/tanstack-query": "catalog:orpc",

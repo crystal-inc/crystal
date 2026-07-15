@@ -10,7 +10,7 @@ export interface PluginNetworkPolicy {
 
 export interface PluginIntegrity {
   readonly algorithm: 'sha256';
-  readonly digest: string;
+  readonly files: Readonly<Record<string, string>>;
 }
 
 export interface PluginManifest {
