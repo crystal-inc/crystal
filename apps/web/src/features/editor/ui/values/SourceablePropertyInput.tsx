@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import {
   asPureReference,
@@ -44,6 +44,9 @@ interface SourceablePropertyInputProps {
   /** Accessible name for the focused-edit input — forwarded so DOM tests can
    * query via `getByLabelText`. */
   ariaLabel?: string;
+  /** Stable id supplied by a composing property field. Direct callers get a
+   * generated id so a string drag label can still use native label semantics. */
+  inputId?: string;
   /**
    * Optional affordance rendered inside the input row, between the value cell
    * (`=` glyph included) and the suffix. The parent (`PropertyInput`) uses this
@@ -111,8 +114,15 @@ export function SourceablePropertyInput({
   className,
   variant,
   ariaLabel,
+  inputId: suppliedInputId,
   affordance,
 }: SourceablePropertyInputProps) {
+  const generatedInputId = useId();
+  const inputId = suppliedInputId ?? generatedInputId;
+  const stringLabel = typeof label === 'string' ? label : undefined;
+  const inputAriaLabel = ariaLabel !== undefined && ariaLabel !== stringLabel
+    ? ariaLabel
+    : undefined;
   const { begin, preview, end, cancel } = useOwnedLiveGesture();
   const sources = useNodeValueSources(nodeId);
   const entry = getBindingForTarget(sources, target);
@@ -210,16 +220,21 @@ export function SourceablePropertyInput({
         mixed={mixed}
       >
         <Input.Root variant={variant} className={className}>
-          {label && <Input.DragLabel>{label}</Input.DragLabel>}
+          {label && (
+            <Input.DragLabel htmlFor={stringLabel === undefined ? undefined : inputId}>
+              {label}
+            </Input.DragLabel>
+          )}
 
           <ValueSourceInput
+            id={inputId}
             text={text}
             onTextChange={setDraft}
             onCommit={commit}
             onFocus={seedDraftOnFocus}
             variableType={variableType}
             compatibleTypes={[variableType]}
-            ariaLabel={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
+            ariaLabel={inputAriaLabel}
             placeholder={mixed ? 'Mixed' : undefined}
             // The wrapper is the flex child of `Input.Root` — it must grow/shrink
             // to the cell (`flex-1 min-w-0`); the input then fills the wrapper
