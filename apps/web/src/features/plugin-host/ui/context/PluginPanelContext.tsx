@@ -1,9 +1,13 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, use, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { PluginInstallConfirmation } from '@glaze/plugin-runtime';
+import { QuickJsWorkerVm, type PluginInstallConfirmation } from '@glaze/plugin-runtime';
 import { openPlugin } from '../../core/openPlugin';
+import { createPluginBackend } from '../../core/pluginBackend';
+import { createPluginRpcDispatcher } from '../../core/rpcDispatcher';
 import { usePluginHost } from '../../core/hooks/usePluginHost';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useWorkspaceSurface } from '@/features/editor/core/workspace/useWorkspaceSurface';
 import type { PluginHostIssue } from '../../core/pluginHostStore';
 import {
   PluginRegistry,
@@ -63,6 +67,11 @@ export function PluginPanelProvider({
   const registryRef = useRef<PluginRegistry | null>(null);
   registryRef.current ??= providedRegistry ?? new PluginRegistry();
   const registry = registryRef.current;
+  const doc = useWorkspaceDoc();
+  const surface = useWorkspaceSurface();
+  const vmRef = useRef<QuickJsWorkerVm | null>(null);
+  vmRef.current ??= new QuickJsWorkerVm();
+  const vm = vmRef.current;
   const runtimeHandleRef = useRef<{ close: () => Promise<void> } | null>(null);
   const activeLaunchRef = useRef<symbol | null>(null);
   const confirmationRef = useRef<((accepted: boolean) => void) | null>(null);
@@ -126,7 +135,12 @@ export function PluginPanelProvider({
         .arrayBuffer()
         .then((buffer) => registry.installLocal(file.name, new Uint8Array(buffer), confirm))
         .then((result) => finishMutation('install', result))
-        .catch(() => setIssue({ kind: 'install', message: 'Plugin install failed (FileReadFailed).' }));
+        .catch(() =>
+          setIssue({
+            kind: 'install',
+            message: 'Plugin install failed (FileReadFailed).',
+          }),
+        );
     },
     [confirm, finishMutation, registry, setIssue],
   );
@@ -174,7 +188,21 @@ export function PluginPanelProvider({
       activeLaunchRef.current = launch;
       setIssue(null);
       setRuntime({ pluginId: entry.id, state: 'starting' });
-      void openPlugin(entry.id, registry).then((result) => {
+      void openPlugin(entry.id, registry, {
+        vm,
+        resolveGrants: (artifact) => ({
+          permissions: artifact.manifest.permissions,
+          networkOrigins: artifact.manifest.network?.allowedOrigins,
+        }),
+        createDispatch: (artifact, signal) =>
+          createPluginRpcDispatcher(
+            createPluginBackend(surface, {
+              pluginId: artifact.pluginId,
+              doc,
+              signal,
+            }),
+          ),
+      }).then((result) => {
         if (activeLaunchRef.current !== launch) {
           if (result.ok) void result.close();
           return;
@@ -182,6 +210,20 @@ export function PluginPanelProvider({
         if (result.ok) {
           runtimeHandleRef.current = result;
           setRuntime({ pluginId: entry.id, state: 'running' });
+          void result.closed.then((exit) => {
+            if (activeLaunchRef.current !== launch || runtimeHandleRef.current !== result) return;
+            runtimeHandleRef.current = null;
+            activeLaunchRef.current = null;
+            if (exit.kind === 'crashed') {
+              setRuntime({ pluginId: entry.id, state: 'crashed' });
+              setIssue({
+                kind: 'runtime',
+                message: 'Plugin runtime crashed inside the sandbox.',
+              });
+            } else {
+              setRuntime(null);
+            }
+          });
           return;
         }
         setRuntime({ pluginId: entry.id, state: 'failed' });
@@ -189,12 +231,12 @@ export function PluginPanelProvider({
           kind: 'runtime',
           message:
             result.error.kind === 'RuntimeUnavailable'
-              ? 'Plugin runtime is not available until the sandbox phase is complete.'
+              ? 'Plugin runtime is unavailable in this environment.'
               : `Plugin runtime failed (${result.error.kind}).`,
         });
       });
     },
-    [close, registry, setIssue, setRuntime],
+    [close, doc, registry, setIssue, setRuntime, surface, vm],
   );
 
   useMountEffect(() => {
@@ -210,7 +252,14 @@ export function PluginPanelProvider({
 
   const value = useMemo<PluginPanelValue>(
     () => ({
-      state: { catalogStatus, plugins: installedPlugins, runtime, pendingInstall, issue, ui },
+      state: {
+        catalogStatus,
+        plugins: installedPlugins,
+        runtime,
+        pendingInstall,
+        issue,
+        ui,
+      },
       actions: {
         run,
         close,

@@ -13,15 +13,18 @@ import { renderWithDoc } from '../_test-utils';
 
 async function packageBytes(): Promise<Uint8Array> {
   const zip = new JSZip();
-  zip.file('/manifest.json', JSON.stringify({
-    manifestVersion: 1,
-    id: 'plugin.test',
-    name: 'Test plugin',
-    version: '1.0.0',
-    dialect: 'universal',
-    main: { path: 'main.js' },
-    permissions: ['document.read'],
-  }));
+  zip.file(
+    '/manifest.json',
+    JSON.stringify({
+      manifestVersion: 1,
+      id: 'plugin.test',
+      name: 'Test plugin',
+      version: '1.0.0',
+      dialect: 'universal',
+      main: { path: 'main.js' },
+      permissions: ['document.read'],
+    }),
+  );
   zip.file('main.js', 'export default {};');
   return zip.generateAsync({ type: 'uint8array' });
 }
@@ -36,7 +39,11 @@ function deleteDatabase(): Promise<void> {
 
 async function installFixture(): Promise<void> {
   const result = await installPlugin({
-    source: { kind: 'local-file', fileName: 'test.glaze-plugin', bytes: await packageBytes() },
+    source: {
+      kind: 'local-file',
+      fileName: 'test.glaze-plugin',
+      bytes: await packageBytes(),
+    },
     store: new IndexedDbPluginArtifactStore(),
     confirm: async () => true,
   });
@@ -65,13 +72,13 @@ describe('PluginPanel', () => {
     expect(screen.queryByText(/sample/i)).toBeNull();
   });
 
-  it('reports the explicit phase-one runtime boundary without executing plugin source', async () => {
+  it('fails closed when the sandbox runtime prerequisites are unavailable', async () => {
     await installFixture();
     const { user } = await renderWithDoc(<PluginsView />);
 
     await user.click(await screen.findByRole('button', { name: 'Run Test plugin' }));
 
-    expect((await screen.findByRole('status')).textContent).toMatch(/runtime is not available/i);
+    expect((await screen.findByRole('status')).textContent).toMatch(/runtime is unavailable/i);
     expect(screen.queryByTitle('Plugin UI')).toBeNull();
   });
 
@@ -82,6 +89,9 @@ describe('PluginPanel', () => {
     await user.click(await screen.findByRole('button', { name: 'Remove Test plugin' }));
 
     await waitFor(() => expect(screen.queryByText('Test plugin')).toBeNull());
-    expect(await new IndexedDbPluginArtifactStore().listActive()).toEqual({ ok: true, value: [] });
+    expect(await new IndexedDbPluginArtifactStore().listActive()).toEqual({
+      ok: true,
+      value: [],
+    });
   });
 });

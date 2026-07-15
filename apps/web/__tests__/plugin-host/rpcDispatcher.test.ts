@@ -21,10 +21,12 @@ describe('createPluginRpcDispatcher', () => {
     const commit = vi.fn<SessionBackend['commit']>();
     const dispatch = createPluginRpcDispatcher({ commit });
 
-    await expect(dispatch('variables.applyOperations', {
-      label: 'Wrong route',
-      operations: [{ kind: 'set-scalar', ref: 'node_1', prop: 'name', value: 'Renamed' }],
-    })).rejects.toMatchObject({ kind: 'InvalidRequest' });
+    await expect(
+      dispatch('variables.applyOperations', {
+        label: 'Wrong route',
+        operations: [{ kind: 'set-scalar', ref: 'node_1', prop: 'name', value: 'Renamed' }],
+      }),
+    ).rejects.toMatchObject({ kind: 'InvalidRequest' });
     expect(commit).not.toHaveBeenCalled();
   });
 
@@ -34,6 +36,24 @@ describe('createPluginRpcDispatcher', () => {
 
     await expect(dispatch('document.applyOperations', { operations: [] })).rejects.toMatchObject({
       kind: 'InvalidRequest',
+    });
+    expect(commit).not.toHaveBeenCalled();
+  });
+
+  it('routes independent capability families without forcing operation-batch params', async () => {
+    const commit = vi.fn<SessionBackend['commit']>();
+    const network = vi.fn(async () => ({ status: 204 }));
+    const dispatch = createPluginRpcDispatcher({ commit }, { 'network.request': network });
+
+    await expect(
+      dispatch('network.request', {
+        url: 'https://api.example/v1',
+        method: 'GET',
+      }),
+    ).resolves.toEqual({ status: 204 });
+    expect(network).toHaveBeenCalledWith({
+      url: 'https://api.example/v1',
+      method: 'GET',
     });
     expect(commit).not.toHaveBeenCalled();
   });
