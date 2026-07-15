@@ -104,6 +104,50 @@ describe('AI candidate transport', () => {
     expect(assetParsed?.success).toBe(false)
   })
 
+  it('rejects duplicate candidate asset IDs even when their data differs', () => {
+    const result = htmlCompleteResult()
+
+    expect(CandidateTurnResultSchema.safeParse({
+      ...result,
+      source: {
+        ...result.source,
+        layerTree: {
+          ...result.source.layerTree,
+          assets: [
+            { id: 'asset-1', dataUrl: 'data:,first' },
+            { id: 'asset-1', dataUrl: 'data:,second' },
+          ],
+        },
+      },
+    }).success).toBe(false)
+  })
+
+  it('canonicalizes unique candidate assets by ID without mutating their input order', () => {
+    const result = htmlCompleteResult()
+    const assets = [
+      { id: 'asset-z', dataUrl: 'data:,last' },
+      { id: 'asset-a', dataUrl: 'data:,first' },
+    ]
+    const reversedAssets = [...assets].reverse()
+    const withAssets = (inputAssets: typeof assets) => ({
+      ...result,
+      source: {
+        ...result.source,
+        layerTree: { ...result.source.layerTree, assets: inputAssets },
+      },
+    })
+
+    const parsed = CandidateTurnResultSchema.parse(withAssets(assets))
+    const reversedParsed = CandidateTurnResultSchema.parse(withAssets(reversedAssets))
+
+    expect(parsed).toEqual(reversedParsed)
+    expect(parsed).toMatchObject({
+      source: { layerTree: { assets: [{ id: 'asset-a' }, { id: 'asset-z' }] } },
+    })
+    expect(assets.map(({ id }) => id)).toEqual(['asset-z', 'asset-a'])
+    expect(reversedAssets.map(({ id }) => id)).toEqual(['asset-a', 'asset-z'])
+  })
+
   it('rejects unknown fields at every candidate HTML layer boundary', () => {
     const result = strictHtmlBoundaryResult()
     expect(CandidateTurnResultSchema.safeParse(result).success).toBe(true)

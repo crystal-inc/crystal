@@ -328,12 +328,19 @@ const CandidateWebImportLayerNodeSchema: z.ZodType<WebImportLayerNode, z.ZodType
     z.strictObject({ ...CandidateWebBaseNodeFields, kind: z.literal('text'), text: CandidateWebTextSchema }),
   ]),
 )
+const CandidateWebAssetsSchema = z.array(z.strictObject({
+  id: CandidateStringSchema,
+  dataUrl: z.string().startsWith('data:').max(CANDIDATE_LIMITS.maxDocumentLength),
+}))
+  .max(CANDIDATE_LIMITS.maxNodes)
+  .default([])
+  .superRefine((assets, context) => {
+    validateUnique(assets.map(({ id }) => id), context, [], 'candidate asset ID')
+  })
+  .transform((assets) => [...assets].sort((left, right) => compareStrings(left.id, right.id)))
 const CandidateWebImportLayerTreeObjectSchema = z.strictObject({
   root: CandidateWebImportLayerNodeSchema,
-  assets: z.array(z.strictObject({
-    id: CandidateStringSchema,
-    dataUrl: z.string().startsWith('data:').max(CANDIDATE_LIMITS.maxDocumentLength),
-  })).max(CANDIDATE_LIMITS.maxNodes).default([]),
+  assets: CandidateWebAssetsSchema,
 })
 const CandidateWebImportLayerTreeSchema = z.preprocess(
   guardCandidateLayerTreeInput,

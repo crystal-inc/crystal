@@ -35,6 +35,30 @@ describe('candidate wire invariants', () => {
     }))
   })
 
+  it('canonicalizes every permutation of unique candidate assets identically', () => {
+    fc.assert(fc.property(
+      fc.uniqueArray(wireToken(), { minLength: 2, maxLength: 8 }),
+      fc.nat(7),
+      (assetIds, offset) => {
+        const html = htmlCompleteResult()
+        const assets = assetIds.map((id) => ({ id, dataUrl: `data:,${id}` }))
+        const pivot = offset % assets.length
+        const reordered = [...assets.slice(pivot), ...assets.slice(0, pivot)].reverse()
+        const withAssets = (inputAssets: typeof assets) => ({
+          ...html,
+          source: {
+            ...html.source,
+            layerTree: { ...html.source.layerTree, assets: inputAssets },
+          },
+        })
+
+        expect(CandidateTurnResultSchema.parse(withAssets(assets))).toEqual(
+          CandidateTurnResultSchema.parse(withAssets(reordered)),
+        )
+      },
+    ))
+  })
+
   it('roundtrips valid artifact-bound generation requests', () => {
     fc.assert(fc.property(wireToken(), hash(), hash(), (suffix, artifactHash, planHash) => {
       const input = {
@@ -588,29 +612,25 @@ describe('candidate wire invariants', () => {
     }), { numRuns: 1 })
   })
 
-  it('rejects every required aggregate immediately below its minimum', () => {
-    fc.assert(fc.property(fc.constantFrom('program', 'declared', 'source-entry', 'path', 'decision'), (aggregate) => {
+  it.each([
+    boundaryProperty('program', fc.constant(undefined), () => {
+      expect(NativeCandidateProgramSchema.safeParse({ schemaVersion: 1, rootId: 'root', nodes: [] }).success).toBe(false)
+    }),
+    boundaryProperty('declared', fc.constant(undefined), () => {
       const html = htmlCompleteResult()
-      switch (aggregate) {
-        case 'program':
-          expect(NativeCandidateProgramSchema.safeParse({ schemaVersion: 1, rootId: 'root', nodes: [] }).success).toBe(false)
-          break
-        case 'declared':
-          expect(CandidateTurnResultSchema.safeParse({ ...html, source: { ...html.source, declaredCandidateElementIds: [] } }).success).toBe(false)
-          break
-        case 'source-entry':
-          expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [] }).success).toBe(false)
-          break
-        case 'path':
-          expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths: [[]] }] }).success).toBe(false)
-          expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths: [] }] }).success).toBe(false)
-          break
-        case 'decision':
-          expect(CandidateDecisionManifestSchema.safeParse({ schemaVersion: 1, entries: [] }).success).toBe(false)
-          break
-      }
-    }))
-  })
+      expect(CandidateTurnResultSchema.safeParse({ ...html, source: { ...html.source, declaredCandidateElementIds: [] } }).success).toBe(false)
+    }),
+    boundaryProperty('source-entry', fc.constant(undefined), () => {
+      expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [] }).success).toBe(false)
+    }),
+    boundaryProperty('path', fc.constant(undefined), () => {
+      expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths: [[]] }] }).success).toBe(false)
+      expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths: [] }] }).success).toBe(false)
+    }),
+    boundaryProperty('decision', fc.constant(undefined), () => {
+      expect(CandidateDecisionManifestSchema.safeParse({ schemaVersion: 1, entries: [] }).success).toBe(false)
+    }),
+  ])('rejects the $name aggregate immediately below its minimum', ({ check }) => check())
 
   it('bounds every imported layer-tree number, string, node count, and depth', () => {
     fc.assert(fc.property(fc.constantFrom(Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY), (value) => {
