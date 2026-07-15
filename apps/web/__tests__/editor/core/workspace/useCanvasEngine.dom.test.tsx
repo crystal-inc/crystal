@@ -72,6 +72,13 @@ vi.mock('@/features/editor/core/preview/installPreviewConsumer', () => ({
   installPreviewConsumer: vi.fn(),
 }));
 
+const detachAccessibility = vi.fn();
+const attachCanvasAccessibility = vi.fn(() => detachAccessibility);
+vi.mock('@/features/editor/core/accessibility', () => ({
+  attachCanvasAccessibility: (container: HTMLElement, provider: unknown) =>
+    attachCanvasAccessibility(container, provider),
+}));
+
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 
@@ -174,6 +181,21 @@ describe('useCanvasEngine — flip branch', () => {
         presenceProvider,
       ),
     );
+  });
+
+  it('mounts accessibility once beside the renderer and preserves it across fallback', async () => {
+    vi.stubEnv('VITE_RENDER_CORE', '1');
+    loadRenderCore.mockImplementation(() => Promise.reject(new Error('wasm fetch failed')));
+    const { result, div } = mountWithContainer();
+
+    expect(attachCanvasAccessibility).toHaveBeenCalledTimes(1);
+    expect(attachCanvasAccessibility).toHaveBeenCalledWith(div, realStateProvider);
+    await waitFor(() => expect(createEngine).toHaveBeenCalledTimes(1));
+    expect(attachCanvasAccessibility).toHaveBeenCalledTimes(1);
+    expect(detachAccessibility).not.toHaveBeenCalled();
+
+    result.unmount();
+    expect(detachAccessibility).toHaveBeenCalledTimes(1);
   });
 
   it('falls back to PixiJS when the fork init throws', async () => {

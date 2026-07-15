@@ -42,6 +42,7 @@ import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvas
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
+import { attachCanvasAccessibility } from '@/features/editor/core/accessibility';
 import {
   publishFrameMetrics,
   setProfilerBackend,
@@ -69,6 +70,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // Production state/presence — the SAME instances both backends receive, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
     const provider = createStateProvider();
+    const detachAccessibility = attachCanvasAccessibility(container, provider);
 
     // Track CSS size of the canvas mount for viewport-focus math (shared).
     useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
@@ -451,6 +453,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
     return () => {
       cancelled = true;
+      detachAccessibility();
       resizeObserver.disconnect();
       teardownCurrentEngine();
     };
