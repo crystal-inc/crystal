@@ -4,7 +4,7 @@ import type { InstalledPluginEntry } from '../plugins/registry';
 
 export interface PluginHostUi {
   readonly owner?: symbol;
-  readonly kind: 'html' | 'url';
+  readonly kind: 'html';
   readonly source: string;
   readonly width: number;
   readonly height: number;

@@ -53,15 +53,15 @@ describe('createUiHost', () => {
       expect(typeof usePluginHostStore.getState().ui?.owner).toBe('symbol');
     });
 
-    it('writes a url source (penpot ui.open shape)', () => {
+    it('rejects a live URL instead of creating a remote executable UI path', () => {
       const { bridge } = makeFakeBridge();
       const ui = createUiHost(bridge);
 
-      ui.show('https://plugin.example/ui', { kind: 'url', width: 300, height: 200 });
+      expect(() => ui.show('https://plugin.example/ui', { kind: 'url', width: 300, height: 200 })).toThrow(
+        expect.objectContaining({ kind: 'RemoteUiSourceDenied' }),
+      );
 
-      const state = usePluginHostStore.getState().ui;
-      expect(state?.kind).toBe('url');
-      expect(state?.source).toBe('https://plugin.example/ui');
+      expect(usePluginHostStore.getState().ui).toBeNull();
     });
 
     it('applies default size + visible when opts omit them', () => {
