@@ -11,6 +11,8 @@ const LANDED_OPERATION_METHODS = [
   'text.setCharacters',
   'node.imageFill',
   'node.imageAdjust',
+  'node.autoLayoutFlex',
+  'node.autoLayoutFlexChild',
 ] as const;
 
 describe('landed neutral operation surface', () => {

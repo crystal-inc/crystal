@@ -16,6 +16,11 @@ import {
   neutralLayoutGridsToPenpotGuides,
 } from '../../convert/penpot';
 import type { HostAdapter } from '../HostAdapter';
+import type {
+  FlexChildLayoutConfig,
+  FlexChildSizing,
+  FlexLayoutConfig,
+} from '../../flexLayout';
 
 /**
  * Every prop this adapter writes (`x`/`y`/`resize`/`rotation`/`name`/`opacity`/
@@ -160,12 +165,139 @@ const applyCorner = (shape: Shape, value: CornerRadius): void => {
   shape.borderRadiusBottomLeft = bl;
 };
 
+/**
+ * Current documented Penpot runtime surface. The installed 1.4.2 declaration
+ * still spells fixed container sizing as `fit-content`; current plugin docs use
+ * `fix`, matching LayoutChildProperties. Keep that version skew at this single
+ * runtime boundary instead of leaking it into the canonical model.
+ */
+interface CurrentPenpotFlex {
+  dir: 'row' | 'column';
+  wrap: 'nowrap';
+  alignItems: 'start' | 'center' | 'end';
+  justifyContent: 'start' | 'center' | 'end' | 'space-between' | 'space-around' | 'space-evenly';
+  rowGap: number;
+  columnGap: number;
+  topPadding: number;
+  rightPadding: number;
+  bottomPadding: number;
+  leftPadding: number;
+  horizontalSizing: 'fix' | 'auto' | 'fill';
+  verticalSizing: 'fix' | 'auto' | 'fill';
+  remove(): void;
+}
+
+interface CurrentPenpotLayoutChild {
+  absolute: boolean;
+  horizontalSizing: 'fix' | 'auto' | 'fill';
+  verticalSizing: 'fix' | 'auto' | 'fill';
+  minWidth: number | null;
+  maxWidth: number | null;
+  minHeight: number | null;
+  maxHeight: number | null;
+}
+
+type CurrentPenpotBoard = Shape & {
+  readonly flex?: CurrentPenpotFlex;
+  addFlexLayout(): CurrentPenpotFlex;
+};
+
+const currentPenpotBoard = (handle: Shape): CurrentPenpotBoard => {
+  if (handle.type !== 'board') {
+    throw new Unavailable('node.autoLayoutFlex', 'penpot', `flex layout requires a board; got "${handle.type}"`);
+  }
+  return handle as CurrentPenpotBoard;
+};
+
+const penpotChildSizing = (value: FlexChildSizing): 'fix' | 'auto' | 'fill' => {
+  switch (value) {
+    case 'fixed': return 'fix';
+    case 'hug': return 'auto';
+    case 'fill': return 'fill';
+  }
+};
+
+const assertPenpotFlexLayout = (value: FlexLayoutConfig): void => {
+  if (value.crossAxisAlign === 'baseline') {
+    throw new Unavailable('node.autoLayoutFlex', 'penpot', 'Penpot flex layout has no baseline cross-axis alignment');
+  }
+  if (value.itemReverseZIndex) {
+    throw new Unavailable('node.autoLayoutFlex', 'penpot', 'Penpot flex layout has no item reverse-z setting');
+  }
+};
+
+const penpotCrossAlign = (value: FlexLayoutConfig['crossAxisAlign']): CurrentPenpotFlex['alignItems'] => {
+  switch (value) {
+    case 'min': return 'start';
+    case 'center': return 'center';
+    case 'max': return 'end';
+    case 'baseline':
+      throw new Unavailable('node.autoLayoutFlex', 'penpot', 'Penpot flex layout has no baseline cross-axis alignment');
+  }
+};
+
+const assertPenpotFlexChild = (value: FlexChildLayoutConfig): void => {
+  if (value.primaryGrow !== undefined && value.primaryGrow !== 1) {
+    throw new Unavailable('node.autoLayoutFlexChild', 'penpot', 'Penpot supports only equal fill growth (grow = 1)');
+  }
+};
+
+const setPenpotFlexLayout = (handle: Shape, value: FlexLayoutConfig): void => {
+  assertPenpotFlexLayout(value);
+  const board = currentPenpotBoard(handle);
+  const flex = board.flex ?? board.addFlexLayout();
+  flex.dir = value.mode === 'horizontal' ? 'row' : 'column';
+  flex.wrap = 'nowrap';
+  flex.justifyContent = value.primaryAxisAlign === 'min'
+    ? 'start'
+    : value.primaryAxisAlign === 'max'
+      ? 'end'
+      : value.primaryAxisAlign;
+  flex.alignItems = penpotCrossAlign(value.crossAxisAlign);
+  flex.rowGap = value.gap;
+  flex.columnGap = value.gap;
+  flex.topPadding = value.paddingTop;
+  flex.rightPadding = value.paddingRight;
+  flex.bottomPadding = value.paddingBottom;
+  flex.leftPadding = value.paddingLeft;
+  flex.horizontalSizing = value.widthSizing === 'fixed' ? 'fix' : 'auto';
+  flex.verticalSizing = value.heightSizing === 'fixed' ? 'fix' : 'auto';
+};
+
+const setPenpotFlexChild = (handle: Shape, parent: Shape, value: FlexChildLayoutConfig): void => {
+  assertPenpotFlexChild(value);
+  const board = currentPenpotBoard(parent);
+  if (handle.parent !== parent) {
+    throw new Unavailable('node.autoLayoutFlexChild', 'penpot', `shape "${handle.id}" is not a direct child of "${parent.id}"`);
+  }
+  if (!board.flex || !handle.layoutChild) {
+    throw new Unavailable('node.autoLayoutFlexChild', 'penpot', `parent "${parent.id}" has no flex layout`);
+  }
+  const child = handle.layoutChild;
+  const primary = penpotChildSizing(value.sizingAlongPrimary);
+  const cross = penpotChildSizing(value.sizingAlongCross);
+  if (board.flex.dir === 'row') {
+    child.horizontalSizing = primary;
+    child.verticalSizing = cross;
+  } else {
+    child.horizontalSizing = cross;
+    child.verticalSizing = primary;
+  }
+  child.absolute = value.isAbsolute;
+  child.minWidth = value.minWidth ?? null;
+  child.maxWidth = value.maxWidth ?? null;
+  child.minHeight = value.minHeight ?? null;
+  child.maxHeight = value.maxHeight ?? null;
+};
+
 interface ImmediateCheckpoint {
   width: number;
   height: number;
   values: Map<string, unknown>;
   parent: Shape | null;
   index: number;
+  flex?: Omit<CurrentPenpotFlex, 'remove'> | null;
+  layoutChild: CurrentPenpotLayoutChild | null;
 }
 
 const PENPOT_MUTABLE_KEYS = [
@@ -184,7 +316,37 @@ const checkpointPenpotShape = (handle: Shape): ImmediateCheckpoint => {
       values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
     }
   }
-  return { width: handle.width, height: handle.height, values, parent: handle.parent, index: handle.parentIndex };
+  const flex = handle.type === 'board' ? currentPenpotBoard(handle).flex : undefined;
+  return {
+    width: handle.width,
+    height: handle.height,
+    values,
+    parent: handle.parent,
+    index: handle.parentIndex,
+    layoutChild: handle.layoutChild ? {
+      absolute: handle.layoutChild.absolute,
+      horizontalSizing: handle.layoutChild.horizontalSizing,
+      verticalSizing: handle.layoutChild.verticalSizing,
+      minWidth: handle.layoutChild.minWidth,
+      maxWidth: handle.layoutChild.maxWidth,
+      minHeight: handle.layoutChild.minHeight,
+      maxHeight: handle.layoutChild.maxHeight,
+    } : null,
+    ...(handle.type === 'board' ? { flex: flex ? {
+      dir: flex.dir,
+      wrap: flex.wrap,
+      alignItems: flex.alignItems,
+      justifyContent: flex.justifyContent,
+      rowGap: flex.rowGap,
+      columnGap: flex.columnGap,
+      topPadding: flex.topPadding,
+      rightPadding: flex.rightPadding,
+      bottomPadding: flex.bottomPadding,
+      leftPadding: flex.leftPadding,
+      horizontalSizing: flex.horizontalSizing,
+      verticalSizing: flex.verticalSizing,
+    } : null } : {}),
+  };
 };
 
 const restorePenpotShape = (handle: Shape, raw: unknown): void => {
@@ -192,6 +354,12 @@ const restorePenpotShape = (handle: Shape, raw: unknown): void => {
   handle.resize(checkpoint.width, checkpoint.height);
   const record = handle as Shape & Record<string, unknown>;
   for (const [key, value] of checkpoint.values) Reflect.set(record, key, value);
+  if (checkpoint.flex !== undefined) {
+    const board = currentPenpotBoard(handle);
+    if (checkpoint.flex === null) board.flex?.remove();
+    else Object.assign(board.flex ?? board.addFlexLayout(), checkpoint.flex);
+  }
+  if (checkpoint.layoutChild && handle.layoutChild) Object.assign(handle.layoutChild, checkpoint.layoutChild);
   if (checkpoint.parent) placeInPenpotContainer(handle, checkpoint.parent, checkpoint.index);
 };
 
@@ -408,6 +576,14 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
         'Penpot exposes no image adjustment/crop/tile surface through stable media identity',
       );
     },
+    setFlexLayout: (handle, value) => {
+      setPenpotFlexLayout(handle, value);
+      return [];
+    },
+    setFlexChild: (handle, parent, value) => {
+      setPenpotFlexChild(handle, parent, value);
+      return [];
+    },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
       return [];
@@ -482,6 +658,8 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
         'Penpot exposes no image adjustment/crop/tile surface through stable media identity',
       );
     },
+    assertFlexLayout: assertPenpotFlexLayout,
+    assertFlexChild: assertPenpotFlexChild,
     assertCorner: (_value) => {
       // corner is always mappable on penpot (uniform borderRadius + per-corner) — no degrade.
     },
@@ -514,6 +692,7 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       if (op.kind === 'set-text' && handle.type !== 'text') {
         throw new Unavailable('text.setCharacters', 'penpot', `characters require a text shape; got "${handle.type}"`);
       }
+      if (op.kind === 'set-flex-layout') currentPenpotBoard(handle);
       if (op.kind === 'ungroup' && handle.type !== 'group') {
         throw new Unavailable('node.ungroup', 'penpot', `ungroup requires a group; got "${handle.type}"`);
       }

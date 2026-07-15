@@ -6,6 +6,7 @@ import { solid, linearGradient, radialGradient, imageFill } from '../../../src/p
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
+import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
 import type { GlazeEffect, GlazeFill, GlazeStroke } from '../../../src/backends/glaze/surface';
 import { createFakeGlaze, type RecordedNode } from './_fakeGlaze';
 
@@ -35,6 +36,23 @@ const SEED_RECT = {
 } as const;
 
 describe('createGlazeBackend — op stream → deferred surface.* (buffer-then-flush)', () => {
+  it('writes canonical container and child flex components through the deferred surface', async () => {
+    const fake = createFakeGlaze();
+    fake.seed({ id: 'frame', ...SEED_RECT, type: 'frame' });
+    fake.seed({ id: 'child', ...SEED_RECT });
+    const layout = flexLayout({ mode: 'horizontal', gap: 12, widthSizing: 'fixed' });
+    const child = flexChildLayout({ sizingAlongPrimary: 'fill', primaryGrow: 2, minWidth: 20 });
+    await createGlazeBackend(fake.surface).commit('set flex', [
+      { kind: 'set-flex-layout', ref: nodeId('frame'), value: layout },
+      { kind: 'set-flex-child', ref: nodeId('child'), parent: nodeId('frame'), value: child },
+    ]);
+
+    expect(fake.updateComponentCalls).toEqual([
+      { nodeId: 'frame', key: 'children', patch: { layout } },
+      { nodeId: 'child', key: 'layoutChild', patch: child },
+    ]);
+  });
+
   it('writes image-node adjustments through the image component, not through fills', async () => {
     const fake = createFakeGlaze();
     fake.seed({ id: 'image', ...SEED_RECT, type: 'image' });

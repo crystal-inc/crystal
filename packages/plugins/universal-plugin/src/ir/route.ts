@@ -22,6 +22,8 @@ export const OPERATION_ROUTE_KINDS = {
   'set-effects': 'config',
   'set-text': 'config',
   'set-image-properties': 'direct',
+  'set-flex-layout': 'direct',
+  'set-flex-child': 'direct',
   'set-corner': 'config',
   'set-constraints': 'config',
   'set-layout-grids': 'config',
@@ -31,7 +33,15 @@ export const OPERATION_ROUTE_KINDS = {
 
 type ConfigOpKind = Exclude<
   OpKind,
-  'create' | 'place-node' | 'group' | 'ungroup' | 'set-image-properties' | 'set-component-property' | 'remove'
+  | 'create'
+  | 'place-node'
+  | 'group'
+  | 'ungroup'
+  | 'set-image-properties'
+  | 'set-flex-layout'
+  | 'set-flex-child'
+  | 'set-component-property'
+  | 'remove'
 >;
 
 function isConfigOpKind(op: OpKind): op is ConfigOpKind {

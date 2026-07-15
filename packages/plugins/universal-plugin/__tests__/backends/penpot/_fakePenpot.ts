@@ -52,10 +52,39 @@ export interface FakeShape {
   readonly parentIndex: number;
   children?: FakeShape[];
   characters?: string;
+  flex?: FakeFlexLayout;
+  layoutChild?: FakeLayoutChild;
+  addFlexLayout?(): FakeFlexLayout;
   appendChild?(shape: FakeShape): void;
   insertChild?(index: number, shape: FakeShape): void;
   resize(width: number, height: number): void;
   remove(): void;
+}
+
+export interface FakeFlexLayout {
+  dir: 'row' | 'column';
+  wrap: 'nowrap';
+  alignItems: 'start' | 'center' | 'end';
+  justifyContent: 'start' | 'center' | 'end' | 'space-between' | 'space-around' | 'space-evenly';
+  rowGap: number;
+  columnGap: number;
+  topPadding: number;
+  rightPadding: number;
+  bottomPadding: number;
+  leftPadding: number;
+  horizontalSizing: 'fix' | 'auto' | 'fill';
+  verticalSizing: 'fix' | 'auto' | 'fill';
+  remove(): void;
+}
+
+export interface FakeLayoutChild {
+  absolute: boolean;
+  horizontalSizing: 'fix' | 'auto' | 'fill';
+  verticalSizing: 'fix' | 'auto' | 'fill';
+  minWidth: number | null;
+  maxWidth: number | null;
+  minHeight: number | null;
+  maxHeight: number | null;
 }
 
 export interface FakePage {
@@ -101,6 +130,17 @@ export function createFakePenpot(): FakePenpot {
     const target = parent.children ?? [];
     target.splice(index === undefined ? target.length : Math.min(index, target.length), 0, shape);
     shape.parent = parent;
+    if (parent.flex && !shape.layoutChild) {
+      shape.layoutChild = {
+        absolute: false,
+        horizontalSizing: 'fix',
+        verticalSizing: 'fix',
+        minWidth: null,
+        maxWidth: null,
+        minHeight: null,
+        maxHeight: null,
+      };
+    }
   };
 
   const make = (type: string, name: string, width: number, height: number): FakeShape => {
@@ -127,7 +167,29 @@ export function createFakePenpot(): FakePenpot {
       borderRadiusBottomLeft: 0,
       // Only a board carries `clipContent` — a rect/ellipse/text must NOT have the
       // key, so the adapter's board guard rejects a clipContent write on it.
-      ...(type === 'board' ? { clipContent: false } : {}),
+      ...(type === 'board' ? {
+        clipContent: false,
+        addFlexLayout: () => {
+          const flex: FakeFlexLayout = {
+            dir: 'row', wrap: 'nowrap', alignItems: 'start', justifyContent: 'start',
+            rowGap: 0, columnGap: 0,
+            topPadding: 0, rightPadding: 0, bottomPadding: 0, leftPadding: 0,
+            horizontalSizing: 'fix', verticalSizing: 'fix',
+            remove: () => {
+              shape.flex = undefined;
+              for (const child of shape.children ?? []) child.layoutChild = undefined;
+            },
+          };
+          shape.flex = flex;
+          for (const child of shape.children ?? []) {
+            child.layoutChild ??= {
+              absolute: false, horizontalSizing: 'fix', verticalSizing: 'fix',
+              minWidth: null, maxWidth: null, minHeight: null, maxHeight: null,
+            };
+          }
+          return flex;
+        },
+      } : {}),
       ...(type === 'board' || type === 'group' ? { children: [] } : {}),
       ...(type === 'text' ? { characters: '' } : {}),
       removed: false,

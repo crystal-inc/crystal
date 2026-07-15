@@ -21,6 +21,7 @@ import type { Paint } from '../../paint';
 import type { Stroke } from '../../stroke';
 import type { Effect } from '../../effect';
 import type { ImageNodePropertiesPatch } from '../../image';
+import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
 import {
   type CreateConfigFor,
   type EllipseConfig,
@@ -127,6 +128,8 @@ export interface Tx {
   group(nodes: readonly Pick<StagedAll, 'ref'>[], parent?: Pick<StagedAll, 'ref'> | null, index?: number): StagedAll;
   ungroup(group: Pick<StagedAll, 'ref'>): void;
   setImageProperties(node: Pick<StagedAll, 'ref'>, value: ImageNodePropertiesPatch): void;
+  setFlexLayout(node: Pick<StagedAll, 'ref'>, value: FlexLayoutConfig): void;
+  setFlexChild(node: Pick<StagedAll, 'ref'>, parent: Pick<StagedAll, 'ref'>, value: FlexChildLayoutConfig): void;
 }
 
 type Buffer = Record<string, unknown>;
@@ -281,6 +284,12 @@ export function createRecorder(
     },
     setImageProperties(node, value) {
       ops.push({ kind: 'set-image-properties', ref: node.ref, value });
+    },
+    setFlexLayout(node, value) {
+      ops.push({ kind: 'set-flex-layout', ref: node.ref, value });
+    },
+    setFlexChild(node, parent, value) {
+      ops.push({ kind: 'set-flex-child', ref: node.ref, parent: parent.ref, value });
     },
   };
 

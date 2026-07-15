@@ -110,4 +110,35 @@ describe('validateOps', () => {
     expect(() => validateOps([incomplete])).toThrow(InvalidOpError);
     expect(() => validateOps([undefinedField])).toThrow(InvalidOpError);
   });
+
+  it('accepts canonical flex container and child operations and rejects open shapes', () => {
+    const layout = {
+      mode: 'horizontal',
+      primaryAxisAlign: 'space-between',
+      crossAxisAlign: 'center',
+      paddingTop: 1,
+      paddingRight: 2,
+      paddingBottom: 3,
+      paddingLeft: 4,
+      gap: 8,
+      itemReverseZIndex: false,
+      widthSizing: 'fixed',
+      heightSizing: 'hug',
+    };
+    const valid = [
+      { kind: 'set-flex-layout', ref: nodeId('frame'), value: layout },
+      {
+        kind: 'set-flex-child',
+        ref: nodeId('child'),
+        parent: nodeId('frame'),
+        value: { sizingAlongPrimary: 'fill', sizingAlongCross: 'fixed', isAbsolute: false, primaryGrow: 2 },
+      },
+    ] as unknown as Operation[];
+    const open = {
+      kind: 'set-flex-layout', ref: nodeId('frame'), value: { ...layout, wrap: true },
+    } as unknown as Operation;
+
+    expect(() => validateOps(valid)).not.toThrow();
+    expect(() => validateOps([open])).toThrow(InvalidOpError);
+  });
 });
