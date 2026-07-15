@@ -83,6 +83,12 @@ function childOrder(host: ParentNode, parentId: string): string[] {
   return [...parent!.children].map((child) => (child as HTMLElement).dataset.nodeId!);
 }
 
+function rootOrder(host: ParentNode): string[] {
+  const scene = host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]');
+  expect(scene).not.toBeNull();
+  return [...scene!.children].map((child) => (child as HTMLElement).dataset.nodeId!);
+}
+
 describe('CanvasAccessibilityController', () => {
   let frameCallbacks: Map<number, FrameRequestCallback>;
   let nextFrameId: number;
@@ -253,14 +259,106 @@ describe('CanvasAccessibilityController', () => {
     const handles = new Map(
       ['first', 'second', 'third'].map((id) => [id, host.querySelector(`[data-node-id="${id}"]`)]),
     );
+    const getChildIds = vi.spyOn(graph, 'getChildIds');
+    getChildIds.mockClear();
+    let dirtyOrder: string[] = [];
+    graph.subscribeAll((dirtyIds) => {
+      dirtyOrder = [...dirtyIds];
+    });
 
-    graph.reorderChildren('frame', ['third', 'first', 'second']);
+    graph.reorderChildren('frame', ['third', 'second', 'first']);
     flushFrame();
 
-    expect(childOrder(host, 'frame')).toEqual(['third', 'first', 'second']);
+    expect(dirtyOrder).toEqual(['third', 'second', 'first']);
+    expect(childOrder(host, 'frame')).toEqual(['third', 'second', 'first']);
+    expect(getChildIds.mock.calls.filter(([parentId]) => parentId === 'frame')).toHaveLength(1);
     for (const [id, handle] of handles) {
       expect(host.querySelector(`[data-node-id="${id}"]`)).toBe(handle);
     }
+  });
+
+  it('places multiple indexed additions from one batch in graph order', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('last'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.batchUpdate(() => {
+      graph.addNode(sceneNode('second'), 'frame', 1);
+      graph.addNode(sceneNode('third'), 'frame', 2);
+    });
+    flushFrame();
+
+    expect(childOrder(host, 'frame')).toEqual(['first', 'second', 'third', 'last']);
+  });
+
+  it('orders multiple indexed reparents while preserving the final source order', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('target', 'frame'));
+    graph.addNode(sceneNode('first'), 'target');
+    graph.addNode(sceneNode('last'), 'target');
+    graph.addNode(sceneNode('source', 'frame'));
+    graph.addNode(sceneNode('moving-one'), 'source');
+    graph.addNode(sceneNode('moving-two'), 'source');
+    graph.addNode(sceneNode('remaining'), 'source');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.batchUpdate(() => {
+      graph.moveNode('moving-one', 'target', 1);
+      graph.moveNode('moving-two', 'target', 2);
+    });
+    flushFrame();
+
+    expect(childOrder(host, 'target')).toEqual([
+      'first',
+      'moving-one',
+      'moving-two',
+      'last',
+    ]);
+    expect(childOrder(host, 'source')).toEqual(['remaining']);
+  });
+
+  it('orders batched root additions and a root-level indexed reorder', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('first', 'frame'));
+    graph.addNode(sceneNode('last', 'frame'));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.batchUpdate(() => {
+      graph.addNode(sceneNode('second', 'frame'), null, 1);
+      graph.addNode(sceneNode('third', 'frame'), null, 2);
+    });
+    flushFrame();
+    expect(rootOrder(host)).toEqual(['first', 'second', 'third', 'last']);
+
+    graph.moveNode('last', null, 0);
+    flushFrame();
+    expect(rootOrder(host)).toEqual(['last', 'first', 'second', 'third']);
+  });
+
+  it('skips a hidden sibling while ordering visible handles between anchors', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('hidden', 'rect', { visible: false }), 'frame');
+    graph.addNode(sceneNode('second'), 'frame');
+    graph.addNode(sceneNode('third'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.reorderChildren('frame', ['third', 'hidden', 'second', 'first']);
+    flushFrame();
+
+    expect(childOrder(host, 'frame')).toEqual(['third', 'second', 'first']);
+    expect(host.querySelector('[data-node-id="hidden"]')).toBeNull();
   });
 
   it('reveals a hidden middle sibling at its authoritative graph position', () => {

@@ -188,26 +188,33 @@ export class CanvasAccessibilityController {
       }
     }
 
-    for (const id of dirtyIds) {
-      const node = this.graph.getNode(id);
-      if (node && this.mirror.getElement(id)) this.placeInGraphOrder(id, node.parentId);
-    }
+    this.orderDirtyHandles(dirtyIds);
   }
 
-  private placeInGraphOrder(id: string, parentId: string | null): void {
+  private orderDirtyHandles(dirtyIds: ReadonlySet<string>): void {
     if (!this.graph || !this.mirror) return;
-    const siblingIds = this.graph.getChildIds(parentId);
-    const index = siblingIds.indexOf(id);
-    if (index < 0) return;
-    let nextVisibleId: string | null = null;
-    for (let nextIndex = index + 1; nextIndex < siblingIds.length; nextIndex++) {
-      const candidateId = siblingIds[nextIndex]!;
-      if (this.mirror.getElement(candidateId)) {
-        nextVisibleId = candidateId;
-        break;
+    const dirtyByParent = new Map<string | null, Set<string>>();
+    for (const id of dirtyIds) {
+      const node = this.graph.getNode(id);
+      if (!node || !this.mirror.getElement(id)) continue;
+      let siblings = dirtyByParent.get(node.parentId);
+      if (!siblings) {
+        siblings = new Set();
+        dirtyByParent.set(node.parentId, siblings);
+      }
+      siblings.add(id);
+    }
+
+    for (const [parentId, dirtySiblings] of dirtyByParent) {
+      const siblingIds = this.graph.getChildIds(parentId);
+      let nextVisibleId: string | null = null;
+      for (let index = siblingIds.length - 1; index >= 0; index--) {
+        const id = siblingIds[index]!;
+        if (!this.mirror.getElement(id)) continue;
+        if (dirtySiblings.has(id)) this.mirror.placeBefore(id, nextVisibleId);
+        nextVisibleId = id;
       }
     }
-    this.mirror.placeBefore(id, nextVisibleId);
   }
 
   private visibleAncestry(id: string, runtime: RuntimeState): BaseNode[] | null {
