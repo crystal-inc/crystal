@@ -604,6 +604,11 @@ Object.assign(root.style, {
 
 `upsert` omits hidden nodes, sets `aria-disabled="true"` only for locked nodes, keeps `data-node-id` diagnostic-only, and nests a child under its parent element. `remove` deletes the element and every descendant handle from the internal map. Do not render text children, click handlers, transitions, or `aria-selected` on `role="img"`/`role="group"`.
 
+`SpatialMirrorDom` stores DOM handles only, not descriptors or a pending hierarchy. If an upsert's
+parent handle is absent, it attaches the node to the scene layer; Task 5 owns parent-first traversal
+and suppresses descendants of hidden ancestors. This keeps the Mirror DOM from becoming a second
+scene tree while allowing a later parent upsert/reconciliation to reparent the same element.
+
 - [ ] **Step 4: Add hierarchy, rename, hide, clip, and destroy cases**
 
 Extend the same test file to assert:
@@ -699,7 +704,14 @@ interface ObservableGraph extends SceneGraphLike {
 }
 ```
 
-On `start`, materialize root IDs recursively in graph child order, subscribe once to the concrete graph's `subscribeAll`, and subscribe once to provider-level state. Batch dirty IDs in a single `requestAnimationFrame`; for each dirty ID, remove a missing/hidden branch or upsert the projected node. A parent transform moves descendants through DOM nesting, so it must not rewrite descendant styles. A viewport-only change calls only `mirror.setViewport`. A graph-identity change disconnects the old graph and performs one full rebuild for the new active page.
+On `start`, materialize root IDs recursively in graph child order, parent before child, and do not
+materialize descendants of a hidden ancestor. Subscribe once to the concrete graph's `subscribeAll`,
+and subscribe once to provider-level state. Batch dirty IDs in a single `requestAnimationFrame`;
+for each dirty ID, remove a missing/hidden branch or reconcile the branch parent-first before
+upserting the projected node. A parent transform moves descendants through DOM nesting, so it must
+not rewrite descendant styles. A viewport-only change calls only `mirror.setViewport`. A
+graph-identity change disconnects the old graph and performs one full parent-first rebuild for the
+new active page.
 
 Use runtime state only to populate descriptor diagnostics:
 
