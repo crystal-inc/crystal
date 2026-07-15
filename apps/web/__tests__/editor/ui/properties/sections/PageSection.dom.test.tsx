@@ -8,11 +8,12 @@ afterEach(() => {
   cleanup();
 });
 
-describe('PageSection (empty-state Canvas section)', () => {
+describe('PageSection (empty-state canvas properties section)', () => {
   it('renders collapsed by default — header present, body hidden', async () => {
     await renderWithDoc(<PageSection />);
     // The section header label is always rendered.
-    expect(screen.getByText('Canvas')).toBeTruthy();
+    expect(screen.getByText('Canvas properties')).toBeTruthy();
+    expect(screen.queryByText('Canvas', { exact: true })).toBeNull();
     // The body (pattern segmented control) is NOT rendered while collapsed.
     expect(screen.queryByTitle('Dotted')).toBeNull();
   });
