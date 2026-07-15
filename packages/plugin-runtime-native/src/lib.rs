@@ -11,6 +11,79 @@ pub use wire::{GuestExecutionRequest, WireExecutionLimits, execute_wire};
 
 pub const ENGINE_VERSION: &str = "QuickJS-NG 0.15.1";
 
+/// Owned response returned across the native helper's C ABI.
+///
+/// The caller must release non-empty buffers with [`glaze_guest_buffer_free`].
+/// Panics are contained here because unwinding across Swift/Objective-C is undefined.
+#[cfg(not(target_arch = "wasm32"))]
+#[repr(C)]
+pub struct GlazeGuestBuffer {
+    pub ptr: *mut u8,
+    pub len: usize,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn glaze_guest_execute_copy(
+    request_ptr: *const u8,
+    request_len: usize,
+) -> GlazeGuestBuffer {
+    let response = std::panic::catch_unwind(|| {
+        if request_ptr.is_null() && request_len != 0 {
+            return br#"{"status":"error","kind":"InvalidProgram","message":"null request buffer"}"#
+                .to_vec();
+        }
+        let request = if request_len == 0 {
+            &[]
+        } else {
+            // SAFETY: The C ABI requires a readable request buffer for the duration of this call.
+            unsafe { std::slice::from_raw_parts(request_ptr, request_len) }
+        };
+        execute_wire(request)
+    })
+    .unwrap_or_else(|_| {
+        br#"{"status":"error","kind":"Internal","message":"guest runtime panicked"}"#.to_vec()
+    });
+    let mut response = response.into_boxed_slice();
+    let buffer = GlazeGuestBuffer {
+        ptr: response.as_mut_ptr(),
+        len: response.len(),
+    };
+    std::mem::forget(response);
+    buffer
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn glaze_guest_buffer_free(buffer: GlazeGuestBuffer) {
+    if buffer.ptr.is_null() || buffer.len == 0 {
+        return;
+    }
+    let slice = std::ptr::slice_from_raw_parts_mut(buffer.ptr, buffer.len);
+    // SAFETY: The buffer originated from `glaze_guest_execute_copy` and is freed once.
+    drop(unsafe { Box::from_raw(slice) });
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod native_ffi_tests {
+    use super::*;
+
+    #[test]
+    fn native_ffi_owns_a_copy_and_returns_canonical_wire_errors() {
+        let request = b"not json";
+        // SAFETY: The request is readable for the call and the returned allocation is freed once.
+        let buffer = unsafe { glaze_guest_execute_copy(request.as_ptr(), request.len()) };
+        assert!(!buffer.ptr.is_null());
+        let response = unsafe { std::slice::from_raw_parts(buffer.ptr, buffer.len) };
+        assert!(
+            std::str::from_utf8(response)
+                .unwrap()
+                .contains("InvalidProgram")
+        );
+        unsafe { glaze_guest_buffer_free(buffer) };
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 #[unsafe(no_mangle)]
 pub extern "C" fn glaze_guest_alloc(len: u32) -> u32 {
