@@ -44,3 +44,12 @@ export {
   zoomViewportToPoint,
 } from './zoom';
 export { SpatialIndex } from './SpatialIndex';
+export {
+  radialShapePoints,
+  buildRadialContour,
+  RADIAL_MIN_POINT_COUNT,
+  RADIAL_MAX_POINT_COUNT,
+  DEFAULT_STAR_INNER_RATIO,
+  type RadialShapeSpec,
+  type RadialContourSpec,
+} from './radialShape';
