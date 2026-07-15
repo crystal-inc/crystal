@@ -6,10 +6,7 @@ const MAX_OPERATION_COUNT = 4096;
 const MAX_LABEL_BYTES = 256;
 const encoder = new TextEncoder();
 const VARIABLE_OPERATION_KINDS = new Set<Operation['kind']>(['create-variable-set', 'create-variable']);
-const PLUGIN_DATA_OPERATION_KINDS = new Set<Operation['kind']>([
-  'set-private-plugin-data',
-  'set-shared-plugin-data',
-]);
+const PLUGIN_DATA_OPERATION_KINDS = new Set<Operation['kind']>(['set-private-plugin-data', 'set-shared-plugin-data']);
 
 export class PluginRpcDispatchError extends Error {
   readonly kind: RpcError['kind'];
@@ -22,12 +19,17 @@ export class PluginRpcDispatchError extends Error {
 }
 
 export type PluginRpcDispatcher = (method: string, params: JsonValue) => Promise<JsonValue>;
+export type PluginRpcMethodHandler = (params: JsonValue) => Promise<JsonValue>;
+export type PluginRpcMethodHandlers = Readonly<Record<string, PluginRpcMethodHandler>>;
 
 function isJsonObject(value: JsonValue): value is { readonly [key: string]: JsonValue } {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
 }
 
-function operationBatch(params: JsonValue): { readonly label: string; readonly operations: Operation[] } {
+function operationBatch(params: JsonValue): {
+  readonly label: string;
+  readonly operations: Operation[];
+} {
   if (!isJsonObject(params)) {
     throw new PluginRpcDispatchError('InvalidRequest', 'params must be an object');
   }
@@ -60,25 +62,50 @@ function operationBatch(params: JsonValue): { readonly label: string; readonly o
 
 export function createPluginRpcDispatcher(
   backend: Pick<SessionBackend, 'commit'>,
+  extensions: PluginRpcMethodHandlers = {},
 ): PluginRpcDispatcher {
-  return async (method, params) => {
+  const commitOperations = async (
+    params: JsonValue,
+    accepts: (operation: Operation) => boolean,
+  ): Promise<JsonValue> => {
     const batch = operationBatch(params);
-    if (method === 'document.applyOperations') {
-      if (batch.operations.some((operation) =>
-        VARIABLE_OPERATION_KINDS.has(operation.kind) || PLUGIN_DATA_OPERATION_KINDS.has(operation.kind))) {
-        throw new PluginRpcDispatchError('InvalidRequest', 'operation belongs to another permission family');
-      }
-    } else if (method === 'variables.applyOperations') {
-      if (batch.operations.some((operation) => !VARIABLE_OPERATION_KINDS.has(operation.kind))) {
-        throw new PluginRpcDispatchError('InvalidRequest', 'operation belongs to another permission family');
-      }
-    } else {
-      throw new PluginRpcDispatchError('UnknownMethod', `unsupported RPC method: ${method}`);
+    if (batch.operations.some((operation) => !accepts(operation))) {
+      throw new PluginRpcDispatchError('InvalidRequest', 'operation belongs to another permission family');
     }
-
     const warnings = await backend.commit(batch.label, batch.operations);
     return {
-      warnings: warnings.map(({ host, ref, field, reason }) => ({ host, ref, field, reason })),
+      warnings: warnings.map(({ host, ref, field, reason }) => ({
+        host,
+        ref,
+        field,
+        reason,
+      })),
     };
+  };
+
+  const handlers = new Map<string, PluginRpcMethodHandler>([
+    [
+      'document.applyOperations',
+      (params) =>
+        commitOperations(
+          params,
+          (operation) =>
+            !VARIABLE_OPERATION_KINDS.has(operation.kind) && !PLUGIN_DATA_OPERATION_KINDS.has(operation.kind),
+        ),
+    ],
+    [
+      'variables.applyOperations',
+      (params) => commitOperations(params, (operation) => VARIABLE_OPERATION_KINDS.has(operation.kind)),
+    ],
+  ]);
+  for (const [method, handler] of Object.entries(extensions)) {
+    if (handlers.has(method)) throw new Error(`duplicate plugin RPC method handler: ${method}`);
+    handlers.set(method, handler);
+  }
+
+  return async (method, params) => {
+    const handler = handlers.get(method);
+    if (!handler) throw new PluginRpcDispatchError('UnknownMethod', `unsupported RPC method: ${method}`);
+    return handler(params);
   };
 }

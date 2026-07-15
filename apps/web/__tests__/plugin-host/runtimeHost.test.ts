@@ -8,6 +8,7 @@ import {
   type InstalledPluginArtifact,
   type JsonValue,
   type PluginArtifactStore,
+  type PluginVm,
 } from '@glaze/plugin-runtime';
 import { createPluginRpcBridge } from '@/features/plugin-host/core/bridge';
 import { openPlugin } from '@/features/plugin-host/core/openPlugin';
@@ -41,11 +42,29 @@ function storeWith(value: InstalledPluginArtifact | undefined): PluginArtifactSt
 }
 
 describe('web plugin runtime contract', () => {
-  it('loads only an active installed artifact and reports RuntimeUnavailable before Phase 2', async () => {
-    await expect(openPlugin('plugin.test', storeWith(artifact()))).resolves.toEqual({
-      ok: false,
-      error: { kind: 'RuntimeUnavailable', pluginId: 'plugin.test', digest: 'a'.repeat(64) },
+  it('starts only the injected sandbox VM over an active immutable artifact and closes exactly once', async () => {
+    const stop = vi.fn(async () => undefined);
+    const vm: PluginVm = {
+      start: vi.fn(async (input) => ({
+        sessionId: input.sessionId,
+        closed: new Promise(() => {}),
+        post: vi.fn(async () => undefined),
+        stop,
+      })),
+    };
+    const opened = await openPlugin('plugin.test', storeWith(artifact()), {
+      vm,
+      resolveGrants: () => ({ permissions: ['document.read'] }),
+      createDispatch: () => vi.fn(async () => null),
     });
+    expect(opened.ok).toBe(true);
+    if (opened.ok) {
+      await opened.close();
+      await opened.close();
+    }
+    expect(vm.start).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
+
     await expect(openPlugin('missing', storeWith(undefined))).resolves.toEqual({
       ok: false,
       error: { kind: 'PluginNotInstalled', pluginId: 'missing' },
@@ -54,13 +73,17 @@ describe('web plugin runtime contract', () => {
 
   it('decodes, authorizes, dispatches, and emits one versioned terminal envelope', async () => {
     const sent: Uint8Array[] = [];
-    const dispatch = vi.fn(async (_method: string, params: JsonValue) => ({ echoed: params }));
+    const dispatch = vi.fn(async (_method: string, params: JsonValue) => ({
+      echoed: params,
+    }));
     const bridge = createPluginRpcBridge({
       sessionId: 'session_1',
       artifact: artifact(),
       grantedPermissions: ['document.read'],
       dispatch,
-      send: async (bytes) => { sent.push(bytes); },
+      send: async (bytes) => {
+        sent.push(bytes);
+      },
     });
     const encoded = encodeRpcEnvelope({
       protocol: RPC_PROTOCOL,
@@ -74,12 +97,21 @@ describe('web plugin runtime contract', () => {
     expect(encoded.ok).toBe(true);
     if (!encoded.ok) return;
 
-    expect(await bridge.receive(encoded.bytes)).toEqual({ ok: true, effect: 'terminal-sent' });
-    expect(dispatch).toHaveBeenCalledWith('document.read', { handle: 'node_1' });
+    expect(await bridge.receive(encoded.bytes)).toEqual({
+      ok: true,
+      effect: 'terminal-sent',
+    });
+    expect(dispatch).toHaveBeenCalledWith('document.read', {
+      handle: 'node_1',
+    });
     expect(sent).toHaveLength(1);
     expect(decodeRpcEnvelope(sent[0]!)).toMatchObject({
       ok: true,
-      envelope: { kind: 'terminal', requestId: 'request_1', terminal: { status: 'success' } },
+      envelope: {
+        kind: 'terminal',
+        requestId: 'request_1',
+        terminal: { status: 'success' },
+      },
     });
     expect(await bridge.receive(encoded.bytes)).toMatchObject({
       ok: false,
@@ -96,7 +128,9 @@ describe('web plugin runtime contract', () => {
       artifact: artifact(),
       grantedPermissions: [],
       dispatch,
-      send: async (bytes) => { sent.push(bytes); },
+      send: async (bytes) => {
+        sent.push(bytes);
+      },
     });
     const encoded = encodeRpcEnvelope({
       protocol: RPC_PROTOCOL,
@@ -109,11 +143,16 @@ describe('web plugin runtime contract', () => {
     });
     if (!encoded.ok) throw new Error('fixture failed');
 
-    expect(await bridge.receive(encoded.bytes)).toEqual({ ok: true, effect: 'terminal-sent' });
+    expect(await bridge.receive(encoded.bytes)).toEqual({
+      ok: true,
+      effect: 'terminal-sent',
+    });
     expect(dispatch).not.toHaveBeenCalled();
     expect(decodeRpcEnvelope(sent[0]!)).toMatchObject({
       ok: true,
-      envelope: { terminal: { status: 'error', error: { kind: 'PermissionDenied' } } },
+      envelope: {
+        terminal: { status: 'error', error: { kind: 'PermissionDenied' } },
+      },
     });
   });
 });
