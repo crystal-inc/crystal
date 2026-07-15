@@ -15,6 +15,7 @@ export function createEnvSecretsProvider(config: AppConfig): SecretsProvider {
     OPENAI_API_KEY: config.secrets.openaiApiKey,
     GOOGLE_API_KEY: config.secrets.googleApiKey,
     MOONSHOT_API_KEY: config.secrets.moonshotApiKey,
+    PLUGIN_NETWORK_TOKEN_SECRET: config.secrets.pluginNetworkTokenSecret,
     STRIPE_API_KEY: config.secrets.stripeApiKey,
     STRIPE_WEBHOOK_SECRET: config.secrets.stripeWebhookSecret,
   }
