@@ -1,7 +1,6 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { hasComponent } from '@repo/engine/nodes';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
 import type { CanvasStateProvider } from '../../src/types';
 
@@ -10,30 +9,34 @@ type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 function makeHarness() {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
-
+  const commit = vi.fn(async (_label: string, action: (scene: typeof graph) => void) => action(graph));
+  let keydown: ((event: KeyboardEvent) => void) | undefined;
   const state = {
     getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pen' } satisfies ActiveTool)),
     getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
     getGraph: vi.fn(() => graph),
-    getSelection: vi.fn(() => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null })),
-    addNode: vi.fn((node: any, parentId?: string | null) => graph.addNode(node, parentId ?? null)),
-    updateComponent: vi.fn((id: string, key: any, partial: any) =>
-      graph.updateComponent(id, key, partial),
-    ),
-    removeNode: vi.fn((id: string) => graph.removeNode(id)),
+    commit,
     select: vi.fn(),
     setActiveTool: vi.fn(),
-    clearSelection: vi.fn(),
   };
-
   const ctx = {
     state,
     localScene,
-    keyboard: { onKeydown: vi.fn(() => vi.fn()) },
+    keyboard: {
+      onKeydown: vi.fn((listener: (event: KeyboardEvent) => void) => {
+        keydown = listener;
+        return () => { keydown = undefined; };
+      }),
+    },
     getPlugin: vi.fn(() => undefined),
   };
-
-  return { ctx, graph, localScene, state };
+  return {
+    ctx,
+    graph,
+    localScene,
+    state,
+    press: (key: string) => keydown?.(new KeyboardEvent('keydown', { key })),
+  };
 }
 
 function canvasWithRect(): HTMLCanvasElement {
@@ -47,7 +50,12 @@ function canvasWithRect(): HTMLCanvasElement {
   return canvas;
 }
 
-describe('PenCreationHandler — path silhouette is a real graph node', () => {
+function click(handler: PenCreationHandler, canvas: HTMLCanvasElement, x: number, y: number): void {
+  handler.onPointerDown(new PointerEvent('pointerdown', { clientX: x, clientY: y }), canvas);
+  handler.onPointerUp(new PointerEvent('pointerup', { clientX: x, clientY: y }), canvas);
+}
+
+describe('PenCreationHandler — staged path creation', () => {
   let harness: ReturnType<typeof makeHarness>;
   let handler: PenCreationHandler;
   let canvas: HTMLCanvasElement;
@@ -59,31 +67,50 @@ describe('PenCreationHandler — path silhouette is a real graph node', () => {
     canvas = canvasWithRect();
   });
 
-  it('creates the real path node on first click (silhouette painted by render-core, not a ghost)', () => {
-    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
-    handler.onPointerUp(new PointerEvent('pointerup', { clientX: 10, clientY: 10 }), canvas);
+  it('keeps a multi-click open path in LocalScene until Escape commits once', async () => {
+    click(handler, canvas, 10, 10);
+    click(handler, canvas, 80, 30);
+    click(handler, canvas, 120, 90);
 
-    const nodes = [...harness.graph.getAllNodes().values()];
-    expect(nodes).toHaveLength(1);
-    expect(nodes[0]!.type).toBe('path');
-    // The pen does NOT stage a LocalScene ghost for its silhouette — the real
-    // node carries the path geometry, so render-core paints it directly.
-    expect([...harness.localScene.ghostIds()]).toHaveLength(0);
-  });
+    expect(harness.graph.getAllNodes().size).toBe(0);
+    expect([...harness.localScene.ghostIds()]).toHaveLength(1);
+    expect(harness.state.commit).not.toHaveBeenCalled();
 
-  it('updates the real path node geometry as vertices are placed', () => {
-    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
-    handler.onPointerUp(new PointerEvent('pointerup', { clientX: 10, clientY: 10 }), canvas);
-    handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 100, clientY: 100 }), canvas);
-    handler.onPointerUp(new PointerEvent('pointerup', { clientX: 100, clientY: 100 }), canvas);
+    harness.press('Escape');
+    await vi.waitFor(() => expect(harness.graph.getAllNodes().size).toBe(1));
 
-    const nodes = [...harness.graph.getAllNodes().values()];
-    expect(nodes).toHaveLength(1);
-    const node = nodes[0]!;
-    expect(hasComponent(node, 'path')).toBe(true);
-    // Two clicks → a two-vertex sub-path on the live (real) node.
-    expect(node.components.path!.subPaths[0]!.vertices).toHaveLength(2);
-    // No silhouette ghost — the overlay stays empty for the pen.
+    const node = [...harness.graph.getAllNodes().values()][0]!;
+    expect(node.components.path?.subPaths[0]?.closed).toBe(false);
+    expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(3);
+    expect(harness.state.commit).toHaveBeenCalledTimes(1);
     expect(harness.localScene.isEmpty()).toBe(true);
   });
+
+  it('clicking the first point closes and commits the path', async () => {
+    click(handler, canvas, 10, 10);
+    click(handler, canvas, 80, 10);
+    click(handler, canvas, 50, 70);
+    click(handler, canvas, 10, 10);
+
+    await vi.waitFor(() => expect(harness.graph.getAllNodes().size).toBe(1));
+    const node = [...harness.graph.getAllNodes().values()][0]!;
+    expect(node.components.path?.subPaths[0]?.closed).toBe(true);
+    expect(node.components.path?.subPaths[0]?.vertices).toHaveLength(3);
+    expect(harness.state.commit).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['pointer-cancel', 'lost-capture', 'context-changed', 'destroy'] as const)(
+    '%s drops the staged path without a document mutation',
+    (reason) => {
+      click(handler, canvas, 10, 10);
+      click(handler, canvas, 80, 30);
+
+      if (reason === 'destroy') handler.destroy();
+      else handler.onCancel(reason);
+
+      expect(harness.graph.getAllNodes().size).toBe(0);
+      expect(harness.state.commit).not.toHaveBeenCalled();
+      expect(harness.localScene.isEmpty()).toBe(true);
+    },
+  );
 });

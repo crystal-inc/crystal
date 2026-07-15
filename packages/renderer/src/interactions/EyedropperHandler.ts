@@ -23,7 +23,7 @@ export class EyedropperHandler extends BaseInputHandler {
   readonly priority = 200;
 
   private onPick: ((color: RGBA) => void) | null = null;
-  private onCancel: (() => void) | null = null;
+  private cancelCallback: (() => void) | null = null;
   private escapeHandler: ((e: KeyboardEvent) => void) | null = null;
 
   /**
@@ -53,7 +53,7 @@ export class EyedropperHandler extends BaseInputHandler {
   ): void {
     this.deactivate();
     this.onPick = onPick;
-    this.onCancel = onCancel;
+    this.cancelCallback = onCancel;
 
     this.escapeHandler = (e: KeyboardEvent) => {
       if (isKey(e, 'escape')) this.cancel();
@@ -83,6 +83,10 @@ export class EyedropperHandler extends BaseInputHandler {
 
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {
     // handled in onPointerDown
+  }
+
+  onCancel(): void {
+    this.cancel();
   }
 
   private async pickColor(clientX: number, clientY: number): Promise<RGBA | null> {
@@ -135,12 +139,12 @@ export class EyedropperHandler extends BaseInputHandler {
       this.escapeHandler = null;
     }
     this.onPick = null;
-    this.onCancel = null;
+    this.cancelCallback = null;
     this.context.state.setCursor('default');
   }
 
   cancel(): void {
-    if (this.onCancel) this.onCancel();
+    if (this.cancelCallback) this.cancelCallback();
     this.deactivate();
   }
 

@@ -415,6 +415,7 @@ export class RenderCoreCanvasEngine {
     canvas.addEventListener('pointermove', this.onPointer);
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('lostpointercapture', this.onPointerUp);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
 
     // Wake sources — the JS shell PUSHES a change signal (7f.2) so the loop
@@ -1290,6 +1291,7 @@ export class RenderCoreCanvasEngine {
       canvas.removeEventListener('pointermove', this.onPointer);
       canvas.removeEventListener('pointerup', this.onPointerUp);
       canvas.removeEventListener('pointercancel', this.onPointerUp);
+      canvas.removeEventListener('lostpointercapture', this.onPointerUp);
       canvas.removeEventListener('pointerleave', this.onPointerLeave);
     }
 

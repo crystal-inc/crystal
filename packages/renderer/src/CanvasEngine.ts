@@ -218,6 +218,7 @@ export class CanvasEngine {
     canvas.addEventListener('pointermove', this.onPointer);
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('lostpointercapture', this.onPointerUp);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
 
     // ── Wake sources ─────────────────────────────────────────────────────────
@@ -484,6 +485,7 @@ export class CanvasEngine {
       canvas.removeEventListener('pointermove', this.onPointer);
       canvas.removeEventListener('pointerup', this.onPointerUp);
       canvas.removeEventListener('pointercancel', this.onPointerUp);
+      canvas.removeEventListener('lostpointercapture', this.onPointerUp);
       canvas.removeEventListener('pointerleave', this.onPointerLeave);
     }
 
