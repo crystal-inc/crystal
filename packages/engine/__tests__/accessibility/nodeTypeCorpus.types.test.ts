@@ -1,6 +1,6 @@
 import { describe, expectTypeOf, it } from 'vitest';
 import type { NodeType } from '../../src/nodes';
-import { ACCESSIBILITY_NODE_CASES } from './nodeTypeCorpus';
+import { ACCESSIBILITY_NODE_CASES } from './_nodeTypeCorpus';
 
 type CoveredNodeType = (typeof ACCESSIBILITY_NODE_CASES)[number]['type'];
 

@@ -12,10 +12,10 @@ import type { ViewportState } from '@repo/engine/geometry';
  * that the mirrored DOM lands where the world AABB projected through the
  * viewport says it should.
  *
- * Shared support module (imported only by the `.browser.test.ts` spec); it is
- * not a runnable spec itself — the browser glob only matches `*.browser.test.ts`
- * and the unit/dom globs exclude it, so no `_` prefix is needed (mirrors the
- * engine's `nodeTypeCorpus.ts`).
+ * Shared support module (imported only by the `.browser.test.ts` spec). The `_`
+ * prefix marks it a non-runnable support module per testing-conventions; it is
+ * also excluded by every project glob (browser matches `*.browser.test.ts`,
+ * unit/dom exclude it). Mirrors the engine's `_nodeTypeCorpus.ts`.
  *
  * Every accessible NAME within a case is unique, so the browser's
  * `getByRole(role, { name })` resolves to exactly one element without a
