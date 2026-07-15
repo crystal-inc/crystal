@@ -13,6 +13,7 @@ mod commands;
 mod host;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod layer;
+mod plugin_sandbox;
 mod plugin_store;
 
 use std::sync::{Arc, Mutex};
@@ -81,6 +82,9 @@ pub fn run() {
             let plugin_store = plugin_store::PluginStore::open_or_create(plugin_store_root)
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
             app.manage(plugin_store::PluginStoreState::new(plugin_store));
+
+            #[cfg(target_os = "macos")]
+            app.manage(plugin_sandbox::PlatformSandboxState::new(&app.path().resource_dir()?));
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
@@ -173,6 +177,8 @@ pub fn run() {
             plugin_store::plugin_store_read,
             plugin_store::plugin_store_activate,
             plugin_store::plugin_store_remove,
+            #[cfg(target_os = "macos")]
+            plugin_sandbox::plugin_sandbox_execute,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")

@@ -36,7 +36,11 @@
       "icons/icon.ico"
     ],
     "macOS": {
-      "signingIdentity": "-"
+      "signingIdentity": "-",
+      "minimumSystemVersion": "13.0",
+      "files": {
+        "XPCServices/GlazePluginHost.xpc": "macos/plugin-host/build/GlazePluginHost.xpc"
+      }
     }
   }
 }
