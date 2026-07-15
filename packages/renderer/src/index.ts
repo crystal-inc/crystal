@@ -16,7 +16,7 @@ export {
   CANVAS_BACKGROUND_DOC_STATE_KEY,
   CANVAS_BACKGROUND_GESTURE_SLOT,
 } from './core/PresenceProvider';
-export type { InputHandler } from './interactions/InteractionLayer';
+export type { InputHandler, InteractionCancelReason } from './interactions/InteractionLayer';
 export type { EngineSystem } from './systems/SystemLayer';
 
 // Core
@@ -118,6 +118,7 @@ export {
   type LiveEditSessionOptions,
 } from './interactions/LiveEditSession';
 export { NodeLiveEditSession } from './interactions/NodeLiveEditSession';
+export { StagedPathCreation, type StagedPathCreationOptions } from './interactions/StagedPathCreation';
 export type {
   NodeLiveEditFinalize,
   NodeLiveEditIntent,
