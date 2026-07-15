@@ -20,6 +20,13 @@ import {
 
 const HASH = 'a'.repeat(64)
 
+function boundaryProperty<T>(name: string, arbitrary: fc.Arbitrary<T>, assertion: (value: T) => void) {
+  return {
+    name,
+    check: () => fc.assert(fc.property(arbitrary, assertion), { numRuns: 1 }),
+  }
+}
+
 describe('candidate wire invariants', () => {
   it('canonically roundtrips every valid executor result', () => {
     fc.assert(fc.property(fc.constantFrom(htmlCompleteResult(), nativeCompleteResult()), (input) => {
@@ -176,172 +183,290 @@ describe('candidate wire invariants', () => {
   })
 
   it.each([
-      'geometry-coordinate',
-      'geometry-length',
-      'rotation',
-      'unit-scalar',
-      'opacity',
-      'gradient-angle',
-      'gradient-stop',
-      'stroke-width',
-      'radii',
-      'effect-coordinate',
-      'effect-radius',
-      'grid-columns',
-      'grid-rows',
-      'layout-gap',
-      'font-weight',
-      'typography-length',
-      'typography-spacing',
-      'browser-bytes',
-      'browser-width',
-      'path-index',
-  ] as const)('accepts the %s boundary and rejects its immediate successor', (boundary) => {
-      switch (boundary) {
-        case 'geometry-coordinate': {
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), x: CANDIDATE_LIMITS.maxGeometryMagnitude }).success).toBe(true)
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), x: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 }).success).toBe(false)
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), x: -CANDIDATE_LIMITS.maxGeometryMagnitude }).success).toBe(true)
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), x: -CANDIDATE_LIMITS.maxGeometryMagnitude - 1 }).success).toBe(false)
-          break
-        }
-        case 'geometry-length':
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), width: CANDIDATE_LIMITS.maxGeometryMagnitude }).success).toBe(true)
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), width: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 }).success).toBe(false)
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), width: 0 }).success).toBe(false)
-          break
-        case 'rotation':
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), rotation: CANDIDATE_LIMITS.maxAngleMagnitude }).success).toBe(true)
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), rotation: CANDIDATE_LIMITS.maxAngleMagnitude + 1 }).success).toBe(false)
-          expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), rotation: -CANDIDATE_LIMITS.maxAngleMagnitude - 1 }).success).toBe(false)
-          break
-        case 'unit-scalar':
-          expect(NativeCandidatePaintSchema.safeParse(solidPaint(CANDIDATE_LIMITS.maxNormalizedScalar)).success).toBe(true)
-          expect(NativeCandidatePaintSchema.safeParse(solidPaint(CANDIDATE_LIMITS.maxNormalizedScalar + Number.EPSILON)).success).toBe(false)
-          expect(NativeCandidatePaintSchema.safeParse(solidPaint(-Number.EPSILON)).success).toBe(false)
-          break
-        case 'opacity':
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ opacity: CANDIDATE_LIMITS.maxNormalizedScalar })).success).toBe(true)
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ opacity: CANDIDATE_LIMITS.maxNormalizedScalar + Number.EPSILON })).success).toBe(false)
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ opacity: -Number.EPSILON })).success).toBe(false)
-          break
-        case 'gradient-angle':
-          expect(NativeCandidatePaintSchema.safeParse(linearGradient({ angle: CANDIDATE_LIMITS.maxAngleMagnitude })).success).toBe(true)
-          expect(NativeCandidatePaintSchema.safeParse(linearGradient({ angle: CANDIDATE_LIMITS.maxAngleMagnitude + 1 })).success).toBe(false)
-          break
-        case 'gradient-stop':
-          expect(NativeCandidatePaintSchema.safeParse(linearGradient({ lastPosition: CANDIDATE_LIMITS.maxNormalizedScalar })).success).toBe(true)
-          expect(NativeCandidatePaintSchema.safeParse(linearGradient({ lastPosition: CANDIDATE_LIMITS.maxNormalizedScalar + Number.EPSILON })).success).toBe(false)
-          break
-        case 'stroke-width':
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ strokes: [{ width: CANDIDATE_LIMITS.maxGeometryMagnitude, alignment: 'inside', paint: solidPaint(1) }] })).success).toBe(true)
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ strokes: [{ width: CANDIDATE_LIMITS.maxGeometryMagnitude + 1, alignment: 'inside', paint: solidPaint(1) }] })).success).toBe(false)
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ strokes: [{ width: -Number.EPSILON, alignment: 'inside', paint: solidPaint(1) }] })).success).toBe(false)
-          break
-        case 'radii':
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ radii: CANDIDATE_LIMITS.maxGeometryMagnitude })).success).toBe(true)
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ radii: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 })).success).toBe(false)
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ radii: -Number.EPSILON })).success).toBe(false)
-          break
-        case 'effect-coordinate':
-          expect(NativeCandidateEffectSchema.safeParse(shadowEffect({ offsetX: CANDIDATE_LIMITS.maxGeometryMagnitude })).success).toBe(true)
-          expect(NativeCandidateEffectSchema.safeParse(shadowEffect({ offsetX: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 })).success).toBe(false)
-          break
-        case 'effect-radius':
-          expect(NativeCandidateEffectSchema.safeParse({ kind: 'blur', radius: CANDIDATE_LIMITS.maxGeometryMagnitude }).success).toBe(true)
-          expect(NativeCandidateEffectSchema.safeParse({ kind: 'blur', radius: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 }).success).toBe(false)
-          expect(NativeCandidateEffectSchema.safeParse({ kind: 'blur', radius: -Number.EPSILON }).success).toBe(false)
-          break
-        case 'grid-columns':
-          expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columns: CANDIDATE_LIMITS.maxGridTracks })).success).toBe(true)
-          expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columns: CANDIDATE_LIMITS.maxGridTracks + 1 })).success).toBe(false)
-          expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columns: 0 })).success).toBe(false)
-          break
-        case 'grid-rows':
-          expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ rows: CANDIDATE_LIMITS.maxGridTracks })).success).toBe(true)
-          expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ rows: CANDIDATE_LIMITS.maxGridTracks + 1 })).success).toBe(false)
-          expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ rows: 0 })).success).toBe(false)
-          break
-        case 'layout-gap':
-          expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columnGap: CANDIDATE_LIMITS.maxGeometryMagnitude, rowGap: CANDIDATE_LIMITS.maxGeometryMagnitude })).success).toBe(true)
-          expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columnGap: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 })).success).toBe(false)
-          expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ rowGap: -Number.EPSILON })).success).toBe(false)
-          break
-        case 'font-weight':
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ fontWeight: CANDIDATE_LIMITS.maxFontWeight })).success).toBe(true)
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ fontWeight: CANDIDATE_LIMITS.maxFontWeight + 1 })).success).toBe(false)
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ fontWeight: CANDIDATE_LIMITS.minFontWeight - 1 })).success).toBe(false)
-          break
-        case 'typography-length':
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ fontSize: CANDIDATE_LIMITS.maxGeometryMagnitude, lineHeight: CANDIDATE_LIMITS.maxGeometryMagnitude })).success).toBe(true)
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ fontSize: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 })).success).toBe(false)
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ lineHeight: 0 })).success).toBe(false)
-          break
-        case 'typography-spacing':
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ letterSpacing: CANDIDATE_LIMITS.maxGeometryMagnitude })).success).toBe(true)
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ letterSpacing: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 })).success).toBe(false)
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ letterSpacing: -CANDIDATE_LIMITS.maxGeometryMagnitude - 1 })).success).toBe(false)
-          break
-        case 'browser-bytes':
-          expect(CandidateBrowserRenderSchema.safeParse(browserRender({ byteLength: CANDIDATE_LIMITS.maxBrowserRenderBytes })).success).toBe(true)
-          expect(CandidateBrowserRenderSchema.safeParse(browserRender({ byteLength: CANDIDATE_LIMITS.maxBrowserRenderBytes + 1 })).success).toBe(false)
-          expect(CandidateBrowserRenderSchema.safeParse(browserRender({ byteLength: 0 })).success).toBe(false)
-          break
-        case 'browser-width':
-          expect(CandidateBrowserRenderSchema.safeParse(browserRender({ width: CANDIDATE_LIMITS.maxGeometryMagnitude, height: CANDIDATE_LIMITS.maxGeometryMagnitude })).success).toBe(true)
-          expect(CandidateBrowserRenderSchema.safeParse(browserRender({ width: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 })).success).toBe(false)
-          expect(CandidateBrowserRenderSchema.safeParse(browserRender({ height: CANDIDATE_LIMITS.maxGeometryMagnitude + 1 })).success).toBe(false)
-          expect(CandidateBrowserRenderSchema.safeParse(browserRender({ width: 0, height: 0 })).success).toBe(false)
-          break
-        case 'path-index':
-          expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths: [[0, CANDIDATE_LIMITS.maxNodes - 1]] }] }).success).toBe(true)
-          expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths: [[0, CANDIDATE_LIMITS.maxNodes]] }] }).success).toBe(false)
-          expect(HtmlCandidateSourceMapSchema.safeParse({ schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths: [[0, -1]] }] }).success).toBe(false)
-          break
-      }
-  })
+    boundaryProperty('geometry-coordinate', fc.constant({
+      lower: -CANDIDATE_LIMITS.maxGeometryMagnitude,
+      below: -CANDIDATE_LIMITS.maxGeometryMagnitude - 1,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), x: lower }).success).toBe(true)
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), x: below }).success).toBe(false)
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), x: upper }).success).toBe(true)
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), x: above }).success).toBe(false)
+    }),
+    boundaryProperty('geometry-length', fc.constant({
+      lower: Number.MIN_VALUE,
+      below: 0,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), width: lower }).success).toBe(true)
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), width: below }).success).toBe(false)
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), width: upper }).success).toBe(true)
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), width: above }).success).toBe(false)
+    }),
+    boundaryProperty('rotation', fc.constant({
+      lower: -CANDIDATE_LIMITS.maxAngleMagnitude,
+      below: -CANDIDATE_LIMITS.maxAngleMagnitude - 1,
+      upper: CANDIDATE_LIMITS.maxAngleMagnitude,
+      above: CANDIDATE_LIMITS.maxAngleMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), rotation: lower }).success).toBe(true)
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), rotation: below }).success).toBe(false)
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), rotation: upper }).success).toBe(true)
+      expect(NativeCandidateGeometrySchema.safeParse({ ...geometry(), rotation: above }).success).toBe(false)
+    }),
+    boundaryProperty('unit-scalar', fc.constant({
+      lower: CANDIDATE_LIMITS.minNormalizedScalar,
+      below: -Number.EPSILON,
+      upper: CANDIDATE_LIMITS.maxNormalizedScalar,
+      above: CANDIDATE_LIMITS.maxNormalizedScalar + Number.EPSILON,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidatePaintSchema.safeParse(solidPaint(lower)).success).toBe(true)
+      expect(NativeCandidatePaintSchema.safeParse(solidPaint(below)).success).toBe(false)
+      expect(NativeCandidatePaintSchema.safeParse(solidPaint(upper)).success).toBe(true)
+      expect(NativeCandidatePaintSchema.safeParse(solidPaint(above)).success).toBe(false)
+    }),
+    boundaryProperty('opacity', fc.constant({
+      lower: CANDIDATE_LIMITS.minNormalizedScalar,
+      below: -Number.EPSILON,
+      upper: CANDIDATE_LIMITS.maxNormalizedScalar,
+      above: CANDIDATE_LIMITS.maxNormalizedScalar + Number.EPSILON,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ opacity: lower })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ opacity: below })).success).toBe(false)
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ opacity: upper })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ opacity: above })).success).toBe(false)
+    }),
+    boundaryProperty('gradient-angle', fc.constant({
+      lower: -CANDIDATE_LIMITS.maxAngleMagnitude,
+      below: -CANDIDATE_LIMITS.maxAngleMagnitude - 1,
+      upper: CANDIDATE_LIMITS.maxAngleMagnitude,
+      above: CANDIDATE_LIMITS.maxAngleMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidatePaintSchema.safeParse(linearGradient({ angle: lower })).success).toBe(true)
+      expect(NativeCandidatePaintSchema.safeParse(linearGradient({ angle: below })).success).toBe(false)
+      expect(NativeCandidatePaintSchema.safeParse(linearGradient({ angle: upper })).success).toBe(true)
+      expect(NativeCandidatePaintSchema.safeParse(linearGradient({ angle: above })).success).toBe(false)
+    }),
+    boundaryProperty('gradient-stop', fc.constant({
+      lower: CANDIDATE_LIMITS.minNormalizedScalar,
+      below: -Number.EPSILON,
+      upper: CANDIDATE_LIMITS.maxNormalizedScalar,
+      above: CANDIDATE_LIMITS.maxNormalizedScalar + Number.EPSILON,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidatePaintSchema.safeParse(linearGradient({ lastPosition: lower })).success).toBe(true)
+      expect(NativeCandidatePaintSchema.safeParse(linearGradient({ lastPosition: below })).success).toBe(false)
+      expect(NativeCandidatePaintSchema.safeParse(linearGradient({ lastPosition: upper })).success).toBe(true)
+      expect(NativeCandidatePaintSchema.safeParse(linearGradient({ lastPosition: above })).success).toBe(false)
+    }),
+    boundaryProperty('stroke-width', fc.constant({
+      lower: 0,
+      below: -Number.EPSILON,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      const withWidth = (width: number) => frameNode({ strokes: [{ width, alignment: 'inside', paint: solidPaint(1) }] })
+      expect(NativeCandidateNodeSchema.safeParse(withWidth(lower)).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(withWidth(below)).success).toBe(false)
+      expect(NativeCandidateNodeSchema.safeParse(withWidth(upper)).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(withWidth(above)).success).toBe(false)
+    }),
+    boundaryProperty('radii', fc.constant({
+      lower: 0,
+      below: -Number.EPSILON,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ radii: lower })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ radii: below })).success).toBe(false)
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ radii: upper })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ radii: above })).success).toBe(false)
+    }),
+    boundaryProperty('effect-coordinate', fc.constant({
+      lower: -CANDIDATE_LIMITS.maxGeometryMagnitude,
+      below: -CANDIDATE_LIMITS.maxGeometryMagnitude - 1,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateEffectSchema.safeParse(shadowEffect({ offsetX: lower })).success).toBe(true)
+      expect(NativeCandidateEffectSchema.safeParse(shadowEffect({ offsetX: below })).success).toBe(false)
+      expect(NativeCandidateEffectSchema.safeParse(shadowEffect({ offsetX: upper })).success).toBe(true)
+      expect(NativeCandidateEffectSchema.safeParse(shadowEffect({ offsetX: above })).success).toBe(false)
+    }),
+    boundaryProperty('effect-radius', fc.constant({
+      lower: 0,
+      below: -Number.EPSILON,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      const withRadius = (radius: number) => ({ kind: 'blur', radius })
+      expect(NativeCandidateEffectSchema.safeParse(withRadius(lower)).success).toBe(true)
+      expect(NativeCandidateEffectSchema.safeParse(withRadius(below)).success).toBe(false)
+      expect(NativeCandidateEffectSchema.safeParse(withRadius(upper)).success).toBe(true)
+      expect(NativeCandidateEffectSchema.safeParse(withRadius(above)).success).toBe(false)
+    }),
+    boundaryProperty('grid-columns', fc.constant({
+      lower: 1,
+      below: 0,
+      upper: CANDIDATE_LIMITS.maxGridTracks,
+      above: CANDIDATE_LIMITS.maxGridTracks + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columns: lower })).success).toBe(true)
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columns: below })).success).toBe(false)
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columns: upper })).success).toBe(true)
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columns: above })).success).toBe(false)
+    }),
+    boundaryProperty('grid-rows', fc.constant({
+      lower: 1,
+      below: 0,
+      upper: CANDIDATE_LIMITS.maxGridTracks,
+      above: CANDIDATE_LIMITS.maxGridTracks + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ rows: lower })).success).toBe(true)
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ rows: below })).success).toBe(false)
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ rows: upper })).success).toBe(true)
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ rows: above })).success).toBe(false)
+    }),
+    boundaryProperty('layout-gap', fc.constant({
+      lower: 0,
+      below: -Number.EPSILON,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columnGap: lower, rowGap: lower })).success).toBe(true)
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ rowGap: below })).success).toBe(false)
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columnGap: upper, rowGap: upper })).success).toBe(true)
+      expect(NativeCandidateLayoutSchema.safeParse(gridLayout({ columnGap: above })).success).toBe(false)
+    }),
+    boundaryProperty('font-weight', fc.constant({
+      lower: CANDIDATE_LIMITS.minFontWeight,
+      below: CANDIDATE_LIMITS.minFontWeight - 1,
+      upper: CANDIDATE_LIMITS.maxFontWeight,
+      above: CANDIDATE_LIMITS.maxFontWeight + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontWeight: lower })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontWeight: below })).success).toBe(false)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontWeight: upper })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontWeight: above })).success).toBe(false)
+    }),
+    boundaryProperty('typography-length', fc.constant({
+      lower: Number.MIN_VALUE,
+      below: 0,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontSize: lower, lineHeight: lower })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ lineHeight: below })).success).toBe(false)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontSize: upper, lineHeight: upper })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontSize: above })).success).toBe(false)
+    }),
+    boundaryProperty('typography-spacing', fc.constant({
+      lower: -CANDIDATE_LIMITS.maxGeometryMagnitude,
+      below: -CANDIDATE_LIMITS.maxGeometryMagnitude - 1,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ letterSpacing: lower })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ letterSpacing: below })).success).toBe(false)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ letterSpacing: upper })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ letterSpacing: above })).success).toBe(false)
+    }),
+    boundaryProperty('browser-bytes', fc.constant({
+      lower: 1,
+      below: 0,
+      upper: CANDIDATE_LIMITS.maxBrowserRenderBytes,
+      above: CANDIDATE_LIMITS.maxBrowserRenderBytes + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(CandidateBrowserRenderSchema.safeParse(browserRender({ byteLength: lower })).success).toBe(true)
+      expect(CandidateBrowserRenderSchema.safeParse(browserRender({ byteLength: below })).success).toBe(false)
+      expect(CandidateBrowserRenderSchema.safeParse(browserRender({ byteLength: upper })).success).toBe(true)
+      expect(CandidateBrowserRenderSchema.safeParse(browserRender({ byteLength: above })).success).toBe(false)
+    }),
+    boundaryProperty('browser-width', fc.constant({
+      lower: Number.MIN_VALUE,
+      below: 0,
+      upper: CANDIDATE_LIMITS.maxGeometryMagnitude,
+      above: CANDIDATE_LIMITS.maxGeometryMagnitude + 1,
+    }), ({ lower, below, upper, above }) => {
+      expect(CandidateBrowserRenderSchema.safeParse(browserRender({ width: lower, height: lower })).success).toBe(true)
+      expect(CandidateBrowserRenderSchema.safeParse(browserRender({ width: below, height: below })).success).toBe(false)
+      expect(CandidateBrowserRenderSchema.safeParse(browserRender({ width: upper, height: upper })).success).toBe(true)
+      expect(CandidateBrowserRenderSchema.safeParse(browserRender({ width: above })).success).toBe(false)
+      expect(CandidateBrowserRenderSchema.safeParse(browserRender({ height: above })).success).toBe(false)
+    }),
+    boundaryProperty('path-index', fc.constant({
+      lower: 0,
+      below: -1,
+      upper: CANDIDATE_LIMITS.maxNodes - 1,
+      above: CANDIDATE_LIMITS.maxNodes,
+    }), ({ lower, below, upper, above }) => {
+      const withIndex = (index: number) => ({ schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths: [[index]] }] })
+      expect(HtmlCandidateSourceMapSchema.safeParse(withIndex(lower)).success).toBe(true)
+      expect(HtmlCandidateSourceMapSchema.safeParse(withIndex(below)).success).toBe(false)
+      expect(HtmlCandidateSourceMapSchema.safeParse(withIndex(upper)).success).toBe(true)
+      expect(HtmlCandidateSourceMapSchema.safeParse(withIndex(above)).success).toBe(false)
+    }),
+  ])('accepts the $name boundary and rejects its immediate predecessor or successor', ({ check }) => check())
 
   it.each([
-    'candidate-name',
-    'document',
-    'variable-property',
-    'font-family',
-    'warning-message',
-  ] as const)('accepts the %s string boundary and rejects empty or oversized values', (boundary) => {
-      switch (boundary) {
-        case 'candidate-name':
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ name: 'x'.repeat(CANDIDATE_LIMITS.maxStringLength) })).success).toBe(true)
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ name: 'x'.repeat(CANDIDATE_LIMITS.maxStringLength + 1) })).success).toBe(false)
-          break
-        case 'document': {
-          const html = htmlCompleteResult()
-          expect(CandidateTurnResultSchema.safeParse({ ...html, source: { ...html.source, sanitizedDocument: 'x'.repeat(CANDIDATE_LIMITS.maxDocumentLength) } }).success).toBe(true)
-          expect(CandidateTurnResultSchema.safeParse({ ...html, source: { ...html.source, sanitizedDocument: 'x'.repeat(CANDIDATE_LIMITS.maxDocumentLength + 1) } }).success).toBe(false)
-          expect(CandidateTurnResultSchema.safeParse({ ...html, source: { ...html.source, sanitizedDocument: '' } }).success).toBe(false)
-          break
-        }
-        case 'variable-property':
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({
-            variableRefs: [{ property: 'x'.repeat(CANDIDATE_LIMITS.maxVariablePropertyLength), variableRef: 'variable-1' }],
-          })).success).toBe(true)
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({
-            variableRefs: [{ property: 'x'.repeat(CANDIDATE_LIMITS.maxVariablePropertyLength + 1), variableRef: 'variable-1' }],
-          })).success).toBe(false)
-          expect(NativeCandidateNodeSchema.safeParse(frameNode({ variableRefs: [{ property: '', variableRef: 'variable-1' }] })).success).toBe(false)
-          break
-        case 'font-family':
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ fontFamily: 'x'.repeat(CANDIDATE_LIMITS.maxFontFamilyLength) })).success).toBe(true)
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ fontFamily: 'x'.repeat(CANDIDATE_LIMITS.maxFontFamilyLength + 1) })).success).toBe(false)
-          expect(NativeCandidateNodeSchema.safeParse(textNode({ fontFamily: '' })).success).toBe(false)
-          break
-        case 'warning-message':
-          expect(CandidateWarningSchema.safeParse({ code: 'IMPORT_PARTIAL', message: 'x'.repeat(CANDIDATE_LIMITS.maxWarningMessageLength) }).success).toBe(true)
-          expect(CandidateWarningSchema.safeParse({ code: 'IMPORT_PARTIAL', message: 'x'.repeat(CANDIDATE_LIMITS.maxWarningMessageLength + 1) }).success).toBe(false)
-          expect(CandidateWarningSchema.safeParse({ code: 'IMPORT_PARTIAL', message: '' }).success).toBe(false)
-          expect(CandidateWarningSchema.safeParse({ code: 'FUTURE_WARNING', message: 'warning' }).success).toBe(false)
-          break
-      }
-  })
+    boundaryProperty('candidate-name', fc.constant({
+      at: 'x'.repeat(CANDIDATE_LIMITS.maxStringLength),
+      over: 'x'.repeat(CANDIDATE_LIMITS.maxStringLength + 1),
+    }), ({ at, over }) => {
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ name: at })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(frameNode({ name: over })).success).toBe(false)
+    }),
+    boundaryProperty('document', fc.constant({
+      lower: 'x',
+      below: '',
+      upper: 'x'.repeat(CANDIDATE_LIMITS.maxDocumentLength),
+      above: 'x'.repeat(CANDIDATE_LIMITS.maxDocumentLength + 1),
+    }), ({ lower, below, upper, above }) => {
+      const html = htmlCompleteResult()
+      const withDocument = (sanitizedDocument: string) => ({ ...html, source: { ...html.source, sanitizedDocument } })
+      expect(CandidateTurnResultSchema.safeParse(withDocument(lower)).success).toBe(true)
+      expect(CandidateTurnResultSchema.safeParse(withDocument(below)).success).toBe(false)
+      expect(CandidateTurnResultSchema.safeParse(withDocument(upper)).success).toBe(true)
+      expect(CandidateTurnResultSchema.safeParse(withDocument(above)).success).toBe(false)
+    }),
+    boundaryProperty('variable-property', fc.constant({
+      lower: 'x',
+      below: '',
+      upper: 'x'.repeat(CANDIDATE_LIMITS.maxVariablePropertyLength),
+      above: 'x'.repeat(CANDIDATE_LIMITS.maxVariablePropertyLength + 1),
+    }), ({ lower, below, upper, above }) => {
+      const withProperty = (property: string) => frameNode({ variableRefs: [{ property, variableRef: 'variable-1' }] })
+      expect(NativeCandidateNodeSchema.safeParse(withProperty(lower)).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(withProperty(below)).success).toBe(false)
+      expect(NativeCandidateNodeSchema.safeParse(withProperty(upper)).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(withProperty(above)).success).toBe(false)
+    }),
+    boundaryProperty('font-family', fc.constant({
+      lower: 'x',
+      below: '',
+      upper: 'x'.repeat(CANDIDATE_LIMITS.maxFontFamilyLength),
+      above: 'x'.repeat(CANDIDATE_LIMITS.maxFontFamilyLength + 1),
+    }), ({ lower, below, upper, above }) => {
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontFamily: lower })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontFamily: below })).success).toBe(false)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontFamily: upper })).success).toBe(true)
+      expect(NativeCandidateNodeSchema.safeParse(textNode({ fontFamily: above })).success).toBe(false)
+    }),
+    boundaryProperty('warning-message', fc.constant({
+      lower: 'x',
+      below: '',
+      upper: 'x'.repeat(CANDIDATE_LIMITS.maxWarningMessageLength),
+      above: 'x'.repeat(CANDIDATE_LIMITS.maxWarningMessageLength + 1),
+    }), ({ lower, below, upper, above }) => {
+      const warning = (message: string) => ({ code: 'IMPORT_PARTIAL', message })
+      expect(CandidateWarningSchema.safeParse(warning(lower)).success).toBe(true)
+      expect(CandidateWarningSchema.safeParse(warning(below)).success).toBe(false)
+      expect(CandidateWarningSchema.safeParse(warning(upper)).success).toBe(true)
+      expect(CandidateWarningSchema.safeParse(warning(above)).success).toBe(false)
+      expect(CandidateWarningSchema.safeParse({ code: 'FUTURE_WARNING', message: 'warning' }).success).toBe(false)
+    }),
+  ])('accepts the $name string boundary and rejects its immediate predecessor or successor', ({ check }) => check())
 
   it('accepts aggregate values at every public maximum and rejects the next value', () => {
     fc.assert(fc.property(fc.constant(undefined), () => {
