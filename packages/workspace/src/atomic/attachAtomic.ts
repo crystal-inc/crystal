@@ -35,19 +35,13 @@ export function runAttachedAtomic<T>(
  * queue and run `fn` directly; their writes flow into the outer atom under
  * the outer's label. See §6 of the design spec for the full table.
  *
- * TODO(queue-protect-undo): the original design also queue-wrapped
- * `doc.undo.undo` / `doc.undo.redo` so user `Cmd+Z` couldn't run while an
- * atomic is mid-flight. That wrapping was reverted because
- * `AtomicContext.rollback` calls `doc.undo.undo()` synchronously in a loop
- * and the async queue wrapper made `undoStackLength` not decrement in the
- * same JS task, producing an infinite loop. Today `doc.undo.undo` runs
- * immediately and can race with an in-flight atomic — rare in practice (no
- * AI UI integration yet) but real, especially before multiplayer / AI UI
- * lands.
+ * Undo and redo use the same queue. Atomic rollback calls the explicit
+ * immediate recovery primitive because it already owns the queue.
  */
 export function attachAtomic(doc: WorkspaceDoc): void {
   let activeAtomic: AtomicContext | null = null;
   const queue = new ActionQueue();
+  doc.undo.setHistoryActionScheduler((action) => queue.runSyncOrEnqueue(action));
 
   async function runAtomic<T>(
     label: string,
