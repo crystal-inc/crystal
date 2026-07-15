@@ -20,7 +20,9 @@ export function artifactPath(
 export function createWdioConfig(
   target: Readonly<E2ETarget>,
 ): Options.Testrunner {
-  const artifactHooks = createFailureArtifactHooks(target);
+  const artifactHooks = createFailureArtifactHooks(target, {
+    webdriverLogPath: process.env.WDIO_LOG_PATH,
+  });
   const visualServiceOptions = {
     baselineFolder: resolve(e2eRoot, "baselines", target.baselineKey),
     screenshotPath: artifactPath(target, "visual"),
@@ -36,7 +38,7 @@ export function createWdioConfig(
     waitforTimeout: 10_000,
     reporters: ["spec"],
     outputDir: resolve(e2eRoot, "artifacts", target.id),
-    services: [["visual", visualServiceOptions]],
+    services: target.os === "web" ? [["visual", visualServiceOptions]] : [],
     beforeTest: artifactHooks.beforeTest,
     afterTest: artifactHooks.afterTest,
   };

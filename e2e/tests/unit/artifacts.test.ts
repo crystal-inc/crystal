@@ -6,13 +6,15 @@ import {
   readdir,
   rm,
   symlink,
+  unlink,
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import test from "node:test";
 
 import type { Frameworks } from "@wdio/types";
+import { _setGlobal } from "@wdio/globals";
 
 import {
   clearActionTrace,
@@ -20,11 +22,15 @@ import {
   recordAction,
 } from "../../harness/core/actionTrace.js";
 import {
+  clearArtifactErrors,
   createFailureArtifactHooks,
   failureArtifactDir,
+  readArtifactErrors,
+  recordArtifactError,
+  type FailureArtifactIdentity,
 } from "../../harness/core/artifacts.js";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
-import { repoRoot } from "../../config/createWdioConfig.js";
+import { createWdioConfig, e2eRoot } from "../../config/createWdioConfig.js";
 
 const TEST: Frameworks.Test = {
   type: "test",
@@ -36,6 +42,32 @@ const TEST: Frameworks.Test = {
   file: "/repo/e2e/tests/editor/move-node.e2e.ts",
   ctx: {},
 };
+
+const IDENTITY: FailureArtifactIdentity = {
+  specFile: "tests/editor/move-node.e2e.ts",
+  fullTitle: "canvas accessibility input / selects + moves",
+};
+
+const MOCHA_CONTEXT = {
+  test: {
+    file: resolve(e2eRoot, IDENTITY.specFile),
+    fullTitle: () => IDENTITY.fullTitle,
+  },
+};
+
+function artifactDirectory(
+  root: string,
+  target: typeof WEB_TARGET | typeof MACOS_TARGET,
+  identity: FailureArtifactIdentity = IDENTITY,
+  attempt = 1,
+): string {
+  return join(
+    root,
+    target.id,
+    basename(dirname(failureArtifactDir(target, identity, attempt))),
+    `attempt-${attempt}`,
+  );
+}
 
 function result(
   passed: boolean,
@@ -108,31 +140,60 @@ async function withTempArtifacts(
 }
 
 test("artifact directory is target/test/attempt stable and filesystem safe", () => {
-  assert.equal(
-    failureArtifactDir(
-      WEB_TARGET,
-      "canvas accessibility input / selects + moves",
-      1,
-    ),
-    resolve(
-      repoRoot,
-      "e2e/artifacts/web-chromium-wasm/canvas-accessibility-input-selects-moves/attempt-1",
-    ),
+  const directory = failureArtifactDir(WEB_TARGET, IDENTITY, 1);
+  assert.match(
+    directory,
+    /e2e\/artifacts\/web-chromium-wasm\/canvas-accessibility-input-selects-moves-[a-f0-9]{16}\/attempt-1$/,
   );
   const traversal = failureArtifactDir(
     WEB_TARGET,
-    "../../ outside \\ nested / Canvas?!",
+    {
+      specFile: "tests/editor/move-node.e2e.ts",
+      fullTitle: "../../ outside \\ nested / Canvas?!",
+    },
     2,
   );
-  assert.equal(
+  assert.match(
     traversal,
-    resolve(
-      repoRoot,
-      "e2e/artifacts/web-chromium-wasm/outside-nested-canvas/attempt-2",
-    ),
+    /web-chromium-wasm\/outside-nested-canvas-[a-f0-9]{16}\/attempt-2$/,
   );
-  assert.throws(() => failureArtifactDir(WEB_TARGET, "test", 0), /attempt/i);
-  assert.throws(() => failureArtifactDir(WEB_TARGET, "test", 1.5), /attempt/i);
+  assert.throws(() => failureArtifactDir(WEB_TARGET, IDENTITY, 0), /attempt/i);
+  assert.throws(
+    () => failureArtifactDir(WEB_TARGET, IDENTITY, 1.5),
+    /attempt/i,
+  );
+});
+
+test("artifact identity is collision-resistant, bounded, stable, and retry-aware", () => {
+  const specFile = "tests/editor/move-node.e2e.ts";
+  const identities = [
+    { specFile, fullTitle: "outer a inner / a+b" },
+    { specFile, fullTitle: "outer b inner / a+b" },
+    { specFile, fullTitle: "outer a inner / a b" },
+    { specFile, fullTitle: "outer a inner / ąęść 🧪" },
+    { specFile, fullTitle: `outer a inner / ${"very-long-title-".repeat(40)}` },
+    {
+      specFile: "tests/editor/another-spec.e2e.ts",
+      fullTitle: "outer a inner / a+b",
+    },
+  ] as const;
+  const directories = identities.map((identity) =>
+    failureArtifactDir(WEB_TARGET, identity, 1),
+  );
+
+  assert.equal(new Set(directories).size, identities.length);
+  assert.equal(
+    failureArtifactDir(WEB_TARGET, identities[0], 1),
+    directories[0],
+  );
+  assert.notEqual(
+    failureArtifactDir(WEB_TARGET, identities[0], 2),
+    directories[0],
+  );
+  for (const directory of directories) {
+    const testComponent = directory.split("/").at(-2);
+    assert.ok(testComponent !== undefined && testComponent.length <= 96);
+  }
 });
 
 test("failed attempt writes the exact six diagnostic files with a complete immutable trace", async () => {
@@ -156,7 +217,7 @@ test("failed attempt writes the exact six diagnostic files with a complete immut
 
       const capture = hooks.afterTest(
         TEST,
-        {},
+        MOCHA_CONTEXT,
         result(false, 1, new Error("original")),
       );
       recordAction({
@@ -171,12 +232,7 @@ test("failed attempt writes the exact six diagnostic files with a complete immut
       else process.env.WDIO_LOG_PATH = previousLogPath;
     }
 
-    const directory = join(
-      root,
-      WEB_TARGET.id,
-      "canvas-accessibility-input-selects-moves",
-      "attempt-2",
-    );
+    const directory = artifactDirectory(root, WEB_TARGET, IDENTITY, 2);
     assert.deepEqual((await readdir(directory)).sort(), [
       "ax-source.xml-or-html",
       "environment.json",
@@ -241,6 +297,95 @@ test("failed attempt writes the exact six diagnostic files with a complete immut
   });
 });
 
+test("mirror excerpt targets the web accessibility root instead of CanvasPool preload text", async () => {
+  await withTempArtifacts(async ({ root, workerLog }) => {
+    const identity = {
+      specFile: "tests/editor/web-excerpt.e2e.ts",
+      fullTitle: "web mirror excerpt",
+    };
+    const source = `<html>CanvasPool${"a".repeat(7_000)}<output aria-label="Canvas renderer: WASM"></output>${"b".repeat(13_000)}<main aria-label="Canvas"><button aria-label="Rectangle"></button></main></html>`;
+    const hooks = createFailureArtifactHooks(WEB_TARGET, {
+      artifactsRoot: root,
+      webdriverLogPath: workerLog(WEB_TARGET.id),
+      driver: driver({ getPageSource: async () => source }),
+    });
+    await hooks.afterTest(
+      TEST,
+      {
+        test: {
+          file: resolve(e2eRoot, identity.specFile),
+          fullTitle: () => identity.fullTitle,
+        },
+      },
+      result(false),
+    );
+
+    const excerpt = await readFile(
+      join(
+        artifactDirectory(root, WEB_TARGET, identity),
+        "mirror-excerpt.xml-or-html",
+      ),
+      "utf8",
+    );
+    assert.equal(excerpt.length, 12_000);
+    assert.match(excerpt, /aria-label="Canvas"/);
+    assert.doesNotMatch(excerpt, /CanvasPool/);
+    assert.doesNotMatch(excerpt, /Canvas renderer:/);
+  });
+});
+
+test("mirror excerpt targets the Mac2 accessibility root and falls back to renderer status", async () => {
+  await withTempArtifacts(async ({ root, workerLog }) => {
+    const cases = [
+      {
+        identity: {
+          specFile: "tests/editor/mac-root-excerpt.e2e.ts",
+          fullTitle: "mac root excerpt",
+        },
+        source: `<XCUIElementTypeApplication><Asset name="CanvasPool"/>${"x".repeat(13_000)}<XCUIElementTypeGroup label="Canvas"><XCUIElementTypeButton label="Rectangle"/></XCUIElementTypeGroup></XCUIElementTypeApplication>`,
+        expected: /label="Canvas"/,
+      },
+      {
+        identity: {
+          specFile: "tests/editor/renderer-excerpt.e2e.ts",
+          fullTitle: "renderer fallback excerpt",
+        },
+        source: `<html>CanvasPool${"x".repeat(13_000)}<output aria-label="Canvas renderer: Metal"></output>${"z".repeat(7_000)}</html>`,
+        expected: /Canvas renderer: Metal/,
+      },
+    ] as const;
+
+    for (const sample of cases) {
+      const target = MACOS_TARGET;
+      const hooks = createFailureArtifactHooks(target, {
+        artifactsRoot: root,
+        webdriverLogPath: workerLog(target.id),
+        driver: driver({ getPageSource: async () => sample.source }),
+      });
+      await hooks.afterTest(
+        TEST,
+        {
+          test: {
+            file: resolve(e2eRoot, sample.identity.specFile),
+            fullTitle: () => sample.identity.fullTitle,
+          },
+        },
+        result(false),
+      );
+      const excerpt = await readFile(
+        join(
+          artifactDirectory(root, target, sample.identity),
+          "mirror-excerpt.xml-or-html",
+        ),
+        "utf8",
+      );
+      assert.equal(excerpt.length, 12_000);
+      assert.match(excerpt, sample.expected);
+      assert.doesNotMatch(excerpt, /CanvasPool/);
+    }
+  });
+});
+
 test("beforeTest clears trace and passing tests do not create artifacts", async () => {
   await withTempArtifacts(async ({ root, workerLog }) => {
     recordAction({
@@ -255,13 +400,41 @@ test("beforeTest clears trace and passing tests do not create artifacts", async 
       driver: driver(),
     });
 
-    hooks.beforeTest(TEST, {});
+    hooks.beforeTest(TEST, MOCHA_CONTEXT);
     assert.deepEqual(readActionTrace(), []);
-    await hooks.afterTest(TEST, {}, result(true));
+    await hooks.afterTest(TEST, MOCHA_CONTEXT, result(true));
     assert.deepEqual((await readdir(root)).sort(), [
       MACOS_TARGET.id,
       WEB_TARGET.id,
     ]);
+  });
+});
+
+test("attempt-scoped artifact errors are cleared before a test and flushed after failure", async () => {
+  await withTempArtifacts(async ({ root, workerLog }) => {
+    recordArtifactError("visual/stale.png", new Error("stale write"));
+    const hooks = createFailureArtifactHooks(WEB_TARGET, {
+      artifactsRoot: root,
+      webdriverLogPath: workerLog(WEB_TARGET.id),
+      driver: driver(),
+    });
+
+    hooks.beforeTest(TEST, MOCHA_CONTEXT);
+    assert.deepEqual(readArtifactErrors(), []);
+    recordArtifactError(
+      "visual/actual/rectangle.png",
+      new Error("diagnostic write failed"),
+    );
+    await hooks.afterTest(TEST, MOCHA_CONTEXT, result(false));
+
+    assert.match(
+      await readFile(
+        join(artifactDirectory(root, WEB_TARGET), "artifact-errors.txt"),
+        "utf8",
+      ),
+      /visual\/actual\/rectangle\.png.*diagnostic write failed/,
+    );
+    clearArtifactErrors();
   });
 });
 
@@ -282,15 +455,12 @@ test("artifact command failures are isolated and never replace the original test
     });
     const failedResult = result(false, 0, original);
 
-    await assert.doesNotReject(hooks.afterTest(TEST, {}, failedResult));
+    await assert.doesNotReject(
+      hooks.afterTest(TEST, MOCHA_CONTEXT, failedResult),
+    );
     assert.equal(failedResult.error, original);
 
-    const directory = join(
-      root,
-      WEB_TARGET.id,
-      "canvas-accessibility-input-selects-moves",
-      "attempt-1",
-    );
+    const directory = artifactDirectory(root, WEB_TARGET);
     const errors = await readFile(
       join(directory, "artifact-errors.txt"),
       "utf8",
@@ -303,6 +473,31 @@ test("artifact command failures are isolated and never replace the original test
       null,
     );
     assert.ok((await readdir(directory)).includes("pointer-actions.json"));
+  });
+});
+
+test("invalid runner identity cannot replace the original test failure", async () => {
+  await withTempArtifacts(async ({ root, workerLog }) => {
+    const hooks = createFailureArtifactHooks(WEB_TARGET, {
+      artifactsRoot: root,
+      webdriverLogPath: workerLog(WEB_TARGET.id),
+      driver: driver(),
+    });
+    const failedResult = result(false, 0, new Error("product failure"));
+
+    await assert.doesNotReject(
+      hooks.afterTest(
+        TEST,
+        {
+          test: {
+            file: "/outside/e2e/spec.ts",
+            fullTitle: () => "outside spec",
+          },
+        },
+        failedResult,
+      ),
+    );
+    assert.equal(failedResult.error?.message, "product failure");
   });
 });
 
@@ -328,16 +523,11 @@ test("Mac2 environment uses its explicit target and never executes browser JavaS
       driver: nativeDriver,
     });
 
-    await hooks.afterTest(TEST, {}, result(false));
+    await hooks.afterTest(TEST, MOCHA_CONTEXT, result(false));
 
     const environment = JSON.parse(
       await readFile(
-        join(
-          root,
-          MACOS_TARGET.id,
-          "canvas-accessibility-input-selects-moves",
-          "attempt-1/environment.json",
-        ),
+        join(artifactDirectory(root, MACOS_TARGET), "environment.json"),
         "utf8",
       ),
     );
@@ -345,6 +535,55 @@ test("Mac2 environment uses its explicit target and never executes browser JavaS
     assert.equal(environment.expectedRenderer, "metal");
     assert.equal(environment.dpr, 2);
     assert.equal(dprReads, 0);
+  });
+});
+
+test("environment artifacts redact capability credentials in key and URL forms", async () => {
+  await withTempArtifacts(async ({ root, workerLog }) => {
+    const secrets = [
+      "api-key-value",
+      "private-key-value",
+      "credential-value",
+      "authorization-value",
+      "vendor-key-value",
+      "vendor-user-value",
+      "url-user-value",
+      "url-password-value",
+      "url-token-value",
+      "url-query-key-value",
+    ];
+    const secretDriver = {
+      ...driver(),
+      capabilities: {
+        browserName: "chrome",
+        apiKey: secrets[0],
+        privateKey: secrets[1],
+        credential: secrets[2],
+        authorization: secrets[3],
+        "vendor:options": {
+          build: "local-proof",
+          key: secrets[4],
+          user: secrets[5],
+          endpoint: `https://${secrets[6]}:${secrets[7]}@example.test/session?token=${secrets[8]}&apiKey=${secrets[9]}&region=eu`,
+        },
+      },
+    };
+    const hooks = createFailureArtifactHooks(WEB_TARGET, {
+      artifactsRoot: root,
+      webdriverLogPath: workerLog(WEB_TARGET.id),
+      driver: secretDriver,
+    });
+
+    await hooks.afterTest(TEST, MOCHA_CONTEXT, result(false));
+
+    const serialized = await readFile(
+      join(artifactDirectory(root, WEB_TARGET), "environment.json"),
+      "utf8",
+    );
+    for (const secret of secrets)
+      assert.doesNotMatch(serialized, new RegExp(secret));
+    assert.match(serialized, /local-proof/);
+    assert.match(serialized, /region=eu/);
   });
 });
 
@@ -360,14 +599,9 @@ test("webdriver log cannot escape the target artifact root through a symlink", a
       driver: driver(),
     });
 
-    await hooks.afterTest(TEST, {}, result(false));
+    await hooks.afterTest(TEST, MOCHA_CONTEXT, result(false));
 
-    const directory = join(
-      root,
-      WEB_TARGET.id,
-      "canvas-accessibility-input-selects-moves",
-      "attempt-1",
-    );
+    const directory = artifactDirectory(root, WEB_TARGET);
     assert.match(
       await readFile(join(directory, "artifact-errors.txt"), "utf8"),
       /webdriver\.log.*inside/i,
@@ -377,6 +611,53 @@ test("webdriver log cannot escape the target artifact root through a symlink", a
       /credential-bearing/,
     );
   });
+});
+
+test("WDIO config captures the per-spec worker log before WDIO overwrites its environment path", async () => {
+  const identity = {
+    specFile: "tests/editor/worker-log-capture.e2e.ts",
+    fullTitle: "worker log lifecycle capture",
+  };
+  const targetRoot = resolve(e2eRoot, "artifacts", WEB_TARGET.id);
+  const workerLog = join(targetRoot, "worker-log-capture.e2e-0-0.log");
+  const launcherLog = join(targetRoot, "wdio.log");
+  const directory = failureArtifactDir(WEB_TARGET, identity, 1);
+  const previousLogPath = process.env.WDIO_LOG_PATH;
+  await mkdir(targetRoot, { recursive: true });
+  await writeFile(workerLog, "per-spec worker output\n");
+  await writeFile(launcherLog, "launcher output\n");
+  process.env.WDIO_LOG_PATH = workerLog;
+  const config = createWdioConfig(WEB_TARGET);
+  process.env.WDIO_LOG_PATH = launcherLog;
+  _setGlobal("browser", driver(), false);
+
+  try {
+    const hook = config.afterTest;
+    assert.equal(typeof hook, "function");
+    if (typeof hook !== "function") throw new Error("afterTest hook missing");
+    await hook(
+      TEST,
+      {
+        test: {
+          file: resolve(e2eRoot, identity.specFile),
+          fullTitle: () => identity.fullTitle,
+        },
+      },
+      result(false),
+    );
+    assert.equal(
+      await readFile(join(directory, "webdriver.log"), "utf8"),
+      "per-spec worker output\n",
+    );
+  } finally {
+    if (previousLogPath === undefined) delete process.env.WDIO_LOG_PATH;
+    else process.env.WDIO_LOG_PATH = previousLogPath;
+    await Promise.all([
+      rm(directory, { recursive: true, force: true }),
+      unlink(workerLog).catch(() => undefined),
+      unlink(launcherLog).catch(() => undefined),
+    ]);
+  }
 });
 
 test("unexpected artifact serialization failures still preserve the original test error", async () => {
@@ -396,16 +677,13 @@ test("unexpected artifact serialization failures still preserve the original tes
     });
     const failedResult = result(false, 0, original);
 
-    await assert.doesNotReject(hooks.afterTest(TEST, {}, failedResult));
+    await assert.doesNotReject(
+      hooks.afterTest(TEST, MOCHA_CONTEXT, failedResult),
+    );
     assert.equal(failedResult.error, original);
     assert.match(
       await readFile(
-        join(
-          root,
-          WEB_TARGET.id,
-          "canvas-accessibility-input-selects-moves",
-          "attempt-1/artifact-errors.txt",
-        ),
+        join(artifactDirectory(root, WEB_TARGET), "artifact-errors.txt"),
         "utf8",
       ),
       /artifact collection.*BigInt/i,
@@ -413,7 +691,7 @@ test("unexpected artifact serialization failures still preserve the original tes
   });
 });
 
-test("real WDIO Mocha hook payload derives its stable title from parent and title", async () => {
+test("real WDIO Mocha context derives identity from spec path and complete nested title", async () => {
   await withTempArtifacts(async ({ root, workerLog }) => {
     const hooks = createFailureArtifactHooks(WEB_TARGET, {
       artifactsRoot: root,
@@ -424,15 +702,46 @@ test("real WDIO Mocha hook payload derives its stable title from parent and titl
       title: "selects and moves a canvas object",
       parent: "canvas accessibility input",
     };
+    const nestedIdentity = {
+      specFile: "tests/editor/move-node.e2e.ts",
+      fullTitle:
+        "editor / nested scenario / canvas accessibility input / selects and moves a canvas object",
+    };
+    const actualMochaContext = {
+      test: {
+        file: resolve(e2eRoot, nestedIdentity.specFile),
+        fullTitle: () => nestedIdentity.fullTitle,
+      },
+    };
+    const siblingIdentity = {
+      ...nestedIdentity,
+      fullTitle:
+        "another outer suite / nested scenario / canvas accessibility input / selects and moves a canvas object",
+    };
 
-    await hooks.afterTest(actualMochaPayload, {}, result(false));
-
-    const directory = join(
-      root,
-      WEB_TARGET.id,
-      "canvas-accessibility-input-selects-and-moves-a-canvas-object",
-      "attempt-1",
+    await hooks.afterTest(
+      actualMochaPayload,
+      actualMochaContext,
+      result(false),
     );
+    await hooks.afterTest(
+      actualMochaPayload,
+      {
+        test: {
+          file: resolve(e2eRoot, siblingIdentity.specFile),
+          fullTitle: () => siblingIdentity.fullTitle,
+        },
+      },
+      result(false),
+    );
+
+    const directory = artifactDirectory(root, WEB_TARGET, nestedIdentity);
+    const siblingDirectory = artifactDirectory(
+      root,
+      WEB_TARGET,
+      siblingIdentity,
+    );
+    assert.notEqual(directory, siblingDirectory);
     assert.deepEqual((await readdir(directory)).sort(), [
       "ax-source.xml-or-html",
       "environment.json",
@@ -441,5 +750,9 @@ test("real WDIO Mocha hook payload derives its stable title from parent and titl
       "webdriver.log",
       "window.png",
     ]);
+    assert.deepEqual(
+      (await readdir(siblingDirectory)).sort(),
+      (await readdir(directory)).sort(),
+    );
   });
 });

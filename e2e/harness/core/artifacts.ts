@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   appendFile,
   mkdir,
@@ -18,6 +19,19 @@ const MIRROR_EXCERPT_LENGTH = 12_000;
 const REDACTED = "[REDACTED]";
 const e2eRoot = fileURLToPath(new URL("../..", import.meta.url));
 const defaultArtifactsRoot = resolve(e2eRoot, "artifacts");
+const attemptArtifactErrors: string[] = [];
+
+export function clearArtifactErrors(): void {
+  attemptArtifactErrors.length = 0;
+}
+
+export function recordArtifactError(artifact: string, error: unknown): void {
+  attemptArtifactErrors.push(`${artifact}: ${artifactError(error)}`);
+}
+
+export function readArtifactErrors(): readonly string[] {
+  return Object.freeze([...attemptArtifactErrors]);
+}
 
 interface WindowRect {
   readonly x: number;
@@ -42,36 +56,60 @@ interface FailureArtifactOptions {
 }
 
 interface ArtifactTest {
-  readonly title: string;
-  readonly parent: string;
+  readonly file: string;
+  fullTitle(): string;
 }
 
 interface FailureArtifactHooks {
-  beforeTest(test: ArtifactTest, context: unknown): void;
+  beforeTest(test: unknown, context: unknown): void;
   afterTest(
-    test: ArtifactTest,
-    context: unknown,
+    test: unknown,
+    context: { readonly test: ArtifactTest },
     result: Frameworks.TestResult,
   ): Promise<void>;
 }
 
-function artifactTestTitle(test: ArtifactTest): string {
-  return `${test.parent} ${test.title}`;
+export interface FailureArtifactIdentity {
+  readonly specFile: string;
+  readonly fullTitle: string;
 }
 
-function sanitizeTestTitle(fullTitle: string): string {
-  const safe = fullTitle
+function artifactIdentity(context: {
+  readonly test: ArtifactTest;
+}): FailureArtifactIdentity {
+  const absoluteSpecFile = resolve(context.test.file);
+  const specFile = relative(e2eRoot, absoluteSpecFile);
+  if (
+    specFile === ".." ||
+    specFile.startsWith(`..${sep}`) ||
+    isAbsolute(specFile)
+  ) {
+    throw new Error(`E2E spec file must be inside ${e2eRoot}`);
+  }
+  return Object.freeze({
+    specFile: specFile.split(sep).join("/"),
+    fullTitle: context.test.fullTitle(),
+  });
+}
+
+function artifactIdentityComponent(identity: FailureArtifactIdentity): string {
+  const digest = createHash("sha256")
+    .update(JSON.stringify([identity.specFile, identity.fullTitle]))
+    .digest("hex")
+    .slice(0, 16);
+  const safe = identity.fullTitle
     .normalize("NFKD")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return safe || "unnamed-test";
+  const slug = (safe || "unnamed-test").slice(0, 79).replace(/-+$/g, "");
+  return `${slug || "unnamed-test"}-${digest}`;
 }
 
 function failureArtifactDirAtRoot(
   artifactsRoot: string,
   target: Readonly<E2ETarget>,
-  fullTitle: string,
+  identity: FailureArtifactIdentity,
   attempt: number,
 ): string {
   if (!Number.isSafeInteger(attempt) || attempt < 1) {
@@ -82,20 +120,20 @@ function failureArtifactDirAtRoot(
   return resolve(
     artifactsRoot,
     target.id,
-    sanitizeTestTitle(fullTitle),
+    artifactIdentityComponent(identity),
     `attempt-${attempt}`,
   );
 }
 
 export function failureArtifactDir(
   target: Readonly<E2ETarget>,
-  fullTitle: string,
+  identity: FailureArtifactIdentity,
   attempt: number,
 ): string {
   return failureArtifactDirAtRoot(
     defaultArtifactsRoot,
     target,
-    fullTitle,
+    identity,
     attempt,
   );
 }
@@ -116,9 +154,16 @@ function artifactError(error: unknown): string {
     : `UnknownError: ${String(error)}`;
 }
 
-function mirrorExcerpt(source: string): string {
+function mirrorExcerpt(source: string, target: Readonly<E2ETarget>): string {
   if (source.length <= MIRROR_EXCERPT_LENGTH) return source;
-  const marker = source.indexOf("Canvas");
+  const rootMarkers =
+    target.os === "web"
+      ? ['aria-label="Canvas"', "aria-label='Canvas'"]
+      : ['label="Canvas"', "label='Canvas'", 'name="Canvas"', "name='Canvas'"];
+  const marker =
+    [...rootMarkers, "Canvas renderer:"]
+      .map((candidate) => source.indexOf(candidate))
+      .find((index) => index >= 0) ?? -1;
   const desiredStart = marker < 0 ? 0 : marker - MIRROR_EXCERPT_LENGTH / 2;
   const start = Math.max(
     0,
@@ -129,15 +174,44 @@ function mirrorExcerpt(source: string): string {
 
 function isSensitiveCapabilityKey(key: string): boolean {
   const normalized = key.toLowerCase().replace(/[^a-z]/g, "");
-  return ["accesskey", "token", "password", "secret", "username"].some(
-    (sensitive) => normalized.includes(sensitive),
+  return (
+    [
+      "accesskey",
+      "apikey",
+      "privatekey",
+      "token",
+      "password",
+      "secret",
+      "username",
+      "credential",
+      "authorization",
+    ].some((sensitive) => normalized.includes(sensitive)) ||
+    normalized === "key" ||
+    normalized === "user"
   );
+}
+
+function redactUrlCredentials(value: string): string {
+  if (!/^[a-z][a-z0-9+.-]*:\/\//i.test(value)) return value;
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return value;
+  }
+  if (url.username !== "") url.username = REDACTED;
+  if (url.password !== "") url.password = REDACTED;
+  for (const key of [...url.searchParams.keys()]) {
+    if (isSensitiveCapabilityKey(key)) url.searchParams.set(key, REDACTED);
+  }
+  return url.toString();
 }
 
 function redactCapabilities(
   value: unknown,
   seen = new WeakSet<object>(),
 ): unknown {
+  if (typeof value === "string") return redactUrlCredentials(value);
   if (value === null || typeof value !== "object") return value;
   if (seen.has(value)) return "[Circular]";
   seen.add(value);
@@ -196,7 +270,7 @@ async function assertWorkerLogPath(
 
 async function collectFailureArtifacts(
   target: Readonly<E2ETarget>,
-  fullTitle: string,
+  identity: FailureArtifactIdentity,
   attempt: number,
   options: FailureArtifactOptions,
 ): Promise<void> {
@@ -205,10 +279,10 @@ async function collectFailureArtifacts(
   const directory = failureArtifactDirAtRoot(
     artifactsRoot,
     target,
-    fullTitle,
+    identity,
     attempt,
   );
-  const errors: string[] = [];
+  const errors = [...readArtifactErrors()];
 
   try {
     await mkdir(directory, { recursive: true });
@@ -247,7 +321,7 @@ async function collectFailureArtifacts(
     source = `AX source unavailable: ${artifactError(error)}`;
   }
   await write("ax-source.xml-or-html", source);
-  await write("mirror-excerpt.xml-or-html", mirrorExcerpt(source));
+  await write("mirror-excerpt.xml-or-html", mirrorExcerpt(source, target));
   await write("pointer-actions.json", `${JSON.stringify(trace, null, 2)}\n`);
 
   let windowRect: WindowRect | null = null;
@@ -321,7 +395,7 @@ async function collectFailureArtifacts(
 
 async function recordUnexpectedCollectionError(
   target: Readonly<E2ETarget>,
-  fullTitle: string,
+  identity: FailureArtifactIdentity,
   attempt: number,
   options: FailureArtifactOptions,
   error: unknown,
@@ -330,7 +404,7 @@ async function recordUnexpectedCollectionError(
     const directory = failureArtifactDirAtRoot(
       resolve(options.artifactsRoot ?? defaultArtifactsRoot),
       target,
-      fullTitle,
+      identity,
       attempt,
     );
     await mkdir(directory, { recursive: true });
@@ -350,17 +424,23 @@ export function createFailureArtifactHooks(
   return {
     beforeTest(): void {
       clearActionTrace();
+      clearArtifactErrors();
     },
-    async afterTest(test, _context, result): Promise<void> {
+    async afterTest(_test, context, result): Promise<void> {
       if (result.passed) return;
       const attempt = result.retries.attempts + 1;
-      const fullTitle = artifactTestTitle(test);
+      let identity: FailureArtifactIdentity;
       try {
-        await collectFailureArtifacts(target, fullTitle, attempt, options);
+        identity = artifactIdentity(context);
+      } catch {
+        return;
+      }
+      try {
+        await collectFailureArtifacts(target, identity, attempt, options);
       } catch (error: unknown) {
         await recordUnexpectedCollectionError(
           target,
-          fullTitle,
+          identity,
           attempt,
           options,
           error,
