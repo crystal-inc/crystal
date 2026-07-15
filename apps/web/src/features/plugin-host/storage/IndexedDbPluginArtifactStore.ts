@@ -65,6 +65,10 @@ function storageFailure(operation: string): PluginArtifactStoreResult<never> {
   return { ok: false, error: { kind: 'StorageFailure', operation } };
 }
 
+function isUint8Array(value: unknown): value is Uint8Array {
+  return ArrayBuffer.isView(value) && Object.prototype.toString.call(value) === '[object Uint8Array]';
+}
+
 function recordLooksValid(value: unknown): value is InstalledPluginArtifact {
   if (typeof value !== 'object' || value === null) return false;
   const candidate = value as Partial<InstalledPluginArtifact>;
@@ -73,7 +77,7 @@ function recordLooksValid(value: unknown): value is InstalledPluginArtifact {
     typeof candidate.pluginId === 'string' &&
     typeof candidate.version === 'string' &&
     typeof candidate.digest === 'string' &&
-    candidate.packageBytes instanceof Uint8Array &&
+    isUint8Array(candidate.packageBytes) &&
     typeof candidate.provenance === 'object' &&
     candidate.provenance !== null &&
     candidate.trust?.status === 'Unverified'

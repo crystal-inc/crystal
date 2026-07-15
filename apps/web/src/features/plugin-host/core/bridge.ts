@@ -34,6 +34,109 @@
  */
 
 import { env } from '@/env';
+import {
+  RequestLedger,
+  authorizeRpcMethod,
+  decodeRpcEnvelope,
+  encodeRpcEnvelope,
+  type InstalledPluginArtifact,
+  type JsonValue,
+  type PermissionName,
+  type RequestLedgerError,
+  type RpcCodecError,
+  type RpcTerminal,
+} from '@glaze/plugin-runtime';
+import { PluginRpcDispatchError } from './rpcDispatcher';
+
+export interface CreatePluginRpcBridgeOptions {
+  readonly sessionId: string;
+  readonly artifact: InstalledPluginArtifact;
+  readonly grantedPermissions: readonly PermissionName[];
+  readonly grantedNetworkOrigins?: readonly string[];
+  readonly dispatch: (method: string, params: JsonValue) => Promise<JsonValue>;
+  readonly send: (bytes: Uint8Array) => Promise<void>;
+}
+
+export type PluginRpcBridgeError =
+  | RpcCodecError
+  | RequestLedgerError
+  | { readonly kind: 'SessionMismatch' }
+  | { readonly kind: 'InvalidDirection' }
+  | { readonly kind: 'TransportFailure' };
+
+export type PluginRpcBridgeResult =
+  | { readonly ok: true; readonly effect: 'terminal-sent' }
+  | { readonly ok: false; readonly error: PluginRpcBridgeError };
+
+export interface PluginRpcBridge {
+  receive(bytes: Uint8Array): Promise<PluginRpcBridgeResult>;
+}
+
+function targetOrigin(params: JsonValue): string | undefined {
+  if (typeof params !== 'object' || params === null || !('origin' in params)) return undefined;
+  return typeof params.origin === 'string' ? params.origin : undefined;
+}
+
+export function createPluginRpcBridge(options: CreatePluginRpcBridgeOptions): PluginRpcBridge {
+  const ledger = new RequestLedger(options.sessionId);
+
+  const sendTerminal = async (
+    result: ReturnType<RequestLedger['complete']>,
+  ): Promise<PluginRpcBridgeResult> => {
+    if (!result.ok) return result;
+    const encoded = encodeRpcEnvelope(result.envelope);
+    if (!encoded.ok) return encoded;
+    try {
+      await options.send(encoded.bytes);
+      return { ok: true, effect: 'terminal-sent' };
+    } catch {
+      return { ok: false, error: { kind: 'TransportFailure' } };
+    }
+  };
+
+  return {
+    async receive(bytes) {
+      const decoded = decodeRpcEnvelope(bytes);
+      if (!decoded.ok) return decoded;
+      const envelope = decoded.envelope;
+      if (envelope.sessionId !== options.sessionId) {
+        return { ok: false, error: { kind: 'SessionMismatch' } };
+      }
+      if (envelope.kind === 'terminal') {
+        return { ok: false, error: { kind: 'InvalidDirection' } };
+      }
+      if (envelope.kind === 'cancel') {
+        return sendTerminal(ledger.cancel(envelope.requestId, envelope.reason));
+      }
+
+      const opened = ledger.begin(envelope.requestId);
+      if (!opened.ok) return opened;
+      const authorized = authorizeRpcMethod({
+        method: envelope.method,
+        declaredPermissions: options.artifact.manifest.permissions,
+        grantedPermissions: options.grantedPermissions,
+        targetOrigin: targetOrigin(envelope.params),
+        declaredNetworkOrigins: options.artifact.manifest.network?.allowedOrigins,
+        grantedNetworkOrigins: options.grantedNetworkOrigins,
+      });
+      if (!authorized.ok) {
+        const terminal: RpcTerminal = { status: 'error', error: { kind: 'PermissionDenied' } };
+        return sendTerminal(ledger.complete(envelope.requestId, terminal));
+      }
+      try {
+        const value = await options.dispatch(envelope.method, envelope.params);
+        return sendTerminal(ledger.complete(envelope.requestId, { status: 'success', value }));
+      } catch (error) {
+        return sendTerminal(ledger.complete(envelope.requestId, {
+          status: 'error',
+          error: error instanceof PluginRpcDispatchError
+            ? { kind: error.kind, message: error.message }
+            : { kind: 'HostFailure' },
+        }));
+      }
+    },
+  };
+}
 
 /** ~1 MB structured-payload cap. A source-matching message above this is dropped + warned. */
 export const MAX_PLUGIN_MESSAGE_BYTES = 1024 * 1024;

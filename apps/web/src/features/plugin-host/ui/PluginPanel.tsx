@@ -1,74 +1,134 @@
-/* eslint-disable react-refresh/only-export-components --
- * Compound namespace assembly: this file exports the `PluginPanel.{Provider,Root}`
- * object next to the local `PluginPanelRoot` component — the single import surface
- * for the compound (mirrors `leftViews.tsx`'s registry-plus-components co-location).
- * Fast Refresh can't isolate the const from the component; that's expected here. */
-/**
- * `PluginPanel` — the Plugins view compound (R4, layer E: the user-facing "run a
- * plugin" affordance). It lists the available plugins, runs/closes one, and hosts
- * the running plugin's own UI in a sandboxed {@link PluginIframe}.
- *
- * Zero domain logic in the components — everything (the surface, the session, the
- * running-UI state) comes from `usePluginPanel` (see `context/PluginPanelContext`).
- * Consumed as a namespace: `<PluginPanel.Provider><PluginPanel.Root/></…>`.
- */
-
-import { Play, X } from 'lucide-react';
+/* eslint-disable react-refresh/only-export-components */
+import { useRef, useState, type FormEvent } from 'react';
+import { FileUp, Link, Play, Trash2, X } from 'lucide-react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { PluginPanelProvider, usePluginPanel } from './context/PluginPanelContext';
 import { PluginIframe } from './PluginIframe';
 
-/** The list of runnable plugins + the running plugin's iframe UI. */
+function InstallConfirmation() {
+  const { state, actions } = usePluginPanel();
+  const request = state.pendingInstall;
+  if (!request) return null;
+  const source =
+    request.provenance.kind === 'local-file' ? request.provenance.fileName : request.provenance.sourceUrl;
+
+  return (
+    <section role="dialog" aria-label={`Install ${request.pluginId}`} className="rounded-lg border border-border p-3">
+      <div className="flex flex-col gap-1 text-label text-foreground-secondary">
+        <strong className="text-foreground">Confirm plugin installation</strong>
+        <span>{request.pluginId} · {request.version}</span>
+        <span className="break-all">Source: {source}</span>
+        <span className="break-all">SHA-256: {request.digest}</span>
+        <span>Trust: {request.trust.status}</span>
+        <span>Added permissions: {request.addedPermissions.join(', ') || 'None'}</span>
+        <span>Removed permissions: {request.removedPermissions.join(', ') || 'None'}</span>
+      </div>
+      <div className="mt-2 flex justify-end gap-2">
+        <Button variant="ghost" onClick={() => actions.answerInstallConfirmation(false)}>Cancel</Button>
+        <Button variant="primary" onClick={() => actions.answerInstallConfirmation(true)}>Install</Button>
+      </div>
+    </section>
+  );
+}
+
 function PluginPanelRoot() {
   const { state, actions, meta } = usePluginPanel();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const [sourceUrl, setSourceUrl] = useState('');
+
+  const installFromUrl = (event: FormEvent): void => {
+    event.preventDefault();
+    if (sourceUrl.trim() !== '') actions.installHttps(sourceUrl.trim());
+  };
 
   return (
     <div className="flex flex-1 min-h-0 flex-col gap-3 p-3">
+      {state.issue && (
+        <div role="status" className="rounded-lg border border-border p-2 text-label text-foreground-secondary">
+          {state.issue.message}
+        </div>
+      )}
+
+      <InstallConfirmation />
+
+      {state.catalogStatus === 'loading' && <p className="text-label text-foreground-muted">Loading plugins…</p>}
+      {state.catalogStatus === 'ready' && state.plugins.length === 0 && (
+        <p className="text-label text-foreground-muted">No plugins installed.</p>
+      )}
+
       <ul className="flex flex-col gap-1">
         {state.plugins.map((entry) => {
           const running = meta.isRunning(entry.id);
           return (
-            <li
-              key={entry.id}
-              className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-foreground/10"
-            >
-              <span className="flex-1 truncate text-section-label text-foreground">{entry.name}</span>
+            <li key={entry.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-foreground/10">
+              <span className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-section-label text-foreground">{entry.name}</span>
+                <span className="text-label text-foreground-muted">{entry.version}</span>
+              </span>
               {running ? (
-                <Button
-                  variant="ghost"
-                  icon={<X size={12} />}
-                  onClick={actions.close}
-                  aria-label={`Close ${entry.name}`}
-                >
+                <Button variant="ghost" icon={<X size={12} />} onClick={actions.close} aria-label={`Close ${entry.name}`}>
                   Close
                 </Button>
               ) : (
-                <Button
-                  variant="primary"
-                  icon={<Play size={12} />}
-                  onClick={() => actions.run(entry)}
-                  aria-label={`Run ${entry.name}`}
-                >
+                <Button variant="primary" icon={<Play size={12} />} onClick={() => actions.run(entry)} aria-label={`Run ${entry.name}`}>
                   Run
                 </Button>
               )}
+              <Button
+                variant="ghost"
+                icon={<Trash2 size={12} />}
+                onClick={() => actions.remove(entry)}
+                disabled={running || state.pendingInstall !== null}
+                aria-label={`Remove ${entry.name}`}
+              />
             </li>
           );
         })}
       </ul>
 
-      {/* Install-from-URL / manifest registry is a later phase — this disabled
-          affordance signals where it will live. */}
-      <Button
-        variant="ghost"
-        disabled
-        title="Installing plugins from a URL is coming soon"
-        className="w-full border border-dashed border-border"
-      >
-        Load plugin…
-      </Button>
+      <div className="flex flex-col gap-2 border-t border-border pt-3">
+        <Button
+          variant="default"
+          icon={<FileUp size={12} />}
+          disabled={state.pendingInstall !== null}
+          onClick={() => fileInputRef.current?.click()}
+        >
+          Install local plugin
+        </Button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          disabled={state.pendingInstall !== null}
+          accept=".glaze-plugin,.zip,application/zip"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.currentTarget.files?.[0];
+            if (file) actions.installLocal(file);
+            event.currentTarget.value = '';
+          }}
+        />
+        <form className="flex gap-1" onSubmit={installFromUrl}>
+          <input
+            type="url"
+            required
+            value={sourceUrl}
+            onChange={(event) => setSourceUrl(event.currentTarget.value)}
+            placeholder="https://…"
+            aria-label="Plugin HTTPS URL"
+            disabled={state.pendingInstall !== null}
+            className="h-7 min-w-0 flex-1 rounded-md border border-border bg-[var(--panel-input-bg)] px-2 text-label text-foreground"
+          />
+          <Button
+            variant="default"
+            icon={<Link size={12} />}
+            type="submit"
+            disabled={state.pendingInstall !== null}
+            aria-label="Install plugin from URL"
+          />
+        </form>
+      </div>
 
-      {state.ui && (
+      {state.ui && state.runtime?.state === 'running' && (
         <div className="overflow-hidden rounded-lg border border-border">
           <PluginIframe />
         </div>
