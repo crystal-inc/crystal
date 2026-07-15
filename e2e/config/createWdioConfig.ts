@@ -5,13 +5,15 @@ import type { Options } from "@wdio/types";
 import type { VisualServiceOptions } from "@wdio/visual-service";
 
 import type { E2ETarget } from "../harness/core/target.js";
-import { currentTarget } from "../harness/core/target.js";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = resolve(e2eRoot, "..");
 
-export function artifactPath(...segments: string[]): string {
-  return resolve(e2eRoot, "artifacts", currentTarget().id, ...segments);
+export function artifactPath(
+  target: Readonly<E2ETarget>,
+  ...segments: string[]
+): string {
+  return resolve(e2eRoot, "artifacts", target.id, ...segments);
 }
 
 export function createWdioConfig(

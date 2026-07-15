@@ -25,15 +25,18 @@ export const MACOS_TARGET: Readonly<E2ETarget> = Object.freeze({
   baselineKey: "macos-metal",
 });
 
-const TARGETS_BY_ID = new Map([
+const TARGETS_BY_ID: ReadonlyMap<string, Readonly<E2ETarget>> = new Map<
+  string,
+  Readonly<E2ETarget>
+>([
   [WEB_TARGET.id, WEB_TARGET],
   [MACOS_TARGET.id, MACOS_TARGET],
-] as const);
+]);
 
 const VALID_TARGET_IDS = [WEB_TARGET.id, MACOS_TARGET.id] as const;
 
 export function targetById(id: string): Readonly<E2ETarget> | undefined {
-  return TARGETS_BY_ID.get(id as E2ETarget["id"]);
+  return TARGETS_BY_ID.get(id);
 }
 
 export function currentTarget(): Readonly<E2ETarget> {
