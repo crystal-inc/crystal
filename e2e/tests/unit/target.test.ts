@@ -135,6 +135,7 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
       "visual",
       {
         baselineFolder: resolve(e2eRoot, "baselines/web-chromium-wasm"),
+        screenshotPath: resolve(e2eRoot, "artifacts/web-chromium-wasm/visual"),
         formatImageName: "{tag}",
         autoSaveBaseline: false,
       },
@@ -179,6 +180,7 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app", async () =
         "visual",
         {
           baselineFolder: resolve(e2eRoot, "baselines/macos-metal"),
+          screenshotPath: resolve(e2eRoot, "artifacts/macos-metal/visual"),
           formatImageName: "{tag}",
           autoSaveBaseline: false,
         },
