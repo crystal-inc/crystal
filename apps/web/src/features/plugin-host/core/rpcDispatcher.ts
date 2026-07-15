@@ -1,12 +1,10 @@
 import { validateOps, type Operation } from '@glaze/universal-plugin';
 import type { SessionBackend } from '@glaze/universal-plugin/session';
-import type { JsonValue, RpcError } from '@glaze/plugin-runtime';
+import { parseOpaqueDocumentHandle, type JsonValue, type RpcError } from '@glaze/plugin-runtime';
 
 const MAX_OPERATION_COUNT = 4096;
 const MAX_LABEL_BYTES = 256;
 const encoder = new TextEncoder();
-const VARIABLE_OPERATION_KINDS = new Set<Operation['kind']>(['create-variable-set', 'create-variable']);
-const PLUGIN_DATA_OPERATION_KINDS = new Set<Operation['kind']>(['set-private-plugin-data', 'set-shared-plugin-data']);
 
 export class PluginRpcDispatchError extends Error {
   readonly kind: RpcError['kind'];
@@ -21,6 +19,8 @@ export class PluginRpcDispatchError extends Error {
 export type PluginRpcDispatcher = (method: string, params: JsonValue) => Promise<JsonValue>;
 export type PluginRpcMethodHandler = (params: JsonValue) => Promise<JsonValue>;
 export type PluginRpcMethodHandlers = Readonly<Record<string, PluginRpcMethodHandler>>;
+
+type PluginRpcBackend = Pick<SessionBackend, 'commit'> & Partial<Pick<SessionBackend, 'selection' | 'hydrate'>>;
 
 function isJsonObject(value: JsonValue): value is { readonly [key: string]: JsonValue } {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -61,41 +61,50 @@ function operationBatch(params: JsonValue): {
 }
 
 export function createPluginRpcDispatcher(
-  backend: Pick<SessionBackend, 'commit'>,
+  backend: PluginRpcBackend,
   extensions: PluginRpcMethodHandlers = {},
 ): PluginRpcDispatcher {
-  const commitOperations = async (
-    params: JsonValue,
-    accepts: (operation: Operation) => boolean,
-  ): Promise<JsonValue> => {
+  const commitOperations = async (params: JsonValue): Promise<JsonValue> => {
     const batch = operationBatch(params);
-    if (batch.operations.some((operation) => !accepts(operation))) {
-      throw new PluginRpcDispatchError('InvalidRequest', 'operation belongs to another permission family');
-    }
     const warnings = await backend.commit(batch.label, batch.operations);
     return {
-      warnings: warnings.map(({ host, ref, field, reason }) => ({
+      warnings: warnings.map(({ host, ref, field, reason, from, to }) => ({
         host,
         ref,
         field,
         reason,
+        from: from as JsonValue,
+        to: to as JsonValue,
       })),
     };
   };
 
   const handlers = new Map<string, PluginRpcMethodHandler>([
+    ['workspace.applyOperations', commitOperations],
     [
-      'document.applyOperations',
-      (params) =>
-        commitOperations(
-          params,
-          (operation) =>
-            !VARIABLE_OPERATION_KINDS.has(operation.kind) && !PLUGIN_DATA_OPERATION_KINDS.has(operation.kind),
-        ),
+      'document.selection',
+      async (params) => {
+        if (params !== null) throw new PluginRpcDispatchError('InvalidRequest', 'selection params must be null');
+        if (!backend.selection) throw new PluginRpcDispatchError('HostFailure', 'document selection is unavailable');
+        return { nodeIds: await backend.selection() };
+      },
     ],
     [
-      'variables.applyOperations',
-      (params) => commitOperations(params, (operation) => VARIABLE_OPERATION_KINDS.has(operation.kind)),
+      'document.hydrate',
+      async (params) => {
+        if (!isJsonObject(params) || Object.keys(params).length !== 1 || !Array.isArray(params.nodeIds)) {
+          throw new PluginRpcDispatchError('InvalidRequest', 'hydrate params must contain exactly nodeIds');
+        }
+        if (
+          params.nodeIds.length > MAX_OPERATION_COUNT ||
+          params.nodeIds.some((id) => !parseOpaqueDocumentHandle(id).ok)
+        ) {
+          throw new PluginRpcDispatchError('InvalidRequest', 'hydrate node ids are invalid');
+        }
+        if (!backend.hydrate) throw new PluginRpcDispatchError('HostFailure', 'document hydration is unavailable');
+        const hydrated = await backend.hydrate(params.nodeIds as never);
+        return { nodes: [...hydrated.values()] } as unknown as JsonValue;
+      },
     ],
   ]);
   for (const [method, handler] of Object.entries(extensions)) {

@@ -1,4 +1,4 @@
-import { permissionForRpcMethod } from '../permissions/permissionRegistry';
+import { permissionsForRpcMethod } from '../permissions/permissionRegistry';
 import {
   MAX_RPC_MESSAGE_BYTES,
   RPC_PROTOCOL,
@@ -48,9 +48,7 @@ function record(value: unknown): Record<string, unknown> | undefined {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) return undefined;
   try {
     const prototype = Object.getPrototypeOf(value);
-    return prototype === Object.prototype || prototype === null
-      ? value as Record<string, unknown>
-      : undefined;
+    return prototype === Object.prototype || prototype === null ? (value as Record<string, unknown>) : undefined;
   } catch {
     return undefined;
   }
@@ -99,8 +97,11 @@ function isCancellationReason(value: unknown): value is CancellationReason {
 function isRpcError(value: unknown): value is RpcError {
   const object = record(value);
   if (!object || !hasExactKeys(object, object.message === undefined ? ['kind'] : ['kind', 'message'])) return false;
-  return typeof object.kind === 'string' && errorKinds.has(object.kind as RpcError['kind']) &&
-    (object.message === undefined || typeof object.message === 'string');
+  return (
+    typeof object.kind === 'string' &&
+    errorKinds.has(object.kind as RpcError['kind']) &&
+    (object.message === undefined || typeof object.message === 'string')
+  );
 }
 
 function isTerminal(value: unknown): value is RpcTerminal {
@@ -133,21 +134,25 @@ function validateEnvelope(value: unknown): RpcDecodeResult {
     if (typeof object.method !== 'string' || !isJsonValue(object.params)) {
       return { ok: false, error: { kind: 'InvalidEnvelope', detail: 'invalid request method or params' } };
     }
-    if (!permissionForRpcMethod(object.method)) {
+    if (!permissionsForRpcMethod(object.method)) {
       return { ok: false, error: { kind: 'UnknownRpcMethod', method: object.method } };
     }
     return { ok: true, envelope: object as unknown as RpcEnvelope };
   }
   if (object.kind === 'cancel') {
-    if (!hasExactKeys(object, ['protocol', 'version', 'kind', 'sessionId', 'requestId', 'reason']) ||
-      !isCancellationReason(object.reason)) {
+    if (
+      !hasExactKeys(object, ['protocol', 'version', 'kind', 'sessionId', 'requestId', 'reason']) ||
+      !isCancellationReason(object.reason)
+    ) {
       return { ok: false, error: { kind: 'InvalidEnvelope', detail: 'invalid cancellation' } };
     }
     return { ok: true, envelope: object as unknown as RpcEnvelope };
   }
   if (object.kind === 'terminal') {
-    if (!hasExactKeys(object, ['protocol', 'version', 'kind', 'sessionId', 'requestId', 'terminal']) ||
-      !isTerminal(object.terminal)) {
+    if (
+      !hasExactKeys(object, ['protocol', 'version', 'kind', 'sessionId', 'requestId', 'terminal']) ||
+      !isTerminal(object.terminal)
+    ) {
       return { ok: false, error: { kind: 'InvalidEnvelope', detail: 'invalid terminal response' } };
     }
     return { ok: true, envelope: object as unknown as RpcEnvelope };

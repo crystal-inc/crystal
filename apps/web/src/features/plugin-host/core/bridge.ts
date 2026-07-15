@@ -20,7 +20,7 @@
 import { env } from '@/env';
 import {
   RequestLedger,
-  authorizeRpcMethod,
+  authorizeRpcRequest,
   decodeRpcEnvelope,
   encodeRpcEnvelope,
   type InstalledPluginArtifact,
@@ -64,9 +64,7 @@ function targetOrigin(params: JsonValue): string | undefined {
 export function createPluginRpcBridge(options: CreatePluginRpcBridgeOptions): PluginRpcBridge {
   const ledger = new RequestLedger(options.sessionId);
 
-  const sendTerminal = async (
-    result: ReturnType<RequestLedger['complete']>,
-  ): Promise<PluginRpcBridgeResult> => {
+  const sendTerminal = async (result: ReturnType<RequestLedger['complete']>): Promise<PluginRpcBridgeResult> => {
     if (!result.ok) return result;
     const encoded = encodeRpcEnvelope(result.envelope);
     if (!encoded.ok) return encoded;
@@ -95,8 +93,9 @@ export function createPluginRpcBridge(options: CreatePluginRpcBridgeOptions): Pl
 
       const opened = ledger.begin(envelope.requestId);
       if (!opened.ok) return opened;
-      const authorized = authorizeRpcMethod({
+      const authorized = authorizeRpcRequest({
         method: envelope.method,
+        params: envelope.params,
         declaredPermissions: options.artifact.manifest.permissions,
         grantedPermissions: options.grantedPermissions,
         targetOrigin: targetOrigin(envelope.params),
@@ -111,12 +110,15 @@ export function createPluginRpcBridge(options: CreatePluginRpcBridgeOptions): Pl
         const value = await options.dispatch(envelope.method, envelope.params);
         return sendTerminal(ledger.complete(envelope.requestId, { status: 'success', value }));
       } catch (error) {
-        return sendTerminal(ledger.complete(envelope.requestId, {
-          status: 'error',
-          error: error instanceof PluginRpcDispatchError
-            ? { kind: error.kind, message: error.message }
-            : { kind: 'HostFailure' },
-        }));
+        return sendTerminal(
+          ledger.complete(envelope.requestId, {
+            status: 'error',
+            error:
+              error instanceof PluginRpcDispatchError
+                ? { kind: error.kind, message: error.message }
+                : { kind: 'HostFailure' },
+          }),
+        );
       }
     },
   };
@@ -212,7 +214,8 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
   const receive = (data: unknown): void => {
     if (!ready) {
       if (
-        typeof data === 'object' && data !== null &&
+        typeof data === 'object' &&
+        data !== null &&
         (data as { kind?: unknown }).kind === 'glaze-plugin-ui-ready' &&
         (data as { nonce?: unknown }).nonce === activeNonce
       ) {
@@ -270,11 +273,7 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
       channel.port1.onmessage = (event) => receive(event.data);
       channel.port1.onmessageerror = () => closePort();
       channel.port1.start();
-      win.postMessage(
-        { kind: 'glaze-plugin-ui-handshake', nonce },
-        '*',
-        [channel.port2],
-      );
+      win.postMessage({ kind: 'glaze-plugin-ui-handshake', nonce }, '*', [channel.port2]);
     },
     postToUI(payload) {
       if (!ready || !activePort) return;

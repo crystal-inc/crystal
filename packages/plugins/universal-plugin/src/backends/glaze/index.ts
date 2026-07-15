@@ -14,6 +14,8 @@ import type { GlazeSurface } from './surface';
  * adapter module (`./adapter`).
  */
 export const createGlazeBackend = (surface: GlazeSurface): HostBackend => createBackend(glazeAdapter(surface));
+export { createGlazeRpcBackend } from './rpc';
+export type { GlazeRpc } from './rpc';
 
 // The structural glaze surface + rich-node shapes, re-exported so a host binding
 // (apps/web's plugin backend) can build a `GlazeSurface` off its own

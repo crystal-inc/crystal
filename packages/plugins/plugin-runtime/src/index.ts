@@ -35,12 +35,14 @@ export type {
 } from './install/installPlugin';
 export {
   PERMISSION_REGISTRY,
-  authorizeRpcMethod,
+  PLUGIN_OPERATION_PERMISSION,
+  authorizeRpcRequest,
   isPermissionName,
-  permissionForRpcMethod,
+  permissionsForRpcMethod,
   validatePermissionRegistry,
 } from './permissions/permissionRegistry';
 export { PERMISSION_NAMES } from './permissions/types';
+export type { PluginOperationKind } from './permissions/permissionRegistry';
 export type {
   PermissionDenialReason,
   PermissionDescriptor,
