@@ -184,6 +184,70 @@ describe('SpatialMirrorDom', () => {
     expect(host.querySelectorAll('[data-node-id]')).toHaveLength(1);
   });
 
+  it('reflects a selected node to aria-description without mutating its accessible name', () => {
+    const host = document.createElement('div');
+    const mirror = new SpatialMirrorDom(host);
+
+    mirror.upsert({ ...rectangle, selected: true });
+
+    const node = element(host, '[data-node-id="rect-1"]');
+    expect(node.getAttribute('aria-description')).toBe('Selected');
+    expect(node.getAttribute('aria-label')).toBe('Movable rectangle');
+  });
+
+  it('reflects an editing node to aria-description', () => {
+    const host = document.createElement('div');
+    const mirror = new SpatialMirrorDom(host);
+
+    mirror.upsert({ ...rectangle, editing: true });
+
+    const node = element(host, '[data-node-id="rect-1"]');
+    expect(node.getAttribute('aria-description')).toBe('Editing');
+  });
+
+  it('composes selected and editing into a stable aria-description order', () => {
+    const host = document.createElement('div');
+    const mirror = new SpatialMirrorDom(host);
+
+    mirror.upsert({ ...rectangle, selected: true, editing: true });
+
+    const node = element(host, '[data-node-id="rect-1"]');
+    expect(node.getAttribute('aria-description')).toBe('Selected, Editing');
+  });
+
+  it('omits aria-description when a node is neither selected nor editing', () => {
+    const host = document.createElement('div');
+    const mirror = new SpatialMirrorDom(host);
+
+    mirror.upsert(rectangle);
+
+    const node = element(host, '[data-node-id="rect-1"]');
+    expect(node.hasAttribute('aria-description')).toBe(false);
+  });
+
+  it('removes aria-description when selection toggles back off', () => {
+    const host = document.createElement('div');
+    const mirror = new SpatialMirrorDom(host);
+    mirror.upsert({ ...rectangle, selected: true });
+    const node = element(host, '[data-node-id="rect-1"]');
+    expect(node.getAttribute('aria-description')).toBe('Selected');
+
+    mirror.upsert({ ...rectangle, selected: false });
+
+    expect(node.hasAttribute('aria-description')).toBe(false);
+  });
+
+  it('keeps a locked node on aria-disabled and out of aria-description', () => {
+    const host = document.createElement('div');
+    const mirror = new SpatialMirrorDom(host);
+
+    mirror.upsert({ ...rectangle, disabled: true });
+
+    const node = element(host, '[data-node-id="rect-1"]');
+    expect(node.getAttribute('aria-disabled')).toBe('true');
+    expect(node.hasAttribute('aria-description')).toBe(false);
+  });
+
   it('clear retains the owner structure while destroy removes it and all handles', () => {
     const host = document.createElement('div');
     const mirror = new SpatialMirrorDom(host);

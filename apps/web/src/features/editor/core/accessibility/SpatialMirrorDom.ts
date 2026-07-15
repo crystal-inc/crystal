@@ -77,6 +77,13 @@ export class SpatialMirrorDom {
     element.setAttribute('aria-label', node.name);
     if (node.disabled) element.setAttribute('aria-disabled', 'true');
     else element.removeAttribute('aria-disabled');
+
+    const softStates: string[] = [];
+    if (node.selected) softStates.push('Selected');
+    if (node.editing) softStates.push('Editing');
+    if (softStates.length > 0) element.setAttribute('aria-description', softStates.join(', '));
+    else element.removeAttribute('aria-description');
+
     applyNodeStyle(element, node);
 
     const parent = node.parentId ? this.elements.get(node.parentId) : undefined;

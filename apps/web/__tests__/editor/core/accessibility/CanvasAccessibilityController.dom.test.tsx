@@ -440,6 +440,29 @@ describe('CanvasAccessibilityController', () => {
     expect(upsert.mock.calls.some(([descriptor]) => descriptor.id === 'unaffected')).toBe(false);
   });
 
+  it('carries live selection state to aria-description across the reconcile path', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('rect', 'rect', { name: 'Rectangle' }));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+    const node = host.querySelector<HTMLElement>('[data-node-id="rect"]')!;
+    expect(node.hasAttribute('aria-description')).toBe(false);
+
+    state.setSelection(new Set(['rect']));
+    state.notify();
+    flushFrame();
+
+    expect(host.querySelector<HTMLElement>('[data-node-id="rect"]')).toBe(node);
+    expect(node.getAttribute('aria-description')).toBe('Selected');
+
+    state.setSelection(new Set());
+    state.notify();
+    flushFrame();
+
+    expect(node.hasAttribute('aria-description')).toBe(false);
+  });
+
   it('unsubscribes and rebuilds parent-first when the graph identity changes', () => {
     const first = createStandaloneSceneGraph();
     first.addNode(sceneNode('old'));
