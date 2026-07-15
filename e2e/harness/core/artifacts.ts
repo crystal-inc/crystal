@@ -41,13 +41,22 @@ interface FailureArtifactOptions {
   readonly driver?: ArtifactDriver;
 }
 
+interface ArtifactTest {
+  readonly title: string;
+  readonly parent: string;
+}
+
 interface FailureArtifactHooks {
-  beforeTest(test: Frameworks.Test, context: unknown): void;
+  beforeTest(test: ArtifactTest, context: unknown): void;
   afterTest(
-    test: Frameworks.Test,
+    test: ArtifactTest,
     context: unknown,
     result: Frameworks.TestResult,
   ): Promise<void>;
+}
+
+function artifactTestTitle(test: ArtifactTest): string {
+  return `${test.parent} ${test.title}`;
 }
 
 function sanitizeTestTitle(fullTitle: string): string {
@@ -345,12 +354,13 @@ export function createFailureArtifactHooks(
     async afterTest(test, _context, result): Promise<void> {
       if (result.passed) return;
       const attempt = result.retries.attempts + 1;
+      const fullTitle = artifactTestTitle(test);
       try {
-        await collectFailureArtifacts(target, test.fullTitle, attempt, options);
+        await collectFailureArtifacts(target, fullTitle, attempt, options);
       } catch (error: unknown) {
         await recordUnexpectedCollectionError(
           target,
-          test.fullTitle,
+          fullTitle,
           attempt,
           options,
           error,

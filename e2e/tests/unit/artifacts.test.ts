@@ -28,7 +28,7 @@ import { repoRoot } from "../../config/createWdioConfig.js";
 
 const TEST: Frameworks.Test = {
   type: "test",
-  title: "selects and moves",
+  title: "selects + moves",
   parent: "canvas accessibility input",
   fullTitle: "canvas accessibility input / selects + moves",
   fullName: "canvas accessibility input / selects + moves",
@@ -410,5 +410,36 @@ test("unexpected artifact serialization failures still preserve the original tes
       ),
       /artifact collection.*BigInt/i,
     );
+  });
+});
+
+test("real WDIO Mocha hook payload derives its stable title from parent and title", async () => {
+  await withTempArtifacts(async ({ root, workerLog }) => {
+    const hooks = createFailureArtifactHooks(WEB_TARGET, {
+      artifactsRoot: root,
+      webdriverLogPath: workerLog(WEB_TARGET.id),
+      driver: driver(),
+    });
+    const actualMochaPayload = {
+      title: "selects and moves a canvas object",
+      parent: "canvas accessibility input",
+    };
+
+    await hooks.afterTest(actualMochaPayload, {}, result(false));
+
+    const directory = join(
+      root,
+      WEB_TARGET.id,
+      "canvas-accessibility-input-selects-and-moves-a-canvas-object",
+      "attempt-1",
+    );
+    assert.deepEqual((await readdir(directory)).sort(), [
+      "ax-source.xml-or-html",
+      "environment.json",
+      "mirror-excerpt.xml-or-html",
+      "pointer-actions.json",
+      "webdriver.log",
+      "window.png",
+    ]);
   });
 });
