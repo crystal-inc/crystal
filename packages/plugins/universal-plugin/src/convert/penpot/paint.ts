@@ -91,6 +91,12 @@ export function convertPaintToPenpot(paint: NeutralPaint): ConversionResult<Fill
         degrades: [],
       };
     }
+    case 'image':
+      throw new Unavailable(
+        'node.imageFill',
+        'penpot',
+        'a neutral image hash cannot reconstruct Penpot ImageData; image upload must stay explicit',
+      );
     default: {
       const _never: never = paint;
       throw new Unavailable('node.fill', 'penpot', `unsupported paint type: ${JSON.stringify(_never)}`);

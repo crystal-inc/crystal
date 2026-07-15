@@ -35,9 +35,9 @@ describe('figma image tone / scale / crop mapping', () => {
     });
   });
 
-  it('maps scale modes (contain = FIT, crop/tile native)', () => {
+  it('maps image-paint scale modes exactly', () => {
     expect(neutralScaleModeToFigma('fill')).toBe('FILL');
-    expect(neutralScaleModeToFigma('contain')).toBe('FIT');
+    expect(neutralScaleModeToFigma('fit')).toBe('FIT');
     expect(neutralScaleModeToFigma('crop')).toBe('CROP');
     expect(neutralScaleModeToFigma('tile')).toBe('TILE');
   });

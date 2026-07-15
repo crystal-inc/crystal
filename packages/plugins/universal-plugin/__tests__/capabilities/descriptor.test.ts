@@ -45,6 +45,15 @@ describe('capability descriptor SSOT', () => {
     expect(supportFor('node.gradientFill', 'glaze')).toBe('map');
   });
 
+  it('routes image fills through whole-fill replacement with honest host support', () => {
+    const imageFill = CAPABILITIES.find((c) => c.method === 'node.imageFill');
+    const imageAdjust = CAPABILITIES.find((c) => c.method === 'node.imageAdjust');
+    expect(imageFill).toMatchObject({ route: 'operation', op: 'set-fills' });
+    expect(imageAdjust).toMatchObject({ route: 'operation', op: 'set-image-properties' });
+    expect(imageFill?.hosts).toEqual({ figma: 'map', glaze: 'map', penpot: 'unavailable' });
+    expect(imageAdjust?.hosts).toEqual({ figma: 'map', glaze: 'map', penpot: 'unavailable' });
+  });
+
   it('node.constraints now maps on ALL hosts + carries a set-constraints op (glaze flip)', () => {
     // The neutral 5-value superset makes figma <-> penpot lossless through glaze.
     for (const h of HOST_IDS) expect(supportFor('node.constraints', h)).toBe('map');

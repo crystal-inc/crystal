@@ -31,6 +31,15 @@ describe('validateOps', () => {
     expect(() => validateOps([bad])).toThrow(InvalidOpError);
   });
 
+  it('rejects a malformed image paint even when the fills container is an array', () => {
+    const bad = {
+      kind: 'set-fills',
+      ref: nodeId('n1'),
+      value: [{ type: 'image', imageHash: '', scaleMode: 'tile', tileScale: 0 }],
+    } as unknown as Operation;
+    expect(() => validateOps([bad])).toThrow(InvalidOpError);
+  });
+
   it('rejects an unknown op kind', () => {
     const bad = { kind: 'teleport', ref: nodeId('n1') } as unknown as Operation;
     expect(() => validateOps([bad])).toThrow(InvalidOpError);
@@ -85,5 +94,20 @@ describe('validateOps', () => {
     expect(() => validateOps([
       { kind: 'group', ref: nodeId('group'), nodes: [nodeId('parent')], parent: nodeId('parent') },
     ])).toThrow(/parent cannot be one of the grouped nodes/);
+  });
+
+  it('rejects open-ended or incomplete image-node patches', () => {
+    const unknown = {
+      kind: 'set-image-properties', ref: nodeId('image'), value: { magic: true },
+    } as unknown as Operation;
+    const incomplete = {
+      kind: 'set-image-properties', ref: nodeId('image'), value: { adjustments: { exposure: 0.2 } },
+    } as unknown as Operation;
+    const undefinedField = {
+      kind: 'set-image-properties', ref: nodeId('image'), value: { fit: undefined },
+    } as unknown as Operation;
+    expect(() => validateOps([unknown])).toThrow(InvalidOpError);
+    expect(() => validateOps([incomplete])).toThrow(InvalidOpError);
+    expect(() => validateOps([undefinedField])).toThrow(InvalidOpError);
   });
 });

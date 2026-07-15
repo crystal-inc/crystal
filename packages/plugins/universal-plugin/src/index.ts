@@ -24,6 +24,7 @@ export { InvalidConfigFieldError } from './ir/route';
 
 // --- Paint / stroke / effect value types ---
 export * from './paint';
+export * from './image';
 export * from './stroke';
 export * from './effect';
 export * from './constraints';

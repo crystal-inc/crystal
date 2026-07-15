@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { figmaConverter } from '../../../src/convert/figma';
-import { solid, linearGradient, radialGradient, type LinearGradient, type Solid } from '../../../src/paint';
+import { solid, linearGradient, radialGradient, imageFill, type LinearGradient, type Solid } from '../../../src/paint';
 import { Unavailable } from '../../../src/errors';
 
 /** neutral → figma → neutral, one hop each way. */
@@ -63,5 +63,23 @@ describe('figmaConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
         figmaConverter.paintToHost(radialGradient({ stops: [{ color: '#f00', position: 0 }] })),
       ).toThrow(Unavailable);
     });
+  });
+
+  it('round-trips image hash, scale, crop, tile, and adjustments without loss', () => {
+    const paint = imageFill({
+      imageHash: 'figma-image-hash',
+      scaleMode: 'crop',
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+      adjustments: {
+        exposure: 0.2,
+        contrast: -0.1,
+        saturation: 0.3,
+        temperature: 0.1,
+        tint: -0.2,
+        highlights: 0.4,
+        shadows: -0.5,
+      },
+    });
+    expect(rt(paint)).toEqual(paint);
   });
 });

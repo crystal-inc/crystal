@@ -45,6 +45,7 @@ function preflight(adapter: AdapterProbe, op: Operation): void {
     case 'set-strokes': return adapter.assertStrokes(op.value);
     case 'set-effects': return adapter.assertEffects(op.value);
     case 'set-text': return adapter.assertText(op.characters);
+    case 'set-image-properties': return adapter.assertImageProperties(op.value);
     case 'set-corner': return adapter.assertCorner(op.value);
     case 'set-constraints': return adapter.assertConstraints(op.value);
     case 'set-layout-grids': return adapter.assertLayoutGrids(op.value);
@@ -260,6 +261,7 @@ describe('capability descriptor honesty guardian', () => {
         case 'set-effects':
         case 'set-layout-grids': return [];
         case 'set-text': return 'Guardian';
+        case 'set-image-properties': return { fit: 'cover' };
         case 'set-corner': return 0;
         case 'set-constraints': return { horizontal: 'min', vertical: 'min' };
         case 'create':
@@ -291,6 +293,8 @@ describe('capability descriptor honesty guardian', () => {
         op = { kind: 'remove', ref };
       } else if (descriptor.op === 'set-component-property') {
         op = componentPropertyOp(ref, 'guardian-prop', 'guardian-value');
+      } else if (descriptor.op === 'set-image-properties') {
+        op = { kind: 'set-image-properties', ref, value: { fit: 'cover' } };
       } else {
         const owner = descriptor.configField === null
           ? CAPABILITIES.find((candidate) => candidate.route === 'operation' && candidate.op === descriptor.op && candidate.configField !== null)
@@ -306,6 +310,8 @@ describe('capability descriptor honesty guardian', () => {
       const staged = recorder.tx.createRectangle();
       if (descriptor.op === 'set-component-property') {
         staged.setComponentProperty('guardian-prop', 'guardian-value');
+      } else if (descriptor.op === 'set-image-properties') {
+        recorder.tx.setImageProperties(staged, { fit: 'cover' });
       } else if (descriptor.op === 'place-node') {
         recorder.tx.placeNode(staged, null);
       } else if (descriptor.op === 'group') {

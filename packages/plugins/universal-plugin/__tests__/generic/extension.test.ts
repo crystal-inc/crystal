@@ -56,6 +56,10 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
       h.characters = characters;
       return [];
     },
+    setImageProperties: (h, value) => {
+      h.imageProperties = value;
+      return [];
+    },
     setCorner: (h, value) => {
       h.cornerRadius = value;
       return [];
@@ -88,6 +92,7 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     assertStrokes: () => {},
     assertEffects: () => {},
     assertText: () => {},
+    assertImageProperties: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},

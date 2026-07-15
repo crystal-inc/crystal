@@ -38,6 +38,7 @@ const _cover = {
   'set-strokes': true,
   'set-effects': true,
   'set-text': true,
+  'set-image-properties': true,
   'set-corner': true,
   'set-constraints': true,
   'set-layout-grids': true,

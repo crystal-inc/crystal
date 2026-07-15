@@ -3,6 +3,11 @@ import type { Paint as NeutralPaint } from '../../paint';
 import { Unavailable } from '../../errors';
 import { hexToFigmaRGB } from './color';
 import { angleToGradientTransform, flatToFigmaTransform } from './gradientTransform';
+import {
+  cropToFigmaTransform,
+  neutralAdjustmentsToFigma,
+  neutralScaleModeToFigma,
+} from './image';
 
 /**
  * Convert a neutral {@link NeutralPaint} into a Figma `Paint` (the ambient global
@@ -43,6 +48,16 @@ export function convertPaintToFigma(paint: NeutralPaint): Paint {
         'radial gradient → Figma gradientTransform not yet mapped',
       );
     }
+    case 'image':
+      return {
+        type: 'IMAGE',
+        imageHash: paint.imageHash,
+        scaleMode: neutralScaleModeToFigma(paint.scaleMode),
+        opacity: paint.opacity ?? 1,
+        ...(paint.adjustments ? { filters: neutralAdjustmentsToFigma(paint.adjustments) } : {}),
+        ...(paint.cropTransform ? { imageTransform: cropToFigmaTransform(paint.cropTransform) } : {}),
+        ...(paint.tileScale === undefined ? {} : { scalingFactor: paint.tileScale }),
+      };
     default: {
       const _never: never = paint;
       throw new Unavailable('node.fill', 'figma', `unsupported paint type: ${JSON.stringify(_never)}`);

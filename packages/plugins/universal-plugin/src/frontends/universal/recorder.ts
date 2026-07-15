@@ -20,6 +20,7 @@ import {
 import type { Paint } from '../../paint';
 import type { Stroke } from '../../stroke';
 import type { Effect } from '../../effect';
+import type { ImageNodePropertiesPatch } from '../../image';
 import {
   type CreateConfigFor,
   type EllipseConfig,
@@ -125,6 +126,7 @@ export interface Tx {
   placeNode(node: StagedAll, parent: StagedAll | null, index?: number): void;
   group(nodes: readonly Pick<StagedAll, 'ref'>[], parent?: Pick<StagedAll, 'ref'> | null, index?: number): StagedAll;
   ungroup(group: Pick<StagedAll, 'ref'>): void;
+  setImageProperties(node: Pick<StagedAll, 'ref'>, value: ImageNodePropertiesPatch): void;
 }
 
 type Buffer = Record<string, unknown>;
@@ -276,6 +278,9 @@ export function createRecorder(
     },
     ungroup(group) {
       ops.push(ungroupNodeOp(group.ref));
+    },
+    setImageProperties(node, value) {
+      ops.push({ kind: 'set-image-properties', ref: node.ref, value });
     },
   };
 

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createPenpotBackend } from '../../../src/backends/penpot';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId } from '../../../src/ir/operation';
-import { solid, linearGradient, radialGradient } from '../../../src/paint';
+import { solid, linearGradient, radialGradient, imageFill } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
@@ -12,6 +12,28 @@ import { createFakePenpot, type FakePage } from './_fakePenpot';
 const rectsOf = (page: FakePage) => page.children.filter((c) => c.type === 'rectangle');
 
 describe('createPenpotBackend — op stream → penpot.*', () => {
+  it('rejects image-fill writes before creating a shape', async () => {
+    const { penpot, page } = createFakePenpot();
+    const universal = createUniversal(createPenpotBackend(penpot));
+    await expect(universal.createRectangle({ fills: [imageFill({ imageHash: 'media-id', scaleMode: 'fit' })] }))
+      .rejects.toThrow(Unavailable);
+    expect(page.children).toEqual([]);
+  });
+
+  it('rejects image-node property patches during preflight', async () => {
+    const { penpot, page } = createFakePenpot();
+    const backend = createPenpotBackend(penpot);
+    await expect(backend.commit('image patch', [
+      { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: {} },
+      {
+        kind: 'set-image-properties',
+        ref: nodeId('image'),
+        value: { adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 } },
+      },
+    ])).rejects.toThrow(Unavailable);
+    expect(page.children).toEqual([]);
+  });
+
   it('materializes a rectangle with position, resize, corner + a linear-gradient fill', async () => {
     const { penpot, page } = createFakePenpot();
     const universal = createUniversal(createPenpotBackend(penpot));

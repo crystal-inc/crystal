@@ -3,7 +3,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createFigmaBackend } from '../../../src/backends/figma';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId, type Operation } from '../../../src/ir/operation';
-import { solid, linearGradient, radialGradient } from '../../../src/paint';
+import { solid, linearGradient, radialGradient, imageFill } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
@@ -61,6 +61,69 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     if (fill.type !== 'SOLID') throw new Error('expected SOLID');
     expect(fill.color).toEqual({ r: 0, g: 1, b: 0 });
     expect(fill.opacity).toBe(1);
+  });
+
+  it('creates an image fill with exact crop and adjustment fields', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+    await universal.createRectangle({
+      fills: [imageFill({
+        imageHash: 'image-hash',
+        scaleMode: 'crop',
+        cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+        adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+      })],
+    });
+
+    expect(rectsOf(page)[0]!.fills[0]).toMatchObject({
+      type: 'IMAGE',
+      imageHash: 'image-hash',
+      scaleMode: 'CROP',
+      filters: { exposure: 0.2 },
+      imageTransform: [[0.5, 0, 0.25], [0, 0.5, 0.1]],
+    });
+  });
+
+  it('patches existing image-node properties onto the Figma image paint', async () => {
+    const { figma, page } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
+    await backend.commit('image patch', [
+      { kind: 'create', ref: nodeId('image'), nodeKind: 'rect', config: { fills: [imageFill({ imageHash: 'hash', scaleMode: 'fit' })] } },
+      {
+        kind: 'set-image-properties',
+        ref: nodeId('image'),
+        value: {
+          fit: 'cover',
+          adjustments: { exposure: 0.4, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+        },
+      },
+    ]);
+    expect(rectsOf(page)[0]!.fills[0]).toMatchObject({
+      type: 'IMAGE',
+      imageHash: 'hash',
+      scaleMode: 'FILL',
+      filters: { exposure: 0.4 },
+    });
+  });
+
+  it('rejects an ambiguous image-node patch when a Figma node has multiple image paints', async () => {
+    const { figma, page } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
+    await expect(backend.commit('ambiguous image patch', [
+      {
+        kind: 'create',
+        ref: nodeId('image'),
+        nodeKind: 'rect',
+        config: {
+          fills: [
+            imageFill({ imageHash: 'first', scaleMode: 'fit' }),
+            imageFill({ imageHash: 'second', scaleMode: 'fit' }),
+          ],
+        },
+      },
+      { kind: 'set-image-properties', ref: nodeId('image'), value: { fit: 'cover' } },
+    ])).rejects.toThrow(Unavailable);
+    expect(page.children).toHaveLength(0);
   });
 
   it('rejects (typed Unavailable) a radial-gradient fill — no faithful figma transform yet', async () => {
