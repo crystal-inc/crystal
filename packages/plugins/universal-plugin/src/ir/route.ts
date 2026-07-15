@@ -13,23 +13,35 @@ import { descriptorForConfigField, type OpKind } from '../capabilities/descripto
  */
 export const OPERATION_ROUTE_KINDS = {
   create: 'create',
+  'place-node': 'direct',
+  group: 'direct',
+  ungroup: 'direct',
   'set-scalar': 'config',
   'set-fills': 'config',
   'set-strokes': 'config',
   'set-effects': 'config',
+  'set-text': 'config',
   'set-corner': 'config',
   'set-constraints': 'config',
   'set-layout-grids': 'config',
   'set-component-property': 'direct',
-  remove: 'internal',
+  remove: 'direct',
 } as const satisfies Record<OperationKind, 'create' | 'config' | 'direct' | 'internal'>;
 
-type ConfigOpKind = Exclude<OpKind, 'create' | 'set-component-property'>;
+type ConfigOpKind = Exclude<
+  OpKind,
+  'create' | 'place-node' | 'group' | 'ungroup' | 'set-component-property' | 'remove'
+>;
+
+function isConfigOpKind(op: OpKind): op is ConfigOpKind {
+  return OPERATION_ROUTE_KINDS[op] === 'config';
+}
 
 const CONFIG_OPERATION_FACTORIES = {
   'set-fills': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-fills', ref, value: value as Paint[] }),
   'set-strokes': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-strokes', ref, value: value as Stroke[] }),
   'set-effects': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-effects', ref, value: value as Effect[] }),
+  'set-text': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-text', ref, characters: value as string }),
   'set-corner': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-corner', ref, value: value as CornerRadius }),
   'set-constraints': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-constraints', ref, value: value as Constraints }),
   'set-layout-grids': (ref: NodeId, value: unknown): Operation => ({ kind: 'set-layout-grids', ref, value: value as LayoutGrid[] }),
@@ -71,7 +83,7 @@ export function routeSetOp(field: string, ref: NodeId, value: unknown): Operatio
     throw new InvalidConfigFieldError(field, 'no operation capability descriptor row maps it');
   }
   const op = descriptor.op;
-  if (op === 'create' || op === 'set-component-property') {
+  if (!isConfigOpKind(op)) {
     throw new InvalidConfigFieldError(field, `op "${op}" is not a create-config operation`);
   }
   return CONFIG_OPERATION_FACTORIES[op](ref, value, field);
@@ -88,4 +100,25 @@ export function routeSetOp(field: string, ref: NodeId, value: unknown): Operatio
  */
 export function componentPropertyOp(ref: NodeId, defId: string, value: string | boolean): Operation {
   return { kind: 'set-component-property', ref, defId, value };
+}
+
+export function placeNodeOp(ref: NodeId, parent: NodeId | null, index?: number): Operation {
+  return { kind: 'place-node', ref, parent, ...(index === undefined ? {} : { index }) };
+}
+
+export function removeNodeOp(ref: NodeId): Operation {
+  return { kind: 'remove', ref };
+}
+
+export function groupNodesOp(
+  ref: NodeId,
+  nodes: readonly NodeId[],
+  parent: NodeId | null,
+  index?: number,
+): Operation {
+  return { kind: 'group', ref, nodes, parent, ...(index === undefined ? {} : { index }) };
+}
+
+export function ungroupNodeOp(ref: NodeId): Operation {
+  return { kind: 'ungroup', ref };
 }

@@ -107,7 +107,7 @@ const applyScalar = (handle: GlazeHandle, prop: string, value: ScalarValue): voi
 };
 
 /** Build a glaze fill item from a neutral paint — carries the paint-level opacity onto the Fill wrapper. */
-const toGlazeFill = (paint: Paint): Record<string, unknown> => ({
+const toGlazeFill = (paint: Paint): GlazeFill => ({
   paint: glazeConverter.paintToHost(paint).value,
   opacity: paint.opacity ?? 1,
   visible: true,
@@ -254,6 +254,22 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
 
     // --- buffer only (no surface call until flush) ---
     createNode: (kind) => ({ refKind: 'new', nodeKind: kind, components: {} }),
+    placeNode: (handle, parent, index) => {
+      handle.placement = { parent, ...(index === undefined ? {} : { index }) };
+    },
+    groupNodes: (handles, parent, index) => ({
+      refKind: 'new',
+      nodeKind: 'group',
+      components: {},
+      groupMembers: [...handles],
+      placement: { parent, ...(index === undefined ? {} : { index }) },
+    }),
+    ungroup: (handle) => {
+      if (handle.nodeKind !== 'group') {
+        throw new Unavailable('node.ungroup', 'glaze', `ungroup requires a group; got "${handle.nodeKind}"`);
+      }
+      handle.ungrouped = true;
+    },
     setScalar: (handle, prop, value) => {
       applyScalar(handle, prop, value);
       return [];
@@ -266,15 +282,27 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     },
     setStrokes: (handle, strokes) => {
       // glaze is the one host with a real stroke conversion — never throws, never degrades.
-      handle.strokes = strokes.map((s): Record<string, unknown> => ({ ...glazeConverter.strokeToHost(s).value }));
+      handle.strokes = strokes.map((s) => glazeConverter.strokeToHost(s).value);
       return [];
     },
     setEffects: (handle, effects) => {
       // glaze mirrors @repo/paint's Effect 1:1 (effectToHost is total) — never
       // throws, never degrades; buffered to `handle.effects` and flushed on the
-      // insertNode component bag (NEW node) or refused as a replace (existing node).
-      handle.effects = effects.map((e): Record<string, unknown> => ({ ...glazeConverter.effectToHost(e).value }));
+      // insertNode component bag or through exact collection replacement.
+      handle.effects = effects.map((e) => glazeConverter.effectToHost(e).value);
       return [];
+    },
+    setText: (handle, characters) => {
+      if (handle.nodeKind !== 'text') {
+        throw new Unavailable('text.setCharacters', 'glaze', `characters require a text node; got "${handle.nodeKind}"`);
+      }
+      handle.characters = characters;
+      return [{
+        field: 'textStructure',
+        from: 'structured text',
+        to: 'plain text replacement',
+        reason: 'setTextContent intentionally replaces the structured document with one plain-text paragraph',
+      }];
     },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
@@ -308,11 +336,12 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
 
     // --- pure validators (mirror the mutators exactly) ---
     assertNodeKind: assertKnownNodeKind,
+    assertPlacement: (_index) => {},
+    assertGroup: (_count, _index) => {},
+    assertUngroup: () => {},
     assertScalar: (prop, value) => {
-      // Prop-NAME allowlist: `name` is mappable (carried through `insertNode`'s
-      // top-level name on a NEW node), so it must PASS the route check here (an
-      // existing-node rename degrades honestly at flush). Everything else
-      // resolves-or-throws its component route.
+      // Prop-NAME allowlist: `name` is a node-level write, so it bypasses the ECS
+      // component routing table. Everything else resolves-or-throws its route.
       if (prop !== 'name') scalarRoute(prop);
       // Prop-VALUE domain (mirrors applyScalar's value throw — blendMode's neutral 16).
       assertScalarValue('glaze', prop, value);
@@ -331,6 +360,7 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       // neutral effect kind natively, so nothing to reject in pre-flight.
       for (const e of effects) glazeConverter.effectToHost(e);
     },
+    assertText: (_characters) => {},
     assertCorner: (_value) => {
       // corner is always mappable on glaze (uniform radius + per-corner) — no degrade.
     },
@@ -351,12 +381,11 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       if (op.kind === 'set-scalar' && op.prop === 'clipContent' && handle.nodeKind !== 'frame') {
         throw new Unavailable('node.clipContent', 'glaze', `clipContent requires a frame; got "${handle.nodeKind}"`);
       }
-      if (handle.refKind !== 'existing') return;
-      if (op.kind === 'set-scalar' && op.prop === 'name') {
-        throw new Unavailable('rename', 'glaze', 'renaming an existing node is not yet wired');
+      if (op.kind === 'set-text' && handle.nodeKind !== 'text') {
+        throw new Unavailable('text.setCharacters', 'glaze', `characters require a text node; got "${handle.nodeKind}"`);
       }
-      if (op.kind === 'set-fills' || op.kind === 'set-strokes' || op.kind === 'set-effects') {
-        throw new Unavailable(op.kind, 'glaze', `replacing ${op.kind.slice(4)} on an existing node is not yet wired`);
+      if (op.kind === 'ungroup' && handle.nodeKind !== 'group') {
+        throw new Unavailable('node.ungroup', 'glaze', `ungroup requires a group; got "${handle.nodeKind}"`);
       }
     },
 
@@ -396,90 +425,115 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
 
     // --- deferred host: drain the buffered handles into awaited surface calls ---
     flush: async (ctx) => {
-      for (const handle of ctx.values()) {
-        if (handle.removed) {
-          // The shared engine preserves removal tombstones through the deferred
-          // flush. Existing nodes need an explicit remove command; a buffered new
-          // node removed in the same commit is simply never inserted.
-          const id = handle.realId;
-          if (handle.refKind === 'existing' && id !== undefined) {
-            const r = await surface.removeNode({ nodeIds: [id] });
-            if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'removeNode failed');
+      const fail = (message: string): never => {
+        throw new Unavailable('flush', 'glaze', message);
+      };
+      const requireId = (value: string | undefined, message: string): string => {
+        if (value === undefined) throw new Unavailable('flush', 'glaze', message);
+        return value;
+      };
+      const materializing = new Set<GlazeHandle>();
+      const materialize = async (handle: GlazeHandle): Promise<string> => {
+        if (handle.realId !== undefined) return handle.realId;
+        if (materializing.has(handle)) fail('cyclic node placement');
+        materializing.add(handle);
+        try {
+          const parentId = handle.placement?.parent
+            ? await materialize(handle.placement.parent)
+            : null;
+          if (handle.groupMembers) {
+            const nodeIds = await Promise.all(handle.groupMembers.map(materialize));
+            const result = await surface.groupNodes({
+              nodeIds,
+              parentId,
+              ...(handle.placement?.index === undefined ? {} : { index: handle.placement.index }),
+            });
+            if (!result.ok) fail(result.error?.message ?? 'groupNodes failed');
+            const nodeId = requireId(result.data?.nodeId, 'groupNodes returned no node id');
+            handle.realId = nodeId;
+            return nodeId;
           }
-          continue;
-        }
-
-        if (handle.refKind === 'new') {
-          // ONE insertNode carrying the node-level name plus the full component bag
-          // (transform / appearance / cornerRadius) plus fills + strokes — glaze
-          // materializes the node in a single command.
           const components: Record<string, unknown> = { ...handle.components };
           if (handle.fills) components.fills = handle.fills;
           if (handle.strokes) components.strokes = handle.strokes;
           if (handle.effects) components.effects = handle.effects;
-          const r = await surface.insertNode({
-            parentId: null,
-            node: { type: handle.nodeKind, ...(handle.name !== undefined ? { name: handle.name } : {}), components },
+          const result = await surface.insertNode({
+            parentId,
+            node: { type: handle.nodeKind, ...(handle.name === undefined ? {} : { name: handle.name }), components },
+            ...(handle.placement?.index === undefined ? {} : { index: handle.placement.index }),
           });
-          if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'insertNode failed');
-          handle.realId = r.data?.nodeId;
-          if (handle.realId !== undefined) await drainComponentProperties(handle.realId, handle);
+          if (!result.ok) fail(result.error?.message ?? 'insertNode failed');
+          const nodeId = requireId(result.data?.nodeId, 'insertNode returned no node id');
+          handle.realId = nodeId;
+          return nodeId;
+        } finally {
+          materializing.delete(handle);
+        }
+      };
+
+      for (const handle of ctx.values()) {
+        if (!handle.removed || handle.groupMembers) await materialize(handle);
+      }
+
+      for (const handle of ctx.values()) {
+        if (handle.removed) {
+          if (handle.realId !== undefined) {
+            const result = await surface.removeNode({ nodeIds: [handle.realId] });
+            if (!result.ok) fail(result.error?.message ?? 'removeNode failed');
+          }
           continue;
         }
-
-        // Existing node, not removed → apply buffered edits granularly:
-        // one updateComponent per touched component, one insertCollectionItem per fill/stroke.
-        const id = handle.realId;
-        if (id === undefined) continue; // an 'existing' handle always carries realId; defensive
-        if (handle.name !== undefined) {
-          // No clean single-node rename exists in the injected surface
-          // (`WorkspaceActions` has no `updateNode({ name })`; `renameSelection` is
-          // pattern-based/multi). Degrade HONESTLY rather than silently drop — the
-          // common NEW-node rename path IS wired (via `insertNode`'s top-level name).
-          throw new Unavailable('rename', 'glaze', 'renaming an existing node is not yet wired');
+        const id = await materialize(handle);
+        if (handle.refKind === 'existing' && handle.placement) {
+          const parentId = handle.placement.parent ? await materialize(handle.placement.parent) : null;
+          const result = await surface.moveNode({
+            nodeId: id,
+            newParentId: parentId,
+            ...(handle.placement.index === undefined ? {} : { index: handle.placement.index }),
+          });
+          if (!result.ok) fail(result.error?.message ?? 'moveNode failed');
         }
-        for (const [component, patch] of Object.entries(handle.components)) {
-          const r = await surface.updateComponent({ nodeId: id, key: component, patch });
-          if (!r.ok) throw new Unavailable('flush', 'glaze', r.error?.message ?? 'updateComponent failed');
+        const needsPostCreateWrites = handle.refKind === 'existing' || handle.groupMembers !== undefined;
+        if (needsPostCreateWrites && handle.name !== undefined) {
+          const result = await surface.updateNode({ nodeId: id, patch: { name: handle.name } });
+          if (!result.ok) fail(result.error?.message ?? 'updateNode failed');
         }
-        // `set-fills` / `set-strokes` mean REPLACE the whole collection — that's the
-        // semantic everywhere else in the SDK. The injected surface exposes only
-        // `insertCollectionItem` (APPEND) — no clear / replace / remove primitive —
-        // so looping it on an EXISTING node would silently yield `existing + new`
-        // (the wrong result). Degrade HONESTLY (mirrors the existing-node rename
-        // just above) rather than appending silently. A NEW node is unaffected:
-        // its fills/strokes ride the `insertNode` component bag, which IS a replace
-        // onto a freshly-created empty node.
-        if (handle.fills) {
-          throw new Unavailable(
-            'set-fills',
-            'glaze',
-            'replacing fills on an existing node is not yet wired (the surface exposes append only, which cannot express replace)',
-          );
+        if (needsPostCreateWrites) {
+          for (const [component, patch] of Object.entries(handle.components)) {
+            const result = await surface.updateComponent({ nodeId: id, key: component, patch });
+            if (!result.ok) fail(result.error?.message ?? 'updateComponent failed');
+          }
+          const replacements = [
+            handle.fills ? { collection: 'fills' as const, items: handle.fills } : null,
+            handle.strokes ? { collection: 'strokes' as const, items: handle.strokes } : null,
+            handle.effects ? { collection: 'effects' as const, items: handle.effects } : null,
+          ].filter((entry): entry is NonNullable<typeof entry> => entry !== null);
+          for (const replacement of replacements) {
+            const result = await surface.replaceCollectionItems({ nodeId: id, ...replacement });
+            if (!result.ok) fail(result.error?.message ?? `replace ${replacement.collection} failed`);
+          }
         }
-        if (handle.strokes) {
-          throw new Unavailable(
-            'set-strokes',
-            'glaze',
-            'replacing strokes on an existing node is not yet wired (the surface exposes append only, which cannot express replace)',
-          );
-        }
-        if (handle.effects) {
-          throw new Unavailable(
-            'set-effects',
-            'glaze',
-            'replacing effects on an existing node is not yet wired (the surface exposes append only, which cannot express replace)',
-          );
+        if (handle.characters !== undefined) {
+          const result = await surface.setTextContent({ nodeId: id, text: handle.characters });
+          if (!result.ok) fail(result.error?.message ?? 'setTextContent failed');
         }
         await drainComponentProperties(id, handle);
+        if (handle.ungrouped) {
+          const result = await surface.ungroupNodes({ nodeIds: [id] });
+          if (!result.ok) fail(result.error?.message ?? 'ungroupNodes failed');
+        }
       }
     },
     rollback: async (ctx) => {
       // A deferred flush can fail after earlier creates have materialized. Remove
       // every new handle that acquired a real id. Existing-node writes are hosted
       // by apps/web inside WorkspaceDoc.atomic, which restores them as one unit.
+      for (const handle of ctx.values()) {
+        if (!handle.groupMembers || handle.realId === undefined) continue;
+        await surface.ungroupNodes({ nodeIds: [handle.realId] });
+      }
       const inserted = [...ctx.values()]
-        .filter((handle) => handle.refKind === 'new' && handle.realId !== undefined)
+        .filter((handle) => handle.refKind === 'new' && handle.groupMembers === undefined && handle.realId !== undefined)
         .map((handle) => handle.realId!);
       if (inserted.length === 0) return;
       const r = await surface.removeNode({ nodeIds: inserted });

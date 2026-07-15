@@ -82,6 +82,21 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         }
         return warnings;
       }
+      case 'place-node':
+        adapter.placeNode(resolve(ctx, op.ref), op.parent === null ? null : resolve(ctx, op.parent), op.index);
+        return [];
+      case 'group': {
+        const handle = adapter.groupNodes(
+          op.nodes.map((ref) => resolve(ctx, ref)),
+          op.parent === null ? null : resolve(ctx, op.parent),
+          op.index,
+        );
+        ctx.set(op.ref, handle);
+        return [];
+      }
+      case 'ungroup':
+        adapter.ungroup(resolve(ctx, op.ref));
+        return [];
       case 'set-scalar':
         return enrich(adapter.setScalar(resolve(ctx, op.ref), op.prop, op.value), op.ref);
       case 'set-fills':
@@ -90,6 +105,8 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return enrich(adapter.setStrokes(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-effects':
         return enrich(adapter.setEffects(resolve(ctx, op.ref), op.value), op.ref);
+      case 'set-text':
+        return enrich(adapter.setText(resolve(ctx, op.ref), op.characters), op.ref);
       case 'set-corner':
         return enrich(adapter.setCorner(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-constraints':
@@ -99,9 +116,7 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       case 'set-component-property':
         return enrich(adapter.setComponentProperty(resolve(ctx, op.ref), op.defId, op.value), op.ref);
       case 'remove':
-        // Irreversible removals are applied in a final phase after every other
-        // fallible mutation succeeds. Validation rejects later uses of the ref,
-        // so deferring does not change observable stream semantics.
+        adapter.remove(resolve(ctx, op.ref));
         return [];
       default: {
         const _never: never = op;
@@ -126,6 +141,15 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         }
         return;
       }
+      case 'place-node':
+        adapter.assertPlacement(op.index);
+        return;
+      case 'group':
+        adapter.assertGroup(op.nodes.length, op.index);
+        return;
+      case 'ungroup':
+        adapter.assertUngroup();
+        return;
       case 'set-scalar':
         adapter.assertScalar(op.prop, op.value);
         return;
@@ -137,6 +161,9 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return;
       case 'set-effects':
         adapter.assertEffects(op.value);
+        return;
+      case 'set-text':
+        adapter.assertText(op.characters);
         return;
       case 'set-corner':
         adapter.assertCorner(op.value);
@@ -151,7 +178,7 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         adapter.assertComponentProperty(op.defId, op.value);
         return;
       case 'remove':
-        return; // ref resolution is a runtime ctx concern, not a degrade
+        return;
       default: {
         const _never: never = op;
         throw new Unavailable('node.validate', adapter.host, `unhandled operation: ${JSON.stringify(_never)}`);
@@ -187,9 +214,24 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       // Pre-hydrate any ref an op targets that ISN'T created in this same stream
       // (an edit against an existing node), so the sync apply pass can resolve it.
       const created = new Set<NodeId>();
-      for (const op of ops) if (op.kind === 'create') created.add(op.ref);
+      const grouped = new Set<NodeId>();
+      for (const op of ops) {
+        if (op.kind === 'create') created.add(op.ref);
+        if (op.kind === 'group') grouped.add(op.ref);
+      }
+      const materialized = new Set<NodeId>([...created, ...grouped]);
       const external = new Set<NodeId>();
-      for (const op of ops) if (!created.has(op.ref)) external.add(op.ref);
+      const includeExternal = (ref: NodeId | null): void => {
+        if (ref !== null && !materialized.has(ref)) external.add(ref);
+      };
+      for (const op of ops) {
+        if (op.kind !== 'create' && op.kind !== 'group') includeExternal(op.ref);
+        if (op.kind === 'place-node') includeExternal(op.parent);
+        if (op.kind === 'group') {
+          for (const ref of op.nodes) includeExternal(ref);
+          includeExternal(op.parent);
+        }
+      }
       for (const id of external) {
         const handle = await adapter.resolveExisting(id);
         if (handle === null) {
@@ -204,7 +246,7 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       // preserving immediate-host atomicity without mutating then compensating.
       if (adapter.assertTarget) {
         for (const op of ops) {
-          if (created.has(op.ref)) continue;
+          if (!external.has(op.ref)) continue;
           adapter.assertTarget(resolve(ctx, op.ref), op);
         }
       }
@@ -218,8 +260,12 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       // writes they described were reverted.
       const warnings: DegradeWarning[] = [];
       try {
-        for (const op of ops) if (op.kind !== 'remove') warnings.push(...applyOne(ctx, op));
-        for (const op of ops) if (op.kind === 'remove') adapter.remove(resolve(ctx, op.ref));
+        for (const op of ops) {
+          if (op.kind !== 'remove' && op.kind !== 'ungroup') warnings.push(...applyOne(ctx, op));
+        }
+        for (const op of ops) {
+          if (op.kind === 'remove' || op.kind === 'ungroup') warnings.push(...applyOne(ctx, op));
+        }
         // Deferred adapters buffer during apply. Keep flush inside the same error
         // boundary so their rollback hook can compensate a partially failed drain.
         if (adapter.flush) await adapter.flush(ctx);
@@ -227,6 +273,15 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         // A host setter or deferred command can still fail after earlier writes.
         // Remove new nodes, compensate deferred writes, then restore checkpoints.
         // Cleanup is best-effort and never masks the original error.
+        for (const ref of grouped) {
+          const handle = ctx.get(ref);
+          if (handle === undefined) continue;
+          try {
+            adapter.ungroup(handle);
+          } catch {
+            // Best effort: the group may already have been ungrouped in the terminal pass.
+          }
+        }
         for (const ref of created) {
           const handle = ctx.get(ref);
           if (handle === undefined) continue; // never reached / already gone

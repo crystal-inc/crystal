@@ -31,6 +31,9 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
       records.push(rec); // materialize + "parent" in one step, like a real host
       return rec;
     },
+    placeNode: () => {},
+    groupNodes: (handles) => ({ kind: 'group', children: [...handles] }),
+    ungroup: () => {},
     // The SINGLE scalar write path — every scalar (x, name, opacity, …) lands here.
     setScalar: (h, prop, value) => {
       scalarWrites.push([prop, value]);
@@ -47,6 +50,10 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     },
     setEffects: (h, effects) => {
       h.effects = effects;
+      return [];
+    },
+    setText: (h, characters) => {
+      h.characters = characters;
       return [];
     },
     setCorner: (h, value) => {
@@ -73,10 +80,14 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     },
     // The pure validators mirror the (trivial) mappers — nothing degrades on this host.
     assertNodeKind: () => {},
+    assertPlacement: () => {},
+    assertGroup: () => {},
+    assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {},
     assertStrokes: () => {},
     assertEffects: () => {},
+    assertText: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},

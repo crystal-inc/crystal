@@ -255,4 +255,56 @@ describe('createPenpotBackend — op stream → penpot.*', () => {
     const sel = await backend.selection();
     expect(sel).toEqual([seed.id]);
   });
+
+  it('reparents and groups through Penpot native hierarchy operations', async () => {
+    const { penpot, page } = createFakePenpot();
+    const backend = createPenpotBackend(penpot);
+    const board = nodeId('board');
+    const first = nodeId('first');
+    const second = nodeId('second');
+    const group = nodeId('group');
+
+    await backend.commit('Tree', [
+      { kind: 'create', ref: board, nodeKind: 'frame', config: {} },
+      { kind: 'create', ref: first, nodeKind: 'rect', config: {} },
+      { kind: 'create', ref: second, nodeKind: 'rect', config: {} },
+      { kind: 'place-node', ref: first, parent: board },
+      { kind: 'group', ref: group, nodes: [first, second], parent: null, index: 0 },
+    ]);
+
+    const grouped = page.children[0]!;
+    expect(grouped.type).toBe('group');
+    expect(grouped.children?.map((shape) => shape.type)).toEqual(['rectangle', 'rectangle']);
+  });
+
+  it('writes plain text characters through Penpot text.characters', async () => {
+    const { penpot, page } = createFakePenpot();
+    const backend = createPenpotBackend(penpot);
+
+    await backend.commit('Text', [
+      { kind: 'create', ref: nodeId('text'), nodeKind: 'text', config: { characters: 'Hello' } },
+    ]);
+
+    expect(page.children.find((shape) => shape.type === 'text')?.characters).toBe('Hello');
+  });
+
+  it('restores a node to its original parent when a later host mutation fails', async () => {
+    const { penpot, makeShape } = createFakePenpot();
+    const source = makeShape('board');
+    const target = makeShape('board');
+    const child = makeShape('rectangle');
+    const failing = makeShape('rectangle');
+    source.appendChild!(child);
+    failing.resize = () => { throw new Error('resize failed'); };
+    const backend = createPenpotBackend(penpot);
+
+    await expect(backend.commit('Move then fail', [
+      { kind: 'place-node', ref: nodeId(child.id), parent: nodeId(target.id) },
+      { kind: 'set-scalar', ref: nodeId(failing.id), prop: 'width', value: 20 },
+    ])).rejects.toThrow('resize failed');
+
+    expect(child.parent).toBe(source);
+    expect(source.children).toContain(child);
+    expect(target.children).not.toContain(child);
+  });
 });

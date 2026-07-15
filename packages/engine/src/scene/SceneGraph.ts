@@ -555,6 +555,19 @@ export class SceneGraph {
     });
   }
 
+  replaceCollectionItems<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    items: readonly CollectionItem<K>[],
+  ): void {
+    this.assertNotNotifying('replaceCollectionItems');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(nodeId);
+      if (!yNode) return;
+      writeArrayCollection(yNode, COLLECTION_KEYS[collection], items);
+    });
+  }
+
   /**
    * Delete a single field from a collection item. Use this when an optional
    * field should physically disappear from the Y.Map (vs. `updateCollectionItem`

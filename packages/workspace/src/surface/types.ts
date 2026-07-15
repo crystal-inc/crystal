@@ -34,9 +34,11 @@ import type {
   RemoveNodeInput,
   ReorderChildrenInput,
   UpdateComponentInput,
+  UpdateNodeInput,
   InsertCollectionItemInput,
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,
+  ReplaceCollectionItemsInput,
   SetTextContentInput,
   MoveSelectionInput,
   RenameSelectionInput,
@@ -205,9 +207,11 @@ export interface WorkspaceActions {
   removeNode(input: RemoveNodeInput): Promise<OperationResult>;
   reorderChildren(input: ReorderChildrenInput): Promise<OperationResult>;
   updateComponent(input: UpdateComponentInput): Promise<OperationResult>;
+  updateNode(input: UpdateNodeInput): Promise<OperationResult>;
   insertCollectionItem(input: InsertCollectionItemInput): Promise<OperationResult>;
   updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;
   removeCollectionItem(input: RemoveCollectionItemInput): Promise<OperationResult>;
+  replaceCollectionItems(input: ReplaceCollectionItemsInput): Promise<OperationResult>;
   setTextContent(input: SetTextContentInput): Promise<OperationResult>;
   moveSelection(input: MoveSelectionInput): Promise<OperationResult>;
   renameSelection(input: RenameSelectionInput): Promise<OperationResult>;

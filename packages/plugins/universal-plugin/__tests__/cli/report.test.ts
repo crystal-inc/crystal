@@ -42,10 +42,11 @@ describe('buildReports', () => {
     expect(out.toLowerCase()).toContain('unavailable');
   });
 
-  it('reports currently unroutable remove and reparent APIs unavailable on every host', () => {
+  it('reports remove and reparent as mapped on every host', () => {
     const reports = buildReports(new Set(['node.remove', 'node.reparent']));
     for (const report of reports) {
-      expect(report.unavailable).toEqual(['node.remove', 'node.reparent']);
+      expect(report.unavailable).toEqual([]);
+      expect(report.entries.map((entry) => entry.support)).toEqual(['map', 'map']);
     }
   });
 

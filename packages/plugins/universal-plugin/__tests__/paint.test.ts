@@ -42,4 +42,10 @@ describe('paint helpers', () => {
     const g = linearGradient({ angle: 30, stops: [{ color: '#000', position: 0 }] });
     expect(g.transform).toBeUndefined();
   });
+
+  it('canonicalizes a bare radial gradient to explicit engine-compatible geometry', () => {
+    const gradient = radialGradient({ stops: [{ color: '#000', position: 0 }] });
+    expect(gradient.center).toEqual({ x: 0.5, y: 0.5 });
+    expect(gradient.radius).toEqual({ x: 0.5, y: 0.5 });
+  });
 });

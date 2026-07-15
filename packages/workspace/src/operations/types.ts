@@ -84,6 +84,11 @@ export interface UpdateComponentInput {
   patch: Record<string, unknown>;
 }
 
+export interface UpdateNodeInput {
+  nodeId: NodeId;
+  patch: Partial<Pick<BaseNode, 'name' | 'type'>>;
+}
+
 /** Collection components that hold an ordered array of items. */
 export type CollectionKind = 'fills' | 'strokes' | 'effects';
 
@@ -106,6 +111,15 @@ export interface RemoveCollectionItemInput {
   collection: CollectionKind;
   index: number;
 }
+
+type FillItem = NonNullable<NodeComponents['fills']>['fills'][number];
+type StrokeItem = NonNullable<NodeComponents['strokes']>['strokes'][number];
+type EffectItem = NonNullable<NodeComponents['effects']>['effects'][number];
+
+export type ReplaceCollectionItemsInput =
+  | { nodeId: NodeId; collection: 'fills'; items: readonly FillItem[] }
+  | { nodeId: NodeId; collection: 'strokes'; items: readonly StrokeItem[] }
+  | { nodeId: NodeId; collection: 'effects'; items: readonly EffectItem[] };
 
 export interface SetTextContentInput {
   nodeId: NodeId;
@@ -341,9 +355,11 @@ export type Operation =
   | { kind: 'removeNode'; input: RemoveNodeInput }
   | { kind: 'reorderChildren'; input: ReorderChildrenInput }
   | { kind: 'updateComponent'; input: UpdateComponentInput }
+  | { kind: 'updateNode'; input: UpdateNodeInput }
   | { kind: 'insertCollectionItem'; input: InsertCollectionItemInput }
   | { kind: 'updateCollectionItem'; input: UpdateCollectionItemInput }
   | { kind: 'removeCollectionItem'; input: RemoveCollectionItemInput }
+  | { kind: 'replaceCollectionItems'; input: ReplaceCollectionItemsInput }
   | { kind: 'setTextContent'; input: SetTextContentInput }
   | { kind: 'moveSelection'; input: MoveSelectionInput }
   | { kind: 'renameSelection'; input: RenameSelectionInput }

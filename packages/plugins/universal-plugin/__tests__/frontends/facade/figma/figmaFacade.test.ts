@@ -133,4 +133,41 @@ describe('runFigmaPlugin', () => {
     );
     expect(names).toEqual(['A']);
   });
+
+  it('records native tree, grouping, removal, and text writes as one neutral operation each', async () => {
+    const { backend, committed } = fakeBackend();
+
+    await runFigmaPlugin(backend, (figma) => {
+      const frame = figma.createFrame();
+      const first = figma.createRectangle();
+      const second = figma.createEllipse();
+      frame.appendChild(first);
+      frame.insertChild(0, second);
+      first.remove();
+
+      const text = figma.createText();
+      text.characters = 'Hello';
+
+      const group = figma.group([second, text], figma.currentPage, 0);
+      figma.ungroup(group);
+    });
+
+    const ops = committed[0]!.ops;
+    expect(ops.filter((op) => op.kind === 'place-node')).toEqual([
+      expect.objectContaining({ ref: nodeId('t2'), parent: nodeId('t1') }),
+      expect.objectContaining({ ref: nodeId('t3'), parent: nodeId('t1'), index: 0 }),
+    ]);
+    expect(ops.filter((op) => op.kind === 'remove')).toEqual([
+      expect.objectContaining({ ref: nodeId('t2') }),
+    ]);
+    expect(ops.filter((op) => op.kind === 'set-text')).toEqual([
+      expect.objectContaining({ ref: nodeId('t4'), characters: 'Hello' }),
+    ]);
+    expect(ops.filter((op) => op.kind === 'group')).toEqual([
+      expect.objectContaining({ ref: nodeId('t5'), nodes: [nodeId('t3'), nodeId('t4')], parent: null, index: 0 }),
+    ]);
+    expect(ops.filter((op) => op.kind === 'ungroup')).toEqual([
+      expect.objectContaining({ ref: nodeId('t5') }),
+    ]);
+  });
 });

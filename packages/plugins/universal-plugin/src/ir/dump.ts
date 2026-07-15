@@ -5,6 +5,12 @@ function lineForOp(op: Operation): string {
   switch (op.kind) {
     case 'create':
       return `create ${op.nodeKind} ${op.ref} {${Object.keys(op.config).join(',')}}`;
+    case 'place-node':
+      return `place-node ${op.ref} parent=${op.parent ?? '<root>'}${op.index === undefined ? '' : ` index=${op.index}`}`;
+    case 'group':
+      return `group ${op.ref} [${op.nodes.join(',')}] parent=${op.parent ?? '<root>'}`;
+    case 'ungroup':
+      return `ungroup ${op.ref}`;
     case 'set-scalar':
       return `set-scalar ${op.ref} ${op.prop}=${String(op.value)}`;
     case 'set-fills':
@@ -13,6 +19,8 @@ function lineForOp(op: Operation): string {
       return `set-strokes ${op.ref} [${op.value.length} stroke(s)]`;
     case 'set-effects':
       return `set-effects ${op.ref} [${op.value.length} effect(s)]`;
+    case 'set-text':
+      return `set-text ${op.ref} ${JSON.stringify(op.characters)}`;
     case 'set-corner':
       return `set-corner ${op.ref} ${String(op.value)}`;
     case 'set-constraints':

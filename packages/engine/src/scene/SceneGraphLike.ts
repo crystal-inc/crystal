@@ -92,6 +92,12 @@ export interface SceneGraphLike {
     index: number,
     partial: Partial<CollectionItem<K>>,
   ): void;
+  /** Replace the complete ordered collection in one CRDT transaction. */
+  replaceCollectionItems<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    items: readonly CollectionItem<K>[],
+  ): void;
   /** Insert a new item into an array-backed component. When `index` is
    *  omitted, the item is appended at the end. */
   insertCollectionItem<K extends CollectionKey>(

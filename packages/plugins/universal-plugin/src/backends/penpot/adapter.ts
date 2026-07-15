@@ -164,13 +164,15 @@ interface ImmediateCheckpoint {
   width: number;
   height: number;
   values: Map<string, unknown>;
+  parent: Shape | null;
+  index: number;
 }
 
 const PENPOT_MUTABLE_KEYS = [
   'x', 'y', 'rotation', 'name', 'opacity', 'hidden', 'blocked', 'blendMode',
   'fills', 'strokes', 'shadows', 'blur', 'borderRadius', 'borderRadiusTopLeft',
   'borderRadiusTopRight', 'borderRadiusBottomRight', 'borderRadiusBottomLeft',
-  'constraintsHorizontal', 'constraintsVertical', 'guides', 'clipContent',
+  'constraintsHorizontal', 'constraintsVertical', 'guides', 'clipContent', 'characters',
 ] as const;
 
 const checkpointPenpotShape = (handle: Shape): ImmediateCheckpoint => {
@@ -182,7 +184,7 @@ const checkpointPenpotShape = (handle: Shape): ImmediateCheckpoint => {
       values.set(key, Array.isArray(value) ? [...value] : value && typeof value === 'object' ? { ...value } : value);
     }
   }
-  return { width: handle.width, height: handle.height, values };
+  return { width: handle.width, height: handle.height, values, parent: handle.parent, index: handle.parentIndex };
 };
 
 const restorePenpotShape = (handle: Shape, raw: unknown): void => {
@@ -190,6 +192,32 @@ const restorePenpotShape = (handle: Shape, raw: unknown): void => {
   handle.resize(checkpoint.width, checkpoint.height);
   const record = handle as Shape & Record<string, unknown>;
   for (const [key, value] of checkpoint.values) Reflect.set(record, key, value);
+  if (checkpoint.parent) placeInPenpotContainer(handle, checkpoint.parent, checkpoint.index);
+};
+
+interface PenpotContainer {
+  appendChild(child: Shape): void;
+  insertChild(index: number, child: Shape): void;
+}
+
+const asPenpotContainer = (shape: Shape): Shape & PenpotContainer => {
+  if (!('appendChild' in shape) || !('insertChild' in shape)) {
+    throw new Unavailable('node.reparent', 'penpot', `shape "${shape.id}" cannot contain children`);
+  }
+  return shape;
+};
+
+const placeInPenpotContainer = (handle: Shape, parent: Shape, index?: number): void => {
+  const container = asPenpotContainer(parent);
+  if (index === undefined || index < 0) container.appendChild(handle);
+  else container.insertChild(index, handle);
+};
+
+const setPenpotText = (handle: Shape, characters: string): void => {
+  if (handle.type !== 'text') {
+    throw new Unavailable('text.setCharacters', 'penpot', `characters require a text shape; got "${handle.type}"`);
+  }
+  handle.characters = characters;
 };
 
 /**
@@ -299,6 +327,25 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       }
       return shape;
     },
+    placeNode: (handle, parent, index) => {
+      const target = parent ?? penpot.currentPage?.root ?? null;
+      if (target === null) throw new Unavailable('node.reparent', 'penpot', 'the current page has no root shape');
+      placeInPenpotContainer(handle, target, index);
+    },
+    groupNodes: (handles, parent, index) => {
+      const group = penpot.group([...handles]);
+      if (group === null) throw new Unavailable('node.group', 'penpot', 'penpot failed to create the group');
+      const target = parent ?? penpot.currentPage?.root ?? null;
+      if (target === null) throw new Unavailable('node.group', 'penpot', 'the current page has no root shape');
+      placeInPenpotContainer(group, target, index);
+      return group;
+    },
+    ungroup: (handle) => {
+      if (handle.type !== 'group') {
+        throw new Unavailable('node.ungroup', 'penpot', `ungroup requires a group; got "${handle.type}"`);
+      }
+      penpot.ungroup(handle);
+    },
     setScalar: (handle, prop, value) => {
       if (prop === 'clipContent') {
         setClipContent(handle, value as boolean);
@@ -345,6 +392,15 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       handle.blur = blur;
       return degrades;
     },
+    setText: (handle, characters) => {
+      setPenpotText(handle, characters);
+      return [{
+        field: 'textStructure',
+        from: 'styled text ranges',
+        to: 'plain text replacement',
+        reason: 'the neutral operation replaces plain text and cannot preserve structured ranges',
+      }];
+    },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
       return [];
@@ -383,6 +439,9 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
     },
 
     assertNodeKind: assertKnownNodeKind,
+    assertPlacement: (_index) => {},
+    assertGroup: (_count, _index) => {},
+    assertUngroup: () => {},
     assertScalar: (prop, value) => {
       // Prop-NAME allowlist: `clipContent` is board-only; whether the TARGET is a
       // board is a live-handle fact, so that guard fires at apply (see
@@ -408,6 +467,7 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       // stream with an unmappable effect is rejected before any node materializes.
       partitionPenpotEffects(effects);
     },
+    assertText: (_characters) => {},
     assertCorner: (_value) => {
       // corner is always mappable on penpot (uniform borderRadius + per-corner) — no degrade.
     },
@@ -436,6 +496,12 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       }
       if (op.kind === 'set-layout-grids' && handle.type !== 'board') {
         throw new Unavailable('node.layoutGrids', 'penpot', `layout grids require a board; got shape type "${handle.type}"`);
+      }
+      if (op.kind === 'set-text' && handle.type !== 'text') {
+        throw new Unavailable('text.setCharacters', 'penpot', `characters require a text shape; got "${handle.type}"`);
+      }
+      if (op.kind === 'ungroup' && handle.type !== 'group') {
+        throw new Unavailable('node.ungroup', 'penpot', `ungroup requires a group; got "${handle.type}"`);
       }
     },
     checkpoint: checkpointPenpotShape,

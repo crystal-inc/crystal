@@ -43,3 +43,14 @@ Checked: 2026-07-15. Sources were re-opened during implementation; this record c
 - An integrity digest cannot cover the ZIP containing that same digest without a circular definition. Optional author integrity is therefore a complete path-to-SHA-256 map for every non-manifest artifact file; `/manifest.json` is excluded by definition and missing/extra paths fail closed.
 - The web adapter uses one IndexedDB transaction to persist the candidate, switch the active digest, and remove the prior snapshot. Every read re-hashes and re-parses persisted bytes.
 - The native adapter stores the same catalog version and content-addressed shape in app data. [`atomic-write-file` 0.3.0](https://docs.rs/atomic-write-file/latest/atomic_write_file/) is the one cross-platform atomic replace implementation; Glaze syncs bytes before commit and the containing directory on Unix. Native reads reject non-regular artifact paths and never follow symlinks.
+
+## Neutral text replacement
+
+Rechecked 2026-07-15 against current host documentation:
+
+- [Figma `TextNode.characters`](https://developers.figma.com/docs/plugins/api/properties/TextNode-characters/) is a writable string, requires the font to be loaded, and explicitly resets character-range styles when assigned.
+- [Figma `loadFontAsync`](https://developers.figma.com/docs/plugins/api/properties/figma-loadfontasync/) is required before any text mutation that may change rendering.
+- [Figma's text guide](https://developers.figma.com/docs/plugins/working-with-text/) requires every font already used by a mixed-font node to be loaded before assigning `characters`; `getRangeAllFontNames(0, characters.length)` is the documented enumeration path.
+- [Penpot `Text`](https://penpot-plugins-api-doc.pages.dev/interfaces/Text) exposes writable `characters` directly.
+
+The neutral operation is therefore one explicit full plain-text replacement, not a scalar patch and not a styled-range editor. Every host reports structured-range loss. The Figma adapter enumerates and de-duplicates the node's current range fonts, loads all of them, and assigns characters only after every load succeeds. There is no single-font fallback and no alternate direct-assignment path.
