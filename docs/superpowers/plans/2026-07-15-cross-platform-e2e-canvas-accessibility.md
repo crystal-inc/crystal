@@ -2296,7 +2296,7 @@ git commit -m "perf(accessibility): scale the complete active-page mirror"
 - Modify: `e2e/config/createWdioConfig.ts`
 - Modify: `e2e/package.json`
 - Modify: `package.json`
-- Expand: `e2e/README.md`
+- Replace at the end of the task: `e2e/README.md`
 
 **Interfaces:**
 - Consumes: complete current test inventory.
@@ -2424,11 +2424,22 @@ visual, native-only, and scale-appropriate accessibility suites twice from reset
 provider configuration is optional, all local current-target commands remain free, and no test
 scenario imports a driver/provider package.
 
-- [ ] **Step 8: Commit each platform adapter only with its passing product proof**
+- [ ] **Step 8: Replace the research README with verified operating documentation**
+
+Only after the permanent end-state gate, replace the current research-era README. Document the
+actual installed versions, exact local setup, target matrix, suite taxonomy, commands, fixture
+rules, accessibility-name contract, physical-input guarantee, renderer baseline policy, artifact
+locations, clean-slate/no-migration rule, cost model, and the procedure for adding a target. Every
+documented command must be copied from package scripts and executed once; remove superseded
+proposals, including the old vision/fallback directory sketch. README content must describe only
+implemented current behavior or label a future product target explicitly as unavailable.
+
+- [ ] **Step 9: Commit each platform adapter only with its passing product proof, then commit docs**
 
 Use one commit per target, for example `test(e2e): add ios simulator target` and
 `test(e2e): add android emulator target`. Do not commit an adapter as complete without its real
-AX/name/bounds/input proof.
+AX/name/bounds/input proof. After the final supported-target proof, commit the verified README as
+`docs(e2e): document the permanent test system`.
 
 ## Research References Used by This Plan
 
