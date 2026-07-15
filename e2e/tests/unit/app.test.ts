@@ -176,6 +176,13 @@ function installFixtureBrowser(
         assert.equal(type, "pointer");
         return action;
       },
+      async execute(
+        script: string,
+        commandArguments: Readonly<{ x: number; y: number }>,
+      ) {
+        assert.equal(script, "macos: click");
+        performClickAt(commandArguments.x);
+      },
       async waitUntil(condition: () => Promise<boolean>) {
         for (let attempt = 0; attempt < 5; attempt += 1) {
           if (await condition()) return true;
