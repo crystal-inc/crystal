@@ -20,7 +20,6 @@ import type {
   FlexLayoutConfig,
   FlexPrimaryAxisAlign,
 } from '../../flexLayout';
-import type { NeutralVariableValue } from '../../variable';
 import { hexToFigmaRGB } from '../../convert/figma/color';
 import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';

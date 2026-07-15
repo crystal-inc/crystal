@@ -131,10 +131,8 @@ const NAME_BY_TYPE: Record<string, string> = {
 
 export function createFakePenpot(): FakePenpot {
   const byId = new Map<string, FakeShape>();
-  const children: FakeShape[] = [];
   const selection: FakeShape[] = [];
   let idCounter = 0;
-  let root: FakeShape;
   const tokenSets: FakeTokenSet[] = [];
 
   const detach = (shape: FakeShape): void => {
@@ -259,7 +257,7 @@ export function createFakePenpot(): FakePenpot {
     return shape;
   };
 
-  root = make('group', 'Root', 0, 0);
+  const root = make('group', 'Root', 0, 0);
   const rootChildren = root.children!;
 
   const page: FakePage = {

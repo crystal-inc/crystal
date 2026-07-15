@@ -130,7 +130,6 @@ export function createFakeFigma(): FakeFigma {
   const byId = new Map<string, FakeNode>();
   const children: FakeNode[] = [];
   let idCounter = 0;
-  let page: FakePage;
   const variableCollections: FakeVariableCollection[] = [];
   const variables: FakeVariable[] = [];
 
@@ -267,7 +266,7 @@ export function createFakeFigma(): FakeFigma {
     return node;
   };
 
-  page = {
+  const page: FakePage = {
     id: 'page',
     type: 'PAGE',
     children,
