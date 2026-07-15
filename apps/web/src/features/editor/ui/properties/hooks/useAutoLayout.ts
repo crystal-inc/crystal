@@ -300,6 +300,11 @@ export function useLayoutChild(ids: readonly string[]) {
     setMinHeight: (v: number | undefined) => writeSizeLimit('minHeight', v),
     setMaxHeight: (v: number | undefined) => writeSizeLimit('maxHeight', v),
     setIsAbsolute: (v: boolean) =>
-      write(EDIT_LABEL.absolutePosition, { isAbsolute: v }),
+      write(
+        EDIT_LABEL.absolutePosition,
+        v
+          ? { isAbsolute: true, sizingAlongPrimary: 'fixed', sizingAlongCross: 'fixed' }
+          : { isAbsolute: false },
+      ),
   };
 }

@@ -33,7 +33,7 @@ current implementation only.
 | Direct Yjs `set`/`delete` inside document, scene-graph, variable, text, and undo internals | Storage implementation | Keep private below the mutation capability; reject any UI, renderer, plugin, or import call site. |
 | `LocalScene` public `addNode`, `override`, `reparent`, `reorder`, `hide`, `clear`, global enabled flag | Preview-only state with ambient authority | Replace with owner-bound mutation methods in Task 3.2; move every producer atomically and delete unowned/global mutation. |
 | Generic `LiveEditSession` plus node and document-state projections | Lifecycle owner plus domain-specific preview/commit policies | Node edits use owner-bound `NodeLiveEditSession`; variable and text projections land in Tasks 3.6/3.7; document-state canvas preferences move to local state in Task 3.10. |
-| `AutoLayoutSystem`, `BoundsFitSystem`, `ConstraintsSystem`, `TextAutoResizeSystem` | Competing derived-state writers | Turn into pure stages owned by `SceneGeometryProjection`, then delete production registration in Task 3.8. |
+| `SceneGeometrySystem` | Sole derived-geometry writer | Runs the ordered, pure `SceneGeometryProjection` stages and applies one graph-local ephemeral patch plan. |
 | Import parsing/building | External-import staging | Keep detached and side-effect-free; one validated final commit through the mutation context in Phase 5. |
 | Canvas background and grid visibility in `WorkspaceDoc` | View preference incorrectly shared | Move to local `canvasPreferences` and delete shared fields in Task 3.10; no migration reader. |
 | Spikes, benches, and explicit test harnesses | Non-production harness | May construct low-level state only when unreachable from product builds and clearly named as a harness. |

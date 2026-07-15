@@ -1,5 +1,5 @@
 /**
- * BoundsFitSystem — the generalized "refit container bounds to children" pass.
+ * SceneGeometrySystem — the generalized "refit container bounds to children" pass.
  *
  * Formerly ComponentSetResizer (componentSet-only). Now gates on the engine
  * predicate `isAutoFittingContainer(node)`, which ORs the node-type flag
@@ -7,35 +7,40 @@
  * (componentSet). Both refit here — a group hugs its content TIGHT (no padding),
  * a componentSet insets its variants by COMPONENT_SET_PADDING.
  */
-import { describe, it, expect, vi } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode } from '@repo/engine/nodes';
-import { BoundsFitSystem } from '../../src/systems/BoundsFitSystem';
+import { describe, it, expect, vi } from "vitest";
+import { createStandaloneSceneGraph } from "@repo/engine/testing";
+import { createNode } from "@repo/engine/nodes";
+import { SceneGeometrySystem } from "../../src/systems/SceneGeometryProjection";
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
   const commitEphemeral = vi.fn((fn: () => void) => fn());
   return {
     commitEphemeral,
     context: {
-    state: {
-      getGraph: () => g,
-      updateComponent: (id: string, key: never, partial: never) =>
-        g.updateComponent(id, key, partial),
-      commitEphemeral,
-    },
+      state: {
+        getGraph: () => g,
+        getEditingState: () => ({ nodeId: null }),
+        updateComponent: (id: string, key: never, partial: never) =>
+          g.updateComponent(id, key, partial),
+        commitEphemeral,
+      },
     } as never,
   };
 }
 
-describe('BoundsFitSystem — group (tight, no padding)', () => {
-  it('refits a group to the exact union of its children', () => {
+describe("SceneGeometrySystem — group (tight, no padding)", () => {
+  it("refits a group to the exact union of its children", () => {
     const g = createStandaloneSceneGraph();
-    const group = createNode('group', { transform: { x: 0, y: 0, width: 500, height: 500 } });
+    const group = createNode("group", {
+      transform: { x: 0, y: 0, width: 500, height: 500 },
+    });
     g.addNode(group);
-    const child = createNode('rect', { transform: { x: 30, y: 40, width: 100, height: 80 } });
+    const child = createNode("rect", {
+      transform: { x: 30, y: 40, width: 100, height: 80 },
+    });
     g.addNode(child, group.id);
 
-    const system = new BoundsFitSystem();
+    const system = new SceneGeometrySystem();
     const { context, commitEphemeral } = makeContext(g);
     system.init(context);
     system.update();
@@ -55,22 +60,22 @@ describe('BoundsFitSystem — group (tight, no padding)', () => {
   });
 });
 
-describe('BoundsFitSystem — componentSet (with padding, no regression)', () => {
-  it('still refits a componentSet to its variants + COMPONENT_SET_PADDING', () => {
+describe("SceneGeometrySystem — componentSet (with padding, no regression)", () => {
+  it("still refits a componentSet to its variants + COMPONENT_SET_PADDING", () => {
     const g = createStandaloneSceneGraph();
-    const set = createNode('frame', {
+    const set = createNode("frame", {
       transform: { x: 0, y: 0, width: 500, height: 500 },
-      componentSet: { defaultVariantId: '' },
+      componentSet: { defaultVariantId: "" },
       component: { isComponent: true },
     });
     g.addNode(set);
-    const variant = createNode('frame', {
+    const variant = createNode("frame", {
       transform: { x: 30, y: 40, width: 100, height: 80 },
       component: { isComponent: true },
     });
     g.addNode(variant, set.id);
 
-    const system = new BoundsFitSystem();
+    const system = new SceneGeometrySystem();
     system.init(makeContext(g).context);
     system.update();
 
@@ -87,12 +92,14 @@ describe('BoundsFitSystem — componentSet (with padding, no regression)', () =>
     expect(vt?.y).toBe(20); // 40 − 20
   });
 
-  it('leaves an empty auto-fitting container untouched (stale bounds)', () => {
+  it("leaves an empty auto-fitting container untouched (stale bounds)", () => {
     const g = createStandaloneSceneGraph();
-    const group = createNode('group', { transform: { x: 5, y: 5, width: 200, height: 200 } });
+    const group = createNode("group", {
+      transform: { x: 5, y: 5, width: 200, height: 200 },
+    });
     g.addNode(group);
 
-    const system = new BoundsFitSystem();
+    const system = new SceneGeometrySystem();
     system.init(makeContext(g).context);
     system.update();
 

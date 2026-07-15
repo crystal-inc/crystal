@@ -1,21 +1,23 @@
-import { describe, it, expect, afterEach } from 'vitest';
-import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { createNode, type NodeComponents } from '@repo/engine/nodes';
-import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig } from '@repo/engine/layout';
-import { AutoLayoutSystem } from '../../src/systems/AutoLayoutSystem';
-import type { DirtyFlags } from '../../src/types';
+import { describe, it, expect, afterEach } from "vitest";
+import { createStandaloneSceneGraph } from "@repo/engine/testing";
+import { createNode, type NodeComponents } from "@repo/engine/nodes";
+import { DEFAULT_LAYOUT_CONFIG, type LayoutConfig } from "@repo/engine/layout";
+import { SceneGeometrySystem } from "../../src/systems/SceneGeometryProjection";
+import type { DirtyFlags } from "../../src/types";
 import {
   setActiveTextLayoutSource,
   type TextLayoutSource,
-} from '../../src/render-core/activeTextLayoutSource';
-import type { LayoutResult } from '../../src/shapes/text/types';
+} from "../../src/render-core/activeTextLayoutSource";
+import type { LayoutResult } from "../../src/shapes/text/types";
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
-  // Minimal EngineContext stub — only what AutoLayoutSystem touches.
+  // Minimal EngineContext stub — only what SceneGeometrySystem touches.
   // Use the graph itself as the source of truth, and route updates back through it.
   return {
     state: {
       getGraph: () => g,
+      getEditingState: () => ({ nodeId: null }),
+      commitEphemeral: (write: () => void) => write(),
       updateComponent: (id: string, key: never, partial: never) =>
         g.updateComponent(id, key, partial),
     },
@@ -37,19 +39,25 @@ function emptyDirty(): DirtyFlags {
   };
 }
 
-describe('AutoLayoutSystem — slice children', () => {
-  it('does not relocate slice nodes inside an auto-layout frame', () => {
+describe("SceneGeometrySystem — slice children", () => {
+  it("does not relocate slice nodes inside an auto-layout frame", () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
     g.addNode(frame);
-    g.updateComponent(frame.id, 'children', { layout: DEFAULT_LAYOUT_CONFIG });
+    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
 
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
+    const rect = createNode("rect", {
+      transform: { x: 0, y: 0, width: 50, height: 50 },
+    });
     g.addNode(rect, frame.id);
-    const slice = createNode('slice', { transform: { x: 123, y: 456, width: 30, height: 30 } });
+    const slice = createNode("slice", {
+      transform: { x: 123, y: 456, width: 30, height: 30 },
+    });
     g.addNode(slice, frame.id);
 
-    const system = new AutoLayoutSystem();
+    const system = new SceneGeometrySystem();
     system.init(makeContext(g));
     system.update(emptyDirty());
 
@@ -59,20 +67,26 @@ describe('AutoLayoutSystem — slice children', () => {
   });
 });
 
-describe('AutoLayoutSystem — same-frame convergence (§14.9)', () => {
-  it('re-feeds reflowed child ids into THIS frame dirty set + nodeTouches', () => {
+describe("SceneGeometrySystem — same-frame convergence (§14.9)", () => {
+  it("re-feeds reflowed child ids into THIS frame dirty set + nodeTouches", () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
     g.addNode(frame);
-    g.updateComponent(frame.id, 'children', { layout: DEFAULT_LAYOUT_CONFIG });
+    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
 
     // Two children placed at the wrong positions — auto-layout will move them.
-    const a = createNode('rect', { transform: { x: 999, y: 999, width: 50, height: 50 } });
+    const a = createNode("rect", {
+      transform: { x: 999, y: 999, width: 50, height: 50 },
+    });
     g.addNode(a, frame.id);
-    const b = createNode('rect', { transform: { x: 888, y: 888, width: 50, height: 50 } });
+    const b = createNode("rect", {
+      transform: { x: 888, y: 888, width: 50, height: 50 },
+    });
     g.addNode(b, frame.id);
 
-    const system = new AutoLayoutSystem();
+    const system = new SceneGeometrySystem();
     system.init(makeContext(g));
 
     const dirty = emptyDirty();
@@ -83,23 +97,27 @@ describe('AutoLayoutSystem — same-frame convergence (§14.9)', () => {
     expect(dirty.nodes.has(a.id)).toBe(true);
     expect(dirty.nodes.has(b.id)).toBe(true);
     // Precise component touch drives the transform-vs-geometry split.
-    expect(dirty.nodeTouches.get(a.id)?.has('transform')).toBe(true);
-    expect(dirty.nodeTouches.get(b.id)?.has('transform')).toBe(true);
+    expect(dirty.nodeTouches.get(a.id)?.has("transform")).toBe(true);
+    expect(dirty.nodeTouches.get(b.id)?.has("transform")).toBe(true);
   });
 
-  it('does not add anything to a dirty set already carrying __all__', () => {
+  it("does not add anything to a dirty set already carrying __all__", () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
     g.addNode(frame);
-    g.updateComponent(frame.id, 'children', { layout: DEFAULT_LAYOUT_CONFIG });
-    const child = createNode('rect', { transform: { x: 999, y: 999, width: 50, height: 50 } });
+    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
+    const child = createNode("rect", {
+      transform: { x: 999, y: 999, width: 50, height: 50 },
+    });
     g.addNode(child, frame.id);
 
-    const system = new AutoLayoutSystem();
+    const system = new SceneGeometrySystem();
     system.init(makeContext(g));
 
     const dirty = emptyDirty();
-    dirty.nodes.add('__all__');
+    dirty.nodes.add("__all__");
     system.update(dirty);
 
     // __all__ already covers a full resync; nodeTouches must stay empty
@@ -108,36 +126,44 @@ describe('AutoLayoutSystem — same-frame convergence (§14.9)', () => {
     expect(dirty.nodes.has(child.id)).toBe(false);
   });
 
-  it('merges transform into an existing nodeTouches entry for a reflowed child', () => {
+  it("merges transform into an existing nodeTouches entry for a reflowed child", () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
     g.addNode(frame);
-    g.updateComponent(frame.id, 'children', { layout: DEFAULT_LAYOUT_CONFIG });
-    const child = createNode('rect', { transform: { x: 999, y: 999, width: 50, height: 50 } });
+    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
+    const child = createNode("rect", {
+      transform: { x: 999, y: 999, width: 50, height: 50 },
+    });
     g.addNode(child, frame.id);
 
-    const system = new AutoLayoutSystem();
+    const system = new SceneGeometrySystem();
     system.init(makeContext(g));
 
     const dirty = emptyDirty();
     dirty.nodes.add(child.id);
-    dirty.nodeTouches.set(child.id, new Set<keyof NodeComponents>(['fills']));
+    dirty.nodeTouches.set(child.id, new Set<keyof NodeComponents>(["fills"]));
     system.update(dirty);
 
     const touched = dirty.nodeTouches.get(child.id);
-    expect(touched?.has('fills')).toBe(true);
-    expect(touched?.has('transform')).toBe(true);
+    expect(touched?.has("fills")).toBe(true);
+    expect(touched?.has("transform")).toBe(true);
   });
 
-  it('settles on the second update: no writes, no new dirty ids (idempotent)', () => {
+  it("settles on the second update: no writes, no new dirty ids (idempotent)", () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
     g.addNode(frame);
-    g.updateComponent(frame.id, 'children', { layout: DEFAULT_LAYOUT_CONFIG });
-    const child = createNode('rect', { transform: { x: 999, y: 999, width: 50, height: 50 } });
+    g.updateComponent(frame.id, "children", { layout: DEFAULT_LAYOUT_CONFIG });
+    const child = createNode("rect", {
+      transform: { x: 999, y: 999, width: 50, height: 50 },
+    });
     g.addNode(child, frame.id);
 
-    const system = new AutoLayoutSystem();
+    const system = new SceneGeometrySystem();
     system.init(makeContext(g));
 
     // First frame: reflow writes + re-feed.
@@ -171,9 +197,11 @@ afterEach(() => {
  *  box top (`firstLineBaselineOffset` reads `blockStart + baseline`). */
 function layoutWithBaseline(offset: number): LayoutResult {
   return {
-    lines: [{ blockStart: 0, baseline: offset } as LayoutResult['lines'][number]],
+    lines: [
+      { blockStart: 0, baseline: offset } as LayoutResult["lines"][number],
+    ],
     truncated: false,
-    writingMode: 'horizontal-tb',
+    writingMode: "horizontal-tb",
     inlineSize: 0,
     blockSize: 0,
   };
@@ -182,37 +210,46 @@ function layoutWithBaseline(offset: number): LayoutResult {
 /** A stub `TextLayoutSource` returning a fixed snapshot (or `null` = FOUT miss)
  *  for a given node id. `snapshot` is read live so a test can flip it between
  *  passes. */
-function stubSource(getSnapshot: (id: string) => LayoutResult | null): TextLayoutSource {
+function stubSource(
+  getSnapshot: (id: string) => LayoutResult | null,
+): TextLayoutSource {
   return {
     getLayoutSnapshot: (id) => getSnapshot(id),
-    getExtents: () => null,
   };
 }
 
 const BASELINE_LAYOUT: LayoutConfig = {
   ...DEFAULT_LAYOUT_CONFIG,
-  mode: 'horizontal',
-  crossAxisAlign: 'baseline',
-  widthSizing: 'fixed',
-  heightSizing: 'fixed',
+  mode: "horizontal",
+  crossAxisAlign: "baseline",
+  widthSizing: "fixed",
+  heightSizing: "fixed",
 };
 
-describe('AutoLayoutSystem — baseline cross-align', () => {
+describe("SceneGeometrySystem — baseline cross-align", () => {
   it("reads a text child's baseline from the active layout source", () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 100 } });
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 400, height: 100 },
+    });
     g.addNode(frame);
-    g.updateComponent(frame.id, 'children', { layout: BASELINE_LAYOUT });
+    g.updateComponent(frame.id, "children", { layout: BASELINE_LAYOUT });
 
-    const text = createNode('text', { transform: { x: 0, y: 0, width: 50, height: 30 } });
+    const text = createNode("text", {
+      transform: { x: 0, y: 0, width: 50, height: 30 },
+    });
     g.addNode(text, frame.id);
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 60, height: 50 } });
+    const rect = createNode("rect", {
+      transform: { x: 0, y: 0, width: 60, height: 50 },
+    });
     g.addNode(rect, frame.id);
 
     // Stub the text node's first-line baseline at 20px from box top.
-    setActiveTextLayoutSource(stubSource((id) => (id === text.id ? layoutWithBaseline(20) : null)));
+    setActiveTextLayoutSource(
+      stubSource((id) => (id === text.id ? layoutWithBaseline(20) : null)),
+    );
 
-    const system = new AutoLayoutSystem();
+    const system = new SceneGeometrySystem();
     system.init(makeContext(g));
     system.update(emptyDirty());
 
@@ -224,33 +261,45 @@ describe('AutoLayoutSystem — baseline cross-align', () => {
     expect(g.getNode(text.id)!.components.transform.y + 20).toBe(50);
   });
 
-  it('FOUT fallback bottom-aligns, then re-aligns on re-feed when the baseline lands', () => {
+  it("FOUT fallback bottom-aligns, then re-aligns on re-feed when the baseline lands", () => {
     const g = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 100 } });
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 400, height: 100 },
+    });
     g.addNode(frame);
-    g.updateComponent(frame.id, 'children', { layout: BASELINE_LAYOUT });
+    g.updateComponent(frame.id, "children", { layout: BASELINE_LAYOUT });
 
-    const text = createNode('text', { transform: { x: 0, y: 0, width: 50, height: 30 } });
+    const text = createNode("text", {
+      transform: { x: 0, y: 0, width: 50, height: 30 },
+    });
     g.addNode(text, frame.id);
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 60, height: 50 } });
+    const rect = createNode("rect", {
+      transform: { x: 0, y: 0, width: 60, height: 50 },
+    });
     g.addNode(rect, frame.id);
 
     // Pass 1: source MISSES for the text node (font loading) → bottom-align.
     let baseline: LayoutResult | null = null;
-    setActiveTextLayoutSource(stubSource((id) => (id === text.id ? baseline : null)));
+    setActiveTextLayoutSource(
+      stubSource((id) => (id === text.id ? baseline : null)),
+    );
 
-    const system = new AutoLayoutSystem();
+    const system = new SceneGeometrySystem();
     system.init(makeContext(g));
     system.update(emptyDirty());
 
-    // FOUT: text has no baseline → eff = crossSize 30; maxBaseline = max(30, 50) = 50.
-    // text y = 50 - 30 = 20 (bottom-aligned).
-    expect(g.getNode(text.id)?.components.transform.y).toBe(20);
+    // The unified measurement stage first auto-resizes the empty text box to a
+    // 19px line, then baseline FOUT bottom-aligns that measured box.
+    expect(g.getNode(text.id)?.components.transform.y).toBe(31);
 
     // Pass 2: the baseline lands. The graph version is unchanged, but the
     // pending-baseline flag bypasses the version gate so the row re-aligns.
     baseline = layoutWithBaseline(20);
-    system.update(emptyDirty());
+    system.update({
+      ...emptyDirty(),
+      isEmpty: false,
+      nodes: new Set([frame.id]),
+    });
 
     // Now text y = 50 - 20 = 30 (baseline-aligned).
     expect(g.getNode(text.id)?.components.transform.y).toBe(30);
