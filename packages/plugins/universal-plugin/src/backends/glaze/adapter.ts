@@ -4,12 +4,10 @@ import type { LayoutGrid } from '../../layoutGrid';
 import { hexToGlazeRGBA } from '../../convert/glaze/color';
 import type { RichNodeSnapshot } from '../../ir/read';
 import { assertNeutralBlendMode, type BlendMode } from '../../blendMode';
-import { type Capabilities, type Capability } from '../../capabilities';
 import type { Paint } from '../../paint';
 import type { ImageNodePropertiesPatch } from '../../image';
 import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
 import { Unavailable } from '../../errors';
-import { supportFor } from '../../capabilities/descriptor';
 import { assertScalarValue } from '../scalarValue';
 import { glazeConverter } from '../../convert/glaze';
 import type {
@@ -25,6 +23,7 @@ import { assertValidVariableValue } from '../../variable';
 import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';
 import type { HostAdapter } from '../HostAdapter';
+import { createGlazeCapabilities } from './capabilities';
 
 /**
  * glaze is a DEFERRED / async-command host: every write is an awaited
@@ -169,10 +168,7 @@ const applyFlexChild = (handle: GlazeHandle, value: FlexChildLayoutConfig): void
 // ---------------------------------------------------------------------------
 
 /** A raw glaze snapshot (from {@link GlazeSurface.getNodeSnapshot}) → the neutral {@link NodeSnapshot}. */
-const toSnapshot = (
-  id: NodeId,
-  s: NonNullable<ReturnType<GlazeSurface['getNodeSnapshot']>>,
-): NodeSnapshot => ({
+const toSnapshot = (id: NodeId, s: NonNullable<ReturnType<GlazeSurface['getNodeSnapshot']>>): NodeSnapshot => ({
   id,
   kind: s.type,
   x: s.x,
@@ -239,33 +235,14 @@ export const glazeRichNodeToNeutral = (g: GlazeRichNode): RichNodeSnapshot => ({
 });
 
 /**
- * glaze's capability profile, derived from the ONE per-host support table in the
- * descriptor (never a parallel list). `map` → native, `emulate`/`degrade` →
- * emulated, `unavailable`/unknown → none (and `has === false`).
- */
-const glazeCapabilities = (): Capabilities => {
-  const support = (c: Capability) => supportFor(String(c), 'glaze');
-  return {
-    host: 'glaze',
-    has: (c) => {
-      const s = support(c);
-      return s !== undefined && s !== 'unavailable';
-    },
-    fidelity: (c) => {
-      const s = support(c);
-      if (s === undefined || s === 'unavailable') return 'none';
-      return s === 'map' ? 'native' : 'emulated';
-    },
-  };
-};
-
-/**
  * The ONLY glaze-specific backend code. Buffers every mutation into a
  * {@link GlazeHandle} during the engine's sync apply pass; `flush` drains the
  * buffered handles into awaited `surface.*` commands. A degrade we lack a
  * mapping for surfaces a typed {@link Unavailable} — never a silent no-op.
  */
-export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle, GlazeVariableSetHandle, GlazeVariableHandle> {
+export function glazeAdapter(
+  surface: GlazeSurface,
+): HostAdapter<GlazeHandle, GlazeVariableSetHandle, GlazeVariableHandle> {
   let counter = 0;
 
   /**
@@ -284,7 +261,7 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle, Gl
 
   return {
     host: 'glaze',
-    capabilities: glazeCapabilities(),
+    capabilities: createGlazeCapabilities(),
     pluginData: {
       setPrivate: (handle, key, value) => {
         (handle.privatePluginData ??= new Map()).set(key, value);
@@ -363,19 +340,29 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle, Gl
     },
     setText: (handle, characters) => {
       if (handle.nodeKind !== 'text') {
-        throw new Unavailable('text.setCharacters', 'glaze', `characters require a text node; got "${handle.nodeKind}"`);
+        throw new Unavailable(
+          'text.setCharacters',
+          'glaze',
+          `characters require a text node; got "${handle.nodeKind}"`,
+        );
       }
       handle.characters = characters;
-      return [{
-        field: 'textStructure',
-        from: 'structured text',
-        to: 'plain text replacement',
-        reason: 'setTextContent intentionally replaces the structured document with one plain-text paragraph',
-      }];
+      return [
+        {
+          field: 'textStructure',
+          from: 'structured text',
+          to: 'plain text replacement',
+          reason: 'setTextContent intentionally replaces the structured document with one plain-text paragraph',
+        },
+      ];
     },
     setImageProperties: (handle, value) => {
       if (handle.nodeKind !== 'image') {
-        throw new Unavailable('node.imageAdjust', 'glaze', `image properties require an image node; got "${handle.nodeKind}"`);
+        throw new Unavailable(
+          'node.imageAdjust',
+          'glaze',
+          `image properties require an image node; got "${handle.nodeKind}"`,
+        );
       }
       applyImageProperties(handle, value);
       return [];
@@ -472,10 +459,18 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle, Gl
         throw new Unavailable('node.clipContent', 'glaze', `clipContent requires a frame; got "${handle.nodeKind}"`);
       }
       if (op.kind === 'set-text' && handle.nodeKind !== 'text') {
-        throw new Unavailable('text.setCharacters', 'glaze', `characters require a text node; got "${handle.nodeKind}"`);
+        throw new Unavailable(
+          'text.setCharacters',
+          'glaze',
+          `characters require a text node; got "${handle.nodeKind}"`,
+        );
       }
       if (op.kind === 'set-image-properties' && handle.nodeKind !== 'image') {
-        throw new Unavailable('node.imageAdjust', 'glaze', `image properties require an image node; got "${handle.nodeKind}"`);
+        throw new Unavailable(
+          'node.imageAdjust',
+          'glaze',
+          `image properties require an image node; got "${handle.nodeKind}"`,
+        );
       }
       if (op.kind === 'set-flex-layout' && handle.nodeKind !== 'frame') {
         throw new Unavailable('node.autoLayoutFlex', 'glaze', `flex layout requires a frame; got "${handle.nodeKind}"`);
@@ -534,9 +529,7 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle, Gl
         if (materializing.has(handle)) fail('cyclic node placement');
         materializing.add(handle);
         try {
-          const parentId = handle.placement?.parent
-            ? await materialize(handle.placement.parent)
-            : null;
+          const parentId = handle.placement?.parent ? await materialize(handle.placement.parent) : null;
           if (handle.groupMembers) {
             const nodeIds = await Promise.all(handle.groupMembers.map(materialize));
             const result = await surface.groupNodes({
@@ -660,7 +653,9 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle, Gl
         await surface.ungroupNodes({ nodeIds: [handle.realId] });
       }
       const inserted = [...ctx.nodes.values()]
-        .filter((handle) => handle.refKind === 'new' && handle.groupMembers === undefined && handle.realId !== undefined)
+        .filter(
+          (handle) => handle.refKind === 'new' && handle.groupMembers === undefined && handle.realId !== undefined,
+        )
         .map((handle) => handle.realId!);
       if (inserted.length === 0) return;
       const r = await surface.removeNode({ nodeIds: inserted });

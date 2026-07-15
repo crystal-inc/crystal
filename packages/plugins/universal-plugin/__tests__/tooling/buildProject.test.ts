@@ -17,11 +17,14 @@ describe('buildUniversalPlugin', () => {
     temporaryRoots.push(root);
     const entry = join(root, 'main.ts');
     const output = join(root, 'generated');
-    await writeFile(entry, `
+    await writeFile(
+      entry,
+      `
       export async function run(universal) {
         await universal.createRectangle({ name: 'Golden rectangle' });
       }
-    `);
+    `,
+    );
     const manifest: PluginManifest = {
       manifestVersion: 1,
       id: 'golden.universal',
@@ -88,5 +91,62 @@ describe('buildUniversalPlugin', () => {
       status: 'built-unverified',
       projection: { status: 'unverified' },
     });
+  });
+
+  it('executes the exact generated Glaze artifact through async sandbox RPC', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'glaze-universal-build-'));
+    temporaryRoots.push(root);
+    const entry = join(root, 'main.ts');
+    const output = join(root, 'generated');
+    await writeFile(
+      entry,
+      `export async function run(universal) { await universal.createRectangle({ name: 'Sandbox rectangle' }); }`,
+    );
+    const manifest: PluginManifest = {
+      manifestVersion: 1,
+      id: 'sandbox.universal',
+      name: 'Sandbox universal plugin',
+      version: '1.0.0',
+      dialect: 'universal',
+      main: { path: 'main.js' },
+      permissions: ['document.write'],
+    };
+    await buildUniversalPlugin({
+      sourceEntry: entry,
+      outputDirectory: output,
+      manifest,
+      description: 'Sandbox integration fixture',
+    });
+
+    const wasm = new Uint8Array(
+      await readFile(new URL('../../../plugin-runtime/src/web/generated/quickjsGuest.wasm', import.meta.url)),
+    );
+    const loaderPath = '../../../plugin-runtime/src/web/generated/quickjsGuestLoader';
+    const loader = (await import(loaderPath)) as {
+      loadQuickJsGuest(bytes: Uint8Array): Promise<{
+        start(program: { entryModule: string; modules: Record<string, string> }): {
+          status: string;
+          rpcCalls?: readonly unknown[];
+        };
+        resolve(sequence: number, ok: boolean, payload: unknown): { status: string };
+      }>;
+    };
+    const guest = await loader.loadQuickJsGuest(wasm);
+    const started = guest.start({
+      entryModule: 'main.js',
+      modules: { 'main.js': await readFile(join(output, 'glaze/main.js'), 'utf8') },
+    });
+    if (started.status === 'error') throw new Error(JSON.stringify(started));
+    expect(started).toMatchObject({
+      status: 'waiting',
+      rpcCalls: [{ sequence: 0, method: 'document.selection' }],
+    });
+    expect(started.status).toBe('waiting');
+    if (started.status !== 'waiting') return;
+    expect(guest.resolve(0, true, { nodeIds: [] })).toMatchObject({
+      status: 'waiting',
+      rpcCalls: [{ sequence: 1, method: 'workspace.applyOperations' }],
+    });
+    expect(guest.resolve(1, true, { warnings: [] })).toMatchObject({ status: 'completed', result: null });
   });
 });

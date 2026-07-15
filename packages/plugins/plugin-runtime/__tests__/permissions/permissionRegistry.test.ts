@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   PERMISSION_REGISTRY,
-  authorizeRpcMethod,
-  permissionForRpcMethod,
+  authorizeRpcRequest,
+  permissionsForRpcMethod,
   validatePermissionRegistry,
 } from '../../src/permissions/permissionRegistry';
 import type { PermissionName } from '../../src/permissions/types';
@@ -11,19 +11,35 @@ import { parsePluginManifest } from '../../src/package/manifest';
 import { DEFAULT_PLUGIN_PACKAGE_LIMITS } from '../../src/package/types';
 
 const expected: Readonly<Record<PermissionName, { scope: string; prompt: string; methods: readonly string[] }>> = {
-  'document.read': { scope: 'document', prompt: 'install', methods: ['document.query', 'document.read'] },
-  'document.write': { scope: 'document', prompt: 'install', methods: ['document.applyOperations'] },
+  'document.read': {
+    scope: 'document',
+    prompt: 'install',
+    methods: ['document.hydrate', 'document.query', 'document.read', 'document.selection'],
+  },
+  'document.write': { scope: 'document', prompt: 'install', methods: ['workspace.applyOperations'] },
   'variables.read': { scope: 'document', prompt: 'install', methods: ['variables.read'] },
-  'variables.write': { scope: 'document', prompt: 'install', methods: ['variables.applyOperations'] },
+  'variables.write': { scope: 'document', prompt: 'install', methods: ['workspace.applyOperations'] },
   'pluginData.private': {
     scope: 'plugin-document',
     prompt: 'install',
-    methods: ['pluginData.private.delete', 'pluginData.private.list', 'pluginData.private.read', 'pluginData.private.write'],
+    methods: [
+      'pluginData.private.delete',
+      'pluginData.private.list',
+      'pluginData.private.read',
+      'pluginData.private.write',
+      'workspace.applyOperations',
+    ],
   },
   'pluginData.shared': {
     scope: 'validated-namespace',
     prompt: 'install-prominent',
-    methods: ['pluginData.shared.delete', 'pluginData.shared.list', 'pluginData.shared.read', 'pluginData.shared.write'],
+    methods: [
+      'pluginData.shared.delete',
+      'pluginData.shared.list',
+      'pluginData.shared.read',
+      'pluginData.shared.write',
+      'workspace.applyOperations',
+    ],
   },
   clientStorage: {
     scope: 'plugin-installation',
@@ -41,7 +57,7 @@ const expected: Readonly<Record<PermissionName, { scope: string; prompt: string;
 };
 
 describe('permission registry', () => {
-  it('is a total immutable registry with one owner for every RPC method', () => {
+  it('is a total immutable registry with explicit owners for every RPC method', () => {
     expect(validatePermissionRegistry()).toEqual({ ok: true });
     expect(Object.keys(PERMISSION_REGISTRY).sort()).toEqual(Object.keys(expected).sort());
     for (const permission of Object.keys(expected) as PermissionName[]) {
@@ -56,28 +72,82 @@ describe('permission registry', () => {
       expect(descriptor.rpcMethods).toEqual(expected[permission].methods);
       expect(Object.isFrozen(descriptor)).toBe(true);
       expect(Object.isFrozen(descriptor.rpcMethods)).toBe(true);
-      for (const method of descriptor.rpcMethods) expect(permissionForRpcMethod(method)).toBe(permission);
+      for (const method of descriptor.rpcMethods) expect(permissionsForRpcMethod(method)).toContain(permission);
     }
-    expect(permissionForRpcMethod('unknown.method')).toBeUndefined();
+    expect(permissionsForRpcMethod('workspace.applyOperations')).toEqual([
+      'document.write',
+      'variables.write',
+      'pluginData.private',
+      'pluginData.shared',
+    ]);
+    expect(permissionsForRpcMethod('unknown.method')).toBeUndefined();
   });
 
   it('requires both manifest declaration and a user grant', () => {
     expect(
-      authorizeRpcMethod({
+      authorizeRpcRequest({
         method: 'document.read',
         declaredPermissions: ['document.read'],
         grantedPermissions: ['document.read'],
       }),
-    ).toEqual({ ok: true, permission: 'document.read' });
+    ).toEqual({ ok: true, permissions: ['document.read'] });
     expect(
-      authorizeRpcMethod({ method: 'document.read', declaredPermissions: [], grantedPermissions: ['document.read'] }),
+      authorizeRpcRequest({ method: 'document.read', declaredPermissions: [], grantedPermissions: ['document.read'] }),
     ).toMatchObject({ ok: false, error: { kind: 'PermissionDenied', reason: 'NotDeclared' } });
     expect(
-      authorizeRpcMethod({ method: 'document.read', declaredPermissions: ['document.read'], grantedPermissions: [] }),
+      authorizeRpcRequest({ method: 'document.read', declaredPermissions: ['document.read'], grantedPermissions: [] }),
     ).toMatchObject({ ok: false, error: { kind: 'PermissionDenied', reason: 'NotGranted' } });
+    expect(authorizeRpcRequest({ method: 'future.method', declaredPermissions: [], grantedPermissions: [] })).toEqual({
+      ok: false,
+      error: { kind: 'UnknownRpcMethod', method: 'future.method' },
+    });
     expect(
-      authorizeRpcMethod({ method: 'future.method', declaredPermissions: [], grantedPermissions: [] }),
-    ).toEqual({ ok: false, error: { kind: 'UnknownRpcMethod', method: 'future.method' } });
+      authorizeRpcRequest({
+        method: 'document.selection',
+        declaredPermissions: ['document.write'],
+        grantedPermissions: ['document.write'],
+      }),
+    ).toEqual({ ok: true, permissions: ['document.write'] });
+  });
+
+  it('derives every required permission from one atomic mixed operation batch', () => {
+    const params = {
+      label: 'Mixed edit',
+      operations: [
+        { kind: 'set-scalar' },
+        { kind: 'create-variable' },
+        { kind: 'set-private-plugin-data' },
+        { kind: 'set-shared-plugin-data' },
+      ],
+    };
+    const all = ['document.write', 'variables.write', 'pluginData.private', 'pluginData.shared'] as PermissionName[];
+    expect(
+      authorizeRpcRequest({
+        method: 'workspace.applyOperations',
+        params,
+        declaredPermissions: all,
+        grantedPermissions: all,
+      }),
+    ).toEqual({ ok: true, permissions: all });
+    expect(
+      authorizeRpcRequest({
+        method: 'workspace.applyOperations',
+        params,
+        declaredPermissions: all,
+        grantedPermissions: ['document.write', 'variables.write', 'pluginData.private'],
+      }),
+    ).toMatchObject({
+      ok: false,
+      error: { kind: 'PermissionDenied', permission: 'pluginData.shared', reason: 'NotGranted' },
+    });
+    expect(
+      authorizeRpcRequest({
+        method: 'workspace.applyOperations',
+        params: { label: 'Bad', operations: [{ kind: 'future-operation' }] },
+        declaredPermissions: all,
+        grantedPermissions: all,
+      }),
+    ).toMatchObject({ ok: false, error: { kind: 'InvalidRpcAuthorizationContext' } });
   });
 
   it('matches network authority by exact canonical origin', () => {
@@ -88,9 +158,9 @@ describe('permission registry', () => {
       declaredNetworkOrigins: ['https://api.example'],
       grantedNetworkOrigins: ['https://api.example'],
     };
-    expect(authorizeRpcMethod({ ...base, targetOrigin: 'https://api.example' })).toEqual({
+    expect(authorizeRpcRequest({ ...base, targetOrigin: 'https://api.example' })).toEqual({
       ok: true,
-      permission: 'network',
+      permissions: ['network'],
     });
     for (const targetOrigin of [
       'https://sub.api.example',
@@ -99,7 +169,7 @@ describe('permission registry', () => {
       'https://api.example:444',
       'https://api.example/path',
     ]) {
-      expect(authorizeRpcMethod({ ...base, targetOrigin })).toMatchObject({
+      expect(authorizeRpcRequest({ ...base, targetOrigin })).toMatchObject({
         ok: false,
         error: { kind: 'PermissionDenied', reason: 'OriginNotAllowed' },
       });

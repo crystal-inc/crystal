@@ -5,11 +5,7 @@ import { build } from 'esbuild';
 import type { PluginManifest } from '@glaze/plugin-runtime';
 import { analyzeSource } from '../cli/analyze';
 import { buildReports } from '../cli/report';
-import {
-  projectHostManifest,
-  type BuildHost,
-  type HostManifestProjectionReport,
-} from './manifestProjection';
+import { projectHostManifest, type BuildHost, type HostManifestProjectionReport } from './manifestProjection';
 
 export interface BuildUniversalPluginInput {
   readonly sourceEntry: string;
@@ -38,6 +34,7 @@ export interface UniversalPluginBuildReport {
 }
 
 const universalModule = fileURLToPath(new URL('../frontends/universal/universal.ts', import.meta.url));
+const glazeRpcBackendModule = fileURLToPath(new URL('../backends/glaze/rpc.ts', import.meta.url));
 const figmaBackendModule = fileURLToPath(new URL('../backends/figma/index.ts', import.meta.url));
 const penpotBackendModule = fileURLToPath(new URL('../backends/penpot/index.ts', import.meta.url));
 
@@ -45,14 +42,29 @@ function json(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
 }
 
-async function bundle(entryPoint: string, outfile: string, format: 'esm' | 'iife'): Promise<void> {
+async function glazeBundle(sourceEntry: string, outfile: string): Promise<void> {
   await build({
-    entryPoints: [entryPoint],
+    stdin: {
+      contents: `
+        import { rpc } from '@glaze/plugin';
+        import { run } from ${JSON.stringify(sourceEntry)};
+        import { createUniversal } from ${JSON.stringify(universalModule)};
+        import { createGlazeRpcBackend } from ${JSON.stringify(glazeRpcBackendModule)};
+
+        const universal = createUniversal(createGlazeRpcBackend(rpc));
+        const pluginResult = await run(universal);
+        export default pluginResult === undefined ? null : pluginResult;
+      `,
+      resolveDir: dirname(sourceEntry),
+      sourcefile: 'glaze-entry.ts',
+      loader: 'ts',
+    },
     outfile,
     bundle: true,
-    format,
+    format: 'esm',
     platform: 'browser',
-    target: 'es2020',
+    target: 'es2022',
+    external: ['@glaze/plugin'],
     minify: true,
     sourcemap: false,
     legalComments: 'none',
@@ -60,12 +72,7 @@ async function bundle(entryPoint: string, outfile: string, format: 'esm' | 'iife
   });
 }
 
-async function hostBundle(
-  host: BuildHost,
-  sourceEntry: string,
-  outfile: string,
-  pluginId: string,
-): Promise<void> {
+async function hostBundle(host: BuildHost, sourceEntry: string, outfile: string, pluginId: string): Promise<void> {
   const backend = host === 'figma' ? figmaBackendModule : penpotBackendModule;
   const globalName = host === 'figma' ? 'figma' : 'penpot';
   const backendFactory = host === 'figma' ? 'createFigmaBackend' : 'createPenpotBackend';
@@ -114,7 +121,7 @@ export async function buildUniversalPlugin(input: BuildUniversalPluginInput): Pr
   try {
     const glazeDirectory = join(staging, 'glaze');
     await mkdir(glazeDirectory, { recursive: true });
-    await bundle(input.sourceEntry, join(glazeDirectory, 'main.js'), 'esm');
+    await glazeBundle(input.sourceEntry, join(glazeDirectory, 'main.js'));
     await writeFile(join(glazeDirectory, 'manifest.json'), json(input.manifest));
     if (input.uiEntry) await copyFile(input.uiEntry, join(glazeDirectory, 'ui.html'));
     targets.push({ host: 'glaze', status: 'built', manifest: 'glaze/manifest.json', bundle: 'glaze/main.js' });
