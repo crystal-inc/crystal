@@ -93,6 +93,7 @@ export class DocumentStateLiveEditSession {
       owner: options.owner ?? Symbol('document-state-live-edit'),
       projection,
       readLatest: () => options.state,
+      getCommitIdentity: () => options.state.getGraph(),
       runAction: (label, action) => options.state.commit(label, () => action(options.state)),
     });
   }

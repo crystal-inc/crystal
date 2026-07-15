@@ -19,6 +19,7 @@ interface Plan {
 
 function harness() {
   const canonical: CanonicalState = { value: 10, writes: 0 };
+  const identity = { current: {} as object };
   const preview = { value: null as number | null };
   const owner = Symbol('live-edit');
   const release = vi.fn(() => {
@@ -50,9 +51,10 @@ function harness() {
     owner,
     projection,
     readLatest: () => canonical,
+    getCommitIdentity: () => identity.current,
     runAction,
   });
-  return { canonical, preview, owner, release, projection, runAction, session };
+  return { canonical, identity, preview, owner, release, projection, runAction, session };
 }
 
 describe('LiveEditSession', () => {
@@ -147,6 +149,66 @@ describe('LiveEditSession', () => {
 
     expect(() => session.begin()).toThrow('projection unavailable');
 
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects commit when the target identity changed after begin', async () => {
+    const { canonical, identity, release, runAction, session } = harness();
+    session.begin();
+    session.preview(20);
+    identity.current = {};
+
+    expect(() => session.commit('Stale edit')).toThrow(
+      'Live-edit commit target changed',
+    );
+
+    expect(canonical).toEqual({ value: 10, writes: 0 });
+    expect(runAction).not.toHaveBeenCalled();
+    expect(release).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects a stale completion when identity changes while the action waits', async () => {
+    const canonical: CanonicalState = { value: 10, writes: 0 };
+    const identity = { current: {} as object };
+    const release = vi.fn();
+    let execute!: () => Promise<void>;
+    const session = new LiveEditSession({
+      owner: Symbol('queued-live-edit'),
+      projection: {
+        capture: (read: CanonicalState) => read.value,
+        begin: () => {},
+        preview: () => {},
+        prepareCommit: (intent: number) => ({ value: intent }),
+        applyCommit: (plan: Plan, mutation: Mutation) => mutation.setValue(plan.value),
+        release,
+      },
+      readLatest: () => canonical,
+      getCommitIdentity: () => identity.current,
+      runAction: (_label, action) =>
+        new Promise<void>((resolve, reject) => {
+          execute = async () => {
+            try {
+              await action({
+                setValue(value) {
+                  canonical.value = value;
+                  canonical.writes += 1;
+                },
+              });
+              resolve();
+            } catch (error) {
+              reject(error);
+            }
+          };
+        }),
+    });
+    session.begin();
+    session.preview(20);
+    const commit = session.commit('Queued edit');
+    identity.current = {};
+    await execute();
+
+    await expect(commit).rejects.toThrow('Live-edit commit target changed');
+    expect(canonical).toEqual({ value: 10, writes: 0 });
     expect(release).toHaveBeenCalledTimes(1);
   });
 });

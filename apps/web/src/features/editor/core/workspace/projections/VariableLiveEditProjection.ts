@@ -664,6 +664,7 @@ export class VariableLiveEditSession {
       owner,
       projection,
       readLatest: () => options.doc.variableStore,
+      getCommitIdentity: () => options.doc,
       runAction: (label, action) =>
         runWorkspaceAction(options.doc, label, action),
     });

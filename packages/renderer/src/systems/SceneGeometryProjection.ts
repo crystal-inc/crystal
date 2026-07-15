@@ -392,6 +392,7 @@ export class LayoutLiveEditSession {
       owner: options.owner ?? Symbol("layout-live-edit"),
       projection: this.projection,
       readLatest: () => options.state.getGraph(),
+      getCommitIdentity: () => options.state.getGraph(),
       runAction: (label, action) => options.state.commit(label, action),
     });
   }
