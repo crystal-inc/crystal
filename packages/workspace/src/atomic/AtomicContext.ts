@@ -45,10 +45,11 @@ export class AtomicContext {
     label: string,
     doc: WorkspaceDoc,
     broadcaster: OutboundUpdateBroadcaster | null = null,
+    origin: LocalOrigin = { kind: 'local', label, host: doc },
   ) {
     this.label = label;
     this.doc = doc;
-    this.localOrigin = { kind: 'local', label, host: doc };
+    this.localOrigin = origin;
     this.networkBuffer = new NetworkUpdateBuffer(doc.ydoc, broadcaster, doc);
     this.persistenceBuffer = new PersistenceBuffer();
   }
@@ -73,6 +74,9 @@ export class AtomicContext {
       this.unsubscribeStackItem = this.doc.undo.on('stack-item-added', (event) => {
         if (!event.stackItem.meta.has('label')) {
           event.stackItem.meta.set('label', this.label);
+        }
+        if (!event.stackItem.meta.has('origin')) {
+          event.stackItem.meta.set('origin', this.localOrigin);
         }
       });
       listenerAttached = true;
