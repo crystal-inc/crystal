@@ -24,6 +24,13 @@ pub struct GlazeGuestBuffer {
 
 #[cfg(not(target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
+/// Execute one wire request and transfer ownership of the response allocation.
+///
+/// # Safety
+///
+/// When `request_len` is non-zero, `request_ptr` must point to a readable buffer
+/// of at least that length for the duration of the call. The returned non-empty
+/// buffer must be released exactly once with [`glaze_guest_buffer_free`].
 pub unsafe extern "C" fn glaze_guest_execute_copy(
     request_ptr: *const u8,
     request_len: usize,
@@ -55,6 +62,12 @@ pub unsafe extern "C" fn glaze_guest_execute_copy(
 
 #[cfg(not(target_arch = "wasm32"))]
 #[unsafe(no_mangle)]
+/// Release a response allocated by [`glaze_guest_execute_copy`].
+///
+/// # Safety
+///
+/// A non-empty buffer must be the exact allocation returned by
+/// [`glaze_guest_execute_copy`] and must not have been freed previously.
 pub unsafe extern "C" fn glaze_guest_buffer_free(buffer: GlazeGuestBuffer) {
     if buffer.ptr.is_null() || buffer.len == 0 {
         return;
@@ -93,6 +106,12 @@ pub extern "C" fn glaze_guest_alloc(len: u32) -> u32 {
 
 #[cfg(target_arch = "wasm32")]
 #[unsafe(no_mangle)]
+/// Release guest linear-memory allocated by [`glaze_guest_alloc`].
+///
+/// # Safety
+///
+/// `ptr` and `len` must describe one live allocation returned by
+/// [`glaze_guest_alloc`], and the allocation must be released exactly once.
 pub unsafe extern "C" fn glaze_guest_dealloc(ptr: u32, len: u32) {
     if len == 0 {
         return;

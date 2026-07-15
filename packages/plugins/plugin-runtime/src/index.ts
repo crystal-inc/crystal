@@ -104,3 +104,5 @@ export type {
   PluginStorageResult,
   PluginStorageSession,
 } from './storage/PluginStorage';
+export { authorizeNetworkUrl, parseExactNetworkOrigin } from './network/originPolicy';
+export type { NetworkOriginPolicyError, NetworkOriginPolicyResult } from './network/originPolicy';

@@ -171,6 +171,23 @@ impl PluginStoreState {
             inner: Arc::new(Mutex::new(store)),
         }
     }
+
+    pub(crate) async fn read_active(
+        &self,
+        plugin_id: String,
+    ) -> Result<Option<Snapshot>, PluginStoreCommandError> {
+        let store = Arc::clone(&self.inner);
+        tauri::async_runtime::spawn_blocking(move || {
+            let store = store
+                .lock()
+                .map_err(|_| PluginStoreCommandError::StorageFailure)?;
+            store
+                .read_active(&plugin_id)
+                .map_err(PluginStoreCommandError::from)
+        })
+        .await
+        .map_err(|_| PluginStoreCommandError::StorageFailure)?
+    }
 }
 
 #[derive(Debug, Serialize)]

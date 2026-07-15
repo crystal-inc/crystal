@@ -28,6 +28,10 @@ serde = { version = "1.0", features = ["derive"] }
 sha2 = "0.10.9"
 getrandom = "0.3.4"
 url = "2.5.8"
+ipnet = "2.11.0"
+futures-util = "0.3.31"
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-native-roots", "stream"] }
+zip = { version = "7.2.0", default-features = false, features = ["deflate"] }
 tauri = { version = "2", features = ["macos-private-api"] }
 # Native file export: the save dialog picks a path (auto-granting it to the fs
 # scope) and plugin-fs writes the encoded PNG/JPG/SVG/JSON bytes there — the
