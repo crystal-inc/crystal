@@ -30,4 +30,16 @@ describe('plugin UI document', () => {
     expect(document).not.toContain('</iframe><script>top.x=1</script>');
     expect(document).toContain('&lt;/iframe&gt;&lt;script&gt;top.x=1&lt;/script&gt;');
   });
+
+  it('lets the outer relay load only the installed blob and data assets allowed by the inner policy', () => {
+    const document = createPluginUiDocument('<script src="blob:installed-script"></script>', 'assets');
+
+    expect(document.match(/script-src 'unsafe-inline' blob:/g)).toHaveLength(2);
+    expect(document.match(/style-src 'unsafe-inline' blob:/g)).toHaveLength(2);
+    expect(document.match(/img-src data: blob:/g)).toHaveLength(2);
+    expect(document.match(/font-src data: blob:/g)).toHaveLength(2);
+    expect(document.match(/media-src data: blob:/g)).toHaveLength(2);
+    expect(document).toContain("connect-src 'none'");
+    expect(document).toContain("worker-src 'none'");
+  });
 });

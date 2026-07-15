@@ -299,6 +299,9 @@ importers:
       axios:
         specifier: 'catalog:'
         version: 1.16.1
+      css-tree:
+        specifier: 3.2.1
+        version: 3.2.1
       framer-motion:
         specifier: ^12.42.0
         version: 12.42.0(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
@@ -323,6 +326,9 @@ importers:
       pako:
         specifier: ^2.1.0
         version: 2.1.0
+      parse5:
+        specifier: 8.0.0
+        version: 8.0.0
       prosemirror-commands:
         specifier: catalog:prosemirror
         version: 1.7.1
@@ -390,6 +396,9 @@ importers:
       '@types/babel__core':
         specifier: ^7.20.5
         version: 7.20.5
+      '@types/css-tree':
+        specifier: 2.3.11
+        version: 2.3.11
       '@types/node':
         specifier: ^24.12.0
         version: 24.12.0
@@ -2367,6 +2376,9 @@ packages:
 
   '@types/chai@5.2.3':
     resolution: {integrity: sha512-Mw558oeA9fFbv65/y4mHtXDs9bPnFMZAL/jxdPFUpOHHIXX91mcgEHbS5Lahr+pwZFR8A7GQleRWeI6cGFC2UA==}
+
+  '@types/css-tree@2.3.11':
+    resolution: {integrity: sha512-aEokibJOI77uIlqoBOkVbaQGC9zII0A+JH1kcTNKW2CwyYWD8KM6qdo+4c77wD3wZOQfJuNWAr9M4hdk+YhDIg==}
 
   '@types/culori@4.0.1':
     resolution: {integrity: sha512-43M51r/22CjhbOXyGT361GZ9vncSVQ39u62x5eJdBQFviI8zWp2X5jzqg7k4M6PVgDQAClpy2bUe2dtwEgEDVQ==}
@@ -6839,6 +6851,8 @@ snapshots:
     dependencies:
       '@types/deep-eql': 4.0.2
       assertion-error: 2.0.1
+
+  '@types/css-tree@2.3.11': {}
 
   '@types/culori@4.0.1': {}
 

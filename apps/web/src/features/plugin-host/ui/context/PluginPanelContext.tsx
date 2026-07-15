@@ -191,13 +191,15 @@ export function PluginPanelProvider({
       void openPlugin(entry.id, registry, {
         vm,
         createDispatch: (artifact, signal) =>
-          createPluginRpcDispatcher(
-            createPluginBackend(surface, {
+          createPluginRpcDispatcher({
+            backend: createPluginBackend(surface, {
               pluginId: artifact.pluginId,
               doc,
               signal,
             }),
-          ),
+            artifact,
+            signal,
+          }),
       }).then((result) => {
         if (activeLaunchRef.current !== launch) {
           if (result.ok) void result.close();
