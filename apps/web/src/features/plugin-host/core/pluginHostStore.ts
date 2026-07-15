@@ -21,7 +21,7 @@ export interface PluginRuntimeView {
 }
 
 export interface PluginHostIssue {
-  readonly kind: 'catalog' | 'install' | 'remove' | 'runtime';
+  readonly kind: 'catalog' | 'install' | 'remove' | 'permissions' | 'runtime';
   readonly message: string;
 }
 

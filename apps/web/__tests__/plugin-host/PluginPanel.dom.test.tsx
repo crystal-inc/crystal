@@ -1,14 +1,16 @@
 import React from 'react';
 import JSZip from 'jszip';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, screen, waitFor } from '@testing-library/react';
-import { installPlugin } from '@glaze/plugin-runtime';
+import { installPlugin, type PluginVm, type PluginVmSession } from '@glaze/plugin-runtime';
 import { usePluginHostStore } from '@/features/plugin-host/core/pluginHostStore';
 import {
   IndexedDbPluginArtifactStore,
   PLUGIN_ARTIFACT_DB_NAME,
 } from '@/features/plugin-host/storage/IndexedDbPluginArtifactStore';
 import { PluginsView } from '@/features/plugin-host/ui/PluginsView';
+import { PluginPanel } from '@/features/plugin-host/ui/PluginPanel';
+import { PluginRegistry } from '@/features/plugin-host/plugins/registry';
 import { renderWithDoc } from '../_test-utils';
 
 async function packageBytes(): Promise<Uint8Array> {
@@ -92,6 +94,60 @@ describe('PluginPanel', () => {
     expect(await new IndexedDbPluginArtifactStore().listActive()).toEqual({
       ok: true,
       value: [],
+    });
+  });
+
+  it('lets the user revoke every persisted grant from an installed plugin', async () => {
+    await installFixture();
+    const { user } = await renderWithDoc(<PluginsView />);
+
+    await user.click(await screen.findByRole('button', { name: 'Revoke access for Test plugin' }));
+
+    await waitFor(async () => {
+      const active = await new IndexedDbPluginArtifactStore().getActive('plugin.test');
+      expect(active).toMatchObject({
+        ok: true,
+        value: { grants: { permissions: [], networkOrigins: [] } },
+      });
+    });
+    expect(screen.getByText('Access revoked')).not.toBeNull();
+  });
+
+  it('fully stops an in-flight launch before persisting revocation', async () => {
+    await installFixture();
+    const store = new IndexedDbPluginArtifactStore();
+    let resolveStart!: (session: PluginVmSession) => void;
+    const started = new Promise<PluginVmSession>((resolve) => {
+      resolveStart = resolve;
+    });
+    const stop = vi.fn(async () => undefined);
+    const vm: PluginVm = {
+      start: vi.fn(async () => started),
+    };
+    const { user } = await renderWithDoc(
+      <PluginPanel.Provider registry={new PluginRegistry(store)} vm={vm}>
+        <PluginPanel.Root />
+      </PluginPanel.Provider>,
+    );
+
+    await user.click(await screen.findByRole('button', { name: 'Run Test plugin' }));
+    await user.click(screen.getByRole('button', { name: 'Revoke access for Test plugin' }));
+    expect(await store.getActive('plugin.test')).toMatchObject({
+      ok: true,
+      value: { grants: { permissions: ['document.read'] } },
+    });
+
+    resolveStart({
+      post: vi.fn(async () => undefined),
+      stop,
+      closed: new Promise(() => undefined),
+    });
+    await waitFor(() => expect(stop).toHaveBeenCalledOnce());
+    await waitFor(async () => {
+      expect(await store.getActive('plugin.test')).toMatchObject({
+        ok: true,
+        value: { grants: { permissions: [] } },
+      });
     });
   });
 });
