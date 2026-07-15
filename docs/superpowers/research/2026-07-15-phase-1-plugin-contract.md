@@ -1,0 +1,39 @@
+# Phase 1 plugin contract research
+
+Checked: 2026-07-15. Sources were re-opened during implementation; this record contains only facts that affect the Glaze contract.
+
+## Current host behaviour that affects the contract
+
+- [Figma manifest](https://developers.figma.com/docs/plugins/manifest/): a plugin has a host-assigned `id`, a local `main` file, an optional local `ui` file, and manifest-declared network patterns. Figma's network restriction covers plugin requests and the directly framed website origin, but does not recursively restrict every resource loaded by that website.
+- [Figma plugin UI](https://developers.figma.com/docs/plugins/creating-ui/): the UI is HTML displayed in an iframe and communicates with plugin code by messages. A local UI that has not navigated elsewhere has a null origin.
+- [Penpot plugin guide](https://help.penpot.app/plugins/getting-started/): the current manifest format is version 2, names a reachable code file, declares a closed permission vocabulary, and executes separately from Penpot in an iframe through messages.
+- [Penpot installation](https://help.penpot.app/user-guide/plugins-integrations/): users install from a manifest URL or hub, each user installs independently, and an update that adds permissions requires a new user decision.
+- [VS Code web extensions](https://code.visualstudio.com/api/extension-guides/web-extensions): browser extensions execute in a Web Worker host without Node APIs, module loading, child processes, or direct workspace filesystem access; the extension is bundled into one entry and communicates through host APIs.
+- [Chrome permissions](https://developer.chrome.com/docs/extensions/develop/concepts/declare-permissions): declaring authority and granting it are separate concerns. Host access is scoped by URL match patterns; optional permissions may be requested at runtime and permission changes can produce user warnings.
+
+## Decisions supported by those facts
+
+- Glaze owns a stable manifest `id`; display names are not identities and cannot safely merge offline installations.
+- `main` and optional `ui` are artifact-relative POSIX paths, never runtime URLs. An HTTPS URL is only an explicit installation source; execution always uses the validated, persisted byte snapshot.
+- Network access is a separate permission whose grant is narrowed to exact origins. Declaration is necessary but never sufficient: policy/user consent supplies the effective grant.
+- UI and worker RPC use versioned messages and opaque handles. Neither side receives engine or backend objects.
+- Permission additions during an update are presented as a delta and require confirmation before activation.
+- Artifact publisher/signature state starts as explicitly `Unverified`; the product does not infer trust from HTTPS or a source label.
+
+## Ownership audit
+
+| Concern | Canonical owner | Explicitly not owned by `plugin-runtime` |
+| --- | --- | --- |
+| Neutral document reads/writes and operation IR | `@glaze/universal-plugin` | No duplicate node, paint, layout, variable, or backend operation model |
+| Figma/Penpot facades and projection loss | `@glaze/universal-plugin` | No duplicate compatibility facade |
+| Glaze/Figma/Penpot backend routing | `@glaze/universal-plugin` and host adapters | No engine or backend-specific types in RPC |
+| Validated artifact, manifest, digest, install catalog | `@glaze/plugin-runtime` | Host UI does not parse ZIPs or reinterpret source URLs |
+| Permission registry and RPC authorization vocabulary | `@glaze/plugin-runtime` | UI components do not invent permission semantics |
+| Versioned RPC lifecycle and VM execution port | `@glaze/plugin-runtime` | Phase 1 has no evaluator or sandbox implementation |
+| Durable web/native storage adapter | Web/native applications implementing runtime ports | Runtime contracts contain no browser/Tauri persistence dependency |
+| Plugin manager and running-window presentation | Web/native applications | Runtime package contains no product UI state |
+
+## Archive parser checkpoint
+
+The current candidate is [`fflate` 0.8.3](https://github.com/101arrowz/fflate), because it is platform-neutral and exposes streaming ZIP entry extraction with per-entry compressed and original sizes. It is not selected for production until the Task 1.2 raw-fixture spike proves that Glaze can observe duplicate central-directory entries, reject local/central metadata conflicts, and stop decompression at a byte ceiling before retaining oversized output. `JSZip` remains confined to the existing Figma import feature and is not an acceptable plugin-package parser.
+
