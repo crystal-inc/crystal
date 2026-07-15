@@ -381,7 +381,7 @@ export class VariableStore {
       const path = variable.path;
       if (typeof path !== 'string') {
         throw new VariableSetPreparationError({
-          reason: 'LegacyVariableShape',
+          reason: 'VariablePathMissing',
           setId: set.id,
           variableId,
         });

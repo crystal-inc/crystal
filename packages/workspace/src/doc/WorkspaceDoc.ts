@@ -25,10 +25,10 @@ import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
 import { indexAfter } from '@repo/engine/scene';
 import {
-  CURRENT_WORKSPACE_STORE_VERSION,
-  migrateVariableIdentityV2,
+  assertCurrentWorkspaceSchemaVersion,
+  CURRENT_WORKSPACE_SCHEMA_VERSION,
   WorkspaceSchemaVersionError,
-} from '../migrations/variableIdentityV2';
+} from './workspaceSchema';
 import {
   COMPONENT_SET_DEFAULT_VARIANT_ID,
   INSTANCE_ACTIVE_VARIANT_ID,
@@ -868,7 +868,7 @@ export class WorkspaceDoc {
    * Writes use a dedicated `BOOTSTRAP_ORIGIN` so `Y.UndoManager` (trackedOrigin
    * is `this`) skips them — user's first undo can't revert seeding.
    */
-  private bootstrapFreshV2(): void {
+  private bootstrapFreshWorkspace(): void {
     if (this.destroyed) return;
     if (this.yMeta.size > 0 || this.yPages.size > 0) return;
     const pageId = `page-${crypto.randomUUID()}`;
@@ -879,7 +879,7 @@ export class WorkspaceDoc {
       this.yMeta.set(META_WORKSPACE_NAME, this.workspaceName);
       this.yMeta.set(META_CREATED_AT, Date.now());
       this.yMeta.set(META_UPDATED_AT, Date.now());
-      this.yMeta.set(META_STORE_VERSION, CURRENT_WORKSPACE_STORE_VERSION);
+      this.yMeta.set(META_STORE_VERSION, CURRENT_WORKSPACE_SCHEMA_VERSION);
       this.yMeta.set(META_BASE_FONT_SIZE, 16);
       const yPage = new Y.Map<unknown>();
       yPage.set(SYS_ID, pageId);
@@ -911,15 +911,15 @@ export class WorkspaceDoc {
   /**
    * Runs exactly once after persistence has synchronized, or immediately for
    * documents opened without persistence.
-   * A truly empty root is bootstrapped at v2; any root evidence requires an
-   * explicit version and passes through the fail-closed migration gate.
+   * A truly empty root is bootstrapped directly in the current schema; any
+   * persisted root requires the exact current version.
    */
   private async initializeAfterHydration(): Promise<void> {
     if (this.destroyed) return;
     const hydrationKind = this.inspectHydratedRootTypes();
     this.bindCanonicalRoots();
-    if (hydrationKind === 'fresh') this.bootstrapFreshV2();
-    await migrateVariableIdentityV2(this.ydoc);
+    if (hydrationKind === 'fresh') this.bootstrapFreshWorkspace();
+    assertCurrentWorkspaceSchemaVersion(this.yMeta.get(META_STORE_VERSION));
     if (this.destroyed) return;
     this.initializeRuntime();
   }

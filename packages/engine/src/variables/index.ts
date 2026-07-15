@@ -4,8 +4,6 @@ export {
   createVariableId,
   allocateVariableIds,
   parseVariableId,
-  deriveLegacyVariableId,
-  encodeLegacyVariableIdentityInput,
   VariableIdentityAllocationError,
   VARIABLE_ID_ALLOCATION_ATTEMPTS,
   type VariableIdentityAllocationFailure,

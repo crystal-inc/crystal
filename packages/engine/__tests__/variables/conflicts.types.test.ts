@@ -121,7 +121,7 @@ expectTypeOf<VariableDataValidationFailure['reason']>().toEqualTypeOf<
   'EmptyIdentity' | 'MalformedUtf16' | 'IdentityMismatch' | 'InvalidRelation' | 'DuplicateReference'
 >();
 expectTypeOf<VariableSetPreparationFailure['reason']>().toEqualTypeOf<
-  'LegacyVariableShape' | 'IdentityAlreadyLive' | 'PreparedImportVariableInvalid'
+  'VariablePathMissing' | 'IdentityAlreadyLive' | 'PreparedImportVariableInvalid'
 >();
 expectTypeOf<VariableImportValidationFailure['kind']>().toEqualTypeOf<
   'InvalidName' | 'NameConflict'

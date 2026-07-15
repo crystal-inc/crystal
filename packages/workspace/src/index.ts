@@ -33,13 +33,9 @@ export {
   type CanvasBackgroundPattern,
 } from './doc/WorkspaceDoc';
 export {
-  CURRENT_WORKSPACE_STORE_VERSION,
+  CURRENT_WORKSPACE_SCHEMA_VERSION,
   WorkspaceSchemaVersionError,
-  VariableIdentityMigrationError,
-  WorkspaceMigrationConcurrentModificationError,
-  WorkspaceMigrationLimitError,
-  type WorkspaceMigrationLimitKind,
-} from './migrations/variableIdentityV2';
+} from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
 export { ValueSourceIndex, type BoundNodeRef } from './indexes/ValueSourceIndex';
 export { ComponentRegistry } from './indexes/ComponentRegistry';

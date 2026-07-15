@@ -523,7 +523,7 @@ export class VariableConsumerApplyInvariantError extends Error {
 }
 
 export interface VariableSetPreparationFailure {
-  readonly reason: 'LegacyVariableShape' | 'IdentityAlreadyLive' | 'PreparedImportVariableInvalid';
+  readonly reason: 'VariablePathMissing' | 'IdentityAlreadyLive' | 'PreparedImportVariableInvalid';
   readonly setId: string;
   readonly variableId: string;
 }
