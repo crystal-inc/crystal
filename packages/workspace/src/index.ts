@@ -29,8 +29,6 @@ export {
   WorkspacePersistenceError,
   type WorkspacePersistenceFactory,
   type WorkspacePersistenceProvider,
-  type CanvasBackground,
-  type CanvasBackgroundPattern,
 } from './doc/WorkspaceDoc';
 export {
   CURRENT_WORKSPACE_SCHEMA_VERSION,

@@ -22,7 +22,14 @@ export function usePointerOwnership(options: PointerOwnershipOptions) {
     const target = captureTarget.current;
     pointerId.current = null;
     captureTarget.current = null;
-    if (target?.hasPointerCapture(id)) target.releasePointerCapture(id);
+    if (
+      target &&
+      typeof target.hasPointerCapture === 'function' &&
+      typeof target.releasePointerCapture === 'function' &&
+      target.hasPointerCapture(id)
+    ) {
+      target.releasePointerCapture(id);
+    }
     if (commit) optionsRef.current.onCommit?.();
     else optionsRef.current.onCancel?.();
   }, []);
@@ -33,7 +40,9 @@ export function usePointerOwnership(options: PointerOwnershipOptions) {
     event.stopPropagation();
     pointerId.current = event.pointerId;
     captureTarget.current = event.currentTarget;
-    event.currentTarget.setPointerCapture(event.pointerId);
+    if (typeof event.currentTarget.setPointerCapture === 'function') {
+      event.currentTarget.setPointerCapture(event.pointerId);
+    }
     optionsRef.current.onStart?.();
     if (optionsRef.current.updateOnStart !== false) optionsRef.current.onUpdate?.(event);
   }, []);

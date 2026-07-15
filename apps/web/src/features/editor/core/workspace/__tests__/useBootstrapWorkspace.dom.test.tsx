@@ -53,9 +53,6 @@ class FakeDoc {
   async atomic<T>(_label: string, fn: () => T | Promise<T>): Promise<T> {
     return fn();
   }
-  getCanvasBackground() {
-    return { pattern: 'dots' as const, color: '#fff' };
-  }
 }
 
 vi.mock('@repo/workspace', () => ({

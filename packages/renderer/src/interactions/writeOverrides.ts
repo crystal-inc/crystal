@@ -1,11 +1,7 @@
 import { getParentWorldOffset } from '@repo/engine/geometry';
 import type { SceneGraphLike, CollectionKey, CollectionItem } from '@repo/engine/scene';
 import type { BaseNode, NodeComponents, TransformComponent } from '@repo/engine/nodes';
-import {
-  CANVAS_BACKGROUND_GESTURE_SLOT,
-  type NodeComponentOverride,
-} from '../core/PresenceProvider';
-import type { CanvasBackgroundState, CanvasStateProvider } from '../types';
+import type { NodeComponentOverride } from '../core/PresenceProvider';
 
 const COLLECTION_KEYS: readonly CollectionKey[] = ['fills', 'strokes', 'effects'];
 const COLLECTION_KEY_SET = new Set<keyof NodeComponents>(COLLECTION_KEYS);
@@ -17,9 +13,8 @@ const COLLECTION_KEY_SET = new Set<keyof NodeComponents>(COLLECTION_KEYS);
  * {@link NodeComponentOverride}): each present component is the ENTIRE component
  * value, layered wholesale over the committed node.
  *
- * NODE targets only — the sibling {@link writeDocStateOverrides} handles the
- * doc-level (docState) keyed slots (canvas background). Variables use their
- * own stable-ID live-edit projection and never enter this node overlay path.
+ * Node targets only. Canvas preferences and variables use their domain-specific
+ * live-edit projections and never enter this node overlay path.
  *
  * Per (id, override), for each component key present:
  * - `transform` → its `x`/`y` are WORLD-space, so they are converted to the
@@ -48,36 +43,6 @@ export function writeOverridesToGraph(
       }
     }
   }
-}
-
-/**
- * Commit the doc-level (docState) keyed overlay slots a gesture accumulated to
- * the committed document — the write-back half of a `docState` preview, the
- * sibling of {@link writeOverridesToGraph} for NON-node targets. Called from
- * `NodeLiveEditSession.commit` inside the single `state.commit(label, …)` atomic, so a
- * docState drag (e.g. a canvas-background color scrub) lands as ONE undo entry.
- *
- * `keyed` is the gesture's keyed-slot map (slot → last previewed value), slots
- * carrying the `gesture/` prefix. The canvas-background slot is the only
- * document-state gesture slot.
- */
-export function writeDocStateOverrides(
-  state: Pick<CanvasStateProvider, 'setCanvasBackground'>,
-  keyed: ReadonlyMap<string, unknown>,
-): void {
-  const bg = keyed.get(CANVAS_BACKGROUND_GESTURE_SLOT);
-  if (isCanvasBackgroundState(bg)) {
-    state.setCanvasBackground(bg);
-  }
-}
-
-/** Structural guard for a canvas-background docState value (crosses the keyed
- *  slot as `unknown`). Requires both fields so a malformed push is skipped
- *  rather than committing a partial background. */
-function isCanvasBackgroundState(v: unknown): v is CanvasBackgroundState {
-  if (v === null || typeof v !== 'object') return false;
-  const bg = v as Partial<CanvasBackgroundState>;
-  return typeof bg.color === 'string' && (bg.pattern === 'dots' || bg.pattern === 'plain');
 }
 
 /**

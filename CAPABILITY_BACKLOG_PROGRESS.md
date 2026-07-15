@@ -1,7 +1,7 @@
 # Capability backlog program — execution ledger
 
-Last updated: 2026-07-15, during Phase 3 Task 3.10  
-Branch: `feat/capability-backlog-program`  
+Last updated: 2026-07-15, Phase 3 Task 3.10 completed
+Branch: `feat/capability-backlog-program`
 Merge/push policy: do not merge or push without explicit user approval.
 
 This is the canonical handoff ledger for the whole capability-backlog program. Update it
@@ -197,7 +197,7 @@ Important correction:
   build passed. Full server unit suite had 223 passes; 2 Playwright tests failed only under the
   Codex MachPort sandbox and all 10 relevant Playwright tests passed outside that sandbox.
 
-### Phase 3 — workspace and geometry: in progress, Task 3.10 active
+### Phase 3 — workspace and geometry: in progress, Task 3.10 completed
 
 Completed:
 
@@ -231,26 +231,47 @@ Server migration clarification resolved:
   current data migration or frontend compatibility path.
 - Evidence: 17 focused server document tests, server typecheck, lint and build passed.
 
-Current Task 3.10 WIP — local canvas preferences:
+Task 3.10 implementation — local canvas preferences:
 
-- RED captured: missing `canvasPreferences` store.
-- Added local Zustand store persisted only through `editorStorage`.
-- Removed `canvasBackground` from the canonical `WorkspaceDoc` roots/API/undo scope; no migration
-  reader is being added, so earlier development docs containing that root are rejected.
-- Replacing the generic document-state live-edit path with a canvas-background-specific local
-  projection. `PageSection` and renderer state-provider are being moved to the local store.
-- Tests must prove no Yjs update, no undo item, local persistence, peer update has no
-  `canvasBackground` root, live preview still renders, commit updates only local preferences,
-  and cancel leaves them unchanged.
-- WIP is intentionally uncommitted. Resume by completing the renderer/provider cleanup listed in
-  “Immediate next actions”, then run focused workspace/web/renderer tests.
+- RED captured first: the local `canvasPreferences` owner did not exist.
+- Added one Zustand preference store persisted only through `editorStorage`.
+- Removed `canvasBackground` from the canonical `WorkspaceDoc` roots, API, observer/cache,
+  bootstrap, runtime attachment and undo scope. No reader or migration exists for disposable
+  development documents containing the former root.
+- Replaced the generic document-state live-edit path with
+  `CanvasBackgroundLiveEditSession`: preview uses the renderer's owned local gesture slot,
+  while commit writes the local preferences store directly and creates no Yjs update/undo item.
+- Removed the renderer's generic document-state override vocabulary and write helper. The only
+  live background slot is the purpose-specific `gesture/canvasBackground` contract.
+- Updated `PageSection`, the renderer state provider, tests, spikes and workspace architecture
+  docs to use the local owner.
+- Focused evidence: canvas preference/live-session/bootstrap tests 17/17; `WorkspaceDoc` 22/22;
+  focused renderer tests 34/34; workspace suite 190 passed/1 skipped; renderer suite 1688
+  passed/1 skipped; workspace/renderer/web typechecks passed.
+- The first full web run was incorrectly run concurrently with the full renderer suite and
+  produced 34 failures dominated by benchmark/font/plugin timeouts. Isolated reruns showed most
+  were resource-contention cascades and identified three real pre-existing harness/platform
+  defects: a stale canonical action-owner assertion, auto-layout DOM tests without the active
+  `LocalScene`, and jsdom pointer targets without optional capture methods. The first focused
+  fixes pass 12/12 and ui-kit/web typechecks pass.
+- A full-web-only rerun reduced the result to four failures in three files: three benchmark/font
+  timeouts plus the same missing-`LocalScene` defect in the baseline auto-layout harness. The
+  complete three-file isolated run proves all benchmark/font cases green and reproduces only the
+  baseline harness failure. Publishing the canonical `LocalScene` in that harness makes its two
+  tests pass.
+- The bounded-worker full-web gate then passed 1498 tests and skipped 12; its sole remaining
+  failure was the 30-second budget of the intentionally heavyweight S7 determinism case. The
+  same test had already been observed at about 30.8 seconds under load, so its explicit budget
+  was corrected to 60 seconds (matching the neighboring 100k corpus test), without changing
+  product behavior. The exact benchmark file now passes 9/9 in 30.33 seconds, including S7
+  determinism in 15.37 seconds. Final focused web coverage passes 31/31 and web/ui-kit typechecks
+  pass. Task 3.10 is complete; no Task 3.11 work has started.
 
 Remaining Phase 3:
 
-1. finish Task 3.10 and commit `fix(workspace): keep viewing preferences local`;
-2. Task 3.11 enforce the mutation boundary and move any remaining writers;
-3. Task 3.12 remove the production renderer fallback ladder;
-4. Task 3.13 full phase gate and clean-slate architecture audit.
+1. Task 3.11 enforce the mutation boundary and move any remaining writers;
+2. Task 3.12 remove the production renderer fallback ladder;
+3. Task 3.13 full phase gate and clean-slate architecture audit.
 
 ### Phase 4 — shapes and paint: not started
 
@@ -272,8 +293,13 @@ import/export goldens, bounded real-host runs and one bounded browser smoke.
 ## Verification evidence so far
 
 - Variables: 47 files / 967 tests passed after event/index refactor.
-- Shared + engine typechecks passed; web typecheck passed before Task 3.10 WIP.
+- Shared + engine typechecks passed; web/workspace/renderer typechecks pass with Task 3.10.
 - Workspace-surface focused tests passed.
+- Task 3.10: workspace 190 passed/1 skipped; renderer 1688 passed/1 skipped; focused web
+  31/31; exact heavyweight benchmark 9/9; web/workspace/renderer/ui-kit typechecks passed.
+- Bounded full web before the final timeout-budget correction: 1498 passed/12 skipped and only
+  the S7 deterministic corpus test exceeded its former 30-second limit; the exact file passed
+  after correcting that test-only budget.
 - Plugin-network/config/security: 5 files / 26 tests passed.
 - Server documents: 17 focused tests passed.
 - Server typecheck, direct ESLint and build passed.
@@ -284,18 +310,12 @@ import/export goldens, bounded real-host runs and one bounded browser smoke.
 
 ## Immediate next actions
 
-1. Finish Task 3.10 cleanup:
-   - complete `CanvasBackgroundLiveEditSession` and hook typing;
-   - remove `CanvasStateProvider.setCanvasBackground` and renderer
-     `writeDocStateOverrides`/tests/mocks;
-   - rename remaining doc-state vocabulary/constants to canvas-preference vocabulary;
-   - update live-edit tests to assert the local store and unchanged document undo/Yjs;
-   - update bootstrap test doubles and runtime-attachment expectations;
-   - run focused store, WorkspaceDoc, live-edit, renderer and state-provider tests;
-   - run workspace/web/renderer typechecks and relevant package suites;
-   - inspect for `canvasBackground` under workspace Yjs and for stale document-state comments;
-   - update this ledger, stage only intended files, commit locally.
-2. Execute Tasks 3.11–3.13 in order.
+1. Start Task 3.11 from
+   `docs/superpowers/plans/2026-07-14-capability-backlog-phase-3-workspace-geometry.md`:
+   write the static architecture test first, capture RED for unauthorized document/Yjs/scene
+   writers, route remaining writers through `WorkspaceMutationContext`, delete displaced write
+   paths, and commit `refactor(workspace): enforce mutation boundary`.
+2. Then execute Tasks 3.12–3.13 in order. Do not start Phase 4 before the Phase 3 gate is recorded.
 3. Before Phase 4 production code, reopen the Phase 4 plan and refresh current-source/library/
    host research as required by the program protocol.
 

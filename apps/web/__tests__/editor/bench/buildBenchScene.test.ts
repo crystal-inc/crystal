@@ -68,7 +68,7 @@ describe('buildBenchScene', () => {
     const dump = (g: ReturnType<typeof createStandaloneSceneGraph>) =>
       [...g.getAllNodes().values()].map((n) => ({ t: n.components.transform, f: n.components.fills }));
     expect(dump(a)).toEqual(dump(b));
-  }, 30_000);
+  }, 60_000);
 
   describe('B#4 parity-surface (broadened drawing-surface coverage)', () => {
     it('covers radial/angular/diamond gradients, inside+outside strokes, smoothing, multi-fill, clip, image', () => {

@@ -6,8 +6,7 @@
  *   ▸ a gesture NEVER mutates the committed document before `commit()`.
  *
  * Property 1 below mechanically PROVES that rule for any sequence of previews
- * (node overrides — including ghost ids — plus keyed docState / variable
- * previews). If a future change makes `preview()` write the graph, the
+ * (node overrides, including ghost ids). If a future change makes `preview()` write the graph, the
  * committed graph's version bumps and this test fails. It is the guardian: keep
  * it rigorous, keep it adversarial, do NOT weaken it to make a red run pass —
  * a red run here means the PRIMITIVE broke the invariant.

@@ -73,7 +73,6 @@ describe('WorkspaceDoc', () => {
     expect(diagnostic.hasPersistence).toBe(false);
     expect(diagnostic.attachments).toEqual({
       pageObserverAttached: false,
-      canvasObserverAttached: false,
       editingObserverAttached: false,
       undoInitialized: false,
       variableStoreInitialized: false,
@@ -352,23 +351,9 @@ describe('WorkspaceDoc', () => {
     await doc.destroy();
   });
 
-  it('canvas background: defaults + setCanvasBackground + subscribe + undo', async () => {
+  it('does not put per-user canvas preferences in the document schema', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
-    expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
-
-    let notified = 0;
-    const unsub = doc.subscribeCanvasBackground(() => { notified++; });
-
-    await doc.atomic('Canvas background', () => {
-      doc.setCanvasBackground({ pattern: 'plain', color: '#000000' });
-    });
-    expect(doc.getCanvasBackground()).toEqual({ pattern: 'plain', color: '#000000' });
-    expect(notified).toBeGreaterThan(0);
-
-    doc.undo.undo();
-    expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
-
-    unsub();
+    expect(doc.ydoc.share.has('canvasBackground')).toBe(false);
     await doc.destroy();
   });
 

@@ -2,10 +2,10 @@
  * BackgroundRenderer — live canvas-background preview off the keyed presence
  * overlay.
  *
- * A canvas-background docState gesture writes the pending background to the
- * keyed presence slot `gesture/canvasBackground` WITHOUT committing to the doc.
- * BackgroundRenderer must render THAT background over the committed one while
- * the slot is set, revert to the committed background when it clears, and wake
+ * A canvas-background preference gesture writes the pending background to the
+ * keyed presence slot `gesture/canvasBackground` without changing storage.
+ * BackgroundRenderer must render that background over the stored one while
+ * the slot is set, revert to the stored background when it clears, and wake
  * the render loop (requestRender) on every keyed change.
  *
  * Pixi is mocked at module level via `pixiStub()` — the renderer only touches

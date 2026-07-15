@@ -13,9 +13,10 @@ import {
   subscribeCurrentLocalScene,
 } from '@/features/editor/core/engine/currentLocalScene';
 import {
-  DocumentStateLiveEditSession,
-  type DocumentStateLiveEditIntent,
-} from './projections/DocumentStateLiveEditSession';
+  CanvasBackgroundLiveEditSession,
+} from './projections/CanvasBackgroundLiveEditSession';
+import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
+import type { CanvasBackgroundState } from '@repo/renderer';
 
 export type LiveEditOwner = symbol;
 
@@ -37,10 +38,10 @@ export interface OwnedLiveEditSessionBinding {
   end(): void;
 }
 
-export interface OwnedDocumentStateLiveEditSessionBinding {
+export interface OwnedCanvasBackgroundLiveEditSessionBinding {
   begin(): void;
-  preview(intent: DocumentStateLiveEditIntent): void;
-  commit(label: string): Promise<void>;
+  preview(background: CanvasBackgroundState): void;
+  commit(): Promise<void>;
   cancel(): void;
 }
 
@@ -173,22 +174,25 @@ export function useOwnedLiveEditSession(): OwnedLiveEditSessionBinding {
   );
 }
 
-export function useOwnedDocumentStateLiveEditSession(): OwnedDocumentStateLiveEditSessionBinding {
-  const current = useRef<DocumentStateLiveEditSession | null>(null);
-  const beginDocumentEdit = useCallback(() => {
+export function useOwnedCanvasBackgroundLiveEditSession(): OwnedCanvasBackgroundLiveEditSessionBinding {
+  const current = useRef<CanvasBackgroundLiveEditSession | null>(null);
+  const beginCanvasEdit = useCallback(() => {
     current.current?.cancel();
-    current.current = new DocumentStateLiveEditSession({ presence: presenceProvider, state });
+    current.current = new CanvasBackgroundLiveEditSession({
+      presence: presenceProvider,
+      preferences: useCanvasPreferencesStore.getState(),
+    });
     current.current.begin();
   }, []);
-  const previewDocumentEdit = useCallback((intent: DocumentStateLiveEditIntent) => {
-    current.current?.preview(intent);
+  const previewCanvasEdit = useCallback((background: CanvasBackgroundState) => {
+    current.current?.preview(background);
   }, []);
-  const commitDocumentEdit = useCallback(async (label: string) => {
+  const commitCanvasEdit = useCallback(async () => {
     const edit = current.current;
     current.current = null;
-    if (edit) await edit.commit(label);
+    if (edit) await edit.commit();
   }, []);
-  const cancelDocumentEdit = useCallback(() => {
+  const cancelCanvasEdit = useCallback(() => {
     current.current?.cancel();
     current.current = null;
   }, []);
@@ -200,11 +204,11 @@ export function useOwnedDocumentStateLiveEditSession(): OwnedDocumentStateLiveEd
 
   return useMemo(
     () => ({
-      begin: beginDocumentEdit,
-      preview: previewDocumentEdit,
-      commit: commitDocumentEdit,
-      cancel: cancelDocumentEdit,
+      begin: beginCanvasEdit,
+      preview: previewCanvasEdit,
+      commit: commitCanvasEdit,
+      cancel: cancelCanvasEdit,
     }),
-    [beginDocumentEdit, previewDocumentEdit, commitDocumentEdit, cancelDocumentEdit],
+    [beginCanvasEdit, previewCanvasEdit, commitCanvasEdit, cancelCanvasEdit],
   );
 }
