@@ -1,0 +1,320 @@
+# Capability backlog program — execution ledger
+
+Last updated: 2026-07-15, during Phase 3 Task 3.10  
+Branch: `feat/capability-backlog-program`  
+Merge/push policy: do not merge or push without explicit user approval.
+
+This is the canonical handoff ledger for the whole capability-backlog program. Update it
+after every coherent task, phase gate, research decision, important failure, and commit.
+The detailed approved plans remain under `docs/superpowers/plans/2026-07-14-capability-*`;
+this file records what actually happened and exactly where execution should resume.
+
+Original inputs and durable design sources:
+
+- `docs/superpowers/backlog/2026-07-12-capability-pr-review-backlog.md`;
+- `docs/superpowers/backlog/2026-07-14-post-merge-consolidated-backlog.md`;
+- `docs/superpowers/specs/2026-07-14-capability-backlog-program-design.md`;
+- `docs/superpowers/plans/2026-07-14-capability-backlog-program.md` and phase plans 0–6;
+- `docs/superpowers/research/2026-07-15-phase-1-plugin-contract.md`;
+- `packages/workspace/ARCHITECTURE.md` for writer/mutation/geometry ownership.
+
+## Non-negotiable working rules
+
+- New behavior and bug fixes use RED → GREEN → REFACTOR. Pure deletion/ownership cleanup
+  does not get artificial tests asserting that deleted code is absent.
+- Glaze is pre-production. Current frontend/internal data gets one canonical day-zero
+  representation: no compatibility reader, dual write, fallback, workaround, or active
+  migration for development-only data.
+- The migration rule does **not** authorize deleting clean future server migration
+  infrastructure. Server document schema/protocol versions and a deterministic migration
+  seam stay available; the current registry is empty because there are no current migrations.
+- Code should look as if the final architecture was planned on day zero. At every task and
+  phase gate, recheck ownership, naming, public contracts, duplicate paths, helpers, and dead
+  transitional abstractions using facts learned during implementation.
+- Generic cross-domain utilities belong in a shared owner. Example already corrected:
+  `deepFreeze` now has one implementation in `packages/shared`, not under variables.
+- Server work follows the existing modular-monolith feature architecture:
+  `domain ← application ← adapters ← main`, vertical feature slices, ports/adapters,
+  Awilix DI, and secrets exclusively through `SecretsProvider`.
+- Prefer one best canonical implementation. Do not retain fallback converters/backends.
+- Deferred scope must remain unavailable and have one exact TODO at the narrowest real seam.
+- Research current primary sources/current host behavior when a decision depends on Figma,
+  Penpot, security, formats, or a library version. Missing environment/credentials means
+  “unverified”, never “supported”.
+
+## Approved scope
+
+Included:
+
+- honest capability contracts and canonical stable variable identity;
+- immutable installable plugin packages, neutral operations, sandbox, UI/storage/network
+  containment, revocation and lifecycle;
+- workspace mutation ownership, generic live-edit lifecycle, deterministic geometry;
+- polygon and star as distinct first-class node types over a shared radial geometry kernel;
+- rectangular per-side strokes through model, renderer, variables, import and export;
+- linear-burn research followed by a ship/defer decision—no approximation or fallback;
+- complete canonical SVG/raster/PDF export and typed reports;
+- completed staged import pipeline and started-format fidelity;
+- cross-phase, adversarial, native and bounded real-host/browser validation.
+
+Explicitly deferred:
+
+- masks;
+- collaboration server/final multiplayer UI (clean sync/presence seams are allowed);
+- text on path;
+- rulers and guides;
+- boolean operations;
+- prototyping/presentation runtime;
+- product/UI backlog section 7 and separate initiatives section 9;
+- broad render-core cleanup without a reproduced correctness/performance problem.
+
+Known explicit TODO owners already present:
+
+- masks: `packages/plugins/universal-plugin/src/capabilities/descriptor.ts`;
+- boolean operations: the same capability descriptor;
+- text on path: `packages/engine/src/nodes/types.ts`;
+- collaboration transport: `packages/workspace/ARCHITECTURE.md` records the approved seam;
+- remaining deferred TODOs must be audited and pinned before Phase 6 closes.
+
+The remembered but unnamed 2026-07-11 backlog item is still unresolved. Do not invent an
+implementation or TODO; final handoff must list it as unknown unless the user identifies it.
+
+## Research and accepted product/architecture decisions
+
+- Variable sets and variables use stable IDs. Local duplicate names are rejected, while
+  offline same-name creation preserves distinct IDs and reports a deterministic conflict;
+  sets are never merged by name.
+- Figma multi-selection fill can show mixed content. Group semantics are property-specific:
+  fill/stroke/corner radius target compatible descendants; effect/opacity/blend target self.
+  A group is not modeled as a frame with owned fill/corners.
+- Auto-layout group behavior uses the same geometry projection architecture as other layout
+  nodes, with current Figma-compatible Fixed/Fill and ignore-auto-layout/constraints behavior.
+- Polygon and star remain separate node types because identity, icons, inspector controls,
+  serialization and host mapping are distinct, while geometry math is shared.
+- Per-side stroke starts with rectangles only. Other nodes remain honestly unsupported.
+- Plugin network access cannot be globally disabled because legitimate plugins call their own
+  services. The accepted model is explicit exact-origin grants, method/header/size/time quotas,
+  short-lived digest-bound capability tokens, redirect revalidation, DNS/IP pinning and SSRF
+  denial. Wildcards remain deferred pending a safe grammar/public-suffix policy.
+- Hosted plugin-network must not trust browser-persisted installation grants. The server broker
+  stays unmounted until authenticated server-side grants can issue and validate tokens.
+- Export has one canonical channel. PDF uses the Rust PDF emitter, not SVG→PDF conversion,
+  browser `page.pdf()`, PNG→PDF, or whole-page raster fallback. Unsupported PDF subtrees may be
+  minimally isolated with typed degradation while unaffected content stays vector.
+- SVG CSS parsing is planned through one pinned `css-tree` AST path, not regex plus fallbacks.
+- Imports parse into typed source IR, lower to a validated neutral import plan off-document,
+  stage content-addressed assets, then finalize through one workspace mutation action.
+
+## Phase status
+
+### Phase 0 — foundations: completed
+
+Delivered honest capability descriptors, stable variable IDs, ID-first storage, deterministic
+name conflicts, total resolution results, canonical schema rejection and deferred ownership.
+
+Commits:
+
+- `29b8e779` `chore(capabilities): pin deferred capability ownership`
+- `0ae77c80` `fix(plugin-sdk): make capability descriptors honest`
+- `f5bb75b0` `feat(engine): add stable variable identity`
+- `803b3e8d` `feat(workspace): migrate variables to stable ids`
+- `c54443cb`, `f6987870` conflict exposure work
+- `7dfc6c17`, `be5111ce` pre-production cleanup; note the later server correction below
+- `472ae6af` `refactor(engine): make variable resolution total`
+
+### Phase 1 — plugin contract: completed
+
+Delivered runtime-contract package, immutable package validation and content-addressed install,
+total permissions, canonical node/image/flex/variable/plugin-data operations, versioned RPC,
+runtime consumers, remote UI rejection, golden host projections and architecture documentation.
+
+Detailed commit trail:
+
+- `adfe01cb` scaffolded the engine-agnostic runtime contracts package;
+- `4e6cbb88` validates immutable `.glaze-plugin` packages;
+- `9d3491e9` installs content-addressed immutable artifacts;
+- `96f48f5c` defines the total permission registry;
+- `c7170c8a` routes canonical node operations;
+- `3b8ea199` adds canonical image writes;
+- `e01dceb0` adds canonical flex/auto-layout writes;
+- `2d01ee9c` adds neutral variable operations;
+- `722e1e32` adds private plugin data through the host boundary;
+- `b925fc67` defines versioned neutral RPC;
+- `34aed401` moves web consumers to the runtime contracts;
+- `defe730c` rejects mutable/remote plugin UI sources;
+- `d41caba1` adds golden host projections;
+- `94c6c5c5` records the canonical plugin architecture.
+
+Earlier “double-write” finding: the old risk was a façade mutating a host object and also
+emitting the same neutral operation, causing the logical write twice. The accepted and
+implemented architecture has exactly one write: façade → neutral operation → one adapter/
+workspace mutation route. No compatibility double-write path is retained.
+
+### Phase 2 — plugin sandbox: completed, architecture correction completed
+
+Delivered shared QuickJS core, CPU/memory/resource limits, worker execution, macOS native
+isolation, opaque UI/storage, network broker, installed-artifact launch, interactive sessions,
+revocable grants, sandbox RPC and browser isolation gates.
+
+Detailed commit trail:
+
+- `28bc59e0` refreshes the OSS plugin sandbox threat model;
+- `a6b0bb72` adds the shared QuickJS guest core;
+- `da340123` enforces plugin resource limits;
+- `a40221d3` runs web plugins in a QuickJS worker;
+- `ce925660` adds macOS native process isolation;
+- `f8ba0292` isolates plugin UI and storage;
+- `65726a93` introduced permissioned network brokerage, later reorganized by `6daa98e3`;
+- `adc285f0` launches installed plugins through the sandbox runtime;
+- `3fccddd1` keeps bounded interactive QuickJS sessions;
+- `51832458` persists revocable installation grants;
+- `c6484992` executes universal builds through sandbox RPC;
+- `e3b49691` mounts installed plugin UI through sandbox RPC;
+- `85c7ec60` gates browser UI isolation;
+- `1b771323` classifies expired guest turns deterministically;
+- `ef7563a4` derives native authority from persisted grants;
+- `e1442411` revokes active installation grants.
+
+Security model frozen during research:
+
+- guest code receives no ambient filesystem, DOM, storage, network or document authority;
+- package code and UI are immutable bytes selected from the validated artifact digest;
+- worker/QuickJS quotas cover CPU turns, memory, payloads and lifecycle cleanup;
+- UI crosses an opaque message boundary and storage is namespaced/quota-bound;
+- network is an explicit brokered permission, not ambient `fetch`;
+- native platform claims require actual OS-denial evidence; unavailable platforms must fail
+  typed and cannot inherit a green descriptor from another platform.
+
+Important correction:
+
+- Initial plugin-network server files were flat and bypassed the server feature architecture.
+- `6daa98e3` moved them into a proper `plugin-network` vertical slice with domain ports,
+  application use case, outbound adapters, module DI and mirrored tests. Token secrets now come
+  through `SecretsProvider`; nonce/grant ports are injectable.
+- The broker is intentionally not mounted. `apps/server/src/main/compose.ts` has the exact TODO
+  for authenticated server-side installation grants.
+- Focused evidence: 26 plugin/config/security tests passed; server typecheck, direct ESLint and
+  build passed. Full server unit suite had 223 passes; 2 Playwright tests failed only under the
+  Codex MachPort sandbox and all 10 relevant Playwright tests passed outside that sandbox.
+
+### Phase 3 — workspace and geometry: in progress, Task 3.10 active
+
+Completed:
+
+- writer/ownership inventory (`aaba6227`);
+- owner-bound `LocalScene` (`9b6adbba`);
+- canonical workspace mutation context (`cbfdf03e`);
+- generic `LiveEditSession` (`09f05f7c`);
+- property-specific group targets (`1504d8e5`);
+- offline variable conflict/live preview integration (`4642bf5`);
+- semantic text projection, staged pen/pencil, color lifecycle, layout scrubs
+  (`053dd20d`, `b436a71e`, `341a1601`, `74c0209f`);
+- single scene geometry projection (`ea120b22`);
+- ActionQueue/history and stale live-edit fixes (`4b73facd`, `ddf80eba`, `f94046b8`);
+- precise variable events and incremental reverse dependency index (`903cbbf5`).
+
+Performance finding resolved in `903cbbf5`:
+
+- Materializing every variable event rebuilt the entire dependency graph on each store version.
+  The 100k-variable invariant regressed to about 128 seconds.
+- The graph now updates from the same before/after deltas as `VariableStore`; the isolated 100k
+  test took about 1.27 seconds and the full variables suite took about 7.9 seconds for that case.
+- Full variables evidence: 47 files / 967 tests passed; shared and engine typechecks passed;
+  web typecheck and workspace-surface event tests passed.
+
+Server migration clarification resolved:
+
+- `be5111ce` had removed more than the intended current migration code.
+- `62d776ae` restored independent document format/protocol versioning, a deterministic future
+  migration chain, `RunMigrationsUseCase`, adapter/DI wiring and typed failures.
+- The migration registry is empty and current version `1` returns the same snapshot; there is no
+  current data migration or frontend compatibility path.
+- Evidence: 17 focused server document tests, server typecheck, lint and build passed.
+
+Current Task 3.10 WIP — local canvas preferences:
+
+- RED captured: missing `canvasPreferences` store.
+- Added local Zustand store persisted only through `editorStorage`.
+- Removed `canvasBackground` from the canonical `WorkspaceDoc` roots/API/undo scope; no migration
+  reader is being added, so earlier development docs containing that root are rejected.
+- Replacing the generic document-state live-edit path with a canvas-background-specific local
+  projection. `PageSection` and renderer state-provider are being moved to the local store.
+- Tests must prove no Yjs update, no undo item, local persistence, peer update has no
+  `canvasBackground` root, live preview still renders, commit updates only local preferences,
+  and cancel leaves them unchanged.
+- WIP is intentionally uncommitted. Resume by completing the renderer/provider cleanup listed in
+  “Immediate next actions”, then run focused workspace/web/renderer tests.
+
+Remaining Phase 3:
+
+1. finish Task 3.10 and commit `fix(workspace): keep viewing preferences local`;
+2. Task 3.11 enforce the mutation boundary and move any remaining writers;
+3. Task 3.12 remove the production renderer fallback ladder;
+4. Task 3.13 full phase gate and clean-slate architecture audit.
+
+### Phase 4 — shapes and paint: not started
+
+Research/design is written in the detailed plan. Execute polygon/star, rectangular per-side
+stroke and the evidence-gated linear-burn decision only after Phase 3 is green.
+
+### Phase 5 — import/export: not started
+
+Research/design is written in the detailed plan. Key locked decisions are one export channel,
+Rust PDF emitter, native text/glyph subsets, minimal typed raster isolation, `css-tree` SVG CSS,
+typed source IR/import plans and staged atomic assets.
+
+### Phase 6 — validation: not started
+
+Includes descriptor/TODO truth, cross-phase two-client properties, bounded render-core
+reproduction, full TS/Rust gates, native/mobile smoke, adversarial sandbox matrix,
+import/export goldens, bounded real-host runs and one bounded browser smoke.
+
+## Verification evidence so far
+
+- Variables: 47 files / 967 tests passed after event/index refactor.
+- Shared + engine typechecks passed; web typecheck passed before Task 3.10 WIP.
+- Workspace-surface focused tests passed.
+- Plugin-network/config/security: 5 files / 26 tests passed.
+- Server documents: 17 focused tests passed.
+- Server typecheck, direct ESLint and build passed.
+- Server suite: 223 tests passed in sandbox; the two MachPort-blocked Playwright tests passed
+  in an escalated 10-test rerun.
+- Do not treat these as final gates; all affected suites must be rerun after current WIP and the
+  program-wide gates must run in Phase 6.
+
+## Immediate next actions
+
+1. Finish Task 3.10 cleanup:
+   - complete `CanvasBackgroundLiveEditSession` and hook typing;
+   - remove `CanvasStateProvider.setCanvasBackground` and renderer
+     `writeDocStateOverrides`/tests/mocks;
+   - rename remaining doc-state vocabulary/constants to canvas-preference vocabulary;
+   - update live-edit tests to assert the local store and unchanged document undo/Yjs;
+   - update bootstrap test doubles and runtime-attachment expectations;
+   - run focused store, WorkspaceDoc, live-edit, renderer and state-provider tests;
+   - run workspace/web/renderer typechecks and relevant package suites;
+   - inspect for `canvasBackground` under workspace Yjs and for stale document-state comments;
+   - update this ledger, stage only intended files, commit locally.
+2. Execute Tasks 3.11–3.13 in order.
+3. Before Phase 4 production code, reopen the Phase 4 plan and refresh current-source/library/
+   host research as required by the program protocol.
+
+## Worktree safety and unrelated files
+
+Do not stage or overwrite these user-owned/unrelated paths:
+
+- modified `.oneagent/rules/packages-engine-architecture.md`;
+- untracked `.github/instructions/apps-desktop-architecture.instructions.md`.
+
+The `.oneagent/rules/apps-server-architecture.md` wording was restored to its existing HEAD
+state after the migration clarification and is currently clean.
+
+## Local commit list after restart/corrections
+
+- `ddf80eba` `fix(workspace): preserve synchronous history commands`
+- `f94046b8` `fix(renderer): reject stale live edit commits`
+- `62d776ae` `refactor(server): preserve document migration seam`
+- `6daa98e3` `refactor(server): align plugin network with feature architecture`
+- `903cbbf5` `refactor(engine): publish precise variable changes`
+
+No branch merge or push has been performed by the executing agent.
