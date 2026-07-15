@@ -208,6 +208,9 @@ importers:
       ipaddr.js:
         specifier: ^2.4.0
         version: 2.4.0
+      parse5:
+        specifier: ^8.0.0
+        version: 8.0.0
       pg:
         specifier: ^8.22.0
         version: 8.22.0
