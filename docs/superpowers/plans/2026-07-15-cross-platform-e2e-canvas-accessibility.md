@@ -4,16 +4,18 @@
 
 **Goal:** Build the permanent product accessibility projection, cross-platform E2E harness, and comprehensive current-product suite; use one named-rectangle web/macOS proof only as the first spike before continuing through the full plan.
 
-**Architecture:** `SceneGraph` remains the only source of truth. A pure engine projection feeds an opt-in, incrementally maintained spatial Mirror DOM mounted beside the renderer; the root `/e2e` workspace locates that mirror through the real browser/OS accessibility tree and sends W3C input to the underlying canvas. Product accessibility, E2E-only fixture setup, general driver code, and editor-specific helpers stay in four explicit boundaries.
+**Architecture:** `SceneGraph` remains the only source of truth. A pure engine projection feeds an opt-in, incrementally maintained spatial Mirror DOM mounted beside the renderer; the root `/e2e` workspace locates that mirror through the real browser/OS accessibility tree and sends target-selected browser/OS input to the underlying canvas. Product accessibility, E2E-only fixture setup, general driver code, and editor-specific helpers stay in four explicit boundaries.
 
-**Tech Stack:** TypeScript 5.9, Vitest 3, React 19, Zustand 5, WebdriverIO 9.29.1, `@wdio/visual-service` 10.0.1, Appium 3.5.2, Appium Mac2 4.0.1, W3C WebDriver Actions, Tauri 2, Rust/Metal render-core.
+**Tech Stack:** TypeScript 5.9, Vitest 3, React 19, Zustand 5, WebdriverIO 9.29.1, `@wdio/visual-service` 10.0.1, WebDriver BiDi, Appium 3.5.2, Appium Mac2 4.0.1, W3C WebDriver Actions, Tauri 2, Rust/Metal render-core.
 
 ## Global Constraints
 
 - Initial runnable targets are exactly `web-chromium-wasm` and `macos-metal`; Windows, iOS, Android, device farms, and hosted CI are absent from this milestone.
 - Canvas detection has one public contract: unique accessible name inside the canvas root. Do not add `within`, internal node IDs, coordinates, OCR, template matching, or visual locator fallbacks.
 - Duplicate layer names remain legal in product documents; the controlled fixture owns the uniqueness of `Movable rectangle`, and an ambiguous query fails.
-- Every tested action uses W3C pointer/keyboard input. Never call `element.click()`, `dispatchEvent`, `SceneGraph` mutations, editor commands, renderer hit-test functions, or JavaScript event injection for the action under test.
+- Every tested action uses the selected WebDriver BiDi or Appium/XCTest input binding. Never call
+  WDIO/DOM `element.click()`, `dispatchEvent`, `SceneGraph` mutations, editor commands, renderer
+  hit-test functions, or JavaScript event injection for the action under test.
 - Fixture preparation may mutate a deterministic document before the scenario, but it must be launched through visible E2E-build UI and must not perform the tested select or drag.
 - Accessibility is normal product code, disabled by default, persisted as a user preference, and not compiled behind the E2E flag.
 - When accessibility is disabled there are no mirror nodes, graph subscriptions, per-node caches, or reconciliation frames; one preference-gate subscription is allowed.
@@ -1078,17 +1080,17 @@ git commit -m "test(e2e): add typed WebdriverIO targets"
 - Create: `e2e/tests/unit/input.test.ts`
 
 **Interfaces:**
-- Consumes: `currentTarget`, WDIO browser/element globals, W3C Actions.
-- Produces: `findUniqueByAccessibleName(name, root?)`, `findAllByAccessibleName(name, root?)`, `clickBounds(bounds, relative?)`, `dragBoundsBy(bounds, delta)`, and an action trace readable by failure artifacts.
+- Consumes: the canonical target, WDIO browser/element globals, WebDriver BiDi, and Appium/XCTest input.
+- Produces: `findUniqueByAccessibleName(name, root?)`, `findAllByAccessibleName(name, root?)`, `clickControl(element)`, `clickBounds(bounds, relative?)`, `dragBoundsBy(bounds, delta)`, and an action trace readable by failure artifacts.
 
 - [ ] **Step 1: Write pure selector and coordinate tests**
 
 ```ts
-test('accessible-name transport is ARIA on web and label predicate on macOS', () => {
+test('accessible-name transport is ARIA on web and title predicate on macOS', () => {
   assert.equal(selectorForAccessibleName(WEB_TARGET, "O'Brien"), "aria/O'Brien");
   assert.equal(
     selectorForAccessibleName(MACOS_TARGET, "O'Brien"),
-    "-ios predicate string:label == 'O\\'Brien'",
+    "-ios predicate string:title == 'O\\'Brien'",
   );
 });
 
@@ -1126,9 +1128,15 @@ export async function findUniqueByAccessibleName(name: string, root = browser) {
 
 In WDIO 9.29.1, both public `Browser.$$` and `Element.$$` return a `ChainablePromiseArray` that is not declared as `PromiseLike`; materialize it through the public `getElements()` API. The low-level scoped-root type also accepts a promise-like array for pure unit doubles and includes compile-time proofs that real `WebdriverIO.Browser` and `WebdriverIO.Element` satisfy it. Do not await/cast the chainable collection into a normal array.
 
-Web uses WDIO's documented accessibility-name selector `aria/<name>`. Mac2 uses its native, fast predicate strategy over `label`; do not use `~name`, because Mac2 maps accessibility ID/name to `identifier`, not the spoken label. Escape backslash, apostrophe, and supported control characters as Foundation predicate literals. Foundation rejects a `\\0` predicate escape, so a Mac2 name containing NUL (`U+0000`) fails before selector construction/query with an explicit error; never normalize the name or choose a fallback. The optional root exists for harness internals; do not expose a public `within` method in editor tests.
+Web uses WDIO's documented accessibility-name selector `aria/<name>`. Packaged WebKit proof shows
+the spoken name in Mac2's `title`, so native uses one fast `title == ...` predicate. Do not use
+`~name`, because Mac2 maps accessibility ID/name to `identifier`, and do not add a `label` fallback.
+Escape backslash, apostrophe, and supported control characters as Foundation predicate literals.
+Foundation rejects a `\\0` predicate escape, so a Mac2 name containing NUL (`U+0000`) fails before
+selector construction/query with an explicit error. The optional root exists for harness internals;
+do not expose a public `within` method in editor tests.
 
-- [ ] **Step 4: Implement W3C pointer sequences against coordinates, never mirror clicks**
+- [ ] **Step 4: Implement one target-selected real-input binding**
 
 ```ts
 export async function clickBounds(
@@ -1159,11 +1167,20 @@ AX bounds may be fractional, while W3C pointer coordinates are protocol integers
 positive bounds, `[0, 1]` relative coordinates, finite deltas, and non-negative viewport points,
 then normalize once with deterministic `Math.round` before constructing the driver action.
 
-`performWithTrace` records `succeeded` only after `perform()` resolves. On rejection it records a
+The example above is the semantic source, not a mandate to call classic `browser.action()` on every
+target. Web lowers pointer and keyboard sources exclusively through WebDriver BiDi
+`input.performActions`/`input.releaseActions` and fails closed without one top-level BiDi context.
+macOS lowers product-control clicks to official `macos: click { elementId }`, canvas coordinate
+clicks to official Mac2 coordinate click, and drag/keyboard sources to classic W3C/XCTest. The same
+binding instance is selected once from the canonical target and injected through the harness.
+
+`performWithTrace` records `succeeded` only after the selected binding resolves. On rejection it records a
 distinct `failed` entry with a stable error summary and rethrows the original value. Every trace
 entry is a deep immutable snapshot: entry, point(s), transition tuple, and caller-provided error
 metadata are copied and frozen so later mutation cannot rewrite failure history. No primitive may
-call `WebdriverIO.Element.click`, `browser.execute`, `dispatchEvent`, or a product method.
+call `WebdriverIO.Element.click`, DOM `click()`, `dispatchEvent`, or a product method. The only raw
+execute route allowed is encapsulated inside the native binding for the documented Mac2
+`macos: click` extension.
 
 - [ ] **Step 5: Verify unit tests and static forbidden-path scan**
 
@@ -1171,9 +1188,9 @@ Run: `pnpm e2e:test:unit && pnpm e2e:check-types`
 
 Expected: PASS.
 
-Run: `! rg "\.click\(|dispatchEvent|browser\.execute|executeScript" e2e/harness e2e/tests`
-
-Expected: PASS with no output. The method name `clickBounds` does not match the forbidden `.click(` pattern.
+Run focused architecture tests proving web never calls classic actions, native never calls BiDi,
+canvas never uses the control-element route, and no scenario contains `.click()`, `dispatchEvent`,
+raw driver execution, a product command, or a platform branch.
 
 - [ ] **Step 6: Commit the stable primitive layer**
 
@@ -1448,7 +1465,7 @@ git commit -m "test(e2e): capture canvas failure evidence"
 
 ---
 
-### Task 11: Prove browser AX bounds and W3C actions on web/WASM
+### Task 11: Prove browser AX bounds and continuous BiDi input on web/WASM
 
 **Files:**
 - Create after visual review: `e2e/baselines/web-chromium-wasm/rectangle-moved.png`
@@ -1485,7 +1502,7 @@ If any assertion fails, write a focused failing Vitest/browser test first, then 
 
 - [ ] **Step 3: Generate and visually review the first baseline**
 
-Run: `pnpm e2e:web -- --update-visual-baseline`
+Run: `pnpm e2e:web --update-visual-baseline`
 
 Expected: the scenario reaches the missing-baseline/update path and writes `e2e/baselines/web-chromium-wasm/rectangle-moved.png`.
 
@@ -1504,13 +1521,18 @@ git add e2e/baselines/web-chromium-wasm/rectangle-moved.png
 git commit -m "test(e2e): prove canvas move on web wasm"
 ```
 
+**Implemented evidence (2026-07-15):** Chrome 146 proved that classic ChromeDriver sends the move
+endpoint and then waits for `duration`; WebDriver BiDi produced visible continuous movement. The
+final target-selected binding covers pointer and keyboard, has no classic-web fallback, passed
+87/87 current E2E unit tests and the shared web proof, and received independent spec and quality
+approval. The reviewed WASM baseline remains renderer-specific.
+
 ---
 
 ### Task 12: Prove the same AX/name/input contract through Appium Mac2 on packaged Metal
 
 **Files:**
 - Create after visual review: `e2e/baselines/macos-metal/rectangle-moved.png`
-- Modify: `e2e/README.md`
 - Modify only if the native proof exposes a product defect: the narrow product file plus a failing focused test.
 
 **Interfaces:**
@@ -1548,11 +1570,15 @@ Run Appium Inspector against:
 }
 ```
 
-Open the fixture and enable the preference through native pointer input. Confirm Mac2 page source contains label `Canvas`, descendant label `Movable rectangle`, and a non-zero `frame` aligned to the Metal rectangle. Confirm the status label is exactly `Canvas renderer: Metal`. The Mac2 locator remains a predicate over `label`; do not switch the public contract to `identifier`.
+Open the fixture and ensure the persisted preference is enabled through observed UI state and native
+pointer input. Confirm Mac2 page source contains title `Canvas`, descendant title
+`Movable rectangle`, and a non-zero `frame` aligned to the Metal rectangle. Confirm the status is
+exactly `Canvas renderer: Metal`. The Mac2 locator remains one predicate over `title`; do not switch
+to `identifier` or add a `label` fallback.
 
 - [ ] **Step 4: Generate and review the Metal baseline**
 
-Run: `pnpm e2e:macos -- --update-visual-baseline`
+Run: `pnpm e2e:macos --update-visual-baseline`
 
 Expected: the same TypeScript spec writes `e2e/baselines/macos-metal/rectangle-moved.png`.
 
@@ -1566,26 +1592,24 @@ Expected: both runs PASS, the backend remains Metal, the native AX frame moves b
 
 Temporarily change the final X assertion to `321`, run once, and verify native `window.png`, native AX XML, the Canvas-centered mirror excerpt, pointer trace, environment, and Appium logs. Restore `320` and rerun green.
 
-- [ ] **Step 6: Replace the research README with exact operating instructions**
+- [ ] **Step 6: Preserve README work for the permanent documentation gate**
 
-`e2e/README.md` must contain:
+Do not edit the untracked research-era `e2e/README.md` during this task. Task 26 replaces it only
+after the complete permanent target/suite gate, then runs the repository rule synchronization.
 
-- architecture boundaries and the one accessible-name detector;
-- `pnpm e2e:web`, `pnpm e2e:macos`, and the two baseline-update commands;
-- the pinned Appium/Mac2 install and doctor commands;
-- macOS permission requirements;
-- a short shared test example with a typed `if`;
-- filename convention for genuinely platform-specific specs;
-- cost statement: no local recurring fee;
-- failure artifact locations;
-- explicit note that iOS/Android add targets and input bindings without converting test files.
-
-- [ ] **Step 7: Commit native proof and operating documentation**
+- [ ] **Step 7: Commit the native proof**
 
 ```bash
-git add e2e/baselines/macos-metal/rectangle-moved.png e2e/README.md
+git add e2e/baselines/macos-metal/rectangle-moved.png
 git commit -m "test(e2e): prove canvas move on macos metal"
 ```
+
+**Implemented evidence (2026-07-15):** Appium 3.5.2/Mac2 4.0.1 doctor reported zero required
+fixes. The packaged `com.glaze.editor` Metal app passed consecutive OFF-to-ON and persisted-ON
+runs plus a restored green run after a controlled X=321 failure. The failure produced exactly six
+reviewed artifacts. Final input uses element-identity XCTest clicks for product controls,
+coordinate clicks for the pointer-transparent canvas mirror, and one 300 ms W3C/XCTest drag. The
+reviewed Metal baseline is independent of WASM. Task 12 passed independent spec and quality review.
 
 ---
 
@@ -1646,13 +1670,17 @@ Run:
 
 ```bash
 ! rg "e2e/|@e2e" apps packages
-! rg "\.click\(|dispatchEvent|browser\.execute|executeScript" e2e/harness e2e/tests
 ! rg "data-node-id|nodeId|OCR|template|coordinate fallback" e2e/tests
 ! rg "harness/editor|../editor" e2e/harness/core
+pnpm e2e:test:unit
 git status --short
 ```
 
-Expected: all four scans PASS; status shows only intentionally tracked implementation/baseline/docs changes and the pre-existing unrelated work remains untouched.
+Expected: all three static boundary scans PASS. Harness architecture tests prove that web cannot use
+classic actions, native cannot use BiDi, canvas cannot use the control-element route, and scenario
+files contain no DOM click, event injection, raw driver execution, product command, or platform
+branch. Status shows only intentionally tracked implementation/baseline/docs changes and the
+pre-existing unrelated work remains untouched.
 
 - [ ] **Step 6: Commit any final test-only corrections and record the milestone**
 

@@ -386,11 +386,11 @@ canvas locator API.
 E2E must not call product functions such as `moveNode`, `select`, `resizeNode`, or renderer hit-test
 helpers to perform the action under test.
 
-Allowed action path:
+Allowed action paths:
 
 ```text
 test
-  -> WebDriver/Appium W3C action
+  -> target-selected WebDriver BiDi or Appium/XCTest input binding
   -> browser or OS automation input source
   -> production event handling
   -> production canvas hit-test
@@ -405,10 +405,20 @@ Disallowed action paths include:
 - setting selection or object geometry directly;
 - invoking accessibility activation as a substitute for pointer behavior in pointer tests.
 
-On web, W3C actions are trusted browser automation input and exercise browser hit-testing and the
-production pointer event path. They do not necessarily move the host operating-system cursor
-visibly. The important contract is the real browser input route, not a JavaScript shortcut. Native
-targets use the corresponding Appium/OS automation route.
+On web, the binding requires WebDriver BiDi and uses `input.performActions` plus
+`input.releaseActions`. Chromium's classic WebDriver endpoint dispatches a duration-bearing move at
+its destination and then waits, so it does not satisfy the continuous-motion contract. BiDi input
+interpolates the move while still exercising browser hit-testing and the production pointer event
+path. It does not necessarily move the host operating-system cursor visibly; the important contract
+is the real browser input route, not a JavaScript shortcut.
+
+On macOS, product controls retain their AX element identity and use Mac2's official
+`macos: click { elementId }` route to `XCUIElement.click()`. Canvas clicks use Mac2's coordinate
+click so the pointer lands through the mirror on the renderer, and canvas drags use one classic W3C
+move/down/move/up sequence synthesized by XCTest. Mac2 rejects a zero-duration classic pointer
+move, so only the semantic zero-duration move is normalized to the proven 2 ms protocol floor; the
+actual drag remains 300 ms. These are OS automation gestures, not accessibility activation, DOM
+`click()`, or product commands.
 
 AX bounds may be fractional, but W3C pointer waypoints are normalized to finite, non-negative
 integer viewport coordinates exactly once with deterministic rounding. Invalid/empty bounds,
@@ -447,11 +457,13 @@ real documents merely to simplify automation; uniqueness is a controlled-fixture
 There is no public `within`, `accessibleId`, internal `nodeId`, OCR, template, coordinate, or visual
 fallback.
 
-The transport is WDIO `aria/<name>` on web and a Mac2 native predicate over spoken `label` on
-macOS. WDIO 9.29.1 chainable element arrays are materialized through their public `getElements()`
+The transport is WDIO `aria/<name>` on web and one Mac2 native predicate over `title` on macOS.
+Packaged WebKit inspection proved that its spoken HTML accessible names are exposed in Mac2's
+`title` while `label` may be empty. WDIO 9.29.1 chainable element arrays are materialized through
+their public `getElements()`
 method; the internal root seam is structurally compatible with both `Browser` and `Element` and is
 not exposed as an author-facing scope API. Mac2 predicate literals escape supported Foundation
-characters. A NUL-containing label fails before query because Foundation rejects the apparent
+characters. A NUL-containing accessible name fails before query because Foundation rejects the apparent
 `\\0` escape; the resolver does not normalize the name or fall back to another selector.
 
 Observable waits distinguish a successful value, a deliberately retryable materialization/stale
@@ -733,7 +745,11 @@ Detection answers "where is the named product object?" and uses only the accessi
 
 ### 15.2 Action
 
-Action uses the AX-provided screen/viewport bounds and physical-style W3C mouse/touch sequences.
+Canvas action uses AX-provided screen/viewport bounds and physical-style browser/OS input
+sequences. Normal application controls preserve element identity so native XCTest can choose the
+control's real accessibility hit point; web still clicks the same control through BiDi coordinates.
+This distinction is internal to the target binding and never appears as a platform branch in a
+scenario.
 
 Default `click()` uses a deterministic point in the reported bounds. Irregular or hollow geometry
 may use an explicit relative point chosen by the test author:
@@ -840,12 +856,14 @@ The proof is successful only when:
 1. The same spec runs against web/WASM and packaged macOS/Metal.
 2. The rectangle is found by its accessible name in the real browser/OS AX tree.
 3. Reported bounds correspond to the rendered rectangle.
-4. Click uses W3C pointer actions and production hit-testing.
+4. Click uses the selected browser/OS input binding and production hit-testing; canvas input never
+   activates the pointer-transparent mirror element.
 5. Drag uses a complete move/down/move/up sequence.
 6. Selection and final visible position are correct.
 7. A deliberate failure produces a screenshot, AX dump, mirror DOM excerpt, pointer coordinates,
    viewport, target identity, renderer identity, and relevant driver logs.
-8. Repeating the scenario from reset produces the same result.
+8. Repeating the scenario produces the same result from both disabled and persisted-enabled
+   accessibility preference states.
 9. Accessibility-disabled normal product performance does not regress measurably in the benchmark.
 10. The authoring API remains small enough that the proof test contains no raw platform setup.
 
@@ -983,9 +1001,9 @@ such as `CanvasPool` as the mirror.
 
 1. **macOS WebView AX projection:** Mac2 must expose the mirror's semantic labels and useful bounds
    from the packaged application.
-2. **Driver query mapping:** Mac2 may require a native predicate over `label` rather than the raw
-   `accessibility id` strategy. The harness hides this transport detail while retaining one AX
-   detector.
+2. **Driver query mapping:** packaged WebKit exposes spoken HTML accessible names through Mac2's
+   `title`, not its identifier and not reliably its `label`. The harness hides the exact `title`
+   predicate while retaining one AX detector and no fallback.
 3. **Invisible spatial DOM:** the chosen hidden styling must remain in AX, preserve correct bounds,
    avoid layout influence, and never intercept input.
 4. **Canonical transforms:** nested rotation and clipping must match the renderer exactly.
