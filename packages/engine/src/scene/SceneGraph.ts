@@ -65,6 +65,8 @@ import {
   MODE_OVERRIDES,
   PATH,
   POINTS,
+  RADIAL_SHAPE_INNER_RATIO,
+  RADIAL_SHAPE_POINT_COUNT,
   STROKES,
   SYS_ID,
   SYS_INDEX,
@@ -104,9 +106,11 @@ import type {
   ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
+import type { RadialShapeComponent } from '../nodes/components/RadialShape';
 import { compareIndices, indexAfter, indexBetween, sortedArrayEntriesBySysIndex } from '../crdt/FractionalIndex';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
+import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { assertNever } from '../utils/assert';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
@@ -398,6 +402,14 @@ export class SceneGraph {
       decodeCanonicalConstraints(
         node.components.constraints.horizontal,
         node.components.constraints.vertical,
+      );
+    }
+    if (node.components.radialShape) {
+      // Fail closed up-front (before any Yjs write) — a corrupt authoring node
+      // is rejected without leaving partial state, mirroring constraints.
+      decodeCanonicalRadialShape(
+        node.components.radialShape.pointCount,
+        node.components.radialShape.innerRatio,
       );
     }
     this.runNested(() => {
@@ -923,6 +935,12 @@ export class SceneGraph {
     if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
     if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
     if (node.components.path) yNode.set(PATH, deepClone(node.components.path));
+    if (node.components.radialShape) {
+      yNode.set(RADIAL_SHAPE_POINT_COUNT, node.components.radialShape.pointCount);
+      if (node.components.radialShape.innerRatio !== undefined) {
+        yNode.set(RADIAL_SHAPE_INNER_RATIO, node.components.radialShape.innerRatio);
+      }
+    }
     if (node.components.exportSettings) {
       writeInitialKeyedRows(
         yNode,
@@ -1412,6 +1430,10 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       yNode.set(PATH, deepClone({ ...cur, ...p }));
       return;
     }
+    case 'radialShape': {
+      writeRadialShape(yNode, partial as Partial<RadialShapeComponent>);
+      return;
+    }
     case 'exportSettings': {
       const p = partial as Partial<ExportSettingsComponent>;
       if (p.settings !== undefined) {
@@ -1534,6 +1556,7 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'points':              yNode.delete(POINTS); return;
     case 'arrowheads':          yNode.delete(ARROWHEADS_START); yNode.delete(ARROWHEADS_END); return;
     case 'path':                yNode.delete(PATH); return;
+    case 'radialShape':         yNode.delete(RADIAL_SHAPE_POINT_COUNT); yNode.delete(RADIAL_SHAPE_INNER_RATIO); return;
     case 'exportSettings':
       yNode.delete(EXPORT_SETTINGS_PRESENT); deletePrefixed(yNode, EXPORT_SETTING_ROW_PREFIX); deletePrefixed(yNode, EXPORT_SETTING_ORDER_PREFIX); return;
     case 'component':           yNode.delete(COMPONENT_IS_COMPONENT); return;
@@ -1686,6 +1709,23 @@ function writeConstraints(yNode: Y.Map<unknown>, c: Partial<ConstraintsComponent
   if (c.horizontal !== undefined) yNode.set(CONSTRAINTS_HORIZONTAL, c.horizontal);
   if (c.vertical !== undefined) yNode.set(CONSTRAINTS_VERTICAL, c.vertical);
   yNode.set(CONSTRAINTS_PRESENT, true);
+}
+
+function writeRadialShape(yNode: Y.Map<unknown>, c: Partial<RadialShapeComponent>): void {
+  const pointCount = c.pointCount ?? yNode.get(RADIAL_SHAPE_POINT_COUNT);
+  // `innerRatio` is a distinct field: present-in-patch means set/clear, absent
+  // means leave the stored value untouched (mirrors the image optional fields).
+  const innerRatio = 'innerRatio' in c
+    ? c.innerRatio
+    : (yNode.has(RADIAL_SHAPE_INNER_RATIO) ? yNode.get(RADIAL_SHAPE_INNER_RATIO) : undefined);
+  // Validate the MERGED result against the persisted model — fail closed,
+  // never store corrupt geometry.
+  decodeCanonicalRadialShape(pointCount, innerRatio);
+  if (c.pointCount !== undefined) yNode.set(RADIAL_SHAPE_POINT_COUNT, c.pointCount);
+  if ('innerRatio' in c) {
+    if (c.innerRatio !== undefined) yNode.set(RADIAL_SHAPE_INNER_RATIO, c.innerRatio);
+    else yNode.delete(RADIAL_SHAPE_INNER_RATIO);
+  }
 }
 
 interface StoredKeyedRow<T> {

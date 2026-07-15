@@ -18,7 +18,7 @@ export type NodeKind = 'rect' | 'ellipse' | 'frame' | 'text' | 'line';
  * than {@link NodeKind}: reading an existing host document must not pretend every
  * node is creatable. Additions fail the facade type maps exhaustively.
  */
-export type ReadableNodeKind = NodeKind | 'group' | 'arrow' | 'image' | 'path' | 'slice' | 'section';
+export type ReadableNodeKind = NodeKind | 'group' | 'arrow' | 'image' | 'path' | 'slice' | 'section' | 'polygon' | 'star';
 
 /** Per-corner radius, or a single uniform value. */
 export type CornerRadius = number | [number, number, number, number];

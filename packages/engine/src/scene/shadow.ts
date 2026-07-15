@@ -78,6 +78,8 @@ import {
   MODE_OVERRIDES,
   PATH,
   POINTS,
+  RADIAL_SHAPE_INNER_RATIO,
+  RADIAL_SHAPE_POINT_COUNT,
   STROKES,
   SYS_ID,
   SYS_INDEX,
@@ -101,6 +103,7 @@ import {
 } from './keys';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
+import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { SceneSchemaError } from './errors';
 
 /**
@@ -294,6 +297,18 @@ function assignComponent(
     case 'path':
       if (yNode.has(PATH)) components.path = yNode.get(PATH) as PathComponent;
       else delete components.path;
+      return;
+    case 'radialShape':
+      if (yNode.has(RADIAL_SHAPE_POINT_COUNT)) {
+        // Fail-closed decode: an out-of-range persisted count / ratio throws a
+        // typed SceneSchemaError rather than being silently clamped.
+        components.radialShape = decodeCanonicalRadialShape(
+          yNode.get(RADIAL_SHAPE_POINT_COUNT),
+          yNode.has(RADIAL_SHAPE_INNER_RATIO) ? yNode.get(RADIAL_SHAPE_INNER_RATIO) : undefined,
+        );
+      } else {
+        delete components.radialShape;
+      }
       return;
     case 'exportSettings':
       if (yNode.has(EXPORT_SETTINGS_PRESENT)) {

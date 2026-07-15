@@ -44,6 +44,10 @@ const PENPOT_TYPE: Record<ReadableNodeKind, string | null> = {
   arrow: null,
   slice: null,
   section: null,
+  // Penpot has no polygon/star primitive. The explicit static-path degradation
+  // + report is Phase-4 Task 4.5; unavailable (null) until then, never silent.
+  polygon: null,
+  star: null,
 };
 
 function penpotType(kind: ReadableNodeKind): string {

@@ -119,6 +119,28 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'appearance' },
     { type: 'export' },
   ],
+  // Polygon and star are parametric radial shapes with the same paintable
+  // surface as rect (fill / stroke / scalar corner radius / effects).
+  polygon: [
+    { type: 'transform' },
+    { type: 'constraints' },
+    { type: 'fill' },
+    { type: 'stroke' },
+    { type: 'cornerRadius' },
+    { type: 'effects' },
+    { type: 'appearance' },
+    { type: 'export' },
+  ],
+  star: [
+    { type: 'transform' },
+    { type: 'constraints' },
+    { type: 'fill' },
+    { type: 'stroke' },
+    { type: 'cornerRadius' },
+    { type: 'effects' },
+    { type: 'appearance' },
+    { type: 'export' },
+  ],
 };
 
 function hasSection(node: BaseNode, section: SectionType): boolean {

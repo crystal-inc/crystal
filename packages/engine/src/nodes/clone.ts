@@ -93,6 +93,11 @@ export function cloneNode(node: BaseNode): BaseNode {
       })),
     };
   }
+  if (c.radialShape) {
+    // Flat scalar bag ({ pointCount, innerRatio? }) — shallow copy is a full
+    // clone; the derived contour is never stored, so there's nothing deeper.
+    components.radialShape = { ...c.radialShape };
+  }
   if (c.path) {
     components.path = {
       subPaths: c.path.subPaths.map((sp) => ({

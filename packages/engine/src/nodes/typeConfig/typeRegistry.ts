@@ -25,6 +25,11 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
   group:   defineNodeType({ parenting: { acceptsChildren: true, unwrappable: true, removeWhenEmpty: true, constrainsChildren: false, boxless: true, autoFitsToChildren: true, selectsAsUnit: true }, geometry: { primitive: 'none' }, display: { showsContainerLabel: false, hidesChildContainerLabels: true } }),
   rect:    defineNodeType({}),
   ellipse: defineNodeType({ geometry: { primitive: 'ellipse' } }),
+  // Parametric leaf shapes: everything else is the default (drag-created,
+  // componentable, auto-layout participant, accepts no children). Only the
+  // geometry primitive differs — the contour is derived from `radialShape`.
+  polygon: defineNodeType({ geometry: { primitive: 'radial' } }),
+  star:    defineNodeType({ geometry: { primitive: 'radial' } }),
   text:    defineNodeType({
     geometry: { primitive: 'none' },
     editing: { textEditable: true },

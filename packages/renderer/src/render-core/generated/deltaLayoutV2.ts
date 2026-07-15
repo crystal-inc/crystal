@@ -29,6 +29,8 @@ export const KINDS_V2 = {
   text: 10,
   instance: 11,
   group: 12,
+  polygon: 13,
+  star: 14,
 } as const;
 
 export const PAINT_TYPES = {

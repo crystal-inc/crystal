@@ -15,6 +15,8 @@ const ALL_NODE_TYPES = Object.keys({
   group: true,
   rect: true,
   ellipse: true,
+  polygon: true,
+  star: true,
   text: true,
   line: true,
   arrow: true,

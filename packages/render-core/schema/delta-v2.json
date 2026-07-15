@@ -35,7 +35,7 @@
   "kinds": {
     "rect": 1, "frame": 2, "ellipse": 3, "line": 4, "arrow": 5,
     "path": 6, "slice": 7, "section": 8, "image": 9, "text": 10,
-    "instance": 11, "group": 12
+    "instance": 11, "group": 12, "polygon": 13, "star": 14
   },
   "paintTypes": { "solid": 1, "linear": 2, "radial": 3, "angular": 4, "diamond": 5 },
   "effectTypes": { "dropShadow": 1, "innerShadow": 2, "blur": 3, "backgroundBlur": 4 },

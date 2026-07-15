@@ -105,8 +105,10 @@ export interface ParentingConfig {
 }
 
 export interface GeometryConfig {
-  /** Primitive shape representation. `'none'` for marker-only types like slice. */
-  primitive: 'rect' | 'ellipse' | 'polyline' | 'path' | 'none';
+  /** Primitive shape representation. `'radial'` is the parametric polygon/star
+   *  contour derived from the node's `radialShape` params via the kernel.
+   *  `'none'` for marker-only types like slice. */
+  primitive: 'rect' | 'ellipse' | 'polyline' | 'path' | 'radial' | 'none';
   /** This type's position/size are ALWAYS snapped to whole pixels on commit,
    *  even when the user's pixel-grid preference is off. Containers (frame,
    *  section) set this so they stay pixel-aligned regardless of the toggle;

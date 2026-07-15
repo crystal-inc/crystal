@@ -74,6 +74,11 @@ function geometry(node: BaseNode, ctx: SerializeContext): Geometry | null {
       const rule = hasComponent(node, 'path') ? node.components.path.fillRule : 'nonzero';
       return { tag: 'path', attrs: `d="${d}"`, fillRule: rule === 'evenodd' ? 'evenodd' : undefined };
     }
+    case 'radial': {
+      // Polygon / star: emit the derived contour as a nonzero-fill path.
+      const d = subPathsToPathD(nodeToSubPaths(node), p);
+      return d ? { tag: 'path', attrs: `d="${d}"` } : null;
+    }
     case 'none':
       return null;
   }

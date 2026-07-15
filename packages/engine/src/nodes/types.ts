@@ -2,12 +2,15 @@ import type * as Y from 'yjs';
 import type { Fill, Stroke, Effect, BlendMode, RGBA, ImageAdjustments } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 import type { ColorModifier } from '../variables/types';
+import type { RadialShapeComponent } from './components/RadialShape';
 
 export type NodeType =
   | 'frame'
   | 'group'
   | 'rect'
   | 'ellipse'
+  | 'polygon'
+  | 'star'
   | 'text'
   | 'line'
   | 'arrow'
@@ -386,6 +389,9 @@ export interface NodeComponents {
   arrowheads?: ArrowheadComponent;
   image?: ImageComponent;
   path?: PathComponent;
+  /** Parametric params for `polygon` / `star` — the contour is DERIVED via the
+   *  radial-shape kernel, never stored. See `components/RadialShape`. */
+  radialShape?: RadialShapeComponent;
 
   // ── Export ────────────────────────────
   exportSettings?: ExportSettingsComponent;
