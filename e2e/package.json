@@ -24,6 +24,8 @@
     "@wdio/types": "9.29.1",
     "@wdio/visual-service": "10.0.1",
     "cross-env": "7.0.3",
+    "fast-png": "8.0.0",
+    "pixelmatch": "7.2.0",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "webdriverio": "9.29.1"

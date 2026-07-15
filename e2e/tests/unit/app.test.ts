@@ -5,31 +5,36 @@ import { _setGlobal } from "@wdio/globals";
 
 import { createApp } from "../../harness/core/app.js";
 import { selectorForAccessibleName } from "../../harness/core/element.js";
-import { MACOS_TARGET, WEB_TARGET, type E2ETarget } from "../../harness/core/target.js";
+import {
+  MACOS_TARGET,
+  WEB_TARGET,
+  type E2ETarget,
+} from "../../harness/core/target.js";
+import { createHarness } from "../../harness/index.js";
 
 interface FakeElement {
   readonly name: string;
   readonly elementId: string;
   isSelected?(): Promise<boolean>;
+  $$(selector: string): Promise<readonly FakeElement[]>;
 }
 
-function withTargetEnv<T>(target: Readonly<E2ETarget>, run: () => Promise<T>): Promise<T> {
-  const previous = process.env.GLAZE_E2E_TARGET;
-  process.env.GLAZE_E2E_TARGET = target.id;
-  return run().finally(() => {
-    if (previous === undefined) delete process.env.GLAZE_E2E_TARGET;
-    else process.env.GLAZE_E2E_TARGET = previous;
-  });
-}
-
-function installFixtureBrowser(target: Readonly<E2ETarget>, renderer: "expected" | "pixi" = "expected") {
+function installFixtureBrowser(
+  target: Readonly<E2ETarget>,
+  renderer: "expected" | "pixi" = "expected",
+) {
   let screen: "picker" | "editor" = "picker";
   let preferencesOpen = false;
   let accessibilityEnabled = false;
   let pointerX = -1;
   const urls: string[] = [];
   const clicked: string[] = [];
-  const rects = new Map<string, { x: number; y: number; width: number; height: number }>();
+  const selectors: string[] = [];
+  const visualCalls: string[] = [];
+  const rects = new Map<
+    string,
+    { x: number; y: number; width: number; height: number }
+  >();
 
   const element = (
     name: string,
@@ -40,13 +45,16 @@ function installFixtureBrowser(target: Readonly<E2ETarget>, renderer: "expected"
     return {
       name,
       elementId: name,
+      async $$() {
+        return [];
+      },
       ...(selected === undefined
-      ? {}
-      : {
-          async isSelected() {
-            return selected();
-          },
-        }),
+        ? {}
+        : {
+            async isSelected() {
+              return selected();
+            },
+          }),
     };
   };
 
@@ -54,19 +62,34 @@ function installFixtureBrowser(target: Readonly<E2ETarget>, renderer: "expected"
   const preferencesHeader = element("preferences", 100);
   const preferenceToggle = element("toggle", 200, () => accessibilityEnabled);
   const diagnostic = element("diagnostic", 300);
-  const canvas = element("canvas", 400);
+  const rectangle = element("rectangle", 500);
+  const canvasBase = element("canvas", 400);
+  const canvas: FakeElement = {
+    ...canvasBase,
+    async $$(selector: string) {
+      selectors.push(selector);
+      return selector === selectorForAccessibleName(target, "Movable rectangle")
+        ? [rectangle]
+        : [];
+    },
+  };
 
-  const expectedDiagnostic = target.renderer === "wasm"
-    ? "Canvas renderer: WASM"
-    : "Canvas renderer: Metal";
+  const expectedDiagnostic =
+    target.renderer === "wasm"
+      ? "Canvas renderer: WASM"
+      : "Canvas renderer: Metal";
 
   function matches(name: string): readonly FakeElement[] {
-    if (name === "Open E2E fixture: single rectangle" && screen === "picker") return [fixtureButton];
+    if (name === "Open E2E fixture: single rectangle" && screen === "picker")
+      return [fixtureButton];
     if (screen !== "editor") return [];
-    if (name === expectedDiagnostic && renderer === "expected") return [diagnostic];
-    if (name === "Canvas renderer: Pixi" && renderer === "pixi") return [diagnostic];
+    if (name === expectedDiagnostic && renderer === "expected")
+      return [diagnostic];
+    if (name === "Canvas renderer: Pixi" && renderer === "pixi")
+      return [diagnostic];
     if (name === "Preferences") return [preferencesHeader];
-    if (name === "Adapt canvas for screen readers" && preferencesOpen) return [preferenceToggle];
+    if (name === "Adapt canvas for screen readers" && preferencesOpen)
+      return [preferenceToggle];
     if (name === "Canvas" && accessibilityEnabled) return [canvas];
     return [];
   }
@@ -80,7 +103,9 @@ function installFixtureBrowser(target: Readonly<E2ETarget>, renderer: "expected"
     "Adapt canvas for screen readers",
     "Canvas",
   ];
-  const selectorToName = new Map(names.map((name) => [selectorForAccessibleName(target, name), name]));
+  const selectorToName = new Map(
+    names.map((name) => [selectorForAccessibleName(target, name), name]),
+  );
 
   const action = {
     move(parameters: { x: number }) {
@@ -114,12 +139,14 @@ function installFixtureBrowser(target: Readonly<E2ETarget>, renderer: "expected"
         urls.push(value);
       },
       async $$(selector: string) {
+        selectors.push(selector);
         const name = selectorToName.get(selector);
         return name === undefined ? [] : matches(name);
       },
       async getElementRect(elementId: string) {
         const rect = rects.get(elementId);
-        if (rect === undefined) throw new Error(`Unknown fake element ${elementId}`);
+        if (rect === undefined)
+          throw new Error(`Unknown fake element ${elementId}`);
         return rect;
       },
       action(type: string) {
@@ -132,33 +159,71 @@ function installFixtureBrowser(target: Readonly<E2ETarget>, renderer: "expected"
         }
         throw new Error("fake timeout");
       },
+      async checkElement(element: FakeElement, tag: string) {
+        visualCalls.push(`${element.elementId}:${tag}`);
+        return 0;
+      },
     },
     false,
   );
 
-  return { urls, clicked };
+  return { urls, clicked, selectors, visualCalls };
 }
 
 for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
   test(`fixture setup on ${target.id} uses visible controls and exact renderer`, async () => {
-    await withTargetEnv(target, async () => {
-      const recording = installFixtureBrowser(target);
+    const recording = installFixtureBrowser(target);
 
-      await createApp(target).openFixture("single-rectangle");
+    await createApp(target).openFixture("single-rectangle");
 
-      assert.deepEqual(recording.urls, target.host === "web" ? ["/"] : []);
-      assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
-    });
+    assert.deepEqual(recording.urls, target.host === "web" ? ["/"] : []);
+    assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
   });
 }
 
 test("fixture setup fails immediately on Pixi instead of accepting a fallback renderer", async () => {
-  await withTargetEnv(WEB_TARGET, async () => {
-    installFixtureBrowser(WEB_TARGET, "pixi");
+  installFixtureBrowser(WEB_TARGET, "pixi");
 
-    await assert.rejects(
-      createApp(WEB_TARGET).openFixture("single-rectangle"),
-      /Pixi.*web-chromium-wasm/i,
+  await assert.rejects(
+    createApp(WEB_TARGET).openFixture("single-rectangle"),
+    /Pixi.*web-chromium-wasm/i,
+  );
+});
+
+test("one canonical target survives environment mutation across app, editor, locator, and visual", async () => {
+  const previous = process.env.GLAZE_E2E_TARGET;
+  process.env.GLAZE_E2E_TARGET = WEB_TARGET.id;
+  try {
+    const recording = installFixtureBrowser(WEB_TARGET);
+    const harness = createHarness();
+    process.env.GLAZE_E2E_TARGET = MACOS_TARGET.id;
+
+    assert.equal(harness.target, WEB_TARGET);
+    await harness.app.openFixture("single-rectangle");
+    const rectangle = await harness.editor.node("Movable rectangle");
+    assert.deepEqual(await rectangle.bounds(), {
+      x: 500,
+      y: 0,
+      width: 100,
+      height: 20,
+    });
+    await harness.editor.canvas.matchVisual("rectangle-moved");
+
+    assert.deepEqual(recording.urls, ["/"]);
+    assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
+    assert.deepEqual(recording.visualCalls, ["canvas:rectangle-moved"]);
+    assert.equal(
+      recording.selectors.some((selector) =>
+        selector.startsWith("-ios predicate"),
+      ),
+      false,
     );
-  });
+    assert.equal(
+      recording.selectors.every((selector) => selector.startsWith("aria/")),
+      true,
+    );
+  } finally {
+    if (previous === undefined) delete process.env.GLAZE_E2E_TARGET;
+    else process.env.GLAZE_E2E_TARGET = previous;
+  }
 });

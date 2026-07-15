@@ -483,6 +483,12 @@ importers:
       cross-env:
         specifier: 7.0.3
         version: 7.0.3
+      fast-png:
+        specifier: 8.0.0
+        version: 8.0.0
+      pixelmatch:
+        specifier: 7.2.0
+        version: 7.2.0
       tsx:
         specifier: 'catalog:'
         version: 4.22.3

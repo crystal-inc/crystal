@@ -3,7 +3,37 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { waitUntilValue } from "../../harness/core/wait.js";
+import {
+  observedValue,
+  retryableObservation,
+  waitUntilValue,
+} from "../../harness/core/wait.js";
+
+function installWdioFaithfulWait(maxAttempts: number): void {
+  _setGlobal(
+    "browser",
+    {
+      async waitUntil(condition: () => Promise<boolean>) {
+        let lastCallbackError: unknown;
+        for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
+          try {
+            if (await condition()) return true;
+          } catch (error: unknown) {
+            lastCallbackError = error;
+          }
+        }
+        const reason =
+          lastCallbackError instanceof Error
+            ? lastCallbackError.message
+            : "condition never matched";
+        throw new Error(
+          `waitUntil condition failed with the following reason: ${reason}`,
+        );
+      },
+    },
+    false,
+  );
+}
 
 test("waitUntilValue returns the matching observable value through browser.waitUntil", async () => {
   const observed = [1, 2, 3];
@@ -21,60 +51,107 @@ test("waitUntilValue returns the matching observable value through browser.waitU
   );
 
   const value = await waitUntilValue(
-    async () => observed.shift() ?? 3,
+    async () => observedValue(observed.shift() ?? 3),
     (candidate) => candidate === 3,
     { description: "position to settle", timeout: 321, interval: 17 },
   );
 
   assert.equal(value, 3);
   assert.deepEqual(optionsSeen, [
-    { timeout: 321, interval: 17, timeoutMsg: "Timed out waiting for position to settle" },
+    {
+      timeout: 321,
+      interval: 17,
+      timeoutMsg: "Timed out waiting for position to settle",
+    },
   ]);
 });
 
-test("waitUntilValue timeout reports the last observed value and keeps the driver error as cause", async () => {
-  const driverError = new Error("waitUntil timeout");
-  let value = 40;
-  _setGlobal(
-    "browser",
-    {
-      async waitUntil(condition: () => Promise<boolean>) {
-        await condition();
-        value = 41;
-        await condition();
-        throw driverError;
-      },
-    },
-    false,
-  );
+test("timeout reports the last value and retryable error under WDIO callback wrapping", async () => {
+  installWdioFaithfulWait(3);
+  const observations = [
+    observedValue({ x: 40, y: 280 }),
+    retryableObservation(new Error("X/Y inputs are temporarily stale")),
+    observedValue({ x: 41, y: 280 }),
+  ];
 
   await assert.rejects(
-    waitUntilValue(async () => ({ x: value, y: 280 }), () => false, {
-      description: "position {x: 320, y: 280}",
-    }),
+    waitUntilValue(
+      async () => observations.shift() ?? observedValue({ x: 41, y: 280 }),
+      () => false,
+      {
+        description: "position {x: 320, y: 280}",
+      },
+    ),
     (error: unknown) => {
       assert.ok(error instanceof Error);
       assert.match(error.message, /position \{x: 320, y: 280\}/);
       assert.match(error.message, /last observed: \{"x":41,"y":280\}/i);
-      assert.equal(error.cause, driverError);
+      assert.match(
+        error.message,
+        /last retryable error: Error: X\/Y inputs are temporarily stale/i,
+      );
+      assert.ok(error.cause instanceof Error);
+      assert.match(error.cause.message, /waitUntil condition failed/);
       return true;
     },
   );
 });
 
-test("waitUntilValue reports that no value was observed when the driver fails first", async () => {
-  _setGlobal(
-    "browser",
-    {
-      async waitUntil() {
-        throw new Error("session closed");
-      },
-    },
-    false,
-  );
+test("retryable absence is retried and reported when no value was observed", async () => {
+  installWdioFaithfulWait(2);
 
   await assert.rejects(
-    waitUntilValue(async () => 1, () => true, { description: "session value" }),
-    /last observed: <none>/i,
+    waitUntilValue(
+      async () =>
+        retryableObservation(new Error("X and Y are not materialized")),
+      () => true,
+      { description: "session value" },
+    ),
+    /last observed: <none>.*last retryable error: Error: X and Y are not materialized/i,
   );
+});
+
+for (const failure of [
+  new Error("Canvas renderer Pixi is forbidden"),
+  new Error("Expected one accessible name, found 2"),
+  new Error("Visible X position must be finite"),
+] as const) {
+  test(`fatal observation stops WDIO retry immediately: ${failure.message}`, async () => {
+    let callbacks = 0;
+    installWdioFaithfulWait(5);
+
+    await assert.rejects(
+      waitUntilValue(
+        async () => {
+          callbacks += 1;
+          throw failure;
+        },
+        () => false,
+        { description: "fatal invariant" },
+      ),
+      (error: unknown) => error === failure,
+    );
+    assert.equal(callbacks, 1);
+  });
+}
+
+test("predicate failures are fatal without relying on driver error identity", async () => {
+  let callbacks = 0;
+  const predicateError = new Error("predicate programming failure");
+  installWdioFaithfulWait(5);
+
+  await assert.rejects(
+    waitUntilValue(
+      async () => {
+        callbacks += 1;
+        return observedValue(1);
+      },
+      () => {
+        throw predicateError;
+      },
+      { description: "predicate" },
+    ),
+    (error: unknown) => error === predicateError,
+  );
+  assert.equal(callbacks, 1);
 });
