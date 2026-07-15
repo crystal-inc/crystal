@@ -16,7 +16,7 @@ import { defineConfig, devices } from '@playwright/test';
  * Swiftshader flags below make GL work under headless.
  */
 
-const PORT = 5173;
+const PORT = Number(process.env.E2E_PORT ?? 5173);
 const BASE_URL = `http://localhost:${PORT}`;
 
 export default defineConfig({
@@ -84,9 +84,11 @@ export default defineConfig({
   webServer: {
     // Web app only (no backend) on render-core. `--host` so the server binds
     // predictably; `reuseExistingServer` lets a pre-started dev server be used.
-    command: 'pnpm --filter web exec vite --port 5173 --strictPort',
+    command: `pnpm --filter web exec vite --port ${PORT} --strictPort`,
     url: BASE_URL,
-    reuseExistingServer: true,
+    // Reusing an arbitrary process on the same port can silently run E2E tests
+    // against a different git worktree. Keep reuse as an explicit local opt-in.
+    reuseExistingServer: process.env.E2E_REUSE_SERVER === '1',
     timeout: 120_000,
     env: {
       VITE_RENDER_CORE: '1',
