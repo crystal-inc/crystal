@@ -1,4 +1,7 @@
-import type { AccessibleSceneNode } from '@repo/engine/accessibility';
+import type {
+  AccessibleContextualControl,
+  AccessibleSceneNode,
+} from '@repo/engine/accessibility';
 import type { ViewportState } from '@repo/engine/geometry';
 
 function applyNodeStyle(element: HTMLElement, node: AccessibleSceneNode): void {
@@ -18,8 +21,10 @@ function applyNodeStyle(element: HTMLElement, node: AccessibleSceneNode): void {
 export class SpatialMirrorDom {
   private readonly root: HTMLElement;
   private readonly scene: HTMLElement;
+  private readonly contextual: HTMLElement;
   private readonly elements = new Map<string, HTMLElement>();
   private readonly elementIds = new WeakMap<HTMLElement, string>();
+  private readonly contextualElements = new Map<string, HTMLElement>();
   private destroyed = false;
 
   constructor(host: HTMLElement) {
@@ -46,10 +51,23 @@ export class SpatialMirrorDom {
       pointerEvents: 'none',
     });
 
-    root.append(scene);
+    // Screen-space chrome layer — a sibling of `scene`, NOT under the scene
+    // transform. Contextual controls (selection handles, connector endpoints) are
+    // fixed-size CSS-px boxes already projected through the viewport, so they must
+    // NOT ride the scene's pan/zoom transform.
+    const contextual = document.createElement('div');
+    contextual.dataset.canvasAccessibilityContextual = '';
+    Object.assign(contextual.style, {
+      position: 'absolute',
+      inset: '0',
+      pointerEvents: 'none',
+    });
+
+    root.append(scene, contextual);
     host.append(root);
     this.root = root;
     this.scene = scene;
+    this.contextual = contextual;
   }
 
   setViewport(viewport: ViewportState): void {
@@ -119,9 +137,51 @@ export class SpatialMirrorDom {
     if (element.nextElementSibling !== sibling) parent.insertBefore(element, sibling);
   }
 
+  /**
+   * Reconcile the screen-space contextual control layer to exactly `controls`:
+   * upsert one `role`+`aria-label` box per control keyed by `control.key`,
+   * positioned by its screen-space bounds (CSS px), and remove any control no
+   * longer present. Kept separate from the scene-node element map.
+   */
+  setContextualControls(controls: readonly AccessibleContextualControl[]): void {
+    if (this.destroyed) return;
+
+    const seen = new Set<string>();
+    for (const control of controls) {
+      seen.add(control.key);
+      let element = this.contextualElements.get(control.key);
+      if (!element) {
+        element = this.contextual.ownerDocument.createElement('div');
+        this.contextualElements.set(control.key, element);
+        this.contextual.append(element);
+      }
+
+      element.setAttribute('role', control.role);
+      element.setAttribute('aria-label', control.name);
+
+      const { x, y, width, height } = control.screenBounds;
+      Object.assign(element.style, {
+        position: 'absolute',
+        left: `${x}px`,
+        top: `${y}px`,
+        width: `${width}px`,
+        height: `${height}px`,
+        pointerEvents: 'none',
+      });
+    }
+
+    for (const [key, element] of this.contextualElements) {
+      if (seen.has(key)) continue;
+      element.remove();
+      this.contextualElements.delete(key);
+    }
+  }
+
   clear(): void {
     this.scene.replaceChildren();
     this.elements.clear();
+    this.contextual.replaceChildren();
+    this.contextualElements.clear();
   }
 
   getElement(id: string): HTMLElement | undefined {

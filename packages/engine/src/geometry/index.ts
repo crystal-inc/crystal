@@ -23,7 +23,7 @@ export {
   getUnionWorldBounds,
   marqueeOverlapsOutline,
 } from './bounds';
-export { screenToWorld, screenDistanceToWorld } from './coordinates';
+export { screenToWorld, worldToScreen, screenDistanceToWorld } from './coordinates';
 export {
   computeCombinedBounds,
   boundsFromPoints,
