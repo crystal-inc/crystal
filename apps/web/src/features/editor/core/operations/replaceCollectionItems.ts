@@ -1,6 +1,7 @@
 import type { OperationResult, ReplaceCollectionItemsInput } from '@repo/workspace/operations'
 import { requireGraph } from '@/features/editor/core/stores/scene'
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc'
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions'
 
 function _replaceCollectionItems(input: ReplaceCollectionItemsInput): OperationResult {
   try {
@@ -29,5 +30,5 @@ function _replaceCollectionItems(input: ReplaceCollectionItemsInput): OperationR
 export async function replaceCollectionItems(input: ReplaceCollectionItemsInput): Promise<OperationResult> {
   const doc = getCurrentDoc()
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } }
-  return doc.atomic(`Replace ${input.collection}`, () => _replaceCollectionItems(input))
+  return runWorkspaceAction(doc, `Replace ${input.collection}`, () => _replaceCollectionItems(input))
 }

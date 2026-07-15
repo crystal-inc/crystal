@@ -6,7 +6,7 @@ import { distributeSelection } from '@/features/editor/core/operations/distribut
 /**
  * Interactive "Distribute …" behavior — reads the current selection from the
  * store and delegates to the canonical distributeSelection op. The canonical
- * op wraps itself in `doc.atomic` so the resulting mutation lands as a single
+ * op wraps itself in one labeled workspace action so the resulting mutation lands as a single
  * undo entry. No-op when fewer than 3 nodes are selected (distribute needs
  * at least three points to compute a gap).
  */

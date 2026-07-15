@@ -1,6 +1,7 @@
 import type { OperationResult, UpdateNodeInput } from '@repo/workspace/operations'
 import { requireGraph } from '@/features/editor/core/stores/scene'
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc'
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions'
 
 function _updateNode(input: UpdateNodeInput): OperationResult {
   try {
@@ -21,5 +22,5 @@ function _updateNode(input: UpdateNodeInput): OperationResult {
 export async function updateNode(input: UpdateNodeInput): Promise<OperationResult> {
   const doc = getCurrentDoc()
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } }
-  return doc.atomic('Update node', () => _updateNode(input))
+  return runWorkspaceAction(doc, 'Update node', () => _updateNode(input))
 }

@@ -3,6 +3,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * Internal logic for removeAutoLayout — pure work, no atomic boundary.
@@ -46,5 +47,5 @@ export async function removeAutoLayout(input: RemoveAutoLayoutInput): Promise<Op
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Remove auto-layout', () => _removeAutoLayout(input));
+  return runWorkspaceAction(doc, 'Remove auto-layout', () => _removeAutoLayout(input));
 }

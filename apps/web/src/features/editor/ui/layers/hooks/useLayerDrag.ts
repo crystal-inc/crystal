@@ -12,6 +12,7 @@ import type { WorkspaceDoc } from '@repo/workspace'
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene'
 import { useSelectionStore } from '@/features/editor/core/stores/selection'
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext'
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions'
 import { setEscapeLock, setEnterLock } from '@/features/editor/core/operations/locks'
 import { _moveSelection } from '@/features/editor/core/operations/moveSelection'
 import { LayerDragController, type DropIntent } from '@/features/editor/core/utils/LayerDragController';
@@ -78,7 +79,7 @@ function applySingleIntent(
   const newParentId = intent.type === 'into' ? intent.frameId : intent.newParentId
 
   // Reparented OUT of its old container — prune it if it can't exist empty
-  // (a group), cascading up. Runs inside the caller's `doc.atomic('Move
+  // (a group), cascading up. Runs inside the caller's `runWorkspaceAction('Move
   // layer')` so the move + prune are one undo step.
   if (newParentId !== oldParentId) {
     pruneEmptyAncestors(graph, oldParentId)
@@ -89,9 +90,9 @@ function applySingleIntent(
     graph.getNode(oldParentId)?.type === 'frame' &&
     newParentId !== oldParentId
   ) {
-    // setEscapeLock is async but wrapped in a nested atomic — when called
-    // inside the outer doc.atomic the writes run synchronously via the
-    // reentrant fast path. Fire-and-forget is safe here.
+    // Frame locks are per-user SESSION state (not the document), so setEscapeLock
+    // opens no workspace action — it writes the lock store directly and is safe
+    // to fire-and-forget from inside this move action.
     setEscapeLock({ nodeId: sourceId, parentId: oldParentId })
   }
 
@@ -109,7 +110,7 @@ function applySingleIntent(
  * site; other selected rows are inserted around it preserving DFS order.
  * Delegates the graph mutation to `_moveSelection` (the canonical surface
  * op's pure internal — no atomic boundary, runs inside the outer
- * `doc.atomic` opened by `applyIntent`).
+ * `runWorkspaceAction` opened by `applyIntent`).
  *
  * Lock bookkeeping (frame escape / enter locks per moved id) stays in this
  * drag controller — it's a drag-controller concern, not a move concern.
@@ -198,14 +199,12 @@ function applyIntent(
 ): void {
   const ids = resolveMultiSelectionIds(sourceId)
   if (ids.length > 1) {
-    doc
-      .atomic('Move layers', () => applyMultiIntent(sourceId, ids, intent, setCollapsedIds))
+    runWorkspaceAction(doc, 'Move layers', () => applyMultiIntent(sourceId, ids, intent, setCollapsedIds))
       .catch((err) => console.error('Failed to move layers', err))
   } else {
-    doc
-      .atomic('Move layer', () => {
-        applySingleIntent(sourceId, intent, setCollapsedIds)
-      })
+    runWorkspaceAction(doc, 'Move layer', () => {
+      applySingleIntent(sourceId, intent, setCollapsedIds)
+    })
       .catch((err) => console.error('Failed to move layer', err))
   }
 }

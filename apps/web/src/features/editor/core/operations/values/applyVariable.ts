@@ -1,6 +1,7 @@
 import type { ApplyVariableInput, OperationResult } from '@repo/workspace/operations';
 import { narrowBindingTarget } from '@repo/engine/variables';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { applyVariable as opApplyVariable } from './apply';
 
 /**
@@ -65,5 +66,5 @@ export async function applyVariable(input: ApplyVariableInput): Promise<Operatio
   if (!doc) {
     return { ok: false, error: { code: 'apply-variable-failed', message: 'No active workspace document' } };
   }
-  return doc.atomic('Bind variable', () => _applyVariable(input));
+  return runWorkspaceAction(doc, 'Bind variable', () => _applyVariable(input));
 }

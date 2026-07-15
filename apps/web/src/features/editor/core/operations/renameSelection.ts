@@ -1,6 +1,7 @@
 import type { RenameSelectionInput, OperationResult } from '@repo/workspace/operations';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { getLayerTreeOrder } from '@/features/editor/core/utils/getLayerTreeOrder';
 
 /**
@@ -40,5 +41,5 @@ export async function renameSelection(input: RenameSelectionInput): Promise<Oper
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   const label = input.nodeIds.length > 1 ? 'Rename layers' : 'Rename layer';
-  return doc.atomic(label, () => _renameSelection(input));
+  return runWorkspaceAction(doc, label, () => _renameSelection(input));
 }

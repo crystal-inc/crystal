@@ -9,6 +9,7 @@
  */
 
 import { createImportedWorkspace, insertNodeForest } from '@repo/workspace/operations';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import type { BaseNode } from '@repo/engine/nodes';
 import { parseFigFile } from './parseFigFile';
 import { buildTree } from './buildTree';
@@ -91,11 +92,11 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
   // pooled open + handle release). The multi-canvas page build + per-page insert
   // is the import-specific part, supplied as the populate callback.
   const { workspaceId } = await createImportedWorkspace({ workspaceName }, async (doc) => {
-    // Create + name pages BEFORE the atomic action. Yjs delivers the
+    // Create + name pages BEFORE the workspace action. Yjs delivers the
     // page-registry observer (which runs `bootstrapPage` → registers the page
     // in the internal cache that `getPage(id)` reads from) only after the
     // outermost transaction commits. Calling `doc.addPage(...)` inside the
-    // outer `doc.atomic` would leave `doc.getPage(newId)` returning
+    // import action would leave `doc.getPage(newId)` returning
     // undefined for every page after the first canvas.
     const firstPageId = doc.getPages()[0]!.id;
     const pageIds: string[] = [firstPageId];
@@ -106,19 +107,18 @@ export async function importFigFile(file: File): Promise<FigmaImportResult> {
     const firstCanvasName = canvasNodes[0]!.node.name;
     if (firstCanvasName) doc.renamePage(firstPageId, firstCanvasName);
 
-    // One outer atomic spanning every canvas, so the whole multi-page import is
-    // a single undo step. Each per-canvas `insertNodeForest` opens a reentrant
-    // inner atomic whose writes flow into this outer label.
-    await doc.atomic('Import Figma file', async () => {
+    // One labeled workspace action spanning every canvas, so the whole
+    // multi-page import is a single undo step. Each per-canvas
+    // `insertNodeForest` inserts into that page's scene capability owned by the
+    // action.
+    await runWorkspaceAction(doc, 'Import Figma file', (mutation) => {
       for (let i = 0; i < canvasNodes.length; i++) {
         const canvas = canvasNodes[i]!;
         const { nodes, rootIds } = convertFigmaTree(canvas.children, blobs, zipImages, componentLibrary, push);
         // The converter emits children-before-parents (a node is appended after
         // its subtree). `insertNodeForest` assumes parents-first, so walk the
         // tree breadth-first from the roots to reorder before handing it off.
-        await insertNodeForest(doc, pageIds[i]!, orderParentsFirst(nodes, rootIds), {
-          label: 'Import Figma file',
-        });
+        insertNodeForest(mutation.scene(pageIds[i]!), orderParentsFirst(nodes, rootIds));
       }
     });
   });

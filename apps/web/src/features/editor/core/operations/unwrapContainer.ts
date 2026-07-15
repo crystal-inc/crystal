@@ -2,6 +2,7 @@ import type { UnwrapContainerInput, OperationResult } from '@repo/workspace/oper
 import type { NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { unwrapContainer as engineUnwrapContainer } from '@repo/engine/operations';
 import { getParentingConfig } from '@repo/engine/nodes';
 
@@ -33,13 +34,13 @@ async function _unwrapContainer(input: UnwrapContainerInput): Promise<OperationR
  * node is selected).
  *
  * Returns the aggregated list of promoted child ids across all unwrapped
- * containers. Does NOT wrap in a transaction — callers (e.g. the
- * `unwrapContainerFromSelection` UI wrapper) own the `doc.atomic` boundary.
+ * containers. Commits through one `runWorkspaceAction('Ungroup')` so every
+ * unwrapped container lands as a single undo step.
  */
 export async function unwrapContainer(input: UnwrapContainerInput): Promise<OperationResult<{ childIds: NodeId[] }>> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Ungroup', () => _unwrapContainer(input));
+  return runWorkspaceAction(doc, 'Ungroup', () => _unwrapContainer(input));
 }

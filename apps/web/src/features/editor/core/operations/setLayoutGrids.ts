@@ -2,6 +2,7 @@ import type { OperationResult } from '@repo/workspace/operations';
 import type { LayoutGrid } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 export interface SetLayoutGridsInput {
   nodeId: string;
@@ -30,12 +31,12 @@ export function _setLayoutGrids(input: SetLayoutGridsInput): OperationResult {
  * Canonical layout-grid write — sets the whole column/row/uniform-grid overlay on
  * one frame. A component write (not a `@repo/workspace/operations` `Operation`
  * union member); follows the `setConstraints`/`updateComponent`-family pattern.
- * Wrapped in one `doc.atomic` so an add/remove/edit is a single undo entry.
+ * Wrapped in one labeled workspace action so an add/remove/edit is a single undo entry.
  */
 export async function setLayoutGrids(input: SetLayoutGridsInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Set layout grids', () => _setLayoutGrids(input));
+  return runWorkspaceAction(doc, 'Set layout grids', () => _setLayoutGrids(input));
 }

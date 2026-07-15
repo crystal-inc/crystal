@@ -1,6 +1,7 @@
 import type { ClearBindingInput, OperationResult } from '@repo/workspace/operations';
 import { narrowBindingTarget } from '@repo/engine/variables';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { clearBindingAt as opClearBindingAt } from './apply';
 
 /**
@@ -30,5 +31,5 @@ export async function clearVariableBinding(input: ClearBindingInput): Promise<Op
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Unbind variable', () => _clearVariableBinding(input));
+  return runWorkspaceAction(doc, 'Unbind variable', () => _clearVariableBinding(input));
 }
