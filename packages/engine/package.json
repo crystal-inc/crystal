@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./accessibility": "./src/accessibility/index.ts",
     "./geometry": "./src/geometry/index.ts",
     "./layout": "./src/layout/index.ts",
     "./nodes": "./src/nodes/index.ts",

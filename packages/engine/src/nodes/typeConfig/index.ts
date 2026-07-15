@@ -1,4 +1,6 @@
 export {
+  getAccessibilityConfig,
+  getAccessibilityConfigByType,
   getHitTestConfig,
   getHoverBehavior,
   getParentingConfig,
@@ -25,4 +27,11 @@ export {
 
 export { NODE_TYPES } from './typeRegistry';
 
-export type { CleanupConfig, DisplayConfig, SelectionConfig, SelectionVisualState } from './types';
+export type {
+  AccessibilityConfig,
+  AccessibleSceneRole,
+  CleanupConfig,
+  DisplayConfig,
+  SelectionConfig,
+  SelectionVisualState,
+} from './types';
