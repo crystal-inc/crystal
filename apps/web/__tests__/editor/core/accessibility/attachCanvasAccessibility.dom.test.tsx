@@ -1,0 +1,91 @@
+import { createNode } from '@repo/engine/nodes';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import type { CanvasStateProvider } from '@repo/renderer';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { attachCanvasAccessibility } from '@/features/editor/core/accessibility/attachCanvasAccessibility';
+import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
+
+type Provider = Pick<
+  CanvasStateProvider,
+  'getGraph' | 'getViewport' | 'getSelection' | 'getEditingState' | 'subscribe'
+>;
+
+describe('attachCanvasAccessibility', () => {
+  beforeEach(() => {
+    window.localStorage.clear();
+    useCanvasAccessibilityStore.setState({ enabled: false });
+  });
+
+  it('gates all graph/provider work and maintains exactly one live controller across toggles', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode({ ...createNode('rect'), id: 'rect', name: 'Rectangle' });
+    const subscribeToGraph = graph.subscribeAll.bind(graph);
+    const graphUnsubscribe = vi.fn();
+    const graphSubscribe = vi.spyOn(graph, 'subscribeAll').mockImplementation((listener) => {
+      const unsubscribe = subscribeToGraph(listener);
+      return () => {
+        graphUnsubscribe();
+        unsubscribe();
+      };
+    });
+    const providerUnsubscribe = vi.fn();
+    const subscribe = vi.fn(() => providerUnsubscribe);
+    const getGraph = vi.fn(() => graph);
+    const provider: Provider = {
+      getGraph,
+      getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+      getSelection: () => ({
+        selectedIds: new Set(),
+        hoveredId: null,
+        dropTargetFrameId: null,
+      }),
+      getEditingState: () => ({
+        nodeId: null,
+        cursorPos: 0,
+        selectionStart: null,
+        selectionEnd: null,
+      }),
+      subscribe,
+    };
+    const host = document.createElement('div');
+
+    const detach = attachCanvasAccessibility(host, provider);
+
+    expect(host.querySelector('[data-canvas-accessibility-root]')).toBeNull();
+    expect(getGraph).not.toHaveBeenCalled();
+    expect(graphSubscribe).not.toHaveBeenCalled();
+    expect(subscribe).not.toHaveBeenCalled();
+
+    useCanvasAccessibilityStore.getState().setEnabled(true);
+    expect(host.querySelectorAll('[data-canvas-accessibility-root]')).toHaveLength(1);
+    expect(host.querySelectorAll('[data-node-id="rect"]')).toHaveLength(1);
+    expect(graphSubscribe).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+
+    useCanvasAccessibilityStore.getState().setEnabled(true);
+    expect(host.querySelectorAll('[data-canvas-accessibility-root]')).toHaveLength(1);
+    expect(graphSubscribe).toHaveBeenCalledTimes(1);
+    expect(subscribe).toHaveBeenCalledTimes(1);
+
+    useCanvasAccessibilityStore.getState().setEnabled(false);
+    expect(host.querySelector('[data-canvas-accessibility-root]')).toBeNull();
+    expect(providerUnsubscribe).toHaveBeenCalledTimes(1);
+    expect(graphUnsubscribe).toHaveBeenCalledTimes(1);
+
+    useCanvasAccessibilityStore.getState().setEnabled(true);
+    expect(host.querySelectorAll('[data-canvas-accessibility-root]')).toHaveLength(1);
+    expect(graphSubscribe).toHaveBeenCalledTimes(2);
+    expect(subscribe).toHaveBeenCalledTimes(2);
+
+    detach();
+    detach();
+    expect(host.querySelector('[data-canvas-accessibility-root]')).toBeNull();
+    expect(providerUnsubscribe).toHaveBeenCalledTimes(2);
+    expect(graphUnsubscribe).toHaveBeenCalledTimes(2);
+
+    useCanvasAccessibilityStore.getState().setEnabled(false);
+    useCanvasAccessibilityStore.getState().setEnabled(true);
+    expect(host.querySelector('[data-canvas-accessibility-root]')).toBeNull();
+    expect(subscribe).toHaveBeenCalledTimes(2);
+  });
+});

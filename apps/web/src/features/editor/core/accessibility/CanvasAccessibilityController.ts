@@ -1,0 +1,238 @@
+import { describeAccessibleNode } from '@repo/engine/accessibility';
+import type { BaseNode } from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
+import type { CanvasStateProvider } from '@repo/renderer';
+import { SpatialMirrorDom } from './SpatialMirrorDom';
+
+export type AccessibilityStateProvider = Pick<
+  CanvasStateProvider,
+  'getGraph' | 'getViewport' | 'getSelection' | 'getEditingState' | 'subscribe'
+>;
+
+interface ObservableGraph extends SceneGraphLike {
+  subscribeAll(listener: (dirtyIds: ReadonlySet<string>) => void): () => void;
+}
+
+interface RuntimeState {
+  readonly selection: ReadonlySet<string>;
+  readonly editingId: string | null;
+}
+
+function sameViewport(
+  left: ReturnType<AccessibilityStateProvider['getViewport']>,
+  right: ReturnType<AccessibilityStateProvider['getViewport']>,
+): boolean {
+  return left.x === right.x && left.y === right.y && left.scale === right.scale;
+}
+
+export class CanvasAccessibilityController {
+  private readonly host: HTMLElement;
+  private readonly provider: AccessibilityStateProvider;
+  private mirror: SpatialMirrorDom | null = null;
+  private graph: ObservableGraph | null = null;
+  private unsubscribeGraph: (() => void) | null = null;
+  private unsubscribeProvider: (() => void) | null = null;
+  private pendingDirtyIds = new Set<string>();
+  private animationFrame: number | null = null;
+  private viewport: ReturnType<AccessibilityStateProvider['getViewport']> | null = null;
+  private selectedIds: ReadonlySet<string> = new Set();
+  private editingId: string | null = null;
+  private started = false;
+  private destroyed = false;
+
+  constructor(
+    host: HTMLElement,
+    provider: AccessibilityStateProvider,
+  ) {
+    this.host = host;
+    this.provider = provider;
+  }
+
+  start(): void {
+    if (this.started || this.destroyed) return;
+    this.started = true;
+    this.mirror = new SpatialMirrorDom(this.host);
+    this.viewport = this.provider.getViewport();
+    this.mirror.setViewport(this.viewport);
+    this.captureRuntimeState();
+    this.connectGraph(this.provider.getGraph() as ObservableGraph);
+    this.unsubscribeProvider = this.provider.subscribe(this.handleProviderChange);
+  }
+
+  destroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
+    this.started = false;
+    this.unsubscribeProvider?.();
+    this.unsubscribeProvider = null;
+    this.disconnectGraph();
+    this.cancelPendingFrame();
+    this.mirror?.destroy();
+    this.mirror = null;
+  }
+
+  private readonly handleProviderChange = (): void => {
+    if (!this.started || this.destroyed || !this.mirror) return;
+
+    const nextGraph = this.provider.getGraph() as ObservableGraph;
+    if (nextGraph !== this.graph) {
+      this.cancelPendingFrame();
+      this.disconnectGraph();
+      this.viewport = this.provider.getViewport();
+      this.mirror.setViewport(this.viewport);
+      this.captureRuntimeState();
+      this.connectGraph(nextGraph);
+      return;
+    }
+
+    const nextViewport = this.provider.getViewport();
+    if (!this.viewport || !sameViewport(this.viewport, nextViewport)) {
+      this.viewport = nextViewport;
+      this.mirror.setViewport(nextViewport);
+    }
+
+    const nextSelection = this.provider.getSelection().selectedIds;
+    const nextEditingId = this.provider.getEditingState().nodeId;
+    if (this.selectedIds !== nextSelection || this.editingId !== nextEditingId) {
+      const runtimeDirtyIds = new Set<string>(this.selectedIds);
+      for (const id of nextSelection) runtimeDirtyIds.add(id);
+      if (this.editingId) runtimeDirtyIds.add(this.editingId);
+      if (nextEditingId) runtimeDirtyIds.add(nextEditingId);
+      this.selectedIds = nextSelection;
+      this.editingId = nextEditingId;
+      this.queueDirty(runtimeDirtyIds);
+    }
+  };
+
+  private connectGraph(graph: ObservableGraph): void {
+    this.graph = graph;
+    this.rebuild();
+    this.unsubscribeGraph = graph.subscribeAll((dirtyIds) => {
+      if (!this.started || this.destroyed || this.graph !== graph) return;
+      this.queueDirty(dirtyIds);
+    });
+  }
+
+  private disconnectGraph(): void {
+    this.unsubscribeGraph?.();
+    this.unsubscribeGraph = null;
+    this.graph = null;
+  }
+
+  private rebuild(): void {
+    if (!this.graph || !this.mirror) return;
+    this.mirror.clear();
+    const runtime = this.readRuntimeState();
+    for (const id of this.graph.getRootIds()) {
+      this.materializeBranch(id, runtime);
+    }
+  }
+
+  private materializeBranch(id: string, runtime: RuntimeState): void {
+    if (!this.graph || !this.mirror) return;
+    const node = this.graph.getNode(id);
+    if (!node) return;
+    const descriptor = this.describe(node, runtime);
+    if (descriptor.hidden) return;
+    this.mirror.upsert(descriptor);
+    for (const childId of this.graph.getChildIds(id)) {
+      this.materializeBranch(childId, runtime);
+    }
+  }
+
+  private queueDirty(dirtyIds: ReadonlySet<string>): void {
+    if (!this.started || this.destroyed) return;
+    for (const id of dirtyIds) this.pendingDirtyIds.add(id);
+    if (this.pendingDirtyIds.size === 0 || this.animationFrame !== null) return;
+    this.animationFrame = requestAnimationFrame(this.flushDirty);
+  }
+
+  private readonly flushDirty = (): void => {
+    this.animationFrame = null;
+    if (!this.started || this.destroyed || !this.graph || !this.mirror) return;
+    const dirtyIds = this.pendingDirtyIds;
+    this.pendingDirtyIds = new Set();
+    const runtime = this.readRuntimeState();
+    const materialized = new Set<string>();
+
+    for (const id of dirtyIds) {
+      if (materialized.has(id)) continue;
+      const ancestry = this.visibleAncestry(id, runtime);
+      if (!ancestry) {
+        this.mirror.remove(id);
+        continue;
+      }
+
+      const targetExisted = this.mirror.getElement(id) !== undefined;
+      for (const node of ancestry) {
+        if (node.id !== id && this.mirror.getElement(node.id)) continue;
+        this.mirror.upsert(this.describe(node, runtime));
+        materialized.add(node.id);
+      }
+      if (!targetExisted) {
+        for (const childId of this.graph.getChildIds(id)) {
+          this.materializeDirtyBranch(childId, runtime, materialized);
+        }
+      }
+    }
+  };
+
+  private visibleAncestry(id: string, runtime: RuntimeState): BaseNode[] | null {
+    if (!this.graph) return null;
+    const ancestry: BaseNode[] = [];
+    let node = this.graph.getNode(id);
+    if (!node) return null;
+
+    while (node) {
+      if (this.describe(node, runtime).hidden) return null;
+      ancestry.push(node);
+      if (!node.parentId) break;
+      node = this.graph.getNode(node.parentId);
+      if (!node) return null;
+    }
+    ancestry.reverse();
+    return ancestry;
+  }
+
+  private materializeDirtyBranch(
+    id: string,
+    runtime: RuntimeState,
+    materialized: Set<string>,
+  ): void {
+    if (!this.graph || !this.mirror) return;
+    const node = this.graph.getNode(id);
+    if (!node) return;
+    const descriptor = this.describe(node, runtime);
+    if (descriptor.hidden) return;
+    this.mirror.upsert(descriptor);
+    materialized.add(id);
+    for (const childId of this.graph.getChildIds(id)) {
+      this.materializeDirtyBranch(childId, runtime, materialized);
+    }
+  }
+
+  private describe(node: BaseNode, runtime: RuntimeState) {
+    return describeAccessibleNode(node, {
+      selected: runtime.selection.has(node.id),
+      editing: runtime.editingId === node.id,
+    });
+  }
+
+  private captureRuntimeState(): void {
+    this.selectedIds = this.provider.getSelection().selectedIds;
+    this.editingId = this.provider.getEditingState().nodeId;
+  }
+
+  private readRuntimeState(): RuntimeState {
+    return {
+      selection: this.provider.getSelection().selectedIds,
+      editingId: this.provider.getEditingState().nodeId,
+    };
+  }
+
+  private cancelPendingFrame(): void {
+    if (this.animationFrame !== null) cancelAnimationFrame(this.animationFrame);
+    this.animationFrame = null;
+    this.pendingDirtyIds.clear();
+  }
+}
