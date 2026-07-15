@@ -1,5 +1,5 @@
 import { Unavailable } from '../../errors';
-import { adjustmentsAreNeutral, type ImageAdjustments, type ImageScaleMode } from '../../image';
+import { adjustmentsAreNeutral, type ImageAdjustments, type ImageFit } from '../../image';
 
 /**
  * Penpot's image model is a `fillImage` (`ImageData` + `keepAspectRatio`) with
@@ -39,7 +39,7 @@ export interface PenpotScaleResult {
  *   - `contain` → keep aspect (true), exact
  *   - `cover` / `crop` / `tile` → keep aspect (true) as the closest fit, exact: false
  */
-export function neutralScaleModeToPenpot(mode: ImageScaleMode): PenpotScaleResult {
+export function neutralScaleModeToPenpot(mode: ImageFit): PenpotScaleResult {
   switch (mode) {
     case 'fill':
       return { keepAspectRatio: false, exact: true };

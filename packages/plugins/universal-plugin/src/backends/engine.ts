@@ -107,6 +107,8 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return enrich(adapter.setEffects(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-text':
         return enrich(adapter.setText(resolve(ctx, op.ref), op.characters), op.ref);
+      case 'set-image-properties':
+        return enrich(adapter.setImageProperties(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-corner':
         return enrich(adapter.setCorner(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-constraints':
@@ -164,6 +166,9 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return;
       case 'set-text':
         adapter.assertText(op.characters);
+        return;
+      case 'set-image-properties':
+        adapter.assertImageProperties(op.value);
         return;
       case 'set-corner':
         adapter.assertCorner(op.value);

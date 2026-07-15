@@ -209,7 +209,7 @@ describe('cloneNode — valueSources component', () => {
     expect(node.components.valueSources!.sources['fill:r:paint']!.modifier!.value).toBe('0.5');
   });
 
-  it('clones an image-paint fill as an independent flat handle', () => {
+  it('clones an image-paint fill as an independent value', () => {
     const node = createNode('rect');
     node.components.fills = {
       fills: [
@@ -226,6 +226,29 @@ describe('cloneNode — valueSources component', () => {
 
     expect(paint).toEqual({ type: 'image', imageHash: 'abc', scaleMode: 'fill' });
     expect(paint).not.toBe(node.components.fills!.fills[0]!.paint);
+  });
+
+  it('deep-clones image-paint crop and adjustments', () => {
+    const node = createNode('rect');
+    node.components.fills = {
+      fills: [{
+        paint: {
+          type: 'image',
+          imageHash: 'abc',
+          scaleMode: 'crop',
+          cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+          adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+        },
+        opacity: 1,
+        visible: true,
+      }],
+    };
+    const source = node.components.fills.fills[0]!.paint;
+    const cloned = cloneNode(node).components.fills!.fills[0]!.paint;
+    if (source.type !== 'image' || cloned.type !== 'image') throw new Error('expected image paint');
+    expect(cloned).toEqual(source);
+    expect(cloned.cropTransform).not.toBe(source.cropTransform);
+    expect(cloned.adjustments).not.toBe(source.adjustments);
   });
 });
 

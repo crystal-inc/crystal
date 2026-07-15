@@ -72,6 +72,10 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
       h.scalars.characters = characters;
       return [];
     },
+    setImageProperties: (h, value) => {
+      h.scalars.imageProperties = JSON.stringify(value);
+      return [];
+    },
     setCorner: (h, value) => {
       h.cornerRadius = value;
       return [];
@@ -102,6 +106,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     assertStrokes: () => {},
     assertEffects: () => {},
     assertText: () => {},
+    assertImageProperties: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},

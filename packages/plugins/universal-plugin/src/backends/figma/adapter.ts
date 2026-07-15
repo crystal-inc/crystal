@@ -12,6 +12,8 @@ import type { FigmaStroke, FigmaStrokeAlign } from '../../convert/figma';
 import { neutralBlendModeToFigma, neutralConstraintToFigma, neutralLayoutGridsToFigma } from '../../convert/figma';
 import { assertScalarValue } from '../scalarValue';
 import type { HostAdapter } from '../HostAdapter';
+import type { ImageFit, ImageNodePropertiesPatch } from '../../image';
+import { cropToFigmaTransform, neutralAdjustmentsToFigma } from '../../convert/figma/image';
 
 /**
  * The narrow set of props the adapter writes on a scene node. The figma
@@ -147,6 +149,55 @@ const writableText = (handle: SceneNode): WritableTextNode => {
     throw new Unavailable('text.setCharacters', 'figma', `characters require a text node; got "${handle.type}"`);
   }
   return handle as TextNode & WritableTextNode;
+};
+
+const imageFitToFigma = (fit: ImageFit): ImagePaint['scaleMode'] => {
+  switch (fit) {
+    case 'contain': return 'FIT';
+    case 'cover': return 'FILL';
+    case 'crop': return 'CROP';
+    case 'tile': return 'TILE';
+    case 'fill':
+      throw new Unavailable('node.imageFit', 'figma', 'Figma has no stretch image mode equivalent to image-node fit "fill"');
+  }
+};
+
+const figmaImagePaintIndex = (handle: SceneNode): number => {
+  const indices = writable(handle).fills.flatMap((paint, index) => paint.type === 'IMAGE' ? [index] : []);
+  if (indices.length === 0) {
+    throw new Unavailable('node.imageAdjust', 'figma', `node "${handle.id}" has no image paint`);
+  }
+  if (indices.length > 1) {
+    throw new Unavailable(
+      'node.imageAdjust',
+      'figma',
+      `node "${handle.id}" has multiple image paints; a dedicated image-node patch has no unambiguous target`,
+    );
+  }
+  return indices[0]!;
+};
+
+const setFigmaImageProperties = (handle: SceneNode, value: ImageNodePropertiesPatch): void => {
+  const node = writable(handle);
+  const index = figmaImagePaintIndex(handle);
+  const current = node.fills[index]!;
+  if (current.type !== 'IMAGE') throw new Unavailable('node.imageAdjust', 'figma', 'image paint disappeared during update');
+  const next: ImagePaint = {
+    ...current,
+    ...(value.fit === undefined ? {} : { scaleMode: imageFitToFigma(value.fit) }),
+    ...(!('adjustments' in value) ? {} : {
+      filters: value.adjustments === null || value.adjustments === undefined
+        ? undefined
+        : neutralAdjustmentsToFigma(value.adjustments),
+    }),
+    ...(!('cropTransform' in value) ? {} : {
+      imageTransform: value.cropTransform === null || value.cropTransform === undefined
+        ? undefined
+        : cropToFigmaTransform(value.cropTransform),
+    }),
+    ...(!('tileScale' in value) ? {} : { scalingFactor: value.tileScale ?? undefined }),
+  };
+  node.fills = node.fills.map((paint, paintIndex) => paintIndex === index ? next : paint);
 };
 
 /** Narrow a `BaseNode` to the read-only scalar surface {@link toSnapshot} reads (same single-`as` intersection shim as {@link writable}). */
@@ -424,6 +475,10 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
         reason: 'Figma resets character-range styles when characters are replaced',
       }];
     },
+    setImageProperties: (handle, value) => {
+      setFigmaImageProperties(handle, value);
+      return [];
+    },
     setCorner: (handle, value) => {
       applyCorner(writable(handle), value);
       return [];
@@ -496,6 +551,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       for (const e of effects) figmaConverter.effectToHost(e);
     },
     assertText: (_characters) => {},
+    assertImageProperties: (value) => {
+      if (value.fit !== undefined) imageFitToFigma(value.fit);
+    },
     assertCorner: (_value) => {
       // corner is always mappable on figma (uniform + per-corner) — no degrade.
     },
@@ -528,6 +586,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       if (op.kind === 'set-text' && handle.type !== 'TEXT') {
         throw new Unavailable('text.setCharacters', 'figma', `characters require a text node; got "${handle.type}"`);
       }
+      if (op.kind === 'set-image-properties') figmaImagePaintIndex(handle);
       if (op.kind === 'ungroup' && handle.type !== 'GROUP') {
         throw new Unavailable('node.ungroup', 'figma', `ungroup requires a group; got "${handle.type}"`);
       }

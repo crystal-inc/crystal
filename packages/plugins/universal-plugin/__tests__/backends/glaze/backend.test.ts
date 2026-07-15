@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createGlazeBackend } from '../../../src/backends/glaze';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId, type Operation } from '../../../src/ir/operation';
-import { solid, linearGradient, radialGradient } from '../../../src/paint';
+import { solid, linearGradient, radialGradient, imageFill } from '../../../src/paint';
 import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
@@ -35,6 +35,25 @@ const SEED_RECT = {
 } as const;
 
 describe('createGlazeBackend — op stream → deferred surface.* (buffer-then-flush)', () => {
+  it('writes image-node adjustments through the image component, not through fills', async () => {
+    const fake = createFakeGlaze();
+    fake.seed({ id: 'image', ...SEED_RECT, type: 'image' });
+    const backend = createGlazeBackend(fake.surface);
+    await backend.commit('adjust image', [{
+      kind: 'set-image-properties',
+      ref: nodeId('image'),
+      value: {
+        adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+      },
+    } as unknown as Operation]);
+
+    expect(fake.updateComponentCalls).toEqual([{
+      nodeId: 'image',
+      key: 'image',
+      patch: { adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 } },
+    }]);
+  });
+
   it('flushes removal of an existing node', async () => {
     const fake = createFakeGlaze();
     fake.seed({ id: 'existing', ...SEED_RECT });
@@ -116,6 +135,27 @@ describe('createGlazeBackend — op stream → deferred surface.* (buffer-then-f
 
     const comps = componentsOf(fake.nodes[0]!);
     expect(comps.fills![0]!.paint).toEqual({ type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } });
+  });
+
+  it('stores one canonical image fill including adjustments', async () => {
+    const fake = createFakeGlaze();
+    const universal = createUniversal(createGlazeBackend(fake.surface));
+    await universal.createRectangle({
+      fills: [imageFill({
+        imageHash: 'sha256:image',
+        scaleMode: 'tile',
+        tileScale: 2,
+        adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+      })],
+    });
+
+    expect(componentsOf(fake.nodes[0]!).fills![0]!.paint).toEqual({
+      type: 'image',
+      imageHash: 'sha256:image',
+      scaleMode: 'tile',
+      tileScale: 2,
+      adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+    });
   });
 
   it('renders a radial-gradient fill NATIVELY — the capability figma degrades to Unavailable', async () => {

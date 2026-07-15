@@ -54,3 +54,18 @@ Rechecked 2026-07-15 against current host documentation:
 - [Penpot `Text`](https://penpot-plugins-api-doc.pages.dev/interfaces/Text) exposes writable `characters` directly.
 
 The neutral operation is therefore one explicit full plain-text replacement, not a scalar patch and not a styled-range editor. Every host reports structured-range loss. The Figma adapter enumerates and de-duplicates the node's current range fonts, loads all of them, and assigns characters only after every load succeeds. There is no single-font fallback and no alternate direct-assignment path.
+
+## Image writes
+
+Rechecked 2026-07-15 against the current host APIs and the existing Glaze image-node contract:
+
+- [Figma `ImagePaint`](https://developers.figma.com/docs/plugins/api/Paint/) carries a stable `imageHash`, `scaleMode` (`FILL`, `FIT`, `CROP`, or `TILE`), optional 2×3 `imageTransform`, optional `scalingFactor`, and the seven optional `ImageFilters` values. Figma represents a bitmap applied to an arbitrary shape as an image paint, not as a separate image node.
+- [Figma `Image`](https://developers.figma.com/docs/plugins/api/Image/) is the content-addressed byte handle behind that paint. The paint stores its hash rather than embedding bytes.
+- [Penpot `Fill`](https://doc.plugins.penpot.app/interfaces/Fill) stores an image as a `fillImage: ImageData` object.
+- [Penpot `ImageData`](https://doc.plugins.penpot.app/types/ImageData) is the complete media object, including dimensions and byte access. The current public API creates one through `uploadMediaData` / `uploadMediaUrl`; it does not expose a lookup that can reconstruct `ImageData` from an arbitrary stable id.
+
+The neutral paint therefore owns one content handle plus the exact paint rendering fields. Figma and Glaze can round-trip that value; Penpot outbound conversion is typed unavailable until the host supplies an explicit media-object registry boundary. It never guesses, re-uploads an unknown id, or stores a host object in neutral IR.
+
+Image-node adjustment is a separate partial operation from whole-fill replacement. This matches Glaze's dedicated image-node component while the Figma adapter deliberately projects it onto the node's first image paint. A patch can change fit, adjustments, crop, or tile scale independently and uses `null` only as an explicit clear. Figma's image-paint `FILL` means aspect-preserving cover, so the Glaze image-node `fit: 'fill'` stretch mode is rejected rather than approximated. Penpot exposes no equivalent adjustment/crop/tile surface and remains typed unavailable.
+
+This Phase 1 operation work does not reinterpret the separately deferred Glaze image-fill renderer. The existing dedicated image-node renderer remains the visual path for Glaze image nodes; capability metadata in this phase describes the document-operation mapping audited here.

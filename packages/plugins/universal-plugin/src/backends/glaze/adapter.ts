@@ -6,6 +6,7 @@ import type { RichNodeSnapshot } from '../../ir/read';
 import { assertNeutralBlendMode, type BlendMode } from '../../blendMode';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Paint } from '../../paint';
+import type { ImageNodePropertiesPatch } from '../../image';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { assertScalarValue } from '../scalarValue';
@@ -128,6 +129,18 @@ const applyCorner = (handle: GlazeHandle, value: CornerRadius): void => {
     typeof value === 'number'
       ? { radius: value }
       : { topLeft: value[0], topRight: value[1], bottomRight: value[2], bottomLeft: value[3] };
+};
+
+const applyImageProperties = (handle: GlazeHandle, value: ImageNodePropertiesPatch): void => {
+  const patch = (handle.components.image ??= {});
+  if (value.fit !== undefined) patch.fit = value.fit;
+  if (value.adjustments !== undefined) {
+    patch.adjustments = value.adjustments === null ? undefined : { ...value.adjustments };
+  }
+  if (value.cropTransform !== undefined) {
+    patch.cropTransform = value.cropTransform === null ? undefined : [...value.cropTransform];
+  }
+  if (value.tileScale !== undefined) patch.tileScale = value.tileScale === null ? undefined : value.tileScale;
 };
 
 // ---------------------------------------------------------------------------
@@ -275,8 +288,8 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       return [];
     },
     setFills: (handle, paints) => {
-      // toGlazeFill runs glazeConverter.paintToHost — total for glaze (solid +
-      // linear + native radial), so no throw here and no soft degrades; discards to `h.fills`.
+      // toGlazeFill runs glazeConverter.paintToHost — total for every neutral
+      // paint kind, so no throw here and no soft degrades; buffers to `h.fills`.
       handle.fills = paints.map(toGlazeFill);
       return [];
     },
@@ -303,6 +316,13 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
         to: 'plain text replacement',
         reason: 'setTextContent intentionally replaces the structured document with one plain-text paragraph',
       }];
+    },
+    setImageProperties: (handle, value) => {
+      if (handle.nodeKind !== 'image') {
+        throw new Unavailable('node.imageAdjust', 'glaze', `image properties require an image node; got "${handle.nodeKind}"`);
+      }
+      applyImageProperties(handle, value);
+      return [];
     },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
@@ -361,6 +381,7 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       for (const e of effects) glazeConverter.effectToHost(e);
     },
     assertText: (_characters) => {},
+    assertImageProperties: (_value) => {},
     assertCorner: (_value) => {
       // corner is always mappable on glaze (uniform radius + per-corner) — no degrade.
     },
@@ -383,6 +404,9 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       }
       if (op.kind === 'set-text' && handle.nodeKind !== 'text') {
         throw new Unavailable('text.setCharacters', 'glaze', `characters require a text node; got "${handle.nodeKind}"`);
+      }
+      if (op.kind === 'set-image-properties' && handle.nodeKind !== 'image') {
+        throw new Unavailable('node.imageAdjust', 'glaze', `image properties require an image node; got "${handle.nodeKind}"`);
       }
       if (op.kind === 'ungroup' && handle.nodeKind !== 'group') {
         throw new Unavailable('node.ungroup', 'glaze', `ungroup requires a group; got "${handle.nodeKind}"`);

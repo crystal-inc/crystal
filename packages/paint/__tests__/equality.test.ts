@@ -137,6 +137,19 @@ describe('equalPaint', () => {
     // Cross-kind: an image never equals a solid/gradient.
     expect(equalPaint(image, solidRed)).toBe(false);
   });
+
+  it('compares every image-paint rendering field', () => {
+    const image: ImagePaint = {
+      type: 'image',
+      imageHash: 'abc',
+      scaleMode: 'crop',
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+      adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+    };
+    expect(equalPaint(image, { ...image, adjustments: { ...image.adjustments! } })).toBe(true);
+    expect(equalPaint(image, { ...image, cropTransform: [0.5, 0, 0.2, 0, 0.5, 0.1] })).toBe(false);
+    expect(equalPaint(image, { ...image, adjustments: { ...image.adjustments!, exposure: 0.3 } })).toBe(false);
+  });
 });
 
 describe('equalFill', () => {

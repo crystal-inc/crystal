@@ -21,6 +21,8 @@ function lineForOp(op: Operation): string {
       return `set-effects ${op.ref} [${op.value.length} effect(s)]`;
     case 'set-text':
       return `set-text ${op.ref} ${JSON.stringify(op.characters)}`;
+    case 'set-image-properties':
+      return `set-image-properties ${op.ref} {${Object.keys(op.value).join(',')}}`;
     case 'set-corner':
       return `set-corner ${op.ref} ${String(op.value)}`;
     case 'set-constraints':

@@ -1,4 +1,6 @@
 import { type Operation, type OperationKind } from './operation';
+import { assertValidImagePaint } from '../paint';
+import { isCanonicalImageAdjustments, isImageCropTransform, isImageFit } from '../image';
 
 export class InvalidOpError extends Error {
   constructor(msg: string) { super(msg); this.name = 'InvalidOpError'; }
@@ -13,6 +15,7 @@ const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Num
 const NUMBER_SCALARS = new Set(['x', 'y', 'width', 'height', 'rotation', 'opacity']);
 const STRING_SCALARS = new Set(['name', 'blendMode']);
 const BOOLEAN_SCALARS = new Set(['visible', 'locked', 'clipContent']);
+const IMAGE_PROPERTY_KEYS = new Set(['fit', 'adjustments', 'cropTransform', 'tileScale']);
 
 /**
  * Compile-time total validation ledger. Adding an Operation variant requires an
@@ -28,6 +31,7 @@ export const VALIDATED_OPERATION_KINDS = {
   'set-strokes': true,
   'set-effects': true,
   'set-text': true,
+  'set-image-properties': true,
   'set-corner': true,
   'set-constraints': true,
   'set-layout-grids': true,
@@ -111,11 +115,53 @@ export function validateOps(ops: readonly Operation[]): void {
       case 'set-effects':
         assertUsable(op.ref);
         if (!Array.isArray(op.value)) at('value must be an array');
+        if (op.kind === 'set-fills') {
+          for (const paint of op.value) {
+            if (paint === null || typeof paint !== 'object' || typeof paint.type !== 'string') {
+              at('each fill must be a paint object');
+            }
+            if (paint.type === 'image') {
+              try {
+                assertValidImagePaint(paint);
+              } catch (error) {
+                at(error instanceof Error ? error.message : 'invalid image paint');
+              }
+            }
+          }
+        }
         break;
       case 'set-text':
         assertUsable(op.ref);
         if (typeof op.characters !== 'string') at('characters must be a string');
         break;
+      case 'set-image-properties': {
+        assertUsable(op.ref);
+        const value = op.value;
+        if (value === null || typeof value !== 'object') at('value must be an image properties object');
+        const keys = Object.keys(value);
+        if (keys.length === 0) at('image properties patch must not be empty');
+        if (keys.some((key) => !IMAGE_PROPERTY_KEYS.has(key))) at('image properties patch contains an unknown field');
+        if (keys.some((key) => value[key as keyof typeof value] === undefined)) {
+          at('image properties patch fields must be concrete; omit unchanged fields');
+        }
+        if (value.fit !== undefined && !isImageFit(value.fit)) {
+          at('fit must be a known image fit');
+        }
+        if (value.adjustments !== undefined && value.adjustments !== null) {
+          if (!isCanonicalImageAdjustments(value.adjustments)) {
+            at('adjustments must contain exactly the seven canonical fields in [-1,1]');
+          }
+        }
+        if (value.cropTransform !== undefined && value.cropTransform !== null) {
+          if (!isImageCropTransform(value.cropTransform)) {
+            at('cropTransform must contain six finite numbers');
+          }
+        }
+        if (value.tileScale !== undefined && value.tileScale !== null) {
+          if (!isFiniteNumber(value.tileScale) || value.tileScale <= 0) at('tileScale must be a finite positive number');
+        }
+        break;
+      }
       case 'set-corner':
         assertUsable(op.ref);
         if (

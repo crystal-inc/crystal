@@ -3,6 +3,7 @@ import type { Stroke } from '../stroke';
 import type { Effect } from '../effect';
 import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
+import type { ImageNodePropertiesPatch } from '../image';
 
 export type NodeId = string & { readonly __node: unique symbol };
 export const nodeId = (s: string): NodeId => s as NodeId;
@@ -54,6 +55,7 @@ export type Operation =
   // create-config field. ONE field carries all kinds — no runtime classification.
   | { kind: 'set-effects'; ref: NodeId; value: Effect[] }
   | { kind: 'set-text'; ref: NodeId; characters: string }
+  | { kind: 'set-image-properties'; ref: NodeId; value: ImageNodePropertiesPatch }
   | { kind: 'set-corner'; ref: NodeId; value: CornerRadius }
   // Set BOTH constraint axes on a node at once (the neutral `{ horizontal,
   // vertical }`). Field-routed from the `constraints` create-config field.

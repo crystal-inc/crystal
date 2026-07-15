@@ -401,6 +401,13 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
         reason: 'the neutral operation replaces plain text and cannot preserve structured ranges',
       }];
     },
+    setImageProperties: () => {
+      throw new Unavailable(
+        'node.imageAdjust',
+        'penpot',
+        'Penpot exposes no image adjustment/crop/tile surface through stable media identity',
+      );
+    },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
       return [];
@@ -468,6 +475,13 @@ export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
       partitionPenpotEffects(effects);
     },
     assertText: (_characters) => {},
+    assertImageProperties: () => {
+      throw new Unavailable(
+        'node.imageAdjust',
+        'penpot',
+        'Penpot exposes no image adjustment/crop/tile surface through stable media identity',
+      );
+    },
     assertCorner: (_value) => {
       // corner is always mappable on penpot (uniform borderRadius + per-corner) — no degrade.
     },

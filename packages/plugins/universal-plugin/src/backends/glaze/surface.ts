@@ -16,6 +16,7 @@
 import type { ReadableNodeKind } from '../../ir/operation';
 import type { ComponentPropertyType } from '../../ir/read';
 import type { BlendMode } from '../../blendMode';
+import type { ImageAdjustments, ImageCropTransform } from '../../image';
 
 export type GlazeBlendMode = BlendMode | 'linear-dodge';
 
@@ -43,8 +44,8 @@ export type GlazeImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
  * value, no matrix / endpoint pair), which is why the glaze converter is the
  * simplest of the three (~1:1).
  *
- * The NEUTRAL SDK paint (`../../paint`) is solid / linear / radial only, so the
- * angular / diamond / image kinds have NO neutral representation — reading one
+ * The NEUTRAL SDK paint (`../../paint`) is solid / linear / radial / image, so
+ * angular and diamond have NO neutral representation — reading one
  * degrades HONESTLY (`convertPaintToNeutral` throws a typed `Unavailable`), never
  * a silent drop. They live in this glaze-native union anyway so an engine `Paint`
  * carrying them is faithfully typed here (not force-narrowed via a cast).
@@ -73,7 +74,14 @@ export type GlazePaint =
       stops: GlazeColorStop[];
       transform?: GlazeGradientTransform;
     }
-  | { type: 'image'; imageHash: string; scaleMode: GlazeImageScaleMode };
+  | {
+      type: 'image';
+      imageHash: string;
+      scaleMode: GlazeImageScaleMode;
+      adjustments?: ImageAdjustments;
+      cropTransform?: ImageCropTransform;
+      tileScale?: number;
+    };
 
 /** glaze's 2×3 row-major gradient transform (box → gradient-unit space), 1:1 with the engine's `GradientTransform`. */
 export type GlazeGradientTransform = [number, number, number, number, number, number];

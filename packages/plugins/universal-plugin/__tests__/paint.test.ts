@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { solid, linearGradient, radialGradient, isValidHex, InvalidPaintError } from '../src/paint';
+import { solid, linearGradient, radialGradient, imageFill, isValidHex, InvalidPaintError } from '../src/paint';
 
 describe('paint helpers', () => {
   it('solid builds a normalized solid paint', () => {
@@ -47,5 +47,56 @@ describe('paint helpers', () => {
     const gradient = radialGradient({ stops: [{ color: '#000', position: 0 }] });
     expect(gradient.center).toEqual({ x: 0.5, y: 0.5 });
     expect(gradient.radius).toEqual({ x: 0.5, y: 0.5 });
+  });
+
+  it('builds one canonical image paint and copies nested values', () => {
+    const crop: [number, number, number, number, number, number] = [0.5, 0, 0.25, 0, 0.5, 0.1];
+    const adjustments = {
+      exposure: 0.2,
+      contrast: -0.1,
+      saturation: 0.3,
+      temperature: 0.1,
+      tint: -0.2,
+      highlights: 0.4,
+      shadows: -0.5,
+    };
+    const paint = imageFill({
+      imageHash: 'sha256:abc',
+      scaleMode: 'crop',
+      cropTransform: crop,
+      adjustments,
+    });
+
+    expect(paint).toEqual({ type: 'image', imageHash: 'sha256:abc', scaleMode: 'crop', cropTransform: crop, adjustments });
+    expect(paint.cropTransform).not.toBe(crop);
+    expect(paint.adjustments).not.toBe(adjustments);
+  });
+
+  it('rejects invalid image hashes, ranges, and mode-specific fields', () => {
+    expect(() => imageFill({ imageHash: '', scaleMode: 'fill' })).toThrow(InvalidPaintError);
+    expect(() => imageFill({
+      imageHash: 'hash',
+      scaleMode: 'fill',
+      adjustments: { exposure: 2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+    })).toThrow(InvalidPaintError);
+    expect(() => imageFill({ imageHash: 'hash', scaleMode: 'tile', tileScale: 0 })).toThrow(InvalidPaintError);
+    expect(() => imageFill({ imageHash: 'hash', scaleMode: 'fill', cropTransform: [1, 0, 0, 0, 1, 0] })).toThrow(InvalidPaintError);
+  });
+
+  it('rejects non-canonical image adjustment fields', () => {
+    expect(() => imageFill({
+      imageHash: 'hash',
+      scaleMode: 'fill',
+      adjustments: {
+        exposure: 0,
+        contrast: 0,
+        saturation: 0,
+        temperature: 0,
+        tint: 0,
+        highlights: 0,
+        shadows: 0,
+        gamma: 0.5,
+      },
+    } as Parameters<typeof imageFill>[0])).toThrow(InvalidPaintError);
   });
 });

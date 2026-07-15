@@ -4,6 +4,7 @@ import {
   solid,
   linearGradient,
   radialGradient,
+  imageFill,
   type LinearGradient,
   type RadialGradient,
   type Solid,
@@ -89,6 +90,12 @@ describe('penpotConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
       // Stops-only radial round-trips to an identical neutral object.
       expect(back).toEqual<RadialGradient>(p);
     });
+  });
+
+  it('rejects image writes because a stable id is not a Penpot ImageData object', () => {
+    expect(() => penpotConverter.paintToHost(imageFill({ imageHash: 'media-id', scaleMode: 'fit' }))).toThrow(
+      Unavailable,
+    );
   });
 
   describe('strokes — now mapped (solid + alignment), totality preserved', () => {

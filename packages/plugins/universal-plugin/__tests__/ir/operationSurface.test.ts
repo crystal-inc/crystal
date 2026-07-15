@@ -9,6 +9,8 @@ const LANDED_OPERATION_METHODS = [
   'node.group',
   'node.ungroup',
   'text.setCharacters',
+  'node.imageFill',
+  'node.imageAdjust',
 ] as const;
 
 describe('landed neutral operation surface', () => {
