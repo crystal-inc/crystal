@@ -1910,6 +1910,17 @@ git commit -m "feat(accessibility): cover the complete canvas node corpus"
 
 ### Task 15: Add focus synchronization, delegated keyboard navigation, and announcements
 
+> **SCOPE DECISION (2026-07-15, autonomous).** Implemented ONLY the test-instrument-valuable core —
+> exposing SELECTED / EDITING node state as queryable `aria-description` (commit `b6f6fa0b`), keeping
+> `aria-label` (the test locator) stable and `aria-disabled` as locked's home. The rest of this task
+> — delegated keyboard navigation, roving `tabindex` focus controller, the polite live region, and
+> VoiceOver verification — is DEFERRED as assistive-tech with no E2E-test-instrument value: E2E acts
+> via canvas coordinates and never uses the mirror keyboard path (the plan itself forbids it), and the
+> only downstream test dependency (Task 24 "readiness before name query") is served by `aria-busy`
+> added IN Task 24, not by a Task-15 live region. The step checkboxes below describe the FULL task and
+> stay UNCHECKED to reflect that the AT parts are intentionally not built. See
+> `.superpowers/sdd/progress.md` for the full analysis.
+
 **Files:**
 - Create: `apps/web/src/features/editor/core/accessibility/CanvasAccessibilityFocus.ts`
 - Create: `apps/web/__tests__/editor/core/accessibility/CanvasAccessibilityFocus.dom.test.tsx`
