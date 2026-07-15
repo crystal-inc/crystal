@@ -556,7 +556,14 @@ DOM constraints:
 - keyed incremental reconciliation;
 - only the active page is materialized.
 
-The cache holds DOM handles and last render fingerprints, not a second editable scene.
+The Mirror DOM holds DOM handles only, not descriptors, graph order, hidden hierarchy, or a second
+editable scene. The controller reads authoritative sibling order once per affected parent and
+performs a right-to-left, handle-only placement pass, making final AX order independent of dirty-ID
+delivery order without rewriting node styles.
+
+Dirty reconciliation uses one scheduled-frame record containing a monotonic generation and graph
+identity. A callback validates that record before touching bookkeeping or dirty IDs, so a cancelled
+old-graph callback remains harmless even if the host invokes it after graph swap or destroy.
 
 ### 13.6 Geometry is a shared product invariant
 

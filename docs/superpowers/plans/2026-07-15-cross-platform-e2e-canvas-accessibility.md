@@ -523,7 +523,8 @@ git commit -m "feat(web): add canvas accessibility preference"
 
 **Interfaces:**
 - Consumes: `AccessibleSceneNode` and `ViewportState`.
-- Produces: `SpatialMirrorDom` with `setViewport`, `upsert`, `remove`, `clear`, `getElement`, and `destroy`.
+- Produces: `SpatialMirrorDom` with `setViewport`, `upsert`, handle-only
+  `placeBefore(id, siblingId)`, `remove`, `clear`, `getElement`, and `destroy`.
 
 - [ ] **Step 1: Write failing DOM contract tests**
 
@@ -608,6 +609,8 @@ Object.assign(root.style, {
 parent handle is absent, it attaches the node to the scene layer; Task 5 owns parent-first traversal
 and suppresses descendants of hidden ancestors. This keeps the Mirror DOM from becoming a second
 scene tree while allowing a later parent upsert/reconciliation to reparent the same element.
+`placeBefore` only moves an existing handle inside its current DOM parent and retains no order or
+parent state; the controller remains the sole reader of authoritative graph order.
 
 - [ ] **Step 4: Add hierarchy, rename, hide, clip, and destroy cases**
 
@@ -712,6 +715,18 @@ upserting the projected node. A parent transform moves descendants through DOM n
 not rewrite descendant styles. A viewport-only change calls only `mirror.setViewport`. A
 graph-identity change disconnects the old graph and performs one full parent-first rebuild for the
 new active page.
+
+After dirty upserts reach final parentage, group dirty visible handles by authoritative parent
+(including `null` roots). Read `getChildIds(parentId)` exactly once per affected parent and traverse
+the visible handle order right-to-left, placing dirty handles before the already-positioned next
+visible handle. The result must be independent of dirty-set iteration order and cost
+`O(dirty + sum(affected sibling lists))`; it must cover reverse reorder, multiple indexed
+adds/reparents, roots, and hidden siblings without rewriting node styles or storing graph order.
+
+Each scheduled rAF captures both a monotonic generation and current graph identity. Its callback
+validates both against the active scheduled-frame record before clearing bookkeeping or consuming
+dirty IDs, so a cancelled callback that still fires after graph swap/destroy cannot affect later
+work.
 
 Use runtime state only to populate descriptor diagnostics:
 
