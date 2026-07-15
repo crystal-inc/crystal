@@ -233,7 +233,7 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     expect(result.failed).toEqual([]);
     // Cache hit → registerFont called with the cached buffer + axes (default
     // `{ wght: 400 }` because the cached entry has no persisted axes —
-    // legacy entries pre-Issue 5 land here).
+    // current single-binary entries land here).
     expect(registerFontMock).toHaveBeenCalledTimes(1);
     expect(registerFontMock).toHaveBeenCalledWith('Roboto', robotoBuffer, {
       weight: 400,
@@ -403,9 +403,9 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     });
   });
 
-  it('canonical-latin entry wins deterministically over a legacy undefined entry on warm-cache pick', async () => {
-    // Issue 6: when IDB enumeration returns BOTH a `subsetTag: 'latin'` and
-    // a legacy `subsetTag: undefined` entry for the same tuple, the
+  it('canonical-latin entry wins deterministically over a single-binary entry on warm-cache pick', async () => {
+    // When IDB enumeration returns BOTH a `subsetTag: 'latin'` and
+    // a valid single-binary `subsetTag: undefined` entry for the same tuple, the
     // two-pass loader must prefer 'latin' regardless of which appears
     // first in the iterator.
     vi.resetModules();

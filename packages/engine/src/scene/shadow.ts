@@ -17,7 +17,6 @@ import type {
   ComponentPropertyDefsComponent,
   ComponentPropertiesComponent,
   ComponentPropertyRefsComponent,
-  ConstraintsComponent,
   CornerRadiusComponent,
   EffectsComponent,
   ExportSettingsComponent,
@@ -35,7 +34,6 @@ import type {
 } from '../nodes/types';
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import type { LayoutChildConfig, LayoutConfig } from '../layout/types';
-import { DEFAULT_LAYOUT_CONFIG } from '../layout/defaults';
 import {
   APPEARANCE_BLEND_MODE,
   APPEARANCE_LOCKED,
@@ -46,15 +44,16 @@ import {
   VALUE_SOURCES,
   CHILDREN_CLIP,
   CHILDREN_LAYOUT,
-  CONSTRAINTS,
+  CONSTRAINTS_PRESENT,
   CONSTRAINTS_HORIZONTAL,
   CONSTRAINTS_VERTICAL,
   LAYOUT_CHILD,
   COMPONENT_IS_COMPONENT,
   COMPONENT_PREFIXES,
   COMPONENT_PROPERTIES,
-  COMPONENT_PROPERTY_DEFS,
+  COMPONENT_PROPERTY_DEFS_PRESENT,
   COMPONENT_PROPERTY_DEF_PREFIX,
+  COMPONENT_PROPERTY_DEF_ORDER_PREFIX,
   COMPONENT_PROPERTY_REF_CHARACTERS,
   COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
   COMPONENT_PROPERTY_REF_VISIBLE,
@@ -62,16 +61,18 @@ import {
   CORNER_RADIUS,
   CORNER_SMOOTHING,
   EFFECTS,
-  EXPORT_SETTINGS,
+  EXPORT_SETTINGS_PRESENT,
   EXPORT_SETTING_ROW_PREFIX,
+  EXPORT_SETTING_ORDER_PREFIX,
   FILLS,
   IMAGE_ADJUSTMENTS,
   IMAGE_CROP,
   IMAGE_FIT,
   IMAGE_SRC,
   IMAGE_TILE_SCALE,
-  LAYOUT_GRIDS,
+  LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ROW_PREFIX,
+  LAYOUT_GRID_ORDER_PREFIX,
   INSTANCE_ACTIVE_VARIANT_ID,
   INSTANCE_MAIN_COMPONENT_ID,
   MODE_OVERRIDES,
@@ -99,6 +100,8 @@ import {
   TEXT_VERTICAL_ALIGN,
 } from './keys';
 import { IS_DEV } from '../utils/env';
+import { decodeCanonicalConstraints } from './constraintsSchema';
+import { SceneSchemaError } from './errors';
 
 /**
  * Build a fresh `BaseNode` POJO from a Y.Map, reusing unchanged component
@@ -193,11 +196,7 @@ function assignComponent(
     case 'children':
       if (yNode.has(CHILDREN_CLIP)) {
         const clipContent = yNode.get(CHILDREN_CLIP) as boolean;
-        const stored = yNode.get(CHILDREN_LAYOUT) as Partial<LayoutConfig> | null | undefined;
-        // Backfill defaults for `widthSizing`/`heightSizing` so legacy persisted
-        // docs (predating these required keys) don't surface as runtime
-        // `undefined` despite the type contract.
-        const layout: LayoutConfig | null = stored ? { ...DEFAULT_LAYOUT_CONFIG, ...stored } : null;
+        const layout = (yNode.get(CHILDREN_LAYOUT) as LayoutConfig | undefined) ?? null;
         components.children = { clipContent, layout };
       } else {
         delete components.children;
@@ -211,21 +210,29 @@ function assignComponent(
       }
       return;
     case 'constraints':
-      if (yNode.has(CONSTRAINTS) || yNode.has(CONSTRAINTS_HORIZONTAL) || yNode.has(CONSTRAINTS_VERTICAL)) {
-        const legacy = yNode.get(CONSTRAINTS);
-        const baseline = legacy && typeof legacy === 'object' ? legacy as Partial<ConstraintsComponent> : {};
-        components.constraints = {
-          horizontal: (yNode.get(CONSTRAINTS_HORIZONTAL) as ConstraintsComponent['horizontal'] | undefined) ?? baseline.horizontal!,
-          vertical: (yNode.get(CONSTRAINTS_VERTICAL) as ConstraintsComponent['vertical'] | undefined) ?? baseline.vertical!,
-        };
+      if (yNode.get(CONSTRAINTS_PRESENT) === true) {
+        components.constraints = decodeCanonicalConstraints(
+          yNode.get(CONSTRAINTS_HORIZONTAL),
+          yNode.get(CONSTRAINTS_VERTICAL),
+        );
+      } else if (yNode.has(CONSTRAINTS_PRESENT)) {
+        throw new SceneSchemaError({
+          kind: 'InvalidPresenceMarker',
+          component: 'constraints',
+          value: yNode.get(CONSTRAINTS_PRESENT),
+        });
       } else {
         delete components.constraints;
       }
       return;
     case 'layoutGrids':
-      if (yNode.has(LAYOUT_GRIDS) || hasPrefixed(yNode, LAYOUT_GRID_ROW_PREFIX)) {
+      if (yNode.has(LAYOUT_GRIDS_PRESENT)) {
         components.layoutGrids = {
-          grids: readKeyedRows(yNode, LAYOUT_GRIDS, LAYOUT_GRID_ROW_PREFIX, 'grids') as LayoutGridComponent['grids'],
+          grids: readKeyedRows(
+            yNode,
+            LAYOUT_GRID_ROW_PREFIX,
+            LAYOUT_GRID_ORDER_PREFIX,
+          ) as LayoutGridComponent['grids'],
         };
       } else {
         delete components.layoutGrids;
@@ -289,9 +296,13 @@ function assignComponent(
       else delete components.path;
       return;
     case 'exportSettings':
-      if (yNode.has(EXPORT_SETTINGS) || hasPrefixed(yNode, EXPORT_SETTING_ROW_PREFIX)) {
+      if (yNode.has(EXPORT_SETTINGS_PRESENT)) {
         components.exportSettings = {
-          settings: readKeyedRows(yNode, EXPORT_SETTINGS, EXPORT_SETTING_ROW_PREFIX) as ExportSettingsComponent['settings'],
+          settings: readKeyedRows(
+            yNode,
+            EXPORT_SETTING_ROW_PREFIX,
+            EXPORT_SETTING_ORDER_PREFIX,
+          ) as ExportSettingsComponent['settings'],
         };
       } else {
         delete components.exportSettings;
@@ -354,30 +365,16 @@ function assignComponent(
   }
 }
 
-function hasPrefixed(yNode: Y.Map<unknown>, prefix: string): boolean {
-  for (const key of yNode.keys()) if (key.startsWith(prefix)) return true;
-  return false;
-}
-
 function readKeyedRows(
-  yNode: Y.Map<unknown>, carrier: string, prefix: string, objectField?: string,
+  yNode: Y.Map<unknown>, prefix: string, orderPrefix: string,
 ): unknown[] {
-  const stored = yNode.get(carrier);
-  const legacy = Array.isArray(stored)
-    ? stored
-    : objectField && stored && typeof stored === 'object' && Array.isArray((stored as Record<string, unknown>)[objectField])
-      ? (stored as Record<string, unknown>)[objectField] as unknown[]
-      : [];
   const byId = new Map<string, { item: unknown; order: number }>();
-  legacy.forEach((item, order) => byId.set(`legacy:${order}`, { item, order }));
   for (const [field, value] of yNode) {
     if (!field.startsWith(prefix)) continue;
     const id = decodeURIComponent(field.slice(prefix.length));
-    const rec = value as { item?: unknown; order?: number; deleted?: true } | undefined;
-    if (rec?.deleted) byId.delete(id);
-    else if (rec && 'item' in rec) byId.set(id, { item: rec.item, order: rec.order ?? Number.MAX_SAFE_INTEGER });
+    const rec = value as { item?: unknown; order?: number } | undefined;
+    if (rec && 'item' in rec) byId.set(id, { item: rec.item, order: rec.order ?? Number.MAX_SAFE_INTEGER });
   }
-  const orderPrefix = `${carrier}:order:`;
   for (const [field, value] of yNode) {
     if (!field.startsWith(orderPrefix) || typeof value !== 'number') continue;
     const id = decodeURIComponent(field.slice(orderPrefix.length));
@@ -389,30 +386,23 @@ function readKeyedRows(
     .map(([, entry]) => entry.item);
 }
 
-/** Read the keyed definition map, with backward compatibility for the former
- * JSON-array carrier. Concurrent order ties are resolved by stable def id. */
+/** Read the keyed definition map. Concurrent order ties use the stable def id. */
 function readComponentPropertyDefs(yNode: Y.Map<unknown>): ComponentPropertyDefsComponent {
-  const stored = yNode.get(COMPONENT_PROPERTY_DEFS);
-  const entries: Array<{ definition: ComponentPropertyDef; order: number }> = [];
-  if (Array.isArray(stored)) {
-    stored.forEach((definition, order) => entries.push({ definition: definition as ComponentPropertyDef, order }));
-  } else if (stored instanceof Y.Map) {
-    // Compatibility with the briefly-used nested keyed representation.
-    stored.forEach((value) => {
-      const rec = value as { definition?: ComponentPropertyDef; order?: number } | undefined;
-      if (rec?.definition) entries.push({ definition: rec.definition, order: rec.order ?? Number.MAX_SAFE_INTEGER });
-    });
-  }
-  const byId = new Map(entries.map((entry) => [entry.definition.id, entry]));
+  const byId = new Map<string, { definition: ComponentPropertyDef; order: number }>();
   for (const [field, value] of yNode) {
     if (!field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) continue;
     const id = decodeURIComponent(field.slice(COMPONENT_PROPERTY_DEF_PREFIX.length));
-    const rec = value as { definition?: ComponentPropertyDef; order?: number; deleted?: true } | undefined;
-    if (rec?.deleted) byId.delete(id);
-    else if (rec?.definition) byId.set(rec.definition.id, {
+    const rec = value as { definition?: ComponentPropertyDef; order?: number } | undefined;
+    if (rec?.definition) byId.set(id, {
       definition: rec.definition,
       order: rec.order ?? Number.MAX_SAFE_INTEGER,
     });
+  }
+  for (const [field, value] of yNode) {
+    if (!field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX) || typeof value !== 'number') continue;
+    const id = decodeURIComponent(field.slice(COMPONENT_PROPERTY_DEF_ORDER_PREFIX.length));
+    const entry = byId.get(id);
+    if (entry) entry.order = value;
   }
   const merged = [...byId.values()];
   merged.sort((a, b) => a.order - b.order || a.definition.id.localeCompare(b.definition.id));
@@ -420,11 +410,7 @@ function readComponentPropertyDefs(yNode: Y.Map<unknown>): ComponentPropertyDefs
 }
 
 function hasComponentPropertyDefs(yNode: Y.Map<unknown>): boolean {
-  if (yNode.has(COMPONENT_PROPERTY_DEFS)) return true;
-  for (const field of yNode.keys()) {
-    if (field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) return true;
-  }
-  return false;
+  return yNode.has(COMPONENT_PROPERTY_DEFS_PRESENT);
 }
 
 function readFills(yNode: Y.Map<unknown>): FillComponent | undefined {

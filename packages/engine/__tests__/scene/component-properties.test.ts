@@ -11,7 +11,7 @@ import type {
 } from '../../src/nodes/types';
 import {
   COMPONENT_PROPERTIES,
-  COMPONENT_PROPERTY_DEFS,
+  COMPONENT_PROPERTY_DEFS_PRESENT,
   COMPONENT_PROPERTY_REF_CHARACTERS,
   COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
   COMPONENT_PROPERTY_REF_VISIBLE,
@@ -76,7 +76,7 @@ describe('componentPropertyDefs (independently mergeable entries on the componen
     graph.addNode(makeFrame('set', { componentPropertyDefs: { definitions: DEFS } }));
     graph.removeComponent('set', 'componentPropertyDefs');
     expect(graph.getNode('set')?.components.componentPropertyDefs).toBeUndefined();
-    expect(yNodes.get('set')?.has(COMPONENT_PROPERTY_DEFS)).toBe(false);
+    expect(yNodes.get('set')?.has(COMPONENT_PROPERTY_DEFS_PRESENT)).toBe(false);
   });
 
   it('persists across a shadow rebuild (CRDT persistence)', () => {
@@ -127,40 +127,12 @@ describe('componentPropertyDefs (independently mergeable entries on the componen
     ).toEqual(['left', 'right']);
   });
 
-  it('merges concurrent first writes while migrating a legacy JSON-array carrier', () => {
+  it('merges a definition deletion with a concurrent edit to another definition', () => {
     const left = freshGraph();
-    left.graph.addNode(makeFrame('set', { componentSet: { defaultVariantId: '' } }));
-    // Simulate a persisted pre-keyed document.
-    left.ydoc.transact(() => {
-      left.yNodes.get('set')!.set(COMPONENT_PROPERTY_DEFS, [DEFS[0]!]);
-    });
-
-    const rightDoc = new Y.Doc();
-    Y.applyUpdate(rightDoc, Y.encodeStateAsUpdate(left.ydoc));
-    const rightNodes = rightDoc.getMap<Y.Map<unknown>>('nodes');
-    const rightGraph = new SceneGraph(rightDoc, rightNodes, ORIGIN);
-
-    const leftDef: ComponentPropertyDef = { id: 'left', name: 'Left', type: 'boolean', defaultValue: true };
-    const rightDef: ComponentPropertyDef = { id: 'right', name: 'Right', type: 'text', defaultValue: 'R' };
-    left.graph.updateComponent('set', 'componentPropertyDefs', { definitions: [DEFS[0]!, leftDef] });
-    rightGraph.updateComponent('set', 'componentPropertyDefs', { definitions: [DEFS[0]!, rightDef] });
-
-    const leftUpdate = Y.encodeStateAsUpdate(left.ydoc);
-    const rightUpdate = Y.encodeStateAsUpdate(rightDoc);
-    Y.applyUpdate(left.ydoc, rightUpdate);
-    Y.applyUpdate(rightDoc, leftUpdate);
-
-    const expected = ['left', 'p1', 'right'];
-    expect(left.graph.getNode('set')?.components.componentPropertyDefs?.definitions.map((d) => d.id).sort()).toEqual(expected);
-    expect(rightGraph.getNode('set')?.components.componentPropertyDefs?.definitions.map((d) => d.id).sort()).toEqual(expected);
-  });
-
-  it('does not resurrect a legacy definition deleted concurrently with another definition edit', () => {
-    const left = freshGraph();
-    left.graph.addNode(makeFrame('set', { componentSet: { defaultVariantId: '' } }));
-    left.ydoc.transact(() => {
-      left.yNodes.get('set')!.set(COMPONENT_PROPERTY_DEFS, [DEFS[0]!, DEFS[1]!]);
-    });
+    left.graph.addNode(makeFrame('set', {
+      componentSet: { defaultVariantId: '' },
+      componentPropertyDefs: { definitions: [DEFS[0]!, DEFS[1]!] },
+    }));
 
     const rightDoc = new Y.Doc();
     Y.applyUpdate(rightDoc, Y.encodeStateAsUpdate(left.ydoc));

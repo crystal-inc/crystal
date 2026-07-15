@@ -9,6 +9,7 @@ export type { SceneGraphLike, CollectionKey, CollectionItem } from './SceneGraph
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 export { transact, type LocalOrigin, type LocalOriginKind } from '../crdt/transact';
 export { rebuildShadow } from './shadow';
+export { SceneSchemaError, type SceneSchemaIssue } from './errors';
 // Key constants + fractional-index helpers — re-exported so `@repo/workspace`
 // (VariableStore, WorkspaceIndex, WorkspaceDoc) can share the same Y.Map
 // conventions without reaching into engine internals via relative paths.

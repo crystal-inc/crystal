@@ -1,0 +1,23 @@
+export type SceneSchemaIssue =
+  | {
+      readonly kind: 'InvalidPresenceMarker';
+      readonly component: 'constraints';
+      readonly value: unknown;
+    }
+  | {
+      readonly kind: 'InvalidComponentFields';
+      readonly component: 'constraints';
+      readonly fields: readonly ('horizontal' | 'vertical')[];
+    };
+
+/** A canonical scene component could not be decoded without guessing or backfilling data. */
+export class SceneSchemaError extends Error {
+  readonly code = 'InvalidSceneSchema' as const;
+  readonly issue: SceneSchemaIssue;
+
+  constructor(issue: SceneSchemaIssue) {
+    super(`Invalid canonical scene ${issue.component} component: ${issue.kind}`);
+    this.name = 'SceneSchemaError';
+    this.issue = Object.freeze(issue);
+  }
+}

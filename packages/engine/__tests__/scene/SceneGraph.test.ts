@@ -2,6 +2,8 @@ import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { SceneGraph } from '../../src/scene/SceneGraph';
+import { rebuildShadow } from '../../src/scene/shadow';
+import { SceneSchemaError } from '../../src/scene/errors';
 import type { BaseNode } from '@repo/engine/nodes';
 import { textSchema } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -11,6 +13,8 @@ import {
   APPEARANCE_LOCKED,
   APPEARANCE_OPACITY,
   APPEARANCE_VISIBLE,
+  CONSTRAINTS_HORIZONTAL,
+  CONSTRAINTS_PRESENT,
   CORNER_RADIUS,
   SYS_ID,
   SYS_INDEX,
@@ -375,6 +379,44 @@ describe('SceneGraph MVP', () => {
       const second = graph.getNode('a')!;
       expect(Object.is(first, second)).toBe(false);
       expect(Object.is(first.components.constraints, second.components.constraints)).toBe(true);
+    });
+
+    it('constraints — fails closed when the first write omits an axis', () => {
+      const { graph } = freshGraph();
+      graph.addNode(makeRect('a'));
+
+      expect(() => graph.updateComponent('a', 'constraints', { horizontal: 'center' }))
+        .toThrow(SceneSchemaError);
+      expect(graph.getNode('a')?.components.constraints).toBeUndefined();
+    });
+
+    it('constraints — rejects an invalid initial record before changing Yjs state', () => {
+      const { ydoc, yNodes, graph } = freshGraph();
+      const beforeStateVector = Y.encodeStateVector(ydoc);
+      const malformed = {
+        ...makeRect('bad'),
+        components: {
+          ...makeRect('bad').components,
+          constraints: { horizontal: 'invalid', vertical: 'center' },
+        },
+      } as unknown as BaseNode;
+
+      expect(() => graph.addNode(malformed)).toThrow(SceneSchemaError);
+      expect(yNodes.has('bad')).toBe(false);
+      expect(Y.encodeStateVector(ydoc)).toEqual(beforeStateVector);
+    });
+
+    it('constraints — rejects a malformed canonical record during shadow rebuild', () => {
+      const ydoc = new Y.Doc();
+      const yNodes = ydoc.getMap<Y.Map<unknown>>('nodes');
+      const yNode = new Y.Map<unknown>();
+      yNodes.set('a', yNode);
+      yNode.set(SYS_ID, 'a');
+      yNode.set(SYS_TYPE, 'rect');
+      yNode.set(CONSTRAINTS_PRESENT, true);
+      yNode.set(CONSTRAINTS_HORIZONTAL, 'center');
+
+      expect(() => rebuildShadow(yNode)).toThrow(SceneSchemaError);
     });
 
     it('layoutGrids — addNode carries it, updateComponent patches, removeComponent clears', () => {

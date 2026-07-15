@@ -56,14 +56,15 @@ export const CHILDREN_LAYOUT = 'children:layout';
 // --- Layout child (per-item flex-style sizing inside an auto-layout parent) ---
 
 export const LAYOUT_CHILD = 'layoutChild';
-export const CONSTRAINTS = 'constraints';
+export const CONSTRAINTS_PRESENT = 'constraints:present';
 export const CONSTRAINTS_HORIZONTAL = 'constraints:horizontal';
 export const CONSTRAINTS_VERTICAL = 'constraints:vertical';
 
 // --- Layout grids (frames only; keyed internal rows, public ordered array) ---
 
-export const LAYOUT_GRIDS = 'layoutGrids';
-export const LAYOUT_GRID_ROW_PREFIX = `${LAYOUT_GRIDS}:row:`;
+export const LAYOUT_GRIDS_PRESENT = 'layoutGrids:present';
+export const LAYOUT_GRID_ROW_PREFIX = 'layoutGrids:row:';
+export const LAYOUT_GRID_ORDER_PREFIX = 'layoutGrids:order:';
 
 // --- Text ---
 
@@ -93,11 +94,9 @@ export const INSTANCE_ACTIVE_VARIANT_ID = 'instance:activeVariantId';
 
 // --- Component properties ---
 
-/** Legacy whole-carrier key. Readers retain array/nested-map values for
- * persisted documents; new writes keep `null` here as a data-free presence
- * marker and store definitions in independently mergeable prefixed keys. */
-export const COMPONENT_PROPERTY_DEFS = 'componentPropertyDefs';
-export const COMPONENT_PROPERTY_DEF_PREFIX = `${COMPONENT_PROPERTY_DEFS}:`;
+export const COMPONENT_PROPERTY_DEFS_PRESENT = 'componentPropertyDefs:present';
+export const COMPONENT_PROPERTY_DEF_PREFIX = 'componentPropertyDefs:entry:';
+export const COMPONENT_PROPERTY_DEF_ORDER_PREFIX = 'componentPropertyDefs:order:';
 export const componentPropertyDefKey = (id: string): string =>
   `${COMPONENT_PROPERTY_DEF_PREFIX}${encodeURIComponent(id)}`;
 /** Per-child references (each a def id) — 3 prefixed scalars, like `arrowheads:*`. */
@@ -120,8 +119,9 @@ export const PATH = 'path';
 
 // --- Export settings (keyed internal rows, public ordered array) ---
 
-export const EXPORT_SETTINGS = 'exportSettings';
-export const EXPORT_SETTING_ROW_PREFIX = `${EXPORT_SETTINGS}:row:`;
+export const EXPORT_SETTINGS_PRESENT = 'exportSettings:present';
+export const EXPORT_SETTING_ROW_PREFIX = 'exportSettings:row:';
+export const EXPORT_SETTING_ORDER_PREFIX = 'exportSettings:order:';
 
 // --- Collections ---
 
@@ -181,15 +181,15 @@ export function componentPrefixOf(key: string): keyof NodeComponents | null {
   if (key === EFFECTS) return 'effects';
   if (key === POINTS) return 'points';
   if (key === PATH) return 'path';
-  if (key === EXPORT_SETTINGS) return 'exportSettings';
-  if (key === COMPONENT_PROPERTY_DEFS) return 'componentPropertyDefs';
+  if (key === EXPORT_SETTINGS_PRESENT) return 'exportSettings';
+  if (key === COMPONENT_PROPERTY_DEFS_PRESENT) return 'componentPropertyDefs';
   if (key === COMPONENT_PROPERTIES) return 'componentProperties';
   if (key === VALUE_SOURCES) return 'valueSources';
   if (key === MODE_OVERRIDES) return 'variableModeOverrides';
   if (key === CORNER_RADIUS) return 'cornerRadius';
   if (key === LAYOUT_CHILD) return 'layoutChild';
-  if (key === CONSTRAINTS) return 'constraints';
-  if (key === LAYOUT_GRIDS) return 'layoutGrids';
+  if (key === CONSTRAINTS_PRESENT) return 'constraints';
+  if (key === LAYOUT_GRIDS_PRESENT) return 'layoutGrids';
 
   // Prefixed keys: `<component>:<field>`
   const colonIdx = key.indexOf(':');

@@ -26,10 +26,16 @@ export class VersionConflictError extends AppError {
   readonly httpStatus = 409
 }
 
-/** A snapshot/op-log could not be migrated to the current schema/protocol version on load. */
-export class MigrationFailedError extends AppError {
-  readonly code = 'MIGRATION_FAILED'
-  readonly httpStatus = 500
+/** A snapshot does not use the one canonical document schema accepted by this build. */
+export class DocumentSchemaVersionError extends AppError {
+  readonly code = 'UNSUPPORTED_DOCUMENT_SCHEMA_VERSION'
+  readonly httpStatus = 422
+  readonly version: unknown
+
+  constructor(version: unknown) {
+    super(`Unsupported document schema version: ${String(version)}`)
+    this.version = version
+  }
 }
 
 /** A raw (non-command) update was rejected by a coarse pre-apply check (size/permission/rate). */

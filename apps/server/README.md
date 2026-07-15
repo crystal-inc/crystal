@@ -91,13 +91,13 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 | Feature | Role |
 |---|---|
 | `capture` ✅ | render a URL/HTML in a LOCAL headless browser (Playwright/Chromium, self-hosted — no managed service/key) → normalized `WebImportLayerTree` (SSRF-hardened). A standalone capability — any consumer can use it |
-| `documents` | document lifecycle, persistence, snapshots, versioning, validation |
+| `documents` | document lifecycle, persistence, snapshots, canonical-schema validation |
 | `realtime` | rooms, presence, connection auth, broadcast, reconnect (neutral transport) |
 | `ai` | secure provider proxy + assistant |
 | `assets` | image/file storage |
 | `exports` `auth` `comments` `billing` | later |
 
-**Document-layer decomposition (target, realized incrementally):** `document-model` (neutral types/commands) ← `document-runtime` (port: applyCommand/applyUpdate/snapshot) ← `document-yjs` (Yjs adapter) + `document-protocol` (persisted/sync formats, versions, migrations). Yjs is the document core *behind ports*, so it can later be swapped for a custom server-authoritative model without rewriting consumers.
+**Document-layer decomposition (target, realized incrementally):** `document-model` (neutral types/commands) ← `document-runtime` (port: applyCommand/applyUpdate/snapshot) ← `document-yjs` (Yjs adapter) + `document-protocol` (exact validation of the one canonical persisted/sync format). Yjs is the document core *behind ports*, so it can later be swapped for a custom server-authoritative model without rewriting consumers.
 
 ## Logging
 

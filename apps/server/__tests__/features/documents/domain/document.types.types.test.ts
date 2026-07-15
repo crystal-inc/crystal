@@ -51,6 +51,6 @@ expectTypeOf<CommandResult>().toHaveProperty('inverse').toEqualTypeOf<BinaryUpda
 // Branded ids reject raw strings.
 expectTypeOf<string>().not.toMatchTypeOf<DocumentId>()
 
-// Version metadata is present on every snapshot (migration keys off this).
+// Version metadata is present on every snapshot and carries one canonical schema version.
 expectTypeOf<DocumentSnapshot>().toHaveProperty('version').toEqualTypeOf<DocumentVersion>()
-expectTypeOf<DocumentVersion>().toHaveProperty('documentSchemaVersion').toEqualTypeOf<number>()
+expectTypeOf<DocumentVersion>().toHaveProperty('schemaVersion').toEqualTypeOf<1>()
