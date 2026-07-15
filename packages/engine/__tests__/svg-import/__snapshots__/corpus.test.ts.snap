@@ -601,6 +601,7 @@ exports[`SVG corpus snapshots > parses linear-gradient.svg to a stable tree 1`] 
                         "g": 0,
                         "r": 1,
                       },
+                      "id": "<id>",
                       "position": 0,
                     },
                     {
@@ -610,6 +611,7 @@ exports[`SVG corpus snapshots > parses linear-gradient.svg to a stable tree 1`] 
                         "g": 0,
                         "r": 0,
                       },
+                      "id": "<id>",
                       "position": 1,
                     },
                   ],
@@ -1662,6 +1664,7 @@ exports[`SVG corpus snapshots > parses radial-gradient.svg to a stable tree 1`] 
                         "g": 1,
                         "r": 1,
                       },
+                      "id": "<id>",
                       "position": 0,
                     },
                     {
@@ -1671,6 +1674,7 @@ exports[`SVG corpus snapshots > parses radial-gradient.svg to a stable tree 1`] 
                         "g": 0,
                         "r": 0,
                       },
+                      "id": "<id>",
                       "position": 1,
                     },
                   ],
