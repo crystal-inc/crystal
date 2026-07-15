@@ -1,243 +1,131 @@
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
 import {
-  createPluginBridge,
   MAX_PLUGIN_MESSAGE_BYTES,
+  MAX_PLUGIN_MESSAGES_PER_SECOND,
+  createPluginBridge,
   type PluginBridge,
 } from '@/features/plugin-host/core/bridge';
 
-/**
- * Node-env bridge tests — no real DOM. We inject a fake host window that records
- * the single `message` listener the bridge installs, plus fake iframe windows
- * (each a distinct object reference, so `event.source === registeredWin` identity
- * filtering is exercised for real).
- */
+class FakePort {
+  readonly posted: unknown[] = [];
+  started = false;
+  closed = false;
+  onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+  onmessageerror: ((event: MessageEvent<unknown>) => void) | null = null;
 
-type MessageHandler = (event: MessageEvent) => void;
-
-/** A fake host window: captures the bridge's listener and lets a test dispatch to it. */
-function makeHostWindow() {
-  let handler: MessageHandler | null = null;
-  return {
-    addEventListener(type: 'message', cb: MessageHandler): void {
-      if (type === 'message') handler = cb;
-    },
-    removeEventListener(type: 'message', cb: MessageHandler): void {
-      if (type === 'message' && handler === cb) handler = null;
-    },
-    /** Simulate an inbound MessageEvent from `source` carrying `data`. */
-    dispatch(data: unknown, source: unknown): void {
-      handler?.({ data, source } as MessageEvent);
-    },
-    get hasListener(): boolean {
-      return handler !== null;
-    },
-  };
+  postMessage(message: unknown): void { this.posted.push(message); }
+  start(): void { this.started = true; }
+  close(): void { this.closed = true; }
+  emit(message: unknown): void { this.onmessage?.({ data: message } as MessageEvent<unknown>); }
 }
 
-/** A fake iframe contentWindow: records what main→UI posted to it. */
-function makeIframeWindow() {
-  const posted: Array<{ payload: unknown; targetOrigin: string }> = [];
-  const win = {
-    postMessage(payload: unknown, targetOrigin: string): void {
-      posted.push({ payload, targetOrigin });
+function harness() {
+  const ports: FakePort[] = [];
+  const transferred = {} as Transferable;
+  const handshakes: Array<{ message: unknown; origin: string; transfer?: Transferable[] }> = [];
+  let time = 0;
+  const bridge = createPluginBridge({
+    createChannel: () => {
+      const port = new FakePort();
+      ports.push(port);
+      return { port1: port, port2: transferred };
     },
-  };
-  return { win: win as unknown as Window, posted };
+    now: () => time,
+  });
+  const frame = {
+    postMessage(message: unknown, origin: string, transfer?: Transferable[]): void {
+      handshakes.push({ message, origin, transfer });
+    },
+  } as unknown as Window;
+  return { bridge, frame, ports, transferred, handshakes, advance: (ms: number) => { time += ms; } };
 }
 
-describe('createPluginBridge', () => {
-  let hostWindow: ReturnType<typeof makeHostWindow>;
-  let bridge: PluginBridge;
-  let warnSpy: ReturnType<typeof vi.spyOn>;
+describe('plugin UI MessagePort bridge', () => {
+  let current: ReturnType<typeof harness>;
+  let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    hostWindow = makeHostWindow();
-    bridge = createPluginBridge({ hostWindow });
-    warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    current = harness();
+    warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
 
   afterEach(() => {
-    bridge.dispose();
-    warnSpy.mockRestore();
+    current.bridge.dispose();
+    warn.mockRestore();
   });
 
-  it('installs exactly one message listener on the host window', () => {
-    expect(hostWindow.hasListener).toBe(true);
+  function connect(bridge: PluginBridge = current.bridge): FakePort {
+    bridge.registerIframe(current.frame, 'nonce_1');
+    const port = current.ports.at(-1)!;
+    port.emit({ kind: 'glaze-plugin-ui-ready', nonce: 'nonce_1' });
+    return port;
+  }
+
+  it('transfers one fresh port through a nonce-bound handshake', () => {
+    const port = connect();
+
+    expect(port.started).toBe(true);
+    expect(current.handshakes).toEqual([{
+      message: { kind: 'glaze-plugin-ui-handshake', nonce: 'nonce_1' },
+      origin: '*',
+      transfer: [current.transferred],
+    }]);
   });
 
-  describe('main→UI (postToUI)', () => {
-    it('posts the RAW payload to the registered iframe window with targetOrigin "*"', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
+  it('never accepts payloads before the exact ready handshake', () => {
+    current.bridge.registerIframe(current.frame, 'nonce_1');
+    const port = current.ports[0]!;
+    const callback = vi.fn();
+    current.bridge.onMessage(callback);
 
-      const payload = { pluginMessage: { type: 'hello', n: 1 } };
-      bridge.postToUI(payload);
+    port.emit({ kind: 'glaze-plugin-ui-ready', nonce: 'forged' });
+    port.emit({ fromPlugin: true });
 
-      expect(iframe.posted).toHaveLength(1);
-      expect(iframe.posted[0].payload).toBe(payload); // verbatim, no rewrap
-      expect(iframe.posted[0].targetOrigin).toBe('*');
-    });
-
-    it('is a no-op when no iframe is registered', () => {
-      expect(() => bridge.postToUI({ any: 'thing' })).not.toThrow();
-    });
+    expect(callback).not.toHaveBeenCalled();
+    expect(port.closed).toBe(true);
   });
 
-  describe('UI→main (onMessage) — source-identity filter', () => {
-    it('delivers a message whose source === the registered iframe, RAW', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const cb = vi.fn();
-      bridge.onMessage(cb);
+  it('moves raw payloads only over the dedicated port', () => {
+    const port = connect();
+    const callback = vi.fn();
+    current.bridge.onMessage(callback);
 
-      const payload = { fromUI: true, value: 42 };
-      hostWindow.dispatch(payload, iframe.win);
+    port.emit({ fromPlugin: 7 });
+    current.bridge.postToUI({ fromHost: 9 });
 
-      expect(cb).toHaveBeenCalledTimes(1);
-      expect(cb).toHaveBeenCalledWith(payload); // unwrapped, façade owns the envelope
-    });
-
-    it('DROPS a message from a different source (not our iframe) — silent, no warn', () => {
-      const iframe = makeIframeWindow();
-      const foreign = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const cb = vi.fn();
-      bridge.onMessage(cb);
-
-      hostWindow.dispatch({ evil: true }, foreign.win);
-
-      expect(cb).not.toHaveBeenCalled();
-      expect(warnSpy).not.toHaveBeenCalled(); // foreign source is expected noise, not an anomaly
-    });
-
-    it('DROPS a message when no iframe is registered', () => {
-      const cb = vi.fn();
-      bridge.onMessage(cb);
-      hostWindow.dispatch({ x: 1 }, makeIframeWindow().win);
-      expect(cb).not.toHaveBeenCalled();
-    });
-
-    it('DROPS an oversized same-source message with a dev warn (never-silent)', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const cb = vi.fn();
-      bridge.onMessage(cb);
-
-      const huge = 'x'.repeat(MAX_PLUGIN_MESSAGE_BYTES + 1);
-      hostWindow.dispatch(huge, iframe.win);
-
-      expect(cb).not.toHaveBeenCalled();
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(String(warnSpy.mock.calls[0][0])).toMatch(/oversized/i);
-    });
-
-    it('DROPS a malformed same-source message (undefined data) with a dev warn', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const cb = vi.fn();
-      bridge.onMessage(cb);
-
-      hostWindow.dispatch(undefined, iframe.win);
-
-      expect(cb).not.toHaveBeenCalled();
-      expect(warnSpy).toHaveBeenCalledTimes(1);
-      expect(String(warnSpy.mock.calls[0][0])).toMatch(/malformed/i);
-    });
-
-    it('delivers a just-at-cap payload (boundary is inclusive)', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const cb = vi.fn();
-      bridge.onMessage(cb);
-
-      const atCap = 'y'.repeat(MAX_PLUGIN_MESSAGE_BYTES);
-      hostWindow.dispatch(atCap, iframe.win);
-
-      expect(cb).toHaveBeenCalledTimes(1);
-    });
-
-    it('fans a message out to every registered callback; one throwing does not break the rest', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const good1 = vi.fn();
-      const boom = vi.fn(() => {
-        throw new Error('handler blew up');
-      });
-      const good2 = vi.fn();
-      bridge.onMessage(good1);
-      bridge.onMessage(boom);
-      bridge.onMessage(good2);
-
-      hostWindow.dispatch({ ok: true }, iframe.win);
-
-      expect(good1).toHaveBeenCalledTimes(1);
-      expect(good2).toHaveBeenCalledTimes(1);
-      expect(warnSpy).toHaveBeenCalled(); // the throw is surfaced, never swallowed silently
-    });
-
-    it('stops delivering after the iframe is unregistered (registerIframe(null))', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const cb = vi.fn();
-      bridge.onMessage(cb);
-
-      bridge.registerIframe(null);
-      hostWindow.dispatch({ x: 1 }, iframe.win);
-
-      expect(cb).not.toHaveBeenCalled();
-    });
-
-    it('onMessage returns an unsubscribe that stops a later message reaching the old handler', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const cb = vi.fn();
-      const off = bridge.onMessage(cb);
-
-      // Delivered while subscribed.
-      hostWindow.dispatch({ n: 1 }, iframe.win);
-      expect(cb).toHaveBeenCalledTimes(1);
-
-      // After unsubscribe, a subsequent message must NOT reach the handler.
-      off();
-      hostWindow.dispatch({ n: 2 }, iframe.win);
-      expect(cb).toHaveBeenCalledTimes(1);
-    });
-
-    it('unsubscribing one handler leaves the others receiving messages', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const stays = vi.fn();
-      const goes = vi.fn();
-      bridge.onMessage(stays);
-      const off = bridge.onMessage(goes);
-
-      off();
-      hostWindow.dispatch({ ok: true }, iframe.win);
-
-      expect(goes).not.toHaveBeenCalled();
-      expect(stays).toHaveBeenCalledTimes(1);
-    });
+    expect(callback).toHaveBeenCalledWith({ fromPlugin: 7 });
+    expect(port.posted).toEqual([{ fromHost: 9 }]);
   });
 
-  describe('dispose', () => {
-    it('removes the window listener so a post-dispose message never fires a callback', () => {
-      const iframe = makeIframeWindow();
-      bridge.registerIframe(iframe.win);
-      const cb = vi.fn();
-      bridge.onMessage(cb);
+  it('bounds message size and closes a flooding UI session', () => {
+    const port = connect();
+    const callback = vi.fn();
+    current.bridge.onMessage(callback);
+    port.emit('x'.repeat(MAX_PLUGIN_MESSAGE_BYTES + 1));
+    expect(callback).not.toHaveBeenCalled();
 
-      bridge.dispose();
-      expect(hostWindow.hasListener).toBe(false);
+    for (let count = 0; count <= MAX_PLUGIN_MESSAGES_PER_SECOND; count += 1) {
+      port.emit({ count });
+    }
+    expect(port.closed).toBe(true);
+    expect(callback).toHaveBeenCalledTimes(MAX_PLUGIN_MESSAGES_PER_SECOND);
+    expect(warn).toHaveBeenCalled();
+  });
 
-      hostWindow.dispatch({ x: 1 }, iframe.win);
-      expect(cb).not.toHaveBeenCalled();
-    });
+  it('replacing, unregistering, and disposing always close the old port', () => {
+    const first = connect();
+    current.bridge.registerIframe(current.frame, 'nonce_2');
+    expect(first.closed).toBe(true);
+    const second = current.ports.at(-1)!;
 
-    it('is idempotent', () => {
-      expect(() => {
-        bridge.dispose();
-        bridge.dispose();
-      }).not.toThrow();
-    });
+    current.bridge.registerIframe(null);
+    expect(second.closed).toBe(true);
+
+    const callback = vi.fn();
+    const off = current.bridge.onMessage(callback);
+    off();
+    current.bridge.dispose();
+    expect(() => current.bridge.dispose()).not.toThrow();
   });
 });

@@ -1,3 +1,9 @@
+import {
+  PluginStorage,
+  type PluginStorageBackend,
+  type PluginStorageMutation,
+  type PluginStorageSession,
+} from '@glaze/plugin-runtime';
 import type { KVPort } from '@glaze/universal-plugin/session';
 
 /**
@@ -7,25 +13,22 @@ import type { KVPort } from '@glaze/universal-plugin/session';
  * `deleteAsync`). Penpot has no clientStorage — its façade never constructs the
  * capability (a loud `Unimplemented('penpot.clientStorage')`).
  *
- * ISOLATION is structural: each plugin gets its OWN IndexedDB database
- * (`plugin-storage:${pluginId}`), so two plugins can never read each other's
- * keys — even under identical key names. A tiny hand-rolled promisified wrapper
- * (no `idb` / `idb-keyval` dependency — the repo already ships raw IndexedDB via
- * y-indexeddb). The per-value size cap is enforced ONE layer up by
- * `createClientStorage` (a never-silent `ClientStorageQuotaError`); this port
- * only stores + reads structured-clonable values.
+ * Identity, namespaces and quotas belong to `PluginStorage`; this file is only
+ * its browser persistence adapter plus the SDK's JSON-value projection. Keeping
+ * those responsibilities separate gives native/web one policy and prevents an
+ * iframe or guest message from choosing its own namespace.
  */
 
 const STORE = 'kv';
+const encoder = new TextEncoder();
+const decoder = new TextDecoder('utf-8', { fatal: true });
 
 /** Canonical IndexedDB database name for a plugin's private KV store. */
-export function pluginStorageDbName(pluginId: string): string {
-  return `plugin-storage:${pluginId}`;
-}
+export function pluginStorageDbName(namespace: string): string { return namespace; }
 
-function openDb(pluginId: string): Promise<IDBDatabase> {
+function openDb(namespace: string): Promise<IDBDatabase> {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open(pluginStorageDbName(pluginId), 1);
+    const req = indexedDB.open(pluginStorageDbName(namespace), 1);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(STORE)) req.result.createObjectStore(STORE);
     };
@@ -34,8 +37,8 @@ function openDb(pluginId: string): Promise<IDBDatabase> {
   });
 }
 
-function runRequest<T>(pluginId: string, mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
-  return openDb(pluginId).then(
+function runRequest<T>(namespace: string, mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>): Promise<T> {
+  return openDb(namespace).then(
     (db) =>
       new Promise<T>((resolve, reject) => {
         const tx = db.transaction(STORE, mode);
@@ -52,12 +55,94 @@ function runRequest<T>(pluginId: string, mode: IDBTransactionMode, fn: (store: I
   );
 }
 
-/** Build the per-plugin {@link KVPort}. Every call scopes to `pluginId`'s own DB. */
+class IndexedDbPluginStorageBackend implements PluginStorageBackend {
+  read(namespace: string, key: string): Promise<Uint8Array | undefined> {
+    return runRequest<Uint8Array | undefined>(namespace, 'readonly', (store) => store.get(key));
+  }
+
+  keys(namespace: string): Promise<readonly string[]> {
+    return runRequest<IDBValidKey[]>(namespace, 'readonly', (store) => store.getAllKeys())
+      .then((keys) => keys.map(String));
+  }
+
+  async mutate(namespace: string, mutation: PluginStorageMutation): Promise<'committed' | 'quota-exceeded'> {
+    const db = await openDb(namespace);
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE, 'readwrite');
+      const store = tx.objectStore(STORE);
+      const keysRequest = store.getAllKeys();
+      const valuesRequest = store.getAll();
+      let outcome: 'committed' | 'quota-exceeded' = 'committed';
+
+      valuesRequest.onsuccess = () => {
+        const entries = new Map<string, Uint8Array>();
+        const keys = keysRequest.result;
+        for (let index = 0; index < keys.length; index += 1) {
+          entries.set(String(keys[index]), valuesRequest.result[index] as Uint8Array);
+        }
+        if (mutation.value === undefined) entries.delete(mutation.key);
+        else entries.set(mutation.key, mutation.value);
+        const totalBytes = [...entries].reduce(
+          (total, [key, value]) => total + encoder.encode(key).byteLength + value.byteLength,
+          0,
+        );
+        if (entries.size > mutation.maxEntries || totalBytes > mutation.maxTotalBytes) {
+          outcome = 'quota-exceeded';
+          tx.abort();
+          return;
+        }
+        if (mutation.value === undefined) store.delete(mutation.key);
+        else store.put(mutation.value, mutation.key);
+      };
+      tx.oncomplete = () => {
+        db.close();
+        resolve(outcome);
+      };
+      tx.onabort = () => {
+        db.close();
+        if (outcome === 'quota-exceeded') resolve(outcome);
+        else reject(tx.error);
+      };
+      tx.onerror = () => {
+        db.close();
+        reject(tx.error);
+      };
+    });
+  }
+
+  async clear(namespace: string): Promise<void> {
+    await runRequest(namespace, 'readwrite', (store) => store.clear());
+  }
+}
+
+const storage = new PluginStorage(new IndexedDbPluginStorageBackend());
+
+function requireSuccess<T>(result: Awaited<ReturnType<PluginStorageSession['get']>> | { readonly ok: true; readonly value?: T } | { readonly ok: false; readonly error: { readonly kind: string } }): T | undefined {
+  if (!result.ok) throw new Error(`Plugin storage failed: ${result.error.kind}`);
+  return result.value as T | undefined;
+}
+
+function encodeValue(value: unknown): Uint8Array {
+  const json = JSON.stringify(value);
+  if (json === undefined) throw new TypeError('Plugin storage accepts JSON values only');
+  return encoder.encode(json);
+}
+
+/** Build the per-plugin {@link KVPort}. Identity is bound once, host-side. */
 export function createClientStoragePort(pluginId: string): KVPort {
+  const session = storage.forPlugin(pluginId);
   return {
-    get: (key) => runRequest<unknown>(pluginId, 'readonly', (s) => s.get(key)).then((v) => v ?? undefined),
-    set: (key, value) => runRequest(pluginId, 'readwrite', (s) => s.put(value, key)).then(() => undefined),
-    keys: () => runRequest<IDBValidKey[]>(pluginId, 'readonly', (s) => s.getAllKeys()).then((ks) => ks.map(String)),
-    delete: (key) => runRequest(pluginId, 'readwrite', (s) => s.delete(key)).then(() => undefined),
+    get: async (key) => {
+      const value = requireSuccess<Uint8Array>(await session.get(key));
+      return value === undefined ? undefined : JSON.parse(decoder.decode(value));
+    },
+    set: async (key, value) => { requireSuccess(await session.set(key, encodeValue(value))); },
+    keys: async () => requireSuccess<readonly string[]>(await session.keys())?.slice() ?? [],
+    delete: async (key) => { requireSuccess(await session.delete(key)); },
   };
+}
+
+/** Host lifecycle hook used when an installed plugin is removed/reset. */
+export async function clearClientStorage(pluginId: string): Promise<void> {
+  requireSuccess(await storage.forPlugin(pluginId).clear());
 }
