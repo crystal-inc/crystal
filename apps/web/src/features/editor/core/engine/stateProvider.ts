@@ -12,21 +12,12 @@ import { createComponentFromSelection } from '@/features/editor/core/operations/
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
-import { AtomicError, WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 import { cssToPixi, cssToRgba32 } from '@repo/paint';
 
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null = null;
-const actionRunners = new WeakMap<WorkspaceDoc, WorkspaceActionRunner>();
-
-function actionRunnerFor(doc: WorkspaceDoc): WorkspaceActionRunner {
-  const existing = actionRunners.get(doc);
-  if (existing) return existing;
-  const runner = new WorkspaceActionRunner(doc, { ownerId: 'canvas-state-provider' });
-  actionRunners.set(doc, runner);
-  return runner;
-}
 
 export function createStateProvider(): CanvasStateProvider {
   return {
@@ -134,8 +125,7 @@ export function createStateProvider(): CanvasStateProvider {
       const graph = requireGraph();
       const page = doc.getPages().find((candidate) => candidate.sceneGraph === graph);
       if (!page) throw new Error('Active scene graph does not belong to the current workspace document');
-      const result = await actionRunnerFor(doc).run(label, (mutation) => fn(mutation.scene(page.id)));
-      if (!result.ok) throw new AtomicError(label, result.error.cause, result.error.rolledBack);
+      await runWorkspaceAction(doc, label, (mutation) => fn(mutation.scene(page.id)));
     },
 
     // Ephemeral document writes used by operations that deliberately opt into

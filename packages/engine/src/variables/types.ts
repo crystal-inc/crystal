@@ -12,6 +12,8 @@ export interface VariableStoreOptions {
   ) => void;
   /** Per-observer instrumentation proving work is bounded by changed records/buckets. */
   readonly onVariableStoreWork?: (stats: VariableStoreWorkStats) => void;
+  /** Effective-read overlay. Canonical writes and identity indexes never read it. */
+  readonly previewStore?: import('./preview/VariablePreviewStore').VariablePreviewStore;
 }
 
 export interface VariableStoreWorkStats {

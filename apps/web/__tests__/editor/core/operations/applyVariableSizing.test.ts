@@ -4,7 +4,11 @@
  */
 import { describe, expect, it, beforeEach } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
-import { propagateValueSources, type WorkspaceDoc } from '@repo/workspace';
+import {
+  propagateValueSources,
+  WorkspaceActionRunner,
+  type WorkspaceDoc,
+} from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
 import { canBindVariable, asPureReference } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
@@ -60,7 +64,7 @@ describe('applyVariable — sizing/color parity', () => {
     expect(stored?.components.transform.width).toBe(120);
   });
 
-  it('sizing binding propagates value changes to bound width', () => {
+  it('sizing binding propagates value changes to bound width', async () => {
     const page = doc.getPages()[0]!;
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
     page.sceneGraph.addNode(rect);
@@ -74,7 +78,11 @@ describe('applyVariable — sizing/color parity', () => {
       type: 'sizing',
       value: { type: 'sizing', source: '240' },
     });
-    propagateValueSources(doc, new Set(['size.lg']));
+    const result = await new WorkspaceActionRunner(doc).run(
+      'Propagate values',
+      (mutation) => propagateValueSources(doc, mutation, new Set(['size.lg'])),
+    );
+    expect(result.ok).toBe(true);
 
     expect(page.sceneGraph.getNode(rect.id)?.components.transform.width).toBe(240);
   });

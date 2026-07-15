@@ -11,6 +11,7 @@ import * as Y from 'yjs';
 import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { WorkspaceTesting } from '../../src/testing';
 import { propagateValueSources } from '../../src/operations/values/propagateValueSources';
+import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 import { textSchema, type BaseNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import { parseVariableId, type Variable } from '@repo/engine/variables';
@@ -42,6 +43,17 @@ function rect(id: string): BaseNode {
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
     },
   };
+}
+
+async function propagate(
+  doc: Awaited<ReturnType<typeof WorkspaceTesting.open>>,
+  changedPaths: Set<string>,
+): Promise<void> {
+  const result = await new WorkspaceActionRunner(doc).run(
+    'Propagate values',
+    (mutation) => propagateValueSources(doc, mutation, changedPaths),
+  );
+  if (!result.ok) throw result.error.cause;
 }
 
 /**
@@ -95,16 +107,47 @@ describe('propagateValueSources', () => {
     });
 
     // Initial resolution: 8 * 2 = 16.
-    propagateValueSources(doc, new Set(['spacing.base']));
+    await propagate(doc, new Set(['spacing.base']));
     expect(graph.getNode('n1')?.components.transform.width).toBe(16);
 
     // Change the variable → propagate → 10 * 2 = 20.
     setVariable(doc, 's', 'spacing.base', {
       name: 'base', type: 'number', value: { type: 'number', source: '10' },
     });
-    propagateValueSources(doc, new Set(['spacing.base']));
+    await propagate(doc, new Set(['spacing.base']));
     expect(graph.getNode('n1')?.components.transform.width).toBe(20);
 
+    await doc.destroy();
+  });
+
+  it('updates nodes through the reverse transitive variable dependency closure', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'prop-transitive' });
+    const graph = doc.getPages()[0]!.sceneGraph;
+    doc.variableStore.addSet({ id: 's', name: 'S', variables: {} });
+    setVariable(doc, 's', 'primitive', {
+      name: 'primitive',
+      type: 'number',
+      value: { type: 'number', source: '4' },
+    });
+    setVariable(doc, 's', 'semantic', {
+      name: 'semantic',
+      type: 'number',
+      value: { type: 'number', source: '{primitive} * 2' },
+    });
+    graph.addNode(rect('n1'));
+    graph.updateComponent('n1', 'valueSources', {
+      sources: { 'transform:width': { source: '{semantic}' } },
+    });
+    await propagate(doc, new Set(['primitive']));
+    expect(graph.getNode('n1')?.components.transform.width).toBe(8);
+
+    setVariable(doc, 's', 'primitive', {
+      name: 'primitive',
+      type: 'number',
+      value: { type: 'number', source: '6' },
+    });
+    await propagate(doc, new Set(['primitive']));
+    expect(graph.getNode('n1')?.components.transform.width).toBe(12);
     await doc.destroy();
   });
 
@@ -131,7 +174,9 @@ describe('propagateValueSources', () => {
       });
     });
 
-    expect(() => propagateValueSources(doc, new Set(['spacing.base']))).not.toThrow();
+    await expect(
+      propagate(doc, new Set(['spacing.base'])),
+    ).resolves.toBeUndefined();
     expect(graph.getNode('n1')?.components.transform.width).toBe(8);
 
     await doc.destroy();
@@ -166,7 +211,7 @@ describe('propagateValueSources', () => {
       });
     });
 
-    propagateValueSources(doc, new Set(['lh.tight']));
+    await propagate(doc, new Set(['lh.tight']));
 
     // The mark stays { unit: 'percent', value: 120 } — NOT the lossy 1.2px the
     // old resolved-value roundtrip produced.
@@ -192,7 +237,7 @@ describe('propagateValueSources', () => {
 
     // The node's source references no variable path, so a propagation for an
     // unrelated path must leave it untouched (and emit no write).
-    propagateValueSources(doc, new Set(['anything']));
+    await propagate(doc, new Set(['anything']));
 
     expect(graph.getNode('n1')?.components.transform.width).toBe(before);
     expect(graph.getVersion()).toBe(version);
@@ -242,12 +287,12 @@ describe('propagateValueSources', () => {
       });
     });
 
-    propagateValueSources(doc, new Set(['type.body']));
+    await propagate(doc, new Set(['type.body']));
     expect(readTextMarkValue(graph, 't1', 'fontSize')).toBe(16);
 
     // Change the composite's fontSize part → propagate → mark follows.
     setVariable(doc, 's', 'type.body', bodyVar('24'));
-    propagateValueSources(doc, new Set(['type.body']));
+    await propagate(doc, new Set(['type.body']));
     expect(readTextMarkValue(graph, 't1', 'fontSize')).toBe(24);
 
     await doc.destroy();

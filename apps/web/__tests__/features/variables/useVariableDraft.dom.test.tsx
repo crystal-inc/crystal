@@ -190,6 +190,45 @@ describe('useVariableDraft', () => {
     expect(result.current.description).toBe('Brand color');
   });
 
+  it('previews edit values in memory and releases the owner when the draft unmounts', async () => {
+    const brandId = parseVariableId('var-live-draft');
+    const { doc, wrapper } = await setup((workspace) => {
+      workspace.variableStore.setSetStatus(SET_ID, 'enabled');
+      setTestVariable(workspace.variableStore, SET_ID, 'brand', {
+        id: brandId,
+        name: 'brand',
+        type: 'color',
+        value: { type: 'color', source: '#ff0000ff' },
+      });
+    });
+    const before = Y.encodeStateVector(doc.ydoc);
+    const draft = renderDraft(wrapper, {
+      editVariableId: brandId,
+      editPath: 'brand',
+      defaultType: null,
+    });
+
+    act(() => {
+      draft.result.current.setValue({ type: 'color', source: '#00ff00ff' });
+    });
+
+    expect(doc.variableStore.resolve('brand')).toMatchObject({
+      kind: 'Resolved',
+      value: { r: 0, g: 1, b: 0, a: 1 },
+    });
+    expect(doc.variableStore.getVariable(brandId)?.value).toEqual({
+      type: 'color',
+      source: '#ff0000ff',
+    });
+    expect(Y.encodeStateVector(doc.ydoc)).toEqual(before);
+
+    draft.unmount();
+    expect(doc.variableStore.resolve('brand')).toMatchObject({
+      kind: 'Resolved',
+      value: { r: 1, g: 0, b: 0, a: 1 },
+    });
+  });
+
   it('seeds create mode from a default type at mount', async () => {
     const { wrapper } = await setup();
 

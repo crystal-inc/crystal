@@ -18,8 +18,8 @@ const COLLECTION_KEY_SET = new Set<keyof NodeComponents>(COLLECTION_KEYS);
  * value, layered wholesale over the committed node.
  *
  * NODE targets only — the sibling {@link writeDocStateOverrides} handles the
- * doc-level (docState) keyed slots (canvas background). Variable-value slots
- * remain deferred.
+ * doc-level (docState) keyed slots (canvas background). Variables use their
+ * own stable-ID live-edit projection and never enter this node overlay path.
  *
  * Per (id, override), for each component key present:
  * - `transform` → its `x`/`y` are WORLD-space, so they are converted to the
@@ -58,9 +58,8 @@ export function writeOverridesToGraph(
  * docState drag (e.g. a canvas-background color scrub) lands as ONE undo entry.
  *
  * `keyed` is the gesture's keyed-slot map (slot → last previewed value), slots
- * carrying the `gesture/` prefix. Only the canvas-background slot is written
- * today; variable-value slots (`gesture/variable/<path>`) are a DEFERRED phase
- * (7.2) — they stay a keyed preview only and are ignored here.
+ * carrying the `gesture/` prefix. The canvas-background slot is the only
+ * document-state gesture slot.
  */
 export function writeDocStateOverrides(
   state: Pick<CanvasStateProvider, 'setCanvasBackground'>,
@@ -70,8 +69,6 @@ export function writeDocStateOverrides(
   if (isCanvasBackgroundState(bg)) {
     state.setCanvasBackground(bg);
   }
-  // TODO(phase-7.2): variable-value slots (`gesture/variable/<path>`) write
-  // back here — deferred. Today they remain a keyed preview only.
 }
 
 /** Structural guard for a canvas-background docState value (crosses the keyed

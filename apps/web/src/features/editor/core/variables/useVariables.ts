@@ -2,8 +2,8 @@
  * Variable store reactive hooks against `@repo/workspace`.
  *
  * Reads go through `useSyncExternalStore` subscribing to the store's own
- * listener. Writes are wrapped in `doc.atomic(...)` so each named
- * action lands as one undo entry.
+ * listener. Writes receive an expiring variable capability from the shared
+ * workspace action boundary, so each named action lands as one undo entry.
  *
  * Composite operations (bulk rename, group rename, etc.) are implemented
  * here as hook-level wrappers: one labeled transaction + multiple store
@@ -43,11 +43,13 @@ import {
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import {
   type WorkspaceDoc,
+  type WorkspaceMutationContext,
   propagateValueSources,
   propagateAllValueSources,
   renameVariableWithConsumers,
   renameVariablesWithConsumersBatch,
 } from '@repo/workspace';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 function freezePublicResult<T extends object>(result: T): T {
   return deepFreezePersistedData(result);
@@ -83,37 +85,51 @@ export function useVariableActions() {
   // Store the doc + variableStore on memoized refs. The whole actions
   // object is stable per-doc.
   return useMemo(() => {
-    const store = doc.variableStore;
-    const transact = (label: string, fn: () => void) => doc.atomic(label, fn);
+    const transact = <T>(
+      label: string,
+      fn: (
+        variables: VariableStore,
+        mutation: WorkspaceMutationContext,
+      ) => T | Promise<T>,
+    ) =>
+      runWorkspaceAction(doc, label, (mutation) =>
+        fn(mutation.variables(), mutation),
+      );
 
     return {
       addVariableSet: (variableSet: VariableSet) =>
-        transact('Add variable set', () => assertMutationSucceeded(store.addSet(variableSet))),
+        transact('Add variable set', (store) =>
+          assertMutationSucceeded(store.addSet(variableSet)),
+        ),
 
-      updateVariableSet: (id: string, partial: Partial<Omit<VariableSet, 'id'>>) =>
-        transact('Rename variable set', () =>
+      updateVariableSet: (
+        id: string,
+        partial: Partial<Omit<VariableSet, 'id'>>,
+      ) =>
+        transact('Rename variable set', (store) =>
           assertMutationSucceeded(store.updateSet(id, partial)),
         ),
 
-      removeVariableSet: (id: string) => transact('Delete variable set', () => store.removeSet(id)),
+      removeVariableSet: (id: string) =>
+        transact('Delete variable set', (store) => store.removeSet(id)),
 
       reorderVariableSets: (newOrder: string[]) =>
-        transact('Reorder variable sets', () => {
+        transact('Reorder variable sets', (store, mutation) => {
           store.reorderSets(newOrder);
-          propagateAllValueSources(doc);
+          propagateAllValueSources(doc, mutation);
         }),
 
       setVariableSetStatus: (id: string, status: SetStatus) =>
-        transact('Change set status', () => {
+        transact('Change set status', (store, mutation) => {
           store.setSetStatus(id, status);
           // Manual override exits theme context; clear active modes and
           // re-derive statuses in a single undoable step.
           store.clearAllActiveVariableModes();
-          propagateAllValueSources(doc);
+          propagateAllValueSources(doc, mutation);
         }),
 
       setVariable: (setId: string, path: string, variable: Variable) =>
-        transact('Edit variable', () => {
+        transact('Edit variable', (store, mutation) => {
           const variableId =
             variable.id ?? findVariableId(store, setId, path) ?? createVariableId();
           assertMutationSucceeded(
@@ -124,15 +140,15 @@ export function useVariableActions() {
               path,
             }),
           );
-          propagateValueSources(doc, new Set([path]));
+          propagateValueSources(doc, mutation, new Set([path]));
         }),
 
       removeVariable: (setId: string, path: string) =>
-        transact('Delete variable', () => {
+        transact('Delete variable', (store, mutation) => {
           const variableId = findVariableId(store, setId, path);
           if (!variableId) return;
           assertVariableRemovalSucceeded(store.removeVariable(variableId));
-          propagateValueSources(doc, new Set([path]));
+          propagateValueSources(doc, mutation, new Set([path]));
         }),
 
       renameVariable: (
@@ -141,11 +157,18 @@ export function useVariableActions() {
         newPath: string,
         opts: { updateConsumers: boolean },
       ): Promise<RemapReport> =>
-        doc.atomic('Rename variable', () => {
+        transact('Rename variable', (store, mutation) => {
           const variableId = requireVariableId(store, setId, oldPath);
-          const report = renameVariableWithConsumers(doc, variableId, oldPath, newPath, opts);
+          const report = renameVariableWithConsumers(
+            doc,
+            mutation,
+            variableId,
+            oldPath,
+            newPath,
+            opts,
+          );
           if (!report.conflict) {
-            propagateValueSources(doc, new Set([oldPath, newPath]));
+            propagateValueSources(doc, mutation, new Set([oldPath, newPath]));
           }
           return report;
         }),
@@ -158,7 +181,7 @@ export function useVariableActions() {
         variable: Variable;
         opts?: { updateConsumers: boolean };
       }) =>
-        doc.atomic('Edit variable', () => {
+        transact('Edit variable', (store, mutation) => {
           const located = store.getVariableLocation(input.variableId);
           const pathOwner = store.getVariableAtPath(input.setId, input.expectedPath);
           const updateConsumers = input.opts?.updateConsumers ?? true;
@@ -177,6 +200,7 @@ export function useVariableActions() {
           if (updateConsumers && pathOwner.kind === 'VariableNameConflict') {
             return renameVariableWithConsumers(
               doc,
+              mutation,
               input.variableId,
               input.expectedPath,
               input.newPath,
@@ -186,6 +210,7 @@ export function useVariableActions() {
           if (input.expectedPath !== input.newPath) {
             const report = renameVariableWithConsumers(
               doc,
+              mutation,
               input.variableId,
               input.expectedPath,
               input.newPath,
@@ -203,12 +228,19 @@ export function useVariableActions() {
               path: input.newPath,
             }),
           );
-          propagateValueSources(doc, new Set([input.expectedPath, input.newPath]));
+          propagateValueSources(
+            doc,
+            mutation,
+            new Set([input.expectedPath, input.newPath]),
+          );
           return freezePublicResult({ conflict: false });
         }),
 
-      bulkRenameVariables: (setId: string, pairs: Array<{ oldPath: string; newPath: string }>) =>
-        doc.atomic(`Bulk rename ${pairs.length} variables`, () => {
+      bulkRenameVariables: (
+        setId: string,
+        pairs: Array<{ oldPath: string; newPath: string }>,
+      ) =>
+        transact(`Bulk rename ${pairs.length} variables`, (store, mutation) => {
           const moves = [] as Array<{
             variableId: VariableId;
             expectedPath: string;
@@ -232,14 +264,16 @@ export function useVariableActions() {
               newPath,
             });
           }
-          const renamed = renameVariablesWithConsumersBatch(doc, {
+          const renamed = renameVariablesWithConsumersBatch(doc, mutation, {
             setId,
             moves,
             updateConsumers: true,
           });
           if (!renamed.ok) return renamed;
-          const touched = new Set(pairs.flatMap(({ oldPath, newPath }) => [oldPath, newPath]));
-          propagateValueSources(doc, touched);
+          const touched = new Set(
+            pairs.flatMap(({ oldPath, newPath }) => [oldPath, newPath]),
+          );
+          propagateValueSources(doc, mutation, touched);
           return freezePublicResult({
             ok: true as const,
             variablesUpdated: renamed.variablesUpdated,
@@ -252,7 +286,7 @@ export function useVariableActions() {
         oldPrefix: string,
         newPrefix: string,
       ): Promise<{ variablesUpdated: string[]; nodesUpdated: string[] }> =>
-        doc.atomic(`Rename group ${oldPrefix}`, () => {
+        transact(`Rename group ${oldPrefix}`, (store, mutation) => {
           const out = {
             variablesUpdated: [] as string[],
             nodesUpdated: [] as string[],
@@ -270,7 +304,7 @@ export function useVariableActions() {
             expectedPath: path,
             newPath: newPrefix + path.slice(oldPrefix.length),
           }));
-          const renamed = renameVariablesWithConsumersBatch(doc, {
+          const renamed = renameVariablesWithConsumersBatch(doc, mutation, {
             setId,
             moves,
             updateConsumers: true,
@@ -284,12 +318,12 @@ export function useVariableActions() {
             touched.add(oldPath);
             touched.add(newPath);
           }
-          propagateValueSources(doc, touched);
+          propagateValueSources(doc, mutation, touched);
           return freezePublicResult(out);
         }),
 
       duplicateVariableGroup: (setId: string, prefix: string) =>
-        transact(`Duplicate group ${prefix}`, () => {
+        transact(`Duplicate group ${prefix}`, (store) => {
           const variableSet = store.getSet(setId);
           if (!variableSet) return;
           const paths: string[] = [];
@@ -314,7 +348,7 @@ export function useVariableActions() {
         }),
 
       deleteVariableGroup: (setId: string, prefix: string) =>
-        transact(`Delete group ${prefix}`, () => {
+        transact(`Delete group ${prefix}`, (store, mutation) => {
           const variableSet = store.getSet(setId);
           if (!variableSet) return;
           const matching = [...variableSet.variables.values()].flatMap((variable) => {
@@ -330,51 +364,65 @@ export function useVariableActions() {
             }),
           );
           if (!removed.ok) throw new VariableBatchRemoveError(removed);
-          propagateValueSources(doc, new Set(matching.map(({ path }) => path)));
+          propagateValueSources(
+            doc,
+            mutation,
+            new Set(matching.map(({ path }) => path)),
+          );
         }),
 
       addVariableMode: (mode: VariableMode) =>
-        transact('Add mode', () => assertMutationSucceeded(store.addVariableMode(mode))),
+        transact('Add mode', (store) =>
+          assertMutationSucceeded(store.addVariableMode(mode)),
+        ),
 
-      updateVariableMode: (id: string, partial: Partial<Omit<VariableMode, 'id'>>) =>
-        transact('Update mode', () =>
+      updateVariableMode: (
+        id: string,
+        partial: Partial<Omit<VariableMode, 'id'>>,
+      ) =>
+        transact('Update mode', (store) =>
           assertMutationSucceeded(store.updateVariableMode(id, partial)),
         ),
 
       removeVariableMode: (id: string) =>
-        transact('Delete mode', () => store.removeVariableMode(id)),
+        transact('Delete mode', (store) => store.removeVariableMode(id)),
 
       addVariableCollection: (collection: VariableCollection) =>
-        transact('Add collection', () =>
+        transact('Add collection', (store) =>
           assertMutationSucceeded(store.addVariableCollection(collection)),
         ),
 
-      updateVariableCollection: (id: string, partial: Partial<Omit<VariableCollection, 'id'>>) =>
-        transact('Update collection', () =>
+      updateVariableCollection: (
+        id: string,
+        partial: Partial<Omit<VariableCollection, 'id'>>,
+      ) =>
+        transact('Update collection', (store) =>
           assertMutationSucceeded(store.updateVariableCollection(id, partial)),
         ),
 
       removeVariableCollection: (id: string) =>
-        transact('Delete collection', () => store.removeVariableCollection(id)),
+        transact('Delete collection', (store) =>
+          store.removeVariableCollection(id),
+        ),
 
       setActiveVariableMode: (collectionId: string, modeId: string) =>
-        transact('Switch mode', () => {
+        transact('Switch mode', (store, mutation) => {
           store.setActiveVariableMode(collectionId, modeId);
           store.applySetStatusesFromActiveModes();
-          propagateAllValueSources(doc);
+          propagateAllValueSources(doc, mutation);
         }),
 
       clearActiveVariableMode: (collectionId: string) =>
-        transact('Clear mode', () => {
+        transact('Clear mode', (store, mutation) => {
           store.clearActiveVariableMode(collectionId);
           store.applySetStatusesFromActiveModes();
-          propagateAllValueSources(doc);
+          propagateAllValueSources(doc, mutation);
         }),
 
       setBaseFontSize: (value: number) =>
-        transact('Change base font size', () => {
+        transact('Change base font size', (store, mutation) => {
           store.setBaseFontSize(value);
-          propagateAllValueSources(doc);
+          propagateAllValueSources(doc, mutation);
         }),
     };
   }, [doc]);

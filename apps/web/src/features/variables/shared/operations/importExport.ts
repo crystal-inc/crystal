@@ -21,6 +21,7 @@ import {
 import { generateId } from '@repo/shared';
 import { type WorkspaceDoc, propagateAllValueSources } from '@repo/workspace';
 import { saveFile } from '@/shared/utils/saveFile';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 export async function exportVariables(doc: WorkspaceDoc): Promise<void> {
   const data = serializeVariableStore(doc.variableStore);
@@ -36,11 +37,16 @@ export type ImportResult = { ok: true; report: ImportReport } | { ok: false; err
  * Returns the import report so the caller can surface skipped / migrated
  * tokens in the UI.
  */
-async function replaceAll(doc: WorkspaceDoc, data: SerializedVariableStore): Promise<ImportReport> {
-  const store = doc.variableStore;
-  return doc.atomic('Import variables', () => {
-    const report = replaceVariableStoreFromSerialized(store, data);
-    propagateAllValueSources(doc);
+async function replaceAll(
+  doc: WorkspaceDoc,
+  data: SerializedVariableStore,
+): Promise<ImportReport> {
+  return runWorkspaceAction(doc, 'Import variables', (mutation) => {
+    const report = replaceVariableStoreFromSerialized(
+      mutation.variables(),
+      data,
+    );
+    propagateAllValueSources(doc, mutation);
     return report;
   });
 }
@@ -49,9 +55,9 @@ async function replaceAllDtcg(
   doc: WorkspaceDoc,
   data: DtcgVariableStoreInput,
 ): Promise<ImportReport> {
-  return doc.atomic('Import variables', () => {
-    const report = replaceVariableStoreFromDtcg(doc.variableStore, data);
-    propagateAllValueSources(doc);
+  return runWorkspaceAction(doc, 'Import variables', (mutation) => {
+    const report = replaceVariableStoreFromDtcg(mutation.variables(), data);
+    propagateAllValueSources(doc, mutation);
     return report;
   });
 }

@@ -1,10 +1,8 @@
 /**
  * Variable authoring surface ops — the seven canonical mutations over the
- * `VariableStore` (sets, variables, collections, modes, active modes). Unlike
- * the scene-mutation ops these reach into `doc.variableStore` rather than the
- * active page's SceneGraph; the `_op`/`op` split is otherwise identical to
- * `updateComponent.ts`. Each `op` opens its own labeled `doc.atomic(...)` so a
- * single authoring action is one undo entry.
+ * `VariableStore` (sets, variables, collections, modes, active modes). Every
+ * write receives the expiring variable capability from one labeled workspace
+ * action; no operation opens an ambient/nested atomic boundary.
  */
 import type {
   CreateVariableSetInput,
@@ -15,8 +13,8 @@ import type {
   AddVariableModeInput,
   SetActiveVariableModeInput,
 } from '@repo/workspace/operations';
-import type { WorkspaceDoc } from '@repo/workspace';
 import type {
+  VariableStore,
   VariableCollectionCreateResult,
   VariableModeCreateResult,
   VariableRemoveResult,
@@ -25,12 +23,16 @@ import type {
   VariableWriteResult,
 } from '@repo/engine/variables';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 // ── createVariableSet ──────────────────────────────────────────────────────
 
-async function _createVariableSet(doc: WorkspaceDoc, input: CreateVariableSetInput): Promise<VariableAuthoringResult> {
+async function _createVariableSet(
+  store: VariableStore,
+  input: CreateVariableSetInput,
+): Promise<VariableAuthoringResult> {
   try {
-    const result = doc.variableStore.addSet(input.set);
+    const result = store.addSet(input.set);
     if (!result.ok) return mutationFailure('create-set-failed', result);
     return { ok: true };
   } catch (e) {
@@ -44,14 +46,19 @@ export async function createVariableSet(input: CreateVariableSetInput): Promise<
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Create variable set', () => _createVariableSet(doc, input));
+  return runWorkspaceAction(doc, 'Create variable set', (mutation) =>
+    _createVariableSet(mutation.variables(), input),
+  );
 }
 
 // ── setVariable ────────────────────────────────────────────────────────────
 
-async function _setVariable(doc: WorkspaceDoc, input: SetVariableInput): Promise<VariableAuthoringResult> {
+async function _setVariable(
+  store: VariableStore,
+  input: SetVariableInput,
+): Promise<VariableAuthoringResult> {
   try {
-    const result = doc.variableStore.setVariable(input.setId, input.variableId, {
+    const result = store.setVariable(input.setId, input.variableId, {
       ...input.variable,
       id: input.variableId,
       setId: input.setId,
@@ -70,14 +77,19 @@ export async function setVariable(input: SetVariableInput): Promise<VariableAuth
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Set variable', () => _setVariable(doc, input));
+  return runWorkspaceAction(doc, 'Set variable', (mutation) =>
+    _setVariable(mutation.variables(), input),
+  );
 }
 
 // ── removeVariable ─────────────────────────────────────────────────────────
 
-async function _removeVariable(doc: WorkspaceDoc, input: RemoveVariableInput): Promise<VariableAuthoringResult> {
+async function _removeVariable(
+  store: VariableStore,
+  input: RemoveVariableInput,
+): Promise<VariableAuthoringResult> {
   try {
-    const result = doc.variableStore.removeVariable(input.variableId);
+    const result = store.removeVariable(input.variableId);
     if (result.kind !== 'Found') {
       return {
         ok: false,
@@ -100,14 +112,23 @@ export async function removeVariable(input: RemoveVariableInput): Promise<Variab
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Remove variable', () => _removeVariable(doc, input));
+  return runWorkspaceAction(doc, 'Remove variable', (mutation) =>
+    _removeVariable(mutation.variables(), input),
+  );
 }
 
 // ── renameVariable ─────────────────────────────────────────────────────────
 
-async function _renameVariable(doc: WorkspaceDoc, input: RenameVariableInput): Promise<VariableAuthoringResult> {
+async function _renameVariable(
+  store: VariableStore,
+  input: RenameVariableInput,
+): Promise<VariableAuthoringResult> {
   try {
-    const result = doc.variableStore.renameVariable(input.variableId, input.oldPath, input.newPath);
+    const result = store.renameVariable(
+      input.variableId,
+      input.oldPath,
+      input.newPath,
+    );
     if (!result.ok) {
       return mutationFailure(
         result.reason === 'VariableNameConflict' ? 'rename-conflict' : 'rename-variable-failed',
@@ -132,7 +153,9 @@ export async function renameVariable(input: RenameVariableInput): Promise<Variab
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Rename variable', () => _renameVariable(doc, input));
+  return runWorkspaceAction(doc, 'Rename variable', (mutation) =>
+    _renameVariable(mutation.variables(), input),
+  );
 }
 
 function mutationFailure(
@@ -216,9 +239,12 @@ function assertNever(value: never): never {
 
 // ── createVariableCollection ───────────────────────────────────────────────
 
-async function _createVariableCollection(doc: WorkspaceDoc, input: CreateVariableCollectionInput): Promise<VariableAuthoringResult> {
+async function _createVariableCollection(
+  store: VariableStore,
+  input: CreateVariableCollectionInput,
+): Promise<VariableAuthoringResult> {
   try {
-    const result = doc.variableStore.addVariableCollection(input.collection);
+    const result = store.addVariableCollection(input.collection);
     if (!result.ok) return mutationFailure('create-collection-failed', result);
     return { ok: true };
   } catch (e) {
@@ -232,14 +258,19 @@ export async function createVariableCollection(input: CreateVariableCollectionIn
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Create collection', () => _createVariableCollection(doc, input));
+  return runWorkspaceAction(doc, 'Create collection', (mutation) =>
+    _createVariableCollection(mutation.variables(), input),
+  );
 }
 
 // ── addVariableMode ────────────────────────────────────────────────────────
 
-async function _addVariableMode(doc: WorkspaceDoc, input: AddVariableModeInput): Promise<VariableAuthoringResult> {
+async function _addVariableMode(
+  store: VariableStore,
+  input: AddVariableModeInput,
+): Promise<VariableAuthoringResult> {
   try {
-    const result = doc.variableStore.addVariableMode(input.mode);
+    const result = store.addVariableMode(input.mode);
     if (!result.ok) return mutationFailure('add-mode-failed', result);
     return { ok: true };
   } catch (e) {
@@ -253,14 +284,19 @@ export async function addVariableMode(input: AddVariableModeInput): Promise<Vari
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Add mode', () => _addVariableMode(doc, input));
+  return runWorkspaceAction(doc, 'Add mode', (mutation) =>
+    _addVariableMode(mutation.variables(), input),
+  );
 }
 
 // ── setActiveVariableMode ──────────────────────────────────────────────────
 
-async function _setActiveVariableMode(doc: WorkspaceDoc, input: SetActiveVariableModeInput): Promise<VariableAuthoringResult> {
+async function _setActiveVariableMode(
+  store: VariableStore,
+  input: SetActiveVariableModeInput,
+): Promise<VariableAuthoringResult> {
   try {
-    doc.variableStore.setActiveVariableMode(input.collectionId, input.modeId);
+    store.setActiveVariableMode(input.collectionId, input.modeId);
     return { ok: true };
   } catch (e) {
     return { ok: false, error: { code: 'set-active-mode-failed', message: e instanceof Error ? e.message : String(e) } };
@@ -273,5 +309,7 @@ export async function setActiveVariableMode(input: SetActiveVariableModeInput): 
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Set active mode', () => _setActiveVariableMode(doc, input));
+  return runWorkspaceAction(doc, 'Set active mode', (mutation) =>
+    _setActiveVariableMode(mutation.variables(), input),
+  );
 }

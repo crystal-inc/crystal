@@ -114,8 +114,29 @@ import {
   PersistentOrderedMap,
   PersistentOrderedSet,
 } from '../collections/PersistentOrderedMap';
+import {
+  VariablePreviewStore,
+  type VariablePreviewOwner,
+} from './preview/VariablePreviewStore';
+import { VariableDependencyIndex } from './VariableDependencyIndex';
 
 type Listener = () => void;
+
+export interface VariableResolutionSnapshotOptions {
+  readonly modeOverrides?: Readonly<Record<string, string>>;
+  readonly excludePreviewOwner?: VariablePreviewOwner;
+}
+
+export interface VariableResolutionSnapshot {
+  readonly flatContext: ReadonlyMap<string, Variable>;
+  readonly enabledPaths: ReadonlySet<string>;
+  readonly revision: {
+    readonly storeVersion: number;
+    readonly projectionRevision: number;
+    readonly scope: 'global' | 'scoped';
+    readonly effectiveModes: string;
+  };
+}
 
 interface VariableSetState {
   readonly id: string;
@@ -134,6 +155,8 @@ export class VariableStore {
   private readonly origin: unknown;
   private readonly variableIdGenerator: () => string;
   private readonly onVariableStoreWork: VariableStoreOptions['onVariableStoreWork'];
+  private readonly previewStore: VariablePreviewStore;
+  private readonly unsubscribePreviews: () => void;
 
   private readonly setStates = new Map<string, VariableSetState>();
   private setSnapshots = emptyPersistentOrderedMap<string, MaterializedVariableSet>();
@@ -148,10 +171,17 @@ export class VariableStore {
 
   private baseFontSize = 16;
   private versionCounter = 0;
+  private storeVersionCounter = 0;
   private notificationBatchDepth = 0;
   private notificationPending = false;
 
   private readonly listeners = new Set<Listener>();
+  private readonly resolutionSnapshots = new Map<
+    VariablePreviewOwner | null,
+    Map<string, VariableResolutionSnapshot>
+  >();
+  private readonly dependencyIndex = new VariableDependencyIndex();
+  private dependencyIndexKey = '';
 
   private readonly setsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
   private readonly modesObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
@@ -178,6 +208,11 @@ export class VariableStore {
     this.origin = origin;
     this.variableIdGenerator = options.variableIdGenerator ?? createVariableId;
     this.onVariableStoreWork = options.onVariableStoreWork;
+    this.previewStore = options.previewStore ?? new VariablePreviewStore();
+    this.unsubscribePreviews = this.previewStore.subscribe((change) => {
+      this.invalidatePreviewCache(change.affectedOwners);
+      this.notifyEffectiveChange();
+    });
 
     this.ySets.forEach((yMap, id) => {
       const state = rebuildSetState(yMap, id);
@@ -222,12 +257,21 @@ export class VariableStore {
     this.yCollections.unobserveDeep(this.collectionsObserver);
     this.yActiveModes.unobserve(this.activeModesObserver);
     this.ySetStatuses.unobserve(this.setStatusesObserver);
+    this.unsubscribePreviews();
   }
 
   // --- Version / subscribe ---
 
   getVersion(): number {
     return this.versionCounter;
+  }
+
+  getPreviewStore(): VariablePreviewStore {
+    return this.previewStore;
+  }
+
+  getStoreVersion(): number {
+    return this.storeVersionCounter;
   }
 
   subscribe(cb: Listener): () => void {
@@ -1326,22 +1370,93 @@ export class VariableStore {
     });
   }
 
+  getResolutionSnapshot(
+    options: VariableResolutionSnapshotOptions = {},
+  ): VariableResolutionSnapshot {
+    const scope = options.modeOverrides ? 'scoped' : 'global';
+    const effectiveModeMap = new Map(this.activeModesShadow);
+    if (options.modeOverrides) {
+      for (const [collectionId, modeId] of Object.entries(
+        options.modeOverrides,
+      )) {
+        effectiveModeMap.set(collectionId, modeId);
+      }
+    }
+    const effectiveModes = normalizedModeKey(
+      Object.fromEntries(effectiveModeMap),
+    );
+    const projectionRevision = this.previewStore.getContextRevision(
+      options.excludePreviewOwner,
+    );
+    const projectionContext = this.previewStore.getContextKey(
+      options.excludePreviewOwner,
+    );
+    const key = `${this.storeVersionCounter}:${projectionContext}:${scope}:${effectiveModes}`;
+    const ownerKey = options.excludePreviewOwner ?? null;
+    let ownerSnapshots = this.resolutionSnapshots.get(ownerKey);
+    const cached = ownerSnapshots?.get(key);
+    if (cached) return cached;
+
+    const values = options.modeOverrides
+      ? this.getContextWithOverrides(
+          { ...options.modeOverrides },
+          options.excludePreviewOwner,
+        )
+      : options.excludePreviewOwner
+        ? this.buildResolutionValues(
+            (setId) => this.getSetStatus(setId),
+            options.excludePreviewOwner,
+          )
+        : {
+            flatContext: this.getFlatContext(),
+            enabledPaths: this.getEnabledPaths(),
+          };
+    const snapshot = Object.freeze({
+      ...values,
+      revision: Object.freeze({
+        storeVersion: this.storeVersionCounter,
+        projectionRevision,
+        scope,
+        effectiveModes,
+      }),
+    });
+    if (!ownerSnapshots) {
+      ownerSnapshots = new Map();
+      this.resolutionSnapshots.set(ownerKey, ownerSnapshots);
+    }
+    ownerSnapshots.set(key, snapshot);
+    return snapshot;
+  }
+
+  getAffectedVariablePaths(changedPaths: Iterable<string>): readonly string[] {
+    const key = `${this.storeVersionCounter}:${this.previewStore.getRevision()}`;
+    if (this.dependencyIndexKey !== key) {
+      const variables: MaterializedVariable[] = [];
+      for (const set of this.setStates.values())
+        variables.push(...this.uniqueEffectiveVariables(set));
+      this.dependencyIndex.rebuild(variables);
+      this.dependencyIndexKey = key;
+    }
+    return this.dependencyIndex.getAffectedPaths(changedPaths);
+  }
+
   private lookupActivePath(path: string): VariableResolutionLookup {
     let result: VariableResolutionLookup = { kind: 'Missing', path };
     for (const setId of this.getSetOrder()) {
       if (this.getSetStatus(setId) === 'disabled') continue;
-      const located = this.getVariableAtPath(setId, path);
-      if (located.kind === 'VariableNameConflict') {
+      const candidates = this.getEffectiveVariablesAtPath(setId, path);
+      if (candidates.length > 1) {
         result = {
           kind: 'Conflict',
           path,
-          conflictingIds: located.conflictingIds,
+          conflictingIds: Object.freeze(
+            candidates.map((variable) => variable.id),
+          ),
         };
         continue;
       }
-      if (located.kind !== 'Found') continue;
-      const variable = this.setStates.get(setId)?.variables.get(located.variableId);
-      if (variable && this.isVariableResolvable(variable)) result = { kind: 'Found', variable };
+      const variable = candidates[0];
+      if (variable) result = { kind: 'Found', variable };
     }
     return result;
   }
@@ -1359,6 +1474,20 @@ export class VariableStore {
    * `getEnabledPaths()` would (use those directly for that case).
    */
   getContextWithOverrides(overrides: Record<string, string>): {
+    flatContext: ReadonlyMap<string, Variable>;
+    enabledPaths: ReadonlySet<string>;
+  };
+  getContextWithOverrides(
+    overrides: Record<string, string>,
+    excludePreviewOwner: VariablePreviewOwner | undefined,
+  ): {
+    flatContext: ReadonlyMap<string, Variable>;
+    enabledPaths: ReadonlySet<string>;
+  };
+  getContextWithOverrides(
+    overrides: Record<string, string>,
+    excludePreviewOwner?: VariablePreviewOwner,
+  ): {
     flatContext: ReadonlyMap<string, Variable>;
     enabledPaths: ReadonlySet<string>;
   } {
@@ -1381,25 +1510,10 @@ export class VariableStore {
       for (const cfg of mode.selectedSets) effectiveStatuses.set(cfg.setId, cfg.status);
     }
 
-    // 3. Walk sets in order, building the flat context (mirrors rebuildCaches).
-    let context = emptyPersistentOrderedMap<string, Variable>();
-    let enabled = PersistentOrderedSet.empty<string>();
-    for (const setId of this.getSetOrder()) {
-      const status = effectiveStatuses.get(setId) ?? 'disabled';
-      if (status === 'disabled') continue;
-      const set = this.setStates.get(setId);
-      if (!set) continue;
-      for (const variable of set.variables.values()) {
-        if (!this.isVariableResolvable(variable)) continue;
-        const path = variable.path ?? variable.name;
-        context = context.withEntry(path, variable);
-        enabled = status === 'enabled' ? enabled.withValue(path) : enabled.without(path);
-      }
-    }
-    return freezeResult({
-      flatContext: context,
-      enabledPaths: enabled,
-    });
+    return this.buildResolutionValues(
+      (setId) => effectiveStatuses.get(setId) ?? 'disabled',
+      excludePreviewOwner,
+    );
   }
 
   // --- Base font size ---
@@ -1737,9 +1851,29 @@ export class VariableStore {
   private invalidateCache(): void {
     this.flatContext = null;
     this.enabledPaths = null;
+    this.resolutionSnapshots.clear();
+  }
+
+  private invalidatePreviewCache(
+    affectedOwners: readonly VariablePreviewOwner[],
+  ): void {
+    this.flatContext = null;
+    this.enabledPaths = null;
+    if (affectedOwners.length !== 1) {
+      this.resolutionSnapshots.clear();
+      return;
+    }
+    const unchangedOwner = affectedOwners[0]!;
+    for (const owner of this.resolutionSnapshots.keys()) {
+      if (owner !== unchangedOwner) this.resolutionSnapshots.delete(owner);
+    }
   }
 
   private refreshCachedPaths(paths: ReadonlySet<string>): number {
+    if (this.previewStore.hasPreviews()) {
+      this.invalidateCache();
+      return 0;
+    }
     if (!this.flatContext || !this.enabledPaths) return 0;
     let variablesVisited = 0;
     for (const path of paths) {
@@ -1751,7 +1885,12 @@ export class VariableStore {
         variablesVisited += 1;
         const located = this.getVariableAtPath(setId, path);
         if (located.kind !== 'Found') continue;
-        const variable = this.setStates.get(setId)?.variables.get(located.variableId);
+        const canonical = this.setStates
+          .get(setId)
+          ?.variables.get(located.variableId);
+        const variable = canonical
+          ? this.previewStore.getEffective(canonical)
+          : undefined;
         if (!variable || !this.isVariableResolvable(variable)) continue;
         this.flatContext = this.flatContext.withEntry(path, variable);
         this.enabledPaths =
@@ -1767,22 +1906,14 @@ export class VariableStore {
     flatContext: ReadonlyMap<string, Variable>;
     enabledPaths: ReadonlySet<string>;
   } {
-    let context = emptyPersistentOrderedMap<string, Variable>();
-    let enabled = PersistentOrderedSet.empty<string>();
-    for (const setId of this.getSetOrder()) {
-      const status = this.getSetStatus(setId);
-      if (status === 'disabled') continue;
-      const set = this.setStates.get(setId);
-      if (!set) continue;
-      for (const variable of set.variables.values()) {
-        if (!this.isVariableResolvable(variable)) continue;
-        const path = variable.path ?? variable.name;
-        context = context.withEntry(path, variable);
-        enabled = status === 'enabled' ? enabled.withValue(path) : enabled.without(path);
-      }
-    }
-    this.flatContext = context;
-    this.enabledPaths = enabled;
+    const values = this.buildResolutionValues((setId) =>
+      this.getSetStatus(setId),
+    );
+    this.flatContext = values.flatContext as PersistentOrderedMap<
+      string,
+      Variable
+    >;
+    this.enabledPaths = values.enabledPaths as PersistentOrderedSet<string>;
     return {
       flatContext: this.flatContext,
       enabledPaths: this.enabledPaths,
@@ -1794,6 +1925,11 @@ export class VariableStore {
       this.notificationPending = true;
       return;
     }
+    this.storeVersionCounter++;
+    this.notifyEffectiveChange();
+  }
+
+  private notifyEffectiveChange(): void {
     this.versionCounter++;
     for (const cb of [...this.listeners]) cb();
   }
@@ -1824,6 +1960,86 @@ export class VariableStore {
     const path = this.getVariableAtPath(variable.setId, variable.path);
     return path.kind === 'Found' && path.variableId === variable.id;
   }
+
+  private buildResolutionValues(
+    statusForSet: (setId: string) => SetStatus,
+    excludePreviewOwner?: VariablePreviewOwner,
+  ): {
+    flatContext: ReadonlyMap<string, Variable>;
+    enabledPaths: ReadonlySet<string>;
+  } {
+    let context = emptyPersistentOrderedMap<string, Variable>();
+    let enabled = PersistentOrderedSet.empty<string>();
+    for (const setId of this.getSetOrder()) {
+      const status = statusForSet(setId);
+      if (status === 'disabled') continue;
+      const set = this.setStates.get(setId);
+      if (!set) continue;
+      for (const [path, variables] of this.getEffectiveVariablesByPath(
+        set,
+        excludePreviewOwner,
+      )) {
+        if (variables.length !== 1) {
+          context = context.without(path);
+          enabled = enabled.without(path);
+          continue;
+        }
+        context = context.withEntry(path, variables[0]!);
+        enabled =
+          status === 'enabled'
+            ? enabled.withValue(path)
+            : enabled.without(path);
+      }
+    }
+    return freezeResult({ flatContext: context, enabledPaths: enabled });
+  }
+
+  private uniqueEffectiveVariables(
+    set: VariableSetState,
+    excludePreviewOwner?: VariablePreviewOwner,
+  ): MaterializedVariable[] {
+    return [
+      ...this.getEffectiveVariablesByPath(set, excludePreviewOwner).values(),
+    ].flatMap((variables) => (variables.length === 1 ? variables : []));
+  }
+
+  private getEffectiveVariablesByPath(
+    set: VariableSetState,
+    excludePreviewOwner?: VariablePreviewOwner,
+  ): Map<string, MaterializedVariable[]> {
+    const paths = new Map<string, MaterializedVariable[]>();
+    for (const canonical of set.variables.values()) {
+      if (this.getVariableLocation(canonical.id).kind !== 'Found') continue;
+      const variable = this.previewStore.getEffective(
+        canonical,
+        excludePreviewOwner,
+      );
+      if (variable.setId !== set.id) continue;
+      const bucket = paths.get(variable.path);
+      if (bucket) bucket.push(variable);
+      else paths.set(variable.path, [variable]);
+    }
+    return paths;
+  }
+
+  private getEffectiveVariablesAtPath(
+    setId: string,
+    path: string,
+  ): MaterializedVariable[] {
+    const set = this.setStates.get(setId);
+    if (!set) return [];
+    return this.getEffectiveVariablesByPath(set).get(path) ?? [];
+  }
+}
+
+function normalizedModeKey(modes: Readonly<Record<string, string>>): string {
+  return Object.entries(modes)
+    .sort(([left], [right]) => compareCodeUnits(left, right))
+    .map(
+      ([collectionId, modeId]) =>
+        `${collectionId.length}:${collectionId}${modeId.length}:${modeId}`,
+    )
+    .join('|');
 }
 
 // ---------------------------------------------------------------------------

@@ -35,7 +35,18 @@ export {
   replaceReferences,
   substituteReferences,
 } from './source/references';
-export { VariableStore } from './VariableStore';
+export {
+  VariableStore,
+  type VariableResolutionSnapshot,
+  type VariableResolutionSnapshotOptions,
+} from './VariableStore';
+export {
+  VariablePreviewStore,
+  type OwnedVariablePreviewStore,
+  type VariablePreviewChange,
+  type VariablePreviewOwner,
+} from './preview/VariablePreviewStore';
+export { VariableDependencyIndex } from './VariableDependencyIndex';
 export {
   rewriteRefsInVariableValue,
   rewriteRefsInVariableValueBatch,

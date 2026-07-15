@@ -2,6 +2,11 @@ import { describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
+import {
+  parseVariableId,
+  type OwnedVariablePreviewStore,
+  type VariableStore,
+} from '@repo/engine/variables';
 import { WorkspaceTesting } from '../../src/testing';
 import {
   WorkspaceActionRunner,
@@ -72,6 +77,74 @@ describe('WorkspaceActionRunner', () => {
     expect(() => retainedScene.getRootIds()).toThrowError(
       'WorkspaceMutationContext is no longer active',
     );
+    await doc.destroy();
+  });
+
+  it('exposes one expiring variable capability inside the same atomic action', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'mutation-variable-capability',
+    });
+    const runner = new WorkspaceActionRunner(doc);
+    let retained!: VariableStore;
+    const variableId = parseVariableId('var-spacing');
+
+    const result = await runner.run('Create token', (mutation) => {
+      retained = mutation.variables();
+      retained.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      expect(
+        retained.setVariable('tokens', variableId, {
+          id: variableId,
+          setId: 'tokens',
+          path: 'spacing',
+          name: 'spacing',
+          type: 'number',
+          value: { type: 'number', source: '8' },
+        }).ok,
+      ).toBe(true);
+    });
+
+    expect(result.ok).toBe(true);
+    expect(doc.variableStore.getVariable(variableId)?.path).toBe('spacing');
+    expect(doc.undo.undoStackLength).toBe(1);
+    expect(() => retained.getVariable(variableId)).toThrowError(
+      'WorkspaceMutationContext is no longer active',
+    );
+    doc.undo.undo();
+    expect(doc.variableStore.getSet('tokens')).toBeUndefined();
+    await doc.destroy();
+  });
+
+  it('expires writable sub-capabilities returned by a mutation capability', async () => {
+    const doc = await WorkspaceTesting.open({
+      workspaceId: 'mutation-nested-variable-capability',
+    });
+    const runner = new WorkspaceActionRunner(doc);
+    const variableId = parseVariableId('var-spacing');
+    const owner = Symbol('retained-preview');
+    let retainedPreview!: OwnedVariablePreviewStore;
+
+    const result = await runner.run('Capture nested capability', (mutation) => {
+      const store = mutation.variables();
+      store.addSet({ id: 'tokens', name: 'Tokens', variables: {} });
+      store.setVariable('tokens', variableId, {
+        id: variableId,
+        setId: 'tokens',
+        path: 'spacing',
+        name: 'spacing',
+        type: 'number',
+        value: { type: 'number', source: '8' },
+      });
+      retainedPreview = store.getPreviewStore().forOwner(owner);
+    });
+
+    expect(result.ok).toBe(true);
+    expect(() =>
+      retainedPreview.set({
+        ...doc.variableStore.getVariable(variableId)!,
+        value: { type: 'number', source: '12' },
+      }),
+    ).toThrowError('WorkspaceMutationContext is no longer active');
+    expect(doc.variableStore.getPreviewStore().hasPreviews()).toBe(false);
     await doc.destroy();
   });
 
