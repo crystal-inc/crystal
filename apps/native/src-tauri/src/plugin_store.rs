@@ -4,7 +4,7 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::fs;
-use std::io::Write;
+use std::io::{Cursor, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tauri::State;
@@ -23,6 +23,7 @@ pub(crate) enum PluginStoreError {
     InvalidSnapshot,
     PackageTooLarge,
     DigestMismatch,
+    InvalidGrantState,
     ArtifactCorrupt { plugin_id: String, digest: String },
     Io(std::io::Error),
 }
@@ -49,6 +50,7 @@ impl fmt::Display for PluginStoreError {
             Self::DigestMismatch => {
                 formatter.write_str("plugin artifact digest does not match its bytes")
             }
+            Self::InvalidGrantState => formatter.write_str("plugin grant state is invalid"),
             Self::ArtifactCorrupt { plugin_id, digest } => {
                 write!(formatter, "plugin artifact {plugin_id}@{digest} is corrupt")
             }
@@ -109,6 +111,54 @@ pub(crate) struct Snapshot {
     trust: Trust,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub(crate) struct GrantState {
+    pub(crate) plugin_id: String,
+    pub(crate) artifact_digest: String,
+    pub(crate) permissions: Vec<String>,
+    pub(crate) network_origins: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct Installation {
+    pub(crate) artifact: Snapshot,
+    pub(crate) grants: GrantState,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct InstalledManifestNetwork {
+    #[serde(rename = "allowedOrigins")]
+    pub(crate) allowed_origins: Vec<String>,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct InstalledManifest {
+    pub(crate) id: String,
+    pub(crate) version: String,
+    pub(crate) permissions: Vec<String>,
+    pub(crate) network: Option<InstalledManifestNetwork>,
+}
+
+pub(crate) fn read_installed_manifest(
+    package: &[u8],
+) -> Result<InstalledManifest, PluginStoreError> {
+    let mut archive = zip::ZipArchive::new(Cursor::new(package))
+        .map_err(|_| PluginStoreError::InvalidSnapshot)?;
+    let mut entry = archive
+        .by_name("manifest.json")
+        .map_err(|_| PluginStoreError::InvalidSnapshot)?;
+    if entry.size() > 256 * 1024 {
+        return Err(PluginStoreError::InvalidSnapshot);
+    }
+    let mut bytes = Vec::with_capacity(entry.size() as usize);
+    entry
+        .read_to_end(&mut bytes)
+        .map_err(|_| PluginStoreError::InvalidSnapshot)?;
+    serde_json::from_slice(&bytes).map_err(|_| PluginStoreError::InvalidSnapshot)
+}
+
 impl Snapshot {
     #[cfg(test)]
     pub(crate) fn new(
@@ -137,6 +187,7 @@ struct CatalogEntry {
     digest: String,
     provenance: Provenance,
     trust: Trust,
+    grants: GrantState,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -175,7 +226,7 @@ impl PluginStoreState {
     pub(crate) async fn read_active(
         &self,
         plugin_id: String,
-    ) -> Result<Option<Snapshot>, PluginStoreCommandError> {
+    ) -> Result<Option<Installation>, PluginStoreCommandError> {
         let store = Arc::clone(&self.inner);
         tauri::async_runtime::spawn_blocking(move || {
             let store = store
@@ -200,6 +251,7 @@ pub(crate) enum PluginStoreCommandError {
     InvalidSnapshot,
     PackageTooLarge,
     DigestMismatch,
+    InvalidGrantState,
     ArtifactCorrupt { plugin_id: String, digest: String },
     StorageFailure,
 }
@@ -216,6 +268,7 @@ impl From<PluginStoreError> for PluginStoreCommandError {
             PluginStoreError::InvalidSnapshot => Self::InvalidSnapshot,
             PluginStoreError::PackageTooLarge => Self::PackageTooLarge,
             PluginStoreError::DigestMismatch => Self::DigestMismatch,
+            PluginStoreError::InvalidGrantState => Self::InvalidGrantState,
             PluginStoreError::ArtifactCorrupt { plugin_id, digest } => {
                 Self::ArtifactCorrupt { plugin_id, digest }
             }
@@ -242,7 +295,7 @@ async fn with_store<T: Send + 'static>(
 #[tauri::command]
 pub(crate) async fn plugin_store_list(
     state: State<'_, PluginStoreState>,
-) -> Result<Vec<Snapshot>, PluginStoreCommandError> {
+) -> Result<Vec<Installation>, PluginStoreCommandError> {
     with_store(state, |store| store.list_active()).await
 }
 
@@ -250,18 +303,30 @@ pub(crate) async fn plugin_store_list(
 pub(crate) async fn plugin_store_read(
     plugin_id: String,
     state: State<'_, PluginStoreState>,
-) -> Result<Option<Snapshot>, PluginStoreCommandError> {
+) -> Result<Option<Installation>, PluginStoreCommandError> {
     with_store(state, move |store| store.read_active(&plugin_id)).await
 }
 
 #[tauri::command]
 pub(crate) async fn plugin_store_activate(
-    snapshot: Snapshot,
+    installation: Installation,
     expected_active_digest: Option<String>,
     state: State<'_, PluginStoreState>,
 ) -> Result<(), PluginStoreCommandError> {
     with_store(state, move |store| {
-        store.activate(&snapshot, expected_active_digest.as_deref())
+        store.activate(&installation, expected_active_digest.as_deref())
+    })
+    .await
+}
+
+#[tauri::command]
+pub(crate) async fn plugin_store_update_grants(
+    grants: GrantState,
+    expected_active_digest: String,
+    state: State<'_, PluginStoreState>,
+) -> Result<(), PluginStoreCommandError> {
+    with_store(state, move |store| {
+        store.update_grants(&grants, &expected_active_digest)
     })
     .await
 }
@@ -321,7 +386,7 @@ impl PluginStore {
     pub(crate) fn read_active(
         &self,
         plugin_id: &str,
-    ) -> Result<Option<Snapshot>, PluginStoreError> {
+    ) -> Result<Option<Installation>, PluginStoreError> {
         let Some(entry) = self.catalog.active.get(plugin_id) else {
             return Ok(None);
         };
@@ -333,18 +398,24 @@ impl PluginStore {
                 digest: entry.digest.clone(),
             });
         }
-        Ok(Some(Snapshot {
-            catalog_version: CATALOG_VERSION,
-            plugin_id: plugin_id.to_owned(),
-            version: entry.version.clone(),
-            digest: entry.digest.clone(),
-            package_bytes: bytes,
-            provenance: entry.provenance.clone(),
-            trust: Trust::unverified(),
-        }))
+        validate_grants(&entry.grants, plugin_id, &entry.digest)?;
+        let installation = Installation {
+            artifact: Snapshot {
+                catalog_version: CATALOG_VERSION,
+                plugin_id: plugin_id.to_owned(),
+                version: entry.version.clone(),
+                digest: entry.digest.clone(),
+                package_bytes: bytes,
+                provenance: entry.provenance.clone(),
+                trust: Trust::unverified(),
+            },
+            grants: entry.grants.clone(),
+        };
+        validate_installation_authority(&installation)?;
+        Ok(Some(installation))
     }
 
-    pub(crate) fn list_active(&self) -> Result<Vec<Snapshot>, PluginStoreError> {
+    pub(crate) fn list_active(&self) -> Result<Vec<Installation>, PluginStoreError> {
         self.catalog
             .active
             .keys()
@@ -360,9 +431,10 @@ impl PluginStore {
 
     pub(crate) fn activate(
         &mut self,
-        snapshot: &Snapshot,
+        installation: &Installation,
         expected_active_digest: Option<&str>,
     ) -> Result<(), PluginStoreError> {
+        let snapshot = &installation.artifact;
         if snapshot.package_bytes.len() > MAX_PACKAGE_BYTES {
             return Err(PluginStoreError::PackageTooLarge);
         }
@@ -378,6 +450,8 @@ impl PluginStore {
         if !is_digest(&snapshot.digest) || sha256_hex(&snapshot.package_bytes) != snapshot.digest {
             return Err(PluginStoreError::DigestMismatch);
         }
+        validate_grants(&installation.grants, &snapshot.plugin_id, &snapshot.digest)?;
+        validate_installation_authority(installation)?;
         let current_digest = self
             .catalog
             .active
@@ -413,6 +487,7 @@ impl PluginStore {
                 digest: snapshot.digest.clone(),
                 provenance: snapshot.provenance.clone(),
                 trust: Trust::unverified(),
+                grants: installation.grants.clone(),
             },
         );
         write_catalog(&self.root, &next)?;
@@ -428,6 +503,37 @@ impl PluginStore {
                 remove_if_exists(&self.artifact_path(&previous))?;
             }
         }
+        Ok(())
+    }
+
+    pub(crate) fn update_grants(
+        &mut self,
+        grants: &GrantState,
+        expected_active_digest: &str,
+    ) -> Result<(), PluginStoreError> {
+        let entry = self
+            .catalog
+            .active
+            .get(&grants.plugin_id)
+            .ok_or(PluginStoreError::ConcurrentModification)?;
+        if entry.digest != expected_active_digest {
+            return Err(PluginStoreError::ConcurrentModification);
+        }
+        validate_grants(grants, &grants.plugin_id, expected_active_digest)?;
+        let active = self
+            .read_active(&grants.plugin_id)?
+            .ok_or(PluginStoreError::ConcurrentModification)?;
+        validate_installation_authority(&Installation {
+            artifact: active.artifact,
+            grants: grants.clone(),
+        })?;
+        let mut next = self.catalog.clone();
+        next.active
+            .get_mut(&grants.plugin_id)
+            .expect("active entry was checked")
+            .grants = grants.clone();
+        write_catalog(&self.root, &next)?;
+        self.catalog = next;
         Ok(())
     }
 
@@ -521,6 +627,112 @@ fn valid_plugin_id(value: &str) -> bool {
     separators > 0 && !previous_separator
 }
 
+fn validate_grants(
+    grants: &GrantState,
+    plugin_id: &str,
+    artifact_digest: &str,
+) -> Result<(), PluginStoreError> {
+    let unique_permissions: BTreeSet<&str> =
+        grants.permissions.iter().map(String::as_str).collect();
+    let unique_origins: BTreeSet<&str> =
+        grants.network_origins.iter().map(String::as_str).collect();
+    if grants.plugin_id != plugin_id
+        || grants.artifact_digest != artifact_digest
+        || unique_permissions.len() != grants.permissions.len()
+        || unique_origins.len() != grants.network_origins.len()
+        || grants
+            .permissions
+            .iter()
+            .any(|permission| !is_permission(permission))
+        || (!grants.network_origins.is_empty() && !unique_permissions.contains("network"))
+        || grants
+            .network_origins
+            .iter()
+            .any(|origin| !is_valid_network_origin(origin))
+    {
+        return Err(PluginStoreError::InvalidGrantState);
+    }
+    Ok(())
+}
+
+fn validate_installation_authority(installation: &Installation) -> Result<(), PluginStoreError> {
+    let manifest = read_installed_manifest(&installation.artifact.package_bytes)?;
+    let granted_permissions: BTreeSet<&str> = installation
+        .grants
+        .permissions
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let granted_origins: BTreeSet<&str> = installation
+        .grants
+        .network_origins
+        .iter()
+        .map(String::as_str)
+        .collect();
+    let declared_permissions: BTreeSet<&str> =
+        manifest.permissions.iter().map(String::as_str).collect();
+    let declared_origins: BTreeSet<&str> = manifest
+        .network
+        .as_ref()
+        .map(|network| network.allowed_origins.iter().map(String::as_str).collect())
+        .unwrap_or_default();
+    if manifest.id != installation.artifact.plugin_id
+        || manifest.version != installation.artifact.version
+        || manifest
+            .permissions
+            .iter()
+            .any(|permission| !is_permission(permission))
+        || declared_permissions.len() != manifest.permissions.len()
+        || declared_origins.len()
+            != manifest
+                .network
+                .as_ref()
+                .map_or(0, |network| network.allowed_origins.len())
+        || !granted_permissions.is_subset(&declared_permissions)
+        || !granted_origins.is_subset(&declared_origins)
+        || declared_origins
+            .iter()
+            .any(|origin| !is_valid_network_origin(origin))
+    {
+        return Err(PluginStoreError::InvalidGrantState);
+    }
+    Ok(())
+}
+
+fn is_permission(value: &str) -> bool {
+    matches!(
+        value,
+        "document.read"
+            | "document.write"
+            | "variables.read"
+            | "variables.write"
+            | "pluginData.private"
+            | "pluginData.shared"
+            | "clientStorage"
+            | "ui"
+            | "network"
+            | "export"
+            | "viewport"
+            | "fonts"
+            | "images"
+            | "notifications"
+            | "events"
+    )
+}
+
+pub(crate) fn is_valid_network_origin(value: &str) -> bool {
+    url::Url::parse(value).is_ok_and(|url| {
+        url.scheme() == "https"
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url.path() == "/"
+            && url.query().is_none()
+            && url.fragment().is_none()
+            && url.origin().ascii_serialization() == value
+            && matches!(url.host(), Some(url::Host::Domain(host)) if !host.contains('*'))
+    })
+}
+
 fn valid_provenance(provenance: &Provenance) -> bool {
     match provenance {
         Provenance::LocalFile { file_name } => {
@@ -589,10 +801,12 @@ fn read_artifact_bytes(
 
 #[cfg(test)]
 mod tests {
-    use super::{PluginStore, PluginStoreError, Provenance, Snapshot};
+    use super::{GrantState, Installation, PluginStore, PluginStoreError, Provenance, Snapshot};
     use std::fs;
+    use std::io::{Cursor, Write};
     use std::path::PathBuf;
     use std::time::{SystemTime, UNIX_EPOCH};
+    use zip::{write::SimpleFileOptions, ZipWriter};
 
     fn test_root(name: &str) -> PathBuf {
         let nonce = SystemTime::now()
@@ -605,15 +819,49 @@ mod tests {
         ))
     }
 
-    fn snapshot(version: &str, bytes: &[u8]) -> Snapshot {
-        Snapshot::new(
+    fn snapshot(version: &str, bytes: &[u8]) -> Installation {
+        let mut archive = ZipWriter::new(Cursor::new(Vec::new()));
+        archive
+            .start_file("manifest.json", SimpleFileOptions::default())
+            .expect("manifest entry");
+        archive
+            .write_all(
+                serde_json::json!({
+                    "manifestVersion": 1,
+                    "id": "dev.glaze.example",
+                    "name": "Example",
+                    "version": version,
+                    "dialect": "universal",
+                    "main": { "path": "main.js" },
+                    "permissions": ["network"],
+                    "network": { "allowedOrigins": ["https://api.example.com"] }
+                })
+                .to_string()
+                .as_bytes(),
+            )
+            .expect("manifest bytes");
+        archive
+            .start_file("main.js", SimpleFileOptions::default())
+            .expect("main entry");
+        archive.write_all(bytes).expect("main bytes");
+        let package_bytes = archive.finish().expect("package").into_inner();
+        let artifact = Snapshot::new(
             "dev.glaze.example".to_owned(),
             version.to_owned(),
-            bytes.to_vec(),
+            package_bytes,
             Provenance::LocalFile {
                 file_name: "example.glaze-plugin".to_owned(),
             },
-        )
+        );
+        Installation {
+            grants: GrantState {
+                plugin_id: artifact.plugin_id.clone(),
+                artifact_digest: artifact.digest.clone(),
+                permissions: vec!["network".to_owned()],
+                network_origins: vec!["https://api.example.com".to_owned()],
+            },
+            artifact,
+        }
     }
 
     #[test]
@@ -624,7 +872,7 @@ mod tests {
         store.activate(&first, None).expect("first activation");
         let second = snapshot("2.0.0", b"second package");
         store
-            .activate(&second, Some(&first.digest))
+            .activate(&second, Some(&first.artifact.digest))
             .expect("atomic update");
         drop(store);
 
@@ -634,17 +882,56 @@ mod tests {
             .read_active("dev.glaze.example")
             .expect("read")
             .expect("active");
-        assert_eq!(active.version, "2.0.0");
-        assert_eq!(active.package_bytes, b"second package");
+        assert_eq!(active.artifact.version, "2.0.0");
+        assert_eq!(active.artifact.package_bytes, second.artifact.package_bytes);
+        assert_eq!(active.grants.network_origins, ["https://api.example.com"]);
         assert!(!root
             .join("artifacts")
-            .join(format!("{}.glaze-plugin", first.digest))
+            .join(format!("{}.glaze-plugin", first.artifact.digest))
             .exists());
         let mut store = store;
         store
-            .remove("dev.glaze.example", &second.digest)
+            .remove("dev.glaze.example", &second.artifact.digest)
             .expect("remove");
         assert!(store.list_active().expect("empty list").is_empty());
+        fs::remove_dir_all(root).expect("cleanup");
+    }
+
+    #[test]
+    fn persists_digest_bound_revocations_without_rewriting_the_artifact() {
+        let root = test_root("revoke");
+        let mut store = PluginStore::open_or_create(&root).expect("fresh store");
+        let installation = snapshot("1.0.0", b"package bytes");
+        store.activate(&installation, None).expect("activate");
+        let revoked = GrantState {
+            plugin_id: installation.artifact.plugin_id.clone(),
+            artifact_digest: installation.artifact.digest.clone(),
+            permissions: Vec::new(),
+            network_origins: Vec::new(),
+        };
+        store
+            .update_grants(&revoked, &installation.artifact.digest)
+            .expect("revoke");
+        let undeclared = GrantState {
+            permissions: vec!["ui".to_owned()],
+            ..revoked.clone()
+        };
+        assert!(matches!(
+            store.update_grants(&undeclared, &installation.artifact.digest),
+            Err(PluginStoreError::InvalidGrantState)
+        ));
+        drop(store);
+
+        let active = PluginStore::open_or_create(&root)
+            .expect("reopen")
+            .read_active("dev.glaze.example")
+            .expect("read")
+            .expect("active");
+        assert_eq!(
+            active.artifact.package_bytes,
+            installation.artifact.package_bytes
+        );
+        assert_eq!(active.grants, revoked);
         fs::remove_dir_all(root).expect("cleanup");
     }
 
@@ -684,9 +971,9 @@ mod tests {
         let first = snapshot("1.0.0", b"first package");
         store.activate(&first, None).expect("first");
         let mut invalid = snapshot("2.0.0", b"second package");
-        invalid.digest = "0".repeat(64);
+        invalid.artifact.digest = "0".repeat(64);
         assert!(matches!(
-            store.activate(&invalid, Some(&first.digest)),
+            store.activate(&invalid, Some(&first.artifact.digest)),
             Err(PluginStoreError::DigestMismatch)
         ));
         assert_eq!(
@@ -694,13 +981,14 @@ mod tests {
                 .read_active("dev.glaze.example")
                 .expect("read")
                 .expect("active")
+                .artifact
                 .version,
             "1.0.0"
         );
 
         fs::write(
             root.join("artifacts")
-                .join(format!("{}.glaze-plugin", first.digest)),
+                .join(format!("{}.glaze-plugin", first.artifact.digest)),
             b"tampered",
         )
         .expect("corrupt");
@@ -715,14 +1003,20 @@ mod tests {
     fn rejects_oversized_or_invalid_snapshot_metadata_before_writing() {
         let root = test_root("limits");
         let mut store = PluginStore::open_or_create(&root).expect("fresh");
-        let mut oversized = snapshot("1.0.0", &vec![0; super::MAX_PACKAGE_BYTES + 1]);
+        let mut oversized = snapshot("1.0.0", b"main");
+        oversized
+            .artifact
+            .package_bytes
+            .resize(super::MAX_PACKAGE_BYTES + 1, 0);
+        oversized.artifact.digest = super::sha256_hex(&oversized.artifact.package_bytes);
+        oversized.grants.artifact_digest = oversized.artifact.digest.clone();
         assert!(matches!(
             store.activate(&oversized, None),
             Err(PluginStoreError::PackageTooLarge)
         ));
-        oversized.package_bytes.clear();
-        oversized.digest = super::sha256_hex(&oversized.package_bytes);
-        oversized.plugin_id = "../not-an-id".to_owned();
+        oversized.artifact.package_bytes.clear();
+        oversized.artifact.digest = super::sha256_hex(&oversized.artifact.package_bytes);
+        oversized.artifact.plugin_id = "../not-an-id".to_owned();
         assert!(matches!(
             store.activate(&oversized, None),
             Err(PluginStoreError::InvalidSnapshot)
@@ -736,7 +1030,7 @@ mod tests {
         for seed in 0_u64..20 {
             let root = test_root(&format!("model-{seed}"));
             let mut store = PluginStore::open_or_create(&root).expect("fresh");
-            let mut expected: Option<Snapshot> = None;
+            let mut expected: Option<Installation> = None;
             let mut state = seed + 1;
             let mut version = 0;
             for _ in 0..20 {
@@ -753,7 +1047,9 @@ mod tests {
                         store
                             .activate(
                                 &next,
-                                expected.as_ref().map(|active| active.digest.as_str()),
+                                expected
+                                    .as_ref()
+                                    .map(|active| active.artifact.digest.as_str()),
                             )
                             .expect("activate");
                         expected = Some(next);
@@ -765,17 +1061,19 @@ mod tests {
                     2 => {
                         if let Some(active) = expected.take() {
                             store
-                                .remove("dev.glaze.example", &active.digest)
+                                .remove("dev.glaze.example", &active.artifact.digest)
                                 .expect("remove");
                         }
                     }
                     _ => {
                         let mut invalid = snapshot("999.0.0", b"invalid candidate");
-                        invalid.digest = "0".repeat(64);
+                        invalid.artifact.digest = "0".repeat(64);
                         assert!(matches!(
                             store.activate(
                                 &invalid,
-                                expected.as_ref().map(|active| active.digest.as_str())
+                                expected
+                                    .as_ref()
+                                    .map(|active| active.artifact.digest.as_str())
                             ),
                             Err(PluginStoreError::DigestMismatch)
                         ));
@@ -783,8 +1081,16 @@ mod tests {
                 }
                 let actual = store.read_active("dev.glaze.example").expect("read model");
                 assert_eq!(
-                    actual.as_ref().map(|item| (&item.version, &item.digest)),
-                    expected.as_ref().map(|item| (&item.version, &item.digest))
+                    actual.as_ref().map(|item| (
+                        &item.artifact.version,
+                        &item.artifact.digest,
+                        &item.grants
+                    )),
+                    expected.as_ref().map(|item| (
+                        &item.artifact.version,
+                        &item.artifact.digest,
+                        &item.grants
+                    ))
                 );
             }
             fs::remove_dir_all(root).expect("cleanup");
@@ -798,13 +1104,13 @@ mod tests {
 
         let root = test_root("symlink");
         let outside = test_root("outside");
-        fs::write(&outside, b"package bytes").expect("outside file");
         let mut store = PluginStore::open_or_create(&root).expect("fresh");
         let active = snapshot("1.0.0", b"package bytes");
         store.activate(&active, None).expect("activate");
+        fs::write(&outside, &active.artifact.package_bytes).expect("outside file");
         let artifact_path = root
             .join("artifacts")
-            .join(format!("{}.glaze-plugin", active.digest));
+            .join(format!("{}.glaze-plugin", active.artifact.digest));
         fs::remove_file(&artifact_path).expect("remove artifact");
         symlink(&outside, &artifact_path).expect("replace with symlink");
 
@@ -814,7 +1120,7 @@ mod tests {
         ));
         assert_eq!(
             fs::read(&outside).expect("outside unchanged"),
-            b"package bytes"
+            active.artifact.package_bytes
         );
         fs::remove_dir_all(root).expect("cleanup root");
         fs::remove_file(outside).expect("cleanup outside");
