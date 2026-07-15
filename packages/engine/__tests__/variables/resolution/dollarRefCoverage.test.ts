@@ -3,8 +3,18 @@
  * Catches inline regexes that handle only one form.
  */
 import { describe, it, expect } from 'vitest';
-import { resolveVariableValue, resolveCompositeVariableValue } from '../../../src/variables/resolution';
+import {
+  resolveVariableValue as resolveVariableValueResult,
+  resolveCompositeVariableValue as resolveCompositeVariableValueResult,
+} from '../../../src/variables/resolution';
 import type { Variable, AnyVariableValue, BoxShadowPart } from '../../../src/variables/types';
+import { resolvedValue } from './_resultTestUtils';
+
+const resolveVariableValue = (...args: Parameters<typeof resolveVariableValueResult>) =>
+  resolvedValue(resolveVariableValueResult(...args));
+const resolveCompositeVariableValue = (
+  ...args: Parameters<typeof resolveCompositeVariableValueResult>
+) => resolvedValue(resolveCompositeVariableValueResult(...args));
 
 function ctx(vars: Record<string, Variable>): Map<string, Variable> {
   return new Map(Object.entries(vars));

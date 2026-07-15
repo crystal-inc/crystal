@@ -297,7 +297,7 @@ describe('VariableStore', () => {
       store.setActiveVariableMode('col', 'light');
 
       // Global: Light is active, light-set 'bg' resolves white.
-      expect((store.resolve('bg') as { r: number }).r).toBe(1);
+      expect(store.resolve('bg')).toMatchObject({ kind: 'Resolved', value: { r: 1 } });
 
       // With Dark override → dark-set wins.
       const scoped = store.getContextWithOverrides({ col: 'dark' });

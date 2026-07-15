@@ -19,7 +19,6 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
-
 No top-level barrel — always import from a subpath.
 
 ## Folder layout
@@ -285,7 +284,7 @@ Three paths, all land in `variables/resolution/`:
 
 1. `variableStore.getFlatContext()` — path → Variable map, built from active modes across non-disabled sets. Cached; invalidated on each observer tick.
 2. `variableStore.getContextWithOverrides(overrides)` — a node with a `variableModeOverrides` component resolves in a different scope. Not cached.
-3. `resolveVariableValue(value, type, context)` — the pure resolver. Dispatches on `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeVariableValue` which recursively resolves each part's source string.
+3. `resolveVariableValue(value, type, context)` — the pure, total resolver. It returns exactly one immutable `Resolved | Missing | Conflict | Cycle | Invalid` result, dispatches through `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeVariableValue`, preserving the same tagged failures while recursively resolving each part.
 
 ### DTCG import
 

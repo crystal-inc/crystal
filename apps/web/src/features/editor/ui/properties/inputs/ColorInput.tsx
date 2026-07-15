@@ -30,7 +30,6 @@ interface ColorInputProps {
   target?: BindingTarget;
   extraPickerTabs?: ReactNode;
 }
-
 export function ColorInput({
   paint, opacity, onPaintChange, nodeId, target, extraPickerTabs,
 }: ColorInputProps) {
@@ -86,7 +85,7 @@ export function ColorInput({
         const resolved = applyColorModifier(
           p.color,
           binding.modifier,
-          makeEvalContext(doc.variableStore.getFlatContext(), new Set()),
+          makeEvalContext(doc.variableStore.getResolutionContext(), new Set()),
         ) ?? p.color;
         onPaintChange({ type: 'solid', color: resolved }, o);
         return;
