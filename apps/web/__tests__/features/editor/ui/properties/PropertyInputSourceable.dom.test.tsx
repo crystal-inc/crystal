@@ -14,9 +14,9 @@
  * Integration-style: render `PropertyInput` against a real `WorkspaceDoc`, drive
  * it like a user, assert against the node in `page.sceneGraph`.
  */
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import React from 'react';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import { parseVariableId } from '@repo/engine/variables';
@@ -34,7 +34,9 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
-  const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 } });
+  const rect = createNode('rect', {
+    transform: { x: 0, y: 0, width, height: 70 },
+  });
   page.sceneGraph.addNode(rect);
   return { page, rect };
 }
@@ -169,7 +171,15 @@ describe('PropertyInput — sourceable delegation', () => {
     // field (auto-layout padding/gap, path-edit, preferences use it this way).
     let committed = -1;
     const { doc } = await renderWithDoc(
-      <PropertyInput label="Gap" value={8} onChange={(n) => { committed = n; }} ariaLabel="Gap" min={0} />,
+      <PropertyInput
+        label="Gap"
+        value={8}
+        onChange={(n) => {
+          committed = n;
+        }}
+        ariaLabel="Gap"
+        min={0}
+      />,
     );
 
     const input = screen.getByLabelText('Gap') as HTMLInputElement;
@@ -199,5 +209,35 @@ describe('PropertyInput — sourceable delegation', () => {
     // No variable pill / Braces trigger surfaces without a target.
     expect(screen.queryByText('{base}')).toBeNull();
     void doc;
+  });
+
+  it('delegates scrub lifecycle and values to an explicit edit binding', async () => {
+    const requestPointerLock = HTMLElement.prototype.requestPointerLock;
+    const exitPointerLock = document.exitPointerLock;
+    HTMLElement.prototype.requestPointerLock = vi.fn();
+    document.exitPointerLock = vi.fn();
+    const begin = vi.fn();
+    const write = vi.fn();
+    const end = vi.fn();
+    const cancel = vi.fn();
+    try {
+      await renderWithDoc(
+        <PropertyInput label="Size" value={16} onChange={() => {}} editBinding={{ begin, write, end, cancel }} />,
+      );
+      const label = screen.getByText('Size');
+      fireEvent.pointerDown(label);
+      act(() => {
+        window.dispatchEvent(new MouseEvent('mousemove', { movementX: 3 }));
+        window.dispatchEvent(new MouseEvent('mouseup'));
+      });
+
+      expect(begin).toHaveBeenCalledTimes(1);
+      expect(write).toHaveBeenCalledWith(19);
+      expect(end).toHaveBeenCalledTimes(1);
+      expect(cancel).not.toHaveBeenCalled();
+    } finally {
+      HTMLElement.prototype.requestPointerLock = requestPointerLock;
+      document.exitPointerLock = exitPointerLock;
+    }
   });
 });

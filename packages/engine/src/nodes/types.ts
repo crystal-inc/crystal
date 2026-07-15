@@ -114,6 +114,7 @@ export interface LayoutGridComponent {
 }
 
 export interface TextComponent {
+  // TODO: Add a canonical text-on-path capability only when path layout enters scope.
   // Container-level — applies to the whole bounding box, never per-range.
   //
   // autoResize:

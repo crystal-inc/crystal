@@ -23,6 +23,8 @@ import * as Y from 'yjs';
 import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { renderWithDoc } from '../_test-utils';
 import { textSchema } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useTextEditMode } from '@/features/text-editor/editMode';
@@ -65,6 +67,7 @@ async function seedTextNode(
       },
     },
   });
+  setCurrentLocalScene(new LocalScene(page.sceneGraph));
   return nodeId;
 }
 
@@ -135,6 +138,7 @@ beforeEach(() => {
 
 afterEach(() => {
   useSceneStore.setState({ graph: null } as never);
+  setCurrentLocalScene(null);
 });
 
 describe('text editor pointer hit-testing', () => {
@@ -247,6 +251,7 @@ describe('text editor pointer hit-testing', () => {
         },
       },
     });
+    setCurrentLocalScene(new LocalScene(page.sceneGraph));
     useEditingStore.getState().enterEditing(nodeId);
     await findProseMirror();
 

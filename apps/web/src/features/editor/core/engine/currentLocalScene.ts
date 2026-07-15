@@ -18,7 +18,9 @@
  * real runtime path.
  */
 
+import type { BaseNode, NodeId } from '@repo/engine/nodes';
 import type { LocalScene } from '@repo/engine/scene';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
 
 let current: LocalScene | null = null;
 const listeners = new Set<() => void>();
@@ -36,4 +38,46 @@ export function setCurrentLocalScene(localScene: LocalScene | null): void {
 export function subscribeCurrentLocalScene(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
+}
+
+/** Read a node from the renderer's single effective scene projection. */
+export function getCurrentEffectiveNode(nodeId: NodeId): BaseNode | undefined {
+  return current?.getEffectiveNode(nodeId);
+}
+
+/**
+ * Subscribe to effective changes for one node across engine rebinds. This is
+ * the canonical invalidation seam for DOM overlays that consume LocalScene;
+ * callers do not combine graph and overlay subscriptions independently.
+ */
+export function subscribeEffectiveSceneNode(nodeId: NodeId, listener: () => void): () => void {
+  let unsubscribeScene: (() => void) | undefined;
+  let unsubscribeGraph: (() => void) | undefined;
+  const bindScene = (): void => {
+    unsubscribeScene?.();
+    unsubscribeScene = current?.subscribe((change) => {
+      if (change.affectedIds.includes(nodeId)) listener();
+    });
+  };
+  const bindGraph = (): void => {
+    unsubscribeGraph?.();
+    unsubscribeGraph = useSceneStore.getState().graph?.subscribeNode(nodeId, listener);
+  };
+  const unsubscribeCurrent = subscribeCurrentLocalScene(() => {
+    bindScene();
+    listener();
+  });
+  const unsubscribeGraphStore = useSceneStore.subscribe((state, previous) => {
+    if (state.graph === previous.graph) return;
+    bindGraph();
+    listener();
+  });
+  bindScene();
+  bindGraph();
+  return () => {
+    unsubscribeCurrent();
+    unsubscribeGraphStore();
+    unsubscribeScene?.();
+    unsubscribeGraph?.();
+  };
 }

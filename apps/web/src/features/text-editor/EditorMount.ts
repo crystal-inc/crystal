@@ -14,8 +14,10 @@ import {
 } from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
-import { requireGraph } from '@/features/editor/core/stores/scene';
-import { env } from '@/env';
+import {
+  getCurrentEffectiveNode,
+  subscribeEffectiveSceneNode,
+} from '@/features/editor/core/engine/currentLocalScene';
 
 export interface MountedEditor {
   view: EditorView;
@@ -115,30 +117,18 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   // The selection-decoration plugin needs a live snapshot of the editing
   // node's text + transform components on every render so the engine layout
-  // it computes matches what the canvas paints. `requireGraph()` throws when
-  // there's no active page (e.g. mid page-swap teardown) — surface that as
-  // `null` so the plugin clears its overlay instead of crashing PM's update
-  // cycle.
+  // it computes matches what the canvas paints. The effective scene is the
+  // only source here: owner-scoped previews and canonical nodes share one
+  // projection, so decoration geometry cannot drift during a scrub.
   const getEditingNode = (): EditingNodeSnapshot | null => {
-    try {
-      const node = requireGraph().getNode(nodeId);
-      if (!node?.components.text) return null;
-      return {
-        components: {
-          text: node.components.text,
-          transform: node.components.transform,
-        },
-      };
-    } catch (err) {
-      // Dev-only surface so a silent fallback doesn't hide a real teardown
-      // race / scene-shim misconfiguration. In production we still swallow —
-      // the plugin clears its overlay and PM keeps running.
-      if (env.MODE !== 'production') {
-        // eslint-disable-next-line no-console
-        console.warn('[selectionDecoration] getNode failed:', err);
-      }
-      return null;
-    }
+    const node = getCurrentEffectiveNode(nodeId);
+    if (!node?.components.text) return null;
+    return {
+      components: {
+        text: node.components.text,
+        transform: node.components.transform,
+      },
+    };
   };
 
   const plugins: Plugin[] = [
@@ -151,6 +141,8 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
       // transform + viewport state give us the screen-space origin and
       // rotation we need to undo). See `selectionDecoration.ts`.
       getNodeId: () => nodeId,
+      subscribeNodeChanges: (listener) =>
+        subscribeEffectiveSceneNode(nodeId, listener),
       // READ-BACK-FIRST layout source (9d.2). Under the forked render-core
       // engine this returns render-core's glyph-complete layout snapshot; under
       // PixiJS (no source registered) it returns `null` so the plugin uses the

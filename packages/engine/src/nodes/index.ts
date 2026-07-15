@@ -20,8 +20,19 @@ export { buildTextDocFragment } from './text/buildTextDocFragment';
 export type { TextDocParagraph, TextDocRun } from './text/buildTextDocFragment';
 export { buildTextListDocFragment } from './text/buildTextListDocFragment';
 export type { LineMeta } from './text/buildTextListDocFragment';
-export { createStandaloneTextFragment, cloneTextDocFragment, textFragmentToPmJson, hydrateTextFragment } from './text/textDocFragment';
-export type { TextDocJson } from './text/textDocFragment';
+export {
+  captureTextRelativeRange,
+  cloneTextDocFragment,
+  createStandaloneTextFragment,
+  hydrateTextFragment,
+  resolveTextRelativeRange,
+  textFragmentToPmJson,
+} from './text/textDocFragment';
+export type {
+  TextAbsoluteRange,
+  TextDocJson,
+  TextRelativeRange,
+} from './text/textDocFragment';
 export {
   toggleBold,
   toggleItalic,

@@ -1,9 +1,25 @@
 import * as Y from 'yjs';
-import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
+import {
+  absolutePositionToRelativePosition,
+  initProseMirrorDoc,
+  prosemirrorJSONToYXmlFragment,
+  relativePositionToAbsolutePosition,
+  yXmlFragmentToProsemirrorJSON,
+} from 'y-prosemirror';
 import { textSchema } from './schema';
 
 /** PM-JSON document shape, as produced by `yXmlFragmentToProsemirrorJSON`. */
 export type TextDocJson = ReturnType<typeof yXmlFragmentToProsemirrorJSON>;
+
+export interface TextRelativeRange {
+  readonly from: Y.RelativePosition;
+  readonly to: Y.RelativePosition;
+}
+
+export interface TextAbsoluteRange {
+  readonly from: number;
+  readonly to: number;
+}
 
 /**
  * Hydrate PM-JSON into a `Y.XmlFragment` using the canonical `textSchema`.
@@ -48,4 +64,26 @@ export function createStandaloneTextFragment(docJson: TextDocJson): Y.XmlFragmen
  */
 export function cloneTextDocFragment(source: Y.XmlFragment): Y.XmlFragment {
   return createStandaloneTextFragment(textFragmentToPmJson(source));
+}
+
+/** Capture a PM range as Yjs-relative endpoints that survive concurrent edits. */
+export function captureTextRelativeRange(fragment: Y.XmlFragment, range: TextAbsoluteRange): TextRelativeRange {
+  const { doc, mapping } = initProseMirrorDoc(fragment, textSchema);
+  const from = Math.max(0, Math.min(range.from, doc.content.size));
+  const to = Math.max(from, Math.min(range.to, doc.content.size));
+  return Object.freeze({
+    from: absolutePositionToRelativePosition(from, fragment, mapping),
+    to: absolutePositionToRelativePosition(to, fragment, mapping),
+  });
+}
+
+/** Resolve previously captured relative endpoints against the latest fragment. */
+export function resolveTextRelativeRange(fragment: Y.XmlFragment, range: TextRelativeRange): TextAbsoluteRange | null {
+  const doc = fragment.doc;
+  if (!doc) return null;
+  const { mapping } = initProseMirrorDoc(fragment, textSchema);
+  const from = relativePositionToAbsolutePosition(doc, fragment, range.from, mapping);
+  const to = relativePositionToAbsolutePosition(doc, fragment, range.to, mapping);
+  if (from === null || to === null) return null;
+  return Object.freeze({ from: Math.min(from, to), to: Math.max(from, to) });
 }
