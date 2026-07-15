@@ -240,6 +240,11 @@ The common WDIO config uses the public `Options.Testrunner` type from a directly
 fields absent from WDIO core are represented by a local exact structural extension checked with
 `satisfies`, not by `any`, casts, global augmentation, or a compatibility layer.
 
+The common config installs `@wdio/visual-service` only for web. A Mac2 session contains Appium
+only and uses the local W3C element-screenshot/PNG comparator. This is a runtime isolation rule,
+not merely an authoring convention: the pinned visual service executes browser JavaScript while
+initializing a non-mobile session, before any visual assertion is called.
+
 Each target asserts its renderer identity during startup. `web-chromium-wasm` fails if it is not
 actually running WASM, and `macos-metal` fails if it is not actually running Metal. E2E never
 silently descends to another renderer, and Pixi never receives a permanent baseline.
@@ -457,10 +462,11 @@ separate classification and original cause. No path relies on the identity of an
 
 Canvas visual assertions keep one author API but two verified renderer transports. Web uses
 visual-service `checkElement`; Mac2 uses Appium Mac2's standard W3C element-screenshot endpoint and
-local PNG comparison, never browser JavaScript. Both enforce a `0.5%` mismatch threshold and
-renderer-keyed baseline folders. Native PNG normalization supports grayscale, gray-alpha, RGB,
-RGBA, and indexed palettes (including alpha) through the pinned decoder's public palette expansion;
-invalid images, mismatched dimensions, unsafe tags, and invalid baseline updates fail closed.
+local PNG comparison, with no native visual-service initialization and no browser JavaScript. Both
+enforce a `0.5%` mismatch threshold and renderer-keyed baseline folders. Native PNG normalization
+supports grayscale, gray-alpha, RGB, RGBA, and indexed palettes (including alpha) through the
+pinned decoder's public palette expansion; invalid images, mismatched dimensions, unsafe tags, and
+invalid baseline updates fail closed.
 
 ### 12.2 Why accessible names, not DOM IDs
 
@@ -951,6 +957,27 @@ The proof collects on failure:
 Artifacts are diagnostics. They do not create a second pass/fail path.
 The per-test trace is cleared before each scenario and serialized from its immutable snapshot, so
 actions from a previous test cannot leak into a later failure bundle.
+
+One core owner also clears and snapshots attempt-scoped artifact-write errors. The normal bundle
+contains exactly `window.png`, full AX/page source, a 12,000-character semantic Canvas excerpt,
+pointer actions, redacted environment metadata, and the useful per-spec worker WebDriver log.
+Mac2 visual actual/expected/diff write errors join that same registry without replacing the visual
+assertion.
+
+Attempt identity comes from the live Mocha context's complete prototype `fullTitle()` plus the spec
+path relative to `e2e/`. Its filesystem component is a bounded readable slug plus a deterministic
+digest over the complete identity, so nesting, punctuation, Unicode, truncation, and separate specs
+cannot overwrite one another. Retry directories remain one-based `attempt-N` children.
+
+The pinned local runner sets a per-spec/CID worker-log path before WDIO replaces the environment
+variable with a launcher-oriented `wdio.log`. The config snapshots and injects the original path;
+the collector canonicalizes both root and candidate and rejects symlink escapes. Capability
+redaction recursively covers common cloud credential keys and credential-bearing URLs while
+retaining non-secret diagnostic fields.
+
+The bounded excerpt anchors to the target-shaped semantic Canvas root, then the exact renderer
+status when the mirror is not yet mounted, then a deterministic prefix. It never treats asset names
+such as `CanvasPool` as the mirror.
 
 ## 21. Risks requiring proof rather than assumption
 

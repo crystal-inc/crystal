@@ -21,6 +21,8 @@
 - Accessibility consumes the same local affine formula as render-core: `T(x + w/2, y + h/2) · R(rotation) · F(flipH) · T(-w/2, -h/2)`; parity includes a non-commuting grandparent/parent/child chain. The affine owner walks authoritative parent links itself, rejects cycles deterministically, and never relies on `getAncestors` ordering.
 - Web target startup fails unless the mounted renderer reports WASM. macOS startup fails unless it reports native Metal. A fallback never silently receives a baseline.
 - Visual baselines are renderer-specific and committed under the target key. Images are assertions, never locators.
+- `@wdio/visual-service` is a web-only transport and service. Native targets must not initialize it;
+  Mac2 uses the W3C element-screenshot endpoint plus the local PNG comparator.
 - General E2E code must not import editor harness code. Editor harness may import core E2E code. Product code must never import from `/e2e`.
 - Appium 3 requires Node `>=20.19.0` and npm `>=10`; the rest of the repository may retain its current broader Node declaration.
 - Every production behavior is introduced red-green-refactor and manually inspected in the live Codex browser/AX tree before the next vertical slice.
@@ -1018,7 +1020,7 @@ export interface E2ETarget {
 
 - [ ] **Step 4: Add minimal WDIO configs**
 
-`createWdioConfig(target)` sets `runner: 'local'`, `framework: 'mocha'`, `maxInstances: 1`, specs under `tests/editor/**/*.e2e.ts`, no implicit timeout, `waitforTimeout: 10_000`, spec reporter, `outputDir` under `e2e/artifacts/<target>`, and a visual service whose `baselineFolder` is `e2e/baselines/<baselineKey>`, `formatImageName: '{tag}'`, and `autoSaveBaseline: false`. `artifactPath(target, ...segments)` always receives that same explicit target; it never re-reads process state.
+`createWdioConfig(target)` sets `runner: 'local'`, `framework: 'mocha'`, `maxInstances: 1`, specs under `tests/editor/**/*.e2e.ts`, no implicit timeout, `waitforTimeout: 10_000`, spec reporter, and `outputDir` under `e2e/artifacts/<target>`. Only the web target installs visual-service, with `baselineFolder` at `e2e/baselines/<baselineKey>`, renderer-keyed `screenshotPath`, `formatImageName: '{tag}'`, and `autoSaveBaseline: false`. Native base services are empty; the macOS config adds Appium only. `artifactPath(target, ...segments)` always receives that same explicit target; it never re-reads process state.
 
 Use `Options.Testrunner` from the directly pinned public `@wdio/types@9.29.1` package for the common result and `WebdriverIO.Config` for complete platform configs. `webdriverio` does not export the `Options` namespace, so do not rely on a transitive type import.
 
@@ -1348,7 +1350,8 @@ git commit -m "test(e2e): add shared canvas move scenario"
 - Verify/expand only if artifact integration requires it: `e2e/harness/editor/visual.ts`
 
 **Interfaces:**
-- Consumes: WDIO `afterTest`, action trace, page source, target metadata, viewport/window data, and visual service.
+- Consumes: WDIO Mocha hooks, action trace, page source, target metadata, viewport/window data, the
+  web visual service, and the Mac2 local visual owner.
 - Produces: deterministic failure directory and diagnostic evidence around the already functional
   `canvas.matchVisual(tag)` transport from Task 9.
 
@@ -1356,12 +1359,22 @@ git commit -m "test(e2e): add shared canvas move scenario"
 
 ```ts
 test('artifact directory is target/test/attempt stable and filesystem safe', () => {
+  const identity = {
+    specFile: 'tests/editor/move-node.e2e.ts',
+    fullTitle: 'canvas accessibility input selects + moves',
+  };
   assert.equal(
-    failureArtifactDir(WEB_TARGET, 'canvas accessibility input / selects + moves', 1),
-    resolve(repoRoot, 'e2e/artifacts/web-chromium-wasm/canvas-accessibility-input-selects-moves/attempt-1'),
+    basename(dirname(failureArtifactDir(WEB_TARGET, identity, 1))).length <= 96,
+    true,
   );
 });
 ```
+
+The live identity comes from the second Mocha hook argument: the spec path relative to `e2e/` and
+the prototype `context.test.fullTitle()`. The attempt component is a bounded readable slug plus a
+deterministic SHA-256 prefix over that complete identity. Cover nested suites with identical
+immediate parent/title values, punctuation-normalization collisions, Unicode-only names, long
+names, separate specs, stability, and one-based retry directories.
 
 - [ ] **Step 2: Run the artifact test red**
 
@@ -1371,9 +1384,9 @@ Expected: FAIL because `failureArtifactDir` is missing.
 
 - [ ] **Step 3: Implement failure collection in `afterTest`**
 
-Clear the action trace in `beforeTest` so a failure artifact can never contain actions from an
-earlier scenario. On failure, snapshot the current trace, create the directory, and write these
-exact files:
+Clear the action trace and attempt-scoped artifact-error registry in `beforeTest` so a failure
+artifact can never contain actions or diagnostic failures from an earlier scenario. On failure,
+snapshot both, create the directory, and write these exact normal files:
 
 ```text
 window.png
@@ -1384,7 +1397,20 @@ environment.json
 webdriver.log
 ```
 
-`environment.json` contains target ID, expected renderer, browser/Appium capabilities, window rect, DPR when the driver exposes it, and timestamp. `ax-source` is `browser.getPageSource()`. `mirror-excerpt` is the 12,000-character slice around the first `Canvas` marker; on web this is HTML, on Mac2 it is the native XML projection of the same mirror. `pointer-actions.json` is the complete move/down/move/up trace. Appium service logs already land under the same target artifact root.
+`environment.json` contains target ID, expected renderer, recursively redacted browser/Appium
+capabilities, window rect, DPR when the driver exposes it, and timestamp. Redaction covers common
+vendor key/user/credential forms plus URL userinfo and secret query parameters without deleting
+benign diagnostics. `ax-source` is `browser.getPageSource()`. `mirror-excerpt` is a 12,000-character
+slice anchored first to the target-shaped semantic Canvas root, then to `Canvas renderer:`, and
+finally to a deterministic source prefix; raw asset substrings such as `CanvasPool` are never an
+anchor. On web this is HTML, on Mac2 it is the native XML projection. `pointer-actions.json` is the
+complete move/down/move/up trace. Appium service logs already land under the same target artifact
+root.
+
+Pinned local-runner injects the useful per-spec/CID worker log before WDIO later overwrites
+`WDIO_LOG_PATH` with `wdio.log`. Capture the original path while the worker config is evaluated,
+inject it into the hook owner, and retain canonical realpath containment including symlink escape
+rejection. Never derive the file from the overwritten environment inside `afterTest`.
 
 The hook must preserve the original test error if any artifact command fails; append artifact errors to `artifact-errors.txt`.
 
@@ -1392,8 +1418,11 @@ The hook must preserve the original test error if any artifact command fails; ap
 
 Do not replace Task 9's transport. Web stays on visual-service with the numeric result checked by
 the harness. Mac2 stays on the verified native W3C element screenshot plus local PNG comparison;
-it must never enter visual-service's browser-JavaScript path. Connect actual/expected/diff evidence
-to failure artifacts without creating another visual API.
+its config contains no visual-service, so that service cannot execute browser JavaScript during
+native session initialization. Connect actual/expected/diff evidence to failure artifacts without
+creating another visual API. Native diagnostic-write failures register with the same core
+attempt-scoped artifact owner and are flushed to `artifact-errors.txt` without replacing the
+primary visual assertion.
 
 Because `formatImageName` is `{tag}` and each target has a distinct baseline folder, the committed files are exactly:
 
@@ -2061,7 +2090,8 @@ git commit -m "test(e2e): complete composable editor primitives"
 
 **Interfaces:**
 - Consumes: target/session/action/visual data.
-- Produces: one manifest per test attempt, bounded logs, optional native video, and retention-safe artifact names.
+- Produces: one manifest per test attempt, bounded logs, and optional native video while preserving
+  Task 10's bounded slug-plus-digest attempt identity and single artifact owner.
 
 - [ ] **Step 1: Define the versioned artifact manifest**
 
@@ -2069,7 +2099,7 @@ git commit -m "test(e2e): complete composable editor primitives"
 export interface FailureArtifactManifestV1 {
   version: 1;
   target: E2ETarget;
-  test: { fullTitle: string; attempt: number; durationMs: number };
+  test: { specFile: string; fullTitle: string; attempt: number; durationMs: number };
   renderer: { expected: 'wasm' | 'metal'; observedLabel: string };
   files: readonly { kind: string; relativePath: string; bytes: number }[];
   pointerActions: readonly RecordedAction[];
@@ -2087,7 +2117,9 @@ does not replace the product assertion error.
 
 Web adds browser console errors and current URL. Mac2 adds Appium/WDA logs, app state, and an
 optional native screen recording only for retried/failing native tests. Visual failures add
-actual, expected, and diff paths from the visual service.
+actual, expected, and diff paths from the owning transport: web visual-service or the Mac2 local
+comparator. Extend Task 10's attempt-scoped registry and collector; do not create a second artifact
+hook or error owner.
 
 - [ ] **Step 4: Verify with deliberate web and macOS failures**
 
