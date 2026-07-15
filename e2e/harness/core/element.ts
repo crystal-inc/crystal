@@ -93,3 +93,15 @@ export async function findUniqueByAccessibleName(
 
   return matches[0];
 }
+
+export async function elementBounds(
+  element: WebdriverIO.Element,
+): Promise<Readonly<{ x: number; y: number; width: number; height: number }>> {
+  const rect = await browser.getElementRect(element.elementId);
+  return Object.freeze({
+    x: rect.x,
+    y: rect.y,
+    width: rect.width,
+    height: rect.height,
+  });
+}
