@@ -95,3 +95,12 @@ export type {
   PluginVmStopReason,
 } from './vm/PluginVm';
 export { QuickJsWorkerVm } from './web/QuickJsWorkerVm';
+export { DEFAULT_PLUGIN_STORAGE_POLICY, PluginStorage } from './storage/PluginStorage';
+export type {
+  PluginStorageBackend,
+  PluginStorageError,
+  PluginStorageMutation,
+  PluginStoragePolicy,
+  PluginStorageResult,
+  PluginStorageSession,
+} from './storage/PluginStorage';

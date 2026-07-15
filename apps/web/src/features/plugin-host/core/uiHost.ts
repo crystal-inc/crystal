@@ -46,6 +46,7 @@ export class PluginUiSourceError extends Error {
  */
 export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): PluginUI {
   const owner = Symbol('plugin-ui-session');
+  const sessionNonce = createSessionNonce();
   let closed = signal?.aborted ?? false;
   const unsubscribes = new Set<() => void>();
   const clearSubscriptions = (): void => {
@@ -69,6 +70,7 @@ export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): Plugin
       if (opts.kind !== 'html') throw new PluginUiSourceError();
       usePluginHostStore.getState().setUi({
         owner,
+        sessionNonce,
         kind: opts.kind,
         source,
         width: opts.width ?? DEFAULT_UI_WIDTH,
@@ -95,4 +97,10 @@ export function createUiHost(bridge: PluginBridge, signal?: AbortSignal): Plugin
       clearOwnedUi();
     },
   };
+}
+
+function createSessionNonce(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
 }
