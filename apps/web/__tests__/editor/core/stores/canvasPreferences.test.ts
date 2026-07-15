@@ -1,6 +1,4 @@
-// @vitest-environment jsdom
-
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
@@ -9,10 +7,30 @@ import {
   useCanvasPreferencesStore,
 } from '@/features/editor/core/stores/canvasPreferences';
 
+/**
+ * Env is assigned by file name (the node project), not a `@vitest-environment`
+ * directive — which the projects config does not honour for a `.test.ts`. So
+ * `window` is absent by default: stub a minimal in-memory `window.localStorage`
+ * so the local-preferences seam has a backing store, matching `editorStorage.test.ts`.
+ */
+function createLocalStorageMock() {
+  const store = new Map<string, string>();
+  return {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => void store.set(k, String(v)),
+    removeItem: (k: string) => void store.delete(k),
+    clear: () => store.clear(),
+  };
+}
+
 describe('canvas preferences', () => {
   beforeEach(() => {
-    window.localStorage.clear();
+    vi.stubGlobal('window', { localStorage: createLocalStorageMock() });
     useCanvasPreferencesStore.setState(DEFAULT_CANVAS_PREFERENCES);
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
   });
 
   it('persists locally without writing Yjs, undo, or a peer-visible root', async () => {
