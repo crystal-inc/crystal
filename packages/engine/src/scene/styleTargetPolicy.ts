@@ -17,10 +17,12 @@ export interface StyleTargetPolicy {
   supports(node: BaseNode): boolean;
 }
 
-const FILL_TYPES = new Set<NodeType>(['rect', 'ellipse', 'frame', 'text', 'path', 'section']);
+const FILL_TYPES = new Set<NodeType>(['rect', 'ellipse', 'polygon', 'star', 'frame', 'text', 'path', 'section']);
 const STROKE_TYPES = new Set<NodeType>([
   'rect',
   'ellipse',
+  'polygon',
+  'star',
   'frame',
   'text',
   'line',
@@ -29,10 +31,12 @@ const STROKE_TYPES = new Set<NodeType>([
   'path',
   'section',
 ]);
-const CORNER_RADIUS_TYPES = new Set<NodeType>(['rect', 'frame', 'image']);
+const CORNER_RADIUS_TYPES = new Set<NodeType>(['rect', 'polygon', 'star', 'frame', 'image']);
 const EFFECT_TYPES = new Set<NodeType>([
   'rect',
   'ellipse',
+  'polygon',
+  'star',
   'frame',
   'group',
   'text',

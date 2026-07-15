@@ -12,6 +12,7 @@ import type {
   ImageComponent,
   PathComponent,
 } from './types';
+import type { RadialShapeComponent } from './components/RadialShape';
 
 export type FrameNode = BaseNode & {
   type: 'frame';
@@ -56,6 +57,35 @@ export type EllipseNode = BaseNode & {
     fills: FillComponent;
     strokes: StrokeComponent;
     effects: EffectsComponent;
+  };
+};
+
+/**
+ * A parametric radial shape. `radialShape.innerRatio` is ABSENT on a polygon
+ * (a regular n-gon) and PRESENT on a star (see `StarNode`). Carries the same
+ * canonical leaf paint components as `rect` (fills / strokes / scalar corner
+ * radius / effects); the contour is derived from `radialShape` via the kernel.
+ */
+export type PolygonNode = BaseNode & {
+  type: 'polygon';
+  components: NodeComponents & {
+    fills: FillComponent;
+    strokes: StrokeComponent;
+    cornerRadius: CornerRadiusComponent;
+    effects: EffectsComponent;
+    radialShape: RadialShapeComponent;
+  };
+};
+
+/** A parametric star — a radial shape whose `radialShape.innerRatio` is set. */
+export type StarNode = BaseNode & {
+  type: 'star';
+  components: NodeComponents & {
+    fills: FillComponent;
+    strokes: StrokeComponent;
+    cornerRadius: CornerRadiusComponent;
+    effects: EffectsComponent;
+    radialShape: RadialShapeComponent;
   };
 };
 
@@ -126,6 +156,8 @@ export type SceneNode =
   | GroupNode
   | RectNode
   | EllipseNode
+  | PolygonNode
+  | StarNode
   | TextNode
   | LineNode
   | ArrowNode

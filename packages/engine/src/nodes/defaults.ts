@@ -2,12 +2,19 @@ import * as Y from 'yjs';
 import type { NodeComponents, NodeType } from './types';
 import { DEFAULT_TEXT_PRESET } from './presets';
 import { createInitialTextDoc } from './text/createInitialTextDoc';
+import {
+  DEFAULT_POLYGON_POINT_COUNT,
+  DEFAULT_STAR_POINT_COUNT,
+} from './components/RadialShape';
+import { DEFAULT_STAR_INNER_RATIO } from '../geometry/radialShape';
 import { assertNever } from '../utils/assert';
 
 /** Human-readable default names shown in the layers panel + property header. */
 export const DEFAULT_NODE_NAMES: Record<NodeType, string> = {
   rect: 'Rectangle',
   ellipse: 'Ellipse',
+  polygon: 'Polygon',
+  star: 'Star',
   frame: 'Frame',
   group: 'Group',
   text: 'Text',
@@ -69,6 +76,31 @@ export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
         fills: { fills: [makeFill({ r: 0.851, g: 0.851, b: 0.851, a: 1 })] },
         strokes: { strokes: [] },
         effects: { effects: [] },
+      };
+    case 'polygon':
+      // Parametric n-gon: same canonical leaf paint as rect, plus radialShape.
+      // No innerRatio ⇒ polygon. Contour is derived, never stored.
+      return {
+        fills: { fills: [makeFill({ r: 0.851, g: 0.851, b: 0.851, a: 1 })] },
+        strokes: { strokes: [] },
+        cornerRadius: DEFAULT_CORNER_RADIUS,
+        cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
+        effects: { effects: [] },
+        radialShape: { pointCount: DEFAULT_POLYGON_POINT_COUNT },
+      };
+    case 'star':
+      // Parametric star: radialShape carries innerRatio (⇒ star). Top-facing
+      // orientation is handled by the kernel; default ratio is 0.382.
+      return {
+        fills: { fills: [makeFill({ r: 0.851, g: 0.851, b: 0.851, a: 1 })] },
+        strokes: { strokes: [] },
+        cornerRadius: DEFAULT_CORNER_RADIUS,
+        cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
+        effects: { effects: [] },
+        radialShape: {
+          pointCount: DEFAULT_STAR_POINT_COUNT,
+          innerRatio: DEFAULT_STAR_INNER_RATIO,
+        },
       };
     case 'frame':
       return {

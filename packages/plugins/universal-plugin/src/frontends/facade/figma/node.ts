@@ -57,6 +57,8 @@ const FIGMA_TYPE: Record<ReadableNodeKind, string | null> = {
   section: 'SECTION',
   arrow: null,
   image: null,
+  polygon: 'POLYGON',
+  star: 'STAR',
 };
 
 function figmaType(kind: ReadableNodeKind): string {

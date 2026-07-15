@@ -1,5 +1,6 @@
 export * from './types';
 export * from './aliases';
+export * from './components/RadialShape';
 export * from './guards';
 export * from './defaults';
 export * from './presets';

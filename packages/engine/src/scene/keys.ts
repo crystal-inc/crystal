@@ -117,6 +117,11 @@ export const ARROWHEADS_END = 'arrowheads:endArrowhead';
 
 export const PATH = 'path';
 
+// --- Radial shape (polygon / star) ---
+
+export const RADIAL_SHAPE_POINT_COUNT = 'radialShape:pointCount';
+export const RADIAL_SHAPE_INNER_RATIO = 'radialShape:innerRatio';
+
 // --- Export settings (keyed internal rows, public ordered array) ---
 
 export const EXPORT_SETTINGS_PRESENT = 'exportSettings:present';
@@ -155,6 +160,7 @@ export const COMPONENT_PREFIXES: ReadonlyArray<keyof NodeComponents> = [
   'image',
   'effects',
   'path',
+  'radialShape',
   'exportSettings',
   'component',
   'componentSet',
