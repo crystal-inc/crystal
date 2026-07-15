@@ -30,6 +30,7 @@ const PIXI_BACKEND_NAME = "Canvas renderer: Pixi";
 const PREFERENCES_HEADER_NAME = "Preferences";
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 const CANVAS_NAME = "Canvas";
+const RIGHT_ALIGNED_TOGGLE_POINT = Object.freeze({ x: 0.96, y: 0.5 });
 
 async function waitForUniqueByName(
   target: Readonly<E2ETarget>,
@@ -149,7 +150,10 @@ async function enableCanvasAccessibility(
       target,
       ACCESSIBILITY_PREFERENCE_NAME,
     );
-    await input.clickBounds(await elementBounds(currentToggle));
+    await input.clickBounds(
+      await elementBounds(currentToggle),
+      RIGHT_ALIGNED_TOGGLE_POINT,
+    );
   }
 
   await waitForUniqueByName(target, CANVAS_NAME);
