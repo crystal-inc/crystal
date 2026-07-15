@@ -1,25 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import {
-  NODE_TYPES,
-  createNode,
-  type AccessibleSceneRole,
-  type NodeType,
-} from '../../src/nodes';
+import { NODE_TYPES, createNode } from '../../src/nodes';
 import { describeAccessibleNode } from '../../src/accessibility';
+import { ACCESSIBILITY_NODE_CASES } from './nodeTypeCorpus';
 
-const EXPECTED_ROLES = {
-  frame: 'group',
-  group: 'group',
-  rect: 'img',
-  ellipse: 'img',
-  text: 'img',
-  line: 'img',
-  arrow: 'img',
-  image: 'img',
-  path: 'img',
-  slice: 'img',
-  section: 'group',
-} as const satisfies Record<NodeType, AccessibleSceneRole>;
+const IDLE = { selected: false, editing: false } as const;
 
 describe('describeAccessibleNode', () => {
   it('derives identity, name, visibility, lock, and runtime state from canonical owners', () => {
@@ -43,13 +27,74 @@ describe('describeAccessibleNode', () => {
     });
   });
 
-  it('has explicit semantics for every runtime node type', () => {
-    expect([...NODE_TYPES].sort()).toEqual(Object.keys(EXPECTED_ROLES).sort());
+  it('has a corpus row for every runtime node type', () => {
+    expect([...NODE_TYPES].sort()).toEqual(ACCESSIBILITY_NODE_CASES.map((c) => c.type).sort());
+  });
 
-    for (const type of NODE_TYPES) {
-      expect(describeAccessibleNode(createNode(type), { selected: false, editing: false }).role)
-        .toBe(EXPECTED_ROLES[type]);
-    }
+  describe.each(ACCESSIBILITY_NODE_CASES)('$type', ({ type, role, name }) => {
+    it(`projects role "${role}" and default name "${name}"`, () => {
+      const node = createNode(type);
+      const descriptor = describeAccessibleNode(node, IDLE);
+
+      expect(descriptor.role).toBe(role);
+      expect(descriptor.name).toBe(name);
+      // The projected name is exactly the node's own default name.
+      expect(descriptor.name).toBe(createNode(type).name);
+    });
+
+    it('reports parentId as null at the root and as the link when parented', () => {
+      const root = createNode(type);
+      expect(describeAccessibleNode(root, IDLE).parentId).toBeNull();
+
+      const child = createNode(type);
+      child.parentId = 'parent-1';
+      expect(describeAccessibleNode(child, IDLE).parentId).toBe('parent-1');
+    });
+
+    it('hides only when the node is invisible', () => {
+      const visible = createNode(type, { appearance: { visible: true } });
+      expect(describeAccessibleNode(visible, IDLE).hidden).toBe(false);
+
+      const invisible = createNode(type, { appearance: { visible: false } });
+      expect(describeAccessibleNode(invisible, IDLE).hidden).toBe(true);
+    });
+
+    it('disables only when the node is locked', () => {
+      const unlocked = createNode(type, { appearance: { locked: false } });
+      expect(describeAccessibleNode(unlocked, IDLE).disabled).toBe(false);
+
+      const locked = createNode(type, { appearance: { locked: true } });
+      expect(describeAccessibleNode(locked, IDLE).disabled).toBe(true);
+    });
+
+    it('marks textEditable only for the text type', () => {
+      const node = createNode(type);
+      expect(describeAccessibleNode(node, IDLE).textEditable).toBe(type === 'text');
+    });
+
+    it('carries the horizontal flip through localTransform', () => {
+      const upright = createNode(type);
+      expect(describeAccessibleNode(upright, IDLE).localTransform.flipHorizontal).toBeUndefined();
+
+      const flipped = createNode(type, { transform: { flipHorizontal: true } });
+      expect(describeAccessibleNode(flipped, IDLE).localTransform.flipHorizontal).toBe(true);
+    });
+
+    it('exposes the node transform as localTransform by identity', () => {
+      const node = createNode(type, {
+        transform: { x: 12, y: 34, width: 56, height: 78, rotation: 15 },
+      });
+      const descriptor = describeAccessibleNode(node, IDLE);
+
+      expect(descriptor.localTransform).toBe(node.components.transform);
+      expect(descriptor.localTransform).toMatchObject({
+        x: 12,
+        y: 34,
+        width: 56,
+        height: 78,
+        rotation: 15,
+      });
+    });
   });
 
   it.each([
@@ -74,8 +119,6 @@ describe('describeAccessibleNode', () => {
       expected: false,
     },
   ])('projects clipsChildren as $expected when $source', ({ node, expected }) => {
-    expect(
-      describeAccessibleNode(node(), { selected: false, editing: false }).clipsChildren,
-    ).toBe(expected);
+    expect(describeAccessibleNode(node(), IDLE).clipsChildren).toBe(expected);
   });
 });
