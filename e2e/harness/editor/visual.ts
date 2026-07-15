@@ -8,6 +8,7 @@ import pixelmatch from "pixelmatch";
 
 import type { E2ETarget } from "../core/target.js";
 import { recordArtifactError } from "../core/artifacts.js";
+import { isVisualBaselineUpdate } from "../core/visualBaselineUpdate.js";
 
 const MAX_MISMATCH_PERCENT = 0.5;
 const SAFE_VISUAL_TAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -247,7 +248,7 @@ async function matchMac2CanvasVisual(
     "base64",
   );
 
-  if (process.argv.includes("--update-visual-baseline")) {
+  if (isVisualBaselineUpdate()) {
     rgba8(
       decodePng(actualPng, "Actual Mac2 canvas screenshot"),
       "Actual Mac2 canvas screenshot",
