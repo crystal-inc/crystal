@@ -52,3 +52,17 @@ export function currentTarget(): Readonly<E2ETarget> {
 
   return target;
 }
+
+export function targetForConfig(
+  expectedId: E2ETarget["id"],
+): Readonly<E2ETarget> {
+  const target = currentTarget();
+
+  if (target.id !== expectedId) {
+    throw new Error(
+      `WDIO config expected target "${expectedId}"; received "${target.id}" from GLAZE_E2E_TARGET`,
+    );
+  }
+
+  return target;
+}
