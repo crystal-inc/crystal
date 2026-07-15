@@ -61,6 +61,15 @@ describe('AI candidate transport', () => {
     }).success).toBe(false)
   })
 
+  it('resolves every HTML source-map path against the normalized layer tree', () => {
+    const result = htmlCompleteResultWithChildren()
+    expect(CandidateTurnResultSchema.safeParse(result).success).toBe(true)
+    expect(CandidateTurnResultSchema.safeParse(withHtmlPaths(result, [[0, 0], [0, 2]])).success).toBe(false)
+    expect(CandidateTurnResultSchema.safeParse(withHtmlPaths(result, [[0, 0, 0]])).success).toBe(false)
+    expect(CandidateTurnResultSchema.safeParse(withHtmlPaths(result, [[1]])).success).toBe(false)
+    expect(CandidateTurnResultSchema.safeParse(withHtmlPaths(result, [[]])).success).toBe(false)
+  })
+
   it('returns native candidates as only a validated program and its hash', () => {
     const result = nativeCompleteResult()
     expect(CandidateTurnResultSchema.parse(result)).toEqual(result)
@@ -78,11 +87,23 @@ describe('AI candidate transport', () => {
     expect(new Set(parsed.nodes.map(({ kind }) => kind))).toEqual(new Set(['frame', 'rectangle', 'ellipse', 'text', 'image-placeholder']))
     expect(NativeCandidateProgramSchema.safeParse({
       ...program,
+      nodes: [{ ...program.nodes[0], layout: { kind: 'flow', direction: 'horizontal', gap: 8, align: 'center', justify: 'space-between' } }, ...program.nodes.slice(1)],
+    }).success).toBe(true)
+    expect(NativeCandidateProgramSchema.safeParse({
+      ...program,
+      nodes: [{ ...program.nodes[0], layout: { kind: 'overlay' } }, ...program.nodes.slice(1)],
+    }).success).toBe(true)
+    expect(NativeCandidateProgramSchema.safeParse({
+      ...program,
       nodes: [{ ...program.nodes[0], layout: { kind: 'masonry' } }],
     }).success).toBe(false)
     expect(NativeCandidateProgramSchema.safeParse({
       ...program,
       nodes: [{ ...program.nodes[1], kind: 'video' }],
+    }).success).toBe(false)
+    expect(NativeCandidateProgramSchema.safeParse({
+      ...program,
+      nodes: [{ ...program.nodes[1], kind: 'rect' }],
     }).success).toBe(false)
   })
 
@@ -213,6 +234,40 @@ function nativeCompleteResult() {
     },
     usage: { schemaVersion: 1, inputTokens: 10, outputTokens: 5, totalTokens: 15 },
     traceId: 'trace-1',
+  }
+}
+
+function htmlCompleteResultWithChildren() {
+  const result = htmlCompleteResult()
+  return {
+    ...result,
+    source: {
+      ...result.source,
+      layerTree: {
+        root: {
+          ...result.source.layerTree.root,
+          children: [
+            { kind: 'rect' as const, name: 'First', rect: { x: 0, y: 0, width: 100, height: 100 } },
+            { kind: 'rect' as const, name: 'Second', rect: { x: 100, y: 0, width: 100, height: 100 } },
+          ],
+        },
+        assets: [],
+      },
+      sourceMap: {
+        schemaVersion: 1,
+        entries: [{ candidateElementId: 'root', normalizedPaths: [[0, 0], [0, 1]] }],
+      },
+    },
+  }
+}
+
+function withHtmlPaths(result: ReturnType<typeof htmlCompleteResultWithChildren>, normalizedPaths: number[][]) {
+  return {
+    ...result,
+    source: {
+      ...result.source,
+      sourceMap: { schemaVersion: 1, entries: [{ candidateElementId: 'root', normalizedPaths }] },
+    },
   }
 }
 

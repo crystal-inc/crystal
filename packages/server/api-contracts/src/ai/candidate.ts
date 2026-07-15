@@ -9,7 +9,11 @@ export const CANDIDATE_LIMITS = Object.freeze({
   maxStringLength: 20_000,
   maxDocumentLength: 1_000_000,
   maxGeometryMagnitude: 100_000,
+  maxAngleMagnitude: 360,
+  minNormalizedScalar: 0,
+  maxNormalizedScalar: 1,
   maxWarnings: 64,
+  maxWarningMessageLength: 1_000,
   maxDecisionRefs: 64,
   maxAuthorizedRefs: 1_024,
   maxPathsPerElement: 32,
@@ -17,8 +21,14 @@ export const CANDIDATE_LIMITS = Object.freeze({
   maxBrowserRenderBytes: 20_000_000,
   maxPaints: 8,
   maxGradientStops: 16,
+  minGradientStops: 2,
   maxEffects: 8,
   maxVariableRefs: 32,
+  maxVariablePropertyLength: 128,
+  maxGridTracks: 64,
+  maxFontFamilyLength: 256,
+  minFontWeight: 1,
+  maxFontWeight: 1_000,
 } as const)
 
 export const CandidateExecutorIdSchema = z.enum(['html-css-v1', 'native-dsl-v1'])
@@ -32,25 +42,25 @@ const GeometryLengthSchema = z.number().finite().positive().max(CANDIDATE_LIMITS
 const GeometryNonnegativeSchema = z.number().finite().nonnegative().max(CANDIDATE_LIMITS.maxGeometryMagnitude)
 
 const ColorSchema = z.strictObject({
-  r: z.number().finite().min(0).max(1),
-  g: z.number().finite().min(0).max(1),
-  b: z.number().finite().min(0).max(1),
-  a: z.number().finite().min(0).max(1),
+  r: z.number().finite().min(CANDIDATE_LIMITS.minNormalizedScalar).max(CANDIDATE_LIMITS.maxNormalizedScalar),
+  g: z.number().finite().min(CANDIDATE_LIMITS.minNormalizedScalar).max(CANDIDATE_LIMITS.maxNormalizedScalar),
+  b: z.number().finite().min(CANDIDATE_LIMITS.minNormalizedScalar).max(CANDIDATE_LIMITS.maxNormalizedScalar),
+  a: z.number().finite().min(CANDIDATE_LIMITS.minNormalizedScalar).max(CANDIDATE_LIMITS.maxNormalizedScalar),
 })
 
 const SolidPaintSchema = z.strictObject({ kind: z.literal('solid'), color: ColorSchema })
 const GradientStopSchema = z.strictObject({
-  position: z.number().finite().min(0).max(1),
+  position: z.number().finite().min(CANDIDATE_LIMITS.minNormalizedScalar).max(CANDIDATE_LIMITS.maxNormalizedScalar),
   color: ColorSchema,
 })
 const LinearGradientPaintSchema = z.strictObject({
   kind: z.literal('linear-gradient'),
-  angle: z.number().finite().min(-360).max(360),
-  stops: z.array(GradientStopSchema).min(2).max(CANDIDATE_LIMITS.maxGradientStops),
+  angle: z.number().finite().min(-CANDIDATE_LIMITS.maxAngleMagnitude).max(CANDIDATE_LIMITS.maxAngleMagnitude),
+  stops: z.array(GradientStopSchema).min(CANDIDATE_LIMITS.minGradientStops).max(CANDIDATE_LIMITS.maxGradientStops),
 })
 const RadialGradientPaintSchema = z.strictObject({
   kind: z.literal('radial-gradient'),
-  stops: z.array(GradientStopSchema).min(2).max(CANDIDATE_LIMITS.maxGradientStops),
+  stops: z.array(GradientStopSchema).min(CANDIDATE_LIMITS.minGradientStops).max(CANDIDATE_LIMITS.maxGradientStops),
 })
 export const NativeCandidatePaintSchema = z.discriminatedUnion('kind', [
   SolidPaintSchema,
@@ -83,7 +93,7 @@ export const NativeCandidateGeometrySchema = z.strictObject({
   y: GeometryCoordinateSchema,
   width: GeometryLengthSchema,
   height: GeometryLengthSchema,
-  rotation: z.number().finite().min(-360).max(360),
+  rotation: z.number().finite().min(-CANDIDATE_LIMITS.maxAngleMagnitude).max(CANDIDATE_LIMITS.maxAngleMagnitude),
 })
 export type NativeCandidateGeometry = z.infer<typeof NativeCandidateGeometrySchema>
 
@@ -99,8 +109,8 @@ export const NativeCandidateLayoutSchema = z.discriminatedUnion('kind', [
   }),
   z.strictObject({
     kind: z.literal('grid'),
-    columns: z.number().int().safe().positive().max(64),
-    rows: z.number().int().safe().positive().max(64),
+    columns: z.number().int().safe().positive().max(CANDIDATE_LIMITS.maxGridTracks),
+    rows: z.number().int().safe().positive().max(CANDIDATE_LIMITS.maxGridTracks),
     columnGap: GeometryNonnegativeSchema,
     rowGap: GeometryNonnegativeSchema,
   }),
@@ -108,7 +118,7 @@ export const NativeCandidateLayoutSchema = z.discriminatedUnion('kind', [
 export type NativeCandidateLayout = z.infer<typeof NativeCandidateLayoutSchema>
 
 const NativeCandidateVariableRefSchema = z.strictObject({
-  property: z.string().min(1).max(128),
+  property: z.string().min(1).max(CANDIDATE_LIMITS.maxVariablePropertyLength),
   variableRef: WireIdSchema,
 })
 
@@ -118,7 +128,7 @@ const NativeNodeCommonFields = {
   decisionId: WireIdSchema,
   name: CandidateStringSchema,
   geometry: NativeCandidateGeometrySchema,
-  opacity: z.number().finite().min(0).max(1).optional(),
+  opacity: z.number().finite().min(CANDIDATE_LIMITS.minNormalizedScalar).max(CANDIDATE_LIMITS.maxNormalizedScalar).optional(),
   fills: z.array(NativeCandidatePaintSchema).max(CANDIDATE_LIMITS.maxPaints).optional(),
   strokes: z.array(NativeCandidateStrokeSchema).max(CANDIDATE_LIMITS.maxPaints).optional(),
   radii: z.union([
@@ -144,9 +154,9 @@ const TextNodeSchema = z.strictObject({
   kind: z.literal('text'),
   characters: CandidateStringSchema,
   typography: z.strictObject({
-    fontFamily: z.string().min(1).max(256),
+    fontFamily: z.string().min(1).max(CANDIDATE_LIMITS.maxFontFamilyLength),
     fontSize: GeometryLengthSchema,
-    fontWeight: z.number().int().safe().min(1).max(1_000),
+    fontWeight: z.number().int().safe().min(CANDIDATE_LIMITS.minFontWeight).max(CANDIDATE_LIMITS.maxFontWeight),
     fontStyle: z.enum(['normal', 'italic']),
     lineHeight: GeometryLengthSchema,
     letterSpacing: GeometryCoordinateSchema,
@@ -232,7 +242,7 @@ export type CandidateWarningCode = z.infer<typeof CandidateWarningCodeSchema>
 
 export const CandidateWarningSchema = z.strictObject({
   code: CandidateWarningCodeSchema,
-  message: z.string().min(1).max(1_000),
+  message: z.string().min(1).max(CANDIDATE_LIMITS.maxWarningMessageLength),
   candidateElementId: WireIdSchema.optional(),
 })
 export type CandidateWarning = z.infer<typeof CandidateWarningSchema>
@@ -258,6 +268,7 @@ export const HtmlCandidateSourceSchema = HtmlCandidateSourceObjectSchema.superRe
     ['sourceMap', 'entries'],
     'HTML source map',
   )
+  validateHtmlSourceMapPaths(source.layerTree, source.sourceMap, context)
   const declared = new Set(source.declaredCandidateElementIds)
   for (const [index, warning] of source.warnings.entries()) {
     if (warning.candidateElementId !== undefined && !declared.has(warning.candidateElementId)) {
@@ -500,6 +511,36 @@ function validateCandidateLayerTree(tree: WebImportLayerTree, context: z.Refinem
     totalAssetLength += asset.dataUrl.length
   }
   if (totalAssetLength > CANDIDATE_LIMITS.maxDocumentLength) addIssue(context, ['assets'], 'Candidate asset data exceeds protocol bounds')
+}
+
+function validateHtmlSourceMapPaths(
+  tree: WebImportLayerTree,
+  sourceMap: HtmlCandidateSourceMap,
+  context: z.RefinementCtx,
+): void {
+  for (const [entryIndex, entry] of sourceMap.entries.entries()) {
+    for (const [pathIndex, path] of entry.normalizedPaths.entries()) {
+      const issuePath = ['sourceMap', 'entries', entryIndex, 'normalizedPaths', pathIndex] as (string | number)[]
+      if (path[0] !== 0) {
+        addIssue(context, [...issuePath, 0], 'Normalized layer paths must begin at root sentinel 0')
+        continue
+      }
+      let node: WebImportLayerNode = tree.root
+      for (let segmentIndex = 1; segmentIndex < path.length; segmentIndex += 1) {
+        if (node.kind !== 'frame') {
+          addIssue(context, [...issuePath, segmentIndex], 'Normalized layer path cannot descend through a non-frame node')
+          break
+        }
+        const childIndex = path[segmentIndex]!
+        const child = node.children[childIndex]
+        if (child === undefined) {
+          addIssue(context, [...issuePath, segmentIndex], `Normalized layer child index is out of range: ${childIndex}`)
+          break
+        }
+        node = child
+      }
+    }
+  }
 }
 
 function validateRect(rect: { x: number; y: number; width: number; height: number }, context: z.RefinementCtx, path: (string | number)[]): void {
