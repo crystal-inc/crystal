@@ -20,6 +20,7 @@ import { Persistence } from '../persistence/Persistence';
 import { Undo } from '../undo/Undo';
 import { VariableStore, SET_VARIABLES } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
+import { PluginDataStore, assertPluginDataRoot, initializeFreshPluginDataRoot } from '../plugin-data/PluginDataStore';
 import { createRefCountedPool } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
@@ -53,6 +54,7 @@ const CANVAS_BG_PATTERN = 'pattern';
 const CANVAS_BG_COLOR = 'color';
 const EDITING_SESSIONS = 'editingSessions';
 const IMAGES = 'images';
+const PLUGIN_DATA = 'pluginData';
 const META_WORKSPACE_ID = 'workspaceId';
 const META_WORKSPACE_NAME = 'workspaceName';
 const META_UPDATED_AT = 'updatedAt';
@@ -71,6 +73,7 @@ const KNOWN_ROOTS = new Set([
   CANVAS_BACKGROUND,
   EDITING_SESSIONS,
   IMAGES,
+  PLUGIN_DATA,
 ]);
 
 interface WorkspaceRoots {
@@ -84,6 +87,7 @@ interface WorkspaceRoots {
   readonly canvasBackground: Y.Map<unknown>;
   readonly editingSessions: Y.Map<string | null>;
   readonly images: Y.Map<Uint8Array>;
+  readonly pluginData: Y.Map<unknown>;
 }
 
 export type CanvasBackgroundPattern = 'dots' | 'plain';
@@ -167,12 +171,17 @@ export class WorkspaceDoc {
   readonly valueSourceIndex: ValueSourceIndex;
   readonly componentRegistry: ComponentRegistry;
   private _variableStore: VariableStore | null = null;
+  private _pluginData: PluginDataStore | null = null;
   /** Canonical runtime store is unavailable until hydration + schema gating finish. */
   get variableStore(): VariableStore {
     if (!this._variableStore) {
       throw new Error('WorkspaceDoc variableStore is unavailable before schema initialization');
     }
     return this._variableStore;
+  }
+  get pluginData(): PluginDataStore {
+    if (!this._pluginData) throw new Error('WorkspaceDoc pluginData is unavailable before schema initialization');
+    return this._pluginData;
   }
 
   /** Run a labeled atomic action — see `src/atomic/attachAtomic.ts`. The
@@ -281,6 +290,7 @@ export class WorkspaceDoc {
    * by design — no eviction / GC; the hash is computed by the caller.
    */
   private get yImages(): Y.Map<Uint8Array> { return this.requireRoots().images; }
+  private get yPluginData(): Y.Map<unknown> { return this.requireRoots().pluginData; }
   private readonly canvasBackgroundListeners = new Set<() => void>();
   private canvasBackgroundObserver: (() => void) | null = null;
   /** Reference-stable snapshot of the canvas background; invalidated by the
@@ -835,6 +845,7 @@ export class WorkspaceDoc {
     this._undo = null;
     await attempt(() => this._variableStore?.destroy());
     this._variableStore = null;
+    this._pluginData = null;
     await attempt(() => this.persistence?.destroy());
     this.persistence = undefined;
     await attempt(() => this.ydoc.destroy());
@@ -881,6 +892,7 @@ export class WorkspaceDoc {
       this.yMeta.set(META_UPDATED_AT, Date.now());
       this.yMeta.set(META_STORE_VERSION, CURRENT_WORKSPACE_SCHEMA_VERSION);
       this.yMeta.set(META_BASE_FONT_SIZE, 16);
+      initializeFreshPluginDataRoot(this.yPluginData);
       const yPage = new Y.Map<unknown>();
       yPage.set(SYS_ID, pageId);
       yPage.set(SYS_NAME, 'Page 1');
@@ -917,15 +929,32 @@ export class WorkspaceDoc {
   private async initializeAfterHydration(): Promise<void> {
     if (this.destroyed) return;
     const hydrationKind = this.inspectHydratedRootTypes();
+    if (hydrationKind === 'persisted') {
+      const rawMeta = this.ydoc.share.get(META);
+      if (!rawMeta) throw new WorkspaceSchemaVersionError(`missing root ${META}`);
+      if (!isMapCompatibleHydratedRoot(rawMeta)) throw new WorkspaceSchemaVersionError(`invalid root type ${META}`);
+      const hydratedMeta = rawMeta instanceof Y.Map ? rawMeta : this.ydoc.getMap<unknown>(META);
+      assertCurrentWorkspaceSchemaVersion(hydratedMeta.get(META_STORE_VERSION));
+      const rawPluginData = this.ydoc.share.get(PLUGIN_DATA);
+      if (!rawPluginData) throw new WorkspaceSchemaVersionError(`missing root ${PLUGIN_DATA}`);
+      if (!isMapCompatibleHydratedRoot(rawPluginData))
+        throw new WorkspaceSchemaVersionError(`invalid root type ${PLUGIN_DATA}`);
+      const hydratedPluginData =
+        rawPluginData instanceof Y.Map ? rawPluginData : this.ydoc.getMap<unknown>(PLUGIN_DATA);
+      assertPluginDataRoot(hydratedPluginData);
+    }
     this.bindCanonicalRoots();
     if (hydrationKind === 'fresh') this.bootstrapFreshWorkspace();
     assertCurrentWorkspaceSchemaVersion(this.yMeta.get(META_STORE_VERSION));
+    assertPluginDataRoot(this.yPluginData);
     if (this.destroyed) return;
     this.initializeRuntime();
   }
 
   private initializeRuntime(): void {
     if (this.runtimeInitialized || this.destroyed) return;
+
+    this._pluginData = new PluginDataStore(this.yPluginData, this.ydoc, this);
 
     this.yPages.forEach((yPage, id) => {
       this.bootstrapPage(id, yPage);
@@ -955,6 +984,7 @@ export class WorkspaceDoc {
       this.yMeta,
       this.yCanvasBackground,
       this.yEditingSessions,
+      this.yPluginData,
     ];
     this._undo = new Undo(scope, this);
 
@@ -997,6 +1027,7 @@ export class WorkspaceDoc {
       canvasBackground: bindRootMap<unknown>(this.ydoc, CANVAS_BACKGROUND),
       editingSessions: bindRootMap<string | null>(this.ydoc, EDITING_SESSIONS),
       images: bindRootMap<Uint8Array>(this.ydoc, IMAGES),
+      pluginData: bindRootMap<unknown>(this.ydoc, PLUGIN_DATA),
     };
   }
 
@@ -1036,7 +1067,10 @@ export class WorkspaceDoc {
     // Merge per-page hooks from both cross-page indexes.
     const valueSourceHooks = this.valueSourceIndex.createHooksForPage(id, () => page.sceneGraph);
     const registryHooks = this.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
-    page.setHooks(mergeHooks(valueSourceHooks, registryHooks));
+    const pluginDataHooks: NodeLifecycleHooks = {
+      onNodeRemoved: (nodeId) => this.pluginData.removeTarget(nodeId),
+    };
+    page.setHooks(mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks));
     // Rebuild indexes against any pre-existing content (cold-loaded pages).
     this.valueSourceIndex.rebuildPage(id, page.sceneGraph);
     this.componentRegistry.rebuildPage(id, page.sceneGraph);

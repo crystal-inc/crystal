@@ -120,6 +120,8 @@ function baseNodeToGlazeRich(node: BaseNode, childrenIds: readonly string[]): Gl
 function createGlazeSurface(
   surface: WorkspaceSurface,
   getActions: () => WorkspaceActions,
+  pluginId?: string,
+  doc?: WorkspaceDoc,
 ): { glazeSurface: GlazeSurface; readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']> } {
   const snapCache = new Map<string, NonNullable<GlazeScalar>>();
   let lastSelection: string[] = [];
@@ -148,7 +150,59 @@ function createGlazeSurface(
   }
 
   const glazeSurface: GlazeSurface = {
+    ...(pluginId ? { pluginId } : {}),
     // WRITES → the current transact's WorkspaceActions (OperationResult ⊇ GlazeOpResult).
+    setPrivatePluginData: async ({ targetId, key, value }) => {
+      if (!doc || !pluginId) {
+        return {
+          ok: false,
+          error: {
+            code: 'plugin-identity-unavailable',
+            message: 'Private plugin data requires a mounted document and installed plugin identity',
+          },
+        };
+      }
+      const result = doc.pluginData.writePrivate({
+        targetId,
+        pluginId,
+        key,
+        value,
+      });
+      return result.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            error: {
+              code: result.error.kind,
+              message: `Plugin data rejected: ${result.error.kind}`,
+            },
+          };
+    },
+    setSharedPluginData: async ({ targetId, namespace, key, value }) => {
+      if (!doc)
+        return {
+          ok: false,
+          error: {
+            code: 'document-unavailable',
+            message: 'Shared plugin data requires a mounted document',
+          },
+        };
+      const result = doc.pluginData.writeShared({
+        targetId,
+        namespace,
+        key,
+        value,
+      });
+      return result.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            error: {
+              code: result.error.kind,
+              message: `Plugin data rejected: ${result.error.kind}`,
+            },
+          };
+    },
     createVariableSet: async ({ name }) => {
       const setId = generateId();
       const result = await getActions().createVariableSet({ set: { id: setId, name, variables: {} } });
@@ -291,7 +345,7 @@ export function createPluginBackend(
     return currentActions;
   };
 
-  const { glazeSurface, readActionSnapshot } = createGlazeSurface(surface, requireActions);
+  const { glazeSurface, readActionSnapshot } = createGlazeSurface(surface, requireActions, pluginId, doc);
   const glazeBackend = createGlazeBackend(glazeSurface);
   const stubs = unimplementedRuntimePorts('glaze');
 

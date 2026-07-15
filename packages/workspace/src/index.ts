@@ -54,6 +54,12 @@ export {
   type WorkspaceIndexEntry,
 } from './doc/WorkspaceIndex';
 export { AtomicError } from './atomic/AtomicError';
+export {
+  PluginDataStore,
+  PluginDataSchemaError,
+  CURRENT_PLUGIN_DATA_SCHEMA_VERSION,
+  type PluginDataWriteResult,
+} from './plugin-data/PluginDataStore';
 export { atomicWithStackItemMeta } from './atomic/atomicWithStackItemMeta';
 export {
   propagateValueSources,

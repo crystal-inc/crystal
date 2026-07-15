@@ -26,6 +26,12 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
   const capabilities: Capabilities = { host: 'glaze', has: () => false, fidelity: () => 'none' };
   const adapter: HostAdapter<Rec> = {
     host: 'glaze',
+    pluginData: {
+      setPrivate: () => {},
+      setShared: () => {},
+      assertPrivate: () => {},
+      assertShared: () => {},
+    },
     variables: {
       createSet: (name) => ({ name }),
       createVariable: (set, name, value) => ({ set, name, value }),

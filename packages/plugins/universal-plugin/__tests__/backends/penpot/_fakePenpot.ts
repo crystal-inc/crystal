@@ -59,6 +59,10 @@ export interface FakeShape {
   insertChild?(index: number, shape: FakeShape): void;
   resize(width: number, height: number): void;
   remove(): void;
+  getPluginData?(key: string): string;
+  setPluginData?(key: string, value: string): void;
+  getSharedPluginData?(namespace: string, key: string): string;
+  setSharedPluginData?(namespace: string, key: string, value: string): void;
 }
 
 export interface FakeFlexLayout {
@@ -161,6 +165,8 @@ export function createFakePenpot(): FakePenpot {
   };
 
   const make = (type: string, name: string, width: number, height: number): FakeShape => {
+    const privatePluginData = new Map<string, string>();
+    const sharedPluginData = new Map<string, string>();
     const shape: FakeShape = {
       id: `fake-${++idCounter}`,
       type,
@@ -228,6 +234,17 @@ export function createFakePenpot(): FakePenpot {
         shape.removed = true;
         detach(shape);
         byId.delete(shape.id);
+      },
+      getPluginData: (key) => privatePluginData.get(key) ?? '',
+      setPluginData: (key, value) => {
+        if (value === '') privatePluginData.delete(key);
+        else privatePluginData.set(key, value);
+      },
+      getSharedPluginData: (namespace, key) => sharedPluginData.get(`${namespace}\0${key}`) ?? '',
+      setSharedPluginData: (namespace, key, value) => {
+        const composite = `${namespace}\0${key}`;
+        if (value === '') sharedPluginData.delete(composite);
+        else sharedPluginData.set(composite, value);
       },
     };
     byId.set(shape.id, shape);

@@ -721,6 +721,9 @@ importers:
 
   packages/plugins/universal-plugin:
     dependencies:
+      '@glaze/plugin-runtime':
+        specifier: workspace:*
+        version: link:../plugin-runtime
       ts-morph:
         specifier: ^24.0.0
         version: 24.0.0
@@ -927,6 +930,9 @@ importers:
 
   packages/workspace:
     dependencies:
+      '@glaze/plugin-runtime':
+        specifier: workspace:*
+        version: link:../plugins/plugin-runtime
       '@repo/engine':
         specifier: workspace:*
         version: link:../engine

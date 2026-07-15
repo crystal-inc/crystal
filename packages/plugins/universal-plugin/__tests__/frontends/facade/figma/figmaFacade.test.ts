@@ -23,6 +23,18 @@ function fakeBackend(opts: { selection?: string[]; hydrate?: NodeSnapshot[] } = 
 }
 
 describe('runFigmaPlugin', () => {
+  it('records private and shared plugin data exactly once', async () => {
+    const { backend, committed } = fakeBackend();
+    await runFigmaPlugin(backend, (figma) => {
+      const node = figma.createRectangle();
+      node.setPluginData('state', 'private');
+      node.setSharedPluginData('com.example', 'state', 'shared');
+    });
+    expect(committed[0]!.ops.filter((op) => op.kind === 'set-private-plugin-data')).toHaveLength(1);
+    expect(committed[0]!.ops.filter((op) => op.kind === 'set-shared-plugin-data')).toHaveLength(1);
+    expect(committed[0]!.ops.find((op) => op.kind === 'set-private-plugin-data')).not.toHaveProperty('pluginId');
+  });
+
   it('re-shapes figma.* create/set calls into neutral ops (solid fill converts inbound)', async () => {
     const { backend, committed } = fakeBackend();
 

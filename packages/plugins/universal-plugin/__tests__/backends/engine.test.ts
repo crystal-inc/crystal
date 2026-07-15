@@ -24,6 +24,12 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
   const capabilities: Capabilities = { host: 'glaze', has: () => false, fidelity: () => 'none' };
   const adapter: HostAdapter<Rec> = {
     host: 'glaze',
+    pluginData: {
+      setPrivate: () => {},
+      setShared: () => {},
+      assertPrivate: () => {},
+      assertShared: () => {},
+    },
     variables: {
       createSet: (name) => ({ name }),
       createVariable: (set, name, value) => ({ set, name, value }),
@@ -184,6 +190,12 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     let n = 0;
     const adapter: HostAdapter<Record<string, unknown>> = {
       host: 'glaze',
+      pluginData: {
+        setPrivate: () => {},
+        setShared: () => {},
+        assertPrivate: () => {},
+        assertShared: () => {},
+      },
       variables: {
         createSet: (name) => ({ name }),
         createVariable: (set, name, value) => ({ set, name, value }),

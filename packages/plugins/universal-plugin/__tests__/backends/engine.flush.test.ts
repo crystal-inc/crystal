@@ -43,6 +43,12 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
   const capabilities: Capabilities = { host: 'glaze', has: () => true, fidelity: () => 'native' };
   const adapter: HostAdapter<Buffer> = {
     host: 'glaze',
+    pluginData: {
+      setPrivate: () => {},
+      setShared: () => {},
+      assertPrivate: () => {},
+      assertShared: () => {},
+    },
     variables: {
       createSet: () => ({}),
       createVariable: () => ({}),

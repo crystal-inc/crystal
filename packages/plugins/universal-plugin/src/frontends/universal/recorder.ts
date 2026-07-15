@@ -16,6 +16,8 @@ import {
   removeNodeOp,
   routeSetOp,
   ungroupNodeOp,
+  privatePluginDataOp,
+  sharedPluginDataOp,
 } from '../../ir/route';
 import type { Paint } from '../../paint';
 import type { Stroke } from '../../stroke';
@@ -88,6 +90,8 @@ interface StagedBase {
    * outright (penpot#7518). It is NEVER a silent no-op at the host.
    */
   setComponentProperty(defId: string, value: string | boolean): void;
+  setPrivatePluginData(key: string, value: string): void;
+  setSharedPluginData(namespace: string, key: string, value: string): void;
   /** Component/variant property values written in the current recorder action. */
   componentPropertyWrites(): ReadonlyMap<string, string | boolean>;
   /** Whether this field has been written in the current recorder action. */
@@ -99,9 +103,12 @@ interface StagedBase {
 
 /** Per-kind staged shape — only the fields that kind can carry. */
 interface StagedByKind {
-  rect: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius };
-  ellipse: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[] };
-  frame: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius };
+  rect: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius;
+  };
+  ellipse: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[];
+  };
+  frame: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius;
+  };
   text: StagedBase & { fills: Paint[]; characters: string };
   line: StagedBase & { strokes: Stroke[]; effects: Effect[] };
 }
@@ -115,8 +122,10 @@ export interface StagedAll extends StagedBase {
   characters?: string;
 }
 
-export interface StagedVariableSet { readonly ref: VariableSetRef }
-export interface StagedVariable { readonly ref: VariableRef }
+export interface StagedVariableSet { readonly ref: VariableSetRef;
+}
+export interface StagedVariable { readonly ref: VariableRef;
+}
 
 /**
  * A staged handle. `Staged<'line'>` narrows to that kind's writable surface (no
@@ -208,6 +217,16 @@ export function createRecorder(
             let values = componentWrites.get(id);
             if (!values) componentWrites.set(id, (values = new Map()));
             values.set(defId, value);
+          };
+        }
+        if (prop === 'setPrivatePluginData') {
+          return (key: string, value: string): void => {
+            ops.push(privatePluginDataOp(id, key, value));
+          };
+        }
+        if (prop === 'setSharedPluginData') {
+          return (namespace: string, key: string, value: string): void => {
+            ops.push(sharedPluginDataOp(id, namespace, key, value));
           };
         }
         if (prop === 'componentPropertyWrites') {

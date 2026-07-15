@@ -22,6 +22,8 @@ import type {
   GlazeVariableSetHandle,
 } from './surface';
 import { assertValidVariableValue } from '../../variable';
+import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
+import { assertValidPluginData } from '../../pluginData';
 import type { HostAdapter } from '../HostAdapter';
 
 /**
@@ -283,6 +285,32 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle, Gl
   return {
     host: 'glaze',
     capabilities: glazeCapabilities(),
+    pluginData: {
+      setPrivate: (handle, key, value) => {
+        (handle.privatePluginData ??= new Map()).set(key, value);
+      },
+      setShared: (handle, namespace, key, value) => {
+        (handle.sharedPluginData ??= new Map()).set(`${namespace}\0${key}`, {
+          namespace,
+          key,
+          value,
+        });
+      },
+      assertPrivate: (key, value) => {
+        if (!surface.pluginId)
+          throw new Unavailable('pluginData.set', 'glaze', 'private plugin data requires an installed plugin identity');
+        assertValidPluginData(
+          validatePrivatePluginDataEntry({
+            pluginId: surface.pluginId,
+            key,
+            value,
+          }),
+        );
+      },
+      assertShared: (namespace, key, value) => {
+        assertValidPluginData(validateSharedPluginDataEntry({ namespace, key, value }));
+      },
+    },
     variables: {
       createSet: (name) => ({ name }),
       createVariable: (set, name, value) => ({ set, name, value }),
@@ -586,6 +614,23 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle, Gl
           if (!result.ok) fail(result.error?.message ?? 'setTextContent failed');
         }
         await drainComponentProperties(id, handle);
+        for (const [key, value] of handle.privatePluginData ?? []) {
+          const result = await surface.setPrivatePluginData({
+            targetId: id,
+            key,
+            value,
+          });
+          if (!result.ok) fail(result.error?.message ?? 'setPrivatePluginData failed');
+        }
+        for (const { namespace, key, value } of handle.sharedPluginData?.values() ?? []) {
+          const result = await surface.setSharedPluginData({
+            targetId: id,
+            namespace,
+            key,
+            value,
+          });
+          if (!result.ok) fail(result.error?.message ?? 'setSharedPluginData failed');
+        }
         if (handle.ungrouped) {
           const result = await surface.ungroupNodes({ nodeIds: [id] });
           if (!result.ok) fail(result.error?.message ?? 'ungroupNodes failed');

@@ -45,11 +45,14 @@ export interface NodeSnapshot {
  * then re-state exactly the fields the author touched.
  */
 export type Operation =
-  | { kind: 'create'; ref: NodeId; nodeKind: NodeKind; config: Record<string, unknown> }
+  | { kind: 'create'; ref: NodeId; nodeKind: NodeKind; config: Record<string, unknown>;
+    }
   | { kind: 'place-node'; ref: NodeId; parent: NodeId | null; index?: number }
-  | { kind: 'group'; ref: NodeId; nodes: readonly NodeId[]; parent: NodeId | null; index?: number }
+  | { kind: 'group'; ref: NodeId; nodes: readonly NodeId[]; parent: NodeId | null; index?: number;
+    }
   | { kind: 'ungroup'; ref: NodeId }
-  | { kind: 'set-scalar'; ref: NodeId; prop: string; value: number | string | boolean }
+  | { kind: 'set-scalar'; ref: NodeId; prop: string; value: number | string | boolean;
+    }
   | { kind: 'set-fills'; ref: NodeId; value: Paint[] }
   | { kind: 'set-strokes'; ref: NodeId; value: Stroke[] }
   // Replace the WHOLE effect array on a node (the neutral `Effect[]` — every kind:
@@ -57,11 +60,22 @@ export type Operation =
   // create-config field. ONE field carries all kinds — no runtime classification.
   | { kind: 'set-effects'; ref: NodeId; value: Effect[] }
   | { kind: 'set-text'; ref: NodeId; characters: string }
-  | { kind: 'set-image-properties'; ref: NodeId; value: ImageNodePropertiesPatch }
+  | { kind: 'set-image-properties'; ref: NodeId; value: ImageNodePropertiesPatch;
+    }
   | { kind: 'set-flex-layout'; ref: NodeId; value: FlexLayoutConfig }
-  | { kind: 'set-flex-child'; ref: NodeId; parent: NodeId; value: FlexChildLayoutConfig }
+  | { kind: 'set-flex-child'; ref: NodeId; parent: NodeId; value: FlexChildLayoutConfig;
+    }
   | { kind: 'create-variable-set'; ref: VariableSetRef; name: string }
-  | { kind: 'create-variable'; ref: VariableRef; set: VariableSetRef; name: string; value: NeutralVariableValue }
+  | { kind: 'create-variable'; ref: VariableRef; set: VariableSetRef; name: string; value: NeutralVariableValue;
+    }
+  | { kind: 'set-private-plugin-data'; ref: NodeId; key: string; value: string }
+  | {
+      kind: 'set-shared-plugin-data';
+      ref: NodeId;
+      namespace: string;
+      key: string;
+      value: string;
+    }
   | { kind: 'set-corner'; ref: NodeId; value: CornerRadius }
   // Set BOTH constraint axes on a node at once (the neutral `{ horizontal,
   // vertical }`). Field-routed from the `constraints` create-config field.
@@ -74,7 +88,8 @@ export type Operation =
   // penpot variant-axis name — the façade passes it through verbatim). NOT a
   // create-config field (it has no `configField` row), so it is emitted directly
   // by the façade's `setProperties`/`setVariantProperty`, never via `routeSetOp`.
-  | { kind: 'set-component-property'; ref: NodeId; defId: string; value: string | boolean }
+  | { kind: 'set-component-property'; ref: NodeId; defId: string; value: string | boolean;
+    }
   | { kind: 'remove'; ref: NodeId };
 
 /** Canonical operation-kind union for compile-time-total validators and routers. */

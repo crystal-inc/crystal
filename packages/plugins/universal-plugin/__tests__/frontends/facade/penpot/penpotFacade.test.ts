@@ -23,6 +23,17 @@ function fakeBackend(opts: { selection?: string[]; hydrate?: NodeSnapshot[] } = 
 }
 
 describe('runPenpotPlugin', () => {
+  it('records private and shared plugin data exactly once', async () => {
+    const { backend, committed } = fakeBackend();
+    await runPenpotPlugin(backend, (penpot) => {
+      const shape = penpot.createRectangle();
+      shape.setPluginData('state', 'private');
+      shape.setSharedPluginData('com.example', 'state', 'shared');
+    });
+    expect(committed[0]!.ops.filter((op) => op.kind === 'set-private-plugin-data')).toHaveLength(1);
+    expect(committed[0]!.ops.filter((op) => op.kind === 'set-shared-plugin-data')).toHaveLength(1);
+  });
+
   it('re-shapes penpot.* create/set calls into neutral ops (inbound polarity + solid fill converts)', async () => {
     const { backend, committed } = fakeBackend();
 

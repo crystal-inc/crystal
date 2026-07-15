@@ -171,6 +171,36 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     expect([...doc.variableStore.getSets().keys()]).toEqual(baseSetIds);
   });
 
+  it('scopes private plugin data to the installed identity and keeps shared data separately undoable', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const node = createNode('rect');
+    graph.addNode(node);
+    useSelectionStore.setState({ selectedIds: [node.id], hoveredId: null });
+    const baseUndo = doc.undo.undoStackLength;
+
+    await openPlugin(
+      {
+        main(api) {
+          const selected = (api as FigmaSessionLike).currentPage.selection[0]!;
+          selected.setPluginData('state', 'private');
+          selected.setSharedPluginData('com.example', 'state', 'shared');
+        },
+      },
+      'figma',
+      surface,
+      { pluginId: 'plugin.test', doc },
+    );
+
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.test', 'state')).toBe('private');
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.other', 'state')).toBe('');
+    expect(doc.pluginData.readShared(node.id, 'com.example', 'state')).toBe('shared');
+    expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
+
+    doc.undo.undo();
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.test', 'state')).toBe('');
+    expect(doc.pluginData.readShared(node.id, 'com.example', 'state')).toBe('');
+  });
+
   it('without a pluginId, figma.clientStorage.getAsync throws Unimplemented (no identity → no scoped storage)', async () => {
     let figma: FigmaSessionLike | undefined;
     await openPlugin(

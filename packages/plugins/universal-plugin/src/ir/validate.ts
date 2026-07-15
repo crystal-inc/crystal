@@ -3,6 +3,7 @@ import { assertValidImagePaint } from '../paint';
 import { isCanonicalImageAdjustments, isImageCropTransform, isImageFit } from '../image';
 import { assertValidFlexChildLayout, assertValidFlexLayout } from '../flexLayout';
 import { assertValidVariableValue } from '../variable';
+import { SHARED_PLUGIN_DATA_NAMESPACE_PATTERN } from '@glaze/plugin-runtime';
 
 export class InvalidOpError extends Error {
   constructor(msg: string) { super(msg); this.name = 'InvalidOpError'; }
@@ -38,6 +39,8 @@ export const VALIDATED_OPERATION_KINDS = {
   'set-flex-child': true,
   'create-variable-set': true,
   'create-variable': true,
+  'set-private-plugin-data': true,
+  'set-shared-plugin-data': true,
   'set-corner': true,
   'set-constraints': true,
   'set-layout-grids': true,
@@ -212,6 +215,20 @@ export function validateOps(ops: readonly Operation[]): void {
           at(error instanceof Error ? error.message : 'invalid variable value');
         }
         materializedProduced.add(op.ref);
+        break;
+      case 'set-private-plugin-data':
+        assertUsable(op.ref);
+        if (typeof op.key !== 'string' || op.key.length === 0 || op.key.includes('\0'))
+          at('plugin-data key must be non-empty and contain no NUL');
+        if (typeof op.value !== 'string') at('plugin-data value must be a string');
+        break;
+      case 'set-shared-plugin-data':
+        assertUsable(op.ref);
+        if (typeof op.namespace !== 'string' || !SHARED_PLUGIN_DATA_NAMESPACE_PATTERN.test(op.namespace))
+          at('invalid shared plugin-data namespace');
+        if (typeof op.key !== 'string' || op.key.length === 0 || op.key.includes('\0'))
+          at('plugin-data key must be non-empty and contain no NUL');
+        if (typeof op.value !== 'string') at('plugin-data value must be a string');
         break;
       case 'set-corner':
         assertUsable(op.ref);

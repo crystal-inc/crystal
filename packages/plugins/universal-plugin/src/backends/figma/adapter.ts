@@ -22,6 +22,8 @@ import type {
 } from '../../flexLayout';
 import type { NeutralVariableValue } from '../../variable';
 import { hexToFigmaRGB } from '../../convert/figma/color';
+import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
+import { assertValidPluginData } from '../../pluginData';
 
 /**
  * The narrow set of props the adapter writes on a scene node. The figma
@@ -212,7 +214,7 @@ const imageFitToFigma = (fit: ImageFit): ImagePaint['scaleMode'] => {
 };
 
 const figmaImagePaintIndex = (handle: SceneNode): number => {
-  const indices = writable(handle).fills.flatMap((paint, index) => paint.type === 'IMAGE' ? [index] : []);
+  const indices = writable(handle).fills.flatMap((paint, index) => (paint.type === 'IMAGE' ? [index] : []));
   if (indices.length === 0) {
     throw new Unavailable('node.imageAdjust', 'figma', `node "${handle.id}" has no image paint`);
   }
@@ -246,7 +248,7 @@ const setFigmaImageProperties = (handle: SceneNode, value: ImageNodePropertiesPa
     }),
     ...(!('tileScale' in value) ? {} : { scalingFactor: value.tileScale ?? undefined }),
   };
-  node.fills = node.fills.map((paint, paintIndex) => paintIndex === index ? next : paint);
+  node.fills = node.fills.map((paint, paintIndex) => (paintIndex === index ? next : paint));
 };
 
 const figmaPrimaryAlign = (
@@ -551,6 +553,45 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
   return {
     host: 'figma',
     capabilities: figmaCapabilities(),
+    pluginData: {
+      setPrivate: (handle, key, value) => handle.setPluginData(key, value),
+      setShared: (handle, namespace, key, value) => handle.setSharedPluginData(namespace, key, value),
+      assertPrivate: (key, value) => {
+        if (!figma.pluginId)
+          throw new Unavailable('pluginData.set', 'figma', 'private plugin data requires an installed plugin identity');
+        assertValidPluginData(
+          validatePrivatePluginDataEntry({
+            pluginId: figma.pluginId,
+            key,
+            value,
+          }),
+        );
+      },
+      assertShared: (namespace, key, value) => {
+        assertValidPluginData(validateSharedPluginDataEntry({ namespace, key, value }));
+      },
+      checkpoint: (handle, op) =>
+        op.kind === 'set-private-plugin-data'
+          ? { kind: op.kind, key: op.key, value: handle.getPluginData(op.key) }
+          : {
+              kind: op.kind,
+              namespace: op.namespace,
+              key: op.key,
+              value: handle.getSharedPluginData(op.namespace, op.key),
+            },
+      restore: (handle, checkpoint) => {
+        const saved = checkpoint as
+          | { kind: 'set-private-plugin-data'; key: string; value: string }
+          | {
+              kind: 'set-shared-plugin-data';
+              namespace: string;
+              key: string;
+              value: string;
+            };
+        if (saved.kind === 'set-private-plugin-data') handle.setPluginData(saved.key, saved.value);
+        else handle.setSharedPluginData(saved.namespace, saved.key, saved.value);
+      },
+    },
     variables: {
       createSet: (name) => figma.variables.createVariableCollection(name),
       createVariable: (set, name, value) => {
@@ -816,7 +857,8 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
  * passes can never diverge; the per-stroke `figmaConverter.strokeToHost` throws a
  * non-zero-dashPhase Unavailable in both.
  */
-function convertFigmaStrokes(strokes: Stroke[]): { figmaStrokes: FigmaStroke[]; degrades: DegradeDetail[] } {
+function convertFigmaStrokes(strokes: Stroke[]): { figmaStrokes: FigmaStroke[]; degrades: DegradeDetail[];
+} {
   const figmaStrokes: FigmaStroke[] = [];
   const degrades: DegradeDetail[] = [];
   for (const s of strokes) {

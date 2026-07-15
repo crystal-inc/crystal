@@ -14,6 +14,51 @@ import { colorVariable, numberVariable, variableRef, variableSetRef } from '../.
 const rectsOf = (page: { children: FakeNode[] }) => page.children.filter((c) => c.type === 'RECTANGLE');
 
 describe('createFigmaBackend — op stream → figma.*', () => {
+  it('writes private and shared plugin data through distinct native methods', async () => {
+    const fake = createFakeFigma();
+    const node = fake.makeNode('RECTANGLE');
+    await createFigmaBackend(fake.figma).commit('plugin data', [
+      {
+        kind: 'set-private-plugin-data',
+        ref: nodeId(node.id),
+        key: 'state',
+        value: 'private',
+      },
+      {
+        kind: 'set-shared-plugin-data',
+        ref: nodeId(node.id),
+        namespace: 'com.example',
+        key: 'state',
+        value: 'shared',
+      },
+    ]);
+    expect(node.getPluginData?.('state')).toBe('private');
+    expect(node.getSharedPluginData?.('com.example', 'state')).toBe('shared');
+  });
+
+  it('restores plugin data when a later deferred host write fails', async () => {
+    const fake = createFakeFigma();
+    const node = fake.makeNode('TEXT');
+    node.setPluginData?.('state', 'before');
+    fake.figma.loadFontAsync = async () => {
+      throw new Error('font failed');
+    };
+
+    await expect(
+      createFigmaBackend(fake.figma).commit('plugin data rollback', [
+        {
+          kind: 'set-private-plugin-data',
+          ref: nodeId(node.id),
+          key: 'state',
+          value: 'after',
+        },
+        { kind: 'set-text', ref: nodeId(node.id), characters: 'changed' },
+      ]),
+    ).rejects.toThrow('font failed');
+
+    expect(node.getPluginData?.('state')).toBe('before');
+  });
+
   it.each([numberVariable(8), colorVariable('#ff008080')])(
     'creates a Figma collection and variable with its default-mode value',
     async (value) => {

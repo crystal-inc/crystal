@@ -2,9 +2,9 @@ import { z } from 'zod';
 
 import { PERMISSION_NAMES } from '../permissions/types';
 import type { PluginManifest, PluginPackageError, PluginPackageLimits } from './types';
+import { PLUGIN_ID_PATTERN } from '../pluginData/contract';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
-const pluginId = /^(?=.{3,128}$)[a-z0-9]+(?:[.-][a-z0-9]+)+$/;
 const sha256 = /^[a-f0-9]{64}$/;
 
 const entrypointSchema = z.object({ path: z.string().min(1) }).strict();
@@ -12,7 +12,7 @@ const entrypointSchema = z.object({ path: z.string().min(1) }).strict();
 const manifestSchema = z
   .object({
     manifestVersion: z.literal(1),
-    id: z.string().regex(pluginId),
+    id: z.string().regex(PLUGIN_ID_PATTERN),
     name: z.string().trim().min(1).max(128),
     version: z.string().regex(semver),
     dialect: z.enum(['universal', 'figma', 'penpot']),
