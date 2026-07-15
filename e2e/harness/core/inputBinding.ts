@@ -47,4 +47,8 @@ export type InputSource = PointerInputSource | KeyInputSource;
 
 export interface InputBinding {
   perform(source: InputSource): Promise<void>;
+  performControlClick(
+    source: PointerInputSource,
+    elementId: string,
+  ): Promise<void>;
 }

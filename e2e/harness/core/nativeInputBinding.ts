@@ -1,4 +1,8 @@
-import type { InputBinding, InputSource } from "./inputBinding.js";
+import type {
+  InputBinding,
+  InputSource,
+  PointerInputSource,
+} from "./inputBinding.js";
 
 function coordinateClick(
   source: InputSource,
@@ -26,6 +30,12 @@ export function createNativeInputBinding(
   driver: WebdriverIO.Browser,
 ): InputBinding {
   return Object.freeze({
+    async performControlClick(
+      _source: PointerInputSource,
+      elementId: string,
+    ): Promise<void> {
+      await driver.execute("macos: click", { elementId });
+    },
     async perform(source: InputSource): Promise<void> {
       if (source.type === "key") {
         const action = driver.action("key");

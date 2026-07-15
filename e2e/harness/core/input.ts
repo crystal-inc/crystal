@@ -6,9 +6,13 @@ import {
   type ActionGeometry,
   type Point,
 } from "./actionTrace.js";
+import { elementBounds } from "./element.js";
 import type { Keyboard } from "./keyboard.js";
 import { createKeyboard } from "./keyboard.js";
-import type { InputBinding, PointerStep } from "./inputBinding.js";
+import type {
+  PointerInputSource,
+  PointerStep,
+} from "./inputBinding.js";
 import { createNativeInputBinding } from "./nativeInputBinding.js";
 import type { E2ETarget } from "./target.js";
 import { createWebInputBinding } from "./webInputBinding.js";
@@ -68,16 +72,10 @@ export function pointInBounds(
 
 async function performWithTrace(
   geometry: ActionGeometry,
-  binding: InputBinding,
-  steps: readonly PointerStep[],
+  perform: () => Promise<void>,
 ): Promise<void> {
   try {
-    await binding.perform({
-      type: "pointer",
-      id: "glaze-mouse",
-      parameters: { pointerType: "mouse" },
-      actions: steps,
-    });
+    await perform();
     recordAction({ ...geometry, outcome: "succeeded" });
   } catch (error: unknown) {
     recordAction({
@@ -89,7 +87,37 @@ async function performWithTrace(
   }
 }
 
+function clickAction(point: Point): Readonly<{
+  geometry: ActionGeometry;
+  source: PointerInputSource;
+}> {
+  return Object.freeze({
+    geometry: {
+      kind: "click",
+      point,
+      transitions: ["move", "down", "up"],
+    },
+    source: {
+      type: "pointer",
+      id: "glaze-mouse",
+      parameters: { pointerType: "mouse" },
+      actions: [
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: point.x,
+          y: point.y,
+          duration: 0,
+        },
+        { type: "pointerDown", button: 0 },
+        { type: "pointerUp", button: 0 },
+      ],
+    },
+  });
+}
+
 export interface PointerInput {
+  clickControl(element: WebdriverIO.Element): Promise<void>;
   clickBounds(bounds: Rect, relative?: RelativePoint): Promise<void>;
   dragBoundsBy(bounds: Rect, delta: Point): Promise<void>;
 }
@@ -106,29 +134,22 @@ export function createInput(target: Readonly<E2ETarget>): Input {
 
   return Object.freeze({
     keyboard: createKeyboard(binding),
+    async clickControl(element: WebdriverIO.Element): Promise<void> {
+      const point = pointInBounds(await elementBounds(element));
+      const action = clickAction(point);
+      await performWithTrace(action.geometry, () =>
+        binding.performControlClick(action.source, element.elementId),
+      );
+    },
     async clickBounds(
       bounds: Rect,
       relative: RelativePoint = CENTER,
     ): Promise<void> {
       const point = pointInBounds(bounds, relative);
-      const geometry = {
-        kind: "click",
-        point,
-        transitions: ["move", "down", "up"],
-      } as const satisfies ActionGeometry;
-      const steps = [
-        {
-          type: "pointerMove",
-          origin: "viewport",
-          x: point.x,
-          y: point.y,
-          duration: 0,
-        },
-        { type: "pointerDown", button: 0 },
-        { type: "pointerUp", button: 0 },
-      ] as const satisfies readonly PointerStep[];
-
-      await performWithTrace(geometry, binding, steps);
+      const action = clickAction(point);
+      await performWithTrace(action.geometry, () =>
+        binding.perform(action.source),
+      );
     },
     async dragBoundsBy(bounds: Rect, delta: Point): Promise<void> {
       if (!allFinite([delta.x, delta.y])) {
@@ -167,7 +188,14 @@ export function createInput(target: Readonly<E2ETarget>): Input {
         { type: "pointerUp", button: 0 },
       ] as const satisfies readonly PointerStep[];
 
-      await performWithTrace(geometry, binding, steps);
+      await performWithTrace(geometry, () =>
+        binding.perform({
+          type: "pointer",
+          id: "glaze-mouse",
+          parameters: { pointerType: "mouse" },
+          actions: steps,
+        }),
+      );
     },
   });
 }

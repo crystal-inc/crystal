@@ -115,7 +115,7 @@ function installFixtureBrowser(
     } else if (x === 150) {
       clicked.push("preferences");
       preferencesOpen = true;
-    } else if (x === 296) {
+    } else if (x === 250) {
       clicked.push("toggle");
       accessibilityEnabled = true;
     }
@@ -178,9 +178,26 @@ function installFixtureBrowser(
       },
       async execute(
         script: string,
-        commandArguments: Readonly<{ x: number; y: number }>,
+        commandArguments: Readonly<{
+          elementId?: string;
+          x?: number;
+          y?: number;
+        }>,
       ) {
         assert.equal(script, "macos: click");
+        if (commandArguments.elementId !== undefined) {
+          const rect = rects.get(commandArguments.elementId);
+          if (rect === undefined) {
+            throw new Error(
+              `Unknown fake element ${commandArguments.elementId}`,
+            );
+          }
+          performClickAt(rect.x + rect.width / 2);
+          return;
+        }
+        if (commandArguments.x === undefined) {
+          throw new Error("Fake coordinate click requires x");
+        }
         performClickAt(commandArguments.x);
       },
       async waitUntil(condition: () => Promise<boolean>) {

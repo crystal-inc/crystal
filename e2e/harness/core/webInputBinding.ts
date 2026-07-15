@@ -1,4 +1,8 @@
-import type { InputBinding, InputSource } from "./inputBinding.js";
+import type {
+  InputBinding,
+  InputSource,
+  PointerInputSource,
+} from "./inputBinding.js";
 
 async function topLevelContext(driver: WebdriverIO.Browser): Promise<string> {
   if (driver.isBidi !== true) {
@@ -68,6 +72,10 @@ export function createWebInputBinding(
 ): InputBinding {
   return Object.freeze({
     async perform(source: InputSource): Promise<void> {
+      const context = await topLevelContext(driver);
+      await performAndRelease(driver, context, source);
+    },
+    async performControlClick(source: PointerInputSource): Promise<void> {
       const context = await topLevelContext(driver);
       await performAndRelease(driver, context, source);
     },
