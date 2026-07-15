@@ -69,18 +69,21 @@ maps each call to a registry method, and prints a per-host compat report
 (build / degrade / unavailable) + `compat-report.json`. `--strict` exits non-zero when a
 call is blocked on every host.
 
-## v1 scope (honest bounds — the surface degrades LOUD, never silent)
+`@glaze/universal-plugin/tooling` exposes the single build pipeline used by the golden
+fixture. It bundles one neutral source for Glaze, Figma, and Penpot, projects the canonical
+manifest, and writes one structured capability/manifest projection report. Host identity
+or policy that cannot be proven is reported as unverified or unavailable, never promoted
+to a successful compatibility claim.
 
-The write surface is **create-first**: node creation + config + paint / stroke / effects /
-corner / constraints / layout-grids + component-property set are wired across the three
-backends. Lossy conversions surface through commit-time `DegradeWarning`s and the optional
-`onDegrade` sink. Not yet in the op stream
-(they throw a typed `Unavailable`, never a silent no-op): **editing an existing node on the
-glaze host** (rename / replace fills / strokes / effects), **reparenting / nesting** (no
-`reparent` op; created nodes land at the page root), **text-content authoring**
-(`characters` is read-only), and imageFill / auto-layout-flex / group / boolean /
-`variables.set`. Figma, glaze and Penpot all have bidirectional stroke/effect converters;
-the Figma and Penpot stroke write paths and all three effect write paths are wired.
-Reads are broad (children / parent / bounds / rich fills-strokes-effects /
-characters / variant). **Trusted execution only** — the untrusted sandbox lands with the
-host runtime (`packages/plugins/plugin-runtime`, planned).
+## Current scope
+
+The neutral operation registry covers node creation and edits, hierarchy/grouping, full
+paint/stroke/effect replacement, plain-text replacement, image properties, flex layout,
+the approved variable-creation subset, and private/shared plugin data. Every operation has
+total validation, capability metadata, and an explicit adapter outcome. Lossy conversions
+emit structured `DegradeWarning`s; unsupported host behavior throws a typed `Unavailable`.
+
+This package does not execute untrusted code. Artifact validation, permissions, RPC, and
+the VM port live in `@glaze/plugin-runtime`; concrete sandbox engines remain the sole
+execution boundary. Deferred capabilities stay explicit in the descriptor rather than
+being approximated by the SDK.
