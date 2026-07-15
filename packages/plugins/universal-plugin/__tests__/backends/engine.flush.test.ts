@@ -43,6 +43,13 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
   const capabilities: Capabilities = { host: 'glaze', has: () => true, fidelity: () => 'native' };
   const adapter: HostAdapter<Buffer> = {
     host: 'glaze',
+    variables: {
+      createSet: () => ({}),
+      createVariable: () => ({}),
+      removeSet: () => {},
+      assertSet: () => {},
+      assertVariable: () => {},
+    },
     createNode: (kind) => ({ kind, scalars: {}, fills: [] }), // buffer only — NOT stored anywhere yet
     placeNode: (h, parent, index) => {
       h.scalars.parent = parent === null ? 'page' : parent.kind;
@@ -123,7 +130,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     // Deferred hosts translate the buffered mutations into (here, immediate) host
     // commits AFTER the whole stream is applied — the engine's new post-apply hook.
     flush: async (ctx) => {
-      for (const buffer of ctx.values()) committed.push(buffer);
+      for (const buffer of ctx.nodes.values()) committed.push(buffer);
     },
   };
   return { adapter, committed };

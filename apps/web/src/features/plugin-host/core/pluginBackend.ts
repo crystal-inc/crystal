@@ -2,6 +2,8 @@ import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import type { BaseNode } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { createVariableId } from '@repo/engine/variables';
+import { generateId } from '@repo/shared';
 import type {
   InsertNodeInput,
   UpdateComponentInput,
@@ -147,6 +149,25 @@ function createGlazeSurface(
 
   const glazeSurface: GlazeSurface = {
     // WRITES → the current transact's WorkspaceActions (OperationResult ⊇ GlazeOpResult).
+    createVariableSet: async ({ name }) => {
+      const setId = generateId();
+      const result = await getActions().createVariableSet({ set: { id: setId, name, variables: {} } });
+      return result.ok ? { ok: true, data: { setId } } : { ok: false, error: result.error };
+    },
+    createVariable: async ({ setId, name, value }) => {
+      const variableId = createVariableId();
+      const result = await getActions().setVariable({
+        setId,
+        variableId,
+        path: name,
+        variable: {
+          name,
+          type: value.type,
+          value: { type: value.type, source: String(value.value) },
+        },
+      });
+      return result.ok ? { ok: true, data: { variableId: String(variableId) } } : { ok: false, error: result.error };
+    },
     insertNode: (input) =>
       getActions().insertNode({
         parentId: input.parentId,

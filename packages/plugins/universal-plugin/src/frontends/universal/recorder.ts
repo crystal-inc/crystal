@@ -23,6 +23,13 @@ import type { Effect } from '../../effect';
 import type { ImageNodePropertiesPatch } from '../../image';
 import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
 import {
+  type NeutralVariableValue,
+  type VariableRef,
+  type VariableSetRef,
+  variableRef,
+  variableSetRef,
+} from '../../variable';
+import {
   type CreateConfigFor,
   type EllipseConfig,
   type FrameConfig,
@@ -108,6 +115,9 @@ export interface StagedAll extends StagedBase {
   characters?: string;
 }
 
+export interface StagedVariableSet { readonly ref: VariableSetRef }
+export interface StagedVariable { readonly ref: VariableRef }
+
 /**
  * A staged handle. `Staged<'line'>` narrows to that kind's writable surface (no
  * `fills`); the default `Staged` (any kind) is the wide `StagedAll`. Runtime
@@ -130,6 +140,8 @@ export interface Tx {
   setImageProperties(node: Pick<StagedAll, 'ref'>, value: ImageNodePropertiesPatch): void;
   setFlexLayout(node: Pick<StagedAll, 'ref'>, value: FlexLayoutConfig): void;
   setFlexChild(node: Pick<StagedAll, 'ref'>, parent: Pick<StagedAll, 'ref'>, value: FlexChildLayoutConfig): void;
+  createVariableSet(name: string): StagedVariableSet;
+  createVariable(set: StagedVariableSet, name: string, value: NeutralVariableValue): StagedVariable;
 }
 
 type Buffer = Record<string, unknown>;
@@ -290,6 +302,16 @@ export function createRecorder(
     },
     setFlexChild(node, parent, value) {
       ops.push({ kind: 'set-flex-child', ref: node.ref, parent: parent.ref, value });
+    },
+    createVariableSet(name) {
+      const ref = variableSetRef(String(newId()));
+      ops.push({ kind: 'create-variable-set', ref, name });
+      return { ref };
+    },
+    createVariable(set, name, value) {
+      const ref = variableRef(String(newId()));
+      ops.push({ kind: 'create-variable', ref, set: set.ref, name, value });
+      return { ref };
     },
   };
 

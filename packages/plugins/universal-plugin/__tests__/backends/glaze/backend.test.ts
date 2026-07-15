@@ -9,6 +9,7 @@ import { Unavailable } from '../../../src/errors';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
 import type { GlazeEffect, GlazeFill, GlazeStroke } from '../../../src/backends/glaze/surface';
 import { createFakeGlaze, type RecordedNode } from './_fakeGlaze';
+import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
 
 /** Loose view over a recorded node's buffered component bag (fake stores it as `Record<string, unknown>`). */
 interface Components {
@@ -36,6 +37,20 @@ const SEED_RECT = {
 } as const;
 
 describe('createGlazeBackend — op stream → deferred surface.* (buffer-then-flush)', () => {
+  it.each([numberVariable(8), colorVariable('#ff008080')])(
+    'creates a host-identified variable set and exact literal variable',
+    async (value) => {
+      const fake = createFakeGlaze();
+      await createGlazeBackend(fake.surface).commit('create variable', [
+        { kind: 'create-variable-set', ref: variableSetRef('set'), name: 'Core' },
+        { kind: 'create-variable', ref: variableRef('variable'), set: variableSetRef('set'), name: 'space.base', value },
+      ]);
+
+      expect(fake.variableSets).toEqual([{ id: 'set-1', name: 'Core' }]);
+      expect(fake.variables).toEqual([{ id: 'variable-2', setId: 'set-1', name: 'space.base', value }]);
+    },
+  );
+
   it('writes canonical container and child flex components through the deferred surface', async () => {
     const fake = createFakeGlaze();
     fake.seed({ id: 'frame', ...SEED_RECT, type: 'frame' });

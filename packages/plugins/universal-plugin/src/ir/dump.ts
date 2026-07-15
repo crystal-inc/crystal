@@ -27,6 +27,10 @@ function lineForOp(op: Operation): string {
       return `set-flex-layout ${op.ref} ${op.value.mode}`;
     case 'set-flex-child':
       return `set-flex-child ${op.ref}`;
+    case 'create-variable-set':
+      return `create-variable-set ${op.ref} ${JSON.stringify(op.name)}`;
+    case 'create-variable':
+      return `create-variable ${op.ref} set=${op.set} ${op.value.type}`;
     case 'set-corner':
       return `set-corner ${op.ref} ${String(op.value)}`;
     case 'set-constraints':

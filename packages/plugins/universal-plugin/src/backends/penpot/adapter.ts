@@ -21,6 +21,30 @@ import type {
   FlexChildSizing,
   FlexLayoutConfig,
 } from '../../flexLayout';
+import type { NeutralVariableValue } from '../../variable';
+import { assertValidVariableValue } from '../../variable';
+
+interface CurrentPenpotToken {
+  readonly id: string;
+}
+
+interface CurrentPenpotTokenSet {
+  readonly id: string;
+  addToken(input: { type: 'number' | 'color'; name: string; value: string }): CurrentPenpotToken;
+  remove(): void;
+}
+
+interface CurrentPenpotTokenCatalog {
+  addSet(input: { name: string }): CurrentPenpotTokenSet;
+}
+
+const currentTokenCatalog = (penpot: Penpot): CurrentPenpotTokenCatalog => {
+  const candidate = (penpot as unknown as { library?: { local?: { tokens?: unknown } } }).library?.local?.tokens;
+  if (candidate === null || typeof candidate !== 'object' || typeof (candidate as { addSet?: unknown }).addSet !== 'function') {
+    throw new Unavailable('variables.set', 'penpot', 'this Penpot runtime does not expose the current TokenCatalog API');
+  }
+  return candidate as CurrentPenpotTokenCatalog;
+};
 
 /**
  * Every prop this adapter writes (`x`/`y`/`resize`/`rotation`/`name`/`opacity`/
@@ -482,11 +506,23 @@ const penpotCapabilities = (): Capabilities => {
  * so `createNode` never needs an explicit append (a board child would use
  * `board.appendChild`).
  */
-export function penpotAdapter(penpot: Penpot): HostAdapter<Shape> {
+export function penpotAdapter(penpot: Penpot): HostAdapter<Shape, CurrentPenpotTokenSet, CurrentPenpotToken> {
   let tmp = 0;
   return {
     host: 'penpot',
     capabilities: penpotCapabilities(),
+    variables: {
+      createSet: (name) => currentTokenCatalog(penpot).addSet({ name }),
+      createVariable: (set, name, value) => set.addToken({ type: value.type, name, value: String(value.value) }),
+      removeSet: (set) => set.remove(),
+      assertSet: (_name) => {
+        currentTokenCatalog(penpot);
+      },
+      assertVariable: (_name, value) => {
+        currentTokenCatalog(penpot);
+        assertValidVariableValue(value);
+      },
+    },
 
     createNode: (kind) => {
       const shape = nodeFactory(kind)(penpot);

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { nodeId, type Operation } from '../../src/ir/operation';
 import { validateOps, InvalidOpError } from '../../src/ir/validate';
+import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../src/variable';
 
 describe('validateOps', () => {
   it('accepts an empty stream', () => {
@@ -140,5 +141,25 @@ describe('validateOps', () => {
 
     expect(() => validateOps(valid)).not.toThrow();
     expect(() => validateOps([open])).toThrow(InvalidOpError);
+  });
+
+  it('accepts ordered variable creation and rejects missing sets or malformed literals', () => {
+    const set = variableSetRef('set');
+    const variable = variableRef('variable');
+    const valid = [
+      { kind: 'create-variable-set', ref: set, name: 'Core' },
+      { kind: 'create-variable', ref: variable, set, name: 'brand.primary', value: colorVariable('#ff00aa') },
+    ] as unknown as Operation[];
+    const missingSet = [
+      { kind: 'create-variable', ref: variable, set, name: 'space.base', value: numberVariable(8) },
+    ] as unknown as Operation[];
+    const malformed = [
+      { kind: 'create-variable-set', ref: set, name: 'Core' },
+      { kind: 'create-variable', ref: variable, set, name: 'bad', value: { type: 'number', value: Infinity } },
+    ] as unknown as Operation[];
+
+    expect(() => validateOps(valid)).not.toThrow();
+    expect(() => validateOps(missingSet)).toThrow(/variable set/);
+    expect(() => validateOps(malformed)).toThrow(InvalidOpError);
   });
 });

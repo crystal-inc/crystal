@@ -58,6 +58,8 @@ export interface FakeGlaze {
   updateNodeCalls: Parameters<GlazeSurface['updateNode']>[0][];
   replaceCollectionItemsCalls: Parameters<GlazeSurface['replaceCollectionItems']>[0][];
   setTextContentCalls: Parameters<GlazeSurface['setTextContent']>[0][];
+  variableSets: Array<{ id: string; name: string }>;
+  variables: Array<{ id: string; setId: string; name: string; value: Parameters<GlazeSurface['createVariable']>[0]['value'] }>;
   /** Register a pre-existing node so `getNodeSnapshot(id)` resolves it (hydrate / resolveExisting). */
   seed(node: SeedNode): void;
   /** Set what `getSelection()` returns. */
@@ -77,6 +79,8 @@ export function createFakeGlaze(): FakeGlaze {
   const updateNodeCalls: Parameters<GlazeSurface['updateNode']>[0][] = [];
   const replaceCollectionItemsCalls: Parameters<GlazeSurface['replaceCollectionItems']>[0][] = [];
   const setTextContentCalls: Parameters<GlazeSurface['setTextContent']>[0][] = [];
+  const variableSets: Array<{ id: string; name: string }> = [];
+  const variables: Array<{ id: string; setId: string; name: string; value: Parameters<GlazeSurface['createVariable']>[0]['value'] }> = [];
   const snapshots = new Map<string, GlazeSnapshot>();
   const richNodes = new Map<string, GlazeRichNode>();
   let selection: readonly string[] = [];
@@ -86,6 +90,16 @@ export function createFakeGlaze(): FakeGlaze {
   const findById = (id: string): RecordedNode | undefined => nodes.find((r) => r.id === id);
 
   const surface: GlazeSurface = {
+    createVariableSet: async ({ name }) => {
+      const id = `set-${++n}`;
+      variableSets.push({ id, name });
+      return { ok: true, data: { setId: id } };
+    },
+    createVariable: async (input) => {
+      const id = `variable-${++n}`;
+      variables.push({ id, ...input });
+      return { ok: true, data: { variableId: id } };
+    },
     insertNode: async (input) => {
       const id = `glz-${++n}`;
       nodes.push({
@@ -184,6 +198,8 @@ export function createFakeGlaze(): FakeGlaze {
     updateNodeCalls,
     replaceCollectionItemsCalls,
     setTextContentCalls,
+    variableSets,
+    variables,
     seed: ({ id, ...snap }) => {
       snapshots.set(id, snap);
     },

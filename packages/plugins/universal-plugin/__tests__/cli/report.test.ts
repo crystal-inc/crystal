@@ -7,11 +7,11 @@ describe('buildReports', () => {
     expect(reports.map((r) => r.host)).toEqual(['figma', 'glaze', 'penpot']);
   });
 
-  it('resolves support from the registry (unrouted variables unavailable everywhere)', () => {
+  it('resolves routed variable support from the registry', () => {
     const [figma, , penpot] = buildReports(new Set(['variables.set']));
-    expect(figma!.entries[0]!.support).toBe('unavailable');
-    expect(penpot!.entries[0]!.support).toBe('unavailable');
-    expect(penpot!.unavailable).toContain('variables.set');
+    expect(figma!.entries[0]!.support).toBe('map');
+    expect(penpot!.entries[0]!.support).toBe('map');
+    expect(penpot!.unavailable).not.toContain('variables.set');
   });
 
   it('marks a used method missing from the registry as "missing", never dropped', () => {
@@ -36,7 +36,7 @@ describe('buildReports', () => {
   });
 
   it('formatReports mentions each host and a convert/unavailable line', () => {
-    const out = formatReports(buildReports(new Set(['node.gradientFill', 'variables.set'])));
+    const out = formatReports(buildReports(new Set(['node.gradientFill', 'node.booleanOp'])));
     expect(out).toContain('figma');
     expect(out).toContain('penpot');
     expect(out.toLowerCase()).toContain('unavailable');

@@ -17,6 +17,7 @@ import type { ReadableNodeKind } from '../../ir/operation';
 import type { ComponentPropertyType } from '../../ir/read';
 import type { BlendMode } from '../../blendMode';
 import type { ImageAdjustments, ImageCropTransform } from '../../image';
+import type { NeutralVariableValue } from '../../variable';
 
 export type GlazeBlendMode = BlendMode | 'linear-dodge';
 
@@ -168,6 +169,12 @@ export interface GlazeOpResult<T = unknown> {
  * / `getSelection`) are synchronous snapshots.
  */
 export interface GlazeSurface {
+  createVariableSet(input: { name: string }): Promise<GlazeOpResult<{ setId: string }>>;
+  createVariable(input: {
+    setId: string;
+    name: string;
+    value: NeutralVariableValue;
+  }): Promise<GlazeOpResult<{ variableId: string }>>;
   insertNode(input: {
     parentId: string | null;
     // `name` is a node-LEVEL field on glaze's real `InsertNodeInput.node`
@@ -313,4 +320,17 @@ export interface GlazeHandle {
   characters?: string;
   componentProperties?: Record<string, string | boolean>;
   removed?: boolean;
+}
+
+export interface GlazeVariableSetHandle {
+  readonly name: string;
+  realId?: string;
+  removed?: boolean;
+}
+
+export interface GlazeVariableHandle {
+  readonly set: GlazeVariableSetHandle;
+  readonly name: string;
+  readonly value: NeutralVariableValue;
+  realId?: string;
 }

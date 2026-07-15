@@ -2,6 +2,7 @@ import { type Operation, type OperationKind } from './operation';
 import { assertValidImagePaint } from '../paint';
 import { isCanonicalImageAdjustments, isImageCropTransform, isImageFit } from '../image';
 import { assertValidFlexChildLayout, assertValidFlexLayout } from '../flexLayout';
+import { assertValidVariableValue } from '../variable';
 
 export class InvalidOpError extends Error {
   constructor(msg: string) { super(msg); this.name = 'InvalidOpError'; }
@@ -35,6 +36,8 @@ export const VALIDATED_OPERATION_KINDS = {
   'set-image-properties': true,
   'set-flex-layout': true,
   'set-flex-child': true,
+  'create-variable-set': true,
+  'create-variable': true,
   'set-corner': true,
   'set-constraints': true,
   'set-layout-grids': true,
@@ -45,9 +48,14 @@ export const VALIDATED_OPERATION_KINDS = {
 /** Structural verifier for the IR — every op well-formed before it reaches a backend. */
 export function validateOps(ops: readonly Operation[]): void {
   const producerCounts = new Map<string, number>();
+  const producerKinds = new Map<string, 'node' | 'variable-set' | 'variable'>();
   for (const op of ops) {
-    if (op.kind === 'create' || op.kind === 'group') {
+    if (op.kind === 'create' || op.kind === 'group' || op.kind === 'create-variable-set' || op.kind === 'create-variable') {
       producerCounts.set(op.ref, (producerCounts.get(op.ref) ?? 0) + 1);
+      producerKinds.set(
+        op.ref,
+        op.kind === 'create-variable-set' ? 'variable-set' : op.kind === 'create-variable' ? 'variable' : 'node',
+      );
     }
   }
 
@@ -62,8 +70,12 @@ export function validateOps(ops: readonly Operation[]): void {
   const removed = new Set<string>();
   ops.forEach((op, i) => {
     const at = (m: string): never => { throw new InvalidOpError(`op[${i}] ${op.kind}: ${m}`); };
-    const assertUsable = (ref: string): void => {
+    const assertUsable = (ref: string, expected: 'node' | 'variable-set' | 'variable' = 'node'): void => {
       if (removed.has(ref)) at(`ref ${JSON.stringify(ref)} was already removed earlier in this stream`);
+      const producedKind = producerKinds.get(ref);
+      if (producedKind !== undefined && producedKind !== expected) {
+        at(`ref ${JSON.stringify(ref)} is a ${producedKind}, not a ${expected}`);
+      }
       if (producedRefs.has(ref) && !materializedProduced.has(ref)) {
         at(`ref ${JSON.stringify(ref)} is used before it is materialized`);
       }
@@ -183,6 +195,23 @@ export function validateOps(ops: readonly Operation[]): void {
         } catch (error) {
           at(error instanceof Error ? error.message : 'invalid flex child layout');
         }
+        break;
+      case 'create-variable-set':
+        if (typeof op.name !== 'string' || op.name.length === 0) at('variable set name must not be empty');
+        materializedProduced.add(op.ref);
+        break;
+      case 'create-variable':
+        if (producerKinds.get(op.set) !== 'variable-set') {
+          at(`variable set ref ${JSON.stringify(op.set)} must be created in this stream`);
+        }
+        assertUsable(op.set, 'variable-set');
+        if (typeof op.name !== 'string' || op.name.length === 0) at('variable name must not be empty');
+        try {
+          assertValidVariableValue(op.value);
+        } catch (error) {
+          at(error instanceof Error ? error.message : 'invalid variable value');
+        }
+        materializedProduced.add(op.ref);
         break;
       case 'set-corner':
         assertUsable(op.ref);

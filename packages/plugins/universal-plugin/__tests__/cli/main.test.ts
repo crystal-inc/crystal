@@ -26,7 +26,7 @@ describe('runCheck', () => {
     const text = out.join('\n');
     expect(text).toContain('figma');
     expect(text).toContain('penpot');
-    expect(text.toLowerCase()).toContain('unavailable'); // variables.set on penpot
+    expect(text.toLowerCase()).toContain('unavailable'); // deferred boolean operation
   });
 
   it('writes compat-report.json when --json is given', () => {
@@ -41,7 +41,7 @@ describe('runCheck', () => {
     expect(out.join('\n').toLowerCase()).toContain('usage');
   });
 
-  it('--strict fails this fixture because its unrouted variable write is unavailable on every host', () => {
+  it('--strict fails this fixture because its deferred boolean operation is unavailable on every host', () => {
     const { io: h } = io();
     expect(runCheck([fixture, '--strict'], h)).toBe(1);
   });

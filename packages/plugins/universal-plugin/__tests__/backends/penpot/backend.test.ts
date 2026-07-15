@@ -9,10 +9,28 @@ import { Unavailable } from '../../../src/errors';
 import type { DegradeWarning } from '../../../src/degrade';
 import { createFakePenpot, type FakePage } from './_fakePenpot';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
+import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
 
 const rectsOf = (page: FakePage) => page.children.filter((c) => c.type === 'rectangle');
 
 describe('createPenpotBackend — op stream → penpot.*', () => {
+  it.each([numberVariable(8), colorVariable('#ff0080')])(
+    'creates a Penpot token set and exact literal token',
+    async (value) => {
+      const fake = createFakePenpot();
+      const backend = createPenpotBackend(fake.penpot);
+      await backend.commit('variable', [
+        { kind: 'create-variable-set', ref: variableSetRef('set'), name: 'Core' },
+        { kind: 'create-variable', ref: variableRef('variable'), set: variableSetRef('set'), name: 'brand.primary', value },
+      ]);
+
+      expect(fake.tokenSets).toHaveLength(1);
+      expect(fake.tokenSets[0]).toMatchObject({ name: 'Core' });
+      expect(fake.tokenSets[0]!.tokens).toEqual([
+        expect.objectContaining({ type: value.type, name: 'brand.primary', value: value.type === 'number' ? '8' : '#ff0080' }),
+      ]);
+    },
+  );
   it('writes a canonical flex container and child through Penpot layout objects', async () => {
     const { penpot, page } = createFakePenpot();
     const backend = createPenpotBackend(penpot);

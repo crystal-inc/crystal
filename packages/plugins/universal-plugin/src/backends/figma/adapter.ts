@@ -20,6 +20,8 @@ import type {
   FlexLayoutConfig,
   FlexPrimaryAxisAlign,
 } from '../../flexLayout';
+import type { NeutralVariableValue } from '../../variable';
+import { hexToFigmaRGB } from '../../convert/figma/color';
 
 /**
  * The narrow set of props the adapter writes on a scene node. The figma
@@ -543,12 +545,31 @@ const figmaCapabilities = (): Capabilities => {
  * degrade we lack a converter for surfaces a typed {@link Unavailable} — never a
  * silent no-op.
  */
-export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
+export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableCollection, Variable> {
   let tmp = 0;
   const pendingText = new Map<SceneNode, string>();
   return {
     host: 'figma',
     capabilities: figmaCapabilities(),
+    variables: {
+      createSet: (name) => figma.variables.createVariableCollection(name),
+      createVariable: (set, name, value) => {
+        const variable = figma.variables.createVariable(name, set, value.type === 'number' ? 'FLOAT' : 'COLOR');
+        const hostValue: VariableValue = value.type === 'number'
+          ? value.value
+          : (() => {
+              const { color, opacity } = hexToFigmaRGB(value.value);
+              return { ...color, a: opacity };
+            })();
+        variable.setValueForMode(set.defaultModeId, hostValue);
+        return variable;
+      },
+      removeSet: (set) => set.remove(),
+      assertSet: (_name) => {},
+      assertVariable: (_name, value) => {
+        if (value.type === 'color') hexToFigmaRGB(value.value);
+      },
+    },
 
     createNode: (kind) => {
       assertKnownNodeKind(kind);

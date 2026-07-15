@@ -10,6 +10,21 @@ import type { LayoutGrid } from '../layoutGrid';
 import type { DegradeDetail } from '../degrade';
 import type { ImageNodePropertiesPatch } from '../image';
 import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../flexLayout';
+import type { NeutralVariableValue, VariableRef, VariableSetRef } from '../variable';
+
+export interface VariableHostAdapter<SetHandle, VariableHandle> {
+  createSet(name: string): SetHandle;
+  createVariable(set: SetHandle, name: string, value: NeutralVariableValue): VariableHandle;
+  removeSet(set: SetHandle): void;
+  assertSet(name: string): void;
+  assertVariable(name: string, value: NeutralVariableValue): void;
+}
+
+export interface HostCommitContext<NodeHandle, SetHandle, VariableHandle> {
+  readonly nodes: ReadonlyMap<NodeId, NodeHandle>;
+  readonly variableSets: ReadonlyMap<VariableSetRef, SetHandle>;
+  readonly variables: ReadonlyMap<VariableRef, VariableHandle>;
+}
 
 /**
  * The ENTIRE host-specific backend surface. The shared engine (`engine.ts`) owns
@@ -28,8 +43,9 @@ import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../flexLayout';
  * caught by pre-flight; a soft loss lands the write AND reports the nuance. A new
  * degrade producer is a converter returning a non-empty array — no engine change.
  */
-export interface HostAdapter<Handle> {
+export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unknown> {
   readonly host: HostId;
+  readonly variables: VariableHostAdapter<SetHandle, VariableHandle>;
 
   // --- create + mutate (used by the engine's apply pass) ---
   /** Create AND parent the node into the host's page/root; return the live handle. */
@@ -135,9 +151,9 @@ export interface HostAdapter<Handle> {
    * apply and translate them to awaited host calls here, after the whole op
    * stream is applied. Immediate hosts (live-handle mutation) omit it.
    */
-  flush?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
+  flush?(ctx: HostCommitContext<Handle, SetHandle, VariableHandle>): Promise<void>;
   /** Compensate any writes performed by a failed flush. Called best-effort. */
-  rollback?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
+  rollback?(ctx: HostCommitContext<Handle, SetHandle, VariableHandle>): Promise<void>;
 
   // --- optional: RICH read port (R1) — only session / reading hosts implement it ---
   //

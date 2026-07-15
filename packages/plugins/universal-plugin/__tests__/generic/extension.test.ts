@@ -26,6 +26,13 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
   const capabilities: Capabilities = { host: 'glaze', has: () => false, fidelity: () => 'none' };
   const adapter: HostAdapter<Rec> = {
     host: 'glaze',
+    variables: {
+      createSet: (name) => ({ name }),
+      createVariable: (set, name, value) => ({ set, name, value }),
+      removeSet: () => {},
+      assertSet: () => {},
+      assertVariable: () => {},
+    },
     createNode: (kind) => {
       const rec: Rec = { kind };
       records.push(rec); // materialize + "parent" in one step, like a real host

@@ -24,6 +24,8 @@ export const OPERATION_ROUTE_KINDS = {
   'set-image-properties': 'direct',
   'set-flex-layout': 'direct',
   'set-flex-child': 'direct',
+  'create-variable-set': 'direct',
+  'create-variable': 'direct',
   'set-corner': 'config',
   'set-constraints': 'config',
   'set-layout-grids': 'config',
@@ -40,6 +42,8 @@ type ConfigOpKind = Exclude<
   | 'set-image-properties'
   | 'set-flex-layout'
   | 'set-flex-child'
+  | 'create-variable-set'
+  | 'create-variable'
   | 'set-component-property'
   | 'remove'
 >;
