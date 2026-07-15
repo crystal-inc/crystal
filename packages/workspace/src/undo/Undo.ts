@@ -153,11 +153,21 @@ export class Undo {
     this.scheduleHistoryAction = scheduler;
   }
 
-  undo(): Promise<void> {
+  undo(): void {
+    void this.undoAsync();
+  }
+
+  redo(): void {
+    void this.redoAsync();
+  }
+
+  /** Awaitable form for callers that need to observe queue contention. */
+  undoAsync(): Promise<void> {
     return this.scheduleHistoryAction(() => this.manager.undo());
   }
 
-  redo(): Promise<void> {
+  /** Awaitable form for callers that need to observe queue contention. */
+  redoAsync(): Promise<void> {
     return this.scheduleHistoryAction(() => this.manager.redo());
   }
 

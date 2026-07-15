@@ -332,7 +332,7 @@ describe('doc.atomic — Category C: Queue serialization', () => {
     const atomicPromise = doc.atomic('later', () => {
       page.sceneGraph.addNode(rect('c10-later'));
     });
-    const undoPromise = doc.undo.undo();
+    const undoPromise = doc.undo.undoAsync();
 
     await Promise.all([atomicPromise, undoPromise]);
 
@@ -361,7 +361,7 @@ describe('doc.atomic — Category C: Queue serialization', () => {
     });
     await startedPromise;
 
-    const undoPromise = doc.undo.undo();
+    const undoPromise = doc.undo.undoAsync();
     release();
 
     await expect(atomicPromise).rejects.toBeInstanceOf(AtomicError);
@@ -598,7 +598,7 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
     ).rejects.toBeInstanceOf(AtomicError);
 
     expect(doc.undo.canRedo()).toBe(true);
-    await doc.undo.redo();
+    await doc.undo.redoAsync();
     expect(page.sceneGraph.getNode('e18-node')).toBeDefined();
     await doc.destroy();
   });
@@ -607,7 +607,7 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-e18b' });
     const page = doc.getPages()[0]!;
     await doc.atomic('add', () => { page.sceneGraph.addNode(rect('e18b-prior')); });
-    await doc.undo.undo();
+    await doc.undo.undoAsync();
 
     await expect(
       doc.atomic('failing', () => {
@@ -618,7 +618,7 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
 
     expect(page.sceneGraph.getNode('e18b-failed')).toBeUndefined();
     expect(doc.undo.canRedo()).toBe(true);
-    await doc.undo.redo();
+    await doc.undo.redoAsync();
     expect(page.sceneGraph.getNode('e18b-prior')).toBeDefined();
     await doc.destroy();
   });
