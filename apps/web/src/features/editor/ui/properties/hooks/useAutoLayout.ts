@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo, useRef } from 'react';
 import { EDIT_LABEL, editLabelFor } from '@/features/editor/core/constants';
 import {
   useSceneStore,
@@ -11,10 +11,99 @@ import { getNodeAutoLayout, type LayoutConfig, type LayoutChildConfig } from '@r
 import { applyAutoLayout as applyAutoLayoutOp } from '@/features/editor/core/operations/applyAutoLayout';
 import { removeAutoLayout as removeAutoLayoutOp } from '@/features/editor/core/operations/removeAutoLayout';
 import type { NodeId } from '@repo/engine/nodes';
+import { bindingTargetKey } from '@repo/engine/variables';
+import { LayoutLiveEditSession } from '@repo/renderer';
+import { useMountEffect } from '@repo/shared/react';
+import {
+  getCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
+import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import type { NumberEditBinding } from '../inputs/NumberEditBinding';
 
-function layoutEq(a: LayoutConfig | null, b: LayoutConfig | null): boolean {
-  if (a === null && b === null) return true;
-  if (a === null || b === null) return false;
+const layoutState = createStateProvider();
+type SourceableLayoutField = 'gap' | 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft';
+const SOURCEABLE_LAYOUT_FIELDS = new Set<SourceableLayoutField>([
+  'gap',
+  'paddingTop',
+  'paddingRight',
+  'paddingBottom',
+  'paddingLeft',
+]);
+
+function useLayoutLiveEdit(ids: readonly string[]) {
+  const idsRef = useRef(ids);
+  idsRef.current = ids;
+  const current = useRef<LayoutLiveEditSession | null>(null);
+  const label = useRef<string>(EDIT_LABEL.autoLayout);
+
+  const cancel = useCallback(() => {
+    current.current?.cancel();
+    current.current = null;
+  }, []);
+  const begin = useCallback(() => {
+    cancel();
+    const localScene = getCurrentLocalScene();
+    if (!localScene) return;
+    const session = new LayoutLiveEditSession({ state: layoutState, localScene });
+    session.begin();
+    current.current = session;
+  }, [cancel]);
+  const updates = useCallback((partial: Partial<LayoutConfig>) => {
+    const detachSourceKeys = Object.keys(partial)
+      .filter((key): key is SourceableLayoutField =>
+        SOURCEABLE_LAYOUT_FIELDS.has(key as SourceableLayoutField),
+      )
+      .map((field) => bindingTargetKey({ kind: 'layout', field }));
+    return idsRef.current.map((id) => ({ id, layout: partial, detachSourceKeys }));
+  }, []);
+  const write = useCallback((nextLabel: string, partial: Partial<LayoutConfig>) => {
+    label.current = nextLabel;
+    const active = current.current;
+    if (active) {
+      active.preview(updates(partial));
+      return;
+    }
+    const localScene = getCurrentLocalScene();
+    if (!localScene) return;
+    const discrete = new LayoutLiveEditSession({ state: layoutState, localScene });
+    discrete.begin();
+    discrete.preview(updates(partial));
+    void discrete.commit(nextLabel).catch((error: unknown) => {
+      console.error('[useAutoLayout] commit failed', error);
+    });
+  }, [updates]);
+  const end = useCallback(() => {
+    const active = current.current;
+    current.current = null;
+    if (!active) return;
+    void active.commit(label.current).catch((error: unknown) => {
+      console.error('[useAutoLayout] commit failed', error);
+    });
+  }, []);
+  const binding = useCallback((field: keyof LayoutConfig): NumberEditBinding => ({
+    begin,
+    write: (value) => write(editLabelFor(String(field)), { [field]: value }),
+    end,
+    cancel,
+  }), [begin, cancel, end, write]);
+
+  useMountEffect(() => {
+    const unsubscribe = subscribeCurrentLocalScene(cancel);
+    return () => {
+      unsubscribe();
+      cancel();
+    };
+  });
+
+  return { write, binding };
+}
+
+function layoutEq(
+  a: LayoutConfig | null | undefined,
+  b: LayoutConfig | null | undefined,
+): boolean {
+  if (a == null || b == null) return a === b;
   return (
     a.mode === b.mode &&
     a.gap === b.gap &&
@@ -34,15 +123,15 @@ function layoutEq(a: LayoutConfig | null, b: LayoutConfig | null): boolean {
  *
  * `layout` is read via `useNodeReader` — when every selected node carries the
  * same `LayoutConfig` shape, the caller sees one config; otherwise `MIXED`.
- * Writes that touch the layout config fan out to all ids via
- * `useImperativeEdit`. ADD/REMOVE go through the canonical ops, which already
- * handle the multi-id atomic boundary internally.
+ * Layout edits use a semantic projection: the parent config and every derived
+ * child transform preview together, then commit as one workspace action.
+ * ADD/REMOVE go through the canonical ops, which already handle the multi-id
+ * atomic boundary internally.
  */
 export function useAutoLayout(ids: readonly string[]) {
-  const updateComponent = useSceneStore((s) => s.updateComponent);
-  const edit = useImperativeEdit(ids);
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
+  const liveEdit = useLayoutLiveEdit(ids);
 
   const layoutRead = read<LayoutConfig | null>(
     (n) => getNodeAutoLayout(n) ?? null,
@@ -61,23 +150,8 @@ export function useAutoLayout(ids: readonly string[]) {
   const removeAutoLayout = () =>
     removeAutoLayoutOp({ nodeIds: ids as readonly NodeId[] });
 
-  // TODO(live-edit): the gap / padding fields (`setGap`, `setPadding*`,
-  // `setUniformPadding`) are draggable scrubs, but they STAY on the discrete
-  // `useImperativeEdit` path (one atomic per frame) instead of migrating to the
-  // `useEditSelection` LocalScene-preview path like corner-radius / image did.
-  // Reason — mechanism gap, not an oversight: a layout change reflows the frame's
-  // CHILDREN, and that reflow is computed by the renderer's `AutoLayoutSystem`
-  // reading the COMMITTED graph each frame. A LocalScene `children.layout`
-  // override is invisible to that system, so a preview would show the new gap on
-  // the parent but the children wouldn't move — a broken half-preview. Migrating
-  // requires `AutoLayoutSystem` to resolve against the effective (LocalScene-
-  // merged) view during a gesture; out of scope until then.
   const writeLayout = (label: string, partial: Partial<LayoutConfig>) =>
-    edit(label, (id) => {
-      const fresh = requireGraph().getNode(id)?.components.children?.layout;
-      if (!fresh) return;
-      updateComponent(id, 'children', { layout: { ...fresh, ...partial } });
-    });
+    liveEdit.write(label, partial);
 
   const setLayoutProp = <K extends keyof LayoutConfig>(
     key: K,
@@ -104,10 +178,15 @@ export function useAutoLayout(ids: readonly string[]) {
     setCrossAxisAlign: (align: LayoutConfig['crossAxisAlign']) =>
       setLayoutProp('crossAxisAlign', align),
     setGap: (gap: number) => setLayoutProp('gap', gap),
+    gapEdit: liveEdit.binding('gap'),
     setPaddingTop: (v: number) => setLayoutProp('paddingTop', v),
+    paddingTopEdit: liveEdit.binding('paddingTop'),
     setPaddingRight: (v: number) => setLayoutProp('paddingRight', v),
+    paddingRightEdit: liveEdit.binding('paddingRight'),
     setPaddingBottom: (v: number) => setLayoutProp('paddingBottom', v),
+    paddingBottomEdit: liveEdit.binding('paddingBottom'),
     setPaddingLeft: (v: number) => setLayoutProp('paddingLeft', v),
+    paddingLeftEdit: liveEdit.binding('paddingLeft'),
     setWidthSizing: (v: LayoutConfig['widthSizing']) =>
       setLayoutProp('widthSizing', v),
     setHeightSizing: (v: LayoutConfig['heightSizing']) =>

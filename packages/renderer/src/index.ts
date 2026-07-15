@@ -82,6 +82,13 @@ export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
 export { BoundsFitSystem } from './systems/BoundsFitSystem';
 export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
+export {
+  SceneGeometryProjection,
+  LayoutLiveEditSession,
+  type GeometryReadView,
+  type LayoutLiveEditUpdate,
+  type SceneGeometryPlan,
+} from './systems/SceneGeometryProjection';
 export { ConstraintsSystem } from './systems/ConstraintsSystem';
 export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
 export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
