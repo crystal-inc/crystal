@@ -9,7 +9,7 @@
     "noUncheckedIndexedAccess": true,
     "skipLibCheck": true,
     "strict": true,
-    "types": ["node", "@wdio/globals/types"]
+    "types": ["node", "mocha", "@wdio/globals/types"]
   },
   "include": ["config", "harness", "tests"]
 }
