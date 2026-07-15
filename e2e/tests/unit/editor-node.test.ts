@@ -6,6 +6,11 @@ import { _setGlobal } from "@wdio/globals";
 import { createEditorNode } from "../../harness/editor/node.js";
 import { WEB_TARGET } from "../../harness/core/target.js";
 
+const unusedInput = {
+  async clickBounds() {},
+  async dragBoundsBy() {},
+};
+
 test("editor node is validated once but re-queries its scoped AX element for every observation", async () => {
   let generation = 1;
   const nodeElements = {
@@ -34,7 +39,11 @@ test("editor node is validated once but re-queries its scoped AX element for eve
     false,
   );
 
-  const node = await createEditorNode(WEB_TARGET, "Movable rectangle");
+  const node = await createEditorNode(
+    WEB_TARGET,
+    unusedInput,
+    "Movable rectangle",
+  );
   generation = 2;
 
   assert.deepEqual(await node.bounds(), {
@@ -62,7 +71,7 @@ test("editor node rejects an ambiguous name inside Canvas", async () => {
   );
 
   await assert.rejects(
-    createEditorNode(WEB_TARGET, "Duplicate"),
+    createEditorNode(WEB_TARGET, unusedInput, "Duplicate"),
     /Expected one accessible name "Duplicate", found 2/,
   );
 });

@@ -5,6 +5,7 @@ import { _setGlobal } from "@wdio/globals";
 
 import { createApp } from "../../harness/core/app.js";
 import { selectorForAccessibleName } from "../../harness/core/element.js";
+import { createInput } from "../../harness/core/input.js";
 import {
   MACOS_TARGET,
   WEB_TARGET,
@@ -107,6 +108,19 @@ function installFixtureBrowser(
     names.map((name) => [selectorForAccessibleName(target, name), name]),
   );
 
+  function performClickAt(x: number): void {
+    if (x === 50) {
+      clicked.push("fixture");
+      screen = "editor";
+    } else if (x === 150) {
+      clicked.push("preferences");
+      preferencesOpen = true;
+    } else if (x === 250) {
+      clicked.push("toggle");
+      accessibilityEnabled = true;
+    }
+  }
+
   const action = {
     move(parameters: { x: number }) {
       pointerX = parameters.x;
@@ -119,25 +133,31 @@ function installFixtureBrowser(
       return this;
     },
     async perform() {
-      if (pointerX === 50) {
-        clicked.push("fixture");
-        screen = "editor";
-      } else if (pointerX === 150) {
-        clicked.push("preferences");
-        preferencesOpen = true;
-      } else if (pointerX === 250) {
-        clicked.push("toggle");
-        accessibilityEnabled = true;
-      }
+      performClickAt(pointerX);
     },
   };
 
   _setGlobal(
     "browser",
     {
+      isBidi: target.host === "web",
       async url(value: string) {
         urls.push(value);
       },
+      async browsingContextGetTree() {
+        return { contexts: [{ context: "fixture-context" }] };
+      },
+      async inputPerformActions(parameters: {
+        actions: readonly {
+          actions: readonly { type: string; x?: number }[];
+        }[];
+      }) {
+        const x = parameters.actions[0]?.actions.find(
+          (step) => step.type === "pointerMove",
+        )?.x;
+        if (x !== undefined) performClickAt(x);
+      },
+      async inputReleaseActions() {},
       async $$(selector: string) {
         selectors.push(selector);
         const name = selectorToName.get(selector);
@@ -174,7 +194,9 @@ for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
   test(`fixture setup on ${target.id} uses visible controls and exact renderer`, async () => {
     const recording = installFixtureBrowser(target);
 
-    await createApp(target).openFixture("single-rectangle");
+    await createApp(target, createInput(target)).openFixture(
+      "single-rectangle",
+    );
 
     assert.deepEqual(recording.urls, target.host === "web" ? ["/"] : []);
     assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
@@ -185,7 +207,9 @@ test("fixture setup fails immediately on Pixi instead of accepting a fallback re
   installFixtureBrowser(WEB_TARGET, "pixi");
 
   await assert.rejects(
-    createApp(WEB_TARGET).openFixture("single-rectangle"),
+    createApp(WEB_TARGET, createInput(WEB_TARGET)).openFixture(
+      "single-rectangle",
+    ),
     /Pixi.*web-chromium-wasm/i,
   );
 });
