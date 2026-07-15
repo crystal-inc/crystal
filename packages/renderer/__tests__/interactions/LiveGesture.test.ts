@@ -2,11 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
-import type {
-  GesturePresence,
-  KeyedPresence,
-  PresenceProvider,
-} from '../../src/core/PresenceProvider';
+import type { GesturePresence, KeyedPresence, PresenceProvider } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import { LiveGesture } from '../../src/interactions/LiveGesture';
 
@@ -73,15 +69,42 @@ function fullTransform(x: number, y: number) {
 }
 
 describe('LiveGesture — presence overlay backend', () => {
+  it('releases its owner capability exactly once on terminal cleanup', () => {
+    const { graph, state, presence, localScene } = makeSetup();
+    const node = { ...createNode('rect'), id: 'r1' };
+    graph.addNode(node);
+    const projection = localScene.forOwner(Symbol('test-gesture'));
+    const gesture = new LiveGesture({
+      presence,
+      state,
+      localScene: projection,
+      overlay: 'presence',
+    });
+
+    gesture.begin();
+    gesture.cancel();
+    expect(() => gesture.cancel()).not.toThrow();
+    expect(() => projection.setHidden(node.id, true)).toThrowError('OwnedLocalScene capability was released');
+  });
+
   it('clears its overlay in finally when the atomic commit rejects', async () => {
     const { state, presence, localScene } = makeSetup();
     state.commit = vi.fn(async () => {
       throw new Error('atomic failed');
     });
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(10, 20) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(10, 20) },
+    });
 
     await expect(g.commit('Move')).rejects.toThrow('atomic failed');
     expect(presence.getLocalPresence()).toBeNull();
@@ -92,16 +115,38 @@ describe('LiveGesture — presence overlay backend', () => {
     let release!: () => void;
     state.commit = vi.fn(async (_label, fn) => {
       fn();
-      await new Promise<void>((resolve) => { release = resolve; });
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
     });
-    const old = new LiveGesture({ presence, state, localScene, overlay: 'presence', gestureId: 'old' });
-    const next = new LiveGesture({ presence, state, localScene, overlay: 'presence', gestureId: 'next' });
+    const old = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+      gestureId: 'old',
+    });
+    const next = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+      gestureId: 'next',
+    });
 
     old.begin();
-    old.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(10, 20) } });
+    old.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(10, 20) },
+    });
     const pending = old.commit('Move');
     next.begin();
-    next.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(30, 40) } });
+    next.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(30, 40) },
+    });
     release();
     await pending;
 
@@ -113,10 +158,22 @@ describe('LiveGesture — presence overlay backend', () => {
     let release!: () => void;
     state.commit = vi.fn(async (_label, fn) => {
       fn();
-      await new Promise<void>((resolve) => { release = resolve; });
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
     });
-    const old = new LiveGesture({ presence, state, localScene, gestureId: 'old' });
-    const next = new LiveGesture({ presence, state, localScene, gestureId: 'next' });
+    const old = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      gestureId: 'old',
+    });
+    const next = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      gestureId: 'next',
+    });
 
     old.begin();
     old.preview({ kind: 'docState', key: 'canvasBackground', value: 'old' });
@@ -131,25 +188,49 @@ describe('LiveGesture — presence overlay backend', () => {
 
   it('preview(node) populates presence overrides and does NOT commit', () => {
     const { commit, state, presence, localScene } = makeSetup();
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(10, 20) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(10, 20) },
+    });
 
     const local = presence.getLocalPresence();
     expect(local).not.toBeNull();
-    expect(local?.overrides.get('r1')?.transform).toMatchObject({ x: 10, y: 20 });
+    expect(local?.overrides.get('r1')?.transform).toMatchObject({
+      x: 10,
+      y: 20,
+    });
     expect(local?.nodeIds).toEqual(['r1']);
     expect(commit).not.toHaveBeenCalled();
   });
 
   it('commit(label) writes the final override to the graph and clears presence', async () => {
     const { graph, commit, state, presence, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'r1' });
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    graph.addNode({
+      ...createNode('rect', { transform: fullTransform(0, 0) }),
+      id: 'r1',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(50, 60) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(50, 60) },
+    });
     await g.commit('Move');
 
     expect(commit).toHaveBeenCalledTimes(1);
@@ -161,10 +242,19 @@ describe('LiveGesture — presence overlay backend', () => {
 
   it('cancel() clears presence and never commits', () => {
     const { commit, state, presence, localScene } = makeSetup();
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(10, 20) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(10, 20) },
+    });
     g.cancel();
 
     expect(presence.getLocalPresence()).toBeNull();
@@ -173,7 +263,12 @@ describe('LiveGesture — presence overlay backend', () => {
 
   it('begin() then commit() with no preview does NOT commit (click == no undo entry)', async () => {
     const { commit, state, presence, localScene } = makeSetup();
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
 
     g.begin();
     await g.commit('Move');
@@ -184,7 +279,12 @@ describe('LiveGesture — presence overlay backend', () => {
 
   it('preview(docState) writes a keyed presence, not node overrides or commit; cancel clears the key', () => {
     const { commit, state, presence, localScene } = makeSetup();
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
 
     g.begin();
     g.preview({ kind: 'docState', key: 'canvasBackground', value: 0x123456 });
@@ -195,12 +295,20 @@ describe('LiveGesture — presence overlay backend', () => {
 
     g.cancel();
     expect(presence.keyed.has('gesture/canvasBackground')).toBe(false);
-    expect(presence.keyWrites).toContainEqual({ key: 'gesture/canvasBackground', value: null });
+    expect(presence.keyWrites).toContainEqual({
+      key: 'gesture/canvasBackground',
+      value: null,
+    });
   });
 
   it('commit(docState) writes the canvas background via setCanvasBackground INSIDE the atomic, then clears the key', async () => {
     const { commit, setCanvasBackground, state, presence, localScene } = makeSetup();
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
     const bg = { pattern: 'dots' as const, color: '#abcdef' };
 
     g.begin();
@@ -217,15 +325,27 @@ describe('LiveGesture — presence overlay backend', () => {
     expect(setCanvasBackground).toHaveBeenCalledWith(bg);
     // The keyed overlay slot is cleared on release.
     expect(presence.keyed.has('gesture/canvasBackground')).toBe(false);
-    expect(presence.keyWrites).toContainEqual({ key: 'gesture/canvasBackground', value: null });
+    expect(presence.keyWrites).toContainEqual({
+      key: 'gesture/canvasBackground',
+      value: null,
+    });
   });
 
   it('cancel(docState) clears the key and NEVER writes the background', () => {
     const { setCanvasBackground, state, presence, localScene } = makeSetup();
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
 
     g.begin();
-    g.preview({ kind: 'docState', key: 'canvasBackground', value: { pattern: 'plain', color: '#000000' } });
+    g.preview({
+      kind: 'docState',
+      key: 'canvasBackground',
+      value: { pattern: 'plain', color: '#000000' },
+    });
     g.cancel();
 
     expect(setCanvasBackground).not.toHaveBeenCalled();
@@ -234,18 +354,43 @@ describe('LiveGesture — presence overlay backend', () => {
 
   it('commits both nodes of a multi-id gesture in the single commit fn', async () => {
     const { graph, commit, state, presence, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'a' });
-    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'b' });
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    graph.addNode({
+      ...createNode('rect', { transform: fullTransform(0, 0) }),
+      id: 'a',
+    });
+    graph.addNode({
+      ...createNode('rect', { transform: fullTransform(0, 0) }),
+      id: 'b',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'a', patch: { transform: fullTransform(11, 22) } });
-    g.preview({ kind: 'node', id: 'b', patch: { transform: fullTransform(33, 44) } });
+    g.preview({
+      kind: 'node',
+      id: 'a',
+      patch: { transform: fullTransform(11, 22) },
+    });
+    g.preview({
+      kind: 'node',
+      id: 'b',
+      patch: { transform: fullTransform(33, 44) },
+    });
     await g.commit('Move');
 
     expect(commit).toHaveBeenCalledTimes(1);
-    expect(graph.getNode('a')?.components.transform).toMatchObject({ x: 11, y: 22 });
-    expect(graph.getNode('b')?.components.transform).toMatchObject({ x: 33, y: 44 });
+    expect(graph.getNode('a')?.components.transform).toMatchObject({
+      x: 11,
+      y: 22,
+    });
+    expect(graph.getNode('b')?.components.transform).toMatchObject({
+      x: 33,
+      y: 44,
+    });
   });
 });
 
@@ -260,10 +405,18 @@ describe('LiveGesture — localScene overlay backend (the default)', () => {
   it('defaults to the localScene backend when no overlay option is given', () => {
     const { graph, presence, state, localScene } = makeSetup();
     graph.addNode({ ...createNode('rect'), id: 'r1' });
-    const g = new LiveGesture({ presence, state, localScene });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.3) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { appearance: fullAppearance(0.3) },
+    });
 
     // Mirrored to LocalScene, NOT to presence.
     expect(presence.getLocalPresence()).toBeNull();
@@ -273,20 +426,43 @@ describe('LiveGesture — localScene overlay backend (the default)', () => {
 
   it('does not release a newer same-node override when an older commit finishes', async () => {
     const { graph, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'r1' });
+    graph.addNode({
+      ...createNode('rect', { appearance: fullAppearance(1) }),
+      id: 'r1',
+    });
     let release!: () => void;
     state.commit = vi.fn(async (_label, fn) => {
       fn();
-      await new Promise<void>((resolve) => { release = resolve; });
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
     });
-    const old = new LiveGesture({ presence, state, localScene, gestureId: 'old' });
-    const next = new LiveGesture({ presence, state, localScene, gestureId: 'next' });
+    const old = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      gestureId: 'old',
+    });
+    const next = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      gestureId: 'next',
+    });
 
     old.begin();
-    old.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.3) } });
+    old.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { appearance: fullAppearance(0.3) },
+    });
     const pending = old.commit('Old opacity');
     next.begin();
-    next.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.6) } });
+    next.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { appearance: fullAppearance(0.6) },
+    });
     release();
     await pending;
 
@@ -295,12 +471,24 @@ describe('LiveGesture — localScene overlay backend (the default)', () => {
 
   it('preview(node) writes localScene.override, NOT presence and NOT the graph', () => {
     const { graph, commit, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'r1' });
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'localScene' });
+    graph.addNode({
+      ...createNode('rect', { appearance: fullAppearance(1) }),
+      id: 'r1',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'localScene',
+    });
     const before = graph.getVersion();
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.5) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { appearance: fullAppearance(0.5) },
+    });
 
     // Overlay-only: the committed node is untouched, presence is untouched.
     expect(graph.getNode('r1')?.components.appearance?.opacity).toBe(1);
@@ -313,11 +501,23 @@ describe('LiveGesture — localScene overlay backend (the default)', () => {
 
   it('commit writes the graph via writeOverridesToGraph AND releases the gesture overrides', async () => {
     const { graph, commit, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'r1' });
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'localScene' });
+    graph.addNode({
+      ...createNode('rect', { appearance: fullAppearance(1) }),
+      id: 'r1',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'localScene',
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.4) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { appearance: fullAppearance(0.4) },
+    });
     await g.commit('Opacity');
 
     expect(commit).toHaveBeenCalledTimes(1);
@@ -329,11 +529,23 @@ describe('LiveGesture — localScene overlay backend (the default)', () => {
 
   it('cancel releases the gesture localScene overrides and never commits', () => {
     const { graph, commit, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'r1' });
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'localScene' });
+    graph.addNode({
+      ...createNode('rect', { appearance: fullAppearance(1) }),
+      id: 'r1',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'localScene',
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.2) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { appearance: fullAppearance(0.2) },
+    });
     g.cancel();
 
     expect(commit).not.toHaveBeenCalled();
@@ -345,29 +557,34 @@ describe('LiveGesture — localScene overlay backend (the default)', () => {
 
   it('releases ONLY this gesture overrides, leaving a concurrent overlay override intact', async () => {
     const { graph, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'r1' });
-    graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'other' });
+    graph.addNode({
+      ...createNode('rect', { appearance: fullAppearance(1) }),
+      id: 'r1',
+    });
+    graph.addNode({
+      ...createNode('rect', { appearance: fullAppearance(1) }),
+      id: 'other',
+    });
     // A concurrent (e.g. AI) overlay override on a DIFFERENT node.
-    localScene.override('other', { appearance: fullAppearance(0.1) });
+    localScene.forOwner('test').overrideNode('other', { appearance: fullAppearance(0.1) });
 
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'localScene' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'localScene',
+    });
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.6) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { appearance: fullAppearance(0.6) },
+    });
     await g.commit('Opacity');
 
     // Our node's override was released; the foreign override is untouched.
     expect(localScene.isOverridden('r1')).toBe(false);
     expect(localScene.isOverridden('other')).toBe(true);
-  });
-
-  it('begin() enables the localScene overlay (a soft-dismissed overlay renders during the gesture)', () => {
-    const { graph, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect'), id: 'r1' });
-    localScene.setEnabled(false);
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'localScene' });
-
-    g.begin();
-    expect(localScene.isEnabled()).toBe(true);
   });
 });
 
@@ -381,13 +598,31 @@ describe('LiveGesture — auto-route by patch (no explicit overlay)', () => {
 
   it('routes a transform patch to PRESENCE and a non-transform patch to LOCALSCENE', () => {
     const { graph, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'r1' });
-    graph.addNode({ ...createNode('rect', { appearance: fullAppearance(1) }), id: 'r2' });
-    const g = new LiveGesture({ presence, state, localScene }); // no overlay → auto
+    graph.addNode({
+      ...createNode('rect', { transform: fullTransform(0, 0) }),
+      id: 'r1',
+    });
+    graph.addNode({
+      ...createNode('rect', { appearance: fullAppearance(1) }),
+      id: 'r2',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+    }); // no overlay → auto
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(10, 20) } });
-    g.preview({ kind: 'node', id: 'r2', patch: { appearance: fullAppearance(0.4) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(10, 20) },
+    });
+    g.preview({
+      kind: 'node',
+      id: 'r2',
+      patch: { appearance: fullAppearance(0.4) },
+    });
 
     // transform → presence
     expect(presence.getLocalPresence()?.overrides.get('r1')?.transform).toMatchObject({ x: 10, y: 20 });
@@ -399,11 +634,22 @@ describe('LiveGesture — auto-route by patch (no explicit overlay)', () => {
 
   it('routes a cornerRadius patch to LOCALSCENE (renders live via getEffectiveNode)', () => {
     const { graph, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { cornerRadius: { cornerRadius: 0 } }), id: 'r1' });
-    const g = new LiveGesture({ presence, state, localScene });
+    graph.addNode({
+      ...createNode('rect', { cornerRadius: { cornerRadius: 0 } }),
+      id: 'r1',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { cornerRadius: { cornerRadius: 8 } } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { cornerRadius: { cornerRadius: 8 } },
+    });
 
     // A cornerRadius override carries no world coordinate, so it rides the
     // LocalScene backend — the effective node (what `getEffectiveNodeForRender`
@@ -424,13 +670,25 @@ describe('LiveGesture — auto-route by patch (no explicit overlay)', () => {
       }),
       id: 'r1',
     });
-    const g = new LiveGesture({ presence, state, localScene });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+    });
 
     g.begin();
     // A transform scrub (presence) …
-    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(50, 60) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(50, 60) },
+    });
     // … plus a valueSources detach (localScene) on the SAME id.
-    g.preview({ kind: 'node', id: 'r1', patch: { valueSources: { sources: {} } } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { valueSources: { sources: {} } },
+    });
 
     // Each landed on its own backend, neither touched the graph yet.
     expect(presence.getLocalPresence()?.overrides.get('r1')?.transform).toMatchObject({ x: 50, y: 60 });
@@ -442,7 +700,10 @@ describe('LiveGesture — auto-route by patch (no explicit overlay)', () => {
     // ONE commit wrote BOTH components: transform (world→local, offset 0) and
     // the emptied valueSources.
     expect(commit).toHaveBeenCalledTimes(1);
-    expect(graph.getNode('r1')?.components.transform).toMatchObject({ x: 50, y: 60 });
+    expect(graph.getNode('r1')?.components.transform).toMatchObject({
+      x: 50,
+      y: 60,
+    });
     expect(graph.getNode('r1')?.components.valueSources?.sources['transform:width']).toBeUndefined();
     // Both channels released.
     expect(presence.getLocalPresence()).toBeNull();
@@ -451,29 +712,59 @@ describe('LiveGesture — auto-route by patch (no explicit overlay)', () => {
 
   it('cancel after a mixed-backend gesture clears BOTH channels, graph untouched', () => {
     const { graph, commit, presence, state, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'r1' });
-    const g = new LiveGesture({ presence, state, localScene });
+    graph.addNode({
+      ...createNode('rect', { transform: fullTransform(0, 0) }),
+      id: 'r1',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(5, 5) } });
-    g.preview({ kind: 'node', id: 'r1', patch: { appearance: fullAppearance(0.2) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(5, 5) },
+    });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { appearance: fullAppearance(0.2) },
+    });
     g.cancel();
 
     expect(commit).not.toHaveBeenCalled();
     expect(presence.getLocalPresence()).toBeNull();
     expect(localScene.isOverridden('r1')).toBe(false);
-    expect(graph.getNode('r1')?.components.transform).toMatchObject({ x: 0, y: 0 });
+    expect(graph.getNode('r1')?.components.transform).toMatchObject({
+      x: 0,
+      y: 0,
+    });
   });
 });
 
 describe('LiveGesture — commit(finalize) hook', () => {
   it('runs finalize INSTEAD of writeOverridesToGraph — the caller supplies the exact commit body', async () => {
     const { graph, commit, state, presence, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'r1' });
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    graph.addNode({
+      ...createNode('rect', { transform: fullTransform(0, 0) }),
+      id: 'r1',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(50, 60) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(50, 60) },
+    });
     // finalize writes a DIFFERENT value than the previewed override — proving the
     // default writeOverridesToGraph (which would write 50/60) did NOT run.
     await g.commit('Move', (sceneGraph) => {
@@ -489,7 +780,12 @@ describe('LiveGesture — commit(finalize) hook', () => {
 
   it('does NOT run finalize (or commit) when nothing was previewed — a bare click', async () => {
     const { commit, state, presence, localScene } = makeSetup();
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
     const finalize = vi.fn();
 
     g.begin();
@@ -502,12 +798,24 @@ describe('LiveGesture — commit(finalize) hook', () => {
 
   it('a preview with a pending finalize still leaves the graph pristine until commit', async () => {
     const { graph, state, presence, localScene } = makeSetup();
-    graph.addNode({ ...createNode('rect', { transform: fullTransform(0, 0) }), id: 'r1' });
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence' });
+    graph.addNode({
+      ...createNode('rect', { transform: fullTransform(0, 0) }),
+      id: 'r1',
+    });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+    });
     const before = graph.getVersion();
 
     g.begin();
-    g.preview({ kind: 'node', id: 'r1', patch: { transform: fullTransform(50, 60) } });
+    g.preview({
+      kind: 'node',
+      id: 'r1',
+      patch: { transform: fullTransform(50, 60) },
+    });
     // The finalize is pending, but preview must NOT touch the committed graph.
     expect(graph.getVersion()).toBe(before);
     expect(graph.getNode('r1')?.components.transform.x).toBe(0);
@@ -524,7 +832,13 @@ describe('LiveGesture — commit(finalize) hook', () => {
 describe('LiveGesture — begin(nodeIds) seeds the presence frame', () => {
   it('seeds an empty presence frame (kind + nodeIds) and cancel clears it', () => {
     const { state, presence, localScene } = makeSetup();
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence', kind: 'resize' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+      kind: 'resize',
+    });
 
     g.begin(['a', 'b']);
     const seeded = presence.getLocalPresence();
@@ -538,7 +852,13 @@ describe('LiveGesture — begin(nodeIds) seeds the presence frame', () => {
 
   it('does NOT seed when begin() is called without nodeIds', () => {
     const { presence, state, localScene } = makeSetup();
-    const g = new LiveGesture({ presence, state, localScene, overlay: 'presence', kind: 'resize' });
+    const g = new LiveGesture({
+      presence,
+      state,
+      localScene: localScene.forOwner(Symbol('test-gesture')),
+      overlay: 'presence',
+      kind: 'resize',
+    });
     g.begin();
     expect(presence.getLocalPresence()).toBeNull();
   });

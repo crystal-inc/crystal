@@ -39,7 +39,9 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   isActive = false;
 
   private readonly context: SharedEngineContext;
-  constructor(context: SharedEngineContext) { this.context = context; }
+  constructor(context: SharedEngineContext) {
+    this.context = context;
+  }
 
   /**
    * Render-AGNOSTIC corner-handle hit-test: build the four corner-radius handles'
@@ -66,7 +68,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
   }
 
   private getCursorManager() {
-    return this.context.getPlugin<{ setTemporary(cursor: string): void; resetTemporary(): void }>('cursorManager');
+    return this.context.getPlugin<{
+      setTemporary(cursor: string): void;
+      resetTemporary(): void;
+    }>('cursorManager');
   }
 
   onPointerDown(e: PointerEvent, _worldPoint: Point, canvasRect: DOMRect): boolean {
@@ -112,7 +117,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const gesture = new LiveGesture({
       presence: this.context.presence,
       state: this.context.state,
-      localScene: this.context.localScene,
+      localScene: this.context.localScene.forOwner(Symbol('corner-radius')),
       // Corner-radius previews render through the presence modifier overlay
       // (render-core's `set_modifier_corner`), not the generic LocalScene path.
       overlay: 'presence',
@@ -193,9 +198,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       return;
     }
 
-    const changed = Array.isArray(lastRadius) || Array.isArray(startRadius)
-      ? JSON.stringify(lastRadius) !== JSON.stringify(startRadius)
-      : lastRadius !== startRadius;
+    const changed =
+      Array.isArray(lastRadius) || Array.isArray(startRadius)
+        ? JSON.stringify(lastRadius) !== JSON.stringify(startRadius)
+        : lastRadius !== startRadius;
 
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a
     // failing canonical op must not leave a stuck preview overlay or a

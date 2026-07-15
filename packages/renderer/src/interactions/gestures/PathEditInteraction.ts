@@ -31,7 +31,7 @@ export class PathEditInteraction implements CanvasInteraction {
 
   /**
    * The live-gesture primitive for the CURRENT vertex/handle drag: previews the
-   * moved subPaths on `LocalScene.override` every frame (committed graph
+   * moved subPaths through the interaction's owner-bound projection every frame (committed graph
    * untouched) and lands ONE atomic `commit` on release — so a >500ms pause
    * mid-drag can no longer split the edit into two undo entries, and Escape /
    * pointercancel revert cleanly. `null` between drags. Discrete edits (delete /
@@ -71,13 +71,13 @@ export class PathEditInteraction implements CanvasInteraction {
   }
 
   /** Arm a fresh live gesture for a vertex/handle drag. The default overlay
-   *  (no `overlay` option) auto-routes the `path` patch to `LocalScene.override`
+   *  (no `overlay` option) auto-routes the `path` patch to the owned projection
    *  — the generic component-override overlay both renderers merge natively. */
   private beginDrag(pathComp: PathComponent): void {
     this.gesture = new LiveGesture({
       presence: this.context.presence,
       state: this.context.state,
-      localScene: this.context.localScene,
+      localScene: this.context.localScene.forOwner(Symbol('path-edit')),
     });
     this.gesture.begin();
     this.dragStartSubPathsJson = JSON.stringify(pathComp.subPaths);
@@ -205,7 +205,11 @@ export class PathEditInteraction implements CanvasInteraction {
           const hx = vWorld.x + v.handleIn.x;
           const hy = vWorld.y + v.handleIn.y;
           if (distance(worldPoint, { x: hx, y: hy }) < hitRadius) {
-            this.selected = { type: 'handleIn', subPathIndex: si, vertexIndex: vi };
+            this.selected = {
+              type: 'handleIn',
+              subPathIndex: si,
+              vertexIndex: vi,
+            };
             this.dragStart = worldPoint;
             this.originalVertex = cloneVertex(v);
             this.beginDrag(pathComp);
@@ -218,7 +222,11 @@ export class PathEditInteraction implements CanvasInteraction {
           const hx = vWorld.x + v.handleOut.x;
           const hy = vWorld.y + v.handleOut.y;
           if (distance(worldPoint, { x: hx, y: hy }) < hitRadius) {
-            this.selected = { type: 'handleOut', subPathIndex: si, vertexIndex: vi };
+            this.selected = {
+              type: 'handleOut',
+              subPathIndex: si,
+              vertexIndex: vi,
+            };
             this.dragStart = worldPoint;
             this.originalVertex = cloneVertex(v);
             this.beginDrag(pathComp);
@@ -358,7 +366,7 @@ export class PathEditInteraction implements CanvasInteraction {
     // Preview the moved path on the ephemeral overlay — the committed graph is
     // NEVER written mid-drag. `{ ...pathComp, subPaths }` is the FULL path
     // component (new subPaths, committed fillRule); the gesture auto-routes it
-    // to `LocalScene.override`, which both renderers merge live.
+    // to the owned projection, which both renderers merge live.
     this.lastPreviewedSubPaths = subPaths;
     this.gesture?.preview({
       kind: 'node',
@@ -383,8 +391,7 @@ export class PathEditInteraction implements CanvasInteraction {
     // Only commit when the path actually moved: a bare click (no pointermove) or
     // a drag that returned to its start produces no undo entry.
     const changed =
-      this.lastPreviewedSubPaths !== null &&
-      JSON.stringify(this.lastPreviewedSubPaths) !== this.dragStartSubPathsJson;
+      this.lastPreviewedSubPaths !== null && JSON.stringify(this.lastPreviewedSubPaths) !== this.dragStartSubPathsJson;
 
     // try/finally: a thrown AtomicError must not leave a stuck overlay preview or
     // a handler that still thinks the gesture is live. cancel() in the finally

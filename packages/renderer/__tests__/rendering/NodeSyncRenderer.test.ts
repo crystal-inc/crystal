@@ -69,12 +69,12 @@ import {
 describe('NodeSyncRenderer accessors', () => {
   it('getPageContainer returns undefined for unknown page', () => {
     // Pass a minimal stub ShapeFactory if the constructor requires one.
-    const r = new NodeSyncRenderer({ create: () => ({} as never) } as never);
+    const r = new NodeSyncRenderer({ create: () => ({}) as never } as never);
     expect(r.getPageContainer('nope')).toBeUndefined();
   });
 
   it('getPixiApp returns null before init', () => {
-    const r = new NodeSyncRenderer({ create: () => ({} as never) } as never);
+    const r = new NodeSyncRenderer({ create: () => ({}) as never } as never);
     expect(r.getPixiApp()).toBeNull();
   });
 });
@@ -154,7 +154,7 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     const ghost = createNode('rect', {
       transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },
     });
-    localScene.addNode(ghost, null);
+    localScene.forOwner('test').addGhost(ghost, null);
 
     flushAll(renderer);
 
@@ -170,7 +170,7 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     const shape = renderer.getShape(real.id) as unknown as FakeShape;
     expect(shape).toBeDefined();
 
-    localScene.hide(real.id);
+    localScene.forOwner('test').setHidden(real.id, true);
     flushAll(renderer);
 
     // Hidden reals fall out of the merged child entries, so syncAll's
@@ -190,7 +190,7 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     expect(baselineShape.lastNode.components.transform.x).toBe(0);
 
     // Override the transform without touching the graph.
-    localScene.override(real.id, {
+    localScene.forOwner('test').overrideNode(real.id, {
       transform: { x: 100, y: 0, width: 100, height: 50, rotation: 0 },
     });
     flushAll(renderer);
@@ -218,7 +218,7 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     flushAll(renderer);
 
     const fill = createDefaultFill();
-    localScene.override(real.id, { fills: { fills: [fill] } });
+    localScene.forOwner('test').overrideNode(real.id, { fills: { fills: [fill] } });
     flushAll(renderer);
 
     const shape = renderer.getShape(real.id) as unknown as FakeShape;
@@ -236,8 +236,13 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
     flushAll(renderer);
 
     const stroke = createDefaultStroke();
-    const effect = { type: 'dropShadow', visible: true, radius: 6, spread: 0 } as const;
-    localScene.override(real.id, {
+    const effect = {
+      type: 'dropShadow',
+      visible: true,
+      radius: 6,
+      spread: 0,
+    } as const;
+    localScene.forOwner('test').overrideNode(real.id, {
       strokes: { strokes: [stroke] },
       effects: { effects: [effect] },
     });
@@ -267,8 +272,20 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
         subPaths: [
           {
             vertices: [
-              { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' },
-              { x: 50, y: 50, handleIn: null, handleOut: null, vertexType: 'straight' },
+              {
+                x: 0,
+                y: 0,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+              {
+                x: 50,
+                y: 50,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
             ],
             closed: false,
           },
@@ -281,13 +298,25 @@ describe('NodeSyncRenderer + LocalScene integration', () => {
 
     // Move the first vertex to (20,10) — the FULL path component the gesture
     // sends, carrying the (unchanged) fillRule.
-    localScene.override(pathNode.id, {
+    localScene.forOwner('test').overrideNode(pathNode.id, {
       path: {
         subPaths: [
           {
             vertices: [
-              { x: 20, y: 10, handleIn: null, handleOut: null, vertexType: 'straight' },
-              { x: 50, y: 50, handleIn: null, handleOut: null, vertexType: 'straight' },
+              {
+                x: 20,
+                y: 10,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
+              {
+                x: 50,
+                y: 50,
+                handleIn: null,
+                handleOut: null,
+                vertexType: 'straight',
+              },
             ],
             closed: false,
           },
@@ -342,7 +371,12 @@ describe('NodeSyncRenderer applyOverride (presence merge)', () => {
     flushAll(renderer);
 
     presenceUpdate(renderer, presence, real.id, {
-      appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     });
 
     const shape = renderer.getShape(real.id) as unknown as FakeShape;
@@ -398,7 +432,12 @@ describe('NodeSyncRenderer applyOverride (presence merge)', () => {
 
     presenceUpdate(renderer, presence, real.id, {
       transform: { x: 25, y: 60, width: 100, height: 50, rotation: 0 },
-      appearance: { opacity: 0.2, visible: true, locked: false, blendMode: 'normal' },
+      appearance: {
+        opacity: 0.2,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     });
 
     const shape = renderer.getShape(real.id) as unknown as FakeShape;
@@ -418,7 +457,9 @@ describe('touchedFromOverride', () => {
   });
 
   it('single-key override → single-element set', () => {
-    const override: NodeComponentOverride = { cornerRadius: { cornerRadius: 8 } };
+    const override: NodeComponentOverride = {
+      cornerRadius: { cornerRadius: 8 },
+    };
     expect(touchedFromOverride(override)).toEqual(new Set(['cornerRadius']));
   });
 
@@ -444,7 +485,12 @@ describe('touchedFromOverride', () => {
  *   - `true`  → cached-shadow leaf: `refreshCacheForViewport()` re-bake on zoom.
  */
 class ViewportDepFakeShape {
-  readonly container: { children: never[]; parent: null; addChild(): void; destroy(): void };
+  readonly container: {
+    children: never[];
+    parent: null;
+    addChild(): void;
+    destroy(): void;
+  };
   readonly type: string;
   readonly nodeId: string;
   lastNode: ReturnType<typeof createNode>;
@@ -496,8 +542,11 @@ function mountWithViewportDepShape(cacheBacked: boolean) {
   let scale = 1;
   // Override the provider's getViewport so the test controls the scale the
   // renderer reads each frame.
-  (harness.provider as unknown as { getViewport: () => { x: number; y: number; scale: number } }).getViewport =
-    () => ({ x: 0, y: 0, scale });
+  (
+    harness.provider as unknown as {
+      getViewport: () => { x: number; y: number; scale: number };
+    }
+  ).getViewport = () => ({ x: 0, y: 0, scale });
 
   const node = createNode('rect', {
     transform: { x: 0, y: 0, width: 50, height: 50, rotation: 0 },

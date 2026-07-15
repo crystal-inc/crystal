@@ -1,5 +1,5 @@
 import { generateId } from '@repo/shared';
-import type { LocalScene, SceneGraphLike } from '@repo/engine/scene';
+import type { OwnedLocalScene, SceneGraphLike } from '@repo/engine/scene';
 import {
   GESTURE_KEYED_PREFIX,
   type GestureKind,
@@ -49,7 +49,7 @@ export type GestureTarget =
  * node preview by patch content (see {@link LiveGesture.backendFor}): a patch
  * carrying `transform` lands on `presence` (its x/y are WORLD-space, and the
  * presence render path is the one that converts world→local correctly —
- * `LocalScene.override` would merge them as LOCAL and mis-place the node); EVERY
+ * an owned scene projection would merge them as LOCAL and mis-place the node); EVERY
  * other patch — `cornerRadius` included — lands on `localScene`. A `cornerRadius`
  * override renders live on `localScene` in BOTH backends (it carries no
  * world-space coordinate, so the LOCAL merge is exactly right), and it needs no
@@ -63,9 +63,9 @@ export type OverlayBackend = 'presence' | 'localScene';
 
 /** Component keys whose override MUST ride the presence backend when
  *  auto-routing — their previews carry WORLD-space coordinates the presence
- *  render path resolves, which `LocalScene.override` (a LOCAL merge) can't.
+ *  render path resolves, which a LOCAL scene projection can't.
  *  ONLY `transform`: everything else (incl. `cornerRadius`) is LOCAL and
- *  renders correctly through `LocalScene.override`. */
+ *  renders correctly through the owned scene projection. */
 const PRESENCE_ROUTED_KEYS = ['transform'] as const;
 
 /**
@@ -86,7 +86,7 @@ const PRESENCE_ROUTED_KEYS = ['transform'] as const;
 export class LiveGesture {
   private readonly presence: PresenceProvider;
   private readonly state: CanvasStateProvider;
-  private readonly localScene: LocalScene;
+  private readonly localScene: OwnedLocalScene;
   /**
    * Forces which overlay node previews mirror to (see {@link OverlayBackend}).
    * `undefined` = auto-route each preview by patch content (transform /
@@ -98,10 +98,8 @@ export class LiveGesture {
   /** True once any preview this gesture landed on the presence backend, so
    *  `clear` only nulls the presence slot when the gesture actually used it. */
   private usedPresence = false;
-  /** True once any preview landed on the localScene backend, so `clear` only
-   *  touches `localScene` when the gesture used it — a forced-presence gesture
-   *  (canvas corner-radius / drag) may be constructed with no localScene at all. */
-  private usedLocalScene = false;
+  /** Terminal cleanup consumes the injected owner capability exactly once. */
+  private localSceneReleased = false;
   /** Stable across the whole gesture so presence frames are one continuous op. */
   private readonly gestureId: string;
   /**
@@ -128,7 +126,7 @@ export class LiveGesture {
   constructor(deps: {
     presence: PresenceProvider;
     state: CanvasStateProvider;
-    localScene: LocalScene;
+    localScene: OwnedLocalScene;
     overlay?: OverlayBackend;
     gestureId?: string;
     kind?: GestureKind;
@@ -149,13 +147,6 @@ export class LiveGesture {
     this.overrides = new Map();
     this.keyedSlots = new Map();
     this.usedPresence = false;
-    this.usedLocalScene = false;
-    // A live user gesture must render even if a producer (e.g. an AI preview)
-    // soft-dismissed the overlay. Re-enable whenever a preview COULD land on
-    // the localScene backend (forced-localScene OR auto-route); commit/cancel
-    // release only THIS gesture's overrides, leaving any concurrent overlay
-    // state untouched. A forced-presence gesture never touches localScene.
-    if (this.overlay !== 'presence') this.localScene.setEnabled(true);
     // A presence-backed gesture may ANNOUNCE itself before the first preview:
     // when the caller passes the gesture's node set, seed an empty presence
     // frame (kind + nodeIds, no overrides) so an observer that reads presence on
@@ -182,9 +173,7 @@ export class LiveGesture {
    */
   private backendFor(patch: NodeComponentOverride): OverlayBackend {
     if (this.overlay) return this.overlay;
-    return PRESENCE_ROUTED_KEYS.some((k) => patch[k] !== undefined)
-      ? 'presence'
-      : 'localScene';
+    return PRESENCE_ROUTED_KEYS.some((k) => patch[k] !== undefined) ? 'presence' : 'localScene';
   }
 
   /** Preview one target on the ephemeral overlays — never touches the graph. */
@@ -209,10 +198,9 @@ export class LiveGesture {
             overrides: new Map(this.overrides),
           });
         } else {
-          this.usedLocalScene = true;
-          // LocalScene.override merges the patch over the committed node on READ
+          // The owned projection merges the patch over the committed node on READ
           // (getEffectiveNode) — the committed SceneGraph is never mutated.
-          this.localScene.override(target.id, target.patch, this.gestureId);
+          this.localScene.overrideNode(target.id, target.patch);
         }
         return;
       }
@@ -286,19 +274,11 @@ export class LiveGesture {
     // both — each precisely and no-op safe:
     //  • setLocalPresence(null) clears only THIS client's single local slot,
     //    and only when a preview actually landed on presence (usedPresence).
-    //  • releaseOverride is compare-and-release by gesture id, so an older
-    //    async completion cannot clear a newer same-node LocalScene preview.
+    //  • the owner-bound LocalScene capability releases only this gesture's
+    //    projection, so an older async completion cannot clear a newer preview.
     //  • keyed slots use the same ownership check for a newer same-key preview.
-    if (
-      this.usedPresence &&
-      this.presence.getLocalPresence()?.gestureId === this.gestureId
-    ) {
+    if (this.usedPresence && this.presence.getLocalPresence()?.gestureId === this.gestureId) {
       this.presence.setLocalPresence(null);
-    }
-    if (this.usedLocalScene) {
-      for (const id of this.overrides.keys()) {
-        this.localScene.releaseOverride(id, this.gestureId);
-      }
     }
     const owners = keyedOwners.get(this.presence);
     for (const key of this.keyedSlots.keys()) {
@@ -310,6 +290,9 @@ export class LiveGesture {
     this.overrides = new Map();
     this.keyedSlots = new Map();
     this.usedPresence = false;
-    this.usedLocalScene = false;
+    if (!this.localSceneReleased) {
+      this.localScene.clear();
+      this.localSceneReleased = true;
+    }
   }
 }

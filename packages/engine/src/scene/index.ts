@@ -28,8 +28,42 @@ export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { hitTest } from './traversal';
 export { findClickTarget } from './findClickTarget';
-export { findFrameAtPoint, findDropTargetContainer, resolveDropPoint, filterToTopLevel, resolveStyleTargetIds } from './hierarchy';
-export { resolveChildrenIds, isInsideComponent, isComponentSetVariant, deepCloneSubtree, resolveComponentHitTarget, findEnclosingComponentSet, applyComponentSetWrap, getVariantsOf } from './componentHelpers';
-export { parseVariantName, deriveVariantAxes, variantValuesFor, resolveVariantId, resolveComponentPropertyValue, isChildVisibleInInstance, resolveTextOverride, resolveInstanceSwapTarget } from './componentProperties';
+export {
+  findFrameAtPoint,
+  findDropTargetContainer,
+  resolveDropPoint,
+  filterToTopLevel,
+  resolveStyleTargetIds,
+} from './hierarchy';
+export {
+  resolveChildrenIds,
+  isInsideComponent,
+  isComponentSetVariant,
+  deepCloneSubtree,
+  resolveComponentHitTarget,
+  findEnclosingComponentSet,
+  applyComponentSetWrap,
+  getVariantsOf,
+} from './componentHelpers';
+export {
+  parseVariantName,
+  deriveVariantAxes,
+  variantValuesFor,
+  resolveVariantId,
+  resolveComponentPropertyValue,
+  isChildVisibleInInstance,
+  resolveTextOverride,
+  resolveInstanceSwapTarget,
+} from './componentProperties';
 export { getEditingNode, isTextEditingActive } from './editingState';
-export { LocalScene, type LocalSceneChildEntry, type LocalSceneComponentPatch, type LocalSceneSize, type NodeId } from './LocalScene';
+export { LocalScene, type NodeId } from './LocalScene';
+export type {
+  LocalSceneChange,
+  LocalSceneChildEntry,
+  LocalSceneChangeKind,
+  LocalSceneComponentPatch,
+  LocalSceneSize,
+  LocalSceneView,
+  OverlayOwner,
+  OwnedLocalScene,
+} from './LocalSceneView';

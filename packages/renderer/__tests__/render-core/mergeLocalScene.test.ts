@@ -29,7 +29,7 @@ describe('mergedEntries', () => {
     const g = createStandaloneSceneGraph();
     const local = new LocalScene(g);
     const ghost = createNode('rect');
-    local.addNode(ghost, null);
+    local.forOwner('test').addGhost(ghost, null);
 
     expect(ids(local)).toContain(ghost.id);
   });
@@ -42,7 +42,7 @@ describe('mergedEntries', () => {
     g.addNode(b, null);
 
     const local = new LocalScene(g);
-    local.hide(a.id);
+    local.forOwner('test').setHidden(a.id, true);
 
     const result = ids(local);
     expect(result).not.toContain(a.id);
@@ -51,11 +51,13 @@ describe('mergedEntries', () => {
 
   it('override: a real node appears with its components merged', () => {
     const g = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
     g.addNode(rect, null);
 
     const local = new LocalScene(g);
-    local.override(rect.id, { transform: { x: 99 } });
+    local.forOwner('test').overrideNode(rect.id, { transform: { x: 99 } });
 
     const merged = mergedEntries(local).find((e) => e.node.id === rect.id)?.node;
     expect(merged?.components.transform.x).toBe(99);
@@ -63,7 +65,7 @@ describe('mergedEntries', () => {
     expect(merged?.components.transform.width).toBe(10);
   });
 
-  it("reparent: the merged ENTRY carries the ghost parent (not the committed one)", () => {
+  it('reparent: the merged ENTRY carries the ghost parent (not the committed one)', () => {
     const g = createStandaloneSceneGraph();
     const originalParent = createNode('frame');
     g.addNode(originalParent, null);
@@ -72,8 +74,8 @@ describe('mergedEntries', () => {
 
     const local = new LocalScene(g);
     const ghostParent = createNode('frame');
-    local.addNode(ghostParent, null);
-    local.reparent(child.id, ghostParent.id);
+    local.forOwner('test').addGhost(ghostParent, null);
+    local.forOwner('test').reparent(child.id, ghostParent.id);
 
     // The OUTPUT must carry the effective parent — `node.parentId` still holds
     // the committed parent (LocalScene never rewrites it), so a serializer that
@@ -89,7 +91,7 @@ describe('mergedEntries', () => {
     expect(result.indexOf(child.id)).toBeGreaterThan(result.indexOf(ghostParent.id));
   });
 
-  it("reorder: sibling order follows the LocalScene reorder", () => {
+  it('reorder: sibling order follows the LocalScene reorder', () => {
     const g = createStandaloneSceneGraph();
     const parent = createNode('frame');
     g.addNode(parent, null);
@@ -105,7 +107,7 @@ describe('mergedEntries', () => {
 
     // Reorder `first` to a fractional index after `second` (committed indices
     // are jittered fractional keys; a large literal sorts last).
-    local.reorder(first.id, 'zzz');
+    local.forOwner('test').reorder(first.id, 'zzz');
 
     const afterChildren = ids(local).filter((id) => id === first.id || id === second.id);
     expect(afterChildren).toEqual([second.id, first.id]);

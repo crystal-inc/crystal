@@ -337,9 +337,7 @@ export class DeltaSerializerV2 {
       return this.serializeOverlayIncremental(changedIds);
     }
 
-    return this.serializeCommittedIncremental(
-      this.withDependentInstances(changedIds ?? this.drainGraphChanges()),
-    );
+    return this.serializeCommittedIncremental(this.withDependentInstances(changedIds ?? this.drainGraphChanges()));
   }
 
   /** A source-set definition/default edit changes every instance's effective
@@ -546,12 +544,14 @@ export class DeltaSerializerV2 {
    */
   private snapshotOverlayEmit(): Map<string, OverlayEmitState> {
     const out = new Map<string, OverlayEmitState>();
-    if (!this.localScene.isEnabled()) return out;
     const add = (id: string): void => {
       if (out.has(id)) return;
       const node = this.localScene.getEffectiveNode(id);
       const parent = node === undefined ? null : (this.localScene.getEffectiveParentId(id) ?? null);
-      out.set(id, { parent, key: node === undefined ? HIDDEN_KEY : overlayContentKey(node) });
+      out.set(id, {
+        parent,
+        key: node === undefined ? HIDDEN_KEY : overlayContentKey(node),
+      });
     };
     for (const id of this.localScene.ghostIds()) add(id);
     for (const id of this.localScene.reparentedIds()) add(id);
@@ -690,9 +690,7 @@ export class DeltaSerializerV2 {
       .filter((id) => this.interned.has(id) && this.parentOf.get(id) === parent);
 
     const cached = this.childOrder.get(parent) ?? [];
-    const predicted = cached.filter(
-      (id) => this.interned.has(id) && this.parentOf.get(id) === parent,
-    );
+    const predicted = cached.filter((id) => this.interned.has(id) && this.parentOf.get(id) === parent);
     const predictedSet = new Set(predicted);
     for (const id of arrived ?? []) {
       if (!predictedSet.has(id)) {
@@ -733,14 +731,10 @@ export class DeltaSerializerV2 {
     }
 
     const childIds = parent === null ? this.graph.getRootIds() : this.graph.getChildIds(parent);
-    const actual = childIds.filter(
-      (id) => this.interned.has(id) && this.parentOf.get(id) === parent,
-    );
+    const actual = childIds.filter((id) => this.interned.has(id) && this.parentOf.get(id) === parent);
 
     const cached = this.childOrder.get(parent) ?? [];
-    const predicted = cached.filter(
-      (id) => this.interned.has(id) && this.parentOf.get(id) === parent,
-    );
+    const predicted = cached.filter((id) => this.interned.has(id) && this.parentOf.get(id) === parent);
     const predictedSet = new Set(predicted); // membership checks; `predicted` keeps the order
     for (const id of arrived ?? []) {
       if (!predictedSet.has(id)) {
@@ -789,7 +783,7 @@ export class DeltaSerializerV2 {
 
   /** Whether the overlay currently diverges the merged view from the graph. */
   private overlayActive(): boolean {
-    return this.localScene.isEnabled() && !this.localScene.isEmpty();
+    return !this.localScene.isEmpty();
   }
 
   /** Recursively retire a removed subtree's intern entries + order mirror. */
@@ -838,17 +832,13 @@ export class DeltaSerializerV2 {
       const values = this.flattenInstanceComponentProps(node, props?.values ?? {});
       const hasRefs =
         refs !== undefined &&
-        (refs.visible !== undefined ||
-          refs.characters !== undefined ||
-          refs.mainComponent !== undefined);
+        (refs.visible !== undefined || refs.characters !== undefined || refs.mainComponent !== undefined);
       if (values.length > 0 || hasRefs) {
         sections.componentProps = {
           role: 'instance',
           visible: refs?.visible !== undefined ? this.componentPropDefIdFor(refs.visible) : 0,
-          characters:
-            refs?.characters !== undefined ? this.componentPropDefIdFor(refs.characters) : 0,
-          mainComponent:
-            refs?.mainComponent !== undefined ? this.componentPropDefIdFor(refs.mainComponent) : 0,
+          characters: refs?.characters !== undefined ? this.componentPropDefIdFor(refs.characters) : 0,
+          mainComponent: refs?.mainComponent !== undefined ? this.componentPropDefIdFor(refs.mainComponent) : 0,
           values,
         };
         sections.mask |= SECTION_BITS.componentProps;
@@ -889,9 +879,7 @@ export class DeltaSerializerV2 {
     }
     const text = node.components.text;
     if (text !== undefined) {
-      sections.text = flattenTextDoc(text, (family, weight, italic) =>
-        this.fontIdFor(family, weight, italic),
-      );
+      sections.text = flattenTextDoc(text, (family, weight, italic) => this.fontIdFor(family, weight, italic));
       sections.mask |= SECTION_BITS.text;
     }
     // B.1a — a variant-child that binds its visibility / text / nested-instance to
@@ -901,17 +889,13 @@ export class DeltaSerializerV2 {
     const refs = node.components.componentPropertyRefs;
     if (
       refs !== undefined &&
-      (refs.visible !== undefined ||
-        refs.characters !== undefined ||
-        refs.mainComponent !== undefined)
+      (refs.visible !== undefined || refs.characters !== undefined || refs.mainComponent !== undefined)
     ) {
       sections.componentProps = {
         role: 'refs',
         visible: refs.visible !== undefined ? this.componentPropDefIdFor(refs.visible) : 0,
-        characters:
-          refs.characters !== undefined ? this.componentPropDefIdFor(refs.characters) : 0,
-        mainComponent:
-          refs.mainComponent !== undefined ? this.componentPropDefIdFor(refs.mainComponent) : 0,
+        characters: refs.characters !== undefined ? this.componentPropDefIdFor(refs.characters) : 0,
+        mainComponent: refs.mainComponent !== undefined ? this.componentPropDefIdFor(refs.mainComponent) : 0,
       };
       sections.mask |= SECTION_BITS.componentProps;
     }
@@ -1102,13 +1086,7 @@ export class DeltaSerializerV2 {
    * `node.parentId` (a LocalScene-reparented real node keeps its committed
    * parent on the node object).
    */
-  private writeCore(
-    view: DataView,
-    off: number,
-    node: BaseNode,
-    parentId: string | null,
-    sectionMask: number,
-  ): void {
+  private writeCore(view: DataView, off: number, node: BaseNode, parentId: string | null, sectionMask: number): void {
     // C.7 — instance kind override (parity: InstanceRenderer.ts). An instance is
     // a `frame`-typed node carrying the `instance` component; on the wire it is
     // its OWN kind (11), so the Rust mirror snapshots its variant subtree to an
@@ -1150,11 +1128,7 @@ export class DeltaSerializerV2 {
     view.setFloat32(off + CORE_OFFSETS.cornerRadius + 4, corner[1], true);
     view.setFloat32(off + CORE_OFFSETS.cornerRadius + 8, corner[2], true);
     view.setFloat32(off + CORE_OFFSETS.cornerRadius + 12, corner[3], true);
-    view.setFloat32(
-      off + CORE_OFFSETS.cornerSmoothing,
-      node.components.cornerSmoothing?.cornerSmoothing ?? 0,
-      true,
-    );
+    view.setFloat32(off + CORE_OFFSETS.cornerSmoothing, node.components.cornerSmoothing?.cornerSmoothing ?? 0, true);
     view.setUint16(off + CORE_OFFSETS.sectionMask, sectionMask, true);
   }
 
@@ -1163,7 +1137,11 @@ export class DeltaSerializerV2 {
     const plans: RecordPlan[] = records.map((record) => {
       if (record.op === OPS.UPSERT) {
         const sections = this.sectionsOf(record.node);
-        return { record, sections, bodyLen: UPSERT_CORE_SIZE + this.measureSections(sections) };
+        return {
+          record,
+          sections,
+          bodyLen: UPSERT_CORE_SIZE + this.measureSections(sections),
+        };
       }
       if (record.op === OPS.REMOVE) return { record, bodyLen: REMOVE_SIZE };
       return {
@@ -1298,9 +1276,7 @@ function writeHeaderV2(view: DataView, count: number, flags: number): void {
  * is O(1) at serialize time.
  */
 export const CONTAINER_WIRE_KINDS: ReadonlySet<number> = new Set(
-  NODE_TYPES.filter((type) => getParentingConfigByType(type).acceptsChildren).map(
-    (type) => KINDS_V2[type],
-  ),
+  NODE_TYPES.filter((type) => getParentingConfigByType(type).acceptsChildren).map((type) => KINDS_V2[type]),
 );
 
 /**
@@ -1317,9 +1293,7 @@ export function coreBlendMode(kind: number, blendMode: BlendMode): number {
 }
 
 /** Normalize the corner radius (scalar or 4-tuple) to a [tl, tr, br, bl] tuple. */
-function normalizeCornerRadius(
-  corner: NodeComponents['cornerRadius'],
-): readonly [number, number, number, number] {
+function normalizeCornerRadius(corner: NodeComponents['cornerRadius']): readonly [number, number, number, number] {
   if (corner === undefined) return [0, 0, 0, 0];
   const cr = corner.cornerRadius;
   if (typeof cr === 'number') return [cr, cr, cr, cr];

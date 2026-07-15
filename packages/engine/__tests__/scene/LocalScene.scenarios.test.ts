@@ -59,7 +59,7 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
     const local = new LocalScene(graph);
     const ghostChild = createNode('rect');
     const realIndex = graph.getChildEntries(parent.id)[0]!.index;
-    local.addNode(ghostChild, parent.id, realIndex + 'z');
+    local.forOwner('test').addGhost(ghostChild, parent.id, realIndex + 'z');
 
     const merged = local.getEffectiveChildEntries(parent.id);
     expect(merged.map((e) => e.id)).toEqual([realChild.id, ghostChild.id]);
@@ -76,9 +76,9 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
     const ghostParent = createNode('frame');
     const ghostA = createNode('rect');
     const ghostB = createNode('rect');
-    local.addNode(ghostParent, null);
-    local.addNode(ghostA, ghostParent.id, 'a0');
-    local.addNode(ghostB, ghostParent.id, 'a1');
+    local.forOwner('test').addGhost(ghostParent, null);
+    local.forOwner('test').addGhost(ghostA, ghostParent.id, 'a0');
+    local.forOwner('test').addGhost(ghostB, ghostParent.id, 'a1');
 
     // Root contains the ghost parent
     expect(local.getEffectiveChildEntries(null).map((e) => e.id)).toEqual([ghostParent.id]);
@@ -99,12 +99,12 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
     const local = new LocalScene(graph);
     const ghostChild = createNode('rect');
     const ghostParent = createNode('frame');
-    local.addNode(ghostChild, null);     // starts at root
-    local.addNode(ghostParent, null);
+    local.forOwner('test').addGhost(ghostChild, null); // starts at root
+    local.forOwner('test').addGhost(ghostParent, null);
 
     // Selection mixes one ghost and one real — both should land under ghostParent
-    local.reparent(ghostChild.id, ghostParent.id);
-    local.reparent(real.id, ghostParent.id);
+    local.forOwner('test').reparent(ghostChild.id, ghostParent.id);
+    local.forOwner('test').reparent(real.id, ghostParent.id);
 
     expect(local.getEffectiveParentId(ghostChild.id)).toBe(ghostParent.id);
     expect(local.getEffectiveParentId(real.id)).toBe(ghostParent.id);
@@ -134,9 +134,9 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
 
     const local = new LocalScene(graph);
     const ghostFrame = createNode('frame');
-    local.addNode(ghostFrame, null);
-    local.reparent(realA.id, ghostFrame.id, 'a0');
-    local.reparent(realB.id, ghostFrame.id, 'a1');
+    local.forOwner('test').addGhost(ghostFrame, null);
+    local.forOwner('test').reparent(realA.id, ghostFrame.id, 'a0');
+    local.forOwner('test').reparent(realB.id, ghostFrame.id, 'a1');
 
     // Visual view: realA and realB live under the ghost
     expect(local.getEffectiveParentId(realA.id)).toBe(ghostFrame.id);
@@ -160,9 +160,9 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
     const local = new LocalScene(graph);
     const ghostMiddle = createNode('frame');
     const ghostSibling = createNode('rect');
-    local.addNode(ghostMiddle, grandparent.id, 'a5');
-    local.addNode(ghostSibling, ghostMiddle.id, 'm0');
-    local.reparent(realLeaf.id, ghostMiddle.id, 'm5');
+    local.forOwner('test').addGhost(ghostMiddle, grandparent.id, 'a5');
+    local.forOwner('test').addGhost(ghostSibling, ghostMiddle.id, 'm0');
+    local.forOwner('test').reparent(realLeaf.id, ghostMiddle.id, 'm5');
 
     // Grandparent visually has the ghost middle (real leaf no longer there)
     expect(local.getEffectiveChildEntries(grandparent.id).map((e) => e.id)).toEqual([ghostMiddle.id]);
@@ -194,18 +194,23 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
 
     const ghostSibling = createNode('rect');
     const ghostElsewhere = createNode('frame');
-    local.addNode(ghostElsewhere, null);
+    local.forOwner('test').addGhost(ghostElsewhere, null);
     // Append ghost AFTER the last real child by using a strictly-greater
     // fractional index — uses the same generator as the SceneGraph itself.
-    local.addNode(ghostSibling, parent.id, indexAfter(lastIndex));
-    local.hide(willHide.id);
-    local.override(willOverride.id, {
-      appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' },
+    local.forOwner('test').addGhost(ghostSibling, parent.id, indexAfter(lastIndex));
+    local.forOwner('test').setHidden(willHide.id, true);
+    local.forOwner('test').overrideNode(willOverride.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     });
     // Move willReorder to the very front by giving it an index lower than the
     // first existing sys:index.
-    local.reorder(willReorder.id, indexBefore(firstIndex));
-    local.reparent(willReparentOut.id, ghostElsewhere.id, 'a0');
+    local.forOwner('test').reorder(willReorder.id, indexBefore(firstIndex));
+    local.forOwner('test').reparent(willReparentOut.id, ghostElsewhere.id, 'a0');
 
     const ids = local.getEffectiveChildEntries(parent.id).map((e) => e.id);
     // willHide and willReparentOut are gone
@@ -236,9 +241,9 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
     const local = new LocalScene(graph);
     const ghostMiddle = createNode('frame');
     const ghostLeaf = createNode('rect');
-    local.addNode(ghostMiddle, grandparent.id);
-    local.addNode(ghostLeaf, ghostMiddle.id);
-    local.hide(grandparent.id);
+    local.forOwner('test').addGhost(ghostMiddle, grandparent.id);
+    local.forOwner('test').addGhost(ghostLeaf, ghostMiddle.id);
+    local.forOwner('test').setHidden(grandparent.id, true);
 
     // Hidden grandparent is skipped (returns undefined from getEffectiveNode)
     expect(local.getEffectiveNode(grandparent.id)).toBeUndefined();
@@ -246,7 +251,7 @@ describe('Scenario: hierarchy combinations of real and ghost nodes', () => {
     expect(local.getNode(ghostMiddle.id)).toBeDefined();
     expect(local.getNode(ghostLeaf.id)).toBeDefined();
     // After unhide, the ghost subtree is fully reachable
-    local.unhide(grandparent.id);
+    local.forOwner('test').setHidden(grandparent.id, false);
     expect(local.getEffectiveChildEntries(grandparent.id).map((e) => e.id)).toEqual([ghostMiddle.id]);
     expect(local.getEffectiveChildEntries(ghostMiddle.id).map((e) => e.id)).toEqual([ghostLeaf.id]);
   });
@@ -264,11 +269,18 @@ describe('Scenario: cascade cleanup when a real node disappears from SceneGraph'
 
     const local = new LocalScene(graph);
     const ghostParent = createNode('frame');
-    local.addNode(ghostParent, null);
-    local.reparent(real.id, ghostParent.id, 'a0');
-    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
-    local.hide(real.id);
-    local.reorder(real.id, 'z0');
+    local.forOwner('test').addGhost(ghostParent, null);
+    local.forOwner('test').reparent(real.id, ghostParent.id, 'a0');
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    });
+    local.forOwner('test').setHidden(real.id, true);
+    local.forOwner('test').reorder(real.id, 'z0');
 
     local.handleRealNodeRemoved(real.id);
 
@@ -288,8 +300,8 @@ describe('Scenario: cascade cleanup when a real node disappears from SceneGraph'
     const local = new LocalScene(graph);
     const ghostA = createNode('rect');
     const ghostB = createNode('rect');
-    local.addNode(ghostA, realParent.id);
-    local.addNode(ghostB, realParent.id);
+    local.forOwner('test').addGhost(ghostA, realParent.id);
+    local.forOwner('test').addGhost(ghostB, realParent.id);
 
     local.handleRealNodeRemoved(realParent.id);
     expect(local.hasGhost(ghostA.id)).toBe(false);
@@ -303,9 +315,16 @@ describe('Scenario: cascade cleanup when a real node disappears from SceneGraph'
 
     const local = new LocalScene(graph);
     // Real is overridden and has a ghost child
-    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    });
     const ghostChild = createNode('rect');
-    local.addNode(ghostChild, real.id);
+    local.forOwner('test').addGhost(ghostChild, real.id);
 
     local.handleRealNodeRemoved(real.id);
     expect(local.isOverridden(real.id)).toBe(false);
@@ -321,11 +340,11 @@ describe('Scenario: cascade cleanup when a real node disappears from SceneGraph'
     const local = new LocalScene(graph);
     const ghostParent = createNode('frame');
     const ghostChild = createNode('rect');
-    local.addNode(ghostParent, null);
-    local.addNode(ghostChild, ghostParent.id);
-    local.reparent(real.id, ghostParent.id, 'a0');
+    local.forOwner('test').addGhost(ghostParent, null);
+    local.forOwner('test').addGhost(ghostChild, ghostParent.id);
+    local.forOwner('test').reparent(real.id, ghostParent.id, 'a0');
 
-    local.removeNode(ghostParent.id);
+    local.forOwner('test').remove(ghostParent.id);
 
     expect(local.hasGhost(ghostParent.id)).toBe(false);
     expect(local.hasGhost(ghostChild.id)).toBe(false);
@@ -339,11 +358,11 @@ describe('Scenario: cascade cleanup when a real node disappears from SceneGraph'
     const top = createNode('frame');
     const middle = createNode('frame');
     const leaf = createNode('rect');
-    local.addNode(top, null);
-    local.addNode(middle, top.id);
-    local.addNode(leaf, middle.id);
+    local.forOwner('test').addGhost(top, null);
+    local.forOwner('test').addGhost(middle, top.id);
+    local.forOwner('test').addGhost(leaf, middle.id);
 
-    local.removeNode(top.id);
+    local.forOwner('test').remove(top.id);
     expect(local.hasGhost(top.id)).toBe(false);
     expect(local.hasGhost(middle.id)).toBe(false);
     expect(local.hasGhost(leaf.id)).toBe(false);
@@ -357,11 +376,18 @@ describe('Scenario: cascade cleanup when a real node disappears from SceneGraph'
 
     const local = new LocalScene(graph);
     // Stack lots of state: overrides, hide, reorder, and 10 ghost children
-    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
-    local.hide(real.id);
-    local.reorder(real.id, 'z0');
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    });
+    local.forOwner('test').setHidden(real.id, true);
+    local.forOwner('test').reorder(real.id, 'z0');
     for (let i = 0; i < 10; i++) {
-      local.addNode(createNode('rect'), real.id);
+      local.forOwner('test').addGhost(createNode('rect'), real.id);
     }
 
     const fires = vi.fn();
@@ -387,7 +413,7 @@ describe('Scenario: value sources and component overrides', () => {
         },
       },
     });
-    local.addNode(ghost, null);
+    local.forOwner('test').addGhost(ghost, null);
 
     const effective = local.getEffectiveNode(ghost.id);
     expect(effective?.components.valueSources?.sources['fills[0].color']?.source).toBe('{brand.primary}');
@@ -406,7 +432,7 @@ describe('Scenario: value sources and component overrides', () => {
 
     const before = snapshotGraph(graph);
     const local = new LocalScene(graph);
-    local.override(real.id, {
+    local.forOwner('test').overrideNode(real.id, {
       valueSources: {
         sources: {
           'fills[0].color': { source: '{brand.secondary}' },
@@ -414,7 +440,9 @@ describe('Scenario: value sources and component overrides', () => {
       },
     });
 
-    expect(local.getEffectiveNode(real.id)?.components.valueSources?.sources['fills[0].color']?.source).toBe('{brand.secondary}');
+    expect(local.getEffectiveNode(real.id)?.components.valueSources?.sources['fills[0].color']?.source).toBe(
+      '{brand.secondary}',
+    );
     // SceneGraph unchanged
     expect(graph.getNode(real.id)?.components.valueSources?.sources['fills[0].color']?.source).toBe('{brand.primary}');
     expect(snapshotGraph(graph)).toBe(before);
@@ -422,13 +450,15 @@ describe('Scenario: value sources and component overrides', () => {
 
   it('an override patching only transform.x preserves the other transform fields untouched in the effective view', () => {
     const graph = createStandaloneSceneGraph();
-    const real = createNode('rect', { transform: { x: 10, y: 20, width: 300, height: 400, rotation: 45 } });
+    const real = createNode('rect', {
+      transform: { x: 10, y: 20, width: 300, height: 400, rotation: 45 },
+    });
     graph.addNode(real);
 
     const local = new LocalScene(graph);
     // Sub-field merge follows `SceneGraph.updateComponent` semantics — the
     // patch type allows partial component values, so we can write just `{ x }`.
-    local.override(real.id, { transform: { x: 999 } });
+    local.forOwner('test').overrideNode(real.id, { transform: { x: 999 } });
 
     const transform = local.getEffectiveNode(real.id)?.components.transform;
     expect(transform?.x).toBe(999);
@@ -440,12 +470,19 @@ describe('Scenario: value sources and component overrides', () => {
 
   it('an override that patches one component preserves the unrelated components on the real node', () => {
     const graph = createStandaloneSceneGraph();
-    const real = createNode('rect', { transform: { x: 10, y: 20, width: 300, height: 400, rotation: 0 } });
+    const real = createNode('rect', {
+      transform: { x: 10, y: 20, width: 300, height: 400, rotation: 0 },
+    });
     graph.addNode(real);
 
     const local = new LocalScene(graph);
-    local.override(real.id, {
-      appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' },
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     });
 
     const effective = local.getEffectiveNode(real.id);
@@ -461,9 +498,14 @@ describe('Scenario: value sources and component overrides', () => {
     graph.addNode(real);
 
     const local = new LocalScene(graph);
-    local.override(real.id, { transform: { x: 100 } });
-    local.override(real.id, {
-      appearance: { opacity: 0.25, visible: true, locked: false, blendMode: 'normal' },
+    local.forOwner('test').overrideNode(real.id, { transform: { x: 100 } });
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.25,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
     });
 
     const effective = local.getEffectiveNode(real.id);
@@ -494,7 +536,7 @@ describe('Scenario: z-order and merge resolution among siblings', () => {
     expect(between > first!.index && between < second!.index).toBe(true);
 
     const ghost = createNode('rect');
-    local.addNode(ghost, parent.id, between);
+    local.forOwner('test').addGhost(ghost, parent.id, between);
 
     expect(local.getEffectiveChildEntries(parent.id).map((e) => e.id)).toEqual([realA.id, ghost.id, realB.id]);
   });
@@ -508,7 +550,7 @@ describe('Scenario: z-order and merge resolution among siblings', () => {
 
     const local = new LocalScene(graph);
     const ghost = createNode('rect');
-    local.addNode(ghost, parent.id); // no index → defaults to '' inside merger
+    local.forOwner('test').addGhost(ghost, parent.id); // no index → defaults to '' inside merger
 
     const ids = local.getEffectiveChildEntries(parent.id).map((e) => e.id);
     expect(ids[0]).toBe(ghost.id);
@@ -521,9 +563,9 @@ describe('Scenario: z-order and merge resolution among siblings', () => {
     const parent = createNode('frame');
     const first = createNode('rect');
     const second = createNode('rect');
-    local.addNode(parent, null);
-    local.addNode(first, parent.id, 'a1');
-    local.addNode(second, parent.id, 'a0'); // inserted second but sorts first
+    local.forOwner('test').addGhost(parent, null);
+    local.forOwner('test').addGhost(first, parent.id, 'a1');
+    local.forOwner('test').addGhost(second, parent.id, 'a0'); // inserted second but sorts first
 
     expect(local.getEffectiveChildEntries(parent.id).map((e) => e.id)).toEqual([second.id, first.id]);
   });
@@ -541,11 +583,11 @@ describe('Scenario: z-order and merge resolution among siblings', () => {
 
     const local = new LocalScene(graph);
     const ghostParent = createNode('frame');
-    local.addNode(ghostParent, null);
+    local.forOwner('test').addGhost(ghostParent, null);
     // Reverse the order via reparent indices
-    local.reparent(r1.id, ghostParent.id, 'c');
-    local.reparent(r2.id, ghostParent.id, 'b');
-    local.reparent(r3.id, ghostParent.id, 'a');
+    local.forOwner('test').reparent(r1.id, ghostParent.id, 'c');
+    local.forOwner('test').reparent(r2.id, ghostParent.id, 'b');
+    local.forOwner('test').reparent(r3.id, ghostParent.id, 'a');
 
     expect(local.getEffectiveChildEntries(ghostParent.id).map((e) => e.id)).toEqual([r3.id, r2.id, r1.id]);
   });
@@ -564,7 +606,7 @@ describe('Scenario: z-order and merge resolution among siblings', () => {
     const local = new LocalScene(graph);
     // Move `a` after `c` by giving it an index higher than c's
     const cIndex = graph.getChildEntries(parent.id)[2]!.index;
-    local.reorder(a.id, cIndex + 'z');
+    local.forOwner('test').reorder(a.id, cIndex + 'z');
     expect(local.getEffectiveChildEntries(parent.id).map((e) => e.id)).toEqual([b.id, c.id, a.id]);
   });
 
@@ -577,9 +619,9 @@ describe('Scenario: z-order and merge resolution among siblings', () => {
 
     const local = new LocalScene(graph);
     const ghost = createNode('frame');
-    local.addNode(ghost, null);
-    local.reorder(real.id, 'ZZZZ');
-    local.reparent(real.id, ghost.id, 'a0');
+    local.forOwner('test').addGhost(ghost, null);
+    local.forOwner('test').reorder(real.id, 'ZZZZ');
+    local.forOwner('test').reparent(real.id, ghost.id, 'a0');
 
     expect(local.getEffectiveParentId(real.id)).toBe(ghost.id);
     expect(local.getEffectiveChildEntries(ghost.id).map((e) => e.id)).toEqual([real.id]);
@@ -606,50 +648,50 @@ describe('Scenario: z-order and merge resolution among siblings', () => {
     const ghostParent = createNode('frame');
     const ghostChildEarly = createNode('rect');
     const ghostChildLate = createNode('rect');
-    local.addNode(ghostParent, null);
+    local.forOwner('test').addGhost(ghostParent, null);
     // Order: ghostChildEarly ('a0'), reparentedA ('a5'), ghostChildLate ('a9'),
     // reparentedB ('z9') — all using fractional-index-style keys so the sort
     // is predictable.
-    local.addNode(ghostChildEarly, ghostParent.id, 'a0');
-    local.reparent(reparentedA.id, ghostParent.id, 'a5');
-    local.addNode(ghostChildLate, ghostParent.id, 'a9');
-    local.reparent(reparentedB.id, ghostParent.id, 'z9');
+    local.forOwner('test').addGhost(ghostChildEarly, ghostParent.id, 'a0');
+    local.forOwner('test').reparent(reparentedA.id, ghostParent.id, 'a5');
+    local.forOwner('test').addGhost(ghostChildLate, ghostParent.id, 'a9');
+    local.forOwner('test').reparent(reparentedB.id, ghostParent.id, 'z9');
 
     const ids = local.getEffectiveChildEntries(ghostParent.id).map((e) => e.id);
-    expect(ids).toEqual([
-      ghostChildEarly.id,
-      reparentedA.id,
-      ghostChildLate.id,
-      reparentedB.id,
-    ]);
+    expect(ids).toEqual([ghostChildEarly.id, reparentedA.id, ghostChildLate.id, reparentedB.id]);
   });
 });
 
 // ───────────────────────────────────────────────────────────────────────────
-// Scenario family 5 — Enable/disable (Copilot-style dismiss)
+// Scenario family 5 — Owner release
 // ───────────────────────────────────────────────────────────────────────────
 
-describe('Scenario: enable/disable (Copilot-style soft dismiss)', () => {
-  it('setEnabled(false) preserves every map of overlay state — nothing is dropped', () => {
+describe('Scenario: owner release', () => {
+  it('clears one complete owner projection without affecting canonical state', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect');
     graph.addNode(real);
 
     const local = new LocalScene(graph);
     const ghostParent = createNode('frame');
-    local.addNode(ghostParent, null);
-    local.reparent(real.id, ghostParent.id, 'a0');
-    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    local.forOwner('test').addGhost(ghostParent, null);
+    local.forOwner('test').reparent(real.id, ghostParent.id, 'a0');
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    });
     // A second real for reorder
     const anotherReal = createNode('rect');
     graph.addNode(anotherReal);
-    local.reorder(anotherReal.id, 'z0');
+    local.forOwner('test').reorder(anotherReal.id, 'z0');
     // A hidden real
     const hiddenReal = createNode('rect');
     graph.addNode(hiddenReal);
-    local.hide(hiddenReal.id);
-
-    local.setEnabled(false);
+    local.forOwner('test').setHidden(hiddenReal.id, true);
 
     const sizes = local.size();
     expect(sizes.ghosts).toBe(1);
@@ -657,75 +699,9 @@ describe('Scenario: enable/disable (Copilot-style soft dismiss)', () => {
     expect(sizes.overrides).toBe(1);
     expect(sizes.hidden).toBe(1);
     expect(sizes.reorders).toBe(1);
-  });
-
-  it('while disabled, getEffectiveNode and getEffectiveChildEntries return the SceneGraph view as if LocalScene were null', () => {
-    const graph = createStandaloneSceneGraph();
-    const parent = createNode('frame');
-    const real = createNode('rect');
-    graph.addNode(parent);
-    graph.addNode(real, parent.id);
-
-    const local = new LocalScene(graph);
-    const ghostParent = createNode('frame');
-    local.addNode(ghostParent, null);
-    local.reparent(real.id, ghostParent.id);
-    local.hide(real.id);
-    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
-
-    local.setEnabled(false);
-
-    // The real should now appear under its original parent again
-    expect(local.getEffectiveChildEntries(parent.id).map((e) => e.id)).toEqual([real.id]);
-    // Ghost should be invisible
-    expect(local.getEffectiveNode(ghostParent.id)).toBeUndefined();
-    // Effective node for the real is the unpatched SceneGraph version
-    expect(local.getEffectiveNode(real.id)).toEqual(graph.getNode(real.id));
-    // Effective parent is the SceneGraph parent
-    expect(local.getEffectiveParentId(real.id)).toBe(parent.id);
-  });
-
-  it('setEnabled(true) after mutations while disabled shows ALL of those mutations — writes-while-disabled are NOT discarded', () => {
-    const graph = createStandaloneSceneGraph();
-    const real = createNode('rect');
-    graph.addNode(real);
-
-    const local = new LocalScene(graph);
-    local.setEnabled(false);
-    // All these writes happen while overlay is "off"
-    local.hide(real.id);
-    const ghost = createNode('rect');
-    local.addNode(ghost, null);
-
-    expect(local.getEffectiveNode(real.id)).toEqual(graph.getNode(real.id));
-    expect(local.getEffectiveNode(ghost.id)).toBeUndefined();
-
-    local.setEnabled(true);
-    expect(local.getEffectiveNode(real.id)).toBeUndefined();
-    expect(local.getEffectiveNode(ghost.id)).toBeDefined();
-  });
-
-  it('setEnabled(currentValue) is a no-op and does not fire the subscriber', () => {
-    const graph = createStandaloneSceneGraph();
-    const local = new LocalScene(graph);
-    const fires = vi.fn();
-    local.subscribe(fires);
-    local.setEnabled(true); // default is already true
-    expect(fires).not.toHaveBeenCalled();
-    local.setEnabled(false);
-    local.setEnabled(false);
-    expect(fires).toHaveBeenCalledTimes(1);
-  });
-
-  it('toggling setEnabled fires the subscriber on each TRANSITION', () => {
-    const graph = createStandaloneSceneGraph();
-    const local = new LocalScene(graph);
-    const fires = vi.fn();
-    local.subscribe(fires);
-    local.setEnabled(false);
-    local.setEnabled(true);
-    local.setEnabled(false);
-    expect(fires).toHaveBeenCalledTimes(3);
+    local.forOwner('test').clear();
+    expect(local.isEmpty()).toBe(true);
+    expect(graph.getNode(real.id)).toBeDefined();
   });
 });
 
@@ -742,12 +718,19 @@ describe('Scenario: safety — every LocalScene write leaves the SceneGraph byte
 
     const local = new LocalScene(graph);
     const ghost = createNode('frame');
-    local.addNode(ghost, null);
-    local.reparent(real.id, ghost.id, 'a0');
-    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
-    local.hide(real.id);
-    local.reorder(real.id, 'z0');
-    local.removeNode(ghost.id);
+    local.forOwner('test').addGhost(ghost, null);
+    local.forOwner('test').reparent(real.id, ghost.id, 'a0');
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    });
+    local.forOwner('test').setHidden(real.id, true);
+    local.forOwner('test').reorder(real.id, 'z0');
+    local.forOwner('test').remove(ghost.id);
 
     expect(snapshotGraph(graph)).toBe(before);
   });
@@ -760,30 +743,25 @@ describe('Scenario: safety — every LocalScene write leaves the SceneGraph byte
 
     const local = new LocalScene(graph);
     const ghost = createNode('frame');
-    local.addNode(ghost, null);
-    local.reparent(real.id, ghost.id);
-    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
-    local.hide(real.id);
-    local.reorder(real.id, 'z0');
+    local.forOwner('test').addGhost(ghost, null);
+    local.forOwner('test').reparent(real.id, ghost.id);
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    });
+    local.forOwner('test').setHidden(real.id, true);
+    local.forOwner('test').reorder(real.id, 'z0');
 
-    local.releaseReparent(real.id);
-    local.releaseOverride(real.id);
-    local.unhide(real.id);
-    local.releaseReorder(real.id);
-    local.clear();
+    local.forOwner('test').releaseReparent(real.id);
+    local.forOwner('test').releaseOverride(real.id);
+    local.forOwner('test').setHidden(real.id, false);
+    local.forOwner('test').releaseReorder(real.id);
+    local.forOwner('test').clear();
 
-    expect(snapshotGraph(graph)).toBe(before);
-  });
-
-  it('setEnabled toggling never reaches into the SceneGraph', () => {
-    const graph = createStandaloneSceneGraph();
-    const real = createNode('rect');
-    graph.addNode(real);
-    const before = snapshotGraph(graph);
-
-    const local = new LocalScene(graph);
-    local.setEnabled(false);
-    local.setEnabled(true);
     expect(snapshotGraph(graph)).toBe(before);
   });
 
@@ -794,7 +772,14 @@ describe('Scenario: safety — every LocalScene write leaves the SceneGraph byte
     const before = snapshotGraph(graph);
 
     const local = new LocalScene(graph);
-    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    });
     local.handleRealNodeRemoved(real.id);
 
     expect(snapshotGraph(graph)).toBe(before);
@@ -807,8 +792,8 @@ describe('Scenario: safety — every LocalScene write leaves the SceneGraph byte
     const before = snapshotGraph(graph);
 
     const local = new LocalScene(graph);
-    local.hide(real.id);
-    local.removeNode(real.id); // real-id branch: releases hidden, etc.
+    local.forOwner('test').setHidden(real.id, true);
+    local.forOwner('test').remove(real.id); // real-id branch: releases hidden, etc.
 
     expect(snapshotGraph(graph)).toBe(before);
     expect(local.isHidden(real.id)).toBe(false);
@@ -831,32 +816,38 @@ describe('Scenario: subscriber semantics — when, how often, and with what isol
     const fires = vi.fn();
     local.subscribe(fires);
 
-    local.addNode(createNode('rect'), null);
-    local.hide(real.id);
-    local.override(real.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
-    local.reorder(real.id, 'z0');
+    local.forOwner('test').addGhost(createNode('rect'), null);
+    local.forOwner('test').setHidden(real.id, true);
+    local.forOwner('test').overrideNode(real.id, {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    });
+    local.forOwner('test').reorder(real.id, 'z0');
 
     expect(fires).toHaveBeenCalledTimes(4);
   });
 
-  it('subscribe does NOT fire on idempotent no-ops (hide on already-hidden, releaseOverride on absent, setEnabled on current value)', () => {
+  it('subscribe does NOT fire on idempotent owner no-ops', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect');
     graph.addNode(real);
 
     const local = new LocalScene(graph);
-    local.hide(real.id);
+    local.forOwner('test').setHidden(real.id, true);
 
     const fires = vi.fn();
     local.subscribe(fires);
 
-    local.hide(real.id);                  // already hidden — idempotent
-    local.releaseOverride(real.id);       // no override exists — no-op
-    local.releaseReparent(real.id);       // no reparent exists — no-op
-    local.releaseReorder(real.id);        // no reorder exists — no-op
-    local.unhide('nonexistent-id');       // unknown — no-op
-    local.setEnabled(true);               // already true — no-op
-    local.removeNode('not-here-either');  // unknown — no-op
+    local.forOwner('test').setHidden(real.id, true); // already hidden — idempotent
+    local.forOwner('test').releaseOverride(real.id); // no override exists — no-op
+    local.forOwner('test').releaseReparent(real.id); // no reparent exists — no-op
+    local.forOwner('test').releaseReorder(real.id); // no reorder exists — no-op
+    local.forOwner('test').setHidden('nonexistent-id', false); // unknown — no-op
+    local.forOwner('test').remove('not-here-either'); // unknown — no-op
 
     expect(fires).not.toHaveBeenCalled();
   });
@@ -866,7 +857,7 @@ describe('Scenario: subscriber semantics — when, how often, and with what isol
     const local = new LocalScene(graph);
     const fires = vi.fn();
     local.subscribe(fires);
-    local.clear();
+    local.forOwner('test').clear();
     expect(fires).not.toHaveBeenCalled();
   });
 
@@ -878,11 +869,11 @@ describe('Scenario: subscriber semantics — when, how often, and with what isol
     local.subscribe(fires1);
     local.subscribe(fires2);
 
-    local.addNode(createNode('rect'), null);
+    local.forOwner('test').addGhost(createNode('rect'), null);
     expect(fires1).toHaveBeenCalledTimes(1);
     expect(fires2).toHaveBeenCalledTimes(1);
 
-    local.clear();
+    local.forOwner('test').clear();
     expect(fires1).toHaveBeenCalledTimes(2);
     expect(fires2).toHaveBeenCalledTimes(2);
   });
@@ -895,9 +886,9 @@ describe('Scenario: subscriber semantics — when, how often, and with what isol
     const off1 = local.subscribe(fires1);
     local.subscribe(fires2);
 
-    local.addNode(createNode('rect'), null);
+    local.forOwner('test').addGhost(createNode('rect'), null);
     off1();
-    local.addNode(createNode('rect'), null);
+    local.forOwner('test').addGhost(createNode('rect'), null);
 
     expect(fires1).toHaveBeenCalledTimes(1);
     expect(fires2).toHaveBeenCalledTimes(2);
@@ -909,12 +900,14 @@ describe('Scenario: subscriber semantics — when, how often, and with what isol
 
     const consoleErr = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {
-      const thrower = vi.fn(() => { throw new Error('boom'); });
+      const thrower = vi.fn(() => {
+        throw new Error('boom');
+      });
       const good = vi.fn();
       local.subscribe(thrower);
       local.subscribe(good);
 
-      expect(() => local.addNode(createNode('rect'), null)).not.toThrow();
+      expect(() => local.forOwner('test').addGhost(createNode('rect'), null)).not.toThrow();
       expect(thrower).toHaveBeenCalledTimes(1);
       expect(good).toHaveBeenCalledTimes(1);
     } finally {
@@ -926,14 +919,14 @@ describe('Scenario: subscriber semantics — when, how often, and with what isol
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);
     const parent = createNode('frame');
-    local.addNode(parent, null);
+    local.forOwner('test').addGhost(parent, null);
     for (let i = 0; i < 8; i++) {
-      local.addNode(createNode('rect'), parent.id);
+      local.forOwner('test').addGhost(createNode('rect'), parent.id);
     }
 
     const fires = vi.fn();
     local.subscribe(fires);
-    local.removeNode(parent.id);
+    local.forOwner('test').remove(parent.id);
     expect(fires).toHaveBeenCalledTimes(1);
   });
 });
@@ -947,7 +940,7 @@ describe('Scenario: edge cases — explicit semantics', () => {
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);
     const ghost = createNode('rect');
-    expect(() => local.addNode(ghost, 'never-existed')).not.toThrow();
+    expect(() => local.forOwner('test').addGhost(ghost, 'never-existed')).not.toThrow();
     expect(local.hasGhost(ghost.id)).toBe(true);
     // It is NOT found under root (its parentId is "never-existed")
     expect(local.getEffectiveChildEntries(null).map((e) => e.id)).not.toContain(ghost.id);
@@ -958,10 +951,18 @@ describe('Scenario: edge cases — explicit semantics', () => {
   it('addNode with a duplicate ghost id replaces the previous entry (last-write-wins)', () => {
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);
-    const first = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
-    const replacement = { ...first, components: { ...first.components, transform: { ...first.components.transform, x: 999 } } };
-    local.addNode(first, null);
-    local.addNode(replacement, null);
+    const first = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
+    const replacement = {
+      ...first,
+      components: {
+        ...first.components,
+        transform: { ...first.components.transform, x: 999 },
+      },
+    };
+    local.forOwner('test').addGhost(first, null);
+    local.forOwner('test').addGhost(replacement, null);
 
     expect(local.size().ghosts).toBe(1);
     expect(local.getEffectiveNode(first.id)?.components.transform?.x).toBe(999);
@@ -972,18 +973,18 @@ describe('Scenario: edge cases — explicit semantics', () => {
     const real = createNode('rect');
     graph.addNode(real);
     const local = new LocalScene(graph);
-    expect(() => local.reparent(real.id, 'not-a-ghost')).toThrowError(/unknown parent/);
+    expect(() => local.forOwner('test').reparent(real.id, 'not-a-ghost')).toThrowError(/unknown parent/);
   });
 
   it('reparent with an unknown real id is a silent no-op — different from the ghost-parent error case', () => {
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);
     const ghost = createNode('frame');
-    local.addNode(ghost, null);
+    local.forOwner('test').addGhost(ghost, null);
 
     const fires = vi.fn();
     local.subscribe(fires);
-    expect(() => local.reparent('does-not-exist', ghost.id)).not.toThrow();
+    expect(() => local.forOwner('test').reparent('does-not-exist', ghost.id)).not.toThrow();
     expect(local.size().reparents).toBe(0);
     expect(fires).not.toHaveBeenCalled();
   });
@@ -993,7 +994,14 @@ describe('Scenario: edge cases — explicit semantics', () => {
     const local = new LocalScene(graph);
     const fires = vi.fn();
     local.subscribe(fires);
-    local.override('does-not-exist', { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } });
+    local.forOwner('test').overrideNode('does-not-exist', {
+      appearance: {
+        opacity: 0.5,
+        visible: true,
+        locked: false,
+        blendMode: 'normal',
+      },
+    });
     expect(local.size().overrides).toBe(0);
     expect(fires).not.toHaveBeenCalled();
   });
@@ -1003,7 +1011,7 @@ describe('Scenario: edge cases — explicit semantics', () => {
     const local = new LocalScene(graph);
     const fires = vi.fn();
     local.subscribe(fires);
-    local.hide('not-here');
+    local.forOwner('test').setHidden('not-here', true);
     expect(local.size().hidden).toBe(0);
     expect(fires).not.toHaveBeenCalled();
   });
@@ -1013,11 +1021,11 @@ describe('Scenario: edge cases — explicit semantics', () => {
     const real = createNode('rect');
     graph.addNode(real);
     const local = new LocalScene(graph);
-    local.hide(real.id);
+    local.forOwner('test').setHidden(real.id, true);
 
     const fires = vi.fn();
     local.subscribe(fires);
-    local.hide(real.id);
+    local.forOwner('test').setHidden(real.id, true);
     expect(local.size().hidden).toBe(1);
     expect(fires).not.toHaveBeenCalled();
   });
@@ -1026,11 +1034,11 @@ describe('Scenario: edge cases — explicit semantics', () => {
     const graph = createStandaloneSceneGraph();
     const local = new LocalScene(graph);
     const ghost = createNode('rect');
-    local.addNode(ghost, null);
+    local.forOwner('test').addGhost(ghost, null);
 
     const fires = vi.fn();
     local.subscribe(fires);
-    local.hide(ghost.id);
+    local.forOwner('test').setHidden(ghost.id, true);
     expect(local.size().hidden).toBe(0);
     expect(local.isHidden(ghost.id)).toBe(false);
     // Ghost still visible
@@ -1050,11 +1058,11 @@ describe('Scenario: edge cases — explicit semantics', () => {
 
     const local = new LocalScene(graph);
     const ghostParent = createNode('frame');
-    local.addNode(ghostParent, null);
+    local.forOwner('test').addGhost(ghostParent, null);
     // Reparent first with its own index, then reorder afterwards. The reorder
     // MUST be ignored (the reparent's index wins).
-    local.reparent(real.id, ghostParent.id, 'a0');
-    local.reorder(real.id, 'ZZZZ');
+    local.forOwner('test').reparent(real.id, ghostParent.id, 'a0');
+    local.forOwner('test').reorder(real.id, 'ZZZZ');
 
     expect(local.isReordered(real.id)).toBe(true);
     const entry = local.getEffectiveChildEntries(ghostParent.id).find((e) => e.id === real.id);
@@ -1071,7 +1079,7 @@ describe('Scenario: edge cases — explicit semantics', () => {
     graph.addNode(child, parent.id);
 
     const local = new LocalScene(graph);
-    local.hide(parent.id);
+    local.forOwner('test').setHidden(parent.id, true);
     expect(local.getEffectiveChildEntries(parent.id)).toEqual([]);
   });
 
@@ -1080,7 +1088,7 @@ describe('Scenario: edge cases — explicit semantics', () => {
     const local = new LocalScene(graph);
     const fires = vi.fn();
     local.subscribe(fires);
-    local.clear();
+    local.forOwner('test').clear();
     expect(fires).not.toHaveBeenCalled();
     expect(local.isEmpty()).toBe(true);
   });
@@ -1093,11 +1101,11 @@ describe('Scenario: edge cases — explicit semantics', () => {
     const local = new LocalScene(graph);
     const ghostParent = createNode('frame');
     const ghostChild = createNode('rect');
-    local.addNode(ghostParent, null);
-    local.addNode(ghostChild, ghostParent.id);
-    local.reparent(real.id, ghostParent.id, 'a0');
+    local.forOwner('test').addGhost(ghostParent, null);
+    local.forOwner('test').addGhost(ghostChild, ghostParent.id);
+    local.forOwner('test').reparent(real.id, ghostParent.id, 'a0');
 
-    local.removeNode(ghostParent.id);
+    local.forOwner('test').remove(ghostParent.id);
     expect(local.hasGhost(ghostParent.id)).toBe(false);
     expect(local.hasGhost(ghostChild.id)).toBe(false);
     expect(local.isReparented(real.id)).toBe(false);
