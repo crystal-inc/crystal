@@ -1,175 +1,264 @@
-import { useRef, useState } from 'react';
+import { useRef, useSyncExternalStore } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc, createWorkspaceIndex, workspaceDbName } from '@repo/workspace';
 import { useNavigation } from '@/app/router';
 import { buildE2EFixture, type E2EFixture } from './buildE2EFixture';
 
 const WORKSPACE_ID = 'e2e-single-rectangle';
 const WORKSPACE_NAME = 'E2E single rectangle';
-
-function deleteWorkspaceDatabase(onBlocked: () => void): Promise<void> {
-  return new Promise((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(workspaceDbName(WORKSPACE_ID));
-    request.onsuccess = () => resolve();
-    request.onerror = () => reject(request.error ?? new Error('Failed to delete E2E fixture database'));
-    // A blocked request is still live: another connection must close before the
-    // browser can finish it. Surface progress without turning that notification
-    // into a terminal failure.
-    request.onblocked = onBlocked;
-  });
-}
+const OPERATION_CANCELLED = Symbol('E2E fixture operation cancelled');
 
 type WorkspaceIndex = Awaited<ReturnType<typeof createWorkspaceIndex>>;
 type OpenWorkspaceDoc = Awaited<ReturnType<typeof WorkspaceDoc.open>>;
+type OwnerToken = symbol;
 
-async function prepareFixture(
-  fixture: E2EFixture,
-  onBlocked: () => void,
-  onPrepared: () => void,
-): Promise<void> {
-  let index: WorkspaceIndex | null = null;
-  let staleDoc: OpenWorkspaceDoc | null = null;
-  let doc: OpenWorkspaceDoc | null = null;
-  let destructiveWorkStarted = false;
+interface LauncherSnapshot {
+  readonly busy: boolean;
+  readonly blocked: boolean;
+  readonly error: string | null;
+  readonly errorOwner: OwnerToken | null;
+}
 
-  try {
-    index = await createWorkspaceIndex();
-    // Set the phase marker before the mutation so a throwing implementation is
-    // compensated too (it may have mutated before throwing).
-    destructiveWorkStarted = true;
-    index.removeWorkspace(WORKSPACE_ID);
+interface LauncherOwner {
+  navigate: () => void;
+}
 
-    staleDoc = await WorkspaceDoc.open({
-      workspaceId: WORKSPACE_ID,
-      workspaceName: WORKSPACE_NAME,
-    });
-    const staleDocToDestroy = staleDoc;
-    staleDoc = null;
-    await staleDocToDestroy.destroy();
-    await deleteWorkspaceDatabase(onBlocked);
+interface FixtureOperation {
+  readonly owner: OwnerToken;
+  readonly fixture: E2EFixture;
+  promise: Promise<void> | null;
+}
 
-    index.addWorkspace({ id: WORKSPACE_ID, name: WORKSPACE_NAME });
+interface FixtureResources {
+  index: WorkspaceIndex | null;
+  staleDoc: OpenWorkspaceDoc | null;
+  doc: OpenWorkspaceDoc | null;
+}
 
-    doc = await WorkspaceDoc.open({
-      workspaceId: WORKSPACE_ID,
-      workspaceName: WORKSPACE_NAME,
-    });
-    const page = doc.getPages()[0];
-    if (!page) throw new Error('E2E fixture workspace has no page');
+let snapshot: LauncherSnapshot = Object.freeze({
+  busy: false,
+  blocked: false,
+  error: null,
+  errorOwner: null,
+});
+const listeners = new Set<() => void>();
+const owners = new Map<OwnerToken, LauncherOwner>();
+let activeOperation: FixtureOperation | null = null;
 
-    await doc.atomic('Prepare E2E fixture', () => {
-      for (const rootId of page.sceneGraph.getRootIds()) {
-        page.sceneGraph.removeNode(rootId);
-      }
-      buildE2EFixture(page.sceneGraph, fixture);
-    });
+function getSnapshot(): LauncherSnapshot {
+  return snapshot;
+}
 
-    const docToDestroy = doc;
-    doc = null;
-    await docToDestroy.destroy();
-    const indexToDestroy = index;
-    index = null;
-    await indexToDestroy.destroy();
+function subscribe(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
-    // Navigation is part of the transaction boundary: a synchronous routing
-    // failure is compensated just like a seed failure.
-    onPrepared();
-  } catch (primaryError) {
-    const cleanupErrors: unknown[] = [];
-    const safely = async (operation: () => void | Promise<void>) => {
-      try {
-        await operation();
-      } catch (cleanupError) {
-        cleanupErrors.push(cleanupError);
-      }
+function publish(next: Partial<LauncherSnapshot>): void {
+  const candidate = Object.freeze({ ...snapshot, ...next });
+  if (
+    candidate.busy === snapshot.busy
+    && candidate.blocked === snapshot.blocked
+    && candidate.error === snapshot.error
+    && candidate.errorOwner === snapshot.errorOwner
+  ) return;
+  snapshot = candidate;
+  for (const listener of listeners) listener();
+}
+
+function registerOwner(owner: OwnerToken, navigate: () => void): () => void {
+  owners.set(owner, { navigate });
+  return () => {
+    // Removing the only component-owned callback is synchronous. The operation
+    // record retains just this opaque token while any non-cancellable IDB request
+    // settles, so blocked work cannot retain an unmounted component closure.
+    owners.delete(owner);
+    if (snapshot.errorOwner === owner) publish({ error: null, errorOwner: null });
+  };
+}
+
+function isActiveOwner(operation: FixtureOperation): boolean {
+  return activeOperation === operation && owners.has(operation.owner);
+}
+
+function assertActiveOwner(operation: FixtureOperation): void {
+  if (!isActiveOwner(operation)) throw OPERATION_CANCELLED;
+}
+
+function setBlocked(operation: FixtureOperation, blocked: boolean): void {
+  if (activeOperation === operation) publish({ blocked });
+}
+
+function deleteWorkspaceDatabase(operation: FixtureOperation): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase(workspaceDbName(WORKSPACE_ID));
+    request.onsuccess = () => {
+      setBlocked(operation, false);
+      resolve();
     };
+    request.onerror = () => reject(
+      request.error ?? new Error('Failed to delete E2E fixture database'),
+    );
+    // `blocked` is a progress notification, not a terminal result. Only the
+    // module coordinator is retained until this browser-owned request settles.
+    request.onblocked = () => setBlocked(operation, true);
+  });
+}
 
-    if (doc) {
-      const docToDestroy = doc;
-      doc = null;
-      await safely(() => docToDestroy.destroy());
-    }
-    if (staleDoc) {
-      const staleDocToDestroy = staleDoc;
-      staleDoc = null;
-      await safely(() => staleDocToDestroy.destroy());
-    }
+async function releaseDoc(
+  resources: FixtureResources,
+  key: 'staleDoc' | 'doc',
+): Promise<void> {
+  const doc = resources[key];
+  resources[key] = null;
+  await doc?.destroy();
+}
 
-    if (destructiveWorkStarted) {
-      let cleanupIndex = index;
-      index = null;
-      if (!cleanupIndex) {
-        try {
-          cleanupIndex = await createWorkspaceIndex();
-        } catch (cleanupError) {
-          cleanupErrors.push(cleanupError);
-        }
-      }
-      if (cleanupIndex) {
-        await safely(() => cleanupIndex.removeWorkspace(WORKSPACE_ID));
-        await safely(() => cleanupIndex.destroy());
-      }
-      await safely(() => deleteWorkspaceDatabase(onBlocked));
-    } else if (index) {
-      const indexToDestroy = index;
-      index = null;
-      await safely(() => indexToDestroy.destroy());
-    }
+async function releaseIndex(resources: FixtureResources): Promise<void> {
+  const index = resources.index;
+  resources.index = null;
+  await index?.destroy();
+}
 
-    if (cleanupErrors.length > 0) {
-      console.error(
-        '[E2EFixtureLauncher] cleanup failed after fixture preparation error',
-        new AggregateError(cleanupErrors),
-      );
+async function compensate(
+  operation: FixtureOperation,
+  resources: FixtureResources,
+): Promise<unknown[]> {
+  const cleanupErrors: unknown[] = [];
+  const safely = async (cleanup: () => void | Promise<void>) => {
+    try {
+      await cleanup();
+    } catch (error) {
+      cleanupErrors.push(error);
     }
-    throw primaryError;
+  };
+
+  await safely(() => releaseDoc(resources, 'doc'));
+  await safely(() => releaseDoc(resources, 'staleDoc'));
+
+  let cleanupIndex = resources.index;
+  resources.index = null;
+  if (!cleanupIndex) {
+    try {
+      cleanupIndex = await createWorkspaceIndex();
+    } catch (error) {
+      cleanupErrors.push(error);
+    }
   }
+  if (cleanupIndex) {
+    await safely(() => cleanupIndex.removeWorkspace(WORKSPACE_ID));
+    await safely(() => cleanupIndex.destroy());
+  }
+  await safely(() => deleteWorkspaceDatabase(operation));
+
+  return cleanupErrors;
 }
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : 'Failed to prepare E2E fixture';
 }
 
+async function runFixtureOperation(operation: FixtureOperation): Promise<void> {
+  const resources: FixtureResources = { index: null, staleDoc: null, doc: null };
+  let destructiveWorkStarted = false;
+
+  try {
+    resources.index = await createWorkspaceIndex();
+    assertActiveOwner(operation);
+    // Mark before the mutation because an implementation may mutate and then
+    // throw. Acquisition failure alone must preserve an existing fixture.
+    destructiveWorkStarted = true;
+    resources.index.removeWorkspace(WORKSPACE_ID);
+
+    resources.staleDoc = await WorkspaceDoc.open({
+      workspaceId: WORKSPACE_ID,
+      workspaceName: WORKSPACE_NAME,
+    });
+    assertActiveOwner(operation);
+    await releaseDoc(resources, 'staleDoc');
+    assertActiveOwner(operation);
+    await deleteWorkspaceDatabase(operation);
+    assertActiveOwner(operation);
+
+    resources.index.addWorkspace({ id: WORKSPACE_ID, name: WORKSPACE_NAME });
+    resources.doc = await WorkspaceDoc.open({
+      workspaceId: WORKSPACE_ID,
+      workspaceName: WORKSPACE_NAME,
+    });
+    assertActiveOwner(operation);
+    const page = resources.doc.getPages()[0];
+    if (!page) throw new Error('E2E fixture workspace has no page');
+
+    await resources.doc.atomic('Prepare E2E fixture', () => {
+      for (const rootId of page.sceneGraph.getRootIds()) {
+        page.sceneGraph.removeNode(rootId);
+      }
+      buildE2EFixture(page.sceneGraph, operation.fixture);
+    });
+    assertActiveOwner(operation);
+
+    await releaseDoc(resources, 'doc');
+    assertActiveOwner(operation);
+    await releaseIndex(resources);
+    assertActiveOwner(operation);
+
+    // Resolve navigation permission only at the final boundary. A remount owns
+    // a different token and therefore cannot inherit the old click's success.
+    const owner = owners.get(operation.owner);
+    if (!owner) throw OPERATION_CANCELLED;
+    owner.navigate();
+  } catch (primaryError) {
+    const cancelled = primaryError === OPERATION_CANCELLED || !isActiveOwner(operation);
+    const cleanupErrors = destructiveWorkStarted || cancelled
+      ? await compensate(operation, resources)
+      : [];
+    if (cleanupErrors.length > 0) {
+      console.error(
+        '[E2EFixtureLauncher] cleanup failed after fixture preparation error',
+        new AggregateError(cleanupErrors),
+      );
+    }
+    if (!cancelled && isActiveOwner(operation)) {
+      publish({ error: errorMessage(primaryError), errorOwner: operation.owner });
+    }
+  }
+}
+
+function startFixture(owner: OwnerToken, fixture: E2EFixture): void {
+  if (activeOperation || !owners.has(owner)) return;
+
+  const operation: FixtureOperation = { owner, fixture, promise: null };
+  activeOperation = operation;
+  publish({ busy: true, blocked: false, error: null, errorOwner: null });
+  operation.promise = runFixtureOperation(operation).finally(() => {
+    if (activeOperation !== operation) return;
+    activeOperation = null;
+    publish({ busy: false, blocked: false });
+  });
+}
+
 export function E2EFixtureLauncher() {
   const { navigate } = useNavigation();
-  const inFlight = useRef<Promise<void> | null>(null);
-  const [running, setRunning] = useState(false);
-  const [blocked, setBlocked] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const owner = useRef<OwnerToken>(Symbol('E2E fixture launcher owner')).current;
+  const launcher = useSyncExternalStore(subscribe, getSnapshot);
 
-  const openFixture = (fixture: E2EFixture): void => {
-    if (inFlight.current) return;
+  useMountEffect(() => registerOwner(
+    owner,
+    () => navigate({ screen: 'editor', workspaceId: WORKSPACE_ID }),
+  ));
 
-    setRunning(true);
-    setBlocked(false);
-    setError(null);
-
-    const operation = prepareFixture(
-      fixture,
-      () => setBlocked(true),
-      () => navigate({ screen: 'editor', workspaceId: WORKSPACE_ID }),
-    )
-      .catch((reason: unknown) => setError(errorMessage(reason)))
-      .finally(() => {
-        if (inFlight.current !== operation) return;
-        inFlight.current = null;
-        setRunning(false);
-        setBlocked(false);
-      });
-    // The ref assignment is synchronous, so a second event in the same React
-    // batch observes and joins the current lifecycle before state can render.
-    inFlight.current = operation;
-  };
+  const error = launcher.errorOwner === owner ? launcher.error : null;
 
   return (
     <>
       <button
         type="button"
-        disabled={running}
-        onClick={() => openFixture('single-rectangle')}
+        disabled={launcher.busy}
+        onClick={() => startFixture(owner, 'single-rectangle')}
       >
         Open E2E fixture: single rectangle
       </button>
-      {blocked && <p role="status">Waiting for fixture database deletion to finish…</p>}
+      {launcher.blocked && <p role="status">Waiting for fixture database deletion to finish…</p>}
       {error && <p role="alert">{error}</p>}
     </>
   );
