@@ -86,3 +86,25 @@ The neutral contract is the existing Glaze no-wrap model, expressed structurally
 Adapters map only exact values. Figma rejects space-around/space-evenly and any grow other than 1; Penpot rejects baseline, reverse-z, and any grow other than 1. Target-dependent invalid combinations (for example a container operation on a non-frame/non-board, or child sizing without an auto-layout parent) are typed unavailable. There is no closest-alignment substitution, wrap emulation, flow reversal, alternate write path, or host object in neutral IR.
 
 Enabling host auto layout can synchronously reflow descendants, and Penpot's `addFlexLayout()` creates a removable layout object. Immediate-host transaction checkpoints therefore own those indirect effects: Figma snapshots the complete affected subtree, while Penpot restores the existing layout object or calls its native `remove()` when the transaction introduced it. Rollback does not assign through readonly host properties or leave a newly created layout behind.
+
+## Variable and token authoring
+
+Rechecked 2026-07-15 against current official APIs and the canonical Glaze stable-ID store:
+
+- Figma exposes document-global `createVariableCollection(name)` and `createVariable(name, collection, resolvedType)`. A new collection owns a host-generated stable ID and a default mode; `Variable.setValueForMode(defaultModeId, value)` writes the initial value. The current common literal types reached by the golden operation are `FLOAT` and `COLOR`.
+- Figma's overload taking a collection ID is deprecated. The adapter keeps and passes the collection object produced in the same action; it does not look it up by name or use the deprecated overload.
+- Penpot exposes `library.local.tokens: TokenCatalog`, `TokenCatalog.addSet({name})`, and `TokenSet.addToken({type,name,value})`. Token sets and tokens receive host-generated stable internal IDs. Token values are source strings; the exact common golden subset is `number` and `color` literals.
+- Penpot requires unique token names inside one set and applies tokens by name across active sets. The neutral create route therefore never merges or resolves sets by name: it carries an action-scoped set ref, and each adapter passes the returned set object directly to the variable create operation.
+- Glaze's canonical `VariableStore` persists stable IDs and source-string values. The Glaze host boundary, not guest code, allocates the real set/variable IDs with the project generators before calling the existing workspace variable actions.
+
+The neutral family is deliberately creation-only for this golden-probed slice: `create-variable-set` followed by `create-variable` with an initial finite number or validated CSS hex color. Refs are opaque and action-scoped; persisted IDs always come from the host. Rename, removal, modes/themes, aliases/references, binding, and additional token types remain unavailable until each gets its own exact operation and runtime probe. There is no name-based upsert, default-set lookup, deprecated-ID overload, or cross-host ID fabrication.
+
+## Document plugin data
+
+Rechecked 2026-07-15 against current Figma and Penpot plugin-data contracts:
+
+- Both hosts expose private `get/setPluginData` and public `get/setSharedPluginData` on document entities. An empty string removes an entry. Figma limits one private (`pluginId + key + value`) or shared (`namespace + key + value`) entry to 100 kB; Glaze adopts the same deterministic UTF-8 ceiling for the neutral contract.
+- Private data is scoped by the running installed plugin identity. Guest payloads contain only target/key/value; they can never select `pluginId`. Shared data is a separate operation and permission, and its namespace is validated explicitly rather than inferred as private authority.
+- Figma requires a shared namespace of at least three alphanumeric characters. The neutral namespace is the stricter portable identifier `^[A-Za-z0-9][A-Za-z0-9._-]{2,63}$`; keys are non-empty bounded strings without NUL and values are strings.
+
+Glaze owns one canonical schema-1 plugin-data map keyed by target, visibility scope, injected plugin identity or validated namespace, and key. Writes participate in the workspace atomic action/undo stream, emit the ordinary document observer change, and target deletion cascades the target-owned entries. Missing plugin-data storage is a typed schema failure, never absence-as-empty. No development-data migration or repair route is introduced.

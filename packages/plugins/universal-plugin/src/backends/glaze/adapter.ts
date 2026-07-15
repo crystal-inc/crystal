@@ -12,7 +12,16 @@ import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { assertScalarValue } from '../scalarValue';
 import { glazeConverter } from '../../convert/glaze';
-import type { GlazeCornerRadius, GlazeFill, GlazeRichNode, GlazeHandle, GlazeSurface } from './surface';
+import type {
+  GlazeCornerRadius,
+  GlazeFill,
+  GlazeRichNode,
+  GlazeHandle,
+  GlazeSurface,
+  GlazeVariableHandle,
+  GlazeVariableSetHandle,
+} from './surface';
+import { assertValidVariableValue } from '../../variable';
 import type { HostAdapter } from '../HostAdapter';
 
 /**
@@ -254,7 +263,7 @@ const glazeCapabilities = (): Capabilities => {
  * buffered handles into awaited `surface.*` commands. A degrade we lack a
  * mapping for surfaces a typed {@link Unavailable} — never a silent no-op.
  */
-export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
+export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle, GlazeVariableSetHandle, GlazeVariableHandle> {
   let counter = 0;
 
   /**
@@ -274,6 +283,15 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
   return {
     host: 'glaze',
     capabilities: glazeCapabilities(),
+    variables: {
+      createSet: (name) => ({ name }),
+      createVariable: (set, name, value) => ({ set, name, value }),
+      removeSet: (set) => {
+        set.removed = true;
+      },
+      assertSet: (_name) => {},
+      assertVariable: (_name, value) => assertValidVariableValue(value),
+    },
 
     // --- buffer only (no surface call until flush) ---
     createNode: (kind) => ({ refKind: 'new', nodeKind: kind, components: {} }),
@@ -521,11 +539,11 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
         }
       };
 
-      for (const handle of ctx.values()) {
+      for (const handle of ctx.nodes.values()) {
         if (!handle.removed || handle.groupMembers) await materialize(handle);
       }
 
-      for (const handle of ctx.values()) {
+      for (const handle of ctx.nodes.values()) {
         if (handle.removed) {
           if (handle.realId !== undefined) {
             const result = await surface.removeNode({ nodeIds: [handle.realId] });
@@ -573,16 +591,30 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
           if (!result.ok) fail(result.error?.message ?? 'ungroupNodes failed');
         }
       }
+
+      for (const set of ctx.variableSets.values()) {
+        if (set.removed || set.realId !== undefined) continue;
+        const result = await surface.createVariableSet({ name: set.name });
+        if (!result.ok) fail(result.error?.message ?? 'createVariableSet failed');
+        set.realId = requireId(result.data?.setId, 'createVariableSet returned no set id');
+      }
+      for (const variable of ctx.variables.values()) {
+        if (variable.realId !== undefined || variable.set.removed) continue;
+        const setId = requireId(variable.set.realId, 'variable set was not materialized');
+        const result = await surface.createVariable({ setId, name: variable.name, value: variable.value });
+        if (!result.ok) fail(result.error?.message ?? 'createVariable failed');
+        variable.realId = requireId(result.data?.variableId, 'createVariable returned no variable id');
+      }
     },
     rollback: async (ctx) => {
       // A deferred flush can fail after earlier creates have materialized. Remove
       // every new handle that acquired a real id. Existing-node writes are hosted
       // by apps/web inside WorkspaceDoc.atomic, which restores them as one unit.
-      for (const handle of ctx.values()) {
+      for (const handle of ctx.nodes.values()) {
         if (!handle.groupMembers || handle.realId === undefined) continue;
         await surface.ungroupNodes({ nodeIds: [handle.realId] });
       }
-      const inserted = [...ctx.values()]
+      const inserted = [...ctx.nodes.values()]
         .filter((handle) => handle.refKind === 'new' && handle.groupMembers === undefined && handle.realId !== undefined)
         .map((handle) => handle.realId!);
       if (inserted.length === 0) return;

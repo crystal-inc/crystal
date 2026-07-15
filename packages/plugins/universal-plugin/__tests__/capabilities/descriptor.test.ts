@@ -16,8 +16,9 @@ describe('capability descriptor SSOT', () => {
     expect(() => assertRegistryTotal()).not.toThrow();
   });
 
-  it('preserves the prior facts: variables.set unavailable on penpot', () => {
-    expect(supportFor('variables.set', 'penpot')).toBe('unavailable');
+  it('maps the golden-probed variable creation slice on every host', () => {
+    expect(supportFor('variables.createSet', 'penpot')).toBe('map');
+    expect(supportFor('variables.set', 'penpot')).toBe('map');
   });
 
   it('maps config field "fills" to a descriptor with a set-fills op', () => {
@@ -236,9 +237,10 @@ describe('compat facts (folded into the descriptor)', () => {
     }
   });
 
-  it('records the current route gap: variables are unavailable on every host', () => {
-    expect(supportFor('variables.set', 'penpot')).toBe('unavailable');
-    expect(supportFor('variables.set', 'figma')).toBe('unavailable');
+  it('records variable creation as an exact common route', () => {
+    expect(supportFor('variables.set', 'penpot')).toBe('map');
+    expect(supportFor('variables.set', 'figma')).toBe('map');
+    expect(supportFor('variables.set', 'glaze')).toBe('map');
   });
 
   it('records the corner-radius Core row (per-corner)', () => {

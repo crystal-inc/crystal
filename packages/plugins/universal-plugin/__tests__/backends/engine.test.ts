@@ -24,6 +24,13 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
   const capabilities: Capabilities = { host: 'glaze', has: () => false, fidelity: () => 'none' };
   const adapter: HostAdapter<Rec> = {
     host: 'glaze',
+    variables: {
+      createSet: (name) => ({ name }),
+      createVariable: (set, name, value) => ({ set, name, value }),
+      removeSet: () => {},
+      assertSet: () => {},
+      assertVariable: () => {},
+    },
     createNode: (kind) => {
       const rec: Rec = { kind };
       records.push(rec); // materialize + "parent" in one step, like a real host
@@ -177,6 +184,13 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     let n = 0;
     const adapter: HostAdapter<Record<string, unknown>> = {
       host: 'glaze',
+      variables: {
+        createSet: (name) => ({ name }),
+        createVariable: (set, name, value) => ({ set, name, value }),
+        removeSet: () => {},
+        assertSet: () => {},
+        assertVariable: () => {},
+      },
       capabilities: { host: 'glaze', has: () => false, fidelity: () => 'none' },
       createNode: (kind) => {
         const rec: Record<string, unknown> = { kind };

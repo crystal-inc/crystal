@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createRecorder, nodeId, HydrationError, type NodeSnapshot, type Operation } from '../src/frontends/universal/recorder';
 import { solid, linearGradient } from '../src/paint';
+import { colorVariable } from '../src/variable';
 
 const snap = (id: string, over: Partial<NodeSnapshot> = {}): NodeSnapshot => ({
   id: nodeId(id), kind: 'rect', x: 0, y: 0, width: 10, height: 10, rotation: 0,
@@ -93,5 +94,18 @@ describe('config-on-create recorder', () => {
     const rect = r.tx.createRectangle();
     expect(() => { (rect as unknown as Record<string, unknown>).nonsense = 1; }).toThrow();
     expect(scalarProps(r.drain())).toEqual([]); // nothing recorded
+  });
+
+  it('stages variable set and variable creation with action-scoped opaque refs', () => {
+    const r = setup([]);
+    const set = r.tx.createVariableSet('Core');
+    const variable = r.tx.createVariable(set, 'brand.primary', colorVariable('#ff00aa'));
+
+    expect(String(set.ref)).toBe('new-0');
+    expect(String(variable.ref)).toBe('new-1');
+    expect(r.drain()).toEqual([
+      { kind: 'create-variable-set', ref: 'new-0', name: 'Core' },
+      { kind: 'create-variable', ref: 'new-1', set: 'new-0', name: 'brand.primary', value: colorVariable('#ff00aa') },
+    ]);
   });
 });

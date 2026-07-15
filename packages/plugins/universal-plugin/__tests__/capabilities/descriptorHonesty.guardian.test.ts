@@ -7,6 +7,7 @@ import {
 import { HOST_IDS, type HostId } from '../../src/host';
 import { analyzeSource } from '../../src/cli/analyze';
 import { nodeId, type Operation } from '../../src/ir/operation';
+import { numberVariable, variableRef, variableSetRef } from '../../src/variable';
 import { componentPropertyOp, OPERATION_ROUTE_KINDS, routeSetOp } from '../../src/ir/route';
 import { VALIDATED_OPERATION_KINDS, validateOps } from '../../src/ir/validate';
 import { createRecorder } from '../../src/frontends/universal/recorder';
@@ -49,6 +50,8 @@ function preflight(adapter: AdapterProbe, op: Operation): void {
     case 'set-image-properties': return adapter.assertImageProperties(op.value);
     case 'set-flex-layout': return adapter.assertFlexLayout(op.value);
     case 'set-flex-child': return adapter.assertFlexChild(op.value);
+    case 'create-variable-set': return adapter.variables.assertSet(op.name);
+    case 'create-variable': return adapter.variables.assertVariable(op.name, op.value);
     case 'set-corner': return adapter.assertCorner(op.value);
     case 'set-constraints': return adapter.assertConstraints(op.value);
     case 'set-layout-grids': return adapter.assertLayoutGrids(op.value);
@@ -232,7 +235,6 @@ describe('capability descriptor honesty guardian', () => {
     const deferredWrites = [
       'pluginData.set',
       'node.booleanOp',
-      'variables.set',
     ];
 
     for (const method of deferredWrites) {
@@ -267,6 +269,8 @@ describe('capability descriptor honesty guardian', () => {
         case 'set-image-properties': return { fit: 'cover' };
         case 'set-flex-layout': return flexLayout();
         case 'set-flex-child': return flexChildLayout();
+        case 'create-variable-set':
+        case 'create-variable': return undefined;
         case 'set-corner': return 0;
         case 'set-constraints': return { horizontal: 'min', vertical: 'min' };
         case 'create':
@@ -304,6 +308,16 @@ describe('capability descriptor honesty guardian', () => {
         op = { kind: 'set-flex-layout', ref, value: flexLayout() };
       } else if (descriptor.op === 'set-flex-child') {
         op = { kind: 'set-flex-child', ref, parent: nodeId('guardian-parent'), value: flexChildLayout() };
+      } else if (descriptor.op === 'create-variable-set') {
+        op = { kind: 'create-variable-set', ref: variableSetRef('guardian-set'), name: 'Guardian' };
+      } else if (descriptor.op === 'create-variable') {
+        op = {
+          kind: 'create-variable',
+          ref: variableRef('guardian-variable'),
+          set: variableSetRef('guardian-set'),
+          name: 'guardian.value',
+          value: numberVariable(1),
+        };
       } else {
         const owner = descriptor.configField === null
           ? CAPABILITIES.find((candidate) => candidate.route === 'operation' && candidate.op === descriptor.op && candidate.configField !== null)
@@ -313,11 +327,17 @@ describe('capability descriptor honesty guardian', () => {
         op = routeSetOp(field, ref, valueFor(descriptor.op, field));
       }
       expect(op.kind, `${descriptor.method}: neutral op`).toBe(descriptor.op);
-      expect(() => validateOps([op]), `${descriptor.method}: validator accepts routed fixture`).not.toThrow();
+      const validationOps: Operation[] = op.kind === 'create-variable'
+        ? [{ kind: 'create-variable-set', ref: op.set, name: 'Guardian' }, op]
+        : [op];
+      expect(() => validateOps(validationOps), `${descriptor.method}: validator accepts routed fixture`).not.toThrow();
 
       const recorder = createRecorder(new Map(), [], () => ref);
       const staged = recorder.tx.createRectangle();
-      if (descriptor.op === 'set-component-property') {
+      if (descriptor.op === 'create-variable-set' || descriptor.op === 'create-variable') {
+        const set = recorder.tx.createVariableSet('Guardian');
+        if (descriptor.op === 'create-variable') recorder.tx.createVariable(set, 'guardian.value', numberVariable(1));
+      } else if (descriptor.op === 'set-component-property') {
         staged.setComponentProperty('guardian-prop', 'guardian-value');
       } else if (descriptor.op === 'set-image-properties') {
         recorder.tx.setImageProperties(staged, { fit: 'cover' });

@@ -138,14 +138,15 @@ describe('analyzeSource', () => {
     expect(reads.methods).not.toContain('node.constraints');
   });
 
-  it('reports deferred write syntax so compatibility output blocks it instead of silently dropping it', () => {
+  it('reports deferred and newly routed write syntax without silently dropping either', () => {
     const { methods } = analyzeSource(`
       node.setPluginData('key', 'value');
       figma.group(nodes, parent);
       figma.ungroup(groupNode);
-      const { booleanOp, setVariable } = figma;
+      const { booleanOp, createVariableSet, createVariable } = figma;
       booleanOp(nodes);
-      setVariable(variableId, value);
+      const set = createVariableSet('Core');
+      createVariable(set, 'space.base', value);
     `);
 
     expect(methods).toEqual(new Set([
@@ -153,6 +154,7 @@ describe('analyzeSource', () => {
       'node.group',
       'node.ungroup',
       'node.booleanOp',
+      'variables.createSet',
       'variables.set',
     ]));
   });

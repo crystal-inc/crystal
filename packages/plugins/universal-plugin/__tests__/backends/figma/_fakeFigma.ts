@@ -91,6 +91,27 @@ export interface FakeFigma {
   page: FakePage;
   /** Materialize a registered, un-parented node of `type` (for seeding selection). */
   makeNode(type: string): FakeNode;
+  variableCollections: FakeVariableCollection[];
+  variables: FakeVariable[];
+}
+
+export interface FakeVariableCollection {
+  id: string;
+  name: string;
+  defaultModeId: string;
+  modes: Array<{ modeId: string; name: string }>;
+  removed: boolean;
+  remove(): void;
+}
+
+export interface FakeVariable {
+  id: string;
+  name: string;
+  resolvedType: 'FLOAT' | 'COLOR';
+  collection: FakeVariableCollection;
+  valuesByMode: Record<string, number | RGBA>;
+  setValueForMode(modeId: string, value: number | RGBA): void;
+  remove(): void;
 }
 
 const NAME_BY_TYPE: Record<string, string> = {
@@ -106,6 +127,8 @@ export function createFakeFigma(): FakeFigma {
   const children: FakeNode[] = [];
   let idCounter = 0;
   let page: FakePage;
+  const variableCollections: FakeVariableCollection[] = [];
+  const variables: FakeVariable[] = [];
 
   const detach = (node: FakeNode): void => {
     const siblings = node.parent?.children;
@@ -260,11 +283,49 @@ export function createFakeFigma(): FakeFigma {
     loadFontAsync: async () => {},
     currentPage: page,
     getNodeByIdAsync: async (id: string) => byId.get(id) ?? null,
+    variables: {
+      createVariableCollection: (name: string) => {
+        const id = `collection-${++idCounter}`;
+        const collection: FakeVariableCollection = {
+          id,
+          name,
+          defaultModeId: `${id}:mode-1`,
+          modes: [{ modeId: `${id}:mode-1`, name: 'Mode 1' }],
+          removed: false,
+          remove: () => {
+            collection.removed = true;
+            const index = variableCollections.indexOf(collection);
+            if (index >= 0) variableCollections.splice(index, 1);
+            for (const variable of [...variables]) if (variable.collection === collection) variable.remove();
+          },
+        };
+        variableCollections.push(collection);
+        return collection;
+      },
+      createVariable: (name: string, collection: FakeVariableCollection, resolvedType: 'FLOAT' | 'COLOR') => {
+        const variable: FakeVariable = {
+          id: `variable-${++idCounter}`,
+          name,
+          resolvedType,
+          collection,
+          valuesByMode: {},
+          setValueForMode: (modeId, value) => { variable.valuesByMode[modeId] = value; },
+          remove: () => {
+            const index = variables.indexOf(variable);
+            if (index >= 0) variables.splice(index, 1);
+          },
+        };
+        variables.push(variable);
+        return variable;
+      },
+    },
   };
 
   return {
     figma: figma as unknown as PluginAPI,
     page,
     makeNode: (type) => make(type, NAME_BY_TYPE[type] ?? type, 100, 100),
+    variableCollections,
+    variables,
   };
 }

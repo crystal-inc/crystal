@@ -5,6 +5,7 @@ import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
 import type { ImageNodePropertiesPatch } from '../image';
 import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../flexLayout';
+import type { NeutralVariableValue, VariableRef, VariableSetRef } from '../variable';
 
 export type NodeId = string & { readonly __node: unique symbol };
 export const nodeId = (s: string): NodeId => s as NodeId;
@@ -59,6 +60,8 @@ export type Operation =
   | { kind: 'set-image-properties'; ref: NodeId; value: ImageNodePropertiesPatch }
   | { kind: 'set-flex-layout'; ref: NodeId; value: FlexLayoutConfig }
   | { kind: 'set-flex-child'; ref: NodeId; parent: NodeId; value: FlexChildLayoutConfig }
+  | { kind: 'create-variable-set'; ref: VariableSetRef; name: string }
+  | { kind: 'create-variable'; ref: VariableRef; set: VariableSetRef; name: string; value: NeutralVariableValue }
   | { kind: 'set-corner'; ref: NodeId; value: CornerRadius }
   // Set BOTH constraint axes on a node at once (the neutral `{ horizontal,
   // vertical }`). Field-routed from the `constraints` create-config field.

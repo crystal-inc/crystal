@@ -9,10 +9,33 @@ import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
 import { createFakeFigma, type FakeNode } from './_fakeFigma';
 import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
+import { colorVariable, numberVariable, variableRef, variableSetRef } from '../../../src/variable';
 
 const rectsOf = (page: { children: FakeNode[] }) => page.children.filter((c) => c.type === 'RECTANGLE');
 
 describe('createFigmaBackend — op stream → figma.*', () => {
+  it.each([numberVariable(8), colorVariable('#ff008080')])(
+    'creates a Figma collection and variable with its default-mode value',
+    async (value) => {
+      const fake = createFakeFigma();
+      const backend = createFigmaBackend(fake.figma);
+      await backend.commit('variable', [
+        { kind: 'create-variable-set', ref: variableSetRef('set'), name: 'Core' },
+        { kind: 'create-variable', ref: variableRef('variable'), set: variableSetRef('set'), name: 'brand.primary', value },
+      ]);
+
+      expect(fake.variableCollections).toHaveLength(1);
+      expect(fake.variableCollections[0]!.name).toBe('Core');
+      expect(fake.variables).toHaveLength(1);
+      expect(fake.variables[0]).toMatchObject({
+        name: 'brand.primary',
+        resolvedType: value.type === 'number' ? 'FLOAT' : 'COLOR',
+      });
+      expect(fake.variables[0]!.valuesByMode[fake.variableCollections[0]!.defaultModeId]).toEqual(
+        value.type === 'number' ? 8 : { r: 1, g: 0, b: 128 / 255, a: 128 / 255 },
+      );
+    },
+  );
   it('writes a canonical flex container and child with physical sizing derived from the explicit parent', async () => {
     const { figma, page } = createFakeFigma();
     const backend = createFigmaBackend(figma);

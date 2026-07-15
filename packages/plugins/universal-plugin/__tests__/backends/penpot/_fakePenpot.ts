@@ -100,6 +100,22 @@ export interface FakePenpot {
   selection: FakeShape[];
   /** Materialize a registered, un-parented shape of `type` (for seeding selection). */
   makeShape(type: string): FakeShape;
+  tokenSets: FakeTokenSet[];
+}
+
+export interface FakeToken {
+  id: string;
+  type: 'number' | 'color';
+  name: string;
+  value: string;
+}
+
+export interface FakeTokenSet {
+  id: string;
+  name: string;
+  tokens: FakeToken[];
+  addToken(input: { type: 'number' | 'color'; name: string; value: string }): FakeToken;
+  remove(): void;
 }
 
 const NAME_BY_TYPE: Record<string, string> = {
@@ -115,6 +131,7 @@ export function createFakePenpot(): FakePenpot {
   const selection: FakeShape[] = [];
   let idCounter = 0;
   let root: FakeShape;
+  const tokenSets: FakeTokenSet[] = [];
 
   const detach = (shape: FakeShape): void => {
     const siblings = shape.parent?.children;
@@ -261,6 +278,31 @@ export function createFakePenpot(): FakePenpot {
     },
     currentPage: page,
     selection,
+    library: {
+      local: {
+        tokens: {
+          sets: tokenSets,
+          addSet: ({ name }: { name: string }) => {
+            const set: FakeTokenSet = {
+              id: `token-set-${++idCounter}`,
+              name,
+              tokens: [],
+              addToken: (input) => {
+                const token = { id: `token-${++idCounter}`, ...input };
+                set.tokens.push(token);
+                return token;
+              },
+              remove: () => {
+                const index = tokenSets.indexOf(set);
+                if (index >= 0) tokenSets.splice(index, 1);
+              },
+            };
+            tokenSets.push(set);
+            return set;
+          },
+        },
+      },
+    },
   };
 
   return {
@@ -268,5 +310,6 @@ export function createFakePenpot(): FakePenpot {
     page,
     selection,
     makeShape: (type) => make(type, NAME_BY_TYPE[type] ?? type, 100, 100),
+    tokenSets,
   };
 }

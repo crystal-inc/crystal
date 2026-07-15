@@ -13,7 +13,7 @@ import * as actions from '@/features/editor/core/operations';
 import { openPlugin } from '@/features/plugin-host/core/openPlugin';
 import { createPluginBackend } from '@/features/plugin-host/core/pluginBackend';
 import type { FigmaSessionLike } from '@glaze/universal-plugin/session';
-import { nodeId } from '@glaze/universal-plugin';
+import { colorVariable, nodeId, variableRef, variableSetRef } from '@glaze/universal-plugin';
 
 /** A push-driven AsyncIterable per event stream (only selectionChanged is exercised). */
 function pushable<T>() {
@@ -142,6 +142,33 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     // and one undo reverts exactly the last action (the second rect).
     doc.undo.undo();
     expect([...graph.getAllNodes().values()].filter((n) => n.type === 'rect')).toHaveLength(1);
+  });
+
+  it('creates plugin variables with workspace-owned identities inside one undoable action', async () => {
+    const baseUndo = doc.undo.undoStackLength;
+    const baseSetIds = [...doc.variableStore.getSets().keys()];
+    const backend = createPluginBackend(surface);
+
+    await backend.commit('plugin: variables', [
+      { kind: 'create-variable-set', ref: variableSetRef('set'), name: 'Core' },
+      {
+        kind: 'create-variable',
+        ref: variableRef('variable'),
+        set: variableSetRef('set'),
+        name: 'color.brand',
+        value: colorVariable('#ff008080'),
+      },
+    ]);
+
+    const sets = [...doc.variableStore.getSets().values()];
+    expect(sets).toHaveLength(baseSetIds.length + 1);
+    const createdSet = sets.find((set) => set.name === 'Core');
+    const variable = [...createdSet!.variables.values()][0];
+    expect(variable).toMatchObject({ name: 'color.brand', type: 'color', value: { type: 'color', source: '#ff008080' } });
+    expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
+
+    doc.undo.undo();
+    expect([...doc.variableStore.getSets().keys()]).toEqual(baseSetIds);
   });
 
   it('without a pluginId, figma.clientStorage.getAsync throws Unimplemented (no identity → no scoped storage)', async () => {
