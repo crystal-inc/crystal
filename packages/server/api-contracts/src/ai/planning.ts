@@ -62,6 +62,10 @@ const CompletePlanResultFields = {
   kind: z.literal('complete'),
   usage: UsageSummarySchema,
   traceId: WireIdSchema,
+  planHash: Sha256HashSchema,
+  planArtifactId: WireIdSchema,
+  planArtifactHash: Sha256HashSchema,
+  planArtifactExpiresAtEpochMs: z.number().int().safe().positive(),
 } as const
 
 export const CompletePlanResultSchema = z.strictObject({

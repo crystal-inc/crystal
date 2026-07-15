@@ -16,8 +16,13 @@ import {
 const HASH = 'a'.repeat(64)
 
 describe('AI planning transport', () => {
-  it('registers exactly the public start and cancel procedures', () => {
-    expect(aiContract).toEqual({ startPlan: expect.anything(), cancelPlan: expect.anything() })
+  it('registers exactly the public planning and candidate procedures', () => {
+    expect(aiContract).toEqual({
+      startPlan: expect.anything(),
+      cancelPlan: expect.anything(),
+      generateCandidate: expect.anything(),
+      cancelCandidate: expect.anything(),
+    })
     expect(apiContract.ai).toBe(aiContract)
   })
 
@@ -47,6 +52,18 @@ describe('AI planning transport', () => {
     expect(UsageSummarySchema.safeParse({ schemaVersion: 1, inputTokens: 10, outputTokens: 5, totalTokens: 15 }).success).toBe(true)
     expect(UsageSummarySchema.safeParse({ inputTokens: 10, outputTokens: 5, totalTokens: 15 }).success).toBe(false)
     expect(UsageSummarySchema.safeParse({ schemaVersion: 1, inputTokens: 10, outputTokens: 5, totalTokens: 14 }).success).toBe(false)
+  })
+
+  it('returns an opaque expiring plan artifact separately from the canonical plan hash', () => {
+    const result = completeResult()
+    expect(PlanTurnResultSchema.parse(result)).toMatchObject({
+      planHash: HASH,
+      planArtifactId: 'plan-artifact-1',
+      planArtifactHash: 'b'.repeat(64),
+      planArtifactExpiresAtEpochMs: 10_000,
+    })
+    expect(PlanTurnResultSchema.safeParse({ ...result, planArtifactExpiresAtEpochMs: 0 }).success).toBe(false)
+    expect(PlanTurnResultSchema.safeParse({ ...result, planArtifactHash: result.planHash, planHash: undefined }).success).toBe(false)
   })
 
   it('requires versioned context requests with unique fields', () => {
@@ -161,6 +178,10 @@ function completeResult() {
     },
     usage: { schemaVersion: 1, inputTokens: 10, outputTokens: 5, totalTokens: 15 },
     traceId: 'trace-1',
+    planHash: HASH,
+    planArtifactId: 'plan-artifact-1',
+    planArtifactHash: 'b'.repeat(64),
+    planArtifactExpiresAtEpochMs: 10_000,
   }
 }
 

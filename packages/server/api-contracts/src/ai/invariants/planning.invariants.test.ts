@@ -41,7 +41,7 @@ function securityEnvelope() {
 }
 
 function completeResult() {
-  return { schemaVersion: 1, kind: 'complete', intent: { schemaVersion: 1, composition: { schemaVersion: 1, nodes: [{ id: 'root', role: 'page', parentId: null, placement: 'root', layout: 'none', size: { width: { min: 1, max: 10 }, height: { min: 1, max: 10 } } }] }, materialBindings: { schemaVersion: 1, items: [{ id: 'binding-1', nodeId: 'root', kind: 'paint', refId: 'paint-1' }] }, citations: { schemaVersion: 1, items: [{ id: 'citation-1', evidenceId: 'e-1', decision: 'Decision', subject: { kind: 'node', id: 'root' } }] } }, usage: { schemaVersion: 1, inputTokens: 1, outputTokens: 1, totalTokens: 2 }, traceId: 'trace-1' }
+  return { schemaVersion: 1, kind: 'complete', intent: { schemaVersion: 1, composition: { schemaVersion: 1, nodes: [{ id: 'root', role: 'page', parentId: null, placement: 'root', layout: 'none', size: { width: { min: 1, max: 10 }, height: { min: 1, max: 10 } } }] }, materialBindings: { schemaVersion: 1, items: [{ id: 'binding-1', nodeId: 'root', kind: 'paint', refId: 'paint-1' }] }, citations: { schemaVersion: 1, items: [{ id: 'citation-1', evidenceId: 'e-1', decision: 'Decision', subject: { kind: 'node', id: 'root' } }] } }, usage: { schemaVersion: 1, inputTokens: 1, outputTokens: 1, totalTokens: 2 }, traceId: 'trace-1', planHash: HASH, planArtifactId: 'artifact-1', planArtifactHash: 'b'.repeat(64), planArtifactExpiresAtEpochMs: 10_000 }
 }
 
 function needsContextResult() {

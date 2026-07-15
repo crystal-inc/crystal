@@ -1,10 +1,17 @@
 import { describe, expect, it } from 'vitest'
-import { CancelPlanErrorMap, StartPlanErrorMap, aiContract } from './contract'
+import {
+  CancelCandidateErrorMap,
+  CancelPlanErrorMap,
+  GenerateCandidateErrorMap,
+  StartPlanErrorMap,
+  aiContract,
+} from './contract'
+import { CancelCandidateRequestSchema, CandidateTurnResultSchema, GenerateCandidateRequestSchema } from './candidate'
 import { StartPlanRequestSchema } from './planning'
 
 describe('AI public contract compatibility', () => {
-  it('exports exactly startPlan and cancelPlan with closed stable failure maps', () => {
-    expect(Object.keys(aiContract)).toEqual(['startPlan', 'cancelPlan'])
+  it('exports exactly the two planning and two candidate procedures with closed stable failure maps', () => {
+    expect(Object.keys(aiContract)).toEqual(['startPlan', 'cancelPlan', 'generateCandidate', 'cancelCandidate'])
     expect(StartPlanErrorMap).toEqual({
       PILOT_DISABLED: { status: 403, message: 'AI planning pilot is disabled' },
       PILOT_UNAUTHORIZED: { status: 403, message: 'Actor is not authorized for the AI planning pilot' },
@@ -21,6 +28,26 @@ describe('AI public contract compatibility', () => {
       'PILOT_DISABLED', 'PILOT_UNAUTHORIZED', 'INVALID_GENERATION_ENVELOPE',
       'INVALID_GENERATION_HASH', 'PROVIDER_UNAVAILABLE',
     ])
+    expect(GenerateCandidateErrorMap).toEqual({
+      PILOT_DISABLED: StartPlanErrorMap.PILOT_DISABLED,
+      PILOT_UNAUTHORIZED: StartPlanErrorMap.PILOT_UNAUTHORIZED,
+      INVALID_PLAN_ARTIFACT: { status: 400, message: 'Plan artifact is invalid' },
+      PLAN_ARTIFACT_EXPIRED: { status: 410, message: 'Plan artifact has expired' },
+      INVALID_PLAN_HASH: { status: 409, message: 'Plan hash does not match the stored artifact' },
+      IDEMPOTENCY_CONFLICT: { status: 409, message: 'Idempotency key conflicts with an existing candidate request' },
+      CANDIDATE_CANCELLED: { status: 409, message: 'Candidate request was cancelled' },
+      PROVIDER_UNAVAILABLE: { status: 503, message: 'Candidate provider is unavailable' },
+      PROVIDER_SCHEMA_INVALID: { status: 502, message: 'Candidate provider returned an invalid result' },
+      CONTENT_BLOCKED: StartPlanErrorMap.CONTENT_BLOCKED,
+    })
+    expect(CancelCandidateErrorMap).toEqual({
+      PILOT_DISABLED: StartPlanErrorMap.PILOT_DISABLED,
+      PILOT_UNAUTHORIZED: StartPlanErrorMap.PILOT_UNAUTHORIZED,
+      PROVIDER_UNAVAILABLE: { status: 503, message: 'Candidate provider is unavailable' },
+    })
+    expect(aiContract.generateCandidate['~orpc'].inputSchema).toBe(GenerateCandidateRequestSchema)
+    expect(aiContract.generateCandidate['~orpc'].outputSchema).toBe(CandidateTurnResultSchema)
+    expect(aiContract.cancelCandidate['~orpc'].inputSchema).toBe(CancelCandidateRequestSchema)
   })
 
   it('keeps the start input strict and free of provider-controlled transport fields', () => {

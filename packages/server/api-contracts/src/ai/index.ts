@@ -1,4 +1,5 @@
 export * from './contract'
+export * from './candidate'
 export * from './evidence'
 export * from './intent'
 export * from './planning'
