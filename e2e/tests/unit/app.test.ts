@@ -115,7 +115,7 @@ function installFixtureBrowser(
     } else if (x === 150) {
       clicked.push("preferences");
       preferencesOpen = true;
-    } else if (x === 250) {
+    } else if (x === 296) {
       clicked.push("toggle");
       accessibilityEnabled = true;
     }
