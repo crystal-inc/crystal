@@ -2,12 +2,12 @@ import {
   DEFAULT_PLUGIN_PACKAGE_LIMITS,
   installPlugin,
   type InstallPluginError,
-  type InstalledPluginArtifact,
   type PluginArtifactStore,
   type PluginArtifactStoreError,
   type PluginDialect,
   type PluginInstallConfirmation,
   type PluginInstallProvenance,
+  type PluginInstallation,
   type PermissionName,
   type PluginTrust,
 } from '@glaze/plugin-runtime';
@@ -19,7 +19,9 @@ export interface InstalledPluginEntry {
   readonly version: string;
   readonly digest: string;
   readonly dialect: PluginDialect;
-  readonly permissions: readonly PermissionName[];
+  readonly declaredPermissions: readonly PermissionName[];
+  readonly grantedPermissions: readonly PermissionName[];
+  readonly grantedNetworkOrigins: readonly string[];
   readonly provenance: PluginInstallProvenance;
   readonly trust: PluginTrust;
 }
@@ -27,6 +29,7 @@ export interface InstalledPluginEntry {
 export type PluginRegistryError =
   | { readonly kind: 'StoreError'; readonly cause: PluginArtifactStoreError }
   | { readonly kind: 'InstallError'; readonly cause: InstallPluginError }
+  | { readonly kind: 'InstalledPluginMissing' }
   | { readonly kind: 'InvalidHttpsUrl' }
   | { readonly kind: 'DownloadFailed' }
   | { readonly kind: 'DownloadHttpError'; readonly status: number }
@@ -39,14 +42,16 @@ export type PluginRegistryResult<T> =
 
 type Download = (url: string, init: { readonly redirect: 'error' }) => Promise<Response>;
 
-function toEntry(artifact: InstalledPluginArtifact): InstalledPluginEntry {
+function toEntry({ artifact, grants }: PluginInstallation): InstalledPluginEntry {
   return Object.freeze({
     id: artifact.pluginId,
     name: artifact.manifest.name,
     version: artifact.version,
     digest: artifact.digest,
     dialect: artifact.manifest.dialect,
-    permissions: Object.freeze([...artifact.manifest.permissions]),
+    declaredPermissions: Object.freeze([...artifact.manifest.permissions]),
+    grantedPermissions: Object.freeze([...grants.permissions]),
+    grantedNetworkOrigins: Object.freeze([...grants.networkOrigins]),
     provenance: artifact.provenance,
     trust: artifact.trust,
   });
@@ -121,7 +126,7 @@ export class PluginRegistry {
       ok: true,
       value: Object.freeze(
         result.value
-          .map((installation) => toEntry(installation.artifact))
+          .map(toEntry)
           .sort((left, right) => left.id.localeCompare(right.id)),
       ),
     };
@@ -190,8 +195,10 @@ export class PluginRegistry {
     confirm: (request: PluginInstallConfirmation) => Promise<boolean>,
   ): Promise<PluginRegistryResult<InstalledPluginEntry>> {
     const result = await installPlugin({ source, store: this.artifactStore, confirm });
-    return result.ok
-      ? { ok: true, value: toEntry(result.artifact) }
-      : { ok: false, error: { kind: 'InstallError', cause: result.error } };
+    if (!result.ok) return { ok: false, error: { kind: 'InstallError', cause: result.error } };
+    const active = await this.artifactStore.getActive(result.artifact.pluginId);
+    if (!active.ok) return { ok: false, error: { kind: 'StoreError', cause: active.error } };
+    if (!active.value) return { ok: false, error: { kind: 'InstalledPluginMissing' } };
+    return { ok: true, value: toEntry(active.value) };
   }
 }

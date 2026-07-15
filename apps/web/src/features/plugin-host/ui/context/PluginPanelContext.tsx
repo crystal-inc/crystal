@@ -1,7 +1,7 @@
 /* eslint-disable react-refresh/only-export-components */
 import { createContext, use, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { QuickJsWorkerVm, type PluginInstallConfirmation } from '@glaze/plugin-runtime';
+import { QuickJsWorkerVm, type PluginInstallConfirmation, type PluginVm } from '@glaze/plugin-runtime';
 import { openPlugin } from '../../core/openPlugin';
 import { createPluginBackend } from '../../core/pluginBackend';
 import { createPluginRpcDispatcher } from '../../core/rpcDispatcher';
@@ -29,6 +29,7 @@ interface Actions {
   readonly run: (entry: InstalledPluginEntry) => void;
   readonly close: () => void;
   readonly remove: (entry: InstalledPluginEntry) => void;
+  readonly revokeAll: (entry: InstalledPluginEntry) => void;
   readonly installLocal: (file: File) => void;
   readonly installHttps: (sourceUrl: string) => void;
   readonly answerInstallConfirmation: (accepted: boolean) => void;
@@ -60,19 +61,22 @@ function registryIssue(kind: PluginHostIssue['kind'], error: PluginRegistryError
 export function PluginPanelProvider({
   children,
   registry: providedRegistry,
+  vm: providedVm,
 }: {
   readonly children: ReactNode;
   readonly registry?: PluginRegistry;
+  readonly vm?: PluginVm;
 }) {
   const registryRef = useRef<PluginRegistry | null>(null);
   registryRef.current ??= providedRegistry ?? new PluginRegistry();
   const registry = registryRef.current;
   const doc = useWorkspaceDoc();
   const surface = useWorkspaceSurface();
-  const vmRef = useRef<QuickJsWorkerVm | null>(null);
-  vmRef.current ??= new QuickJsWorkerVm();
+  const vmRef = useRef<PluginVm | null>(null);
+  vmRef.current ??= providedVm ?? new QuickJsWorkerVm();
   const vm = vmRef.current;
   const runtimeHandleRef = useRef<{ close: () => Promise<void> } | null>(null);
+  const pendingLaunchRef = useRef<Promise<void> | null>(null);
   const activeLaunchRef = useRef<symbol | null>(null);
   const confirmationRef = useRef<((accepted: boolean) => void) | null>(null);
   const {
@@ -117,7 +121,7 @@ export function PluginPanelProvider({
   );
 
   const finishMutation = useCallback(
-    async (kind: 'install' | 'remove', result: PluginRegistryResult<unknown>): Promise<void> => {
+    async (kind: 'install' | 'remove' | 'permissions', result: PluginRegistryResult<unknown>): Promise<void> => {
       if (!result.ok) {
         setIssue(registryIssue(kind, result.error));
         return;
@@ -161,14 +165,15 @@ export function PluginPanelProvider({
     [finishMutation, registry, setIssue],
   );
 
-  const close = useCallback((): void => {
+  const stopRuntime = useCallback(async (): Promise<void> => {
     const handle = runtimeHandleRef.current;
+    const pendingLaunch = pendingLaunchRef.current;
     runtimeHandleRef.current = null;
     if (handle) {
       const closeToken = Symbol('plugin-close');
       activeLaunchRef.current = closeToken;
       setRuntime(runtime ? { pluginId: runtime.pluginId, state: 'stopping' } : null);
-      void handle.close().finally(() => {
+      await handle.close().finally(() => {
         if (activeLaunchRef.current === closeToken) {
           activeLaunchRef.current = null;
           setRuntime(null);
@@ -178,63 +183,94 @@ export function PluginPanelProvider({
       activeLaunchRef.current = null;
       setRuntime(null);
     }
+    await pendingLaunch;
     clearUi();
   }, [clearUi, runtime, setRuntime]);
 
+  const close = useCallback((): void => {
+    void stopRuntime().catch(() => {
+      setIssue({ kind: 'runtime', message: 'Plugin runtime could not be stopped safely.' });
+    });
+  }, [setIssue, stopRuntime]);
+
+  const revokeAll = useCallback(
+    (entry: InstalledPluginEntry): void => {
+      setIssue(null);
+      void stopRuntime()
+        .then(() => registry.updateGrants(entry, { permissions: [], networkOrigins: [] }))
+        .then((result) => finishMutation('permissions', result))
+        .catch(() => {
+          setIssue({ kind: 'runtime', message: 'Plugin access was not revoked because its runtime did not stop.' });
+        });
+    },
+    [finishMutation, registry, setIssue, stopRuntime],
+  );
+
   const run = useCallback(
     (entry: InstalledPluginEntry): void => {
-      close();
       const launch = Symbol(entry.id);
+      const stopped = stopRuntime();
       activeLaunchRef.current = launch;
       setIssue(null);
-      setRuntime({ pluginId: entry.id, state: 'starting' });
-      void openPlugin(entry.id, registry, {
-        vm,
-        createDispatch: (artifact, signal) =>
-          createPluginRpcDispatcher({
-            backend: createPluginBackend(surface, {
-              pluginId: artifact.pluginId,
-              doc,
+      void stopped.then(() => {
+        if (activeLaunchRef.current !== launch) return;
+        setRuntime({ pluginId: entry.id, state: 'starting' });
+        const pendingLaunch = openPlugin(entry.id, registry, {
+          vm,
+          createDispatch: (artifact, signal) =>
+            createPluginRpcDispatcher({
+              backend: createPluginBackend(surface, {
+                pluginId: artifact.pluginId,
+                doc,
+                signal,
+              }),
+              artifact,
               signal,
             }),
-            artifact,
-            signal,
-          }),
-      }).then((result) => {
-        if (activeLaunchRef.current !== launch) {
-          if (result.ok) void result.close();
-          return;
-        }
-        if (result.ok) {
-          runtimeHandleRef.current = result;
-          setRuntime({ pluginId: entry.id, state: 'running' });
-          void result.closed.then((exit) => {
-            if (activeLaunchRef.current !== launch || runtimeHandleRef.current !== result) return;
-            runtimeHandleRef.current = null;
-            activeLaunchRef.current = null;
-            if (exit.kind === 'crashed') {
-              setRuntime({ pluginId: entry.id, state: 'crashed' });
-              setIssue({
-                kind: 'runtime',
-                message: 'Plugin runtime crashed inside the sandbox.',
-              });
-            } else {
-              setRuntime(null);
-            }
+        }).then(async (result) => {
+          if (activeLaunchRef.current !== launch) {
+            if (result.ok) await result.close();
+            return;
+          }
+          if (result.ok) {
+            runtimeHandleRef.current = result;
+            setRuntime({ pluginId: entry.id, state: 'running' });
+            void result.closed.then((exit) => {
+              if (activeLaunchRef.current !== launch || runtimeHandleRef.current !== result) return;
+              runtimeHandleRef.current = null;
+              activeLaunchRef.current = null;
+              if (exit.kind === 'crashed') {
+                setRuntime({ pluginId: entry.id, state: 'crashed' });
+                setIssue({
+                  kind: 'runtime',
+                  message: 'Plugin runtime crashed inside the sandbox.',
+                });
+              } else {
+                setRuntime(null);
+              }
+            });
+            return;
+          }
+          setRuntime({ pluginId: entry.id, state: 'failed' });
+          setIssue({
+            kind: 'runtime',
+            message:
+              result.error.kind === 'RuntimeUnavailable'
+                ? 'Plugin runtime is unavailable in this environment.'
+                : `Plugin runtime failed (${result.error.kind}).`,
           });
-          return;
-        }
-        setRuntime({ pluginId: entry.id, state: 'failed' });
-        setIssue({
-          kind: 'runtime',
-          message:
-            result.error.kind === 'RuntimeUnavailable'
-              ? 'Plugin runtime is unavailable in this environment.'
-              : `Plugin runtime failed (${result.error.kind}).`,
+        }).finally(() => {
+          if (pendingLaunchRef.current === pendingLaunch) pendingLaunchRef.current = null;
         });
+        pendingLaunchRef.current = pendingLaunch;
+      }).catch(() => {
+        if (activeLaunchRef.current !== launch) return;
+        activeLaunchRef.current = null;
+        setRuntime({ pluginId: entry.id, state: 'failed' });
+        setIssue({ kind: 'runtime', message: 'Plugin runtime could not be replaced safely.' });
       });
     },
-    [close, doc, registry, setIssue, setRuntime, surface, vm],
+    [doc, registry, setIssue, setRuntime, stopRuntime, surface, vm],
   );
 
   useMountEffect(() => {
@@ -242,6 +278,7 @@ export function PluginPanelProvider({
     return () => {
       runtimeHandleRef.current?.close();
       runtimeHandleRef.current = null;
+      pendingLaunchRef.current = null;
       activeLaunchRef.current = null;
       confirmationRef.current?.(false);
       confirmationRef.current = null;
@@ -262,6 +299,7 @@ export function PluginPanelProvider({
         run,
         close,
         remove,
+        revokeAll,
         installLocal,
         installHttps,
         answerInstallConfirmation,
@@ -281,6 +319,7 @@ export function PluginPanelProvider({
       issue,
       pendingInstall,
       remove,
+      revokeAll,
       run,
       runtime,
       setIssue,

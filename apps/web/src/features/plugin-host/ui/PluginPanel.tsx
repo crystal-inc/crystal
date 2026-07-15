@@ -1,6 +1,6 @@
 /* eslint-disable react-refresh/only-export-components */
 import { useRef, useState, type FormEvent } from 'react';
-import { FileUp, Link, Play, Trash2, X } from 'lucide-react';
+import { FileUp, Link, Play, ShieldOff, Trash2, X } from 'lucide-react';
 import { Button } from '@repo/ui-kit/buttons/Button';
 import { PluginPanelProvider, usePluginPanel } from './context/PluginPanelContext';
 import { PluginIframe } from './PluginIframe';
@@ -66,11 +66,13 @@ function PluginPanelRoot() {
       <ul className="flex flex-col gap-1">
         {state.plugins.map((entry) => {
           const running = meta.isRunning(entry.id);
+          const hasGrants = entry.grantedPermissions.length > 0 || entry.grantedNetworkOrigins.length > 0;
           return (
             <li key={entry.id} className="flex items-center gap-2 rounded-lg px-2 py-1.5 hover:bg-foreground/10">
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="truncate text-section-label text-foreground">{entry.name}</span>
                 <span className="text-label text-foreground-muted">{entry.version}</span>
+                {!hasGrants && <span className="text-label text-foreground-muted">Access revoked</span>}
               </span>
               {running ? (
                 <Button
@@ -90,6 +92,15 @@ function PluginPanelRoot() {
                 >
                   Run
                 </Button>
+              )}
+              {hasGrants && (
+                <Button
+                  variant="ghost"
+                  icon={<ShieldOff size={12} />}
+                  onClick={() => actions.revokeAll(entry)}
+                  disabled={state.pendingInstall !== null}
+                  aria-label={`Revoke access for ${entry.name}`}
+                />
               )}
               <Button
                 variant="ghost"
