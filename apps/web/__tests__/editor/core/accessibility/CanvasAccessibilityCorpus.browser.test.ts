@@ -10,7 +10,7 @@ import {
   buildHiddenNodeFixture,
   SPATIAL_ACCESSIBILITY_CASES,
   type SpatialTarget,
-} from './accessibilityCorpus';
+} from './_accessibilityCorpus';
 
 /**
  * Real-browser SPATIAL corpus — drives every {@link SPATIAL_ACCESSIBILITY_CASES}

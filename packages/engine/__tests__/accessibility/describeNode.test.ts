@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { NODE_TYPES, createNode } from '../../src/nodes';
 import { describeAccessibleNode } from '../../src/accessibility';
-import { ACCESSIBILITY_NODE_CASES } from './nodeTypeCorpus';
+import { ACCESSIBILITY_NODE_CASES } from './_nodeTypeCorpus';
 
 const IDLE = { selected: false, editing: false } as const;
 

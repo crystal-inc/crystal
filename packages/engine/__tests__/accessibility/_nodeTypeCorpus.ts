@@ -6,8 +6,9 @@ import type { AccessibleSceneRole, NodeType } from '../../src/nodes';
  * `describeAccessibleNode`.
  *
  * Shared support module (imported by `describeNode.test.ts` and the
- * compile-time exhaustiveness check in `nodeTypeCorpus.types.test.ts`); it is
- * not a runnable spec (the discovery glob only matches `*.test.ts`).
+ * compile-time exhaustiveness check in `nodeTypeCorpus.types.test.ts`). The `_`
+ * prefix marks it a non-runnable support module per testing-conventions (the
+ * discovery glob also only matches `*.test.ts`).
  *
  * The `satisfies` clause keeps every row well-typed; the separate
  * `Exclude<NodeType, …>` assertion in the types-test fails typecheck if a new
