@@ -20,7 +20,7 @@ interface Mac2Capabilities extends WebdriverIO.Capabilities {
 const baseConfig = createWdioConfig(MACOS_TARGET);
 const appiumServiceConfig = {
   command: "appium",
-  logPath: artifactPath("appium"),
+  logPath: artifactPath(MACOS_TARGET, "appium"),
 } satisfies AppiumServiceConfig;
 const capabilities = {
   platformName: "Mac",

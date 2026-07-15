@@ -3,6 +3,7 @@ import { resolve } from "node:path";
 import test from "node:test";
 
 import {
+  artifactPath,
   createWdioConfig,
   e2eRoot,
   repoRoot,
@@ -25,29 +26,6 @@ function withTargetEnv(value: string | undefined, run: () => void): void {
 
   try {
     run();
-  } finally {
-    if (previous === undefined) {
-      delete process.env.GLAZE_E2E_TARGET;
-    } else {
-      process.env.GLAZE_E2E_TARGET = previous;
-    }
-  }
-}
-
-async function withTargetEnvAsync<T>(
-  value: string | undefined,
-  run: () => Promise<T>,
-): Promise<T> {
-  const previous = process.env.GLAZE_E2E_TARGET;
-
-  if (value === undefined) {
-    delete process.env.GLAZE_E2E_TARGET;
-  } else {
-    process.env.GLAZE_E2E_TARGET = value;
-  }
-
-  try {
-    return await run();
   } finally {
     if (previous === undefined) {
       delete process.env.GLAZE_E2E_TARGET;
@@ -122,7 +100,27 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   ]);
 });
 
-test("web WDIO config serves the built app through a fixed Chromium window", async () => {
+test("artifact paths use the same explicit target even when the environment differs", () => {
+  withTargetEnv("web-chromium-wasm", () => {
+    const config = createWdioConfig(MACOS_TARGET);
+
+    assert.equal(config.outputDir, resolve(e2eRoot, "artifacts/macos-metal"));
+    assert.deepEqual(config.services?.at(0), [
+      "visual",
+      {
+        baselineFolder: resolve(e2eRoot, "baselines/macos-metal"),
+        formatImageName: "{tag}",
+        autoSaveBaseline: false,
+      },
+    ]);
+    assert.equal(
+      artifactPath(MACOS_TARGET, "appium"),
+      resolve(e2eRoot, "artifacts/macos-metal/appium"),
+    );
+  });
+});
+
+test("web WDIO config binds the built app to a fixed Chromium window", async () => {
   const { config } = await import("../../config/wdio.web.js");
 
   assert.equal(config.baseUrl, "http://127.0.0.1:4173");
@@ -149,38 +147,36 @@ test("web WDIO config serves the built app through a fixed Chromium window", asy
 });
 
 test("macOS WDIO config binds Appium Mac2 to the packaged Metal app", async () => {
-  await withTargetEnvAsync("macos-metal", async () => {
-    const { config } = await import("../../config/wdio.macos.js");
+  const { config } = await import("../../config/wdio.macos.js");
 
-    assert.deepEqual(config.services, [
-      [
-        "visual",
-        {
-          baselineFolder: resolve(e2eRoot, "baselines/macos-metal"),
-          formatImageName: "{tag}",
-          autoSaveBaseline: false,
-        },
-      ],
-      [
-        "appium",
-        {
-          command: "appium",
-          logPath: resolve(e2eRoot, "artifacts/macos-metal/appium"),
-        },
-      ],
-    ]);
-    assert.deepEqual(config.capabilities, [
+  assert.deepEqual(config.services, [
+    [
+      "visual",
       {
-        platformName: "Mac",
-        "appium:automationName": "Mac2",
-        "appium:bundleId": "com.glaze.editor",
-        "appium:appPath": resolve(
-          repoRoot,
-          "apps/native/src-tauri/target/debug/bundle/macos/glaze.app",
-        ),
-        "appium:noReset": false,
-        "appium:showServerLogs": true,
+        baselineFolder: resolve(e2eRoot, "baselines/macos-metal"),
+        formatImageName: "{tag}",
+        autoSaveBaseline: false,
       },
-    ]);
-  });
+    ],
+    [
+      "appium",
+      {
+        command: "appium",
+        logPath: resolve(e2eRoot, "artifacts/macos-metal/appium"),
+      },
+    ],
+  ]);
+  assert.deepEqual(config.capabilities, [
+    {
+      platformName: "Mac",
+      "appium:automationName": "Mac2",
+      "appium:bundleId": "com.glaze.editor",
+      "appium:appPath": resolve(
+        repoRoot,
+        "apps/native/src-tauri/target/debug/bundle/macos/glaze.app",
+      ),
+      "appium:noReset": false,
+      "appium:showServerLogs": true,
+    },
+  ]);
 });
