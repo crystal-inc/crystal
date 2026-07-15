@@ -73,6 +73,9 @@ The first milestone will not:
 - Current production renderer targets are macOS/Metal and web/WASM.
 - The product is expected to evolve around `host`, `web`, and `native` boundaries.
 - iOS and Android are planned. Windows is plausible but has no current product target.
+- The application has not shipped. The implementation adopts only the final representation and
+  deliberately includes no migrations, compatibility shims, deprecated aliases, dual read/write
+  paths, or legacy fixture formats; stale local development data may be reset.
 - Native test execution is initially intentional and local because it consumes scarce machine and
   simulator resources.
 - Paid farms and hosted macOS runners are deferred until the product can justify their cost.
