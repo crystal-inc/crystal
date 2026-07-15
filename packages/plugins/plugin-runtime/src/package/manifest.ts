@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { PERMISSION_NAMES } from '../permissions/types';
 import type { PluginManifest, PluginPackageError, PluginPackageLimits } from './types';
 
 const semver = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
@@ -17,7 +18,7 @@ const manifestSchema = z
     dialect: z.enum(['universal', 'figma', 'penpot']),
     main: entrypointSchema,
     ui: entrypointSchema.optional(),
-    permissions: z.array(z.string().min(1)).max(64),
+    permissions: z.array(z.enum(PERMISSION_NAMES)).max(PERMISSION_NAMES.length),
     network: z
       .object({ allowedOrigins: z.array(z.string().min(1)).max(64) })
       .strict()
@@ -101,6 +102,10 @@ export function parsePluginManifest(
   }
   if (new Set(parsed.data.permissions).size !== parsed.data.permissions.length) {
     pathIssues.push('permissions must be unique');
+  }
+  const declaresNetwork = parsed.data.permissions.includes('network');
+  if (declaresNetwork !== (parsed.data.network !== undefined && origins.length > 0)) {
+    pathIssues.push('network permission and a non-empty exact-origin policy must be declared together');
   }
   if (parsed.data.integrity) {
     for (const path of Object.keys(parsed.data.integrity.files)) {
