@@ -1,21 +1,21 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createLoadDocumentUseCase } from '@/features/documents/application/load-document.usecase'
-import { createDocumentProtocolAdapter } from '@/features/documents/adapters/outbound/document-protocol.adapter'
-import { DocumentNotFoundError, DocumentSchemaVersionError } from '@/features/documents/domain/document.errors'
+import { DocumentNotFoundError } from '@/features/documents/domain/document.errors'
 import type { DocumentSnapshot, DocumentUpdate } from '@/features/documents/domain/document.types'
 
 const documentId = 'document-1' as never
 
-function snapshot(schemaVersion: unknown = 1): DocumentSnapshot {
+function snapshot(documentSchemaVersion = 1): DocumentSnapshot {
   return {
     documentId,
     state: new Uint8Array([1]),
     serverSeq: 4,
     version: {
-      schemaVersion,
+      documentSchemaVersion,
+      protocolVersion: 1,
       appVersion: 'test',
       updateSource: 'edit',
-    } as DocumentSnapshot['version'],
+    },
     createdAt: 1,
   }
 }
@@ -40,7 +40,7 @@ function makeDeps(latest: DocumentSnapshot | null) {
         latestSeq: vi.fn(),
         compactUpTo: vi.fn(),
       },
-      protocol: createDocumentProtocolAdapter(),
+      migrate: vi.fn(async (input: DocumentSnapshot) => input),
       runtime: {
         open: vi.fn(),
         applyCommand: vi.fn(),
@@ -56,11 +56,14 @@ function makeDeps(latest: DocumentSnapshot | null) {
 }
 
 describe('load document use case', () => {
-  it('validates the snapshot before reading or loading trailing updates', async () => {
-    const { deps } = makeDeps(snapshot(99))
+  it('migrates the snapshot before reading or loading trailing updates', async () => {
+    const current = snapshot()
+    const { deps } = makeDeps(current)
+    deps.migrate.mockRejectedValueOnce(new Error('migration failed'))
     const load = createLoadDocumentUseCase(deps)
 
-    await expect(load(documentId)).rejects.toBeInstanceOf(DocumentSchemaVersionError)
+    await expect(load(documentId)).rejects.toThrow('migration failed')
+    expect(deps.migrate).toHaveBeenCalledWith(current)
     expect(deps.store.readUpdatesSince).not.toHaveBeenCalled()
     expect(deps.runtime.loadSnapshot).not.toHaveBeenCalled()
   })
@@ -74,6 +77,21 @@ describe('load document use case', () => {
     expect(deps.store.readUpdatesSince).toHaveBeenCalledWith(documentId, current.serverSeq)
     expect(deps.runtime.loadSnapshot).toHaveBeenCalledWith(
       current,
+      trailing.map(({ update }) => update),
+    )
+  })
+
+  it('loads and returns the migrated snapshot rather than the persisted input', async () => {
+    const persisted = snapshot(0)
+    const migrated = snapshot()
+    const { deps, trailing } = makeDeps(persisted)
+    deps.migrate.mockResolvedValueOnce(migrated)
+    const load = createLoadDocumentUseCase(deps)
+
+    await expect(load(documentId)).resolves.toBe(migrated)
+    expect(deps.store.readUpdatesSince).toHaveBeenCalledWith(documentId, migrated.serverSeq)
+    expect(deps.runtime.loadSnapshot).toHaveBeenCalledWith(
+      migrated,
       trailing.map(({ update }) => update),
     )
   })

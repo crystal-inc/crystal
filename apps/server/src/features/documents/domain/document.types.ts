@@ -9,7 +9,7 @@
  *   document-model     — neutral node model + DocumentCommand/query types (NO Yjs)
  *   document-runtime    — runtime PORT: applyCommand / applyUpdate / createSnapshot (NO Yjs in sigs)
  *   document-yjs        — the ONLY Yjs-aware adapter, implementing document-runtime on Yjs
- *   document-protocol   — canonical persisted/sync format validation
+ *   document-protocol   — persisted/sync formats, versions, and deterministic migrations
  *
  * Today these live as a single feature + ports; the four-package split is the target. Crucially, NO
  * Yjs type appears in any type/port here — a Yjs update or state vector is an opaque
@@ -35,12 +35,18 @@ export type BinaryUpdate = Uint8Array
 /** Monotonic server-assigned ordinal per document; the op-log is ordered by this. */
 export type ServerSeq = number
 
-/** The only document schema accepted or emitted by this pre-production build. */
+/** Current format components. No earlier format is supported until a migration is registered. */
 export const CURRENT_DOCUMENT_SCHEMA_VERSION = 1 as const
+export const CURRENT_DOCUMENT_PROTOCOL_VERSION = 1 as const
+
+export interface DocumentFormatVersion {
+  readonly documentSchemaVersion: number
+  readonly protocolVersion: number
+}
 
 /**
  * A versioned snapshot of a document's full state. The `state` is an opaque encoded blob (Yjs full
- * state today); the version metadata is validated at the document-protocol boundary.
+ * state today); the version metadata is owned by the document-protocol boundary.
  */
 export interface DocumentSnapshot {
   documentId: DocumentId
@@ -53,19 +59,17 @@ export interface DocumentSnapshot {
 }
 
 /**
- * Per-snapshot metadata. Pre-production Glaze accepts one canonical schema only; unsupported or
- * missing schema versions are rejected instead of converted.
+ * Per-snapshot metadata. The two format versions evolve independently: schema migrations transform
+ * the document model, while protocol migrations transform its persisted/sync envelope.
  */
-export interface DocumentVersion {
-  /** The one canonical document data-model and persistence format version. */
-  schemaVersion: typeof CURRENT_DOCUMENT_SCHEMA_VERSION
-  /** App build that produced this state (audit metadata). */
+export interface DocumentVersion extends DocumentFormatVersion {
+  /** App build that produced this state (audit + migration diagnostics). */
   appVersion: string
-  /** Where the state came from: a normal edit, an import, or a server/agent action. */
+  /** Where the state came from, including a deterministic protocol migration. */
   updateSource: UpdateSource
 }
 
-export type UpdateSource = 'edit' | 'import' | 'agent' | 'server'
+export type UpdateSource = 'edit' | 'import' | 'migration' | 'agent' | 'server'
 
 /**
  * One entry in the document op-log: an opaque binary update plus the metadata needed for ordering,

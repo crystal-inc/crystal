@@ -1,9 +1,16 @@
-/**
- * Boundary for the one canonical persisted document format. Pre-production data with a missing or
- * different schema version is rejected; this port never rewrites snapshots.
- *
- * SKELETON: interface only.
- */
+import type {
+  DocumentFormatVersion,
+  DocumentSnapshot,
+} from '../document.types'
+
+export interface DocumentMigration {
+  readonly from: DocumentFormatVersion
+  readonly to: DocumentFormatVersion
+  migrate(snapshot: DocumentSnapshot): Promise<DocumentSnapshot>
+}
+
+/** Versioning seam for persisted documents. Today its migration registry is empty. */
 export interface DocumentProtocolPort {
-  assertCurrentVersion(version: unknown): void
+  currentVersion(): DocumentFormatVersion
+  migrateToCurrent(snapshot: DocumentSnapshot): Promise<DocumentSnapshot>
 }

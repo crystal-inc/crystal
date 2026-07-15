@@ -1,21 +1,20 @@
 import type { DocumentId, DocumentSnapshot } from '../domain/document.types'
-import type { DocumentProtocolPort } from '../domain/ports/document-protocol.port'
 import type { DocumentRuntimePort } from '../domain/ports/document-runtime.port'
 import type { DocumentStorePort } from '../domain/ports/document-store.port'
 import type { SnapshotStorePort } from '../domain/ports/snapshot-store.port'
 import { DocumentNotFoundError } from '../domain/document.errors'
+import type { RunMigrationsUseCase } from './run-migrations.usecase'
 
 export interface LoadDocumentDeps {
   snapshots: SnapshotStorePort
   store: DocumentStorePort
-  protocol: DocumentProtocolPort
+  migrate: RunMigrationsUseCase
   runtime: DocumentRuntimePort
 }
 
 /**
- * Rehydrate a document: read the latest snapshot, validate its exact canonical version, read the
- * trailing op-log updates since the snapshot seq, and load the whole thing into the runtime.
- * Returns the validated head snapshot for the caller.
+ * Rehydrate a document: read the latest snapshot, advance it through the registered protocol chain,
+ * then read trailing op-log updates and load the current snapshot into the runtime.
  *
  */
 export type LoadDocumentUseCase = (documentId: DocumentId) => Promise<DocumentSnapshot>
@@ -27,12 +26,12 @@ export function createLoadDocumentUseCase(deps: LoadDocumentDeps): LoadDocumentU
       throw new DocumentNotFoundError(`Document ${documentId} has no persisted snapshot`)
     }
 
-    deps.protocol.assertCurrentVersion(snapshot.version)
-    const trailingUpdates = await deps.store.readUpdatesSince(documentId, snapshot.serverSeq)
+    const current = await deps.migrate(snapshot)
+    const trailingUpdates = await deps.store.readUpdatesSince(documentId, current.serverSeq)
     await deps.runtime.loadSnapshot(
-      snapshot,
+      current,
       trailingUpdates.map(({ update }) => update),
     )
-    return snapshot
+    return current
   }
 }

@@ -9,6 +9,7 @@ import { createApplyDocumentUpdateUseCase } from './application/apply-document-u
 import { createCreateSnapshotUseCase } from './application/create-snapshot.usecase'
 import { createListVersionsUseCase } from './application/list-versions.usecase'
 import { createLoadDocumentUseCase } from './application/load-document.usecase'
+import { createRunMigrationsUseCase } from './application/run-migrations.usecase'
 
 /**
  * Wire the documents feature's ports → adapters into the root container.
@@ -18,7 +19,7 @@ import { createLoadDocumentUseCase } from './application/load-document.usecase'
  * `not implemented`.
  *
  * Lifetimes: the runtime (holds open authoritative `Y.Doc`s), the op-log store (DB pool), the
- * snapshot store (object-storage client), and protocol validator are process-lived →
+ * snapshot store (object-storage client), and protocol migration chain are process-lived →
  * SINGLETON. Use-cases are SCOPED (built per request, pick up the scoped logger). Matches the spec's
  * DI lifetime guidance.
  */
@@ -44,11 +45,11 @@ export function registerDocumentsModule(container: AwilixContainer): void {
       createApplyDocumentUpdateUseCase({ runtime: documentRuntime, store: documentStore }),
     ).scoped(),
     loadDocumentUseCase: asFunction(
-      ({ snapshotStore, documentStore, documentProtocol, documentRuntime }) =>
+      ({ snapshotStore, documentStore, runMigrationsUseCase, documentRuntime }) =>
         createLoadDocumentUseCase({
           snapshots: snapshotStore,
           store: documentStore,
-          protocol: documentProtocol,
+          migrate: runMigrationsUseCase,
           runtime: documentRuntime,
         }),
     ).scoped(),
@@ -61,6 +62,9 @@ export function registerDocumentsModule(container: AwilixContainer): void {
     ).scoped(),
     listVersionsUseCase: asFunction(({ snapshotStore }) =>
       createListVersionsUseCase({ snapshots: snapshotStore }),
+    ).scoped(),
+    runMigrationsUseCase: asFunction(({ documentProtocol }) =>
+      createRunMigrationsUseCase({ protocol: documentProtocol }),
     ).scoped(),
   })
 }
