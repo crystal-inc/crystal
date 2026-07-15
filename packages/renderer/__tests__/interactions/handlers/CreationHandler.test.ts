@@ -19,7 +19,7 @@ function makeHarness() {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
 
-  const commit = vi.fn(async (_label: string, fn: () => void) => { fn(); });
+  const commit = vi.fn(async (_label: string, fn: (scene: typeof graph) => void) => { fn(graph); });
   const select = vi.fn();
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
@@ -33,7 +33,7 @@ function makeHarness() {
     setActiveTool,
   } as unknown as CanvasStateProvider;
 
-  // LiveGesture with overlay: 'localScene' never calls presence, but the
+  // NodeLiveEditSession with overlay: 'localScene' never calls presence, but the
   // constructor stores it — a minimal stub is enough.
   const presence = {} as unknown as PresenceProvider;
 

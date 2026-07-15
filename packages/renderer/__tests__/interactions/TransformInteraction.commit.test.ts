@@ -4,7 +4,7 @@
  * These paths were previously UNTESTED — the presence-reading suites
  * (modifiers / groupScale / constraintReflow / snapBypass / forkHandleGrab)
  * never call `onPointerUp`, so they'd stay green even if the commit regressed.
- * The migration to the `LiveGesture` primitive routes commit through
+ * The migration to `NodeLiveEditSession` routes commit through
  * `gesture.commit(label, finalize)`, where the `finalize` REPLACES the default
  * `writeOverridesToGraph`. That distinction is load-bearing here:
  *
@@ -47,9 +47,9 @@ function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedI
     // Runs the commit body synchronously against the real graph (mirrors
     // doc.atomic's one-batch semantics closely enough for these assertions) and
     // records the label so "one undo entry" is a length-1 check.
-    commit: async (label: string, fn: () => void): Promise<void> => {
+    commit: async (label: string, fn: (scene: typeof graph) => void): Promise<void> => {
       commits.push(label);
-      fn();
+      fn(graph);
     },
   } as unknown as CanvasStateProvider;
 

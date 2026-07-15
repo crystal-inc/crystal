@@ -4,11 +4,11 @@ import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../helpers/chromeHitTest';
 import { hitTestCornerHandles } from '../helpers/chromeHitTest';
 import { buildCornerRadiusHitHandles } from '../helpers/selectionHitGeometry';
-import { LiveGesture } from '../LiveGesture';
+import { NodeLiveEditSession } from '../NodeLiveEditSession';
 
 interface CornerRadiusState {
-  /** The live-gesture primitive owns presence previews + the single atomic commit. */
-  gesture: LiveGesture;
+  /** The live-edit session owns presence previews and the single atomic commit. */
+  gesture: NodeLiveEditSession;
   nodeId: string;
   /**
    * The STORED `cornerRadius` index this gesture writes — the box corner the user
@@ -114,7 +114,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const currentRadius = node.components.cornerRadius?.cornerRadius ?? 0;
     const perCorner = e.altKey || Array.isArray(currentRadius);
 
-    const gesture = new LiveGesture({
+    const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
       localScene: this.context.localScene.forOwner(Symbol('corner-radius')),
@@ -211,7 +211,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     // release is an abandon, exactly like the old no-commit path.
     try {
       if (changed) {
-        // LiveGesture.commit writes the accumulated cornerRadius override to the
+        // NodeLiveEditSession writes the accumulated cornerRadius override to the
         // graph in one atomic; awaiting ensures it lands before the overlay clears.
         await gesture.commit('Corner radius');
       }

@@ -26,11 +26,11 @@ function radiusEq(a: RadiusValue, b: RadiusValue): boolean {
  * - **SCRUB / drag** (`setUniform`, `setCorner`, `setShorthand`, `setSmoothing`
  *   — the radius and smoothing numeric fields are draggable) → `useEditSelection`,
  *   which emits a FULL `cornerRadius` / `cornerSmoothing` component patch per node
- *   through the live gesture. During a gesture the patch PREVIEWS on the
+ *   through the live-edit session. During an interaction the patch PREVIEWS on the
  *   `LocalScene` overlay (committed graph pristine, no version bump) and the whole
  *   drag lands as ONE undo entry on release; a typed one-shot with no active
  *   gesture is a single discrete atomic. (`cornerRadius` auto-routes to LocalScene
- *   — it carries no world coordinate — see `LiveGesture.backendFor`.)
+ *   — it carries no world coordinate — see `NodeLiveEditSession` routing.)
  * - **DISCRETE** (`toggleMode` — the uniform↔per-corner toggle button) →
  *   `useImperativeEdit`, the discrete fan-out.
  */

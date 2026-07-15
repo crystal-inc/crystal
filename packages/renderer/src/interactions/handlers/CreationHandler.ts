@@ -11,7 +11,7 @@ import {
 import { maybeAbsorbAfterPlace, maybeCleanupNode } from '@repo/engine/operations';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
-import { LiveGesture } from '../LiveGesture';
+import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { MIN_SIZE } from '../../config';
 import { isKey } from '../../shortcuts/matching';
 import { DragTracker } from '../helpers/DragTracker';
@@ -60,7 +60,7 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
  *
  * - The committed graph is NEVER written while the pointer is down. On the first
  *   threshold-cross the handler stages a GHOST node in `LocalScene` (rendered by
- *   both backends as a live preview) and arms a `LiveGesture({ overlay:
+ *   both backends as a live preview) and arms a `NodeLiveEditSession({ overlay:
  *   'localScene' })`. A GHOST's transform is LOCAL (parent-relative) — LocalScene
  *   renders local, so no world→local conversion happens per frame.
  * - Every pointermove `gesture.preview({ kind:'node', id: ghostId, patch })`
@@ -85,7 +85,7 @@ export class CreationHandler extends BaseInputHandler {
   private config: ElementConfig | null = null;
   private startX = 0;
   private startY = 0;
-  private gesture: LiveGesture | null = null;
+  private gesture: NodeLiveEditSession | null = null;
   private overlay: OwnedLocalScene | null = null;
   /** Id of the staged LocalScene ghost, once the drag crosses the threshold. */
   private ghostId: string | null = null;
@@ -213,7 +213,7 @@ export class CreationHandler extends BaseInputHandler {
     this.overlay.addGhost(node, this.parentFrameId);
     this.ghostId = node.id;
 
-    this.gesture = new LiveGesture({
+    this.gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state,
       localScene: this.overlay,

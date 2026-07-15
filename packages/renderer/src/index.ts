@@ -10,7 +10,7 @@ export type {
   KeyedPresence,
 } from './core/PresenceProvider';
 // Gesture docState keyed-slot constants (single source of truth for the
-// `gesture/…` slots a LiveGesture docState preview lands on).
+// `gesture/…` slots a document-state live-edit projection lands on).
 export {
   GESTURE_KEYED_PREFIX,
   CANVAS_BACKGROUND_DOC_STATE_KEY,
@@ -111,13 +111,21 @@ export { EyedropperHandler } from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
 
-// Live-gesture primitive (begin / preview / commit / cancel) — shared by canvas
-// gestures AND the property panel's live-edit binding (apps/web `useLiveGesture`).
-export { LiveGesture } from './interactions/LiveGesture';
-export type { GestureTarget, OverlayBackend } from './interactions/LiveGesture';
+export {
+  LiveEditSession,
+  type LiveEditCancelReason,
+  type LiveEditProjection,
+  type LiveEditSessionOptions,
+} from './interactions/LiveEditSession';
+export { NodeLiveEditSession } from './interactions/NodeLiveEditSession';
+export type {
+  NodeLiveEditFinalize,
+  NodeLiveEditIntent,
+  OverlayBackend,
+} from './interactions/NodeLiveEditSession';
 // The gesture's commit write path — a WORLD-space override map → committed graph
 // (transform x/y world→local, collections item-wise). Reused by apps/web's
-// `useLiveGesture` for the discrete typed-edit path so preview and typed edits
+// `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
 // share ONE write model.
 export { writeOverridesToGraph, writeDocStateOverrides } from './interactions/writeOverrides';
 

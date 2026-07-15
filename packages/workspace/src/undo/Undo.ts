@@ -39,10 +39,10 @@ export const UNDO_STACK_LIMIT = 100;
 /**
  * The COALESCE window: tracked writes landing within this of each other fold
  * into ONE undo entry — UNLESS `stopCapturing()` closes the group first. Since
- * `atomic` always stopCaptures (isolate) and EVERY live gesture — property /
+ * `atomic` always stopCaptures (isolate) and every live-edit session — property /
  * color scrubs, path editing, shape creation, and the canvas transform gestures
  * — now previews on an ephemeral overlay and commits a single `atomic` on
- * release (the batch-on-release `LiveGesture` primitive; no reliance on time),
+ * release (the batch-on-release `LiveEditSession` primitive; no reliance on time),
  * the ONLY writer that RELIES on this window is per-keystroke text typing (the
  * `ySyncPlugin` tracked origin — see `currentDoc.ts`): it merges a keystroke
  * burst into one undo. So this is effectively the text lane's group delay

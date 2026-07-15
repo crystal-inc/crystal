@@ -9,7 +9,7 @@
  *
  * Transform state flow (OVERLAY model — read-only-core compatible):
  * - pointerdown: cache pre-drag world start of every dragged node; arm a
- *   `LiveGesture` (kind `'drag'`, presence backend) and seed the presence frame.
+ *   `NodeLiveEditSession` (kind `'drag'`, presence backend) and seed the presence frame.
  * - pointermove: drive OVERLAYS, never the graph:
  *     • translation → `gesture.preview({ kind:'node', patch:{ transform } })`
  *       per dragged id (WORLD x/y). The primitive lands each on the presence
@@ -52,7 +52,7 @@ import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@re
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import type { CanvasInteraction } from '../../CanvasInteraction';
-import { LiveGesture } from '../../LiveGesture';
+import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
 import { AltDragDuplicator } from './AltDragDuplicator';
@@ -74,8 +74,8 @@ interface ReorderIntent {
 }
 
 interface MoveState {
-  /** The live-gesture primitive owns presence previews + the single atomic commit. */
-  gesture: LiveGesture;
+  /** The live-edit session owns presence previews and the single atomic commit. */
+  gesture: NodeLiveEditSession;
   overlay: OwnedLocalScene;
   nodeId: string;
   nodeStartWorldX: number;
@@ -698,12 +698,12 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     this.multiSelect.init(nodeId, worldPoint, this.context.state);
 
-    // Arm the live-gesture primitive. `overlay: 'presence'` forces the presence
+    // Arm the live-edit session. `overlay: 'presence'` forces the presence
     // backend (drag overrides carry WORLD coords the presence render path
     // converts) AND is what makes `begin(nodeIds)` seed the in-flight frame, so a
     // handle/label observer sees the gesture before the first pointermove.
     const overlay = this.context.localScene.forOwner(Symbol('node-drag'));
-    const gesture = new LiveGesture({
+    const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
       localScene: overlay,

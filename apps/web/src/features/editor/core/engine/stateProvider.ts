@@ -12,11 +12,21 @@ import { createComponentFromSelection } from '@/features/editor/core/operations/
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
+import { AtomicError, WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
 
 import { cssToPixi, cssToRgba32 } from '@repo/paint';
 
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null = null;
+const actionRunners = new WeakMap<WorkspaceDoc, WorkspaceActionRunner>();
+
+function actionRunnerFor(doc: WorkspaceDoc): WorkspaceActionRunner {
+  const existing = actionRunners.get(doc);
+  if (existing) return existing;
+  const runner = new WorkspaceActionRunner(doc, { ownerId: 'canvas-state-provider' });
+  actionRunners.set(doc, runner);
+  return runner;
+}
 
 export function createStateProvider(): CanvasStateProvider {
   return {
@@ -115,21 +125,21 @@ export function createStateProvider(): CanvasStateProvider {
     removeCollectionItem: (nodeId, collection, index) =>
       requireGraph().removeCollectionItem(nodeId, collection, index),
 
-    // Labeled gesture commit — routes through the active WorkspaceDoc so
-    // the whole `fn()` body lands in a single undo stack entry carrying
-    // `label`. Falls back to running `fn` directly if the doc hasn't been
-    // mounted yet (shouldn't happen at runtime; guards against initialization
-    // races in tests).
+    // Labeled interaction commit. The callback receives the scene capability
+    // owned by the active workspace action, so the full edit becomes one undo
+    // entry carrying `label`.
     commit: async (label, fn) => {
       const doc = getCurrentDoc();
-      if (doc) await doc.atomic(label, fn);
-      else fn();
+      if (!doc) throw new Error('Cannot commit without an active workspace document');
+      const graph = requireGraph();
+      const page = doc.getPages().find((candidate) => candidate.sceneGraph === graph);
+      if (!page) throw new Error('Active scene graph does not belong to the current workspace document');
+      const result = await actionRunnerFor(doc).run(label, (mutation) => fn(mutation.scene(page.id)));
+      if (!result.ok) throw new AtomicError(label, result.error.cause, result.error.rolledBack);
     },
 
-    // Live-preview writes from a gesture (pointermove). Not tracked by
-    // undo; the gesture's pointerup pairs this with a single `commit(label)`
-    // so the whole gesture is one undo entry. Falls back to running `fn`
-    // directly in test setups where the doc hasn't mounted yet.
+    // Ephemeral document writes used by operations that deliberately opt into
+    // the document's non-undoable live channel.
     commitEphemeral: (fn) => {
       const doc = getCurrentDoc();
       if (doc) doc.ephemeralLive(fn);
@@ -164,7 +174,7 @@ export function createStateProvider(): CanvasStateProvider {
 
     // Canvas background (shared doc state). No atomic wrapper here — this is only
     // ever called from a gesture's `commit(...)` docState write-back, which
-    // already opened the labeled atomic (doc.atomic); the nested doc write
+    // already opened the labeled workspace action; the nested doc write
     // coalesces into it, so a background drag stays ONE undo entry.
     setCanvasBackground: (bg) => getCurrentDoc()?.setCanvasBackground(bg),
 

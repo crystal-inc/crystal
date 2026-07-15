@@ -9,7 +9,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useStroke } from '@/features/editor/ui/properties/hooks/useStroke';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { createNode } from '@repo/engine/nodes';
 import { createDefaultStroke, type Stroke } from '@repo/paint';
 
@@ -34,6 +34,7 @@ async function setup(): Promise<{
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
@@ -208,7 +209,7 @@ const widthOf = (doc: WorkspaceDoc, id: string) =>
 
 const useStrokeHarness = (ids: readonly string[]) => ({
   stroke: useStroke(ids),
-  gesture: useLiveGesture(),
+  gesture: useLiveEditSession(),
 });
 
 describe('useStroke — scrub (gesture preview batches on release)', () => {

@@ -609,7 +609,7 @@ export function applyOpToLocalScene(op: Operation, localScene: OwnedLocalScene, 
     // ── Component-property authoring — set/child metadata, no canvas ghost ──
     // Creating/editing/deleting a typed property def, or binding a child's
     // visibility/text/swap to one, mutates the component set's defs or a child's
-    // refs — authoring-time changes with no live-gesture ghost to draw (the
+    // refs — authoring-time changes with no live-edit projection to draw (the
     // instance re-render is a committed effect, not a preview overlay).
     // Intentional no-op, like the variable-authoring group below.
     case 'addComponentProperty':

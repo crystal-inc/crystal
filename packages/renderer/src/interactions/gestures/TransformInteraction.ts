@@ -23,7 +23,7 @@ import {
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
-import { LiveGesture } from '../LiveGesture';
+import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
 import type { SnapRenderer } from '../../rendering/SnapRenderer';
@@ -42,8 +42,8 @@ interface ConstraintFrameSnapshot {
 }
 
 interface TransformState {
-  /** The live-gesture primitive owns presence previews + the single atomic commit. */
-  gesture: LiveGesture;
+  /** The live-edit session owns presence previews and the single atomic commit. */
+  gesture: NodeLiveEditSession;
   mode: TransformMode;
   handle: HandlePosition | null;
   startWorldCursor: Point;
@@ -285,7 +285,7 @@ export class TransformInteraction implements CanvasInteraction {
     // carry WORLD coords the presence render path converts). `begin(nodeIds)`
     // seeds the in-flight presence frame so a handle-grab is observable before
     // the first pointermove (matching the old hand-rolled seed).
-    const gesture = new LiveGesture({
+    const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
       localScene: this.context.localScene.forOwner(Symbol('transform')),

@@ -51,7 +51,7 @@ export interface CollectedPenCreationChrome {
 const EMPTY: CollectedPenCreationChrome = { pathVertices: [], penGuides: [] };
 
 /**
- * Build the pen-creation chrome records from the live gesture state, or empty
+ * Build the pen-creation chrome records from the live interaction state, or empty
  * records when no pen gesture is in progress. Gating mirrors
  * `PenPreviewRenderer.draw`: nothing is emitted when `pen` is null.
  */

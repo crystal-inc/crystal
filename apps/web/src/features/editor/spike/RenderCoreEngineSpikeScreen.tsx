@@ -115,7 +115,7 @@ export function RenderCoreEngineSpikeScreen() {
       updateCollectionItem: () => {},
       insertCollectionItem: () => {},
       removeCollectionItem: () => {},
-      commit: (_label, fn) => Promise.resolve(fn()),
+      commit: (_label, fn) => Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
       commitEphemeral: (fn) => fn(),
       select: (ids) => {
         selectedIds.clear();

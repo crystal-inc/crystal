@@ -117,7 +117,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       // NON-FATAL hazard, surfaced in EVERY env: `atomic` writes route through the
       // SAME WorkspaceDoc origin that ephemeral removes from trackedOrigins, so an
       // atomic write landing during this open ephemeral window silently misses the
-      // undo stack. We don't throw (a stray overlap must not break a live gesture)
+      // undo stack. We don't throw (a stray overlap must not break a live edit)
       // and don't serialize (that shares the reverted undo-queue hazard) — but in
       // production this loss is otherwise INVISIBLE, so log it once so a real
       // overlap is diagnosable from a user report.

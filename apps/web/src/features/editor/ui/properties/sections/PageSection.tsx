@@ -6,7 +6,7 @@ import { CANVAS_BACKGROUND_DOC_STATE_KEY } from '@repo/renderer';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useOwnedDocumentStateLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { Properties } from '../index';
 
 /** Empty-state right-panel section: per-document canvas properties.
@@ -25,7 +25,7 @@ export function PageSection() {
   // (docState overlay, doc untouched) and lands as ONE undo entry on release.
   // Discrete edits (pattern toggle, one-click swatch / typed hex — no drag)
   // stay a single `doc.atomic` below.
-  const { begin, preview, commit, cancel } = useOwnedLiveGesture();
+  const { begin, preview, commit, cancel } = useOwnedDocumentStateLiveEditSession();
   const draggingRef = useRef(false);
 
   const paint: Paint = { type: 'solid', color: hexToRgba(canvasBg.color) };

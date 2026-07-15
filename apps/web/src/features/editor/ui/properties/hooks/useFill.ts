@@ -28,7 +28,7 @@ const sameFillList = (a: readonly Fill[], b: readonly Fill[]): boolean =>
  * - **SCRUB / drag** (`updateFill`, `toggleFillVisibility`, `collapseTo` — the
  *   opacity scrub AND the color-picker drag reach `updateFill`/`collapseTo`
  *   every frame) → `useEditSelection`, which emits a FULL `fills` component patch
- *   per node through the live gesture. During a gesture the patch PREVIEWS on the
+ *   per node through the live-edit session. During an interaction the patch PREVIEWS on the
  *   `LocalScene` overlay (committed graph pristine) and the whole drag lands as
  *   ONE undo entry on release; a one-shot call with no active gesture is a single
  *   discrete atomic.

@@ -14,7 +14,7 @@ import {
   useDetachOnEdit,
   useVariablePicker,
 } from '@/features/editor/core/values/hooks';
-import { useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { setColorBase } from '@/features/editor/core/operations/values';
 import { useSceneNode } from '@/features/editor/core/stores/scene';
@@ -39,7 +39,7 @@ export function ColorInput({
   // A color drag fires onChange every frame; open a batch-on-release session so
   // the whole drag lands as one undo entry. Both the source and resolved paint
   // are written into the active gesture overlay.
-  const { begin, end, cancel, write } = useOwnedLiveGesture();
+  const { begin, end, cancel, write } = useOwnedLiveEditSession();
   const interactionActive = useRef(false);
   const [colorRect, setColorRect] = useState<DOMRect | null>(null);
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
@@ -68,7 +68,7 @@ export function ColorInput({
     if (literalModifier && target && nodeId && p.type === 'solid') {
       if (interactionActive.current && binding?.modifier) {
         // During a drag, both halves are overlay patches: the literal source and
-        // the modifier-resolved paint. LiveGesture merges these component keys
+        // the modifier-resolved paint. The node live-edit projection merges these component keys
         // and commits their final values in one atomic on pointer-up.
         const source = rgbaToHex8(p.color);
         const sourceKey = bindingTargetKey(target);

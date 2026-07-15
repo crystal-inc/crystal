@@ -61,7 +61,7 @@ export function useAutoLayout(ids: readonly string[]) {
   const removeAutoLayout = () =>
     removeAutoLayoutOp({ nodeIds: ids as readonly NodeId[] });
 
-  // TODO(live-gesture): the gap / padding fields (`setGap`, `setPadding*`,
+  // TODO(live-edit): the gap / padding fields (`setGap`, `setPadding*`,
   // `setUniformPadding`) are draggable scrubs, but they STAY on the discrete
   // `useImperativeEdit` path (one atomic per frame) instead of migrating to the
   // `useEditSelection` LocalScene-preview path like corner-radius / image did.

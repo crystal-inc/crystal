@@ -5,7 +5,7 @@ import type { CanvasBackgroundState } from '../types';
 /**
  * Read the live canvas-background gesture override from the keyed awareness slot
  * (`gesture/canvasBackground`, written by the property-panel background scrub via
- * `LiveGesture` `preview({kind:'docState'})`), validated.
+ * document-state live-edit preview), validated.
  *
  * `null` when unset or malformed → the caller falls through to the committed
  * background rather than a half-applied preview. Shared by every renderer backend
