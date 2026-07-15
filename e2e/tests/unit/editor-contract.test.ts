@@ -15,20 +15,21 @@ const sharedSpec = fileURLToPath(
 
 type AssertTrue<Value extends true> = Value;
 type Exact<Actual, Expected> =
-  (<Value>() => Value extends Actual ? 1 : 2) extends <Value>() =>
-    Value extends Expected ? 1 : 2
+  (<Value>() => Value extends Actual ? 1 : 2) extends <
+    Value,
+  >() => Value extends Expected ? 1 : 2
     ? true
     : false;
 
 type AuthorSurface = AssertTrue<
-  Exact<
-    keyof Harness,
-    "app" | "editor" | "target"
-  >
+  Exact<keyof Harness, "app" | "editor" | "target">
 >;
 type TargetSurface = AssertTrue<Exact<Harness["target"], Readonly<E2ETarget>>>;
 type BoundsSurface = AssertTrue<
-  Exact<Awaited<ReturnType<Harness["editor"]["node"]>>["bounds"], () => Promise<Rect>>
+  Exact<
+    Awaited<ReturnType<Harness["editor"]["node"]>>["bounds"],
+    () => Promise<Rect>
+  >
 >;
 
 const AUTHOR_SURFACE_PROOF: readonly [
@@ -39,9 +40,14 @@ const AUTHOR_SURFACE_PROOF: readonly [
 
 test("core source cannot depend on editor harness code", async () => {
   const coreRoot = `${harnessRoot}core`;
-  const names = (await readdir(coreRoot)).filter((name) => name.endsWith(".ts"));
+  const names = (await readdir(coreRoot)).filter((name) =>
+    name.endsWith(".ts"),
+  );
   const sources = await Promise.all(
-    names.map(async (name) => [name, await readFile(`${coreRoot}/${name}`, "utf8")] as const),
+    names.map(
+      async (name) =>
+        [name, await readFile(`${coreRoot}/${name}`, "utf8")] as const,
+    ),
   );
 
   for (const [name, source] of sources) {
@@ -55,7 +61,10 @@ test("shared author spec contains no transport, raw selector, or product node id
 
   assert.doesNotMatch(source, /\bbrowser\s*\./);
   assert.doesNotMatch(source, /\bcapabilit(?:y|ies)\b/i);
-  assert.doesNotMatch(source, /(?:aria\/|-ios predicate|data-node-id|nodeId|\$\$?\s*\()/);
+  assert.doesNotMatch(
+    source,
+    /(?:aria\/|-ios predicate|data-node-id|nodeId|\$\$?\s*\()/,
+  );
 });
 
 test("visible position values accept only non-empty finite numbers", () => {

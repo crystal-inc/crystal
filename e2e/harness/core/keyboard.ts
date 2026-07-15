@@ -15,14 +15,18 @@ const NAMED_KEYS: Readonly<Record<string, string>> = Object.freeze({
 function chordKeys(chord: string): readonly string[] {
   const tokens = chord.split("+");
   if (tokens.some((token) => token.length === 0)) {
-    throw new Error(`Keyboard chord contains an empty key: ${JSON.stringify(chord)}`);
+    throw new Error(
+      `Keyboard chord contains an empty key: ${JSON.stringify(chord)}`,
+    );
   }
 
   return tokens.map((token) => {
     const named = NAMED_KEYS[token];
     if (named !== undefined) return named;
     if (/^[A-Za-z0-9]$/.test(token)) return token.toLowerCase();
-    throw new Error(`Unsupported key ${JSON.stringify(token)} in chord ${JSON.stringify(chord)}`);
+    throw new Error(
+      `Unsupported key ${JSON.stringify(token)} in chord ${JSON.stringify(chord)}`,
+    );
   });
 }
 

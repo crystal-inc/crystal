@@ -49,6 +49,7 @@ export async function waitUntilValue<Value>(
   } = { current: { kind: "pending" } };
   let lastObserved = "<none>";
   let lastRetryableError: string | undefined;
+  const timeoutMessage = `Timed out waiting for ${options.description}`;
 
   try {
     await browser.waitUntil(
@@ -72,10 +73,15 @@ export async function waitUntilValue<Value>(
       {
         timeout: options.timeout,
         interval: options.interval,
-        timeoutMsg: `Timed out waiting for ${options.description}`,
+        timeoutMsg: timeoutMessage,
       },
     );
   } catch (error: unknown) {
+    if (!(error instanceof Error) || error.message !== timeoutMessage) {
+      throw new Error(`Observable wait for ${options.description} failed`, {
+        cause: error,
+      });
+    }
     const retryableSuffix =
       lastRetryableError === undefined
         ? ""

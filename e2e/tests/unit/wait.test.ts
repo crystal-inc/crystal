@@ -13,7 +13,10 @@ function installWdioFaithfulWait(maxAttempts: number): void {
   _setGlobal(
     "browser",
     {
-      async waitUntil(condition: () => Promise<boolean>) {
+      async waitUntil(
+        condition: () => Promise<boolean>,
+        options: { readonly timeoutMsg: string },
+      ) {
         let lastCallbackError: unknown;
         for (let attempt = 0; attempt < maxAttempts; attempt += 1) {
           try {
@@ -22,13 +25,16 @@ function installWdioFaithfulWait(maxAttempts: number): void {
             lastCallbackError = error;
           }
         }
-        const reason =
-          lastCallbackError instanceof Error
-            ? lastCallbackError.message
-            : "condition never matched";
-        throw new Error(
-          `waitUntil condition failed with the following reason: ${reason}`,
-        );
+        if (lastCallbackError !== undefined) {
+          const reason =
+            lastCallbackError instanceof Error
+              ? lastCallbackError.message
+              : String(lastCallbackError);
+          throw new Error(
+            `waitUntil condition failed with the following reason: ${reason}`,
+          );
+        }
+        throw new Error(options.timeoutMsg);
       },
     },
     false,
@@ -91,7 +97,10 @@ test("timeout reports the last value and retryable error under WDIO callback wra
         /last retryable error: Error: X\/Y inputs are temporarily stale/i,
       );
       assert.ok(error.cause instanceof Error);
-      assert.match(error.cause.message, /waitUntil condition failed/);
+      assert.equal(
+        error.cause.message,
+        "Timed out waiting for position {x: 320, y: 280}",
+      );
       return true;
     },
   );
@@ -154,4 +163,35 @@ test("predicate failures are fatal without relying on driver error identity", as
     (error: unknown) => error === predicateError,
   );
   assert.equal(callbacks, 1);
+});
+
+test("driver or session failures are not mislabeled as observable timeouts", async () => {
+  const driverFailure = new Error("invalid session id: session was closed");
+  _setGlobal(
+    "browser",
+    {
+      async waitUntil() {
+        throw driverFailure;
+      },
+    },
+    false,
+  );
+
+  await assert.rejects(
+    waitUntilValue(
+      async () => observedValue(1),
+      () => false,
+      { description: "position to settle" },
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(
+        error.message,
+        "Observable wait for position to settle failed",
+      );
+      assert.equal(error.cause, driverFailure);
+      assert.doesNotMatch(error.message, /timed out/i);
+      return true;
+    },
+  );
 });
