@@ -31,4 +31,20 @@ describe('QuickJS-NG WASM guest', () => {
       modules: { 'main.js': "import value from 'not-installed'; export default value;" },
     })).toMatchObject({ status: 'error', kind: 'ModuleDenied' });
   });
+
+  it('interrupts unbounded work with the guest deadline', async () => {
+    const guest = await loadQuickJsGuest(await readFile(wasmUrl), {
+      sourceBytes: 64 * 1024,
+      resultBytes: 8 * 1024,
+      rpcFrameBytes: 4 * 1024,
+      rpcCalls: 32,
+      heapBytes: 4 * 1024 * 1024,
+      stackBytes: 256 * 1024,
+      deadlineMs: 50,
+    });
+    expect(guest.execute({
+      entryModule: 'main.js',
+      modules: { 'main.js': 'while (true) {} export default null;' },
+    })).toMatchObject({ status: 'error', kind: 'DeadlineExceeded' });
+  });
 });

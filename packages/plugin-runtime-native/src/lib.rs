@@ -1,9 +1,13 @@
 mod guest;
+mod limits;
 pub mod rpc;
 mod wire;
 
-pub use guest::{GuestError, GuestErrorKind, GuestOutput, GuestProgram, execute_guest};
-pub use wire::execute_wire;
+pub use guest::{
+    GuestError, GuestErrorKind, GuestOutput, GuestProgram, execute_guest, execute_guest_with_limits,
+};
+pub use limits::{CancellationToken, ExecutionLimits};
+pub use wire::{GuestExecutionRequest, WireExecutionLimits, execute_wire};
 
 pub const ENGINE_VERSION: &str = "QuickJS-NG 0.15.1";
 
