@@ -1,0 +1,34 @@
+import { resolve } from "node:path";
+
+import type { StaticServerOptions } from "@wdio/static-server-service";
+
+import { WEB_TARGET } from "../harness/core/target.js";
+import { createWdioConfig, repoRoot } from "./createWdioConfig.js";
+
+const baseConfig = createWdioConfig(WEB_TARGET);
+const staticServerOptions = {
+  folders: [
+    {
+      mount: "/",
+      path: resolve(repoRoot, "apps/web/dist"),
+    },
+  ],
+  port: 4173,
+} satisfies StaticServerOptions;
+
+export const config: WebdriverIO.Config = {
+  ...baseConfig,
+  baseUrl: "http://127.0.0.1:4173",
+  services: [
+    ...(baseConfig.services ?? []),
+    ["static-server", staticServerOptions],
+  ],
+  capabilities: [
+    {
+      browserName: "chrome",
+      "goog:chromeOptions": {
+        args: ["--window-size=1200,800"],
+      },
+    },
+  ],
+};

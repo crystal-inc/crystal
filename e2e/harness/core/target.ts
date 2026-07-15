@@ -1,0 +1,51 @@
+export interface E2ETarget {
+  id: "web-chromium-wasm" | "macos-metal";
+  host: "web" | "native";
+  os: "web" | "macos";
+  renderer: "wasm" | "metal";
+  input: "mouse-keyboard";
+  baselineKey: "web-chromium-wasm" | "macos-metal";
+}
+
+export const WEB_TARGET: Readonly<E2ETarget> = Object.freeze({
+  id: "web-chromium-wasm",
+  host: "web",
+  os: "web",
+  renderer: "wasm",
+  input: "mouse-keyboard",
+  baselineKey: "web-chromium-wasm",
+});
+
+export const MACOS_TARGET: Readonly<E2ETarget> = Object.freeze({
+  id: "macos-metal",
+  host: "native",
+  os: "macos",
+  renderer: "metal",
+  input: "mouse-keyboard",
+  baselineKey: "macos-metal",
+});
+
+const TARGETS_BY_ID = new Map([
+  [WEB_TARGET.id, WEB_TARGET],
+  [MACOS_TARGET.id, MACOS_TARGET],
+] as const);
+
+const VALID_TARGET_IDS = [WEB_TARGET.id, MACOS_TARGET.id] as const;
+
+export function targetById(id: string): Readonly<E2ETarget> | undefined {
+  return TARGETS_BY_ID.get(id as E2ETarget["id"]);
+}
+
+export function currentTarget(): Readonly<E2ETarget> {
+  const configuredId = process.env.GLAZE_E2E_TARGET;
+  const target =
+    configuredId === undefined ? undefined : targetById(configuredId);
+
+  if (target === undefined) {
+    throw new Error(
+      `GLAZE_E2E_TARGET must be one of: ${VALID_TARGET_IDS.join(", ")}; received ${configuredId ?? "missing"}`,
+    );
+  }
+
+  return target;
+}
