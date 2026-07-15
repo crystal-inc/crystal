@@ -1,6 +1,10 @@
 # @repo/renderer
 
-PixiJS rendering engine for the design tool. Plugin-based, dependency-inverted — the renderer never imports stores, frameworks, or the document layer. Everything it needs arrives through two injected providers.
+Backend-neutral canvas shell for the design tool. It owns systems, interactions,
+gestures, hit testing, and render orchestration behind injected state and drawing
+interfaces. The default product path uses an injected render-core host; PixiJS
+remains the explicit legacy fallback. The renderer never imports stores,
+frameworks, the workspace layer, or a concrete render-core runtime.
 
 **Dependencies:** `@repo/engine` (domain types, geometry, snapping), `@repo/paint` (colors), `pixi.js`.
 
@@ -38,11 +42,57 @@ apps/web  (loads the backend, injects the handle)
 
 The WASM path is the shipping web renderer today (guarded byte-for-byte by the e2e/SSIM gate); the Tauri path is Phase-3 native work. Both satisfy `RenderCoreHost`, so `RenderCoreCanvasEngine` is transport-blind.
 
+## Canonical candidate rasterization
+
+`createSceneRasterizer()` is the backend-neutral, non-mutating render boundary
+for generated candidates and representation experiments. It accepts only an
+engine-owned `NativeSceneSnapshotV1`, its exact
+`NativeSceneResourceBundleV1`, bounded render options, and an injected
+`SceneRasterizerHostFactory`. The composition root supplies the concrete host;
+`@repo/renderer` must not import or load `@repo/render-core`, WASM glue, Tauri,
+Zustand, or server code.
+
+The request is fully preflighted before a graph or host is created. Preflight
+validates schema and canonical ownership, root count, dimensions, scale, pixel
+and byte budgets, wall-time limits, font tuples, image references, and variable
+state. Missing or ambiguous resources are typed diagnostics. There is no network
+lane and no silent fallback: the rasterizer never fetches URLs, loads system
+fonts, substitutes an image, or reads resources from the open editor. All font
+and image bytes must already be present in the frozen resource bundle.
+
+Every call decodes into a fresh graph and creates a fresh host session. The host
+registers the frozen resources before exporting roots, and all graph/backend
+state is disposed on success, timeout, cancellation, or failure. A successful
+result owns an artifact whose PNG bytes and metadata record the exact root order,
+normalized options, SHA-256, renderer/build identity, resource hashes,
+variable-state trace, DPR, color profile, and dimensions. Diagnostics sit beside
+the artifact on `SceneRasterizerResult`; a caller that persists a complete result
+must keep both. Identity must never be inferred from a live node reference.
+
+The web composition root implements the detached WASM host. Its canvas is never
+mounted, it uses the product render-core export channel, and it receives a locked
+hash of the same render-core binary used by the parity run. The Experiment 0
+oracle renders each frozen fixture through two independent setups: the isolated
+`SceneRasterizer` path and the real
+`RenderCoreCanvasEngine.getExportChannel().exportNode` path. It compares equal
+dimensions and diagnostics plus preregistered pixel tolerances, and includes an
+isolated-only mutation that must fail. It deliberately does not screenshot the
+editor canvas, whose camera, selection chrome, background, and viewport would
+measure a different system.
+
 ## Folder layout
 
 ```
 src/
 ├── CanvasEngine.ts             — top-level orchestrator (PixiJS Application + layer registries + render-on-demand rAF loop)
+├── render-core/                 — injected render-core shell + canonical candidate rasterization
+│   ├── RenderCoreHost.ts        — transport-neutral drawing/read-back boundary
+│   ├── RenderCoreCanvasEngine.ts — product shell over an injected host
+│   ├── SceneRasterizer.ts       — public request/result/diagnostic contracts + preflight
+│   ├── createSceneRasterizer.ts — bounded lifecycle orchestration and cleanup
+│   ├── SceneResourceSource.ts   — frozen/product resource adapters; no fetches
+│   ├── collectSceneResources.ts — exact resource collection from product state
+│   └── candidateRenderLimits.ts — shared request/output budgets
 ├── core/                       — engine plugin contract + shared infrastructure
 │   ├── EnginePlugin.ts         — EngineContext + base EnginePlugin interface
 │   ├── DirtyTracker.ts         — per-frame state diffing → DirtyFlags (+ hasPending)

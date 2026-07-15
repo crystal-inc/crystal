@@ -24,6 +24,7 @@ Document model for the design tool: nodes, the Yjs-backed `SceneGraph` and `Vari
 @repo/engine/paths       — bezier paths (boolean ops, smoothing, conversion)
 @repo/engine/snapping    — snap targets + snap computation
 @repo/engine/layout      — auto-layout (LayoutConfig, LayoutChildConfig, resolveAutoLayout)
+@repo/engine/serialization — canonical scene snapshot/resource DTOs and codecs for process boundaries
 @repo/engine/variables   — VariableStore + types + resolver + binding + DTCG import
 @repo/engine/testing     — factories for standalone scene graph / variable store (tests only)
 ```
@@ -89,12 +90,49 @@ src/
 │   ├── insertAtWorldPoint.ts  — insertAtWorldPoint (uses resolveDropPoint internally)
 │   ├── alignNodes.ts          — alignNodes (start / center / end on either axis)
 │   └── distributeNodes.ts     — distributeNodes (equal spacing on either axis)
+├── serialization/         — canonical NativeSceneSnapshotV1 + resource-bundle public entry point
+│   ├── nativeSceneSnapshot.ts — selected-subtree codec + component dependency closure
+│   └── nativeSceneResources.ts — exact font/image/variable DTO validation + canonical hashing
 ├── headless/              — non-UI document ownership + deterministic SVG serialization
 ├── geometry/, layout/, paths/, snapping/
 ├── utils/                 — deepClone, shallowEqual, assertNever, getOrCreateSet, env
 ├── testing.ts             — createStandaloneSceneGraph, createStandaloneVariableStore
 └── index.ts               — barrel (re-exports the subpath exports)
 ```
+
+## Canonical scene serialization (`@repo/engine/serialization`)
+
+`@repo/engine` owns the representation-neutral boundary used when a scene must
+cross a worker, server, experiment, or detached-renderer boundary:
+
+- `NativeSceneSnapshotV1` is a validated pure-data snapshot of selected roots,
+  their ordered descendants, and the component/variant dependency closure
+  required by instances;
+- `NativeSceneResourceBundleV1` carries the exact font and image bytes plus the
+  variable sets, modes, collections, and active modes needed to interpret that
+  snapshot;
+- `encodeNativeSceneSnapshot`, `parseNativeSceneSnapshot`, and
+  `decodeNativeSceneSnapshot` are the only supported conversion path between
+  the live document model and this boundary.
+
+Live `BaseNode`, `SceneGraph`, `Y.Doc`, `Y.Map`, and `Y.XmlFragment` values are
+forbidden in boundary payloads. They contain document ownership, observer state,
+runtime identity, or mutable CRDT state that cannot be frozen or transferred
+safely. Rich text is copied to canonical ProseMirror JSON on encode; decode
+creates fresh Yjs-backed state, so the source and decoded graphs never share a
+fragment or document. The caller owns the decoded graph and must destroy it.
+
+The codec is pure with respect to external resources: it never fetches a URL,
+loads a system font, decodes an image, or consults browser state. Resource bytes
+must be resolved before the boundary is created. Bundle creation validates and
+owns those bytes, and canonical hashes cover their exact content. A consumer
+that cannot satisfy a referenced resource must return typed diagnostics instead
+of silently using a network request, system-font fallback, or placeholder.
+
+This boundary belongs to the engine because workspace hydration, renderer
+preflight, servers, workers, and experiments all need it without depending on a
+drawing backend. The engine must not import `@repo/renderer`, a concrete
+render-core runtime, browser APIs, or AI packages to implement it.
 
 ## Headless document and SVG export (`@repo/engine/headless`)
 
