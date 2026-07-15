@@ -17,6 +17,7 @@ interface FakeElement {
   readonly name: string;
   readonly elementId: string;
   getAttribute?(name: string): Promise<string | null>;
+  getProperty?(name: string): Promise<unknown>;
   isSelected?(): Promise<boolean>;
   $$(selector: string): Promise<readonly FakeElement[]>;
 }
@@ -72,10 +73,13 @@ function installFixtureBrowser(
       if (target.os === "macos" && name === "value") {
         return accessibilityEnabled ? "1" : "0";
       }
-      if (target.os !== "macos" && name === "checked") {
-        return accessibilityEnabled ? "true" : null;
-      }
       return null;
+    },
+    async getProperty(name: string) {
+      if (target.os !== "macos" && name === "checked") {
+        return accessibilityEnabled;
+      }
+      return undefined;
     },
     async isSelected() {
       return false;

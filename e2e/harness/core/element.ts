@@ -118,10 +118,9 @@ export async function isCheckboxChecked(
     );
   }
 
-  const checked = await element.getAttribute("checked");
-  if (checked === "true") return true;
-  if (checked === null) return false;
+  const checked = await element.getProperty("checked");
+  if (typeof checked === "boolean") return checked;
   throw new Error(
-    `Web checkbox checked attribute must be "true" or null; received ${JSON.stringify(checked)}`,
+    `Web checkbox checked property must be boolean; received ${JSON.stringify(checked)}`,
   );
 }
