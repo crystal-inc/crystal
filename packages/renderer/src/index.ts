@@ -28,11 +28,9 @@ export {
   type LodFlags,
 } from './core/lod';
 
-// Engine
-export { CanvasEngine } from './CanvasEngine';
-
-// Forked render-core engine (drives @repo/render-core instead of PixiJS, behind
-// the flip flag — default OFF). The host injects the loaded render-core handle.
+// Render-core engine — the SOLE production renderer (drives @repo/render-core:
+// WASM/WebGL in a browser, native Metal over IPC in Tauri). The host injects the
+// loaded render-core handle.
 export {
   RenderCoreCanvasEngine,
   type RenderCoreHandle,
@@ -72,7 +70,6 @@ export type { ViewportSink } from './systems/ViewportManager';
 // Layers
 export { SystemLayer } from './systems/SystemLayer';
 export { InteractionLayer, BaseInputHandler } from './interactions/InteractionLayer';
-export { RenderingLayer, BaseRenderer } from './rendering/RenderingLayer';
 
 // Systems
 export { ViewportManager } from './systems/ViewportManager';
@@ -93,20 +90,6 @@ export {
 } from './systems/SceneGeometryProjection';
 export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
 export { LodSystem } from './systems/LodSystem';
-
-// Renderers
-export { BackgroundRenderer } from './rendering/BackgroundRenderer';
-export { NodeSyncRenderer } from './rendering/NodeSyncRenderer';
-export { SelectionRenderer } from './rendering/SelectionRenderer';
-export { HoverRenderer } from './rendering/HoverRenderer';
-export { ContainerLabelRenderer } from './rendering/ContainerLabelRenderer';
-export { MarqueeRenderer } from './rendering/MarqueeRenderer';
-export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
-export { PathEditRenderer } from './rendering/PathEditRenderer';
-export { PenPreviewRenderer } from './rendering/PenPreviewRenderer';
-export { PencilPreviewRenderer } from './rendering/PencilPreviewRenderer';
-export { SnapRenderer } from './rendering/SnapRenderer';
-export { InstanceRenderer } from './rendering/InstanceRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
@@ -138,13 +121,6 @@ export type {
 // share ONE write model.
 export { writeOverridesToGraph } from './interactions/writeOverrides';
 
-// Shapes
-export { ShapeFactory } from './shapes/ShapeFactory';
-export { BaseShape, clearPatternCache } from './shapes/BaseShape';
-export { RectShape } from './shapes/RectShape';
-export { EllipseShape } from './shapes/EllipseShape';
-export { FrameShape } from './shapes/FrameShape';
-export { TextShape } from './shapes/text/render/textShape';
 // MSDF font registry. The SDF worker bakes each (family, weight, italic)
 // tuple via msdfgen-wasm (see ./sdf/*) and registers the resulting
 // BitmapFont here so `TextShape.buildSprites` can dispatch per-run to
@@ -240,9 +216,3 @@ export { createDocSdfExtractor } from './shapes/text/sdf/createDocSdfExtractor';
  * inside the first `registerFont`, serializing the two steps.
  */
 export { loadHarfBuzz, getHarfBuzz } from './shapes/text/harfbuzzjs/loader';
-export { LineShape } from './shapes/LineShape';
-export { ArrowShape } from './shapes/ArrowShape';
-export { ImageShape } from './shapes/ImageShape';
-export { PathShape } from './shapes/PathShape';
-export { SliceShape } from './shapes/SliceShape';
-export { SectionShape } from './shapes/SectionShape';

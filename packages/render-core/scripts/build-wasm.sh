@@ -3,9 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Auto-locate emsdk so `pnpm web:dev` / `desktop:dev` (which build this via turbo) work WITHOUT the
-# caller pre-sourcing emsdk. If emcc still isn't on PATH after trying $EMSDK and ~/emsdk, warn and
-# exit 0 (NON-FATAL) so a frontend-only dev without emsdk is never blocked — the editor then falls
-# back to PixiJS (?renderer=pixi) since render-core (the default) has no wasm to load.
+# caller pre-sourcing emsdk. render-core is the SOLE renderer — there is no fallback backend — so a
+# missing/failed wasm build must FAIL HARD, never stub-succeed: a build that "succeeds" without a
+# render_core.wasm would leave the editor with no canvas at all.
 if ! command -v emcc >/dev/null 2>&1; then
   for env_sh in "${EMSDK:+$EMSDK/emsdk_env.sh}" "$HOME/emsdk/emsdk_env.sh"; do
     [ -n "$env_sh" ] && [ -f "$env_sh" ] || continue
@@ -15,10 +15,9 @@ if ! command -v emcc >/dev/null 2>&1; then
   done
 fi
 if ! command -v emcc >/dev/null 2>&1; then
-  echo "⚠️  render-core: emcc not found (emsdk not installed/active) — skipping the wasm build." >&2
-  echo "    The editor will use the PixiJS fallback. Install emsdk + 'source ~/emsdk/emsdk_env.sh'" >&2
-  echo "    (or set \$EMSDK) to build the render-core wasm. See docs/renderer-v2-toolchain.md." >&2
-  exit 0
+  echo "❌ render-core: emcc not found (emsdk not installed/active) — cannot build the wasm renderer." >&2
+  echo "   Install emsdk + 'source ~/emsdk/emsdk_env.sh' (or set \$EMSDK). See docs/renderer-v2-toolchain.md." >&2
+  exit 1
 fi
 # Requires an active emsdk (source emsdk_env.sh) — see docs/renderer-v2-toolchain.md.
 # ERROR_ON_UNDEFINED_SYMBOLS=0 — required rust-skia workaround (their README + CI); without it the link fails.

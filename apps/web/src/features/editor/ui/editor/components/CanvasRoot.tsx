@@ -3,8 +3,9 @@ import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngin
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
 import { RenderProfilerOverlay } from '@/features/editor/devtools/profiler/RenderProfilerOverlay';
+import { RendererFatalOverlay } from './RendererFatalOverlay';
 
-/** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
+/** render-core canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { isDraggingImage, handlers } = useImageDragDetection();
@@ -34,6 +35,8 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         onDrop={handlers.onDrop}
       >
         {children}
+        {/* Visible typed fatal state when render-core can't run (no fallback rung). */}
+        <RendererFatalOverlay />
         {/* DEV-only render-core perf overlay (Cmd/Ctrl+Shift+P). Stripped from
             production by the build's import.meta.env.DEV dead-code elimination. */}
         {import.meta.env.DEV && <RenderProfilerOverlay />}

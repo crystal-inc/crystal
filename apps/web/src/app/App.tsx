@@ -26,11 +26,6 @@ const RenderCoreEngineSpikeScreen = lazy(() =>
     default: m.RenderCoreEngineSpikeScreen,
   })),
 );
-const ShadowSsimSpikeScreen = lazy(() =>
-  import('@/features/editor/spike/ShadowSsimSpikeScreen').then((m) => ({
-    default: m.ShadowSsimSpikeScreen,
-  })),
-);
 const FlipGateSpikeScreen = lazy(() =>
   import('@/features/editor/spike/FlipGateSpikeScreen').then((m) => ({
     default: m.FlipGateSpikeScreen,
@@ -79,12 +74,6 @@ function AppRoutes() {
       return (
         <Suspense fallback={null}>
           <RenderCoreEngineSpikeScreen />
-        </Suspense>
-      );
-    case 'spike-shadow-ssim':
-      return (
-        <Suspense fallback={null}>
-          <ShadowSsimSpikeScreen />
         </Suspense>
       );
     case 'spike-flip-gate':

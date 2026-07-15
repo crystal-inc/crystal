@@ -3,23 +3,14 @@ import { renderHook, waitFor } from '@testing-library/react';
 import { createRef } from 'react';
 
 /**
- * Branch + fallback + kill-switch coverage for `useCanvasEngine`. We mock the
- * engine factories (`createEngine` / `createRenderCoreEngine`) + the render-core
- * loader so no real PixiJS Application / WASM module is constructed — the test
- * proves WIRING: which engine the flag selects, that the REAL stateProvider is
- * passed to the fork, and that a render-core load failure falls back to PixiJS.
+ * Wiring coverage for `useCanvasEngine`. We mock the render-core engine factory
+ * (`createRenderCoreEngine`) + the loader so no real WASM module is constructed —
+ * the test proves that the ONE render-core backend mounts with the REAL
+ * stateProvider, and that any failure surfaces a VISIBLE typed FATAL status
+ * (`rendererStatus`) rather than silently descending to a fallback (there is none).
  */
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
-
-const pixiInit = vi.fn(() => Promise.resolve());
-const pixiEngine = {
-  init: pixiInit,
-  destroy: vi.fn(),
-  markDirty: vi.fn(),
-  getLocalScene: vi.fn(() => null),
-};
-const createEngine = vi.fn(() => pixiEngine);
 
 const forkInit = vi.fn();
 const forkEngine = {
@@ -30,14 +21,10 @@ const forkEngine = {
   getExportChannel: vi.fn(() => null),
   reapplyAfterRestore: vi.fn(),
   // The fork mirrors the real RenderCoreCanvasEngine's DEV-path surface, exercised
-  // by mountRenderCore/mountNative's `if (import.meta.env.DEV)` block (DEV is true
-  // under vitest). `getExportChannel` (above) + `setFrameMetricsSink` are invoked
-  // SYNCHRONOUSLY during mount — omit either and the mount throws, so the hook
-  // silently falls back to PixiJS and the "happy path" tests would validate the
-  // FALLBACK instead of render-core. `settleToFull` / `setDebugTiles` /
-  // `setPhantomCheck` are only captured in deferred handlers (present for fidelity,
-  // not to prevent a mount throw). The post-waitFor `createEngine` NOT-called
-  // assertions below then genuinely prove render-core stays mounted.
+  // by mountRenderCore's `if (import.meta.env.DEV)` block (DEV is true under vitest).
+  // `getExportChannel` (above) + `setFrameMetricsSink` are invoked SYNCHRONOUSLY
+  // during mount — omit either and the mount throws, so the hook would report a
+  // FALSE fatal state and the "happy path" test would validate the wrong branch.
   setFrameMetricsSink: vi.fn(),
   settleToFull: vi.fn(),
   setDebugTiles: vi.fn(),
@@ -46,12 +33,11 @@ const forkEngine = {
 const createRenderCoreEngine = vi.fn(() => forkEngine);
 
 vi.mock('@/features/editor/core/engine/setupEngine', () => ({
-  createEngine: () => createEngine(),
   createRenderCoreEngine: (core: unknown, canvas: unknown) =>
     createRenderCoreEngine(core, canvas),
 }));
 
-const loadedCore = { teardown: vi.fn() };
+const loadedCore = { teardown: vi.fn(), samplePixel: vi.fn(() => null) };
 const loadRenderCore = vi.fn(() => Promise.resolve(loadedCore));
 
 vi.mock('@/features/editor/core/engine/renderCore/loadRenderCore', () => ({
@@ -74,6 +60,7 @@ vi.mock('@/features/editor/core/preview/installPreviewConsumer', () => ({
 
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 
 function mountWithContainer() {
   const ref = createRef<HTMLDivElement>();
@@ -84,12 +71,12 @@ function mountWithContainer() {
   return { result, div };
 }
 
-describe('useCanvasEngine — flip branch', () => {
+describe('useCanvasEngine — one render-core backend', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     loadRenderCore.mockImplementation(() => Promise.resolve(loadedCore));
+    useRendererStatusStore.getState().setRendererStatus({ kind: 'pending' });
     window.history.replaceState({}, '', '/');
-    vi.unstubAllEnvs();
     // jsdom has no ResizeObserver; the hook observes the container on mount.
     vi.stubGlobal(
       'ResizeObserver',
@@ -103,49 +90,13 @@ describe('useCanvasEngine — flip branch', () => {
 
   afterEach(() => {
     document.body.innerHTML = '';
-    vi.unstubAllEnvs();
     vi.unstubAllGlobals();
     window.history.replaceState({}, '', '/');
   });
 
-  it('builds the render-core fork with the real provider by DEFAULT (the flip — no override)', async () => {
+  it('builds the render-core fork with the real provider and reports READY', async () => {
     mountWithContainer();
     expect(loadRenderCore).toHaveBeenCalledTimes(1);
-    expect(createEngine).not.toHaveBeenCalled();
-    await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
-    expect(forkInit).toHaveBeenCalledWith(
-      expect.any(HTMLElement),
-      realStateProvider,
-      presenceProvider,
-    );
-    // Render-core stays mounted — no silent fallback to PixiJS. Guards the
-    // mock-completeness regression where a missing fork method (e.g.
-    // `setFrameMetricsSink`) threw in the DEV block and the hook quietly fell
-    // back to Pixi, making this test validate the fallback instead of render-core.
-    expect(createEngine).not.toHaveBeenCalled();
-  });
-
-  it('builds the PixiJS engine when VITE_RENDER_CORE=0 (explicit build opt-out)', () => {
-    vi.stubEnv('VITE_RENDER_CORE', '0');
-    mountWithContainer();
-    expect(createEngine).toHaveBeenCalledTimes(1);
-    expect(createRenderCoreEngine).not.toHaveBeenCalled();
-    expect(loadRenderCore).not.toHaveBeenCalled();
-    expect(pixiInit).toHaveBeenCalledWith(
-      expect.any(HTMLElement),
-      realStateProvider,
-      presenceProvider,
-    );
-  });
-
-  it('builds the render-core fork with the REAL provider when the flag is explicitly ON', async () => {
-    vi.stubEnv('VITE_RENDER_CORE', '1');
-    mountWithContainer();
-
-    expect(loadRenderCore).toHaveBeenCalledTimes(1);
-    expect(createEngine).not.toHaveBeenCalled();
-
-    // The fork is constructed after the async WASM load resolves.
     await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
     expect(createRenderCoreEngine).toHaveBeenCalledWith(loadedCore, expect.any(HTMLCanvasElement));
     // The fork receives the SAME production stateProvider + presenceProvider.
@@ -154,49 +105,44 @@ describe('useCanvasEngine — flip branch', () => {
       realStateProvider,
       presenceProvider,
     );
-    // Render-core stays mounted — no silent fallback to PixiJS.
-    expect(createEngine).not.toHaveBeenCalled();
+    await waitFor(() =>
+      expect(useRendererStatusStore.getState().status).toEqual({ kind: 'ready' }),
+    );
   });
 
-  it('falls back to PixiJS when loadRenderCore rejects (mid-session safety net)', async () => {
-    vi.stubEnv('VITE_RENDER_CORE', '1');
+  it('surfaces a typed FATAL status when loadRenderCore rejects — no fallback backend', async () => {
     loadRenderCore.mockImplementation(() => Promise.reject(new Error('wasm fetch failed')));
     mountWithContainer();
 
     expect(loadRenderCore).toHaveBeenCalledTimes(1);
-    // After the rejection the hook builds PixiJS instead — the editor still mounts.
-    await waitFor(() => expect(createEngine).toHaveBeenCalledTimes(1));
+    // No fallback engine is ever constructed — render-core is the only renderer.
+    await waitFor(() => {
+      const status = useRendererStatusStore.getState().status;
+      expect(status.kind).toBe('fatal');
+    });
     expect(createRenderCoreEngine).not.toHaveBeenCalled();
-    await waitFor(() =>
-      expect(pixiInit).toHaveBeenCalledWith(
-        expect.any(HTMLElement),
-        realStateProvider,
-        presenceProvider,
-      ),
-    );
+    expect(useRendererStatusStore.getState().status).toMatchObject({
+      kind: 'fatal',
+      reason: 'render-core failed to load',
+    });
   });
 
-  it('falls back to PixiJS when the fork init throws', async () => {
-    vi.stubEnv('VITE_RENDER_CORE', '1');
+  it('surfaces a typed FATAL status and tears down when the fork init throws', async () => {
     forkInit.mockImplementationOnce(() => {
       throw new Error('init_gl wrap failed');
     });
     mountWithContainer();
 
     await waitFor(() => expect(createRenderCoreEngine).toHaveBeenCalledTimes(1));
-    // The throwing fork is torn down and PixiJS takes over for the session.
-    await waitFor(() => expect(createEngine).toHaveBeenCalledTimes(1));
+    await waitFor(() =>
+      expect(useRendererStatusStore.getState().status.kind).toBe('fatal'),
+    );
+    // The throwing fork + its loaded WASM handle are torn down — no lingering engine.
     expect(forkEngine.destroy).toHaveBeenCalled();
     expect(loadedCore.teardown).toHaveBeenCalled();
-  });
-
-  it('kill-switch: ?renderer=pixi forces PixiJS even with the env flag ON', () => {
-    vi.stubEnv('VITE_RENDER_CORE', '1');
-    window.history.replaceState({}, '', '/?renderer=pixi');
-    mountWithContainer();
-
-    expect(createEngine).toHaveBeenCalledTimes(1);
-    expect(loadRenderCore).not.toHaveBeenCalled();
-    expect(createRenderCoreEngine).not.toHaveBeenCalled();
+    expect(useRendererStatusStore.getState().status).toMatchObject({
+      kind: 'fatal',
+      reason: 'render-core engine init threw',
+    });
   });
 });
