@@ -1,15 +1,25 @@
-import type { InputBinding, PointerStep } from "./inputBinding.js";
+import type { InputBinding, InputSource } from "./inputBinding.js";
 
 export function createNativeInputBinding(
   driver: WebdriverIO.Browser,
 ): InputBinding {
   return Object.freeze({
-    async perform(steps: readonly PointerStep[]): Promise<void> {
-      const action = driver.action("pointer", {
-        parameters: { pointerType: "mouse" },
+    async perform(source: InputSource): Promise<void> {
+      if (source.type === "key") {
+        const action = driver.action("key");
+        for (const step of source.actions) {
+          if (step.type === "keyDown") action.down(step.value);
+          else action.up(step.value);
+        }
+        await action.perform();
+        return;
+      }
+
+      const action = driver.action(source.type, {
+        parameters: source.parameters,
       });
 
-      for (const step of steps) {
+      for (const step of source.actions) {
         switch (step.type) {
           case "pointerMove":
             action.move({

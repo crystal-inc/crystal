@@ -1,6 +1,6 @@
 import { elementBounds, findUniqueByAccessibleName } from "../core/element.js";
 import {
-  type Input,
+  type PointerInput,
   type Point,
   type Rect,
   type RelativePoint,
@@ -31,7 +31,7 @@ async function nodeBounds(
 
 export async function createEditorNode(
   target: Readonly<E2ETarget>,
-  input: Input,
+  input: PointerInput,
   name: string,
 ): Promise<EditorNode> {
   if (name.trim().length === 0) {

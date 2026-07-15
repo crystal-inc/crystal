@@ -18,6 +18,33 @@ export interface PointerUp {
 
 export type PointerStep = PointerMove | PointerDown | PointerUp;
 
+export interface KeyDown {
+  readonly type: "keyDown";
+  readonly value: string;
+}
+
+export interface KeyUp {
+  readonly type: "keyUp";
+  readonly value: string;
+}
+
+export type KeyStep = KeyDown | KeyUp;
+
+export interface PointerInputSource {
+  readonly type: "pointer";
+  readonly id: string;
+  readonly parameters: Readonly<{ pointerType: "mouse" }>;
+  readonly actions: readonly PointerStep[];
+}
+
+export interface KeyInputSource {
+  readonly type: "key";
+  readonly id: string;
+  readonly actions: readonly KeyStep[];
+}
+
+export type InputSource = PointerInputSource | KeyInputSource;
+
 export interface InputBinding {
-  perform(steps: readonly PointerStep[]): Promise<void>;
+  perform(source: InputSource): Promise<void>;
 }
