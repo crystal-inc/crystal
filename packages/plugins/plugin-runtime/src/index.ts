@@ -94,3 +94,4 @@ export type {
   PluginVmStart,
   PluginVmStopReason,
 } from './vm/PluginVm';
+export { QuickJsWorkerVm } from './web/QuickJsWorkerVm';
