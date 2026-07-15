@@ -9,15 +9,18 @@ import {
 
 async function packageBytes(version = '1.0.0'): Promise<Uint8Array> {
   const zip = new JSZip();
-  zip.file('/manifest.json', JSON.stringify({
-    manifestVersion: 1,
-    id: 'plugin.test',
-    name: 'Test plugin',
-    version,
-    dialect: 'universal',
-    main: { path: 'main.js' },
-    permissions: ['document.read'],
-  }));
+  zip.file(
+    '/manifest.json',
+    JSON.stringify({
+      manifestVersion: 1,
+      id: 'plugin.test',
+      name: 'Test plugin',
+      version,
+      dialect: 'universal',
+      main: { path: 'main.js' },
+      permissions: ['document.read'],
+    }),
+  );
   zip.file('main.js', 'export default {};');
   return zip.generateAsync({ type: 'uint8array' });
 }
@@ -42,16 +45,18 @@ describe('PluginRegistry', () => {
     const restarted = new PluginRegistry(new IndexedDbPluginArtifactStore());
     expect(await restarted.list()).toEqual({
       ok: true,
-      value: [{
-        id: 'plugin.test',
-        name: 'Test plugin',
-        version: '1.0.0',
-        digest: expect.stringMatching(/^[a-f0-9]{64}$/),
-        dialect: 'universal',
-        permissions: ['document.read'],
-        provenance: { kind: 'local-file', fileName: 'test.glaze-plugin' },
-        trust: { status: 'Unverified' },
-      }],
+      value: [
+        {
+          id: 'plugin.test',
+          name: 'Test plugin',
+          version: '1.0.0',
+          digest: expect.stringMatching(/^[a-f0-9]{64}$/),
+          dialect: 'universal',
+          permissions: ['document.read'],
+          provenance: { kind: 'local-file', fileName: 'test.glaze-plugin' },
+          trust: { status: 'Unverified' },
+        },
+      ],
     });
     expect(confirm).toHaveBeenCalledTimes(1);
   });
@@ -63,6 +68,29 @@ describe('PluginRegistry', () => {
     const result = await registry.installHttps('https://plugins.example/test.glaze-plugin', async () => true);
     expect(result).toMatchObject({ ok: true });
     expect(download).toHaveBeenCalledWith('https://plugins.example/test.glaze-plugin', { redirect: 'error' });
+  });
+
+  it('revokes grants through a digest-bound registry operation', async () => {
+    const store = new IndexedDbPluginArtifactStore();
+    const registry = new PluginRegistry(store);
+    const installed = await registry.installLocal('test.glaze-plugin', await packageBytes(), async () => true);
+    expect(installed.ok).toBe(true);
+    if (!installed.ok) return;
+
+    expect(await registry.updateGrants(installed.value, { permissions: [], networkOrigins: [] })).toEqual({
+      ok: true,
+      value: undefined,
+    });
+    expect(await store.getActive(installed.value.id)).toMatchObject({
+      ok: true,
+      value: { grants: { permissions: [], networkOrigins: [] } },
+    });
+    expect(
+      await registry.updateGrants(
+        { ...installed.value, digest: '0'.repeat(64) },
+        { permissions: [], networkOrigins: [] },
+      ),
+    ).toMatchObject({ ok: false, error: { cause: { kind: 'ConcurrentModification' } } });
   });
 
   it('rejects an oversized HTTPS response without replacing the active snapshot', async () => {

@@ -119,12 +119,34 @@ export class PluginRegistry {
     if (!result.ok) return { ok: false, error: { kind: 'StoreError', cause: result.error } };
     return {
       ok: true,
-      value: Object.freeze(result.value.map(toEntry).sort((left, right) => left.id.localeCompare(right.id))),
+      value: Object.freeze(
+        result.value
+          .map((installation) => toEntry(installation.artifact))
+          .sort((left, right) => left.id.localeCompare(right.id)),
+      ),
     };
   }
 
   getActive(pluginId: string) {
     return this.artifactStore.getActive(pluginId);
+  }
+
+  async updateGrants(
+    entry: Pick<InstalledPluginEntry, 'id' | 'digest'>,
+    grants: { readonly permissions: readonly PermissionName[]; readonly networkOrigins: readonly string[] },
+  ): Promise<PluginRegistryResult<void>> {
+    const result = await this.artifactStore.updateGrants(
+      {
+        pluginId: entry.id,
+        artifactDigest: entry.digest,
+        permissions: grants.permissions,
+        networkOrigins: grants.networkOrigins,
+      },
+      entry.digest,
+    );
+    return result.ok
+      ? { ok: true, value: undefined }
+      : { ok: false, error: { kind: 'StoreError', cause: result.error } };
   }
 
   async installLocal(
@@ -156,7 +178,9 @@ export class PluginRegistry {
 
   async remove(entry: Pick<InstalledPluginEntry, 'id' | 'digest'>): Promise<PluginRegistryResult<void>> {
     const result = await this.artifactStore.remove(entry.id, entry.digest);
-    return result.ok ? { ok: true, value: undefined } : { ok: false, error: { kind: 'StoreError', cause: result.error } };
+    return result.ok
+      ? { ok: true, value: undefined }
+      : { ok: false, error: { kind: 'StoreError', cause: result.error } };
   }
 
   private async install(

@@ -2,17 +2,21 @@ import {
   PLUGIN_CATALOG_VERSION,
   parsePluginPackage,
   sha256Hex,
+  isPermissionName,
   type InstalledPluginArtifact,
   type PluginArtifactStore,
   type PluginArtifactStoreError,
   type PluginArtifactStoreResult,
+  type PluginGrantState,
+  type PluginInstallation,
 } from '@glaze/plugin-runtime';
 
-export const PLUGIN_ARTIFACT_DB_NAME = 'glaze-plugin-artifacts';
+export const PLUGIN_ARTIFACT_DB_NAME = 'glaze-plugin-installations';
 export const PLUGIN_ARTIFACT_STORES = Object.freeze({
   meta: 'meta',
   artifacts: 'artifacts',
   active: 'active',
+  grants: 'grants',
 });
 
 const DATABASE_VERSION = 1;
@@ -44,6 +48,7 @@ function openDatabase(): Promise<IDBDatabase> {
       const meta = db.createObjectStore(PLUGIN_ARTIFACT_STORES.meta);
       db.createObjectStore(PLUGIN_ARTIFACT_STORES.artifacts);
       db.createObjectStore(PLUGIN_ARTIFACT_STORES.active);
+      db.createObjectStore(PLUGIN_ARTIFACT_STORES.grants);
       meta.put(PLUGIN_CATALOG_VERSION, CATALOG_VERSION_KEY);
     };
     request.onsuccess = () => resolve(request.result);
@@ -98,7 +103,11 @@ async function verifyArtifact(
   if (stored.pluginId !== expectedPluginId || stored.digest !== expectedDigest) return corrupt();
   if ((await sha256Hex(packageBytes)) !== expectedDigest) return corrupt();
   const parsed = await parsePluginPackage(packageBytes);
-  if (!parsed.ok || parsed.artifact.manifest.id !== stored.pluginId || parsed.artifact.manifest.version !== stored.version) {
+  if (
+    !parsed.ok ||
+    parsed.artifact.manifest.id !== stored.pluginId ||
+    parsed.artifact.manifest.version !== stored.version
+  ) {
     return corrupt();
   }
   const provenance = Object.freeze({ ...stored.provenance });
@@ -117,13 +126,56 @@ async function verifyArtifact(
   };
 }
 
+function verifyGrants(stored: unknown, artifact: InstalledPluginArtifact): PluginArtifactStoreResult<PluginGrantState> {
+  const corrupt = (): PluginArtifactStoreResult<PluginGrantState> => ({
+    ok: false,
+    error: { kind: 'GrantStateCorrupt', pluginId: artifact.pluginId, digest: artifact.digest },
+  });
+  if (typeof stored !== 'object' || stored === null) return corrupt();
+  const candidate = stored as Partial<PluginGrantState>;
+  if (
+    candidate.pluginId !== artifact.pluginId ||
+    candidate.artifactDigest !== artifact.digest ||
+    !Array.isArray(candidate.permissions) ||
+    !Array.isArray(candidate.networkOrigins) ||
+    candidate.permissions.some(
+      (permission) =>
+        typeof permission !== 'string' ||
+        !isPermissionName(permission) ||
+        !artifact.manifest.permissions.includes(permission),
+    ) ||
+    candidate.networkOrigins.some(
+      (origin) => typeof origin !== 'string' || !artifact.manifest.network?.allowedOrigins.includes(origin),
+    ) ||
+    (candidate.networkOrigins.length > 0 && !candidate.permissions.includes('network')) ||
+    new Set(candidate.permissions).size !== candidate.permissions.length ||
+    new Set(candidate.networkOrigins).size !== candidate.networkOrigins.length
+  ) {
+    return corrupt();
+  }
+  return {
+    ok: true,
+    value: Object.freeze({
+      pluginId: artifact.pluginId,
+      artifactDigest: artifact.digest,
+      permissions: Object.freeze([...candidate.permissions]),
+      networkOrigins: Object.freeze([...candidate.networkOrigins]),
+    }),
+  };
+}
+
 export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
-  async getActive(pluginId: string): Promise<PluginArtifactStoreResult<InstalledPluginArtifact | undefined>> {
+  async getActive(pluginId: string): Promise<PluginArtifactStoreResult<PluginInstallation | undefined>> {
     let db: IDBDatabase | undefined;
     try {
       db = await openDatabase();
       const transaction = db.transaction(
-        [PLUGIN_ARTIFACT_STORES.meta, PLUGIN_ARTIFACT_STORES.active, PLUGIN_ARTIFACT_STORES.artifacts],
+        [
+          PLUGIN_ARTIFACT_STORES.meta,
+          PLUGIN_ARTIFACT_STORES.active,
+          PLUGIN_ARTIFACT_STORES.artifacts,
+          PLUGIN_ARTIFACT_STORES.grants,
+        ],
         'readonly',
       );
       const done = transactionDone(transaction);
@@ -139,9 +191,18 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
         await done;
         return { ok: true, value: undefined };
       }
-      const stored = await requestResult<unknown>(transaction.objectStore(PLUGIN_ARTIFACT_STORES.artifacts).get(digest));
+      const stored = await requestResult<unknown>(
+        transaction.objectStore(PLUGIN_ARTIFACT_STORES.artifacts).get(digest),
+      );
+      const storedGrants = await requestResult<unknown>(
+        transaction.objectStore(PLUGIN_ARTIFACT_STORES.grants).get(pluginId),
+      );
       await done;
-      return verifyArtifact(stored, pluginId, digest);
+      const artifact = await verifyArtifact(stored, pluginId, digest);
+      if (!artifact.ok) return artifact;
+      const grants = verifyGrants(storedGrants, artifact.value);
+      if (!grants.ok) return grants;
+      return { ok: true, value: Object.freeze({ artifact: artifact.value, grants: grants.value }) };
     } catch {
       return storageFailure('getActive');
     } finally {
@@ -149,12 +210,17 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
     }
   }
 
-  async listActive(): Promise<PluginArtifactStoreResult<readonly InstalledPluginArtifact[]>> {
+  async listActive(): Promise<PluginArtifactStoreResult<readonly PluginInstallation[]>> {
     let db: IDBDatabase | undefined;
     try {
       db = await openDatabase();
       const transaction = db.transaction(
-        [PLUGIN_ARTIFACT_STORES.meta, PLUGIN_ARTIFACT_STORES.active, PLUGIN_ARTIFACT_STORES.artifacts],
+        [
+          PLUGIN_ARTIFACT_STORES.meta,
+          PLUGIN_ARTIFACT_STORES.active,
+          PLUGIN_ARTIFACT_STORES.artifacts,
+          PLUGIN_ARTIFACT_STORES.grants,
+        ],
         'readonly',
       );
       const done = transactionDone(transaction);
@@ -167,14 +233,19 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
       const pluginIds = (await requestResult(activeStore.getAllKeys())).map(String);
       const digests = (await requestResult<string[]>(activeStore.getAll())).map(String);
       const artifactStore = transaction.objectStore(PLUGIN_ARTIFACT_STORES.artifacts);
+      const grantStore = transaction.objectStore(PLUGIN_ARTIFACT_STORES.grants);
       const records: unknown[] = [];
+      const grantRecords: unknown[] = [];
       for (const digest of digests) records.push(await requestResult(artifactStore.get(digest)));
+      for (const pluginId of pluginIds) grantRecords.push(await requestResult(grantStore.get(pluginId)));
       await done;
-      const verified: InstalledPluginArtifact[] = [];
+      const verified: PluginInstallation[] = [];
       for (let index = 0; index < pluginIds.length; index += 1) {
-        const result = await verifyArtifact(records[index], pluginIds[index]!, digests[index]!);
-        if (!result.ok) return result;
-        verified.push(result.value);
+        const artifact = await verifyArtifact(records[index], pluginIds[index]!, digests[index]!);
+        if (!artifact.ok) return artifact;
+        const grants = verifyGrants(grantRecords[index], artifact.value);
+        if (!grants.ok) return grants;
+        verified.push(Object.freeze({ artifact: artifact.value, grants: grants.value }));
       }
       return { ok: true, value: Object.freeze(verified) };
     } catch {
@@ -186,15 +257,23 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
 
   async activate(
     artifact: InstalledPluginArtifact,
+    grants: PluginGrantState,
     expectedActiveDigest: string | undefined,
   ): Promise<PluginArtifactStoreResult<void>> {
     const verified = await verifyArtifact(artifact, artifact.pluginId, artifact.digest);
     if (!verified.ok) return verified;
+    const verifiedGrants = verifyGrants(grants, verified.value);
+    if (!verifiedGrants.ok) return verifiedGrants;
     let db: IDBDatabase | undefined;
     try {
       db = await openDatabase();
       const transaction = db.transaction(
-        [PLUGIN_ARTIFACT_STORES.meta, PLUGIN_ARTIFACT_STORES.active, PLUGIN_ARTIFACT_STORES.artifacts],
+        [
+          PLUGIN_ARTIFACT_STORES.meta,
+          PLUGIN_ARTIFACT_STORES.active,
+          PLUGIN_ARTIFACT_STORES.artifacts,
+          PLUGIN_ARTIFACT_STORES.grants,
+        ],
         'readwrite',
       );
       const done = transactionDone(transaction);
@@ -214,6 +293,7 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
       const artifactStore = transaction.objectStore(PLUGIN_ARTIFACT_STORES.artifacts);
       artifactStore.put(verified.value, artifact.digest);
       activeStore.put(artifact.digest, artifact.pluginId);
+      transaction.objectStore(PLUGIN_ARTIFACT_STORES.grants).put(verifiedGrants.value, artifact.pluginId);
       if (currentDigest !== undefined && currentDigest !== artifact.digest) artifactStore.delete(currentDigest);
       await done;
       return { ok: true, value: undefined };
@@ -224,12 +304,57 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
     }
   }
 
+  async updateGrants(grants: PluginGrantState, expectedActiveDigest: string): Promise<PluginArtifactStoreResult<void>> {
+    const active = await this.getActive(grants.pluginId);
+    if (!active.ok) return active;
+    if (!active.value || active.value.artifact.digest !== expectedActiveDigest) {
+      return { ok: false, error: { kind: 'ConcurrentModification' } };
+    }
+    const verified = verifyGrants(grants, active.value.artifact);
+    if (!verified.ok) return verified;
+    let db: IDBDatabase | undefined;
+    try {
+      db = await openDatabase();
+      const transaction = db.transaction(
+        [PLUGIN_ARTIFACT_STORES.meta, PLUGIN_ARTIFACT_STORES.active, PLUGIN_ARTIFACT_STORES.grants],
+        'readwrite',
+      );
+      const done = transactionDone(transaction);
+      const versionError = await catalogError(transaction);
+      if (versionError) {
+        transaction.abort();
+        await done.catch(() => undefined);
+        return { ok: false, error: versionError };
+      }
+      const currentDigest = await requestResult<string | undefined>(
+        transaction.objectStore(PLUGIN_ARTIFACT_STORES.active).get(grants.pluginId),
+      );
+      if (currentDigest !== expectedActiveDigest) {
+        transaction.abort();
+        await done.catch(() => undefined);
+        return { ok: false, error: { kind: 'ConcurrentModification' } };
+      }
+      transaction.objectStore(PLUGIN_ARTIFACT_STORES.grants).put(verified.value, grants.pluginId);
+      await done;
+      return { ok: true, value: undefined };
+    } catch {
+      return storageFailure('updateGrants');
+    } finally {
+      db?.close();
+    }
+  }
+
   async remove(pluginId: string, expectedActiveDigest: string): Promise<PluginArtifactStoreResult<void>> {
     let db: IDBDatabase | undefined;
     try {
       db = await openDatabase();
       const transaction = db.transaction(
-        [PLUGIN_ARTIFACT_STORES.meta, PLUGIN_ARTIFACT_STORES.active, PLUGIN_ARTIFACT_STORES.artifacts],
+        [
+          PLUGIN_ARTIFACT_STORES.meta,
+          PLUGIN_ARTIFACT_STORES.active,
+          PLUGIN_ARTIFACT_STORES.artifacts,
+          PLUGIN_ARTIFACT_STORES.grants,
+        ],
         'readwrite',
       );
       const done = transactionDone(transaction);
@@ -248,6 +373,7 @@ export class IndexedDbPluginArtifactStore implements PluginArtifactStore {
       }
       activeStore.delete(pluginId);
       transaction.objectStore(PLUGIN_ARTIFACT_STORES.artifacts).delete(expectedActiveDigest);
+      transaction.objectStore(PLUGIN_ARTIFACT_STORES.grants).delete(pluginId);
       await done;
       return { ok: true, value: undefined };
     } catch {

@@ -190,10 +190,6 @@ export function PluginPanelProvider({
       setRuntime({ pluginId: entry.id, state: 'starting' });
       void openPlugin(entry.id, registry, {
         vm,
-        resolveGrants: (artifact) => ({
-          permissions: artifact.manifest.permissions,
-          networkOrigins: artifact.manifest.network?.allowedOrigins,
-        }),
         createDispatch: (artifact, signal) =>
           createPluginRpcDispatcher(
             createPluginBackend(surface, {

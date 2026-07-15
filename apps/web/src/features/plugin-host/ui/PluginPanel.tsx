@@ -9,23 +9,30 @@ function InstallConfirmation() {
   const { state, actions } = usePluginPanel();
   const request = state.pendingInstall;
   if (!request) return null;
-  const source =
-    request.provenance.kind === 'local-file' ? request.provenance.fileName : request.provenance.sourceUrl;
+  const source = request.provenance.kind === 'local-file' ? request.provenance.fileName : request.provenance.sourceUrl;
 
   return (
     <section role="dialog" aria-label={`Install ${request.pluginId}`} className="rounded-lg border border-border p-3">
       <div className="flex flex-col gap-1 text-label text-foreground-secondary">
         <strong className="text-foreground">Confirm plugin installation</strong>
-        <span>{request.pluginId} · {request.version}</span>
+        <span>
+          {request.pluginId} · {request.version}
+        </span>
         <span className="break-all">Source: {source}</span>
         <span className="break-all">SHA-256: {request.digest}</span>
         <span>Trust: {request.trust.status}</span>
         <span>Added permissions: {request.addedPermissions.join(', ') || 'None'}</span>
         <span>Removed permissions: {request.removedPermissions.join(', ') || 'None'}</span>
+        <span>Added network origins: {request.addedNetworkOrigins.join(', ') || 'None'}</span>
+        <span>Removed network origins: {request.removedNetworkOrigins.join(', ') || 'None'}</span>
       </div>
       <div className="mt-2 flex justify-end gap-2">
-        <Button variant="ghost" onClick={() => actions.answerInstallConfirmation(false)}>Cancel</Button>
-        <Button variant="primary" onClick={() => actions.answerInstallConfirmation(true)}>Install</Button>
+        <Button variant="ghost" onClick={() => actions.answerInstallConfirmation(false)}>
+          Cancel
+        </Button>
+        <Button variant="primary" onClick={() => actions.answerInstallConfirmation(true)}>
+          Install
+        </Button>
       </div>
     </section>
   );
@@ -66,11 +73,21 @@ function PluginPanelRoot() {
                 <span className="text-label text-foreground-muted">{entry.version}</span>
               </span>
               {running ? (
-                <Button variant="ghost" icon={<X size={12} />} onClick={actions.close} aria-label={`Close ${entry.name}`}>
+                <Button
+                  variant="ghost"
+                  icon={<X size={12} />}
+                  onClick={actions.close}
+                  aria-label={`Close ${entry.name}`}
+                >
                   Close
                 </Button>
               ) : (
-                <Button variant="primary" icon={<Play size={12} />} onClick={() => actions.run(entry)} aria-label={`Run ${entry.name}`}>
+                <Button
+                  variant="primary"
+                  icon={<Play size={12} />}
+                  onClick={() => actions.run(entry)}
+                  aria-label={`Run ${entry.name}`}
+                >
                   Run
                 </Button>
               )}
