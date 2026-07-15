@@ -4,6 +4,7 @@ import { useTheme } from '@/features/editor/core/hooks';
 import { useBaseFontSize } from '@/features/editor/core/variables';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
+import { CanvasAccessibilityPreference } from './CanvasAccessibilityPreference';
 
 /** Empty-state right-panel section: editor-level prefs. Theme is per-user
  *  (NOT per-doc), exposed for quick access. Base font size IS per-doc — it
@@ -38,6 +39,10 @@ export function PreferencesSection() {
             min={1}
             max={100}
           />
+        </Properties.Field>
+
+        <Properties.Field>
+          <CanvasAccessibilityPreference />
         </Properties.Field>
       </Properties.Stack>
     </Properties.Section>
