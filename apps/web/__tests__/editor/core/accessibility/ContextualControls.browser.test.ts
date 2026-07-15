@@ -1,0 +1,199 @@
+import { createNode } from '@repo/engine/nodes';
+import type { SceneGraph } from '@repo/engine/scene';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { getRotatedCornersWorld, getWorldTransform, worldToScreen } from '@repo/engine/geometry';
+import type { Point, ViewportState } from '@repo/engine/geometry';
+import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
+import { page } from '@vitest/browser/context';
+import { afterEach, describe, expect, it } from 'vitest';
+import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
+import type { AccessibilityStateProvider } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
+
+/**
+ * Real-browser test for the SCREEN-space contextual control layer: a selected
+ * node's resize + rotation handles (and a connector's endpoints) must be
+ * reachable by their computed ARIA role + accessible name, land in real layout
+ * at their projected world anchor (≤1 CSS-px), disappear from the AX tree on
+ * deselect, and re-anchor on pan/zoom.
+ */
+
+const BOUNDS_TOLERANCE_PX = 1;
+
+interface MutableProvider {
+  provider: AccessibilityStateProvider;
+  notify: () => void;
+  setSelection: (ids: Iterable<string>) => void;
+  setViewport: (viewport: ViewportState) => void;
+}
+
+function makeProvider(graph: SceneGraph): MutableProvider {
+  let selectedIds = new Set<string>();
+  let viewport: ViewportState = { x: 0, y: 0, scale: 1 };
+  let listener: (() => void) | null = null;
+  const provider: AccessibilityStateProvider = {
+    getGraph: () => graph,
+    getViewport: () => viewport,
+    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getEditingState: () => ({
+      nodeId: null,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    }),
+    subscribe: (next: () => void) => {
+      listener = next;
+      return () => {
+        listener = null;
+      };
+    },
+  };
+  return {
+    provider,
+    notify: () => listener?.(),
+    setSelection: (ids) => {
+      selectedIds = new Set(ids);
+    },
+    setViewport: (next) => {
+      viewport = next;
+    },
+  };
+}
+
+let host: HTMLElement | undefined;
+let controller: CanvasAccessibilityController | undefined;
+
+afterEach(() => {
+  controller?.destroy();
+  host?.remove();
+  controller = undefined;
+  host = undefined;
+});
+
+function mountHost(): HTMLElement {
+  const element = document.createElement('div');
+  Object.assign(element.style, { position: 'relative', width: '900px', height: '700px' });
+  document.body.append(element);
+  return element;
+}
+
+/** The 4 world corners of a node's selection box, in [nw, ne, se, sw] order. */
+function nodeCorners(graph: SceneGraph, id: string): Point[] {
+  const node = graph.getNode(id)!;
+  const world = getWorldTransform(graph, id);
+  const { width, height } = node.components.transform;
+  return getRotatedCornersWorld(world.x, world.y, width, height, world.rotation);
+}
+
+/** Assert a named button sits (centered) on `worldPoint` projected through `viewport`. */
+function expectButtonAt(name: string, worldPoint: Point, viewport: ViewportState): void {
+  const element = page.getByRole('button', { name }).element();
+  const rect = element.getBoundingClientRect();
+  const hostRect = host!.getBoundingClientRect();
+  const screen = worldToScreen(worldPoint, viewport);
+  expect(rect.width).toBeCloseTo(SELECTION_HANDLE_SIZE, 1);
+  expect(rect.height).toBeCloseTo(SELECTION_HANDLE_SIZE, 1);
+  const centerX = rect.left - hostRect.left + rect.width / 2;
+  const centerY = rect.top - hostRect.top + rect.height / 2;
+  expect(Math.abs(centerX - screen.x)).toBeLessThanOrEqual(BOUNDS_TOLERANCE_PX);
+  expect(Math.abs(centerY - screen.y)).toBeLessThanOrEqual(BOUNDS_TOLERANCE_PX);
+}
+
+describe('contextual control accessibility layer', () => {
+  it('exposes a selected node\'s 8 resize + 4 rotation controls at their projected corners', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', { transform: { x: 120, y: 90, width: 200, height: 140 } });
+    rect.name = 'Card';
+    graph.addNode(rect);
+    host = mountHost();
+    const state = makeProvider(graph);
+    controller = new CanvasAccessibilityController(host, state.provider);
+    controller.start();
+
+    state.setSelection([rect.id]);
+    state.notify();
+
+    // 12 contextual buttons in the AX tree, all reachable by name.
+    expect(page.getByRole('button').elements()).toHaveLength(12);
+
+    const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
+    const [nw, ne, se, sw] = nodeCorners(graph, rect.id) as [Point, Point, Point, Point];
+    expectButtonAt('Card — top left resize handle', nw, viewport);
+    expectButtonAt('Card — top right resize handle', ne, viewport);
+    expectButtonAt('Card — bottom right resize handle', se, viewport);
+    expectButtonAt('Card — bottom left resize handle', sw, viewport);
+    expectButtonAt('Card — top resize handle', { x: (nw.x + ne.x) / 2, y: (nw.y + ne.y) / 2 }, viewport);
+    expectButtonAt('Card — right resize handle', { x: (ne.x + se.x) / 2, y: (ne.y + se.y) / 2 }, viewport);
+    expectButtonAt('Card — bottom resize handle', { x: (se.x + sw.x) / 2, y: (se.y + sw.y) / 2 }, viewport);
+    expectButtonAt('Card — left resize handle', { x: (sw.x + nw.x) / 2, y: (sw.y + nw.y) / 2 }, viewport);
+    // Rotation controls share the four corner positions.
+    expectButtonAt('Card — top left rotation', nw, viewport);
+    expectButtonAt('Card — bottom right rotation', se, viewport);
+  });
+
+  it('exposes start/end point controls for a selected arrow at its endpoints', () => {
+    const graph = createStandaloneSceneGraph();
+    const arrow = createNode('arrow', {
+      transform: { x: 200, y: 150, width: 160, height: 80 },
+      points: { points: [[0, 0], [160, 80]] },
+    });
+    arrow.name = 'Arrow';
+    graph.addNode(arrow);
+    host = mountHost();
+    const state = makeProvider(graph);
+    controller = new CanvasAccessibilityController(host, state.provider);
+    controller.start();
+
+    state.setSelection([arrow.id]);
+    state.notify();
+
+    const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
+    // Local (0,0) and (160,80) → world (200,150) and (360,230).
+    expectButtonAt('Arrow — start point', { x: 200, y: 150 }, viewport);
+    expectButtonAt('Arrow — end point', { x: 360, y: 230 }, viewport);
+  });
+
+  it('removes every contextual control from the AX tree on deselect', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 } });
+    rect.name = 'Card';
+    graph.addNode(rect);
+    host = mountHost();
+    const state = makeProvider(graph);
+    controller = new CanvasAccessibilityController(host, state.provider);
+    controller.start();
+
+    state.setSelection([rect.id]);
+    state.notify();
+    expect(page.getByRole('button').elements()).toHaveLength(12);
+
+    state.setSelection([]);
+    state.notify();
+    expect(page.getByRole('button').elements()).toHaveLength(0);
+    expect(page.getByRole('button', { name: 'Card — top left resize handle' }).elements())
+      .toHaveLength(0);
+  });
+
+  it('re-anchors contextual controls on pan and zoom', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 } });
+    rect.name = 'Card';
+    graph.addNode(rect);
+    host = mountHost();
+    const state = makeProvider(graph);
+    controller = new CanvasAccessibilityController(host, state.provider);
+    controller.start();
+    state.setSelection([rect.id]);
+    state.notify();
+
+    const corners = nodeCorners(graph, rect.id);
+    const nw = corners[0]!;
+
+    // Pan + zoom — screen-space chrome must move with the viewport.
+    const panned: ViewportState = { x: 60, y: -30, scale: 1.5 };
+    state.setViewport(panned);
+    state.notify();
+
+    expectButtonAt('Card — top left resize handle', nw, panned);
+    expectButtonAt('Card — bottom right resize handle', corners[2]!, panned);
+  });
+});

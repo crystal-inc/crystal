@@ -2,6 +2,7 @@ import { describeAccessibleNode } from '@repo/engine/accessibility';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
+import { projectContextualControls } from './projectContextualControls';
 import { SpatialMirrorDom } from './SpatialMirrorDom';
 
 export type AccessibilityStateProvider = Pick<
@@ -63,6 +64,7 @@ export class CanvasAccessibilityController {
     this.mirror.setViewport(this.viewport);
     this.captureRuntimeState();
     this.connectGraph(this.provider.getGraph() as ObservableGraph);
+    this.reprojectContextualControls();
     this.unsubscribeProvider = this.provider.subscribe(this.handleProviderChange);
   }
 
@@ -89,6 +91,7 @@ export class CanvasAccessibilityController {
       this.mirror.setViewport(this.viewport);
       this.captureRuntimeState();
       this.connectGraph(nextGraph);
+      this.reprojectContextualControls();
       return;
     }
 
@@ -96,6 +99,9 @@ export class CanvasAccessibilityController {
     if (!this.viewport || !sameViewport(this.viewport, nextViewport)) {
       this.viewport = nextViewport;
       this.mirror.setViewport(nextViewport);
+      // Contextual controls are SCREEN-space — pan/zoom moves them even when no
+      // node changed, so reproject on every viewport change.
+      this.reprojectContextualControls();
     }
 
     const nextSelection = this.provider.getSelection().selectedIds;
@@ -105,9 +111,12 @@ export class CanvasAccessibilityController {
       for (const id of nextSelection) runtimeDirtyIds.add(id);
       if (this.editingId) runtimeDirtyIds.add(this.editingId);
       if (nextEditingId) runtimeDirtyIds.add(nextEditingId);
+      const selectionChanged = this.selectedIds !== nextSelection;
       this.selectedIds = nextSelection;
       this.editingId = nextEditingId;
       this.queueDirty(runtimeDirtyIds);
+      // Selection drives which contextual controls exist — reproject the layer.
+      if (selectionChanged) this.reprojectContextualControls();
     }
   };
 
@@ -189,6 +198,20 @@ export class CanvasAccessibilityController {
     }
 
     this.orderDirtyHandles(dirtyIds);
+
+    // A selected node's geometry (or its ancestor's) may have moved — reproject
+    // its contextual controls so their screen positions stay in step.
+    for (const id of dirtyIds) {
+      if (this.selectedIds.has(id)) {
+        this.reprojectContextualControls();
+        break;
+      }
+    }
+  }
+
+  private reprojectContextualControls(): void {
+    if (!this.started || this.destroyed || !this.mirror) return;
+    this.mirror.setContextualControls(projectContextualControls(this.provider));
   }
 
   private orderDirtyHandles(dirtyIds: ReadonlySet<string>): void {

@@ -32,9 +32,14 @@ describe('SpatialMirrorDom', () => {
 
     const root = element(host, '[data-canvas-accessibility-root]');
     const scene = element(root, '[data-canvas-accessibility-scene]');
+    const contextual = element(root, '[data-canvas-accessibility-contextual]');
     const node = element(scene, '[data-node-id="rect-1"]');
     expect(host.childElementCount).toBe(1);
-    expect(host.querySelectorAll('*')).toHaveLength(3);
+    // root + scene + screen-space contextual layer + the one node.
+    expect(host.querySelectorAll('*')).toHaveLength(4);
+    expect(contextual.parentElement).toBe(root);
+    expect(contextual.childElementCount).toBe(0);
+    expect(contextual.style.pointerEvents).toBe('none');
     expect(root.getAttribute('role')).toBe('main');
     expect(root.getAttribute('aria-label')).toBe('Canvas');
     expect(root.tabIndex).toBe(0);
