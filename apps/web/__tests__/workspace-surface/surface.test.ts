@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
+import { parseVariableId } from '@repo/engine/variables';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
@@ -25,6 +26,44 @@ describe('createWorkspaceSurface', () => {
       sequence: 1,
       label: 'Plugin batch',
       actionId: expect.any(String),
+    });
+
+    lifetime.abort();
+    await doc.destroy();
+  });
+
+  it('emits only the variable record that actually changed', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'surface-variable-events' });
+    const lifetime = new AbortController();
+    const surface = createWorkspaceSurface(doc, presenceProvider, lifetime.signal);
+    doc.variableStore.addSet({ id: 'set', name: 'Set', variables: {} });
+    const firstId = parseVariableId('first-id');
+    const secondId = parseVariableId('second-id');
+    const write = (variableId: typeof firstId, path: string, source: string) =>
+      doc.variableStore.setVariable('set', variableId, {
+        id: variableId,
+        setId: 'set',
+        path,
+        name: path,
+        type: 'number',
+        value: { type: 'number', source },
+      });
+    expect(write(firstId, 'first', '1')).toEqual({ ok: true });
+    expect(write(secondId, 'second', '2')).toEqual({ ok: true });
+    const events = surface.events.variableChanged({ signal: lifetime.signal })[
+      Symbol.asyncIterator
+    ]();
+
+    expect(write(secondId, 'second', '3')).toEqual({ ok: true });
+
+    await expect(events.next()).resolves.toEqual({
+      done: false,
+      value: {
+        kind: 'variableChanged',
+        setId: 'set',
+        path: 'second',
+        changeType: 'changed',
+      },
     });
 
     lifetime.abort();

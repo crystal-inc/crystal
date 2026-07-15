@@ -1,4 +1,5 @@
 import type { Variable, VariableId } from '../types';
+import { deepFreeze } from '@repo/shared';
 
 export type ResolutionResult<T> =
   | { readonly kind: 'Resolved'; readonly value: T }
@@ -42,14 +43,4 @@ export function freezeResolutionResult<T>(result: ResolutionResult<T>): Resoluti
     return deepFreeze({ ...result, cycle: [...result.cycle] });
   }
   return deepFreeze({ ...result });
-}
-
-function deepFreeze<T>(value: T): T {
-  if (value === null || typeof value !== 'object' || Object.isFrozen(value)) return value;
-  if (Array.isArray(value)) {
-    for (const item of value) deepFreeze(item);
-  } else {
-    for (const item of Object.values(value as Record<string, unknown>)) deepFreeze(item);
-  }
-  return Object.freeze(value);
 }

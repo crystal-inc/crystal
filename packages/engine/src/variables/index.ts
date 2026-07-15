@@ -37,8 +37,11 @@ export {
 } from './source/references';
 export {
   VariableStore,
+  type VariableActiveModeChange,
+  type VariableRecordChange,
   type VariableResolutionSnapshot,
   type VariableResolutionSnapshotOptions,
+  type VariableStoreChange,
 } from './VariableStore';
 export {
   VariablePreviewStore,
@@ -83,7 +86,6 @@ export {
 export { specializeDTCGDimension } from './dtcg-import';
 export {
   decodePersistedVariableRecord,
-  deepFreezePersistedData,
   preparePersistedVariableRecord,
   PersistedVariableDecodeError,
   type PersistedVariableDecodeFailure,

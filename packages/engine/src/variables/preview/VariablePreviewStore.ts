@@ -1,5 +1,5 @@
 import { deepClone } from '../../utils/clone';
-import { deepFreezePersistedData } from '../persistedVariable';
+import { deepFreeze } from '@repo/shared';
 import type { MaterializedVariable, VariableId } from '../types';
 
 export type VariablePreviewOwner = symbol;
@@ -104,7 +104,7 @@ export class VariablePreviewStore {
       entries = new Map();
       this.owners.set(owner, entries);
     }
-    const owned = deepFreezePersistedData(
+    const owned = deepFreeze(
       deepClone(variable),
     ) as MaterializedVariable;
     entries.set(variable.id, { sequence: ++this.sequence, variable: owned });

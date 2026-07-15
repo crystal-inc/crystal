@@ -5,9 +5,9 @@ import type {
   MaterializedVariableSet,
   VariableMode,
 } from './types';
+import { deepFreeze } from '@repo/shared';
 import type { VariableNameConflictState } from './conflicts';
 import { compareCodeUnits } from './ordering';
-import { deepFreezePersistedData } from './persistedVariable';
 import {
   persistentOrderedMapFrom,
   type PersistentOrderedMap,
@@ -153,7 +153,7 @@ export class NameOwnershipIndex {
         variablesVisited += 1;
         entry.variables.set(variableId, path);
         append(byPath, path, variableId);
-        append(locationOwners, variableId, deepFreezePersistedData({ setId, path }));
+        append(locationOwners, variableId, deepFreeze({ setId, path }));
       }
       const frozenPaths = new Map<string, readonly VariableId[]>();
       for (const [path, owners] of byPath) frozenPaths.set(path, freezeSorted(owners));
@@ -234,7 +234,7 @@ export class NameOwnershipIndex {
           variablesVisited += 1;
           entry.variables.set(variableId, path);
           append(byPath, path, variableId);
-          append(newLocations, variableId, deepFreezePersistedData({ setId: change.setId, path }));
+          append(newLocations, variableId, deepFreeze({ setId: change.setId, path }));
         }
         const frozenPaths = new Map<string, readonly VariableId[]>();
         for (const [path, owners] of byPath) frozenPaths.set(path, freezeSorted(owners));
@@ -313,7 +313,7 @@ export class NameOwnershipIndex {
       const context = contexts.get(key)!;
       this.modeConflictRecords.set(
         key,
-        deepFreezePersistedData({
+        deepFreeze({
           kind: 'VariableModeNameConflict' as const,
           ...context,
           conflictingIds: ids,
@@ -438,7 +438,7 @@ export class NameOwnershipIndex {
   private addVariableOwnership(setId: string, variableId: VariableId, path: string): void {
     const byPath = this.ensurePathMap(setId);
     addOwner(byPath, path, variableId);
-    const location = deepFreezePersistedData({ setId, path });
+    const location = deepFreeze({ setId, path });
     const ownedLocations = [...(this.locations.get(variableId) ?? EMPTY_ARRAY), location];
     ownedLocations.sort(compareLocations);
     this.locations.set(variableId, Object.freeze(ownedLocations));
@@ -463,7 +463,7 @@ export class NameOwnershipIndex {
     }
     this.variableConflictRecords.set(
       key,
-      deepFreezePersistedData({
+      deepFreeze({
         kind: 'VariableNameConflict' as const,
         setId,
         path,
@@ -480,7 +480,7 @@ export class NameOwnershipIndex {
     }
     this.setConflictRecords.set(
       name,
-      deepFreezePersistedData({
+      deepFreeze({
         kind: 'VariableSetNameConflict' as const,
         name,
         conflictingIds,
@@ -496,7 +496,7 @@ export class NameOwnershipIndex {
     }
     this.collectionConflictRecords.set(
       name,
-      deepFreezePersistedData({
+      deepFreeze({
         kind: 'VariableCollectionNameConflict' as const,
         name,
         conflictingIds,
@@ -513,7 +513,7 @@ export class NameOwnershipIndex {
     }
     this.modeConflictRecords.set(
       key,
-      deepFreezePersistedData({
+      deepFreeze({
         kind: 'VariableModeNameConflict' as const,
         group,
         name,
