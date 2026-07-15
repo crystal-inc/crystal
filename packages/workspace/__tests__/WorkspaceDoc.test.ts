@@ -36,6 +36,33 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
 }
 
 describe('WorkspaceDoc', () => {
+  it('writes exactly schema version 1 for a fresh workspace', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'fresh-schema-version' });
+
+    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(1);
+    await doc.destroy();
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['different', 99],
+  ] as const)('rejects a %s schema version without changing persisted state', async (_label, version) => {
+    const source = new Y.Doc();
+    const meta = source.getMap<unknown>('meta');
+    meta.set('workspaceId', 'schema-failure');
+    if (version !== undefined) meta.set('storeVersion', version);
+    const diagnostic = await WorkspaceTesting.inspectUpdateGate(
+      { workspaceId: `schema-${String(version)}` },
+      Y.encodeStateAsUpdate(source),
+    );
+
+    expect(diagnostic.error).toBeInstanceOf(WorkspaceSchemaVersionError);
+    expect((diagnostic.error as WorkspaceSchemaVersionError).version).toBe(version);
+    expect(diagnostic.stateChanged).toBe(false);
+    expect(diagnostic.stateVectorChanged).toBe(false);
+    expect(diagnostic.afterFailure).toEqual(diagnostic.beforeGate);
+  });
+
   it('fails closed when the requested persistence provider constructor throws', async () => {
     const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
       { workspaceId: 'persistence-constructor-failure' },

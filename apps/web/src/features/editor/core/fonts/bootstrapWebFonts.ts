@@ -366,10 +366,10 @@ export async function loadDocumentFonts(
   const cachedByTuple = new Map<string, CachedFontEntry>();
   // Two-pass deterministic preference, independent of IDB enumeration order:
   //   pass 1 — accept ONLY canonical multi-subset entries (`subsetTag === 'latin'`).
-  //   pass 2 — fill in legacy single-binary entries (`subsetTag === undefined`)
+  //   pass 2 — fill in current single-binary entries (`subsetTag === undefined`)
   //            for tuples not already covered by pass 1.
   // The previous one-pass loop with `Map.set` was last-write-wins, so on a
-  // tuple that had BOTH a 'latin' AND a legacy undefined entry the result
+  // tuple that has BOTH a 'latin' AND a single-binary undefined entry the result
   // depended on IDB's `getAll()` ordering. With the two-pass approach,
   // 'latin' always wins when present — single source of truth for the
   // warm-cache canonical pick.
