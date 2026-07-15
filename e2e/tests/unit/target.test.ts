@@ -208,6 +208,7 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app", async () =
   await withTargetEnvAsync("macos-metal", async () => {
     const { config } = await import("../../config/wdio.macos.js");
 
+    assert.deepEqual(config.mochaOpts, { timeout: 30_000 });
     assert.deepEqual(config.services, [
       [
         "appium",
