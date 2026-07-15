@@ -71,8 +71,11 @@ test("accessible-name transport is ARIA on web and an escaped label predicate on
     "aria/O'Brien",
   );
   assert.equal(
-    selectorForAccessibleName(MACOS_TARGET, "Folder \\ O'Brien\nnext"),
-    "-ios predicate string:label == 'Folder \\\\ O\\'Brien\\nnext'",
+    selectorForAccessibleName(
+      MACOS_TARGET,
+      "Folder \\ O'Brien\nnext\trow\rcarriage\bback\fpage",
+    ),
+    "-ios predicate string:label == 'Folder \\\\ O\\'Brien\\nnext\\trow\\rcarriage\\bback\\fpage'",
   );
 });
 
@@ -97,6 +100,23 @@ test("findUniqueByAccessibleName returns the sole scoped match", async () => {
 
     assert.equal(await findUniqueByAccessibleName("O'Brien", root), only);
     assert.deepEqual(selectors, ["-ios predicate string:label == 'O\\'Brien'"]);
+  });
+});
+
+test("a NUL accessible name fails before Mac2 selector construction or query", async () => {
+  const name = "Before\0After";
+  assert.throws(
+    () => selectorForAccessibleName(MACOS_TARGET, name),
+    /Mac2 accessible names cannot contain NUL \(U\+0000\)/,
+  );
+
+  await withTargetEnv(MACOS_TARGET.id, async () => {
+    const { root, selectors } = createSearchRoot([Symbol("unexpected")]);
+    await assert.rejects(
+      findAllByAccessibleName(name, root),
+      /Mac2 accessible names cannot contain NUL \(U\+0000\)/,
+    );
+    assert.deepEqual(selectors, []);
   });
 });
 

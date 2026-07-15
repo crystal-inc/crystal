@@ -39,20 +39,29 @@ function freezePoint(point: Point): Readonly<Point> {
   return Object.freeze({ ...point });
 }
 
+function freezeFailure(error: ActionFailure): Readonly<ActionFailure> {
+  return Object.freeze({ name: error.name, message: error.message });
+}
+
 function freezeEntry(entry: ActionTraceEntry): ActionTraceEntry {
-  if (entry.kind === "click") {
+  const snapshot =
+    entry.outcome === "failed"
+      ? { ...entry, error: freezeFailure(entry.error) }
+      : entry;
+
+  if (snapshot.kind === "click") {
     const geometry = {
-      ...entry,
-      point: freezePoint(entry.point),
+      ...snapshot,
+      point: freezePoint(snapshot.point),
       transitions: CLICK_TRANSITIONS,
     };
     return Object.freeze(geometry);
   }
 
   const geometry = {
-    ...entry,
-    start: freezePoint(entry.start),
-    end: freezePoint(entry.end),
+    ...snapshot,
+    start: freezePoint(snapshot.start),
+    end: freezePoint(snapshot.end),
     transitions: DRAG_TRANSITIONS,
   };
   return Object.freeze(geometry);
