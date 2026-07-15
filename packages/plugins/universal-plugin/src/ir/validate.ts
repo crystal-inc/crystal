@@ -1,6 +1,7 @@
 import { type Operation, type OperationKind } from './operation';
 import { assertValidImagePaint } from '../paint';
 import { isCanonicalImageAdjustments, isImageCropTransform, isImageFit } from '../image';
+import { assertValidFlexChildLayout, assertValidFlexLayout } from '../flexLayout';
 
 export class InvalidOpError extends Error {
   constructor(msg: string) { super(msg); this.name = 'InvalidOpError'; }
@@ -32,6 +33,8 @@ export const VALIDATED_OPERATION_KINDS = {
   'set-effects': true,
   'set-text': true,
   'set-image-properties': true,
+  'set-flex-layout': true,
+  'set-flex-child': true,
   'set-corner': true,
   'set-constraints': true,
   'set-layout-grids': true,
@@ -162,6 +165,25 @@ export function validateOps(ops: readonly Operation[]): void {
         }
         break;
       }
+      case 'set-flex-layout':
+        assertUsable(op.ref);
+        try {
+          assertValidFlexLayout(op.value);
+        } catch (error) {
+          at(error instanceof Error ? error.message : 'invalid flex layout');
+        }
+        break;
+      case 'set-flex-child':
+        assertUsable(op.ref);
+        if (typeof op.parent !== 'string') at('parent must be a node ref');
+        assertUsable(op.parent);
+        if (op.parent === op.ref) at('a flex child cannot be its own parent');
+        try {
+          assertValidFlexChildLayout(op.value);
+        } catch (error) {
+          at(error instanceof Error ? error.message : 'invalid flex child layout');
+        }
+        break;
       case 'set-corner':
         assertUsable(op.ref);
         if (

@@ -66,6 +66,8 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
       h.imageProperties = value;
       return [];
     },
+    setFlexLayout: () => [],
+    setFlexChild: () => [],
     setCorner: (h, value) => {
       h.cornerRadius = value;
       return [];
@@ -100,6 +102,8 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
     assertEffects: () => {},
     assertText: () => {},
     assertImageProperties: () => {},
+    assertFlexLayout: () => {},
+    assertFlexChild: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},
@@ -198,6 +202,8 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       setEffects: () => [],
       setText: () => [],
       setImageProperties: () => [],
+      setFlexLayout: () => [],
+      setFlexChild: () => [],
       setCorner: () => [],
       setConstraints: () => [],
       setLayoutGrids: () => [],
@@ -216,6 +222,8 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       assertEffects: () => {},
       assertText: () => {},
       assertImageProperties: () => {},
+      assertFlexLayout: () => {},
+      assertFlexChild: () => {},
       assertCorner: () => {},
       assertConstraints: () => {},
       assertLayoutGrids: () => {},

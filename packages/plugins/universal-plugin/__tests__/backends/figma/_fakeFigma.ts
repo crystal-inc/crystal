@@ -52,6 +52,24 @@ export interface FakeNode {
   children?: FakeNode[];
   characters?: string;
   fontName?: FontName;
+  layoutMode?: 'NONE' | 'HORIZONTAL' | 'VERTICAL';
+  primaryAxisAlignItems?: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
+  counterAxisAlignItems?: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  itemSpacing?: number;
+  itemReverseZIndex?: boolean;
+  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
+  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
+  layoutPositioning: 'AUTO' | 'ABSOLUTE';
+  layoutGrow: number;
+  layoutAlign: 'INHERIT' | 'STRETCH';
+  minWidth: number | null;
+  maxWidth: number | null;
+  minHeight: number | null;
+  maxHeight: number | null;
   getRangeAllFontNames?(start: number, end: number): FontName[];
   appendChild?(node: FakeNode): void;
   insertChild?(index: number, node: FakeNode): void;
@@ -129,6 +147,15 @@ export function createFakeFigma(): FakeFigma {
       bottomRightRadius: 0,
       bottomLeftRadius: 0,
       effects: [],
+      layoutSizingHorizontal: 'FIXED',
+      layoutSizingVertical: 'FIXED',
+      layoutPositioning: 'AUTO',
+      layoutGrow: 0,
+      layoutAlign: 'INHERIT',
+      minWidth: null,
+      maxWidth: null,
+      minHeight: null,
+      maxHeight: null,
       ...(type === 'INSTANCE'
         ? {
             componentProperties: { Label: { type: 'TEXT', value: 'Old' } },
@@ -143,7 +170,17 @@ export function createFakeFigma(): FakeFigma {
       // Only a frame carries `clipsContent` (BaseFrameMixin) — a rect/ellipse must
       // NOT have the key, so `'clipsContent' in node` is false and the adapter's
       // container guard rejects a clipContent write on it.
-      ...(type === 'FRAME' ? { clipsContent: false } : {}),
+      ...(type === 'FRAME' ? {
+        clipsContent: false,
+        primaryAxisAlignItems: 'MIN' as const,
+        counterAxisAlignItems: 'MIN' as const,
+        paddingTop: 0,
+        paddingRight: 0,
+        paddingBottom: 0,
+        paddingLeft: 0,
+        itemSpacing: 0,
+        itemReverseZIndex: false,
+      } : {}),
       ...(type === 'FRAME' || type === 'GROUP' ? { children: [] } : {}),
       ...(type === 'TEXT'
         ? {
@@ -170,6 +207,22 @@ export function createFakeFigma(): FakeFigma {
         byId.delete(node.id);
       },
     };
+    if (type === 'FRAME') {
+      let layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL' = 'NONE';
+      Object.defineProperty(node, 'layoutMode', {
+        enumerable: true,
+        configurable: true,
+        get: () => layoutMode,
+        set: (next: 'NONE' | 'HORIZONTAL' | 'VERTICAL') => {
+          const enablesLayout = layoutMode === 'NONE' && next !== 'NONE';
+          layoutMode = next;
+          // Real Figma may reflow descendants as soon as auto layout is enabled.
+          // Model one indirect mutation so rollback tests cannot accidentally pass
+          // with a checkpoint that captures only the operation target.
+          if (enablesLayout) for (const child of node.children ?? []) child.resize(child.width + 7, child.height);
+        },
+      });
+    }
     byId.set(node.id, node);
     return node;
   };

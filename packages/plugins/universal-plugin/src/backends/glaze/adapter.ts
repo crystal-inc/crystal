@@ -7,6 +7,7 @@ import { assertNeutralBlendMode, type BlendMode } from '../../blendMode';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Paint } from '../../paint';
 import type { ImageNodePropertiesPatch } from '../../image';
+import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../../flexLayout';
 import { Unavailable } from '../../errors';
 import { supportFor } from '../../capabilities/descriptor';
 import { assertScalarValue } from '../scalarValue';
@@ -141,6 +142,15 @@ const applyImageProperties = (handle: GlazeHandle, value: ImageNodePropertiesPat
     patch.cropTransform = value.cropTransform === null ? undefined : [...value.cropTransform];
   }
   if (value.tileScale !== undefined) patch.tileScale = value.tileScale === null ? undefined : value.tileScale;
+};
+
+const applyFlexLayout = (handle: GlazeHandle, value: FlexLayoutConfig): void => {
+  const children = (handle.components.children ??= {});
+  children.layout = { ...value };
+};
+
+const applyFlexChild = (handle: GlazeHandle, value: FlexChildLayoutConfig): void => {
+  handle.components.layoutChild = { ...value };
 };
 
 // ---------------------------------------------------------------------------
@@ -324,6 +334,17 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       applyImageProperties(handle, value);
       return [];
     },
+    setFlexLayout: (handle, value) => {
+      if (handle.nodeKind !== 'frame') {
+        throw new Unavailable('node.autoLayoutFlex', 'glaze', `flex layout requires a frame; got "${handle.nodeKind}"`);
+      }
+      applyFlexLayout(handle, value);
+      return [];
+    },
+    setFlexChild: (handle, _parent, value) => {
+      applyFlexChild(handle, value);
+      return [];
+    },
     setCorner: (handle, value) => {
       applyCorner(handle, value);
       return [];
@@ -382,6 +403,8 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
     },
     assertText: (_characters) => {},
     assertImageProperties: (_value) => {},
+    assertFlexLayout: (_value) => {},
+    assertFlexChild: (_value) => {},
     assertCorner: (_value) => {
       // corner is always mappable on glaze (uniform radius + per-corner) — no degrade.
     },
@@ -407,6 +430,9 @@ export function glazeAdapter(surface: GlazeSurface): HostAdapter<GlazeHandle> {
       }
       if (op.kind === 'set-image-properties' && handle.nodeKind !== 'image') {
         throw new Unavailable('node.imageAdjust', 'glaze', `image properties require an image node; got "${handle.nodeKind}"`);
+      }
+      if (op.kind === 'set-flex-layout' && handle.nodeKind !== 'frame') {
+        throw new Unavailable('node.autoLayoutFlex', 'glaze', `flex layout requires a frame; got "${handle.nodeKind}"`);
       }
       if (op.kind === 'ungroup' && handle.nodeKind !== 'group') {
         throw new Unavailable('node.ungroup', 'glaze', `ungroup requires a group; got "${handle.nodeKind}"`);

@@ -31,6 +31,7 @@ import { stubActionRunner } from '../frontends/facade/_fakeUi';
 import { makeFakeSessionBackend, rich } from '../session/_fakeSessionBackend';
 import { openPluginSession } from '../../src/frontends/session/openPluginSession';
 import type { PluginModule } from '../../src/frontends/session/types';
+import { flexChildLayout, flexLayout } from '../../src/flexLayout';
 
 type AdapterProbe = ReturnType<typeof figmaAdapter> | ReturnType<typeof glazeAdapter> | ReturnType<typeof penpotAdapter>;
 
@@ -46,6 +47,8 @@ function preflight(adapter: AdapterProbe, op: Operation): void {
     case 'set-effects': return adapter.assertEffects(op.value);
     case 'set-text': return adapter.assertText(op.characters);
     case 'set-image-properties': return adapter.assertImageProperties(op.value);
+    case 'set-flex-layout': return adapter.assertFlexLayout(op.value);
+    case 'set-flex-child': return adapter.assertFlexChild(op.value);
     case 'set-corner': return adapter.assertCorner(op.value);
     case 'set-constraints': return adapter.assertConstraints(op.value);
     case 'set-layout-grids': return adapter.assertLayoutGrids(op.value);
@@ -262,6 +265,8 @@ describe('capability descriptor honesty guardian', () => {
         case 'set-layout-grids': return [];
         case 'set-text': return 'Guardian';
         case 'set-image-properties': return { fit: 'cover' };
+        case 'set-flex-layout': return flexLayout();
+        case 'set-flex-child': return flexChildLayout();
         case 'set-corner': return 0;
         case 'set-constraints': return { horizontal: 'min', vertical: 'min' };
         case 'create':
@@ -295,6 +300,10 @@ describe('capability descriptor honesty guardian', () => {
         op = componentPropertyOp(ref, 'guardian-prop', 'guardian-value');
       } else if (descriptor.op === 'set-image-properties') {
         op = { kind: 'set-image-properties', ref, value: { fit: 'cover' } };
+      } else if (descriptor.op === 'set-flex-layout') {
+        op = { kind: 'set-flex-layout', ref, value: flexLayout() };
+      } else if (descriptor.op === 'set-flex-child') {
+        op = { kind: 'set-flex-child', ref, parent: nodeId('guardian-parent'), value: flexChildLayout() };
       } else {
         const owner = descriptor.configField === null
           ? CAPABILITIES.find((candidate) => candidate.route === 'operation' && candidate.op === descriptor.op && candidate.configField !== null)
@@ -312,6 +321,10 @@ describe('capability descriptor honesty guardian', () => {
         staged.setComponentProperty('guardian-prop', 'guardian-value');
       } else if (descriptor.op === 'set-image-properties') {
         recorder.tx.setImageProperties(staged, { fit: 'cover' });
+      } else if (descriptor.op === 'set-flex-layout') {
+        recorder.tx.setFlexLayout(recorder.tx.createFrame(), flexLayout());
+      } else if (descriptor.op === 'set-flex-child') {
+        recorder.tx.setFlexChild(staged, recorder.tx.createFrame(), flexChildLayout());
       } else if (descriptor.op === 'place-node') {
         recorder.tx.placeNode(staged, null);
       } else if (descriptor.op === 'group') {

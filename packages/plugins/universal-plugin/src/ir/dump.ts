@@ -23,6 +23,10 @@ function lineForOp(op: Operation): string {
       return `set-text ${op.ref} ${JSON.stringify(op.characters)}`;
     case 'set-image-properties':
       return `set-image-properties ${op.ref} {${Object.keys(op.value).join(',')}}`;
+    case 'set-flex-layout':
+      return `set-flex-layout ${op.ref} ${op.value.mode}`;
+    case 'set-flex-child':
+      return `set-flex-child ${op.ref}`;
     case 'set-corner':
       return `set-corner ${op.ref} ${String(op.value)}`;
     case 'set-constraints':

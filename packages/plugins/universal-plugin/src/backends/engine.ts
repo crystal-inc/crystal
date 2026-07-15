@@ -109,6 +109,10 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return enrich(adapter.setText(resolve(ctx, op.ref), op.characters), op.ref);
       case 'set-image-properties':
         return enrich(adapter.setImageProperties(resolve(ctx, op.ref), op.value), op.ref);
+      case 'set-flex-layout':
+        return enrich(adapter.setFlexLayout(resolve(ctx, op.ref), op.value), op.ref);
+      case 'set-flex-child':
+        return enrich(adapter.setFlexChild(resolve(ctx, op.ref), resolve(ctx, op.parent), op.value), op.ref);
       case 'set-corner':
         return enrich(adapter.setCorner(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-constraints':
@@ -169,6 +173,12 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return;
       case 'set-image-properties':
         adapter.assertImageProperties(op.value);
+        return;
+      case 'set-flex-layout':
+        adapter.assertFlexLayout(op.value);
+        return;
+      case 'set-flex-child':
+        adapter.assertFlexChild(op.value);
         return;
       case 'set-corner':
         adapter.assertCorner(op.value);
@@ -232,6 +242,7 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       for (const op of ops) {
         if (op.kind !== 'create' && op.kind !== 'group') includeExternal(op.ref);
         if (op.kind === 'place-node') includeExternal(op.parent);
+        if (op.kind === 'set-flex-child') includeExternal(op.parent);
         if (op.kind === 'group') {
           for (const ref of op.nodes) includeExternal(ref);
           includeExternal(op.parent);

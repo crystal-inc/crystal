@@ -14,6 +14,12 @@ import { assertScalarValue } from '../scalarValue';
 import type { HostAdapter } from '../HostAdapter';
 import type { ImageFit, ImageNodePropertiesPatch } from '../../image';
 import { cropToFigmaTransform, neutralAdjustmentsToFigma } from '../../convert/figma/image';
+import type {
+  FlexChildLayoutConfig,
+  FlexChildSizing,
+  FlexLayoutConfig,
+  FlexPrimaryAxisAlign,
+} from '../../flexLayout';
 
 /**
  * The narrow set of props the adapter writes on a scene node. The figma
@@ -63,6 +69,30 @@ interface WritableTextNode extends WritableNode {
   getRangeAllFontNames(start: number, end: number): FontName[];
 }
 
+interface FigmaFlexContainer extends WritableNode {
+  layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL';
+  primaryAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
+  counterAxisAlignItems: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
+  paddingTop: number;
+  paddingRight: number;
+  paddingBottom: number;
+  paddingLeft: number;
+  itemSpacing: number;
+  itemReverseZIndex: boolean;
+  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
+  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
+}
+
+interface FigmaFlexChild extends WritableNode {
+  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
+  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
+  layoutPositioning: 'AUTO' | 'ABSOLUTE';
+  minWidth: number | null;
+  maxWidth: number | null;
+  minHeight: number | null;
+  maxHeight: number | null;
+}
+
 /** The figma `Constraints` shape the adapter writes (its own 5-value enum per axis). */
 interface Constraints2D {
   horizontal: 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE';
@@ -87,6 +117,7 @@ interface ImmediateCheckpoint {
   componentValues?: Record<string, string | boolean>;
   parent: (BaseNode & ChildrenMixin) | null;
   index: number;
+  descendants: Array<{ handle: SceneNode; checkpoint: ImmediateCheckpoint }>;
 }
 
 const FIGMA_MUTABLE_KEYS = [
@@ -94,6 +125,10 @@ const FIGMA_MUTABLE_KEYS = [
   'fills', 'strokes', 'strokeWeight', 'strokeAlign', 'dashPattern', 'strokeCap',
   'cornerRadius', 'topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius',
   'effects', 'constraints', 'layoutGrids', 'clipsContent', 'characters',
+  'layoutMode', 'primaryAxisAlignItems', 'counterAxisAlignItems',
+  'paddingTop', 'paddingRight', 'paddingBottom', 'paddingLeft', 'itemSpacing', 'itemReverseZIndex',
+  'layoutSizingHorizontal', 'layoutSizingVertical', 'layoutPositioning', 'layoutGrow', 'layoutAlign',
+  'minWidth', 'maxWidth', 'minHeight', 'maxHeight',
 ] as const;
 
 const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
@@ -114,7 +149,18 @@ const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
       : undefined;
   const parent = handle.parent && 'children' in handle.parent ? handle.parent : null;
   const index = parent ? parent.children.indexOf(handle) : -1;
-  return { width: node.width, height: node.height, values, parent, index, ...(componentValues ? { componentValues } : {}) };
+  const descendants = 'children' in handle
+    ? handle.children.map((child) => ({ handle: child, checkpoint: checkpointFigmaNode(child) }))
+    : [];
+  return {
+    width: node.width,
+    height: node.height,
+    values,
+    parent,
+    index,
+    descendants,
+    ...(componentValues ? { componentValues } : {}),
+  };
 };
 
 const restoreFigmaNode = (handle: SceneNode, raw: unknown): void => {
@@ -128,6 +174,7 @@ const restoreFigmaNode = (handle: SceneNode, raw: unknown): void => {
     if (checkpoint.index >= 0) checkpoint.parent.insertChild(checkpoint.index, handle);
     else checkpoint.parent.appendChild(handle);
   }
+  for (const descendant of checkpoint.descendants) restoreFigmaNode(descendant.handle, descendant.checkpoint);
 };
 
 const asChildrenParent = (parent: SceneNode | null, figma: PluginAPI): BaseNode & ChildrenMixin => {
@@ -198,6 +245,99 @@ const setFigmaImageProperties = (handle: SceneNode, value: ImageNodePropertiesPa
     ...(!('tileScale' in value) ? {} : { scalingFactor: value.tileScale ?? undefined }),
   };
   node.fills = node.fills.map((paint, paintIndex) => paintIndex === index ? next : paint);
+};
+
+const figmaPrimaryAlign = (
+  value: FlexPrimaryAxisAlign,
+): FigmaFlexContainer['primaryAxisAlignItems'] => {
+  switch (value) {
+    case 'min': return 'MIN';
+    case 'center': return 'CENTER';
+    case 'max': return 'MAX';
+    case 'space-between': return 'SPACE_BETWEEN';
+    case 'space-around':
+    case 'space-evenly':
+      throw new Unavailable('node.autoLayoutFlex', 'figma', `Figma cannot represent primary-axis alignment "${value}" exactly`);
+  }
+};
+
+const figmaFlexContainer = (handle: SceneNode): FigmaFlexContainer => {
+  if (!('layoutMode' in handle) || handle.type === 'INSTANCE') {
+    throw new Unavailable('node.autoLayoutFlex', 'figma', `flex layout requires an editable frame-like node; got "${handle.type}"`);
+  }
+  return handle as SceneNode & FigmaFlexContainer;
+};
+
+const figmaFlexChild = (handle: SceneNode): FigmaFlexChild => handle as SceneNode & FigmaFlexChild;
+
+const figmaChildSizing = (value: FlexChildSizing): 'FIXED' | 'HUG' | 'FILL' => {
+  switch (value) {
+    case 'fixed': return 'FIXED';
+    case 'hug': return 'HUG';
+    case 'fill': return 'FILL';
+  }
+};
+
+const setFigmaFlexLayout = (handle: SceneNode, value: FlexLayoutConfig): void => {
+  const node = figmaFlexContainer(handle);
+  node.layoutMode = value.mode === 'horizontal' ? 'HORIZONTAL' : 'VERTICAL';
+  node.primaryAxisAlignItems = figmaPrimaryAlign(value.primaryAxisAlign);
+  node.counterAxisAlignItems = value.crossAxisAlign === 'min'
+    ? 'MIN'
+    : value.crossAxisAlign === 'center'
+      ? 'CENTER'
+      : value.crossAxisAlign === 'max'
+        ? 'MAX'
+        : 'BASELINE';
+  node.paddingTop = value.paddingTop;
+  node.paddingRight = value.paddingRight;
+  node.paddingBottom = value.paddingBottom;
+  node.paddingLeft = value.paddingLeft;
+  node.itemSpacing = value.gap;
+  node.itemReverseZIndex = value.itemReverseZIndex;
+  node.layoutSizingHorizontal = value.widthSizing === 'fixed' ? 'FIXED' : 'HUG';
+  node.layoutSizingVertical = value.heightSizing === 'fixed' ? 'FIXED' : 'HUG';
+};
+
+const assertFigmaFlexChild = (value: FlexChildLayoutConfig): void => {
+  if (value.primaryGrow !== undefined && value.primaryGrow !== 1) {
+    throw new Unavailable('node.autoLayoutFlexChild', 'figma', 'Figma supports only equal fill growth (grow = 1)');
+  }
+};
+
+const setFigmaFlexChild = (handle: SceneNode, parent: SceneNode, value: FlexChildLayoutConfig): void => {
+  assertFigmaFlexChild(value);
+  const container = figmaFlexContainer(parent);
+  if (handle.parent !== parent) {
+    throw new Unavailable('node.autoLayoutFlexChild', 'figma', `node "${handle.id}" is not a direct child of "${parent.id}"`);
+  }
+  if (container.layoutMode === 'NONE') {
+    throw new Unavailable('node.autoLayoutFlexChild', 'figma', `parent "${parent.id}" has no flex layout`);
+  }
+  const requestsHug = value.sizingAlongPrimary === 'hug' || value.sizingAlongCross === 'hug';
+  const canHug = handle.type === 'TEXT' || ('layoutMode' in handle && handle.layoutMode !== 'NONE');
+  if (requestsHug && !canHug) {
+    throw new Unavailable(
+      'node.autoLayoutFlexChild',
+      'figma',
+      `HUG sizing requires a text node or an auto-layout frame; got "${handle.type}"`,
+    );
+  }
+  const child = figmaFlexChild(handle);
+  const primary = figmaChildSizing(value.sizingAlongPrimary);
+  const cross = figmaChildSizing(value.sizingAlongCross);
+  if (container.layoutMode === 'HORIZONTAL') {
+    child.layoutSizingHorizontal = primary;
+    child.layoutSizingVertical = cross;
+  } else {
+    child.layoutSizingHorizontal = cross;
+    child.layoutSizingVertical = primary;
+  }
+  child.layoutPositioning = value.isAbsolute ? 'ABSOLUTE' : 'AUTO';
+  child.minWidth = value.minWidth ?? null;
+  child.maxWidth = value.maxWidth ?? null;
+  child.minHeight = value.minHeight ?? null;
+  child.maxHeight = value.maxHeight ?? null;
 };
 
 /** Narrow a `BaseNode` to the read-only scalar surface {@link toSnapshot} reads (same single-`as` intersection shim as {@link writable}). */
@@ -479,6 +619,14 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       setFigmaImageProperties(handle, value);
       return [];
     },
+    setFlexLayout: (handle, value) => {
+      setFigmaFlexLayout(handle, value);
+      return [];
+    },
+    setFlexChild: (handle, parent, value) => {
+      setFigmaFlexChild(handle, parent, value);
+      return [];
+    },
     setCorner: (handle, value) => {
       applyCorner(writable(handle), value);
       return [];
@@ -554,6 +702,10 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     assertImageProperties: (value) => {
       if (value.fit !== undefined) imageFitToFigma(value.fit);
     },
+    assertFlexLayout: (value) => {
+      figmaPrimaryAlign(value.primaryAxisAlign);
+    },
+    assertFlexChild: assertFigmaFlexChild,
     assertCorner: (_value) => {
       // corner is always mappable on figma (uniform + per-corner) — no degrade.
     },
@@ -587,6 +739,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
         throw new Unavailable('text.setCharacters', 'figma', `characters require a text node; got "${handle.type}"`);
       }
       if (op.kind === 'set-image-properties') figmaImagePaintIndex(handle);
+      if (op.kind === 'set-flex-layout') figmaFlexContainer(handle);
       if (op.kind === 'ungroup' && handle.type !== 'GROUP') {
         throw new Unavailable('node.ungroup', 'figma', `ungroup requires a group; got "${handle.type}"`);
       }

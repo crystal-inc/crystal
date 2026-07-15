@@ -9,6 +9,7 @@ import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
 import type { DegradeDetail } from '../degrade';
 import type { ImageNodePropertiesPatch } from '../image';
+import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../flexLayout';
 
 /**
  * The ENTIRE host-specific backend surface. The shared engine (`engine.ts`) owns
@@ -50,6 +51,8 @@ export interface HostAdapter<Handle> {
   setEffects(handle: Handle, effects: Effect[]): DegradeDetail[];
   setText(handle: Handle, characters: string): DegradeDetail[];
   setImageProperties(handle: Handle, value: ImageNodePropertiesPatch): DegradeDetail[];
+  setFlexLayout(handle: Handle, value: FlexLayoutConfig): DegradeDetail[];
+  setFlexChild(handle: Handle, parent: Handle, value: FlexChildLayoutConfig): DegradeDetail[];
   setCorner(handle: Handle, value: CornerRadius): DegradeDetail[];
   /**
    * Set BOTH constraint axes on a handle (the neutral `{ horizontal, vertical }`).
@@ -100,6 +103,8 @@ export interface HostAdapter<Handle> {
   assertEffects(effects: Effect[]): void;
   assertText(characters: string): void;
   assertImageProperties(value: ImageNodePropertiesPatch): void;
+  assertFlexLayout(value: FlexLayoutConfig): void;
+  assertFlexChild(value: FlexChildLayoutConfig): void;
   assertCorner(value: CornerRadius): void;
   /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */
   assertConstraints(value: Constraints): void;

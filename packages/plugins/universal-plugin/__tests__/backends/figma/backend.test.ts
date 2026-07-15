@@ -8,10 +8,90 @@ import { stroke } from '../../../src/stroke';
 import { effect } from '../../../src/effect';
 import { Unavailable } from '../../../src/errors';
 import { createFakeFigma, type FakeNode } from './_fakeFigma';
+import { flexChildLayout, flexLayout } from '../../../src/flexLayout';
 
 const rectsOf = (page: { children: FakeNode[] }) => page.children.filter((c) => c.type === 'RECTANGLE');
 
 describe('createFigmaBackend — op stream → figma.*', () => {
+  it('writes a canonical flex container and child with physical sizing derived from the explicit parent', async () => {
+    const { figma, page } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
+    await backend.commit('flex', [
+      { kind: 'create', ref: nodeId('frame'), nodeKind: 'frame', config: {} },
+      { kind: 'create', ref: nodeId('child'), nodeKind: 'text', config: {} },
+      { kind: 'place-node', ref: nodeId('child'), parent: nodeId('frame') },
+      { kind: 'set-flex-layout', ref: nodeId('frame'), value: flexLayout({
+        mode: 'horizontal', primaryAxisAlign: 'space-between', crossAxisAlign: 'center',
+        paddingTop: 1, paddingRight: 2, paddingBottom: 3, paddingLeft: 4, gap: 5,
+        itemReverseZIndex: true, widthSizing: 'fixed', heightSizing: 'hug',
+      }) },
+      { kind: 'set-flex-child', ref: nodeId('child'), parent: nodeId('frame'), value: flexChildLayout({
+        sizingAlongPrimary: 'fill', sizingAlongCross: 'hug', primaryGrow: 1,
+        isAbsolute: false, minWidth: 20, maxHeight: 80,
+      }) },
+    ]);
+
+    const frame = page.children[0]!;
+    const child = frame.children![0]!;
+    expect(frame).toMatchObject({
+      layoutMode: 'HORIZONTAL', primaryAxisAlignItems: 'SPACE_BETWEEN', counterAxisAlignItems: 'CENTER',
+      paddingTop: 1, paddingRight: 2, paddingBottom: 3, paddingLeft: 4,
+      itemSpacing: 5, itemReverseZIndex: true,
+      layoutSizingHorizontal: 'FIXED', layoutSizingVertical: 'HUG',
+    });
+    expect(child).toMatchObject({
+      layoutSizingHorizontal: 'FILL', layoutSizingVertical: 'HUG', layoutPositioning: 'AUTO',
+      minWidth: 20, maxWidth: null, minHeight: null, maxHeight: 80,
+    });
+  });
+
+  it.each([
+    flexLayout({ primaryAxisAlign: 'space-evenly' }),
+    flexChildLayout({ sizingAlongPrimary: 'fill', primaryGrow: 2 }),
+  ])('rejects flex values that Figma cannot represent exactly', async (value) => {
+    const { figma } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
+    const operation: Operation = 'mode' in value
+      ? { kind: 'set-flex-layout', ref: nodeId('frame'), value }
+      : { kind: 'set-flex-child', ref: nodeId('child'), parent: nodeId('frame'), value };
+    await expect(backend.commit('unsupported flex', [
+      { kind: 'create', ref: nodeId('frame'), nodeKind: 'frame', config: {} },
+      { kind: 'create', ref: nodeId('child'), nodeKind: 'rect', config: {} },
+      { kind: 'place-node', ref: nodeId('child'), parent: nodeId('frame') },
+      operation,
+    ])).rejects.toThrow(Unavailable);
+  });
+
+  it('rejects HUG child sizing on a node without intrinsic or auto-layout content', async () => {
+    const { figma, page } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
+    await expect(backend.commit('invalid hug target', [
+      { kind: 'create', ref: nodeId('frame'), nodeKind: 'frame', config: {} },
+      { kind: 'create', ref: nodeId('child'), nodeKind: 'rect', config: {} },
+      { kind: 'place-node', ref: nodeId('child'), parent: nodeId('frame') },
+      { kind: 'set-flex-layout', ref: nodeId('frame'), value: flexLayout() },
+      { kind: 'set-flex-child', ref: nodeId('child'), parent: nodeId('frame'), value: flexChildLayout({ sizingAlongCross: 'hug' }) },
+    ])).rejects.toThrow(Unavailable);
+    expect(page.children).toEqual([]);
+  });
+
+  it('restores descendants indirectly reflowed by a failed flex-layout transaction', async () => {
+    const { figma, makeNode } = createFakeFigma();
+    const frame = makeNode('FRAME');
+    const descendant = makeNode('RECTANGLE');
+    const wrongChild = makeNode('RECTANGLE');
+    frame.appendChild!(descendant);
+    const originalWidth = descendant.width;
+    const backend = createFigmaBackend(figma);
+
+    await expect(backend.commit('rollback flex side effects', [
+      { kind: 'set-flex-layout', ref: nodeId(frame.id), value: flexLayout({ mode: 'horizontal' }) },
+      { kind: 'set-flex-child', ref: nodeId(wrongChild.id), parent: nodeId(frame.id), value: flexChildLayout() },
+    ])).rejects.toThrow(Unavailable);
+
+    expect(frame.layoutMode).toBe('NONE');
+    expect(descendant.width).toBe(originalWidth);
+  });
   it('materializes a rectangle with position, resize, corner + a linear-gradient fill', async () => {
     const { figma, page } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));

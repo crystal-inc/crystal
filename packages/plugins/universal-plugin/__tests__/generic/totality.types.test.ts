@@ -39,6 +39,8 @@ const _cover = {
   'set-effects': true,
   'set-text': true,
   'set-image-properties': true,
+  'set-flex-layout': true,
+  'set-flex-child': true,
   'set-corner': true,
   'set-constraints': true,
   'set-layout-grids': true,

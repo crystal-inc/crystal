@@ -29,6 +29,7 @@ export * from './stroke';
 export * from './effect';
 export * from './constraints';
 export * from './layoutGrid';
+export * from './flexLayout';
 
 // --- Convert (host paint/stroke conversion contract) ---
 export type { ConversionResult, HostConverter } from './convert/HostConverter';
