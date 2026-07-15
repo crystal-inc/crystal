@@ -1805,9 +1805,9 @@ name under `Canvas`, with ambiguity treated as a fixture error.
 ### Task 14: Cover every current node type, hierarchy state, and spatial edge case
 
 **Files:**
-- Create: `packages/engine/__tests__/accessibility/nodeTypeCorpus.ts`
+- Create: `packages/engine/__tests__/accessibility/_nodeTypeCorpus.ts`
 - Expand: `packages/engine/__tests__/accessibility/describeNode.test.ts`
-- Create: `apps/web/__tests__/editor/core/accessibility/accessibilityCorpus.ts`
+- Create: `apps/web/__tests__/editor/core/accessibility/_accessibilityCorpus.ts`
 - Create: `apps/web/__tests__/editor/core/accessibility/CanvasAccessibilityCorpus.browser.test.ts`
 - Modify: `packages/engine/src/accessibility/types.ts`
 - Modify: `packages/engine/src/accessibility/describeNode.ts`
@@ -1819,7 +1819,7 @@ name under `Canvas`, with ambiguity treated as a fixture error.
 - Consumes: the Stage 1 projection and canonical affine contract.
 - Produces: a table-driven semantic/spatial corpus for all eleven current `NodeType` values and a real Chromium browser-test project for DOM layout/AX assertions.
 
-- [ ] **Step 1: Add a shared exhaustive semantic corpus**
+- [x] **Step 1: Add a shared exhaustive semantic corpus**
 
 ```ts
 export const ACCESSIBILITY_NODE_CASES = [
@@ -1843,15 +1843,16 @@ export const ACCESSIBILITY_NODE_CASES = [
 
 Add a type-level assertion that `Exclude<NodeType, typeof ACCESSIBILITY_NODE_CASES[number]['type']>` is `never`. Test name, role, parent, visibility, lock, text editability, clipping, flip, and local transform for every row.
 
-- [ ] **Step 2: Run the expanded engine corpus red before adding missing semantics**
+- [x] **Step 2: Run the expanded engine corpus red before adding missing semantics**
 
 Run: `pnpm --filter=@repo/engine test -- __tests__/accessibility/describeNode.test.ts`
 
 Expected: FAIL on any state not yet projected; if all existing rows pass, first add the hierarchy/clipping assertions so the test demonstrates missing behavior before production changes.
 
-- [ ] **Step 3: Add a real-browser Vitest project for spatial and AX behavior**
+- [x] **Step 3: Add a real-browser Vitest project for spatial and AX behavior**
 
-Install `@vitest/browser-playwright` and add an `accessibility-browser` project using Chromium,
+Install `@vitest/browser` (Playwright provider — the version-matched pairing for vitest 3.2.4; the
+originally-planned `@vitest/browser-playwright` is Vitest-4-only) and add an `accessibility-browser` project using Chromium,
 headless by default, with include pattern `**/*.browser.test.ts`. The browser test mounts a real
 `SpatialMirrorDom`, then uses browser layout and accessibility-name queries rather than jsdom's
 style-only model.
@@ -1879,14 +1880,14 @@ For each case compare `getBoundingClientRect()` to `getNodeWorldAabb` projected 
 within one CSS pixel. Query by actual accessible name and assert hidden nodes are absent from the
 browser accessibility tree, not merely styled differently.
 
-- [ ] **Step 4: Make clipping and hierarchy reconciliation exact**
+- [x] **Step 4: Make clipping and hierarchy reconciliation exact**
 
 When a node changes parent, move its existing element rather than recreate it. When a parent is
 hidden/removed, delete its complete mapped subtree; when restored, rebuild the branch in graph
 child order. Apply clipping only to containers whose canonical `children.clipContent` is true.
 Offscreen visible nodes stay in the active-page mirror and keep correct offscreen bounds.
 
-- [ ] **Step 5: Verify the complete current-node corpus**
+- [x] **Step 5: Verify the complete current-node corpus**
 
 Run:
 
@@ -1898,7 +1899,7 @@ pnpm --filter=web exec vitest run --project=accessibility-browser
 
 Expected: PASS for all eleven node types and all twelve spatial cases.
 
-- [ ] **Step 6: Commit complete active-page semantics**
+- [x] **Step 6: Commit complete active-page semantics**
 
 ```bash
 git add packages/engine/src/accessibility packages/engine/__tests__/accessibility apps/web/src/features/editor/core/accessibility apps/web/__tests__/editor/core/accessibility apps/web/vitest.config.ts apps/web/package.json pnpm-lock.yaml
