@@ -837,6 +837,16 @@ Expected: FAIL because the builder and status seam do not exist.
 
 `buildE2EFixture` supports only the literal union `'single-rectangle'`. It creates one red rectangle, assigns the exact accessible name, and adds it as a root. `E2EFixtureLauncher` uses fixed workspace ID `e2e-single-rectangle`, removes its old index entry, closes any pooled handle, deletes `workspaceDbName(id)`, recreates the index entry, opens the document, removes every root node, seeds the fixture in one `doc.atomic('Prepare E2E fixture', ...)`, destroys its handle, and navigates to the normal editor route.
 
+Keep replacement state in one private module-level coordinator, exposed to components through an
+immutable `useSyncExternalStore` snapshot. A mount registers an owner token and unregisters it
+synchronously on cleanup. Exactly one operation may run across unmount/remount; a stale owner may
+neither navigate nor publish state. Treat IndexedDB `blocked` as non-terminal progress and keep the
+lock until deletion actually settles. If the operation fails before its first mutation, preserve
+the existing fixture. After any mutation or cancellation, compensate to the canonical absent state
+(no fixed index entry and no fixed database) before unlocking. Render disabled/progress/error state
+and allow retry after terminal failure. Keep the coordinator private to this lazy E2E module: do
+not add a product-global fixture bus, test command, or component-captured async callback.
+
 Its only rendered control is:
 
 ```tsx
@@ -858,17 +868,21 @@ VITE_E2E=1
 Add `VITE_E2E: z.enum(['0', '1']).default('0')` to `env.ts` and `"build:e2e": "tsc -b && vite build --mode e2e"` to `apps/web/package.json`. In `WorkspacePicker`, use a build-time conditional lazy import:
 
 ```tsx
-const E2EFixtureLauncher = env.VITE_E2E === '1'
+const E2EFixtureLauncher = import.meta.env.VITE_E2E === '1'
   ? lazy(() => import('@/features/e2e-fixtures/E2EFixtureLauncher')
       .then((module) => ({ default: module.E2EFixtureLauncher })))
   : null;
 ```
 
-Render it only when non-null. Normal `pnpm --filter=web build` must not contain the fixture button string; `pnpm --filter=web build:e2e` must contain it in a lazy chunk.
+Render it only when non-null. Keep the validated `env.VITE_E2E` value for runtime validation if
+needed, but never use that object as the tree-shaking boundary: Rolldown/Vite must see the direct
+`import.meta.env` comparison. Normal `pnpm --filter=web build` must contain neither the fixture
+button string nor a launcher chunk; `pnpm --filter=web build:e2e` must contain it in exactly one
+lazy launcher chunk.
 
 - [ ] **Step 5: Publish successful backend identity and expose E2E-only readable status**
 
-Implement a tiny external-store-style `canvasBackendStatus` with state `'loading' | CanvasBackend`, `get`, `set`, and `subscribe`. Set it to the backend only after that backend's engine initialization succeeds; set it to `loading` before a fallback starts and on teardown.
+Implement a tiny external-store-style `canvasBackendStatus` with state `'loading' | CanvasBackend`, `get`, `set`, and `subscribe`. For browser backends, publish only after successful engine initialization. For native Metal, publish only after the same current live host generation receives its first non-negative acknowledgement from a real `applyDeltas`; construction or an attempted synchronous init is not readiness. Negative/rejected deltas, a stale/dead host, fallback, and teardown must not publish Metal and must keep or restore `loading`. Guard the readiness callback by host identity, backend generation, cancellation, and teardown.
 
 `CanvasBackendDiagnostic` maps:
 
@@ -889,7 +903,7 @@ Run: `pnpm --filter=web test -- __tests__/e2e-fixtures/buildE2EFixture.test.ts _
 
 Expected: PASS.
 
-Run: `pnpm --filter=web build && ! rg -l "Open E2E fixture: single rectangle" apps/web/dist`
+Run: `pnpm --filter=web build && ! rg -l "Open E2E fixture: single rectangle|E2EFixtureLauncher" apps/web/dist`
 
 Expected: PASS with no matching file.
 

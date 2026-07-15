@@ -229,6 +229,11 @@ Each target asserts its renderer identity during startup. `web-chromium-wasm` fa
 actually running WASM, and `macos-metal` fails if it is not actually running Metal. E2E never
 silently descends to another renderer, and Pixi never receives a permanent baseline.
 
+For the native target, “running Metal” means that the current live native host has received a
+non-negative acknowledgement for at least one real `applyDeltas` call. Merely constructing the
+host or attempting synchronous initialization is not readiness. Rejected/negative deltas, a dead
+host generation, fallback, and teardown keep or restore the public status to `loading`.
+
 Future targets:
 
 ```text
@@ -706,6 +711,20 @@ Three categories are allowed:
 Fixture setup is permitted because it prepares the precondition rather than performing the action
 being tested. A fixture is user-openable product data, not a hidden command that mutates the object
 during the scenario.
+
+The E2E-build fixture launcher owns one private module-level coordinator rather than a component
+callback or a product-global command bus. Only one replacement may run across mounts. Mounted
+controls subscribe to immutable coordinator snapshots and register short-lived owner tokens; an
+unmounted/stale owner can neither navigate nor publish UI state. Once replacement has mutated the
+fixed workspace, cancellation or failure compensates to the canonical absent state (no index entry
+and no fixture database) before releasing the operation lock. A failure before the first mutation
+preserves existing user-openable fixture data. IndexedDB `blocked` notifications are progress, not
+completion or failure, so the same operation remains single-flight until deletion settles. The UI
+exposes disabled/progress/error state and permits a clean retry after a terminal failure.
+
+The launcher is admitted only by a direct `import.meta.env.VITE_E2E === '1'` branch around its lazy
+import. The validated runtime env object may still expose the flag to E2E-only code, but it is not
+the tree-shaking boundary: a normal build must contain neither the launcher module nor its strings.
 
 Deterministic profiles will eventually control locale, window size, DPR, fonts, animation, time,
 network data, project state, viewport, and backend identity as required by each suite. The first
