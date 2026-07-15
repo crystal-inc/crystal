@@ -1,6 +1,6 @@
 # Capability backlog program — execution ledger
 
-Last updated: 2026-07-15, Phase 3 Task 3.10 completed
+Last updated: 2026-07-15, Phase 3 Task 3.11 completed
 Branch: `feat/capability-backlog-program`
 Merge/push policy: do not merge or push without explicit user approval.
 
@@ -268,11 +268,42 @@ Task 3.10 implementation — local canvas preferences:
   determinism in 15.37 seconds. Final focused web coverage passes 31/31 and web/ui-kit typechecks
   pass. Task 3.10 is complete; no Task 3.11 work has started.
 
+Task 3.11 implementation — enforce the mutation boundary:
+
+- Completed in `a5cd241a` `refactor(workspace): enforce mutation boundary` (the review-fix was
+  amended into this one commit; empty body, user-owned files excluded).
+- Added the permanent `packages/workspace/__tests__/mutations/mutation-boundary.architecture.test.ts`
+  — an allowlist invariant, NOT a deletion scan: guards `.atomic(` / `attachAtomic(` to the atomic
+  mechanism (`src/atomic/`) + runner (`src/mutations/`), forbids the retired geometry systems, restricts
+  raw `transact` imports to storage owners, and asserts the ambient `LocalScene` mutators are gone. RED
+  captured 53 unauthorized `.atomic(` callers (the other four rules were already clean).
+- Routed all 53 through `runWorkspaceAction`; refactored `insertNodeForest` from a self-atomic helper
+  into a pure `(SceneGraphLike, nodes, parentId?)` batch — both importers now wrap the whole import in one
+  runner action (multi-page `.fig` import = one undo step, verified by inspection at
+  `importFigFile.ts`); reclassified frame locks (`locks.ts`) as session-state writes (they only ever wrote
+  `useFrameLockStore`, never Yjs — the old `doc.atomic` wrapper tracked nothing and would now be a rejected
+  nested action inside the layer-drag), fixing a real nesting hazard; converted the component-system
+  invariants property to a faithful `fc.asyncProperty` over a real doc (higher fidelity, every invariant
+  retained). Displaced paths deleted in the same commit — no dual path, no facade.
+- Lead verification + task review INDEPENDENTLY flagged the same one Important: the boundary invariant did
+  not guard the second labeled-action mechanism `atomicWithStackItemMeta` / `atomicWithPreSelectionSnapshot`
+  (reachable from feature code via `editing.ts` "Exit editing", with no literal `.atomic(` at the call site).
+  Fixed by adding a rule guarding those callers to the sanctioned set (RED-proven: dropping `editing.ts` from
+  the allowlist flags exactly that file) and generalizing the scan to every `apps/*/src`; documented in
+  `packages/workspace/ARCHITECTURE.md`. Test + doc only — no production behavior changed. (Two background
+  fix/review subagents returned harness no-ops with 0 tool-uses; the controller applied and RED-proved the
+  small test-hardening directly.)
+- Evidence (controller re-ran independently): mutation-boundary architecture test 7/7; full workspace suite
+  196 passed / 1 skipped; workspace + web check-types clean.
+- Open Minors deferred to the final whole-branch review (non-blocking): (#3) no import-level assertion that a
+  multi-page import produces a single undo entry — the runner owns it, verified by inspection; (#4) the
+  `.atomic(` regex does not catch call-through indirection (`const a = doc.atomic; a(...)`), unrealistic.
+
 Remaining Phase 3:
 
-1. Task 3.11 enforce the mutation boundary and move any remaining writers;
-2. Task 3.12 remove the production renderer fallback ladder;
-3. Task 3.13 full phase gate and clean-slate architecture audit.
+1. Task 3.12 remove the production renderer fallback ladder (render-core is the only production backend;
+   delete the native→WASM→Pixi ladder, kill-switch overrides, stub export, and production Pixi registration);
+2. Task 3.13 full phase gate and clean-slate architecture audit.
 
 ### Phase 4 — shapes and paint: not started
 
@@ -311,12 +342,15 @@ import/export goldens, bounded real-host runs and one bounded browser smoke.
 
 ## Immediate next actions
 
-1. Start Task 3.11 from
+1. Start Task 3.12 from
    `docs/superpowers/plans/2026-07-14-capability-backlog-phase-3-workspace-geometry.md`:
-   write the static architecture test first, capture RED for unauthorized document/Yjs/scene
-   writers, route remaining writers through `WorkspaceMutationContext`, delete displaced write
-   paths, and commit `refactor(workspace): enforce mutation boundary`.
-2. Then execute Tasks 3.12–3.13 in order. Do not start Phase 4 before the Phase 3 gate is recorded.
+   write the RED architecture/startup test proving production has exactly one render-core backend
+   (no native→WASM→Pixi runtime ladder, no URL/localStorage/build kill-switch override, no success-exit
+   WASM stub, no production Pixi painter/registration; a missing/failing canonical render-core is a visible
+   typed unavailable/fatal startup state), prove render-core parity for advertised production content, delete
+   the backend-switch + fallback overrides + stub + production Pixi paths, and commit
+   `refactor(renderer): enforce one production backend`.
+2. Then execute Task 3.13 (phase gate). Do not start Phase 4 before the Phase 3 gate is recorded.
 3. Before Phase 4 production code, reopen the Phase 4 plan and refresh current-source/library/
    host research as required by the program protocol.
 
@@ -338,5 +372,7 @@ state after the migration clarification and is currently clean.
 - `6daa98e3` `refactor(server): align plugin network with feature architecture`
 - `903cbbf5` `refactor(engine): publish precise variable changes`
 - `df719ece` `fix(workspace): keep viewing preferences local`
+- `a5cd241a` `refactor(workspace): enforce mutation boundary` (Task 3.11; amended to fold the
+  boundary-test hardening fix into one commit — supersedes the pre-fix `582b0b8d`)
 
 No branch merge or push has been performed by the executing agent.
