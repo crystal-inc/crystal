@@ -1,0 +1,92 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterEach, describe, expect, it } from 'vitest';
+import type { PluginManifest } from '@glaze/plugin-runtime';
+import { buildUniversalPlugin } from '../../src/tooling/buildUniversalPlugin';
+
+const temporaryRoots: string[] = [];
+
+afterEach(async () => {
+  await Promise.all(temporaryRoots.splice(0).map((root) => rm(root, { recursive: true, force: true })));
+});
+
+describe('buildUniversalPlugin', () => {
+  it('builds Glaze, Figma, and Penpot from one source and one manifest', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'glaze-universal-build-'));
+    temporaryRoots.push(root);
+    const entry = join(root, 'main.ts');
+    const output = join(root, 'generated');
+    await writeFile(entry, `
+      export async function run(universal) {
+        await universal.createRectangle({ name: 'Golden rectangle' });
+      }
+    `);
+    const manifest: PluginManifest = {
+      manifestVersion: 1,
+      id: 'golden.universal',
+      name: 'Golden universal plugin',
+      version: '1.0.0',
+      dialect: 'universal',
+      main: { path: 'main.js' },
+      permissions: ['document.write'],
+    };
+
+    const report = await buildUniversalPlugin({
+      sourceEntry: entry,
+      outputDirectory: output,
+      manifest,
+      description: 'Golden compatibility fixture',
+      figmaPluginId: '123456789012345678',
+      figmaPluginIdStatus: 'registered',
+    });
+
+    expect(report.targets.map((target) => [target.host, target.status])).toEqual([
+      ['glaze', 'built'],
+      ['figma', 'built'],
+      ['penpot', 'built'],
+    ]);
+    expect(JSON.parse(await readFile(join(output, 'glaze/manifest.json'), 'utf8'))).toEqual(manifest);
+    expect(JSON.parse(await readFile(join(output, 'figma/manifest.json'), 'utf8'))).toMatchObject({
+      main: 'code.js',
+      documentAccess: 'dynamic-page',
+    });
+    expect(JSON.parse(await readFile(join(output, 'penpot/manifest.json'), 'utf8'))).toMatchObject({
+      version: 2,
+      code: 'plugin.js',
+    });
+    expect((await readFile(join(output, 'glaze/main.js'), 'utf8')).length).toBeGreaterThan(50);
+    expect((await readFile(join(output, 'figma/code.js'), 'utf8')).length).toBeGreaterThan(100);
+    expect((await readFile(join(output, 'penpot/plugin.js'), 'utf8')).length).toBeGreaterThan(100);
+    expect(JSON.parse(await readFile(join(output, 'projection-report.json'), 'utf8'))).toEqual(report);
+  });
+
+  it('marks a generated Figma fixture unverified when its identity is only a placeholder', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'glaze-universal-build-'));
+    temporaryRoots.push(root);
+    const entry = join(root, 'main.ts');
+    await writeFile(entry, 'export async function run() {}');
+
+    const report = await buildUniversalPlugin({
+      sourceEntry: entry,
+      outputDirectory: join(root, 'generated'),
+      manifest: {
+        manifestVersion: 1,
+        id: 'golden.universal',
+        name: 'Golden universal plugin',
+        version: '1.0.0',
+        dialect: 'universal',
+        main: { path: 'main.js' },
+        permissions: [],
+      },
+      description: 'Golden compatibility fixture',
+      figmaPluginId: '__FIGMA_PLUGIN_ID__',
+      figmaPluginIdStatus: 'fixture-placeholder',
+    });
+
+    expect(report.targets.find((target) => target.host === 'figma')).toMatchObject({
+      status: 'built-unverified',
+      projection: { status: 'unverified' },
+    });
+  });
+});

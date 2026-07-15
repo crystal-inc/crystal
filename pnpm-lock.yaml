@@ -724,6 +724,9 @@ importers:
       '@glaze/plugin-runtime':
         specifier: workspace:*
         version: link:../plugin-runtime
+      esbuild:
+        specifier: 0.27.4
+        version: 0.27.4
       ts-morph:
         specifier: ^24.0.0
         version: 24.0.0
@@ -740,6 +743,9 @@ importers:
       '@repo/typescript-config':
         specifier: workspace:*
         version: link:../../typescript-config
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.4(jiti@2.6.1)
       tsx:
         specifier: 'catalog:'
         version: 4.22.3

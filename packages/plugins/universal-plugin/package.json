@@ -14,16 +14,19 @@
     "./penpot": "./src/backends/penpot/index.ts",
     "./facade/figma": "./src/frontends/facade/figma/figmaFacade.ts",
     "./facade/penpot": "./src/frontends/facade/penpot/penpotFacade.ts",
-    "./session": "./src/frontends/session/index.ts"
+    "./session": "./src/frontends/session/index.ts",
+    "./tooling": "./src/tooling/index.ts"
   },
   "scripts": {
     "test": "vitest run",
     "test:watch": "vitest",
+    "build:golden": "node --import tsx fixtures/golden/build.ts",
     "check-types": "tsc --noEmit",
     "lint": "eslint . --max-warnings 0"
   },
   "dependencies": {
     "@glaze/plugin-runtime": "workspace:*",
+    "esbuild": "0.27.4",
     "ts-morph": "^24.0.0"
   },
   "devDependencies": {
@@ -31,6 +34,7 @@
     "@penpot/plugin-types": "^1.4.2",
     "@repo/eslint-config": "workspace:*",
     "@repo/typescript-config": "workspace:*",
+    "eslint": "catalog:eslint-9",
     "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "vitest": "catalog:testing"

@@ -21,7 +21,6 @@ import type {
   FlexChildSizing,
   FlexLayoutConfig,
 } from '../../flexLayout';
-import type { NeutralVariableValue } from '../../variable';
 import { assertValidVariableValue } from '../../variable';
 import { validatePrivatePluginDataEntry, validateSharedPluginDataEntry } from '@glaze/plugin-runtime';
 import { assertValidPluginData } from '../../pluginData';
