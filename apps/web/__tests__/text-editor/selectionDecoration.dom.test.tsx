@@ -43,6 +43,8 @@ interface StubViewInputs {
   snapshot?: EditingNodeSnapshot | null;
   /** Optional PM `storedMarks` for caret color / fontSize sampling. */
   storedMarks?: readonly { type: { name: string }; attrs: Record<string, unknown> }[] | null;
+  /** Effective-scene invalidation source used by LocalScene previews. */
+  subscribeNodeChanges?: (listener: () => void) => () => void;
 }
 
 /**
@@ -139,6 +141,7 @@ function makeStubView(inputs: StubViewInputs): {
   const plugin = selectionDecorationPlugin({
     getNode: () => snapshot,
     getNodeId: () => null,
+    subscribeNodeChanges: inputs.subscribeNodeChanges ?? (() => () => {}),
   });
   // PluginSpec.view is the constructor that returns the lifecycle hooks.
   // We invoke it directly here; the real `EditorView` does the same.
@@ -180,6 +183,44 @@ afterEach(() => {
 });
 
 describe('selectionDecorationPlugin — caret', () => {
+  it('rebuilds from the effective node when a LocalScene preview changes without a PM transaction', () => {
+    let invalidate: (() => void) | undefined;
+    const snapshot = makeSnapshot('hello', {
+      text: {
+        doc: makeFragment('hello'),
+      },
+    });
+    const { view, setSnapshot, cleanup } = makeStubView({
+      selection: { from: 5, to: 5, empty: true },
+      snapshot,
+      subscribeNodeChanges: (listener) => {
+        invalidate = listener;
+        return () => {
+          invalidate = undefined;
+        };
+      },
+    });
+    activeCleanup = cleanup;
+    const before = pxNumber(overlayChildren(view)[0]!.style.left);
+
+    const large = textSchema.marks.fontSize.create({
+      value: 48,
+      variableRef: null,
+    });
+    const marked = textSchema.nodes.doc!.create(null, [
+      textSchema.nodes.paragraph!.create(null, [textSchema.text('hello', [large])]),
+    ]);
+    const doc = new Y.Doc();
+    const fragment = doc.get('preview', Y.XmlFragment);
+    prosemirrorJSONToYXmlFragment(textSchema, marked.toJSON(), fragment);
+    setSnapshot(makeSnapshot('hello', { text: { doc: fragment } }));
+    // The callback is the only event: selection and PM document stay unchanged.
+    invalidate?.();
+
+    expect(pxNumber(overlayChildren(view)[0]!.style.left)).toBeGreaterThan(before);
+  });
+
+
   it('renders a single .glaze-caret div when selection is collapsed', () => {
     const { view, cleanup } = makeStubView({
       selection: { from: 1, to: 1, empty: true },
@@ -286,6 +327,7 @@ describe('selectionDecorationPlugin — caret', () => {
         return makeSnapshot('hello');
       },
       getNodeId: () => null,
+      subscribeNodeChanges: () => () => {},
     });
     const pluginView = plugin.spec.view!(fakeView);
     activeCleanup = () => {
@@ -452,6 +494,7 @@ describe('selectionDecorationPlugin — read-back-first layout source (9d.2)', (
       getNode: () => opts.snapshot,
       getNodeId: () => 'node-1',
       getLayoutSnapshot: opts.getLayoutSnapshot,
+      subscribeNodeChanges: () => () => {},
     });
     const pluginView = plugin.spec.view!(fakeView);
     const overlay = host.querySelector('.glaze-selection-overlay') as HTMLElement;

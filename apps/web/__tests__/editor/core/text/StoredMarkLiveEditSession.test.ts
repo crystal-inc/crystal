@@ -1,0 +1,64 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { EditorState } from 'prosemirror-state';
+import type { EditorView } from 'prosemirror-view';
+import * as Y from 'yjs';
+import { textSchema } from '@repo/engine/nodes';
+import { StoredMarkLiveEditSession } from '@/features/editor/core/text/applyTextEdit';
+import { clearActiveTextEditingContext, setActiveTextEditingContext } from '@/features/text-editor/activeContext';
+
+afterEach(() => clearActiveTextEditingContext());
+
+function setup() {
+  const doc = textSchema.nodes.doc!.create(null, [textSchema.nodes.paragraph!.create()]);
+  let state = EditorState.create({ schema: textSchema, doc });
+  const view = {
+    get state() {
+      return state;
+    },
+    dispatch(transaction: ReturnType<EditorState['tr']['setStoredMarks']>) {
+      state = state.apply(transaction);
+    },
+  } as unknown as EditorView;
+  const ydoc = new Y.Doc();
+  const fragment = ydoc.get('text', Y.XmlFragment);
+  setActiveTextEditingContext({ view, fragment });
+  return { view, ydoc };
+}
+
+function storedValue(view: EditorView, markName: string): unknown {
+  return view.state.storedMarks?.find((mark) => mark.type.name === markName)?.attrs.value;
+}
+
+describe('StoredMarkLiveEditSession', () => {
+  it('previews and ends at the cursor without mutating Yjs or creating an undoable document edit', () => {
+    const { view, ydoc } = setup();
+    const before = Y.encodeStateVector(ydoc);
+    const session = new StoredMarkLiveEditSession();
+
+    session.begin();
+    session.preview('fontSize', 24);
+    session.preview('fontSize', 32);
+    session.commit();
+
+    expect(storedValue(view, 'fontSize')).toBe(32);
+    expect(Y.encodeStateVector(ydoc)).toEqual(before);
+  });
+
+  it('restores the exact prior stored marks on cancel', () => {
+    const { view } = setup();
+    view.dispatch(
+      view.state.tr.setStoredMarks([
+        textSchema.marks.fontSize.create({ value: 18, variableRef: null }),
+        textSchema.marks.color.create({ value: '#123456', variableRef: null }),
+      ]),
+    );
+    const before = view.state.storedMarks;
+    const session = new StoredMarkLiveEditSession();
+
+    session.begin();
+    session.preview('fontSize', 40);
+    session.cancel();
+
+    expect(view.state.storedMarks).toEqual(before);
+  });
+});

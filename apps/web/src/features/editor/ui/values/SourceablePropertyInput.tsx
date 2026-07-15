@@ -13,6 +13,7 @@ import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiv
 import { useNodeValueSources } from '@/features/editor/core/values/hooks/useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 import { ValueSourceInput } from '@/features/editor/ui/values/ValueSourceInput';
+import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
 
 interface SourceablePropertyInputProps {
   nodeId: string;
@@ -53,6 +54,8 @@ interface SourceablePropertyInputProps {
    * the `=` glyph suppressed for them, so there's never a pill + glyph double-up.
    */
   affordance?: ReactNode;
+  /** Domain-owned lifecycle for semantic previews such as text marks. */
+  editBinding?: NumberEditBinding;
 }
 
 /** Round/format a px number the same way `Input.Provider` displays it. */
@@ -112,6 +115,7 @@ export function SourceablePropertyInput({
   variant,
   ariaLabel,
   affordance,
+  editBinding,
 }: SourceablePropertyInputProps) {
   const { begin, preview, end, cancel } = useOwnedLiveEditSession();
   const sources = useNodeValueSources(nodeId);
@@ -185,6 +189,10 @@ export function SourceablePropertyInput({
   }
 
   function handleScrub(n: number) {
+    if (editBinding) {
+      editBinding.write(n);
+      return;
+    }
     // Live drag: preview the dragged px through `onChange` (the setter routes it
     // through `useLiveEditSession().write` → an overlay preview). Then preview the
     // source-entry detach as a `valueSources` patch on the SAME gesture. Neither
@@ -200,9 +208,9 @@ export function SourceablePropertyInput({
       <Input.Provider
         value={value}
         onChange={handleScrub}
-        onScrubStart={begin}
-        onScrubEnd={end}
-        onScrubCancel={cancel}
+        onScrubStart={editBinding?.begin ?? begin}
+        onScrubEnd={editBinding?.end ?? end}
+        onScrubCancel={editBinding?.cancel ?? cancel}
         min={min}
         max={max}
         step={step}

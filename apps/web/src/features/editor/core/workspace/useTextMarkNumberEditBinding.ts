@@ -1,0 +1,177 @@
+import { useCallback, useMemo, useRef } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import type { BindingTarget } from '@repo/engine/variables';
+import type { NumberEditBinding } from '@/features/editor/ui/properties/inputs/NumberEditBinding';
+import type { TextEditScope } from '@/features/editor/core/text/editScope';
+import { applyMarkAtScope, StoredMarkLiveEditSession } from '@/features/editor/core/text/applyTextEdit';
+import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { getCurrentLocalScene, subscribeCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import {
+  TextStyleLiveEditSession,
+  type TextStyleLiveEditIntent,
+  type TextStyleScope,
+} from './projections/TextStyleLiveEditProjection';
+
+interface TextMarkNumberEditOptions {
+  readonly nodeIds: readonly string[];
+  readonly scope: TextEditScope;
+  readonly markName: string;
+  readonly target: BindingTarget;
+  readonly label: string;
+  readonly variableRef?: string | null;
+}
+
+type ActiveEdit =
+  | {
+      readonly kind: 'document';
+      readonly key: string;
+      readonly session: TextStyleLiveEditSession;
+      readonly options: TextMarkNumberEditOptions;
+    }
+  | {
+      readonly kind: 'cursor';
+      readonly key: string;
+      readonly session: StoredMarkLiveEditSession;
+      readonly options: TextMarkNumberEditOptions;
+    };
+
+function editKey(options: TextMarkNumberEditOptions, pageId: string | null): string {
+  const scope = options.scope;
+  const scopeKey =
+    scope.kind === 'whole'
+      ? 'whole'
+      : scope.kind === 'range'
+        ? `range:${scope.nodeId}:${scope.from}:${scope.to}`
+        : `cursor:${scope.nodeId}:${scope.pos}`;
+  return `${pageId ?? 'none'}|${options.nodeIds.join(',')}|${scopeKey}|${options.markName}`;
+}
+
+function documentScope(scope: Exclude<TextEditScope, { kind: 'cursor' }>): TextStyleScope {
+  return scope.kind === 'whole'
+    ? { kind: 'whole' }
+    : {
+        kind: 'range',
+        nodeId: scope.nodeId,
+        range: { from: scope.from, to: scope.to },
+      };
+}
+
+function intent(options: TextMarkNumberEditOptions, value: number): TextStyleLiveEditIntent {
+  if (options.scope.kind === 'cursor') throw new Error('Cursor text styles use stored marks, not scene projection');
+  return {
+    nodeIds: options.nodeIds,
+    scope: documentScope(options.scope),
+    markName: options.markName,
+    value,
+    variableRef: options.variableRef ?? null,
+    ...(options.nodeIds[0]
+      ? {
+          detachValueSource: {
+            nodeId: options.nodeIds[0],
+            target: options.target,
+          },
+        }
+      : {}),
+  };
+}
+
+/** Number-input adapter for semantic text-mark live editing. */
+export function useTextMarkNumberEditBinding(options: TextMarkNumberEditOptions): NumberEditBinding {
+  const activePageId = useActivePageStore((state) => state.activePageId);
+  const optionsRef = useRef(options);
+  optionsRef.current = options;
+  const activeRef = useRef<ActiveEdit | null>(null);
+
+  const cancel = useCallback(() => {
+    const active = activeRef.current;
+    activeRef.current = null;
+    active?.session.cancel();
+  }, []);
+
+  const begin = useCallback(() => {
+    cancel();
+    const current = optionsRef.current;
+    const key = editKey(current, activePageId);
+    if (current.scope.kind === 'cursor') {
+      const session = new StoredMarkLiveEditSession();
+      session.begin();
+      activeRef.current = { kind: 'cursor', key, session, options: current };
+      return;
+    }
+    const doc = getCurrentDoc();
+    const localScene = getCurrentLocalScene();
+    if (!doc || !activePageId || !localScene)
+      throw new Error('Text style live edit requires an active workspace scene');
+    const session = new TextStyleLiveEditSession({
+      doc,
+      pageId: activePageId,
+      localScene,
+    });
+    session.begin();
+    activeRef.current = { kind: 'document', key, session, options: current };
+  }, [activePageId, cancel]);
+
+  const write = useCallback(
+    (value: number) => {
+      const current = optionsRef.current;
+      const currentKey = editKey(current, activePageId);
+      let active = activeRef.current;
+      if (active && active.key !== currentKey) {
+        cancel();
+        active = null;
+      }
+      if (!active) {
+        if (current.scope.kind === 'cursor') {
+          void applyMarkAtScope(current.scope, current.nodeIds, current.markName, value, current.variableRef);
+          return;
+        }
+        begin();
+        active = activeRef.current;
+        if (!active || active.kind !== 'document') return;
+        active.session.preview(intent(active.options, value));
+        activeRef.current = null;
+        void active.session.commit(active.options.label).catch((error: unknown) => {
+          console.error('[text-style-live-edit] commit failed', error);
+        });
+        return;
+      }
+      if (active.kind === 'cursor') {
+        active.session.preview(active.options.markName, value, active.options.variableRef ?? null);
+      } else {
+        active.session.preview(intent(active.options, value));
+      }
+    },
+    [activePageId, begin, cancel],
+  );
+
+  const end = useCallback(() => {
+    const active = activeRef.current;
+    activeRef.current = null;
+    if (!active) return;
+    if (active.key !== editKey(optionsRef.current, activePageId)) {
+      active.session.cancel();
+      return;
+    }
+    if (active.kind === 'cursor') active.session.commit();
+    else {
+      void active.session.commit(active.options.label).catch((error: unknown) => {
+        console.error('[text-style-live-edit] commit failed', error);
+      });
+    }
+  }, [activePageId]);
+
+  useMountEffect(() => {
+    const unsubscribeScene = subscribeCurrentLocalScene(cancel);
+    const unsubscribePage = useActivePageStore.subscribe((state, previous) => {
+      if (state.activePageId !== previous.activePageId) cancel();
+    });
+    return () => {
+      unsubscribeScene();
+      unsubscribePage();
+      cancel();
+    };
+  });
+
+  return useMemo(() => ({ begin, write, end, cancel }), [begin, write, end, cancel]);
+}

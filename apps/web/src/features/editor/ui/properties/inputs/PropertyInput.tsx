@@ -7,6 +7,7 @@ import { useVariablePicker } from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
+import type { NumberEditBinding } from './NumberEditBinding';
 
 interface PropertyInputProps {
   label?: ReactNode;
@@ -32,12 +33,15 @@ interface PropertyInputProps {
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
    * APIs — `aria-*` on the wire, `ariaLabel` on the boundary.) */
   ariaLabel?: string;
+  /** Domain-owned lifecycle for fields whose preview is not a node patch. */
+  editBinding?: NumberEditBinding;
 }
 
 export function PropertyInput({
   label, value, onChange, suffix, min, max, step, precision,
   readOnly, variant, className, nodeId, target, mixed, mixedDetails,
   ariaLabel,
+  editBinding,
 }: PropertyInputProps) {
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
     useVariablePicker(nodeId, target);
@@ -102,6 +106,7 @@ export function PropertyInput({
           variant={variant}
           ariaLabel={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
           affordance={affordance}
+          editBinding={editBinding}
         />
         {picker}
       </>
@@ -115,10 +120,10 @@ export function PropertyInput({
     <>
       <Input.Provider
         value={value}
-        onChange={onChange}
-        onScrubStart={begin}
-        onScrubEnd={end}
-        onScrubCancel={cancel}
+        onChange={editBinding?.write ?? onChange}
+        onScrubStart={editBinding?.begin ?? begin}
+        onScrubEnd={editBinding?.end ?? end}
+        onScrubCancel={editBinding?.cancel ?? cancel}
         min={min}
         max={max}
         step={step}
