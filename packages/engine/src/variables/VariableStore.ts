@@ -1,6 +1,6 @@
 /**
- * Yjs-backed VariableStore adapter. Mirrors the prior engine VariableStore
- * public API. Backing: five top-level Y.Maps — `sets`, `modes`, `collections`,
+ * Yjs-backed VariableStore adapter. Backing: five top-level Y.Maps —
+ * `sets`, `modes`, `collections`,
  * `activeModes` (collectionId → modeId), and `setStatuses` (setId → status).
  * Each record is a shallow Y.Map with `sys:*` identity + one bare JSON body
  * field per domain concept (see §3.7 of the spec).
@@ -68,6 +68,11 @@ import {
   validateVariablePath,
 } from './validation';
 import { resolveFromContext } from './resolution';
+import type {
+  ResolutionResult,
+  VariableResolutionContext,
+  VariableResolutionLookup,
+} from './resolution';
 import { transact } from '../crdt/transact';
 import {
   COLLECTION_MODE_IDS,
@@ -1311,8 +1316,34 @@ export class VariableStore {
     return this.enabledPaths!;
   }
 
-  resolve(path: string): ResolvedValue | undefined {
-    return resolveFromContext(path, this.getFlatContext());
+  resolve(path: string): ResolutionResult<ResolvedValue> {
+    return resolveFromContext(path, this.getResolutionContext());
+  }
+
+  getResolutionContext(): VariableResolutionContext {
+    return Object.freeze({
+      lookup: (path: string): VariableResolutionLookup => this.lookupActivePath(path),
+    });
+  }
+
+  private lookupActivePath(path: string): VariableResolutionLookup {
+    let result: VariableResolutionLookup = { kind: 'Missing', path };
+    for (const setId of this.getSetOrder()) {
+      if (this.getSetStatus(setId) === 'disabled') continue;
+      const located = this.getVariableAtPath(setId, path);
+      if (located.kind === 'VariableNameConflict') {
+        result = {
+          kind: 'Conflict',
+          path,
+          conflictingIds: located.conflictingIds,
+        };
+        continue;
+      }
+      if (located.kind !== 'Found') continue;
+      const variable = this.setStates.get(setId)?.variables.get(located.variableId);
+      if (variable && this.isVariableResolvable(variable)) result = { kind: 'Found', variable };
+    }
+    return result;
   }
 
   /**

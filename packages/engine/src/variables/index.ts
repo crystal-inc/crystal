@@ -18,6 +18,12 @@ export {
   makeEvalContext,
   literalToResolvedValue,
   resolvedValueToParsedLiteral,
+  isResolved,
+  asVariableResolutionContext,
+  type ResolutionResult,
+  type VariableResolutionContext,
+  type VariableResolutionContextInput,
+  type VariableResolutionLookup,
 } from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export { type ParsedLiteral } from './source/literalParsers';

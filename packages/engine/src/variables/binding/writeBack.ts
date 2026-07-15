@@ -70,7 +70,6 @@ function narrowToTaggedDimension(
   // sensible default); otherwise zero px (letterSpacing's default).
   return units.includes('auto') ? { unit: 'auto' } : { unit: 'px', value: 0 };
 }
-
 /**
  * Write a resolved variable value into the node property addressed by
  * `target`.
@@ -311,8 +310,12 @@ export function resolveAndWriteSource(
     const path = asPureReference(source);
     if (!path) return false;
     const resolved = resolveFromContext(path, context);
-    if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved)) return false;
-    const part = (resolved as unknown as Record<string, unknown>)[subField];
+    if (
+      resolved.kind !== 'Resolved' ||
+      typeof resolved.value !== 'object' ||
+      Array.isArray(resolved.value)
+    ) return false;
+    const part = (resolved.value as unknown as Record<string, unknown>)[subField];
     if (part === undefined) return false;
     const literal = resolvedValueToParsedLiteral(part as ResolvedValue);
     if (!literal) return false;
@@ -323,9 +326,9 @@ export function resolveAndWriteSource(
   const type = expectedTypeForTarget(target) as VariableType;
   const ctx = makeEvalContext(context, new Set());
   const res = resolveTokenSource(source, type, ctx);
-  if (!res.ok) return false;
+  if (res.kind !== 'Resolved') return false;
 
-  let literal = res.literal;
+  let literal = res.value;
   if (modifier && literal.type === 'color') {
     const modified = applyColorModifier(literal.rgba, modifier, ctx);
     if (!modified) return false;

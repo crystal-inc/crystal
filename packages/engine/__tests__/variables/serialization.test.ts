@@ -633,7 +633,7 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     deserializeIntoVariableStore(restored, serialized);
 
     const resolved = restored.resolve('spacing.base');
-    expect(resolved).toBe(8);
+    expect(resolved).toEqual({ kind: 'Resolved', value: 8 });
   });
 
   it('preserves stable variable identities in the canonical Glaze round-trip', () => {

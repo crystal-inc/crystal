@@ -5,32 +5,47 @@ import { substituteReferences } from './references';
 import { hardenedParser, EXPRESSION_WHITELIST } from './hardenedParser';
 import { narrowDimension } from '../narrowing';
 import type { VariableType } from '../types';
+import type { ResolutionResult } from '../resolution/types';
+import type { VariableId } from '../types';
+import { findReferences } from './references';
+
+export type EvalLookupResult =
+  | { readonly kind: 'Found'; readonly source: string }
+  | { readonly kind: 'Missing'; readonly path: string }
+  | {
+      readonly kind: 'Conflict';
+      readonly path: string;
+      readonly conflictingIds: readonly VariableId[];
+    }
+  | { readonly kind: 'Invalid'; readonly path: string; readonly reason: string };
 
 export type EvalContext = {
-  lookup: (path: string) => string | null;
+  lookup: (path: string) => EvalLookupResult;
   visited: Set<string>;
 };
 
-type EvalResult =
-  | { ok: true; value: ParsedLiteral }
-  | { ok: false; error: string };
+export type EvalResult = ResolutionResult<ParsedLiteral>;
 
 export function evalSource(ast: ParsedSource, type: VariableType, ctx: EvalContext): EvalResult {
   switch (ast.kind) {
     case 'invalid':
-      return { ok: false, error: ast.error };
+      return { kind: 'Invalid', reason: ast.error };
 
     case 'literal':
-      return { ok: true, value: ast.value };
+      return { kind: 'Resolved', value: ast.value };
 
     case 'reference': {
       if (ctx.visited.has(ast.path)) {
-        return { ok: false, error: `cycle: ${[...ctx.visited].join(' → ')} → ${ast.path}` };
+        return {
+          kind: 'Cycle',
+          path: ast.path,
+          cycle: Object.freeze([...ctx.visited, ast.path]),
+        };
       }
-      const targetSrc = ctx.lookup(ast.path);
-      if (targetSrc === null) return { ok: false, error: `unresolved: ${ast.path}` };
+      const target = ctx.lookup(ast.path);
+      if (target.kind !== 'Found') return target;
       const nextCtx: EvalContext = { ...ctx, visited: new Set([...ctx.visited, ast.path]) };
-      return evalSource(parseSource(targetSrc, type), type, nextCtx);
+      return evalSource(parseSource(target.source, type), type, nextCtx);
     }
 
     case 'expression': {
@@ -38,16 +53,30 @@ export function evalSource(ast: ParsedSource, type: VariableType, ctx: EvalConte
       // This is provisional — handles dimension/number expressions only.
       // Color expressions (darken/mix/etc.) will be broadened in Phase 3.
       try {
-        const substituted = substituteReferences(ast.expr, (path) => {
-          const subSrc = ctx.lookup(path);
-          if (subSrc === null) throw new Error(`unresolved: ${path}`);
-          const sub = evalSource(parseSource(subSrc, 'number'), 'number', ctx);
-          if (!sub.ok) throw new Error(sub.error);
-          if (sub.value.type !== 'dimension') throw new Error(`expected number, got ${sub.value.type}`);
+        const substitutions = new Map<string, string>();
+        for (const path of findReferences(ast.expr)) {
+          if (substitutions.has(path)) continue;
+          if (ctx.visited.has(path)) {
+            return {
+              kind: 'Cycle',
+              path,
+              cycle: Object.freeze([...ctx.visited, path]),
+            };
+          }
+          const target = ctx.lookup(path);
+          if (target.kind !== 'Found') return target;
+          const sub = evalSource(parseSource(target.source, 'number'), 'number', {
+            ...ctx,
+            visited: new Set([...ctx.visited, path]),
+          });
+          if (sub.kind !== 'Resolved') return sub;
+          if (sub.value.type !== 'dimension')
+            throw new Error(`expected number, got ${sub.value.type}`);
           // Apply unit (rem/em → ×base, % → ÷100) before substituting into
           // the expression so arithmetic works in px space.
-          return String(narrowDimension(sub.value));
-        });
+          substitutions.set(path, String(narrowDimension(sub.value)));
+        }
+        const substituted = substituteReferences(ast.expr, (path) => substitutions.get(path)!);
         // Hardened parser rejects non-whitelisted built-ins (`sqrt`, `random`,
         // trig, etc.) at parse time. Belt-and-braces: walk the AST after
         // parse and reject any identifier outside the whitelist that isn't
@@ -56,16 +85,19 @@ export function evalSource(ast: ParsedSource, type: VariableType, ctx: EvalConte
         const parsed = hardenedParser.parse(substituted);
         for (const sym of parsed.symbols({ withMembers: false })) {
           if (!EXPRESSION_WHITELIST.has(sym)) {
-            return { ok: false, error: `Unknown identifier in expression: ${sym}` };
+            return { kind: 'Invalid', reason: `Unknown identifier in expression: ${sym}` };
           }
         }
         const result = parsed.evaluate({}) as unknown;
         if (typeof result !== 'number' || !Number.isFinite(result)) {
-          return { ok: false, error: 'Expression did not evaluate to a finite number' };
+          return { kind: 'Invalid', reason: 'Expression did not evaluate to a finite number' };
         }
-        return { ok: true, value: { type: 'dimension', value: result, unit: null } };
+        return {
+          kind: 'Resolved',
+          value: { type: 'dimension', value: result, unit: null },
+        };
       } catch (e) {
-        return { ok: false, error: e instanceof Error ? e.message : String(e) };
+        return { kind: 'Invalid', reason: e instanceof Error ? e.message : String(e) };
       }
     }
   }

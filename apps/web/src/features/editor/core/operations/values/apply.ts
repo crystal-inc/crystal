@@ -52,7 +52,6 @@ export interface ApplyOptions {
    */
   target?: BindingTarget;
 }
-
 interface ApplyContext {
   /** Resolves the bound variable's value at apply time. Required so the
    *  initial `transform.width` (etc.) write fires the moment the binding
@@ -144,7 +143,9 @@ export function applyVariable(
     // shadow and the last axis would clobber the other. Group the offset
     // axes per `effectKey` and emit one combined updateCollectionItem per
     // effect; resolve everything else directly through the engine.
-    const compositeRecord = asRecord(ctx.variableStore.resolve(variable.name));
+    const compositeResolution = ctx.variableStore.resolve(variable.name);
+    const compositeRecord =
+      compositeResolution.kind === 'Resolved' ? asRecord(compositeResolution.value) : null;
     const offsetGroups = new Map<string, { x?: number; y?: number }>();
     for (const leg of plan) {
       if (
