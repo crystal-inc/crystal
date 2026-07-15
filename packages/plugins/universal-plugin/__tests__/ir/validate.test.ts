@@ -52,4 +52,38 @@ describe('validateOps', () => {
     const bad = { kind: 'set-scalar', ref: nodeId('n1'), prop: 'x', value: 'ten' } as unknown as Operation;
     expect(() => validateOps([bad])).toThrow(InvalidOpError);
   });
+
+  it('rejects duplicate produced refs and use of an internal ref before materialization', () => {
+    const duplicate: Operation[] = [
+      { kind: 'create', ref: nodeId('same'), nodeKind: 'rect', config: {} },
+      { kind: 'group', ref: nodeId('same'), nodes: [nodeId('external')], parent: null },
+    ];
+    const useBeforeCreate: Operation[] = [
+      { kind: 'place-node', ref: nodeId('later'), parent: null },
+      { kind: 'create', ref: nodeId('later'), nodeKind: 'rect', config: {} },
+    ];
+
+    expect(() => validateOps(duplicate)).toThrow(/produced more than once/);
+    expect(() => validateOps(useBeforeCreate)).toThrow(/before it is materialized/);
+  });
+
+  it('rejects dependencies that were removed or ungrouped earlier in the stream', () => {
+    const removedParent: Operation[] = [
+      { kind: 'remove', ref: nodeId('parent') },
+      { kind: 'place-node', ref: nodeId('child'), parent: nodeId('parent') },
+    ];
+    const ungrouped: Operation[] = [
+      { kind: 'ungroup', ref: nodeId('group') },
+      { kind: 'set-scalar', ref: nodeId('group'), prop: 'x', value: 1 },
+    ];
+
+    expect(() => validateOps(removedParent)).toThrow(/already removed/);
+    expect(() => validateOps(ungrouped)).toThrow(/already removed/);
+  });
+
+  it('rejects grouping a parent into its own new child group', () => {
+    expect(() => validateOps([
+      { kind: 'group', ref: nodeId('group'), nodes: [nodeId('parent')], parent: nodeId('parent') },
+    ])).toThrow(/parent cannot be one of the grouped nodes/);
+  });
 });

@@ -994,6 +994,32 @@ describe('SceneGraph MVP', () => {
   });
 });
 
+describe('SceneGraph.replaceCollectionItems', () => {
+  it('atomically replaces the complete collection and supports clearing it', () => {
+    const { graph } = freshGraph();
+    const node = makeRect('replace-fills');
+    node.components.fills = {
+      fills: [{
+        paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
+        opacity: 1,
+        visible: true,
+      }],
+    };
+    graph.addNode(node);
+    const blue = {
+      paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 1, a: 1 } },
+      opacity: 0.5,
+      visible: true,
+    };
+
+    graph.replaceCollectionItems('replace-fills', 'fills', [blue]);
+    expect(graph.getNode('replace-fills')?.components.fills?.fills).toEqual([blue]);
+
+    graph.replaceCollectionItems('replace-fills', 'fills', []);
+    expect(graph.getNode('replace-fills')?.components.fills?.fills).toEqual([]);
+  });
+});
+
 describe('computeIndexAt inside an outer transaction (bulk-insert scaling)', () => {
   it('bulk append inside batchUpdate stays near-linear (10k roots well under the quadratic wall)', () => {
     // The nested-transaction path used to re-scan ALL of yNodes and re-sort the

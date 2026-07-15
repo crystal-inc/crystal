@@ -29,6 +29,19 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
       records.push(rec); // materialize + "parent" in one step, like a real host
       return rec;
     },
+    placeNode: (h, parent, index) => {
+      h.parent = parent;
+      h.index = index;
+    },
+    groupNodes: (handles, parent, index) => {
+      const rec: Rec = { kind: 'group', children: [...handles], parent, index };
+      records.push(rec);
+      return rec;
+    },
+    ungroup: (h) => {
+      const index = records.indexOf(h);
+      if (index >= 0) records.splice(index, 1);
+    },
     setScalar: (h, prop, value) => {
       h[prop] = value;
       return [];
@@ -43,6 +56,10 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
     },
     setEffects: (h, effects) => {
       h.effects = effects;
+      return [];
+    },
+    setText: (h, characters) => {
+      h.characters = characters;
       return [];
     },
     setCorner: (h, value) => {
@@ -68,12 +85,16 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
       if (i >= 0) records.splice(i, 1);
     },
     assertNodeKind: () => {},
+    assertPlacement: () => {},
+    assertGroup: () => {},
+    assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
       if (opts.failFills) throw new Unavailable('node.fill', 'glaze', 'fills unsupported in this fake');
     },
     assertStrokes: () => {},
     assertEffects: () => {},
+    assertText: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},
@@ -153,6 +174,16 @@ describe('createBackend — shared engine over a HostAdapter', () => {
         records.push(rec);
         return rec;
       },
+      placeNode: () => {},
+      groupNodes: (handles) => {
+        const rec: Record<string, unknown> = { kind: 'group', children: [...handles] };
+        records.push(rec);
+        return rec;
+      },
+      ungroup: (handle) => {
+        const index = records.indexOf(handle);
+        if (index >= 0) records.splice(index, 1);
+      },
       setScalar: (h, prop, value) => {
         h[prop] = value;
         return [];
@@ -160,6 +191,7 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       setFills: () => [],
       setStrokes: () => [],
       setEffects: () => [],
+      setText: () => [],
       setCorner: () => [],
       setConstraints: () => [],
       setLayoutGrids: () => [],
@@ -169,10 +201,14 @@ describe('createBackend — shared engine over a HostAdapter', () => {
         if (i >= 0) records.splice(i, 1);
       },
       assertNodeKind: () => {},
+      assertPlacement: () => {},
+      assertGroup: () => {},
+      assertUngroup: () => {},
       assertScalar: () => {},
       assertFills: () => {},
       assertStrokes: () => {},
       assertEffects: () => {},
+      assertText: () => {},
       assertCorner: () => {},
       assertConstraints: () => {},
       assertLayoutGrids: () => {},

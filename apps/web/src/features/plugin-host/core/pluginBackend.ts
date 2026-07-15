@@ -5,7 +5,6 @@ import { hasComponent } from '@repo/engine/nodes';
 import type {
   InsertNodeInput,
   UpdateComponentInput,
-  InsertCollectionItemInput,
   SetInstancePropertyInput,
 } from '@repo/workspace/operations';
 import {
@@ -47,8 +46,8 @@ import { createExportPort } from './ports/exportPort';
  * legitimately meet the neutral `@glaze/universal-plugin` — every other layer stays neutral.
  *
  * The op-flush is NOT hand-written: the SDK's glaze adapter already interprets the
- * neutral `Operation` stream (`create` / `set-*` / `remove`) into
- * `insertNode` / `updateComponent` / `insertCollectionItem` / `removeNode` calls.
+ * neutral operation stream into the workspace's canonical node, hierarchy,
+ * component, collection, and text commands.
  * We reuse it by building a structural `GlazeSurface` whose WRITE methods route to
  * the `WorkspaceActions` handed in by `surface.transact(label, …)` — so one
  * `commit(label, ops)` becomes exactly one labeled undo entry. Reads come off
@@ -155,7 +154,38 @@ function createGlazeSurface(
         index: input.index,
       }),
     updateComponent: (input) => getActions().updateComponent(input as UpdateComponentInput),
-    insertCollectionItem: (input) => getActions().insertCollectionItem(input as InsertCollectionItemInput),
+    moveNode: (input) => getActions().moveNode(input),
+    updateNode: (input) => getActions().updateNode(input),
+    groupNodes: async (input) => {
+      const grouped = await getActions().wrapInContainer({ nodeIds: input.nodeIds, type: 'group' });
+      const containerId = grouped.data?.containerId;
+      if (!grouped.ok || containerId === undefined) {
+        return { ok: false, error: grouped.error ?? { code: 'group-failed', message: 'Group returned no id' } };
+      }
+      const moved = await getActions().moveNode({
+        nodeId: containerId,
+        newParentId: input.parentId,
+        ...(input.index === undefined ? {} : { index: input.index }),
+      });
+      if (!moved.ok) return { ok: false, error: moved.error };
+      return { ok: true, data: { nodeId: String(containerId) } };
+    },
+    ungroupNodes: async (input) => {
+      const result = await getActions().unwrapContainer({ nodeIds: input.nodeIds });
+      return result.ok
+        ? { ok: true, data: { childIds: result.data?.childIds.map(String) ?? [] } }
+        : result;
+    },
+    replaceCollectionItems: (input) => {
+      if (input.collection === 'fills') {
+        return getActions().replaceCollectionItems(input);
+      }
+      if (input.collection === 'strokes') {
+        return getActions().replaceCollectionItems(input);
+      }
+      return getActions().replaceCollectionItems(input);
+    },
+    setTextContent: (input) => getActions().setTextContent(input),
     setInstanceProperty: (input) =>
       getActions().setInstanceProperty({
         instanceId: input.nodeId,

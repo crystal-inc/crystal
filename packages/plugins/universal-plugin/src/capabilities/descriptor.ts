@@ -3,8 +3,8 @@ import type { Operation } from '../ir/operation';
 
 export type Support = 'map' | 'emulate' | 'degrade' | 'unavailable';
 
-/** Every descriptor-routable operation. `remove` is internal IR until Phase 1 exposes its full route. */
-export type OpKind = Exclude<Operation['kind'], 'remove'>;
+/** Every descriptor-routable operation. */
+export type OpKind = Operation['kind'];
 
 export interface AnalyzerCallSelector {
   call: string;
@@ -102,11 +102,8 @@ const DESCRIPTORS = [
   // ---- Core (lossless-common; must be 'map' on all hosts) ----
   { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle', 'createEllipse', 'createFrame', 'createBoard', 'createText'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rect·ellipse·frame(=board)·text' },
   { method: 'node.create.line', route: 'operation', tier: 'extended', configField: null, op: 'create', syntax: { calls: ['createLine'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'unavailable' }), note: 'Penpot exposes no faithful two-point line primitive' },
-  // Both host APIs expose remove/reparent, but the current neutral recorder/IR
-  // does not route either operation end-to-end. Report unavailable until those
-  // paths exist instead of approving source that the strict facades reject.
-  { method: 'node.remove', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { calls: ['remove'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }) },
-  { method: 'node.reparent', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { calls: ['appendChild'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }) },
+  { method: 'node.remove', route: 'operation', tier: 'core', configField: null, op: 'remove', syntax: { calls: ['remove'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.reparent', route: 'operation', tier: 'core', configField: null, op: 'place-node', syntax: { calls: ['appendChild', 'insertChild'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'one placement primitive for new and existing nodes' },
   { method: 'node.transform', route: 'operation', tier: 'core', configField: 'x', configFieldAliases: ['y', 'width', 'height', 'rotation', 'name'], op: 'set-scalar', syntax: { calls: ['resize'], writes: ['x', 'y', 'width', 'height', 'rotation', 'name'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'x,y,width,height,rotation,name' },
   { method: 'node.opacity', route: 'operation', tier: 'core', configField: 'opacity', op: 'set-scalar', syntax: { writes: ['opacity'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }) },
   { method: 'node.visible', route: 'operation', tier: 'core', configField: 'visible', op: 'set-scalar', syntax: { writes: ['visible', 'hidden'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }) },
@@ -120,6 +117,7 @@ const DESCRIPTORS = [
   { method: 'node.innerShadow', route: 'operation', tier: 'core', configField: null, op: 'set-effects', syntax: { writes: ['effects'], config: ['effects'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'carried by the shared effects operation' },
   { method: 'node.layerBlur', route: 'operation', tier: 'core', configField: null, op: 'set-effects', syntax: { writes: ['effects'], config: ['effects'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'carried by the shared effects operation' },
   { method: 'text.characters', route: 'read', probe: 'read.characters', tier: 'core', configField: null, op: null, syntax: { reads: ['characters'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'read-only rich-node text content' },
+  { method: 'text.setCharacters', route: 'operation', tier: 'extended', configField: 'characters', op: 'set-text', syntax: { writes: ['characters'], config: ['characters'] }, async: true, hosts: H({ figma: 'degrade', glaze: 'degrade', penpot: 'degrade' }), note: 'explicit full plain-text replacement with structured-text loss' },
   // --- Rich reads (R1) — READ-only substrate (no write op). All three hosts expose
   //     children/parent/a rendered box, so these are lossless-common `map`. ---
   { method: 'node.children', route: 'read', probe: 'read.children', tier: 'core', configField: null, op: null, syntax: { reads: ['children'] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'rich read — childrenIds traversal' },
@@ -137,7 +135,6 @@ const DESCRIPTORS = [
   { method: 'node.solidStroke', route: 'operation', tier: 'extended', configField: 'strokes', op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'solid stroke replacement through the shared stroke operation' },
   { method: 'node.imageFill', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { calls: ['setImageFill'] }, async: true, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'no neutral image-fill operation/facade route yet' },
   { method: 'node.imageAdjust', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { calls: ['setImageAdjust'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'no neutral image-adjust operation/facade route yet' },
-  { method: 'text.setCharacters', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { writes: ['characters'] }, async: true, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'Phase 1 must define structured-text loss before exposing the write' },
   { method: 'node.autoLayoutFlex', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { calls: ['addFlexLayout'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'no neutral flex-layout operation/facade route yet' },
   // --- Runtime events (R2) — event subscription hub (no write op). The neutral
   //     intersection glaze can serve maps on all three hosts; the full host kind
@@ -169,8 +166,8 @@ const DESCRIPTORS = [
   { method: 'node.export.svg', route: 'runtime', probe: 'runtime.export.svg', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['SVG', 'SVG_STRING'] }, { call: 'export', option: 'type', literals: ['svg'] }] }, async: true, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'serializer export through the neutral export port' },
   { method: 'node.export.pdf', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { callSelectors: [{ call: 'exportAsync', option: 'format', literals: ['PDF'] }, { call: 'export', option: 'type', literals: ['pdf'] }] }, async: true, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'no neutral PDF pipeline' },
   { method: 'node.strokeDash', route: 'operation', tier: 'extended', configField: null, op: 'set-strokes', syntax: { writes: ['strokes'], config: ['strokes'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'degrade' }), note: 'carried by the shared stroke replacement operation' },
-  { method: 'node.group', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { calls: ['group'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'Glaze has a real box-less group model; Phase 1 owns the neutral group route' },
-  { method: 'node.ungroup', route: 'unavailable', tier: 'extended', configField: null, op: null, syntax: { calls: ['ungroup'] }, async: false, hosts: U({ figma: 'unavailable', glaze: 'unavailable', penpot: 'unavailable' }), note: 'Glaze has real unwrapping semantics; Phase 1 owns the neutral ungroup route' },
+  { method: 'node.group', route: 'operation', tier: 'core', configField: null, op: 'group', syntax: { calls: ['group'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }) },
+  { method: 'node.ungroup', route: 'operation', tier: 'core', configField: null, op: 'ungroup', syntax: { calls: ['ungroup'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }) },
 
   // ---- Host-specific (raw only) ----
   { method: 'node.constraints', route: 'operation', tier: 'host-specific', configField: 'constraints', op: 'set-constraints', syntax: { writes: ['constraints', 'constraintsHorizontal', 'constraintsVertical'] }, async: false, hosts: H({ figma: 'map', glaze: 'map', penpot: 'map' }), note: 'neutral per-axis constraints map losslessly' },

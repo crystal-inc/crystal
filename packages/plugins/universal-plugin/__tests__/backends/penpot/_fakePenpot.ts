@@ -48,12 +48,19 @@ export interface FakeShape {
   /** `Board.clipContent` — ONLY a board carries it (present for board shapes). */
   clipContent?: boolean;
   removed: boolean;
+  parent: FakeShape | null;
+  readonly parentIndex: number;
+  children?: FakeShape[];
+  characters?: string;
+  appendChild?(shape: FakeShape): void;
+  insertChild?(index: number, shape: FakeShape): void;
   resize(width: number, height: number): void;
   remove(): void;
 }
 
 export interface FakePage {
   children: FakeShape[];
+  root: FakeShape;
   getShapeById(id: string): FakeShape | null;
 }
 
@@ -78,6 +85,23 @@ export function createFakePenpot(): FakePenpot {
   const children: FakeShape[] = [];
   const selection: FakeShape[] = [];
   let idCounter = 0;
+  let root: FakeShape;
+
+  const detach = (shape: FakeShape): void => {
+    const siblings = shape.parent?.children;
+    if (siblings) {
+      const index = siblings.indexOf(shape);
+      if (index >= 0) siblings.splice(index, 1);
+    }
+    shape.parent = null;
+  };
+
+  const place = (parent: FakeShape, shape: FakeShape, index?: number): void => {
+    detach(shape);
+    const target = parent.children ?? [];
+    target.splice(index === undefined ? target.length : Math.min(index, target.length), 0, shape);
+    shape.parent = parent;
+  };
 
   const make = (type: string, name: string, width: number, height: number): FakeShape => {
     const shape: FakeShape = {
@@ -104,15 +128,26 @@ export function createFakePenpot(): FakePenpot {
       // Only a board carries `clipContent` — a rect/ellipse/text must NOT have the
       // key, so the adapter's board guard rejects a clipContent write on it.
       ...(type === 'board' ? { clipContent: false } : {}),
+      ...(type === 'board' || type === 'group' ? { children: [] } : {}),
+      ...(type === 'text' ? { characters: '' } : {}),
       removed: false,
+      parent: null,
+      get parentIndex() {
+        return shape.parent?.children?.indexOf(shape) ?? -1;
+      },
+      ...(type === 'board' || type === 'group'
+        ? {
+            appendChild: (child: FakeShape) => place(shape, child),
+            insertChild: (index: number, child: FakeShape) => place(shape, child, index),
+          }
+        : {}),
       resize: (w, h) => {
         shape.width = w;
         shape.height = h;
       },
       remove: () => {
         shape.removed = true;
-        const i = children.indexOf(shape);
-        if (i >= 0) children.splice(i, 1);
+        detach(shape);
         byId.delete(shape.id);
       },
     };
@@ -124,12 +159,16 @@ export function createFakePenpot(): FakePenpot {
   // factories APPEND; the seed helper (`makeShape`) registers but does NOT parent.
   const create = (type: string, name: string, width: number, height: number): FakeShape => {
     const shape = make(type, name, width, height);
-    children.push(shape);
+    place(root, shape);
     return shape;
   };
 
+  root = make('group', 'Root', 0, 0);
+  const rootChildren = root.children!;
+
   const page: FakePage = {
-    children,
+    children: rootChildren,
+    root,
     getShapeById: (id) => byId.get(id) ?? null,
   };
 
@@ -141,6 +180,23 @@ export function createFakePenpot(): FakePenpot {
     // fake always returns a shape so the happy path runs — the null case is out
     // of scope for this in-memory store.
     createText: (_chars: string) => create('text', 'Text', 100, 20),
+    group: (shapes: FakeShape[]) => {
+      if (shapes.length === 0) return null;
+      const parent = shapes[0]!.parent ?? root;
+      const index = Math.max(0, shapes[0]!.parentIndex);
+      const group = make('group', 'Group', 100, 100);
+      place(parent, group, index);
+      for (const shape of shapes) place(group, shape);
+      return group;
+    },
+    ungroup: (group: FakeShape) => {
+      const parent = group.parent ?? root;
+      const index = Math.max(0, group.parentIndex);
+      const grouped = [...(group.children ?? [])];
+      detach(group);
+      byId.delete(group.id);
+      grouped.forEach((shape, offset) => place(parent, shape, index + offset));
+    },
     currentPage: page,
     selection,
   };

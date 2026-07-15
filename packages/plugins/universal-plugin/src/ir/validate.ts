@@ -11,7 +11,7 @@ const CONSTRAINT_VALUES = new Set(['min', 'max', 'center', 'stretch', 'scale']);
 const NODE_KINDS = new Set(['rect', 'ellipse', 'frame', 'text', 'line']);
 const isFiniteNumber = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 const NUMBER_SCALARS = new Set(['x', 'y', 'width', 'height', 'rotation', 'opacity']);
-const STRING_SCALARS = new Set(['name', 'blendMode', 'characters']);
+const STRING_SCALARS = new Set(['name', 'blendMode']);
 const BOOLEAN_SCALARS = new Set(['visible', 'locked', 'clipContent']);
 
 /**
@@ -20,10 +20,14 @@ const BOOLEAN_SCALARS = new Set(['visible', 'locked', 'clipContent']);
  */
 export const VALIDATED_OPERATION_KINDS = {
   create: true,
+  'place-node': true,
+  group: true,
+  ungroup: true,
   'set-scalar': true,
   'set-fills': true,
   'set-strokes': true,
   'set-effects': true,
+  'set-text': true,
   'set-corner': true,
   'set-constraints': true,
   'set-layout-grids': true,
@@ -33,18 +37,69 @@ export const VALIDATED_OPERATION_KINDS = {
 
 /** Structural verifier for the IR — every op well-formed before it reaches a backend. */
 export function validateOps(ops: readonly Operation[]): void {
+  const producerCounts = new Map<string, number>();
+  for (const op of ops) {
+    if (op.kind === 'create' || op.kind === 'group') {
+      producerCounts.set(op.ref, (producerCounts.get(op.ref) ?? 0) + 1);
+    }
+  }
+
+  for (const [ref, count] of producerCounts) {
+    if (count > 1) {
+      throw new InvalidOpError(`ref ${JSON.stringify(ref)} is produced more than once`);
+    }
+  }
+
+  const producedRefs = new Set(producerCounts.keys());
+  const materializedProduced = new Set<string>();
   const removed = new Set<string>();
   ops.forEach((op, i) => {
     const at = (m: string): never => { throw new InvalidOpError(`op[${i}] ${op.kind}: ${m}`); };
+    const assertUsable = (ref: string): void => {
+      if (removed.has(ref)) at(`ref ${JSON.stringify(ref)} was already removed earlier in this stream`);
+      if (producedRefs.has(ref) && !materializedProduced.has(ref)) {
+        at(`ref ${JSON.stringify(ref)} is used before it is materialized`);
+      }
+    };
+
     if (typeof op.ref !== 'string') at('missing ref');
-    if (removed.has(op.ref)) at('ref was already removed earlier in this stream');
     switch (op.kind) {
       case 'create':
         if (typeof op.nodeKind !== 'string') at('missing nodeKind');
         if (!NODE_KINDS.has(op.nodeKind)) at(`unknown nodeKind ${JSON.stringify(op.nodeKind)}`);
         if (op.config === null || typeof op.config !== 'object') at('config must be an object');
+        materializedProduced.add(op.ref);
+        break;
+      case 'place-node':
+        assertUsable(op.ref);
+        if (op.parent !== null && typeof op.parent !== 'string') at('parent must be a node ref or null');
+        if (op.parent !== null) assertUsable(op.parent);
+        if (op.parent === op.ref) at('a node cannot be its own parent');
+        if (op.index !== undefined && (!Number.isInteger(op.index) || op.index < 0)) {
+          at('index must be a non-negative integer');
+        }
+        break;
+      case 'group':
+        if (op.nodes.length === 0) at('nodes must contain at least one node ref');
+        if (new Set(op.nodes).size !== op.nodes.length) at('grouped node refs must be unique');
+        if (op.nodes.includes(op.ref)) at('the new group ref cannot be one of its children');
+        if (op.parent !== null && typeof op.parent !== 'string') at('parent must be a node ref or null');
+        for (const ref of op.nodes) assertUsable(ref);
+        if (op.parent !== null) {
+          assertUsable(op.parent);
+          if (op.nodes.includes(op.parent)) at('parent cannot be one of the grouped nodes');
+        }
+        if (op.index !== undefined && (!Number.isInteger(op.index) || op.index < 0)) {
+          at('index must be a non-negative integer');
+        }
+        materializedProduced.add(op.ref);
+        break;
+      case 'ungroup':
+        assertUsable(op.ref);
+        removed.add(op.ref);
         break;
       case 'set-scalar':
+        assertUsable(op.ref);
         if (typeof op.prop !== 'string') at('missing prop');
         if (!isScalar(op.value)) at('value must be number|string|boolean');
         if (NUMBER_SCALARS.has(op.prop) && !isFiniteNumber(op.value)) at(`${op.prop} must be a finite number`);
@@ -54,15 +109,22 @@ export function validateOps(ops: readonly Operation[]): void {
       case 'set-fills':
       case 'set-strokes':
       case 'set-effects':
+        assertUsable(op.ref);
         if (!Array.isArray(op.value)) at('value must be an array');
         break;
+      case 'set-text':
+        assertUsable(op.ref);
+        if (typeof op.characters !== 'string') at('characters must be a string');
+        break;
       case 'set-corner':
+        assertUsable(op.ref);
         if (
           !(isFiniteNumber(op.value) ||
             (Array.isArray(op.value) && op.value.length === 4 && op.value.every(isFiniteNumber)))
         ) at('value must be a finite number or a four-number tuple');
         break;
       case 'set-constraints':
+        assertUsable(op.ref);
         if (op.value === null || typeof op.value !== 'object') at('value must be a {horizontal,vertical} object');
         else if (typeof op.value.horizontal !== 'string' || typeof op.value.vertical !== 'string') {
           at('horizontal/vertical must be constraint strings');
@@ -72,16 +134,19 @@ export function validateOps(ops: readonly Operation[]): void {
         }
         break;
       case 'set-layout-grids':
+        assertUsable(op.ref);
         if (!Array.isArray(op.value)) at('value must be a LayoutGrid[] array');
         else if (op.value.some((g) => g === null || typeof g !== 'object' || typeof g.pattern !== 'string')) {
           at('each grid must be an object with a string pattern');
         }
         break;
       case 'set-component-property':
+        assertUsable(op.ref);
         if (typeof op.defId !== 'string') at('missing defId');
         if (typeof op.value !== 'string' && typeof op.value !== 'boolean') at('value must be string|boolean');
         break;
       case 'remove':
+        assertUsable(op.ref);
         removed.add(op.ref);
         break;
       default: {

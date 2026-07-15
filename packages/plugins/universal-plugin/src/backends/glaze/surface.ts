@@ -9,13 +9,15 @@
  *
  * The same NEUTRAL rule holds for `GlazeSurface` / `GlazeHandle` below: they
  * mirror the shape of glaze's real async write surface
- * (`@repo/workspace`'s `WorkspaceActions` — `insertNode` / `updateComponent` /
- * `insertCollectionItem` / `removeNode`, each returning an `OperationResult`)
+ * (`@repo/workspace`'s `WorkspaceActions`, each returning an `OperationResult`)
  * by STRUCTURE, so the host injects its concrete surface and the SDK never
  * imports it.
  */
 import type { ReadableNodeKind } from '../../ir/operation';
 import type { ComponentPropertyType } from '../../ir/read';
+import type { BlendMode } from '../../blendMode';
+
+export type GlazeBlendMode = BlendMode | 'linear-dodge';
 
 /** Straight (non-premultiplied) RGBA, every channel normalized to 0..1. */
 export interface GlazeRGBA {
@@ -52,22 +54,22 @@ export type GlazePaint =
   | { type: 'linear-gradient'; angle: number; stops: GlazeColorStop[]; transform?: GlazeGradientTransform }
   | {
       type: 'radial-gradient';
-      center?: { x: number; y: number };
-      radius?: { x: number; y: number };
+      center: { x: number; y: number };
+      radius: { x: number; y: number };
       stops: GlazeColorStop[];
       transform?: GlazeGradientTransform;
     }
   | {
       type: 'angular-gradient';
-      center?: { x: number; y: number };
+      center: { x: number; y: number };
       angle: number;
       stops: GlazeColorStop[];
       transform?: GlazeGradientTransform;
     }
   | {
       type: 'diamond-gradient';
-      center?: { x: number; y: number };
-      radius?: { x: number; y: number };
+      center: { x: number; y: number };
+      radius: { x: number; y: number };
       stops: GlazeColorStop[];
       transform?: GlazeGradientTransform;
     }
@@ -88,7 +90,7 @@ export interface GlazeFill {
   opacity: number;
   visible: boolean;
   /** Per-fill compositing mode (mirrors the engine's `Fill.blendMode`; a glaze `BlendMode` string). */
-  blendMode?: string;
+  blendMode?: GlazeBlendMode;
   /** Lazy external-reference handle (mirrors the engine's `Fill.referenceId`) — variable binding / animation / override. */
   referenceId?: string;
 }
@@ -105,7 +107,7 @@ export interface GlazeStroke {
   dashCap?: 'butt' | 'round' | 'square';
   dashOffset?: number;
   /** Per-stroke compositing mode (mirrors the engine's `Stroke.blendMode`). */
-  blendMode?: string;
+  blendMode?: GlazeBlendMode;
   /** Lazy external-reference handle (mirrors the engine's `Stroke.referenceId`). */
   referenceId?: string;
 }
@@ -127,7 +129,7 @@ export interface GlazeEffect {
   radius: number;
   spread?: number;
   /** Per-effect compositing mode (mirrors the engine's `Effect.blendMode`; shadow types honor it). */
-  blendMode?: string;
+  blendMode?: GlazeBlendMode;
   /** Lazy external-reference handle (mirrors the engine's `Effect.referenceId`). */
   referenceId?: string;
 }
@@ -153,9 +155,9 @@ export interface GlazeOpResult<T = unknown> {
 /**
  * The narrow async command surface the glaze host injects. Mirrors the subset of
  * `WorkspaceActions` this adapter needs — a new node is ONE `insertNode` carrying
- * the full component bag; edits to an existing node are per-component
- * `updateComponent` + per-item `insertCollectionItem`. Reads (`getNodeSnapshot` /
- * `getSelection`) are synchronous snapshots.
+ * the full component bag; edits to an existing node use the canonical node,
+ * component, collection, hierarchy, and text commands. Reads (`getNodeSnapshot`
+ * / `getSelection`) are synchronous snapshots.
  */
 export interface GlazeSurface {
   insertNode(input: {
@@ -168,12 +170,20 @@ export interface GlazeSurface {
     index?: number;
   }): Promise<GlazeOpResult<{ nodeId: string }>>;
   updateComponent(input: { nodeId: string; key: string; patch: Record<string, unknown> }): Promise<GlazeOpResult>;
-  insertCollectionItem(input: {
-    nodeId: string;
-    collection: 'fills' | 'strokes' | 'effects';
-    item: Record<string, unknown>;
+  moveNode(input: { nodeId: string; newParentId: string | null; index?: number }): Promise<GlazeOpResult>;
+  updateNode(input: { nodeId: string; patch: { name?: string } }): Promise<GlazeOpResult>;
+  groupNodes(input: {
+    nodeIds: readonly string[];
+    parentId: string | null;
     index?: number;
-  }): Promise<GlazeOpResult>;
+  }): Promise<GlazeOpResult<{ nodeId: string }>>;
+  ungroupNodes(input: { nodeIds: readonly string[] }): Promise<GlazeOpResult<{ childIds: string[] }>>;
+  replaceCollectionItems(input:
+    | { nodeId: string; collection: 'fills'; items: readonly GlazeFill[] }
+    | { nodeId: string; collection: 'strokes'; items: readonly GlazeStroke[] }
+    | { nodeId: string; collection: 'effects'; items: readonly GlazeEffect[] }
+  ): Promise<GlazeOpResult>;
+  setTextContent(input: { nodeId: string; text: string }): Promise<GlazeOpResult>;
   /**
    * Set ONE resolved component/variant property on an instance node — mirrors
    * apps/web's `setInstanceProperty` surface op (writes `componentProperties.values[defId]`
@@ -262,9 +272,8 @@ export interface GlazeRichNode {
  *   `insertNode`) vs `'existing'` (pre-hydrated external ref, `realId` from the
  *   start).
  * - `name` — the node-LEVEL name (NOT a component). Buffered here from a
- *   `set-scalar 'name'` and carried through `insertNode`'s top-level `name` on a
- *   NEW node. On an EXISTING node there is no clean single-node rename in the
- *   surface, so flush degrades honestly (throws) rather than dropping it.
+ *   `set-scalar 'name'`; flush carries it through `insertNode` for a new node or
+ *   the canonical `updateNode` command for an existing node.
  * - `components` — per-component patch bags keyed by component name
  *   (`transform` / `appearance` / `cornerRadius`), each a partial of that
  *   component's fields.
@@ -287,9 +296,13 @@ export interface GlazeHandle {
   nodeKind: ReadableNodeKind;
   name?: string;
   components: Record<string, Record<string, unknown>>;
-  fills?: Record<string, unknown>[];
-  strokes?: Record<string, unknown>[];
-  effects?: Record<string, unknown>[];
+  fills?: GlazeFill[];
+  strokes?: GlazeStroke[];
+  effects?: GlazeEffect[];
+  placement?: { parent: GlazeHandle | null; index?: number };
+  groupMembers?: readonly GlazeHandle[];
+  ungrouped?: boolean;
+  characters?: string;
   componentProperties?: Record<string, string | boolean>;
   removed?: boolean;
 }

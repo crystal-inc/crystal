@@ -37,10 +37,14 @@ type AdapterProbe = ReturnType<typeof figmaAdapter> | ReturnType<typeof glazeAda
 function preflight(adapter: AdapterProbe, op: Operation): void {
   switch (op.kind) {
     case 'create': return adapter.assertNodeKind(op.nodeKind);
+    case 'place-node': return adapter.assertPlacement(op.index);
+    case 'group': return adapter.assertGroup(op.nodes.length, op.index);
+    case 'ungroup': return adapter.assertUngroup();
     case 'set-scalar': return adapter.assertScalar(op.prop, op.value);
     case 'set-fills': return adapter.assertFills(op.value);
     case 'set-strokes': return adapter.assertStrokes(op.value);
     case 'set-effects': return adapter.assertEffects(op.value);
+    case 'set-text': return adapter.assertText(op.characters);
     case 'set-corner': return adapter.assertCorner(op.value);
     case 'set-constraints': return adapter.assertConstraints(op.value);
     case 'set-layout-grids': return adapter.assertLayoutGrids(op.value);
@@ -220,11 +224,9 @@ describe('capability descriptor honesty guardian', () => {
     expect(honestyFailures(CAPABILITIES)).toEqual([]);
   });
 
-  it('keeps not-yet-routed writes unavailable until Phase 1 supplies the complete path', () => {
+  it('keeps intentionally deferred writes unavailable until their planned phase', () => {
     const deferredWrites = [
       'pluginData.set',
-      'node.group',
-      'node.ungroup',
       'node.booleanOp',
       'variables.set',
     ];
@@ -257,10 +259,15 @@ describe('capability descriptor honesty guardian', () => {
         case 'set-strokes':
         case 'set-effects':
         case 'set-layout-grids': return [];
+        case 'set-text': return 'Guardian';
         case 'set-corner': return 0;
         case 'set-constraints': return { horizontal: 'min', vertical: 'min' };
         case 'create':
+        case 'place-node':
+        case 'group':
+        case 'ungroup':
         case 'set-component-property': return undefined;
+        case 'remove': return undefined;
         case null: return undefined;
       }
     };
@@ -274,6 +281,14 @@ describe('capability descriptor honesty guardian', () => {
       let op: Operation;
       if (descriptor.op === 'create') {
         op = { kind: 'create', ref, nodeKind: 'rect', config: {} };
+      } else if (descriptor.op === 'place-node') {
+        op = { kind: 'place-node', ref, parent: null };
+      } else if (descriptor.op === 'group') {
+        op = { kind: 'group', ref, nodes: [nodeId('guardian-child')], parent: null };
+      } else if (descriptor.op === 'ungroup') {
+        op = { kind: 'ungroup', ref };
+      } else if (descriptor.op === 'remove') {
+        op = { kind: 'remove', ref };
       } else if (descriptor.op === 'set-component-property') {
         op = componentPropertyOp(ref, 'guardian-prop', 'guardian-value');
       } else {
@@ -291,6 +306,14 @@ describe('capability descriptor honesty guardian', () => {
       const staged = recorder.tx.createRectangle();
       if (descriptor.op === 'set-component-property') {
         staged.setComponentProperty('guardian-prop', 'guardian-value');
+      } else if (descriptor.op === 'place-node') {
+        recorder.tx.placeNode(staged, null);
+      } else if (descriptor.op === 'group') {
+        recorder.tx.group([staged]);
+      } else if (descriptor.op === 'ungroup') {
+        recorder.tx.ungroup(recorder.tx.group([staged]));
+      } else if (descriptor.op === 'remove') {
+        staged.remove();
       } else if (descriptor.op !== 'create') {
         const owner = descriptor.configField === null
           ? CAPABILITIES.find((candidate) => candidate.route === 'operation' && candidate.op === descriptor.op && candidate.configField !== null)

@@ -1,5 +1,5 @@
 /// <reference types="@figma/plugin-typings" />
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createFigmaBackend } from '../../../src/backends/figma';
 import { createUniversal } from '../../../src/frontends/universal/universal';
 import { nodeId, type Operation } from '../../../src/ir/operation';
@@ -331,5 +331,51 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     ])).rejects.toThrow('resize failed');
 
     expect(instance.componentProperties?.Label?.value).toBe('Old');
+  });
+
+  it('reparents and groups through Figma native hierarchy operations', async () => {
+    const { figma, page } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
+    const frame = nodeId('frame');
+    const first = nodeId('first');
+    const second = nodeId('second');
+    const group = nodeId('group');
+
+    await backend.commit('Tree', [
+      { kind: 'create', ref: frame, nodeKind: 'frame', config: {} },
+      { kind: 'create', ref: first, nodeKind: 'rect', config: {} },
+      { kind: 'create', ref: second, nodeKind: 'rect', config: {} },
+      { kind: 'place-node', ref: first, parent: frame },
+      { kind: 'group', ref: group, nodes: [first, second], parent: null, index: 0 },
+    ]);
+
+    const grouped = page.children[0]!;
+    expect(grouped.type).toBe('GROUP');
+    expect(grouped.children?.map((node) => node.type)).toEqual(['RECTANGLE', 'RECTANGLE']);
+  });
+
+  it('loads every current font before replacing Figma text characters', async () => {
+    const { figma, makeNode } = createFakeFigma();
+    const loadFontAsync = vi.fn(async () => {});
+    Reflect.set(figma, 'loadFontAsync', loadFontAsync);
+    Reflect.set(figma, 'createText', () => {
+      const text = makeNode('TEXT');
+      Reflect.set(text, 'characters', 'Old');
+      Reflect.set(text, 'fontName', { family: 'Inter', style: 'Regular' });
+      Reflect.set(text, 'getRangeAllFontNames', () => [
+        { family: 'Inter', style: 'Regular' },
+        { family: 'Inter', style: 'Bold' },
+      ]);
+      return text;
+    });
+    const backend = createFigmaBackend(figma);
+
+    await backend.commit('Text', [
+      { kind: 'create', ref: nodeId('text'), nodeKind: 'text', config: { characters: 'New' } },
+    ]);
+
+    expect(loadFontAsync).toHaveBeenCalledTimes(2);
+    expect(loadFontAsync).toHaveBeenNthCalledWith(1, { family: 'Inter', style: 'Regular' });
+    expect(loadFontAsync).toHaveBeenNthCalledWith(2, { family: 'Inter', style: 'Bold' });
   });
 });

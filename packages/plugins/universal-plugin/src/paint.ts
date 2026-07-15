@@ -22,7 +22,7 @@ export interface Stop { color: Hex; position: number }
  */
 export type GradientTransform = [number, number, number, number, number, number];
 export interface LinearGradient { type: 'linear-gradient'; angle: number; stops: Stop[]; opacity?: number; transform?: GradientTransform }
-export interface RadialGradient { type: 'radial-gradient'; center?: Point; radius?: Point; stops: Stop[]; opacity?: number; transform?: GradientTransform }
+export interface RadialGradient { type: 'radial-gradient'; center: Point; radius: Point; stops: Stop[]; opacity?: number; transform?: GradientTransform }
 export type Paint = Solid | LinearGradient | RadialGradient;
 
 const clampStops = (stops: Stop[]): Stop[] => {
@@ -44,9 +44,12 @@ export function linearGradient(o: { angle: number; stops: Stop[]; opacity?: numb
   return g;
 }
 export function radialGradient(o: { center?: Point; radius?: Point; stops: Stop[]; opacity?: number; transform?: GradientTransform }): RadialGradient {
-  const g: RadialGradient = { type: 'radial-gradient', stops: clampStops(o.stops) };
-  if (o.center) g.center = o.center;
-  if (o.radius) g.radius = o.radius;
+  const g: RadialGradient = {
+    type: 'radial-gradient',
+    center: o.center ? { ...o.center } : { x: 0.5, y: 0.5 },
+    radius: o.radius ? { ...o.radius } : { x: 0.5, y: 0.5 },
+    stops: clampStops(o.stops),
+  };
   if (o.opacity !== undefined) g.opacity = o.opacity;
   if (o.transform) g.transform = [...o.transform];
   return g;

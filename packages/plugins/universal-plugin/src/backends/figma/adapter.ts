@@ -55,6 +55,12 @@ interface WritableNode {
   remove(): void;
 }
 
+interface WritableTextNode extends WritableNode {
+  characters: string;
+  fontName: FontName | typeof figma.mixed;
+  getRangeAllFontNames(start: number, end: number): FontName[];
+}
+
 /** The figma `Constraints` shape the adapter writes (its own 5-value enum per axis). */
 interface Constraints2D {
   horizontal: 'MIN' | 'CENTER' | 'MAX' | 'STRETCH' | 'SCALE';
@@ -77,13 +83,15 @@ interface ImmediateCheckpoint {
   height: number;
   values: Map<string, unknown>;
   componentValues?: Record<string, string | boolean>;
+  parent: (BaseNode & ChildrenMixin) | null;
+  index: number;
 }
 
 const FIGMA_MUTABLE_KEYS = [
   'x', 'y', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode',
   'fills', 'strokes', 'strokeWeight', 'strokeAlign', 'dashPattern', 'strokeCap',
   'cornerRadius', 'topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius',
-  'effects', 'constraints', 'layoutGrids', 'clipsContent',
+  'effects', 'constraints', 'layoutGrids', 'clipsContent', 'characters',
 ] as const;
 
 const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
@@ -102,7 +110,9 @@ const checkpointFigmaNode = (handle: SceneNode): ImmediateCheckpoint => {
           Object.entries(handle.componentProperties).map(([key, property]) => [key, property.value]),
         )
       : undefined;
-  return { width: node.width, height: node.height, values, ...(componentValues ? { componentValues } : {}) };
+  const parent = handle.parent && 'children' in handle.parent ? handle.parent : null;
+  const index = parent ? parent.children.indexOf(handle) : -1;
+  return { width: node.width, height: node.height, values, parent, index, ...(componentValues ? { componentValues } : {}) };
 };
 
 const restoreFigmaNode = (handle: SceneNode, raw: unknown): void => {
@@ -112,6 +122,31 @@ const restoreFigmaNode = (handle: SceneNode, raw: unknown): void => {
   const record = handle as SceneNode & Record<string, unknown>;
   for (const [key, value] of checkpoint.values) Reflect.set(record, key, value);
   if (checkpoint.componentValues && 'setProperties' in handle) handle.setProperties(checkpoint.componentValues);
+  if (checkpoint.parent) {
+    if (checkpoint.index >= 0) checkpoint.parent.insertChild(checkpoint.index, handle);
+    else checkpoint.parent.appendChild(handle);
+  }
+};
+
+const asChildrenParent = (parent: SceneNode | null, figma: PluginAPI): BaseNode & ChildrenMixin => {
+  const target: BaseNode = parent ?? figma.currentPage;
+  if (!('appendChild' in target) || !('insertChild' in target)) {
+    throw new Unavailable('node.reparent', 'figma', `node "${target.id}" cannot contain children`);
+  }
+  return target;
+};
+
+const placeFigmaNode = (handle: SceneNode, parent: SceneNode | null, index: number | undefined, figma: PluginAPI): void => {
+  const target = asChildrenParent(parent, figma);
+  if (index === undefined) target.appendChild(handle);
+  else target.insertChild(index, handle);
+};
+
+const writableText = (handle: SceneNode): WritableTextNode => {
+  if (handle.type !== 'TEXT') {
+    throw new Unavailable('text.setCharacters', 'figma', `characters require a text node; got "${handle.type}"`);
+  }
+  return handle as TextNode & WritableTextNode;
 };
 
 /** Narrow a `BaseNode` to the read-only scalar surface {@link toSnapshot} reads (same single-`as` intersection shim as {@link writable}). */
@@ -319,6 +354,7 @@ const figmaCapabilities = (): Capabilities => {
  */
 export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
   let tmp = 0;
+  const pendingText = new Map<SceneNode, string>();
   return {
     host: 'figma',
     capabilities: figmaCapabilities(),
@@ -328,6 +364,14 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       const node = NODE_FACTORIES[kind](figma);
       figma.currentPage.appendChild(node);
       return node;
+    },
+    placeNode: (handle, parent, index) => placeFigmaNode(handle, parent, index, figma),
+    groupNodes: (handles, parent, index) => figma.group(handles, asChildrenParent(parent, figma), index),
+    ungroup: (handle) => {
+      if (handle.type !== 'GROUP') {
+        throw new Unavailable('node.ungroup', 'figma', `ungroup requires a group; got "${handle.type}"`);
+      }
+      figma.ungroup(handle);
     },
     setScalar: (handle, prop, value) => {
       if (prop === 'clipContent') {
@@ -369,6 +413,16 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       // kinds map 1:1 to figma's four (effectToHost is lossless — no soft degrades).
       writable(handle).effects = effects.map((e) => figmaConverter.effectToHost(e).value);
       return [];
+    },
+    setText: (handle, characters) => {
+      writableText(handle);
+      pendingText.set(handle, characters);
+      return [{
+        field: 'textStructure',
+        from: 'styled text ranges',
+        to: 'plain text replacement',
+        reason: 'Figma resets character-range styles when characters are replaced',
+      }];
     },
     setCorner: (handle, value) => {
       applyCorner(writable(handle), value);
@@ -412,6 +466,9 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     },
 
     assertNodeKind: assertKnownNodeKind,
+    assertPlacement: (_index) => {},
+    assertGroup: (_count, _index) => {},
+    assertUngroup: () => {},
     assertScalar: (prop, value) => {
       // Prop-NAME allowlist: `clipContent` is frame-only; whether the TARGET is a
       // frame is a live-handle fact, so that guard fires at apply (see
@@ -438,6 +495,7 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       // parity with the fills/strokes pre-flight (a future unmappable kind throws here).
       for (const e of effects) figmaConverter.effectToHost(e);
     },
+    assertText: (_characters) => {},
     assertCorner: (_value) => {
       // corner is always mappable on figma (uniform + per-corner) — no degrade.
     },
@@ -467,6 +525,12 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
       if (op.kind === 'set-component-property' && !('setProperties' in handle)) {
         throw new Unavailable('node.componentProperties', 'figma', `setProperties requires an instance node; got "${handle.type}"`);
       }
+      if (op.kind === 'set-text' && handle.type !== 'TEXT') {
+        throw new Unavailable('text.setCharacters', 'figma', `characters require a text node; got "${handle.type}"`);
+      }
+      if (op.kind === 'ungroup' && handle.type !== 'GROUP') {
+        throw new Unavailable('node.ungroup', 'figma', `ungroup requires a group; got "${handle.type}"`);
+      }
     },
     checkpoint: checkpointFigmaNode,
     restore: restoreFigmaNode,
@@ -485,6 +549,24 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode> {
     },
     selection: async () => figma.currentPage.selection.map((n) => nodeId(n.id)),
     newId: () => nodeId(`figma-tmp-${++tmp}`),
+    flush: async () => {
+      const writes = [...pendingText];
+      pendingText.clear();
+      for (const [handle, characters] of writes) {
+        const text = writableText(handle);
+        const fonts = text.characters.length > 0
+          ? text.getRangeAllFontNames(0, text.characters.length)
+          : text.fontName === figma.mixed
+            ? []
+            : [text.fontName];
+        const unique = new Map(fonts.map((font) => [`${font.family}\u0000${font.style}`, font]));
+        for (const font of unique.values()) await figma.loadFontAsync(font);
+        text.characters = characters;
+      }
+    },
+    rollback: async () => {
+      pendingText.clear();
+    },
   };
 }
 

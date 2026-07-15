@@ -30,9 +30,9 @@ export function convertPaintToGlaze(paint: NeutralPaint): GlazePaint {
     case 'radial-gradient':
       return {
         type: 'radial-gradient',
+        center: { ...paint.center },
+        radius: { ...paint.radius },
         stops: paint.stops.map((s) => ({ position: s.position, color: hexToGlazeRGBA(s.color) })),
-        ...(paint.center ? { center: paint.center } : {}),
-        ...(paint.radius ? { radius: paint.radius } : {}),
         ...(paint.transform ? { transform: [...paint.transform] } : {}),
       };
     default: {
@@ -66,9 +66,9 @@ export function convertPaintToNeutral(gp: GlazePaint): NeutralPaint {
       });
     case 'radial-gradient':
       return radialGradient({
+        center: { ...gp.center },
+        radius: { ...gp.radius },
         stops: gp.stops.map((s) => ({ color: glazeRGBAToHex(s.color), position: s.position })),
-        ...(gp.center ? { center: gp.center } : {}),
-        ...(gp.radius ? { radius: gp.radius } : {}),
         ...(gp.transform ? { transform: [...gp.transform] } : {}),
       });
     case 'angular-gradient':

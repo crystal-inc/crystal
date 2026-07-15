@@ -1,7 +1,7 @@
 /// <reference types="@figma/plugin-typings" />
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
-import { type CornerRadius, type NodeId, type ReadableNodeKind } from '../../../ir/operation';
+import { type CornerRadius, type NodeId, type ReadableNodeKind, nodeId } from '../../../ir/operation';
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
@@ -115,6 +115,9 @@ export interface FigmaNode {
   set constraints(v: Constraints);
   get fills(): readonly NeutralPaint[];
   set fills(paints: readonly Paint[]);
+  remove(): void;
+  appendChild(child: FigmaNode): void;
+  insertChild(index: number, child: FigmaNode): void;
   resize(w: number, h: number): void;
 
   /**
@@ -143,6 +146,7 @@ export interface FigmaNode {
   get parent(): FigmaNode | null;
   get absoluteBoundingBox(): RenderedBounds | null;
   get characters(): string;
+  set characters(value: string);
   /** figma `instance.variantProperties` — a variant/instance's current axis values. */
   get variantProperties(): Record<string, string>;
   /** figma `instance.componentProperties` — the instance's typed `{ type, value }` props. */
@@ -234,6 +238,15 @@ export function figmaNodeProxy(
     set fills(paints: readonly Paint[]) {
       staged.fills = paints.map((p) => figmaConverter.paintToNeutral(p));
     },
+    remove(): void {
+      staged.remove();
+    },
+    appendChild(child: FigmaNode): void {
+      staged.appendChild({ ref: nodeId(child.id) });
+    },
+    insertChild(index: number, child: FigmaNode): void {
+      staged.insertChild(index, { ref: nodeId(child.id) });
+    },
     resize(w: number, h: number): void {
       staged.width = w;
       staged.height = h;
@@ -247,6 +260,19 @@ export function figmaNodeProxy(
 
   if (kind !== undefined) {
     Object.defineProperty(impl, 'type', { get: () => figmaType(kind), enumerable: true });
+  }
+
+  if (staged.kind === 'text') {
+    Object.defineProperty(impl, 'characters', {
+      get: () => {
+        if (staged.isStaged('characters') || richCtx?.rich.characters === undefined) return staged.characters ?? '';
+        return richCtx.rich.characters;
+      },
+      set: (value: string) => {
+        staged.characters = value;
+      },
+      enumerable: true,
+    });
   }
 
   // On a rich run, expose the read-only rich getters. Without a rich ctx they stay
@@ -265,11 +291,6 @@ export function figmaNodeProxy(
       enumerable: true,
     });
     Object.defineProperty(impl, 'absoluteBoundingBox', { get: () => rich.renderedBounds ?? null, enumerable: true });
-    // `characters` exists ONLY on a text node — a non-text node reaching for it
-    // throws `Unimplemented`, matching figma (a rectangle has no `.characters`).
-    if (rich.characters !== undefined) {
-      Object.defineProperty(impl, 'characters', { get: () => rich.characters, enumerable: true });
-    }
     // `variantProperties` / `componentProperties` exist ONLY on a variant / instance
     // node — a plain node reaching for either throws `Unimplemented`, matching figma
     // (a rectangle has no `.componentProperties`). Absent → the strict proxy throws.

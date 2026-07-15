@@ -305,62 +305,60 @@ describe('createGlazeBackend — node name is carried through insertNode (never 
     expect(fake.nodes[0]!.name).toBe('Rectangle');
   });
 
-  it('degrades HONESTLY on an EXISTING-node rename (throws Unavailable, never a silent drop)', async () => {
+  it('renames an existing node through the canonical updateNode surface', async () => {
     const fake = createFakeGlaze();
     fake.seed({ id: 'a', ...SEED_RECT });
     const universal = createUniversal(createGlazeBackend(fake.surface));
 
-    await expect(
-      universal.edit('Rename', { hydrate: [nodeId('a')] }, (tx) => {
-        tx.node(nodeId('a')).name = 'renamed';
-        return nodeId('a');
-      }),
-    ).rejects.toThrow(Unavailable);
+    await universal.edit('Rename', { hydrate: [nodeId('a')] }, (tx) => {
+      tx.node(nodeId('a')).name = 'renamed';
+      return nodeId('a');
+    });
+
+    expect(fake.updateNodeCalls).toEqual([{ nodeId: 'a', patch: { name: 'renamed' } }]);
   });
 });
 
 describe('createGlazeBackend — set-fills / set-strokes on an EXISTING node is REPLACE, never a silent append', () => {
-  it('refuses set-fills on an existing node (append-only surface cannot express replace)', async () => {
-    // The surface exposes only insertCollectionItem (append). Looping it over the
-    // new fills on a node that already HAS fills would silently produce
-    // `existing + new` — the wrong result for replace semantics. So the adapter
-    // degrades honestly (throws) instead of appending.
+  it('replaces fills on an existing node through the canonical replace surface', async () => {
     const fake = createFakeGlaze();
     fake.seed({ id: 'a', ...SEED_RECT });
     const universal = createUniversal(createGlazeBackend(fake.surface));
 
-    await expect(
-      universal.edit('Recolor', { hydrate: [nodeId('a')] }, (tx) => {
-        tx.node(nodeId('a')).fills = [solid('#00ff00')];
-        return nodeId('a');
-      }),
-    ).rejects.toThrow(Unavailable);
+    await universal.edit('Recolor', { hydrate: [nodeId('a')] }, (tx) => {
+      tx.node(nodeId('a')).fills = [solid('#00ff00')];
+      return nodeId('a');
+    });
+
+    expect(fake.replaceCollectionItemsCalls).toEqual([
+      expect.objectContaining({ nodeId: 'a', collection: 'fills', items: expect.any(Array) }),
+    ]);
   });
 
-  it('refuses set-strokes on an existing node for the same reason', async () => {
+  it('replaces strokes on an existing node', async () => {
     const fake = createFakeGlaze();
     fake.seed({ id: 'a', ...SEED_RECT });
     const universal = createUniversal(createGlazeBackend(fake.surface));
 
-    await expect(
-      universal.edit('Restroke', { hydrate: [nodeId('a')] }, (tx) => {
-        tx.node(nodeId('a')).strokes = [stroke({ color: '#000000', width: 1 })];
-        return nodeId('a');
-      }),
-    ).rejects.toThrow(Unavailable);
+    await universal.edit('Restroke', { hydrate: [nodeId('a')] }, (tx) => {
+      tx.node(nodeId('a')).strokes = [stroke({ color: '#000000', width: 1 })];
+      return nodeId('a');
+    });
+
+    expect(fake.replaceCollectionItemsCalls[0]).toMatchObject({ nodeId: 'a', collection: 'strokes' });
   });
 
-  it('refuses set-effects on an existing node for the same reason', async () => {
+  it('replaces effects on an existing node', async () => {
     const fake = createFakeGlaze();
     fake.seed({ id: 'a', ...SEED_RECT });
     const universal = createUniversal(createGlazeBackend(fake.surface));
 
-    await expect(
-      universal.edit('Reshadow', { hydrate: [nodeId('a')] }, (tx) => {
-        tx.node(nodeId('a')).effects = [effect({ type: 'dropShadow', visible: true, radius: 4, color: '#000000' })];
-        return nodeId('a');
-      }),
-    ).rejects.toThrow(Unavailable);
+    await universal.edit('Reshadow', { hydrate: [nodeId('a')] }, (tx) => {
+      tx.node(nodeId('a')).effects = [effect({ type: 'dropShadow', visible: true, radius: 4, color: '#000000' })];
+      return nodeId('a');
+    });
+
+    expect(fake.replaceCollectionItemsCalls[0]).toMatchObject({ nodeId: 'a', collection: 'effects' });
   });
 
   it('still lands fills on a NEW node (insertNode component bag = replace on an empty node)', async () => {
@@ -388,5 +386,36 @@ describe('createGlazeBackend — text.characters is a READ-ONLY getter (descript
     const ops: Operation[] = [{ kind: 'set-scalar', ref: nodeId('a'), prop: 'characters', value: 'hi' }];
 
     await expect(backend.commit('set characters', ops)).rejects.toThrow(Unavailable);
+  });
+});
+
+describe('createGlazeBackend — canonical tree and text surfaces', () => {
+  it('moves an existing node through moveNode', async () => {
+    const fake = createFakeGlaze();
+    fake.seed({ id: 'child', ...SEED_RECT });
+    fake.seed({ id: 'parent', ...SEED_RECT, type: 'frame' });
+    const backend = createGlazeBackend(fake.surface);
+
+    await backend.commit('Move', [
+      { kind: 'place-node', ref: nodeId('child'), parent: nodeId('parent'), index: 2 },
+    ]);
+
+    expect(fake.moveNodeCalls).toEqual([{ nodeId: 'child', newParentId: 'parent', index: 2 }]);
+  });
+
+  it('groups materialized nodes and writes text through the canonical surfaces', async () => {
+    const fake = createFakeGlaze();
+    const backend = createGlazeBackend(fake.surface);
+
+    await backend.commit('Group and text', [
+      { kind: 'create', ref: nodeId('first'), nodeKind: 'rect', config: {} },
+      { kind: 'create', ref: nodeId('text'), nodeKind: 'text', config: { characters: 'Hello' } },
+      { kind: 'group', ref: nodeId('group'), nodes: [nodeId('first'), nodeId('text')], parent: null },
+    ]);
+
+    expect(fake.nodes.some((node) => node.type === 'group')).toBe(true);
+    expect(fake.setTextContentCalls).toEqual([
+      expect.objectContaining({ text: 'Hello' }),
+    ]);
   });
 });

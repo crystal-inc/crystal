@@ -1,7 +1,22 @@
-import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type Operation, nodeId } from '../../ir/operation';
+import {
+  type CornerRadius,
+  type NodeId,
+  type NodeKind,
+  type NodeSnapshot,
+  type Operation,
+  type ReadableNodeKind,
+  nodeId,
+} from '../../ir/operation';
 import type { Constraints } from '../../constraints';
 import type { LayoutGrid } from '../../layoutGrid';
-import { componentPropertyOp, routeSetOp } from '../../ir/route';
+import {
+  componentPropertyOp,
+  groupNodesOp,
+  placeNodeOp,
+  removeNodeOp,
+  routeSetOp,
+  ungroupNodeOp,
+} from '../../ir/route';
 import type { Paint } from '../../paint';
 import type { Stroke } from '../../stroke';
 import type { Effect } from '../../effect';
@@ -29,6 +44,7 @@ export class HydrationError extends Error {
 /** The always-present scalar + identity fields on any staged handle. */
 interface StagedBase {
   readonly ref: NodeId;
+  readonly kind: ReadableNodeKind;
   x: number;
   y: number;
   width: number;
@@ -67,6 +83,9 @@ interface StagedBase {
   componentPropertyWrites(): ReadonlyMap<string, string | boolean>;
   /** Whether this field has been written in the current recorder action. */
   isStaged(field: string): boolean;
+  remove(): void;
+  appendChild(child: Pick<StagedAll, 'ref'>): void;
+  insertChild(index: number, child: Pick<StagedAll, 'ref'>): void;
 }
 
 /** Per-kind staged shape — only the fields that kind can carry. */
@@ -74,7 +93,7 @@ interface StagedByKind {
   rect: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius };
   ellipse: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[] };
   frame: StagedBase & { fills: Paint[]; strokes: Stroke[]; effects: Effect[]; cornerRadius: CornerRadius };
-  text: StagedBase & { fills: Paint[] };
+  text: StagedBase & { fills: Paint[]; characters: string };
   line: StagedBase & { strokes: Stroke[]; effects: Effect[] };
 }
 
@@ -84,6 +103,7 @@ export interface StagedAll extends StagedBase {
   strokes: Stroke[];
   effects: Effect[];
   cornerRadius: CornerRadius;
+  characters?: string;
 }
 
 /**
@@ -102,6 +122,9 @@ export interface Tx {
   createLine(cfg?: LineConfig): Staged<'line'>;
   node(id: NodeId): Staged;
   readonly selection: readonly Staged[];
+  placeNode(node: StagedAll, parent: StagedAll | null, index?: number): void;
+  group(nodes: readonly Pick<StagedAll, 'ref'>[], parent?: Pick<StagedAll, 'ref'> | null, index?: number): StagedAll;
+  ungroup(group: Pick<StagedAll, 'ref'>): void;
 }
 
 type Buffer = Record<string, unknown>;
@@ -132,6 +155,7 @@ export function createRecorder(
     const s = hydrated.get(id);
     if (!s) throw new HydrationError(id);
     return {
+      __kind: s.kind,
       fills: [],
       strokes: [],
       effects: [],
@@ -147,6 +171,7 @@ export function createRecorder(
       opacity: s.opacity,
       visible: s.visible,
       locked: s.locked,
+      ...(s.kind === 'text' ? { characters: '' } : {}),
     };
   };
 
@@ -156,6 +181,7 @@ export function createRecorder(
     const { proxy, revoke } = Proxy.revocable({} as Staged<K>, {
       get(_t, prop) {
         if (prop === 'ref') return id;
+        if (prop === 'kind') return buf.__kind;
         // A dedicated op emitter (like `ref`, not a `valid` config field): the
         // façade's setProperties/setVariantProperty push a set-component-property
         // op through the ONE `componentPropertyOp` factory.
@@ -172,6 +198,15 @@ export function createRecorder(
         }
         if (prop === 'isStaged') {
           return (field: string): boolean => written.get(id)?.has(field) ?? false;
+        }
+        if (prop === 'remove') return (): void => { ops.push(removeNodeOp(id)); };
+        if (prop === 'appendChild') {
+          return (child: Pick<StagedAll, 'ref'>): void => { ops.push(placeNodeOp(child.ref, id)); };
+        }
+        if (prop === 'insertChild') {
+          return (index: number, child: Pick<StagedAll, 'ref'>): void => {
+            ops.push(placeNodeOp(child.ref, id, index));
+          };
         }
         if (typeof prop === 'string' && valid.has(prop)) return buf[prop];
         return undefined;
@@ -195,7 +230,12 @@ export function createRecorder(
     const created = configToOps(kind, id, cfg ?? ({} as CreateConfigFor<K>));
     for (const op of created) ops.push(op);
     const head = created[0];
-    buffers.set(id, seedFromResolved(head && head.kind === 'create' ? head.config : {}));
+    const resolved = head && head.kind === 'create' ? head.config : {};
+    buffers.set(id, {
+      ...seedFromResolved(resolved),
+      __kind: kind,
+      ...(kind === 'text' && resolved.characters === undefined ? { characters: '' } : {}),
+    });
     return stageHandle<K>(id);
   };
 
@@ -211,6 +251,31 @@ export function createRecorder(
     },
     get selection() {
       return selectionIds.map((id) => stageHandle(id));
+    },
+    placeNode(node, parent, index) {
+      ops.push(placeNodeOp(node.ref, parent?.ref ?? null, index));
+    },
+    group(nodes, parent = null, index) {
+      const ref = newId();
+      ops.push(groupNodesOp(ref, nodes.map((node) => node.ref), parent?.ref ?? null, index));
+      buffers.set(ref, {
+        ...seedFromResolved({
+          x: 0,
+          y: 0,
+          width: 0,
+          height: 0,
+          rotation: 0,
+          name: 'Group',
+          opacity: 1,
+          visible: true,
+          locked: false,
+        }),
+        __kind: 'group',
+      });
+      return stageHandle(ref);
+    },
+    ungroup(group) {
+      ops.push(ungroupNodeOp(group.ref));
     },
   };
 

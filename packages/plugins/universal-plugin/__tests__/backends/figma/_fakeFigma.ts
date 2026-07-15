@@ -48,14 +48,24 @@ export interface FakeNode {
   /** `BaseFrameMixin.clipsContent` — ONLY frames carry it (present for FRAME nodes). */
   clipsContent?: boolean;
   removed: boolean;
+  parent: FakeNode | FakePage | null;
+  children?: FakeNode[];
+  characters?: string;
+  fontName?: FontName;
+  getRangeAllFontNames?(start: number, end: number): FontName[];
+  appendChild?(node: FakeNode): void;
+  insertChild?(index: number, node: FakeNode): void;
   resize(width: number, height: number): void;
   remove(): void;
 }
 
 export interface FakePage {
+  id: string;
+  type: 'PAGE';
   children: FakeNode[];
   selection: FakeNode[];
   appendChild(node: FakeNode): void;
+  insertChild(index: number, node: FakeNode): void;
 }
 
 export interface FakeFigma {
@@ -77,6 +87,23 @@ export function createFakeFigma(): FakeFigma {
   const byId = new Map<string, FakeNode>();
   const children: FakeNode[] = [];
   let idCounter = 0;
+  let page: FakePage;
+
+  const detach = (node: FakeNode): void => {
+    const siblings = node.parent?.children;
+    if (siblings) {
+      const index = siblings.indexOf(node);
+      if (index >= 0) siblings.splice(index, 1);
+    }
+    node.parent = null;
+  };
+
+  const place = (parent: FakeNode | FakePage, node: FakeNode, index?: number): void => {
+    detach(node);
+    const target = parent.children ?? [];
+    target.splice(index === undefined ? target.length : Math.min(index, target.length), 0, node);
+    node.parent = parent;
+  };
 
   const make = (type: string, name: string, width: number, height: number): FakeNode => {
     const node: FakeNode = {
@@ -117,15 +144,29 @@ export function createFakeFigma(): FakeFigma {
       // NOT have the key, so `'clipsContent' in node` is false and the adapter's
       // container guard rejects a clipContent write on it.
       ...(type === 'FRAME' ? { clipsContent: false } : {}),
+      ...(type === 'FRAME' || type === 'GROUP' ? { children: [] } : {}),
+      ...(type === 'TEXT'
+        ? {
+            characters: '',
+            fontName: { family: 'Inter', style: 'Regular' },
+            getRangeAllFontNames: () => [{ family: 'Inter', style: 'Regular' }],
+          }
+        : {}),
       removed: false,
+      parent: null,
+      ...(type === 'FRAME' || type === 'GROUP'
+        ? {
+            appendChild: (child: FakeNode) => place(node, child),
+            insertChild: (index: number, child: FakeNode) => place(node, child, index),
+          }
+        : {}),
       resize: (w, h) => {
         node.width = w;
         node.height = h;
       },
       remove: () => {
         node.removed = true;
-        const i = children.indexOf(node);
-        if (i >= 0) children.splice(i, 1);
+        detach(node);
         byId.delete(node.id);
       },
     };
@@ -133,12 +174,13 @@ export function createFakeFigma(): FakeFigma {
     return node;
   };
 
-  const page: FakePage = {
+  page = {
+    id: 'page',
+    type: 'PAGE',
     children,
     selection: [],
-    appendChild: (node) => {
-      children.push(node);
-    },
+    appendChild: (node) => place(page, node),
+    insertChild: (index, node) => place(page, node, index),
   };
 
   const figma = {
@@ -147,6 +189,22 @@ export function createFakeFigma(): FakeFigma {
     createFrame: () => make('FRAME', 'Frame', 100, 100),
     createText: () => make('TEXT', 'Text', 100, 20),
     createLine: () => make('LINE', 'Line', 100, 0),
+    group: (nodes: FakeNode[], parent: FakeNode | FakePage, index?: number) => {
+      const group = make('GROUP', 'Group', 100, 100);
+      place(parent, group, index);
+      for (const node of nodes) place(group, node);
+      return group;
+    },
+    ungroup: (group: FakeNode) => {
+      const parent = group.parent ?? page;
+      const index = parent.children?.indexOf(group) ?? 0;
+      const grouped = [...(group.children ?? [])];
+      detach(group);
+      byId.delete(group.id);
+      grouped.forEach((node, offset) => place(parent, node, index + offset));
+    },
+    mixed: Symbol('mixed'),
+    loadFontAsync: async () => {},
     currentPage: page,
     getNodeByIdAsync: async (id: string) => byId.get(id) ?? null,
   };

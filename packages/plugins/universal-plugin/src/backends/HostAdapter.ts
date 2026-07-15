@@ -32,6 +32,9 @@ export interface HostAdapter<Handle> {
   // --- create + mutate (used by the engine's apply pass) ---
   /** Create AND parent the node into the host's page/root; return the live handle. */
   createNode(kind: NodeKind): Handle;
+  placeNode(handle: Handle, parent: Handle | null, index?: number): void;
+  groupNodes(handles: readonly Handle[], parent: Handle | null, index?: number): Handle;
+  ungroup(handle: Handle): void;
   setScalar(handle: Handle, prop: string, value: number | string | boolean): DegradeDetail[];
   setFills(handle: Handle, paints: Paint[]): DegradeDetail[];
   setStrokes(handle: Handle, strokes: Stroke[]): DegradeDetail[];
@@ -44,6 +47,7 @@ export interface HostAdapter<Handle> {
    * have no lossy-continue case, so this returns `[]` on every host that maps.
    */
   setEffects(handle: Handle, effects: Effect[]): DegradeDetail[];
+  setText(handle: Handle, characters: string): DegradeDetail[];
   setCorner(handle: Handle, value: CornerRadius): DegradeDetail[];
   /**
    * Set BOTH constraint axes on a handle (the neutral `{ horizontal, vertical }`).
@@ -72,6 +76,9 @@ export interface HostAdapter<Handle> {
 
   // --- pure validators (no handle; the engine's atomic pre-flight) ---
   assertNodeKind(kind: NodeKind): void;
+  assertPlacement(index?: number): void;
+  assertGroup(count: number, index?: number): void;
+  assertUngroup(): void;
   /**
    * Mirror {@link setScalar} — throw EXACTLY what its mutator would, WITHOUT a
    * handle. Validates BOTH the prop NAME (the adapter's scalar allowlist) AND the
@@ -89,6 +96,7 @@ export interface HostAdapter<Handle> {
    * so it runs in pre-flight before any node is materialized.
    */
   assertEffects(effects: Effect[]): void;
+  assertText(characters: string): void;
   assertCorner(value: CornerRadius): void;
   /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */
   assertConstraints(value: Constraints): void;

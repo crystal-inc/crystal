@@ -8,7 +8,7 @@ import {
   type CapabilityDescriptor,
 } from '../../src/capabilities/descriptor';
 import { HOST_IDS } from '../../src/host';
-import { InvalidConfigFieldError, routeSetOp } from '../../src/ir/route';
+import { routeSetOp } from '../../src/ir/route';
 import { nodeId } from '../../src/ir/operation';
 
 describe('capability descriptor SSOT', () => {
@@ -194,21 +194,21 @@ describe('capability descriptor SSOT', () => {
     expect(d?.tier).toBe('extended');
   });
 
-  it('text.characters is a READ-ONLY getter — has() true, but NO settable-scalar write (no descriptor lie)', () => {
-    // The descriptor must NOT advertise a write the adapters throw on. `characters`
-    // is a rich-read getter (every host exposes text content → hosts all `map`, so
-    // has() is honestly true), but no adapter implements a WRITE, so the row carries
-    // neither an `op` nor a `configField`.
+  it('keeps text.characters as the read route and exposes plain-text replacement separately', () => {
     const d = CAPABILITIES.find((c) => c.method === 'text.characters');
     expect(d?.op).toBeNull();
     expect(d?.configField).toBeNull();
     for (const h of HOST_IDS) expect(supportFor('text.characters', h)).toBe('map');
 
-    // Not a create-config field, and not routable to a write op — refused up front
-    // (never advertised as a settable scalar that would throw at commit).
-    expect(configFields().has('characters')).toBe(false);
-    expect(descriptorForConfigField('characters')).toBeUndefined();
-    expect(() => routeSetOp('characters', nodeId('n'), 'hi')).toThrow(InvalidConfigFieldError);
+    const write = CAPABILITIES.find((c) => c.method === 'text.setCharacters');
+    expect(write).toMatchObject({ route: 'operation', op: 'set-text', configField: 'characters' });
+    expect(configFields().has('characters')).toBe(true);
+    expect(descriptorForConfigField('characters')).toBe(write);
+    expect(routeSetOp('characters', nodeId('n'), 'hi')).toEqual({
+      kind: 'set-text',
+      ref: nodeId('n'),
+      characters: 'hi',
+    });
   });
 });
 

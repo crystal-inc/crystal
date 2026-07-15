@@ -1,7 +1,7 @@
 import type { Export, Fill } from '@penpot/plugin-types';
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
-import { type CornerRadius, type NodeId, type ReadableNodeKind } from '../../../ir/operation';
+import { type CornerRadius, type NodeId, type ReadableNodeKind, nodeId } from '../../../ir/operation';
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
@@ -124,6 +124,9 @@ export interface PenpotShape {
   set constraintsVertical(v: PenpotConstraintVertical);
   get fills(): readonly NeutralPaint[];
   set fills(fills: readonly Fill[]);
+  remove(): void;
+  appendChild(child: PenpotShape): void;
+  insertChild(index: number, child: PenpotShape): void;
   resize(w: number, h: number): void;
 
   /**
@@ -159,6 +162,7 @@ export interface PenpotShape {
   get parent(): PenpotShape | null;
   get bounds(): RenderedBounds | null;
   get characters(): string;
+  set characters(value: string);
   /** Penpot `variantProps` — a variant's current axis values (rich run only). */
   get variantProps(): Record<string, string>;
 }
@@ -249,6 +253,15 @@ export function penpotShapeProxy(
     set fills(fills: readonly Fill[]) {
       staged.fills = fills.map((f) => penpotConverter.paintToNeutral(f));
     },
+    remove(): void {
+      staged.remove();
+    },
+    appendChild(child: PenpotShape): void {
+      staged.appendChild({ ref: nodeId(child.id) });
+    },
+    insertChild(index: number, child: PenpotShape): void {
+      staged.insertChild(index, { ref: nodeId(child.id) });
+    },
     resize(w: number, h: number): void {
       staged.width = w;
       staged.height = h;
@@ -279,6 +292,19 @@ export function penpotShapeProxy(
     Object.defineProperty(impl, 'type', { get: () => penpotType(kind), enumerable: true });
   }
 
+  if (staged.kind === 'text') {
+    Object.defineProperty(impl, 'characters', {
+      get: () => {
+        if (staged.isStaged('characters') || richCtx?.rich.characters === undefined) return staged.characters ?? '';
+        return richCtx.rich.characters;
+      },
+      set: (value: string) => {
+        staged.characters = value;
+      },
+      enumerable: true,
+    });
+  }
+
   // On a rich run, expose penpot's read-only rich getters. Without a rich ctx they
   // stay ABSENT, so `makeStrictProxy` keeps throwing `Unimplemented` for the
   // recorder path. `shadows` = the shadow-typed effects (penpot has no `effects`
@@ -300,9 +326,6 @@ export function penpotShapeProxy(
       enumerable: true,
     });
     Object.defineProperty(impl, 'bounds', { get: () => rich.renderedBounds ?? null, enumerable: true });
-    if (rich.characters !== undefined) {
-      Object.defineProperty(impl, 'characters', { get: () => rich.characters, enumerable: true });
-    }
     // VARIANT axes READ maps on penpot (its variant model). Present only on a
     // variant/instance node → a plain node reaching for `variantProps` throws
     // `Unimplemented`. (Typed `componentProperties` above is UNAVAILABLE regardless.)

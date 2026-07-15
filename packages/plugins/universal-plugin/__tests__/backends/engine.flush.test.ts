@@ -44,6 +44,14 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
   const adapter: HostAdapter<Buffer> = {
     host: 'glaze',
     createNode: (kind) => ({ kind, scalars: {}, fills: [] }), // buffer only — NOT stored anywhere yet
+    placeNode: (h, parent, index) => {
+      h.scalars.parent = parent === null ? 'page' : parent.kind;
+      if (index !== undefined) h.scalars.index = index;
+    },
+    groupNodes: (handles) => ({ kind: 'group', scalars: { childCount: handles.length }, fills: [] }),
+    ungroup: (h) => {
+      h.removed = true;
+    },
     setScalar: (h, prop, value) => {
       h.scalars[prop] = value;
       return [];
@@ -58,6 +66,10 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     },
     setEffects: (h, effects) => {
       h.effects = effects;
+      return [];
+    },
+    setText: (h, characters) => {
+      h.scalars.characters = characters;
       return [];
     },
     setCorner: (h, value) => {
@@ -80,12 +92,16 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
       h.removed = true;
     },
     assertNodeKind: () => {},
+    assertPlacement: () => {},
+    assertGroup: () => {},
+    assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
       if (opts.failFills) throw new Unavailable('node.fill', 'glaze', 'fills unsupported in this fake');
     },
     assertStrokes: () => {},
     assertEffects: () => {},
+    assertText: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},

@@ -146,4 +146,39 @@ describe('runPenpotPlugin', () => {
     });
     expect(read).toEqual({ hidden: false, blocked: false, name: 'A' });
   });
+
+  it('records native tree, grouping, removal, and createText content as one neutral operation each', async () => {
+    const { backend, committed } = fakeBackend();
+
+    await runPenpotPlugin(backend, (penpot) => {
+      const board = penpot.createBoard();
+      const first = penpot.createRectangle();
+      const second = penpot.createEllipse();
+      board.appendChild(first);
+      board.insertChild(0, second);
+      first.remove();
+
+      const text = penpot.createText('Hello');
+      const group = penpot.group([second, text]);
+      penpot.ungroup(group);
+    });
+
+    const ops = committed[0]!.ops;
+    expect(ops.filter((op) => op.kind === 'place-node')).toEqual([
+      expect.objectContaining({ ref: nodeId('t2'), parent: nodeId('t1') }),
+      expect.objectContaining({ ref: nodeId('t3'), parent: nodeId('t1'), index: 0 }),
+    ]);
+    expect(ops.filter((op) => op.kind === 'remove')).toEqual([
+      expect.objectContaining({ ref: nodeId('t2') }),
+    ]);
+    expect(ops.filter((op) => op.kind === 'create' && op.ref === nodeId('t4'))).toEqual([
+      expect.objectContaining({ nodeKind: 'text', config: expect.objectContaining({ characters: 'Hello' }) }),
+    ]);
+    expect(ops.filter((op) => op.kind === 'group')).toEqual([
+      expect.objectContaining({ ref: nodeId('t5'), nodes: [nodeId('t3'), nodeId('t4')], parent: null }),
+    ]);
+    expect(ops.filter((op) => op.kind === 'ungroup')).toEqual([
+      expect.objectContaining({ ref: nodeId('t5') }),
+    ]);
+  });
 });

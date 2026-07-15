@@ -1,7 +1,7 @@
 import { type FacadeContext, type RichReadBackend, runWithFacade, runWithFacadeRich } from '../runWithFacade';
 import { makeStrictProxy } from '../unimplemented';
 import { type PenpotShape, penpotShapeProxy } from './node';
-import { type NodeId, type NodeKind, nodeId } from '../../../ir/operation';
+import { type NodeId, type NodeKind, type ReadableNodeKind, nodeId } from '../../../ir/operation';
 import type { RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { Unimplemented } from '../../../errors';
@@ -52,7 +52,9 @@ export interface PenpotLike {
   createRectangle(): PenpotShape;
   createEllipse(): PenpotShape;
   createBoard(): PenpotShape;
-  createText(): PenpotShape;
+  createText(characters: string): PenpotShape;
+  group(shapes: readonly PenpotShape[]): PenpotShape;
+  ungroup(group: PenpotShape): readonly PenpotShape[];
   readonly selection: readonly PenpotShape[];
   /** Rich run only — the page root shape (`null` for an empty page). Throws `Unimplemented` on the one-shot path. */
   readonly root: PenpotShape | null;
@@ -134,7 +136,8 @@ export function penpotFacade(ctx: FacadeContext): PenpotLike {
   // Every shape proxy carries the (session-only) export capability off the context —
   // `mk` threads it so `shape.export` resolves through `runtime.export`; on the
   // one-shot path `ctx.export` is undefined → `shape.export` throws `Unimplemented`.
-  const mk = (staged: StagedAll, kind?: NodeKind): PenpotShape => penpotShapeProxy(staged, kind, undefined, ctx.export);
+  const mk = (staged: StagedAll, kind?: ReadableNodeKind): PenpotShape =>
+    penpotShapeProxy(staged, kind, undefined, ctx.export);
 
   const resolveById = (id: NodeId): PenpotShape | null => {
     const s = rich?.getNode(id);
@@ -163,15 +166,23 @@ export function penpotFacade(ctx: FacadeContext): PenpotLike {
     'penpot.currentPage',
   );
 
-  const impl = {
+  const impl: Omit<PenpotLike, 'root' | 'currentPage' | 'on' | 'off'> &
+    Partial<Pick<PenpotLike, 'root' | 'currentPage' | 'on' | 'off'>> = {
     createRectangle: () => mk(ctx.tx.createRectangle(), 'rect'),
     createEllipse: () => mk(ctx.tx.createEllipse() as StagedAll, 'ellipse'),
     createBoard: () => mk(ctx.tx.createFrame(), 'frame'),
-    createText: () => mk(ctx.tx.createText() as StagedAll, 'text'),
+    createText: (characters: string) => mk(ctx.tx.createText({ characters }) as StagedAll, 'text'),
+    group: (shapes: readonly PenpotShape[]) =>
+      mk(ctx.tx.group(shapes.map((shape) => ({ ref: nodeId(shape.id) }))), 'group'),
+    ungroup: (group: PenpotShape) => {
+      const children = rich?.getNode(nodeId(group.id))?.childrenIds.map(resolveById).filter((child): child is PenpotShape => child !== null) ?? [];
+      ctx.tx.ungroup({ ref: nodeId(group.id) });
+      return children;
+    },
     get selection(): readonly PenpotShape[] {
       return rich ? rich.selection.map(makeRichShape) : ctx.selectionIds.map((id: NodeId) => mk(ctx.tx.node(id)));
     },
-  } as PenpotLike;
+  };
 
   // Rich-only reads. Absent on the one-shot path → `makeStrictProxy` throws.
   if (rich) {
@@ -189,7 +200,7 @@ export function penpotFacade(ctx: FacadeContext): PenpotLike {
   // Absent otherwise → the strict proxy throws `Unimplemented('penpot.on')` on access.
   if (ctx.events) Object.assign(impl, penpotEventBinding(ctx.events));
 
-  return makeStrictProxy(impl, 'penpot', 'penpot');
+  return makeStrictProxy(impl, 'penpot', 'penpot') as PenpotLike;
 }
 
 /**
@@ -283,7 +294,9 @@ export interface PenpotSessionLike {
   createRectangle(): PenpotShape;
   createEllipse(): PenpotShape;
   createBoard(): PenpotShape;
-  createText(): PenpotShape;
+  createText(characters: string): PenpotShape;
+  group(shapes: readonly PenpotShape[]): PenpotShape;
+  ungroup(group: PenpotShape): readonly PenpotShape[];
   readonly selection: readonly PenpotShape[];
   readonly root: PenpotShape | null;
   readonly currentPage: PenpotLike['currentPage'];
@@ -355,7 +368,9 @@ export function penpotSessionFacade(
     createRectangle: () => actionRunner.current().createRectangle(),
     createEllipse: () => actionRunner.current().createEllipse(),
     createBoard: () => actionRunner.current().createBoard(),
-    createText: () => actionRunner.current().createText(),
+    createText: (characters) => actionRunner.current().createText(characters),
+    group: (shapes) => actionRunner.current().group(shapes),
+    ungroup: (group) => actionRunner.current().ungroup(group),
     get selection() {
       return actionRunner.current().selection;
     },

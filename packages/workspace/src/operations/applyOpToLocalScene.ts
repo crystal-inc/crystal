@@ -247,6 +247,19 @@ export function applyOpToLocalScene(
       return;
     }
 
+    case 'updateNode':
+      // Node-level name/type changes do not alter component rendering in the
+      // preview overlay. The canonical operation remains explicit and total.
+      return;
+
+    case 'replaceCollectionItems': {
+      const { nodeId, collection, items } = op.input;
+      if (collection === 'fills') localScene.override(nodeId, { fills: { fills: [...items] } });
+      else if (collection === 'strokes') localScene.override(nodeId, { strokes: { strokes: [...items] } });
+      else localScene.override(nodeId, { effects: { effects: [...items] } });
+      return;
+    }
+
     case 'insertCollectionItem':
     case 'updateCollectionItem':
     case 'removeCollectionItem': {

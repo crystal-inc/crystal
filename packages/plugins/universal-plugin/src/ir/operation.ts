@@ -43,6 +43,9 @@ export interface NodeSnapshot {
  */
 export type Operation =
   | { kind: 'create'; ref: NodeId; nodeKind: NodeKind; config: Record<string, unknown> }
+  | { kind: 'place-node'; ref: NodeId; parent: NodeId | null; index?: number }
+  | { kind: 'group'; ref: NodeId; nodes: readonly NodeId[]; parent: NodeId | null; index?: number }
+  | { kind: 'ungroup'; ref: NodeId }
   | { kind: 'set-scalar'; ref: NodeId; prop: string; value: number | string | boolean }
   | { kind: 'set-fills'; ref: NodeId; value: Paint[] }
   | { kind: 'set-strokes'; ref: NodeId; value: Stroke[] }
@@ -50,6 +53,7 @@ export type Operation =
   // drop/inner shadow + layer/background blur). Field-routed from the `effects`
   // create-config field. ONE field carries all kinds — no runtime classification.
   | { kind: 'set-effects'; ref: NodeId; value: Effect[] }
+  | { kind: 'set-text'; ref: NodeId; characters: string }
   | { kind: 'set-corner'; ref: NodeId; value: CornerRadius }
   // Set BOTH constraint axes on a node at once (the neutral `{ horizontal,
   // vertical }`). Field-routed from the `constraints` create-config field.
