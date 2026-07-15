@@ -2,6 +2,29 @@ import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import { ActionQueue } from './ActionQueue';
 import { AtomicContext } from './AtomicContext';
 import { AtomicError } from './AtomicError';
+import type { LocalOrigin } from '@repo/engine/scene';
+
+type AttachedAtomic = <T>(
+  label: string,
+  fn: () => T | Promise<T>,
+  origin?: LocalOrigin,
+) => Promise<T>;
+
+const attachedAtomics = new WeakMap<WorkspaceDoc, AttachedAtomic>();
+
+/** @internal Canonical action entry used by WorkspaceActionRunner. */
+export function runAttachedAtomic<T>(
+  doc: WorkspaceDoc,
+  label: string,
+  origin: LocalOrigin,
+  fn: () => T | Promise<T>,
+): Promise<T> {
+  const atomic = attachedAtomics.get(doc);
+  if (!atomic) {
+    throw new Error('Workspace atomic runtime is not attached');
+  }
+  return atomic(label, fn, origin);
+}
 
 /**
  * Installs `.atomic(label, fn)` on a `WorkspaceDoc`. Serializes top-level
@@ -26,8 +49,12 @@ export function attachAtomic(doc: WorkspaceDoc): void {
   let activeAtomic: AtomicContext | null = null;
   const queue = new ActionQueue();
 
-  async function runAtomic<T>(label: string, fn: () => T | Promise<T>): Promise<T> {
-    const ctx = new AtomicContext(label, doc);
+  async function runAtomic<T>(
+    label: string,
+    fn: () => T | Promise<T>,
+    origin?: LocalOrigin,
+  ): Promise<T> {
+    const ctx = new AtomicContext(label, doc, null, origin);
     // Phase 1: open. If this throws, no state was mutated and `activeAtomic`
     // was never set — surface the error directly. rolledBack=false because
     // there were no writes to revert.
@@ -54,15 +81,21 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     }
   }
 
-  doc.atomic = <T>(label: string, fn: () => T | Promise<T>): Promise<T> => {
+  const atomic: AttachedAtomic = <T>(
+    label: string,
+    fn: () => T | Promise<T>,
+    origin?: LocalOrigin,
+  ): Promise<T> => {
     if (activeAtomic !== null) {
       // Reentrant inner call — bypass queue, run fn directly so its writes
       // flow into the outer atomic. Promise.resolve wraps sync results so
       // the signature stays Promise<T>.
       return Promise.resolve(fn());
     }
-    return queue.enqueue(() => runAtomic(label, fn));
+    return queue.enqueue(() => runAtomic(label, fn, origin));
   };
+  attachedAtomics.set(doc, atomic);
+  doc.atomic = (label, fn) => atomic(label, fn);
 
   // --- ephemeral (async, untracked) -----------------------------------------
   // The async counterpart of `doc.ephemeralLive`. SceneGraph mutations

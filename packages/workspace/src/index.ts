@@ -55,6 +55,16 @@ export {
 } from './doc/WorkspaceIndex';
 export { AtomicError } from './atomic/AtomicError';
 export {
+  WorkspaceActionRunner,
+  type WorkspaceActionCommitted,
+  type WorkspaceActionFailure,
+  type WorkspaceActionOrigin,
+  type WorkspaceActionRunnerOptions,
+  type WorkspaceActionSuccess,
+  type WorkspaceCommandResult,
+  type WorkspaceMutationContext,
+} from './mutations';
+export {
   PluginDataStore,
   PluginDataSchemaError,
   CURRENT_PLUGIN_DATA_SCHEMA_VERSION,
