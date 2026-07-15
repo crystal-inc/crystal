@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { mkdir, rmdir, unlink, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
 import { dirname } from "node:path";
 import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
+import { encode } from "fast-png";
 
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 import {
@@ -62,6 +63,45 @@ const TWO_RED_PIXELS_PNG = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAADklEQVR4XmP4z8DwH4QBEfcD/Z5+9BgAAAAASUVORK5CYII=",
   "base64",
 );
+
+function indexedPixelPng(
+  color: readonly [number, number, number, number],
+): Buffer {
+  return Buffer.from(
+    encode({
+      width: 1,
+      height: 1,
+      channels: 1,
+      depth: 8,
+      data: Uint8Array.of(0),
+      palette: [[...color]],
+    }),
+  );
+}
+
+function rgbaRowPng(width: number, differentPixels: number): Buffer {
+  const data = new Uint8Array(width * 4);
+  for (let pixel = 0; pixel < width; pixel += 1) {
+    const offset = pixel * 4;
+    data[offset] = pixel < differentPixels ? 0 : 255;
+    data[offset + 1] = 0;
+    data[offset + 2] = pixel < differentPixels ? 255 : 0;
+    data[offset + 3] = 255;
+  }
+  return Buffer.from(encode({ width, height: 1, channels: 4, depth: 8, data }));
+}
+
+function imagePng(channels: 1 | 2 | 3 | 4, data: readonly number[]): Buffer {
+  return Buffer.from(
+    encode({
+      width: 1,
+      height: 1,
+      channels,
+      depth: 8,
+      data: Uint8Array.from(data),
+    }),
+  );
+}
 
 async function withNativeBaseline(
   tag: string,
@@ -148,6 +188,169 @@ test("macOS visual reports a missing renderer baseline and dimension mismatch", 
       );
     },
   );
+});
+
+test("macOS visual expands indexed PNG palette colors before comparison", async () => {
+  const indexedRed = indexedPixelPng([255, 0, 0, 255]);
+  const indexedBlue = indexedPixelPng([0, 0, 255, 255]);
+  _setGlobal(
+    "browser",
+    {
+      async takeElementScreenshot() {
+        return indexedBlue.toString("base64");
+      },
+    },
+    false,
+  );
+
+  await withNativeBaseline("task9-indexed-color", indexedRed, async () => {
+    await assert.rejects(
+      matchCanvasVisual(MACOS_TARGET, root, "task9-indexed-color"),
+      /differs by 100%.*maximum is 0\.5%/,
+    );
+  });
+});
+
+test("macOS visual expands indexed PNG palette transparency before comparison", async () => {
+  const opaqueRed = indexedPixelPng([255, 0, 0, 255]);
+  const transparentRed = indexedPixelPng([255, 0, 0, 0]);
+  _setGlobal(
+    "browser",
+    {
+      async takeElementScreenshot() {
+        return transparentRed.toString("base64");
+      },
+    },
+    false,
+  );
+
+  await withNativeBaseline("task9-indexed-alpha", opaqueRed, async () => {
+    await assert.rejects(
+      matchCanvasVisual(MACOS_TARGET, root, "task9-indexed-alpha"),
+      /differs by 100%.*maximum is 0\.5%/,
+    );
+  });
+});
+
+test("macOS visual enforces the 0.5 percent native mismatch boundary", async () => {
+  const baseline = rgbaRowPng(200, 0);
+  const actual = rgbaRowPng(200, 1);
+  _setGlobal(
+    "browser",
+    {
+      async takeElementScreenshot() {
+        return actual.toString("base64");
+      },
+    },
+    false,
+  );
+
+  await withNativeBaseline("task9-native-threshold", baseline, async () => {
+    await matchCanvasVisual(MACOS_TARGET, root, "task9-native-threshold");
+  });
+
+  const excessiveBaseline = rgbaRowPng(199, 0);
+  const excessiveActual = rgbaRowPng(199, 1);
+  _setGlobal(
+    "browser",
+    {
+      async takeElementScreenshot() {
+        return excessiveActual.toString("base64");
+      },
+    },
+    false,
+  );
+  await withNativeBaseline(
+    "task9-native-excessive",
+    excessiveBaseline,
+    async () => {
+      await assert.rejects(
+        matchCanvasVisual(MACOS_TARGET, root, "task9-native-excessive"),
+        /differs by 0\.5025125628140703%.*maximum is 0\.5%/,
+      );
+    },
+  );
+});
+
+test("macOS visual normalizes every accepted 8-bit PNG representation", async () => {
+  const baseline = imagePng(4, [128, 128, 128, 255]);
+  const representations = [
+    ["gray", imagePng(1, [128])],
+    ["gray-alpha", imagePng(2, [128, 255])],
+    ["rgb", imagePng(3, [128, 128, 128])],
+    ["rgba", imagePng(4, [128, 128, 128, 255])],
+    ["indexed", indexedPixelPng([128, 128, 128, 255])],
+  ] as const;
+
+  for (const [representation, actual] of representations) {
+    _setGlobal(
+      "browser",
+      {
+        async takeElementScreenshot() {
+          return actual.toString("base64");
+        },
+      },
+      false,
+    );
+    const tag = `task9-representation-${representation}`;
+    await withNativeBaseline(tag, baseline, async () => {
+      await matchCanvasVisual(MACOS_TARGET, root, tag);
+    });
+  }
+});
+
+test("native baseline update validates the screenshot before writing it", async () => {
+  const tag = "task9-invalid-update";
+  const path = nativeVisualBaselinePath(MACOS_TARGET, tag);
+  const folder = dirname(path);
+  await unlink(path).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return;
+    throw error;
+  });
+  _setGlobal(
+    "browser",
+    {
+      async takeElementScreenshot() {
+        return Buffer.from("not a png").toString("base64");
+      },
+    },
+    false,
+  );
+
+  process.argv.push("--update-visual-baseline");
+  try {
+    await assert.rejects(
+      matchCanvasVisual(MACOS_TARGET, root, tag),
+      /Actual Mac2 canvas screenshot is not a valid PNG/,
+    );
+    await assert.rejects(
+      readFile(path),
+      (error: unknown) =>
+        error instanceof Error && "code" in error && error.code === "ENOENT",
+    );
+  } finally {
+    process.argv.splice(
+      process.argv.lastIndexOf("--update-visual-baseline"),
+      1,
+    );
+    await unlink(path).catch((error: unknown) => {
+      if (error instanceof Error && "code" in error && error.code === "ENOENT")
+        return;
+      throw error;
+    });
+    for (const candidate of [folder, dirname(folder)]) {
+      await rmdir(candidate).catch((error: unknown) => {
+        if (
+          error instanceof Error &&
+          "code" in error &&
+          (error.code === "ENOTEMPTY" || error.code === "ENOENT")
+        )
+          return;
+        throw error;
+      });
+    }
+  }
 });
 
 test("visual baseline tags cannot escape the renderer folder", () => {

@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { browser } from "@wdio/globals";
-import { decode, type DecodedPng } from "fast-png";
+import { convertIndexedToRgb, decode, type DecodedPng } from "fast-png";
 import pixelmatch from "pixelmatch";
 
 import type { E2ETarget } from "../core/target.js";
@@ -41,20 +41,48 @@ function decodePng(png: Buffer, label: string): DecodedPng {
   }
 }
 
-function rgba8(image: DecodedPng, label: string): Uint8Array {
-  if (image.depth !== 8) {
-    throw new Error(
-      `${label} must use 8-bit PNG channels; received depth ${image.depth}`,
-    );
+function assertChannelCount(
+  channels: number,
+  label: string,
+): asserts channels is 1 | 2 | 3 | 4 {
+  if (channels < 1 || channels > 4) {
+    throw new Error(`${label} has unsupported PNG channel count ${channels}`);
   }
-  if (image.channels < 1 || image.channels > 4) {
-    throw new Error(
-      `${label} has unsupported PNG channel count ${image.channels}`,
-    );
-  }
+}
 
-  const pixelCount = image.width * image.height;
-  if (image.data.length !== pixelCount * image.channels) {
+function transparencyAlpha(
+  data: DecodedPng["data"],
+  source: number,
+  channels: 1 | 2 | 3 | 4,
+  transparency: Uint16Array | undefined,
+  label: string,
+): number {
+  if (transparency === undefined) return 255;
+  if (channels === 1 && transparency.length === 1) {
+    return data[source] === transparency[0] ? 0 : 255;
+  }
+  if (channels === 3 && transparency.length === 3) {
+    return data[source] === transparency[0] &&
+      data[source + 1] === transparency[1] &&
+      data[source + 2] === transparency[2]
+      ? 0
+      : 255;
+  }
+  throw new Error(
+    `${label} has invalid transparency data for ${channels} PNG channels`,
+  );
+}
+
+function channelsToRgba8(
+  data: DecodedPng["data"],
+  pixelCount: number,
+  channels: number,
+  transparency: Uint16Array | undefined,
+  label: string,
+): Uint8Array {
+  assertChannelCount(channels, label);
+
+  if (data.length !== pixelCount * channels) {
     throw new Error(
       `${label} PNG payload length does not match its dimensions`,
     );
@@ -62,28 +90,82 @@ function rgba8(image: DecodedPng, label: string): Uint8Array {
 
   const rgba = new Uint8Array(pixelCount * 4);
   for (let pixel = 0; pixel < pixelCount; pixel += 1) {
-    const source = pixel * image.channels;
+    const source = pixel * channels;
     const destination = pixel * 4;
-    const first = image.data[source];
+    const first = data[source];
     if (first === undefined) {
       throw new Error(`${label} PNG payload ended before pixel ${pixel}`);
     }
 
-    if (image.channels <= 2) {
+    if (channels <= 2) {
       rgba[destination] = first;
       rgba[destination + 1] = first;
       rgba[destination + 2] = first;
       rgba[destination + 3] =
-        image.channels === 2 ? (image.data[source + 1] ?? 255) : 255;
+        channels === 2
+          ? (data[source + 1] ?? 255)
+          : transparencyAlpha(data, source, channels, transparency, label);
     } else {
       rgba[destination] = first;
-      rgba[destination + 1] = image.data[source + 1] ?? 0;
-      rgba[destination + 2] = image.data[source + 2] ?? 0;
+      rgba[destination + 1] = data[source + 1] ?? 0;
+      rgba[destination + 2] = data[source + 2] ?? 0;
       rgba[destination + 3] =
-        image.channels === 4 ? (image.data[source + 3] ?? 255) : 255;
+        channels === 4
+          ? (data[source + 3] ?? 255)
+          : transparencyAlpha(data, source, channels, transparency, label);
     }
   }
   return rgba;
+}
+
+function rgba8(image: DecodedPng, label: string): Uint8Array {
+  const pixelCount = image.width * image.height;
+  if (image.palette !== undefined) {
+    if (image.channels !== 1) {
+      throw new Error(
+        `${label} indexed PNG must use one index channel; received ${image.channels}`,
+      );
+    }
+    const paletteChannels = image.palette[0]?.length;
+    if (paletteChannels !== 3 && paletteChannels !== 4) {
+      throw new Error(
+        `${label} indexed PNG palette must contain RGB or RGBA colors`,
+      );
+    }
+    if (image.palette.some((color) => color.length !== paletteChannels)) {
+      throw new Error(
+        `${label} indexed PNG palette has inconsistent color channels`,
+      );
+    }
+    let expanded: Uint8Array;
+    try {
+      expanded = convertIndexedToRgb(image);
+    } catch (error: unknown) {
+      throw new Error(`${label} indexed PNG palette could not be expanded`, {
+        cause: error,
+      });
+    }
+    return channelsToRgba8(
+      expanded,
+      pixelCount,
+      paletteChannels,
+      undefined,
+      label,
+    );
+  }
+
+  if (image.depth !== 8) {
+    throw new Error(
+      `${label} must use 8-bit PNG channels; received depth ${image.depth}`,
+    );
+  }
+  return channelsToRgba8(
+    image.data,
+    pixelCount,
+    image.channels,
+    image.transparency,
+    label,
+  );
 }
 
 function comparePngs(actualPng: Buffer, baselinePng: Buffer): number {
@@ -126,6 +208,10 @@ async function matchMac2CanvasVisual(
   );
 
   if (process.argv.includes("--update-visual-baseline")) {
+    rgba8(
+      decodePng(actualPng, "Actual Mac2 canvas screenshot"),
+      "Actual Mac2 canvas screenshot",
+    );
     await mkdir(dirname(baselinePath), { recursive: true });
     await writeFile(baselinePath, actualPng);
     return;

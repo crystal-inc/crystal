@@ -7,7 +7,10 @@ import { Key } from "webdriverio";
 import { createKeyboard } from "../../harness/core/keyboard.js";
 
 class RecordingKeyAction {
-  readonly steps: Array<{ readonly kind: "down" | "up" | "perform"; readonly value?: string }> = [];
+  readonly steps: Array<{
+    readonly kind: "down" | "up" | "perform";
+    readonly value?: string;
+  }> = [];
 
   down(value: string): this {
     this.steps.push({ kind: "down", value });
