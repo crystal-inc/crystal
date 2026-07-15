@@ -25,10 +25,7 @@ import {
   PencilPreviewRenderer,
   SnapRenderer,
   InstanceRenderer,
-  BoundsFitSystem,
-  AutoLayoutSystem,
-  ConstraintsSystem,
-  TextAutoResizeSystem,
+  SceneGeometrySystem,
   SpatialIndexSystem,
   LodSystem,
   ShapeFactory,
@@ -59,13 +56,7 @@ export function createEngine(): CanvasEngine {
   engine.systems.register(new SpatialIndexSystem());
   engine.systems.register(new ViewportManager());
   engine.systems.register(new CursorManager());
-  engine.systems.register(new AutoLayoutSystem());
-  // ConstraintsSystem AFTER AutoLayoutSystem: a constraints frame nested in an
-  // auto-layout frame is moved/sized by auto-layout first, then this system sees
-  // the size delta and cascades pin/scale to its (non-auto-layout) grandchildren.
-  engine.systems.register(new ConstraintsSystem());
-  engine.systems.register(new TextAutoResizeSystem());
-  engine.systems.register(new BoundsFitSystem());
+  engine.systems.register(new SceneGeometrySystem());
 
   // Shape factory
   const shapeFactory = new ShapeFactory();
@@ -139,13 +130,7 @@ export function createRenderCoreEngine(
   engine.systems.register(new SpatialIndexSystem());
   engine.systems.register(new ViewportManager(engine.viewportSink));
   engine.systems.register(new CursorManager());
-  engine.systems.register(new AutoLayoutSystem());
-  // ConstraintsSystem AFTER AutoLayoutSystem: a constraints frame nested in an
-  // auto-layout frame is moved/sized by auto-layout first, then this system sees
-  // the size delta and cascades pin/scale to its (non-auto-layout) grandchildren.
-  engine.systems.register(new ConstraintsSystem());
-  engine.systems.register(new TextAutoResizeSystem());
-  engine.systems.register(new BoundsFitSystem());
+  engine.systems.register(new SceneGeometrySystem());
   // SnapGuideStore: the backend-neutral 'snap' plugin. Under PixiJS the SnapRenderer
   // holds + draws the guides; the fork has no rendering layer, so this state-only
   // store receives the gestures' `setGuides`/`clearGuides` (unchanged call sites)

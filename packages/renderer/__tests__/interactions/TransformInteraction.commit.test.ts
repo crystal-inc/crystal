@@ -10,9 +10,9 @@
  *
  *  - The gesture PREVIEWS constraint-frame children live (presence), but the
  *    committed set is `lastUpdates` — which EXCLUDES those children. Writing them
- *    on commit would let `ConstraintsSystem` reflow the already-reflowed child off
+ *    on commit would let `SceneGeometrySystem` reflow the already-reflowed child off
  *    a stale prev-size → double-apply (a `max` child would land at 260, not 160).
- *    The commit must therefore leave the children to `ConstraintsSystem`.
+ *    The commit must therefore coordinate with `SceneGeometrySystem`.
  *  - The commit carries two side effects the override map can't express: a
  *    resized auto-layout frame's `widthSizing`/`heightSizing` → `'fixed'`, and a
  *    resized text node's `autoResize` → `'fixed'`.
@@ -29,7 +29,7 @@ import type { CanvasStateProvider } from '../../src/types';
 import type { DirtyFlags } from '../../src/types';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
-import { ConstraintsSystem } from '../../src/systems/ConstraintsSystem';
+import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 
 function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedIds: Set<string>) {
   let lastPresence: unknown = null;
@@ -51,6 +51,7 @@ function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedI
       commits.push(label);
       fn(graph);
     },
+    commitEphemeral: (write: () => void) => write(),
   } as unknown as CanvasStateProvider;
 
   const ctx = {
@@ -84,7 +85,7 @@ function ptr(type: string, screenX: number, screenY: number): PointerEvent {
   } as unknown as PointerEvent;
 }
 
-/** Minimal DirtyFlags for driving ConstraintsSystem.update in a test. */
+/** Minimal DirtyFlags for driving SceneGeometrySystem.update in a test. */
 function emptyDirty(): DirtyFlags {
   return {
     isEmpty: true,
@@ -125,13 +126,13 @@ describe('TransformInteraction commit — constraint children are NOT double-app
 
     const { ctx, commits } = makeCtx(graph, new Set(['f']));
 
-    // ConstraintsSystem must first SEE the frame at 100 (seeds its lastSize), so a
+    // SceneGeometrySystem must first see the frame at 100 (seeds its last size), so a
     // later resize registers as a size delta rather than a first-sight seed.
-    const system = new ConstraintsSystem();
+    const system = new SceneGeometrySystem();
     system.init({
       state: {
         getGraph: () => graph,
-        updateComponent: (id: string, key: never, partial: never) => graph.updateComponent(id, key, partial),
+        commitEphemeral: (write: () => void) => write(),
       },
     } as never);
     system.update(emptyDirty()); // seed frame lastSize = 100×100
@@ -149,7 +150,7 @@ describe('TransformInteraction commit — constraint children are NOT double-app
     // The gesture writes the resolved child in the SAME atomic as the frame.
     expect(graph.getNode('a')!.components.transform.x).toBe(160);
 
-    // The coordination token advances ConstraintsSystem's baseline without a
+    // The coordination token advances SceneGeometrySystem's baseline without a
     // second reflow. A stale 100px baseline would incorrectly move x to 260.
     system.update(emptyDirty());
     expect(graph.getNode('a')!.components.transform.x).toBe(160);

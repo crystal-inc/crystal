@@ -556,7 +556,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (!frame || !hasComponent(frame, 'children')) return;
 
     // Build childInputs from the merged (reorder-aware) order, mirroring
-    // AutoLayoutSystem: skip children that don't participate in flow.
+    // Auto-layout projection: skip children that don't participate in flow.
     const mergedEntries = this.context.localScene.getEffectiveChildEntries(parentId);
     const childInputs: LayoutChildInput[] = [];
     for (const entry of mergedEntries) {

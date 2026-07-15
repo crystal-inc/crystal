@@ -5,13 +5,13 @@
  * A frame is `constrainsChildren: true`, so a plain box-drag stays `mode = 'resize'`
  * (it does NOT scale its subtree like a group). Historically the resize wrote ONLY
  * the frame's own box to presence; the children snapped into place on drop, once
- * `ConstraintsSystem` reflowed them post-commit.
+ * `SceneGeometrySystem` reflowed them post-commit.
  *
  * This gesture now previews that reflow every pointermove: it runs the SAME pure
  * `resolveConstraints(oldSize, liveSize, startChildren)` the commit-time system
  * uses, and writes each child's LOCAL patch into the presence `overrides` map
- * (leaving the COMMIT path untouched, so `ConstraintsSystem` stays the single
- * post-commit writer → preview == commit, one write).
+ * The same resolver feeds `SceneGeometryProjection`, so preview and commit
+ * produce one identical write.
  *
  * The frame is seeded at world (0,0) and resized via the E handle (left edge
  * fixed), so the parent world offset stays {0,0} and each child's WORLD override
@@ -31,7 +31,7 @@ import type { DirtyFlags } from '../../src/types';
 import type { CanvasStateProvider } from '../../src/types';
 import type { EngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
-import { ConstraintsSystem } from '../../src/systems/ConstraintsSystem';
+import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 
 interface TransformOverride {
   x: number;
@@ -137,7 +137,7 @@ function resizeFrameTo(t: TransformInteraction, newWidth: number) {
   t.onPointerMove(ptr('pointermove', newWidth, 50), { x: newWidth, y: 50 }, RECT);
 }
 
-/** Minimal DirtyFlags for driving ConstraintsSystem.update in a test. */
+/** Minimal DirtyFlags for driving SceneGeometrySystem.update in a test. */
 function emptyDirty(): DirtyFlags {
   return {
     isEmpty: true,
@@ -159,7 +159,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     seedFrame(graph);
     addChild(graph, 'a', 'f', { x: 60, y: 10, width: 20, height: 20 }, { horizontal: 'max', vertical: 'min' });
     const { ctx, commit } = makeCtx(graph, new Set(['f']));
-    const constraints = new ConstraintsSystem();
+    const constraints = new SceneGeometrySystem();
     constraints.init(ctx);
     constraints.update(emptyDirty()); // seed 100x100 baseline
 
@@ -350,7 +350,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     // The frame's own box still resizes…
     expect(p.overrides.get('af')!.transform!.width).toBe(200);
     // …but the auto-layout frame's child gets NO constraint override
-    // (AutoLayoutSystem owns those children — the guard excludes it).
+    // (the auto-layout projection stage owns those children).
     expect(p.overrides.get('ac')).toBeUndefined();
   });
 });
@@ -358,7 +358,7 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
 /**
  * Preview MUST equal commit for constraint children, bit-for-bit — including
  * when `resolveConstraints` yields a FRACTIONAL size. Constraint children commit
- * through `ConstraintsSystem` → `SceneGraph.updateComponent('transform', …)`,
+ * through `SceneGeometrySystem` → `SceneGraph.updateComponent('transform', …)`,
  * which rounds x/y/width/height with the engine's `roundTransform` before
  * storing. The preview override must apply the SAME rounding to the raw resolver
  * patch, or a child whose resolved width/height is fractional (e.g. a `scale`
@@ -384,7 +384,7 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     // Frame's own box: 150, unchanged behavior.
     expect(p.overrides.get('f')!.transform!.width).toBe(150);
 
-    // The raw resolver — the SAME pure function ConstraintsSystem feeds the
+    // The raw resolver — the same pure function SceneGeometryProjection feeds the
     // engine — yields a half-pixel width here.
     const raw = resolveConstraints({ width: 100, height: 100 }, { width: 150, height: 100 }, [
       {
@@ -403,7 +403,7 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     expect(override.width).not.toBe(22.5);
   });
 
-  it('preview override equals what ConstraintsSystem commits, bit-for-bit', () => {
+  it('preview override equals what SceneGeometrySystem commits, bit-for-bit', () => {
     const child = { x: 10, y: 10, width: 15, height: 15 };
     const scaleBoth: ConstraintsComponent = {
       horizontal: 'scale',
@@ -419,15 +419,15 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     resizeFrameTo(t, 150);
     const preview = getPresence()!.overrides.get('c')!.transform!;
 
-    // ---- Commit side: drive ConstraintsSystem exactly as it runs post-commit ----
+    // ---- Commit side: drive SceneGeometrySystem exactly as it runs post-commit ----
     const commitGraph = createStandaloneSceneGraph();
     seedFrame(commitGraph);
     addChild(commitGraph, 'c', 'f', child, scaleBoth);
-    const system = new ConstraintsSystem();
+    const system = new SceneGeometrySystem();
     system.init({
       state: {
         getGraph: () => commitGraph,
-        updateComponent: (id: string, key: never, partial: never) => commitGraph.updateComponent(id, key, partial),
+        commitEphemeral: (write: () => void) => write(),
       },
     } as never);
     system.update(emptyDirty()); // first sight → seed 100×100, no reflow

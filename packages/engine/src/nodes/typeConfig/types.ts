@@ -24,7 +24,7 @@ export interface ParentingConfig {
    *  constraints (`true`) or scale rigidly with the container (`false`)?
    *  Frame / section: true (children honour their constraints). Group: false
    *  (a group is constraint-less — its children move/scale with it as one).
-   *  Read by the renderer fan-out's ConstraintsSystem + TransformInteraction;
+   *  Read by SceneGeometryProjection and TransformInteraction;
    *  the engine only owns the field + default. Default: true. */
   constrainsChildren: boolean;
   /** This container has NO paintable box: no fills, strokes, clip, or corner

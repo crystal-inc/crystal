@@ -80,17 +80,20 @@ export { RenderingLayer, BaseRenderer } from './rendering/RenderingLayer';
 // Systems
 export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
-export { BoundsFitSystem } from './systems/BoundsFitSystem';
-export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
 export {
   SceneGeometryProjection,
+  SceneGeometrySystem,
   LayoutLiveEditSession,
+  type GeometryProjectionDiagnostic,
+  type GeometryProjectionOptions,
+  type GeometryProjectionResult,
   type GeometryReadView,
+  type GeometrySize,
+  type GeometryStage,
+  type GeometryStageContext,
   type LayoutLiveEditUpdate,
   type SceneGeometryPlan,
 } from './systems/SceneGeometryProjection';
-export { ConstraintsSystem } from './systems/ConstraintsSystem';
-export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
 export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
 export { LodSystem } from './systems/LodSystem';
 

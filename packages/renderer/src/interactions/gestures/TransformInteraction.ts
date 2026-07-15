@@ -87,7 +87,7 @@ function captureConstraintFrames(graph: SceneGraphLike, rootFrameId: string): Ma
     const cfg = getParentingConfig(node);
     // Only a constraining, non-auto-layout container reflows children by
     // per-child constraints. A group (constrainsChildren === false) scales; an
-    // auto-layout frame's children are owned by AutoLayoutSystem.
+    // auto-layout frame's children are owned by the auto-layout projection stage.
     if (!cfg.acceptsChildren || !cfg.constrainsChildren || hasAutoLayout(node)) return;
 
     const children: ConstraintChildInput[] = [];
@@ -252,7 +252,7 @@ export class TransformInteraction implements CanvasInteraction {
     // A single constraining (frame/section), non-auto-layout container resizes
     // its OWN box but reflows its children by their per-child constraints.
     // Snapshot the subtree at gesture start so `applyTransform` previews that
-    // reflow LIVE in presence — the SAME pure resolver `ConstraintsSystem` runs
+    // reflow LIVE in presence — the same pure resolver the geometry projection runs
     // post-commit, so preview == commit. A group (forced to `scale` above) and
     // an auto-layout frame are both excluded.
     let constraintFrames: Map<string, ConstraintFrameSnapshot> | undefined;
@@ -480,7 +480,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     // Auto-layout: strip resize on axes the parent's layout owns. Fill
     // sizing is driven by the layout engine, so a manual drag on those
-    // axes would be overwritten by the next AutoLayoutSystem tick.
+    // axes would be overwritten by the next auto-layout projection.
     const graph = this.context.state.getGraph();
     for (const [id, partial] of updates) {
       const node = graph.getNode(id);
@@ -513,7 +513,7 @@ export class TransformInteraction implements CanvasInteraction {
     // Resolve each constraining frame's children against its LIVE override size,
     // cascading into nested constraining frames. The LOCAL patches feed the
     // presence `overrides` map ONLY — never `lastUpdates` — so the commit path
-    // is untouched and `ConstraintsSystem` stays the single post-commit writer
+    // is untouched and `SceneGeometrySystem` stays the single post-commit writer
     // (same resolver, same inputs → preview == commit, one write, no double
     // application).
     const constraintPatches = new Map<string, ConstraintPatch>();
@@ -529,7 +529,7 @@ export class TransformInteraction implements CanvasInteraction {
         for (const [childId, patch] of patches) {
           constraintPatches.set(childId, patch);
           // A nested constraining frame whose SIZE changed reflows its own
-          // children off its new box (mirrors ConstraintsSystem's cascade).
+          // children off its new box (mirrors the constraint projection stage).
           const childSnap = frames.get(childId);
           if (childSnap && (patch.width !== undefined || patch.height !== undefined)) {
             cascade(childId, {
@@ -585,7 +585,7 @@ export class TransformInteraction implements CanvasInteraction {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      // A constraint child commits through `ConstraintsSystem` →
+      // A constraint child commits through `SceneGeometrySystem` →
       // `SceneGraph.updateComponent('transform', …)`, which rounds x/y/width/height
       // with the engine's `roundTransform` before storing. Its raw
       // `resolveConstraints` patch must therefore go through the SAME rounding
@@ -619,7 +619,7 @@ export class TransformInteraction implements CanvasInteraction {
       // Preview on the presence overlay (the gesture's `kind` stamps the frame).
       // The committed graph is NEVER touched mid-drag; constraint children ride
       // presence too but are excluded from the commit body (see onPointerUp), so
-      // ConstraintsSystem stays their sole post-commit writer — no double-apply.
+      // SceneGeometrySystem stays their sole post-commit writer — no double-apply.
       gesture.preview({ kind: 'node', id, patch: { transform } });
     }
   }
@@ -649,7 +649,7 @@ export class TransformInteraction implements CanvasInteraction {
       // The finalize REPLACES the primitive's default `writeOverridesToGraph`:
       // the committed set is `lastUpdates` (the resized nodes) — which EXCLUDES
       // the preview-only constraint children accumulated in presence. Writing
-      // only the frame box + group descendants keeps `ConstraintsSystem` the sole
+      // only the frame box + group descendants keeps `SceneGeometrySystem` the sole
       // post-commit writer of the children (it reflows them off the parent's new
       // box), so they can't double-apply. `gesture.commit` skips the atomic
       // entirely when nothing was previewed, so a bare click adds no undo entry.
@@ -682,7 +682,7 @@ export class TransformInteraction implements CanvasInteraction {
           });
 
           // Manual resize of an auto-layout frame switches the affected
-          // axes to 'fixed' — otherwise the next AutoLayoutSystem tick
+          // axes to 'fixed' — otherwise the next auto-layout projection
           // would hug the size back and ignore the user's drag.
           const layout = getNodeAutoLayout(node);
           if (layout) {
