@@ -1,5 +1,14 @@
 export * from './types';
 export { DEFAULT_VIEWPORT } from './defaults';
+export {
+  IDENTITY_AFFINE,
+  concatAffine,
+  nodeLocalAffine,
+  nodeWorldAffine,
+  mapAffinePoint,
+  getNodeWorldAabb,
+  type Affine2D,
+} from './affine';
 export { getWorldTransform, getParentWorldOffset } from './worldTransform';
 export { WorldTransformCache } from './WorldTransformCache';
 export {
