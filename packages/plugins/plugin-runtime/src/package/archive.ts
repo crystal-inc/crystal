@@ -35,8 +35,11 @@ interface CentralEntry {
 }
 
 class ArchiveFailure extends Error {
-  constructor(readonly packageError: PluginPackageError) {
+  readonly packageError: PluginPackageError;
+
+  constructor(packageError: PluginPackageError) {
     super(packageError.kind);
+    this.packageError = packageError;
   }
 }
 

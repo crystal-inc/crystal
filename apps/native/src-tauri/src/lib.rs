@@ -13,6 +13,7 @@ mod commands;
 mod host;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod layer;
+mod plugin_store;
 
 use std::sync::{Arc, Mutex};
 
@@ -76,6 +77,11 @@ pub fn run() {
             main_layer: Mutex::new(None),
         })
         .setup(|app| {
+            let plugin_store_root = app.path().app_data_dir()?.join("plugins");
+            let plugin_store = plugin_store::PluginStore::open_or_create(plugin_store_root)
+                .map_err(|error| std::io::Error::other(error.to_string()))?;
+            app.manage(plugin_store::PluginStoreState::new(plugin_store));
+
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
                 let window = app.get_webview_window("main").expect("main window");
@@ -163,6 +169,10 @@ pub fn run() {
             commands::sample_pixels,
             commands::export_node,
             commands::set_canvas_rect,
+            plugin_store::plugin_store_list,
+            plugin_store::plugin_store_read,
+            plugin_store::plugin_store_activate,
+            plugin_store::plugin_store_remove,
         ])
         .build(tauri::generate_context!())
         .expect("error while building tauri application")
