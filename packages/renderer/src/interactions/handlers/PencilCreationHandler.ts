@@ -1,5 +1,5 @@
 import { screenToWorld, getParentWorldOffset } from '@repo/engine/geometry';
-import { findFrameAtPoint } from '@repo/engine/scene';
+import { findFrameAtPoint, type OwnedLocalScene } from '@repo/engine/scene';
 import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds } from '@repo/engine/paths';
 import type { InteractionMode } from '../../types';
@@ -15,6 +15,7 @@ export class PencilCreationHandler extends BaseInputHandler {
   private parentOffset = { x: 0, y: 0 };
   /** Id of the in-progress LocalScene ghost path node, when one is staged. */
   private ghostId: string | null = null;
+  private overlay: OwnedLocalScene | null = null;
 
   /**
    * Mirror the in-progress stroke into a LocalScene `path` ghost so render-core
@@ -31,11 +32,11 @@ export class PencilCreationHandler extends BaseInputHandler {
     const ghost = this.buildGhost();
     if (this.ghostId === null) {
       this.ghostId = ghost.id;
-      this.context.localScene.addNode(ghost, this.parentFrameId);
+      this.overlay?.addGhost(ghost, this.parentFrameId);
     } else {
       // Re-stamp geometry as points accumulate: transform tracks the moving
       // bounds and the path component carries the new vertex set.
-      this.context.localScene.override(this.ghostId, {
+      this.overlay?.overrideNode(this.ghostId, {
         transform: ghost.components.transform,
         path: ghost.components.path,
       });
@@ -74,7 +75,7 @@ export class PencilCreationHandler extends BaseInputHandler {
 
   private clearGhost(): void {
     if (this.ghostId === null) return;
-    this.context.localScene.removeNode(this.ghostId);
+    this.overlay?.remove(this.ghostId);
     this.ghostId = null;
   }
 
@@ -93,6 +94,7 @@ export class PencilCreationHandler extends BaseInputHandler {
     const graph = state.getGraph();
 
     this.isDrawing = true;
+    this.overlay = this.context.localScene.forOwner(Symbol('pencil-creation'));
     this.rawPoints = [];
 
     this.parentFrameId = findFrameAtPoint(graph, worldPoint.x, worldPoint.y);
@@ -102,20 +104,14 @@ export class PencilCreationHandler extends BaseInputHandler {
       this.parentOffset = { x: 0, y: 0 };
     }
 
-    this.rawPoints.push([
-      worldPoint.x - this.parentOffset.x,
-      worldPoint.y - this.parentOffset.y,
-    ]);
+    this.rawPoints.push([worldPoint.x - this.parentOffset.x, worldPoint.y - this.parentOffset.y]);
     this.updatePreview();
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
     if (!this.isDrawing) return;
     const worldPoint = this.toWorld(event, canvas);
-    this.rawPoints.push([
-      worldPoint.x - this.parentOffset.x,
-      worldPoint.y - this.parentOffset.y,
-    ]);
+    this.rawPoints.push([worldPoint.x - this.parentOffset.x, worldPoint.y - this.parentOffset.y]);
     this.updatePreview();
   }
 
@@ -182,11 +178,13 @@ export class PencilCreationHandler extends BaseInputHandler {
   }
 
   private reset(): void {
+    this.clearGhost();
+    this.overlay?.clear();
+    this.overlay = null;
     this.rawPoints = [];
     this.isDrawing = false;
     this.parentFrameId = null;
     this.parentOffset = { x: 0, y: 0 };
-    this.updatePreview();
   }
 
   destroy(): void {

@@ -78,10 +78,7 @@ interface TransformState {
  * (no map entry → the cascade stops there). Data-driven — reads
  * `getParentingConfig`, never `node.type ===`.
  */
-function captureConstraintFrames(
-  graph: SceneGraphLike,
-  rootFrameId: string,
-): Map<string, ConstraintFrameSnapshot> {
+function captureConstraintFrames(graph: SceneGraphLike, rootFrameId: string): Map<string, ConstraintFrameSnapshot> {
   const frames = new Map<string, ConstraintFrameSnapshot>();
 
   const visit = (frameId: string): void => {
@@ -107,7 +104,10 @@ function captureConstraintFrames(
     }
 
     frames.set(frameId, {
-      oldSize: { width: node.components.transform.width, height: node.components.transform.height },
+      oldSize: {
+        width: node.components.transform.width,
+        height: node.components.transform.height,
+      },
       children,
     });
   };
@@ -156,7 +156,9 @@ export class TransformInteraction implements CanvasInteraction {
   };
 
   private readonly context: SharedEngineContext;
-  constructor(context: SharedEngineContext) { this.context = context; }
+  constructor(context: SharedEngineContext) {
+    this.context = context;
+  }
 
   /**
    * Render-AGNOSTIC handle hit-test: build the selection's screen-space handle +
@@ -186,7 +188,10 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   private getCursorManager() {
-    return this.context.getPlugin<{ setTemporary(cursor: string): void; resetTemporary(): void }>('cursorManager');
+    return this.context.getPlugin<{
+      setTemporary(cursor: string): void;
+      resetTemporary(): void;
+    }>('cursorManager');
   }
 
   onPointerDown(e: PointerEvent, worldPoint: Point, canvasRect: DOMRect): boolean {
@@ -227,10 +232,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     if (hit.type === 'rotate') {
       mode = 'rotate';
-      startAngle = Math.atan2(
-        worldPoint.y - startCenter.y,
-        worldPoint.x - startCenter.x,
-      );
+      startAngle = Math.atan2(worldPoint.y - startCenter.y, worldPoint.x - startCenter.x);
     } else {
       mode = hasMod(e) ? 'scale' : 'resize';
       // A single constraint-less container (group) SCALES its contents on a
@@ -286,7 +288,7 @@ export class TransformInteraction implements CanvasInteraction {
     const gesture = new LiveGesture({
       presence: this.context.presence,
       state: this.context.state,
-      localScene: this.context.localScene,
+      localScene: this.context.localScene.forOwner(Symbol('transform')),
       overlay: 'presence',
       kind: mode,
     });
@@ -323,7 +325,8 @@ export class TransformInteraction implements CanvasInteraction {
   private applyTransform(e: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }): void {
     if (!this.state) return;
 
-    const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } = this.state;
+    const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } =
+      this.state;
     const worldPoint = this.lastWorldPoint;
     const shift = e.shiftKey;
     const alt = e.altKey;
@@ -346,7 +349,10 @@ export class TransformInteraction implements CanvasInteraction {
       if (mode === 'resize') {
         updates = isSingle
           ? new Map([[firstId!, computeResizeSingle(firstSnap!, handle, delta, { shift, alt })]])
-          : computeResize(startNodes, startBounds, handle, delta, { shift, alt });
+          : computeResize(startNodes, startBounds, handle, delta, {
+              shift,
+              alt,
+            });
       } else {
         updates = isSingle
           ? computeScaleSingle(firstId!, firstSnap!, handle, delta, { shift, alt }, startDescendants)
@@ -368,8 +374,19 @@ export class TransformInteraction implements CanvasInteraction {
         const update = updates.get(firstId!)!;
         const startSnap = startNodes.get(firstId!)!;
 
-        if (startSnap.rotation === 0 && update.x !== undefined && update.y !== undefined && update.width !== undefined && update.height !== undefined) {
-          const resizedBounds = { x: update.x, y: update.y, width: update.width, height: update.height };
+        if (
+          startSnap.rotation === 0 &&
+          update.x !== undefined &&
+          update.y !== undefined &&
+          update.width !== undefined &&
+          update.height !== undefined
+        ) {
+          const resizedBounds = {
+            x: update.x,
+            y: update.y,
+            width: update.width,
+            height: update.height,
+          };
           const freeEdges = getFreeEdges(handle, alt);
           const graph = this.context.state.getGraph();
           const targets = getSnapTargets(graph, [firstId!]);
@@ -394,53 +411,65 @@ export class TransformInteraction implements CanvasInteraction {
         if (hasRotated) {
           snapRenderer?.clearGuides();
         } else {
-        const graph = this.context.state.getGraph();
+          const graph = this.context.state.getGraph();
 
-        // Compute the AABB of the resized result
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (const [id, partial] of updates) {
-          if (!startNodes.has(id)) continue;
-          const x = partial.x ?? 0;
-          const y = partial.y ?? 0;
-          const w = partial.width ?? 0;
-          const h = partial.height ?? 0;
-          minX = Math.min(minX, x);
-          minY = Math.min(minY, y);
-          maxX = Math.max(maxX, x + w);
-          maxY = Math.max(maxY, y + h);
-        }
-        const resizedBounds = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-
-        const freeEdges = getFreeEdges(handle, alt);
-        const selectedIds = [...startNodes.keys()];
-        const targets = getSnapTargets(graph, selectedIds);
-        const viewport = this.context.state.getViewport();
-        const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
-        const snapResult = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
-
-        // Recompute proportional positions if snap adjusted the AABB
-        if (snapResult.bounds.x !== resizedBounds.x || snapResult.bounds.y !== resizedBounds.y ||
-            snapResult.bounds.width !== resizedBounds.width || snapResult.bounds.height !== resizedBounds.height) {
-          const sx = resizedBounds.width > 0 ? snapResult.bounds.width / resizedBounds.width : 1;
-          const sy = resizedBounds.height > 0 ? snapResult.bounds.height / resizedBounds.height : 1;
-
+          // Compute the AABB of the resized result
+          let minX = Infinity,
+            minY = Infinity,
+            maxX = -Infinity,
+            maxY = -Infinity;
           for (const [id, partial] of updates) {
             if (!startNodes.has(id)) continue;
             const x = partial.x ?? 0;
             const y = partial.y ?? 0;
             const w = partial.width ?? 0;
             const h = partial.height ?? 0;
-            updates.set(id, {
-              ...partial,
-              x: snapResult.bounds.x + (x - resizedBounds.x) * sx,
-              y: snapResult.bounds.y + (y - resizedBounds.y) * sy,
-              width: w * sx,
-              height: h * sy,
-            });
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x + w);
+            maxY = Math.max(maxY, y + h);
           }
-        }
+          const resizedBounds = {
+            x: minX,
+            y: minY,
+            width: maxX - minX,
+            height: maxY - minY,
+          };
 
-        snapRenderer?.setGuides(snapResult.guides);
+          const freeEdges = getFreeEdges(handle, alt);
+          const selectedIds = [...startNodes.keys()];
+          const targets = getSnapTargets(graph, selectedIds);
+          const viewport = this.context.state.getViewport();
+          const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
+          const snapResult = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
+
+          // Recompute proportional positions if snap adjusted the AABB
+          if (
+            snapResult.bounds.x !== resizedBounds.x ||
+            snapResult.bounds.y !== resizedBounds.y ||
+            snapResult.bounds.width !== resizedBounds.width ||
+            snapResult.bounds.height !== resizedBounds.height
+          ) {
+            const sx = resizedBounds.width > 0 ? snapResult.bounds.width / resizedBounds.width : 1;
+            const sy = resizedBounds.height > 0 ? snapResult.bounds.height / resizedBounds.height : 1;
+
+            for (const [id, partial] of updates) {
+              if (!startNodes.has(id)) continue;
+              const x = partial.x ?? 0;
+              const y = partial.y ?? 0;
+              const w = partial.width ?? 0;
+              const h = partial.height ?? 0;
+              updates.set(id, {
+                ...partial,
+                x: snapResult.bounds.x + (x - resizedBounds.x) * sx,
+                y: snapResult.bounds.y + (y - resizedBounds.y) * sy,
+                width: w * sx,
+                height: h * sy,
+              });
+            }
+          }
+
+          snapRenderer?.setGuides(snapResult.guides);
         }
       }
     } else if (mode === 'resize') {
@@ -568,9 +597,7 @@ export class TransformInteraction implements CanvasInteraction {
       const partial = constraintChildIds.has(id) ? roundTransform(rawPartial) : rawPartial;
 
       const liftToWorld = !startNodes.has(id);
-      const offset = liftToWorld
-        ? getParentWorldOffset(graph, node.parentId)
-        : { x: 0, y: 0 };
+      const offset = liftToWorld ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
 
       // Base: committed WORLD x/y (transform cache) + committed LOCAL
       // width/height/rotation/flipHorizontal (spread from the node). The gesture's
@@ -610,14 +637,7 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    const {
-      gesture,
-      mode,
-      startNodes,
-      lastUpdates,
-      lastConstraintPatches,
-      lastConstraintSizes,
-    } = this.state;
+    const { gesture, mode, startNodes, lastUpdates, lastConstraintPatches, lastConstraintSizes } = this.state;
     const label = mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
 
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a failing
@@ -638,9 +658,7 @@ export class TransformInteraction implements CanvasInteraction {
           const node = graph.getNode(id);
           if (!node) continue;
 
-          const offset = startNodes.has(id)
-            ? getParentWorldOffset(graph, node.parentId)
-            : { x: 0, y: 0 };
+          const offset = startNodes.has(id) ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
 
           // Round x/y AFTER the offset subtraction so the persisted local
           // coordinates match the preview overlay's `Math.round(partial.x -
@@ -650,11 +668,17 @@ export class TransformInteraction implements CanvasInteraction {
           // post-subtraction — without this second round the user sees
           // integer x/y during the drag but the commit lands fractional.
           graph.updateComponent(id, 'transform', {
-            ...(partial.x !== undefined && { x: Math.round(partial.x - offset.x) }),
-            ...(partial.y !== undefined && { y: Math.round(partial.y - offset.y) }),
+            ...(partial.x !== undefined && {
+              x: Math.round(partial.x - offset.x),
+            }),
+            ...(partial.y !== undefined && {
+              y: Math.round(partial.y - offset.y),
+            }),
             ...(partial.width !== undefined && { width: partial.width }),
             ...(partial.height !== undefined && { height: partial.height }),
-            ...(partial.rotation !== undefined && { rotation: partial.rotation }),
+            ...(partial.rotation !== undefined && {
+              rotation: partial.rotation,
+            }),
           });
 
           // Manual resize of an auto-layout frame switches the affected
@@ -670,7 +694,9 @@ export class TransformInteraction implements CanvasInteraction {
               patch.heightSizing = 'fixed';
             }
             if (Object.keys(patch).length > 0) {
-              graph.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
+              graph.updateComponent(id, 'children', {
+                layout: { ...layout, ...patch },
+              });
             }
           }
 
@@ -722,7 +748,10 @@ export class TransformInteraction implements CanvasInteraction {
     const { selectedIds } = this.context.state.getSelection();
     const cursorManager = this.getCursorManager();
     if (selectedIds.size === 0) {
-      if (this.cursorSet) { cursorManager?.resetTemporary(); this.cursorSet = false; }
+      if (this.cursorSet) {
+        cursorManager?.resetTemporary();
+        this.cursorSet = false;
+      }
       return;
     }
 

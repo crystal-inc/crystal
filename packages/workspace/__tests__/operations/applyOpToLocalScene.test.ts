@@ -13,8 +13,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'insertNode', input: { parentId: parent.id, node: { type: 'rect' } } },
-        localScene,
+        {
+          kind: 'insertNode',
+          input: { parentId: parent.id, node: { type: 'rect' } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -30,8 +33,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'insertNode', input: { parentId: null, node: { type: 'rect', name: 'Hero' } } },
-        localScene,
+        {
+          kind: 'insertNode',
+          input: { parentId: null, node: { type: 'rect', name: 'Hero' } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -52,8 +58,11 @@ describe('applyOpToLocalScene', () => {
 
       const localScene = new LocalScene(graph);
       applyOpToLocalScene(
-        { kind: 'insertNode', input: { parentId: parent.id, node: { type: 'rect' }, index: 1 } },
-        localScene,
+        {
+          kind: 'insertNode',
+          input: { parentId: parent.id, node: { type: 'rect' }, index: 1 },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -68,8 +77,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'insertNode', input: { parentId: 'missing', node: { type: 'rect' } } },
-        localScene,
+        {
+          kind: 'insertNode',
+          input: { parentId: 'missing', node: { type: 'rect' } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -83,21 +95,27 @@ describe('applyOpToLocalScene', () => {
       const variant = {
         ...variantBase,
         name: 'Default',
-        components: { ...variantBase.components, component: { isComponent: true as const } },
+        components: {
+          ...variantBase.components,
+          component: { isComponent: true as const },
+        },
       };
       graph.addNode(variant);
       const setBase = createNode('frame');
       const set = {
         ...setBase,
         name: 'btn',
-        components: { ...setBase.components, componentSet: { defaultVariantId: variant.id } },
+        components: {
+          ...setBase.components,
+          componentSet: { defaultVariantId: variant.id },
+        },
       };
       graph.addNode(set);
       // Move variant under set so addVariant can clone the subtree.
       graph.moveNode(variant.id, set.id);
 
       const localScene = new LocalScene(graph);
-      applyOpToLocalScene({ kind: 'addVariant', input: { setId: set.id } }, localScene, graph);
+      applyOpToLocalScene({ kind: 'addVariant', input: { setId: set.id } }, localScene.forOwner('test'), graph);
 
       expect(localScene.size().ghosts).toBeGreaterThanOrEqual(1);
       const firstGhost = localScene.getNode([...localScene.ghostIds()][0]!)!;
@@ -109,21 +127,30 @@ describe('applyOpToLocalScene', () => {
       const variantBase = createNode('frame');
       const variant = {
         ...variantBase,
-        components: { ...variantBase.components, component: { isComponent: true as const } },
+        components: {
+          ...variantBase.components,
+          component: { isComponent: true as const },
+        },
       };
       graph.addNode(variant);
       const setBase = createNode('frame');
       const set = {
         ...setBase,
-        components: { ...setBase.components, componentSet: { defaultVariantId: variant.id } },
+        components: {
+          ...setBase.components,
+          componentSet: { defaultVariantId: variant.id },
+        },
       };
       graph.addNode(set);
       graph.moveNode(variant.id, set.id);
 
       const localScene = new LocalScene(graph);
       applyOpToLocalScene(
-        { kind: 'createInstance', input: { componentSetId: set.id, position: { x: 100, y: 50 } } },
-        localScene,
+        {
+          kind: 'createInstance',
+          input: { componentSetId: set.id, position: { x: 100, y: 50 } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -145,8 +172,11 @@ describe('applyOpToLocalScene', () => {
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
       applyOpToLocalScene(
-        { kind: 'createInstance', input: { componentSetId: 'missing', position: { x: 0, y: 0 } } },
-        localScene,
+        {
+          kind: 'createInstance',
+          input: { componentSetId: 'missing', position: { x: 0, y: 0 } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -161,11 +191,9 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(a);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'createComponent', input: { nodeIds: [a.id] } }, localScene, graph);
+      applyOpToLocalScene({ kind: 'createComponent', input: { nodeIds: [a.id] } }, localScene.forOwner('test'), graph);
 
-      const setGhostId = [...localScene.ghostIds()].find((id) =>
-        localScene.getNode(id)?.components.componentSet,
-      );
+      const setGhostId = [...localScene.ghostIds()].find((id) => localScene.getNode(id)?.components.componentSet);
       expect(setGhostId).toBeTruthy();
       // The ghost set's defaultVariantId points at the source — never at
       // the set's own id (the bug the createInstance fix called out).
@@ -181,7 +209,7 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
       const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-      applyOpToLocalScene({ kind: 'createComponent', input: { nodeIds: [] } }, localScene, graph);
+      applyOpToLocalScene({ kind: 'createComponent', input: { nodeIds: [] } }, localScene.forOwner('test'), graph);
 
       expect(localScene.size().ghosts).toBe(0);
       expect(warnSpy).toHaveBeenCalled();
@@ -191,19 +219,29 @@ describe('applyOpToLocalScene', () => {
     it('createInstance world-drop: instance parented into the frame containing the world point, with local coords', () => {
       const graph = createStandaloneSceneGraph();
       // Real frame at world (50, 50) → (250, 250).
-      const frame = createNode('frame', { transform: { x: 50, y: 50, width: 200, height: 200 } });
+      const frame = createNode('frame', {
+        transform: { x: 50, y: 50, width: 200, height: 200 },
+      });
       graph.addNode(frame);
       // ComponentSet + variant elsewhere — outside the drop target.
       const variantBase = createNode('frame');
       const variant = {
         ...variantBase,
-        components: { ...variantBase.components, component: { isComponent: true as const } },
+        components: {
+          ...variantBase.components,
+          component: { isComponent: true as const },
+        },
       };
       graph.addNode(variant);
-      const setBase = createNode('frame', { transform: { x: 500, y: 500, width: 100, height: 100 } });
+      const setBase = createNode('frame', {
+        transform: { x: 500, y: 500, width: 100, height: 100 },
+      });
       const set = {
         ...setBase,
-        components: { ...setBase.components, componentSet: { defaultVariantId: variant.id } },
+        components: {
+          ...setBase.components,
+          componentSet: { defaultVariantId: variant.id },
+        },
       };
       graph.addNode(set);
       graph.moveNode(variant.id, set.id);
@@ -213,8 +251,11 @@ describe('applyOpToLocalScene', () => {
       // non-componentSet/non-component candidate). Local coords should be
       // (100, 50) after subtracting frame's world offset.
       applyOpToLocalScene(
-        { kind: 'createInstance', input: { componentSetId: set.id, position: { x: 150, y: 100 } } },
-        localScene,
+        {
+          kind: 'createInstance',
+          input: { componentSetId: set.id, position: { x: 150, y: 100 } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -235,7 +276,11 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(b);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'wrapInContainer', input: { nodeIds: [a.id, b.id] } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'wrapInContainer', input: { nodeIds: [a.id, b.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       expect(localScene.size().ghosts).toBe(1);
       const containerId = [...localScene.ghostIds()][0]!;
@@ -253,8 +298,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'wrapInContainer', input: { nodeIds: [a.id, b.id], type: 'group' } },
-        localScene,
+        {
+          kind: 'wrapInContainer',
+          input: { nodeIds: [a.id, b.id], type: 'group' },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -275,7 +323,11 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(b);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'moveNode', input: { nodeId: a.id, newParentId: b.id } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'moveNode', input: { nodeId: a.id, newParentId: b.id } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       expect(localScene.isReparented(a.id)).toBe(true);
       expect(localScene.getEffectiveParentId(a.id)).toBe(b.id);
@@ -291,24 +343,32 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(child, parent.id);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'moveNode', input: { nodeId: child.id, newParentId: null } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'moveNode', input: { nodeId: child.id, newParentId: null } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       expect(localScene.getEffectiveParentId(child.id)).toBe(null);
       expect(localScene.getEffectiveChildEntries(null).map((e) => e.id)).toContain(child.id);
     });
-
   });
 
   describe('9a — updateComponent ghost (override)', () => {
     it('updateComponent overrides the named component so the effective node reads the patch', () => {
       const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+      const rect = createNode('rect', {
+        transform: { x: 10, y: 10, width: 50, height: 50 },
+      });
       graph.addNode(rect);
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'updateComponent', input: { nodeId: rect.id, key: 'transform', patch: { x: 100 } } },
-        localScene,
+        {
+          kind: 'updateComponent',
+          input: { nodeId: rect.id, key: 'transform', patch: { x: 100 } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -326,8 +386,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'updateComponent', input: { nodeId: 'missing', key: 'transform', patch: { x: 1 } } },
-        localScene,
+        {
+          kind: 'updateComponent',
+          input: { nodeId: 'missing', key: 'transform', patch: { x: 1 } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -349,8 +412,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'insertCollectionItem', input: { nodeId: rect.id, collection: 'fills', item: solidFill(0.5) } },
-        localScene,
+        {
+          kind: 'insertCollectionItem',
+          input: { nodeId: rect.id, collection: 'fills', item: solidFill(0.5) },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -362,13 +428,23 @@ describe('applyOpToLocalScene', () => {
 
     it('insertCollectionItem honors the explicit index', () => {
       const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', { fills: { fills: [solidFill(1), solidFill(0)] } });
+      const rect = createNode('rect', {
+        fills: { fills: [solidFill(1), solidFill(0)] },
+      });
       graph.addNode(rect);
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'insertCollectionItem', input: { nodeId: rect.id, collection: 'fills', item: solidFill(0.25), index: 1 } },
-        localScene,
+        {
+          kind: 'insertCollectionItem',
+          input: {
+            nodeId: rect.id,
+            collection: 'fills',
+            item: solidFill(0.25),
+            index: 1,
+          },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -379,13 +455,23 @@ describe('applyOpToLocalScene', () => {
 
     it('updateCollectionItem patches a single item by index', () => {
       const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', { fills: { fills: [solidFill(1), solidFill(0)] } });
+      const rect = createNode('rect', {
+        fills: { fills: [solidFill(1), solidFill(0)] },
+      });
       graph.addNode(rect);
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'updateCollectionItem', input: { nodeId: rect.id, collection: 'fills', index: 0, patch: { opacity: 0.2 } } },
-        localScene,
+        {
+          kind: 'updateCollectionItem',
+          input: {
+            nodeId: rect.id,
+            collection: 'fills',
+            index: 0,
+            patch: { opacity: 0.2 },
+          },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -396,13 +482,18 @@ describe('applyOpToLocalScene', () => {
 
     it('removeCollectionItem drops the item at the index', () => {
       const graph = createStandaloneSceneGraph();
-      const rect = createNode('rect', { fills: { fills: [solidFill(1), solidFill(0)] } });
+      const rect = createNode('rect', {
+        fills: { fills: [solidFill(1), solidFill(0)] },
+      });
       graph.addNode(rect);
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'removeCollectionItem', input: { nodeId: rect.id, collection: 'fills', index: 0 } },
-        localScene,
+        {
+          kind: 'removeCollectionItem',
+          input: { nodeId: rect.id, collection: 'fills', index: 0 },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -416,8 +507,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'insertCollectionItem', input: { nodeId: 'missing', collection: 'fills', item: solidFill(1) } },
-        localScene,
+        {
+          kind: 'insertCollectionItem',
+          input: { nodeId: 'missing', collection: 'fills', item: solidFill(1) },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -436,7 +530,7 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(b, parent.id);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'removeNode', input: { nodeIds: [a.id, b.id] } }, localScene, graph);
+      applyOpToLocalScene({ kind: 'removeNode', input: { nodeIds: [a.id, b.id] } }, localScene.forOwner('test'), graph);
 
       expect(localScene.isHidden(a.id)).toBe(true);
       expect(localScene.isHidden(b.id)).toBe(true);
@@ -452,7 +546,7 @@ describe('applyOpToLocalScene', () => {
       const graph = createStandaloneSceneGraph();
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'removeNode', input: { nodeIds: ['missing'] } }, localScene, graph);
+      applyOpToLocalScene({ kind: 'removeNode', input: { nodeIds: ['missing'] } }, localScene.forOwner('test'), graph);
 
       expect(localScene.isEmpty()).toBe(true);
     });
@@ -473,8 +567,11 @@ describe('applyOpToLocalScene', () => {
 
       // Reverse the order.
       applyOpToLocalScene(
-        { kind: 'reorderChildren', input: { parentId: parent.id, orderedChildIds: [c.id, b.id, a.id] } },
-        localScene,
+        {
+          kind: 'reorderChildren',
+          input: { parentId: parent.id, orderedChildIds: [c.id, b.id, a.id] },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -489,8 +586,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'reorderChildren', input: { parentId: null, orderedChildIds: [] } },
-        localScene,
+        {
+          kind: 'reorderChildren',
+          input: { parentId: null, orderedChildIds: [] },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -505,7 +605,11 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(frame);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'applyAutoLayout', input: { nodeIds: [frame.id] } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'applyAutoLayout', input: { nodeIds: [frame.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       const eff = localScene.getEffectiveNode(frame.id)!;
       expect(eff.components.children?.layout).toBeTruthy();
@@ -521,8 +625,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'applyAutoLayout', input: { nodeIds: [frame.id], config: { gap: 24 } } },
-        localScene,
+        {
+          kind: 'applyAutoLayout',
+          input: { nodeIds: [frame.id], config: { gap: 24 } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -531,11 +638,17 @@ describe('applyOpToLocalScene', () => {
 
     it('removeAutoLayout clears children.layout to null on a host frame', () => {
       const graph = createStandaloneSceneGraph();
-      const frame = createNode('frame', { children: { layout: { mode: 'horizontal' } as never } });
+      const frame = createNode('frame', {
+        children: { layout: { mode: 'horizontal' } as never },
+      });
       graph.addNode(frame);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'removeAutoLayout', input: { nodeIds: [frame.id] } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'removeAutoLayout', input: { nodeIds: [frame.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       expect(localScene.getEffectiveNode(frame.id)!.components.children?.layout ?? null).toBe(null);
     });
@@ -543,13 +656,23 @@ describe('applyOpToLocalScene', () => {
     it('toggleAutoLayout adds layout when none, removes it when present', () => {
       const graph = createStandaloneSceneGraph();
       const bare = createNode('frame');
-      const layouted = createNode('frame', { children: { layout: { mode: 'horizontal' } as never } });
+      const layouted = createNode('frame', {
+        children: { layout: { mode: 'horizontal' } as never },
+      });
       graph.addNode(bare);
       graph.addNode(layouted);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'toggleAutoLayout', input: { nodeIds: [bare.id] } }, localScene, graph);
-      applyOpToLocalScene({ kind: 'toggleAutoLayout', input: { nodeIds: [layouted.id] } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'toggleAutoLayout', input: { nodeIds: [bare.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
+      applyOpToLocalScene(
+        { kind: 'toggleAutoLayout', input: { nodeIds: [layouted.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       expect(localScene.getEffectiveNode(bare.id)!.components.children?.layout).toBeTruthy();
       expect(localScene.getEffectiveNode(layouted.id)!.components.children?.layout ?? null).toBe(null);
@@ -562,13 +685,27 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'applyVariable', input: { nodeId: rect.id, variablePath: 'color.primary', variableSetId: 's1', target: { kind: 'fill', field: '0.color' } } },
-        localScene,
+        {
+          kind: 'applyVariable',
+          input: {
+            nodeId: rect.id,
+            variablePath: 'color.primary',
+            variableSetId: 's1',
+            target: { kind: 'fill', field: '0.color' },
+          },
+        },
+        localScene.forOwner('test'),
         graph,
       );
       applyOpToLocalScene(
-        { kind: 'clearVariableBinding', input: { nodeId: rect.id, target: { kind: 'fill', field: '0.color' } } },
-        localScene,
+        {
+          kind: 'clearVariableBinding',
+          input: {
+            nodeId: rect.id,
+            target: { kind: 'fill', field: '0.color' },
+          },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -585,8 +722,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'setTextContent', input: { nodeId: text.id, text: 'Hello ghost' } },
-        localScene,
+        {
+          kind: 'setTextContent',
+          input: { nodeId: text.id, text: 'Hello ghost' },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -607,7 +747,7 @@ describe('applyOpToLocalScene', () => {
 
       applyOpToLocalScene(
         { kind: 'setTextContent', input: { nodeId: rect.id, text: 'nope' } },
-        localScene,
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -621,8 +761,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'convertNodeType', input: { nodeIds: [frame.id], targetType: 'section' } },
-        localScene,
+        {
+          kind: 'convertNodeType',
+          input: { nodeIds: [frame.id], targetType: 'section' },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -633,13 +776,18 @@ describe('applyOpToLocalScene', () => {
   describe('9h — remaining ops', () => {
     it('insertNodeAtPoint ghosts a node parented into the frame at the world point', () => {
       const graph = createStandaloneSceneGraph();
-      const frame = createNode('frame', { transform: { x: 50, y: 50, width: 200, height: 200 } });
+      const frame = createNode('frame', {
+        transform: { x: 50, y: 50, width: 200, height: 200 },
+      });
       graph.addNode(frame);
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'insertNodeAtPoint', input: { worldX: 150, worldY: 100, node: { type: 'rect' } } },
-        localScene,
+        {
+          kind: 'insertNodeAtPoint',
+          input: { worldX: 150, worldY: 100, node: { type: 'rect' } },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -658,9 +806,12 @@ describe('applyOpToLocalScene', () => {
       applyOpToLocalScene(
         {
           kind: 'createPresetFrame',
-          input: { preset: { name: 'iPhone', width: 393, height: 852 }, position: { x: 10, y: 20 } },
+          input: {
+            preset: { name: 'iPhone', width: 393, height: 852 },
+            position: { x: 10, y: 20 },
+          },
         },
-        localScene,
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -685,7 +836,11 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(child, container.id);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'unwrapContainer', input: { nodeIds: [container.id] } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'unwrapContainer', input: { nodeIds: [container.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       expect(localScene.isHidden(container.id)).toBe(true);
       expect(localScene.getEffectiveParentId(child.id)).toBe(grandparent.id);
@@ -699,7 +854,11 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(rect, parent.id);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'duplicateNodes', input: { nodeIds: [rect.id] } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'duplicateNodes', input: { nodeIds: [rect.id] } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       expect(localScene.size().ghosts).toBeGreaterThanOrEqual(1);
       const ghost = localScene.getNode([...localScene.ghostIds()][0]!)!;
@@ -710,15 +869,22 @@ describe('applyOpToLocalScene', () => {
 
     it('alignSelection overrides transforms to align the selection', () => {
       const graph = createStandaloneSceneGraph();
-      const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50 } });
-      const b = createNode('rect', { transform: { x: 200, y: 100, width: 100, height: 50 } });
+      const a = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 50 },
+      });
+      const b = createNode('rect', {
+        transform: { x: 200, y: 100, width: 100, height: 50 },
+      });
       graph.addNode(a);
       graph.addNode(b);
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'alignSelection', input: { nodeIds: [a.id, b.id], axis: 'horizontal', anchor: 'start' } },
-        localScene,
+        {
+          kind: 'alignSelection',
+          input: { nodeIds: [a.id, b.id], axis: 'horizontal', anchor: 'start' },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -729,17 +895,26 @@ describe('applyOpToLocalScene', () => {
 
     it('distributeSelection overrides interior transforms for equal spacing', () => {
       const graph = createStandaloneSceneGraph();
-      const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 50 } });
-      const b = createNode('rect', { transform: { x: 120, y: 0, width: 100, height: 50 } });
-      const c = createNode('rect', { transform: { x: 400, y: 0, width: 100, height: 50 } });
+      const a = createNode('rect', {
+        transform: { x: 0, y: 0, width: 100, height: 50 },
+      });
+      const b = createNode('rect', {
+        transform: { x: 120, y: 0, width: 100, height: 50 },
+      });
+      const c = createNode('rect', {
+        transform: { x: 400, y: 0, width: 100, height: 50 },
+      });
       graph.addNode(a);
       graph.addNode(b);
       graph.addNode(c);
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'distributeSelection', input: { nodeIds: [a.id, b.id, c.id], axis: 'horizontal' } },
-        localScene,
+        {
+          kind: 'distributeSelection',
+          input: { nodeIds: [a.id, b.id, c.id], axis: 'horizontal' },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -759,8 +934,16 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'moveSelection', input: { nodeIds: [a.id, b.id], anchorId: a.id, targetParentId: target.id, dropIndex: 0 } },
-        localScene,
+        {
+          kind: 'moveSelection',
+          input: {
+            nodeIds: [a.id, b.id],
+            anchorId: a.id,
+            targetParentId: target.id,
+            dropIndex: 0,
+          },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -776,8 +959,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'applyTextMark', input: { nodeIds: [text.id], markName: 'fontWeight', value: 700 } },
-        localScene,
+        {
+          kind: 'applyTextMark',
+          input: { nodeIds: [text.id], markName: 'fontWeight', value: 700 },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -794,8 +980,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'applyParagraphAttr', input: { nodeIds: [text.id], attrName: 'textAlign', value: 'center' } },
-        localScene,
+        {
+          kind: 'applyParagraphAttr',
+          input: { nodeIds: [text.id], attrName: 'textAlign', value: 'center' },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -811,8 +1000,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'applyListKind', input: { nodeIds: [text.id], kind: 'bullet' } },
-        localScene,
+        {
+          kind: 'applyListKind',
+          input: { nodeIds: [text.id], kind: 'bullet' },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -825,12 +1017,19 @@ describe('applyOpToLocalScene', () => {
       const variantBase = createNode('frame');
       const variant = {
         ...variantBase,
-        components: { ...variantBase.components, component: { isComponent: true as const } },
+        components: {
+          ...variantBase.components,
+          component: { isComponent: true as const },
+        },
       };
       graph.addNode(variant);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'wrapVariantInComponentSet', input: { variantId: variant.id } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'wrapVariantInComponentSet', input: { variantId: variant.id } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       const setGhostId = [...localScene.ghostIds()].find((id) => localScene.getNode(id)?.components.componentSet);
       expect(setGhostId).toBeTruthy();
@@ -844,8 +1043,11 @@ describe('applyOpToLocalScene', () => {
       const localScene = new LocalScene(graph);
 
       applyOpToLocalScene(
-        { kind: 'renameSelection', input: { nodeIds: [a.id], pattern: 'Card' } },
-        localScene,
+        {
+          kind: 'renameSelection',
+          input: { nodeIds: [a.id], pattern: 'Card' },
+        },
+        localScene.forOwner('test'),
         graph,
       );
 
@@ -858,7 +1060,11 @@ describe('applyOpToLocalScene', () => {
       graph.addNode(inst);
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene({ kind: 'detachInstance', input: { instanceId: inst.id } }, localScene, graph);
+      applyOpToLocalScene(
+        { kind: 'detachInstance', input: { instanceId: inst.id } },
+        localScene.forOwner('test'),
+        graph,
+      );
 
       expect(localScene.isEmpty()).toBe(true);
     });
@@ -868,11 +1074,10 @@ describe('applyOpToLocalScene', () => {
     it.each(['setEscapeLock', 'setEnterLock', 'clearLocks'] as const)('%s does not mutate LocalScene', (kind) => {
       const graph = createStandaloneSceneGraph();
       const localScene = new LocalScene(graph);
-      const op = kind === 'clearLocks'
-        ? { kind, input: { nodeId: 'n1' } }
-        : { kind, input: { nodeId: 'n1', parentId: 'p1' } };
+      const op =
+        kind === 'clearLocks' ? { kind, input: { nodeId: 'n1' } } : { kind, input: { nodeId: 'n1', parentId: 'p1' } };
 
-      applyOpToLocalScene(op as never, localScene, graph);
+      applyOpToLocalScene(op as never, localScene.forOwner('test'), graph);
 
       expect(localScene.isEmpty()).toBe(true);
     });
@@ -880,13 +1085,22 @@ describe('applyOpToLocalScene', () => {
 
   describe('Group F — variable-authoring no-ops (VariableStore-only, no node visual)', () => {
     const cases = [
-      { kind: 'createVariableSet', input: { set: { id: 's', name: 'X', variables: {} } } },
+      {
+        kind: 'createVariableSet',
+        input: { set: { id: 's', name: 'X', variables: {} } },
+      },
       { kind: 'setVariable', input: { setId: 's', path: 'a', variable: {} } },
       { kind: 'removeVariable', input: { setId: 's', path: 'a' } },
-      { kind: 'renameVariable', input: { setId: 's', oldPath: 'a', newPath: 'b' } },
+      {
+        kind: 'renameVariable',
+        input: { setId: 's', oldPath: 'a', newPath: 'b' },
+      },
       { kind: 'createVariableCollection', input: { collection: {} } },
       { kind: 'addVariableMode', input: { mode: {} } },
-      { kind: 'setActiveVariableMode', input: { collectionId: 'c', modeId: 'm' } },
+      {
+        kind: 'setActiveVariableMode',
+        input: { collectionId: 'c', modeId: 'm' },
+      },
     ] as const;
 
     it.each(cases)('$kind does not mutate LocalScene and does not warn', (op) => {
@@ -894,7 +1108,7 @@ describe('applyOpToLocalScene', () => {
       const graph = createStandaloneSceneGraph();
       const localScene = new LocalScene(graph);
 
-      applyOpToLocalScene(op as never, localScene, graph);
+      applyOpToLocalScene(op as never, localScene.forOwner('test'), graph);
 
       expect(localScene.isEmpty()).toBe(true);
       expect(warn).not.toHaveBeenCalled();

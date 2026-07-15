@@ -1,5 +1,5 @@
 import { screenToWorld, getParentWorldOffset, type Point } from '@repo/engine/geometry';
-import { findFrameAtPoint } from '@repo/engine/scene';
+import { findFrameAtPoint, type OwnedLocalScene } from '@repo/engine/scene';
 import {
   canAcceptChildInGraph,
   createNode as engineCreateNode,
@@ -31,18 +31,27 @@ function getElementConfig(tool: string, subTool?: string): ElementConfig | null 
 
 function resolveNodeType(tool: string, subTool?: string): NodeType | null {
   switch (tool) {
-    case 'frame': return subTool === 'slice' ? 'slice' : 'frame';
+    case 'frame':
+      return subTool === 'slice' ? 'slice' : 'frame';
     case 'shapes':
       switch (subTool) {
-        case 'rect':    return 'rect';
-        case 'ellipse': return 'ellipse';
-        case 'line':    return 'line';
-        case 'arrow':   return 'arrow';
-        default:        return null;
+        case 'rect':
+          return 'rect';
+        case 'ellipse':
+          return 'ellipse';
+        case 'line':
+          return 'line';
+        case 'arrow':
+          return 'arrow';
+        default:
+          return null;
       }
-    case 'section': return 'section';
-    case 'text': return 'text';
-    default: return null;
+    case 'section':
+      return 'section';
+    case 'text':
+      return 'text';
+    default:
+      return null;
   }
 }
 
@@ -77,13 +86,16 @@ export class CreationHandler extends BaseInputHandler {
   private startX = 0;
   private startY = 0;
   private gesture: LiveGesture | null = null;
+  private overlay: OwnedLocalScene | null = null;
   /** Id of the staged LocalScene ghost, once the drag crosses the threshold. */
   private ghostId: string | null = null;
   private parentFrameId: string | null = null;
   private parentOffset = { x: 0, y: 0 };
   private unsubEscape?: () => void;
 
-  isActiveInMode(mode: InteractionMode): boolean { return mode === 'draw' || mode === 'select'; }
+  isActiveInMode(mode: InteractionMode): boolean {
+    return mode === 'draw' || mode === 'select';
+  }
 
   canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
     const { activeTool } = this.context.state.getActiveTool();
@@ -133,13 +145,13 @@ export class CreationHandler extends BaseInputHandler {
     }
 
     const gesture = this.gesture;
+    const overlay = this.overlay;
     const ghostId = this.ghostId;
     const parentId = this.parentFrameId;
 
     // pointercancel — abandon the gesture, drop the ghost, no commit.
     if (event.type === 'pointercancel') {
       gesture?.cancel();
-      if (ghostId !== null) this.context.localScene.removeNode(ghostId);
       this.reset();
       return;
     }
@@ -156,7 +168,7 @@ export class CreationHandler extends BaseInputHandler {
 
     // Drag create — snapshot the ghost's final state, then land the REAL node in
     // a single atomic commit. The ghost's transform is already LOCAL.
-    const ghost = this.context.localScene.getNode(ghostId);
+    const ghost = overlay?.getEffectiveNode(ghostId);
     const textEditable = getEditingConfigByType(config.type).textEditable;
     const label = `Create ${config.type}`;
     // Idle the handler up front so a fresh gesture can begin cleanly while this
@@ -165,26 +177,19 @@ export class CreationHandler extends BaseInputHandler {
 
     if (!ghost) {
       gesture.cancel();
-      this.context.localScene.removeNode(ghostId);
       return;
     }
 
     const realNode = this.buildFinalNode(ghost, textEditable);
     const state = this.context.state;
-    try {
-      await gesture.commit(label, (graph) => {
-        graph.addNode(realNode, parentId ?? undefined);
-        maybeAbsorbAfterPlace(graph, realNode.id);
-      });
-      // Session-state (not graph writes) — after the commit resolves.
-      state.select([realNode.id]);
-      state.setActiveTool('move');
-      if (textEditable) this.context.textEditing?.enterEditing(realNode.id);
-    } finally {
-      // Drop the ghost once the real node has landed (same synchronous turn — no
-      // frame renders in between, so the id-preserving handoff is seamless).
-      this.context.localScene.removeNode(ghostId);
-    }
+    await gesture.commit(label, (graph) => {
+      graph.addNode(realNode, parentId ?? undefined);
+      maybeAbsorbAfterPlace(graph, realNode.id);
+    });
+    // Session-state (not graph writes) — after the commit resolves.
+    state.select([realNode.id]);
+    state.setActiveTool('move');
+    if (textEditable) this.context.textEditing?.enterEditing(realNode.id);
   }
 
   /** Stage the LocalScene ghost + arm the gesture on the first threshold-cross. */
@@ -194,21 +199,24 @@ export class CreationHandler extends BaseInputHandler {
     const node = this.buildCreationNode();
 
     this.parentFrameId = this.resolveParent(node);
-    this.parentOffset = this.parentFrameId
-      ? getParentWorldOffset(graph, this.parentFrameId)
-      : { x: 0, y: 0 };
+    this.parentOffset = this.parentFrameId ? getParentWorldOffset(graph, this.parentFrameId) : { x: 0, y: 0 };
 
     // The ghost renders in LOCAL space — offset the initial world transform.
     const t = node.components.transform;
-    node.components.transform = { ...t, x: t.x - this.parentOffset.x, y: t.y - this.parentOffset.y };
+    node.components.transform = {
+      ...t,
+      x: t.x - this.parentOffset.x,
+      y: t.y - this.parentOffset.y,
+    };
 
-    this.context.localScene.addNode(node, this.parentFrameId);
+    this.overlay = this.context.localScene.forOwner(Symbol('shape-creation'));
+    this.overlay.addGhost(node, this.parentFrameId);
     this.ghostId = node.id;
 
     this.gesture = new LiveGesture({
       presence: this.context.presence,
       state,
-      localScene: this.context.localScene,
+      localScene: this.overlay,
       overlay: 'localScene',
     });
     this.gesture.begin();
@@ -279,7 +287,12 @@ export class CreationHandler extends BaseInputHandler {
     if (mode === 'point-to-point') {
       return engineCreateNode(type, {
         transform: { x: this.startX, y: this.startY, width: 0, height: 0 },
-        points: { points: [[0, 0], [0, 0]] },
+        points: {
+          points: [
+            [0, 0],
+            [0, 0],
+          ],
+        },
       });
     }
     if (getEditingConfigByType(type).textEditable) {
@@ -314,9 +327,7 @@ export class CreationHandler extends BaseInputHandler {
     const graph = this.context.state.getGraph();
     const candidateParentId = findFrameAtPoint(graph, this.startX, this.startY);
     const candidateParent = candidateParentId ? graph.getNode(candidateParentId) : null;
-    return candidateParent && canAcceptChildInGraph(graph, candidateParent, node)
-      ? candidateParentId
-      : null;
+    return candidateParent && canAcceptChildInGraph(graph, candidateParent, node) ? candidateParentId : null;
   }
 
   /** Offset a WORLD-space node to LOCAL coords under `parentId`. */
@@ -338,7 +349,12 @@ export class CreationHandler extends BaseInputHandler {
     const type = this.config!.type;
     const size = getCreationConfigByType(type).clickCreateSize;
     const node = engineCreateNode(type, {
-      transform: { x: worldPoint.x, y: worldPoint.y, width: size.width, height: size.height },
+      transform: {
+        x: worldPoint.x,
+        y: worldPoint.y,
+        width: size.width,
+        height: size.height,
+      },
     });
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
@@ -352,10 +368,18 @@ export class CreationHandler extends BaseInputHandler {
     const type = this.config!.type;
     const size = getCreationConfigByType(type).clickCreateSize;
     const node = engineCreateNode('text', {
-      transform: { x: this.startX, y: this.startY, width: size.width, height: size.height },
+      transform: {
+        x: this.startX,
+        y: this.startY,
+        width: size.width,
+        height: size.height,
+      },
     });
     if (node.components.text) {
-      node.components.text = { ...node.components.text, autoResize: 'auto-both' };
+      node.components.text = {
+        ...node.components.text,
+        autoResize: 'auto-both',
+      };
     }
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
@@ -366,11 +390,7 @@ export class CreationHandler extends BaseInputHandler {
    * Add a fully-built LOCAL node to the graph in one labeled atomic commit, then
    * run the post-create UX. A non-text node that lands degenerate is dropped.
    */
-  private async discreteCreate(
-    localNode: BaseNode,
-    parentId: string | null,
-    textEditable: boolean,
-  ): Promise<void> {
+  private async discreteCreate(localNode: BaseNode, parentId: string | null, textEditable: boolean): Promise<void> {
     const state = this.context.state;
     await state.commit(`Create ${localNode.type}`, () => {
       const graph = state.getGraph();
@@ -395,7 +415,6 @@ export class CreationHandler extends BaseInputHandler {
 
   private cancelCreation(): void {
     this.gesture?.cancel();
-    if (this.ghostId !== null) this.context.localScene.removeNode(this.ghostId);
     this.reset();
   }
 
@@ -411,15 +430,15 @@ export class CreationHandler extends BaseInputHandler {
     this.tracker.end();
     this.config = null;
     this.gesture = null;
+    this.overlay = null;
     this.ghostId = null;
     this.parentFrameId = null;
     this.parentOffset = { x: 0, y: 0 };
   }
 
   destroy(): void {
-    // Mid-creation — abandon the gesture and drop the ghost (never a real node).
+    // Mid-creation — the gesture owns and releases the staged projection.
     this.gesture?.cancel();
-    if (this.ghostId !== null) this.context.localScene.removeNode(this.ghostId);
     this.reset();
   }
 }

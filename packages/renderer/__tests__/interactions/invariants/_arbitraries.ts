@@ -17,11 +17,7 @@
 import { fc } from '@fast-check/vitest';
 
 import { createNode } from '@repo/engine/nodes';
-import type {
-  AppearanceComponent,
-  NodeComponents,
-  TransformComponent,
-} from '@repo/engine/nodes';
+import type { AppearanceComponent, NodeComponents, TransformComponent } from '@repo/engine/nodes';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { BlendMode, Fill, RGBA } from '@repo/paint';
@@ -143,7 +139,12 @@ export function setupGesture(overlay: OverlayBackend = 'localScene'): GestureHar
 
   const presence = new InMemoryPresence();
   const localScene = new LocalScene(graph);
-  const gesture = new LiveGesture({ presence, state, localScene, overlay });
+  const gesture = new LiveGesture({
+    presence,
+    state,
+    localScene: localScene.forOwner(Symbol('test-gesture')),
+    overlay,
+  });
   return { graph, gesture, presence, localScene, commitCount: () => commits };
 }
 
@@ -155,12 +156,30 @@ export function setupGesture(overlay: OverlayBackend = 'localScene'): GestureHar
 const unit = fc.double({ min: 0, max: 1, noNaN: true });
 
 const BLEND_MODES: readonly BlendMode[] = [
-  'normal', 'multiply', 'screen', 'overlay', 'darken', 'lighten',
-  'color-dodge', 'color-burn', 'hard-light', 'soft-light',
-  'difference', 'exclusion', 'hue', 'saturation', 'color', 'luminosity',
+  'normal',
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'color-dodge',
+  'color-burn',
+  'hard-light',
+  'soft-light',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
 ];
 
-const rgbaArb: fc.Arbitrary<RGBA> = fc.record({ r: unit, g: unit, b: unit, a: unit });
+const rgbaArb: fc.Arbitrary<RGBA> = fc.record({
+  r: unit,
+  g: unit,
+  b: unit,
+  a: unit,
+});
 
 const transformArb: fc.Arbitrary<TransformComponent> = fc.record({
   x: fc.integer({ min: -10_000, max: 10_000 }),

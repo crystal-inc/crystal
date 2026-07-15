@@ -21,7 +21,7 @@ describe('getMergedChildEntries', () => {
     graph.addNode(real);
     const local = new LocalScene(graph);
     const ghost = createNode('rect');
-    local.addNode(ghost, null, 'z9');
+    local.forOwner('test').addGhost(ghost, null, 'z9');
     const entries = getMergedChildEntries(null, graph, local);
     expect(entries.map((e) => e.id)).toEqual([real.id, ghost.id]);
   });

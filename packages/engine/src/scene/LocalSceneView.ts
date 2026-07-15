@@ -1,0 +1,73 @@
+import type { BaseNode, NodeComponents, NodeId } from '../nodes/types';
+
+export type LocalSceneComponentPatch = {
+  [K in keyof NodeComponents]?: NonNullable<NodeComponents[K]> extends object
+    ? Partial<NonNullable<NodeComponents[K]>>
+    : NonNullable<NodeComponents[K]>;
+};
+
+export interface LocalSceneChildEntry {
+  readonly id: NodeId;
+  readonly index: string;
+  readonly node: BaseNode;
+}
+
+export interface LocalSceneSize {
+  readonly ghosts: number;
+  readonly reparents: number;
+  readonly overrides: number;
+  readonly hidden: number;
+  readonly reorders: number;
+}
+
+export type OverlayOwner = string | symbol;
+
+export type LocalSceneChangeKind =
+  | 'add-ghost'
+  | 'remove'
+  | 'override'
+  | 'reparent'
+  | 'reorder'
+  | 'visibility'
+  | 'batch'
+  | 'release'
+  | 'rebind'
+  | 'canonical-remove';
+
+export interface LocalSceneChange {
+  readonly revision: number;
+  readonly owner: OverlayOwner | null;
+  readonly kind: LocalSceneChangeKind;
+  readonly affectedIds: readonly NodeId[];
+}
+
+export interface OwnedLocalScene {
+  readonly owner: OverlayOwner;
+  getEffectiveNode(id: NodeId): BaseNode | undefined;
+  isEmpty(): boolean;
+  batch(action: () => void): void;
+  addGhost(ghost: BaseNode, parentId: NodeId | null, index?: string): void;
+  remove(id: NodeId): void;
+  overrideNode(id: NodeId, patch: LocalSceneComponentPatch): void;
+  releaseOverride(id: NodeId): void;
+  reparent(id: NodeId, parentId: NodeId | null, index?: string): void;
+  releaseReparent(id: NodeId): void;
+  reorder(id: NodeId, index: string): void;
+  releaseReorder(id: NodeId): void;
+  setHidden(id: NodeId, hidden: boolean): void;
+  clear(): void;
+}
+
+export interface LocalSceneView {
+  forOwner(owner: OverlayOwner): OwnedLocalScene;
+  releaseOwner(owner: OverlayOwner): void;
+  getEffectiveNode(id: NodeId): BaseNode | undefined;
+  getEffectiveNodeExcluding(id: NodeId, owner: OverlayOwner): BaseNode | undefined;
+  getEffectiveParent(id: NodeId): NodeId | null | undefined;
+  getEffectiveParentExcluding(id: NodeId, owner: OverlayOwner): NodeId | null | undefined;
+  getEffectiveChildEntries(parentId: NodeId | null): readonly LocalSceneChildEntry[];
+  getEffectiveChildrenExcluding(parentId: NodeId | null, owner: OverlayOwner): readonly NodeId[];
+  isEmpty(): boolean;
+  size(): LocalSceneSize;
+  subscribe(listener: (change: LocalSceneChange) => void): () => void;
+}

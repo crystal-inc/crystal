@@ -1,8 +1,4 @@
-import {
-  LiveGesture,
-  writeOverridesToGraph,
-  type GestureTarget,
-} from '@repo/renderer';
+import { LiveGesture, writeOverridesToGraph, type GestureTarget } from '@repo/renderer';
 import { useCallback, useMemo, useRef } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import type { NodeComponents } from '@repo/engine/nodes';
@@ -107,9 +103,7 @@ let activeOwner: LiveGestureOwner | null = null;
 
 /** Build the WORLD-space override map `writeOverridesToGraph` consumes from the
  *  gesture's node targets (docState / variable targets are Phase-7 write-backs). */
-function toOverrideMap(
-  targets: readonly GestureTarget[],
-): Map<string, Partial<NodeComponents>> {
+function toOverrideMap(targets: readonly GestureTarget[]): Map<string, Partial<NodeComponents>> {
   const map = new Map<string, Partial<NodeComponents>>();
   for (const t of targets) {
     if (t.kind !== 'node') continue;
@@ -128,7 +122,11 @@ function begin(): LiveGestureOwner {
   // No overlay option → the primitive auto-routes each preview by patch content
   // (transform / cornerRadius → presence, else localScene).
   gesture = localScene
-    ? new LiveGesture({ presence: presenceProvider, state, localScene })
+    ? new LiveGesture({
+        presence: presenceProvider,
+        state,
+        localScene: localScene.forOwner(Symbol('property-live-edit')),
+      })
     : null;
   gesture?.begin();
   active = true;
@@ -145,11 +143,7 @@ function preview(target: GestureTarget, owner?: LiveGestureOwner): void {
   gesture?.preview(target);
 }
 
-function write(
-  label: string,
-  targets: readonly GestureTarget[],
-  owner?: LiveGestureOwner,
-): void {
+function write(label: string, targets: readonly GestureTarget[], owner?: LiveGestureOwner): void {
   if (!ownsActiveGesture(owner)) return;
   if (active) {
     // The input may become interactive in the short window before the canvas
@@ -199,7 +193,15 @@ function end(owner?: LiveGestureOwner): void {
 
 // Stable binding — the controller is module state, so the object never changes
 // identity (safe as a `useCallback`/`useMemo` dependency).
-const binding: LiveGestureBinding = { begin, preview, write, commit, cancel, run, end };
+const binding: LiveGestureBinding = {
+  begin,
+  preview,
+  write,
+  commit,
+  cancel,
+  run,
+  end,
+};
 
 export function useLiveGesture(): LiveGestureBinding {
   return binding;
@@ -250,13 +252,16 @@ export function useOwnedLiveGesture(): OwnedLiveGestureBinding {
     owner.current = null;
   });
 
-  return useMemo(() => ({
-    begin: beginOwned,
-    preview: previewOwned,
-    write: writeOwned,
-    commit: commitOwned,
-    cancel: cancelOwned,
-    run: runOwned,
-    end: endOwned,
-  }), [beginOwned, previewOwned, writeOwned, commitOwned, cancelOwned, runOwned, endOwned]);
+  return useMemo(
+    () => ({
+      begin: beginOwned,
+      preview: previewOwned,
+      write: writeOwned,
+      commit: commitOwned,
+      cancel: cancelOwned,
+      run: runOwned,
+      end: endOwned,
+    }),
+    [beginOwned, previewOwned, writeOwned, commitOwned, cancelOwned, runOwned, endOwned],
+  );
 }

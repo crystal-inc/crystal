@@ -13,41 +13,56 @@ import { effectiveBodyParentOffset } from '../../src/render-core/effectiveBodyPa
 describe('effectiveBodyParentOffset', () => {
   function setup() {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 360, y: 120, width: 320, height: 320 } });
+    const frame = createNode('frame', {
+      transform: { x: 360, y: 120, width: 320, height: 320 },
+    });
     frame.id = 'frame';
-    const rect = createNode('rect', { transform: { x: 80, y: 80, width: 80, height: 80 } });
+    const rect = createNode('rect', {
+      transform: { x: 80, y: 80, width: 80, height: 80 },
+    });
     rect.id = 'rect';
     graph.addNode(frame, null);
     graph.addNode(rect, null); // committed at root
     const localScene = new LocalScene(graph);
-    localScene.setEnabled(true);
     return { graph, localScene };
   }
 
   it('no reparent → the committed parent (root) offset {0,0}', () => {
     const { graph, localScene } = setup();
-    expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({ x: 0, y: 0 });
+    expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({
+      x: 0,
+      y: 0,
+    });
   });
 
   it('reparent-previewed INTO a frame → the FRAME world offset (not committed root)', () => {
     const { graph, localScene } = setup();
-    localScene.reparent('rect', 'frame'); // drag-into-frame preview claim
+    localScene.forOwner('test').reparent('rect', 'frame'); // drag-into-frame preview claim
     // The serializer mirrors the body under 'frame', so its parent offset is the
     // frame's world origin (360,120) — NOT root (0,0). Using root here is the bug
     // that pushed the body a frame-offset off-screen.
-    expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({ x: 360, y: 120 });
+    expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({
+      x: 360,
+      y: 120,
+    });
   });
 
   it('reparent-previewed OUT to root (null) → {0,0} (symmetric)', () => {
     const { graph, localScene } = setup();
     // Start committed inside the frame, preview a move OUT to root.
     graph.moveNode('rect', 'frame');
-    localScene.reparent('rect', null);
-    expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({ x: 0, y: 0 });
+    localScene.forOwner('test').reparent('rect', null);
+    expect(effectiveBodyParentOffset(graph, localScene, 'rect')).toEqual({
+      x: 0,
+      y: 0,
+    });
   });
 
   it('unknown node → {0,0} (defensive)', () => {
     const { graph, localScene } = setup();
-    expect(effectiveBodyParentOffset(graph, localScene, 'nope')).toEqual({ x: 0, y: 0 });
+    expect(effectiveBodyParentOffset(graph, localScene, 'nope')).toEqual({
+      x: 0,
+      y: 0,
+    });
   });
 });

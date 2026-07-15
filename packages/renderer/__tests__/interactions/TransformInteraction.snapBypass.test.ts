@@ -9,6 +9,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -20,8 +21,16 @@ function setup() {
   const graph = createStandaloneSceneGraph();
   // A sibling target whose left edge sits at x=203. The moving node's right
   // edge (resized to 200, then dragged +3) lands within the 6px threshold.
-  graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } }), id: 's1' });
-  graph.addNode({ ...createNode('rect', { transform: { x: 100, y: 50, width: 100, height: 80 } }), id: 'moving' });
+  graph.addNode({
+    ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } }),
+    id: 's1',
+  });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 100, y: 50, width: 100, height: 80 },
+    }),
+    id: 'moving',
+  });
   // Place the snap target to the right of the moving node's right edge.
   graph.updateComponent('s1', 'transform', { x: 203, y: 0 });
 
@@ -32,7 +41,11 @@ function setup() {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
@@ -48,11 +61,14 @@ function setup() {
 
   const ctx = {
     state,
+    localScene: new LocalScene(graph),
     keyboard,
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => null,
-      setLocalPresence: (p: unknown) => { lastPresence = p; },
+      setLocalPresence: (p: unknown) => {
+        lastPresence = p;
+      },
     },
     getPlugin: (name: string) => {
       if (name === 'cursorManager') return cursorManager;
@@ -61,7 +77,13 @@ function setup() {
     },
   } as unknown as EngineContext;
 
-  return { graph, ctx, setGuides, clearGuides, getPresence: () => lastPresence };
+  return {
+    graph,
+    ctx,
+    setGuides,
+    clearGuides,
+    getPresence: () => lastPresence,
+  };
 }
 
 const RECT = { left: 0, top: 0 } as DOMRect;
@@ -97,7 +119,10 @@ describe('TransformInteraction resize snap-bypass', () => {
 
     // The guide for the sibling's left edge (x=203) was fed to the renderer.
     expect(setGuides).toHaveBeenCalled();
-    const lastSet = setGuides.mock.calls.at(-1)![0] as Array<{ axis: string; value: number }>;
+    const lastSet = setGuides.mock.calls.at(-1)![0] as Array<{
+      axis: string;
+      value: number;
+    }>;
     expect(lastSet).toContainEqual({ axis: 'x', value: 203, sourceId: 's1' });
     expect(clearGuides).not.toHaveBeenCalled();
   });

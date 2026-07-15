@@ -22,6 +22,7 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import { DEFAULT_LAYOUT_CONFIG, resolveConstraints } from '@repo/engine/layout';
@@ -48,16 +49,17 @@ interface Presence {
   overrides: Map<string, PresenceOverride>;
 }
 
-function makeCtx(
-  graph: ReturnType<typeof createStandaloneSceneGraph>,
-  selectedIds: Set<string>,
-) {
+function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedIds: Set<string>) {
   let lastPresence: Presence | null = null;
   const commit = vi.fn(async (_label: string, fn: () => void) => fn());
   const commitEphemeral = vi.fn((fn: () => void) => fn());
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
     commit,
@@ -66,6 +68,7 @@ function makeCtx(
 
   const ctx = {
     state,
+    localScene: new LocalScene(graph),
     keyboard: {
       onKeydown: () => () => {},
       onKeyup: () => () => {},
@@ -73,7 +76,9 @@ function makeCtx(
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => lastPresence,
-      setLocalPresence: (p: Presence | null) => { lastPresence = p; },
+      setLocalPresence: (p: Presence | null) => {
+        lastPresence = p;
+      },
     },
     getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
   } as unknown as EngineContext;
@@ -97,7 +102,12 @@ function ptr(type: string, screenX: number, screenY: number): PointerEvent {
 
 /** A frame at world (0,0) sized 100×100 with an id of 'f'. */
 function seedFrame(graph: ReturnType<typeof createStandaloneSceneGraph>) {
-  const frame = { ...createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'f' };
+  const frame = {
+    ...createNode('frame', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+    }),
+    id: 'f',
+  };
   graph.addNode(frame);
   return frame;
 }
@@ -183,14 +193,18 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     expect(p.overrides.get('f')!.transform!.width).toBe(200);
 
     // Expected child patches computed by the SAME pure resolver the commit uses.
-    const expected = resolveConstraints(
-      { width: 100, height: 100 },
-      { width: 200, height: 100 },
-      [
-        { id: 'a', transform: { x: 60, y: 10, width: 20, height: 20 }, constraints: { horizontal: 'max', vertical: 'min' } },
-        { id: 'b', transform: { x: 10, y: 40, width: 30, height: 20 }, constraints: { horizontal: 'stretch', vertical: 'min' } },
-      ],
-    );
+    const expected = resolveConstraints({ width: 100, height: 100 }, { width: 200, height: 100 }, [
+      {
+        id: 'a',
+        transform: { x: 60, y: 10, width: 20, height: 20 },
+        constraints: { horizontal: 'max', vertical: 'min' },
+      },
+      {
+        id: 'b',
+        transform: { x: 10, y: 40, width: 30, height: 20 },
+        constraints: { horizontal: 'stretch', vertical: 'min' },
+      },
+    ]);
     // max: x' = 200 - (100-80) - 20 = 160.  stretch: w' = 200 - 10 - (100-40) = 130.
     expect(expected.get('a')).toEqual({ x: 160 });
     expect(expected.get('b')).toEqual({ width: 130 });
@@ -200,8 +214,20 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     // to 160, keeps its committed y/size; 'b' (stretch) grows width to 130, keeps
     // its committed LEFT edge x=10 (the world-anchored base makes the width-only
     // patch land correctly).
-    expect(p.overrides.get('a')!.transform).toMatchObject({ x: 160, y: 10, width: 20, height: 20, rotation: 0 });
-    expect(p.overrides.get('b')!.transform).toMatchObject({ x: 10, y: 40, width: 130, height: 20, rotation: 0 });
+    expect(p.overrides.get('a')!.transform).toMatchObject({
+      x: 160,
+      y: 10,
+      width: 20,
+      height: 20,
+      rotation: 0,
+    });
+    expect(p.overrides.get('b')!.transform).toMatchObject({
+      x: 10,
+      y: 40,
+      width: 130,
+      height: 20,
+      rotation: 0,
+    });
   });
 
   it('center-constrained child tracks the frame center', () => {
@@ -214,7 +240,13 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     const t = new TransformInteraction(ctx);
     resizeFrameWide(t);
 
-    expect(getPresence()!.overrides.get('c')!.transform).toMatchObject({ x: 80, y: 10, width: 20, height: 20, rotation: 0 });
+    expect(getPresence()!.overrides.get('c')!.transform).toMatchObject({
+      x: 80,
+      y: 10,
+      width: 20,
+      height: 20,
+      rotation: 0,
+    });
   });
 
   it('min-constrained child does NOT move (no override written)', () => {
@@ -235,9 +267,17 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
     const graph = createStandaloneSceneGraph();
     seedFrame(graph);
     // Child FRAME 'g' stretches with the outer frame (100→200 wide).
-    const g = { ...createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'g' };
+    const g = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100 },
+      }),
+      id: 'g',
+    };
     graph.addNode(g, 'f');
-    graph.updateComponent('g', 'constraints', { horizontal: 'stretch', vertical: 'stretch' });
+    graph.updateComponent('g', 'constraints', {
+      horizontal: 'stretch',
+      vertical: 'stretch',
+    });
     // Grandchild 'h' pinned to g's right edge.
     addChild(graph, 'h', 'g', { x: 60, y: 10, width: 20, height: 20 }, { horizontal: 'max', vertical: 'min' });
 
@@ -247,14 +287,31 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
 
     const p = getPresence()!;
     // g stretches 100→200 wide (left+right margins 0).
-    expect(p.overrides.get('g')!.transform).toMatchObject({ x: 0, y: 0, width: 200, height: 100, rotation: 0 });
+    expect(p.overrides.get('g')!.transform).toMatchObject({
+      x: 0,
+      y: 0,
+      width: 200,
+      height: 100,
+      rotation: 0,
+    });
     // h re-pins to g's new right edge: x' = 200 - (100-80) - 20 = 160.
-    expect(p.overrides.get('h')!.transform).toMatchObject({ x: 160, y: 10, width: 20, height: 20, rotation: 0 });
+    expect(p.overrides.get('h')!.transform).toMatchObject({
+      x: 160,
+      y: 10,
+      width: 20,
+      height: 20,
+      rotation: 0,
+    });
   });
 
   it('control: a group still SCALES its children (constraint path not taken)', () => {
     const graph = createStandaloneSceneGraph();
-    const group = { ...createNode('group', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'gr' };
+    const group = {
+      ...createNode('group', {
+        transform: { x: 0, y: 0, width: 100, height: 100 },
+      }),
+      id: 'gr',
+    };
     graph.addNode(group);
     addChild(graph, 'gc', 'gr', { x: 0, y: 0, width: 50, height: 50 }, { horizontal: 'max', vertical: 'max' });
 
@@ -275,7 +332,12 @@ describe('TransformInteraction — frame constraint children reflow LIVE during 
 
   it('control: an auto-layout frame writes NO constraint child overrides', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = { ...createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'af' };
+    const frame = {
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100 },
+      }),
+      id: 'af',
+    };
     graph.addNode(frame);
     graph.updateComponent('af', 'children', { layout: DEFAULT_LAYOUT_CONFIG });
     addChild(graph, 'ac', 'af', { x: 60, y: 10, width: 20, height: 20 }, { horizontal: 'max', vertical: 'min' });
@@ -324,11 +386,13 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
 
     // The raw resolver — the SAME pure function ConstraintsSystem feeds the
     // engine — yields a half-pixel width here.
-    const raw = resolveConstraints(
-      { width: 100, height: 100 },
-      { width: 150, height: 100 },
-      [{ id: 'c', transform: { x: 10, y: 10, width: 15, height: 15 }, constraints: { horizontal: 'scale', vertical: 'scale' } }],
-    );
+    const raw = resolveConstraints({ width: 100, height: 100 }, { width: 150, height: 100 }, [
+      {
+        id: 'c',
+        transform: { x: 10, y: 10, width: 15, height: 15 },
+        constraints: { horizontal: 'scale', vertical: 'scale' },
+      },
+    ]);
     expect(raw.get('c')).toEqual({ x: 15, width: 22.5 });
 
     const override = p.overrides.get('c')!.transform!;
@@ -341,7 +405,10 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
 
   it('preview override equals what ConstraintsSystem commits, bit-for-bit', () => {
     const child = { x: 10, y: 10, width: 15, height: 15 };
-    const scaleBoth: ConstraintsComponent = { horizontal: 'scale', vertical: 'scale' };
+    const scaleBoth: ConstraintsComponent = {
+      horizontal: 'scale',
+      vertical: 'scale',
+    };
 
     // ---- Preview (gesture) side ----
     const previewGraph = createStandaloneSceneGraph();
@@ -360,8 +427,7 @@ describe('TransformInteraction — constraint reflow preview matches commit exac
     system.init({
       state: {
         getGraph: () => commitGraph,
-        updateComponent: (id: string, key: never, partial: never) =>
-          commitGraph.updateComponent(id, key, partial),
+        updateComponent: (id: string, key: never, partial: never) => commitGraph.updateComponent(id, key, partial),
       },
     } as never);
     system.update(emptyDirty()); // first sight → seed 100×100, no reflow

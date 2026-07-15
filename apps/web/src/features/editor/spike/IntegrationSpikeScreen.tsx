@@ -83,7 +83,12 @@ interface IntegrationGlobal {
    */
   debugCamera?: (x: number, y: number, scale: number) => void;
   /** Driver-only: world bounds of the first text node (for the camera aim). */
-  debugFirstTextBounds?: () => { x: number; y: number; width: number; height: number } | null;
+  debugFirstTextBounds?: () => {
+    x: number;
+    y: number;
+    width: number;
+    height: number;
+  } | null;
 }
 
 declare global {
@@ -126,7 +131,9 @@ function nextFrame(): Promise<number> {
  * not a flat `{ x?, y?, ... }` shape. Missing base fields fall back to 0.
  */
 function txOverride(t: TransformComponent | undefined, patch: Partial<TransformComponent>): NodeComponentOverride {
-  return { transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0, ...t, ...patch } };
+  return {
+    transform: { x: 0, y: 0, width: 0, height: 0, rotation: 0, ...t, ...patch },
+  };
 }
 
 export function IntegrationSpikeScreen() {
@@ -167,7 +174,11 @@ export function IntegrationSpikeScreen() {
 
     const camera: Camera = { x: 0, y: 0, scale: 0.25 };
 
-    const global: IntegrationGlobal = { ready: false, nodeCount: 0, results: {} };
+    const global: IntegrationGlobal = {
+      ready: false,
+      nodeCount: 0,
+      results: {},
+    };
     window.__INTEGRATION__ = global;
 
     const pushViewport = () => {
@@ -233,7 +244,13 @@ export function IntegrationSpikeScreen() {
         const node = g.getNode(id);
         if (!node) return undefined;
         const t = node.components.transform;
-        return { x: t.x, y: t.y, width: t.width, height: t.height, rotation: t.rotation };
+        return {
+          x: t.x,
+          y: t.y,
+          width: t.width,
+          height: t.height,
+          rotation: t.rotation,
+        };
       };
     };
 
@@ -257,14 +274,14 @@ export function IntegrationSpikeScreen() {
       const ids = pickRoots(8);
       if (ids.length === 0) return;
 
-      // Inject a drag-preview ghost so the overlay is ENABLED + non-empty →
+      // Inject a drag-preview ghost so the overlay is non-empty →
       // serializeIncremental returns a full re-bulk every frame.
       const ghost = createNode('rect', {
         transform: { x: 0, y: 0, width: 80, height: 80 },
         fills: { fills: [solidFill({ r: 0.1, g: 0.8, b: 0.4, a: 1 })] },
       });
-      ls.setEnabled(true);
-      ls.addNode(ghost, null);
+      const overlay = ls.forOwner(Symbol('integration-spike-c1'));
+      overlay.addGhost(ghost, null);
 
       const ms: number[] = [];
       const applyUs: number[] = [];
@@ -290,11 +307,16 @@ export function IntegrationSpikeScreen() {
         }
       } finally {
         if (bridge) bridge.apply(null);
-        ls.clear();
-        ls.setEnabled(false);
+        overlay.clear();
       }
 
-      const verdict = percentile([...ms].sort((a, b) => a - b), 95) > 50 ? 'NEEDS-FIX-FIRST (9b.1 incremental overlay diff)' : 'WORKS';
+      const verdict =
+        percentile(
+          [...ms].sort((a, b) => a - b),
+          95,
+        ) > 50
+          ? 'NEEDS-FIX-FIRST (9b.1 incremental overlay diff)'
+          : 'WORKS';
       record(summarize('C1 drag+active-overlay (re-bulk/frame)', ms, verdict, applyUs));
     };
 
@@ -330,11 +352,7 @@ export function IntegrationSpikeScreen() {
       graph = g2;
       localScene = ls2;
       serializer = ser2;
-      bridge = createPresenceModifierBridge(
-        core,
-        (id) => ser2.internedId(id),
-        baseLocalBoxOf(g2),
-      );
+      bridge = createPresenceModifierBridge(core, (id) => ser2.internedId(id), baseLocalBoxOf(g2));
 
       const verdict = switchMs > 50 ? 'NEEDS-FIX-FIRST (bulk apply too slow)' : 'WORKS';
       record({
@@ -364,7 +382,14 @@ export function IntegrationSpikeScreen() {
       // Find the first root frame WITH multiple children (the card frames).
       const parentId = g.getRootIds().find((id) => g.getChildIds(id).length >= 3);
       if (parentId === undefined) {
-        record({ name: 'C2 structural reorder + undo', frames: 0, p50: 0, p95: 0, max: 0, note: 'no multi-child frame' });
+        record({
+          name: 'C2 structural reorder + undo',
+          frames: 0,
+          p50: 0,
+          p95: 0,
+          max: 0,
+          note: 'no multi-child frame',
+        });
         return;
       }
       const children = g.getChildIds(parentId);
@@ -373,7 +398,10 @@ export function IntegrationSpikeScreen() {
         const t0 = performance.now();
         core!.applyDeltas(serializer!.serializeIncremental());
         core!.render(performance.now(), RENDER_BUDGET_MS);
-        return { ms: performance.now() - t0, applyUs: core!.readFrameMetrics().deltaApplyUs };
+        return {
+          ms: performance.now() - t0,
+          applyUs: core!.readFrameMetrics().deltaApplyUs,
+        };
       };
 
       // Drain any pending dirty before the op so the measured frame is the op alone.
@@ -441,12 +469,26 @@ export function IntegrationSpikeScreen() {
      */
     const runA1 = async () => {
       if (!core || !glCtx) {
-        record({ name: 'A1 context-loss', frames: 0, p50: 0, p95: 0, max: 0, note: 'NO WebGL2 ctx handle' });
+        record({
+          name: 'A1 context-loss',
+          frames: 0,
+          p50: 0,
+          p95: 0,
+          max: 0,
+          note: 'NO WebGL2 ctx handle',
+        });
         return;
       }
       const ext = glCtx.getExtension('WEBGL_lose_context');
       if (!ext) {
-        record({ name: 'A1 context-loss', frames: 0, p50: 0, p95: 0, max: 0, note: 'WEBGL_lose_context unavailable' });
+        record({
+          name: 'A1 context-loss',
+          frames: 0,
+          p50: 0,
+          p95: 0,
+          max: 0,
+          note: 'WEBGL_lose_context unavailable',
+        });
         return;
       }
 
@@ -476,7 +518,12 @@ export function IntegrationSpikeScreen() {
             return [id, txOverride(t, { x: (t?.x ?? 0) + f * 20, y: t?.y ?? 0 })] as const;
           }),
         );
-        const presence: GesturePresence = { gestureId: 'a1', kind: 'drag', nodeIds: ids, overrides };
+        const presence: GesturePresence = {
+          gestureId: 'a1',
+          kind: 'drag',
+          nodeIds: ids,
+          overrides,
+        };
         try {
           // After loss, `renderFrame` returns 0 (skipped) — no no-op spin, no throw.
           ms.push(renderFrame(presence));
@@ -497,9 +544,19 @@ export function IntegrationSpikeScreen() {
       record({
         name: 'A1 WebGL context-loss mid-drag',
         frames: ms.length,
-        p50: Number(percentile([...ms].sort((a, b) => a - b), 50).toFixed(3)),
-        p95: Number(percentile([...ms].sort((a, b) => a - b), 95).toFixed(3)),
-        max: Number((Math.max(0, ...ms)).toFixed(3)),
+        p50: Number(
+          percentile(
+            [...ms].sort((a, b) => a - b),
+            50,
+          ).toFixed(3),
+        ),
+        p95: Number(
+          percentile(
+            [...ms].sort((a, b) => a - b),
+            95,
+          ).toFixed(3),
+        ),
+        max: Number(Math.max(0, ...ms).toFixed(3)),
         note: handledLost ? `HANDLED (9b.3) — ${note}` : `9b.3 — ${note}`,
       });
       // Drive the restore handler so the rest of the page is usable again. (The
@@ -508,7 +565,9 @@ export function IntegrationSpikeScreen() {
       try {
         ext.restoreContext();
         await nextFrame();
-        console.log(`[integration] A1 restore attempted — restoredCount=${contextRestoredCount}, reinitOk=${lastReinitOk}`);
+        console.log(
+          `[integration] A1 restore attempted — restoredCount=${contextRestoredCount}, reinitOk=${lastReinitOk}`,
+        );
       } catch {
         // ignore — observation only
       }
@@ -525,7 +584,14 @@ export function IntegrationSpikeScreen() {
       if (!g || !core || !bridge || !serializer) return;
       const ids = pickRoots(3);
       if (ids.length === 0) {
-        record({ name: 'D1 presence bridge', frames: 0, p50: 0, p95: 0, max: 0, note: 'no roots' });
+        record({
+          name: 'D1 presence bridge',
+          frames: 0,
+          p50: 0,
+          p95: 0,
+          max: 0,
+          note: 'no roots',
+        });
         return;
       }
 
@@ -542,9 +608,20 @@ export function IntegrationSpikeScreen() {
       // Resize presence: override width/height (the set_modifier_box path).
       for (let f = 0; f < 10; f++) {
         const overrides = new Map<string, NodeComponentOverride>([
-          [targetId, txOverride(base, { width: (base?.width ?? 100) + f * 30, height: (base?.height ?? 100) + f * 20 })],
+          [
+            targetId,
+            txOverride(base, {
+              width: (base?.width ?? 100) + f * 30,
+              height: (base?.height ?? 100) + f * 20,
+            }),
+          ],
         ]);
-        const presence: GesturePresence = { gestureId: 'd1-resize', kind: 'resize', nodeIds: [targetId], overrides };
+        const presence: GesturePresence = {
+          gestureId: 'd1-resize',
+          kind: 'resize',
+          nodeIds: [targetId],
+          overrides,
+        };
         ms.push(renderFrame(presence));
         resizeApplied = internedBefore !== undefined;
         await nextFrame();
@@ -553,7 +630,12 @@ export function IntegrationSpikeScreen() {
       // Rotate presence: override rotation.
       for (let f = 0; f < 10; f++) {
         const overrides = new Map<string, NodeComponentOverride>([[targetId, txOverride(base, { rotation: f * 6 })]]);
-        const presence: GesturePresence = { gestureId: 'd1-rotate', kind: 'rotate', nodeIds: [targetId], overrides };
+        const presence: GesturePresence = {
+          gestureId: 'd1-rotate',
+          kind: 'rotate',
+          nodeIds: [targetId],
+          overrides,
+        };
         ms.push(renderFrame(presence));
         rotateApplied = true;
         await nextFrame();
@@ -567,7 +649,12 @@ export function IntegrationSpikeScreen() {
             return [id, txOverride(b, { x: (b?.x ?? 0) + f * 25, y: b?.y ?? 0 })] as const;
           }),
         );
-        const presence: GesturePresence = { gestureId: 'd1-multi', kind: 'drag', nodeIds: ids, overrides };
+        const presence: GesturePresence = {
+          gestureId: 'd1-multi',
+          kind: 'drag',
+          nodeIds: ids,
+          overrides,
+        };
         ms.push(renderFrame(presence));
         multiApplied = ids.every((id) => serializer!.internedId(id) !== undefined);
         await nextFrame();
@@ -583,7 +670,6 @@ export function IntegrationSpikeScreen() {
 
     const record = (r: ScenarioResult) => {
       global.results[r.name] = r;
-      // eslint-disable-next-line no-console
       console.log(`[integration] ${JSON.stringify(r)}`);
       setResults((prev) => ({ ...prev, [r.name]: r }));
     };
@@ -611,7 +697,10 @@ export function IntegrationSpikeScreen() {
               if (reinitOk) reapplyScene();
             },
           }),
-          WorkspaceDoc.open({ workspaceId: 'integration-spike', workspaceName: 'integration-spike' }),
+          WorkspaceDoc.open({
+            workspaceId: 'integration-spike',
+            workspaceName: 'integration-spike',
+          }),
           // Load bundled Inter into harfbuzzjs + document.fonts so its TTF bytes
           // exist for the render-core push below. Without this the registry is
           // empty and every Inter span paints as render-core's fallback face.
@@ -645,11 +734,7 @@ export function IntegrationSpikeScreen() {
         graph = g1;
         localScene = new LocalScene(g1);
         serializer = new DeltaSerializerV2(g1, localScene);
-        bridge = createPresenceModifierBridge(
-          loaded,
-          (id) => serializer!.internedId(id),
-          baseLocalBoxOf(g1),
-        );
+        bridge = createPresenceModifierBridge(loaded, (id) => serializer!.internedId(id), baseLocalBoxOf(g1));
 
         // Task 9b.6 — push every loaded font face into render-core under the
         // serializer's fontId, BEFORE the first bulk render, so real Inter text
@@ -685,7 +770,6 @@ export function IntegrationSpikeScreen() {
         const msg = err instanceof Error ? err.message : String(err);
         setError(msg);
         setStatus('error');
-        // eslint-disable-next-line no-console
         console.error('[integration] load failed:', err);
       }
     })();
@@ -724,15 +808,30 @@ export function IntegrationSpikeScreen() {
   const sorted = Object.values(results);
 
   return (
-    <div style={{ padding: 16, fontFamily: 'monospace', background: '#fff', minHeight: '100vh' }}>
+    <div
+      style={{
+        padding: 16,
+        fontFamily: 'monospace',
+        background: '#fff',
+        minHeight: '100vh',
+      }}
+    >
       <h1 style={{ fontSize: 16 }}>Integration spike (9a) — end-to-end live-doc GATE-ZERO</h1>
       <p style={{ fontSize: 12, color: '#555' }}>
-        render-core wired to a REAL SceneGraph + LocalScene + presence over <b>real-file</b> (~10k
-        nodes). Per-frame: serializeIncremental → applyDeltas → setViewport → presence bridge →
-        chrome → render. Drives the 5 suspected flip blockers and reports frame-time.
+        render-core wired to a REAL SceneGraph + LocalScene + presence over <b>real-file</b> (~10k nodes). Per-frame:
+        serializeIncremental → applyDeltas → setViewport → presence bridge → chrome → render. Drives the 5 suspected
+        flip blockers and reports frame-time.
       </p>
 
-      <div style={{ display: 'flex', gap: 8, marginBottom: 8, fontSize: 12, flexWrap: 'wrap' }}>
+      <div
+        style={{
+          display: 'flex',
+          gap: 8,
+          marginBottom: 8,
+          fontSize: 12,
+          flexWrap: 'wrap',
+        }}
+      >
         <button type="button" onClick={() => void runAll()} disabled={running || !!error}>
           {running ? 'running…' : 'RUN ALL'}
         </button>
@@ -755,7 +854,12 @@ export function IntegrationSpikeScreen() {
 
       <canvas
         ref={canvasRef}
-        style={{ width: CANVAS_W, height: CANVAS_H, border: '1px solid #ccc', touchAction: 'none' }}
+        style={{
+          width: CANVAS_W,
+          height: CANVAS_H,
+          border: '1px solid #ccc',
+          touchAction: 'none',
+        }}
       />
 
       <div style={{ marginTop: 12, fontSize: 13, color: error ? '#c00' : '#080' }}>
@@ -767,11 +871,20 @@ export function IntegrationSpikeScreen() {
         <table style={{ marginTop: 12, fontSize: 12, borderCollapse: 'collapse' }} data-results>
           <thead>
             <tr>
-              {['scenario', 'frames', 'p50 ms', 'p95 ms', 'max ms', 'applyP50 µs', 'applyP95 µs', 'verdict'].map((h) => (
-                <th key={h} style={{ border: '1px solid #ccc', padding: '2px 6px', textAlign: 'left' }}>
-                  {h}
-                </th>
-              ))}
+              {['scenario', 'frames', 'p50 ms', 'p95 ms', 'max ms', 'applyP50 µs', 'applyP95 µs', 'verdict'].map(
+                (h) => (
+                  <th
+                    key={h}
+                    style={{
+                      border: '1px solid #ccc',
+                      padding: '2px 6px',
+                      textAlign: 'left',
+                    }}
+                  >
+                    {h}
+                  </th>
+                ),
+              )}
             </tr>
           </thead>
           <tbody>
