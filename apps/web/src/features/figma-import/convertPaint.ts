@@ -1,5 +1,6 @@
 import type { FigmaPaint, FigmaMatrix } from './parseFigFile';
 import {
+  createColorStop,
   solidFill,
   type Fill,
   type Stroke,
@@ -35,7 +36,7 @@ function convertColor(color: { r: number; g: number; b: number; a: number }): RG
 }
 
 function convertStops(stops: Array<{ color: { r: number; g: number; b: number; a: number }; position: number }>): ColorStop[] {
-  return stops.map((s) => ({
+  return stops.map((s) => createColorStop({
     position: s.position,
     color: convertColor(s.color),
   }));

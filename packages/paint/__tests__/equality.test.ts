@@ -20,8 +20,8 @@ const solidRed2: SolidPaint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 }
 const solidBlue: SolidPaint = { type: 'solid', color: BLUE };
 
 const gradStops = [
-  { position: 0, color: RED },
-  { position: 1, color: BLUE },
+  { id: 'red', position: 0, color: RED },
+  { id: 'blue', position: 1, color: BLUE },
 ];
 const linearA: LinearGradientPaint = { type: 'linear-gradient', angle: 90, stops: gradStops };
 const linearB: LinearGradientPaint = { type: 'linear-gradient', angle: 90, stops: gradStops };
@@ -61,8 +61,8 @@ describe('equalPaint', () => {
       type: 'linear-gradient',
       angle: 90,
       stops: [
-        { position: 0, color: RED },
-        { position: 0.5, color: BLUE },
+        { id: 'red', position: 0, color: RED },
+        { id: 'blue', position: 0.5, color: BLUE },
       ],
     };
     expect(equalPaint(linearA, altered)).toBe(false);
@@ -72,8 +72,8 @@ describe('equalPaint', () => {
       type: 'linear-gradient',
       angle: 90,
       stops: [
-        { position: 0, color: RED },
-        { position: 1, color: RED },
+        { id: 'red', position: 0, color: RED },
+        { id: 'blue', position: 1, color: RED },
       ],
     };
     expect(equalPaint(linearA, altered)).toBe(false);

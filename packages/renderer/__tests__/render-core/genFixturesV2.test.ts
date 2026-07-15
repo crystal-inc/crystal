@@ -136,8 +136,8 @@ function buildMixedKinds(): Fixture {
             center: { x: 0.5, y: 0.5 },
             angle: 90,
             stops: [
-              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
             ],
           },
           opacity: 1,
@@ -159,8 +159,8 @@ function buildMixedKinds(): Fixture {
             type: 'linear-gradient',
             angle: 45,
             stops: [
-              { position: 0, color: { r: 0, g: 0, b: 1, a: 1 } },
-              { position: 1, color: { r: 0, g: 0, b: 1, a: 0 } }, // transparent stop
+              { id: 'stop-0', position: 0, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 0 } }, // transparent stop
             ],
           },
           opacity: 0.75,
@@ -207,9 +207,9 @@ function buildMixedKinds(): Fixture {
             center: { x: 0.5, y: 0.5 },
             radius: { x: 0.5, y: 0.6 },
             stops: [
-              { position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
-              { position: 0.5, color: { r: 1, g: 0, b: 1, a: 0.5 } },
-              { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
+              { id: 'stop-0.5', position: 0.5, color: { r: 1, g: 0, b: 1, a: 0.5 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
             ],
             // A non-identity 2×3 transform (rotation + shear) — exercises the
             // present-transform wire path cross-language (TS write → Rust read).
@@ -275,8 +275,8 @@ function buildMixedKinds(): Fixture {
             center: { x: 0.5, y: 0.5 },
             radius: { x: 0.5, y: 0.5 },
             stops: [
-              { position: 0, color: { r: 1, g: 1, b: 0, a: 1 } },
-              { position: 1, color: { r: 0, g: 1, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 1, b: 1, a: 1 } },
             ],
           },
           opacity: 1,
@@ -416,8 +416,8 @@ function buildRemoveCascadeWithSections(): Fixture {
             type: 'linear-gradient',
             angle: 90,
             stops: [
-              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 1, g: 1, b: 0, a: 0 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 1, g: 1, b: 0, a: 0 } },
             ],
           },
           opacity: 1,

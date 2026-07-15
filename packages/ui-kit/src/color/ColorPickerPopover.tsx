@@ -1,7 +1,7 @@
 import { useCallback, type ReactNode } from 'react';
 import { cn } from '../utils/cn';
 import { FloatingPortal, useOverlay } from '../overlays';
-import { rgbaToHsva, hsvaToRgba, type Paint, type RGBA, type HSVA, type GradientPaint, type ColorStop } from '@repo/paint';
+import { createColorStop, rgbaToHsva, hsvaToRgba, type Paint, type RGBA, type HSVA, type GradientPaint, type ColorStop } from '@repo/paint';
 import { SegmentedControl } from '../inputs/SegmentedControl';
 import { SaturationBrightnessArea } from './SaturationBrightnessArea';
 import { HueSlider } from './HueSlider';
@@ -64,8 +64,10 @@ interface ColorPickerPopoverProps {
    * entry. Purely a callback out; the picker holds no session state.
    */
   onInteractionStart?: () => void;
-  /** Fired when the drag ends (pointer up / cancel) on any surface. */
+  /** Fired when the drag commits on pointer up on any surface. */
   onInteractionEnd?: () => void;
+  /** Fired for pointercancel, lost capture, Escape, or surface unmount. */
+  onInteractionCancel?: () => void;
 }
 
 /**
@@ -91,8 +93,8 @@ function paintToGradient(
   const stops: ColorStop[] = fromGradient
     ? paint.stops
     : [
-        { position: 0, color: representativeColor(paint) },
-        { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+        createColorStop({ position: 0, color: representativeColor(paint) }),
+        createColorStop({ position: 1, color: { r: 0, g: 0, b: 0, a: 1 } }),
       ];
   const transform = fromGradient ? paint.transform : undefined;
   switch (type) {
@@ -131,6 +133,7 @@ export function ColorPickerPopover({
   className,
   onInteractionStart,
   onInteractionEnd,
+  onInteractionCancel,
 }: ColorPickerPopoverProps) {
   const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
     open: true,
@@ -215,18 +218,21 @@ export function ColorPickerPopover({
               onChange={handleSolidChange}
               onInteractionStart={onInteractionStart}
               onInteractionEnd={onInteractionEnd}
+              onInteractionCancel={onInteractionCancel}
             />
             <HueSlider
               hsva={solidHsva}
               onChange={handleSolidChange}
               onInteractionStart={onInteractionStart}
               onInteractionEnd={onInteractionEnd}
+              onInteractionCancel={onInteractionCancel}
             />
             <AlphaSlider
               hsva={solidHsva}
               onChange={handleSolidChange}
               onInteractionStart={onInteractionStart}
               onInteractionEnd={onInteractionEnd}
+              onInteractionCancel={onInteractionCancel}
             />
             <ColorInputs hsva={solidHsva} onChange={handleSolidChange} />
           </div>
@@ -236,6 +242,7 @@ export function ColorPickerPopover({
             onChange={handleGradientChange}
             onInteractionStart={onInteractionStart}
             onInteractionEnd={onInteractionEnd}
+            onInteractionCancel={onInteractionCancel}
           />
         )}
 

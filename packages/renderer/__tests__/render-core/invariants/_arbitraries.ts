@@ -76,7 +76,7 @@ const blendModeArb: fc.Arbitrary<BlendMode> = fc.constantFrom(
   'luminosity',
 );
 
-const stopsArb = fc.array(fc.record({ position: unit01, color: rgbaArb }), { maxLength: 3 });
+const stopsArb = fc.array(fc.record({ id: fc.uuid(), position: unit01, color: rgbaArb }), { maxLength: 3 });
 
 /** Optional 2×3 gradient transform — `undefined` (axis-aligned) or 6 finite
  *  floats — so the round-trip exercises BOTH the flag=0 and flag=1 wire paths. */

@@ -1,6 +1,7 @@
 import { useRef, useCallback } from 'react';
 import { hsvaToRgba, rgbaToCss, type HSVA } from '@repo/paint';
 import { CHECKERBOARD_STYLE } from './checkerboard';
+import { usePointerOwnership } from './usePointerOwnership';
 
 interface AlphaSliderProps {
   hsva: HSVA;
@@ -11,10 +12,10 @@ interface AlphaSliderProps {
   onInteractionStart?: () => void;
   /** Fired when the drag/click ends (pointer up / cancel). */
   onInteractionEnd?: () => void;
+  onInteractionCancel?: () => void;
 }
 
-export function AlphaSlider({ hsva, onChange, onInteractionStart, onInteractionEnd }: AlphaSliderProps) {
-  const dragging = useRef(false);
+export function AlphaSlider({ hsva, onChange, onInteractionStart, onInteractionEnd, onInteractionCancel }: AlphaSliderProps) {
   const barRef = useRef<HTMLDivElement>(null);
 
   const handlePointer = useCallback(
@@ -29,6 +30,12 @@ export function AlphaSlider({ hsva, onChange, onInteractionStart, onInteractionE
   );
 
   const opaqueColor = rgbaToCss(hsvaToRgba({ ...hsva, a: 1 }));
+  const pointer = usePointerOwnership({
+    onStart: onInteractionStart,
+    onUpdate: handlePointer,
+    onCommit: onInteractionEnd,
+    onCancel: onInteractionCancel,
+  });
 
   return (
     <div className="relative h-3 w-full rounded-sm cursor-pointer overflow-hidden">
@@ -41,11 +48,8 @@ export function AlphaSlider({ hsva, onChange, onInteractionStart, onInteractionE
         aria-valuemax={100}
         aria-valuenow={Math.round(hsva.a * 100)}
         className="absolute inset-0"
-        style={{ background: `linear-gradient(to right, transparent, ${opaqueColor})` }}
-        onPointerDown={(e) => { onInteractionStart?.(); dragging.current = true; (e.target as HTMLElement).setPointerCapture(e.pointerId); handlePointer(e); }}
-        onPointerMove={(e) => { if (dragging.current) handlePointer(e); }}
-        onPointerUp={() => { if (!dragging.current) return; dragging.current = false; onInteractionEnd?.(); }}
-        onPointerCancel={() => { if (!dragging.current) return; dragging.current = false; onInteractionEnd?.(); }}
+        style={{ background: `linear-gradient(to right, transparent, ${opaqueColor})`, touchAction: 'none' }}
+        {...pointer}
       >
         <div
           className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 border-2 border-foreground rounded-full shadow-sm pointer-events-none"

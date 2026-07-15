@@ -1,9 +1,15 @@
 import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import type { BaseNode } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
+import {
+  createColorStop,
+  type Fill,
+  type Paint,
+  type Stroke,
+} from '@repo/paint';
 import type {
   InsertNodeInput,
   UpdateComponentInput,
@@ -21,6 +27,9 @@ import {
   type GlazeSurface,
   type GlazeRichNode,
   type GlazeCornerRadius,
+  type GlazeFill,
+  type GlazePaint,
+  type GlazeStroke,
   glazeRichNodeToNeutral,
 } from '@glaze/universal-plugin/glaze';
 import {
@@ -90,19 +99,92 @@ function toGlazeCorner(node: BaseNode): GlazeCornerRadius | undefined {
     : { topLeft: c[0], topRight: c[1], bottomRight: c[2], bottomLeft: c[3] };
 }
 
+function toGlazePaint(paint: Paint): GlazePaint {
+  if (paint.type === 'solid') return { type: 'solid', color: { ...paint.color } };
+  if (paint.type === 'image') {
+    return {
+      type: 'image',
+      imageHash: paint.imageHash,
+      scaleMode: paint.scaleMode,
+      ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
+      ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
+      ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
+    };
+  }
+  const stops = paint.stops.map(({ position, color }) => ({ position, color: { ...color } }));
+  const transform = paint.transform ? { transform: [...paint.transform] as typeof paint.transform } : {};
+  switch (paint.type) {
+    case 'linear-gradient': return { type: paint.type, angle: paint.angle, stops, ...transform };
+    case 'radial-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+    case 'angular-gradient': return { type: paint.type, center: { ...paint.center }, angle: paint.angle, stops, ...transform };
+    case 'diamond-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+  }
+}
+
+function fromGlazePaint(paint: GlazePaint): Paint {
+  if (paint.type === 'solid') return { type: 'solid', color: { ...paint.color } };
+  if (paint.type === 'image') {
+    return {
+      type: 'image',
+      imageHash: paint.imageHash,
+      scaleMode: paint.scaleMode,
+      ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
+      ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
+      ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
+    };
+  }
+  const stops = paint.stops.map((stop) => createColorStop({
+    position: stop.position,
+    color: { ...stop.color },
+  }));
+  const transform = paint.transform ? { transform: [...paint.transform] as typeof paint.transform } : {};
+  switch (paint.type) {
+    case 'linear-gradient': return { type: paint.type, angle: paint.angle, stops, ...transform };
+    case 'radial-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+    case 'angular-gradient': return { type: paint.type, center: { ...paint.center }, angle: paint.angle, stops, ...transform };
+    case 'diamond-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+  }
+}
+
+function toGlazeFill(fill: Fill): GlazeFill {
+  return { ...fill, paint: toGlazePaint(fill.paint) };
+}
+
+function toGlazeStroke(stroke: Stroke): GlazeStroke {
+  return { ...stroke, paint: toGlazePaint(stroke.paint) };
+}
+
+function fromGlazeFill(fill: GlazeFill): Fill {
+  return { ...fill, paint: fromGlazePaint(fill.paint) };
+}
+
+function fromGlazeStroke(stroke: GlazeStroke): Stroke {
+  return { ...stroke, paint: fromGlazePaint(stroke.paint) };
+}
+
+function fromGlazeNodeComponents(
+  components: Record<string, unknown> | undefined,
+): Partial<NodeComponents> | undefined {
+  if (!components) return undefined;
+  const result = { ...components } as Record<string, unknown>;
+  if (Array.isArray(result.fills)) {
+    result.fills = { fills: (result.fills as GlazeFill[]).map(fromGlazeFill) };
+  }
+  if (Array.isArray(result.strokes)) {
+    result.strokes = { strokes: (result.strokes as GlazeStroke[]).map(fromGlazeStroke) };
+  }
+  if (Array.isArray(result.effects)) result.effects = { effects: result.effects };
+  return result as Partial<NodeComponents>;
+}
+
 function baseNodeToGlazeRich(node: BaseNode, childrenIds: readonly string[]): GlazeRichNode {
   const scalar = baseNodeToScalar(node);
   return {
     id: node.id,
     ...scalar,
-    // The SDK's GlazeFill/GlazeStroke/GlazeEffect faithfully mirror @repo/paint's
-    // Fill/Stroke/Effect by structure (every paint kind + blendMode/referenceId), so
-    // the engine arrays are DIRECTLY ASSIGNABLE here — no cast. An unmappable host
-    // paint (image / angular / diamond) surfaces later as a typed `Unavailable` when
-    // the glaze adapter's host→neutral converter reads it — the never-silent read
-    // degrade (`convertPaintToNeutral`).
-    fills: hasComponent(node, 'fills') ? node.components.fills.fills : [],
-    strokes: hasComponent(node, 'strokes') ? node.components.strokes.strokes : [],
+    // Internal interaction identities never cross the plugin contract.
+    fills: hasComponent(node, 'fills') ? node.components.fills.fills.map(toGlazeFill) : [],
+    strokes: hasComponent(node, 'strokes') ? node.components.strokes.strokes.map(toGlazeStroke) : [],
     cornerRadius: toGlazeCorner(node),
     effects: hasComponent(node, 'effects') ? node.components.effects.effects : [],
     blendMode: node.components.appearance.blendMode,
@@ -222,12 +304,17 @@ function createGlazeSurface(
       });
       return result.ok ? { ok: true, data: { variableId: String(variableId) } } : { ok: false, error: result.error };
     },
-    insertNode: (input) =>
-      getActions().insertNode({
+    insertNode: (input) => {
+      const components = fromGlazeNodeComponents(input.node.components);
+      return getActions().insertNode({
         parentId: input.parentId,
-        node: input.node as InsertNodeInput['node'],
+        node: {
+          ...input.node,
+          ...(components ? { components } : {}),
+        } as InsertNodeInput['node'],
         index: input.index,
-      }),
+      });
+    },
     updateComponent: (input) => getActions().updateComponent(input as UpdateComponentInput),
     moveNode: (input) => getActions().moveNode(input),
     updateNode: (input) => getActions().updateNode(input),
@@ -253,10 +340,16 @@ function createGlazeSurface(
     },
     replaceCollectionItems: (input) => {
       if (input.collection === 'fills') {
-        return getActions().replaceCollectionItems(input);
+        return getActions().replaceCollectionItems({
+          ...input,
+          items: input.items.map(fromGlazeFill),
+        });
       }
       if (input.collection === 'strokes') {
-        return getActions().replaceCollectionItems(input);
+        return getActions().replaceCollectionItems({
+          ...input,
+          items: input.items.map(fromGlazeStroke),
+        });
       }
       return getActions().replaceCollectionItems(input);
     },

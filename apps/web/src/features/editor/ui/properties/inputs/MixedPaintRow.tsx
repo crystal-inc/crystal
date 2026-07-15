@@ -51,13 +51,14 @@ export function MixedPaintRow({
   // A collapse drag fires onCollapse every frame; open a batch-on-release
   // session so the whole drag lands as ONE undo entry (onCollapse routes through
   // the fill/stroke `collapseTo` → `edit` → live-scrub `run`).
-  const { begin, end } = useOwnedLiveEditSession();
+  const { begin, end, cancel } = useOwnedLiveEditSession();
 
   const openPicker = (e: React.MouseEvent) => {
     setAnchorRect((e.currentTarget as HTMLElement).getBoundingClientRect());
     onPickerOpenChange?.(true);
   };
   const closePicker = () => {
+    cancel();
     setAnchorRect(null);
     onPickerOpenChange?.(false);
   };
@@ -76,6 +77,7 @@ export function MixedPaintRow({
               anchorRect={anchorRect}
               onInteractionStart={begin}
               onInteractionEnd={end}
+              onInteractionCancel={cancel}
               extraTabs={extraPickerTabs}
             />
           )}

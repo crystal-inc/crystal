@@ -2,6 +2,7 @@ import type { RGBA } from './rgba';
 import type { ImageAdjustments } from './imageAdjustments';
 
 export interface ColorStop {
+  readonly id: string;
   position: number; // 0-1
   color: RGBA;
 }
