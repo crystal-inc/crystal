@@ -5,7 +5,7 @@ use std::{
 };
 
 use glaze_plugin_runtime_native::{
-    CancellationToken, ExecutionLimits, GuestErrorKind, GuestProgram, execute_guest_with_limits,
+    CancellationToken, ExecutionLimits, GuestError, GuestErrorKind, GuestProgram, GuestSession,
 };
 
 fn program(source: &str) -> GuestProgram {
@@ -21,10 +21,19 @@ fn limits() -> ExecutionLimits {
         result_bytes: 8 * 1024,
         rpc_frame_bytes: 4 * 1024,
         rpc_calls: 32,
+        pending_jobs: 64,
         heap_bytes: 4 * 1024 * 1024,
         stack_bytes: 256 * 1024,
         deadline: Duration::from_millis(100),
     }
+}
+
+fn execute_guest_with_limits(
+    program: &GuestProgram,
+    limits: &ExecutionLimits,
+    cancellation: CancellationToken,
+) -> Result<GuestSession, GuestError> {
+    GuestSession::start(program, limits.clone(), cancellation)
 }
 
 #[test]
@@ -72,15 +81,32 @@ fn interrupts_infinite_work_at_the_deadline() {
     for source in [
         "while (true) {} export default null;",
         "const input = 'a'.repeat(100000) + '!'; /^(a+)+$/.test(input); export default null;",
-        "await new Promise(() => { const loop = () => Promise.resolve().then(loop); loop(); }); export default null;",
     ] {
         let started = Instant::now();
         let error =
             execute_guest_with_limits(&program(source), &limits(), CancellationToken::new())
                 .unwrap_err();
-        assert_eq!(error.kind(), GuestErrorKind::DeadlineExceeded, "{error}");
+        assert_eq!(
+            error.kind(),
+            GuestErrorKind::DeadlineExceeded,
+            "source: {source}\n{error}"
+        );
         assert!(started.elapsed() < Duration::from_secs(2));
     }
+
+    let microtask_storm = execute_guest_with_limits(
+        &program(
+            "await new Promise(() => { const loop = () => Promise.resolve().then(loop); loop(); }); export default null;",
+        ),
+        &limits(),
+        CancellationToken::new(),
+    )
+    .unwrap_err();
+    assert_eq!(
+        microtask_storm.kind(),
+        GuestErrorKind::PendingJobLimitExceeded,
+        "{microtask_storm}"
+    );
 }
 
 #[test]
@@ -96,6 +122,7 @@ fn explicit_cancel_interrupts_running_guest() {
             },
             worker_token,
         )
+        .map(|_| ())
     });
     thread::sleep(Duration::from_millis(20));
     cancellation.cancel();
