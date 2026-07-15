@@ -54,7 +54,7 @@ export function selectorForAccessibleName(
   name: string,
 ): string {
   if (target.os === "macos") {
-    return `-ios predicate string:label == '${escapeMac2PredicateString(name)}'`;
+    return `-ios predicate string:title == '${escapeMac2PredicateString(name)}'`;
   }
 
   return `aria/${name}`;
