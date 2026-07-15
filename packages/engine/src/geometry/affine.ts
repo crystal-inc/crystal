@@ -3,22 +3,22 @@ import type { SceneGraphLike } from "../scene/SceneGraphLike";
 import type { Bounds, Point } from "./types";
 
 export interface Affine2D {
-  a: number;
-  b: number;
-  c: number;
-  d: number;
-  tx: number;
-  ty: number;
+  readonly a: number;
+  readonly b: number;
+  readonly c: number;
+  readonly d: number;
+  readonly tx: number;
+  readonly ty: number;
 }
 
-export const IDENTITY_AFFINE: Affine2D = {
+export const IDENTITY_AFFINE: Affine2D = Object.freeze({
   a: 1,
   b: 0,
   c: 0,
   d: 1,
   tx: 0,
   ty: 0,
-};
+});
 
 const normalize = (value: number): number =>
   Math.abs(value) < 1e-12 ? 0 : value;
@@ -56,15 +56,22 @@ export function nodeLocalAffine(node: BaseNode): Affine2D {
 }
 
 export function nodeWorldAffine(graph: SceneGraphLike, id: string): Affine2D {
-  const node = graph.getNode(id);
-  if (!node) return IDENTITY_AFFINE;
+  let current = graph.getNode(id);
+  if (!current) return IDENTITY_AFFINE;
 
-  const ancestors = graph.getAncestors(id);
+  const visited = new Set<string>();
   let world = IDENTITY_AFFINE;
-  for (let index = ancestors.length - 1; index >= 0; index -= 1) {
-    world = concatAffine(world, nodeLocalAffine(ancestors[index]!));
+  while (current) {
+    if (visited.has(current.id)) {
+      throw new Error(
+        `nodeWorldAffine('${id}'): cycle detected at node '${current.id}'`,
+      );
+    }
+    visited.add(current.id);
+    world = concatAffine(nodeLocalAffine(current), world);
+    current = current.parentId ? graph.getNode(current.parentId) : undefined;
   }
-  return concatAffine(world, nodeLocalAffine(node));
+  return world;
 }
 
 export function mapAffinePoint(matrix: Affine2D, point: Point): Point {
