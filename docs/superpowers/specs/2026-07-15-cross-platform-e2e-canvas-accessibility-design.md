@@ -400,6 +400,13 @@ production pointer event path. They do not necessarily move the host operating-s
 visibly. The important contract is the real browser input route, not a JavaScript shortcut. Native
 targets use the corresponding Appium/OS automation route.
 
+AX bounds may be fractional, but W3C pointer waypoints are normalized to finite, non-negative
+integer viewport coordinates exactly once with deterministic rounding. Invalid/empty bounds,
+relative points outside `[0, 1]`, and non-finite deltas fail before a pointer source is created.
+Action history is outcome-aware: `succeeded` is appended only after `perform()` resolves; rejection
+appends `failed` with a copied error summary and rethrows the original error. Entries are deep
+immutable snapshots, including points, transitions, and failure metadata.
+
 Setup is separate from action. A focused test may load a deterministic fixture before the scenario
 begins; every action being tested still travels through UI input.
 
@@ -424,6 +431,13 @@ real documents merely to simplify automation; uniqueness is a controlled-fixture
 
 There is no public `within`, `accessibleId`, internal `nodeId`, OCR, template, coordinate, or visual
 fallback.
+
+The transport is WDIO `aria/<name>` on web and a Mac2 native predicate over spoken `label` on
+macOS. WDIO 9.29.1 chainable element arrays are materialized through their public `getElements()`
+method; the internal root seam is structurally compatible with both `Browser` and `Element` and is
+not exposed as an author-facing scope API. Mac2 predicate literals escape supported Foundation
+characters. A NUL-containing label fails before query because Foundation rejects the apparent
+`\\0` escape; the resolver does not normalize the name or fall back to another selector.
 
 ### 12.2 Why accessible names, not DOM IDs
 
@@ -912,6 +926,8 @@ The proof collects on failure:
 - visual diff when an image assertion fails.
 
 Artifacts are diagnostics. They do not create a second pass/fail path.
+The per-test trace is cleared before each scenario and serialized from its immutable snapshot, so
+actions from a previous test cannot leak into a later failure bundle.
 
 ## 21. Risks requiring proof rather than assumption
 

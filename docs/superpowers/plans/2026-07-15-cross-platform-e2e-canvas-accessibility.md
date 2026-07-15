@@ -1096,6 +1096,10 @@ test('relative point defaults to the center of the reported AX bounds', () => {
     pointInBounds({ x: 100, y: 200, width: 80, height: 40 }, { x: 0.25, y: 0.75 }),
     { x: 120, y: 230 },
   );
+  assert.deepEqual(
+    pointInBounds({ x: 100.2, y: 200.2, width: 80.4, height: 40.4 }, { x: 0.25, y: 0.75 }),
+    { x: 120, y: 231 },
+  );
 });
 ```
 
@@ -1108,11 +1112,9 @@ Expected: FAIL because selector and point helpers are missing.
 - [ ] **Step 3: Implement a unique resolver with internal canvas scoping support**
 
 ```ts
-export async function findUniqueByAccessibleName(
-  name: string,
-  root: WebdriverIO.Browser | WebdriverIO.Element = browser,
-): Promise<WebdriverIO.Element> {
-  const matches = await root.$$(selectorForAccessibleName(currentTarget(), name));
+export async function findUniqueByAccessibleName(name: string, root = browser) {
+  const query = root.$$(selectorForAccessibleName(currentTarget(), name));
+  const matches = 'getElements' in query ? await query.getElements() : await query;
   if (matches.length !== 1) {
     throw new Error(`Expected one accessible name "${name}", found ${matches.length}`);
   }
@@ -1120,7 +1122,9 @@ export async function findUniqueByAccessibleName(
 }
 ```
 
-Web uses WDIO's documented accessibility-name selector `aria/<name>`. Mac2 uses its native, fast predicate strategy over `label`; do not use `~name`, because Mac2 maps accessibility ID/name to `identifier`, not the spoken label. The optional root exists for harness internals; do not expose a public `within` method in editor tests.
+In WDIO 9.29.1, both public `Browser.$$` and `Element.$$` return a `ChainablePromiseArray` that is not declared as `PromiseLike`; materialize it through the public `getElements()` API. The low-level scoped-root type also accepts a promise-like array for pure unit doubles and includes compile-time proofs that real `WebdriverIO.Browser` and `WebdriverIO.Element` satisfy it. Do not await/cast the chainable collection into a normal array.
+
+Web uses WDIO's documented accessibility-name selector `aria/<name>`. Mac2 uses its native, fast predicate strategy over `label`; do not use `~name`, because Mac2 maps accessibility ID/name to `identifier`, not the spoken label. Escape backslash, apostrophe, and supported control characters as Foundation predicate literals. Foundation rejects a `\\0` predicate escape, so a Mac2 name containing NUL (`U+0000`) fails before selector construction/query with an explicit error; never normalize the name or choose a fallback. The optional root exists for harness internals; do not expose a public `within` method in editor tests.
 
 - [ ] **Step 4: Implement W3C pointer sequences against coordinates, never mirror clicks**
 
@@ -1130,28 +1134,34 @@ export async function clickBounds(
   relative: RelativePoint = { x: 0.5, y: 0.5 },
 ): Promise<void> {
   const point = pointInBounds(bounds, relative);
-  recordAction({ kind: 'click', point });
-  await browser.action('pointer', { parameters: { pointerType: 'mouse' } })
+  const action = browser.action('pointer', { parameters: { pointerType: 'mouse' } })
     .move({ origin: 'viewport', x: point.x, y: point.y, duration: 0 })
     .down({ button: 0 })
-    .up({ button: 0 })
-    .perform();
+    .up({ button: 0 });
+  await performWithTrace({ kind: 'click', point, transitions: ['move', 'down', 'up'] }, action);
 }
 
 export async function dragBoundsBy(bounds: Rect, delta: Point): Promise<void> {
   const start = pointInBounds(bounds);
   const end = { x: start.x + delta.x, y: start.y + delta.y };
-  recordAction({ kind: 'drag', start, end, transitions: ['move', 'down', 'move', 'up'] });
-  await browser.action('pointer', { parameters: { pointerType: 'mouse' } })
+  const action = browser.action('pointer', { parameters: { pointerType: 'mouse' } })
     .move({ origin: 'viewport', x: start.x, y: start.y, duration: 0 })
     .down({ button: 0 })
     .move({ origin: 'viewport', x: end.x, y: end.y, duration: 300 })
-    .up({ button: 0 })
-    .perform();
+    .up({ button: 0 });
+  await performWithTrace({ kind: 'drag', start, end, transitions: ['move', 'down', 'move', 'up'] }, action);
 }
 ```
 
-No primitive may call `WebdriverIO.Element.click`, `browser.execute`, `dispatchEvent`, or a product method.
+AX bounds may be fractional, while W3C pointer coordinates are protocol integers. Validate finite,
+positive bounds, `[0, 1]` relative coordinates, finite deltas, and non-negative viewport points,
+then normalize once with deterministic `Math.round` before constructing the driver action.
+
+`performWithTrace` records `succeeded` only after `perform()` resolves. On rejection it records a
+distinct `failed` entry with a stable error summary and rethrows the original value. Every trace
+entry is a deep immutable snapshot: entry, point(s), transition tuple, and caller-provided error
+metadata are copied and frozen so later mutation cannot rewrite failure history. No primitive may
+call `WebdriverIO.Element.click`, `browser.execute`, `dispatchEvent`, or a product method.
 
 - [ ] **Step 5: Verify unit tests and static forbidden-path scan**
 
@@ -1316,7 +1326,9 @@ Expected: FAIL because `failureArtifactDir` is missing.
 
 - [ ] **Step 3: Implement failure collection in `afterTest`**
 
-On failure, create the directory and write these exact files:
+Clear the action trace in `beforeTest` so a failure artifact can never contain actions from an
+earlier scenario. On failure, snapshot the current trace, create the directory, and write these
+exact files:
 
 ```text
 window.png
