@@ -12,7 +12,7 @@ export function JsonView({ setId }: JsonViewProps) {
 
   const json = useMemo(() => {
     if (!set) return '';
-    return JSON.stringify(unflattenToJSON(set.variables), null, 2);
+    return JSON.stringify(unflattenToJSON(Object.fromEntries(set.variables)), null, 2);
   }, [set]);
 
   if (!setId || !set) {

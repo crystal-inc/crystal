@@ -75,7 +75,7 @@ export function renameVariablesWithConsumersBatch(
   }> = [];
   if (input.updateConsumers) {
     for (const [setId, set] of store.getSets()) {
-      for (const variable of Object.values(set.variables)) {
+      for (const variable of set.variables.values()) {
         const currentPath = variable.path ?? variable.name;
         const nextValue = rewriteRefsInVariableValueBatch(variable.value, paths);
         if (nextValue === variable.value) continue;
@@ -216,7 +216,7 @@ export function renameVariableWithConsumers(
   }> = [];
   if (opts.updateConsumers) {
     for (const [otherSetId, set] of store.getSets()) {
-      for (const variable of Object.values(set.variables)) {
+      for (const variable of set.variables.values()) {
         const path = variable.path ?? variable.name;
         const nextValue = rewriteRefsInVariableValue(variable.value, oldPath, newPath);
         if (nextValue !== variable.value) {

@@ -17,8 +17,11 @@ import {
   type VariableCollection,
   type VariableMode,
   type VariableSet,
+  type MaterializedVariableSet,
+  type MaterializedVariable,
   type VariableImportPlan,
   type SerializedVariableStore,
+  type DtcgVariableStoreInput,
   type AnyVariableValue,
   type PrimitiveVariableValue,
   type ColorModifier,
@@ -90,6 +93,7 @@ export type VariableExportConflictKind =
   | 'ExactPathConflict'
   | 'TokenGroupConflict'
   | 'VariableNameConflict'
+  | 'VariableSetNameConflict'
   | 'VariableLocationConflict';
 
 export class VariableExportConflictError extends Error {
@@ -222,8 +226,10 @@ export function flattenDTCG(json: object, options: FlattenDTCGOptions = {}): Fla
               name: key,
               type: migration.type,
               value,
+              ...(typeof child.$description === 'string'
+                ? { description: child.$description }
+                : {}),
             };
-            if (typeof child.$description === 'string') variable.description = child.$description;
             variables[path] = variable;
             migrated.push({
               path,
@@ -260,18 +266,16 @@ export function flattenDTCG(json: object, options: FlattenDTCGOptions = {}): Fla
             value = parseVariableValue(child.$value, type);
           }
 
-          const variable: Variable = { name: key, type, value };
-
-          if (typeof child.$description === 'string') {
-            variable.description = child.$description;
-          }
-
           const scopes = child.$extensions && (child.$extensions as Record<string, unknown>).scopes;
-          if (Array.isArray(scopes)) {
+          const variable: Variable = {
+            name: key,
+            type,
+            value,
+            ...(typeof child.$description === 'string' ? { description: child.$description } : {}),
             // Raw DTCG extensions are validated by preparePersistedVariableRecord
             // before the import plan can perform any write.
-            variable.scopes = scopes as VariableScope[];
-          }
+            ...(Array.isArray(scopes) ? { scopes: scopes as VariableScope[] } : {}),
+          };
 
           variables[path] = variable;
         } else {
@@ -419,39 +423,35 @@ function preflightExportPaths(paths: readonly string[]): void {
 // --- VariableStore serialization ---
 
 export function serializeVariableStore(store: VariableStore): SerializedVariableStore {
-  const nameConflict = store
-    .getNameConflicts()
-    .find((conflict) => conflict.kind === 'VariableNameConflict');
-  if (nameConflict) {
-    throw new VariableExportConflictError(nameConflict.kind);
-  }
-  const locationConflicts = store.getVariableLocationConflicts();
-  if (locationConflicts.length > 0) {
+  if (store.getVariableLocationConflicts().length > 0) {
     throw new VariableExportConflictError('VariableLocationConflict');
   }
-  const sets: SerializedVariableStore['sets'] = Object.create(null);
+
+  const sets: Record<string, { name: string; variables: Record<string, MaterializedVariable> }> =
+    Object.create(null);
   for (const [id, set] of [...store.getSets()].sort(([left], [right]) =>
     compareStrings(left, right),
   )) {
-    const variablesByPath: Record<string, Variable> = Object.create(null);
-    for (const variable of Object.values(set.variables)) {
-      const path = variable.path ?? variable.name;
-      variablesByPath[path] = variable;
+    const variables: Record<string, MaterializedVariable> = Object.create(null);
+    for (const [variableId, variable] of [...set.variables].sort(([left], [right]) =>
+      compareStrings(left, right),
+    )) {
+      variables[variableId] = structuredClone(variable);
     }
     sets[id] = {
       name: set.name,
-      variables: unflattenToJSON(variablesByPath),
+      variables,
     };
   }
 
-  const modes: SerializedVariableStore['modes'] = Object.create(null);
+  const modes: Record<string, VariableMode> = Object.create(null);
   for (const [id, mode] of [...store.getVariableModes()].sort(([left], [right]) =>
     compareStrings(left, right),
   )) {
     modes[id] = structuredClone(mode);
   }
 
-  const collections: SerializedVariableStore['collections'] = Object.create(null);
+  const collections: Record<string, VariableCollection> = Object.create(null);
   for (const [id, collection] of [...store.getVariableCollections()].sort(([left], [right]) =>
     compareStrings(left, right),
   )) {
@@ -470,18 +470,52 @@ export function serializeVariableStore(store: VariableStore): SerializedVariable
     setStatuses[setId] = store.getSetStatus(setId);
   }
 
+  const baseFontSize = store.getBaseFontSize();
   const result: SerializedVariableStore = {
+    kind: 'glaze-variable-store',
+    schemaVersion: 1,
     sets,
     modes,
     collections,
     activeModes,
     setStatuses,
+    ...(baseFontSize === 16 ? {} : { metadata: { baseFontSize } }),
   };
-  const baseFontSize = store.getBaseFontSize();
-  if (baseFontSize !== 16) {
-    result.metadata = { baseFontSize };
+  return deepFreezePersistedData(result);
+}
+
+/** Project the store to standard DTCG. This path is name-based and rejects ambiguity. */
+export function serializeVariableStoreToDtcg(store: VariableStore): DtcgVariableStoreInput {
+  const nameConflict = store
+    .getNameConflicts()
+    .find(
+      (conflict) =>
+        conflict.kind === 'VariableNameConflict' || conflict.kind === 'VariableSetNameConflict',
+    );
+  if (nameConflict) throw new VariableExportConflictError(nameConflict.kind);
+  if (store.getVariableLocationConflicts().length > 0) {
+    throw new VariableExportConflictError('VariableLocationConflict');
   }
-  return result;
+
+  const canonical = serializeVariableStore(store);
+  const sets: Record<string, { name: string; variables: object }> = Object.create(null);
+  for (const [setId, set] of [...store.getSets()].sort(([left], [right]) =>
+    compareStrings(left, right),
+  )) {
+    const variablesByPath: Record<string, Variable> = Object.create(null);
+    for (const variable of set.variables.values()) {
+      variablesByPath[variable.path] = variable;
+    }
+    sets[setId] = { name: set.name, variables: unflattenToJSON(variablesByPath) };
+  }
+  return deepFreezePersistedData({
+    sets,
+    modes: canonical.modes,
+    collections: canonical.collections,
+    activeModes: canonical.activeModes,
+    setStatuses: canonical.setStatuses,
+    ...(canonical.metadata ? { metadata: canonical.metadata } : {}),
+  });
 }
 
 /**
@@ -491,18 +525,107 @@ export function deserializeIntoVariableStore(
   store: VariableStore,
   data: SerializedVariableStore,
 ): ImportReport {
+  const prepared = prepareCanonicalVariableStoreImport(store, data, false);
+  store.applyImportPlan(prepared.plan);
+  return prepared.report;
+}
+
+/** Replace the complete canonical store after validating the entire incoming graph. */
+export function replaceVariableStoreFromSerialized(
+  store: VariableStore,
+  data: SerializedVariableStore,
+): ImportReport {
+  const prepared = prepareCanonicalVariableStoreImport(store, data, true);
+  store.replaceWithImportPlan(prepared.plan);
+  return prepared.report;
+}
+
+/** Import a standard DTCG projection. Stable IDs are allocated only at this boundary. */
+export function deserializeDtcgIntoVariableStore(
+  store: VariableStore,
+  data: DtcgVariableStoreInput,
+): ImportReport {
+  const prepared = prepareDtcgVariableStoreImport(store, data, false);
+  store.applyImportPlan(prepared.plan);
+  return prepared.report;
+}
+
+/** Atomically replace the store from a standard DTCG projection. */
+export function replaceVariableStoreFromDtcg(
+  store: VariableStore,
+  data: DtcgVariableStoreInput,
+): ImportReport {
+  const prepared = prepareDtcgVariableStoreImport(store, data, true);
+  store.replaceWithImportPlan(prepared.plan);
+  return prepared.report;
+}
+
+function prepareCanonicalVariableStoreImport(
+  store: VariableStore,
+  data: SerializedVariableStore,
+  replaceExisting: boolean,
+): { readonly plan: VariableImportPlan; readonly report: ImportReport } {
+  assertCanonicalVariableStoreShape(data);
+  assertValidImportedIdentityStrings(data);
+  assertExactSetStatuses(data);
+  const preparedSets: VariableSet[] = [];
+  for (const [setId, setData] of Object.entries(data.sets)) {
+    if (!replaceExisting && store.getSets().has(setId)) continue;
+    assertValidImportedName(setData.name);
+    const variables: Record<string, Variable> = Object.create(null);
+    for (const [recordId, variable] of Object.entries(setData.variables)) {
+      assertValidIdentityString(recordId, 'variable.recordId');
+      assertMatchingIdentityString(variable.id, recordId, 'variable.id');
+      assertMatchingIdentityString(variable.setId, setId, 'variable.setId');
+      assertValidImportedPath(variable.path);
+      variables[recordId] = preparePersistedVariableRecord(variable, setId);
+    }
+    preparedSets.push({ id: setId, name: setData.name, variables });
+  }
+  const preparedCollections = Object.values(data.collections)
+    .filter((collection) => replaceExisting || !store.getVariableCollections().has(collection.id))
+    .map((collection) => prepareVariableCollection(collection));
+  const preparedModes = Object.values(data.modes)
+    .filter((mode) => replaceExisting || !store.getVariableModes().has(mode.id))
+    .map((mode) => prepareVariableMode(mode));
+  for (const collection of preparedCollections) assertValidImportedName(collection.name);
+  for (const mode of preparedModes) {
+    assertValidImportedName(mode.name);
+    assertValidImportedName(mode.group);
+  }
+  return {
+    plan: preflightCompleteImportPlan(
+      store,
+      preparedSets,
+      preparedCollections,
+      preparedModes,
+      data.activeModes,
+      data.setStatuses,
+      data.metadata?.baseFontSize,
+      replaceExisting,
+      true,
+    ),
+    report: { skipped: [], migrated: [] },
+  };
+}
+
+function prepareDtcgVariableStoreImport(
+  store: VariableStore,
+  data: DtcgVariableStoreInput,
+  replaceExisting: boolean,
+): { readonly plan: VariableImportPlan; readonly report: ImportReport } {
   assertSerializedContainerShape(data);
   assertValidImportedIdentityStrings(data);
   const report: ImportReport = { skipped: [], migrated: [] };
   const preparedSets: VariableSet[] = [];
   const preparedCollections = Object.values(data.collections)
-    .filter((collection) => !store.getVariableCollections().has(collection.id))
+    .filter((collection) => replaceExisting || !store.getVariableCollections().has(collection.id))
     .map((collection) => prepareVariableCollection(collection));
   const preparedModes = Object.values(data.modes)
-    .filter((mode) => !store.getVariableModes().has(mode.id))
+    .filter((mode) => replaceExisting || !store.getVariableModes().has(mode.id))
     .map((mode) => prepareVariableMode(mode));
   const flattenedSets = Object.entries(data.sets)
-    .filter(([id]) => !store.getSets().has(id))
+    .filter(([id]) => replaceExisting || !store.getSets().has(id))
     .map(([id, setData]) => {
       assertValidImportedName(setData.name);
       return {
@@ -550,13 +673,15 @@ export function deserializeIntoVariableStore(
     data.activeModes,
     data.setStatuses,
     data.metadata?.baseFontSize,
+    replaceExisting,
+    false,
   );
-  store.restoreImportPlan(plan);
-
-  return report;
+  return { plan, report };
 }
 
-function assertValidImportedIdentityStrings(data: SerializedVariableStore): void {
+function assertValidImportedIdentityStrings(
+  data: SerializedVariableStore | DtcgVariableStoreInput,
+): void {
   for (const setId of Object.keys(data.sets)) {
     assertValidIdentityString(setId, 'sets.id');
   }
@@ -581,8 +706,47 @@ function assertValidImportedIdentityStrings(data: SerializedVariableStore): void
     assertValidIdentityString(collectionId, 'activeModes.collection');
     assertValidIdentityString(modeId, 'activeModes.mode');
   }
-  for (const setId of Object.keys(data.setStatuses ?? {})) {
+  for (const setId of Object.keys(data.setStatuses)) {
     assertValidIdentityString(setId, 'setStatuses.setId');
+  }
+}
+
+function assertCanonicalVariableStoreShape(data: unknown): asserts data is SerializedVariableStore {
+  assertSerializedContainerShape(data);
+  const envelope = data as unknown as Record<string, unknown>;
+  if (envelope.kind !== 'glaze-variable-store') invalidRelation('import.kind', envelope.kind);
+  if (envelope.schemaVersion !== 1) {
+    invalidRelation('import.schemaVersion', envelope.schemaVersion);
+  }
+  for (const [setId, set] of Object.entries(data.sets)) {
+    if (!isPlainRecord(set.variables))
+      invalidRelation(`import.sets.${setId}.variables`, set.variables);
+    for (const [variableId, variable] of Object.entries(set.variables)) {
+      if (!isPlainRecord(variable)) {
+        invalidRelation(`import.sets.${setId}.variables.${variableId}`, variable);
+      }
+    }
+  }
+}
+
+function assertExactSetStatuses(data: SerializedVariableStore): void {
+  const setIds = Object.keys(data.sets);
+  for (const setId of setIds) {
+    if (!Object.prototype.hasOwnProperty.call(data.setStatuses, setId)) {
+      throw new VariableImportReferenceError('MissingReference', 'setStatuses', { setId });
+    }
+    const status = data.setStatuses[setId];
+    if (!isSetStatus(status)) {
+      throw new VariableImportReferenceError('InvalidReference', 'setStatuses', {
+        setId,
+        status: String(status),
+      });
+    }
+  }
+  for (const setId of Object.keys(data.setStatuses)) {
+    if (!Object.prototype.hasOwnProperty.call(data.sets, setId)) {
+      throw new VariableImportReferenceError('MissingReference', 'setStatuses', { setId });
+    }
   }
 }
 
@@ -608,16 +772,20 @@ function assertValidImportedPath(path: unknown): void {
   }
 }
 
-function assertSerializedContainerShape(data: unknown): asserts data is SerializedVariableStore {
+function assertSerializedContainerShape(
+  data: unknown,
+): asserts data is SerializedVariableStore | DtcgVariableStoreInput {
   if (!isPlainRecord(data)) invalidRelation('import', data);
   const sets = data.sets;
   const collections = data.collections;
   const modes = data.modes;
   const activeModes = data.activeModes;
+  const setStatuses = data.setStatuses;
   if (!isPlainRecord(sets)) invalidRelation('import.sets', sets);
   if (!isPlainRecord(collections)) invalidRelation('import.collections', collections);
   if (!isPlainRecord(modes)) invalidRelation('import.modes', modes);
   if (!isPlainRecord(activeModes)) invalidRelation('import.activeModes', activeModes);
+  if (!isPlainRecord(setStatuses)) invalidRelation('import.setStatuses', setStatuses);
   for (const [id, set] of Object.entries(sets)) {
     if (!isPlainRecord(set)) invalidRelation(`import.sets.${id}`, set);
   }
@@ -659,17 +827,27 @@ function preflightCompleteImportPlan(
   collections: readonly VariableCollection[],
   modes: readonly VariableMode[],
   importedActiveModes: Readonly<Record<string, string>>,
-  importedSetStatuses: Readonly<Record<string, SetStatus>> | undefined,
+  importedSetStatuses: Readonly<Record<string, SetStatus>>,
   importedBaseFontSize: number | undefined,
+  replaceExisting: boolean,
+  allowNameConflicts: boolean,
 ): VariableImportPlan {
-  const plannedSets = new Map<string, VariableSet>(store.getSets());
-  const plannedCollections = new Map(store.getVariableCollections());
-  const plannedModes = new Map(store.getVariableModes());
+  const plannedSets = new Map<string, MaterializedVariableSet>(
+    replaceExisting ? [] : store.getSets(),
+  );
+  const plannedCollections = new Map(replaceExisting ? [] : store.getVariableCollections());
+  const plannedModes = new Map(replaceExisting ? [] : store.getVariableModes());
   const incomingSetIds = new Set<string>();
 
   for (const set of sets) {
     if (plannedSets.has(set.id)) continue;
-    plannedSets.set(set.id, set);
+    plannedSets.set(set.id, {
+      id: set.id,
+      name: set.name,
+      variables: new Map(
+        Object.entries(set.variables).map(([id, variable]) => [id as never, variable as never]),
+      ),
+    } as MaterializedVariableSet);
     incomingSetIds.add(set.id);
   }
   for (const collection of collections) {
@@ -681,18 +859,21 @@ function preflightCompleteImportPlan(
     plannedModes.set(mode.id, mode);
   }
 
-  const conflict = deriveNameConflicts({
-    sets: plannedSets,
-    collections: plannedCollections,
-    modes: plannedModes,
-  }).find(
-    (candidate) => candidate.kind === 'VariableNameConflict' && incomingSetIds.has(candidate.setId),
-  );
-  if (conflict) throw new VariableImportValidationError({ kind: 'NameConflict', conflict });
+  if (!allowNameConflicts) {
+    const conflict = deriveNameConflicts({
+      sets: plannedSets,
+      collections: plannedCollections,
+      modes: plannedModes,
+    }).find(
+      (candidate) =>
+        candidate.kind === 'VariableNameConflict' && incomingSetIds.has(candidate.setId),
+    );
+    if (conflict) throw new VariableImportValidationError({ kind: 'NameConflict', conflict });
+  }
 
   const variableOwners = new Map<string, { readonly setId: string; readonly path: string }>();
   for (const [setId, set] of plannedSets) {
-    for (const [rawVariableId, variable] of Object.entries(set.variables)) {
+    for (const [rawVariableId, variable] of set.variables) {
       const variableId = variable.id ?? rawVariableId;
       const path = variable.path ?? variable.name;
       const previous = variableOwners.get(variableId);
@@ -705,7 +886,7 @@ function preflightCompleteImportPlan(
           path,
         });
       }
-      variableOwners.set(variableId, { setId, path });
+      if (!previous) variableOwners.set(variableId, { setId, path });
     }
   }
 
@@ -756,7 +937,7 @@ function preflightCompleteImportPlan(
     }
   }
 
-  const plannedActiveModes = new Map(store.getActiveVariableModes());
+  const plannedActiveModes = new Map(replaceExisting ? [] : store.getActiveVariableModes());
   for (const [collectionId, modeId] of Object.entries(importedActiveModes)) {
     plannedActiveModes.set(collectionId, modeId);
   }
@@ -783,30 +964,25 @@ function preflightCompleteImportPlan(
   }
 
   const plannedSetStatuses = new Map<string, SetStatus>();
-  for (const setId of plannedSets.keys()) plannedSetStatuses.set(setId, store.getSetStatus(setId));
-  if (importedSetStatuses) {
-    for (const [setId, status] of Object.entries(importedSetStatuses)) {
-      if (!plannedSets.has(setId)) {
-        throw new VariableImportReferenceError('MissingReference', 'setStatuses', { setId });
-      }
-      if (!isSetStatus(status)) {
-        throw new VariableImportReferenceError('InvalidReference', 'setStatuses', {
-          setId,
-          status: String(status),
-        });
-      }
-      plannedSetStatuses.set(setId, status);
-    }
-  } else if (Object.keys(importedActiveModes).length > 0) {
-    for (const setId of plannedSets.keys()) plannedSetStatuses.set(setId, 'disabled');
-    for (const modeId of plannedActiveModes.values()) {
-      for (const selected of plannedModes.get(modeId)!.selectedSets) {
-        plannedSetStatuses.set(selected.setId, selected.status);
-      }
+  if (!replaceExisting) {
+    for (const setId of plannedSets.keys()) {
+      plannedSetStatuses.set(setId, store.getSetStatus(setId));
     }
   }
+  for (const [setId, status] of Object.entries(importedSetStatuses)) {
+    if (!plannedSets.has(setId)) {
+      throw new VariableImportReferenceError('MissingReference', 'setStatuses', { setId });
+    }
+    if (!isSetStatus(status)) {
+      throw new VariableImportReferenceError('InvalidReference', 'setStatuses', {
+        setId,
+        status: String(status),
+      });
+    }
+    plannedSetStatuses.set(setId, status);
+  }
 
-  const baseFontSize = importedBaseFontSize ?? store.getBaseFontSize();
+  const baseFontSize = importedBaseFontSize ?? (replaceExisting ? 16 : store.getBaseFontSize());
   if (!Number.isFinite(baseFontSize) || baseFontSize <= 0) {
     throw new VariableImportReferenceError('InvalidReference', 'metadata.baseFontSize', {
       value: String(baseFontSize),

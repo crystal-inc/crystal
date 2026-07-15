@@ -7,7 +7,10 @@ import {
   VariableExportConflictError,
   VariableImportConflictError,
   serializeVariableStore,
+  serializeVariableStoreToDtcg,
   deserializeIntoVariableStore,
+  deserializeDtcgIntoVariableStore,
+  replaceVariableStoreFromSerialized,
   COLOR_MODIFY_EXTENSION_KEY as MOD_KEY,
 } from '../../src/variables/serialization';
 import type { VariableStore } from '../../src/variables/VariableStore';
@@ -20,7 +23,7 @@ function getVariableAtPath(
   setId: string,
   path: string,
 ): Variable | undefined {
-  return Object.values(store.getSet(setId)?.variables ?? {}).find(
+  return [...(store.getSet(setId)?.variables.values() ?? [])].find(
     (variable) => variable.path === path,
   );
 }
@@ -571,7 +574,9 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
 
     expect(serialized.sets['set1']).toBeDefined();
     expect(serialized.sets['set1']?.name).toBe('global');
-    expect((serialized.sets['set1']?.variables as any).color.blue['500'].$type).toBe('color');
+    expect(serialized.kind).toBe('glaze-variable-store');
+    expect(serialized.schemaVersion).toBe(1);
+    expect(serialized.sets['set1']?.variables['var-blue']?.type).toBe('color');
     expect(serialized.modes['t1']?.name).toBe('Light');
     expect(serialized.collections['g1']?.name).toBe('Color');
     expect(serialized.activeModes['g1']).toBe('t1');
@@ -600,8 +605,11 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     };
     expect(Object.prototype.hasOwnProperty.call(roundTripped.sets, '__proto__')).toBe(true);
     expect(
-      Object.prototype.hasOwnProperty.call(roundTripped.sets.__proto__!.variables, '__proto__'),
+      Object.prototype.hasOwnProperty.call(roundTripped.sets.__proto__!.variables, variableId),
     ).toBe(true);
+    expect((roundTripped.sets.__proto__!.variables[variableId] as { path: string }).path).toBe(
+      '__proto__',
+    );
   });
 
   it('deserializes back to VariableStore', () => {
@@ -612,9 +620,7 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
 
     expect(restored.getSet('set1')?.name).toBe('global');
     expect(getVariableAtPath(restored, 'set1', 'color.blue.500')?.type).toBe('color');
-    // DTCG generic `dimension` is specialized during deserialize; with no
-    // scope tags, it falls back to `spacing`.
-    expect(getVariableAtPath(restored, 'set1', 'spacing.base')?.type).toBe('spacing');
+    expect(getVariableAtPath(restored, 'set1', 'spacing.base')?.type).toBe('dimension');
     expect(restored.getVariableMode('t1')?.name).toBe('Light');
     expect(restored.getVariableCollection('g1')?.name).toBe('Color');
     expect(restored.getActiveVariableModes().get('g1')).toBe('t1');
@@ -630,15 +636,55 @@ describe('serializeVariableStore / deserializeVariableStore', () => {
     expect(resolved).toBe(8);
   });
 
-  it('imports into a second live store with remapped variable identities', () => {
+  it('preserves stable variable identities in the canonical Glaze round-trip', () => {
     const source = createPopulatedStore();
     const restored = createStandaloneVariableStore();
     deserializeIntoVariableStore(restored, serializeVariableStore(source));
 
-    const sourceIds = new Set(Object.keys(source.getSet('set1')!.variables));
-    const restoredIds = Object.keys(restored.getSet('set1')!.variables);
+    const sourceIds = new Set(source.getSet('set1')!.variables.keys());
+    const restoredIds = [...restored.getSet('set1')!.variables.keys()];
     expect(restoredIds).toHaveLength(sourceIds.size);
-    expect(restoredIds.every((id) => !sourceIds.has(id))).toBe(true);
+    expect(new Set(restoredIds)).toEqual(sourceIds);
+  });
+
+  it('rejects a canonical Glaze payload missing an explicit set status', () => {
+    const source = createPopulatedStore();
+    const canonical = serializeVariableStore(source);
+    const serialized = {
+      ...canonical,
+      setStatuses: Object.fromEntries(
+        Object.entries(canonical.setStatuses).filter(([setId]) => setId !== 'set1'),
+      ),
+    };
+    const restored = createStandaloneVariableStore();
+
+    expect(() => deserializeIntoVariableStore(restored, serialized)).toThrow(
+      expect.objectContaining({ code: 'VariableImportReferenceFailed' }),
+    );
+    expect(restored.getSets().size).toBe(0);
+  });
+
+  it('atomically replaces old active modes without exposing an intermediate empty store', () => {
+    const target = createPopulatedStore();
+    const source = createStandaloneVariableStore();
+    source.addSet({ id: 'incoming', name: 'Incoming', variables: {} });
+    source.setSetStatus('incoming', 'source');
+    const snapshots: string[][] = [];
+    target.subscribe(() => snapshots.push([...target.getSets().keys()]));
+
+    expect(() =>
+      replaceVariableStoreFromSerialized(target, serializeVariableStore(source)),
+    ).not.toThrow();
+
+    expect([...target.getSets().keys()]).toEqual(['incoming']);
+    expect(target.getSetStatus('incoming')).toBe('source');
+    expect(target.getVariableModes().size).toBe(0);
+    expect(target.getVariableCollections().size).toBe(0);
+    expect(target.getActiveVariableModes().size).toBe(0);
+    expect(snapshots.length).toBeGreaterThan(0);
+    expect(snapshots.every((snapshot) => snapshot.length === 1 && snapshot[0] === 'incoming')).toBe(
+      true,
+    );
   });
 
   it('handles empty store', () => {
@@ -1056,7 +1102,7 @@ describe('flattenDTCG — import report', () => {
     expect(skip!.reason).toMatch(/border.*missing.*color/i);
   });
 
-  it('aggregates report across sets via deserializeIntoVariableStore', () => {
+  it('aggregates report across sets via deserializeDtcgIntoVariableStore', () => {
     const data = {
       sets: {
         s1: {
@@ -1073,9 +1119,10 @@ describe('flattenDTCG — import report', () => {
       collections: {},
       modes: {},
       activeModes: {},
+      setStatuses: {},
     };
     const store = createStandaloneVariableStore();
-    const report = deserializeIntoVariableStore(store, data as any);
+    const report = deserializeDtcgIntoVariableStore(store, data as any);
     expect(report.skipped).toHaveLength(1);
     expect(report.skipped[0]?.type).toBe('duration');
     expect(report.migrated).toHaveLength(1);
@@ -1087,9 +1134,9 @@ describe('flattenDTCG — import report', () => {
   });
 });
 
-// --- deserializeIntoVariableStore — DTCG dimension specialization ---
+// --- deserializeDtcgIntoVariableStore — DTCG dimension specialization ---
 
-describe('deserializeIntoVariableStore — DTCG dimension specialization', () => {
+describe('deserializeDtcgIntoVariableStore — DTCG dimension specialization', () => {
   it('falls back to spacing when no scope tags are present', () => {
     const data = {
       sets: {
@@ -1103,9 +1150,10 @@ describe('deserializeIntoVariableStore — DTCG dimension specialization', () =>
       collections: {},
       modes: {},
       activeModes: {},
+      setStatuses: {},
     };
     const store = createStandaloneVariableStore();
-    deserializeIntoVariableStore(store, data as any);
+    deserializeDtcgIntoVariableStore(store, data as any);
     expect(getVariableAtPath(store, 's1', 'gap')!.type).toBe('spacing');
   });
 
@@ -1126,14 +1174,15 @@ describe('deserializeIntoVariableStore — DTCG dimension specialization', () =>
       collections: {},
       modes: {},
       activeModes: {},
+      setStatuses: {},
     };
     const store = createStandaloneVariableStore();
-    deserializeIntoVariableStore(store, data as any);
+    deserializeDtcgIntoVariableStore(store, data as any);
     expect(getVariableAtPath(store, 's1', 'leading')!.type).toBe('lineHeight');
   });
 });
 
-describe('deserializeIntoVariableStore — name preflight atomicity', () => {
+describe('deserializeDtcgIntoVariableStore — name preflight atomicity', () => {
   it('restores duplicate set names losslessly because IDs remain the serialized keys', () => {
     const store = createStandaloneVariableStore();
     const data = {
@@ -1144,9 +1193,10 @@ describe('deserializeIntoVariableStore — name preflight atomicity', () => {
       collections: {},
       modes: {},
       activeModes: {},
+      setStatuses: {},
     };
 
-    expect(() => deserializeIntoVariableStore(store, data)).not.toThrow();
+    expect(() => deserializeDtcgIntoVariableStore(store, data)).not.toThrow();
     expect(store.getSets().size).toBe(2);
     expect(store.getNameConflicts()).toEqual([
       {
@@ -1169,11 +1219,12 @@ describe('deserializeIntoVariableStore — name preflight atomicity', () => {
       collections: {},
       modes: {},
       activeModes: {},
+      setStatuses: {},
     };
 
     let caught: unknown;
     try {
-      deserializeIntoVariableStore(store, data);
+      deserializeDtcgIntoVariableStore(store, data);
     } catch (error) {
       caught = error;
     }
@@ -1220,11 +1271,12 @@ describe('deserializeIntoVariableStore — name preflight atomicity', () => {
       const store = createStandaloneVariableStore();
 
       expect(() =>
-        deserializeIntoVariableStore(store, {
+        deserializeDtcgIntoVariableStore(store, {
           sets: { projection: { name: 'Projection', variables } },
           collections: {},
           modes: {},
           activeModes: {},
+          setStatuses: {},
         }),
       ).toThrow(
         expect.objectContaining({
@@ -1239,7 +1291,7 @@ describe('deserializeIntoVariableStore — name preflight atomicity', () => {
 
   it('imports distinct literal a and literal a.b paths even though this exporter cannot nest both', () => {
     const store = createStandaloneVariableStore();
-    deserializeIntoVariableStore(store, {
+    deserializeDtcgIntoVariableStore(store, {
       sets: {
         projection: {
           name: 'Projection',
@@ -1252,11 +1304,12 @@ describe('deserializeIntoVariableStore — name preflight atomicity', () => {
       collections: {},
       modes: {},
       activeModes: {},
+      setStatuses: {},
     });
 
     expect(getVariableAtPath(store, 'projection', 'a')).toBeDefined();
     expect(getVariableAtPath(store, 'projection', 'a.b')).toBeDefined();
-    expect(() => serializeVariableStore(store)).toThrow(
+    expect(() => serializeVariableStoreToDtcg(store)).toThrow(
       expect.objectContaining({ kind: 'TokenGroupConflict' }),
     );
   });

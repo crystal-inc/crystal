@@ -14,8 +14,8 @@ export function setTestVariable(
 ): VariableId {
   const located = store.getVariableAtPath(setId, path);
   if (located.kind === 'VariableNameConflict') throw new Error(located.kind);
-  const variableId = variable.id
-    ?? (located.kind === 'Found' ? located.variableId : createVariableId());
+  const variableId =
+    variable.id ?? (located.kind === 'Found' ? located.variableId : createVariableId());
   const result = store.setVariable(setId, variableId, {
     ...variable,
     id: variableId,
@@ -38,8 +38,8 @@ export function getTestVariable(
 
 export function addTestSet(store: VariableStore, set: VariableSet): void {
   const variables: Record<string, Variable> = {};
-  for (const [legacyPath, variable] of Object.entries(set.variables)) {
-    const path = variable.path ?? legacyPath;
+  for (const [inputPath, variable] of Object.entries(set.variables)) {
+    const path = variable.path ?? inputPath;
     const variableId = variable.id ?? createVariableId();
     variables[variableId] = {
       ...variable,

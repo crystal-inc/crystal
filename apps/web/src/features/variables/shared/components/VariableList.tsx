@@ -27,7 +27,12 @@ type TriggerAnchor = { x: number; y: number };
 
 interface VariableListProps {
   setId: string | null;
-  onEditVariable?: (setId: string, variableId: VariableId, path: string, anchor?: TriggerAnchor) => void;
+  onEditVariable?: (
+    setId: string,
+    variableId: VariableId,
+    path: string,
+    anchor?: TriggerAnchor,
+  ) => void;
   onCreateVariable?: (type: VariableType, anchor?: TriggerAnchor) => void;
   onDeleteVariable?: (path: string) => void;
   onRenameGroup?: (oldPath: string, newPath: string) => Promise<boolean>;
@@ -93,26 +98,26 @@ export function VariableList({
     groupBy === 'general' ? GENERAL_GROUP_ORDER : VARIABLE_TYPE_ORDER;
   const labelOf = (key: string): string =>
     groupBy === 'general'
-      ? GENERAL_GROUP_LABELS[key] ?? VARIABLE_TYPE_LABELS[key as VariableType] ?? key
-      : VARIABLE_TYPE_LABELS[key as VariableType] ?? key;
+      ? (GENERAL_GROUP_LABELS[key] ?? VARIABLE_TYPE_LABELS[key as VariableType] ?? key)
+      : (VARIABLE_TYPE_LABELS[key as VariableType] ?? key);
   /** Concrete type the group's `+` seeds the create modal with. */
   const createTypeOf = (key: string): VariableType =>
     groupBy === 'general'
-      ? GENERAL_CREATE_TYPE[key] ?? (key as VariableType)
+      ? (GENERAL_CREATE_TYPE[key] ?? (key as VariableType))
       : (key as VariableType);
 
   const treesByGroup = useMemo(() => {
     if (!set) return new Map<string, VariablesTreeNode[]>();
 
     const groups = new Map<string, Array<[VariableId, string, Variable]>>();
-    for (const variable of Object.values(set.variables)) {
+    for (const variable of set.variables.values()) {
       if (!variable.id) throw new Error('Canonical variable is missing its ID');
       const path = variable.path ?? variable.name;
       if (lowerQuery && !path.toLowerCase().includes(lowerQuery)) continue;
       if (onlyUnused && (usageIndex.get(path)?.total ?? 0) > 0) continue;
       const key =
         groupBy === 'general'
-          ? GENERAL_GROUP_OF_TYPE[variable.type] ?? variable.type
+          ? (GENERAL_GROUP_OF_TYPE[variable.type] ?? variable.type)
           : variable.type;
       const existing = groups.get(key);
       if (existing) {
@@ -257,7 +262,9 @@ export function VariableList({
               count={leafCount}
               collapsed={collapsed}
               onToggle={(e) => toggleType(type, e.altKey)}
-              onAdd={(e) => onCreateVariable?.(createTypeOf(type), anchorBesideTrigger(e.currentTarget))}
+              onAdd={(e) =>
+                onCreateVariable?.(createTypeOf(type), anchorBesideTrigger(e.currentTarget))
+              }
             />
             {!collapsed && rows}
           </div>
@@ -278,10 +285,15 @@ interface TreeRowsProps {
    * commits against collisions — paths outside the renamed group that would
    * collide with the new prefix abort the commit with an inline error.
    */
-  allPaths: Record<string, Variable>;
+  allPaths: ReadonlyMap<VariableId, Variable>;
   collapsedFolders: Set<string>;
   onToggleFolder: (key: string) => void;
-  onEditVariable?: (setId: string, variableId: VariableId, path: string, anchor?: TriggerAnchor) => void;
+  onEditVariable?: (
+    setId: string,
+    variableId: VariableId,
+    path: string,
+    anchor?: TriggerAnchor,
+  ) => void;
   onDeleteVariable?: (path: string) => void;
   onRenameGroup?: (oldPath: string, newPath: string) => Promise<boolean>;
   onDuplicateGroup?: (prefix: string) => void;
@@ -344,7 +356,7 @@ function TreeRows({
               if (trimmed === oldPath) return { ok: true, value: trimmed };
               // Collision: any existing path NOT in the renamed group that
               // would land in the new group's namespace.
-              const wouldCollide = Object.values(allPaths).some((variable) => {
+              const wouldCollide = [...allPaths.values()].some((variable) => {
                 const p = variable.path ?? variable.name;
                 const inOldGroup = p === oldPath || p.startsWith(oldPath + '.');
                 if (inOldGroup) return false;
@@ -364,8 +376,9 @@ function TreeRows({
                 currentPath={oldPath}
                 parse={parse}
                 onCommit={async (newPath) => {
-                  const succeeded = newPath === oldPath
-                    || await (onRenameGroup?.(oldPath, newPath) ?? Promise.resolve(true));
+                  const succeeded =
+                    newPath === oldPath ||
+                    (await (onRenameGroup?.(oldPath, newPath) ?? Promise.resolve(true)));
                   if (succeeded) setRenamingFolder(null);
                   return succeeded;
                 }}
@@ -403,12 +416,14 @@ function TreeRows({
             variable={node.variable}
             variant="row"
             paddingLeft={INDENT_BASE + INDENT_STEP * node.level + 10}
-            onEdit={(e) => onEditVariable?.(
-              setId,
-              node.variableId,
-              node.path,
-              e ? anchorBesideTrigger(e.currentTarget) : undefined,
-            )}
+            onEdit={(e) =>
+              onEditVariable?.(
+                setId,
+                node.variableId,
+                node.path,
+                e ? anchorBesideTrigger(e.currentTarget) : undefined,
+              )
+            }
             withContextMenu
             onDelete={onDeleteVariable}
           />

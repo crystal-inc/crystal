@@ -1,5 +1,5 @@
 import fc from 'fast-check';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import * as Y from 'yjs';
 
 import {
@@ -9,12 +9,14 @@ import {
   deriveNameConflicts,
   parseVariableId,
   serializeVariableStore,
+  serializeVariableStoreToDtcg,
   type Variable,
+  type MaterializedVariable,
+  type MaterializedVariableSet,
   type VariableCollection,
   type VariableConflictSource,
   type VariableId,
   type VariableMode,
-  type VariableSet,
 } from '../../src/variables';
 import { NameOwnershipIndex } from '../../src/variables/NameOwnershipIndex';
 
@@ -24,7 +26,16 @@ const NUMBER_VARIABLE: Variable = {
   value: { type: 'number', source: '1' },
 };
 
-function openStore(ydoc = new Y.Doc()): {
+function variableMap(
+  variables: Readonly<Record<string, MaterializedVariable>>,
+): ReadonlyMap<VariableId, MaterializedVariable> {
+  return new Map(Object.entries(variables).map(([id, variable]) => [id as VariableId, variable]));
+}
+
+function openStore(
+  ydoc = new Y.Doc(),
+  onVariableStoreWork?: (stats: { readonly flatVariablesVisited: number }) => void,
+): {
   readonly ydoc: Y.Doc;
   readonly store: VariableStore;
 } {
@@ -38,17 +49,21 @@ function openStore(ydoc = new Y.Doc()): {
       ydoc.getMap<string>('activeModes'),
       ydoc.getMap<string>('setStatuses'),
       Symbol('conflicts-test'),
+      { onVariableStoreWork },
     ),
   };
 }
 
-function fork(source: Y.Doc): {
+function fork(
+  source: Y.Doc,
+  onVariableStoreWork?: (stats: { readonly flatVariablesVisited: number }) => void,
+): {
   readonly ydoc: Y.Doc;
   readonly store: VariableStore;
 } {
   const ydoc = new Y.Doc();
   Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(source));
-  return openStore(ydoc);
+  return openStore(ydoc, onVariableStoreWork);
 }
 
 function mergeBoth(left: Y.Doc, right: Y.Doc, reverse = false): void {
@@ -240,6 +255,49 @@ describe('local variable name uniqueness', () => {
   });
 });
 
+describe('remote variable identity conflicts', () => {
+  it('invalidates every cached old and new path when a duplicate ID appears and clears', () => {
+    const baseline = openStore();
+    baseline.store.addSet({ id: 'left-set', name: 'Left', variables: {} });
+    baseline.store.addSet({ id: 'right-set', name: 'Right', variables: {} });
+    const leftWork = vi.fn();
+    const left = fork(baseline.ydoc, leftWork);
+    const right = fork(baseline.ydoc);
+    const sharedId = addVariable(left.store, 'left-set', 'shared-id', 'left.path');
+    addVariable(right.store, 'right-set', 'shared-id', 'right.path');
+
+    expect(left.store.getFlatContext().has('left.path')).toBe(true);
+    expect(right.store.getFlatContext().has('right.path')).toBe(true);
+    leftWork.mockClear();
+    mergeBoth(left.ydoc, right.ydoc);
+
+    expect(left.store.getVariableLocation(sharedId).kind).toBe('VariableLocationConflict');
+    expect(left.store.getFlatContext().has('left.path')).toBe(false);
+    expect(left.store.getFlatContext().has('right.path')).toBe(false);
+    expect(leftWork).toHaveBeenLastCalledWith(expect.objectContaining({ flatVariablesVisited: 4 }));
+
+    expect(() => serializeVariableStore(left.store)).toThrow(
+      new VariableExportConflictError('VariableLocationConflict'),
+    );
+
+    const rightVariables = right.ydoc
+      .getMap<Y.Map<unknown>>('sets')
+      .get('right-set')!
+      .get('variables') as Y.Map<Y.Map<unknown>>;
+    rightVariables.delete(sharedId);
+    leftWork.mockClear();
+    mergeBoth(left.ydoc, right.ydoc);
+
+    expect(left.store.getVariableLocation(sharedId)).toMatchObject({
+      kind: 'Found',
+      location: { setId: 'left-set', path: 'left.path' },
+    });
+    expect(left.store.getFlatContext().has('left.path')).toBe(true);
+    expect(left.store.getFlatContext().has('right.path')).toBe(false);
+    expect(leftWork).toHaveBeenLastCalledWith(expect.objectContaining({ flatVariablesVisited: 4 }));
+  });
+});
+
 describe('local set, collection, and mode name uniqueness', () => {
   it('rejects set create and rename collisions', () => {
     const { store } = openStore();
@@ -381,9 +439,7 @@ describe('offline conflict convergence', () => {
     expect(right.store.getNameConflicts()).toEqual(expected);
     expect(left.store.getVariable(leftId)?.path).toBe('shared.path');
     expect(left.store.getVariable(rightId)?.path).toBe('shared.path');
-    expect(
-      left.store.getSet('set') && Object.keys(left.store.getSet('set')!.variables),
-    ).toHaveLength(2);
+    expect(left.store.getSet('set')?.variables.size).toBe(2);
   });
 
   it('converges after offline renames regardless of update order and can resolve by stable ID', () => {
@@ -439,6 +495,9 @@ describe('offline conflict convergence', () => {
     expect(left.store.getSetStatus('set-a')).toBe('source');
     expect(left.store.getSetStatus('set-z')).toBe('enabled');
     expect(left.store.getFlatContext().get('shared')?.id).toBe(variableId('var-z'));
+    expect(() => serializeVariableStoreToDtcg(left.store)).toThrow(
+      expect.objectContaining({ kind: 'VariableSetNameConflict' }),
+    );
   });
 
   it('converges offline set, collection, and mode duplicates in either merge order', () => {
@@ -507,13 +566,26 @@ describe('offline conflict convergence', () => {
 
     expect(left.store.getVariable(a)?.id).toBe(a);
     expect(left.store.getVariable(z)?.id).toBe(z);
-    expect(() => serializeVariableStore(left.store)).toThrow(VariableExportConflictError);
-    expect(() => serializeVariableStore(left.store)).toThrow(
+    expect(() => serializeVariableStoreToDtcg(left.store)).toThrow(VariableExportConflictError);
+    expect(() => serializeVariableStoreToDtcg(left.store)).toThrow(
       expect.objectContaining({ kind: 'VariableNameConflict' }),
     );
-    expect(() => serializeVariableStore(right.store)).toThrow(
+    expect(() => serializeVariableStoreToDtcg(right.store)).toThrow(
       expect.objectContaining({ kind: 'VariableNameConflict' }),
     );
+
+    const restored = openStore();
+    expect(() =>
+      deserializeIntoVariableStore(restored.store, serializeVariableStore(left.store)),
+    ).not.toThrow();
+    expect(restored.store.getNameConflicts()).toEqual([
+      {
+        kind: 'VariableNameConflict',
+        setId: 'set',
+        path: 'same.path',
+        conflictingIds: ['var-a', 'var-z'],
+      },
+    ]);
   });
 
   it('exports and restores duplicate set, collection, and mode names losslessly in both merge orders', () => {
@@ -603,10 +675,10 @@ describe('deterministic conflict derivation', () => {
   );
 
   it('projects all four conflict kinds identically through full and indexed lanes', () => {
-    const duplicateVariables = (setId: string): VariableSet => ({
+    const duplicateVariables = (setId: string): MaterializedVariableSet => ({
       id: setId,
       name: 'Same set',
-      variables: {
+      variables: variableMap({
         [`${setId}-z`]: {
           ...NUMBER_VARIABLE,
           id: variableId(`${setId}-z`),
@@ -621,7 +693,7 @@ describe('deterministic conflict derivation', () => {
           path: 'same',
           name: 'same',
         },
-      },
+      }),
     });
     const source = {
       sets: new Map([
@@ -663,23 +735,23 @@ describe('deterministic conflict derivation', () => {
           maxLength: 40,
         }),
         (operations) => {
-          const makeVariable = (id: string, setId: string, path: string): Variable => ({
+          const makeVariable = (id: string, setId: string, path: string): MaterializedVariable => ({
             ...NUMBER_VARIABLE,
             id: variableId(id),
             setId,
             path,
             name: path,
           });
-          const sets = new Map<string, VariableSet>([
+          const sets = new Map<string, MaterializedVariableSet>([
             [
               'aa',
               {
                 id: 'aa',
                 name: 'Same set',
-                variables: {
+                variables: variableMap({
                   'aa-a': makeVariable('aa-a', 'aa', 'same'),
                   'aa-z': makeVariable('aa-z', 'aa', 'same'),
-                },
+                }),
               },
             ],
             [
@@ -687,10 +759,10 @@ describe('deterministic conflict derivation', () => {
               {
                 id: 'z',
                 name: 'Same set',
-                variables: {
+                variables: variableMap({
                   'z-a': makeVariable('z-a', 'z', 'same'),
                   'z-z': makeVariable('z-z', 'z', 'same'),
-                },
+                }),
               },
             ],
           ]);
@@ -739,10 +811,10 @@ describe('deterministic conflict derivation', () => {
               const set = sets.get('aa')!;
               sets.set('aa', {
                 ...set,
-                variables: {
-                  ...set.variables,
-                  'aa-a': makeVariable('aa-a', 'aa', nextPath),
-                },
+                variables: new Map(set.variables).set(
+                  variableId('aa-a'),
+                  makeVariable('aa-a', 'aa', nextPath),
+                ),
               });
               index.applySetChanges([
                 {
@@ -800,8 +872,8 @@ describe('deterministic conflict derivation', () => {
               .map((id, index) => ({ id, key: keys[index] ?? 0 }))
               .sort((left, right) => left.key - right.key || (left.id < right.id ? -1 : 1))
               .map(({ id }) => id);
-          const makeSets = (orderedIds: readonly string[]): Map<string, VariableSet> =>
-            new Map(orderedIds.map((id) => [id, { id, name, variables: {} }]));
+          const makeSets = (orderedIds: readonly string[]): Map<string, MaterializedVariableSet> =>
+            new Map(orderedIds.map((id) => [id, { id, name, variables: new Map() }]));
 
           const first = deriveNameConflicts({
             sets: makeSets(order(firstKeys)),
@@ -865,9 +937,9 @@ describe('deterministic conflict derivation', () => {
   it.each(['\0', '\uFFFD', 'e\u0301', '😀', '𝄞'])(
     'edge: preserves valid name %j verbatim',
     (name) => {
-      const sets = new Map<string, VariableSet>([
-        ['z', { id: 'z', name, variables: {} }],
-        ['a', { id: 'a', name, variables: {} }],
+      const sets = new Map<string, MaterializedVariableSet>([
+        ['z', { id: 'z', name, variables: new Map() }],
+        ['a', { id: 'a', name, variables: new Map() }],
       ]);
       expect(deriveNameConflicts({ sets, modes: new Map(), collections: new Map() })).toEqual([
         {
@@ -880,8 +952,16 @@ describe('deterministic conflict derivation', () => {
   );
 
   it('deep-freezes derived conflict records without freezing source records', () => {
-    const first = { id: 'a', name: 'Same', variables: {} };
-    const second = { id: 'z', name: 'Same', variables: {} };
+    const first = {
+      id: 'a',
+      name: 'Same',
+      variables: new Map<VariableId, MaterializedVariable>(),
+    };
+    const second = {
+      id: 'z',
+      name: 'Same',
+      variables: new Map<VariableId, MaterializedVariable>(),
+    };
     const conflicts = deriveNameConflicts({
       sets: new Map([
         ['a', first],

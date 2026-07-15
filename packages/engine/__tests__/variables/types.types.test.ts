@@ -11,24 +11,29 @@ import type {
 expectTypeOf<ColorSpace>().toEqualTypeOf<'lch' | 'srgb' | 'p3' | 'hsl'>();
 
 expectTypeOf<ColorModifier>().toEqualTypeOf<
-  | { type: 'lighten'; value: string; space: ColorSpace }
-  | { type: 'darken';  value: string; space: ColorSpace }
-  | { type: 'alpha';   value: string; space: ColorSpace }
-  | { type: 'mix';     value: string; space: ColorSpace; color: string }
+  | { readonly type: 'lighten'; readonly value: string; readonly space: ColorSpace }
+  | { readonly type: 'darken'; readonly value: string; readonly space: ColorSpace }
+  | { readonly type: 'alpha'; readonly value: string; readonly space: ColorSpace }
+  | {
+      readonly type: 'mix';
+      readonly value: string;
+      readonly space: ColorSpace;
+      readonly color: string;
+    }
 >();
 
 // dimension token: source only, no modifier field allowed
 expectTypeOf({} as PrimitiveVariableValue<'dimension'>).toEqualTypeOf<{
-  type: 'dimension';
-  source: string;
-  modifier?: never;
+  readonly type: 'dimension';
+  readonly source: string;
+  readonly modifier?: never;
 }>();
 
 // color token: source + optional modifier
 expectTypeOf({} as PrimitiveVariableValue<'color'>).toEqualTypeOf<{
-  type: 'color';
-  source: string;
-  modifier?: ColorModifier;
+  readonly type: 'color';
+  readonly source: string;
+  readonly modifier?: ColorModifier;
 }>();
 
 // inline composite OR composite-as-reference
@@ -49,6 +54,10 @@ const bothSourceAndParts: CompositeVariableValue<'typography'> = {
 expectTypeOf({} as TypographyParts['fontSize']).toEqualTypeOf<string | undefined>();
 
 const dim: AnyVariableValue = { type: 'dimension', source: '16px' };
-const colour: AnyVariableValue = { type: 'color', source: '#fff', modifier: { type: 'darken', value: '0.1', space: 'lch' } };
+const colour: AnyVariableValue = {
+  type: 'color',
+  source: '#fff',
+  modifier: { type: 'darken', value: '0.1', space: 'lch' },
+};
 const typo: AnyVariableValue = { type: 'typography', parts: { fontSize: '16px' } };
 const typoRef: AnyVariableValue = { type: 'typography', source: '{some.typo}' };

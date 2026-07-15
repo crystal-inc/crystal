@@ -1,4 +1,9 @@
-import type { VariableCollection, VariableId, VariableMode, VariableSet } from './types';
+import type {
+  MaterializedVariableSet,
+  VariableCollection,
+  VariableId,
+  VariableMode,
+} from './types';
 import { NameOwnershipIndex } from './NameOwnershipIndex';
 
 export { compareCodeUnits } from './ordering';
@@ -36,7 +41,7 @@ export type VariableNameConflictState =
   | VariableModeNameConflict;
 
 export interface VariableConflictSource {
-  readonly sets: ReadonlyMap<string, VariableSet>;
+  readonly sets: ReadonlyMap<string, MaterializedVariableSet>;
   readonly modes: ReadonlyMap<string, VariableMode>;
   readonly collections: ReadonlyMap<string, VariableCollection>;
 }
@@ -63,11 +68,6 @@ export type VariableSetCreateResult =
   | NameConflictFailure<'VariableSetNameConflict'>
   | InvalidVariableNameFailure;
 
-export type VariableSetRestoreResult =
-  | VariableSetWriteSuccess
-  | NameConflictFailure<'VariableNameConflict', VariableId>
-  | InvalidVariableNameFailure;
-
 export type VariableSetUpdateResult =
   | VariableSetWriteSuccess
   | NameConflictFailure<'VariableSetNameConflict'>
@@ -86,10 +86,6 @@ export type VariableCollectionCreateResult =
   | NameConflictFailure<'VariableCollectionNameConflict'>
   | InvalidVariableNameFailure;
 
-export type VariableCollectionRestoreResult =
-  | VariableCollectionWriteSuccess
-  | InvalidVariableNameFailure;
-
 export type VariableCollectionUpdateResult =
   | VariableCollectionWriteSuccess
   | NameConflictFailure<'VariableCollectionNameConflict'>
@@ -104,8 +100,6 @@ export type VariableModeCreateResult =
   | VariableModeWriteSuccess
   | NameConflictFailure<'VariableModeNameConflict'>
   | InvalidVariableNameFailure;
-
-export type VariableModeRestoreResult = VariableModeWriteSuccess | InvalidVariableNameFailure;
 
 export type VariableModeUpdateResult =
   | VariableModeWriteSuccess

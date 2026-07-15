@@ -10,7 +10,7 @@ import {
   useVariableSets,
 } from '@/features/editor/core/variables';
 import { renderWithDoc } from '../../_test-utils';
-import { addTestSet } from '../../_variableTestUtils';
+import { addTestSet, setTestVariable } from '../../_variableTestUtils';
 
 function Harness({ onRead }: { onRead: (sets: ReturnType<typeof useVariableSets>) => void }) {
   const sets = useVariableSets();
@@ -61,7 +61,7 @@ function SelectorHarness() {
 describe('useVariableSets', () => {
   afterEach(cleanup);
 
-  it('keeps the store readonly-map facade across variable-store rerenders', async () => {
+  it('keeps snapshots stable for unrelated updates and publishes variable edits', async () => {
     let latestSets: ReturnType<typeof useVariableSets> | undefined;
     let commits = 0;
     const { doc } = await renderWithDoc(
@@ -89,6 +89,21 @@ describe('useVariableSets', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'read sets' }));
     expect(latestSets).toBe(firstSets);
+
+    const beforeVariableCommitCount = commits;
+    act(() => {
+      setTestVariable(doc.variableStore, 'set', 'spacing.base', {
+        type: 'number',
+        name: 'spacing.base',
+        value: { type: 'number', source: '8' },
+      });
+    });
+    await waitFor(() => {
+      expect(commits).toBeGreaterThan(beforeVariableCommitCount);
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'read sets' }));
+    expect(latestSets).not.toBe(firstSets);
+    expect(latestSets?.get('set')?.variables.size).toBe(1);
   });
 
   it('returns frozen selector fallbacks and runtime-readonly entity maps', async () => {

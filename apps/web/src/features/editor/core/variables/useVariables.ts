@@ -7,14 +7,14 @@
  *
  * Composite operations (bulk rename, group rename, etc.) are implemented
  * here as hook-level wrappers: one labeled transaction + multiple store
- * calls + a single propagation pass. Matches the legacy `mutateVariables`
- * pattern from the old Zustand store.
+ * calls + a single propagation pass.
  */
 
 import { useCallback, useMemo, useSyncExternalStore } from 'react';
 import type {
   Variable,
   VariableSet,
+  MaterializedVariableSet,
   VariableMode,
   VariableCollection,
   SetStatus as EngineSetStatus,
@@ -259,7 +259,7 @@ export function useVariableActions() {
           };
           const variableSet = store.getSet(setId);
           if (!variableSet) return freezePublicResult(out);
-          const matching = Object.values(variableSet.variables).flatMap((variable) => {
+          const matching = [...variableSet.variables.values()].flatMap((variable) => {
             const path = variable.path;
             return path === oldPrefix || path.startsWith(oldPrefix + '.')
               ? [{ variableId: variable.id, path }]
@@ -293,7 +293,7 @@ export function useVariableActions() {
           const variableSet = store.getSet(setId);
           if (!variableSet) return;
           const paths: string[] = [];
-          const matching = Object.values(variableSet.variables).flatMap((variable) => {
+          const matching = [...variableSet.variables.values()].flatMap((variable) => {
             const path = variable.path ?? variable.name;
             paths.push(path);
             return path === prefix || path.startsWith(prefix + '.') ? [{ variable, path }] : [];
@@ -317,7 +317,7 @@ export function useVariableActions() {
         transact(`Delete group ${prefix}`, () => {
           const variableSet = store.getSet(setId);
           if (!variableSet) return;
-          const matching = Object.values(variableSet.variables).flatMap((variable) => {
+          const matching = [...variableSet.variables.values()].flatMap((variable) => {
             const path = variable.path ?? variable.name;
             return path === prefix || path.startsWith(prefix + '.') ? [{ variable, path }] : [];
           });
@@ -519,20 +519,20 @@ export function useBaseFontSize(): [number, (v: number) => void] {
 }
 
 const selectSets = (store: VariableStore) => store.getSets();
-export function useVariableSets(): ReadonlyMap<string, VariableSet> {
+export function useVariableSets(): ReadonlyMap<string, MaterializedVariableSet> {
   return useVariableSnapshot(selectSets);
 }
 
-export function useOrderedSets(): readonly VariableSet[] {
+export function useOrderedSets(): readonly MaterializedVariableSet[] {
   const setOrder = useSetOrder();
   const sets = useVariableSets();
   return useMemo(
-    () => setOrder.map((id) => sets.get(id)).filter((s): s is VariableSet => !!s),
+    () => setOrder.map((id) => sets.get(id)).filter((s): s is MaterializedVariableSet => !!s),
     [setOrder, sets],
   );
 }
 
-export function useVariableSet(setId: string): VariableSet | undefined {
+export function useVariableSet(setId: string): MaterializedVariableSet | undefined {
   const selector = useCallback((store: VariableStore) => store.getSet(setId), [setId]);
   return useVariableSnapshot(selector);
 }
@@ -598,7 +598,7 @@ export function useVariableCollections(): ReadonlyMap<string, VariableCollection
   return useVariableSnapshot(selectCollections);
 }
 
-const selectActiveModes = (store: VariableStore) => new Map(store.getActiveVariableModes());
+const selectActiveModes = (store: VariableStore) => store.getActiveVariableModes();
 export function useActiveVariableModes(): ReadonlyMap<string, string> {
   return useVariableSnapshot(selectActiveModes);
 }

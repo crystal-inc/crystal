@@ -1,8 +1,12 @@
-import type { VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
+import type {
+  MaterializedVariableSet,
+  VariableMode,
+  VariableCollection,
+} from '@repo/engine/variables';
 
 /** Compute per-set coverage for a collection: how many of the total paths each set covers. */
 export function computeSetCoverage(
-  sets: ReadonlyMap<string, VariableSet>,
+  sets: ReadonlyMap<string, MaterializedVariableSet>,
   collection: VariableCollection,
   modes: ReadonlyMap<string, VariableMode>,
 ): Map<string, { covered: number; total: number }> {
@@ -19,7 +23,7 @@ export function computeSetCoverage(
   for (const setId of participatingSetIds) {
     const set = sets.get(setId);
     if (!set) continue;
-    for (const variable of Object.values(set.variables)) {
+    for (const variable of set.variables.values()) {
       allPaths.add(variable.path ?? variable.name);
     }
   }
@@ -30,9 +34,9 @@ export function computeSetCoverage(
     const set = sets.get(setId);
     if (!set) continue;
     let covered = 0;
-    const setPaths = new Set(Object.values(set.variables).map(
-      (variable) => variable.path ?? variable.name,
-    ));
+    const setPaths = new Set(
+      [...set.variables.values()].map((variable) => variable.path ?? variable.name),
+    );
     for (const path of allPaths) if (setPaths.has(path)) covered++;
     result.set(setId, { covered, total });
   }
