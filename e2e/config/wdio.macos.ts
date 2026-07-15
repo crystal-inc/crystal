@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 import type { AppiumServiceConfig } from "@wdio/appium-service";
 
-import { MACOS_TARGET } from "../harness/core/target.js";
+import { targetForConfig } from "../harness/core/target.js";
 import {
   artifactPath,
   createWdioConfig,
@@ -17,10 +17,11 @@ interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:showServerLogs": boolean;
 }
 
-const baseConfig = createWdioConfig(MACOS_TARGET);
+const target = targetForConfig("macos-metal");
+const baseConfig = createWdioConfig(target);
 const appiumServiceConfig = {
   command: "appium",
-  logPath: artifactPath(MACOS_TARGET, "appium"),
+  logPath: artifactPath(target, "appium"),
 } satisfies AppiumServiceConfig;
 const capabilities = {
   platformName: "Mac",

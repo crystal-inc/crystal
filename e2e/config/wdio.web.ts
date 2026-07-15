@@ -2,10 +2,11 @@ import { resolve } from "node:path";
 
 import type { StaticServerOptions } from "@wdio/static-server-service";
 
-import { WEB_TARGET } from "../harness/core/target.js";
+import { targetForConfig } from "../harness/core/target.js";
 import { createWdioConfig, repoRoot } from "./createWdioConfig.js";
 
-const baseConfig = createWdioConfig(WEB_TARGET);
+const target = targetForConfig("web-chromium-wasm");
+const baseConfig = createWdioConfig(target);
 const staticServerOptions = {
   folders: [
     {
