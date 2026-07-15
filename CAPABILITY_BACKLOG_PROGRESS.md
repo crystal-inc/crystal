@@ -233,6 +233,7 @@ Server migration clarification resolved:
 
 Task 3.10 implementation — local canvas preferences:
 
+- Completed in `df719ece` `fix(workspace): keep viewing preferences local`.
 - RED captured first: the local `canvasPreferences` owner did not exist.
 - Added one Zustand preference store persisted only through `editorStorage`.
 - Removed `canvasBackground` from the canonical `WorkspaceDoc` roots, API, observer/cache,
@@ -336,5 +337,6 @@ state after the migration clarification and is currently clean.
 - `62d776ae` `refactor(server): preserve document migration seam`
 - `6daa98e3` `refactor(server): align plugin network with feature architecture`
 - `903cbbf5` `refactor(engine): publish precise variable changes`
+- `df719ece` `fix(workspace): keep viewing preferences local`
 
 No branch merge or push has been performed by the executing agent.
