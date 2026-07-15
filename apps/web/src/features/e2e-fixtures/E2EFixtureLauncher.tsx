@@ -2,10 +2,12 @@ import { useRef, useSyncExternalStore } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc, createWorkspaceIndex, workspaceDbName } from '@repo/workspace';
 import { useNavigation } from '@/app/router';
+import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { buildE2EFixture, type E2EFixture } from './buildE2EFixture';
 
 const WORKSPACE_ID = 'e2e-single-rectangle';
 const WORKSPACE_NAME = 'E2E single rectangle';
+const FIXTURE_VIEWPORT = Object.freeze({ x: 360, y: 0, scale: 1 });
 const OPERATION_CANCELLED = Symbol('E2E fixture operation cancelled');
 
 type WorkspaceIndex = Awaited<ReturnType<typeof createWorkspaceIndex>>;
@@ -206,6 +208,7 @@ async function runFixtureOperation(operation: FixtureOperation): Promise<void> {
     // a different token and therefore cannot inherit the old click's success.
     const owner = owners.get(operation.owner);
     if (!owner) throw OPERATION_CANCELLED;
+    useViewportStore.getState().setViewport(FIXTURE_VIEWPORT);
     owner.navigate();
   } catch (primaryError) {
     const cancelled = primaryError === OPERATION_CANCELLED || !isActiveOwner(operation);
