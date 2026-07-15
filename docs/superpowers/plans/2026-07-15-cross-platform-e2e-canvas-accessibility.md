@@ -295,6 +295,12 @@ describe('describeAccessibleNode', () => {
 });
 ```
 
+The exhaustive role test uses an exact object literal satisfying
+`Record<NodeType, AccessibleSceneRole>`: `frame`, `group`, and `section` equal `group`; every other
+current type equals `img`. It also compares the table keys with `NODE_TYPES` at runtime. Add exact
+`clipsChildren` cases for `clipContent: true`, `false`, omitted/undefined, and a node without a
+children component.
+
 - [ ] **Step 2: Run the projection test red**
 
 Run: `pnpm --filter=@repo/engine test -- __tests__/accessibility/describeNode.test.ts`
