@@ -1,7 +1,8 @@
 use std::collections::BTreeMap;
 
 use glaze_plugin_runtime_native::{
-    ENGINE_VERSION, GuestErrorKind, GuestProgram, execute_guest, execute_wire,
+    ENGINE_VERSION, ExecutionLimits, GuestErrorKind, GuestExecutionRequest, GuestProgram,
+    WireExecutionLimits, execute_guest, execute_wire,
 };
 use pretty_assertions::assert_eq;
 use serde_json::json;
@@ -15,12 +16,27 @@ fn program(entry: &str) -> GuestProgram {
 
 #[test]
 fn wire_entry_uses_the_same_guest_contract() {
-    let request = serde_json::to_vec(&program("export default 7;")).unwrap();
+    let request = serde_json::to_vec(&GuestExecutionRequest {
+        program: program("export default 7;"),
+        limits: WireExecutionLimits::from(&ExecutionLimits::default()),
+    })
+    .unwrap();
     let response: serde_json::Value = serde_json::from_slice(&execute_wire(&request)).unwrap();
     assert_eq!(
         response,
         json!({ "status": "ok", "result": 7, "rpcCalls": [] })
     );
+
+    let invalid = serde_json::to_vec(&GuestExecutionRequest {
+        program: program("export default 7;"),
+        limits: WireExecutionLimits {
+            deadline_ms: 0,
+            ..WireExecutionLimits::from(&ExecutionLimits::default())
+        },
+    })
+    .unwrap();
+    let response: serde_json::Value = serde_json::from_slice(&execute_wire(&invalid)).unwrap();
+    assert_eq!(response["kind"], "InvalidLimits");
 }
 
 #[test]

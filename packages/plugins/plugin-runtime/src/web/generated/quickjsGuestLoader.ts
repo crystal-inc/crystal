@@ -3,6 +3,26 @@ export interface QuickJsGuestProgram {
   modules: Readonly<Record<string, string>>;
 }
 
+export interface QuickJsGuestLimits {
+  sourceBytes: number;
+  resultBytes: number;
+  rpcFrameBytes: number;
+  rpcCalls: number;
+  heapBytes: number;
+  stackBytes: number;
+  deadlineMs: number;
+}
+
+export const DEFAULT_QUICKJS_GUEST_LIMITS: Readonly<QuickJsGuestLimits> = Object.freeze({
+  sourceBytes: 4 * 1024 * 1024,
+  resultBytes: 4 * 1024 * 1024,
+  rpcFrameBytes: 256 * 1024,
+  rpcCalls: 1_024,
+  heapBytes: 64 * 1024 * 1024,
+  stackBytes: 512 * 1024,
+  deadlineMs: 2_000,
+});
+
 export type QuickJsGuestResponse =
   | { status: 'ok'; result: unknown; rpcCalls: readonly unknown[] }
   | { status: 'error'; kind: string; message: string };
@@ -30,12 +50,18 @@ interface GuestExports extends WebAssembly.Exports {
 const WASI_SUCCESS = 0;
 const WASI_BADF = 8;
 
-export async function loadQuickJsGuest(bytes: Uint8Array): Promise<QuickJsGuest> {
+export async function loadQuickJsGuest(
+  bytes: Uint8Array,
+  limits: Readonly<QuickJsGuestLimits> = DEFAULT_QUICKJS_GUEST_LIMITS,
+): Promise<QuickJsGuest> {
   if (typeof WebAssembly === 'undefined') {
     throw new QuickJsGuestUnavailableError('WebAssembly is unavailable');
   }
   if (!globalThis.crypto?.getRandomValues) {
     throw new QuickJsGuestUnavailableError('cryptographic randomness is unavailable for engine internals');
+  }
+  if (!globalThis.performance?.now) {
+    throw new QuickJsGuestUnavailableError('monotonic time is unavailable for guest deadlines');
   }
 
   const state: { memory?: WebAssembly.Memory } = {};
@@ -61,7 +87,8 @@ export async function loadQuickJsGuest(bytes: Uint8Array): Promise<QuickJsGuest>
       return WASI_SUCCESS;
     },
     clock_time_get(_clockId: number, _precision: bigint, timePointer: number): number {
-      view().setBigUint64(timePointer, 0n, true);
+      const nanoseconds = BigInt(Math.floor(globalThis.performance.now() * 1_000_000));
+      view().setBigUint64(timePointer, nanoseconds, true);
       return WASI_SUCCESS;
     },
     fd_close(): number { return WASI_BADF; },
@@ -87,7 +114,7 @@ export async function loadQuickJsGuest(bytes: Uint8Array): Promise<QuickJsGuest>
 
   return {
     execute(program) {
-      const request = encoder.encode(JSON.stringify(program));
+      const request = encoder.encode(JSON.stringify({ program, limits }));
       const requestPointer = exports.glaze_guest_alloc(request.length);
       try {
         new Uint8Array(exports.memory.buffer, requestPointer, request.length).set(request);

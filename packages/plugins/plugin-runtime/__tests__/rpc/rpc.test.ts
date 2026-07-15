@@ -133,6 +133,24 @@ describe('RequestLedger', () => {
     expect(ledger.complete('request_1', success)).toMatchObject({ ok: true });
   });
 
+  it('cancels every active request exactly once when the runtime is killed', () => {
+    const ledger = new RequestLedger('session_1');
+    ledger.begin('request_1');
+    ledger.begin('request_2');
+    ledger.complete('request_2', success);
+    ledger.begin('request_3');
+
+    expect(ledger.cancelAllActive('session-closed').map((envelope) => envelope.requestId)).toEqual([
+      'request_1',
+      'request_3',
+    ]);
+    expect(ledger.cancelAllActive('session-closed')).toEqual([]);
+    expect(ledger.complete('request_1', success)).toMatchObject({
+      ok: false,
+      error: { kind: 'AlreadyTerminal' },
+    });
+  });
+
   it('property: arbitrary races emit at most one terminal response per request', () => {
     fc.assert(fc.property(
       fc.array(fc.constantFrom('success', 'error', 'cancel') as fc.Arbitrary<'success' | 'error' | 'cancel'>, {

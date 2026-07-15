@@ -71,4 +71,15 @@ export class RequestLedger {
   cancel(requestId: string, reason: CancellationReason): RequestTerminalResult {
     return this.complete(requestId, { status: 'cancelled', reason });
   }
+
+  cancelAllActive(reason: CancellationReason): readonly RpcTerminalEnvelope[] {
+    const active = [...this.#states.entries()]
+      .filter((entry): entry is [string, 'active'] => entry[1] === 'active')
+      .map(([requestId]) => requestId);
+    return active.map((requestId) => {
+      const result = this.cancel(requestId, reason);
+      if (!result.ok) throw new Error(`active RPC request ${requestId} could not be cancelled`);
+      return result.envelope;
+    });
+  }
 }

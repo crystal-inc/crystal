@@ -1,20 +1,27 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
     ffi::CStr,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Instant,
 };
 
 use rquickjs::{
-    CatchResultExt, Context, Ctx, Error as JsError, Function, Module, Runtime, Value,
+    CatchResultExt, Context, Ctx, Error as JsError, Exception, Function, Module, Runtime, Value,
     loader::{ImportAttributes, Loader, Resolver},
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use thiserror::Error;
 
-use crate::{ENGINE_VERSION, rpc::GuestRpcCall};
+use crate::{CancellationToken, ENGINE_VERSION, ExecutionLimits, rpc::GuestRpcCall};
 
 const CAPABILITY_MODULE: &str = "@glaze/plugin";
+/// One helper process owns one guest execution lane. Plugin concurrency is
+/// process-level; the non-parallel QuickJS build is never entered concurrently.
+static GUEST_EXECUTION: Mutex<()> = Mutex::new(());
 const CAPABILITY_SOURCE: &str = r#"
 export function rpc(method, payload) {
   if (typeof method !== 'string' || method.length === 0) {
@@ -44,9 +51,18 @@ pub struct GuestOutput {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GuestErrorKind {
     InvalidProgram,
+    InvalidLimits,
+    SourceTooLarge,
     ModuleDenied,
     GuestException,
     ResultNotSerializable,
+    ResultTooLarge,
+    RpcFrameTooLarge,
+    RpcCallLimitExceeded,
+    MemoryLimitExceeded,
+    StackLimitExceeded,
+    DeadlineExceeded,
+    Cancelled,
     EngineMismatch,
 }
 
@@ -134,13 +150,50 @@ impl Loader for ClosedLoader {
 }
 
 pub fn execute_guest(program: &GuestProgram) -> Result<GuestOutput, GuestError> {
+    execute_guest_with_limits(
+        program,
+        &ExecutionLimits::default(),
+        CancellationToken::new(),
+    )
+}
+
+pub fn execute_guest_with_limits(
+    program: &GuestProgram,
+    limits: &ExecutionLimits,
+    cancellation: CancellationToken,
+) -> Result<GuestOutput, GuestError> {
     validate_program(program)?;
+    validate_source_size(program, limits)?;
     verify_engine_version()?;
+    let _execution = GUEST_EXECUTION.lock().map_err(|_| {
+        GuestError::new(
+            GuestErrorKind::GuestException,
+            "guest execution lock was poisoned",
+        )
+    })?;
 
     let runtime =
         Runtime::new().map_err(|error| guest_error(GuestErrorKind::GuestException, error))?;
+    runtime.set_memory_limit(limits.heap_bytes);
+    runtime.set_max_stack_size(limits.stack_bytes);
+    let deadline_reached = Arc::new(AtomicBool::new(false));
+    let interrupt_deadline = Arc::clone(&deadline_reached);
+    let interrupt_cancellation = cancellation.clone();
+    let started = Instant::now();
+    let deadline = limits.deadline;
+    runtime.set_interrupt_handler(Some(Box::new(move || {
+        if interrupt_cancellation.is_cancelled() {
+            return true;
+        }
+        if started.elapsed() >= deadline {
+            interrupt_deadline.store(true, Ordering::Release);
+            return true;
+        }
+        false
+    })));
     let names = program.modules.keys().cloned().collect();
     let module_denial = Arc::new(Mutex::new(None));
+    let terminal_error = Arc::new(Mutex::new(None));
     runtime.set_loader(
         ClosedResolver {
             module_names: names,
@@ -156,7 +209,18 @@ pub fn execute_guest(program: &GuestProgram) -> Result<GuestOutput, GuestError> 
     let calls = Arc::new(Mutex::new(Vec::<GuestRpcCall>::new()));
 
     context.with(|ctx| {
-        install_guest_boundary(&ctx, Arc::clone(&calls))?;
+        if cancellation.is_cancelled() {
+            return Err(GuestError::new(
+                GuestErrorKind::Cancelled,
+                "guest was cancelled before start",
+            ));
+        }
+        install_guest_boundary(
+            &ctx,
+            Arc::clone(&calls),
+            limits,
+            Arc::clone(&terminal_error),
+        )?;
         let source = program
             .modules
             .get(&program.entry_module)
@@ -166,20 +230,35 @@ pub fn execute_guest(program: &GuestProgram) -> Result<GuestOutput, GuestError> 
             program.entry_module.as_bytes(),
             source.as_bytes(),
         )
-        .map_err(|error| classify_module_or_guest_error(error, &module_denial))?;
-        let (module, promise) = declared
-            .eval()
-            .map_err(|error| classify_module_or_guest_error(error, &module_denial))?;
+        .map_err(|error| {
+            classify_execution_error(
+                error.to_string(),
+                Some(&error),
+                &module_denial,
+                &terminal_error,
+                &cancellation,
+                &deadline_reached,
+            )
+        })?;
+        let (module, promise) = declared.eval().map_err(|error| {
+            classify_execution_error(
+                error.to_string(),
+                Some(&error),
+                &module_denial,
+                &terminal_error,
+                &cancellation,
+                &deadline_reached,
+            )
+        })?;
         promise.finish::<()>().catch(&ctx).map_err(|error| {
-            if let Some(module) = module_denial
-                .lock()
-                .expect("module denial mutex poisoned")
-                .take()
-            {
-                GuestError::new(GuestErrorKind::ModuleDenied, module)
-            } else {
-                GuestError::new(GuestErrorKind::GuestException, error.to_string())
-            }
+            classify_execution_error(
+                error.to_string(),
+                None,
+                &module_denial,
+                &terminal_error,
+                &cancellation,
+                &deadline_reached,
+            )
         })?;
         let value = module
             .get::<_, Value>("default")
@@ -196,6 +275,16 @@ pub fn execute_guest(program: &GuestProgram) -> Result<GuestOutput, GuestError> 
         let serialized = serialized
             .to_string()
             .map_err(|error| guest_error(GuestErrorKind::ResultNotSerializable, error))?;
+        if serialized.len() > limits.result_bytes {
+            return Err(GuestError::new(
+                GuestErrorKind::ResultTooLarge,
+                format!(
+                    "result is {} bytes; limit is {}",
+                    serialized.len(),
+                    limits.result_bytes
+                ),
+            ));
+        }
         let result = serde_json::from_str(&serialized).map_err(|error| {
             GuestError::new(GuestErrorKind::ResultNotSerializable, error.to_string())
         })?;
@@ -212,23 +301,79 @@ pub fn execute_guest(program: &GuestProgram) -> Result<GuestOutput, GuestError> 
 fn install_guest_boundary(
     ctx: &Ctx<'_>,
     calls: Arc<Mutex<Vec<GuestRpcCall>>>,
+    limits: &ExecutionLimits,
+    terminal_error: Arc<Mutex<Option<GuestErrorKind>>>,
 ) -> Result<(), GuestError> {
-    let emit = Function::new(ctx.clone(), move |method: String, payload: String| {
-        let payload = serde_json::from_str(&payload).unwrap_or(JsonValue::Null);
-        let mut calls = calls.lock().expect("RPC collector mutex poisoned");
-        let sequence = calls.len() as u64;
-        calls.push(GuestRpcCall {
-            sequence,
-            method,
-            payload,
-        });
-    })
+    let rpc_frame_bytes = limits.rpc_frame_bytes;
+    let rpc_call_limit = limits.rpc_calls;
+    let emit = Function::new(
+        ctx.clone(),
+        move |ctx: Ctx<'_>, method: String, payload: String| -> rquickjs::Result<()> {
+            let mut calls = calls.lock().expect("RPC collector mutex poisoned");
+            if calls.len() >= rpc_call_limit {
+                *terminal_error
+                    .lock()
+                    .expect("terminal error mutex poisoned") =
+                    Some(GuestErrorKind::RpcCallLimitExceeded);
+                return Err(Exception::throw_message(
+                    &ctx,
+                    "RPC call count exceeds the configured limit",
+                ));
+            }
+            let payload = serde_json::from_str(&payload).map_err(|_| {
+                Exception::throw_message(&ctx, "RPC payload must be JSON serializable")
+            })?;
+            let sequence = calls.len() as u64;
+            let call = GuestRpcCall {
+                sequence,
+                method,
+                payload,
+            };
+            let frame_bytes = serde_json::to_vec(&call)
+                .map_err(|_| Exception::throw_message(&ctx, "RPC frame serialization failed"))?
+                .len();
+            if frame_bytes > rpc_frame_bytes {
+                *terminal_error
+                    .lock()
+                    .expect("terminal error mutex poisoned") =
+                    Some(GuestErrorKind::RpcFrameTooLarge);
+                return Err(Exception::throw_message(
+                    &ctx,
+                    "RPC frame exceeds the configured limit",
+                ));
+            }
+            calls.push(call);
+            Ok(())
+        },
+    )
     .map_err(|error| guest_error(GuestErrorKind::GuestException, error))?;
     ctx.globals()
         .set("__glazeRpc", emit)
         .map_err(|error| guest_error(GuestErrorKind::GuestException, error))?;
     ctx.eval::<(), _>(REMOVE_AMBIENT_AUTHORITY)
         .map_err(|error| guest_error(GuestErrorKind::GuestException, error))
+}
+
+fn validate_source_size(
+    program: &GuestProgram,
+    limits: &ExecutionLimits,
+) -> Result<(), GuestError> {
+    let bytes = program
+        .modules
+        .iter()
+        .try_fold(0_usize, |total, (name, source)| {
+            total.checked_add(name.len())?.checked_add(source.len())
+        })
+        .ok_or_else(|| {
+            GuestError::new(GuestErrorKind::SourceTooLarge, "source byte count overflow")
+        })?;
+    if bytes > limits.source_bytes {
+        return Err(GuestError::new(
+            GuestErrorKind::SourceTooLarge,
+            format!("source is {bytes} bytes; limit is {}", limits.source_bytes),
+        ));
+    }
+    Ok(())
 }
 
 fn validate_program(program: &GuestProgram) -> Result<(), GuestError> {
@@ -300,13 +445,46 @@ fn verify_engine_version() -> Result<(), GuestError> {
     }
 }
 
-fn classify_module_or_guest_error(error: JsError, denial: &Mutex<Option<String>>) -> GuestError {
-    let message = error.to_string();
+fn classify_execution_error(
+    message: String,
+    js_error: Option<&JsError>,
+    denial: &Mutex<Option<String>>,
+    terminal: &Mutex<Option<GuestErrorKind>>,
+    cancellation: &CancellationToken,
+    deadline_reached: &AtomicBool,
+) -> GuestError {
     if let Some(module) = denial.lock().expect("module denial mutex poisoned").take() {
-        GuestError::new(GuestErrorKind::ModuleDenied, module)
-    } else {
-        GuestError::new(GuestErrorKind::GuestException, message)
+        return GuestError::new(GuestErrorKind::ModuleDenied, module);
     }
+    if let Some(kind) = terminal
+        .lock()
+        .expect("terminal error mutex poisoned")
+        .take()
+    {
+        return GuestError::new(kind, message);
+    }
+    if cancellation.is_cancelled() {
+        return GuestError::new(GuestErrorKind::Cancelled, "guest execution cancelled");
+    }
+    if deadline_reached.load(Ordering::Acquire) {
+        return GuestError::new(
+            GuestErrorKind::DeadlineExceeded,
+            "guest execution deadline exceeded",
+        );
+    }
+    if js_error.is_some_and(|error| matches!(error, JsError::Allocation)) {
+        return GuestError::new(GuestErrorKind::MemoryLimitExceeded, message);
+    }
+    let normalized = message.to_ascii_lowercase();
+    if normalized.contains("out of memory") {
+        return GuestError::new(GuestErrorKind::MemoryLimitExceeded, message);
+    }
+    if normalized.contains("stack overflow")
+        || normalized.contains("maximum call stack size exceeded")
+    {
+        return GuestError::new(GuestErrorKind::StackLimitExceeded, message);
+    }
+    GuestError::new(GuestErrorKind::GuestException, message)
 }
 
 fn guest_error(kind: GuestErrorKind, error: impl std::fmt::Display) -> GuestError {
