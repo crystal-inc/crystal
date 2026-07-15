@@ -4,6 +4,7 @@ import test from "node:test";
 import {
   findAllByAccessibleName,
   findUniqueByAccessibleName,
+  isCheckboxChecked,
   selectorForAccessibleName,
   type AccessibleNameSearchRoot,
 } from "../../harness/core/element.js";
@@ -111,5 +112,36 @@ test("findUniqueByAccessibleName rejects zero and ambiguous names without choosi
       duplicate.root,
     ),
     /Expected one accessible name "Duplicate rectangle", found 2/,
+  );
+});
+
+test("checkbox state uses the platform's observable accessibility attribute", async () => {
+  const reads: string[] = [];
+  const element = {
+    async getAttribute(name: string) {
+      reads.push(name);
+      return name === "value" ? "1" : null;
+    },
+  } as unknown as WebdriverIO.Element;
+
+  assert.equal(await isCheckboxChecked(MACOS_TARGET, element), true);
+  assert.equal(await isCheckboxChecked(WEB_TARGET, element), false);
+  assert.deepEqual(reads, ["value", "checked"]);
+});
+
+test("checkbox state fails closed on an unknown accessibility value", async () => {
+  const element = {
+    async getAttribute() {
+      return "mixed";
+    },
+  } as unknown as WebdriverIO.Element;
+
+  await assert.rejects(
+    isCheckboxChecked(MACOS_TARGET, element),
+    /must be "0" or "1".*"mixed"/,
+  );
+  await assert.rejects(
+    isCheckboxChecked(WEB_TARGET, element),
+    /must be "true" or null.*"mixed"/,
   );
 });
