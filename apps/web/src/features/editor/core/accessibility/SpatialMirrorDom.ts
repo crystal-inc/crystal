@@ -96,6 +96,22 @@ export class SpatialMirrorDom {
     element.remove();
   }
 
+  placeBefore(id: string, siblingId: string | null): void {
+    if (this.destroyed) return;
+    const element = this.elements.get(id);
+    const parent = element?.parentElement;
+    if (!element || !parent) return;
+
+    if (siblingId === null) {
+      if (element.nextElementSibling) parent.append(element);
+      return;
+    }
+
+    const sibling = this.elements.get(siblingId);
+    if (!sibling || sibling === element || sibling.parentElement !== parent) return;
+    if (element.nextElementSibling !== sibling) parent.insertBefore(element, sibling);
+  }
+
   clear(): void {
     this.scene.replaceChildren();
     this.elements.clear();

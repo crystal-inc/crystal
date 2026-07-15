@@ -77,6 +77,12 @@ function makeProvider(initialGraph: SceneGraph) {
   };
 }
 
+function childOrder(host: ParentNode, parentId: string): string[] {
+  const parent = host.querySelector<HTMLElement>(`[data-node-id="${parentId}"]`);
+  expect(parent).not.toBeNull();
+  return [...parent!.children].map((child) => (child as HTMLElement).dataset.nodeId!);
+}
+
 describe('CanvasAccessibilityController', () => {
   let frameCallbacks: Map<number, FrameRequestCallback>;
   let nextFrameId: number;
@@ -201,6 +207,79 @@ describe('CanvasAccessibilityController', () => {
     expect(host.querySelector('[data-node-id="left"]')).toBe(left);
   });
 
+  it('places an indexed add in authoritative graph sibling order', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('last'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.addNode(sceneNode('inserted'), 'frame', 1);
+    flushFrame();
+
+    expect(childOrder(host, 'frame')).toEqual(['first', 'inserted', 'last']);
+  });
+
+  it('places an indexed reparent in authoritative graph sibling order', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('target', 'frame'));
+    graph.addNode(sceneNode('first'), 'target');
+    graph.addNode(sceneNode('last'), 'target');
+    graph.addNode(sceneNode('source', 'frame'));
+    graph.addNode(sceneNode('moving'), 'source');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    const moving = host.querySelector('[data-node-id="moving"]');
+
+    graph.moveNode('moving', 'target', 1);
+    flushFrame();
+
+    expect(childOrder(host, 'target')).toEqual(['first', 'moving', 'last']);
+    expect(host.querySelector('[data-node-id="moving"]')).toBe(moving);
+  });
+
+  it('applies same-parent reorderChildren without rebuilding handles', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('second'), 'frame');
+    graph.addNode(sceneNode('third'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    const handles = new Map(
+      ['first', 'second', 'third'].map((id) => [id, host.querySelector(`[data-node-id="${id}"]`)]),
+    );
+
+    graph.reorderChildren('frame', ['third', 'first', 'second']);
+    flushFrame();
+
+    expect(childOrder(host, 'frame')).toEqual(['third', 'first', 'second']);
+    for (const [id, handle] of handles) {
+      expect(host.querySelector(`[data-node-id="${id}"]`)).toBe(handle);
+    }
+  });
+
+  it('reveals a hidden middle sibling at its authoritative graph position', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('hidden', 'rect', { visible: false }), 'frame');
+    graph.addNode(sceneNode('last'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    expect(childOrder(host, 'frame')).toEqual(['first', 'last']);
+
+    graph.updateComponent('hidden', 'appearance', { visible: true });
+    flushFrame();
+
+    expect(childOrder(host, 'frame')).toEqual(['first', 'hidden', 'last']);
+  });
+
   it('coalesces graph batches into one animation frame', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('one'));
@@ -298,6 +377,30 @@ describe('CanvasAccessibilityController', () => {
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
   });
 
+  it('ignores a cancelled old-graph frame without consuming new-graph dirty work', () => {
+    const first = createStandaloneSceneGraph();
+    first.addNode(sceneNode('old'));
+    const second = createStandaloneSceneGraph();
+    second.addNode(sceneNode('new', 'rect', { name: 'New node' }));
+    const host = document.createElement('div');
+    const state = makeProvider(first);
+    new CanvasAccessibilityController(host, state.provider).start();
+
+    first.updateNode('old', { name: 'Queued old work' });
+    const oldCallback = [...frameCallbacks.values()][0]!;
+    state.setGraph(second);
+    state.notify();
+    second.updateNode('new', { name: 'Legitimate new work' });
+    const newCallback = [...frameCallbacks.values()][0]!;
+    expect(host.querySelector('[aria-label="Legitimate new work"]')).toBeNull();
+
+    oldCallback(16);
+
+    expect(host.querySelector('[aria-label="Legitimate new work"]')).toBeNull();
+    newCallback(17);
+    expect(host.querySelector('[aria-label="Legitimate new work"]')).not.toBeNull();
+  });
+
   it('has idempotent start/destroy and ignores queued or stale callbacks after destroy', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('rect'));
@@ -314,10 +417,12 @@ describe('CanvasAccessibilityController', () => {
 
     graph.updateNode('rect', { name: 'Queued' });
     expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+    const staleCallback = [...frameCallbacks.values()][0]!;
     controller.destroy();
     controller.destroy();
     state.notify();
     graph.updateNode('rect', { name: 'After destroy' });
+    staleCallback(16);
     flushFrame();
 
     expect(cancelAnimationFrame).toHaveBeenCalledTimes(1);
