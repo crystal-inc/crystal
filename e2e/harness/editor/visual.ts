@@ -1,5 +1,5 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
+import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { browser } from "@wdio/globals";
@@ -7,6 +7,7 @@ import { convertIndexedToRgb, decode, encode, type DecodedPng } from "fast-png";
 import pixelmatch from "pixelmatch";
 
 import type { E2ETarget } from "../core/target.js";
+import { recordArtifactError } from "../core/artifacts.js";
 
 const MAX_MISMATCH_PERCENT = 0.5;
 const SAFE_VISUAL_TAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
@@ -264,7 +265,9 @@ async function matchMac2CanvasVisual(
       const { actual } = nativeVisualArtifactPaths(target, tag);
       await mkdir(dirname(actual), { recursive: true })
         .then(() => writeFile(actual, actualPng))
-        .catch(() => undefined);
+        .catch((writeError: unknown) => {
+          recordArtifactError(relative(e2eRoot, actual), writeError);
+        });
       throw new Error(
         `Missing ${target.baselineKey} visual baseline at ${baselinePath}`,
         { cause: error },
@@ -280,12 +283,19 @@ async function matchMac2CanvasVisual(
       [artifacts.expected, baselinePng],
       ...(diffPng === undefined ? [] : ([[artifacts.diff, diffPng]] as const)),
     ] as const;
-    await Promise.allSettled(
+    const results = await Promise.allSettled(
       files.map(async ([path, contents]) => {
         await mkdir(dirname(path), { recursive: true });
         await writeFile(path, contents);
       }),
     );
+    for (const [index, result] of results.entries()) {
+      if (result.status !== "rejected") continue;
+      const file = files[index];
+      if (file !== undefined) {
+        recordArtifactError(relative(e2eRoot, file[0]), result.reason);
+      }
+    }
   };
 
   let comparison: PngComparison;

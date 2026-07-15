@@ -143,6 +143,12 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   ]);
 });
 
+test("native base WDIO config does not initialize the web visual service", () => {
+  const config = createWdioConfig(MACOS_TARGET);
+
+  assert.deepEqual(config.services, []);
+});
+
 test("web WDIO config binds the built app to a fixed Chromium window", async () => {
   await withTargetEnvAsync("web-chromium-wasm", async () => {
     const { config } = await import("../../config/wdio.web.js");
@@ -176,15 +182,6 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app", async () =
     const { config } = await import("../../config/wdio.macos.js");
 
     assert.deepEqual(config.services, [
-      [
-        "visual",
-        {
-          baselineFolder: resolve(e2eRoot, "baselines/macos-metal"),
-          screenshotPath: resolve(e2eRoot, "artifacts/macos-metal/visual"),
-          formatImageName: "{tag}",
-          autoSaveBaseline: false,
-        },
-      ],
       [
         "appium",
         {

@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdir, readFile, rmdir, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  readFile,
+  rm,
+  rmdir,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { dirname } from "node:path";
 import test from "node:test";
 
@@ -7,6 +14,10 @@ import { _setGlobal } from "@wdio/globals";
 import { encode } from "fast-png";
 
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+import {
+  clearArtifactErrors,
+  readArtifactErrors,
+} from "../../harness/core/artifacts.js";
 import {
   matchCanvasVisual,
   nativeVisualArtifactPaths,
@@ -233,6 +244,42 @@ test("macOS missing baseline preserves the renderer-keyed actual for review", as
   }
 });
 
+test("macOS missing-baseline write errors are registered without replacing the assertion", async () => {
+  const tag = "task10-native-missing-write-error";
+  const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+  const baseline = nativeVisualBaselinePath(MACOS_TARGET, tag);
+  await unlink(baseline).catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT")
+      return;
+    throw error;
+  });
+  await mkdir(paths.actual, { recursive: true });
+  clearArtifactErrors();
+  _setGlobal(
+    "browser",
+    {
+      async takeElementScreenshot() {
+        return RED_PIXEL_PNG.toString("base64");
+      },
+    },
+    false,
+  );
+
+  try {
+    await assert.rejects(
+      matchCanvasVisual(MACOS_TARGET, root, tag),
+      /Missing macos-metal visual baseline/,
+    );
+    assert.match(
+      readArtifactErrors().join("\n"),
+      /visual\/actual\/task10-native-missing-write-error\.png.*(?:EISDIR|directory)/i,
+    );
+  } finally {
+    clearArtifactErrors();
+    await rm(dirname(paths.actual), { recursive: true, force: true });
+  }
+});
+
 test("macOS visual expands indexed PNG palette colors before comparison", async () => {
   const indexedRed = indexedPixelPng([255, 0, 0, 255]);
   const indexedBlue = indexedPixelPng([0, 0, 255, 255]);
@@ -309,6 +356,44 @@ test("macOS visual failure writes renderer-keyed actual and diff diagnostics", a
         throw error;
       });
     }
+  }
+});
+
+test("macOS visual preserves its primary mismatch while registering rejected diagnostic writes", async () => {
+  const tag = "task10-native-diagnostic-write-error";
+  const indexedRed = indexedPixelPng([255, 0, 0, 255]);
+  const indexedBlue = indexedPixelPng([0, 0, 255, 255]);
+  const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+  _setGlobal(
+    "browser",
+    {
+      async takeElementScreenshot() {
+        return indexedBlue.toString("base64");
+      },
+    },
+    false,
+  );
+  clearArtifactErrors();
+  await mkdir(paths.actual, { recursive: true });
+
+  try {
+    await withNativeBaseline(tag, indexedRed, async () => {
+      await assert.rejects(
+        matchCanvasVisual(MACOS_TARGET, root, tag),
+        /differs by 100%/,
+      );
+      assert.match(
+        readArtifactErrors().join("\n"),
+        /visual\/actual\/task10-native-diagnostic-write-error\.png.*(?:EISDIR|directory)/i,
+      );
+    });
+  } finally {
+    clearArtifactErrors();
+    await Promise.all(
+      [paths.actual, paths.expected, paths.diff].map((path) =>
+        rm(dirname(path), { recursive: true, force: true }),
+      ),
+    );
   }
 });
 
