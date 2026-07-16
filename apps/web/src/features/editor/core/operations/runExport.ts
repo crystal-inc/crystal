@@ -1,5 +1,6 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
+import type { ExportError } from '@repo/engine/export';
 import { serializeNodeToSvg } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '@/features/editor/core/stores/scene';
@@ -27,6 +28,29 @@ const MIME: Record<ExportSetting['format'], string> = {
   jpg: 'image/jpeg',
   pdf: 'application/pdf',
 };
+
+/**
+ * Map a raster-export {@link ExportError} to this op's `OperationResult` code +
+ * user copy. Never-silent: every failure names itself (a dead renderer, an aborted
+ * export, a resource ceiling, a hard failure) — there is no silent empty file.
+ */
+function mapExportError(
+  format: 'png' | 'jpg',
+  error: ExportError,
+): { code: string; message: string } {
+  const label = format.toUpperCase();
+  switch (error.kind) {
+    case 'cancelled':
+      return { code: 'export-cancelled', message: `${label} export cancelled` };
+    case 'resource-limit':
+      return {
+        code: 'export-resource-limit',
+        message: `${label} export exceeded its ${error.limit} limit`,
+      };
+    case 'failed':
+      return { code: 'raster-failed', message: `${label} export produced no image` };
+  }
+}
 
 /** `${name}${suffix}${@Nx if scale>1}.${format}`, name sanitized for a filename
  *  (matches common design-tool naming). */
@@ -120,22 +144,24 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
         error: { code: 'raster-unavailable', message: `${setting.format} export unavailable` },
       };
     }
-    // `await` covers both hosts: the wasm channel returns bytes inline, the native
-    // (Tauri Metal) channel returns a Promise over the `export_node` IPC round-trip.
-    const bytes = await channel.exportNode(nodeId, {
+    // `await` covers both hosts: the wasm channel returns the result inline, the
+    // native (Tauri Metal) channel returns a Promise over the `export_node` IPC
+    // round-trip. The channel is BOUNDED + never-silent: it returns a typed
+    // `ExportResult`, so a failure names itself instead of a silent null.
+    const result = await channel.exportNode(nodeId, {
       scale: setting.scale,
       format: setting.format,
       contentsOnly: setting.contentsOnly ?? true,
     });
-    if (!bytes) {
-      // render-core IS active but produced no image — an unknown / over-cap node,
-      // or a dead native host. A real failure, not "not implemented yet".
+    if (!result.ok) {
+      // render-core IS active but the export didn't yield bytes — an unknown /
+      // over-budget node, a cancellation, or a dead native host. A real failure,
+      // not "not implemented yet".
+      const mapped = mapExportError(setting.format, result.error);
       notify(`${setting.format.toUpperCase()} export failed`, { error: true });
-      return {
-        ok: false,
-        error: { code: 'raster-failed', message: `${setting.format} export produced no image` },
-      };
+      return { ok: false, error: mapped };
     }
+    const bytes = result.bytes;
     const save = await saveFile(bytes, filename, MIME[setting.format]);
     if (save !== 'saved') {
       return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
