@@ -2472,6 +2472,14 @@ behavioral names. Do not combine all ten files into one review commit.
 
 ### Task 22: Add renderer-canonical visual regression suites
 
+> **STATUS (2026-07-16, autonomous).** Steps 1–2 DONE — AUTHORED + typecheck-verified: `visualProfile.ts`
+> (per-target deterministic capture profile) + 4 AX-located visual specs (`e2e/tests/renderer/*.visual.e2e.ts`,
+> distinct `renderer-*` `matchVisual` tags, no pixel-search); `e2e:check-types` clean; commit `eb5821b2`.
+> Steps 3–5 (generate + inspect + commit WASM & Metal BASELINE PNGs, 10-run stability calibration) are
+> LIVE + HUMAN-REVIEW gated — a baseline can't be autonomously generated or judged. FOLLOW-UP:
+> `createWdioConfig.ts` globs only `tests/editor/**`; the live renderer-visual runs need `tests/renderer/**`
+> registered (Task 25 suite taxonomy, or whoever wires the visual runs).
+
 **Files:**
 - Create: `e2e/tests/renderer/node-types.visual.e2e.ts`
 - Create: `e2e/tests/renderer/transforms-clipping.visual.e2e.ts`
@@ -2485,14 +2493,14 @@ behavioral names. Do not combine all ten files into one review commit.
 - Consumes: renderer canonical fixtures and visual service.
 - Produces: separate calibrated WASM and Metal baselines for geometry, text, images, paint, effects, and editor chrome.
 
-- [ ] **Step 1: Define exact canonical scenes and stable viewport profiles**
+- [x] **Step 1: Define exact canonical scenes and stable viewport profiles**
 
 Pin window size, canvas size, viewport, DPR, theme, locale, bundled fonts, animations off, and
 network-independent assets. Include every node type, nested transforms, clipping, opacity/blend,
 solid/gradient/image fills, stroke positions/dashes, shadows/blurs, text scripts, and selection
 chrome.
 
-- [ ] **Step 2: Add visual assertions as oracles only**
+- [x] **Step 2: Add visual assertions as oracles only**
 
 Every test opens a fixture and locates the scene through accessibility before capturing. No test
 uses pixel search to find an object. Use target-specific profiles and the smallest tolerance that
