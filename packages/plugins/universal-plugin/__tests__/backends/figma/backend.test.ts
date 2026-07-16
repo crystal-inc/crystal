@@ -459,6 +459,86 @@ describe('createFigmaBackend — op stream → figma.*', () => {
     expect(page.children.length).toBe(0); // pre-flight rejected before the create mutated
   });
 
+  it('applies a per-side stroke onto figma individual weights (strokeTop/Right/Bottom/LeftWeight)', async () => {
+    // figma genuinely supports per-side widths via IndividualStrokesMixin — the
+    // descriptor claims node.perSideStroke figma: 'map', so the apply must land
+    // them faithfully rather than dropping the per-side widths silently.
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.createRectangle({
+      strokes: [stroke({ color: '#000000', width: 1, perSideWidth: { top: 12, right: 4, bottom: 4, left: 4 } })],
+    });
+
+    const node = rectsOf(page)[0]!;
+    expect(node.strokeTopWeight).toBe(12);
+    expect(node.strokeRightWeight).toBe(4);
+    expect(node.strokeBottomWeight).toBe(4);
+    expect(node.strokeLeftWeight).toBe(4);
+  });
+
+  it('resets stale per-side weights when replacing a per-side stroke with a uniform one', async () => {
+    // Node-level replacement state: a later uniform write must clear the per-side
+    // weights left by a previous per-side set (mirrors the dashPattern/cap reset).
+    const { figma, makeNode } = createFakeFigma();
+    const node = makeNode('RECTANGLE');
+    node.strokeTopWeight = 12;
+    node.strokeRightWeight = 4;
+    node.strokeBottomWeight = 4;
+    node.strokeLeftWeight = 4;
+    const backend = createFigmaBackend(figma);
+
+    await backend.commit('replace per-side stroke', [
+      { kind: 'set-strokes', ref: nodeId(node.id), value: [stroke({ color: '#000000', width: 2 })] },
+    ]);
+
+    expect(node.strokeTopWeight).toBe(2);
+    expect(node.strokeRightWeight).toBe(2);
+    expect(node.strokeBottomWeight).toBe(2);
+    expect(node.strokeLeftWeight).toBe(2);
+  });
+
+  it('rejects a multi-stroke set whose paints DISAGREE on perSideWidth (figma shares one per-side set)', async () => {
+    // figma shares ONE node-level per-side weight set across all paints, so a set
+    // whose members disagree on perSideWidth cannot map faithfully → typed
+    // Unavailable, never a silent per-side drop.
+    const { figma, page } = createFakeFigma();
+    const backend = createFigmaBackend(figma);
+    const ref = nodeId('tmp-1');
+    const ops: Operation[] = [
+      { kind: 'create', ref, nodeKind: 'rect', config: {} },
+      {
+        kind: 'set-strokes',
+        ref,
+        value: [
+          stroke({ color: '#000000', width: 4, perSideWidth: { top: 12, right: 4, bottom: 4, left: 4 } }),
+          stroke({ color: '#ff0000', width: 4, perSideWidth: { top: 4, right: 4, bottom: 4, left: 4 } }),
+        ],
+      },
+    ];
+    await expect(backend.commit('Divergent per-side strokes', ops)).rejects.toThrow(Unavailable);
+    expect(page.children.length).toBe(0); // pre-flight rejected before the create mutated
+  });
+
+  it('writes a UNIFORM multi-stroke set that agrees on perSideWidth (no divergence throw)', async () => {
+    const { figma, page } = createFakeFigma();
+    const universal = createUniversal(createFigmaBackend(figma));
+
+    await universal.createRectangle({
+      strokes: [
+        stroke({ color: '#000000', width: 4, perSideWidth: { top: 8, right: 2, bottom: 8, left: 2 } }),
+        stroke({ color: '#ff0000', width: 4, perSideWidth: { top: 8, right: 2, bottom: 8, left: 2 } }),
+      ],
+    });
+
+    const node = rectsOf(page)[0]!;
+    expect(node.strokes.length).toBe(2); // both paints land, no throw
+    expect(node.strokeTopWeight).toBe(8);
+    expect(node.strokeRightWeight).toBe(2);
+    expect(node.strokeBottomWeight).toBe(8);
+    expect(node.strokeLeftWeight).toBe(2);
+  });
+
   it('writes a NON-EMPTY dropShadow onto the node-level effects array', async () => {
     const { figma, page } = createFakeFigma();
     const universal = createUniversal(createFigmaBackend(figma));
