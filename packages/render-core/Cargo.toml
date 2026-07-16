@@ -83,3 +83,12 @@ proptest = "1.11.0"
 # transitive deps; pinned here so the equivalence test can deserialize the corpus.
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
+# TEST-ONLY: the PDF PARITY ORACLE (tests/pdf_parity.rs). `hayro` is a pure-Rust,
+# CPU-only PDF interpreter/renderer (krilla's author's sibling project — no Skia/C,
+# no GPU, `#![forbid(unsafe_code)]`). It rasterizes the vector PDF our `export::pdf`
+# emitter produces so the parity test can pixel-compare it against render-core's OWN
+# Skia raster of the same scene. A `[dev-dependencies]` entry NEVER enters the
+# shipping wasm/native `render-core` binary (dev-deps compile only for tests/benches/
+# examples), so the emscripten build is unaffected — verified with
+# `cargo check --release --target wasm32-unknown-emscripten`.
+hayro = "=0.7.1"
