@@ -39,6 +39,7 @@ export const EDIT_LABEL = {
   // Stroke
   stroke: field('Stroke'),
   strokeVisibility: field('Stroke visibility'),
+  strokeWeightMode: field('Stroke width mode'),
 
   // Effect
   effect: field('Effect'),
