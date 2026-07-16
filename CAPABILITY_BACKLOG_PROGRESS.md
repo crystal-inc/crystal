@@ -706,9 +706,20 @@ draw them); inside/outside stroke + squircle → `approximated` (drawn + reporte
   `runExport.ts:103` reads `outcome.kind` (non-exhaustive filter, tolerates the new tag). **Re-verified: engine export+
   svg-export 104/104, engine check-types clean, web + SDK check-types clean (only `.private/glaze-ai` submodule noise).**
 
-NEXT: 5.2b raster bounds + cancellation (`ExportChannel`: byte/pixel/time ceilings BEFORE allocation + AbortSignal + adopt
-`ExportResult`) → 5.2c correctness-gap oracles (nested-instance variant text, snapshot_variant base matrix, native WIDTH/
-HEIGHT, contentsOnly=false subtree union — one commit each) → 5.3 Krilla PDF (separate pure-Rust unit) → 5.4–5.11.
+**Task 5.2b — DONE + lead-verified (`22d69940` `fix(export): bound raster rendering`).** `ExportChannel.exportNode` now
+returns a typed `ExportResult` (no silent `null`): pixel ceiling checked BEFORE allocation via `withinPixelBudget` (device
+px = bounds×scale; over-limit → `resource-limit(pixels)` WITHOUT a wasm/native call, the render-core 4096² cap stays a
+backstop); byte ceiling post-bake → `resource-limit(bytes)`; already-aborted `AbortSignal` → `cancelled` before any work;
+async(native) path races the reply vs signal/`maxMs` → `cancelled`/`resource-limit(time)`; sync(wasm) bake honestly
+documented non-preemptible (`TODO(export-cancel)` for a deeper cooperative-cancel Rust ABI — no faked preemption). Consumers
+re-pointed (`runExport`, `exportPort`, `activeExportChannel`). **Re-verified: ExportChannel 28/28, RenderCoreCanvasEngine
+36/36, renderer check-types clean; runExport 13/13 + exportPort 1/1, web check-types clean (only submodule noise).**
+CONCERN (accepted): `ExportSetting` carries no limits/signal, so the UI export path is unbounded/uncancellable TODAY — the
+bounding is READY in the channel, wiring limits into the UI is Task 5.6 (export UI). Rust ABI unchanged this task.
+
+NEXT: 5.2c correctness-gap oracles (nested-instance variant text without viewport cache · snapshot_variant base matrix ·
+native WIDTH/HEIGHT constraints · contentsOnly=false subtree union — one oracle test + one commit per independently-green
+gap; report if a gap does NOT reproduce, don't invent a fix) → 5.3 Krilla PDF (separate pure-Rust unit) → 5.4–5.11.
 
 ### Phase 6 — validation: not started
 
