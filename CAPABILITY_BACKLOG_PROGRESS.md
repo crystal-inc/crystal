@@ -793,7 +793,22 @@ pdf_parity` 12/12, cargo 610 total, hayro dev-only.** Pre-existing clippy `items
 **TASK 5.3 COMPLETE + LEAD-VERIFIED — the largest task in the program done.** Direct-mirror Krilla PDF emitter (no
 display-list wire) + real pixel-parity oracle. Native cargo 610, emscripten wasm build green, hayro test-only. Branch green.
 
-NEXT: **5.4 embed/subset fonts** — upgrade text from glyph-OUTLINES (5.3) to embedded-font glyphs. Use krilla's LOW-LEVEL
+**Task 5.4 embed/subset fonts — DONE + lead-verified (`f79c4630` `feat(export): embed pdf glyph subsets`).** FEASIBLE →
+EMBEDDED (not the outline-fallback). New `export/pdf/font_embed.rs` (300 lines) + emitter text rewrite (+550). Font bytes:
+reassembles a valid sfnt from the laid-out run's Skia `Typeface` tables (`read_table_tags`+`copy_table_data`) — more robust
+than raw-byte retention (works for the whole fallback chain, glyph ids always match). Glyph runs: `Paragraph::visit` →
+per-run face + glyph ids + positions + utf8_starts. Variable-weight fidelity (Inter one variable file/weight): `Typeface::
+variation_design_position` → krilla `Font::new_variable` (a bold run embeds bold outlines). `draw_glyphs(outlined:false)`
+needs NO shaping → NO `simple-text`/rustybuzz → emscripten stays clean. Real TDD catch: baseline `origin.y` → per-glyph
+`y_offset` (font y-UP) pushed text off-page → moved to krilla `start` (y-down). Emits FontFile2/Type0/CIDFontType2/ToUnicode
+(subset). Honest typed HARD errors: missing font bytes, fsType-prohibited embedding — never rasterize/substitute while
+claiming fidelity; `.notdef`/unconvertible → degradation. **Re-verified: font_embed 5 + emitter 19 + pdf_parity 13 (incl.
+`embedded_text_pdf_matches_raster` SSIM 0.9741, floor 0.80) + lib 578, cargo check/clippy clean, emscripten `cargo check`
+GREEN (agent-run; consistent with my prior krilla-wasm builds).** CONCERN: per-glyph selection rects (x_advance=0 offset
+placement — visually exact + ToUnicode-searchable, run-accumulated rects a later polish). Pre-existing `shape.rs`
+`items_after_test_module` clippy (untouched, only `--all-targets`).
+
+NEXT (superseded note): **5.4** was upgrade text from glyph-OUTLINES (5.3) to embedded-font glyphs. Use krilla's LOW-LEVEL
 `Font::new(raw_bytes, idx)` + `surface.draw_glyphs(start, glyphs, font, text, size, outlined:false)` with render-core's
 ALREADY-positioned glyph ids (no shaping → likely NO `simple-text`/rustybuzz feature needed, sidestepping the spike's
 concern-2 emscripten-unverified text path — VERIFY the emscripten build stays green with the font path as part of 5.4).
