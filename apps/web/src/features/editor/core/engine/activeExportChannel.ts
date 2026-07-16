@@ -1,30 +1,31 @@
 /**
- * THE RASTER-EXPORT CHANNEL SEAM (Phase-7 export, layer E).
+ * THE RENDER-CORE EXPORT CHANNEL SEAM (Phase-7 export, layer E).
  *
- * PNG/JPG export (X2) renders a node's subtree to an offscreen Skia surface via
- * render-core's `export_node` wasm export. That FFI takes the LIVE delta
- * serializer's INTERNED node id, and both the wasm module and the serializer are
- * held privately inside `RenderCoreCanvasEngine` (packages/renderer) — the engine
- * instance never escapes its mount closure. So, exactly like the text-layout
- * read-back (`@repo/renderer/render-core/activeTextLayoutSource`), apps/web reads
- * the raster channel through a module-level seam: the render-core engine registers
- * a real channel on init (bound to its private `mod` + `serializer.internedId`),
- * and the export op resolves it here.
+ * PNG/JPG export (X2, raster) AND PDF export (Task 5.6, vector) both render a
+ * node's subtree via render-core's `export_node` / `export_node_pdf` FFI. Those
+ * FFIs take the LIVE delta serializer's INTERNED node id, and both the wasm module
+ * and the serializer are held privately inside `RenderCoreCanvasEngine`
+ * (packages/renderer) — the engine instance never escapes its mount closure. So,
+ * exactly like the text-layout read-back
+ * (`@repo/renderer/render-core/activeTextLayoutSource`), apps/web reads the export
+ * channel through a module-level seam: the render-core engine registers a real
+ * channel on init (bound to its private `mod` + `serializer.internedId`), and the
+ * export op resolves it here.
  *
- * Until that engine-side registration lands (the raster half is a documented
- * follow-up — see the export spec's X2 "renderer binding" gap), `getActiveExportChannel()`
- * returns `null` and the export flow reports "raster export unavailable" rather
- * than downloading an empty/broken file (Rule 2: never-silent). SVG export (X1)
- * is a separate pure-engine path that does NOT go through this seam and works today.
+ * When no render-core engine has registered (the PixiJS fallback is mounted, or the
+ * engine isn't up yet), `getActiveExportChannel()` returns `null` and the export
+ * flow reports "export unavailable" rather than downloading an empty/broken file
+ * (Rule 2: never-silent). SVG export (X1) is a separate pure-engine path that does
+ * NOT go through this seam and works today.
  */
 
 import type { ExportResourceLimits, ExportResult } from '@repo/engine/export';
 
-/** The raster formats X2 encodes. SVG is X1 (a string, separate path); PDF is a
- *  documented v1 gap. Kept structurally identical to render-core's `ExportFormat`
- *  (`@repo/renderer/render-core/ExportChannel`) so the engine-registered channel
- *  drops in without an adapter. */
-export type RasterExportFormat = 'png' | 'jpg';
+/** The render-core export formats: png/jpg (X2 raster) + pdf (Task 5.6 vector).
+ *  SVG is X1 (a string, separate path). Kept structurally identical to
+ *  render-core's `ExportFormat` (`@repo/renderer/render-core/ExportChannel`) so the
+ *  engine-registered channel drops in without an adapter. */
+export type RasterExportFormat = 'png' | 'jpg' | 'pdf';
 
 export interface RasterExportOptions {
   /** Device scale — `1`, `2`, `0.5`, … The offscreen surface is `bounds × scale`. */

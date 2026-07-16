@@ -16,9 +16,10 @@
  *     detached/grown, and the static buffer is overwritten by the next call).
  *
  * SVG export is a SEPARATE pure-engine serialization path (X1 —
- * `@repo/engine/svg-export`), not a raster; PDF is unavailable in v1 (the web
- * Skia build lacks the `pdf` feature). This channel is ONLY the PNG/JPG raster
- * half.
+ * `@repo/engine/svg-export`), not a raster. PDF (Task 5.6) is a THIRD target with
+ * its OWN FFI (`export_node_pdf` — vector, resolution-independent, so no
+ * scale/format/quality), routed through the same `exportNode` seam; this channel
+ * carries the PNG/JPG raster half AND the PDF vector half.
  *
  * MAIN-THREAD: the wasm call is synchronous (render-core wraps a main-thread
  * WebGL2 context), so this returns the result inline. The async `Promise` façade —
@@ -67,17 +68,23 @@ import {
  */
 export type ExportNodeIdResolver = (nodeId: string) => number | undefined;
 
-/** The raster formats X2 supports. SVG is X1 (a string, separate path); PDF is a
- * documented v1 gap (`unavailable`). */
-export type ExportFormat = 'png' | 'jpg';
+/** The raster formats X2 supports — the pair `export_node` takes a format CODE for. */
+export type RasterExportFormat = 'png' | 'jpg';
+
+/** Every format this channel's `exportNode` accepts. SVG is X1 (a string, a
+ * separate path). PDF (Task 5.6) is vector — a resolution-independent SECOND FFI
+ * (`export_node_pdf`), NOT a raster format code, so it's in the union but NOT in
+ * {@link EXPORT_FORMAT_CODE}. */
+export type ExportFormat = RasterExportFormat | 'pdf';
 
 /**
  * The FFI format code as it crosses the wasm boundary — MUST match render-core's
  * `EXPORT_FORMAT_PNG` / `EXPORT_FORMAT_JPEG` in `render/engine/export.rs`. A drift
  * here silently exports the wrong format, so the map is the single TS-side source
- * of truth pinned by the channel test.
+ * of truth pinned by the channel test. Keyed by {@link RasterExportFormat} only —
+ * PDF crosses on its own FFI with no format code.
  */
-export const EXPORT_FORMAT_CODE: Readonly<Record<ExportFormat, number>> = {
+export const EXPORT_FORMAT_CODE: Readonly<Record<RasterExportFormat, number>> = {
   png: 0,
   jpg: 1,
 };
@@ -145,6 +152,16 @@ export interface RenderCoreExportExports {
   _export_node(id: number, scale: number, format: number, quality: number, contentsOnly: number): number;
   /** Byte length of the last `_export_node` buffer (call AFTER it). */
   _export_node_len(): number;
+  /**
+   * Emit node `id`'s subtree as a VECTOR PDF (Task 5.6 — `export_node_pdf` in
+   * `wasm_api.rs`), stash the bytes into a static buffer, and return its pointer.
+   * Vector + resolution-independent, so there is NO scale/format/quality — only
+   * `id` + `contentsOnly`. Pair with `_export_node_pdf_len` (call AFTER). An empty
+   * buffer signals a hard `PdfExportError` (unknown / hidden / degenerate root).
+   */
+  _export_node_pdf(id: number, contentsOnly: number): number;
+  /** Byte length of the last `_export_node_pdf` buffer (call AFTER it). */
+  _export_node_pdf_len(): number;
   HEAPU8: Uint8Array;
 }
 
@@ -163,6 +180,12 @@ export interface RenderCoreAsyncExport {
     quality: number,
     contentsOnly: boolean,
   ): Promise<Uint8Array | null>;
+  /**
+   * The native VECTOR-PDF counterpart of {@link RenderCoreExportExports._export_node_pdf}
+   * — the `export_node_pdf` IPC round-trip (no shared heap → a `Promise`). Vector,
+   * so only `id` + `contentsOnly`. `null` = a hard `PdfExportError` on the Rust side.
+   */
+  exportNodePdf(id: number, contentsOnly: boolean): Promise<Uint8Array | null>;
 }
 
 /**
@@ -251,9 +274,6 @@ export function createRenderCoreExportChannel(
       const pre = precheck(nodeId, opts, idResolver);
       if ('block' in pre) return pre.block;
 
-      const code = EXPORT_FORMAT_CODE[opts.format];
-      const quality = Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY);
-
       // The wasm bake is a SINGLE synchronous, non-preemptible blocking call. The
       // signal was checked in `precheck` (JS is single-threaded — it cannot fire
       // between there and here). Interrupting the bake mid-flight needs a
@@ -262,13 +282,24 @@ export function createRenderCoreExportChannel(
       //   render-core `export_cancel` / budget-cursor hook) — the sync path can
       //   only honor a signal at the boundary, never during the blocking call.
       try {
-        // ORDER CONTRACT (render-core `wasm_api.rs`): `_export_node` SERIALIZES the
-        // encoded bytes into the static buffer and returns its pointer;
-        // `_export_node_len` reports the length of THAT serialize — it MUST be read
-        // AFTER. Reading it first returns the PREVIOUS export's length (mirrors the
-        // text-snapshot / sample-pixels order bug).
-        const ptr = mod._export_node(pre.id, opts.scale, code, quality, (opts.contentsOnly ?? true) ? 1 : 0);
-        const len = mod._export_node_len();
+        // ORDER CONTRACT (render-core `wasm_api.rs`): the serialize FFI stashes the
+        // encoded bytes into a static buffer and returns its pointer; the `_len`
+        // companion reports the length of THAT serialize — it MUST be read AFTER.
+        // Reading it first returns the PREVIOUS export's length (mirrors the
+        // text-snapshot / sample-pixels order bug). PDF is a vector, resolution-
+        // independent SECOND FFI (no scale/format/quality); raster keeps the format
+        // code + quality.
+        let ptr: number;
+        let len: number;
+        if (opts.format === 'pdf') {
+          ptr = mod._export_node_pdf(pre.id, (opts.contentsOnly ?? true) ? 1 : 0);
+          len = mod._export_node_pdf_len();
+        } else {
+          const code = EXPORT_FORMAT_CODE[opts.format];
+          const quality = Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY);
+          ptr = mod._export_node(pre.id, opts.scale, code, quality, (opts.contentsOnly ?? true) ? 1 : 0);
+          len = mod._export_node_len();
+        }
         if (ptr === 0 || len === 0) {
           return exportError({ kind: 'failed', detail: 'render-core produced an empty buffer' }, EMPTY_REPORT);
         }
@@ -311,9 +342,6 @@ export function createAsyncRenderCoreExportChannel(
       if ('block' in pre) return pre.block;
       const { id } = pre;
 
-      const code = EXPORT_FORMAT_CODE[opts.format];
-      const quality = Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY);
-
       // The host reply (an IPC round-trip that CAN be interrupted by a slow bake)
       // races the cancellation guards: a signal abort → `cancelled`, an elapsed
       // `maxMs` → `resource-limit(time)`. Whichever settles first wins; the losers
@@ -338,7 +366,18 @@ export function createAsyncRenderCoreExportChannel(
 
       const work = (async (): Promise<ExportResult> => {
         try {
-          const bytes = await host.exportNode(id, opts.scale, code, quality, opts.contentsOnly ?? true);
+          // PDF is a vector, resolution-independent SECOND IPC (no scale/format/
+          // quality); raster passes the format code + quality.
+          const bytes =
+            opts.format === 'pdf'
+              ? await host.exportNodePdf(id, opts.contentsOnly ?? true)
+              : await host.exportNode(
+                  id,
+                  opts.scale,
+                  EXPORT_FORMAT_CODE[opts.format],
+                  Math.round(opts.quality ?? DEFAULT_JPEG_QUALITY),
+                  opts.contentsOnly ?? true,
+                );
           // Page-switch race guard: if the node's interned id changed during the
           // IPC round-trip (a page switch re-seeded the id space via a fresh
           // serializer + BULK), the returned bytes may belong to a DIFFERENT node

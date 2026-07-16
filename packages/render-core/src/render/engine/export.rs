@@ -1408,6 +1408,42 @@ mod export_metal_tests {
         );
     }
 
+    /// Task 5.6 — the FULL wasm/native-facing PDF export path
+    /// (`RenderState::export_node_pdf`), which BOTH the wasm `export_node_pdf` FFI
+    /// (`wasm_api.rs`, `#[cfg(emscripten)]` so host-uncompilable) AND the native
+    /// `Msg::ExportNodePdf` command route through. Metal-gated because the method
+    /// builds a `RenderState` (GPU context) for the effect-island bake — the same
+    /// reason the raster `export_metal_tests` need Metal. A solid rect is lossless →
+    /// a real `%PDF-` document (magic + `%%EOF`) with no degradations. The pool-level
+    /// emitter test (`filled_rect_emits_valid_single_page_pdf_of_the_right_size` in
+    /// `export::pdf::emitter`) is the host-runnable %PDF proof; this pins the full
+    /// RenderState wrapper the hosts actually call.
+    #[test]
+    fn export_node_pdf_emits_a_real_pdf_for_a_scene() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_node_pdf_emits_a_real_pdf_for_a_scene: no system-default Metal device \
+                 available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+        let mut state = RenderState::new(ctx, screen, Viewport::default());
+        state
+            .pool
+            .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
+
+        let (bytes, report) = state.export_node_pdf(1, true).expect("pdf export succeeds");
+        assert!(bytes.starts_with(b"%PDF-"), "a real PDF with the %PDF- magic");
+        assert!(
+            bytes.windows(5).any(|w| w == b"%%EOF"),
+            "terminated with the %%EOF trailer"
+        );
+        assert!(
+            report.degradations.is_empty(),
+            "a solid rect is a fully-vector, lossless export"
+        );
+    }
+
     #[test]
     fn offscreen_image_exports_native_pixels_without_a_viewport_gpu_texture() {
         let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
