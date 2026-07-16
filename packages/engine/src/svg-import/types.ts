@@ -5,7 +5,11 @@ export type SkipKind =
   | 'pattern'
   | 'marker'
   | 'filter-primitive'
-  | 'text'
+  // An SVG `<text>` sub-feature the engine text model can't represent
+  // (e.g. `textLength`, per-glyph `rotate`, `<textPath>`). The text itself
+  // still imports; the `details` name the dropped feature. `<textPath>` is
+  // deferred program-wide, so it is reported here rather than implemented.
+  | 'text-feature'
   | 'css-complex-selector'
   | 'animate'
   | 'use-broken-ref';
