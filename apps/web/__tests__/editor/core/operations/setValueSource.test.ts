@@ -4,7 +4,7 @@ import type { WorkspaceDoc } from '@repo/workspace';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { Variable, VariableSet } from '@repo/engine/variables';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
-import { createDefaultStroke } from '@repo/paint';
+import { createDefaultStroke, uniformStrokeWeight } from '@repo/paint';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setValueSource, clearValueSource } from '@/features/editor/core/operations/values';
@@ -195,7 +195,7 @@ describe('setValueSource — stroke width (collection target)', () => {
     const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '8' });
 
     expect(res.ok).toBe(true);
-    expect(firstStroke(graph, node.id).width).toBe(8);
+    expect(firstStroke(graph, node.id).weight).toEqual(uniformStrokeWeight(8));
     // Plain number keeps NO source metadata.
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
@@ -205,7 +205,7 @@ describe('setValueSource — stroke width (collection target)', () => {
     const node = await addRectWithStroke(doc, graph);
     const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '12' });
     expect(res.ok).toBe(true);
-    expect(firstStroke(graph, node.id).width).toBe(12);
+    expect(firstStroke(graph, node.id).weight).toEqual(uniformStrokeWeight(12));
   });
 
   it('unit literal "8px" → width 8 + entry stored (non-trivial path not regressed)', async () => {
@@ -214,7 +214,7 @@ describe('setValueSource — stroke width (collection target)', () => {
     const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '8px' });
 
     expect(res.ok).toBe(true);
-    expect(firstStroke(graph, node.id).width).toBe(8);
+    expect(firstStroke(graph, node.id).weight).toEqual(uniformStrokeWeight(8));
     const sources = graph.getNode(node.id)!.components.valueSources!.sources;
     expect(Object.values(sources).map((s) => s.source)).toContain('8px');
   });
@@ -225,13 +225,13 @@ describe('setValueSource — stroke width (collection target)', () => {
 
     // Prime a non-trivial source (stamps a referenceId + stores the entry).
     await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '1rem' });
-    expect(firstStroke(graph, node.id).width).toBe(16);
+    expect(firstStroke(graph, node.id).weight).toEqual(uniformStrokeWeight(16));
 
     // A plain number must drop the entry AND still land — even though clearing
     // the entry strips the stroke's (now-orphan) referenceId.
     const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '8' });
     expect(res.ok).toBe(true);
-    expect(firstStroke(graph, node.id).width).toBe(8);
+    expect(firstStroke(graph, node.id).weight).toEqual(uniformStrokeWeight(8));
     expect(graph.getNode(node.id)!.components.valueSources).toBeUndefined();
   });
 
@@ -247,7 +247,7 @@ describe('setValueSource — stroke width (collection target)', () => {
     const res = await setValueSource({ nodeId: node.id, target: strokeWidth('sk-fallback'), text: '{border.w}' });
 
     expect(res.ok).toBe(true);
-    expect(firstStroke(graph, node.id).width).toBe(3);
+    expect(firstStroke(graph, node.id).weight).toEqual(uniformStrokeWeight(3));
     const sources = graph.getNode(node.id)!.components.valueSources!.sources;
     expect(Object.values(sources).map((s) => s.source)).toContain('{border.w}');
   });

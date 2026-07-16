@@ -5,6 +5,7 @@ import { cloneNode } from '../../src/nodes/clone';
 import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator } from '@repo/shared';
+import { uniformStrokeWeight } from '@repo/paint';
 
 let counter = 0;
 beforeEach(() => {
@@ -34,7 +35,7 @@ describe('cloneNode — stroke dash', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            width: 2,
+            weight: uniformStrokeWeight(2),
             opacity: 1,
             position: 'center',
             visible: true,
@@ -63,7 +64,7 @@ describe('cloneNode — stroke dash', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            width: 1,
+            weight: uniformStrokeWeight(1),
             opacity: 1,
             position: 'center',
             visible: true,

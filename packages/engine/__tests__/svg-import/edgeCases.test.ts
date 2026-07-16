@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { uniformStrokeWeight } from '@repo/paint';
 import { parseSvg } from '../../src/svg-import';
 import type { BaseNode } from '../../src/nodes/types';
 
@@ -57,7 +58,7 @@ describe('parseSvg — edge cases', () => {
       </svg>`;
       const { tree } = await parseSvg(svg);
       const stroke = children(tree)[0]!.components.strokes?.strokes[0];
-      expect(stroke?.width).toBe(1);
+      expect(stroke?.weight).toEqual(uniformStrokeWeight(1));
     });
 
     it('non-numeric stop-opacity falls back to 1', async () => {

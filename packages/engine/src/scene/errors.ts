@@ -13,6 +13,11 @@ export type SceneSchemaIssue =
       readonly kind: 'InvalidComponentFields';
       readonly component: 'radialShape';
       readonly fields: readonly ('pointCount' | 'innerRatio')[];
+    }
+  | {
+      readonly kind: 'InvalidStrokeWeight';
+      readonly component: 'strokes';
+      readonly value: unknown;
     };
 
 /** A canonical scene component could not be decoded without guessing or backfilling data. */

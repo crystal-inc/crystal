@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { uniformStrokeWeight } from '@repo/paint';
 import { createNode } from '../../src/nodes/factory';
 
 describe('createNode("section")', () => {
@@ -23,7 +24,7 @@ describe('createNode("section")', () => {
     const stroke = node.components.strokes!.strokes[0]!;
     expect(stroke.paint.type).toBe('solid');
     expect((stroke.paint as { color: { r: number; g: number; b: number } }).color).toEqual({ r: 1, g: 1, b: 1, a: 1 });
-    expect(stroke.width).toBe(1);
+    expect(stroke.weight).toEqual(uniformStrokeWeight(1));
     expect(stroke.opacity).toBeCloseTo(0.1);
     expect(stroke.position).toBe('inside');
   });

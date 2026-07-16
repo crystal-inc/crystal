@@ -1,6 +1,7 @@
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
+import { uniformStrokeWeight, withStrokeWeightEdge } from '@repo/paint';
 import { hasComponent } from '../../nodes/guards';
 import {
   narrowNumber,
@@ -150,7 +151,12 @@ export function writeResolvedValue(
       if (target.field === 'paint') {
         graph.updateCollectionItem(nodeId, 'strokes', idx, { paint: narrowPaint(literal) });
       } else if (target.field === 'width') {
-        graph.updateCollectionItem(nodeId, 'strokes', idx, { width: narrowNumber(literal, baseFontSize) });
+        // A stroke/width binding sets the UNIFORM weight — byte-identical to the
+        // pre-per-side behaviour. Per-side edges bind through the `borderSide`
+        // target below.
+        graph.updateCollectionItem(nodeId, 'strokes', idx, {
+          weight: uniformStrokeWeight(narrowNumber(literal, baseFontSize)),
+        });
       } else {
         graph.updateCollectionItem(nodeId, 'strokes', idx, { opacity: narrowNumber(literal, baseFontSize) });
       }
@@ -280,12 +286,24 @@ export function writeResolvedValue(
       break;
     }
 
-    case 'borderSide':
-      // TODO: scene model has flat Stroke[] without per-side semantics. When
-      // per-side stroke support lands (T/R/B/L colors and widths), wire here.
-      // Until then this is a typed contract no-op so the contract exists for
-      // future implementation without crashing existing flows.
+    case 'borderSide': {
+      // Per-side WIDTH writes the addressed edge of the FIRST stroke's weight
+      // (the "border"), preserving the other sides — a uniform weight expands to
+      // per-side first. Reads the current weight from the committed shadow, so a
+      // single edge is written per call (multi-edge fan-out is not produced today
+      // — borderSide bindings are representable-but-inert until authoring lands).
+      // Per-side COLOR is out of the width model (a stroke has one paint), so
+      // `aspect: 'color'` stays a typed no-op.
+      // TODO: Add per-side stroke COLOUR to the model after the per-side border
+      // geometry contract is approved.
+      if (target.aspect !== 'width') break;
+      if (!hasComponent(node, 'strokes')) break;
+      const first = node.components.strokes.strokes[0];
+      if (!first) break;
+      const next = withStrokeWeightEdge(first.weight, target.side, narrowNumber(literal, baseFontSize));
+      graph.updateCollectionItem(nodeId, 'strokes', 0, { weight: next });
       break;
+    }
   }
 }
 

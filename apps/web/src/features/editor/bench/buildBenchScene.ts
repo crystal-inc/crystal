@@ -6,7 +6,7 @@ import {
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { LayoutConfig } from '@repo/engine/layout';
-import { solidFill, type Effect, type Fill, type GradientPaint, type Stroke } from '@repo/paint';
+import { solidFill, uniformStrokeWeight, type Effect, type Fill, type GradientPaint, type Stroke } from '@repo/paint';
 
 /**
  * Deterministic benchmark scenes (S1–S5) for the renderer perf baseline.
@@ -83,7 +83,7 @@ function straightVertex(x: number, y: number): PathVertex {
 }
 
 function solidStroke(color: { r: number; g: number; b: number; a: number }, width: number): Stroke {
-  return { paint: { type: 'solid', color }, width, opacity: 1, position: 'center', visible: true };
+  return { paint: { type: 'solid', color }, weight: uniformStrokeWeight(width), opacity: 1, position: 'center', visible: true };
 }
 
 /**
@@ -751,7 +751,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
         transform: { x: 420, y: Y, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
         strokes: {
-          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, width: 12, opacity: 1, position: 'inside', visible: true }],
+          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformStrokeWeight(12), opacity: 1, position: 'inside', visible: true }],
         },
       }),
       null,
@@ -763,7 +763,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
         transform: { x: 560, y: Y, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
         strokes: {
-          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, width: 12, opacity: 1, position: 'outside', visible: true }],
+          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformStrokeWeight(12), opacity: 1, position: 'outside', visible: true }],
         },
       }),
       null,

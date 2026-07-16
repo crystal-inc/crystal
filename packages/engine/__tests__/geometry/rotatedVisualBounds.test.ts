@@ -5,7 +5,7 @@ import {
   getNodeRotatedVisualBounds,
   getEffectPadding,
 } from '@repo/engine/geometry';
-import type { Stroke } from '@repo/paint';
+import { uniformStrokeWeight, type Stroke } from '@repo/paint';
 import type { Effect } from '@repo/paint';
 
 const SOLID_BLACK = {
@@ -16,7 +16,7 @@ const SOLID_BLACK = {
 function makeStroke(partial: Partial<Stroke>): Stroke {
   return {
     paint: SOLID_BLACK,
-    width: 1,
+    weight: uniformStrokeWeight(1),
     opacity: 1,
     position: 'center',
     visible: true,
@@ -73,7 +73,7 @@ describe('getNodeRotatedVisualBounds', () => {
 
     const decorated = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      strokes: { strokes: [makeStroke({ position: 'outside', width: 8 })] },
+      strokes: { strokes: [makeStroke({ position: 'outside', weight: uniformStrokeWeight(8) })] },
       effects: {
         effects: [
           makeEffect({
