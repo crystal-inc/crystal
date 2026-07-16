@@ -32,15 +32,20 @@ export interface E2ETarget {
  * added; each primitive that needs one gates on the binding/host that provides
  * it rather than branching on the target itself.
  *
- * `multiTouch` is an input-binding capability — the touch binding (`touch.ts`)
- * provides it (pinch/rotate), the mouse-keyboard bindings do not, so a pinch on
- * a mouse target fails loudly. The remaining members are native OS-shell
- * capabilities the macOS (`native.ts`) extensions require — a web or mobile
- * target exposes none of them, so each native primitive fails loudly with
- * `CapabilityUnavailableError` instead of pretending the OS surface exists.
+ * `multiTouch` and `scrollWheel` are input-binding capabilities — the touch
+ * binding (`touch.ts`) provides `multiTouch` (pinch/rotate) but not `scrollWheel`
+ * (a finger has no scroll wheel), while the mouse-keyboard bindings provide
+ * `scrollWheel` but not `multiTouch`. So a pinch on a mouse target and a wheel
+ * on a touch target BOTH fail loudly with the SAME `CapabilityUnavailableError`
+ * shape rather than one throwing a plain `Error`. The remaining members are
+ * native OS-shell capabilities the macOS (`native.ts`) extensions require — a
+ * web or mobile target exposes none of them, so each native primitive fails
+ * loudly with `CapabilityUnavailableError` instead of pretending the OS surface
+ * exists.
  */
 export type Capability =
   | "multiTouch"
+  | "scrollWheel"
   | "nativeWindow"
   | "nativeMenu"
   | "nativeClipboard"
@@ -219,6 +224,13 @@ export type BuildMode = "debug" | "release";
  *   product host is built for either yet (see `E2ETarget.renderer`), so these
  *   are the EXPECTED Tauri `gen/{apple,android}` output locations — confirm and
  *   correct them the moment a mobile product host actually ships.
+ *
+ * INTENTIONALLY `Partial` (unlike a compile-total `Record<E2ETarget["id"], …>`):
+ * a non-native os (web) has NO packaged application bundle — it is served as
+ * static `dist` — so the missing `web-chromium-wasm` row is correct, not a gap.
+ * The contract is enforced at RUNTIME instead — `requirePackagedApp` /
+ * `packagedAppPath` throw naming the target when one with no bundle is asked for
+ * a path.
  */
 const PACKAGED_APP_BUILD_OUTPUT = {
   "macos-metal": (mode: BuildMode) =>

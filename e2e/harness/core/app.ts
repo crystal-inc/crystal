@@ -4,12 +4,18 @@ import {
   findAllByAccessibleName,
   isCheckboxChecked,
   isRetryableElementLookupError,
+  waitForUniqueByAccessibleName,
 } from "./element.js";
 import { fixtureLabel, type E2EFixtureId } from "./fixture.js";
 import type { Input } from "./input.js";
 import type { Keyboard } from "./keyboard.js";
 import type { E2ETarget } from "./target.js";
-import { observedValue, retryableObservation, waitUntilValue } from "./wait.js";
+import {
+  observedValue,
+  retryableObservation,
+  waitUntil,
+  waitUntilValue,
+} from "./wait.js";
 
 export interface AppHarness {
   readonly keyboard: Keyboard;
@@ -30,47 +36,6 @@ const PIXI_BACKEND_NAME = "Canvas renderer: Pixi";
 const PREFERENCES_HEADER_NAME = "Preferences";
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 const CANVAS_NAME = "Canvas";
-
-async function waitForUniqueByName(
-  target: Readonly<E2ETarget>,
-  name: string,
-): Promise<WebdriverIO.Element> {
-  const matches = await waitUntilValue(
-    async () => {
-      let current: readonly WebdriverIO.Element[];
-      try {
-        current = await findAllByAccessibleName(target, name, browser);
-      } catch (error: unknown) {
-        if (isRetryableElementLookupError(error)) {
-          return retryableObservation(error);
-        }
-        throw error;
-      }
-      if (current.length > 1) {
-        throw new Error(
-          `Expected one accessible name ${JSON.stringify(name)}, found ${current.length}`,
-        );
-      }
-      if (current.length === 0) {
-        return retryableObservation(
-          new Error(
-            `Accessible name ${JSON.stringify(name)} is not materialized`,
-          ),
-        );
-      }
-      return observedValue(current);
-    },
-    (current) => current.length === 1,
-    { description: `one accessible name ${JSON.stringify(name)}` },
-  );
-  const match = matches[0];
-  if (match === undefined) {
-    throw new Error(
-      `Observable wait completed without accessible name ${JSON.stringify(name)}`,
-    );
-  }
-  return match;
-}
 
 async function waitForExpectedBackend(
   target: Readonly<E2ETarget>,
@@ -131,10 +96,13 @@ async function enableCanvasAccessibility(
   }
 
   if (toggles.length === 0) {
-    const header = await waitForUniqueByName(target, PREFERENCES_HEADER_NAME);
+    const header = await waitForUniqueByAccessibleName(
+      target,
+      PREFERENCES_HEADER_NAME,
+    );
     await input.clickControl(header);
     toggles = [
-      await waitForUniqueByName(target, ACCESSIBILITY_PREFERENCE_NAME),
+      await waitForUniqueByAccessibleName(target, ACCESSIBILITY_PREFERENCE_NAME),
     ];
   }
 
@@ -145,47 +113,26 @@ async function enableCanvasAccessibility(
     );
   }
   if (!(await isCheckboxChecked(target, toggle))) {
-    const currentToggle = await waitForUniqueByName(
-      target,
-      ACCESSIBILITY_PREFERENCE_NAME,
+    await input.clickControl(
+      await waitForUniqueByAccessibleName(target, ACCESSIBILITY_PREFERENCE_NAME),
     );
-    await input.clickControl(currentToggle);
 
-    await waitUntilValue(
-      async () => {
-        let matches: readonly WebdriverIO.Element[];
-        try {
-          matches = await findAllByAccessibleName(
+    // Re-resolve the unique toggle each poll (the click may re-render it) and
+    // wait until it reports checked.
+    await waitUntil(
+      async () =>
+        isCheckboxChecked(
+          target,
+          await waitForUniqueByAccessibleName(
             target,
             ACCESSIBILITY_PREFERENCE_NAME,
-            browser,
-          );
-        } catch (error: unknown) {
-          if (isRetryableElementLookupError(error)) {
-            return retryableObservation(error);
-          }
-          throw error;
-        }
-
-        if (matches.length > 1) {
-          throw new Error(
-            `Expected one accessible name ${JSON.stringify(ACCESSIBILITY_PREFERENCE_NAME)}, found ${matches.length}`,
-          );
-        }
-        const current = matches[0];
-        if (current === undefined) {
-          return retryableObservation(
-            new Error("Canvas accessibility preference is not materialized"),
-          );
-        }
-        return observedValue(await isCheckboxChecked(target, current));
-      },
-      (enabled) => enabled,
+          ),
+        ),
       { description: "canvas accessibility preference to become enabled" },
     );
   }
 
-  await waitForUniqueByName(target, CANVAS_NAME);
+  await waitForUniqueByAccessibleName(target, CANVAS_NAME);
 }
 
 export function createApp(
@@ -197,7 +144,7 @@ export function createApp(
     async openFixture(fixture: E2EFixtureId): Promise<void> {
       if (target.host === "web") await browser.url("/");
 
-      const fixtureButton = await waitForUniqueByName(
+      const fixtureButton = await waitForUniqueByAccessibleName(
         target,
         fixtureLabel(fixture),
       );

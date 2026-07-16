@@ -60,6 +60,13 @@ export function createWdioConfig(
     // target omits native-only suites, macOS includes them.
     suites: wdioSuitesForTarget(target),
     waitforTimeout: 10_000,
+    // Per-test timeout floor. WDIO's Mocha default is 10s — SHORTER than the
+    // harness's own longest single waits (performance.ts `READINESS_TIMEOUT_MS`
+    // = 30s cold-build readiness; `SCALE_MATERIALIZATION_BUDGET_MS["100k"]` =
+    // 10s), so a legitimate wait would abort the test before its own timeout.
+    // 60s sits above every harness wait. The native configs REPLACE this with
+    // their own higher floor (macOS 60s, iOS/Android 120s for device latency).
+    mochaOpts: { timeout: 60_000 },
     reporters: ["spec"],
     outputDir: resolve(e2eRoot, "artifacts", target.id),
     services: target.os === "web" ? [["visual", visualServiceOptions]] : [],

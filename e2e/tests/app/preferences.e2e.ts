@@ -1,15 +1,13 @@
-import { browser, expect } from "@wdio/globals";
+import { expect } from "@wdio/globals";
 
 import { createApp } from "../../harness/core/app.js";
 import {
-  findAllByAccessibleName,
-  findUniqueByAccessibleName,
   isCheckboxChecked,
+  waitForUniqueByAccessibleName,
 } from "../../harness/core/element.js";
 import { createInput } from "../../harness/core/input.js";
 import { createSession } from "../../harness/core/session.js";
-import { currentTarget, type E2ETarget } from "../../harness/core/target.js";
-import { waitUntil } from "../../harness/core/wait.js";
+import { currentTarget } from "../../harness/core/target.js";
 
 // App-level preference persistence. Behavioral runs are HUMAN-GATED; this file
 // only has to typecheck under `e2e:check-types`. It uses the CORE harness only.
@@ -24,17 +22,6 @@ const CANVAS_NAME = "Canvas";
 const PREFERENCES_HEADER_NAME = "Preferences";
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 
-async function waitForUnique(
-  target: Readonly<E2ETarget>,
-  name: string,
-): Promise<WebdriverIO.Element> {
-  await waitUntil(
-    async () => (await findAllByAccessibleName(target, name, browser)).length === 1,
-    { description: `one accessible name ${JSON.stringify(name)}` },
-  );
-  return findUniqueByAccessibleName(target, name, browser);
-}
-
 describe("editor preferences persistence", () => {
   it("keeps canvas accessibility enabled across a reload", async () => {
     const target = currentTarget();
@@ -45,18 +32,18 @@ describe("editor preferences persistence", () => {
     // openFixture leaves canvas accessibility enabled — the Canvas AX root is
     // present as the baseline.
     await app.openFixture("single-rectangle");
-    await waitForUnique(target, CANVAS_NAME);
+    await waitForUniqueByAccessibleName(target, CANVAS_NAME);
 
     await session.reload();
 
     // The persisted preference re-hydrates: the Canvas AX root is present again
     // WITHOUT re-running fixture setup.
-    await waitForUnique(target, CANVAS_NAME);
+    await waitForUniqueByAccessibleName(target, CANVAS_NAME);
 
     // Stronger oracle: expand the Preferences section and read the checkbox.
-    const header = await waitForUnique(target, PREFERENCES_HEADER_NAME);
+    const header = await waitForUniqueByAccessibleName(target, PREFERENCES_HEADER_NAME);
     await input.clickControl(header);
-    const toggle = await waitForUnique(target, ACCESSIBILITY_PREFERENCE_NAME);
+    const toggle = await waitForUniqueByAccessibleName(target, ACCESSIBILITY_PREFERENCE_NAME);
     await expect(await isCheckboxChecked(target, toggle)).toBe(true);
   });
 

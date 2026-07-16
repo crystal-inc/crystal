@@ -112,6 +112,7 @@ function macDriver(
   overrides: Partial<{
     readonly getAppiumLogs: () => Promise<unknown>;
     readonly getAppState: () => Promise<unknown>;
+    readonly beginScreenRecording: () => Promise<void>;
     readonly captureScreenRecording: () => Promise<string>;
   }> = {},
 ) {
@@ -416,9 +417,12 @@ test("Mac2 attempts add Appium/WDA logs and app state, not web evidence", async 
   });
 });
 
-test("visual actual/expected/diff PNGs from the owning transport are referenced by the manifest", async () => {
+test("visual actual/diff PNGs are referenced by the manifest; the dead expected bucket is ignored", async () => {
   await withTempArtifacts(async ({ root, workerLog }) => {
     const visualRoot = join(root, WEB_TARGET.id, "visual");
+    // Seed all three buckets — including a stray `expected` — to prove the scan
+    // references only `actual`/`diff` (@wdio/visual-service writes the baseline
+    // to `baselineFolder`, never `screenshotPath/expected`, so it is never real).
     for (const bucket of ["actual", "expected", "diff"] as const) {
       const dir = join(visualRoot, bucket);
       await mkdir(dir, { recursive: true });
@@ -440,7 +444,7 @@ test("visual actual/expected/diff PNGs from the owning transport are referenced 
     );
     assert.deepEqual(
       visual.map((file) => file.kind).sort(),
-      ["visual-actual", "visual-diff", "visual-expected"],
+      ["visual-actual", "visual-diff"],
     );
     for (const file of visual) {
       assert.match(file.relativePath, /^\.\.\/\.\.\/visual\//);
@@ -556,6 +560,59 @@ test("opt-in native video is captured only for macOS when the config enables it"
     assert.ok(
       !webManifest.files.some((file) => file.kind === "screen-recording"),
     );
+  });
+});
+
+test("opt-in native video arms the recording in beforeTest and stops it on failure", async () => {
+  await withTempArtifacts(async ({ root, workerLog }) => {
+    let started = 0;
+    let stopped = 0;
+    const hooks = createFailureArtifactHooks(MACOS_TARGET, {
+      artifactsRoot: root,
+      webdriverLogPath: workerLog(MACOS_TARGET.id),
+      captureNativeVideo: true,
+      driver: macDriver({
+        beginScreenRecording: async () => {
+          started += 1;
+        },
+        captureScreenRecording: async () => {
+          stopped += 1;
+          return Buffer.from("mp4-bytes").toString("base64");
+        },
+      }),
+    });
+
+    hooks.beforeTest(TEST, MOCHA_CONTEXT);
+    // beforeTest arms the recording fire-and-forget; let the microtask settle.
+    await new Promise((resolve) => setImmediate(resolve));
+    await hooks.afterTest(TEST, MOCHA_CONTEXT, result(false, 1));
+
+    assert.equal(started, 1);
+    assert.equal(stopped, 1);
+    const directory = attemptDirectory(root, MACOS_TARGET, IDENTITY, 2);
+    assert.ok((await readdir(directory)).includes("screen-recording.mp4"));
+  });
+});
+
+test("beforeTest never arms a recording on web even with the opt-in flag", async () => {
+  await withTempArtifacts(async ({ root, workerLog }) => {
+    let started = 0;
+    const hooks = createFailureArtifactHooks(WEB_TARGET, {
+      artifactsRoot: root,
+      webdriverLogPath: workerLog(WEB_TARGET.id),
+      captureNativeVideo: true,
+      driver: {
+        ...webDriver(),
+        beginScreenRecording: async () => {
+          started += 1;
+        },
+      },
+    });
+
+    hooks.beforeTest(TEST, MOCHA_CONTEXT);
+    await new Promise((resolve) => setImmediate(resolve));
+
+    assert.equal(started, 0);
   });
 });
 

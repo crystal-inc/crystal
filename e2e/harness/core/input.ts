@@ -123,6 +123,12 @@ type InputBindingFactory = (driver: WebdriverIO.Browser) => InputBinding;
  * and a future desktop os (Windows/Linux) is a pure ADDITIVE registration — add
  * a row here, never edit a branch. An unregistered os fails LOUD rather than
  * silently defaulting to Mac2.
+ *
+ * INTENTIONALLY `Partial` (unlike the compile-total `LOCATOR_STRATEGIES` in
+ * `element.ts`, which every os must have): a touch-only os legitimately has NO
+ * native mouse-keyboard binding, so the missing rows are correct, not gaps. The
+ * contract is enforced at RUNTIME instead — `resolveInputBinding` throws naming
+ * the os when a non-touch target lands on an unregistered row.
  */
 const NATIVE_INPUT_BINDINGS: Partial<
   Record<E2ETarget["os"], InputBindingFactory>
@@ -137,7 +143,7 @@ function resolveInputBinding(target: Readonly<E2ETarget>): InputBinding {
   // through to the per-os native binding registry. The Input surface handed
   // back is identical either way, so scenarios never branch.
   if (target.input === "touch") {
-    return createTouchInputBinding(browser);
+    return createTouchInputBinding(browser, target.id);
   }
 
   const factory = NATIVE_INPUT_BINDINGS[target.os];
@@ -237,14 +243,17 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       );
     },
     async pinch(bounds: Rect, scale: number = 0.5): Promise<void> {
-      const pinch = binding.pinch;
-      if (pinch === undefined) {
+      const performPinch = binding.pinch;
+      if (performPinch === undefined) {
         throw new CapabilityUnavailableError("multiTouch", target.id);
       }
       if (!(scale > 0)) {
         throw new Error("Pinch scale must be positive");
       }
-      await pinch({ center: pointInBounds(bounds), scale });
+      const center = pointInBounds(bounds);
+      await performWithTrace({ kind: "pinch", center, scale }, () =>
+        performPinch({ center, scale }),
+      );
     },
   });
 }

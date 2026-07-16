@@ -46,13 +46,20 @@ interface WheelActionGeometry {
   readonly deltaY: number;
 }
 
+interface PinchActionGeometry {
+  readonly kind: "pinch";
+  readonly center: Point;
+  readonly scale: number;
+}
+
 export type ActionGeometry =
   | ClickActionGeometry
   | DragActionGeometry
   | DoubleClickActionGeometry
   | RightClickActionGeometry
   | LongPressActionGeometry
-  | WheelActionGeometry;
+  | WheelActionGeometry
+  | PinchActionGeometry;
 
 export type ActionTraceEntry = ActionGeometry &
   (

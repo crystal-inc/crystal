@@ -79,6 +79,9 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
     resolve(e2eRoot, "tests/editor/**/*.e2e.ts"),
   ]);
   assert.equal(config.waitforTimeout, 10_000);
+  // Web inherits a per-test timeout floor above every harness wait
+  // (READINESS_TIMEOUT_MS = 30s); native configs replace it with a higher one.
+  assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
   assert.equal(
     config.outputDir,
     resolve(e2eRoot, "artifacts/web-chromium-wasm"),

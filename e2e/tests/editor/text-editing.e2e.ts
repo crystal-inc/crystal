@@ -1,6 +1,7 @@
 import { expect } from "@wdio/globals";
 
 import { createHarness } from "../../harness/index.js";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
 // `e2e:check-types`. Meta is the primary action modifier on both targets (see
@@ -20,7 +21,8 @@ describe("editor text editing", () => {
   });
 
   it("types into a text node and commits the edit", async () => {
-    const { app, editor } = createHarness();
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
     await app.openFixture("text-editing");
 
     await (await editor.node("Editable headline")).doubleClick();
@@ -32,7 +34,8 @@ describe("editor text editing", () => {
   });
 
   it("selects across multiple lines with the keyboard", async () => {
-    const { app, editor } = createHarness();
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
     await app.openFixture("text-editing");
 
     await (await editor.node("Editable body copy")).doubleClick();
@@ -42,7 +45,8 @@ describe("editor text editing", () => {
   });
 
   it("undoes a text edit", async () => {
-    const { app, editor } = createHarness();
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
     await app.openFixture("text-editing");
 
     await (await editor.node("Editable headline")).doubleClick();

@@ -7,7 +7,7 @@
   },
   "scripts": {
     "check-types": "tsc --noEmit",
-    "test:unit": "tsx --test tests/unit/**/*.test.ts",
+    "test:unit": "tsx --test 'tests/unit/**/*.test.ts'",
     "test:web": "wdio run config/wdio.web.ts",
     "test:macos": "wdio run config/wdio.macos.ts",
     "test:macos:video": "wdio run config/wdio.macos.ts --native-video",

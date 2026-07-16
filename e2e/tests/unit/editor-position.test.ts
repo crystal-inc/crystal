@@ -5,17 +5,9 @@ import { _setGlobal } from "@wdio/globals";
 
 import { WEB_TARGET } from "../../harness/core/target.js";
 import { createEditor } from "../../harness/editor/editor.js";
+import { noopPointerInput } from "./_fakeInput.js";
 
-const unusedInput = {
-  async clickControl() {},
-  async clickBounds() {},
-  async doubleClick() {},
-  async rightClick() {},
-  async longPress() {},
-  async dragBoundsBy() {},
-  async wheel() {},
-  async pinch() {},
-};
+const unusedInput = noopPointerInput();
 
 test("waitForPosition retries absent visible inputs until they materialize", async () => {
   let materialized = false;

@@ -101,7 +101,10 @@ describe("accessibility scale", () => {
     // read from the DevTools performance panel during the manual pass.)
     expect(await longestTaskMs()).toBeLessThanOrEqual(CHUNK_BUDGET_MS);
     // Reported p95 of the input round-trip (driver latency included) — a
-    // regression tripwire, printed for the manual review, not a hard budget.
-    expect(percentile(wallClockSamples, 0.95)).toBeGreaterThanOrEqual(0);
+    // regression tripwire PRINTED for the manual review, not a hard budget (a
+    // wall-clock ms is always >= 0, so asserting that would be vacuous).
+    console.log(
+      `[perf] 10k single-node reconcile p95 (wall-clock, driver latency included): ${percentile(wallClockSamples, 0.95)}ms`,
+    );
   });
 });
