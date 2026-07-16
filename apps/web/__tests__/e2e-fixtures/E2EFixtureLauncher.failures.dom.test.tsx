@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const navigate = vi.fn();
 const createWorkspaceIndex = vi.fn();
 const openWorkspaceDoc = vi.fn();
-const buildE2EFixture = vi.fn();
+const buildFixture = vi.fn();
 
 vi.mock('@/app/router', () => ({
   useNavigation: () => ({ navigate, route: { screen: 'picker' } }),
@@ -18,8 +18,19 @@ vi.mock('@repo/workspace', () => ({
   WorkspaceDoc: { open: (options: unknown) => openWorkspaceDoc(options) },
 }));
 
-vi.mock('@/features/e2e-fixtures/buildE2EFixture', () => ({
-  buildE2EFixture: (...args: unknown[]) => buildE2EFixture(...args),
+// Control the launcher's fixture set: one entry whose pure builder is a spy, so
+// the lifecycle assertions stay independent of the real catalog's contents.
+vi.mock('@/features/e2e-fixtures/fixtureCatalog', () => ({
+  FIXTURE_ENTRIES: [
+    {
+      id: 'single-rectangle',
+      label: 'Open E2E fixture: single rectangle',
+      workspaceId: 'e2e-single-rectangle',
+      workspaceName: 'E2E single rectangle',
+      viewport: { x: 360, y: 0, scale: 1 },
+      build: (...args: unknown[]) => buildFixture(...args),
+    },
+  ],
 }));
 
 let E2EFixtureLauncher: typeof import('@/features/e2e-fixtures/E2EFixtureLauncher')['E2EFixtureLauncher'];
@@ -111,7 +122,7 @@ describe('E2EFixtureLauncher failure lifecycle', () => {
     navigate.mockReset();
     createWorkspaceIndex.mockReset().mockImplementation(async () => makeIndex());
     openWorkspaceDoc.mockReset();
-    buildE2EFixture.mockReset();
+    buildFixture.mockReset();
     vi.spyOn(indexedDB, 'deleteDatabase').mockImplementation(() => {
       const request = createDeleteRequest(deleteModes.shift() ?? 'success');
       deleteRequests.push(request);
@@ -148,7 +159,7 @@ describe('E2EFixtureLauncher failure lifecycle', () => {
     await waitFor(() => expect(navigate).toHaveBeenCalledTimes(1));
     expect(openWorkspaceDoc).toHaveBeenCalledTimes(2);
     expect(fixtureDoc.atomic).toHaveBeenCalledTimes(1);
-    expect(buildE2EFixture).toHaveBeenCalledTimes(1);
+    expect(buildFixture).toHaveBeenCalledTimes(1);
   });
 
   it('treats blocked deletion as progress and continues after the request succeeds', async () => {

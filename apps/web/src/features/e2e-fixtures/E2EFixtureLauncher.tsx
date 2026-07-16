@@ -3,11 +3,8 @@ import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc, createWorkspaceIndex, workspaceDbName } from '@repo/workspace';
 import { useNavigation } from '@/app/router';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
-import { buildE2EFixture, type E2EFixture } from './buildE2EFixture';
+import { FIXTURE_ENTRIES, type E2EFixtureEntry } from './fixtureCatalog';
 
-const WORKSPACE_ID = 'e2e-single-rectangle';
-const WORKSPACE_NAME = 'E2E single rectangle';
-const FIXTURE_VIEWPORT = Object.freeze({ x: 360, y: 0, scale: 1 });
 const OPERATION_CANCELLED = Symbol('E2E fixture operation cancelled');
 
 type WorkspaceIndex = Awaited<ReturnType<typeof createWorkspaceIndex>>;
@@ -22,12 +19,12 @@ interface LauncherSnapshot {
 }
 
 interface LauncherOwner {
-  navigate: () => void;
+  navigate: (workspaceId: string) => void;
 }
 
 interface FixtureOperation {
   readonly owner: OwnerToken;
-  readonly fixture: E2EFixture;
+  readonly entry: E2EFixtureEntry;
   promise: Promise<void> | null;
 }
 
@@ -68,7 +65,7 @@ function publish(next: Partial<LauncherSnapshot>): void {
   for (const listener of listeners) listener();
 }
 
-function registerOwner(owner: OwnerToken, navigate: () => void): () => void {
+function registerOwner(owner: OwnerToken, navigate: (workspaceId: string) => void): () => void {
   owners.set(owner, { navigate });
   return () => {
     // Removing the only component-owned callback is synchronous. The operation
@@ -93,7 +90,7 @@ function setBlocked(operation: FixtureOperation, blocked: boolean): void {
 
 function deleteWorkspaceDatabase(operation: FixtureOperation): Promise<void> {
   return new Promise((resolve, reject) => {
-    const request = indexedDB.deleteDatabase(workspaceDbName(WORKSPACE_ID));
+    const request = indexedDB.deleteDatabase(workspaceDbName(operation.entry.workspaceId));
     request.onsuccess = () => {
       setBlocked(operation, false);
       resolve();
@@ -148,7 +145,7 @@ async function compensate(
     }
   }
   if (cleanupIndex) {
-    await safely(() => cleanupIndex.removeWorkspace(WORKSPACE_ID));
+    await safely(() => cleanupIndex.removeWorkspace(operation.entry.workspaceId));
     await safely(() => cleanupIndex.destroy());
   }
   await safely(() => deleteWorkspaceDatabase(operation));
@@ -161,6 +158,7 @@ function errorMessage(error: unknown): string {
 }
 
 async function runFixtureOperation(operation: FixtureOperation): Promise<void> {
+  const { entry } = operation;
   const resources: FixtureResources = { index: null, staleDoc: null, doc: null };
   let destructiveWorkStarted = false;
 
@@ -170,11 +168,11 @@ async function runFixtureOperation(operation: FixtureOperation): Promise<void> {
     // Mark before the mutation because an implementation may mutate and then
     // throw. Acquisition failure alone must preserve an existing fixture.
     destructiveWorkStarted = true;
-    resources.index.removeWorkspace(WORKSPACE_ID);
+    resources.index.removeWorkspace(entry.workspaceId);
 
     resources.staleDoc = await WorkspaceDoc.open({
-      workspaceId: WORKSPACE_ID,
-      workspaceName: WORKSPACE_NAME,
+      workspaceId: entry.workspaceId,
+      workspaceName: entry.workspaceName,
     });
     assertActiveOwner(operation);
     await releaseDoc(resources, 'staleDoc');
@@ -182,10 +180,10 @@ async function runFixtureOperation(operation: FixtureOperation): Promise<void> {
     await deleteWorkspaceDatabase(operation);
     assertActiveOwner(operation);
 
-    resources.index.addWorkspace({ id: WORKSPACE_ID, name: WORKSPACE_NAME });
+    resources.index.addWorkspace({ id: entry.workspaceId, name: entry.workspaceName });
     resources.doc = await WorkspaceDoc.open({
-      workspaceId: WORKSPACE_ID,
-      workspaceName: WORKSPACE_NAME,
+      workspaceId: entry.workspaceId,
+      workspaceName: entry.workspaceName,
     });
     assertActiveOwner(operation);
     const page = resources.doc.getPages()[0];
@@ -195,7 +193,7 @@ async function runFixtureOperation(operation: FixtureOperation): Promise<void> {
       for (const rootId of page.sceneGraph.getRootIds()) {
         page.sceneGraph.removeNode(rootId);
       }
-      buildE2EFixture(page.sceneGraph, operation.fixture);
+      entry.build(page.sceneGraph);
     });
     assertActiveOwner(operation);
 
@@ -208,8 +206,8 @@ async function runFixtureOperation(operation: FixtureOperation): Promise<void> {
     // a different token and therefore cannot inherit the old click's success.
     const owner = owners.get(operation.owner);
     if (!owner) throw OPERATION_CANCELLED;
-    useViewportStore.getState().setViewport(FIXTURE_VIEWPORT);
-    owner.navigate();
+    useViewportStore.getState().setViewport(entry.viewport);
+    owner.navigate(entry.workspaceId);
   } catch (primaryError) {
     const cancelled = primaryError === OPERATION_CANCELLED || !isActiveOwner(operation);
     const cleanupErrors = destructiveWorkStarted || cancelled
@@ -227,10 +225,10 @@ async function runFixtureOperation(operation: FixtureOperation): Promise<void> {
   }
 }
 
-function startFixture(owner: OwnerToken, fixture: E2EFixture): void {
+function startFixture(owner: OwnerToken, entry: E2EFixtureEntry): void {
   if (activeOperation || !owners.has(owner)) return;
 
-  const operation: FixtureOperation = { owner, fixture, promise: null };
+  const operation: FixtureOperation = { owner, entry, promise: null };
   activeOperation = operation;
   publish({ busy: true, blocked: false, error: null, errorOwner: null });
   operation.promise = runFixtureOperation(operation).finally(() => {
@@ -247,20 +245,23 @@ export function E2EFixtureLauncher() {
 
   useMountEffect(() => registerOwner(
     owner,
-    () => navigate({ screen: 'editor', workspaceId: WORKSPACE_ID }),
+    (workspaceId) => navigate({ screen: 'editor', workspaceId }),
   ));
 
   const error = launcher.errorOwner === owner ? launcher.error : null;
 
   return (
     <>
-      <button
-        type="button"
-        disabled={launcher.busy}
-        onClick={() => startFixture(owner, 'single-rectangle')}
-      >
-        Open E2E fixture: single rectangle
-      </button>
+      {FIXTURE_ENTRIES.map((entry) => (
+        <button
+          key={entry.id}
+          type="button"
+          disabled={launcher.busy}
+          onClick={() => startFixture(owner, entry)}
+        >
+          {entry.label}
+        </button>
+      ))}
       {launcher.blocked && <p role="status">Waiting for fixture database deletion to finish…</p>}
       {error && <p role="alert">{error}</p>}
     </>
