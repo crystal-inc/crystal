@@ -361,7 +361,7 @@ Task 3.13 — Phase 3 gate: PASSED (Phase 3 complete). Evidence (fixes in `9d3d6
 **Phase 3 (workspace and geometry) is COMPLETE.** Do not start Phase 4 production code before refreshing the
 Phase 4 plan's current Figma/Penpot research per the program protocol.
 
-### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.2 done, branch GREEN)
+### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.3 done, polygon/star render, branch GREEN)
 
 - Task 4.0 (research/ownership gate): re-verified clean start — NodeType has no polygon/star (new), paint
   stroke is scalar `width` (per-side comes in 4.6), no radial remnants, delta wire at v2 (4.3 resets to v1),
@@ -396,10 +396,22 @@ Phase 4 plan's current Figma/Penpot research per the program protocol.
 - Lead-verify: engine tests green + I completed and verified the cross-package integration myself; no separate
   task-reviewer this task (the Phase 4 gate 4.10 re-reviews comprehensively).
 
-Next Phase 4: 4.3 render-core/Rust wire (transport the buildRadialContour output + Rust tessellation reusing the
-path render path; the plan also resets delta v2→v1 — HIGH-RISK: Rust toolchain + regenerated layouts; do with
-extra verification, or pause cleanly at the current GREEN branch) → 4.4 web tools → 4.5 import → 4.6–4.8 per-side
-stroke → 4.9 linear-burn gate → 4.10 phase gate.
+- Task 4.3 (`22e51317` `feat(renderer): render polygon and star nodes`): polygon/star now FULLY RENDER through
+  render-core. Transport (TS): `DeltaSerializerV2.sectionsOf` derives the contour via the engine-canonical
+  `nodeToSubPaths` (→ `buildRadialContour`, no re-derivation) and emits it through the EXISTING path section,
+  tagged kind 13/14 — no schema change, no `gen:delta`. Consumption (Rust): `Kind::Polygon`/`Kind::Star` added
+  (+ `from_byte`), routed through the existing path tessellation (`Kind::Path | Kind::Polygon | Kind::Star => shape`
+  in geometry/strokes/drop_shadow/telemetry) — no second Rust kernel. Engine hit-test/export use the same contour.
+  Per my scope override the plan's delta v2→v1 rename was DEFERRED (cosmetic; separate later cleanup).
+  LEAD-VERIFIED (strongest this phase — Rust verified programmatically): cargo test 573 passed / 0 failed (real
+  pipefail exit 0), cargo check + clippy clean; committed cross-language fixture `v2-radial-shapes.bin` + Rust
+  roundtrip test asserting TS→bin→Rust decodes kind distinctly + carries the closed contour; engine 2302,
+  renderer 1601, engine/renderer/web check-types all GREEN. Concern: no committed PNG/Metal golden for polygon/star
+  (deterministic raster assertion instead; the 22 existing Metal goldens are byte-identical/unchanged).
+
+Next Phase 4: 4.4 web authoring tools + inspector for polygon/star (TS-only, now UNBLOCKED — created shapes paint)
+→ 4.5 import/export round-trip → 4.6–4.8 per-side stroke (rect-first, full stack) → 4.9 linear-burn gate → 4.10
+phase gate. (Deferred cleanup: the delta v2→v1 wire rename, cosmetic pre-production.)
 
 ### Phase 5 — import/export: not started
 
