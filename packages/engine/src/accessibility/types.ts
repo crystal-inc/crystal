@@ -18,7 +18,9 @@ export type ContextualControlKind =
   | 'resize-handle'
   | 'rotation-handle'
   | 'path-vertex'
-  | 'connector-endpoint';
+  | 'path-handle'
+  | 'connector-endpoint'
+  | 'corner-radius-handle';
 
 export interface AccessibleContextualControl {
   /** The scene node this control belongs to. */

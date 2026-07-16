@@ -124,8 +124,8 @@ describe('contextual control accessibility layer', () => {
     state.setSelection([rect.id]);
     state.notify();
 
-    // 12 contextual buttons in the AX tree, all reachable by name.
-    expect(page.getByRole('button').elements()).toHaveLength(12);
+    // 12 selection handles + 1 corner-radius handle (the rect carries the component).
+    expect(page.getByRole('button').elements()).toHaveLength(13);
 
     const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
     const [nw, ne, se, sw] = nodeCorners(graph, rect.id) as [Point, Point, Point, Point];
@@ -176,7 +176,8 @@ describe('contextual control accessibility layer', () => {
 
     state.setSelection([rect.id]);
     state.notify();
-    expect(page.getByRole('button').elements()).toHaveLength(12);
+    // 12 selection handles + 1 corner-radius handle.
+    expect(page.getByRole('button').elements()).toHaveLength(13);
 
     state.setSelection([]);
     state.notify();
@@ -216,6 +217,56 @@ describe('contextual control accessibility layer', () => {
     state.notify();
     expect(page.getByRole('button', { name: 'Curve — vertex 1' }).elements()).toHaveLength(0);
     expect(page.getByRole('button').elements()).toHaveLength(0);
+  });
+
+  it('exposes a corner-radius handle for a selected node carrying the component', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 120, y: 90, width: 200, height: 140 },
+      cornerRadius: { cornerRadius: 24 },
+    });
+    rect.name = 'Card';
+    graph.addNode(rect);
+    host = mountHost();
+    const state = makeProvider(graph);
+    controller = new CanvasAccessibilityController(host, state.provider);
+    controller.start();
+
+    state.setSelection([rect.id]);
+    state.notify();
+
+    // The corner-radius handle is reachable by its accessible name.
+    const handle = page.getByRole('button', { name: 'Card — corner radius handle' });
+    expect(handle.elements()).toHaveLength(1);
+    // 12 selection handles + 1 corner-radius handle.
+    expect(page.getByRole('button').elements()).toHaveLength(13);
+  });
+
+  it('exposes ONE combined-bounds handle set named "Selection" for a multi-selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const a = createNode('rect', { transform: { x: 100, y: 100, width: 100, height: 100 } });
+    a.name = 'A';
+    const b = createNode('rect', { transform: { x: 300, y: 250, width: 100, height: 50 } });
+    b.name = 'B';
+    graph.addNode(a);
+    graph.addNode(b);
+    host = mountHost();
+    const state = makeProvider(graph);
+    controller = new CanvasAccessibilityController(host, state.provider);
+    controller.start();
+
+    state.setSelection([a.id, b.id]);
+    state.notify();
+
+    const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
+    // Union AABB of A(100,100,100,100) and B(300,250,100,50): (100,100)→(400,300).
+    expectButtonAt('Selection — top left resize handle', { x: 100, y: 100 }, viewport);
+    expectButtonAt('Selection — bottom right resize handle', { x: 400, y: 300 }, viewport);
+    // No per-node resize handles remain in a multi-selection.
+    expect(page.getByRole('button', { name: 'A — top left resize handle' }).elements())
+      .toHaveLength(0);
+    // 12 combined handles + 1 corner-radius handle per rect (A and B both have it).
+    expect(page.getByRole('button').elements()).toHaveLength(14);
   });
 
   it('re-anchors contextual controls on pan and zoom', () => {
