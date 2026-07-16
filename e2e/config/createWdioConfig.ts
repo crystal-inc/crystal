@@ -7,6 +7,7 @@ import type { VisualServiceOptions } from "@wdio/visual-service";
 import type { E2ETarget } from "../harness/core/target.js";
 import { createFailureArtifactHooks } from "../harness/core/artifacts.js";
 import { isVisualBaselineUpdate } from "../harness/core/visualBaselineUpdate.js";
+import { wdioSuitesForTarget } from "./suites.js";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = resolve(e2eRoot, "..");
@@ -38,7 +39,14 @@ export function createWdioConfig(
     runner: "local",
     framework: "mocha",
     maxInstances: 1,
+    // The default (no `--suite`) run stays the cheap editor gate. Every other
+    // suite is reachable through `suites` below — WDIO's `--suite` REPLACES this
+    // glob, so suites need not be listed here to be discoverable. See suites.ts.
     specs: [resolve(e2eRoot, "tests/editor/**/*.e2e.ts")],
+    // The explicit suite taxonomy (smoke / app / editor / renderer / performance
+    // / native / full / future / quarantine), scoped to this target — the web
+    // target omits native-only suites, macOS includes them.
+    suites: wdioSuitesForTarget(target),
     waitforTimeout: 10_000,
     reporters: ["spec"],
     outputDir: resolve(e2eRoot, "artifacts", target.id),
