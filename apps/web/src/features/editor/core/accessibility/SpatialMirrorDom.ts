@@ -76,6 +76,17 @@ export class SpatialMirrorDom {
       `translate(${viewport.x}px, ${viewport.y}px) scale(${viewport.scale})`;
   }
 
+  /**
+   * Toggle `aria-busy` on the canvas AX root. The controller raises it while a
+   * chunked build is materializing the tree and clears it on completion — the
+   * readiness signal an E2E run waits on before a name query.
+   */
+  setBusy(busy: boolean): void {
+    if (this.destroyed) return;
+    if (busy) this.root.setAttribute('aria-busy', 'true');
+    else this.root.removeAttribute('aria-busy');
+  }
+
   upsert(node: AccessibleSceneNode): void {
     if (this.destroyed) return;
     if (node.hidden) {

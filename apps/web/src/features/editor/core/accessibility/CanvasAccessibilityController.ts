@@ -2,6 +2,7 @@ import { describeAccessibleNode } from '@repo/engine/accessibility';
 import type { BaseNode } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
+import { AccessibilityBuildScheduler } from './AccessibilityBuildScheduler';
 import { projectContextualControls } from './projectContextualControls';
 import { SpatialMirrorDom } from './SpatialMirrorDom';
 
@@ -53,6 +54,10 @@ export class CanvasAccessibilityController {
   private editingPathId: string | null = null;
   private started = false;
   private destroyed = false;
+  private readonly buildScheduler = new AccessibilityBuildScheduler({
+    now: () => performance.now(),
+    scheduleChunk: (run) => requestAnimationFrame(() => run()),
+  });
 
   constructor(
     host: HTMLElement,
@@ -82,6 +87,7 @@ export class CanvasAccessibilityController {
     this.unsubscribeProvider = null;
     this.disconnectGraph();
     this.cancelPendingFrame();
+    this.buildScheduler.cancel();
     this.mirror?.destroy();
     this.mirror = null;
   }
@@ -146,28 +152,43 @@ export class CanvasAccessibilityController {
   private disconnectGraph(): void {
     this.unsubscribeGraph?.();
     this.unsubscribeGraph = null;
+    this.buildScheduler.cancel();
     this.graph = null;
   }
 
+  /**
+   * Materialize the whole active page from scratch, chunked. Clears the mirror,
+   * raises `aria-busy`, and drives the tree through the build scheduler — the
+   * first chunk runs synchronously (a small page is fully built before this
+   * returns), the rest are time-sliced. Completion clears `aria-busy`.
+   */
   private rebuild(): void {
     if (!this.graph || !this.mirror) return;
     this.mirror.clear();
+    this.mirror.setBusy(true);
+    const graph = this.graph;
+    const mirror = this.mirror;
     const runtime = this.readRuntimeState();
-    for (const id of this.graph.getRootIds()) {
-      this.materializeBranch(id, runtime);
-    }
-  }
+    const priorityIds = new Set<string>(runtime.selection);
+    if (runtime.editingId) priorityIds.add(runtime.editingId);
 
-  private materializeBranch(id: string, runtime: RuntimeState): void {
-    if (!this.graph || !this.mirror) return;
-    const node = this.graph.getNode(id);
-    if (!node) return;
-    const descriptor = this.describe(node, runtime);
-    if (descriptor.hidden) return;
-    this.mirror.upsert(descriptor);
-    for (const childId of this.graph.getChildIds(id)) {
-      this.materializeBranch(childId, runtime);
-    }
+    this.buildScheduler.start({
+      scene: {
+        getRootIds: () => graph.getRootIds(),
+        getChildIds: (parentId) => graph.getChildIds(parentId),
+        getParentId: (id) => graph.getNode(id)?.parentId ?? null,
+      },
+      priorityIds,
+      materialize: (id) => {
+        const node = graph.getNode(id);
+        if (!node) return false;
+        const descriptor = this.describe(node, runtime);
+        if (descriptor.hidden) return false;
+        mirror.upsert(descriptor);
+        return true;
+      },
+      onComplete: () => mirror.setBusy(false),
+    });
   }
 
   private queueDirty(dirtyIds: ReadonlySet<string>): void {
@@ -187,6 +208,19 @@ export class CanvasAccessibilityController {
     if (!this.started || this.destroyed || this.graph !== graph || !this.mirror) return;
     const dirtyIds = this.pendingDirtyIds;
     this.pendingDirtyIds = new Set();
+
+    // A dirty batch arriving while the initial chunked build is still in flight
+    // reconciles a PARTIAL mirror, so an incremental upsert could orphan a node
+    // whose parent chunk has not run yet. Fold the batch into a fresh rebuild
+    // instead: `rebuild` clears the mirror and starts a new generation, which
+    // supersedes the stale build (its queued chunks become no-ops) — no
+    // duplicate element can appear and the final DOM matches the current graph.
+    if (this.buildScheduler.running) {
+      this.rebuild();
+      this.reprojectIfSelectionDirty(dirtyIds);
+      return;
+    }
+
     const runtime = this.readRuntimeState();
     const materialized = new Set<string>();
 
@@ -215,10 +249,14 @@ export class CanvasAccessibilityController {
 
     // A selected node's geometry (or its ancestor's) may have moved — reproject
     // its contextual controls so their screen positions stay in step.
+    this.reprojectIfSelectionDirty(dirtyIds);
+  }
+
+  private reprojectIfSelectionDirty(dirtyIds: ReadonlySet<string>): void {
     for (const id of dirtyIds) {
       if (this.selectedIds.has(id)) {
         this.reprojectContextualControls();
-        break;
+        return;
       }
     }
   }
