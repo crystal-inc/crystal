@@ -46,9 +46,10 @@ pub mod platform;
 #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
 pub mod native_api;
 
-// SPIKE (Task 5.3 de-risk): throwaway krilla PDF build-proof. Plain `pub mod`
-// (not cfg(test)) so it also compiles for wasm32-unknown-emscripten — the
-// emscripten check is the GO/NO-GO for putting krilla inside render-core.
+// Export subsystem (Task 5.3): the direct vector-PDF emitter walks the scene
+// mirror + reuses the raster export's geometry helpers to emit a PDF via krilla.
+// Plain `pub mod` (not cfg(test)) so it also compiles for
+// wasm32-unknown-emscripten — the emscripten check keeps krilla building there.
 pub mod export;
 
 pub fn raster_smoke() -> Vec<u8> {

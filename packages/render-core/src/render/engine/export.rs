@@ -18,6 +18,7 @@ use skia_safe::{gpu, Color, EncodedImageFormat, Image, Matrix};
 
 use super::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
 use super::raster::ensure_cpu_source;
+use crate::export::pdf::{emit_pdf, ExportReport, PdfExportError, PdfImageResolver};
 use super::text_nodes::text_layout_job;
 use super::{alloc_render_target, RenderState};
 use crate::render::effects::painted_outset;
@@ -311,6 +312,115 @@ impl RenderState {
         );
         let image = surface.image_snapshot();
         encode_export(&image, Some(ctx), format, quality).unwrap_or_default()
+    }
+
+    /// Export node `id`'s subtree as a resolution-independent **vector PDF** (Task
+    /// 5.3). Unlike `export_node` (which bakes to a raster surface), this walks the
+    /// SAME scene mirror and emits geometry / paints / clips / images as PDF
+    /// operators via the `export::pdf` emitter — reusing THIS module's
+    /// `export_bounds` / `parent_world_matrix` for the page size + world→page base,
+    /// so the vector page frames the exact region the raster bake would.
+    ///
+    /// `contents_only` matches `export_node`: `true` sizes the page to the node's
+    /// own box (children outside it are clipped by the media box), `false` unions
+    /// the whole subtree's visual bounds. Returns the PDF bytes + an `ExportReport`
+    /// of every lossy conversion (angular/diamond flatten, stroke-alignment
+    /// approximation, deferred text, …), or a typed `PdfExportError` for a hard
+    /// failure. Deterministic for a given scene.
+    ///
+    /// TEXT is recorded as a `text-outlines-deferred` degradation for this task;
+    /// the glyph-outline emit lands in the follow-up commit (embedded fonts are
+    /// Task 5.4). Host wiring (wasm/native FFI + the TS `ExportChannel`) is Task
+    /// 5.6 — this is the Rust export entry only.
+    pub fn export_node_pdf(
+        &mut self,
+        id: u32,
+        contents_only: bool,
+    ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+        // Materialize the subtree's image assets to RGBA (the SAME retained
+        // `cpu_source` the raster export uses), keyed by asset id, then hand the
+        // emitter a resolver over them so it never touches the asset store.
+        let mut asset_ids = std::collections::HashSet::new();
+        let mut stack = vec![id];
+        let mut hops = 0usize;
+        while let Some(nid) = stack.pop() {
+            hops += 1;
+            if hops > 100_000 {
+                break; // malformed parent-cycle guard (mirrors the crate's other walks)
+            }
+            stack.extend(self.pool.children_of(nid).iter().copied());
+            if let Some(shape) = self.pool.get(nid) {
+                if let Some(image) = shape.image.as_ref() {
+                    asset_ids.insert(image.asset_id);
+                }
+                if let Some(variant) = shape.instance_variant {
+                    stack.push(variant);
+                }
+            }
+        }
+        let mut images: std::collections::HashMap<u32, (Vec<u8>, u32, u32)> =
+            std::collections::HashMap::new();
+        for asset_id in asset_ids {
+            if let Some(entry) = self.assets.get_mut(&asset_id) {
+                ensure_cpu_source(entry);
+                if let Some(rgba) = entry.cpu_source.as_ref().and_then(read_image_rgba) {
+                    images.insert(asset_id, rgba);
+                }
+            }
+        }
+        let resolver = MapImageResolver(images);
+
+        // Page size + world→page base — REUSED from the raster export path so the
+        // two framings can never diverge.
+        let Some((origin_x, origin_y, w, h)) =
+            export_bounds(&self.pool, &self.modifiers, id, contents_only)
+        else {
+            // Distinguish the hard errors the emitter would otherwise raise once a
+            // page exists: no node, hidden root, or a degenerate box.
+            return match self.pool.get(id) {
+                None => Err(PdfExportError::UnknownNode),
+                Some(s) if !s.visible => Err(PdfExportError::HiddenRoot),
+                _ => Err(PdfExportError::EmptyBounds),
+            };
+        };
+        let parent_world = parent_world_matrix(&self.pool, &self.modifiers, id);
+        let base = Matrix::translate((-origin_x, -origin_y)) * parent_world;
+        emit_pdf(&self.pool, &self.modifiers, id, w, h, &base, &resolver)
+    }
+}
+
+/// Read a decoded raster `Image`'s pixels as straight-alpha RGBA8 + dimensions,
+/// for the PDF emitter's image resolver. `None` on a degenerate size or a
+/// read-back failure.
+fn read_image_rgba(img: &Image) -> Option<(Vec<u8>, u32, u32)> {
+    let (w, h) = (img.width(), img.height());
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let info = skia_safe::ImageInfo::new(
+        (w, h),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    img.read_pixels(
+        &info,
+        &mut buf,
+        (w * 4) as usize,
+        (0, 0),
+        skia_safe::image::CachingHint::Allow,
+    )
+    .then_some((buf, w as u32, h as u32))
+}
+
+/// Resolves image-node asset ids against a pre-materialized RGBA map (built once
+/// per export from the retained `cpu_source` rasters).
+struct MapImageResolver(std::collections::HashMap<u32, (Vec<u8>, u32, u32)>);
+
+impl PdfImageResolver for MapImageResolver {
+    fn resolve(&self, asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
+        self.0.get(&asset_id).cloned()
     }
 }
 

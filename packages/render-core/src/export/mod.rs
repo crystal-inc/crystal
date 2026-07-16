@@ -1,3 +1,4 @@
-// SPIKE (Task 5.3 de-risk). Export subsystem — currently only the throwaway
-// krilla PDF build-proof. The real 5.3 PdfEmitter replaces `pdf::spike`.
+// Export subsystem. `pdf` is the direct vector-PDF emitter (Task 5.3) — it walks
+// the render-core scene mirror and emits a resolution-independent PDF via krilla,
+// reusing the raster export's traversal + geometry helpers (no display-list wire).
 pub mod pdf;
