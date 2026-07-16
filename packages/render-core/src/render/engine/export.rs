@@ -618,6 +618,31 @@ mod tests {
             "shadow expands the union bottom past the frame"
         );
     }
+
+    /// GAP 3 — native WIDTH/HEIGHT constraints. The wasm host
+    /// (`wasm_api::export_node`) and the native host (`native_api` `Msg::ExportNode`)
+    /// BOTH route through `RenderState::export_node` → this ONE `export_device_size`,
+    /// so the device dimensions, the `MAX_EXPORT_PX` cap, the `ceil` rounding, and
+    /// the `scale`/DPR multiplier can never diverge between hosts. Already
+    /// single-sourced (native `contents_only` threaded in `82c3df10`); this pins
+    /// the size contract, keying the cap on the CONSTANT NAME so a retune of the
+    /// texture limit doesn't force a test edit.
+    #[test]
+    fn export_device_size_is_the_single_capped_source_for_both_hosts() {
+        let cap = MAX_EXPORT_PX as f32;
+        // Right at the cap is accepted; one past it is rejected (never truncated).
+        assert_eq!(export_device_size(cap, 10.0, 1.0), Some((MAX_EXPORT_PX, 10)));
+        assert!(
+            export_device_size(cap + 1.0, 10.0, 1.0).is_none(),
+            "one past MAX_EXPORT_PX → rejected (empty export, never downscaled)"
+        );
+        // A fractional device size rounds UP (ceil) — never a partial-pixel cut.
+        assert_eq!(export_device_size(10.4, 10.6, 1.0), Some((11, 11)));
+        // scale is the DPR/scale multiplier applied identically on both hosts.
+        assert_eq!(export_device_size(100.0, 50.0, 2.0), Some((200, 100)));
+        // A non-positive scale collapses to 0 device px → rejected on both hosts.
+        assert!(export_device_size(100.0, 50.0, 0.0).is_none());
+    }
 }
 
 /// Offscreen-export regressions that need a real GPU context (gated on the native
