@@ -2250,6 +2250,14 @@ git commit -m "test(e2e): complete composable editor primitives"
 
 ### Task 19: Make failure artifacts complete and bounded at suite scale
 
+> **STATUS (2026-07-16, autonomous).** Steps 1–3 + 5 DONE + unit-verified — `e2e:test:unit` 143 pass (+16
+> in `artifactManifest.test.ts`), `e2e:check-types` clean; commit `4db50afc`. Versioned manifest,
+> tail-truncation (2/10/50 MB, asserted by constant), single-owner failure isolation (a throwing collector
+> still writes the manifest + preserves the product error, never masks it), and web/Mac2/visual target
+> evidence — all real-filesystem unit-tested. Step 4 (force a property + image mismatch per target and
+> eyeball the manifest) is LIVE human-gated and stays unchecked; the native screen-recording also needs a
+> live WDA `beforeTest` start.
+
 **Files:**
 - Expand: `e2e/harness/core/artifacts.ts`
 - Create: `e2e/harness/core/logs.ts`
@@ -2262,7 +2270,7 @@ git commit -m "test(e2e): complete composable editor primitives"
 - Produces: one manifest per test attempt, bounded logs, and optional native video while preserving
   Task 10's bounded slug-plus-digest attempt identity and single artifact owner.
 
-- [ ] **Step 1: Define the versioned artifact manifest**
+- [x] **Step 1: Define the versioned artifact manifest**
 
 ```ts
 export interface FailureArtifactManifestV1 {
@@ -2276,13 +2284,13 @@ export interface FailureArtifactManifestV1 {
 }
 ```
 
-- [ ] **Step 2: Test truncation and artifact failure isolation**
+- [x] **Step 2: Test truncation and artifact failure isolation**
 
 Cap each text log at 2 MB from the tail, page source at 10 MB, and total per-attempt diagnostics
 at 50 MB excluding opt-in video. Test that a screenshot failure still leaves the manifest and
 does not replace the product assertion error.
 
-- [ ] **Step 3: Add target-specific evidence**
+- [x] **Step 3: Add target-specific evidence**
 
 Web adds browser console errors and current URL. Mac2 adds Appium/WDA logs, app state, and an
 optional native screen recording only for retried/failing native tests. Visual failures add
@@ -2295,7 +2303,7 @@ hook or error owner.
 Force one property mismatch and one image mismatch per target. Verify the manifest references
 every created file and a developer can reconstruct the exact pointer path and observed AX frame.
 
-- [ ] **Step 5: Commit bounded diagnostics**
+- [x] **Step 5: Commit bounded diagnostics**
 
 ```bash
 git add e2e/harness/core e2e/config/createWdioConfig.ts e2e/tests/unit/artifactManifest.test.ts
