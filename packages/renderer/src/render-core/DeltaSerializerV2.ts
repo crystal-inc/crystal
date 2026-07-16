@@ -1,5 +1,6 @@
 import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import {
+  getGeometryConfig,
   getParentingConfigByType,
   hasComponent,
   NODE_TYPES,
@@ -10,8 +11,10 @@ import {
   type NodeComponents,
   type PathComponent,
   type PointsComponent,
+  type SubPath,
 } from '@repo/engine/nodes';
 import { nodeToSubPaths } from '@repo/engine/paths';
+import { borderRegion, type RectCornerRadii } from '@repo/engine/geometry';
 import type { BlendMode, Effect, Fill, Stroke } from '@repo/paint';
 import {
   HEADER_SIZE,
@@ -49,6 +52,7 @@ import {
   type FlatComponentProps,
   type FlatPropValue,
   type FlatTextDoc,
+  type StrokeWireItem,
 } from './encodeSections';
 import { flattenTextDoc } from './flattenTextDoc';
 import { mergedEntries } from './mergeLocalScene';
@@ -854,7 +858,10 @@ export class DeltaSerializerV2 {
     }
     const strokes = node.components.strokes?.strokes;
     if (strokes !== undefined && strokes.length > 0) {
-      sections.strokes = strokes;
+      sections.strokes = strokes.map((stroke) => ({
+        stroke,
+        borderContour: this.borderContourFor(node, stroke),
+      }));
       sections.mask |= SECTION_BITS.strokes;
     }
     const effects = node.components.effects?.effects;
@@ -915,6 +922,24 @@ export class DeltaSerializerV2 {
     return sections;
   }
 
+  /**
+   * The `[outer, inner]` border contour to transport for a per-side stroke, or
+   * `undefined` for a uniform weight (the reader Skia-strokes the scalar width) —
+   * or a non-rect node (per-side stroke is rect-only, matching the engine's
+   * `supportsPerSideStroke` gate). Derived from the SAME engine `borderRegion` the
+   * hit-test + SVG export use, so render / selection / export can't drift. An
+   * all-zero per-side weight paints nothing → `undefined` (scalar-width path).
+   */
+  private borderContourFor(node: BaseNode, stroke: Stroke): SubPath[] | undefined {
+    if (stroke.weight.kind !== 'per-side') return undefined;
+    if (getGeometryConfig(node).primitive !== 'rect') return undefined;
+    const t = node.components.transform;
+    const [tl, tr, br, bl] = normalizeCornerRadius(node.components.cornerRadius);
+    const radii: RectCornerRadii = { tl, tr, br, bl };
+    const contour = borderRegion({ width: t.width, height: t.height }, radii, stroke.weight, stroke.position);
+    return contour.length > 0 ? contour : undefined;
+  }
+
   /** Exact byte size of a node's variable sections (two-pass sizing). */
   private measureSections(s: NodeSections): number {
     let size = 0;
@@ -939,7 +964,7 @@ export class DeltaSerializerV2 {
     if (s.strokes !== undefined) {
       view.setUint16(off, assertU16Count(s.strokes.length, 'stroke'), true);
       off += 2;
-      for (const stroke of s.strokes) off = encodeStroke(view, off, stroke);
+      for (const item of s.strokes) off = encodeStroke(view, off, item);
     }
     if (s.effects !== undefined) {
       view.setUint16(off, assertU16Count(s.effects.length, 'effect'), true);
@@ -1259,7 +1284,7 @@ interface RecordPlan {
 interface NodeSections {
   mask: number;
   fills?: readonly Fill[];
-  strokes?: readonly Stroke[];
+  strokes?: readonly StrokeWireItem[];
   effects?: readonly Effect[];
   points?: PointsComponent;
   arrowheads?: ArrowheadComponent;

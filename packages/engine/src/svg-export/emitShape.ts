@@ -5,7 +5,7 @@ import { getGeometryConfig } from '../nodes/typeConfig';
 import { nodeToSubPaths } from '../paths';
 import { fmt } from './format';
 import { escapeXmlAttr } from './escapeXml';
-import { fillToAttrs, strokeToAttrs } from './emitPaint';
+import { fillToAttrs, strokeToAttrs, strokeBorderPathMarkup } from './emitPaint';
 import { subPathsToPathD, roundedRectPathD } from './emitPath';
 import { emitTextBody } from './emitText';
 import type { SerializeContext } from './context';
@@ -117,25 +117,35 @@ function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
     }
   }
 
+  const strokes = hasComponent(node, 'strokes') ? node.components.strokes.strokes : [];
   const fillAttrs = (hasComponent(node, 'fills') ? node.components.fills.fills : [])
     .map((f) => fillToAttrs(f, ctx))
     .filter((x): x is string => x !== null);
-  const strokeAttrs = (hasComponent(node, 'strokes') ? node.components.strokes.strokes : [])
+  // Uniform strokes fold onto the geometry element; a PER-SIDE stroke is its own
+  // filled even-odd border contour path (matches the render), so it's split out.
+  const strokeAttrs = strokes
+    .filter((s) => s.weight.kind !== 'per-side')
     .map((s) => strokeToAttrs(s, ctx))
+    .filter((x): x is string => x !== null);
+  const borderPaths = strokes
+    .map((s) => strokeBorderPathMarkup(node, s, ctx))
     .filter((x): x is string => x !== null);
 
   const rule = geom.fillRule ? ` fill-rule="${geom.fillRule}"` : '';
 
-  // Common case — at most one fill and one stroke fold into a single element.
-  if (fillAttrs.length <= 1 && strokeAttrs.length <= 1) {
+  // Common case — no per-side borders, at most one fill and one stroke fold into
+  // a single element.
+  if (borderPaths.length === 0 && fillAttrs.length <= 1 && strokeAttrs.length <= 1) {
     const fill = fillAttrs[0] ?? 'fill="none"';
     const stroke = strokeAttrs[0] ? ` ${strokeAttrs[0]}` : '';
     return `<${geom.tag} ${geom.attrs} ${fill}${stroke}${rule}/>`;
   }
 
-  // Multiple fills/strokes stack as separate coincident elements (bottom→top).
+  // Multiple fills/strokes stack as separate coincident elements (bottom→top),
+  // with per-side border contour paths painted on top.
   const layers: string[] = [];
   for (const fill of fillAttrs) layers.push(`<${geom.tag} ${geom.attrs} ${fill} stroke="none"${rule}/>`);
   for (const stroke of strokeAttrs) layers.push(`<${geom.tag} ${geom.attrs} fill="none" ${stroke}${rule}/>`);
+  layers.push(...borderPaths);
   return layers.join('');
 }

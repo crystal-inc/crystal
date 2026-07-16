@@ -1,4 +1,4 @@
-import type { EdgeValues } from '@repo/shared';
+import { mapEdges, type EdgeValues } from '@repo/shared';
 import { expandStrokeWeight, type StrokeWeight } from '@repo/paint';
 import type { PathVertex, SubPath } from '../nodes/types';
 
@@ -193,6 +193,21 @@ function splitByPosition(
   if (position === 'inside') return { outward: 0, inward: width };
   if (position === 'outside') return { outward: width, inward: 0 };
   return { outward: width / 2, inward: width / 2 };
+}
+
+/**
+ * The per-side OUTWARD reach of a stroke — how far each edge's painted border
+ * extends OUTSIDE the box: `inside → 0`, `center → w/2`, `outside → w`, per side.
+ * This is exactly the outward inset `borderRegion`'s outer contour uses (both go
+ * through the same `splitByPosition`), so hit-test / selection bounds and SVG
+ * export can read the per-side extent from ONE source and match the rendered
+ * border instead of collapsing to the scalar max side.
+ */
+export function strokeOutwardExtents(
+  weight: StrokeWeight,
+  position: 'inside' | 'outside' | 'center',
+): EdgeValues<number> {
+  return mapEdges(expandStrokeWeight(weight).values, (side) => splitByPosition(side, position).outward);
 }
 
 /**
