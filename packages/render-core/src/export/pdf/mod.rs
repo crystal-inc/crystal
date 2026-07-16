@@ -8,8 +8,9 @@ pub mod emitter;
 pub mod font_embed;
 
 pub use emitter::{
-    emit_pdf, Degradation, DegradationCode, ExportReport, NoImages, PdfExportError,
-    PdfImageResolver,
+    effect_disposition, effect_island_geometry, emit_pdf, Degradation, DegradationCode,
+    DegradationStatus, EffectDisposition, EffectIslandGeometry, ExportReport, NoEffects, NoImages,
+    PdfEffectRasterizer, PdfExportError, PdfImageResolver, RasterIsland, MAX_EFFECT_ISLAND_PX,
 };
 pub use font_embed::{
     fs_type_prohibits_embedding, reconstruct_sfnt, FontEmbedError, PdfFontEmbedder,

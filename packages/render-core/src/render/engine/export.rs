@@ -19,11 +19,12 @@ use skia_safe::{gpu, Color, EncodedImageFormat, Image, Matrix};
 use super::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
 use super::raster::ensure_cpu_source;
 use crate::export::pdf::{
-    emit_pdf, ExportReport, PdfExportError, PdfImageResolver, SkiaTypefaceEmbedder,
+    effect_disposition, effect_island_geometry, emit_pdf, EffectDisposition, ExportReport,
+    PdfExportError, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
 };
 use super::text_nodes::text_layout_job;
 use super::{alloc_render_target, RenderState};
-use crate::render::effects::painted_outset;
+use crate::render::effects::{painted_outset, painted_outset_per_side};
 use crate::render::paint::paint_export_subtree;
 use crate::render::text::{layout_text, CachedText};
 use crate::render::transform::local_matrix;
@@ -330,12 +331,14 @@ impl RenderState {
     /// approximation, deferred text, …), or a typed `PdfExportError` for a hard
     /// failure. Deterministic for a given scene.
     ///
-    /// TEXT is emitted as filled glyph OUTLINES: the subtree's text is laid out
-    /// here (the SAME `layout_text` the raster export uses, regardless of viewport
-    /// culling) and handed to the emitter, which fills each line's outline via
-    /// `Paragraph::get_path_at`. No font is embedded (that's Task 5.4). Host wiring
-    /// (wasm/native FFI + the TS `ExportChannel`) is Task 5.6 — this is the Rust
-    /// export entry only.
+    /// TEXT is emitted as SUBSET-EMBEDDED font glyphs (Task 5.4). EFFECTS that the
+    /// vector policy can't represent — drop/inner shadow, layer blur — are
+    /// RASTER-ISOLATED (Task 5.5): the smallest safe subtree owning the effect is
+    /// baked ONCE (via `paint_export_subtree`, the same effects math the raster
+    /// export runs) into an island image and embedded at its place, reported
+    /// `effect-rasterized`; a `backgroundBlur` backdrop is reported
+    /// `backdrop-unsupported` (omitted). Host wiring (wasm/native FFI + the TS
+    /// `ExportChannel`) is Task 5.6 — this is the Rust export entry only.
     pub fn export_node_pdf(
         &mut self,
         id: u32,
@@ -390,6 +393,12 @@ impl RenderState {
         }
         let resolver = MapImageResolver(images);
 
+        // Raster-isolate every effect node's subtree (Task 5.5) into an island map
+        // BEFORE the walk — mirroring how images/text are pre-materialized. The
+        // emitter then treats the map as a plain lookup, so no GPU work runs during
+        // the emit and there's no borrow clash with `&self.pool`.
+        let effect_islands = self.bake_effect_islands(id, &text_layouts);
+
         // Page size + world→page base — REUSED from the raster export path so the
         // two framings can never diverge.
         let Some((origin_x, origin_y, w, h)) =
@@ -416,10 +425,138 @@ impl RenderState {
             h,
             &base,
             &resolver,
+            &effect_islands,
             &mut text_layouts,
             &mut embedder,
         )
     }
+
+    /// Bake every effect node in `root`'s subtree into a `{ id → RasterIsland }` map
+    /// (Task 5.5). An effect node (non-backdrop, with a visible drop/inner shadow or
+    /// layer blur — see `effect_disposition`) has its SMALLEST safe subtree baked at
+    /// `EFFECT_ISLAND_SCALE`× over its effect-inflated LOCAL bounds via the SAME
+    /// `paint_export_subtree` walk the raster export runs (so shadow/blur math is
+    /// never reimplemented), then read back as straight-alpha RGBA. The bake cancels
+    /// the node's own local matrix, so the island is axis-aligned in the node frame;
+    /// the emitter re-applies `local` when it embeds the image.
+    ///
+    /// A backdrop (`backgroundBlur`) node is intentionally NOT baked here — the
+    /// emitter reports it `backdrop-unsupported` (omitted) because a minimal subtree
+    /// bake can't capture the composited backdrop beneath it.
+    fn bake_effect_islands(
+        &mut self,
+        root: u32,
+        subtree_text: &std::collections::HashMap<u32, CachedText>,
+    ) -> std::collections::HashMap<u32, RasterIsland> {
+        // Collect effect-node ids (DFS with the crate's malformed-cycle hop cap).
+        let mut targets: Vec<u32> = Vec::new();
+        let mut stack = vec![root];
+        let mut hops = 0usize;
+        while let Some(nid) = stack.pop() {
+            hops += 1;
+            if hops > 100_000 {
+                break;
+            }
+            stack.extend(self.pool.children_of(nid).iter().copied());
+            if let Some(shape) = self.pool.get(nid) {
+                if matches!(effect_disposition(shape), EffectDisposition::Rasterize) {
+                    targets.push(nid);
+                }
+            }
+        }
+        let mut islands = std::collections::HashMap::new();
+        if targets.is_empty() {
+            return islands;
+        }
+
+        // Split disjoint field borrows so the GPU bake holds `&mut ctx` while it reads
+        // `&pool`/`&assets`/… (mirrors `export_node`'s split). Assets are already
+        // materialized to `cpu_source` by the caller's pre-pass.
+        let RenderState {
+            ctx,
+            pool,
+            modifiers,
+            assets,
+            fonts,
+            text_layout,
+            text_override_layout,
+            ..
+        } = self;
+        let images = ExportAssets(assets);
+        let instance_images = std::collections::HashMap::new();
+        let instance_hashes = std::collections::HashMap::new();
+        let instances = RenderedInstances(&instance_images, &instance_hashes);
+        let text = ExportTextLayouts(subtree_text, text_layout, text_override_layout);
+
+        for id in targets {
+            let Some(shape) = pool.get(id) else { continue };
+            let eff = modifiers.effective_local(shape);
+            let reach = painted_outset_per_side(shape);
+            let local = local_matrix(&eff, shape.flip_horizontal);
+            let Some(geo) = effect_island_geometry(eff.w, eff.h, reach, &local, EFFECT_ISLAND_SCALE)
+            else {
+                continue; // degenerate / over-cap — the emitter still records the effect
+            };
+            let Some(mut surface) = alloc_render_target(ctx, geo.dev_w, geo.dev_h) else {
+                continue;
+            };
+            paint_export_subtree(
+                surface.canvas(),
+                pool,
+                modifiers,
+                &images,
+                &instances,
+                fonts,
+                &text,
+                id,
+                &geo.base,
+                EFFECT_ISLAND_SCALE,
+                Color::TRANSPARENT,
+            );
+            if let Some((rgba, pw, ph)) = read_surface_rgba(&mut surface, geo.dev_w, geo.dev_h) {
+                islands.insert(
+                    id,
+                    RasterIsland {
+                        rgba,
+                        px_w: pw,
+                        px_h: ph,
+                        local_rect: geo.local_rect,
+                    },
+                );
+            }
+        }
+        islands
+    }
+}
+
+/// The device scale an effect island is baked at. PDF pages are resolution-
+/// independent, but a raster-isolated effect is not — this is the fixed DPI factor
+/// (in device px per world unit) the island bakes at, a v1 crispness/size tradeoff
+/// (capped by `MAX_EFFECT_ISLAND_PX`).
+const EFFECT_ISLAND_SCALE: f32 = 2.0;
+
+/// Read a rendered `surface`'s pixels as straight-alpha RGBA8. Uses the SURFACE
+/// read-back (not `image_snapshot().read_pixels`, which fails silently on a GPU
+/// surface — see `staleness.rs`) so the island bake works on both a GPU offscreen
+/// (production) and a CPU raster surface (tests).
+fn read_surface_rgba(
+    surface: &mut skia_safe::Surface,
+    w: i32,
+    h: i32,
+) -> Option<(Vec<u8>, u32, u32)> {
+    if w <= 0 || h <= 0 {
+        return None;
+    }
+    let info = skia_safe::ImageInfo::new(
+        (w, h),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    surface
+        .read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0))
+        .then_some((buf, w as u32, h as u32))
 }
 
 /// Read a decoded raster `Image`'s pixels as straight-alpha RGBA8 + dimensions,
@@ -581,6 +718,70 @@ mod tests {
         // A right-at-cap size is accepted; one past it is not.
         assert!(export_device_size(4096.0, 10.0, 1.0).is_some());
         assert!(export_device_size(4097.0, 10.0, 1.0).is_none());
+    }
+
+    /// Task 5.5 — the effect-island BAKE core (CPU, no GPU/metal). A drop-shadow
+    /// rect's isolated subtree, baked through the SAME `paint_export_subtree` +
+    /// `effect_island_geometry` recipe `bake_effect_islands` uses, must carry BOTH
+    /// the fill AND the baked shadow — proving effects bake IN (reused, not
+    /// reimplemented), over the MINIMAL box+outset region.
+    #[test]
+    fn effect_island_bakes_the_drop_shadow_into_an_isolated_raster() {
+        let mut pool = ShapesPool::new();
+        let mut rect = solid_rect(1, 100.0, 100.0, 40.0, 40.0, 0xFF0000FF);
+        rect.effects = vec![Effect {
+            kind: EffectKind::DropShadow,
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            rgba: 0x000000FF,
+            offset: (0.0, 0.0),
+            radius: 20.0,
+            spread: 6.0,
+        }];
+        pool.upsert(rect);
+        let modifiers = Modifiers::new();
+
+        let shape = pool.get(1).unwrap();
+        let eff = modifiers.effective_local(shape);
+        let reach = painted_outset_per_side(shape);
+        let local = local_matrix(&eff, shape.flip_horizontal);
+        let scale = 2.0;
+        let geo =
+            effect_island_geometry(eff.w, eff.h, reach, &local, scale).expect("island geometry");
+        // MINIMAL region: box (40) + per-side reach, not the whole scene.
+        assert!((geo.local_rect.2 - (40.0 + reach[0] + reach[2])).abs() < 1e-3);
+
+        let mut surface =
+            surfaces::raster_n32_premul((geo.dev_w, geo.dev_h)).expect("raster surface");
+        paint_export_subtree(
+            surface.canvas(),
+            &pool,
+            &modifiers,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &FontStore::new(),
+            &EmptyTextLayoutProvider,
+            1,
+            &geo.base,
+            scale,
+            Color::TRANSPARENT,
+        );
+
+        // Center of the island = the rect fill.
+        let center = read_px(&mut surface, geo.dev_w / 2, geo.dev_h / 2);
+        assert_eq!(&center[0..3], &[255, 0, 0], "island center is the rect fill");
+        assert_eq!(center[3], 255, "fill is opaque");
+
+        // A pixel just OUTSIDE the rect box (the top-left reach margin), still INSIDE
+        // the island, carries the baked drop shadow — the effect is IN the island, not
+        // dropped. The box's device left/top edge is `reach × scale`; sample a few px
+        // inside that margin where the (spread-dilated) shadow is strong.
+        let margin = ((reach[0].min(reach[1]) * scale) as i32 - 4).max(1);
+        let shadow = read_px(&mut surface, margin, margin);
+        assert!(
+            shadow[3] > 0,
+            "the reach margin carries the baked drop shadow (alpha > 0), got {shadow:?}"
+        );
     }
 
     #[test]
