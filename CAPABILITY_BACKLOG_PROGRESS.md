@@ -756,7 +756,26 @@ satisfying the plan's real intent ("don't copy traversal per format") WITHOUT a 
 codegen + TS encoder + Rust decoder + round-trip tests). If a future OUT-OF-render-core consumer ever needs the scene over a
 wire, revisit. NEXT (revised): the emitter directly; then 5.3b parity oracle; then 5.4 fonts.
 
-**Task 5.3 emitter — DISPATCHED** (`feat(export): add direct vector pdf emitter`). Promotes the spike to `export/pdf/emitter.rs`
+**Task 5.3 emitter — DONE + lead-verified (2 commits: `084aef4e` core + `581dfe67` text).** `export/pdf/emitter.rs` (~1350
+lines) is a pure emitter walking the scene mirror, reusing render-core's own `render::geometry::silhouette` /
+`render::transform::local_matrix` / raster's `export_bounds`/`parent_world_matrix` (NO display-list wire, NO re-derived bezier
+— Skia `convert_conic_to_quads` for conics, NO 2nd backend). `RenderState::export_node_pdf(id, contents_only)` is the Rust
+entry alongside `export_node`; the spike was promoted + deleted. Vector-exact: transforms/opacity/clips/rect/ellipse/polyline/
+path silhouettes/solid+linear+radial fills/strokes(dash/cap)/text as filled per-line glyph OUTLINES (`Paragraph::get_path_at`,
+positioned like raster `paint_text` — NO font embedding [5.4], NO `simple-text`). Images via resolved RGBA. Never-silent
+`Degradation` model — 9 codes (angular/diamond-flattened, gradient-transform-approx, stroke-alignment-approx, stroke-gradient-
+flattened, image-asset-missing, instance-not-vectorized, text-outlines-deferred, unconverted-glyphs). Typed `PdfExportError`
+(UnknownNode/HiddenRoot/EmptyBounds/Serialization + `Unsupported` reserved for animated/dynamic). Determinism enforced (no
+XMP/timestamps; byte-identical twice). **Re-verified: cargo lib 568/568, export::pdf 15/15, `cargo check` + clippy clean,
+AND the FULL emscripten wasm build (`build:wasm`) succeeded WITH krilla (`Compiling krilla v0.8.2` → Finished, 41.5s) — the
+emitter links into the shipping `.wasm`.** NOTES: (a) wasm gzip ~unchanged (3.52MB) because the PDF path is dead-code-
+eliminated until a wasm_api export reaches it → the real krilla+decoders size delta vs the **5MB G5 gate** lands at 5.6 wiring
+(re-measure then). (b) `export_node_pdf` mirrors the metal-tested `export_node` orchestration — covered by `cargo check`, not
+natively unit-testable (needs GPU ctx); the pure `emit_pdf` IS exhaustively native-tested. (c) per-line color = first-span
+(multi-color line flattens, documented v1). (d) uncompressed content streams (v1 inspectable; compress later). (e) TS
+`ExportChannel`/UI/FFI wiring = 5.6.
+
+(dispatch record) `feat(export): add direct vector pdf emitter`. Promotes the spike to `export/pdf/emitter.rs`
 walking the mirror: transform (reuse `parent_world_affine`), geometry→krilla `PathBuilder` (reuse silhouette/bezier helpers),
 fills (solid+linear+radial; angular/diamond FLATTEN+report), strokes, clip via `push_clip_path`, images (`raster-images`),
 text as glyph-OUTLINE paths (render-core positioned glyphs + HarfBuzz `glyphToPath` — NO font embedding, NO `simple-text`;
