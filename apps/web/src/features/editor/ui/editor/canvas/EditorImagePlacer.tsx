@@ -21,6 +21,15 @@ export function EditorImagePlacer() {
     try {
       if (isSvgFile(file)) {
         const svgText = await file.text();
+        // TODO(5.8c-svg): standalone SVG import (drag-drop / clipboard) is a
+        // click-to-place of ONE transient `_children` tree via
+        // `insertNodeAtPoint`, not a page-level bulk import — it does not fit the
+        // `SourceImportIR` → `finalizeSourceImport` path (which allocates pages
+        // and inserts a validated forest into a fresh/target workspace). Wiring
+        // `parseSvg`'s transient-tree output through the IR, with SVG-as-image
+        // data-URLs staged as content-addressed assets, is a separate effort
+        // across this multi-consumer surface (deferred from 5.8c; figma + web
+        // are already staged through the IR).
         const { tree } = await parseSvg(svgText);
         setPendingDrop({ kind: 'svg', payload: { tree } });
       } else {
