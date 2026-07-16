@@ -88,4 +88,29 @@ describe('borderSide binding targets a STABLE edge field', () => {
     // Untouched — weight unchanged.
     expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformStrokeWeight(2));
   });
+
+  it('two edge writes in ONE batch COMPOSE — the second does not clobber the first', () => {
+    // Both edge writes land inside a single `batchUpdate`, so the observer /
+    // shadow rebuild fires only at transaction end. The second call must read
+    // the CURRENT weight (with `top` already set) from the live CRDT — not the
+    // pre-batch shadow — or it re-expands the original uniform weight and
+    // clobbers `top` back to 1.
+    const graph = createStandaloneSceneGraph();
+    const id = addRectWithStroke(graph, {
+      paint: { type: 'solid', color: BLACK },
+      weight: uniformStrokeWeight(1),
+      opacity: 1,
+      position: 'center',
+      visible: true,
+    });
+
+    graph.batchUpdate(() => {
+      writeResolvedValue(graph, id, { kind: 'borderSide', side: 'top', aspect: 'width' }, dim(10));
+      writeResolvedValue(graph, id, { kind: 'borderSide', side: 'right', aspect: 'width' }, dim(20));
+    });
+
+    expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
+      perSideStrokeWeight({ top: 10, right: 20, bottom: 1, left: 1 }),
+    );
+  });
 });

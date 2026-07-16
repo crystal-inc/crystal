@@ -254,6 +254,17 @@ class ProjectedNodeWritePort implements ValueSourceWritePort {
     );
   }
 
+  getCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+  ): CollectionItem<K> | undefined {
+    if (nodeId !== this.node.id) return undefined;
+    // Reads the current projected node — `updateCollectionItem` rewrites it
+    // synchronously — so a same-pass second edge write composes on the first.
+    return this.collectionItems(collection)[index];
+  }
+
   updateCollectionItem<K extends CollectionKey>(
     nodeId: string,
     collection: K,
