@@ -9,6 +9,7 @@ import { createInput } from "../../harness/core/input.js";
 import {
   MACOS_TARGET,
   WEB_TARGET,
+  setActiveTarget,
   type E2ETarget,
 } from "../../harness/core/target.js";
 import { createHarness } from "../../harness/index.js";
@@ -290,40 +291,36 @@ test("fixture setup fails immediately on Pixi instead of accepting a fallback re
   );
 });
 
-test("one canonical target survives environment mutation across app, editor, locator, and visual", async () => {
-  const previous = process.env.GLAZE_E2E_TARGET;
-  process.env.GLAZE_E2E_TARGET = WEB_TARGET.id;
-  try {
-    const recording = installFixtureBrowser(WEB_TARGET);
-    const harness = createHarness();
-    process.env.GLAZE_E2E_TARGET = MACOS_TARGET.id;
+test("one canonical target survives active-target mutation across app, editor, locator, and visual", async () => {
+  setActiveTarget(WEB_TARGET);
+  const recording = installFixtureBrowser(WEB_TARGET);
+  const harness = createHarness();
+  // Mutating the active target AFTER createHarness() must not retarget the
+  // harness — the target is captured once at construction.
+  setActiveTarget(MACOS_TARGET);
 
-    assert.equal(harness.target, WEB_TARGET);
-    await harness.app.openFixture("single-rectangle");
-    const rectangle = await harness.editor.node("Movable rectangle");
-    assert.deepEqual(await rectangle.bounds(), {
-      x: 500,
-      y: 0,
-      width: 100,
-      height: 20,
-    });
-    await harness.editor.canvas.matchVisual("rectangle-moved");
+  assert.equal(harness.target, WEB_TARGET);
+  await harness.app.openFixture("single-rectangle");
+  const rectangle = await harness.editor.node("Movable rectangle");
+  assert.deepEqual(await rectangle.bounds(), {
+    x: 500,
+    y: 0,
+    width: 100,
+    height: 20,
+  });
+  await harness.editor.canvas.matchVisual("rectangle-moved");
 
-    assert.deepEqual(recording.urls, ["/"]);
-    assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
-    assert.deepEqual(recording.visualCalls, ["canvas:rectangle-moved"]);
-    assert.equal(
-      recording.selectors.some((selector) =>
-        selector.startsWith("-ios predicate"),
-      ),
-      false,
-    );
-    assert.equal(
-      recording.selectors.every((selector) => selector.startsWith("aria/")),
-      true,
-    );
-  } finally {
-    if (previous === undefined) delete process.env.GLAZE_E2E_TARGET;
-    else process.env.GLAZE_E2E_TARGET = previous;
-  }
+  assert.deepEqual(recording.urls, ["/"]);
+  assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
+  assert.deepEqual(recording.visualCalls, ["canvas:rectangle-moved"]);
+  assert.equal(
+    recording.selectors.some((selector) =>
+      selector.startsWith("-ios predicate"),
+    ),
+    false,
+  );
+  assert.equal(
+    recording.selectors.every((selector) => selector.startsWith("aria/")),
+    true,
+  );
 });

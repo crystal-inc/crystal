@@ -1,8 +1,11 @@
 import type { AppiumServiceConfig } from "@wdio/appium-service";
 
 import {
-  requirePackagedAppPath,
-  targetForConfig,
+  ANDROID_TARGET,
+  configureTarget,
+  packagedAppPath,
+  requirePackagedApp,
+  type BuildMode,
 } from "../harness/core/target.js";
 import { artifactPath, createWdioConfig } from "./createWdioConfig.js";
 
@@ -10,10 +13,12 @@ import { artifactPath, createWdioConfig } from "./createWdioConfig.js";
  * Android emulator target — Appium UiAutomator2 driver over the packaged glaze
  * app.
  *
- * The app path is read from `GLAZE_ANDROID_APP` via `requirePackagedAppPath`,
- * which throws a fail-fast error NAMING the variable if it is unset — BEFORE the
- * Appium service starts. The AVD name + device profile come from optional env
- * vars with documented defaults; only the artifact path is a hard gate.
+ * The app path is DERIVED from the deterministic emulator build-output location
+ * (`packagedAppPath`); `onPrepare` fail-fasts NAMING the expected path + build
+ * script if the artifact is absent — BEFORE the Appium service starts. The AVD
+ * name + device profile come from optional env vars with documented defaults
+ * (per-machine runtime knobs, not the target/artifact); only the artifact is a
+ * hard gate.
  *
  * NOTE: there is no Android product renderer yet (`ANDROID_TARGET.renderer` is a
  * documented placeholder). This config is the predefined transport contract so
@@ -29,8 +34,9 @@ interface UiAutomator2Capabilities extends WebdriverIO.Capabilities {
   "appium:noReset": boolean;
 }
 
-const target = targetForConfig("android-emulator");
-const appPath = requirePackagedAppPath(target);
+const target = configureTarget(ANDROID_TARGET);
+const APP_BUILD_MODE: BuildMode = "debug";
+const appPath = packagedAppPath(target, { mode: APP_BUILD_MODE });
 const baseConfig = createWdioConfig(target);
 const appiumServiceConfig = {
   command: "appium",
@@ -55,6 +61,10 @@ const capabilities = {
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
+  // Fail fast BEFORE Appium starts when the packaged app is not built.
+  onPrepare: () => {
+    requirePackagedApp(target, { mode: APP_BUILD_MODE });
+  },
   mochaOpts: { timeout: 120_000 },
   services: [...(baseConfig.services ?? []), ["appium", appiumServiceConfig]],
   capabilities: [capabilities],

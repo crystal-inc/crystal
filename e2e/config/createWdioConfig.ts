@@ -12,6 +12,18 @@ import { wdioSuitesForTarget } from "./suites.js";
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = resolve(e2eRoot, "..");
 
+/**
+ * Opt-in native screen recording for retried/failing native attempts. Selected
+ * by a CLI flag (the `:video` script variant appends it), NOT an env var — same
+ * argv-flag channel as `--update-visual-baseline`, so "which run records video"
+ * stays a script/config choice.
+ */
+const NATIVE_VIDEO_FLAG = "--native-video";
+
+function isNativeVideoCapture(): boolean {
+  return process.argv.includes(NATIVE_VIDEO_FLAG);
+}
+
 export function artifactPath(
   target: Readonly<E2ETarget>,
   ...segments: string[]
@@ -26,7 +38,7 @@ export function createWdioConfig(
     webdriverLogPath: process.env.WDIO_LOG_PATH,
     // Opt-in native screen recording for retried/failing macOS attempts; the
     // per-attempt manifest is written unconditionally by the collector.
-    captureNativeVideo: process.env.GLAZE_E2E_NATIVE_VIDEO === "1",
+    captureNativeVideo: isNativeVideoCapture(),
   });
   const visualServiceOptions = {
     baselineFolder: resolve(e2eRoot, "baselines", target.baselineKey),

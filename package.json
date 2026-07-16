@@ -37,6 +37,7 @@
     "e2e:web:full": "pnpm --filter=e2e test:web:full",
     "e2e:macos:smoke": "pnpm --filter=e2e test:macos:smoke",
     "e2e:macos:full": "pnpm --filter=e2e test:macos:full",
+    "e2e:macos:video": "pnpm e2e:build:macos && pnpm --filter=e2e test:macos:video",
     "e2e:renderer:web": "pnpm --filter=e2e test:renderer:web",
     "e2e:renderer:macos": "pnpm --filter=e2e test:renderer:macos",
     "e2e:performance:web": "pnpm --filter=e2e test:performance:web",

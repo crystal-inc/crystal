@@ -1,3 +1,7 @@
+import { existsSync } from "node:fs";
+import { resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+
 export interface E2ETarget {
   id:
     | "web-chromium-wasm"
@@ -11,7 +15,7 @@ export interface E2ETarget {
    * `metal` = render-core native over Metal (macOS AND iOS share this backend).
    * `skia-gl` is a PLACEHOLDER for the not-yet-built Android render-core backend
    * — revise it the moment an Android product renderer ships (there is no
-   * Android product host today; see `requirePackagedAppPath`).
+   * Android product host today; see `packagedAppPath`).
    */
   renderer: "wasm" | "metal" | "skia-gl";
   input: "mouse-keyboard" | "touch";
@@ -103,8 +107,8 @@ export const MACOS_TARGET: Readonly<E2ETarget> = Object.freeze({
  * iOS simulator target. Runs the SAME shared editor scenarios as web/macOS
  * through touch input (`input: 'touch'`), against the render-core native Metal
  * backend (identical renderer key to macOS — same product code path). Its
- * packaged `.app` path is read at config load from `GLAZE_IOS_APP`
- * (`requirePackagedAppPath`), failing fast when the artifact is absent.
+ * packaged `.app` path is DERIVED from the deterministic simulator build-output
+ * location (`packagedAppPath`), failing fast when the artifact is absent.
  */
 export const IOS_TARGET: Readonly<E2ETarget> = Object.freeze({
   id: "ios-simulator",
@@ -119,7 +123,8 @@ export const IOS_TARGET: Readonly<E2ETarget> = Object.freeze({
  * Android emulator target. Same shared scenarios through touch input. NOTE: no
  * Android product renderer exists yet, so `renderer: 'skia-gl'` is an explicit
  * PLACEHOLDER (documented on `E2ETarget.renderer`) to be revised when an Android
- * product host ships. Its packaged app path is read from `GLAZE_ANDROID_APP`.
+ * product host ships. Its packaged app path is DERIVED from the deterministic
+ * emulator build-output location (`packagedAppPath`).
  */
 export const ANDROID_TARGET: Readonly<E2ETarget> = Object.freeze({
   id: "android-emulator",
@@ -140,32 +145,109 @@ const TARGETS_BY_ID: ReadonlyMap<string, Readonly<E2ETarget>> = new Map<
   [ANDROID_TARGET.id, ANDROID_TARGET],
 ]);
 
-const VALID_TARGET_IDS = [
-  WEB_TARGET.id,
-  MACOS_TARGET.id,
-  IOS_TARGET.id,
-  ANDROID_TARGET.id,
-] as const;
+export function targetById(id: string): Readonly<E2ETarget> | undefined {
+  return TARGETS_BY_ID.get(id);
+}
+
+// ── Active target ────────────────────────────────────────────────────────────
+//
+// "Which target this run drives" is a CONFIG concern, not an environment one:
+// each `wdio.<target>.ts` is already target-specific, so it DECLARES its target
+// by registering it here (via `configureTarget`) at config construction. Both
+// the launcher and every spec worker import the target config before running,
+// so the module-level active target is set in whichever process later calls
+// `currentTarget()`. There is no cross-process channel and no env var.
+
+let activeTarget: Readonly<E2ETarget> | undefined;
 
 /**
- * Packaged-native targets read the path to their built application bundle from
- * an environment variable — the artifact is built out-of-band, so its location
- * is not knowable at authoring time. This is the same env-path + fail-fast
- * mechanism a packaged desktop target (a future Windows `.exe`, a Linux
- * AppImage) would use, hence the generic name — it is NOT mobile-specific. Kept
- * as an explicit map (never derived) so a new packaged target must opt in
- * deliberately.
+ * Register the target this WDIO run drives. Called from the target-specific
+ * config at construction time. The passed OBJECT is the single source of truth —
+ * no id round-trip, no environment cross-check.
  */
-export const PACKAGED_APP_PATH_ENV = {
-  "ios-simulator": "GLAZE_IOS_APP",
-  "android-emulator": "GLAZE_ANDROID_APP",
-} as const satisfies Partial<Record<E2ETarget["id"], string>>;
+export function setActiveTarget(target: Readonly<E2ETarget>): void {
+  activeTarget = target;
+}
 
-export type PackagedNativeTargetId = keyof typeof PACKAGED_APP_PATH_ENV;
+/**
+ * Register `target` as active and return it — the one call a target config
+ * makes: `const target = configureTarget(WEB_TARGET)`.
+ */
+export function configureTarget(
+  target: Readonly<E2ETarget>,
+): Readonly<E2ETarget> {
+  setActiveTarget(target);
+  return target;
+}
+
+/**
+ * The target the current run drives. Valid ONLY inside a WDIO run, after the
+ * target config has registered itself (`configureTarget`/`setActiveTarget`).
+ * Throws a clear error when no target is active so a stray call outside a run
+ * fails loudly instead of silently defaulting.
+ */
+export function currentTarget(): Readonly<E2ETarget> {
+  if (activeTarget === undefined) {
+    throw new Error(
+      "No active E2E target: the target-specific WDIO config must call configureTarget()/setActiveTarget() before currentTarget() is used. currentTarget() is only valid inside a WDIO run.",
+    );
+  }
+  return activeTarget;
+}
+
+// ── Packaged-native app path ─────────────────────────────────────────────────
+//
+// A packaged-native target's application bundle is produced out-of-band by that
+// target's e2e build script, but its LOCATION is fixed by the toolchain — a
+// deterministic path under the monorepo build output. So it is DERIVED here from
+// the repo root + build mode, never passed in and never read from an env var.
+
+const E2E_ROOT = fileURLToPath(new URL("../..", import.meta.url));
+const REPO_ROOT = resolve(E2E_ROOT, "..");
+
+/** Which build the app-path resolves — the config passes this deliberately. */
+export type BuildMode = "debug" | "release";
+
+/**
+ * Relative-to-repo-root build-output location of each packaged-native target's
+ * app bundle, as a function of the build mode.
+ *
+ * - `macos-metal`: the Tauri bundle. VERIFIED against apps-native +
+ *   `e2e:build:macos` (`cargo tauri build --debug` →
+ *   `target/debug/bundle/macos/glaze.app`).
+ * - `ios-simulator` / `android-emulator`: best-effort, **UNVERIFIED**. No
+ *   product host is built for either yet (see `E2ETarget.renderer`), so these
+ *   are the EXPECTED Tauri `gen/{apple,android}` output locations — confirm and
+ *   correct them the moment a mobile product host actually ships.
+ */
+const PACKAGED_APP_BUILD_OUTPUT = {
+  "macos-metal": (mode: BuildMode) =>
+    `apps/native/src-tauri/target/${mode}/bundle/macos/glaze.app`,
+  // UNVERIFIED — expected Xcode simulator product path for a Tauri iOS build.
+  "ios-simulator": (mode: BuildMode) =>
+    `apps/native/src-tauri/gen/apple/build/Build/Products/${mode === "debug" ? "Debug" : "Release"}-iphonesimulator/glaze.app`,
+  // UNVERIFIED — expected Gradle APK output for a Tauri Android build.
+  "android-emulator": (mode: BuildMode) =>
+    `apps/native/src-tauri/gen/android/app/build/outputs/apk/universal/${mode}/app-universal-${mode}.apk`,
+} as const satisfies Partial<Record<E2ETarget["id"], (mode: BuildMode) => string>>;
+
+export type PackagedNativeTargetId = keyof typeof PACKAGED_APP_BUILD_OUTPUT;
 
 const PACKAGED_NATIVE_TARGET_IDS = Object.keys(
-  PACKAGED_APP_PATH_ENV,
+  PACKAGED_APP_BUILD_OUTPUT,
 ) as PackagedNativeTargetId[];
+
+/**
+ * The e2e build script that produces each packaged-native target's bundle —
+ * named in the fail-fast error so an absent artifact tells you exactly what to
+ * run. iOS/android scripts don't exist yet (no product host); named for when
+ * they do (see the UNVERIFIED note on `PACKAGED_APP_BUILD_OUTPUT`).
+ */
+const PACKAGED_APP_BUILD_SCRIPT: Record<PackagedNativeTargetId, string> = {
+  "macos-metal": "pnpm e2e:build:macos",
+  "ios-simulator": "pnpm e2e:build:ios",
+  "android-emulator": "pnpm e2e:build:android",
+};
 
 export function isPackagedNativeTarget(
   target: Readonly<E2ETarget>,
@@ -173,61 +255,53 @@ export function isPackagedNativeTarget(
   return (PACKAGED_NATIVE_TARGET_IDS as readonly string[]).includes(target.id);
 }
 
+export interface PackagedAppPathOptions {
+  readonly mode: BuildMode;
+}
+
 /**
- * Resolve a packaged-native target's app-bundle path from its env var, throwing
- * a startup error that NAMES the exact missing variable.
- *
- * This runs at WDIO config module-load — i.e. BEFORE Appium starts — so a
- * missing/empty artifact path fails fast with an actionable message instead of
- * surfacing as an opaque driver error mid-session. A missing packaged artifact
- * therefore never touches the web/macOS targets or any local command: those
- * configs never call this.
+ * Resolve a packaged-native target's app-bundle path from the deterministic
+ * build-output location. PURE — path arithmetic only, no filesystem access.
+ * Throws for a target that has no packaged bundle (e.g. web, which is served as
+ * static `dist` and has no binary).
  */
-export function requirePackagedAppPath(target: Readonly<E2ETarget>): string {
+export function packagedAppPath(
+  target: Readonly<E2ETarget>,
+  { mode }: PackagedAppPathOptions,
+): string {
   if (!isPackagedNativeTarget(target)) {
     throw new Error(
-      `Target ${JSON.stringify(target.id)} does not read its app path from an environment variable`,
+      `Target ${JSON.stringify(target.id)} has no packaged application bundle; only packaged-native targets (${PACKAGED_NATIVE_TARGET_IDS.join(", ")}) resolve one`,
     );
   }
-
-  const envVar = PACKAGED_APP_PATH_ENV[target.id];
-  const value = process.env[envVar];
-  if (value === undefined || value.trim().length === 0) {
-    throw new Error(
-      `${envVar} must be set to the packaged ${target.os} app bundle path before Appium starts; it is currently ${value === undefined ? "missing" : "empty"}`,
-    );
-  }
-  return value;
+  return resolve(REPO_ROOT, PACKAGED_APP_BUILD_OUTPUT[target.id](mode));
 }
 
-export function targetById(id: string): Readonly<E2ETarget> | undefined {
-  return TARGETS_BY_ID.get(id);
+export interface RequirePackagedAppOptions extends PackagedAppPathOptions {
+  /** Existence probe; injected in tests. Defaults to a real filesystem check. */
+  readonly exists?: (path: string) => boolean;
 }
 
-export function currentTarget(): Readonly<E2ETarget> {
-  const configuredId = process.env.GLAZE_E2E_TARGET;
-  const target =
-    configuredId === undefined ? undefined : targetById(configuredId);
-
-  if (target === undefined) {
+/**
+ * Resolve the packaged app path AND fail fast when the artifact is absent on
+ * disk — throwing an error that names the expected path AND the build script to
+ * run. Called from the target config's `onPrepare` hook (before Appium starts),
+ * so a missing build surfaces as an actionable message instead of an opaque
+ * driver error mid-session. Replaces the old "missing env var" fail-fast.
+ */
+export function requirePackagedApp(
+  target: Readonly<E2ETarget>,
+  { mode, exists = existsSync }: RequirePackagedAppOptions,
+): string {
+  if (!isPackagedNativeTarget(target)) {
+    // Delegates the canonical "no packaged bundle" throw (e.g. web).
+    return packagedAppPath(target, { mode });
+  }
+  const path = packagedAppPath(target, { mode });
+  if (!exists(path)) {
     throw new Error(
-      `GLAZE_E2E_TARGET must be one of: ${VALID_TARGET_IDS.join(", ")}; received ${configuredId ?? "missing"}`,
+      `Packaged ${target.os} app for target ${JSON.stringify(target.id)} was not found at ${path}. Build it first with \`${PACKAGED_APP_BUILD_SCRIPT[target.id]}\` before starting the ${target.id} e2e run.`,
     );
   }
-
-  return target;
-}
-
-export function targetForConfig(
-  expectedId: E2ETarget["id"],
-): Readonly<E2ETarget> {
-  const target = currentTarget();
-
-  if (target.id !== expectedId) {
-    throw new Error(
-      `WDIO config expected target "${expectedId}"; received "${target.id}" from GLAZE_E2E_TARGET`,
-    );
-  }
-
-  return target;
+  return path;
 }
