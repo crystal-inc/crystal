@@ -8,6 +8,7 @@ export {
   getIntersectionArea,
   getNodeWorldBounds,
   getNodeStrokeOutset,
+  getNodeStrokeOutsetPerSide,
   getNodeVisualBounds,
   getEffectPadding,
   getNodeRotatedVisualBounds,
@@ -47,6 +48,7 @@ export { SpatialIndex } from './SpatialIndex';
 export {
   roundedRectContour,
   borderRegion,
+  strokeOutwardExtents,
   type PerCornerEllipse,
   type CornerRadii,
   type RectCornerRadii,
