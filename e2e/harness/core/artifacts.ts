@@ -3,7 +3,9 @@ import {
   appendFile,
   mkdir,
   readFile,
+  readdir,
   realpath,
+  stat,
   writeFile,
 } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
@@ -13,6 +15,15 @@ import { browser } from "@wdio/globals";
 import type { Frameworks } from "@wdio/types";
 
 import { clearActionTrace, readActionTrace } from "./actionTrace.js";
+import {
+  buildFailureArtifactManifest,
+  type FailureArtifactFile,
+} from "./artifactManifest.js";
+import {
+  DiagnosticBudget,
+  PAGE_SOURCE_MAX_BYTES,
+  TEXT_LOG_MAX_BYTES,
+} from "./logs.js";
 import type { E2ETarget } from "./target.js";
 
 const MIRROR_EXCERPT_LENGTH = 12_000;
@@ -46,6 +57,14 @@ interface ArtifactDriver {
   getPageSource(): Promise<string>;
   getWindowRect(): Promise<WindowRect>;
   readWebDpr?(): Promise<unknown>;
+  // Web-only supplemental evidence (live content is human-gated).
+  getBrowserLogs?(): Promise<unknown>;
+  getCurrentUrl?(): Promise<string>;
+  // Mac2-only supplemental evidence (live content is human-gated).
+  getAppiumLogs?(): Promise<unknown>;
+  getAppState?(): Promise<unknown>;
+  /** Base64 screen recording; only invoked for opt-in native video. */
+  captureScreenRecording?(): Promise<string>;
 }
 
 interface FailureArtifactOptions {
@@ -53,6 +72,8 @@ interface FailureArtifactOptions {
   readonly webdriverLogPath?: string;
   readonly now?: () => Date;
   readonly driver?: ArtifactDriver;
+  /** Opt-in native screen recording for retried/failing macOS tests. */
+  readonly captureNativeVideo?: boolean;
 }
 
 interface ArtifactTest {
@@ -172,6 +193,57 @@ function mirrorExcerpt(source: string, target: Readonly<E2ETarget>): string {
   return source.slice(start, start + MIRROR_EXCERPT_LENGTH);
 }
 
+/**
+ * The live renderer label the product exposed, read from the accessibility
+ * source we already fetched (`Canvas renderer: WASM|Metal|Pixi|Loading`). No
+ * extra driver round-trip; falls back to `unknown` when the diagnostic is
+ * absent from the captured source.
+ */
+function observedRendererLabel(source: string): string {
+  const match = /Canvas renderer:\s*([A-Za-z][A-Za-z0-9 ]*)/.exec(source);
+  return match?.[1]?.trim() ?? "unknown";
+}
+
+interface ReferencedArtifact {
+  readonly kind: string;
+  readonly absolutePath: string;
+  readonly bytes: number;
+}
+
+/**
+ * Reference the actual/expected/diff PNGs the owning visual transport already
+ * wrote for this target (web `@wdio/visual-service` or the Mac2 local
+ * comparator), without copying or re-owning them. Missing folders are skipped.
+ */
+async function collectVisualEvidence(
+  artifactsRoot: string,
+  target: Readonly<E2ETarget>,
+): Promise<readonly ReferencedArtifact[]> {
+  const visualRoot = resolve(artifactsRoot, target.id, "visual");
+  const referenced: ReferencedArtifact[] = [];
+  for (const bucket of ["actual", "expected", "diff"] as const) {
+    const bucketDir = resolve(visualRoot, bucket);
+    let names: string[];
+    try {
+      names = await readdir(bucketDir);
+    } catch {
+      continue;
+    }
+    for (const name of names.sort()) {
+      if (!name.toLowerCase().endsWith(".png")) continue;
+      const absolutePath = resolve(bucketDir, name);
+      try {
+        const info = await stat(absolutePath);
+        if (!info.isFile()) continue;
+        referenced.push({ kind: `visual-${bucket}`, absolutePath, bytes: info.size });
+      } catch {
+        // A vanished/unreadable visual file is simply not referenced.
+      }
+    }
+  }
+  return referenced;
+}
+
 function isSensitiveCapabilityKey(key: string): boolean {
   const normalized = key.toLowerCase().replace(/[^a-z]/g, "");
   return (
@@ -272,6 +344,7 @@ async function collectFailureArtifacts(
   target: Readonly<E2ETarget>,
   identity: FailureArtifactIdentity,
   attempt: number,
+  durationMs: number,
   options: FailureArtifactOptions,
 ): Promise<void> {
   const trace = readActionTrace();
@@ -290,17 +363,44 @@ async function collectFailureArtifacts(
     return;
   }
 
+  // Every successfully written or referenced diagnostic is recorded here so the
+  // manifest can point at all of them. The budget bounds total per-attempt
+  // diagnostics; opt-in video is deliberately routed around it.
+  const files: FailureArtifactFile[] = [];
+  const budget = new DiagnosticBudget();
+
   const noteError = (artifact: string, error: unknown): void => {
     errors.push(`${artifact}: ${artifactError(error)}`);
   };
-  const write = async (
-    artifact: string,
+  const recordFile = (kind: string, relativePath: string, bytes: number) => {
+    files.push({ kind, relativePath, bytes });
+  };
+  const writeText = async (
+    kind: string,
+    filename: string,
     contents: string | Uint8Array,
+    perFileCap: number,
+  ): Promise<void> => {
+    const bounded = budget.fit(contents, perFileCap);
+    try {
+      await writeFile(resolve(directory, filename), bounded.content);
+      recordFile(kind, filename, bounded.content.length);
+    } catch (error: unknown) {
+      noteError(filename, error);
+    }
+  };
+  const writeBinary = async (
+    kind: string,
+    filename: string,
+    contents: Buffer,
+    countAgainstBudget: boolean,
   ): Promise<void> => {
     try {
-      await writeFile(resolve(directory, artifact), contents);
+      await writeFile(resolve(directory, filename), contents);
+      recordFile(kind, filename, contents.length);
+      if (countAgainstBudget) budget.reserve(contents.length);
     } catch (error: unknown) {
-      noteError(artifact, error);
+      noteError(filename, error);
     }
   };
 
@@ -308,7 +408,7 @@ async function collectFailureArtifacts(
 
   try {
     const screenshot = await driver.takeScreenshot();
-    await write("window.png", Buffer.from(screenshot, "base64"));
+    await writeBinary("screenshot", "window.png", Buffer.from(screenshot, "base64"), true);
   } catch (error: unknown) {
     noteError("window.png", error);
   }
@@ -320,9 +420,19 @@ async function collectFailureArtifacts(
     noteError("ax-source.xml-or-html", error);
     source = `AX source unavailable: ${artifactError(error)}`;
   }
-  await write("ax-source.xml-or-html", source);
-  await write("mirror-excerpt.xml-or-html", mirrorExcerpt(source, target));
-  await write("pointer-actions.json", `${JSON.stringify(trace, null, 2)}\n`);
+  await writeText("ax-source", "ax-source.xml-or-html", source, PAGE_SOURCE_MAX_BYTES);
+  await writeText(
+    "mirror-excerpt",
+    "mirror-excerpt.xml-or-html",
+    mirrorExcerpt(source, target),
+    PAGE_SOURCE_MAX_BYTES,
+  );
+  await writeText(
+    "pointer-actions",
+    "pointer-actions.json",
+    `${JSON.stringify(trace, null, 2)}\n`,
+    budget.remaining,
+  );
 
   let windowRect: WindowRect | null = null;
   try {
@@ -359,7 +469,11 @@ async function collectFailureArtifacts(
     ...(dpr === undefined ? {} : { dpr }),
     timestamp: (options.now ?? (() => new Date()))().toISOString(),
   };
-  await write("environment.json", `${JSON.stringify(environment, null, 2)}\n`);
+  // `JSON.stringify` runs before `writeText` awaits; a non-serializable
+  // capability throws here and is caught by the top-level owner, never masking
+  // the original product failure.
+  const environmentJson = `${JSON.stringify(environment, null, 2)}\n`;
+  await writeText("environment", "environment.json", environmentJson, budget.remaining);
 
   try {
     const targetArtifactRoot = resolve(artifactsRoot, target.id);
@@ -372,24 +486,205 @@ async function collectFailureArtifacts(
       configuredLogPath,
       targetArtifactRoot,
     );
-    await write("webdriver.log", await readFile(workerLogPath));
+    await writeText(
+      "webdriver-log",
+      "webdriver.log",
+      await readFile(workerLogPath),
+      TEXT_LOG_MAX_BYTES,
+    );
   } catch (error: unknown) {
     noteError("webdriver.log", error);
-    await write(
+    await writeText(
+      "webdriver-log",
       "webdriver.log",
       `WebDriver log unavailable: ${artifactError(error)}\n`,
+      TEXT_LOG_MAX_BYTES,
     );
   }
 
+  await collectTargetEvidence(target, driver, writeText, noteError);
+  await collectNativeVideo(target, driver, options, writeBinary, noteError);
+  await referenceVisualEvidence(artifactsRoot, target, directory, recordFile, budget);
+
+  // Flush accumulated errors before the manifest so it references them too.
   if (errors.length > 0) {
     try {
-      await appendFile(
-        resolve(directory, "artifact-errors.txt"),
-        `${errors.join("\n")}\n`,
-      );
+      const errorsBuffer = Buffer.from(`${errors.join("\n")}\n`, "utf8");
+      await writeFile(resolve(directory, "artifact-errors.txt"), errorsBuffer);
+      recordFile("artifact-errors", "artifact-errors.txt", errorsBuffer.length);
     } catch {
       // Artifact collection must never replace the original test failure.
     }
+  }
+
+  // The manifest is the index of everything above; a failure to write it must
+  // not mask the product error, so it only appends to artifact-errors.txt.
+  try {
+    const manifest = buildFailureArtifactManifest({
+      target,
+      specFile: identity.specFile,
+      fullTitle: identity.fullTitle,
+      attempt,
+      durationMs,
+      observedRendererLabel: observedRendererLabel(source),
+      files,
+      pointerActions: trace,
+      window: windowRect,
+      dpr: dpr ?? null,
+    });
+    await writeFile(
+      resolve(directory, "manifest.json"),
+      `${JSON.stringify(manifest, null, 2)}\n`,
+    );
+  } catch (error: unknown) {
+    try {
+      await appendFile(
+        resolve(directory, "artifact-errors.txt"),
+        `manifest.json: ${artifactError(error)}\n`,
+      );
+    } catch {
+      // The original test failure remains the only error reported by WDIO.
+    }
+  }
+}
+
+/**
+ * Target-shaped supplemental evidence. Web contributes browser console output
+ * and the current URL; Mac2 contributes Appium/WDA logs and app state. The
+ * BRANCHING is deterministic and unit-testable with a mocked driver; only the
+ * live payloads are collected during a real session (human-gated).
+ */
+async function collectTargetEvidence(
+  target: Readonly<E2ETarget>,
+  driver: ArtifactDriver,
+  writeText: (
+    kind: string,
+    filename: string,
+    contents: string | Uint8Array,
+    perFileCap: number,
+  ) => Promise<void>,
+  noteError: (artifact: string, error: unknown) => void,
+): Promise<void> {
+  if (target.os === "web") {
+    if (driver.getBrowserLogs !== undefined) {
+      try {
+        const logs = await driver.getBrowserLogs();
+        await writeText(
+          "browser-console",
+          "browser-console.log",
+          evidenceText(logs),
+          TEXT_LOG_MAX_BYTES,
+        );
+      } catch (error: unknown) {
+        noteError("browser-console.log", error);
+      }
+    }
+    if (driver.getCurrentUrl !== undefined) {
+      try {
+        const url = await driver.getCurrentUrl();
+        await writeText(
+          "current-url",
+          "current-url.txt",
+          `${redactUrlCredentials(url)}\n`,
+          TEXT_LOG_MAX_BYTES,
+        );
+      } catch (error: unknown) {
+        noteError("current-url.txt", error);
+      }
+    }
+    return;
+  }
+
+  if (target.os === "macos") {
+    if (driver.getAppiumLogs !== undefined) {
+      try {
+        const logs = await driver.getAppiumLogs();
+        await writeText(
+          "appium-wda-log",
+          "appium-wda.log",
+          evidenceText(logs),
+          TEXT_LOG_MAX_BYTES,
+        );
+      } catch (error: unknown) {
+        noteError("appium-wda.log", error);
+      }
+    }
+    if (driver.getAppState !== undefined) {
+      try {
+        const state = await driver.getAppState();
+        await writeText(
+          "app-state",
+          "app-state.txt",
+          `${evidenceText(state)}\n`,
+          TEXT_LOG_MAX_BYTES,
+        );
+      } catch (error: unknown) {
+        noteError("app-state.txt", error);
+      }
+    }
+  }
+}
+
+/**
+ * Opt-in native screen recording, only for macOS and only when the config
+ * enabled it. `afterTest` runs on failure, so a captured recording is always a
+ * failing/retried native run's evidence. Excluded from the diagnostics budget.
+ */
+async function collectNativeVideo(
+  target: Readonly<E2ETarget>,
+  driver: ArtifactDriver,
+  options: FailureArtifactOptions,
+  writeBinary: (
+    kind: string,
+    filename: string,
+    contents: Buffer,
+    countAgainstBudget: boolean,
+  ) => Promise<void>,
+  noteError: (artifact: string, error: unknown) => void,
+): Promise<void> {
+  if (
+    options.captureNativeVideo !== true ||
+    target.os !== "macos" ||
+    driver.captureScreenRecording === undefined
+  ) {
+    return;
+  }
+  try {
+    const base64 = await driver.captureScreenRecording();
+    await writeBinary(
+      "screen-recording",
+      "screen-recording.mp4",
+      Buffer.from(base64, "base64"),
+      false,
+    );
+  } catch (error: unknown) {
+    noteError("screen-recording.mp4", error);
+  }
+}
+
+async function referenceVisualEvidence(
+  artifactsRoot: string,
+  target: Readonly<E2ETarget>,
+  directory: string,
+  recordFile: (kind: string, relativePath: string, bytes: number) => void,
+  budget: DiagnosticBudget,
+): Promise<void> {
+  const referenced = await collectVisualEvidence(artifactsRoot, target);
+  for (const artifact of referenced) {
+    const relativePath = relative(directory, artifact.absolutePath)
+      .split(sep)
+      .join("/");
+    recordFile(artifact.kind, relativePath, artifact.bytes);
+    budget.reserve(artifact.bytes);
+  }
+}
+
+function evidenceText(value: unknown): string {
+  if (typeof value === "string") return value;
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch (error: unknown) {
+    return `Unserializable evidence: ${artifactError(error)}`;
   }
 }
 
@@ -429,6 +724,9 @@ export function createFailureArtifactHooks(
     async afterTest(_test, context, result): Promise<void> {
       if (result.passed) return;
       const attempt = result.retries.attempts + 1;
+      const durationMs = Number.isFinite(result.duration)
+        ? result.duration
+        : 0;
       let identity: FailureArtifactIdentity;
       try {
         identity = artifactIdentity(context);
@@ -436,7 +734,13 @@ export function createFailureArtifactHooks(
         return;
       }
       try {
-        await collectFailureArtifacts(target, identity, attempt, options);
+        await collectFailureArtifacts(
+          target,
+          identity,
+          attempt,
+          durationMs,
+          options,
+        );
       } catch (error: unknown) {
         await recordUnexpectedCollectionError(
           target,

@@ -236,6 +236,7 @@ test("failed attempt writes the exact six diagnostic files with a complete immut
     assert.deepEqual((await readdir(directory)).sort(), [
       "ax-source.xml-or-html",
       "environment.json",
+      "manifest.json",
       "mirror-excerpt.xml-or-html",
       "pointer-actions.json",
       "webdriver.log",
@@ -745,6 +746,7 @@ test("real WDIO Mocha context derives identity from spec path and complete neste
     assert.deepEqual((await readdir(directory)).sort(), [
       "ax-source.xml-or-html",
       "environment.json",
+      "manifest.json",
       "mirror-excerpt.xml-or-html",
       "pointer-actions.json",
       "webdriver.log",

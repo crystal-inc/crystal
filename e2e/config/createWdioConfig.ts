@@ -23,6 +23,9 @@ export function createWdioConfig(
 ): Options.Testrunner {
   const artifactHooks = createFailureArtifactHooks(target, {
     webdriverLogPath: process.env.WDIO_LOG_PATH,
+    // Opt-in native screen recording for retried/failing macOS attempts; the
+    // per-attempt manifest is written unconditionally by the collector.
+    captureNativeVideo: process.env.GLAZE_E2E_NATIVE_VIDEO === "1",
   });
   const visualServiceOptions = {
     baselineFolder: resolve(e2eRoot, "baselines", target.baselineKey),
