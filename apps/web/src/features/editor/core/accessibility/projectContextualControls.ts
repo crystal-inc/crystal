@@ -5,7 +5,7 @@ import {
   projectPathVertexControls,
   projectSelectionHandleControls,
   type AccessibleContextualControl,
-} from '@repo/engine/accessibility';
+} from '@repo/renderer/accessibility';
 import { hasComponent } from '@repo/engine/nodes';
 import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
 import type { AccessibilityStateProvider } from './CanvasAccessibilityController';

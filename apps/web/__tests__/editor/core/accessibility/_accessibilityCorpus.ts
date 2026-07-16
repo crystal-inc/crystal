@@ -8,9 +8,9 @@ import type { ViewportState } from '@repo/engine/geometry';
  * Real-browser SPATIAL corpus for the canvas accessibility mirror
  * (`SpatialMirrorDom`). One row per geometry / accessibility case; the
  * companion `CanvasAccessibilityCorpus.browser.test.ts` drives each row in real
- * headless Chromium and asserts, against the trusted `getNodeWorldAabb` oracle,
- * that the mirrored DOM lands where the world AABB projected through the
- * viewport says it should.
+ * headless Chromium and asserts, against its trusted world-AABB oracle, that the
+ * mirrored DOM lands where the world AABB projected through the viewport says it
+ * should.
  *
  * Shared support module (imported only by the `.browser.test.ts` spec). The `_`
  * prefix marks it a non-runnable support module per testing-conventions; it is
@@ -154,8 +154,8 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
     build: (graph) => {
       // The parent is reflected across its own vertical centre. A child hugging
       // the parent's LEFT edge therefore ends up near the parent's RIGHT edge in
-      // world space — the projection check (vs `getNodeWorldAabb`, which folds in
-      // the reflect) fails if the mirror drops the `scaleX(-1)`.
+      // world space — the projection check (vs the world-AABB oracle, which folds
+      // in the reflect) fails if the mirror drops the `scaleX(-1)`.
       const parent = addNode(graph, 'frame', 'Flipped parent frame', {
         x: 100,
         y: 100,

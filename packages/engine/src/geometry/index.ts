@@ -6,7 +6,6 @@ export {
   nodeLocalAffine,
   nodeWorldAffine,
   mapAffinePoint,
-  getNodeWorldAabb,
   type Affine2D,
 } from './affine';
 export { getWorldTransform, getParentWorldOffset } from './worldTransform';
