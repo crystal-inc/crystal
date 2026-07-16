@@ -13,9 +13,9 @@ import { createRenderExportUseCase } from './application/render-export.usecase'
  * router is NOT mounted by the transport. Every adapter/use-case throws `not implemented`, so the
  * running server is unaffected until exports is implemented.
  *
- * Lifetimes: the headless renderer (managed browser pool) + export store (object-storage client) hold
- * per-PROCESS resources, so they are SINGLETON. The render-target resolver is stateless (it calls a
- * DI-injected documents read port) and the use-cases are SCOPED (built per request, scoped logger).
+ * Lifetimes: the render-core export renderer + export store (object-storage client) hold per-PROCESS
+ * resources, so they are SINGLETON. The render-target resolver is stateless (it calls a DI-injected
+ * documents read port) and the use-cases are SCOPED (built per request, scoped logger).
  */
 export function registerExportsModule(container: AwilixContainer): void {
   container.register({

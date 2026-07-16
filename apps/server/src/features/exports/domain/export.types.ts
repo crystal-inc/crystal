@@ -1,12 +1,18 @@
 /**
- * Exports domain types — render a document's slices/pages to image/vector/print formats. This feature
- * owns the export pipeline: resolve render targets → render to bytes per format → store the result →
- * hand back a download reference.
+ * Exports domain types — the server's export JOB vocabulary (request → per-target
+ * artifact → stored download reference). These are the neutral shapes the use-cases +
+ * ports speak; the render MECHANISM is NOT declared here.
  *
- * SKELETON: type definitions only. No runtime logic lives here. These shapes are the neutral
- * vocabulary the use-cases + ports speak; concrete adapters (a headless renderer, an object store)
- * map their mechanics onto these at the boundary — so swapping the render engine (headless browser
- * now, a native server-canvas/rasterizer later) is a new adapter, zero use-case changes.
+ * Alignment to the canonical channel: the render engine behind the port is
+ * render-core's canonical export channel (`export_node` / `export_node_pdf`), so these
+ * job types are subordinate to — not a rival of — the canonical `@repo/engine/export`
+ * vocabulary. {@link ExportFormat} mirrors the canonical `ExportTargetFormat`
+ * member-for-member; a {@link RenderedArtifact}'s bytes ARE the canonical per-node
+ * `ExportResult` bytes; the job-level {@link ExportResult} here is the ENVELOPE (id +
+ * status + download refs) AROUND those artifacts, a distinct concept from the engine's
+ * per-node result.
+ *
+ * SKELETON: type definitions only. No runtime logic lives here.
  */
 
 /** Opaque, stable export id (one render job). Branded. */
@@ -18,7 +24,11 @@ export type DocumentId = string & { readonly __brand: 'DocumentId' }
 /** Opaque node id of a render target (a slice or page) within the document. */
 export type NodeId = string & { readonly __brand: 'NodeId' }
 
-/** The output formats the renderer supports. */
+/**
+ * The output formats the renderer supports. Kept member-for-member in lockstep with
+ * the canonical `@repo/engine/export` `ExportTargetFormat`.
+ * TODO: bind directly to `ExportTargetFormat` once the server depends on `@repo/engine`.
+ */
 export type ExportFormat = 'png' | 'svg' | 'pdf' | 'jpg'
 
 /** One thing to render: a slice or a whole page, identified by its node id. */
@@ -41,7 +51,12 @@ export interface ExportRequest {
   quality?: number
 }
 
-/** A single rendered artifact: the bytes for one target, plus its media type + pixel dimensions. */
+/**
+ * A single rendered artifact: the bytes for one target, plus its media type + pixel
+ * dimensions.
+ * TODO: `bytes` is the canonical channel's per-node `ExportResult` output
+ * (`@repo/engine/export`) — this shape WRAPS that result, it never re-derives bytes.
+ */
 export interface RenderedArtifact {
   nodeId: NodeId
   format: ExportFormat
@@ -56,9 +71,13 @@ export interface RenderedArtifact {
 export type ExportStatus = 'pending' | 'rendering' | 'ready' | 'failed'
 
 /**
- * The result of an export: one download reference per rendered target (multi-target exports zip into
- * one, or hand back per-target refs — a product decision deferred). The bytes live in the export
- * store; this carries the reference, not the bytes.
+ * The result of an export JOB: one download reference per rendered target (multi-target
+ * exports zip into one, or hand back per-target refs — a product decision deferred). The
+ * bytes live in the export store; this carries the reference, not the bytes.
+ *
+ * This is the JOB ENVELOPE — distinct from the engine's per-node `ExportResult`
+ * (`@repo/engine/export`, the `{ ok, bytes, report }` render primitive). TODO: each
+ * target's stored bytes bind to that canonical result when the renderer is implemented.
  */
 export interface ExportResult {
   exportId: ExportId

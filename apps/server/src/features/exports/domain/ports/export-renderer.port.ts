@@ -6,10 +6,10 @@ import type {
 
 /**
  * The render-engine seam — turns resolved {@link RenderTarget}s into {@link RenderedArtifact} bytes
- * for a given format. This is the ONLY place the rendering mechanism lives: a headless browser
- * (Playwright loading the editor's render surface, screenshot/PDF print) now; a native
- * server-canvas/rasterizer (sharp / skia / resvg) later — both implement this port, so swapping the
- * engine never touches the use-cases.
+ * for a given format. The ONE render mechanism behind this port is render-core's canonical export
+ * channel (`export_node` / `export_node_pdf`, native render-core — the same emitter the app uses).
+ * Swapping transports (in-process vs a render-core worker/service) is a new adapter behind this port;
+ * the byte contract never changes, so the use-cases don't either.
  *
  * SKELETON: interface only.
  */
