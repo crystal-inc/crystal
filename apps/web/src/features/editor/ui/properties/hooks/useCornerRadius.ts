@@ -1,4 +1,5 @@
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
+import { getGeometryConfig } from '@repo/engine/nodes';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
@@ -65,6 +66,14 @@ export function useCornerRadius(ids: readonly string[]) {
     return cr as RadiusValue;
   })();
 
+  // Per-corner (tuple) radius is only meaningful for rectilinear corners.
+  // Radial shapes (polygon/star) apply ONE radius to every vertex — the kernel
+  // reads a scalar and ignores a tuple — so the per-corner toggle must be hidden
+  // for them (a tuple would silently drop all rounding). Gate on the geometry
+  // primitive, never on `node.type`.
+  const supportsPerCorner =
+    nodes.length > 0 && nodes.every((n) => getGeometryConfig(n).primitive !== 'radial');
+
   const perCorner = Array.isArray(concreteCr);
   const values: [number, number, number, number] = perCorner
     ? (concreteCr as [number, number, number, number])
@@ -77,6 +86,9 @@ export function useCornerRadius(ids: readonly string[]) {
     /** Raw multi-selection read of cornerSmoothing — may be `MIXED`. */
     cornerSmoothing: cs,
     perCorner,
+    /** Whether the selection supports per-corner (tuple) radius. `false` for
+     *  radial shapes (polygon/star) — uniform-radius-only. */
+    supportsPerCorner,
     values,
     uniformValue: typeof concreteCr === 'number' ? concreteCr : values[0],
     hasRadius,
