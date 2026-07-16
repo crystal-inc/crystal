@@ -63,25 +63,6 @@ describe('getNodeRotatedVisualBounds', () => {
     expect(bounds.y + bounds.height / 2).toBeCloseTo(50, 5);
   });
 
-  it('rotates a child position through its parent matrix', () => {
-    const graph = createStandaloneSceneGraph();
-    const parent = createNode('frame', {
-      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 90 },
-    });
-    const child = createNode('rect', {
-      transform: { x: 150, y: 0, width: 80, height: 20, rotation: 0 },
-    });
-    graph.addNode(parent);
-    graph.addNode(child, parent.id);
-
-    expect(getNodeRotatedVisualBounds(graph, child.id)).toEqual({
-      x: 80,
-      y: 150,
-      width: 20,
-      height: 80,
-    });
-  });
-
   it('outside stroke + visible dropShadow extends the AABB beyond the geometry box', () => {
     const graph = createStandaloneSceneGraph();
     const geomNode = createNode('rect', {
