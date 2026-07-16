@@ -1,6 +1,7 @@
 import type * as Y from 'yjs';
 import type { Fill, Stroke, Effect, BlendMode, RGBA, ImageAdjustments } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
+import type { ExportResourceLimits } from '../export/ExportPlan';
 import type { ColorModifier } from '../variables/types';
 import type { RadialShapeComponent } from './components/RadialShape';
 
@@ -274,6 +275,12 @@ export interface ExportSetting {
   suffix: string;
   /** When true, export only the node's contents (exclude the node's own frame). */
   contentsOnly?: boolean;
+  /**
+   * Optional per-export resource ceilings (pixels / bytes / time). Absent → the
+   * exporter applies its DEFAULT policy. Present → this overrides the default for
+   * this instruction, so an export panel can raise/lower the ceilings per node.
+   */
+  limits?: ExportResourceLimits;
 }
 
 export interface ExportSettingsComponent {
