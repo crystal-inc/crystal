@@ -516,6 +516,37 @@ Next Phase 4: 4.8 per-side stroke authoring UI + SVG/figma/penpot format behavio
 visual gate) → 4.9 linear-burn parity gate → 4.10 phase gate. Deferred cleanups: delta v2→v1 wire rename;
 SVG export + SDK radial create (Phase 5); AI submodule's stroke-width usage (syncs separately).
 
+**Task 4.8 per-side authoring + format — IN PROGRESS (decomposed into 4.8a–c + import hygiene + Playwright gate).**
+Recon findings that shaped the decomposition: SVG export per-side is ALREADY done+tested
+(`emitPaint.strokeBorderPathMarkup` wired at `emitShape.ts:131`, `emitShape.perSideStroke.test.ts`);
+figma-import + web-import receive only a SCALAR border width upstream today (`convertPaint.ts:192`,
+web `convertStrokes`), so uniform is FAITHFUL (no loss) — per-side import awaits the parser/capture
+contract surfacing per-side data (deferred with a seam TODO, not speculative parser work); the SDK had
+no per-side.
+
+- Task 4.8a (`c24620b3` `fix(engine): read live stroke weight for per-side binding`): the 4.6-review-flagged
+  clobber, fixed. `writeResolvedValue` re-reads `graph.getNode` at entry; within one Yjs transaction the
+  shadow rebuilds only at transaction end, so two `borderSide` edge writes in one atomic BOTH read the entry
+  shadow → second clobbers first. Fix: new `SceneGraph.getCollectionItem(nodeId, collection, index)` reads the
+  live Y.Map (`toJSON` + delete sys:index + `decodeStrokeWeight` for strokes — the ONE canonical weight gate,
+  no second decoder); declared on `SceneGraphLike`/`ValueSourceWritePort`; BOTH real implementers updated (the
+  class + apps/web `ProjectedNodeWritePort`, whose `updateCollectionItem` reassigns `this.node` synchronously so
+  a re-read composes). borderSide case reads live instead of the shadow. **Lead-verified:** RED reproduced (top
+  clobbered to 1) → GREEN; `strokeWeightBinding.test.ts` 5/5, engine 2344, check-types clean engine+renderer+
+  workspace. Minor caveat (noted, not blocking): `getCollectionItem` returns undecoded `toJSON` for fills/effects
+  (only the strokes-weight caller exists; a future fills/effects caller would add the analogous decode).
+- Task 4.8b (`feat(web): author per-side rectangle strokes`): IN PROGRESS — per-side authoring UI mirroring the
+  per-corner pattern (gutter toggle gated on `supportsPerSideStroke` rect-only, single width ↔ 4-side grid, each
+  side a `borderSide` binding target making 4.8a load-bearing; collapse-to-`top` on toggle-off; uniform
+  byte-identical). DOM tests.
+- Task 4.8c (`feat(universal-plugin): model per-side stroke width`): QUEUED — neutral SDK `Stroke.perSideWidth`;
+  figma + glaze backends build (Figma individual stroke weights); penpot degrades (loud DegradeDetail, uniform
+  max); `node.perSideStroke` descriptor row (figma/glaze map, penpot degrade); round-trip tests. Façade/uplug
+  ripple flagged-not-ballooned.
+- Import hygiene + Playwright gate: controller-owned tiny follow-up (figma-import + web-import seam TODOs
+  documenting per-side import deferral; verify SVG export test) + the folded 4.7 Playwright visual gate driving
+  the real 4.8b UI after a WASM rebuild.
+
 ### Phase 5 — import/export: not started
 
 Research/design is written in the detailed plan. Key locked decisions are one export channel,
