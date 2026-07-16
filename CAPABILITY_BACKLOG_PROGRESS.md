@@ -638,11 +638,44 @@ web blend + svg-export suites green, web/SDK check-types clean. Next: 4.10 Phase
 gate) + linear-burn blend (4.9, parity-proven custom SkSL blender) + phase gate (4.10). Branch green. Next: Phase 5
 (import/export — Rust krilla PDF, css-tree SVG, staged assets).
 
-### Phase 5 — import/export: not started
+### Phase 5 — import/export: IN PROGRESS (5.0 research gate DONE)
 
 Research/design is written in the detailed plan. Key locked decisions are one export channel,
 Rust PDF emitter, native text/glyph subsets, minimal typed raster isolation, `css-tree` SVG CSS,
 typed source IR/import plans and staged atomic assets.
+
+**Task 5.0 research gate — DONE (`docs/superpowers/research/2026-07-16-phase-5-import-export.md`, LOCAL-only —
+`docs/` is gitignored; frozen decisions summarized here in the tracked ledger).** Three read-only audits (export
+paths, import paths, Krilla/css-tree deps) done. FROZEN decisions:
+- **Deps validated:** krilla **0.8.2** (MIT/Apache-2.0, NO rustsec advisory, 100% pure Rust — `tiny-skia-path`/
+  `subsetter`/`skrifa`, NO Skia/C conflict; feature `raster-images` only); css-tree **3.2.1** (MIT, pure JS,
+  already an apps/web dep → ADD to `packages/engine`).
+- **EXPORT current state:** X1 SVG (`engine/svg-export`, report aggregated-by-kind, `<image href>` by ref) + X2 raster
+  (`renderer/render-core/ExportChannel` → `render/engine/export.rs`, PNG/JPEG, only a silent 4096px cap, NO byte/time
+  ceiling, NO cancellation, NO report). **NO PDF exists.** New `engine/src/export/**` ABSENT (5.1 creates it).
+- **EXPORT frozen:** per-element `ExportResult`/`ExportElementOutcome` (vector/rasterized/omitted + `cancelled` +
+  `resource-limit` — last two are NEW) shared by all 3 exporters; SVG=X1/raster=X2 canonical; **DELETE the server
+  `exports/` skeleton** (`apps/server/.../exports/**` — throws not-implemented AND hard-codes the FORBIDDEN Playwright
+  page.pdf()+PNG→PDF+live-SVG + a rival result vocab); add byte/pixel/time ceilings + AbortSignal (before allocation);
+  reconcile the two image concepts (`ImageComponent.src` vs `ImagePaint.imageHash`/`getImage`).
+- **PDF frozen:** Krilla emitter as a **SEPARATE pure-Rust unit** (`wasm32-unknown-unknown` web + native, NOT
+  render-core's Skia/emscripten wasm — emscripten compat unverified, avoid a combined module); render-core-side (font
+  bytes cross via `register_font`; krilla self-subsets from raw TTF + `outlined` fallback); PathBuilder↔SubPath 1:1,
+  solid+linear+radial (angular/diamond FLATTEN+report); parity oracle = NATIVE test-time pdfium rasterize+SSIM vs Skia
+  (not shipped). NO SVG→PDF / whole-page raster.
+- **IMPORT current state:** 3 importers (`engine/svg-import` regex-CSS, `apps/web/figma-import` kiwi/zip, `web-import`
+  zod `WebImportLayerTree`) → `BaseNode[]` (base64 data-URLs inline in `ImageComponent.src`) → `createImportedWorkspace`
+  → `runWorkspaceAction`(atomic) → `insertNodeForest`. NO source-IR/import-plan/asset-staging (all ABSENT). Content-
+  addressed image registry (`WorkspaceDoc.addImage/getImage`/`yImages`) EXISTS but NO importer uses it.
+- **IMPORT frozen:** source-IR (`engine/src/import/source-ir/**`) = union superset of the 3 vocabs (all node kinds +
+  component markers, geometry, paint, text incl. SVG-text-TODO, **assets-by-content-hash** + side `Map<hash,bytes>`,
+  parents-first, unified warning `{nodeId?,feature,reason}`, multi-page); validated neutral plan (`import/plan/**`)
+  modeled on the EXISTING `VariableImportPlan`/`commitImportPlan`; ONE atomic finalize stages assets via `addImage`
+  THEN `insertNodeForest`; css-tree swap replaces the regex sites (`cssDeclarations.ts:10`, `styleSheet.ts:85` @media-leak
+  bug, selector regexes) — parsing only, selector→element matching stays our code.
+- Order: 5.1 fidelity contracts → 5.2 canonicalize+limits+delete-skeleton → 5.3 Krilla PDF → 5.4 fonts → 5.5 raster-
+  isolation → 5.6 export UI/server → 5.7 css-tree → 5.8 source-IR → 5.9 asset-stage+atomic → 5.10 fidelity/round-trip
+  → 5.11 gate. NEXT: 5.1.
 
 ### Phase 6 — validation: not started
 
