@@ -361,7 +361,7 @@ Task 3.13 — Phase 3 gate: PASSED (Phase 3 complete). Evidence (fixes in `9d3d6
 **Phase 3 (workspace and geometry) is COMPLETE.** Do not start Phase 4 production code before refreshing the
 Phase 4 plan's current Figma/Penpot research per the program protocol.
 
-### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.3 done, polygon/star render, branch GREEN)
+### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.4 done, polygon/star author+render, branch GREEN)
 
 - Task 4.0 (research/ownership gate): re-verified clean start — NodeType has no polygon/star (new), paint
   stroke is scalar `width` (per-side comes in 4.6), no radial remnants, delta wire at v2 (4.3 resets to v1),
@@ -409,9 +409,21 @@ Phase 4 plan's current Figma/Penpot research per the program protocol.
   renderer 1601, engine/renderer/web check-types all GREEN. Concern: no committed PNG/Metal golden for polygon/star
   (deterministic raster assertion instead; the 22 existing Metal goldens are byte-identical/unchanged).
 
-Next Phase 4: 4.4 web authoring tools + inspector for polygon/star (TS-only, now UNBLOCKED — created shapes paint)
-→ 4.5 import/export round-trip → 4.6–4.8 per-side stroke (rect-first, full stack) → 4.9 linear-burn gate → 4.10
-phase gate. (Deferred cleanup: the delta v2→v1 wire rename, cosmetic pre-production.)
+- Task 4.4 (`1d9f7bf5` `feat(web): author polygon and star shapes`): polygon/star now fully AUTHORABLE. Added
+  `PolygonTool`/`StarTool` (drag creation, shapes dropdown, shortcuts `g`/`a`) + the renderer's
+  `CreationHandler.resolveNodeType` polygon/star cases (additive TS, the subtool→NodeType map lives there); a new
+  `radialShape` inspector section (`RadialShapeInputs` + `useRadialShape`): Count `[3,60]`, Star ratio
+  `[0.1,100]%`⇄`[0.001,1]` (star-only), Mixed-aware, clamped-before-write, conversion-free, one undo per edit.
+  Writes go through the canonical `useEditSelection → runWorkspaceAction → updateComponent` (NOT doc.atomic).
+  LEAD-VERIFIED: web radial 15/15, renderer CreationHandler 38/38, mutation-boundary invariant GREEN (inspector
+  respects the boundary), no raw useEffect; web 1542 / renderer 1603 / typechecks + lint clean. Browser smoke
+  deferred (headless — DOM+renderer+engine tests cover the logic). The polygon/star slice (4.1 kernel → 4.2 types →
+  4.3 render → 4.4 authoring) is COMPLETE except format round-trip (4.5).
+
+Next Phase 4: 4.5 round-trip radial shapes across formats (engine SVG static-path export/reimport, figma polygon/star
+param mapping, penpot static-path degradation-with-report, universal-plugin capability/backend runtime mappings — the
+type maps are already registered; 4.5 adds the runtime degradation + tests; TS-safe) → 4.6–4.8 per-side stroke
+(rect-first, full stack) → 4.9 linear-burn gate → 4.10 phase gate. (Deferred cleanup: delta v2→v1 wire rename.)
 
 ### Phase 5 — import/export: not started
 
