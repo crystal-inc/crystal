@@ -1,4 +1,4 @@
-import { elementBounds, findUniqueByAccessibleName } from "../core/element.js";
+import { elementBounds } from "../core/element.js";
 import {
   type PointerInput,
   type Point,
@@ -6,27 +6,21 @@ import {
   type RelativePoint,
 } from "../core/input.js";
 import type { E2ETarget } from "../core/target.js";
-import { resolveCanvasRoot } from "./canvas.js";
+import { resolveCanvasNamed } from "./canvas.js";
 
 export interface EditorNode {
   bounds(): Promise<Rect>;
-  click(relative?: RelativePoint): Promise<void>;
+  click(point?: RelativePoint): Promise<void>;
+  doubleClick(point?: RelativePoint): Promise<void>;
+  rightClick(point?: RelativePoint): Promise<void>;
   dragBy(delta: Point): Promise<void>;
-}
-
-async function resolveNode(
-  target: Readonly<E2ETarget>,
-  name: string,
-): Promise<WebdriverIO.Element> {
-  const root = await resolveCanvasRoot(target);
-  return findUniqueByAccessibleName(target, name, root);
 }
 
 async function nodeBounds(
   target: Readonly<E2ETarget>,
   name: string,
 ): Promise<Rect> {
-  return elementBounds(await resolveNode(target, name));
+  return elementBounds(await resolveCanvasNamed(target, name));
 }
 
 export async function createEditorNode(
@@ -37,12 +31,18 @@ export async function createEditorNode(
   if (name.trim().length === 0) {
     throw new Error("Canvas accessible name cannot be empty");
   }
-  await resolveNode(target, name);
+  await resolveCanvasNamed(target, name);
 
   return Object.freeze({
     bounds: () => nodeBounds(target, name),
-    async click(relative?: RelativePoint): Promise<void> {
-      await input.clickBounds(await nodeBounds(target, name), relative);
+    async click(point?: RelativePoint): Promise<void> {
+      await input.clickBounds(await nodeBounds(target, name), point);
+    },
+    async doubleClick(point?: RelativePoint): Promise<void> {
+      await input.doubleClick(await nodeBounds(target, name), point);
+    },
+    async rightClick(point?: RelativePoint): Promise<void> {
+      await input.rightClick(await nodeBounds(target, name), point);
     },
     async dragBy(delta: Point): Promise<void> {
       await input.dragBoundsBy(await nodeBounds(target, name), delta);

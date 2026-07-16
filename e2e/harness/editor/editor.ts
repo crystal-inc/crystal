@@ -5,26 +5,27 @@ import {
   isRetryableElementLookupError,
 } from "../core/element.js";
 import type { E2ETarget } from "../core/target.js";
-import type { PointerInput } from "../core/input.js";
+import type { Point, PointerInput } from "../core/input.js";
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
   type WaitObservation,
 } from "../core/wait.js";
-import { createEditorCanvas, type EditorCanvas } from "./canvas.js";
+import { createEditorCanvas, type CanvasHarness } from "./canvas.js";
+import { createEditorHandle, type EditorHandle } from "./handles.js";
 import { createEditorNode, type EditorNode } from "./node.js";
-
-export interface Position {
-  readonly x: number;
-  readonly y: number;
-}
+import { createPropertyControl, type PropertyControl } from "./properties.js";
+import { readSelectedNames } from "./selection.js";
 
 export interface EditorHarness {
-  readonly canvas: EditorCanvas;
+  readonly canvas: CanvasHarness;
   node(name: string): Promise<EditorNode>;
-  position(): Promise<Position>;
-  waitForPosition(expected: Position): Promise<Position>;
+  handle(name: string): Promise<EditorHandle>;
+  property(name: string): Promise<PropertyControl>;
+  selectedNames(): Promise<readonly string[]>;
+  position(): Promise<Point>;
+  waitForPosition(expected: Point): Promise<void>;
 }
 
 export function parseVisiblePositionValue(
@@ -45,7 +46,7 @@ export function parseVisiblePositionValue(
 
 async function observePosition(
   target: Readonly<E2ETarget>,
-): Promise<WaitObservation<Position>> {
+): Promise<WaitObservation<Point>> {
   let xInputs: readonly WebdriverIO.Element[];
   let yInputs: readonly WebdriverIO.Element[];
   try {
@@ -92,7 +93,7 @@ async function observePosition(
   }
 }
 
-async function readPosition(target: Readonly<E2ETarget>): Promise<Position> {
+async function readPosition(target: Readonly<E2ETarget>): Promise<Point> {
   const observation = await observePosition(target);
   if (observation.kind === "retryable") throw observation.error;
   return observation.value;
@@ -102,16 +103,19 @@ export function createEditor(
   target: Readonly<E2ETarget>,
   input: PointerInput,
 ): EditorHarness {
-  const canvas = createEditorCanvas(target);
+  const canvas = createEditorCanvas(target, input);
   return Object.freeze({
     canvas,
     node: (name: string) => createEditorNode(target, input, name),
+    handle: (name: string) => createEditorHandle(target, input, name),
+    property: (name: string) => createPropertyControl(target, name),
+    selectedNames: () => readSelectedNames(target),
     position: () => readPosition(target),
-    async waitForPosition(expected: Position): Promise<Position> {
+    async waitForPosition(expected: Point): Promise<void> {
       if (!Number.isFinite(expected.x) || !Number.isFinite(expected.y)) {
         throw new Error("Expected editor position must be finite");
       }
-      return waitUntilValue(
+      await waitUntilValue(
         () => observePosition(target),
         (position) => position.x === expected.x && position.y === expected.y,
         { description: `position ${JSON.stringify(expected)}` },
