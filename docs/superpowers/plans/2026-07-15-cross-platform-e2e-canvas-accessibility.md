@@ -2527,6 +2527,16 @@ has reviewable visual diffs.
 
 ### Task 23: Add general application and macOS-native E2E suites
 
+> **STATUS (2026-07-16, autonomous).** Steps 1–4 DONE — AUTHORED + typecheck-verified: `files.ts`
+> (file-fixture boundary) + `native.ts` (capability-guarded Mac2 extensions) + 4 app specs + 2
+> macOS-native specs + a `future/` red-suite (3 files, REAL desired assertions, not skips); `target.ts`
+> `Capability` union widened with native caps (required by `native.ts`). `e2e:check-types` clean,
+> `e2e:test:unit` 143; no JS-injection/backdoor. Commit `37f5f7f3`. DISCOVERED product-a11y gaps honestly
+> handled as `it.skip` + `future/` contracts (unnamed workspace cards, title-only theme segments).
+> FOLLOW-UPS (human): commit sample input docs at `e2e/fixtures/documents/` (import-export tests skip
+> until then); Task 25 extends the WDIO spec glob to `tests/{app,native,future}/**`. Step 5's live
+> web/macOS runs are HUMAN-GATED.
+
 **Files:**
 - Create: `e2e/tests/app/workspaces.e2e.ts`
 - Create: `e2e/tests/app/preferences.e2e.ts`
@@ -2541,25 +2551,25 @@ has reviewable visual diffs.
 - Consumes: core harness only for app specs; native specs may use typed Mac2 extensions through `native.ts`.
 - Produces: non-editor product coverage and explicit macOS-only system coverage.
 
-- [ ] **Step 1: Cover shared app behavior**
+- [x] **Step 1: Cover shared app behavior**
 
 Cover workspace create/rename/delete/open, theme and accessibility persistence, import through the
 visible file UI, export and reopen, common keyboard shortcuts, clipboard round trip, and recovery
 after app reload/restart. Editor fixture builders are not used for workspace user journeys.
 
-- [ ] **Step 2: Add a typed file fixture boundary**
+- [x] **Step 2: Add a typed file fixture boundary**
 
 `files.ts` owns paths to committed input documents and generated output directories. Browser file
 upload and native file dialog selection are transport bindings behind one setup helper; assertions
 inspect visible import warnings, exported files, and reopened product state.
 
-- [ ] **Step 3: Cover genuinely native macOS behavior separately**
+- [x] **Step 3: Cover genuinely native macOS behavior separately**
 
 Test window close/reopen, title/size persistence, native menu shortcuts, clipboard, open/save
 dialogs, deep links, and permission prompts only when the product exposes them. Use Mac2 native
 extensions through typed functions; do not force these scenarios into shared web files.
 
-- [ ] **Step 4: Add intentionally red desired-behavior files without destabilizing smoke**
+- [x] **Step 4: Add intentionally red desired-behavior files without destabilizing smoke**
 
 Place not-yet-built product contracts under `e2e/tests/future/` and include them in an explicit
 `future` suite. They contain real desired assertions and may be red; smoke/editor/renderer suites
