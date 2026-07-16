@@ -454,6 +454,28 @@ universal-plugin 704 + web 1542 + Rust cargo 573).
   workflow; its typecheck ripple is ignored ([[feedback_submodule_no_change_in_pr]]). universal-plugin is decoupled
   (own `GlazeStroke`, no @repo/paint dep) — stays green.
 
+Reviews + fixes (2026-07-16, two adversarial subagents on the completed Phase-4 work):
+- Reviewer A (polygon/star 4.1–4.5): ISSUES FOUND — 1 Important, now FIXED (`1108bfaf` `fix(web): hide per-corner
+  radius toggle for radial shapes`). Bug: the per-corner corner-radius toggle showed for polygon/star, but the
+  radial kernel is uniform-radius-only (reads a scalar, ignores a tuple), so one click wrote `[v,v,v,v]` → kernel
+  saw non-number → 0 → the shape SILENTLY lost ALL rounding while the UI still showed the values. Fix: `useCornerRadius`
+  derives `supportsPerCorner` from `getGeometryConfig(n).primitive !== 'radial'` (config-driven, not a node.type
+  branch); the inspector hides the toggle + forces uniform view for radial; + a regression test (star/polygon→false,
+  rect→true, mixed→false). Lesson: model per-type shared-capabilities as typeConfig fields, not implicit. Reviewer A
+  Minor (the I-R8 self-intersection invariant discards bezier handles → blind to an extreme-smoothing bulge) recorded
+  for the phase gate.
+- Reviewer B (per-side stroke model 4.6): VERDICT SOUND — no reachable bug (uniform byte-identical, validation
+  airtight, clone/CRDT/write-back hold). One note folded into the 4.7 spec: the `borderSide` write-back reads the
+  entry-time shadow (fine + inert today) — convert to `graph.findCollectionItemIndex` when 4.8 wires a multi-edge
+  fan-out.
+
+4.7 design brainstormed + written (local spec `docs/superpowers/specs/2026-07-16-per-side-stroke-render-design.md`,
+awaiting user review → writing-plans): ONE generic `roundedRectContour({w,h,cornerRadii,insets})` builder →
+`borderRegion` = outer − inner (even-odd), Rust FILLS the transported contour (4.3 pattern, no Rust twin);
+Figma-researched CSS elliptical-corner model (inner corner `rx = r − adjacent-inset`); corner-radius is a builder
+INPUT not special-casing (the user's clean-uniform-helpers requirement); testing incl. Playwright MCP visual
+verification in the real app.
+
 Next Phase 4: 4.7 render seamless per-side strokes (Rust/render-core — ONE border-geometry builder accounting for
 alignment/corner-radii/joins/zero-width sides/transforms, NO corner gaps or double-alpha; per-side delta transport +
 pixel/golden tests; per-side is inert-at-runtime until 4.8 authors it, so goldens are the verification) → 4.8 per-side
