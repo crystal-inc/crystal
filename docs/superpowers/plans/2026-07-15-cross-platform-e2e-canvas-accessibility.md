@@ -2589,6 +2589,18 @@ separately.
 
 ### Task 24: Measure and optimize accessibility at 1k, 10k, and 100k nodes
 
+> **STATUS (2026-07-16, autonomous).** Steps 2–4 + 6 DONE — PRODUCT CODE + verified: `AccessibilityBuild
+> Scheduler` (bounded ~12ms chunks, priority-first = selected/editing branches, generation-guarded
+> stale-cancellation → no duplicate / no stale completion, first chunk synchronous) drives
+> `CanvasAccessibilityController.rebuild`; `aria-busy` on the Canvas root is the E2E readiness signal
+> (the live-region announcement stays DEFERRED per Task 15 — `aria-busy` is what E2E waits on). web
+> accessibility 74 pass (7 scheduler unit + incremental-during-build + structural-invariant dom cases),
+> `web:check-types` + `e2e:check-types` clean; commit `054d1b9e`. Disabled-mode zero-work invariant +
+> O(1) viewport + name-locator API all unchanged. Steps 1 + 5 (pre-optimization MEASUREMENTS + the
+> 1k/10k/100k perf GATES, incl. Step-2's ≤100ms/1s/10s/12ms/8ms/2ms TARGETS) are LIVE human-gated;
+> `e2e/harness/core/performance.ts` + `accessibility-scale.e2e.ts` authored typecheck-only. Dirty-during
+> -build = restart (clear + supersede) — the provably duplicate-free option.
+
 **Files:**
 - Create: `apps/web/src/features/editor/core/accessibility/AccessibilityBuildScheduler.ts`
 - Create: `apps/web/__tests__/editor/core/accessibility/AccessibilityBuildScheduler.test.ts`
@@ -2607,7 +2619,7 @@ Measure five runs for disabled steady state, enabled initial materialization, si
 single-node transform, branch reparent, pan/zoom, AX-name lookup, DOM count, JS heap, and longest
 main-thread task on 1k, 10k, and 100k scenes.
 
-- [ ] **Step 2: Enforce the structural performance invariants**
+- [x] **Step 2: Enforce the structural performance invariants**
 
 Automated assertions:
 
@@ -2630,14 +2642,14 @@ single-node reconcile p95     <= 8 ms
 viewport reconcile p95        <= 2 ms
 ```
 
-- [ ] **Step 3: Add bounded chunked eventual materialization**
+- [x] **Step 3: Add bounded chunked eventual materialization**
 
 The scheduler prioritizes selected/visible branches, then completes the entire active-page tree in
 graph order using 12 ms chunks. Canvas root exposes `aria-busy="true"` until complete and the one
 live region announces readiness. E2E waits for readiness before a name query. This is scheduling,
 not virtualization: offscreen semantics are eventually complete and there is still one detector.
 
-- [ ] **Step 4: Verify incremental updates during a build**
+- [x] **Step 4: Verify incremental updates during a build**
 
 Rename, move, hide, reparent, and delete nodes while chunks are pending. Assert stale work is
 cancelled by generation, no duplicate element appears, and final DOM matches the current graph.
@@ -2648,7 +2660,7 @@ Browser runs the full metrics corpus. macOS runs 1k/10k name lookup and one 100k
 without requesting the entire Mac2 page source. A native locator timeout is a product/driver issue,
 not a reason to add coordinates or CV.
 
-- [ ] **Step 6: Commit measured scaling behind the same contract**
+- [x] **Step 6: Commit measured scaling behind the same contract**
 
 ```bash
 git add apps/web/src/features/editor/core/accessibility apps/web/__tests__/editor/core/accessibility e2e/tests/performance e2e/harness/core/performance.ts
