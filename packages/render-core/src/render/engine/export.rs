@@ -475,6 +475,74 @@ mod tests {
             Some((10.0, 20.0, 65.0, 30.0))
         );
     }
+
+    /// GAP 2 — variant snapshot base matrix (export). An instance renders its
+    /// variant; export paints it INLINE (no viewport snapshots — empty instance
+    /// provider), so the inline fallback's base matrix MUST cancel the variant's
+    /// stored `(x, y)` and land it at the instance's SCALED origin. A wrong base
+    /// matrix paints the far-away variant off the export surface → a blank center.
+    /// Headless (raster surface, solid-fill variant frame — no GPU/text needed).
+    /// Fixed by `82c3df10` (export → inline variant painting); this locks the
+    /// variant-position invariant against regression at a non-1 scale + offset.
+    #[test]
+    fn export_paints_instance_variant_at_scaled_origin_via_inline_base_matrix() {
+        let mut pool = ShapesPool::new();
+        // Variant frame FAR from the origin, opaque green fill.
+        let mut variant = solid_rect(10, 1000.0, 1000.0, 300.0, 40.0, 0x00FF00FF);
+        variant.kind = Kind::Frame;
+        pool.upsert(variant);
+        // Instance at a non-origin position pointing at the variant.
+        pool.upsert(Shape {
+            id: 20,
+            parent: ROOT_PARENT,
+            kind: Kind::Instance,
+            x: 400.0,
+            y: 250.0,
+            w: 300.0,
+            h: 40.0,
+            instance_variant: Some(10),
+            ..Shape::default()
+        });
+        let modifiers = Modifiers::new();
+
+        // Export bounds = the instance's OWN world box (contents-only), never the
+        // variant's far-away box.
+        let (ox, oy, w, h) = export_bounds(&pool, &modifiers, 20, true).expect("bounds");
+        assert_eq!((ox, oy, w, h), (400.0, 250.0, 300.0, 40.0));
+        let scale = 2.0;
+        let (dw, dh) = export_device_size(w, h, scale).expect("device size");
+        assert_eq!((dw, dh), (600, 80));
+
+        let mut surface = surfaces::raster_n32_premul((dw, dh)).expect("raster surface");
+        let base = Matrix::scale((scale, scale))
+            * Matrix::translate((-ox, -oy))
+            * parent_world_matrix(&pool, &modifiers, 20);
+        paint_export_subtree(
+            surface.canvas(),
+            &pool,
+            &modifiers,
+            &EmptyImageProvider,
+            // Empty instance provider ⇒ the walk takes the INLINE fallback (no
+            // snapshot), exercising the inline base matrix — the export path.
+            &EmptyInstanceProvider,
+            &FontStore::new(),
+            &EmptyTextLayoutProvider,
+            20,
+            &base,
+            scale,
+            Color::TRANSPARENT,
+        );
+
+        // The variant's green fill lands at the scaled instance origin (center of
+        // the 600×80 surface). A wrong base matrix → the far variant paints
+        // off-surface → a transparent center (the regression this guards).
+        let px = read_px(&mut surface, 300, 40);
+        assert_eq!(
+            &px[0..3],
+            &[0, 255, 0],
+            "inline variant fill lands at the instance's scaled export origin"
+        );
+    }
 }
 
 /// Offscreen-export regressions that need a real GPU context (gated on the native
