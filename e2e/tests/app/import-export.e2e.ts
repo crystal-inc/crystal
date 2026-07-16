@@ -1,17 +1,13 @@
-import { browser, expect } from "@wdio/globals";
+import { expect } from "@wdio/globals";
 
-import {
-  findAllByAccessibleName,
-  findUniqueByAccessibleName,
-} from "../../harness/core/element.js";
+import { waitForUniqueByAccessibleName } from "../../harness/core/element.js";
 import {
   createFileTransport,
   listExportedFiles,
 } from "../../harness/core/files.js";
 import { createInput } from "../../harness/core/input.js";
 import { createSession } from "../../harness/core/session.js";
-import { currentTarget, type E2ETarget } from "../../harness/core/target.js";
-import { waitUntil } from "../../harness/core/wait.js";
+import { currentTarget } from "../../harness/core/target.js";
 
 // App-level import/export coverage. Behavioral runs are HUMAN-GATED; this file
 // only has to typecheck under `e2e:check-types`. It uses the CORE harness only,
@@ -28,17 +24,6 @@ import { waitUntil } from "../../harness/core/wait.js";
 const EDITOR_PREFERENCES_NAME = "Preferences";
 const OPEN_WORKSPACE_NAME = "Open workspace";
 
-async function waitForUnique(
-  target: Readonly<E2ETarget>,
-  name: string,
-): Promise<WebdriverIO.Element> {
-  await waitUntil(
-    async () => (await findAllByAccessibleName(target, name, browser)).length === 1,
-    { description: `one accessible name ${JSON.stringify(name)}` },
-  );
-  return findUniqueByAccessibleName(target, name, browser);
-}
-
 describe("workspace import and export", () => {
   // A clean import navigates straight into the editor.
   it.skip("imports a clean document and opens its editor (needs committed sample doc)", async () => {
@@ -52,7 +37,7 @@ describe("workspace import and export", () => {
 
     // A zero-warning import opens the editor: its empty-state Preferences
     // section materializes.
-    await waitForUnique(target, EDITOR_PREFERENCES_NAME);
+    await waitForUniqueByAccessibleName(target, EDITOR_PREFERENCES_NAME);
   });
 
   // An imperfect import holds on the picker with a visible warnings summary
@@ -67,9 +52,9 @@ describe("workspace import and export", () => {
     await files.importDocument("warnings-import.fig");
 
     // The visible fidelity-loss gate appears before navigation.
-    const openWorkspace = await waitForUnique(target, OPEN_WORKSPACE_NAME);
+    const openWorkspace = await waitForUniqueByAccessibleName(target, OPEN_WORKSPACE_NAME);
     await input.clickControl(openWorkspace);
-    await waitForUnique(target, EDITOR_PREFERENCES_NAME);
+    await waitForUniqueByAccessibleName(target, EDITOR_PREFERENCES_NAME);
   });
 
   // Import → export → confirm a file was written to the export directory.
@@ -81,7 +66,7 @@ describe("workspace import and export", () => {
 
     await session.launch();
     await files.importDocument("clean-import.fig");
-    await waitForUnique(target, EDITOR_PREFERENCES_NAME);
+    await waitForUniqueByAccessibleName(target, EDITOR_PREFERENCES_NAME);
 
     const before = await listExportedFiles();
     // (Export is driven through the product's visible export control here.)

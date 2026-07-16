@@ -2,12 +2,11 @@ import { browser, expect } from "@wdio/globals";
 
 import {
   findAllByAccessibleName,
-  findUniqueByAccessibleName,
+  waitForUniqueByAccessibleName,
 } from "../../harness/core/element.js";
 import { createInput } from "../../harness/core/input.js";
 import { createSession } from "../../harness/core/session.js";
-import { currentTarget, type E2ETarget } from "../../harness/core/target.js";
-import { waitUntil } from "../../harness/core/wait.js";
+import { currentTarget } from "../../harness/core/target.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FUTURE suite — EXPECTED RED, diagnostically separate.
@@ -30,17 +29,6 @@ const NEW_WORKSPACE_NAME = "New workspace";
 const EDITOR_PREFERENCES_NAME = "Preferences";
 const CREATED_WORKSPACE_NAME = "Untitled";
 
-async function waitForUnique(
-  target: Readonly<E2ETarget>,
-  name: string,
-): Promise<WebdriverIO.Element> {
-  await waitUntil(
-    async () => (await findAllByAccessibleName(target, name, browser)).length === 1,
-    { description: `one accessible name ${JSON.stringify(name)}` },
-  );
-  return findUniqueByAccessibleName(target, name, browser);
-}
-
 describe("future: open a workspace by its accessible name", () => {
   it("exposes each workspace as an accessible control and opens it by name", async () => {
     const target = currentTarget();
@@ -49,12 +37,12 @@ describe("future: open a workspace by its accessible name", () => {
 
     // Current behavior: create a workspace, which lands in its editor.
     await session.launch();
-    await input.clickControl(await waitForUnique(target, NEW_WORKSPACE_NAME));
-    await waitForUnique(target, EDITOR_PREFERENCES_NAME);
+    await input.clickControl(await waitForUniqueByAccessibleName(target, NEW_WORKSPACE_NAME));
+    await waitForUniqueByAccessibleName(target, EDITOR_PREFERENCES_NAME);
 
     // Return to the picker where the new workspace is now listed.
     await session.launch();
-    await waitForUnique(target, NEW_WORKSPACE_NAME);
+    await waitForUniqueByAccessibleName(target, NEW_WORKSPACE_NAME);
 
     // DESIRED CONTRACT (red today): the created workspace is addressable by its
     // accessible name and opening it re-enters the editor.
@@ -65,7 +53,7 @@ describe("future: open a workspace by its accessible name", () => {
     );
     expect(cards).toHaveLength(1);
 
-    await input.clickControl(await waitForUnique(target, CREATED_WORKSPACE_NAME));
-    await waitForUnique(target, EDITOR_PREFERENCES_NAME);
+    await input.clickControl(await waitForUniqueByAccessibleName(target, CREATED_WORKSPACE_NAME));
+    await waitForUniqueByAccessibleName(target, EDITOR_PREFERENCES_NAME);
   });
 });

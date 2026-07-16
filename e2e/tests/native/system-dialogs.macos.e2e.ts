@@ -1,9 +1,6 @@
 import { expect } from "@wdio/globals";
 
-import {
-  createFileTransport,
-  inputDocumentPath,
-} from "../../harness/core/files.js";
+import { createFileTransport } from "../../harness/core/files.js";
 import { createNative } from "../../harness/core/native.js";
 import { currentTarget } from "../../harness/core/target.js";
 
@@ -26,13 +23,6 @@ describe("macOS system dialogs", () => {
     const target = currentTarget();
     const files = createFileTransport(target);
     await files.importDocument("clean-import.fig");
-  });
-
-  // Export through the native save panel (NSSavePanel). Pending: the product
-  // exposes no native save-panel export flow yet.
-  it.skip("exports a document through the native save panel (no product save flow)", async () => {
-    const native = createNative(currentTarget());
-    await native.saveFileInSaveDialog(inputDocumentPath("clean-import.fig"));
   });
 
   // Open a `glaze://` deep link. Pending: the product registers no deep-link URL

@@ -67,8 +67,6 @@ export interface NativeShell {
   writeClipboard(text: string): Promise<void>;
   /** Select `absolutePath` in a native open panel (NSOpenPanel). */
   chooseFileInOpenDialog(absolutePath: string): Promise<void>;
-  /** Enter `absolutePath` in a native save panel (NSSavePanel) and confirm. */
-  saveFileInSaveDialog(absolutePath: string): Promise<void>;
   /** Open a `glaze://` deep link through the OS URL handler. */
   openDeepLink(url: string): Promise<void>;
   /** Accept the frontmost system permission prompt. */
@@ -142,13 +140,6 @@ export function createNative(target: Readonly<E2ETarget>): NativeShell {
       requireNative(target, "nativeDialog");
       // Reveal the panel's "Go to folder" sheet, type the absolute path, then
       // confirm the sheet and the open.
-      await keyboard.press("Meta+Shift+G");
-      await keyboard.type(absolutePath);
-      await keyboard.press("Enter");
-      await keyboard.press("Enter");
-    },
-    async saveFileInSaveDialog(absolutePath: string): Promise<void> {
-      requireNative(target, "nativeDialog");
       await keyboard.press("Meta+Shift+G");
       await keyboard.type(absolutePath);
       await keyboard.press("Enter");

@@ -1,6 +1,12 @@
 import { browser } from "@wdio/globals";
 
 import type { E2ETarget } from "./target.js";
+import {
+  observedValue,
+  retryableObservation,
+  waitUntilValue,
+  type WaitUntilValueOptions,
+} from "./wait.js";
 
 interface AccessibleNameResults<Element> {
   readonly length: number;
@@ -201,6 +207,88 @@ export async function findUniqueByAccessibleName<Element>(
     );
   }
   return match;
+}
+
+/** Poll knobs for the accessible-name waits — everything `waitUntilValue` takes bar its self-composed `description`. */
+export type WaitForAccessibleNameOptions = Omit<
+  WaitUntilValueOptions,
+  "description"
+>;
+
+/**
+ * Wait until EXACTLY ONE element with accessible `name` (document-scoped) is
+ * materialized, then return it. The single source of truth for the harness's
+ * "resolve the one control named X, tolerating a slow mount" pattern:
+ *
+ * - zero matches → RETRYABLE (the control is still mounting) — keep polling;
+ * - a stale/no-such-element lookup error → RETRYABLE — keep polling;
+ * - more than one match → FATAL (an ambiguous accessible name is a product bug),
+ *   rejecting immediately rather than picking one;
+ * - any other lookup error → FATAL.
+ */
+export async function waitForUniqueByAccessibleName(
+  target: Readonly<E2ETarget>,
+  name: string,
+  options: WaitForAccessibleNameOptions = {},
+): Promise<WebdriverIO.Element> {
+  return waitUntilValue(
+    async () => {
+      let matches: readonly WebdriverIO.Element[];
+      try {
+        matches = await findAllByAccessibleName(target, name, browser);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+      if (matches.length > 1) {
+        throw new Error(
+          `Expected one accessible name ${JSON.stringify(name)}, found ${matches.length}`,
+        );
+      }
+      const match = matches[0];
+      if (match === undefined) {
+        return retryableObservation(
+          new Error(
+            `Accessible name ${JSON.stringify(name)} is not materialized`,
+          ),
+        );
+      }
+      return observedValue(match);
+    },
+    () => true,
+    { ...options, description: `one accessible name ${JSON.stringify(name)}` },
+  );
+}
+
+/**
+ * Wait until NO element with accessible `name` remains (document-scoped) — the
+ * disappearance counterpart to {@link waitForUniqueByAccessibleName}. A
+ * stale/no-such-element lookup error is RETRYABLE (still settling); any other
+ * lookup error is FATAL.
+ */
+export async function waitForAbsentByAccessibleName(
+  target: Readonly<E2ETarget>,
+  name: string,
+  options: WaitForAccessibleNameOptions = {},
+): Promise<void> {
+  await waitUntilValue(
+    async () => {
+      let matches: readonly WebdriverIO.Element[];
+      try {
+        matches = await findAllByAccessibleName(target, name, browser);
+      } catch (error: unknown) {
+        if (isRetryableElementLookupError(error)) {
+          return retryableObservation(error);
+        }
+        throw error;
+      }
+      return observedValue(matches.length);
+    },
+    (count) => count === 0,
+    { ...options, description: `no accessible name ${JSON.stringify(name)}` },
+  );
 }
 
 export async function elementBounds(

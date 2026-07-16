@@ -5,6 +5,7 @@ import type {
   PinchGesture,
   PointerInputSource,
 } from "./inputBinding.js";
+import { CapabilityUnavailableError, type E2ETarget } from "./target.js";
 
 /**
  * Touch input binding (Appium XCUITest / UiAutomator2, W3C touch actions).
@@ -21,8 +22,9 @@ import type {
  * `browser.actions([...])`; because this binding defines `pinch`, `Input.pinch`
  * works on a touch target instead of throwing `CapabilityUnavailableError`.
  *
- * There is no touch equivalent of a scroll wheel — a `wheel` source throws a
- * clear error pointing at `pinch`, rather than silently faking a scroll.
+ * There is no touch equivalent of a scroll wheel — a `wheel` source throws the
+ * typed `CapabilityUnavailableError` (`scrollWheel`), the SAME shape a pinch on a
+ * mouse target throws, rather than a plain `Error` or a silently-faked scroll.
  */
 
 /** W3C pointer type for a finger contact — a real touch, not a mouse. */
@@ -109,6 +111,7 @@ function fingerContact(
 
 export function createTouchInputBinding(
   driver: WebdriverIO.Browser,
+  targetId: E2ETarget["id"],
 ): InputBinding {
   return Object.freeze({
     async perform(source: InputSource): Promise<void> {
@@ -126,9 +129,9 @@ export function createTouchInputBinding(
           await replayTouchPointer(driver, source);
           return;
         case "wheel":
-          throw new Error(
-            "Wheel input has no touch equivalent; use pinch to zoom on a touch target",
-          );
+          // A finger has no scroll wheel; fail with the SAME typed capability
+          // shape a mouse pinch throws (`use pinch to zoom on a touch target`).
+          throw new CapabilityUnavailableError("scrollWheel", targetId);
       }
     },
     async performControlClick(source: PointerInputSource): Promise<void> {

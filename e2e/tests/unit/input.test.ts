@@ -10,6 +10,7 @@ import {
 } from "../../harness/core/actionTrace.js";
 import { createInput, pointInBounds } from "../../harness/core/input.js";
 import {
+  CapabilityUnavailableError,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
@@ -749,6 +750,83 @@ test("a thrown double-click still releases the BiDi actions and traces a failure
   assert.deepEqual(recording.releaseCalls, [{ context: "top-level-context" }]);
   const [entry] = readActionTrace();
   assert.equal(entry?.kind, "doubleClick");
+  assert.equal(entry?.outcome, "failed");
+});
+
+/**
+ * A `browser` that records the synchronized multi-finger `actions([...])` batches
+ * a touch pinch drives; `action(...)` returns a chainable no-op recorder so each
+ * finger's move/down/move/up composes without performing on its own.
+ */
+function installTouchGestureBrowser(): { readonly actionsLengths: number[] } {
+  const actionsLengths: number[] = [];
+  const chain = {
+    move() {
+      return chain;
+    },
+    down() {
+      return chain;
+    },
+    up() {
+      return chain;
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      action() {
+        return chain;
+      },
+      async actions(list: readonly unknown[]) {
+        actionsLengths.push(list.length);
+      },
+    },
+    false,
+  );
+  return { actionsLengths };
+}
+
+test("touch pinch traces the gesture and drives one synchronized two-finger sequence", async () => {
+  clearActionTrace();
+  const recording = installTouchGestureBrowser();
+  const input = createInput(IOS_TARGET);
+
+  await input.pinch(BOUNDS, 2);
+
+  assert.deepEqual(recording.actionsLengths, [2]);
+  assert.deepEqual(readActionTrace(), [
+    { kind: "pinch", center: { x: 140, y: 220 }, scale: 2, outcome: "succeeded" },
+  ]);
+});
+
+test("pinch on a mouse-keyboard target fails as an unavailable capability without a trace", async () => {
+  clearActionTrace();
+  installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
+
+  await assert.rejects(
+    input.pinch(BOUNDS),
+    (error: unknown) =>
+      error instanceof CapabilityUnavailableError &&
+      error.capability === "multiTouch",
+  );
+  // The capability precondition is checked BEFORE the traced driver call.
+  assert.deepEqual(readActionTrace(), []);
+});
+
+test("wheel on a touch target fails as the SAME unavailable-capability shape and traces the failure", async () => {
+  clearActionTrace();
+  installTouchGestureBrowser();
+  const input = createInput(IOS_TARGET);
+
+  await assert.rejects(
+    input.wheel(BOUNDS, 0, 240),
+    (error: unknown) =>
+      error instanceof CapabilityUnavailableError &&
+      error.capability === "scrollWheel",
+  );
+  const [entry] = readActionTrace();
+  assert.equal(entry?.kind, "wheel");
   assert.equal(entry?.outcome, "failed");
 });
 

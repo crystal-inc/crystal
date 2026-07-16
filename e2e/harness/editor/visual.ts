@@ -14,6 +14,13 @@ const MAX_MISMATCH_PERCENT = 0.5;
 const SAFE_VISUAL_TAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const e2eRoot = fileURLToPath(new URL("../..", import.meta.url));
 
+/**
+ * Committed native visual-baseline root (`e2e/baselines`). Injectable as the
+ * trailing `baselinesRoot` argument on the native comparator so unit tests can
+ * redirect it to a throwaway temp dir instead of writing into the committed tree.
+ */
+const BASELINES_ROOT = resolve(e2eRoot, "baselines");
+
 function assertVisualTag(tag: string): void {
   if (!SAFE_VISUAL_TAG.test(tag)) {
     throw new Error(
@@ -25,6 +32,7 @@ function assertVisualTag(tag: string): void {
 export function nativeVisualBaselinePath(
   target: Readonly<E2ETarget>,
   tag: string,
+  baselinesRoot: string = BASELINES_ROOT,
 ): string {
   if (target.os !== "macos") {
     throw new Error(
@@ -32,7 +40,7 @@ export function nativeVisualBaselinePath(
     );
   }
   assertVisualTag(tag);
-  return resolve(e2eRoot, "baselines", target.baselineKey, `${tag}.png`);
+  return resolve(baselinesRoot, target.baselineKey, `${tag}.png`);
 }
 
 export interface NativeVisualArtifactPaths {
@@ -241,8 +249,9 @@ async function matchMac2CanvasVisual(
   target: Readonly<E2ETarget>,
   root: WebdriverIO.Element,
   tag: string,
+  baselinesRoot: string,
 ): Promise<void> {
-  const baselinePath = nativeVisualBaselinePath(target, tag);
+  const baselinePath = nativeVisualBaselinePath(target, tag, baselinesRoot);
   const actualPng = Buffer.from(
     await browser.takeElementScreenshot(root.elementId),
     "base64",
@@ -316,10 +325,11 @@ export async function matchCanvasVisual(
   target: Readonly<E2ETarget>,
   root: WebdriverIO.Element,
   tag: string,
+  baselinesRoot: string = BASELINES_ROOT,
 ): Promise<void> {
   assertVisualTag(tag);
   if (target.id === "macos-metal") {
-    await matchMac2CanvasVisual(target, root, tag);
+    await matchMac2CanvasVisual(target, root, tag, baselinesRoot);
     return;
   }
 

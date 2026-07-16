@@ -1,6 +1,7 @@
 import { expect } from "@wdio/globals";
 
 import { createHarness } from "../../harness/index.js";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
 // `e2e:check-types`.
@@ -46,7 +47,8 @@ describe("editor contextual handles", () => {
   });
 
   it("reaches a line's connector endpoints and drags one", async () => {
-    const { app, editor } = createHarness();
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
     await app.openFixture("all-node-types");
 
     await (await editor.node("All types line")).click();
@@ -71,7 +73,8 @@ describe("editor contextual handles", () => {
   });
 
   it("reaches a path's vertices in path-edit mode and drags one", async () => {
-    const { app, editor } = createHarness();
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
     await app.openFixture("path-and-gradient-editing");
 
     // Double-click a path node enters path-edit mode, which projects its vertex

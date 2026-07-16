@@ -2,12 +2,11 @@ import { browser, expect } from "@wdio/globals";
 
 import {
   findAllByAccessibleName,
-  findUniqueByAccessibleName,
+  waitForUniqueByAccessibleName,
 } from "../../harness/core/element.js";
 import { createInput } from "../../harness/core/input.js";
 import { createSession } from "../../harness/core/session.js";
-import { currentTarget, type E2ETarget } from "../../harness/core/target.js";
-import { waitUntil } from "../../harness/core/wait.js";
+import { currentTarget } from "../../harness/core/target.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FUTURE suite — EXPECTED RED, diagnostically separate.
@@ -29,17 +28,6 @@ const EDITOR_PREFERENCES_NAME = "Preferences";
 const RENAME_WORKSPACE_NAME = "Rename workspace";
 const RENAMED_WORKSPACE_NAME = "Renamed workspace";
 
-async function waitForUnique(
-  target: Readonly<E2ETarget>,
-  name: string,
-): Promise<WebdriverIO.Element> {
-  await waitUntil(
-    async () => (await findAllByAccessibleName(target, name, browser)).length === 1,
-    { description: `one accessible name ${JSON.stringify(name)}` },
-  );
-  return findUniqueByAccessibleName(target, name, browser);
-}
-
 describe("future: rename a workspace from the picker", () => {
   it("renames a workspace and reflects the new name as its accessible name", async () => {
     const target = currentTarget();
@@ -48,8 +36,8 @@ describe("future: rename a workspace from the picker", () => {
 
     // Current behavior: create a workspace and return to the picker.
     await session.launch();
-    await input.clickControl(await waitForUnique(target, NEW_WORKSPACE_NAME));
-    await waitForUnique(target, EDITOR_PREFERENCES_NAME);
+    await input.clickControl(await waitForUniqueByAccessibleName(target, NEW_WORKSPACE_NAME));
+    await waitForUniqueByAccessibleName(target, EDITOR_PREFERENCES_NAME);
     await session.launch();
 
     // DESIRED CONTRACT (red today): a "Rename workspace" control exists;
@@ -61,7 +49,7 @@ describe("future: rename a workspace from the picker", () => {
     );
     expect(rename).toHaveLength(1);
 
-    await input.clickControl(await waitForUnique(target, RENAME_WORKSPACE_NAME));
+    await input.clickControl(await waitForUniqueByAccessibleName(target, RENAME_WORKSPACE_NAME));
     await input.keyboard.type(RENAMED_WORKSPACE_NAME);
     await input.keyboard.press("Enter");
 

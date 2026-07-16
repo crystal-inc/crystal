@@ -1,10 +1,12 @@
 import { expect } from "@wdio/globals";
 
 import { createHarness } from "../../harness/index.js";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 
 describe("canvas accessibility input", () => {
   it("selects and moves a canvas object", async () => {
-    const { app, editor } = createHarness();
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
     await app.openFixture("single-rectangle");
 
     const rectangle = await editor.node("Movable rectangle");

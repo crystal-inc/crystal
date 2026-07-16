@@ -63,7 +63,16 @@ interface ArtifactDriver {
   // Mac2-only supplemental evidence (live content is human-gated).
   getAppiumLogs?(): Promise<unknown>;
   getAppState?(): Promise<unknown>;
-  /** Base64 screen recording; only invoked for opt-in native video. */
+  /**
+   * Arm a native screen recording (Appium `startRecordingScreen`). Called in
+   * `beforeTest` for opt-in native video so the subsequent `captureScreenRecording`
+   * stop returns a recording that actually spans the attempt.
+   */
+  beginScreenRecording?(): Promise<void>;
+  /**
+   * Stop the native recording and return it as base64 mp4 (Appium
+   * `stopRecordingScreen`); only invoked for opt-in native video on failure.
+   */
   captureScreenRecording?(): Promise<string>;
 }
 
@@ -159,13 +168,26 @@ export function failureArtifactDir(
   );
 }
 
-function globalArtifactDriver(): ArtifactDriver {
-  return {
+function globalArtifactDriver(target: Readonly<E2ETarget>): ArtifactDriver {
+  const base: ArtifactDriver = {
     capabilities: browser.capabilities,
     takeScreenshot: () => browser.takeScreenshot(),
     getPageSource: () => browser.getPageSource(),
     getWindowRect: () => browser.getWindowRect(),
     readWebDpr: () => browser.execute(() => window.devicePixelRatio),
+  };
+  // Screen recording is an Appium (native) command — a web BiDi/Chromedriver
+  // session has no `startRecordingScreen`/`stopRecordingScreen`, so the
+  // capture members are provided ONLY on native targets. `collectNativeVideo`
+  // additionally gates on the opt-in flag, so a plain native run records
+  // nothing.
+  if (target.host !== "native") return base;
+  return {
+    ...base,
+    beginScreenRecording: async () => {
+      await browser.startRecordingScreen();
+    },
+    captureScreenRecording: () => browser.stopRecordingScreen(),
   };
 }
 
@@ -211,9 +233,12 @@ interface ReferencedArtifact {
 }
 
 /**
- * Reference the actual/expected/diff PNGs the owning visual transport already
- * wrote for this target (web `@wdio/visual-service` or the Mac2 local
- * comparator), without copying or re-owning them. Missing folders are skipped.
+ * Reference the actual/diff PNGs the owning visual transport already wrote for
+ * this target (web `@wdio/visual-service` or the Mac2 local comparator), without
+ * copying or re-owning them. Missing folders are skipped. There is no `expected`
+ * bucket: `@wdio/visual-service` writes the baseline to `baselineFolder`
+ * (`baselines/<key>`), never to `screenshotPath/expected`, so that bucket was
+ * always empty on the web path and is not scanned.
  */
 async function collectVisualEvidence(
   artifactsRoot: string,
@@ -221,7 +246,7 @@ async function collectVisualEvidence(
 ): Promise<readonly ReferencedArtifact[]> {
   const visualRoot = resolve(artifactsRoot, target.id, "visual");
   const referenced: ReferencedArtifact[] = [];
-  for (const bucket of ["actual", "expected", "diff"] as const) {
+  for (const bucket of ["actual", "diff"] as const) {
     const bucketDir = resolve(visualRoot, bucket);
     let names: string[];
     try {
@@ -404,7 +429,7 @@ async function collectFailureArtifacts(
     }
   };
 
-  const driver = options.driver ?? globalArtifactDriver();
+  const driver = options.driver ?? globalArtifactDriver(target);
 
   try {
     const screenshot = await driver.takeScreenshot();
@@ -716,10 +741,20 @@ export function createFailureArtifactHooks(
   target: Readonly<E2ETarget>,
   options: FailureArtifactOptions = {},
 ): FailureArtifactHooks {
+  const wantsNativeVideo =
+    options.captureNativeVideo === true && target.host === "native";
   return {
     beforeTest(): void {
       clearActionTrace();
       clearArtifactErrors();
+      // Arm the native recording at the START of the attempt so the failure-path
+      // `stopRecordingScreen` returns a clip that spans it. Best-effort: a start
+      // failure must never break the test, so it is fire-and-forget with the
+      // rejection swallowed.
+      if (wantsNativeVideo) {
+        const driver = options.driver ?? globalArtifactDriver(target);
+        void driver.beginScreenRecording?.().catch(() => undefined);
+      }
     },
     async afterTest(_test, context, result): Promise<void> {
       if (result.passed) return;

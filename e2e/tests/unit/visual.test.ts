@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import {
   mkdir,
+  mkdtemp,
   readFile,
   rm,
   rmdir,
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { dirname } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
@@ -115,31 +117,35 @@ function imagePng(channels: 1 | 2 | 3 | 4, data: readonly number[]): Buffer {
   );
 }
 
+/**
+ * Run `run` against a throwaway native baselines root (an `mkdtemp` dir), so a
+ * unit test never reads from or writes into the COMMITTED `baselines/` tree. The
+ * injected root is threaded to `matchCanvasVisual` / `nativeVisualBaselinePath`
+ * as their trailing `baselinesRoot` argument.
+ */
+async function withTempBaselinesRoot(
+  run: (baselinesRoot: string) => Promise<void>,
+): Promise<void> {
+  const baselinesRoot = await mkdtemp(join(tmpdir(), "glaze-e2e-baselines-"));
+  try {
+    await run(baselinesRoot);
+  } finally {
+    await rm(baselinesRoot, { recursive: true, force: true });
+  }
+}
+
+/** Seed a native baseline PNG under a temp root, then run `run` with that root. */
 async function withNativeBaseline(
   tag: string,
   png: Buffer,
-  run: () => Promise<void>,
+  run: (baselinesRoot: string) => Promise<void>,
 ): Promise<void> {
-  const path = nativeVisualBaselinePath(MACOS_TARGET, tag);
-  const folder = dirname(path);
-  await mkdir(folder, { recursive: true });
-  await writeFile(path, png);
-  try {
-    await run();
-  } finally {
-    await unlink(path);
-    for (const candidate of [folder, dirname(folder)]) {
-      await rmdir(candidate).catch((error: unknown) => {
-        if (
-          error instanceof Error &&
-          "code" in error &&
-          (error.code === "ENOTEMPTY" || error.code === "ENOENT")
-        )
-          return;
-        throw error;
-      });
-    }
-  }
+  await withTempBaselinesRoot(async (baselinesRoot) => {
+    const path = nativeVisualBaselinePath(MACOS_TARGET, tag, baselinesRoot);
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, png);
+    await run(baselinesRoot);
+  });
 }
 
 test("macOS visual uses W3C element screenshot and local PNG comparison only", async () => {
@@ -161,9 +167,18 @@ test("macOS visual uses W3C element screenshot and local PNG comparison only", a
     false,
   );
 
-  await withNativeBaseline("task9-native-match", RED_PIXEL_PNG, async () => {
-    await matchCanvasVisual(MACOS_TARGET, root, "task9-native-match");
-  });
+  await withNativeBaseline(
+    "task9-native-match",
+    RED_PIXEL_PNG,
+    async (baselinesRoot) => {
+      await matchCanvasVisual(
+        MACOS_TARGET,
+        root,
+        "task9-native-match",
+        baselinesRoot,
+      );
+    },
+  );
 
   assert.deepEqual(calls, ["takeElementScreenshot:canvas-root"]);
 });
@@ -179,23 +194,36 @@ test("macOS visual reports a missing renderer baseline and dimension mismatch", 
     false,
   );
 
-  const missingPath = nativeVisualBaselinePath(
-    MACOS_TARGET,
-    "task9-native-missing",
-  );
-  await assert.rejects(
-    matchCanvasVisual(MACOS_TARGET, root, "task9-native-missing"),
-    new RegExp(
-      `Missing macos-metal visual baseline.*${missingPath.replaceAll("/", "\\/")}`,
-    ),
-  );
+  await withTempBaselinesRoot(async (baselinesRoot) => {
+    const missingPath = nativeVisualBaselinePath(
+      MACOS_TARGET,
+      "task9-native-missing",
+      baselinesRoot,
+    );
+    await assert.rejects(
+      matchCanvasVisual(
+        MACOS_TARGET,
+        root,
+        "task9-native-missing",
+        baselinesRoot,
+      ),
+      new RegExp(
+        `Missing macos-metal visual baseline.*${missingPath.replaceAll("/", "\\/")}`,
+      ),
+    );
+  });
 
   await withNativeBaseline(
     "task9-native-size",
     TWO_RED_PIXELS_PNG,
-    async () => {
+    async (baselinesRoot) => {
       await assert.rejects(
-        matchCanvasVisual(MACOS_TARGET, root, "task9-native-size"),
+        matchCanvasVisual(
+          MACOS_TARGET,
+          root,
+          "task9-native-size",
+          baselinesRoot,
+        ),
         /dimensions differ.*actual 1x1.*baseline 2x1/i,
       );
     },
@@ -216,10 +244,12 @@ test("macOS missing baseline preserves the renderer-keyed actual for review", as
   );
 
   try {
-    await assert.rejects(
-      matchCanvasVisual(MACOS_TARGET, root, tag),
-      /Missing macos-metal visual baseline/,
-    );
+    await withTempBaselinesRoot(async (baselinesRoot) => {
+      await assert.rejects(
+        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+        /Missing macos-metal visual baseline/,
+      );
+    });
     assert.deepEqual(await readFile(paths.actual), RED_PIXEL_PNG);
     await assert.rejects(
       readFile(paths.expected),
@@ -247,12 +277,6 @@ test("macOS missing baseline preserves the renderer-keyed actual for review", as
 test("macOS missing-baseline write errors are registered without replacing the assertion", async () => {
   const tag = "task10-native-missing-write-error";
   const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
-  const baseline = nativeVisualBaselinePath(MACOS_TARGET, tag);
-  await unlink(baseline).catch((error: unknown) => {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
-      return;
-    throw error;
-  });
   await mkdir(paths.actual, { recursive: true });
   clearArtifactErrors();
   _setGlobal(
@@ -266,10 +290,12 @@ test("macOS missing-baseline write errors are registered without replacing the a
   );
 
   try {
-    await assert.rejects(
-      matchCanvasVisual(MACOS_TARGET, root, tag),
-      /Missing macos-metal visual baseline/,
-    );
+    await withTempBaselinesRoot(async (baselinesRoot) => {
+      await assert.rejects(
+        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+        /Missing macos-metal visual baseline/,
+      );
+    });
     assert.match(
       readArtifactErrors().join("\n"),
       /visual\/actual\/task10-native-missing-write-error\.png.*(?:EISDIR|directory)/i,
@@ -293,12 +319,21 @@ test("macOS visual expands indexed PNG palette colors before comparison", async 
     false,
   );
 
-  await withNativeBaseline("task9-indexed-color", indexedRed, async () => {
-    await assert.rejects(
-      matchCanvasVisual(MACOS_TARGET, root, "task9-indexed-color"),
-      /differs by 100%.*maximum is 0\.5%/,
-    );
-  });
+  await withNativeBaseline(
+    "task9-indexed-color",
+    indexedRed,
+    async (baselinesRoot) => {
+      await assert.rejects(
+        matchCanvasVisual(
+          MACOS_TARGET,
+          root,
+          "task9-indexed-color",
+          baselinesRoot,
+        ),
+        /differs by 100%.*maximum is 0\.5%/,
+      );
+    },
+  );
 });
 
 test("macOS visual failure writes renderer-keyed actual and diff diagnostics", async () => {
@@ -317,9 +352,9 @@ test("macOS visual failure writes renderer-keyed actual and diff diagnostics", a
   );
 
   try {
-    await withNativeBaseline(tag, indexedRed, async () => {
+    await withNativeBaseline(tag, indexedRed, async (baselinesRoot) => {
       await assert.rejects(
-        matchCanvasVisual(MACOS_TARGET, root, tag),
+        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
         /differs by 100%/,
       );
       assert.deepEqual(await readFile(paths.actual), indexedBlue);
@@ -377,9 +412,9 @@ test("macOS visual preserves its primary mismatch while registering rejected dia
   await mkdir(paths.actual, { recursive: true });
 
   try {
-    await withNativeBaseline(tag, indexedRed, async () => {
+    await withNativeBaseline(tag, indexedRed, async (baselinesRoot) => {
       await assert.rejects(
-        matchCanvasVisual(MACOS_TARGET, root, tag),
+        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
         /differs by 100%/,
       );
       assert.match(
@@ -410,12 +445,21 @@ test("macOS visual expands indexed PNG palette transparency before comparison", 
     false,
   );
 
-  await withNativeBaseline("task9-indexed-alpha", opaqueRed, async () => {
-    await assert.rejects(
-      matchCanvasVisual(MACOS_TARGET, root, "task9-indexed-alpha"),
-      /differs by 100%.*maximum is 0\.5%/,
-    );
-  });
+  await withNativeBaseline(
+    "task9-indexed-alpha",
+    opaqueRed,
+    async (baselinesRoot) => {
+      await assert.rejects(
+        matchCanvasVisual(
+          MACOS_TARGET,
+          root,
+          "task9-indexed-alpha",
+          baselinesRoot,
+        ),
+        /differs by 100%.*maximum is 0\.5%/,
+      );
+    },
+  );
 });
 
 test("macOS visual enforces the 0.5 percent native mismatch boundary", async () => {
@@ -431,9 +475,18 @@ test("macOS visual enforces the 0.5 percent native mismatch boundary", async () 
     false,
   );
 
-  await withNativeBaseline("task9-native-threshold", baseline, async () => {
-    await matchCanvasVisual(MACOS_TARGET, root, "task9-native-threshold");
-  });
+  await withNativeBaseline(
+    "task9-native-threshold",
+    baseline,
+    async (baselinesRoot) => {
+      await matchCanvasVisual(
+        MACOS_TARGET,
+        root,
+        "task9-native-threshold",
+        baselinesRoot,
+      );
+    },
+  );
 
   const excessiveBaseline = rgbaRowPng(199, 0);
   const excessiveActual = rgbaRowPng(199, 1);
@@ -449,9 +502,14 @@ test("macOS visual enforces the 0.5 percent native mismatch boundary", async () 
   await withNativeBaseline(
     "task9-native-excessive",
     excessiveBaseline,
-    async () => {
+    async (baselinesRoot) => {
       await assert.rejects(
-        matchCanvasVisual(MACOS_TARGET, root, "task9-native-excessive"),
+        matchCanvasVisual(
+          MACOS_TARGET,
+          root,
+          "task9-native-excessive",
+          baselinesRoot,
+        ),
         /differs by 0\.5025125628140703%.*maximum is 0\.5%/,
       );
     },
@@ -479,21 +537,14 @@ test("macOS visual normalizes every accepted 8-bit PNG representation", async ()
       false,
     );
     const tag = `task9-representation-${representation}`;
-    await withNativeBaseline(tag, baseline, async () => {
-      await matchCanvasVisual(MACOS_TARGET, root, tag);
+    await withNativeBaseline(tag, baseline, async (baselinesRoot) => {
+      await matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot);
     });
   }
 });
 
 test("native baseline update validates the screenshot before writing it", async () => {
   const tag = "task9-invalid-update";
-  const path = nativeVisualBaselinePath(MACOS_TARGET, tag);
-  const folder = dirname(path);
-  await unlink(path).catch((error: unknown) => {
-    if (error instanceof Error && "code" in error && error.code === "ENOENT")
-      return;
-    throw error;
-  });
   _setGlobal(
     "browser",
     {
@@ -506,36 +557,23 @@ test("native baseline update validates the screenshot before writing it", async 
 
   process.argv.push("--update-visual-baseline");
   try {
-    await assert.rejects(
-      matchCanvasVisual(MACOS_TARGET, root, tag),
-      /Actual Mac2 canvas screenshot is not a valid PNG/,
-    );
-    await assert.rejects(
-      readFile(path),
-      (error: unknown) =>
-        error instanceof Error && "code" in error && error.code === "ENOENT",
-    );
+    await withTempBaselinesRoot(async (baselinesRoot) => {
+      const path = nativeVisualBaselinePath(MACOS_TARGET, tag, baselinesRoot);
+      await assert.rejects(
+        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+        /Actual Mac2 canvas screenshot is not a valid PNG/,
+      );
+      await assert.rejects(
+        readFile(path),
+        (error: unknown) =>
+          error instanceof Error && "code" in error && error.code === "ENOENT",
+      );
+    });
   } finally {
     process.argv.splice(
       process.argv.lastIndexOf("--update-visual-baseline"),
       1,
     );
-    await unlink(path).catch((error: unknown) => {
-      if (error instanceof Error && "code" in error && error.code === "ENOENT")
-        return;
-      throw error;
-    });
-    for (const candidate of [folder, dirname(folder)]) {
-      await rmdir(candidate).catch((error: unknown) => {
-        if (
-          error instanceof Error &&
-          "code" in error &&
-          (error.code === "ENOTEMPTY" || error.code === "ENOENT")
-        )
-          return;
-        throw error;
-      });
-    }
   }
 });
 

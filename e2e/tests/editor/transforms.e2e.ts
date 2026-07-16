@@ -3,6 +3,7 @@ import { browser, expect } from "@wdio/globals";
 import { findUniqueByAccessibleName } from "../../harness/core/element.js";
 import { createInput } from "../../harness/core/input.js";
 import { createHarness } from "../../harness/index.js";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
 // `e2e:check-types`.
@@ -121,7 +122,8 @@ describe("editor transforms", () => {
   });
 
   it("rotates a node from its rotation handle", async () => {
-    const { app, editor } = createHarness();
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
     await app.openFixture("selection-and-handles");
 
     await (await editor.node("Primary handle rect")).click();
@@ -136,6 +138,7 @@ describe("editor transforms", () => {
   it("flips an asymmetric node horizontally", async () => {
     const { app, editor, target } = createHarness();
     const input = createInput(target);
+    await applyVisualProfile(target);
     await app.openFixture("all-node-types");
 
     // The path is a triangle, so a horizontal flip is visually observable
@@ -148,7 +151,8 @@ describe("editor transforms", () => {
   });
 
   it("selects a deep child under a rotated clipping parent and exposes its handles", async () => {
-    const { app, editor } = createHarness();
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
     await app.openFixture("nested-rotated-clipped");
 
     await (await editor.node("Deep child square")).click();

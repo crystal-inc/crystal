@@ -1,11 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
+import { _setGlobal } from "@wdio/globals";
+
 import {
   findAllByAccessibleName,
   findUniqueByAccessibleName,
   isCheckboxChecked,
   selectorForAccessibleName,
+  waitForAbsentByAccessibleName,
+  waitForUniqueByAccessibleName,
   type AccessibleNameSearchRoot,
 } from "../../harness/core/element.js";
 import {
@@ -198,6 +202,91 @@ test("an unregistered os has no locator strategy and fails loud rather than defa
   await assert.rejects(
     isCheckboxChecked(fakeTarget, element),
     /No locator strategy registered for os "windows"/,
+  );
+});
+
+/**
+ * A `browser` whose `$$` replays a scripted sequence of match batches (or a
+ * thrown lookup error) — one step per poll — and whose `waitUntil` re-runs the
+ * predicate until it holds. Exercises the accessible-name WAIT helpers against
+ * their own module-global `browser` transport.
+ */
+function installSequencedBrowser(
+  steps: readonly (() => readonly symbol[])[],
+): { readonly selectors: string[] } {
+  let index = 0;
+  const selectors: string[] = [];
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        selectors.push(selector);
+        const step = steps[Math.min(index, steps.length - 1)];
+        index += 1;
+        return step === undefined ? [] : step();
+      },
+      async waitUntil(
+        condition: () => Promise<boolean>,
+        options?: { readonly timeoutMsg?: string },
+      ) {
+        for (let attempt = 0; attempt < 25; attempt += 1) {
+          if (await condition()) return true;
+        }
+        throw new Error(options?.timeoutMsg ?? "fake timeout");
+      },
+    },
+    false,
+  );
+  return { selectors };
+}
+
+test("waitForUniqueByAccessibleName retries a zero-match name until it materializes", async () => {
+  const only = Symbol("only");
+  const recording = installSequencedBrowser([() => [], () => [], () => [only]]);
+
+  assert.equal(
+    await waitForUniqueByAccessibleName(WEB_TARGET, "Late control"),
+    only,
+  );
+  // Polled the SAME accessible-name selector each retry.
+  assert.deepEqual(recording.selectors, [
+    "aria/Late control",
+    "aria/Late control",
+    "aria/Late control",
+  ]);
+});
+
+test("waitForUniqueByAccessibleName treats a stale-element lookup error as retryable", async () => {
+  const only = Symbol("only");
+  installSequencedBrowser([
+    () => {
+      throw new Error("stale element reference: element is not attached");
+    },
+    () => [only],
+  ]);
+
+  assert.equal(
+    await waitForUniqueByAccessibleName(WEB_TARGET, "Flaky control"),
+    only,
+  );
+});
+
+test("waitForUniqueByAccessibleName rejects an ambiguous multi-match name as fatal", async () => {
+  installSequencedBrowser([() => [Symbol("first"), Symbol("second")]]);
+
+  await assert.rejects(
+    waitForUniqueByAccessibleName(WEB_TARGET, "Ambiguous"),
+    /Expected one accessible name "Ambiguous", found 2/,
+  );
+});
+
+test("waitForAbsentByAccessibleName resolves once the name is gone", async () => {
+  const present = Symbol("present");
+  installSequencedBrowser([() => [present], () => [present], () => []]);
+
+  assert.equal(
+    await waitForAbsentByAccessibleName(WEB_TARGET, "Vanishing"),
+    undefined,
   );
 });
 

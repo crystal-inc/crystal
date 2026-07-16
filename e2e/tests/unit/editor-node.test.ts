@@ -5,17 +5,9 @@ import { _setGlobal } from "@wdio/globals";
 
 import { createEditorNode } from "../../harness/editor/node.js";
 import { WEB_TARGET } from "../../harness/core/target.js";
+import { noopPointerInput } from "./_fakeInput.js";
 
-const unusedInput = {
-  async clickControl() {},
-  async clickBounds() {},
-  async doubleClick() {},
-  async rightClick() {},
-  async longPress() {},
-  async dragBoundsBy() {},
-  async wheel() {},
-  async pinch() {},
-};
+const unusedInput = noopPointerInput();
 
 test("editor node is validated once but re-queries its scoped AX element for every observation", async () => {
   let generation = 1;

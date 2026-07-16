@@ -3,12 +3,11 @@ import { browser, expect } from "@wdio/globals";
 import { createApp } from "../../harness/core/app.js";
 import {
   findAllByAccessibleName,
-  findUniqueByAccessibleName,
+  waitForUniqueByAccessibleName,
 } from "../../harness/core/element.js";
 import { createInput } from "../../harness/core/input.js";
 import { createSession } from "../../harness/core/session.js";
-import { currentTarget, type E2ETarget } from "../../harness/core/target.js";
-import { waitUntil } from "../../harness/core/wait.js";
+import { currentTarget } from "../../harness/core/target.js";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FUTURE suite — EXPECTED RED, diagnostically separate.
@@ -29,17 +28,6 @@ const PREFERENCES_HEADER_NAME = "Preferences";
 const DARK_THEME_SEGMENT_NAME = "Dark";
 const ACTIVE_DARK_THEME_ORACLE = "Theme: Dark";
 
-async function waitForUnique(
-  target: Readonly<E2ETarget>,
-  name: string,
-): Promise<WebdriverIO.Element> {
-  await waitUntil(
-    async () => (await findAllByAccessibleName(target, name, browser)).length === 1,
-    { description: `one accessible name ${JSON.stringify(name)}` },
-  );
-  return findUniqueByAccessibleName(target, name, browser);
-}
-
 describe("future: active theme is exposed as accessible state", () => {
   it("selects Dark and exposes the active theme as an accessible oracle", async () => {
     const target = currentTarget();
@@ -49,10 +37,10 @@ describe("future: active theme is exposed as accessible state", () => {
 
     // Current behavior: reach the editor and reveal the Preferences section.
     await app.openFixture("single-rectangle");
-    await input.clickControl(await waitForUnique(target, PREFERENCES_HEADER_NAME));
+    await input.clickControl(await waitForUniqueByAccessibleName(target, PREFERENCES_HEADER_NAME));
 
     // Select the Dark theme segment (its accessible name comes from its title).
-    await input.clickControl(await waitForUnique(target, DARK_THEME_SEGMENT_NAME));
+    await input.clickControl(await waitForUniqueByAccessibleName(target, DARK_THEME_SEGMENT_NAME));
 
     // DESIRED CONTRACT (red today): the active theme is observable as accessible
     // state, and it persists across a reload.
@@ -64,6 +52,6 @@ describe("future: active theme is exposed as accessible state", () => {
     expect(active).toHaveLength(1);
 
     await session.reload();
-    await waitForUnique(target, ACTIVE_DARK_THEME_ORACLE);
+    await waitForUniqueByAccessibleName(target, ACTIVE_DARK_THEME_ORACLE);
   });
 });

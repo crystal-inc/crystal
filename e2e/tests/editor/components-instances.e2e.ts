@@ -1,6 +1,7 @@
 import { expect } from "@wdio/globals";
 
 import { createHarness } from "../../harness/index.js";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
 // `e2e:check-types`.
@@ -28,7 +29,8 @@ describe("editor components and instances", () => {
   });
 
   it("renders an instance as a snapshot of its variant", async () => {
-    const { app, editor } = createHarness();
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
     await app.openFixture("components-and-instances");
 
     // The instance and its source variant paint the same content.
