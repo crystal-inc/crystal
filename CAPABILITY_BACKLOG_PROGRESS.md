@@ -775,7 +775,33 @@ natively unit-testable (needs GPU ctx); the pure `emit_pdf` IS exhaustively nati
 (multi-color line flattens, documented v1). (d) uncompressed content streams (v1 inspectable; compress later). (e) TS
 `ExportChannel`/UI/FFI wiring = 5.6.
 
-(dispatch record) `feat(export): add direct vector pdf emitter`. Promotes the spike to `export/pdf/emitter.rs`
+(dispatch record) `feat(export): add direct vector pdf emitter`.
+
+**Task 5.3b PDF parity oracle — DONE + lead-verified (`d78e3eb5` `test(export): add pdf render parity oracle`).** REAL PIXEL
+parity via **`hayro` v0.7.1** — a pure-Rust, CPU-only, `#![forbid(unsafe_code)]` PDF interpreter (krilla's author's sibling
+project), added as `[dev-dependencies]` (TEST-ONLY, never in the shipping binary — confirmed under `[dev-dependencies]` +
+the agent's `cargo tree --target wasm32-unknown-emscripten -e no-dev` shows hayro/vello ABSENT + emscripten check clean).
+`tests/pdf_parity.rs` (634 lines, 12 tests): emits each golden scene's PDF via `emit_pdf`, rasterizes with hayro, rasters
+the SAME scene through render-core's own `paint_export_subtree` Skia path at matched dims, mean-SSIM over 8×8 luma blocks.
+Floor SSIM ≥ 0.90; correct scenes measured ≥ 0.9996 (rounded-rect+stroke min); **negative controls prove TEETH** (wrong
+color 0.666, half-page position error 0.512). Degraded scenes (angular/diamond) assert parity with the FLATTENED intent
+(not the original gradient). Text EXCLUDED from pixel-parity (emitter fills glyph outlines vs Skia's text pipeline — two
+rasterizations; covered by the emitter's structural/byte tests instead — honest). **Re-verified: `cargo test --test
+pdf_parity` 12/12, cargo 610 total, hayro dev-only.** Pre-existing clippy `items_after_test_module` in `shape.rs:155`
+(verified in BASE, untouched, only under `--all-targets`).
+
+**TASK 5.3 COMPLETE + LEAD-VERIFIED — the largest task in the program done.** Direct-mirror Krilla PDF emitter (no
+display-list wire) + real pixel-parity oracle. Native cargo 610, emscripten wasm build green, hayro test-only. Branch green.
+
+NEXT: **5.4 embed/subset fonts** — upgrade text from glyph-OUTLINES (5.3) to embedded-font glyphs. Use krilla's LOW-LEVEL
+`Font::new(raw_bytes, idx)` + `surface.draw_glyphs(start, glyphs, font, text, size, outlined:false)` with render-core's
+ALREADY-positioned glyph ids (no shaping → likely NO `simple-text`/rustybuzz feature needed, sidestepping the spike's
+concern-2 emscripten-unverified text path — VERIFY the emscripten build stays green with the font path as part of 5.4).
+krilla self-subsets from raw TTF (font bytes already in the harfbuzz registry). RED fixtures: Latin/Unicode/multi-face/
+missing-face/restricted-embedding/subset-correctness; missing bytes or prohibited embedding → the frozen typed HARD error
+(never rasterize/substitute while claiming PDF fidelity). → 5.5 raster-isolation → 5.6 export UI/server (delete forbidden
+server `exports/` skeleton + wire limits into `ExportSetting` + wasm FFI + re-measure gzip vs 5MB G5) → 5.7 css-tree → 5.8
+source-IR → 5.9 asset-stage → 5.10 fidelity/round-trip → 5.11 gate → Phase 6. Promotes the spike to `export/pdf/emitter.rs`
 walking the mirror: transform (reuse `parent_world_affine`), geometry→krilla `PathBuilder` (reuse silhouette/bezier helpers),
 fills (solid+linear+radial; angular/diamond FLATTEN+report), strokes, clip via `push_clip_path`, images (`raster-images`),
 text as glyph-OUTLINE paths (render-core positioned glyphs + HarfBuzz `glyphToPath` — NO font embedding, NO `simple-text`;
