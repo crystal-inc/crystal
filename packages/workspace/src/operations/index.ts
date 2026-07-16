@@ -52,6 +52,12 @@ export type {
 export { applyOpToLocalScene } from './applyOpToLocalScene';
 export { insertNodeForest } from './insertNodeForest';
 export {
+  finalizeSourceImport,
+  SourceImportValidationError,
+  type FinalizeSourceImportOptions,
+  type FinalizeSourceImportResult,
+} from '../import';
+export {
   createImportedWorkspace,
   claimImportHandoff,
   type CreateImportedWorkspaceOptions,
