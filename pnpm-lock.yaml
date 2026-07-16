@@ -202,6 +202,9 @@ importers:
       awilix:
         specifier: ^13.0.3
         version: 13.0.3
+      css-tree:
+        specifier: ^3.2.1
+        version: 3.2.1
       fastify:
         specifier: ^5
         version: 5.8.5
