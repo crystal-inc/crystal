@@ -108,7 +108,15 @@ export interface GlazeFill {
 /** A glaze stroke: a paint plus width, alignment, and display flags. Mirrors `@repo/paint`'s `Stroke` by structure. */
 export interface GlazeStroke {
   paint: GlazePaint;
+  /** The uniform / effective width. When {@link perSideWidth} is present, the host uses the per-side values and this is the effective fallback scalar. */
   width: number;
+  /**
+   * Native per-side stroke widths (independent top/right/bottom/left). Mirrors the
+   * engine's per-side `StrokeWeight` (`{ kind: 'per-side', values }`) by structure —
+   * absent = a uniform weight (`{ kind: 'uniform' }`). The host maps `{ width, perSideWidth? }`
+   * onto the engine's `StrokeWeight` union at the boundary.
+   */
+  perSideWidth?: { top: number; right: number; bottom: number; left: number };
   position: 'inside' | 'outside' | 'center';
   opacity: number;
   visible: boolean;
