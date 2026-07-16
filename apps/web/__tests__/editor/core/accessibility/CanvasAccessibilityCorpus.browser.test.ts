@@ -1,5 +1,5 @@
 import { describeAccessibleNode } from '@repo/engine/accessibility';
-import { getNodeWorldAabb } from '@repo/engine/geometry';
+import { mapAffinePoint, nodeWorldAffine } from '@repo/engine/geometry';
 import type { Bounds, ViewportState } from '@repo/engine/geometry';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -15,7 +15,7 @@ import {
 /**
  * Real-browser SPATIAL corpus — drives every {@link SPATIAL_ACCESSIBILITY_CASES}
  * row in real headless Chromium (the `accessibility-browser` Vitest project) and
- * asserts, against the trusted `getNodeWorldAabb` oracle, that:
+ * asserts, against the trusted world-AABB oracle ({@link nodeWorldAabb}), that:
  *   (1) each target is reachable by its computed ARIA role + accessible name and
  *       the resolved element is the exact one the mirror owns for that id, and
  *   (2) its real `getBoundingClientRect()` equals the node's world AABB projected
@@ -65,6 +65,32 @@ function projectBounds(aabb: Bounds, viewport: ViewportState): Bounds {
   };
 }
 
+/**
+ * Trusted world-AABB oracle: map the node's four local corners
+ * `(0,0),(w,0),(w,h),(0,h)` through its composed `nodeWorldAffine` and take the
+ * axis-aligned min/max. An independent re-derivation (folds nested parent
+ * transforms via affine composition) to check the mirror's projected DOM layout
+ * against — deliberately NOT reusing a product geometry helper.
+ */
+function nodeWorldAabb(graph: SceneGraph, id: string): Bounds {
+  const node = graph.getNode(id)!;
+  const { width, height } = node.components.transform;
+  const matrix = nodeWorldAffine(graph, id);
+  const corners = [
+    mapAffinePoint(matrix, { x: 0, y: 0 }),
+    mapAffinePoint(matrix, { x: width, y: 0 }),
+    mapAffinePoint(matrix, { x: width, y: height }),
+    mapAffinePoint(matrix, { x: 0, y: height }),
+  ];
+  const xs = corners.map((point) => point.x);
+  const ys = corners.map((point) => point.y);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  const maxX = Math.max(...xs);
+  const maxY = Math.max(...ys);
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
+
 /** Assert `actual` is within `BOUNDS_TOLERANCE_PX` of `expected` (and finite). */
 function expectClose(actual: number, expected: number, label: string): void {
   expect(Number.isFinite(actual), `${label} is finite`).toBe(true);
@@ -106,7 +132,7 @@ function assertTarget(
   expect(resolved).toBe(owned);
 
   // (2) Real layout equals the world AABB projected through the viewport.
-  const aabb = getNodeWorldAabb(graph, target.id);
+  const aabb = nodeWorldAabb(graph, target.id);
   const expected = projectBounds(aabb, viewport);
   const rect = owned!.getBoundingClientRect();
   const hostRect = activeHost.getBoundingClientRect();

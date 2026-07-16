@@ -1,6 +1,6 @@
 import type { BaseNode } from "../nodes";
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
-import type { Bounds, Point } from "./types";
+import type { Point } from "./types";
 
 export interface Affine2D {
   readonly a: number;
@@ -78,31 +78,5 @@ export function mapAffinePoint(matrix: Affine2D, point: Point): Point {
   return {
     x: normalize(matrix.a * point.x + matrix.c * point.y + matrix.tx),
     y: normalize(matrix.b * point.x + matrix.d * point.y + matrix.ty),
-  };
-}
-
-export function getNodeWorldAabb(graph: SceneGraphLike, id: string): Bounds {
-  const node = graph.getNode(id);
-  if (!node) return { x: 0, y: 0, width: 0, height: 0 };
-
-  const { width, height } = node.components.transform;
-  const matrix = nodeWorldAffine(graph, id);
-  const corners = [
-    mapAffinePoint(matrix, { x: 0, y: 0 }),
-    mapAffinePoint(matrix, { x: width, y: 0 }),
-    mapAffinePoint(matrix, { x: width, y: height }),
-    mapAffinePoint(matrix, { x: 0, y: height }),
-  ];
-  const xs = corners.map((point) => point.x);
-  const ys = corners.map((point) => point.y);
-  const minX = Math.min(...xs);
-  const minY = Math.min(...ys);
-  const maxX = Math.max(...xs);
-  const maxY = Math.max(...ys);
-  return {
-    x: normalize(minX),
-    y: normalize(minY),
-    width: normalize(maxX - minX),
-    height: normalize(maxY - minY),
   };
 }

@@ -150,7 +150,7 @@ export function getEffectPadding(node: BaseNode): number {
  * hit-testing and selection bounds.
  *
  * TODO(composed-affine-bounds): a correct, render-core-matching composed affine
- * already exists (`nodeWorldAffine` / `getNodeWorldAabb` in `affine.ts`). Moving
+ * already exists (`nodeWorldAffine` in `affine.ts`). Moving
  * this onto it is deferred because it must migrate the WHOLE set at once —
  * `getNodeVisualBounds` + `getNodeWorldBounds` (the hit-test path), the renderer's
  * selection chrome, and the Rust `render/effects/reach.rs` twin — behind the SSIM

@@ -3,13 +3,40 @@ import { createStandaloneSceneGraph } from "../../src/testing";
 import { createNode } from "../../src/nodes";
 import type { BaseNode } from "../../src/nodes";
 import type { SceneGraphLike } from "../../src/scene";
+import type { Bounds } from "../../src/geometry";
 import {
   IDENTITY_AFFINE,
-  getNodeWorldAabb,
+  mapAffinePoint,
   nodeLocalAffine,
   nodeWorldAffine,
   type Affine2D,
 } from "../../src/geometry/affine";
+
+/**
+ * Test-local world AABB: map the node's four local corners
+ * `(0,0),(w,0),(w,h),(0,h)` through its composed `nodeWorldAffine`, then take the
+ * axis-aligned min/max. Re-derives the affine-composition coverage that the
+ * removed `getNodeWorldAabb` helper used to exercise, independent of any product
+ * geometry helper.
+ */
+function worldAabb(graph: SceneGraphLike, id: string): Bounds {
+  const node = graph.getNode(id)!;
+  const { width, height } = node.components.transform;
+  const matrix = nodeWorldAffine(graph, id);
+  const corners = [
+    mapAffinePoint(matrix, { x: 0, y: 0 }),
+    mapAffinePoint(matrix, { x: width, y: 0 }),
+    mapAffinePoint(matrix, { x: width, y: height }),
+    mapAffinePoint(matrix, { x: 0, y: height }),
+  ];
+  const xs = corners.map((point) => point.x);
+  const ys = corners.map((point) => point.y);
+  const minX = Math.min(...xs);
+  const minY = Math.min(...ys);
+  const maxX = Math.max(...xs);
+  const maxY = Math.max(...ys);
+  return { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
+}
 
 function graphWithNodes(nodes: readonly BaseNode[]): SceneGraphLike {
   const byId = new Map(nodes.map((node) => [node.id, node]));
@@ -54,7 +81,7 @@ describe("canonical affine geometry", () => {
     graph.addNode(parent);
     graph.addNode(child, parent.id);
 
-    expect(getNodeWorldAabb(graph, child.id)).toEqual({
+    expect(worldAabb(graph, child.id)).toEqual({
       x: 80,
       y: 150,
       width: 20,
@@ -114,7 +141,7 @@ describe("canonical affine geometry", () => {
       getAncestors: () => [grandparent, parent],
     } as unknown as SceneGraphLike;
 
-    expect(getNodeWorldAabb(graph, child.id)).toEqual({
+    expect(worldAabb(graph, child.id)).toEqual({
       x: 80,
       y: 30,
       width: 20,

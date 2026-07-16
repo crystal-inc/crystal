@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { createNode } from '../../src/nodes';
-import type { PathVertex, TransformComponent } from '../../src/nodes';
-import { computeCombinedBounds, worldToScreen } from '../../src/geometry';
-import type { Point, ViewportState } from '../../src/geometry';
-import { createStandaloneSceneGraph } from '../../src/testing';
+import { createNode } from '@repo/engine/nodes';
+import type { PathVertex, TransformComponent } from '@repo/engine/nodes';
+import { computeCombinedBounds, worldToScreen } from '@repo/engine/geometry';
+import type { Point, ViewportState } from '@repo/engine/geometry';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
   COMBINED_SELECTION_OWNER_ID,
   projectCombinedSelectionHandleControls,

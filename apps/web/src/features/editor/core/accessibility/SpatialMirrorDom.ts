@@ -1,7 +1,5 @@
-import type {
-  AccessibleContextualControl,
-  AccessibleSceneNode,
-} from '@repo/engine/accessibility';
+import type { AccessibleSceneNode } from '@repo/engine/accessibility';
+import type { AccessibleContextualControl } from '@repo/renderer/accessibility';
 import type { ViewportState } from '@repo/engine/geometry';
 
 function applyNodeStyle(element: HTMLElement, node: AccessibleSceneNode): void {

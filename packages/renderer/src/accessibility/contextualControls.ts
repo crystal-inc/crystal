@@ -10,9 +10,9 @@ import {
   worldToScreen,
   type Point,
   type ViewportState,
-} from '../geometry';
-import { hasComponent } from '../nodes';
-import type { SceneGraphLike } from '../scene';
+} from '@repo/engine/geometry';
+import { hasComponent } from '@repo/engine/nodes';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import type { AccessibleContextualControl, ContextualControlKind } from './types';
 
 /**
@@ -305,13 +305,15 @@ function endpointName(ownerName: string, index: number, count: number): string {
 }
 
 /**
- * The endpoints (and any intermediate vertices) of a selected connector — a
- * line or arrow, i.e. any node carrying a `points` component — as screen-space
+ * The endpoints (and any intermediate vertices) of a selected connector — a line
+ * or arrow, i.e. any node carrying a `points` component — as screen-space
  * controls. Points are node-local, so they map to world space through the node's
- * full COMPOSED world affine (`nodeWorldAffine`), matching how the shape's geometry
- * is actually drawn — deliberately NOT the additive `getWorldTransform` the box /
- * corner handles use, so a nested-rotated connector's endpoints stay on its points.
- * A node without a `points` component, or an absent node, yields no controls.
+ * full COMPOSED world affine (`nodeWorldAffine`) — the same composed transform
+ * render-core draws the line / arrow BODY geometry with (exactly as it draws the
+ * node box), NOT the additive `getWorldTransform` that positions the editor
+ * CHROME (selection / corner handles). There is no dedicated endpoint-drag
+ * gesture yet, so these controls are LOCATORS for the drawn endpoints. A node
+ * without a `points` component, or an absent node, yields no controls.
  */
 export function projectConnectorEndpointControls(
   graph: SceneGraphLike,
