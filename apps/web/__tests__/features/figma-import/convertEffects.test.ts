@@ -104,12 +104,14 @@ describe('convertEffects', () => {
 
   it('falls back to normal + warns for an effect blend with no engine equivalent', () => {
     const push = vi.fn();
+    // DISSOLVE has no compositing-blend equivalent (LINEAR_BURN now MAPS to the
+    // engine's 'linear-burn'); it exercises the unknown-mode fallback path.
     const effects = convertEffects(
-      [{ type: 'DROP_SHADOW', radius: 8, blendMode: 'LINEAR_BURN' }] as any,
+      [{ type: 'DROP_SHADOW', radius: 8, blendMode: 'DISSOLVE' }] as any,
       push,
     );
 
     expect(effects[0].blendMode).toBeUndefined();
-    expect(push).toHaveBeenCalledWith('Blend mode', expect.stringContaining('LINEAR_BURN'));
+    expect(push).toHaveBeenCalledWith('Blend mode', expect.stringContaining('DISSOLVE'));
   });
 });
