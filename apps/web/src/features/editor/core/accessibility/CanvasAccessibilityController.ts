@@ -107,13 +107,19 @@ export class CanvasAccessibilityController {
       return;
     }
 
+    // Viewport, selection, and path-edit changes each move — or change which —
+    // contextual controls exist. Coalesce them into ONE reproject at the end so
+    // a combined notify (e.g. pan together with a selection change) makes a
+    // single DOM pass instead of two.
+    let shouldReproject = false;
+
     const nextViewport = this.provider.getViewport();
     if (!this.viewport || !sameViewport(this.viewport, nextViewport)) {
       this.viewport = nextViewport;
       this.mirror.setViewport(nextViewport);
       // Contextual controls are SCREEN-space — pan/zoom moves them even when no
-      // node changed, so reproject on every viewport change.
-      this.reprojectContextualControls();
+      // node changed.
+      shouldReproject = true;
     }
 
     const nextSelection = this.provider.getSelection().selectedIds;
@@ -127,17 +133,18 @@ export class CanvasAccessibilityController {
       this.selectedIds = nextSelection;
       this.editingId = nextEditingId;
       this.queueDirty(runtimeDirtyIds);
-      // Selection drives which contextual controls exist — reproject the layer.
-      if (selectionChanged) this.reprojectContextualControls();
+      // Selection drives which contextual controls exist.
+      if (selectionChanged) shouldReproject = true;
     }
 
     const nextEditingPathId = this.provider.getEditingPathId();
     if (this.editingPathId !== nextEditingPathId) {
       this.editingPathId = nextEditingPathId;
-      // Entering / leaving path-edit mode toggles the path-vertex controls —
-      // reproject the layer (same pattern as the selection-change reproject).
-      this.reprojectContextualControls();
+      // Entering / leaving path-edit mode toggles the path-vertex controls.
+      shouldReproject = true;
     }
+
+    if (shouldReproject) this.reprojectContextualControls();
   };
 
   private connectGraph(graph: ObservableGraph): void {
@@ -216,8 +223,12 @@ export class CanvasAccessibilityController {
     // supersedes the stale build (its queued chunks become no-ops) — no
     // duplicate element can appear and the final DOM matches the current graph.
     if (this.buildScheduler.running) {
+      // `rebuild` clears the mirror INCLUDING the screen-space contextual layer,
+      // so always repopulate it — an unrelated dirty node must not drop the
+      // selection's handles. `reprojectContextualControls` is O(selected) and
+      // no-ops to an empty layer when nothing is selected.
       this.rebuild();
-      this.reprojectIfSelectionDirty(dirtyIds);
+      this.reprojectContextualControls();
       return;
     }
 

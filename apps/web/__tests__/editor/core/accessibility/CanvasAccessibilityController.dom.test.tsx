@@ -183,6 +183,13 @@ describe('CanvasAccessibilityController', () => {
     expect([...materializedNodeIds(host)].sort()).toEqual([...visibleNodeIds(graph)].sort());
   }
 
+  /** Count of screen-space contextual-control elements the mirror exposes. */
+  function contextualControlCount(host: ParentNode): number {
+    const layer = host.querySelector<HTMLElement>('[data-canvas-accessibility-contextual]');
+    expect(layer).not.toBeNull();
+    return layer!.children.length;
+  }
+
   it('materializes the initial graph parent-first in child order and suppresses hidden branches', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('frame', 'frame'));
@@ -637,6 +644,34 @@ describe('CanvasAccessibilityController', () => {
 
     expect(root.hasAttribute('aria-busy')).toBe(false);
     expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('keeps the selection contextual controls when an unrelated node changes mid-build', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('selected', 'rect', { name: 'Selected target' }));
+    for (let i = 0; i < 15; i++) graph.addNode(sceneNode(`other-${i}`));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    state.setSelection(new Set(['selected']));
+
+    new CanvasAccessibilityController(host, state.provider).start();
+
+    // The selected branch is prioritized, so its handles are projected on the
+    // first (partial) chunk while the build is still running.
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+    const projected = contextualControlCount(host);
+    expect(projected).toBeGreaterThan(0);
+
+    // An UNRELATED (non-selected) node changes mid-build. The dirty flush folds
+    // into a fresh rebuild that clears the whole mirror — including the
+    // screen-space contextual layer — so the selection's handles MUST be
+    // repopulated even though no dirty id is in the selection.
+    graph.updateNode('other-0', { name: 'Unrelated change' });
+    flushAllFrames();
+
+    expect(canvasRoot(host).hasAttribute('aria-busy')).toBe(false);
+    expect(contextualControlCount(host)).toBe(projected);
   });
 
   it('materializes the selected branch first so it is present before the build completes', () => {
