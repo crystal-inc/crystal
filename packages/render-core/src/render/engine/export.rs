@@ -328,19 +328,23 @@ impl RenderState {
     /// approximation, deferred text, …), or a typed `PdfExportError` for a hard
     /// failure. Deterministic for a given scene.
     ///
-    /// TEXT is recorded as a `text-outlines-deferred` degradation for this task;
-    /// the glyph-outline emit lands in the follow-up commit (embedded fonts are
-    /// Task 5.4). Host wiring (wasm/native FFI + the TS `ExportChannel`) is Task
-    /// 5.6 — this is the Rust export entry only.
+    /// TEXT is emitted as filled glyph OUTLINES: the subtree's text is laid out
+    /// here (the SAME `layout_text` the raster export uses, regardless of viewport
+    /// culling) and handed to the emitter, which fills each line's outline via
+    /// `Paragraph::get_path_at`. No font is embedded (that's Task 5.4). Host wiring
+    /// (wasm/native FFI + the TS `ExportChannel`) is Task 5.6 — this is the Rust
+    /// export entry only.
     pub fn export_node_pdf(
         &mut self,
         id: u32,
         contents_only: bool,
     ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
-        // Materialize the subtree's image assets to RGBA (the SAME retained
-        // `cpu_source` the raster export uses), keyed by asset id, then hand the
-        // emitter a resolver over them so it never touches the asset store.
+        // Collect the subtree's image asset ids AND lay out its text — one walk,
+        // mirroring the raster `export_node` pre-pass (text is laid out regardless
+        // of viewport visibility, because the frame cache evicts off-screen text).
         let mut asset_ids = std::collections::HashSet::new();
+        let mut text_layouts: std::collections::HashMap<u32, CachedText> =
+            std::collections::HashMap::new();
         let mut stack = vec![id];
         let mut hops = 0usize;
         while let Some(nid) = stack.pop() {
@@ -357,7 +361,21 @@ impl RenderState {
                     stack.push(variant);
                 }
             }
+            if let Some((version, box_w, box_h, stroke)) =
+                text_layout_job(&self.pool, &self.modifiers, nid)
+            {
+                if let Some(text) = self.pool.get(nid).and_then(|s| s.text.as_ref()) {
+                    text_layouts.insert(
+                        nid,
+                        layout_text(&self.fonts, text, box_w, box_h, version, stroke),
+                    );
+                }
+            }
         }
+
+        // Materialize the subtree's image assets to RGBA (the SAME retained
+        // `cpu_source` the raster export uses), then hand the emitter a resolver
+        // over them so it never touches the asset store.
         let mut images: std::collections::HashMap<u32, (Vec<u8>, u32, u32)> =
             std::collections::HashMap::new();
         for asset_id in asset_ids {
@@ -385,7 +403,16 @@ impl RenderState {
         };
         let parent_world = parent_world_matrix(&self.pool, &self.modifiers, id);
         let base = Matrix::translate((-origin_x, -origin_y)) * parent_world;
-        emit_pdf(&self.pool, &self.modifiers, id, w, h, &base, &resolver)
+        emit_pdf(
+            &self.pool,
+            &self.modifiers,
+            id,
+            w,
+            h,
+            &base,
+            &resolver,
+            &mut text_layouts,
+        )
     }
 }
 

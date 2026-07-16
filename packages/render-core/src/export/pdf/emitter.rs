@@ -4,14 +4,22 @@
 //! PDF via krilla. There is NO display-list wire: the mirror IS the source of
 //! truth for both the raster bake and this vector emit.
 //!
-//! What it emits (this task): per-node world transform, geometry silhouettes
-//! (rect / ellipse / polyline / bezier, reusing `render::geometry::silhouette`
-//! — no re-derived bezier math), solid + linear + radial fills, strokes
-//! (centered, dash where krilla supports), `clip_content` clips, and raster
-//! images. Angular / diamond gradients FLATTEN to a representative solid and are
-//! recorded in the `ExportReport` — never silently dropped. Text is emitted as
-//! glyph OUTLINES by a follow-up commit (embedded fonts are Task 5.4); until then
-//! a text node records a `text-outlines-deferred` degradation.
+//! What it emits: per-node world transform, geometry silhouettes (rect / ellipse
+//! / polyline / bezier, reusing `render::geometry::silhouette` — no re-derived
+//! bezier math), solid + linear + radial fills, strokes (centered, dash where
+//! krilla supports), `clip_content` clips, raster images, and TEXT as filled
+//! glyph OUTLINES. Angular / diamond gradients FLATTEN to a representative solid
+//! and are recorded in the `ExportReport` — never silently dropped.
+//!
+//! Text is fully vector: each laid-out line's glyph outline (Skia's own
+//! `Paragraph::get_path_at`, positioned by the same block/x offsets + vertical
+//! align the raster `paint_text` uses) is filled — NO font embedding, NO krilla
+//! `simple-text` (embedded-font glyphs are Task 5.4). A text node with no laid-out
+//! layout available records a `text-outlines-deferred` degradation instead of
+//! silently dropping; glyphs the outline path couldn't convert (e.g. COLRv1 color
+//! emoji) record `unconverted-glyphs`. Per-line color is the paragraph's first
+//! span (single-color text — the common case — is exact; a multi-color line
+//! flattens to that representative, a documented v1 fidelity note).
 //!
 //! Coordinate model: the caller passes the WORLD→PAGE base matrix (`T(-origin) ·
 //! parent_world`, computed by `render::engine::export`'s `export_bounds` /
@@ -35,14 +43,19 @@ use krilla::{Document, SerializeSettings};
 
 use skia_safe::{Matrix, Path, PathVerb, Point};
 
+use std::collections::HashMap;
+
 use crate::render::geometry::silhouette;
+use crate::render::text::CachedText;
 use crate::render::transform::local_matrix;
-use crate::scene::modifiers::Modifiers;
+use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{
-    FillRule as SceneFillRule, GradientStop, Paint as ScenePaint, StrokeCap, StrokePosition,
+    AutoResize, FillRule as SceneFillRule, GradientStop, Paint as ScenePaint, StrokeCap,
+    StrokePosition, VerticalAlign,
 };
 use crate::scene::shape::{Kind, Shape};
 use crate::scene::shapes_pool::ShapesPool;
+use crate::text::doc::TextData;
 
 /// Subdivision power for approximating a Skia conic (rounded-rect / ellipse arcs)
 /// as quads when translating to krilla, which has no native conic. `4` → up to 16
@@ -93,9 +106,12 @@ pub enum DegradationCode {
     /// A component instance was not vectorized (instance/variant expansion is a
     /// follow-up); its body was skipped.
     InstanceNotVectorized,
-    /// A text node's glyphs were not emitted as outlines yet (Task 5.4 embeds the
-    /// font; the interim outline path lands in the follow-up commit).
+    /// A text node had no laid-out layout available, so its glyph outlines could
+    /// not be emitted — the caller must provide the subtree's text layout.
     TextOutlinesDeferred,
+    /// Some glyphs on a line could not be converted to an outline path (e.g.
+    /// COLRv1 color emoji / bitmap glyphs) and were skipped.
+    UnconvertedGlyphs,
 }
 
 impl DegradationCode {
@@ -110,6 +126,7 @@ impl DegradationCode {
             DegradationCode::ImageAssetMissing => "image-asset-missing",
             DegradationCode::InstanceNotVectorized => "instance-not-vectorized",
             DegradationCode::TextOutlinesDeferred => "text-outlines-deferred",
+            DegradationCode::UnconvertedGlyphs => "unconverted-glyphs",
         }
     }
 }
@@ -177,12 +194,16 @@ fn serialize_settings() -> SerializeSettings {
 /// is the WORLD→PAGE matrix (`T(-origin) · parent_world`) — both computed by the
 /// caller via the raster export's `export_bounds` / `parent_world_matrix`, so the
 /// vector page frames the exact same region the raster bake would. `images`
-/// resolves image-node asset bytes.
+/// resolves image-node asset bytes; `text_layouts` supplies the subtree's laid-out
+/// text (keyed by node id) whose glyph outlines are filled — the caller lays it
+/// out (`layout_text`) exactly as the raster export does, because
+/// `Paragraph::get_path_at` needs `&mut` access to each cached paragraph.
 ///
 /// Returns the PDF bytes plus an `ExportReport` of every lossy conversion, or a
 /// typed `PdfExportError` for a hard failure (unknown / hidden root, degenerate
 /// bounds, serialization). Deterministic: the same scene emits byte-identical
 /// output.
+#[allow(clippy::too_many_arguments)]
 pub fn emit_pdf(
     pool: &ShapesPool,
     modifiers: &Modifiers,
@@ -191,6 +212,7 @@ pub fn emit_pdf(
     page_h: f32,
     base: &Matrix,
     images: &dyn PdfImageResolver,
+    text_layouts: &mut HashMap<u32, CachedText>,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let root = pool.get(root_id).ok_or(PdfExportError::UnknownNode)?;
     if !root.visible {
@@ -211,6 +233,7 @@ pub fn emit_pdf(
             pool,
             modifiers,
             images,
+            text_layouts,
             report: &mut report,
         };
         emit_node(&mut surface, &mut ctx, root_id);
@@ -224,12 +247,15 @@ pub fn emit_pdf(
     Ok((bytes, report))
 }
 
-/// Shared, immutable walk state (the report is the one mutable slot). Mirrors the
-/// raster `PaintPass` role without any Skia-canvas coupling.
+/// Shared walk state. `text_layouts` + `report` are the mutable slots (disjoint
+/// fields, so a text node can read its `&mut CachedText` and record a degradation
+/// in the same visit). Mirrors the raster `PaintPass` role without Skia-canvas
+/// coupling.
 struct EmitCtx<'a> {
     pool: &'a ShapesPool,
     modifiers: &'a Modifiers,
     images: &'a dyn PdfImageResolver,
+    text_layouts: &'a mut HashMap<u32, CachedText>,
     report: &'a mut ExportReport,
 }
 
@@ -293,9 +319,7 @@ fn emit_body(
 ) {
     match shape.kind {
         Kind::Text => {
-            // Glyph-outline emit is the follow-up commit (Task 5.4 embeds the
-            // font). Never silently drop the text.
-            ctx.report.note(DegradationCode::TextOutlinesDeferred, id);
+            emit_text(surface, ctx, shape, eff, id);
             return;
         }
         Kind::Instance => {
@@ -348,6 +372,77 @@ fn emit_body(
             surface.set_fill(None);
             surface.draw_path(&kpath);
         }
+    }
+}
+
+/// Emit a text node as filled glyph OUTLINES. For each laid-out paragraph, each
+/// line's outline (Skia's own `Paragraph::get_path_at`, in paragraph-local space)
+/// is translated by the paragraph's `(x_origin, vertical_align + block_offset)` —
+/// the SAME placement the raster `paint_text` uses — and filled with the
+/// paragraph's representative color. A node with no available layout records
+/// `text-outlines-deferred`; glyphs the outline couldn't convert record
+/// `unconverted-glyphs`. Never silently drops text.
+fn emit_text(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, shape: &Shape, eff: &EffectiveLocal, id: u32) {
+    let Some(text) = shape.text.as_ref() else {
+        return;
+    };
+    // Scope the `&mut CachedText` borrow so `report` (a sibling field of the same
+    // ctx) is free to record `unconverted-glyphs` after the paragraph walk.
+    let any_unconverted = {
+        let Some(cached) = ctx.text_layouts.get_mut(&id) else {
+            ctx.report.note(DegradationCode::TextOutlinesDeferred, id);
+            return;
+        };
+        let v_offset = text_v_offset(text, eff.h, cached.total_height);
+        let mut any_unconverted = false;
+        for (p_idx, para) in cached.paragraphs.iter_mut().enumerate() {
+            let x0 = cached.x_origins.get(p_idx).copied().unwrap_or(0.0);
+            let y0 = v_offset + cached.block_offsets.get(p_idx).copied().unwrap_or(0.0);
+            let rgba = text
+                .paragraphs
+                .get(p_idx)
+                .and_then(|p| p.spans.first())
+                .map(|s| s.color)
+                .unwrap_or(0x0000_00ff);
+            let fill = KFill {
+                paint: rgb_of(rgba).into(),
+                opacity: norm(alpha_of(rgba)),
+                rule: KFillRule::NonZero,
+            };
+            for line in 0..para.line_number() {
+                let (unconverted, path) = para.get_path_at(line);
+                if unconverted > 0 {
+                    any_unconverted = true;
+                }
+                let Some(kpath) = path_to_krilla(&path) else {
+                    continue;
+                };
+                // The outline is paragraph-local; place it under the node's box.
+                surface.push_transform(&KTransform::from_translate(x0, y0));
+                surface.set_fill(Some(fill.clone()));
+                surface.set_stroke(None);
+                surface.draw_path(&kpath);
+                surface.pop();
+            }
+        }
+        any_unconverted
+    };
+    if any_unconverted {
+        ctx.report.note(DegradationCode::UnconvertedGlyphs, id);
+    }
+}
+
+/// The vertical-align block shift for a text node — identical to the raster
+/// `walk.rs` rule: only a FIXED box has slack to distribute (auto modes hug the
+/// content), clamped ≥ 0 so overflowing text never shifts up.
+fn text_v_offset(text: &TextData, box_h: f32, total_height: f32) -> f32 {
+    match text.auto_resize {
+        AutoResize::Fixed => match text.vertical_align {
+            VerticalAlign::Top => 0.0,
+            VerticalAlign::Middle => ((box_h - total_height) / 2.0).max(0.0),
+            VerticalAlign::Bottom => (box_h - total_height).max(0.0),
+        },
+        _ => 0.0,
     }
 }
 
@@ -740,7 +835,7 @@ mod tests {
     fn emit(pool: &ShapesPool, id: u32) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
         let m = Modifiers::new();
         let (w, h, base) = page_and_base(pool, id);
-        emit_pdf(pool, &m, id, w, h, &base, &NoImages)
+        emit_pdf(pool, &m, id, w, h, &base, &NoImages, &mut HashMap::new())
     }
 
     /// Extract the 4 numbers of the FIRST `/MediaBox [l t r b]` in a (plain,
@@ -1034,7 +1129,8 @@ mod tests {
             w: 2,
             h: 2,
         };
-        let (bytes, report) = emit_pdf(&pool, &m, 1, w, h, &base, &resolver).expect("emit");
+        let (bytes, report) =
+            emit_pdf(&pool, &m, 1, w, h, &base, &resolver, &mut HashMap::new()).expect("emit");
         assert!(is_pdf(&bytes));
         assert!(report.degradations.is_empty(), "resolved image is lossless");
         assert!(contains(&bytes, b"Image"), "an image XObject is emitted");
@@ -1069,21 +1165,111 @@ mod tests {
         let pool = ShapesPool::new();
         let m = Modifiers::new();
         assert_eq!(
-            emit_pdf(&pool, &m, 999, 10.0, 10.0, &Matrix::default(), &NoImages),
+            emit_pdf(
+                &pool,
+                &m,
+                999,
+                10.0,
+                10.0,
+                &Matrix::default(),
+                &NoImages,
+                &mut HashMap::new()
+            ),
             Err(PdfExportError::UnknownNode)
         );
     }
 
+    /// Build a single-span text node + its laid-out `CachedText` (bundled Inter),
+    /// keyed by id, for the glyph-outline tests. No GPU — `layout_text` is CPU.
+    fn text_shape_with_layout(id: u32, s: &str, w: f32, h: f32) -> (Shape, HashMap<u32, CachedText>) {
+        use crate::text::doc::{TextData, TextParagraph, TextSpan};
+        let span = TextSpan {
+            font_id: 0,
+            font_alias: "inter-400-normal".to_string(),
+            pm_start: 0,
+            text: s.to_string(),
+            font_size: 24.0,
+            font_weight: 400,
+            color: 0x0000_00ff,
+            letter_spacing: 0.0,
+            letter_spacing_unit: Default::default(),
+            line_height: 0.0,
+            line_height_unit: Default::default(),
+            italic: false,
+            text_case: Default::default(),
+            decoration: Default::default(),
+            decoration_style: 0,
+            decoration_color: 0,
+            decoration_thickness: 0.0,
+            decoration_offset: 0.0,
+        };
+        let text = TextData {
+            paragraphs: vec![TextParagraph {
+                align: Default::default(),
+                list_style: Default::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                spans: vec![span],
+            }],
+            ..Default::default()
+        };
+        let mut shape = base_shape(id, Kind::Text, 0.0, 0.0, w, h);
+        shape.text = Some(text.clone());
+        let cached = crate::render::text::layout_text(
+            &crate::text::fonts::FontStore::with_bundled(),
+            &text,
+            w,
+            h,
+            1,
+            None,
+        );
+        let mut map = HashMap::new();
+        map.insert(id, cached);
+        (shape, map)
+    }
+
     #[test]
-    fn text_node_records_a_deferred_degradation_never_silent() {
+    fn text_node_without_a_layout_records_a_deferred_degradation_never_silent() {
         let mut pool = ShapesPool::new();
         let mut text = base_shape(1, Kind::Text, 0.0, 0.0, 100.0, 40.0);
         text.text = Some(crate::text::doc::TextData::default());
         pool.upsert(text);
+        // `emit` passes an EMPTY text-layout map → no layout for the node.
         let (bytes, report) = emit(&pool, 1).expect("emit");
         assert!(is_pdf(&bytes));
         assert!(report.has(DegradationCode::TextOutlinesDeferred));
         assert_eq!(report.degradations[0].code.code(), "text-outlines-deferred");
+    }
+
+    #[test]
+    fn text_node_with_layout_emits_filled_glyph_outlines() {
+        let mut pool = ShapesPool::new();
+        let (shape, mut layouts) = text_shape_with_layout(1, "Hello", 200.0, 40.0);
+        pool.upsert(shape);
+        let m = Modifiers::new();
+        let (w, h, base) = page_and_base(&pool, 1);
+
+        let (with_glyphs, report) =
+            emit_pdf(&pool, &m, 1, w, h, &base, &NoImages, &mut layouts).expect("emit");
+        assert!(is_pdf(&with_glyphs));
+        // A real layout was supplied → NOT deferred, and Inter has no color-emoji
+        // glyphs to leave unconverted → a lossless emit.
+        assert!(!report.has(DegradationCode::TextOutlinesDeferred));
+        assert!(report.degradations.is_empty(), "opaque Latin text is lossless");
+
+        // The SAME node with NO layout falls back to the deferred path (no glyph
+        // geometry). The glyph-outline PDF must therefore carry substantially more
+        // path data — proving the positioned outlines were actually emitted.
+        let (deferred, deferred_report) =
+            emit_pdf(&pool, &m, 1, w, h, &base, &NoImages, &mut HashMap::new()).expect("emit");
+        assert!(deferred_report.has(DegradationCode::TextOutlinesDeferred));
+        assert!(
+            with_glyphs.len() > deferred.len() + 300,
+            "glyph outlines add real path geometry: {} vs {} bytes",
+            with_glyphs.len(),
+            deferred.len()
+        );
     }
 
     #[test]
