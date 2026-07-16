@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '../../src/nodes';
-import type { TransformComponent } from '../../src/nodes';
+import type { PathVertex, TransformComponent } from '../../src/nodes';
 import { worldToScreen } from '../../src/geometry';
 import type { Point, ViewportState } from '../../src/geometry';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import {
   projectConnectorEndpointControls,
+  projectPathVertexControls,
   projectSelectionHandleControls,
 } from '../../src/accessibility/contextualControls';
 import type { AccessibleContextualControl } from '../../src/accessibility';
@@ -245,5 +246,115 @@ describe('projectConnectorEndpointControls', () => {
   it('returns no endpoints for an absent owner', () => {
     const graph = createStandaloneSceneGraph();
     expect(projectConnectorEndpointControls(graph, 'missing', viewport, HANDLE)).toEqual([]);
+  });
+});
+
+/** A straight path vertex at a local point (no bezier handles). */
+function straightVertex(x: number, y: number): PathVertex {
+  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' };
+}
+
+/**
+ * Independent re-derivation of `pathEditVerticesWorld`'s anchor mapping: offset
+ * the local point by the world origin, then rotate about the box's world center.
+ */
+function pathAnchorWorld(
+  frame: Pick<TransformComponent, 'x' | 'y' | 'width' | 'height' | 'rotation'>,
+  local: Point,
+): Point {
+  const cx = frame.x + frame.width / 2;
+  const cy = frame.y + frame.height / 2;
+  const rad = (frame.rotation * Math.PI) / 180;
+  const cos = Math.cos(rad);
+  const sin = Math.sin(rad);
+  const ox = frame.x + local.x - cx;
+  const oy = frame.y + local.y - cy;
+  return { x: cx + ox * cos - oy * sin, y: cy + ox * sin + oy * cos };
+}
+
+describe('projectPathVertexControls', () => {
+  const viewport: ViewportState = { x: 40, y: -20, scale: 2 };
+
+  it('projects one button per anchor with unique 1-indexed names + keys', () => {
+    const graph = createStandaloneSceneGraph();
+    const transform: TransformComponent = { x: 100, y: 200, width: 120, height: 80, rotation: 0 };
+    const path = createNode('path', {
+      transform,
+      path: {
+        subPaths: [
+          { vertices: [straightVertex(0, 0), straightVertex(60, 40)], closed: false },
+          { vertices: [straightVertex(120, 80)], closed: false },
+        ],
+        fillRule: 'nonzero',
+      },
+    });
+    path.name = 'Curve';
+    graph.addNode(path);
+
+    const controls = projectPathVertexControls(graph, path.id, viewport, HANDLE);
+
+    // One control per vertex ANCHOR (bezier handle-in/out points are a future slice).
+    expect(controls).toHaveLength(3);
+    expect(controls.map((c) => c.kind)).toEqual(['path-vertex', 'path-vertex', 'path-vertex']);
+    expect(controls.map((c) => c.name)).toEqual([
+      'Curve — vertex 1',
+      'Curve — vertex 2',
+      'Curve — vertex 3',
+    ]);
+    expect(controls.map((c) => c.key)).toEqual([
+      `${path.id}:vertex:0`,
+      `${path.id}:vertex:1`,
+      `${path.id}:vertex:2`,
+    ]);
+    expect(new Set(controls.map((c) => c.name)).size).toBe(3);
+    for (const control of controls) {
+      expect(control.role).toBe('button');
+      expect(control.ownerId).toBe(path.id);
+      expect(control.valueNow).toBeUndefined();
+      expect(control.valueMin).toBeUndefined();
+      expect(control.valueMax).toBeUndefined();
+    }
+
+    // Each box is centered on its independently-projected world anchor.
+    expectCenteredOn(controls[0]!, pathAnchorWorld(transform, { x: 0, y: 0 }), viewport);
+    expectCenteredOn(controls[1]!, pathAnchorWorld(transform, { x: 60, y: 40 }), viewport);
+    expectCenteredOn(controls[2]!, pathAnchorWorld(transform, { x: 120, y: 80 }), viewport);
+  });
+
+  it('rotates anchors about the box center via the committed world transform', () => {
+    const graph = createStandaloneSceneGraph();
+    const transform: TransformComponent = { x: 100, y: 200, width: 120, height: 80, rotation: 30 };
+    const path = createNode('path', {
+      transform,
+      path: {
+        subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(120, 80)], closed: false }],
+        fillRule: 'nonzero',
+      },
+    });
+    path.name = 'Rotated curve';
+    graph.addNode(path);
+
+    const controls = projectPathVertexControls(graph, path.id, viewport, HANDLE);
+
+    expect(controls).toHaveLength(2);
+    expectCenteredOn(controls[0]!, pathAnchorWorld(transform, { x: 0, y: 0 }), viewport);
+    expectCenteredOn(controls[1]!, pathAnchorWorld(transform, { x: 120, y: 80 }), viewport);
+  });
+
+  it('returns no controls for a node without a path component', () => {
+    const { graph, id } = addRect({ x: 0, y: 0, width: 100, height: 100 }, 'Rectangle');
+    expect(projectPathVertexControls(graph, id, viewport, HANDLE)).toEqual([]);
+  });
+
+  it('returns no controls for a path with no vertices', () => {
+    const graph = createStandaloneSceneGraph();
+    const path = createNode('path');
+    graph.addNode(path);
+    expect(projectPathVertexControls(graph, path.id, viewport, HANDLE)).toEqual([]);
+  });
+
+  it('returns no controls for an absent owner', () => {
+    const graph = createStandaloneSceneGraph();
+    expect(projectPathVertexControls(graph, 'missing', viewport, HANDLE)).toEqual([]);
   });
 });

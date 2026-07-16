@@ -24,11 +24,13 @@ interface MutableProvider {
   notify: () => void;
   setSelection: (ids: Iterable<string>) => void;
   setViewport: (viewport: ViewportState) => void;
+  setEditingPathId: (id: string | null) => void;
 }
 
 function makeProvider(graph: SceneGraph): MutableProvider {
   let selectedIds = new Set<string>();
   let viewport: ViewportState = { x: 0, y: 0, scale: 1 };
+  let editingPathId: string | null = null;
   let listener: (() => void) | null = null;
   const provider: AccessibilityStateProvider = {
     getGraph: () => graph,
@@ -40,6 +42,8 @@ function makeProvider(graph: SceneGraph): MutableProvider {
       selectionStart: null,
       selectionEnd: null,
     }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getEditingPathId: () => editingPathId,
     subscribe: (next: () => void) => {
       listener = next;
       return () => {
@@ -56,7 +60,15 @@ function makeProvider(graph: SceneGraph): MutableProvider {
     setViewport: (next) => {
       viewport = next;
     },
+    setEditingPathId: (id) => {
+      editingPathId = id;
+    },
   };
+}
+
+/** A straight path vertex at a local point (no bezier handles). */
+function straightVertex(x: number, y: number) {
+  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' as const };
 }
 
 let host: HTMLElement | undefined;
@@ -171,6 +183,39 @@ describe('contextual control accessibility layer', () => {
     expect(page.getByRole('button').elements()).toHaveLength(0);
     expect(page.getByRole('button', { name: 'Card — top left resize handle' }).elements())
       .toHaveLength(0);
+  });
+
+  it('exposes path-vertex controls for a node in path-edit mode and clears them on exit', () => {
+    const graph = createStandaloneSceneGraph();
+    const path = createNode('path', {
+      transform: { x: 140, y: 120, width: 160, height: 100 },
+      path: {
+        subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(160, 100)], closed: false }],
+        fillRule: 'nonzero',
+      },
+    });
+    path.name = 'Curve';
+    graph.addNode(path);
+    host = mountHost();
+    const state = makeProvider(graph);
+    controller = new CanvasAccessibilityController(host, state.provider);
+    controller.start();
+
+    // Enter path-edit mode — the vertex handles enter the AX tree by name.
+    state.setEditingPathId(path.id);
+    state.notify();
+
+    const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
+    // Local (0,0) and (160,100) → world (140,120) and (300,220) (root, no rotation).
+    expectButtonAt('Curve — vertex 1', { x: 140, y: 120 }, viewport);
+    expectButtonAt('Curve — vertex 2', { x: 300, y: 220 }, viewport);
+    expect(page.getByRole('button').elements()).toHaveLength(2);
+
+    // Exit path-edit mode — the vertex handles leave the AX tree.
+    state.setEditingPathId(null);
+    state.notify();
+    expect(page.getByRole('button', { name: 'Curve — vertex 1' }).elements()).toHaveLength(0);
+    expect(page.getByRole('button').elements()).toHaveLength(0);
   });
 
   it('re-anchors contextual controls on pan and zoom', () => {

@@ -9,7 +9,13 @@ import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMi
 
 type Provider = Pick<
   CanvasStateProvider,
-  'getGraph' | 'getViewport' | 'getSelection' | 'getEditingState' | 'subscribe'
+  | 'getGraph'
+  | 'getViewport'
+  | 'getSelection'
+  | 'getEditingState'
+  | 'getActiveTool'
+  | 'getEditingPathId'
+  | 'subscribe'
 >;
 
 function sceneNode(
@@ -32,6 +38,7 @@ function makeProvider(initialGraph: SceneGraph) {
   let viewport = { x: 0, y: 0, scale: 1 };
   let selectedIds = new Set<string>();
   let editingId: string | null = null;
+  let editingPathId: string | null = null;
   let listener: (() => void) | null = null;
   const unsubscribe = vi.fn(() => {
     listener = null;
@@ -54,6 +61,8 @@ function makeProvider(initialGraph: SceneGraph) {
       selectionStart: null,
       selectionEnd: null,
     }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getEditingPathId: () => editingPathId,
     subscribe,
   };
 
@@ -73,6 +82,9 @@ function makeProvider(initialGraph: SceneGraph) {
     },
     setEditing: (next: string | null) => {
       editingId = next;
+    },
+    setEditingPathId: (next: string | null) => {
+      editingPathId = next;
     },
   };
 }

@@ -3,6 +3,7 @@ import {
   getWorldTransform,
   mapAffinePoint,
   nodeWorldAffine,
+  pathEditVerticesWorld,
   worldToScreen,
   type Point,
   type ViewportState,
@@ -187,6 +188,54 @@ export function projectConnectorEndpointControls(
         'connector-endpoint',
         endpointName(ownerName, i, points.length),
         world,
+        viewport,
+        handleSize,
+      ),
+    );
+  }
+
+  return controls;
+}
+
+/**
+ * The anchor vertices of a path node in path-edit mode, as screen-space controls
+ * — one `button` per vertex. Vertex positions come from the SHARED
+ * `pathEditVerticesWorld` mapper (the same helper the renderer's path-edit
+ * overlay uses), driven here by the node's COMMITTED world transform
+ * (`getWorldTransform` origin + rotation) and its transform-box size for the
+ * rotation pivot. Only vertex ANCHORS are exposed; the bezier handle-in / -out
+ * control points are a FUTURE slice. A node without a `path` component, or an
+ * absent node, yields no controls.
+ */
+export function projectPathVertexControls(
+  graph: SceneGraphLike,
+  nodeId: string,
+  viewport: ViewportState,
+  handleSize: number,
+): AccessibleContextualControl[] {
+  const node = graph.getNode(nodeId);
+  if (!node || !hasComponent(node, 'path')) return [];
+
+  const world = getWorldTransform(graph, nodeId);
+  const { width, height } = node.components.transform;
+  const vertices = pathEditVerticesWorld(node.components.path, {
+    originX: world.x,
+    originY: world.y,
+    rotationDeg: world.rotation,
+    width,
+    height,
+  });
+
+  const ownerName = node.name;
+  const controls: AccessibleContextualControl[] = [];
+  for (let i = 0; i < vertices.length; i++) {
+    controls.push(
+      centeredControl(
+        nodeId,
+        `${nodeId}:vertex:${i}`,
+        'path-vertex',
+        `${ownerName} — vertex ${i + 1}`,
+        vertices[i]!.anchor,
         viewport,
         handleSize,
       ),

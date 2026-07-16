@@ -8,4 +8,5 @@ export type {
 export {
   projectSelectionHandleControls,
   projectConnectorEndpointControls,
+  projectPathVertexControls,
 } from './contextualControls';
