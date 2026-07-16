@@ -34,14 +34,40 @@ use skia_safe::{
     Color, Color4f, ColorSpace, Data, Matrix, Paint, Point, RuntimeEffect, Shader, TileMode,
 };
 
+use crate::render::blend::linear_burn_blender;
 use crate::scene::paint_data::{BlendMode, GradientStop, Paint as PaintData};
 
-/// Map a wire `BlendMode` onto Skia's compositing mode — paint vocabulary, so
-/// it lives here next to `skia_paint`. The 15 paintable modes map 1:1 onto
-/// Skia's CSS-compatible blend set (`normal` → `SrcOver`). `PassThrough` is a
-/// CONTAINER-core concept (D4): the wire writer maps an absent fill/stroke
-/// blend to `normal`, so a pass-through here is a wire-contract violation —
-/// debug-assert (visible in dev) + `SrcOver` fallback (harmless in release).
+/// Apply a USER blend mode to `paint` — the ONE seam every user-blend apply
+/// site routes through. Almost every mode maps 1:1 onto a native
+/// `SkBlendMode` (`set_blend_mode`); LINEAR BURN has NO native Skia mode, so it
+/// rides the custom SkSL `linear_burn_blender` (`render::blend`, proven
+/// pixel-exact against the separable-composite reference) via `set_blender`.
+///
+/// A `Paint` carries a blender OR a blend_mode, never both — this dispatch
+/// picks exactly one, so a linear-burn paint is `set_blender`-only and every
+/// other paint is `set_blend_mode`-only. `skia_blend` is never reached with
+/// `LinearBurn` (this branches it out first).
+pub fn apply_user_blend(paint: &mut Paint, mode: BlendMode) {
+    match mode {
+        BlendMode::LinearBurn => {
+            paint.set_blender(linear_burn_blender());
+        }
+        _ => {
+            paint.set_blend_mode(skia_blend(mode));
+        }
+    }
+}
+
+/// Map a wire `BlendMode` onto Skia's native compositing mode — paint
+/// vocabulary, so it lives here next to `skia_paint`. The 16 native modes map
+/// 1:1 onto Skia's CSS-compatible blend set (`normal` → `SrcOver`, `linear-dodge`
+/// → `Plus`). Two modes are NON-native and must be dispatched BEFORE reaching
+/// here (both debug-assert + `SrcOver` fallback, harmless in release):
+///   * `PassThrough` — a CONTAINER-core concept (D4); the wire writer maps an
+///     absent fill/stroke blend to `normal`, so it never rides a paint.
+///   * `LinearBurn` — has no native `SkBlendMode`; `apply_user_blend` routes it
+///     to the custom `linear_burn_blender`, so `skia_blend(LinearBurn)` is a
+///     programmer error (a caller bypassed `apply_user_blend`).
 pub fn skia_blend(mode: BlendMode) -> skia_safe::BlendMode {
     use skia_safe::BlendMode as Sk;
     match mode {
@@ -49,6 +75,13 @@ pub fn skia_blend(mode: BlendMode) -> skia_safe::BlendMode {
             debug_assert!(
                 false,
                 "pass-through blend on a fill/stroke violates the wire contract"
+            );
+            Sk::SrcOver
+        }
+        BlendMode::LinearBurn => {
+            debug_assert!(
+                false,
+                "linear-burn has no native Skia mode — must route through apply_user_blend"
             );
             Sk::SrcOver
         }
@@ -69,9 +102,8 @@ pub fn skia_blend(mode: BlendMode) -> skia_safe::BlendMode {
         BlendMode::Color => Sk::Color,
         BlendMode::Luminosity => Sk::Luminosity,
         // Additive compositing: Skia's native `Plus` clamps src+dst per channel
-        // — exactly "Plus lighter" / the mainstream tool's LINEAR_DODGE. (Its darkening twin,
-        // linear-burn, has no native Skia mode and is deferred to a custom SkSL
-        // blender — roadmap P6.)
+        // — exactly "Plus lighter" / the mainstream tool's LINEAR_DODGE. (Its darkening
+        // twin, LinearBurn, is dispatched above via the custom blender, never here.)
         BlendMode::LinearDodge => Sk::Plus,
     }
 }
@@ -958,5 +990,52 @@ mod tests {
     #[should_panic(expected = "pass-through blend on a fill/stroke")]
     fn skia_blend_debug_asserts_on_pass_through() {
         skia_blend(BlendMode::PassThrough);
+    }
+
+    /// `LinearBurn` has no native Skia mode — `apply_user_blend` routes it to
+    /// the custom blender, so `skia_blend(LinearBurn)` means a caller bypassed
+    /// that dispatch. Debug-asserted, same NON-native contract as PassThrough.
+    #[cfg(debug_assertions)]
+    #[test]
+    #[should_panic(expected = "linear-burn has no native Skia mode")]
+    fn skia_blend_debug_asserts_on_linear_burn() {
+        skia_blend(BlendMode::LinearBurn);
+    }
+
+    /// `apply_user_blend` puts a BLENDER on a linear-burn paint (no blend mode),
+    /// and a native `SkBlendMode` on every other mode — the blender-OR-blend
+    /// invariant. Verified through raster behavior: linear-burn dispatched via
+    /// this helper reproduces the separable composite (mid-grey over mid-grey →
+    /// black), while a native mode leaves the blender unset.
+    #[test]
+    fn apply_user_blend_routes_linear_burn_to_the_custom_blender() {
+        // Mid-grey src over mid-grey dst with linear-burn → pure black
+        // (0.5 + 0.5 − 1 = 0 per channel), the signature check.
+        let mut surface = surfaces::raster_n32_premul((8, 8)).expect("raster surface");
+        let rect = Rect::from_wh(8.0, 8.0);
+        let mut dst = Paint::default();
+        dst.set_anti_alias(false);
+        dst.set_color4f(Color4f::new(0.5, 0.5, 0.5, 1.0), None);
+        surface.canvas().draw_rect(rect, &dst);
+
+        let mut src = Paint::default();
+        src.set_anti_alias(false);
+        src.set_color4f(Color4f::new(0.5, 0.5, 0.5, 1.0), None);
+        apply_user_blend(&mut src, BlendMode::LinearBurn);
+        surface.canvas().draw_rect(rect, &src);
+
+        assert_px_close(read_px(&mut surface, 4, 4), [0, 0, 0, 255], 2, "linear-burn → black");
+
+        // A native mode (linear-dodge → Plus) over the same dst does NOT go
+        // black: 0.5 + 0.5 clamps to white — the discriminator that the two
+        // modes take different dispatch branches.
+        let mut surface2 = surfaces::raster_n32_premul((8, 8)).expect("raster surface");
+        surface2.canvas().draw_rect(rect, &dst);
+        let mut add = Paint::default();
+        add.set_anti_alias(false);
+        add.set_color4f(Color4f::new(0.5, 0.5, 0.5, 1.0), None);
+        apply_user_blend(&mut add, BlendMode::LinearDodge);
+        surface2.canvas().draw_rect(rect, &add);
+        assert_px_close(read_px(&mut surface2, 4, 4), [255, 255, 255, 255], 2, "linear-dodge → white");
     }
 }

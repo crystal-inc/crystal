@@ -203,13 +203,13 @@ fn draw_one_backdrop(
 /// walk's fill→stroke body sequence; lines/arrows are not backdrop nodes (their
 /// silhouette is open), so this only runs for fillable kinds.
 fn draw_backdrop_body(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, world_opacity: f32) {
-    use crate::render::paints::{skia_blend, skia_paint};
+    use crate::render::paints::{apply_user_blend, skia_paint};
     if let Some(path) = silhouette(shape, eff) {
         for fill in shape.fills.iter().filter(|f| f.visible) {
             // flatten_gradients = false: the backdrop pass is far-zoom-rare and
             // wants the true fill (LOD flatten is a tile-walk concern).
             let mut paint = skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, false, true);
-            paint.set_blend_mode(skia_blend(fill.blend_mode));
+            apply_user_blend(&mut paint, fill.blend_mode);
             paint.set_alpha_f(paint.alpha_f() * world_opacity);
             canvas.draw_path(&path, &paint);
         }

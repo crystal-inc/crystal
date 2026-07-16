@@ -67,7 +67,7 @@ pub use instances::{
     draw_instance, snapshot_base_matrix, snapshot_factor, EmptyInstanceProvider, InstanceProvider,
 };
 pub use paint::{paint_tile, snapshot_variant, OverrideContext};
-pub use paints::{skia_blend, skia_paint};
+pub use paints::{apply_user_blend, skia_blend, skia_paint};
 pub use strokes::{draw_shape_strokes, draw_shape_strokes_dashed, DashPattern};
 pub use text::{
     layout_text, paint_text, CachedText, EmptyTextLayoutProvider, TextLayoutProvider,

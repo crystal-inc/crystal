@@ -16,6 +16,18 @@ describe('linear-dodge blend mode', () => {
   });
 });
 
+describe('linear-burn blend mode', () => {
+  it('is a first-class BlendMode usable on a fill', () => {
+    const subtractive: Fill = { ...base, blendMode: 'linear-burn' };
+    // equalFill compares blendMode generically, so a linear-burn fill is
+    // equal to itself and distinct from a normal / linear-dodge / unset fill.
+    expect(equalFill(subtractive, subtractive)).toBe(true);
+    expect(equalFill(subtractive, { ...base, blendMode: 'normal' })).toBe(false);
+    expect(equalFill(subtractive, { ...base, blendMode: 'linear-dodge' })).toBe(false);
+    expect(equalFill(subtractive, base)).toBe(false);
+  });
+});
+
 describe('Effect.blendMode', () => {
   it('carries an optional blend mode and round-trips structurally', () => {
     const effect: Effect = {

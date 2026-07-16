@@ -56,9 +56,9 @@ use skia_safe::{
 
 use crate::render::arrows::draw_polyline_arrowheads;
 use crate::render::geometry::{bezier_path, clamp_radii, rrect_with_radii, silhouette};
-use crate::render::paints::{skia_blend, skia_paint};
+use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
-use crate::scene::paint_data::{ArrowheadKind, StrokeCap, StrokePosition};
+use crate::scene::paint_data::{ArrowheadKind, BlendMode, StrokeCap, StrokePosition};
 use crate::scene::shape::{Kind, Shape};
 
 /// Map our wire `StrokeCap` to Skia's `PaintCap`.
@@ -132,7 +132,10 @@ pub fn draw_shape_strokes_dashed(
     {
         // PAINT BREAKDOWN: one stroke pass drawn.
         crate::metrics::with_paint(|p| p.strokes = p.strokes.saturating_add(1));
-        let blend = skia_blend(stroke.blend_mode);
+        // The stroke's blend is applied via `apply_user_blend` at EACH paint
+        // site below (not precomputed as a native mode) so linear-burn — which
+        // rides a custom blender, not a `SkBlendMode` — is honored on every
+        // route: per-side fill, alignment arms, arrowheads, and the outside layer.
         let mut paint =
             skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients, anti_alias);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
@@ -147,7 +150,7 @@ pub fn draw_shape_strokes_dashed(
         // byte-identical to before.
         if let Some(contour) = &stroke.border_contour {
             let border = bezier_path(contour, 0.0); // 0.0 threshold = no LOD (identity)
-            paint.set_blend_mode(blend);
+            apply_user_blend(&mut paint, stroke.blend_mode);
             paint.set_style(PaintStyle::Fill);
             canvas.draw_path(&border, &paint);
             continue;
@@ -159,7 +162,7 @@ pub fn draw_shape_strokes_dashed(
         // with the same shader/opacity chain — gradients included.
         let head_paint = heads.map(|_| {
             let mut p = paint.clone();
-            p.set_blend_mode(blend);
+            apply_user_blend(&mut p, stroke.blend_mode);
             p
         });
 
@@ -187,12 +190,12 @@ pub fn draw_shape_strokes_dashed(
 
         match position {
             StrokePosition::Center => {
-                paint.set_blend_mode(blend);
+                apply_user_blend(&mut paint, stroke.blend_mode);
                 set_stroke_geometry(&mut paint, stroke.width, cap, effective_dash);
                 canvas.draw_path(&path, &paint);
             }
             StrokePosition::Inside => {
-                paint.set_blend_mode(blend);
+                apply_user_blend(&mut paint, stroke.blend_mode);
                 set_stroke_geometry(&mut paint, stroke.width * 2.0, cap, effective_dash);
                 canvas.save();
                 canvas.clip_path(&path, ClipOp::Intersect, true);
@@ -209,11 +212,11 @@ pub fn draw_shape_strokes_dashed(
                 };
                 match rings {
                     Some((outer, inner)) => {
-                        paint.set_blend_mode(blend);
+                        apply_user_blend(&mut paint, stroke.blend_mode);
                         canvas.draw_drrect(outer, inner, &paint);
                     }
                     None => {
-                        draw_outside_layer(canvas, &path, stroke.width, paint, blend, cap, effective_dash)
+                        draw_outside_layer(canvas, &path, stroke.width, paint, stroke.blend_mode, cap, effective_dash)
                     }
                 }
             }
@@ -255,18 +258,20 @@ pub(crate) fn set_stroke_geometry(
 /// inside the layer the destination is transparent, so blending there would
 /// be wrong (e.g. CSS multiply over Da=0 passes src through — the stroke
 /// would composite as `normal`). The stroke draws SrcOver into the layer; the
-/// restore composites the isolated ring against the scene with `blend`.
+/// restore composites the isolated ring against the scene with `mode` (routed
+/// through `apply_user_blend`, so linear-burn's custom blender composites the
+/// ring exactly like a native `SkBlendMode` would).
 fn draw_outside_layer(
     canvas: &Canvas,
     path: &Path,
     width: f32,
     mut paint: Paint,
-    blend: SkBlend,
+    mode: BlendMode,
     cap: StrokeCap,
     dash: Option<DashPattern>,
 ) {
     let mut layer_paint = Paint::default();
-    layer_paint.set_blend_mode(blend);
+    apply_user_blend(&mut layer_paint, mode);
     canvas.save_layer(&SaveLayerRec::default().paint(&layer_paint));
 
     set_stroke_geometry(&mut paint, width * 2.0, cap, dash);
@@ -888,6 +893,40 @@ mod tests {
             3,
             "world 0.5 × stroke 0.5 × color 0x80",
         );
+    }
+
+    // ── (g) linear-burn stroke through the real stroke pass (task 4.9b) ──
+
+    #[test]
+    fn stroke_linear_burn_composites_through_the_stroke_pass() {
+        use crate::render::blend::{linear_burn_ref, premul, premul_bytes, quantize8};
+        use skia_safe::Color4f;
+        // STRAIGHT unpremultiplied [0,1] RGBA → 0xRRGGBBAA.
+        let pack = |c: [f32; 4]| -> u32 {
+            let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+            (b(c[0]) << 24) | (b(c[1]) << 16) | (b(c[2]) << 8) | b(c[3])
+        };
+        // Opaque src over opaque dst → the result is opaque, so the unpremul
+        // read equals the premul reference. Center stroke band pixel (50,100)
+        // sits dead-center of the w=8 band [46,54] → fully covered.
+        let check = |name: &str, src_u: [f32; 4], dst_u: [f32; 4]| {
+            let mut s = base_rect();
+            let mut stroke = solid_stroke(pack(src_u), 8.0, StrokePosition::Center);
+            stroke.blend_mode = BlendMode::LinearBurn;
+            s.strokes = vec![stroke];
+            let mut surface = stroke_surface_with(&s, None, 1.0, |canvas| {
+                let mut bg = Paint::default();
+                bg.set_anti_alias(false);
+                bg.set_color4f(Color4f::new(dst_u[0], dst_u[1], dst_u[2], dst_u[3]), None);
+                canvas.draw_rect(Rect::from_wh(256.0, 256.0), &bg);
+            });
+            let want = premul_bytes(linear_burn_ref(premul(src_u), quantize8(premul(dst_u))));
+            assert_px_close(read_px(&mut surface, 50, 100), want, 2, name);
+        };
+        // SIGNATURE: mid-grey stroke over mid-grey backdrop → pure black.
+        check("mid-grey-over-mid-grey-black", [0.5, 0.5, 0.5, 1.0], [0.5, 0.5, 0.5, 1.0]);
+        // opaque-over-opaque: G clamps to 0, B survives — per-channel darkening.
+        check("opaque-over-opaque", [0.5, 0.5, 0.9, 1.0], [0.75, 0.5, 0.25, 1.0]);
     }
 
     #[test]

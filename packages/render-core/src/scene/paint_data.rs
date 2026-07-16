@@ -14,7 +14,7 @@ use crate::delta::generated_layout_v2::{
     ARROWHEAD_ARROW, ARROWHEAD_CIRCLE, ARROWHEAD_NONE, AUTO_RESIZE_AUTO_BOTH,
     AUTO_RESIZE_AUTO_HEIGHT, AUTO_RESIZE_AUTO_WIDTH, AUTO_RESIZE_FIXED, BLEND_COLOR,
     BLEND_COLOR_BURN, BLEND_COLOR_DODGE, BLEND_DARKEN, BLEND_DIFFERENCE, BLEND_EXCLUSION,
-    BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LINEAR_DODGE, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL,
+    BLEND_HARD_LIGHT, BLEND_HUE, BLEND_LIGHTEN, BLEND_LINEAR_BURN, BLEND_LINEAR_DODGE, BLEND_LUMINOSITY, BLEND_MULTIPLY, BLEND_NORMAL,
     BLEND_OVERLAY, BLEND_PASS_THROUGH, BLEND_SATURATION, BLEND_SCREEN, BLEND_SOFT_LIGHT,
     EFFECT_BACKGROUND_BLUR, EFFECT_BLUR, EFFECT_DROP_SHADOW, EFFECT_INNER_SHADOW, FILL_RULE_EVENODD,
     FILL_RULE_NONZERO, IMAGE_FIT_CONTAIN, IMAGE_FIT_COVER, IMAGE_FIT_FILL,
@@ -55,6 +55,9 @@ pub enum BlendMode {
     Luminosity,
     /// Additive ("Plus lighter" / the mainstream tool's LINEAR_DODGE) — native Skia `Plus`.
     LinearDodge,
+    /// Subtractive (LINEAR_BURN) — the darkening twin of `LinearDodge`. No native
+    /// Skia mode; applied via the custom `linear_burn_blender` (`render::blend`).
+    LinearBurn,
 }
 
 impl BlendMode {
@@ -80,6 +83,7 @@ impl BlendMode {
             BLEND_COLOR => Some(BlendMode::Color),
             BLEND_LUMINOSITY => Some(BlendMode::Luminosity),
             BLEND_LINEAR_DODGE => Some(BlendMode::LinearDodge),
+            BLEND_LINEAR_BURN => Some(BlendMode::LinearBurn),
             _ => None,
         }
     }
@@ -105,6 +109,7 @@ impl BlendMode {
             BlendMode::Color => BLEND_COLOR,
             BlendMode::Luminosity => BLEND_LUMINOSITY,
             BlendMode::LinearDodge => BLEND_LINEAR_DODGE,
+            BlendMode::LinearBurn => BLEND_LINEAR_BURN,
         }
     }
 }
@@ -808,9 +813,11 @@ mod tests {
         assert_eq!(BlendMode::from_byte(2), Some(BlendMode::Multiply));
         assert_eq!(BlendMode::from_byte(16), Some(BlendMode::Luminosity));
         assert_eq!(BlendMode::from_byte(17), Some(BlendMode::LinearDodge));
-        assert_eq!(BlendMode::from_byte(18), None);
-        // to_byte is the exact inverse for the new mode.
+        assert_eq!(BlendMode::from_byte(18), Some(BlendMode::LinearBurn));
+        assert_eq!(BlendMode::from_byte(19), None);
+        // to_byte is the exact inverse for both custom-blender modes.
         assert_eq!(BlendMode::LinearDodge.to_byte(), 17);
+        assert_eq!(BlendMode::LinearBurn.to_byte(), 18);
     }
 
     #[test]

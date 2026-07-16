@@ -110,6 +110,32 @@ describe('DeltaSerializerV2', () => {
     expect(view.getFloat32(f1 + 27, true)).toBe(45); // linear angle param
   });
 
+  it("fill blend 'linear-burn' encodes to wire byte 18 (mirrors linear-dodge → 17)", () => {
+    const g = createStandaloneSceneGraph();
+    g.addNode(
+      createNode('rect', {
+        fills: {
+          fills: [
+            { ...solidFill({ r: 0, g: 0, b: 0, a: 1 }), blendMode: 'linear-dodge' },
+            { ...solidFill({ r: 1, g: 1, b: 1, a: 1 }), blendMode: 'linear-burn' },
+          ],
+        },
+      }),
+      null,
+    );
+    const view = new DataView(new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk());
+    const fills = FIRST_BODY_OFF + UPSERT_CORE_SIZE; // first section right after CORE
+    expect(view.getUint16(fills, true)).toBe(2); // fill count
+    // fill[0] header: visible u8 + blendMode u8 → the additive twin is 17.
+    const f0 = fills + 2;
+    expect(view.getUint8(f0 + 1)).toBe(BLEND_MODES['linear-dodge']);
+    expect(view.getUint8(f0 + 1)).toBe(17);
+    // fill[1] follows: header(8) + solid paint(type u8 + rgba u32 = 5) = 13.
+    const f1 = f0 + 8 + 5;
+    expect(view.getUint8(f1 + 1)).toBe(BLEND_MODES['linear-burn']);
+    expect(view.getUint8(f1 + 1)).toBe(18);
+  });
+
   it('REORDER: graph reorderChildren emits parent + full ordered child list', () => {
     const g = createStandaloneSceneGraph();
     const frame = createNode('frame');
