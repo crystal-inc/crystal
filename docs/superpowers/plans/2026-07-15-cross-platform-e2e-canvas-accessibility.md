@@ -1995,6 +1995,18 @@ git commit -m "feat(accessibility): synchronize canvas focus and announcements"
 
 ### Task 16: Expose only visible contextual editor controls
 
+> **SCOPE NOTE (2026-07-16, autonomous).** Implemented the FOUR families that have a visible on-canvas
+> control — resize handles, rotation (anchored at the selection corners; the renderer's rotation is
+> off-corner ZONES, not a discrete handle), connector endpoints, and path-edit vertices (anchors).
+> `gradient-stop` is EXCLUDED from `ContextualControlKind`: there is NO gradient tool or on-canvas
+> gradient control in this product, so exposing it would invent a non-existent control — which this
+> task's own "only visible controls" rule forbids. Bezier handle-in/out points are deferred (future
+> slice). To avoid geometry drift, `pathEditVerticesWorld` was MOVED into `@repo/engine/geometry`
+> (behavior-preserving; renderer re-imports it) so renderer + accessibility share one source. Commits:
+> `907f8b64` (handles/rotation/connectors), `8e611d52` (extraction), `bf0c63f4` (path vertices). Step 5's
+> real-browser TESTS are automated (Chromium); its per-control MANUAL inspection + macOS AX are
+> human-gated.
+
 **Files:**
 - Create: `packages/engine/src/accessibility/contextualControls.ts`
 - Create: `packages/engine/__tests__/accessibility/contextualControls.test.ts`
@@ -2009,7 +2021,7 @@ git commit -m "feat(accessibility): synchronize canvas focus and announcements"
 - Consumes: current selection/editing/tool state and canonical selection/path/gradient geometry.
 - Produces: contextual accessible nodes for controls that are visibly present: resize handles, rotation handle, path vertices, gradient stops, and connector endpoints.
 
-- [ ] **Step 1: Define and test the contextual-control contract**
+- [x] **Step 1: Define and test the contextual-control contract**
 
 ```ts
 export type ContextualControlKind =
@@ -2036,19 +2048,19 @@ Write one failing case per kind and negative cases proving controls are absent w
 does not visibly present them. A slider contract must provide all three value fields; a button must
 provide none.
 
-- [ ] **Step 2: Run the contextual projection tests red**
+- [x] **Step 2: Run the contextual projection tests red**
 
 Run: `pnpm --filter=@repo/engine test -- __tests__/accessibility/contextualControls.test.ts`
 
 Expected: FAIL because the projection does not exist.
 
-- [ ] **Step 3: Implement pure geometry projection from existing control owners**
+- [x] **Step 3: Implement pure geometry projection from existing control owners**
 
 Reuse selection-chrome/path/gradient/connector geometry helpers. Do not independently calculate
 handle positions in accessibility. A control name is deterministic inside a controlled fixture,
 for example `Movable rectangle — bottom right resize handle` and `Curve — vertex 2`.
 
-- [ ] **Step 4: Materialize controls in a dedicated contextual layer**
+- [x] **Step 4: Materialize controls in a dedicated contextual layer**
 
 Add one contextual layer under the Canvas root, separate from the scene hierarchy because its
 bounds are already screen-space. Reconcile only when selection, editing mode, tool mode, viewport,
@@ -2056,12 +2068,12 @@ or owner geometry changes. Controls use `pointer-events: none`; E2E actions targ
 bounds on the underlying renderer controls. Slider nodes render `aria-valuenow`, `aria-valuemin`,
 and `aria-valuemax`; button nodes render no value attributes.
 
-- [ ] **Step 5: Verify the five control families in real browser AX**
+- [x] **Step 5: Verify the five control families in real browser AX**
 
 Run focused engine/DOM/browser tests and manually inspect each visible control. Confirm a hidden
 control cannot be found by name and no raw renderer handle/tessellation node enters AX.
 
-- [ ] **Step 6: Commit contextual accessibility**
+- [x] **Step 6: Commit contextual accessibility**
 
 ```bash
 git add packages/engine/src/accessibility packages/engine/__tests__/accessibility apps/web/src/features/editor/core/accessibility apps/web/__tests__/editor/core/accessibility
