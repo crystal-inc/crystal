@@ -129,13 +129,19 @@ export const EXPORT_FEATURE_MATRIX: ExportMatrix = Object.freeze({
     'radial-gradient': VECTOR,
     'angular-gradient': rasterized('angular-gradient-flattened'),
     'diamond-gradient': rasterized('diamond-gradient-flattened'),
-    'inside-outside-stroke': VECTOR,
+    // The PDF emitter approximates a non-center stroke as a CENTERED stroke and
+    // records `stroke-alignment-approximated` (it does not use `border_contour`) —
+    // so this is `approximated`, not faithful `vector`.
+    'inside-outside-stroke': approximated('stroke-alignment-approximated'),
     'corner-smoothing': VECTOR,
     'blend-mode': VECTOR,
     'drop-shadow': rasterized('effect-rasterized'),
     'inner-shadow': rasterized('effect-rasterized'),
     'layer-blur': rasterized('effect-rasterized'),
-    'background-blur': rasterized('effect-rasterized'),
+    // A backdrop blur samples cross-element screen content a minimal subtree bake
+    // can't capture — the emitter OMITS it (`BackdropOmitted` → `backdrop-unsupported`),
+    // it does NOT rasterize it. Matches the SVG cell + the emitter's own test.
+    'background-blur': omitted('backdrop-unsupported'),
     arrowhead: VECTOR,
     'image-node': VECTOR,
     'image-adjustments': VECTOR,
