@@ -31,11 +31,15 @@ import type { PushWarning } from './importWarnings';
 import {
   createNode,
   getParentingConfig,
+  isPersistableInnerRatio,
+  isValidRadialPointCount,
   type BaseNode,
   type ImageComponent,
   type NodeType,
+  type RadialShapeComponent,
   type SubPath,
 } from '@repo/engine/nodes';
+import { RADIAL_MAX_POINT_COUNT, RADIAL_MIN_POINT_COUNT } from '@repo/engine/geometry';
 
 // figma variables not yet imported
 
@@ -279,6 +283,52 @@ const FRAME_TYPES = new Set([
 
 const SKIP_TYPES = new Set(['CONNECTOR', 'NONE']);
 
+/**
+ * How a Figma STAR / REGULAR_POLYGON imports. Figma stores BOTH the parametric
+ * params (`count`, `starInnerScale`) AND a pre-flattened `fillGeometry` outline.
+ * We preserve the PARAMETRIC identity (an editable `radialShape`, whose contour
+ * the engine derives via the ONE radial kernel — never a stored path) when the
+ * point count is within the engine's editable range; otherwise we fall back to
+ * the flattened path — surfacing the loss (never silent) only when the params
+ * were actually present but unrepresentable. Returns `null` for non-radial types.
+ */
+type RadialDecision =
+  | { kind: 'parametric'; nodeType: 'polygon' | 'star'; params: RadialShapeComponent }
+  | { kind: 'static-path'; feature: string | null; reason: string | null };
+
+function resolveRadial(figmaType: string, nc: NodeChange): RadialDecision | null {
+  if (figmaType !== 'STAR' && figmaType !== 'REGULAR_POLYGON') return null;
+  const isStar = figmaType === 'STAR';
+  const feature = isStar ? 'Star' : 'Polygon';
+  const count = nc.count;
+
+  // No parametric count ⇒ Figma omitted the params for this shape; the flattened
+  // fillGeometry path is the faithful representation, so there is no loss to report.
+  if (count === undefined) return { kind: 'static-path', feature: null, reason: null };
+
+  if (!isValidRadialPointCount(count)) {
+    return {
+      kind: 'static-path',
+      feature,
+      reason: `${feature} has ${count} points, outside the editable range ${RADIAL_MIN_POINT_COUNT}–${RADIAL_MAX_POINT_COUNT}; imported as a static path`,
+    };
+  }
+
+  if (isStar) {
+    const innerRatio = nc.starInnerScale;
+    if (innerRatio === undefined || !isPersistableInnerRatio(innerRatio)) {
+      return {
+        kind: 'static-path',
+        feature,
+        reason: 'Star inner ratio was missing or out of range; imported as a static path',
+      };
+    }
+    return { kind: 'parametric', nodeType: 'star', params: { pointCount: count, innerRatio } };
+  }
+
+  return { kind: 'parametric', nodeType: 'polygon', params: { pointCount: count } };
+}
+
 function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): NodeType | null {
   // CONNECTOR / NONE: engine has no equivalent
   if (SKIP_TYPES.has(figmaType)) return null;
@@ -322,12 +372,13 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
 
   if (figmaType === 'VECTOR') return 'path';
 
-  // STAR / REGULAR_POLYGON: a parametric shape whose real outline Figma
-  // pre-flattens into `fillGeometry` — the same command-blob representation a
-  // VECTOR / BOOLEAN_OPERATION / arc-ellipse uses. Route it to a `path` so the
-  // existing decode branch (convertVectorPath) preserves the true shape as an
-  // editable vector, instead of flattening it to a rectangle (shape lost).
-  if (figmaType === 'STAR' || figmaType === 'REGULAR_POLYGON') return 'path';
+  // STAR / REGULAR_POLYGON: parametric radial shapes. Preserve the parametric
+  // identity (an editable `polygon` / `star` node) when the point count is
+  // editable; else route to `path` — Figma's pre-flattened `fillGeometry`, the
+  // same command-blob decode a VECTOR / BOOLEAN_OPERATION / arc-ellipse uses.
+  // processNode attaches the `radialShape` params / warns on the static fallback.
+  const radial = resolveRadial(figmaType, nc);
+  if (radial) return radial.kind === 'parametric' ? radial.nodeType : 'path';
 
   return null;
 }
@@ -453,6 +504,17 @@ function processNode(
   // Node-scoped warning pusher — attaches this node's id to every loss recorded
   // by the per-component converters below.
   const pushForNode: PushWarning = (feature, reason) => push(feature, reason, node.id);
+
+  // Radial parametric shapes (polygon / star): preserve the params as an
+  // editable `radialShape` (the contour is DERIVED, never stored), or surface
+  // the loss when the shape fell back to a static path (never-silent). Same pure
+  // `resolveRadial` mapNodeType used to pick the node type — no drift.
+  const radial = resolveRadial(treeNode.type, nc);
+  if (radial?.kind === 'parametric') {
+    node.components.radialShape = radial.params;
+  } else if (radial?.kind === 'static-path' && radial.feature && radial.reason) {
+    pushForNode(radial.feature, radial.reason);
+  }
 
   // A box-less pass-through container (the engine 'group'): it has no paintable
   // box of its own, so it carries ONLY its children + effects — fill / stroke /
