@@ -1,6 +1,6 @@
 # Capability backlog program — execution ledger
 
-Last updated: 2026-07-16, Phase 4 Tasks 4.0–4.7 done (polygon/star slice + per-side stroke model+render COMPLETE, branch GREEN) — next: 4.8 per-side authoring UI + format behavior
+Last updated: 2026-07-16, Phase 4 Tasks 4.0–4.8 done (polygon/star + per-side stroke model+render+authoring+format+visual-gate COMPLETE, branch GREEN) — next: 4.9 linear-burn parity gate
 Branch: `feat/capability-backlog-program`
 Merge/push policy: do not merge or push without explicit user approval.
 
@@ -535,17 +535,40 @@ no per-side.
   clobbered to 1) → GREEN; `strokeWeightBinding.test.ts` 5/5, engine 2344, check-types clean engine+renderer+
   workspace. Minor caveat (noted, not blocking): `getCollectionItem` returns undecoded `toJSON` for fills/effects
   (only the strokes-weight caller exists; a future fills/effects caller would add the analogous decode).
-- Task 4.8b (`feat(web): author per-side rectangle strokes`): IN PROGRESS — per-side authoring UI mirroring the
-  per-corner pattern (gutter toggle gated on `supportsPerSideStroke` rect-only, single width ↔ 4-side grid, each
-  side a `borderSide` binding target making 4.8a load-bearing; collapse-to-`top` on toggle-off; uniform
-  byte-identical). DOM tests.
-- Task 4.8c (`feat(universal-plugin): model per-side stroke width`): QUEUED — neutral SDK `Stroke.perSideWidth`;
-  figma + glaze backends build (Figma individual stroke weights); penpot degrades (loud DegradeDetail, uniform
-  max); `node.perSideStroke` descriptor row (figma/glaze map, penpot degrade); round-trip tests. Façade/uplug
-  ripple flagged-not-ballooned.
-- Import hygiene + Playwright gate: controller-owned tiny follow-up (figma-import + web-import seam TODOs
-  documenting per-side import deferral; verify SVG export test) + the folded 4.7 Playwright visual gate driving
-  the real 4.8b UI after a WASM rebuild.
+- Task 4.8b (`00c49703` `feat(web): author per-side rectangle strokes`): DONE + lead-verified. Per-side authoring UI
+  mirroring the per-corner pattern (gutter link/unlink toggle gated on `supportsPerSideStroke` rect-only + not mixed;
+  single width ↔ 4-side grid with padding icons; each side a `borderSide` binding target making 4.8a load-bearing;
+  collapse-to-`top` on toggle-off; uniform path byte-identical for non-rects). `useStroke` gains `supportsPerSide` +
+  `setStrokeEdge` + `toggleStrokeWeightMode` (reusing the shipped 4.6 helpers). **6/6 DOM tests** (expand, edit-
+  preserves-others, collapse-to-top, single-undo, toggle-absent-ellipse, toggle-absent-mixed), check-types clean.
+- Task 4.8c (`c8f425ba` `feat(universal-plugin): model per-side stroke width`, DONE_WITH_CONCERNS): neutral SDK
+  `Stroke.perSideWidth?` + `StrokeSideWidths` (self-contained, factory rejects negative/NaN/Infinity); figma + glaze
+  backends build both directions (all-equal collapses to scalar — uniform byte-stable); penpot degrades (loud
+  `perSideStrokeWidth` DegradeDetail, uniform max, no false positive on uniform); `node.perSideStroke` descriptor row
+  (figma/glaze `map`, penpot `degrade`), totality guards green. Research cited: Figma `IndividualStrokesMixin.strokeTop/
+  Right/Bottom/LeftWeight`; penpot has only `strokeWidth`. **733 SDK tests** (RED 16→GREEN), check-types+lint clean.
+  Concern (figma APPLY adapter not wired — a never-silent gap) → closed by 4.8d. Additive `GlazeStroke.perSideWidth?`
+  chosen over a union rename (correct scope call — the SDK glaze mirror is scalar `width`, a rename would break OOO tests).
+- Task 4.8d (`ee5d2727` `feat(universal-plugin): apply per-side stroke weights on figma`): DONE + lead-verified. Closes
+  4.8c's never-silent gap: `setStrokes` now spreads `perSideWeight` onto figma's `strokeTop/Right/Bottom/LeftWeight`
+  (reset-to-uniform when absent, matching the dash stale-reset), the four keys added to `FIGMA_MUTABLE_KEYS` (rollback
+  fidelity), and the divergence guard extended with `samePerSide` so a multi-stroke set disagreeing on per-side throws
+  `Unavailable` instead of a quiet drop. Descriptor's figma `'map'` is now honest end-to-end. **733 SDK tests, no type
+  errors.**
+- SVG export per-side: ALREADY done+tested pre-4.8 (`emitPaint.strokeBorderPathMarkup` → filled even-odd path via the
+  same `borderRegion`; verified `emitShape.perSideStroke.test.ts` 2/2). Import paths (figma-import, web-import) are
+  faithfully-UNIFORM today: upstream provides only a scalar border width, so uniform mapping is lossless — per-side
+  IMPORT awaits the .fig parser / capture contract surfacing per-side data (any per-side web-border collapse happens at
+  the CAPTURE boundary, a Phase-5/capture concern, NOT our converter). No speculative import code added (honest deferral).
+- **Playwright MCP visual gate (folded from 4.7 sub-task 5): PASSED.** Rebuilt the render-core WASM fresh (Jul 16 15:00,
+  includes the per-side Rust fill), booted `web:dev:only`, drove the REAL editor via the Playwright MCP: drew a rect,
+  set corner radius 40, added a stroke, clicked the new **Per-side stroke width** toggle → 4-side grid, set top=24/
+  right=8/bottom=16/left=4. Screenshot confirmed the border renders with per-side thickness transitioning SMOOTHLY
+  around each rounded corner — no gaps, no overdraw, no broken seams (the CSS elliptical-corner model, end-to-end
+  through authoring→delta→WASM→Skia). This is the human/visual complement the goldens can't provide; delivered to the user.
+
+**TASK 4.8 COMPLETE + LEAD-VERIFIED** (4.8a–d + SVG export + Playwright gate all green). Branch green (engine/renderer/
+workspace check-types clean after 4.8a's interface change; web DOM + SDK suites green). Next: 4.9 linear-burn parity gate.
 
 ### Phase 5 — import/export: not started
 
