@@ -9,7 +9,18 @@
     "check-types": "tsc --noEmit",
     "test:unit": "tsx --test tests/unit/**/*.test.ts",
     "test:web": "cross-env GLAZE_E2E_TARGET=web-chromium-wasm wdio run config/wdio.web.ts",
-    "test:macos": "cross-env GLAZE_E2E_TARGET=macos-metal wdio run config/wdio.macos.ts"
+    "test:macos": "cross-env GLAZE_E2E_TARGET=macos-metal wdio run config/wdio.macos.ts",
+    "test:web:smoke": "cross-env GLAZE_E2E_TARGET=web-chromium-wasm wdio run config/wdio.web.ts --suite smoke",
+    "test:web:full": "cross-env GLAZE_E2E_TARGET=web-chromium-wasm wdio run config/wdio.web.ts --suite full",
+    "test:renderer:web": "cross-env GLAZE_E2E_TARGET=web-chromium-wasm wdio run config/wdio.web.ts --suite renderer",
+    "test:performance:web": "cross-env GLAZE_E2E_TARGET=web-chromium-wasm wdio run config/wdio.web.ts --suite performance",
+    "test:future:web": "cross-env GLAZE_E2E_TARGET=web-chromium-wasm wdio run config/wdio.web.ts --suite future",
+    "test:macos:smoke": "cross-env GLAZE_E2E_TARGET=macos-metal wdio run config/wdio.macos.ts --suite smoke",
+    "test:macos:full": "cross-env GLAZE_E2E_TARGET=macos-metal wdio run config/wdio.macos.ts --suite full",
+    "test:renderer:macos": "cross-env GLAZE_E2E_TARGET=macos-metal wdio run config/wdio.macos.ts --suite renderer",
+    "test:future:macos": "cross-env GLAZE_E2E_TARGET=macos-metal wdio run config/wdio.macos.ts --suite future",
+    "test:repeat": "cross-env GLAZE_E2E_TARGET=web-chromium-wasm wdio run config/wdio.web.ts",
+    "test:repeat:macos": "cross-env GLAZE_E2E_TARGET=macos-metal wdio run config/wdio.macos.ts"
   },
   "devDependencies": {
     "@types/mocha": "10.0.10",
