@@ -19,7 +19,14 @@ import type { BlendMode } from '../../blendMode';
 import type { ImageAdjustments, ImageCropTransform } from '../../image';
 import type { NeutralVariableValue } from '../../variable';
 
-export type GlazeBlendMode = BlendMode | 'linear-dodge';
+// glaze's per-fill/stroke/effect blend adds the two render-core-only modes on
+// top of the neutral 16 — `linear-dodge` (native Skia `Plus`) and `linear-burn`
+// (a custom SkSL blender). They are glaze-SPECIFIC: the neutral cross-host set
+// stays the 16 CSS modes, and a node-LEVEL blend still degrades an out-of-16
+// value at `assertNeutralBlendMode` (adapter). This mirrors the engine's
+// `Fill`/`Stroke`/`Effect.blendMode` union so a glaze value assigns 1:1 at the
+// host boundary.
+export type GlazeBlendMode = BlendMode | 'linear-dodge' | 'linear-burn';
 
 /** Straight (non-premultiplied) RGBA, every channel normalized to 0..1. */
 export interface GlazeRGBA {
