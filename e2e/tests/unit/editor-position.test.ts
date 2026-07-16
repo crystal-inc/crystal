@@ -51,12 +51,13 @@ test("waitForPosition retries absent visible inputs until they materialize", asy
     false,
   );
 
-  assert.deepEqual(
+  // waitForPosition asserts the observed position and resolves void (Task 18 API).
+  assert.equal(
     await createEditor(WEB_TARGET, unusedInput).waitForPosition({
       x: 320,
       y: 280,
     }),
-    { x: 320, y: 280 },
+    undefined,
   );
   assert.equal(observations, 2);
 });
