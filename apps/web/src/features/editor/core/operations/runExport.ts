@@ -96,9 +96,13 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
     if (save !== 'saved') {
       return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
     }
-    if (report.lossy.length > 0) {
-      const approx = report.lossy.reduce((n, e) => n + e.count, 0);
-      notify(`Exported ${filename} with ${approx} approximation${approx === 1 ? '' : 's'}`);
+    // Every non-`vector` outcome is a genuinely dropped feature (angular/diamond
+    // gradient, backdrop blur, an unapplied blend mode, arrowheads, dropped image
+    // attributes, unpositioned text) — surface the count (never-silent); the file
+    // still downloads.
+    const dropped = report.outcomes.filter((outcome) => outcome.kind !== 'vector').length;
+    if (dropped > 0) {
+      notify(`Exported ${filename} with ${dropped} approximation${dropped === 1 ? '' : 's'}`);
     }
     return { ok: true, data: { filename, svg } };
   }

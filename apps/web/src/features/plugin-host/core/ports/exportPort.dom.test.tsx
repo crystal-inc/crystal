@@ -6,7 +6,7 @@ describe('createExportPort', () => {
     const calls: unknown[] = [];
     const port = createExportPort({} as never, {
       getGraph: () => ({}) as never,
-      serializeSvg: () => ({ svg: '<svg/>', report: { lossy: [] } }),
+      serializeSvg: () => ({ svg: '<svg/>', report: { outcomes: [] } }),
       createText: () => ({ getPositionedText: () => null }),
       getRasterChannel: () => ({
         exportNode: async (id, opts) => {

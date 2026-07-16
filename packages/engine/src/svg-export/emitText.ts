@@ -56,7 +56,7 @@ interface RunStyle {
 }
 
 function emitFallback(node: BaseNode, ctx: SerializeContext): string {
-  ctx.report.add('text-unpositioned', `text node "${node.id}" emitted as a single unpositioned block`);
+  ctx.addDegradation('text-unpositioned', `text node "${node.id}" emitted as a single unpositioned block`);
   const doc = node.components.text?.doc;
   const style = firstRunStyle(doc);
   const plain = readPlainText(doc);

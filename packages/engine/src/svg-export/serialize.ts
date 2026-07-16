@@ -1,8 +1,15 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
-import type { SerializeSvgOptions, SvgLossyReport } from './types';
-import { createSvgLossyReport } from './lossyReport';
+import {
+  createExportReportBuilder,
+  degradation,
+  omittedOutcome,
+  vectorOutcome,
+  type ExportDegradation,
+  type ExportReport,
+} from '../export';
+import type { SerializeSvgOptions } from './types';
 import { createIdGen, type SerializeContext } from './context';
 import { nodeTransformAttr } from './svgTransform';
 import { emitShapeBody } from './emitShape';
@@ -54,33 +61,56 @@ interface ViewBox {
  * (overflow cropped); `false` uses the subtree's axis-aligned union bounds.
  *
  * Pure + headless: with no `options.text` provider, text degrades to a single
- * `<text>` block + a `text-unpositioned` lossy note. Every lossy conversion is
- * recorded in the returned `report` (never-silent).
+ * `<text>` block + a `text-unpositioned` degradation. Every element is reported
+ * per-node in the returned {@link ExportReport} (never-silent) in SCENE-TRAVERSAL
+ * (pre-order depth-first) order: a faithfully-drawn node is a `vector` outcome; a
+ * node with one or more genuinely-dropped features (angular/diamond gradient,
+ * backdrop blur, an unapplied blend mode, arrowheads, dropped image attributes,
+ * unpositioned text) is one `omitted` outcome PER dropped feature. Still-drawn
+ * approximations the pure engine can't bake but CAN draw acceptably — an
+ * inside/outside stroke as a centered stroke, corner smoothing as a plain rounded
+ * corner — stay `vector` (the geometry is present, so no loss is reported).
  */
 export function serializeNodeToSvg(
   graph: SceneGraphLike,
   rootId: string,
   options: SerializeSvgOptions = {},
-): { svg: string; report: SvgLossyReport } {
-  const report = createSvgLossyReport();
+): { svg: string; report: ExportReport } {
   const precision = options.precision ?? 3;
+  const reportBuilder = createExportReportBuilder();
+  // Degradations recorded by the emitters for the node CURRENTLY being emitted;
+  // `recordOutcome` drains + clears this after each node.
+  let nodeDegradations: ExportDegradation[] = [];
   const ctx: SerializeContext = {
     defs: [],
-    report,
     precision,
     provider: options.text,
     nextId: createIdGen(),
+    addDegradation(code, detail) {
+      nodeDegradations.push(degradation(code, detail));
+    },
+  };
+
+  // Append one node's outcome(s): a faithful node is one `vector`; a lossy node is
+  // one `omitted` per recorded degradation, all at the node's traversal position.
+  const recordOutcome = (nodeId: string): void => {
+    if (nodeDegradations.length === 0) {
+      reportBuilder.add(vectorOutcome(nodeId));
+    } else {
+      for (const d of nodeDegradations) reportBuilder.add(omittedOutcome(nodeId, d));
+    }
+    nodeDegradations = [];
   };
 
   const root = graph.getNode(rootId);
   if (!root) {
     return {
       svg: `<svg xmlns="${SVG_NS}" width="0" height="0" viewBox="0 0 0 0"/>`,
-      report: report.build(),
+      report: reportBuilder.build(),
     };
   }
 
-  const body = emitTree(graph, root, ctx);
+  const body = emitTree(graph, root, ctx, recordOutcome);
 
   const contentsOnly = options.contentsOnly ?? true;
   const vb: ViewBox = contentsOnly
@@ -91,7 +121,7 @@ export function serializeNodeToSvg(
   const f = (n: number) => fmt(n, precision);
   const svg = `<svg xmlns="${SVG_NS}" width="${f(vb.w)}" height="${f(vb.h)}" viewBox="${f(vb.x)} ${f(vb.y)} ${f(vb.w)} ${f(vb.h)}">${defs}${body}</svg>`;
 
-  return { svg, report: report.build() };
+  return { svg, report: reportBuilder.build() };
 }
 
 interface NodeMarkupParts { prefix: string; suffix: string; visible: boolean }
@@ -120,7 +150,7 @@ function emitOneNodeParts(
     if (CSS_MIX_BLEND_MODES.has(blendMode)) {
       attrs.push(`style="mix-blend-mode:${blendMode}"`);
     } else {
-      ctx.report.add('blend-mode-unsupported', `node blend mode "${blendMode}" has no CSS equivalent`);
+      ctx.addDegradation('blend-mode-unsupported', `node blend mode "${blendMode}" has no CSS equivalent`);
     }
   }
 
@@ -149,8 +179,15 @@ function emitOneNodeParts(
 }
 
 /** Iterative post-order traversal: valid deeply nested documents must not rely
- * on the JavaScript call-stack depth. Invisible subtrees are pruned eagerly. */
-function emitTree(graph: SceneGraphLike, root: BaseNode, ctx: SerializeContext): string {
+ * on the JavaScript call-stack depth. Invisible subtrees are pruned eagerly.
+ * `recordOutcome(nodeId)` is invoked per VISIBLE node right after its parts are
+ * emitted (pre-order), so the export report is built in scene-traversal order. */
+function emitTree(
+  graph: SceneGraphLike,
+  root: BaseNode,
+  ctx: SerializeContext,
+  recordOutcome: (nodeId: string) => void,
+): string {
   // First pass is pre-order, matching the former recursive serializer's
   // parent-before-children id/defs allocation. Each map value is constant-size
   // node-local markup; no parent retains or recopies a descendant's full string.
@@ -165,6 +202,7 @@ function emitTree(graph: SceneGraphLike, root: BaseNode, ctx: SerializeContext):
       continue;
     }
     parts.set(frame.node.id, emitOneNodeParts(graph, frame.node, frame.isRoot, ctx));
+    recordOutcome(frame.node.id);
     const ids = graph.getChildIds(frame.node.id);
     for (let i = ids.length - 1; i >= 0; i--) {
       const child = graph.getNode(ids[i]!);
