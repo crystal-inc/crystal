@@ -19,6 +19,11 @@ export interface AppHarness {
 const BACKEND_NAMES = Object.freeze({
   wasm: "Canvas renderer: WASM",
   metal: "Canvas renderer: Metal",
+  // PLACEHOLDER — the Android render-core backend does not exist yet
+  // (`ANDROID_TARGET.renderer` is a documented placeholder). Kept so the record
+  // stays exhaustive over the renderer union; revise the label when the Android
+  // product renderer ships.
+  "skia-gl": "Canvas renderer: Skia",
 } satisfies Record<E2ETarget["renderer"], string>);
 
 const PIXI_BACKEND_NAME = "Canvas renderer: Pixi";

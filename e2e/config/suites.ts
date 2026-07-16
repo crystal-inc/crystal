@@ -216,6 +216,17 @@ export function primarySuitesForSpec(spec: string): PrimarySuiteName[] {
  * specs headless); the macOS target includes them. `full` folds native in only
  * on macOS. `quarantine` may be empty — WDIO reports an empty requested suite
  * loudly, which is the intended signal when nothing is quarantined.
+ *
+ * Touch/mobile targets (`ios-simulator`, `android-emulator`) run the SAME
+ * cross-platform suites (editor / app / renderer / performance / smoke / full)
+ * through the touch binding — no per-target scenario rewrite. They deliberately
+ * do NOT pick up the `native` suite: that suite is macOS OS-SHELL coverage
+ * (window / menu / clipboard via `macos:` commands), which is macOS-specific.
+ * The gate below is therefore `os === 'macos'`, not `host === 'native'` — a
+ * native host is not automatically macOS-shell-capable. Mobile-native OS
+ * behaviors get their own `.ios.e2e.ts` / `.android.e2e.ts` specs when they are
+ * authored; until then a mobile target's `full` is every current-product
+ * primary minus `native`.
  */
 export function wdioSuitesForTarget(
   target: Readonly<E2ETarget>,

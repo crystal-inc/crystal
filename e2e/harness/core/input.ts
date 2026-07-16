@@ -19,6 +19,7 @@ import type { Keyboard } from "./keyboard.js";
 import { createKeyboard } from "./keyboard.js";
 import { createNativeInputBinding } from "./nativeInputBinding.js";
 import { CapabilityUnavailableError, type E2ETarget } from "./target.js";
+import { createTouchInputBinding } from "./touch.js";
 import { wheelSource } from "./wheel.js";
 import { createWebInputBinding } from "./webInputBinding.js";
 
@@ -113,10 +114,16 @@ export interface Input extends PointerInput {
 }
 
 export function createInput(target: Readonly<E2ETarget>): Input {
+  // Binding is selected by INPUT modality first, then host: a touch target
+  // (mobile) binds the same semantic gestures to a touch pointer, while
+  // mouse-keyboard targets split by host (web BiDi vs native Mac2). The Input
+  // surface handed back is identical either way, so scenarios never branch.
   const binding =
-    target.host === "web"
-      ? createWebInputBinding(browser)
-      : createNativeInputBinding(browser);
+    target.input === "touch"
+      ? createTouchInputBinding(browser)
+      : target.host === "web"
+        ? createWebInputBinding(browser)
+        : createNativeInputBinding(browser);
 
   return Object.freeze({
     keyboard: createKeyboard(binding),

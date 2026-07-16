@@ -28,7 +28,9 @@ export interface FailureArtifactManifestV1 {
     readonly durationMs: number;
   };
   readonly renderer: {
-    readonly expected: "wasm" | "metal";
+    // Sourced from the target union so a new renderer key never drifts a
+    // duplicated literal here.
+    readonly expected: E2ETarget["renderer"];
     readonly observedLabel: string;
   };
   readonly files: readonly FailureArtifactFile[];
