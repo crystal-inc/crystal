@@ -182,6 +182,40 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
   });
 });
 
+describe('serializeNodeToSvg — node appearance blend modes', () => {
+  const blendedRect = (blendMode: string) => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+      appearance: { blendMode: blendMode as never },
+      fills: { fills: [redFill] },
+    });
+    graph.addNode(rect);
+    return serializeNodeToSvg(graph, rect.id);
+  };
+
+  it('emits mix-blend-mode for a valid CSS blend keyword (multiply)', () => {
+    const { svg, report } = blendedRect('multiply');
+    expect(svg).toContain('mix-blend-mode:multiply');
+    expect(report.lossy.some((e) => e.kind === 'blend-mode-unsupported')).toBe(false);
+  });
+
+  it('does NOT emit invalid CSS for linear-burn — reports it unsupported instead', () => {
+    // `linear-burn` is a real engine/render-core mode but has NO CSS
+    // mix-blend-mode keyword — emitting it would be invalid CSS the browser
+    // silently drops. Never-silent: degrade with a report, no style=.
+    const { svg, report } = blendedRect('linear-burn');
+    expect(svg).not.toContain('mix-blend-mode');
+    expect(report.lossy.some((e) => e.kind === 'blend-mode-unsupported')).toBe(true);
+  });
+
+  it('does NOT emit invalid CSS for linear-dodge — reports it unsupported instead', () => {
+    const { svg, report } = blendedRect('linear-dodge');
+    expect(svg).not.toContain('mix-blend-mode');
+    expect(report.lossy.some((e) => e.kind === 'blend-mode-unsupported')).toBe(true);
+  });
+});
+
 describe('serializeNodeToSvg — missing root', () => {
   it('returns an empty svg for an unknown id', () => {
     const graph = createStandaloneSceneGraph();

@@ -15,4 +15,7 @@ export const BLEND_OPTIONS = [
   { value: 'saturation', label: 'Saturation' },
   { value: 'color', label: 'Color' },
   { value: 'luminosity', label: 'Luminosity' },
+  // Subtractive compositing (LINEAR_BURN, "Plus darker") — render-core paints it
+  // via a custom SkSL blender. Not a CSS blend keyword; the twin of linear-dodge.
+  { value: 'linear-burn', label: 'Linear Burn' },
 ];
