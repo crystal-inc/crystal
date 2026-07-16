@@ -922,4 +922,32 @@ state after the migration clarification and is currently clean.
 - `9d3d65a9` `test: repair phase-3 gate failures (svg stop-id snapshot + canvas-pref localStorage env)`
   (Task 3.13 Phase 3 gate — the two failures were Phase-3 test artifacts, fixed; Phase 3 COMPLETE)
 
+## Phase 5 latest progress (authoritative — supersedes the inline NEXT notes above)
+
+Phase 5 export side is nearly done. Order + status:
+- 5.0 research ✓ · 5.1 contracts ✓ · 5.2 (a SVG-canonical+approximated, b bounded raster, c 4 correctness guards) ✓
+- 5.3 Krilla PDF emitter ✓ (direct-mirror, NO display-list wire; native cargo + emscripten wasm; hayro pixel-parity) · 5.3b parity oracle ✓
+- 5.4 embedded fonts ✓ · 5.5 effect raster-isolation ✓ → **PDF emitter feature-complete**
+- **5.6a wire PDF end-to-end ✓ (`f0c82ab1`) — USER-REACHABLE; wasm gzip 4.26MB UNDER the 5MB G5 gate → PDF in the default
+  wasm, no feature gate. ExportChannel 36 / runExport 16 / renderer 1628 green.**
+
+REMAINING Phase 5 (resume here):
+- **5.6b** — wire `limits`/`AbortSignal` into `ExportSetting` (bounding ready in ExportChannel since 5.2b); clean the forbidden
+  server `exports/` proposal. NOTE (deviation from plan's "delete"): the server `exports/` is legit UNMOUNTED forward-scaffolding
+  (like `ai`/`documents`, server README feature-map), so do NOT delete the scaffold — remove the forbidden Playwright
+  `page.pdf()`+PNG→PDF+live-SVG proposal in `headless-export-renderer.adapter.ts` + align its rival `export.types.ts` result
+  vocab to the canonical `@repo/engine/export` contract, leaving a clean unmounted hexagonal scaffold.
+- **5.6c** — marshal the Rust `ExportReport` across the export FFI (raster + PDF) → TS, so lossy degradation WARNINGS reach the
+  user (the `TODO(5.6-report)` from 5.6a; completes the ExportReport contract; hard-failures already loud). Also the minor
+  `activeExportChannel` `Raster*`→neutral rename.
+- **5.7 css-tree** — add css-tree to `packages/engine`; replace the regex CSS in `svg-import/` (`cssDeclarations.ts:10`,
+  `styleSheet.ts:85` @media-leak bug, selector regexes); parsing only, selector→element matching stays ours.
+- **5.8 source-IR** — new `engine/src/import/source-ir/**`, union superset of svg/figma/web (assets by content-hash + side map).
+- **5.9 asset-stage + atomic finalize** — modeled on `VariableImportPlan`/`commitImportPlan`; stage via `addImage` then
+  `insertNodeForest` in one atomic; migrate off data-URL-in-`ImageComponent.src`.
+- **5.10 fidelity + round-trips** · **5.11 phase gate** → then **PHASE 6 (validation)**.
+
+Branch: ~130 commits ahead of main, all lead-verified, tree clean (only the 2 pre-existing forbidden files). Clean checkpoint
+after every task. Detailed per-task evidence is inline above (search the task id).
+
 No branch merge or push has been performed by the executing agent.
