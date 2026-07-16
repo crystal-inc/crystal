@@ -111,6 +111,7 @@ import { compareIndices, indexAfter, indexBetween, sortedArrayEntriesBySysIndex 
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
+import { decodeStrokeWeight } from './strokeWeightSchema';
 import { assertNever } from '../utils/assert';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
@@ -619,6 +620,33 @@ export class SceneGraph {
       if (sorted[i]![1].get('referenceId') === itemKey) return i;
     }
     return -1;
+  }
+
+  /**
+   * Decode ONE collection item (fill / stroke / effect) at its sort-order
+   * `index`, reading the live Y.Map CRDT directly instead of the POJO shadow —
+   * so it reflects writes already queued in the SAME Yjs transaction (where the
+   * shadow hasn't rebuilt yet). This is the read companion to
+   * `updateCollectionItem`: a caller that patches an item and then re-reads it
+   * within one `batchUpdate` sees its own write compose. Strokes decode their
+   * `weight` through the canonical `decodeStrokeWeight` — the SAME fail-closed
+   * gate the shadow rebuild runs — so a corrupt weight throws rather than
+   * leaking. Returns `undefined` when the collection or index is absent.
+   */
+  getCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+  ): CollectionItem<K> | undefined {
+    const ym = this.getCollectionItemAt(nodeId, collection, index);
+    if (!ym) return undefined;
+    const raw = ym.toJSON() as Record<string, unknown>;
+    delete raw[SYS_INDEX];
+    // Fail-closed weight decode, mirroring `readStrokes` in shadow.ts — the ONE
+    // canonical `decodeStrokeWeight` gate, so this live read and the shadow
+    // rebuild normalize a stroke identically.
+    if (collection === 'strokes') raw.weight = decodeStrokeWeight(raw.weight);
+    return raw as unknown as CollectionItem<K>;
   }
 
   insertCollectionItem<K extends CollectionKey>(

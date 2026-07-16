@@ -29,6 +29,7 @@ export type ValueSourceWritePort = Pick<
   | 'getNode'
   | 'updateComponent'
   | 'findCollectionItemIndex'
+  | 'getCollectionItem'
   | 'updateCollectionItem'
 >;
 
@@ -289,16 +290,17 @@ export function writeResolvedValue(
     case 'borderSide': {
       // Per-side WIDTH writes the addressed edge of the FIRST stroke's weight
       // (the "border"), preserving the other sides — a uniform weight expands to
-      // per-side first. Reads the current weight from the committed shadow, so a
-      // single edge is written per call (multi-edge fan-out is not produced today
-      // — borderSide bindings are representable-but-inert until authoring lands).
-      // Per-side COLOR is out of the width model (a stroke has one paint), so
-      // `aspect: 'color'` stays a typed no-op.
+      // per-side first. The current weight is read LIVE from the CRDT (via
+      // `getCollectionItem`), NOT the entry-time shadow, so multiple edge writes
+      // in ONE transaction compose: a second edge sees the first edge's write
+      // (the shadow hasn't rebuilt mid-batch) instead of re-expanding the
+      // original weight and clobbering it. Per-side COLOR is out of the width
+      // model (a stroke has one paint), so `aspect: 'color'` stays a typed no-op.
       // TODO: Add per-side stroke COLOUR to the model after the per-side border
       // geometry contract is approved.
       if (target.aspect !== 'width') break;
       if (!hasComponent(node, 'strokes')) break;
-      const first = node.components.strokes.strokes[0];
+      const first = graph.getCollectionItem(nodeId, 'strokes', 0);
       if (!first) break;
       const next = withStrokeWeightEdge(first.weight, target.side, narrowNumber(literal, baseFontSize));
       graph.updateCollectionItem(nodeId, 'strokes', 0, { weight: next });
