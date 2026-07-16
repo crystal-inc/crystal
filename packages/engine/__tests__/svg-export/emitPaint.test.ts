@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Fill, Stroke } from '@repo/paint';
+import { uniformStrokeWeight, type Fill, type Stroke } from '@repo/paint';
 import { fillToAttrs, strokeToAttrs } from '../../src/svg-export/emitPaint';
 import { makeCtx } from './_ctx';
 
@@ -100,7 +100,7 @@ describe('strokeToAttrs', () => {
     const ctx = makeCtx();
     const stroke: Stroke = {
       paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-      width: 2,
+      weight: uniformStrokeWeight(2),
       opacity: 1,
       position: 'center',
       visible: true,
@@ -116,7 +116,7 @@ describe('strokeToAttrs', () => {
     strokeToAttrs(
       {
         paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-        width: 1,
+        weight: uniformStrokeWeight(1),
         opacity: 1,
         position: 'inside',
         visible: true,
@@ -130,7 +130,7 @@ describe('strokeToAttrs', () => {
     const attrs = strokeToAttrs(
       {
         paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-        width: 3,
+        weight: uniformStrokeWeight(3),
         opacity: 1,
         position: 'center',
         visible: true,

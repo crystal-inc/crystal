@@ -1,4 +1,5 @@
 import { generateId } from '@repo/shared';
+import { mapStrokeWeight } from '@repo/paint';
 import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
@@ -121,7 +122,9 @@ function scaleFlattenedSubtree(
 
     const st = node.components.strokes;
     if (st) {
-      node.components.strokes = { strokes: st.strokes.map((s) => ({ ...s, width: s.width * sx })) };
+      node.components.strokes = {
+        strokes: st.strokes.map((s) => ({ ...s, weight: mapStrokeWeight(s.weight, (w) => w * sx) })),
+      };
     }
   }
 }

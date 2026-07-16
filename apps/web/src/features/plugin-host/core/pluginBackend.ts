@@ -6,6 +6,8 @@ import { createVariableId } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
 import {
   createColorStop,
+  strokeScalarWidth,
+  uniformStrokeWeight,
   type Fill,
   type Paint,
   type Stroke,
@@ -151,7 +153,10 @@ function toGlazeFill(fill: Fill): GlazeFill {
 }
 
 function toGlazeStroke(stroke: Stroke): GlazeStroke {
-  return { ...stroke, paint: toGlazePaint(stroke.paint) };
+  // GlazeStroke carries a scalar `width` (the plugin SDK is uniform-only); a
+  // per-side weight reduces to its effective scalar (max side).
+  const { weight, ...rest } = stroke;
+  return { ...rest, paint: toGlazePaint(stroke.paint), width: strokeScalarWidth(weight) };
 }
 
 function fromGlazeFill(fill: GlazeFill): Fill {
@@ -159,7 +164,8 @@ function fromGlazeFill(fill: GlazeFill): Fill {
 }
 
 function fromGlazeStroke(stroke: GlazeStroke): Stroke {
-  return { ...stroke, paint: fromGlazePaint(stroke.paint) };
+  const { width, ...rest } = stroke;
+  return { ...rest, paint: fromGlazePaint(stroke.paint), weight: uniformStrokeWeight(width) };
 }
 
 function fromGlazeNodeComponents(

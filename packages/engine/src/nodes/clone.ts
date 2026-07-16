@@ -1,5 +1,6 @@
 import type { BaseNode, NodeComponents } from './types';
 import type { Paint } from '@repo/paint';
+import { cloneStrokeWeight } from '@repo/paint';
 import { cloneTextDocFragment } from './text/textDocFragment';
 
 export function clonePaint(paint: Paint): Paint {
@@ -39,6 +40,9 @@ export function cloneNode(node: BaseNode): BaseNode {
       strokes: c.strokes.strokes.map((s) => ({
         ...s,
         paint: clonePaint(s.paint),
+        // Deep-copy the weight — a shared per-side `values` reference would let a
+        // clone's edge edit leak into the source stroke (and vice versa).
+        weight: cloneStrokeWeight(s.weight),
         // Copy the dash array by value — a shared reference would let a clone's
         // edits leak into the source stroke (and vice versa).
         ...(s.dashPattern ? { dashPattern: [...s.dashPattern] } : {}),

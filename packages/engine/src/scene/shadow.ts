@@ -104,6 +104,7 @@ import {
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
+import { decodeStrokeWeight } from './strokeWeightSchema';
 import { SceneSchemaError } from './errors';
 
 /**
@@ -436,7 +437,14 @@ function readFills(yNode: Y.Map<unknown>): FillComponent | undefined {
 function readStrokes(yNode: Y.Map<unknown>): StrokeComponent | undefined {
   const arr = yNode.get(STROKES) as Y.Array<Y.Map<unknown>> | undefined;
   if (!arr) return undefined;
-  return { strokes: readSortedByIndex(arr) as Stroke[] };
+  // Fail-closed: normalize + validate each stroke's `weight` on decode, so a
+  // corrupt persisted value throws a typed SceneSchemaError instead of leaking a
+  // NaN / malformed weight downstream.
+  const raw = readSortedByIndex(arr) as Array<Record<string, unknown>>;
+  const strokes = raw.map(
+    (item) => ({ ...item, weight: decodeStrokeWeight(item.weight) }) as unknown as Stroke,
+  );
+  return { strokes };
 }
 function readEffects(yNode: Y.Map<unknown>): EffectsComponent | undefined {
   const arr = yNode.get(EFFECTS) as Y.Array<Y.Map<unknown>> | undefined;

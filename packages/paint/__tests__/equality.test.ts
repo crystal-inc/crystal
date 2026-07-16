@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { equalFill, equalPaint, equalRGBA, equalStroke } from '../src/equality';
+import { uniformStrokeWeight, perSideStrokeWeight } from '../src/styles/strokeWeight';
 import type { Fill } from '../src/types/fill';
 import type { Stroke } from '../src/types/stroke';
 import type {
@@ -180,7 +181,7 @@ describe('equalFill', () => {
 describe('equalStroke', () => {
   const baseStroke: Stroke = {
     paint: solidRed,
-    width: 1,
+    weight: uniformStrokeWeight(1),
     opacity: 1,
     visible: true,
     position: 'center',
@@ -194,8 +195,18 @@ describe('equalStroke', () => {
       equalStroke({ ...baseStroke, referenceId: 'a' }, { ...baseStroke, referenceId: 'b' }),
     ).toBe(true);
   });
-  it('returns false when width differs', () => {
-    expect(equalStroke(baseStroke, { ...baseStroke, width: 2 })).toBe(false);
+  it('returns false when weight differs', () => {
+    expect(equalStroke(baseStroke, { ...baseStroke, weight: uniformStrokeWeight(2) })).toBe(false);
+  });
+  it('returns false when a per-side edge differs', () => {
+    const a: Stroke = { ...baseStroke, weight: perSideStrokeWeight({ top: 1, right: 1, bottom: 1, left: 1 }) };
+    const b: Stroke = { ...baseStroke, weight: perSideStrokeWeight({ top: 1, right: 2, bottom: 1, left: 1 }) };
+    expect(equalStroke(a, b)).toBe(false);
+  });
+  it('a uniform weight and an all-equal per-side weight are not equal', () => {
+    const a: Stroke = { ...baseStroke, weight: uniformStrokeWeight(1) };
+    const b: Stroke = { ...baseStroke, weight: perSideStrokeWeight({ top: 1, right: 1, bottom: 1, left: 1 }) };
+    expect(equalStroke(a, b)).toBe(false);
   });
   it('returns false when position differs', () => {
     expect(equalStroke(baseStroke, { ...baseStroke, position: 'inside' })).toBe(false);

@@ -4,7 +4,7 @@ import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/co
 import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
 import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
-import { BLACK, equalStroke, type Paint, type Stroke } from '@repo/paint';
+import { BLACK, equalStroke, uniformStrokeWeight, type Paint, type Stroke } from '@repo/paint';
 
 const EMPTY_STROKES: readonly Stroke[] = [];
 
@@ -80,7 +80,7 @@ export function useStroke(ids: readonly string[]) {
 
   const newStroke: Stroke = {
     paint: { type: 'solid', color: { ...BLACK } },
-    width: 1,
+    weight: uniformStrokeWeight(1),
     opacity: 1,
     position: 'center' as const,
     visible: true,
@@ -113,7 +113,7 @@ export function useStroke(ids: readonly string[]) {
             {
               paint,
               opacity,
-              width: seedStroke?.width ?? 1,
+              weight: seedStroke?.weight ?? uniformStrokeWeight(1),
               position: seedStroke?.position ?? 'center',
               visible: true,
             },

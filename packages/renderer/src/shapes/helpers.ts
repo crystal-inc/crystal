@@ -1,6 +1,6 @@
 import { Container, FillGradient, Graphics, type BLEND_MODES } from 'pixi.js';
 import type { BaseNode } from '@repo/engine/nodes';
-import { rgbaToPixi, IMAGE_PAINT_PLACEHOLDER, type Fill, type Stroke, type Paint, type LinearGradientPaint, type RadialGradientPaint, type ColorStop, type RGBA } from '@repo/paint';
+import { rgbaToPixi, strokeScalarWidth, IMAGE_PAINT_PLACEHOLDER, type Fill, type Stroke, type Paint, type LinearGradientPaint, type RadialGradientPaint, type ColorStop, type RGBA } from '@repo/paint';
 import type { GradientPatternCache } from '../rendering/GradientPatternCache';
 
 /**
@@ -209,7 +209,11 @@ function drawStroke(
   patternOpts?: PatternFillOptions,
 ): void {
   const { paint } = stroke;
-  const halfW = stroke.width / 2;
+  // TODO: Render real per-side widths (four inset paths) after 4.7. This PixiJS
+  // fallback draws the effective scalar (per-side reduces to its max side);
+  // uniform strokes are unaffected.
+  const width = strokeScalarWidth(stroke.weight);
+  const halfW = width / 2;
   const inset =
     stroke.position === 'inside' ? halfW :
     stroke.position === 'outside' ? -halfW :
@@ -220,7 +224,7 @@ function drawStroke(
     const solid = representativeSolidColor(paint);
     if (solid) {
       drawShape(g, inset);
-      g.stroke({ color: rgbaToPixi(solid), width: stroke.width, alpha: solid.a * stroke.opacity });
+      g.stroke({ color: rgbaToPixi(solid), width, alpha: solid.a * stroke.opacity });
     }
     return;
   }
@@ -228,17 +232,17 @@ function drawStroke(
     drawShape(g, inset);
     g.stroke({
       color: rgbaToPixi(paint.color),
-      width: stroke.width,
+      width,
       alpha: paint.color.a * stroke.opacity,
     });
   } else if (paint.type === 'linear-gradient') {
     const gradient = buildLinearGradient(paint);
     drawShape(g, inset);
-    g.stroke({ fill: gradient, width: stroke.width, alpha: stroke.opacity });
+    g.stroke({ fill: gradient, width, alpha: stroke.opacity });
   } else if (paint.type === 'radial-gradient') {
     const gradient = buildRadialGradient(paint);
     drawShape(g, inset);
-    g.stroke({ fill: gradient, width: stroke.width, alpha: stroke.opacity });
+    g.stroke({ fill: gradient, width, alpha: stroke.opacity });
   } else if (
     (paint.type === 'angular-gradient' || paint.type === 'diamond-gradient') &&
     patternOpts
@@ -250,7 +254,7 @@ function drawStroke(
     );
     if (texture) {
       drawShape(g, inset);
-      g.stroke({ texture, width: stroke.width, alpha: stroke.opacity, textureSpace: 'local' });
+      g.stroke({ texture, width, alpha: stroke.opacity, textureSpace: 'local' });
     }
   }
 }

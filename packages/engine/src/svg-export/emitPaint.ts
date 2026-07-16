@@ -1,6 +1,7 @@
 import {
   rgbaToHex,
   sampleGradient,
+  strokeScalarWidth,
   type Fill,
   type Stroke,
   type Paint,
@@ -107,7 +108,11 @@ export function fillToAttrs(fill: Fill, ctx: SerializeContext): string | null {
  *  or `null` when hidden / zero-width. SVG strokes are center-aligned, so
  *  inside/outside alignment is approximated + reported. */
 export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | null {
-  if (!stroke.visible || stroke.width <= 0) return null;
+  // TODO: Emit real per-side `stroke-width` (SVG has no native per-side stroke;
+  // a per-side border exports as four path segments) after 4.7. For now the
+  // effective scalar (max side) is emitted — uniform strokes are unaffected.
+  const width = strokeScalarWidth(stroke.weight);
+  if (!stroke.visible || width <= 0) return null;
   if (stroke.blendMode && stroke.blendMode !== 'normal') {
     ctx.report.add('blend-mode-unsupported', `stroke blend mode "${stroke.blendMode}" not applied`);
   }
@@ -120,7 +125,7 @@ export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | n
   const ref = resolvePaint(stroke.paint, ctx);
   if (!ref) return null;
   const alpha = ref.alpha * stroke.opacity;
-  const parts = [`stroke="${ref.value}"`, `stroke-width="${fmt(stroke.width, ctx.precision)}"`];
+  const parts = [`stroke="${ref.value}"`, `stroke-width="${fmt(width, ctx.precision)}"`];
   if (alpha < 1) parts.push(`stroke-opacity="${fmt(alpha, ctx.precision)}"`);
   if (stroke.dashPattern && stroke.dashPattern.length > 0) {
     parts.push(

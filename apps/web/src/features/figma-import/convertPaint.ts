@@ -2,6 +2,7 @@ import type { FigmaPaint, FigmaMatrix } from './parseFigFile';
 import {
   createColorStop,
   solidFill,
+  uniformStrokeWeight,
   type Fill,
   type Stroke,
   type StrokeCap,
@@ -188,7 +189,7 @@ export function convertStrokes(
 
     strokes.push({
       paint,
-      width: strokeWeight ?? 1,
+      weight: uniformStrokeWeight(strokeWeight ?? 1),
       opacity: p.opacity ?? 1,
       position: positionMap[strokeAlign ?? 'CENTER'] ?? 'center',
       visible: p.visible !== false,

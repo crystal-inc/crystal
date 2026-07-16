@@ -23,7 +23,7 @@
  *     dropped silently (matches the spec ceiling).
  */
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
-import { rgbaToPixi } from '@repo/paint';
+import { rgbaToPixi, strokeScalarWidth } from '@repo/paint';
 
 interface NodeTextPaint {
   /**
@@ -79,12 +79,15 @@ export function resolveNodeTextPaint(node: BaseNode): NodeTextPaint {
       // bounded (each stroke is one full GraphicsPath build).
       if (collected.length >= 3) break;
       if (!stroke.visible) continue;
-      if (stroke.width <= 0) continue;
+      // Text strokes are uniform-only (per-side stroke is rect-only); the scalar
+      // reducer is a straight pass-through for a uniform weight.
+      const width = strokeScalarWidth(stroke.weight);
+      if (width <= 0) continue;
       if (stroke.paint.type !== 'solid') continue;
       collected.push({
         tint: rgbaToPixi(stroke.paint.color),
         alpha: clamp01(stroke.paint.color.a * stroke.opacity),
-        width: stroke.width,
+        width,
         position: stroke.position,
       });
     }

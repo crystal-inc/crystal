@@ -2,7 +2,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode, buildTextDocFragment } from '@repo/engine/nodes';
-import { solidFill } from '@repo/paint';
+import { solidFill, uniformStrokeWeight } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
 import { fontAlias } from '../../src/render-core/registerFont';
 import { DecodedPoolV2, applyDeltaV2ToPool, dumpPoolJsonV2 } from './_deltaDecodeV2';
@@ -447,7 +447,7 @@ describe('DeltaSerializerV2', () => {
           strokes: [
             {
               paint: { type: 'solid', color: { r: 0, g: 1, b: 0, a: 1 } },
-              width: 2.5,
+              weight: uniformStrokeWeight(2.5),
               opacity: 0.75,
               position: 'outside',
               visible: true,
@@ -488,7 +488,7 @@ describe('DeltaSerializerV2', () => {
           strokes: [
             {
               paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
-              width: 3,
+              weight: uniformStrokeWeight(3),
               opacity: 1,
               position: 'center',
               visible: true,
@@ -601,7 +601,7 @@ describe('DeltaSerializerV2', () => {
           strokes: [
             {
               paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-              width: 1,
+              weight: uniformStrokeWeight(1),
               opacity: 1,
               position: 'inside',
               visible: true,
@@ -643,7 +643,7 @@ describe('DeltaSerializerV2', () => {
           strokes: [
             {
               paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
-              width: 1,
+              weight: uniformStrokeWeight(1),
               opacity: 1,
               position: 'inside',
               visible: false,
@@ -1061,7 +1061,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            width: 2,
+            weight: uniformStrokeWeight(2),
             opacity: 1,
             position: 'outside',
             visible: true,

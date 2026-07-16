@@ -1,5 +1,6 @@
 import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
+import { strokeScalarWidth } from '@repo/paint';
 import { getWorldTransform } from './worldTransform';
 import { getRotatedCornersWorld, boundsFromPoints } from './transform';
 import { hasComponent, type BaseNode } from '../nodes';
@@ -82,7 +83,8 @@ export function getNodeStrokeOutset(node: BaseNode): number {
   let max = 0;
   for (const stroke of node.components.strokes.strokes) {
     if (!stroke.visible) continue;
-    const w = stroke.width ?? 0;
+    // Per-side reduces to its MAX side — the largest painted reach outside the box.
+    const w = strokeScalarWidth(stroke.weight);
     let outset = 0;
     if (stroke.position === 'outside') outset = w;
     else if (stroke.position === 'center') outset = w / 2;

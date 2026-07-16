@@ -22,7 +22,7 @@ import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInp
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createNode } from '@repo/engine/nodes';
-import { createDefaultStroke } from '@repo/paint';
+import { createDefaultStroke, strokeScalarWidth, uniformStrokeWeight } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 async function setupStroke() {
@@ -43,11 +43,13 @@ async function setupStroke() {
 }
 
 function strokeWidth(doc: WorkspaceDoc, id: string): number | undefined {
-  return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[0]?.width;
+  const s = doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[0];
+  return s ? strokeScalarWidth(s.weight) : undefined;
 }
 
 function strokeWidthAt(doc: WorkspaceDoc, id: string, i: number): number | undefined {
-  return doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[i]?.width;
+  const s = doc.getPages()[0]!.sceneGraph.getNode(id)?.components.strokes?.strokes[i];
+  return s ? strokeScalarWidth(s.weight) : undefined;
 }
 
 function strokeRefAt(doc: WorkspaceDoc, id: string, i: number): string | undefined {
@@ -67,8 +69,8 @@ async function setupTwoStrokes() {
     transform: { x: 0, y: 0, width: 100, height: 100 },
     strokes: {
       strokes: [
-        { ...createDefaultStroke(), width: 1 },
-        { ...createDefaultStroke(), width: 3 },
+        { ...createDefaultStroke(), weight: uniformStrokeWeight(1) },
+        { ...createDefaultStroke(), weight: uniformStrokeWeight(3) },
       ],
     },
   });
@@ -175,13 +177,14 @@ describe('SourceablePropertyInput — stroke width scrub (onChange path)', () =>
       const STROKE_WIDTH = { kind: 'stroke', strokeKey: 'sk-scrub', field: 'width' } as const;
       function ScrubInner({ nodeId }: { nodeId: string }) {
         const node = useSceneNode(nodeId);
-        const width = node?.components.strokes?.strokes[0]?.width ?? 0;
+        const s = node?.components.strokes?.strokes[0];
+        const width = s ? strokeScalarWidth(s.weight) : 0;
         return (
           <SourceablePropertyInput
             nodeId={nodeId}
             target={STROKE_WIDTH}
             value={width}
-            onChange={(n) => page.sceneGraph.updateCollectionItem(nodeId, 'strokes', 0, { width: n })}
+            onChange={(n) => page.sceneGraph.updateCollectionItem(nodeId, 'strokes', 0, { weight: uniformStrokeWeight(n) })}
             label="SW"
             ariaLabel="Stroke width"
           />

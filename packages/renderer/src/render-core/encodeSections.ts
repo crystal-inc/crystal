@@ -9,6 +9,7 @@ import {
   IMAGE_ADJUSTMENT_ORDER,
   IMAGE_PAINT_PLACEHOLDER,
   imageAdjustmentsAreNeutral,
+  strokeScalarWidth,
 } from '@repo/paint';
 import type { ColorStop, Effect, Fill, GradientTransform, Paint, RGBA, Stroke } from '@repo/paint';
 import {
@@ -264,7 +265,10 @@ export function encodeStroke(view: DataView, off: number, stroke: Stroke): numbe
   // cap @3 (reuses the old _pad byte). Absent → butt.
   view.setUint8(off + 3, STROKE_CAPS[stroke.dashCap ?? 'butt']);
   view.setFloat32(off + 4, stroke.opacity, true);
-  view.setFloat32(off + 8, stroke.width, true);
+  // TODO: Encode real per-side widths on the delta wire after 4.7. The wire
+  // carries ONE f32 width today, so per-side reduces to its effective scalar
+  // (max side); uniform strokes are byte-identical to before.
+  view.setFloat32(off + 8, strokeScalarWidth(stroke.weight), true);
   // Dash: phase f32 @12, dashCount u16 @16, _pad u16 @18, then dashCount×f32
   // intervals. An absent/empty pattern writes dashCount 0 (solid on the reader).
   view.setFloat32(off + 12, stroke.dashOffset ?? 0, true);

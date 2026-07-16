@@ -1,20 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
+import { uniformStrokeWeight } from '@repo/paint';
 import { findNodesWithSame } from '@/features/editor/core/utils/findNodesWithSame';
 
 const RED = { paint: { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true };
 const BLUE = { paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 1, a: 1 } }, opacity: 1, visible: true };
 const RED_STROKE = {
   paint: { type: 'solid' as const, color: { r: 1, g: 0, b: 0, a: 1 } },
-  width: 2,
+  weight: uniformStrokeWeight(2),
   opacity: 1,
   position: 'center' as const,
   visible: true,
 };
 const BLUE_STROKE = {
   paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 1, a: 1 } },
-  width: 2,
+  weight: uniformStrokeWeight(2),
   opacity: 1,
   position: 'center' as const,
   visible: true,

@@ -10,7 +10,7 @@ import { convertPathD } from './convertPath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
 import { convertImageElement } from './convertImage';
-import type { Effect, Fill, Stroke } from '@repo/paint';
+import { uniformStrokeWeight, type Effect, type Fill, type Stroke } from '@repo/paint';
 import { parseFilter } from './convertFilter';
 import { applyClipPath } from './applyClipPath';
 import { localizePath } from './localizePath';
@@ -212,7 +212,7 @@ function resolveStrokes(
 ): Stroke[] {
   const paint = resolvePaintValue(style.stroke, style.strokeOpacity * style.opacity, style.currentColor, defs, elementBox);
   return paint
-    ? [{ paint, width: style.strokeWidth, opacity: 1, position: 'center', visible: true, blendMode: 'normal' }]
+    ? [{ paint, weight: uniformStrokeWeight(style.strokeWidth), opacity: 1, position: 'center', visible: true, blendMode: 'normal' }]
     : [];
 }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { Stroke, BlendMode, Paint, RGBA } from '@repo/paint';
+import { strokeScalarWidth, uniformStrokeWeight, type Stroke, type BlendMode, type Paint, type RGBA } from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
 import { PropertyInput, PaintRow, MixedPaintRow } from '../inputs';
@@ -95,7 +95,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
                 stroke={stroke}
                 onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
                 onOpacityChange={(opacity) => updateStroke(i, { opacity })}
-                onWidthChange={(width) => updateStroke(i, { width })}
+                onWidthChange={(width) => updateStroke(i, { weight: uniformStrokeWeight(width) })}
                 onPositionChange={(position) => updateStroke(i, { position })}
                 onBlendModeChange={(blendMode) => updateStroke(i, { blendMode })}
                 onToggleVisibility={() => toggleStrokeVisibility(i)}
@@ -160,7 +160,7 @@ function StrokeRow({
         break;
       case 'dotted':
         // A zero-length dash with a round cap paints dots.
-        onPatch({ dashPattern: [0, Math.max(2, Math.round(stroke.width * 2))], dashCap: 'round' });
+        onPatch({ dashPattern: [0, Math.max(2, Math.round(strokeScalarWidth(stroke.weight) * 2))], dashCap: 'round' });
         break;
       case 'custom':
         onPatch({
@@ -192,7 +192,7 @@ function StrokeRow({
             target={widthTarget}
             label={<StrokeWidthIcon />}
             ariaLabel="Stroke width"
-            value={stroke.width}
+            value={strokeScalarWidth(stroke.weight)}
             onChange={onWidthChange}
             min={0}
             variant="inline"

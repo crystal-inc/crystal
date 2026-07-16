@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
-import { solidFill } from '@repo/paint';
+import { solidFill, uniformStrokeWeight } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
 import { serializeChrome, type FlatChromeState } from '../../src/render-core/encodeChrome';
@@ -173,7 +173,7 @@ function buildMixedKinds(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          width: 2.5,
+          weight: uniformStrokeWeight(2.5),
           opacity: 0.8,
           position: 'inside',
           visible: true,
@@ -224,7 +224,7 @@ function buildMixedKinds(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 1, g: 0.5, b: 0, a: 1 } },
-          width: 3,
+          weight: uniformStrokeWeight(3),
           opacity: 1,
           position: 'outside',
           visible: true,
@@ -609,7 +609,7 @@ function buildAdvancedSections(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          width: 2,
+          weight: uniformStrokeWeight(2),
           opacity: 1,
           position: 'center',
           visible: true,
@@ -730,7 +730,7 @@ function buildRadialShapes(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          width: 2,
+          weight: uniformStrokeWeight(2),
           opacity: 1,
           position: 'inside',
           visible: true,
