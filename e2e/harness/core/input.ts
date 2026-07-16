@@ -7,14 +7,19 @@ import {
   type Point,
 } from "./actionTrace.js";
 import { elementBounds } from "./element.js";
+import {
+  clickGesture,
+  dragGesture,
+  doubleClickGesture,
+  longPressGesture,
+  rightClickGesture,
+  LONG_PRESS_HOLD_MS,
+} from "./gesture.js";
 import type { Keyboard } from "./keyboard.js";
 import { createKeyboard } from "./keyboard.js";
-import type {
-  PointerInputSource,
-  PointerStep,
-} from "./inputBinding.js";
 import { createNativeInputBinding } from "./nativeInputBinding.js";
-import type { E2ETarget } from "./target.js";
+import { CapabilityUnavailableError, type E2ETarget } from "./target.js";
+import { wheelSource } from "./wheel.js";
 import { createWebInputBinding } from "./webInputBinding.js";
 
 export type { Point } from "./actionTrace.js";
@@ -87,39 +92,20 @@ async function performWithTrace(
   }
 }
 
-function clickAction(point: Point): Readonly<{
-  geometry: ActionGeometry;
-  source: PointerInputSource;
-}> {
-  return Object.freeze({
-    geometry: {
-      kind: "click",
-      point,
-      transitions: ["move", "down", "up"],
-    },
-    source: {
-      type: "pointer",
-      id: "glaze-mouse",
-      parameters: { pointerType: "mouse" },
-      actions: [
-        {
-          type: "pointerMove",
-          origin: "viewport",
-          x: point.x,
-          y: point.y,
-          duration: 0,
-        },
-        { type: "pointerDown", button: 0 },
-        { type: "pointerUp", button: 0 },
-      ],
-    },
-  });
-}
-
 export interface PointerInput {
   clickControl(element: WebdriverIO.Element): Promise<void>;
   clickBounds(bounds: Rect, relative?: RelativePoint): Promise<void>;
+  doubleClick(bounds: Rect, relative?: RelativePoint): Promise<void>;
+  rightClick(bounds: Rect, relative?: RelativePoint): Promise<void>;
+  longPress(bounds: Rect, relative?: RelativePoint): Promise<void>;
   dragBoundsBy(bounds: Rect, delta: Point): Promise<void>;
+  wheel(
+    bounds: Rect,
+    deltaX: number,
+    deltaY: number,
+    relative?: RelativePoint,
+  ): Promise<void>;
+  pinch(bounds: Rect, scale?: number): Promise<void>;
 }
 
 export interface Input extends PointerInput {
@@ -136,9 +122,10 @@ export function createInput(target: Readonly<E2ETarget>): Input {
     keyboard: createKeyboard(binding),
     async clickControl(element: WebdriverIO.Element): Promise<void> {
       const point = pointInBounds(await elementBounds(element));
-      const action = clickAction(point);
-      await performWithTrace(action.geometry, () =>
-        binding.performControlClick(action.source, element.elementId),
+      await performWithTrace(
+        { kind: "click", point, transitions: ["move", "down", "up"] },
+        () =>
+          binding.performControlClick(clickGesture(point), element.elementId),
       );
     },
     async clickBounds(
@@ -146,9 +133,37 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       relative: RelativePoint = CENTER,
     ): Promise<void> {
       const point = pointInBounds(bounds, relative);
-      const action = clickAction(point);
-      await performWithTrace(action.geometry, () =>
-        binding.perform(action.source),
+      await performWithTrace(
+        { kind: "click", point, transitions: ["move", "down", "up"] },
+        () => binding.perform(clickGesture(point)),
+      );
+    },
+    async doubleClick(
+      bounds: Rect,
+      relative: RelativePoint = CENTER,
+    ): Promise<void> {
+      const point = pointInBounds(bounds, relative);
+      await performWithTrace({ kind: "doubleClick", point }, () =>
+        binding.perform(doubleClickGesture(point)),
+      );
+    },
+    async rightClick(
+      bounds: Rect,
+      relative: RelativePoint = CENTER,
+    ): Promise<void> {
+      const point = pointInBounds(bounds, relative);
+      await performWithTrace({ kind: "rightClick", point }, () =>
+        binding.perform(rightClickGesture(point)),
+      );
+    },
+    async longPress(
+      bounds: Rect,
+      relative: RelativePoint = CENTER,
+    ): Promise<void> {
+      const point = pointInBounds(bounds, relative);
+      await performWithTrace(
+        { kind: "longPress", point, holdMs: LONG_PRESS_HOLD_MS },
+        () => binding.perform(longPressGesture(point)),
       );
     },
     async dragBoundsBy(bounds: Rect, delta: Point): Promise<void> {
@@ -163,39 +178,39 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       };
       assertViewportPoint(end);
 
-      const geometry = {
-        kind: "drag",
-        start,
-        end,
-        transitions: ["move", "down", "move", "up"],
-      } as const satisfies ActionGeometry;
-      const steps = [
+      await performWithTrace(
         {
-          type: "pointerMove",
-          origin: "viewport",
-          x: start.x,
-          y: start.y,
-          duration: 0,
+          kind: "drag",
+          start,
+          end,
+          transitions: ["move", "down", "move", "up"],
         },
-        { type: "pointerDown", button: 0 },
-        {
-          type: "pointerMove",
-          origin: "viewport",
-          x: end.x,
-          y: end.y,
-          duration: 300,
-        },
-        { type: "pointerUp", button: 0 },
-      ] as const satisfies readonly PointerStep[];
-
-      await performWithTrace(geometry, () =>
-        binding.perform({
-          type: "pointer",
-          id: "glaze-mouse",
-          parameters: { pointerType: "mouse" },
-          actions: steps,
-        }),
+        () => binding.perform(dragGesture(start, end)),
       );
+    },
+    async wheel(
+      bounds: Rect,
+      deltaX: number,
+      deltaY: number,
+      relative: RelativePoint = CENTER,
+    ): Promise<void> {
+      if (!allFinite([deltaX, deltaY])) {
+        throw new Error("Pointer wheel requires finite deltas");
+      }
+      const point = pointInBounds(bounds, relative);
+      await performWithTrace({ kind: "wheel", point, deltaX, deltaY }, () =>
+        binding.perform(wheelSource(point, deltaX, deltaY)),
+      );
+    },
+    async pinch(bounds: Rect, scale: number = 0.5): Promise<void> {
+      const pinch = binding.pinch;
+      if (pinch === undefined) {
+        throw new CapabilityUnavailableError("multiTouch", target.id);
+      }
+      if (!(scale > 0)) {
+        throw new Error("Pinch scale must be positive");
+      }
+      await pinch({ center: pointInBounds(bounds), scale });
     },
   });
 }

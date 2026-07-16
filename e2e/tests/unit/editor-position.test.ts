@@ -9,7 +9,12 @@ import { createEditor } from "../../harness/editor/editor.js";
 const unusedInput = {
   async clickControl() {},
   async clickBounds() {},
+  async doubleClick() {},
+  async rightClick() {},
+  async longPress() {},
   async dragBoundsBy() {},
+  async wheel() {},
+  async pinch() {},
 };
 
 test("waitForPosition retries absent visible inputs until they materialize", async () => {

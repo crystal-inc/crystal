@@ -23,7 +23,36 @@ interface DragActionGeometry {
   readonly transitions: readonly ["move", "down", "move", "up"];
 }
 
-export type ActionGeometry = ClickActionGeometry | DragActionGeometry;
+interface DoubleClickActionGeometry {
+  readonly kind: "doubleClick";
+  readonly point: Point;
+}
+
+interface RightClickActionGeometry {
+  readonly kind: "rightClick";
+  readonly point: Point;
+}
+
+interface LongPressActionGeometry {
+  readonly kind: "longPress";
+  readonly point: Point;
+  readonly holdMs: number;
+}
+
+interface WheelActionGeometry {
+  readonly kind: "wheel";
+  readonly point: Point;
+  readonly deltaX: number;
+  readonly deltaY: number;
+}
+
+export type ActionGeometry =
+  | ClickActionGeometry
+  | DragActionGeometry
+  | DoubleClickActionGeometry
+  | RightClickActionGeometry
+  | LongPressActionGeometry
+  | WheelActionGeometry;
 
 export type ActionTraceEntry = ActionGeometry &
   (
@@ -32,39 +61,18 @@ export type ActionTraceEntry = ActionGeometry &
   );
 
 const entries: ActionTraceEntry[] = [];
-const CLICK_TRANSITIONS = Object.freeze(["move", "down", "up"] as const);
-const DRAG_TRANSITIONS = Object.freeze(["move", "down", "move", "up"] as const);
 
-function freezePoint(point: Point): Readonly<Point> {
-  return Object.freeze({ ...point });
-}
-
-function freezeFailure(error: ActionFailure): Readonly<ActionFailure> {
-  return Object.freeze({ name: error.name, message: error.message });
-}
-
-function freezeEntry(entry: ActionTraceEntry): ActionTraceEntry {
-  const snapshot =
-    entry.outcome === "failed"
-      ? { ...entry, error: freezeFailure(entry.error) }
-      : entry;
-
-  if (snapshot.kind === "click") {
-    const geometry = {
-      ...snapshot,
-      point: freezePoint(snapshot.point),
-      transitions: CLICK_TRANSITIONS,
-    };
-    return Object.freeze(geometry);
+/**
+ * Recursively freeze a plain-data value in place. Paired with `structuredClone`
+ * so a recorded entry is a caller-independent, deeply immutable snapshot — a new
+ * geometry `kind` needs no per-kind freezing branch here.
+ */
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
   }
-
-  const geometry = {
-    ...snapshot,
-    start: freezePoint(snapshot.start),
-    end: freezePoint(snapshot.end),
-    transitions: DRAG_TRANSITIONS,
-  };
-  return Object.freeze(geometry);
+  return value;
 }
 
 export function actionFailure(error: unknown): ActionFailure {
@@ -76,7 +84,7 @@ export function actionFailure(error: unknown): ActionFailure {
 }
 
 export function recordAction(entry: ActionTraceEntry): void {
-  entries.push(freezeEntry(entry));
+  entries.push(deepFreeze(structuredClone(entry)));
 }
 
 export function readActionTrace(): readonly ActionTraceEntry[] {

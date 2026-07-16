@@ -9,7 +9,12 @@ import { WEB_TARGET } from "../../harness/core/target.js";
 const unusedInput = {
   async clickControl() {},
   async clickBounds() {},
+  async doubleClick() {},
+  async rightClick() {},
+  async longPress() {},
   async dragBoundsBy() {},
+  async wheel() {},
+  async pinch() {},
 };
 
 test("editor node is validated once but re-queries its scoped AX element for every observation", async () => {
