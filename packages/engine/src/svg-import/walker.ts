@@ -10,6 +10,7 @@ import { convertPathD } from './convertPath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
 import { convertImageElement } from './convertImage';
+import { convertTextElement } from './convertText';
 import { uniformStrokeWeight, type Effect, type Fill, type Stroke } from '@repo/paint';
 import { parseFilter } from './convertFilter';
 import { applyClipPath } from './applyClipPath';
@@ -147,17 +148,13 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'animateMotion':
       ctx.report.add('animate');
       return null;
-    case 'text':
-      // TODO(svg-import/text-node): emit `createNode('text', { text: { content,
-      // fontFamily: style.fontFamily, fontSize: style.fontSize, textAnchor:
-      // style.textAnchor, ... } })` here once the renderer has a TextShape
-      // consuming `TextComponent` natively (PixiJS Text / BitmapText) plus
-      // an async font registry (Google Fonts loader, Inter fallback while a
-      // missing family loads — standard design-tool behaviour). Style fields are
-      // already piped through `resolveStyle` / `parseFontFamily`, so the
-      // future body is purely structural: read `style.*`, build the node.
-      ctx.report.add('text');
-      return null;
+    case 'text': {
+      // SVG `<text>` → a native (ProseMirror / Y.XmlFragment) engine text node.
+      // `style` already carries the resolved font/fill/anchor for this element;
+      // the converter handles per-<tspan> run overrides + baseline placement.
+      const textNode = convertTextElement(node, transform, style, ctx.report, ctx.defs);
+      return textNode ? [textNode] : null;
+    }
     default:
       if (node.children && node.children.length > 0) {
         return walk(node, { ...ctx, transform });
