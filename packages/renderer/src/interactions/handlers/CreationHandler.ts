@@ -43,6 +43,10 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
           return 'line';
         case 'arrow':
           return 'arrow';
+        case 'polygon':
+          return 'polygon';
+        case 'star':
+          return 'star';
         default:
           return null;
       }

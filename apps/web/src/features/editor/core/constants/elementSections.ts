@@ -4,6 +4,7 @@ export type SectionType =
   | 'transform'
   | 'constraints'
   | 'layoutGrid'
+  | 'radialShape'
   | 'fill'
   | 'stroke'
   | 'cornerRadius'
@@ -120,10 +121,12 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'export' },
   ],
   // Polygon and star are parametric radial shapes with the same paintable
-  // surface as rect (fill / stroke / scalar corner radius / effects).
+  // surface as rect (fill / stroke / scalar corner radius / effects), plus the
+  // `radialShape` params section (point count, and star inner ratio).
   polygon: [
     { type: 'transform' },
     { type: 'constraints' },
+    { type: 'radialShape' },
     { type: 'fill' },
     { type: 'stroke' },
     { type: 'cornerRadius' },
@@ -134,6 +137,7 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
   star: [
     { type: 'transform' },
     { type: 'constraints' },
+    { type: 'radialShape' },
     { type: 'fill' },
     { type: 'stroke' },
     { type: 'cornerRadius' },

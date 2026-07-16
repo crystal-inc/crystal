@@ -23,6 +23,7 @@ import {
   FillInputs,
   StrokeInputs,
   CornerRadiusInputs,
+  RadialShapeInputs,
   TextInputs,
   EffectsInputs,
   AppearanceInputs,
@@ -136,6 +137,7 @@ function SelectionInspector() {
       {singleNode && <ComponentSection nodeId={singleNode.id} />}
       {has('transform') && <TransformInputs ids={ids} />}
       {has('layoutGrid') && <LayoutGridSection ids={ids} />}
+      {has('radialShape') && <RadialShapeInputs ids={ids} />}
       {singleNode && <LayoutChildInputs ids={ids} />}
       {has('fill') && <FillInputs ids={styleTargetIds.fill} />}
       {has('stroke') && <StrokeInputs ids={styleTargetIds.stroke} />}

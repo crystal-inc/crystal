@@ -48,6 +48,10 @@ export const EDIT_LABEL = {
   cornerRadiusMode: field('Corner radius mode'),
   cornerSmoothing: field('Corner smoothing'),
 
+  // Radial shape (polygon / star)
+  pointCount: field('Point count'),
+  starRatio: field('Star ratio'),
+
   // Text
   fontFamily: field('Font family'),
   fontSize: field('Font size'),
