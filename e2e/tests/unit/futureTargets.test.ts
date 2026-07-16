@@ -9,14 +9,16 @@ import {
   resolveRemoteSession,
 } from "../../config/remoteProvider.js";
 import { clearActionTrace } from "../../harness/core/actionTrace.js";
+import { REGISTERED_LOCATOR_OS } from "../../harness/core/element.js";
 import { createInput } from "../../harness/core/input.js";
 import {
   ANDROID_TARGET,
+  E2E_OS_VALUES,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
   currentTarget,
-  requireMobileAppPath,
+  requirePackagedAppPath,
   targetById,
 } from "../../harness/core/target.js";
 
@@ -139,6 +141,22 @@ test("every target has a distinct baseline key and the new ids are registered", 
   assert.equal(targetById("android-emulator"), ANDROID_TARGET);
 });
 
+test("every os value has a registered locator strategy (a new os cannot skip one)", () => {
+  // The `Record<E2ETarget["os"], LocatorStrategy>` registry already forces this
+  // at compile time; this runtime check guards against a partial/ad-hoc registry
+  // and keeps the two source lists in lockstep.
+  assert.deepEqual(
+    [...REGISTERED_LOCATOR_OS].sort(),
+    [...E2E_OS_VALUES].sort(),
+  );
+  assert.deepEqual([...E2E_OS_VALUES].sort(), [
+    "android",
+    "ios",
+    "macos",
+    "web",
+  ]);
+});
+
 test("currentTarget resolves the new touch targets from the environment", () => {
   withEnv({ GLAZE_E2E_TARGET: "ios-simulator" }, () => {
     assert.equal(currentTarget(), IOS_TARGET);
@@ -153,7 +171,7 @@ test("currentTarget resolves the new touch targets from the environment", () => 
 test("the app-path reader throws naming the exact missing env var, and returns it when set", () => {
   withEnv({ GLAZE_IOS_APP: undefined }, () => {
     assert.throws(
-      () => requireMobileAppPath(IOS_TARGET),
+      () => requirePackagedAppPath(IOS_TARGET),
       (error: unknown) => {
         assert.ok(error instanceof Error);
         assert.match(error.message, /GLAZE_IOS_APP/);
@@ -163,17 +181,17 @@ test("the app-path reader throws naming the exact missing env var, and returns i
     );
   });
   withEnv({ GLAZE_IOS_APP: "  " }, () => {
-    assert.throws(() => requireMobileAppPath(IOS_TARGET), /GLAZE_IOS_APP.*empty/);
+    assert.throws(() => requirePackagedAppPath(IOS_TARGET), /GLAZE_IOS_APP.*empty/);
   });
   withEnv({ GLAZE_IOS_APP: "/build/glaze.app" }, () => {
-    assert.equal(requireMobileAppPath(IOS_TARGET), "/build/glaze.app");
+    assert.equal(requirePackagedAppPath(IOS_TARGET), "/build/glaze.app");
   });
 
   withEnv({ GLAZE_ANDROID_APP: undefined }, () => {
-    assert.throws(() => requireMobileAppPath(ANDROID_TARGET), /GLAZE_ANDROID_APP/);
+    assert.throws(() => requirePackagedAppPath(ANDROID_TARGET), /GLAZE_ANDROID_APP/);
   });
   withEnv({ GLAZE_ANDROID_APP: "/build/glaze.apk" }, () => {
-    assert.equal(requireMobileAppPath(ANDROID_TARGET), "/build/glaze.apk");
+    assert.equal(requirePackagedAppPath(ANDROID_TARGET), "/build/glaze.apk");
   });
 });
 
@@ -182,11 +200,11 @@ test("a missing mobile artifact never affects a mouse-keyboard target", () => {
     // Web/macOS never read a mobile app-path env var, so their reader rejects
     // the request outright rather than depending on the (missing) variable.
     assert.throws(
-      () => requireMobileAppPath(WEB_TARGET),
+      () => requirePackagedAppPath(WEB_TARGET),
       /does not read its app path/,
     );
     assert.throws(
-      () => requireMobileAppPath(MACOS_TARGET),
+      () => requirePackagedAppPath(MACOS_TARGET),
       /does not read its app path/,
     );
   });

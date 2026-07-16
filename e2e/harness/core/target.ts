@@ -11,7 +11,7 @@ export interface E2ETarget {
    * `metal` = render-core native over Metal (macOS AND iOS share this backend).
    * `skia-gl` is a PLACEHOLDER for the not-yet-built Android render-core backend
    * — revise it the moment an Android product renderer ships (there is no
-   * Android product host today; see `requireMobileAppPath`).
+   * Android product host today; see `requirePackagedAppPath`).
    */
   renderer: "wasm" | "metal" | "skia-gl";
   input: "mouse-keyboard" | "touch";
@@ -63,6 +63,24 @@ export class CapabilityUnavailableError extends Error {
   }
 }
 
+/**
+ * The complete, order-stable runtime enumeration of `E2ETarget["os"]`. Derived
+ * from a `Record<E2ETarget["os"], true>` so adding an os to the union WITHOUT
+ * adding it here is a compile error — the single source registries key off (the
+ * locator-strategy registry in `element.ts`, and this file's target set) are
+ * checked against it at runtime, so a new os can't slip in half-wired.
+ */
+const E2E_OS_PRESENCE: Record<E2ETarget["os"], true> = {
+  web: true,
+  macos: true,
+  ios: true,
+  android: true,
+};
+
+export const E2E_OS_VALUES: readonly E2ETarget["os"][] = Object.freeze(
+  Object.keys(E2E_OS_PRESENCE) as E2ETarget["os"][],
+);
+
 export const WEB_TARGET: Readonly<E2ETarget> = Object.freeze({
   id: "web-chromium-wasm",
   host: "web",
@@ -86,7 +104,7 @@ export const MACOS_TARGET: Readonly<E2ETarget> = Object.freeze({
  * through touch input (`input: 'touch'`), against the render-core native Metal
  * backend (identical renderer key to macOS — same product code path). Its
  * packaged `.app` path is read at config load from `GLAZE_IOS_APP`
- * (`requireMobileAppPath`), failing fast when the artifact is absent.
+ * (`requirePackagedAppPath`), failing fast when the artifact is absent.
  */
 export const IOS_TARGET: Readonly<E2ETarget> = Object.freeze({
   id: "ios-simulator",
@@ -130,44 +148,49 @@ const VALID_TARGET_IDS = [
 ] as const;
 
 /**
- * Native mobile targets read the path to their packaged application bundle from
+ * Packaged-native targets read the path to their built application bundle from
  * an environment variable — the artifact is built out-of-band, so its location
- * is not knowable at authoring time. Kept as an explicit map (never derived) so
- * a new mobile target must opt in deliberately.
+ * is not knowable at authoring time. This is the same env-path + fail-fast
+ * mechanism a packaged desktop target (a future Windows `.exe`, a Linux
+ * AppImage) would use, hence the generic name — it is NOT mobile-specific. Kept
+ * as an explicit map (never derived) so a new packaged target must opt in
+ * deliberately.
  */
-export const MOBILE_APP_PATH_ENV = {
+export const PACKAGED_APP_PATH_ENV = {
   "ios-simulator": "GLAZE_IOS_APP",
   "android-emulator": "GLAZE_ANDROID_APP",
 } as const satisfies Partial<Record<E2ETarget["id"], string>>;
 
-export type MobileTargetId = keyof typeof MOBILE_APP_PATH_ENV;
+export type PackagedNativeTargetId = keyof typeof PACKAGED_APP_PATH_ENV;
 
-const MOBILE_TARGET_IDS = Object.keys(MOBILE_APP_PATH_ENV) as MobileTargetId[];
+const PACKAGED_NATIVE_TARGET_IDS = Object.keys(
+  PACKAGED_APP_PATH_ENV,
+) as PackagedNativeTargetId[];
 
-export function isMobileTarget(
+export function isPackagedNativeTarget(
   target: Readonly<E2ETarget>,
-): target is Readonly<E2ETarget> & { id: MobileTargetId } {
-  return (MOBILE_TARGET_IDS as readonly string[]).includes(target.id);
+): target is Readonly<E2ETarget> & { id: PackagedNativeTargetId } {
+  return (PACKAGED_NATIVE_TARGET_IDS as readonly string[]).includes(target.id);
 }
 
 /**
- * Resolve a native mobile target's packaged app-bundle path from its env var,
- * throwing a startup error that NAMES the exact missing variable.
+ * Resolve a packaged-native target's app-bundle path from its env var, throwing
+ * a startup error that NAMES the exact missing variable.
  *
  * This runs at WDIO config module-load — i.e. BEFORE Appium starts — so a
  * missing/empty artifact path fails fast with an actionable message instead of
- * surfacing as an opaque driver error mid-session. A missing mobile artifact
+ * surfacing as an opaque driver error mid-session. A missing packaged artifact
  * therefore never touches the web/macOS targets or any local command: those
  * configs never call this.
  */
-export function requireMobileAppPath(target: Readonly<E2ETarget>): string {
-  if (!isMobileTarget(target)) {
+export function requirePackagedAppPath(target: Readonly<E2ETarget>): string {
+  if (!isPackagedNativeTarget(target)) {
     throw new Error(
       `Target ${JSON.stringify(target.id)} does not read its app path from an environment variable`,
     );
   }
 
-  const envVar = MOBILE_APP_PATH_ENV[target.id];
+  const envVar = PACKAGED_APP_PATH_ENV[target.id];
   const value = process.env[envVar];
   if (value === undefined || value.trim().length === 0) {
     throw new Error(
