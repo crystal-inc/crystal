@@ -173,6 +173,7 @@ pub fn run() {
             commands::read_frame_metrics,
             commands::sample_pixels,
             commands::export_node,
+            commands::export_node_pdf,
             commands::set_canvas_rect,
             plugin_store::plugin_store_list,
             plugin_store::plugin_store_read,

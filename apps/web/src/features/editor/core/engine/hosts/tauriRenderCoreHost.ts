@@ -383,6 +383,19 @@ export function createTauriRenderCoreHost(
           () => null,
         );
       },
+      // Vector PDF (Task 5.6) — the native twin of the wasm `_export_node_pdf`
+      // FFI. Resolution-independent, so no scale/format/quality. Same non-fatal
+      // failure model as `exportNode` (null, never a dead-latch).
+      exportNodePdf(id, contentsOnly): Promise<Uint8Array | null> {
+        if (dead) return Promise.resolve(null);
+        return orderedInvoke('export_node_pdf', { id, contentsOnly }).then(
+          (r) => {
+            const bytes = toBytes(r);
+            return bytes && bytes.length > 0 ? bytes : null;
+          },
+          () => null,
+        );
+      },
     },
 
     // ── Phase-3 geometry extra ───────────────────────────────────────────────

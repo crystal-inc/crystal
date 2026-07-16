@@ -247,15 +247,67 @@ describe('runExport', () => {
     expect(result.error?.code).toBe('save-failed');
   });
 
-  it('PDF → notifies "coming soon", no download, ok:false (never a broken file)', async () => {
+  it('PDF → uses the active export channel bytes and downloads a .pdf', async () => {
     await setup();
+    const bytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d]); // %PDF-
+    const exportNode = vi.fn(() => okResult(bytes));
+    setActiveExportChannel({ exportNode });
+
     const result = await runExport({
       nodeId: 'rect',
       setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
     });
 
+    // PDF routes through the SAME channel seam as png/jpg (a single typed path).
+    expect(exportNode).toHaveBeenCalledWith('rect', {
+      scale: 1,
+      format: 'pdf',
+      contentsOnly: true,
+    });
+    expect(result.ok).toBe(true);
+    expect(result.data?.bytes).toBe(bytes);
+    const [data, filename, mime] = (downloadBlob as ReturnType<typeof vi.fn>).mock.calls[0]!;
+    expect(data).toBe(bytes);
+    expect(filename).toBe('Hero.pdf');
+    expect(mime).toBe('application/pdf');
+  });
+
+  it('PDF is resolution-independent: filename never carries a scale tag', async () => {
+    await setup();
+    setActiveExportChannel({ exportNode: vi.fn(() => okResult(new Uint8Array([0x25, 0x50, 0x44, 0x46]))) });
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'pdf', scale: 2, suffix: '', contentsOnly: true },
+    });
+    expect(result.data?.filename).toBe('Hero.pdf');
+  });
+
+  it('PDF with NO channel → never-silent notify, no download, ok:false', async () => {
+    await setup();
+    setActiveExportChannel(null);
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
+    });
     expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('raster-unavailable');
     expect(downloadBlob).not.toHaveBeenCalled();
-    expect(notify).toHaveBeenCalledWith('PDF export coming soon');
+    expect(notify).toHaveBeenCalledTimes(1);
+  });
+
+  it('PDF → maps a typed export failure to ok:false + a never-silent notify (no download)', async () => {
+    await setup();
+    const emptyReport = createExportReportBuilder().build();
+    setActiveExportChannel({
+      exportNode: vi.fn(() => exportError({ kind: 'failed', detail: 'hidden root' }, emptyReport)),
+    });
+    const result = await runExport({
+      nodeId: 'rect',
+      setting: { format: 'pdf', scale: 1, suffix: '', contentsOnly: true },
+    });
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('pdf-failed');
+    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/PDF export failed/i), { error: true });
   });
 });

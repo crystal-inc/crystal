@@ -30,12 +30,14 @@ const MIME: Record<ExportSetting['format'], string> = {
 };
 
 /**
- * Map a raster-export {@link ExportError} to this op's `OperationResult` code +
+ * Map a render-core-export {@link ExportError} to this op's `OperationResult` code +
  * user copy. Never-silent: every failure names itself (a dead renderer, an aborted
- * export, a resource ceiling, a hard failure) — there is no silent empty file.
+ * export, a resource ceiling, a hard failure) — there is no silent empty file. The
+ * `failed` code is format-specific (`raster-failed` for png/jpg, `pdf-failed` for
+ * pdf) so a caller can tell the raster and vector paths apart.
  */
 function mapExportError(
-  format: 'png' | 'jpg',
+  format: 'png' | 'jpg' | 'pdf',
   error: ExportError,
 ): { code: string; message: string } {
   const label = format.toUpperCase();
@@ -48,14 +50,18 @@ function mapExportError(
         message: `${label} export exceeded its ${error.limit} limit`,
       };
     case 'failed':
-      return { code: 'raster-failed', message: `${label} export produced no image` };
+      return format === 'pdf'
+        ? { code: 'pdf-failed', message: 'PDF export produced no document' }
+        : { code: 'raster-failed', message: `${label} export produced no image` };
   }
 }
 
 /** `${name}${suffix}${@Nx if scale>1}.${format}`, name sanitized for a filename
- *  (matches common design-tool naming). */
+ *  (matches common design-tool naming). The `@Nx` tag is RASTER-only — svg and pdf
+ *  are resolution-independent, so a scale never enters their filename. */
 function exportFilename(name: string, setting: ExportSetting): string {
-  const scaleTag = setting.format !== 'svg' && setting.scale > 1 ? `@${setting.scale}x` : '';
+  const isRaster = setting.format === 'png' || setting.format === 'jpg';
+  const scaleTag = isRaster && setting.scale > 1 ? `@${setting.scale}x` : '';
   const extension = `.${setting.format}`;
   let stem = Array.from(`${name || 'export'}${setting.suffix}${scaleTag}`, (char) => {
     const code = char.codePointAt(0)!;
@@ -86,11 +92,13 @@ function exportFilename(name: string, setting: ExportSetting): string {
  *                 (angular gradients, backdrop blur, …) are surfaced via `notify`
  *                 (never-silent), the file still downloads.
  *  - `png`/`jpg`→ X2 render-core offscreen raster via the active export channel.
- *                 A `null` (no live render-core channel registered / unknown id /
- *                 over-cap) reports via `notify` and returns `ok:false` — never a
- *                 truncated/empty file.
- *  - `pdf`      → documented v1 gap (the web Skia build lacks the `pdf` feature) →
- *                 `notify('PDF export…')`, `ok:false`. Never a broken file.
+ *                 A typed `ExportError` (no live render-core channel registered /
+ *                 unknown id / over-cap / cancellation) reports via `notify` and
+ *                 returns `ok:false` — never a truncated/empty file.
+ *  - `pdf`      → the render-core VECTOR PDF (Task 5.6 — krilla) through the SAME
+ *                 export channel (`export_node_pdf`). Same never-silent contract as
+ *                 the raster path; needs the render-core renderer (krilla lives
+ *                 there), so no channel → `raster-unavailable`, `ok:false`.
  */
 export async function runExport(input: RunExportInput): Promise<OperationResult<ExportPayload>> {
   try {
@@ -131,45 +139,44 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
     return { ok: true, data: { filename, svg } };
   }
 
-  if (setting.format === 'png' || setting.format === 'jpg') {
-    const channel = getActiveExportChannel();
-    if (!channel) {
-      // No active raster channel — the PixiJS fallback is mounted, or the engine
-      // isn't up yet. Raster export genuinely needs the render-core renderer.
-      notify(`${setting.format.toUpperCase()} export needs the render-core renderer`, {
-        error: true,
-      });
-      return {
-        ok: false,
-        error: { code: 'raster-unavailable', message: `${setting.format} export unavailable` },
-      };
-    }
-    // `await` covers both hosts: the wasm channel returns the result inline, the
-    // native (Tauri Metal) channel returns a Promise over the `export_node` IPC
-    // round-trip. The channel is BOUNDED + never-silent: it returns a typed
-    // `ExportResult`, so a failure names itself instead of a silent null.
-    const result = await channel.exportNode(nodeId, {
-      scale: setting.scale,
-      format: setting.format,
-      contentsOnly: setting.contentsOnly ?? true,
+  // png / jpg (raster) AND pdf (vector) all lower through the SAME render-core
+  // export channel — one typed, never-silent path. SVG is the only format that
+  // stays pure-engine (handled above).
+  const channel = getActiveExportChannel();
+  if (!channel) {
+    // No active channel — the PixiJS fallback is mounted, or the engine isn't up
+    // yet. Every render-core export (raster + PDF/krilla) genuinely needs the
+    // render-core renderer.
+    notify(`${setting.format.toUpperCase()} export needs the render-core renderer`, {
+      error: true,
     });
-    if (!result.ok) {
-      // render-core IS active but the export didn't yield bytes — an unknown /
-      // over-budget node, a cancellation, or a dead native host. A real failure,
-      // not "not implemented yet".
-      const mapped = mapExportError(setting.format, result.error);
-      notify(`${setting.format.toUpperCase()} export failed`, { error: true });
-      return { ok: false, error: mapped };
-    }
-    const bytes = result.bytes;
-    const save = await saveFile(bytes, filename, MIME[setting.format]);
-    if (save !== 'saved') {
-      return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
-    }
-    return { ok: true, data: { filename, bytes } };
+    return {
+      ok: false,
+      error: { code: 'raster-unavailable', message: `${setting.format} export unavailable` },
+    };
   }
-
-  // pdf — documented v1 gap.
-  notify('PDF export coming soon');
-  return { ok: false, error: { code: 'pdf-unavailable', message: 'PDF export not available in v1' } };
+  // `await` covers both hosts: the wasm channel returns the result inline, the
+  // native (Tauri Metal) channel returns a Promise over the `export_node` /
+  // `export_node_pdf` IPC round-trip. The channel is BOUNDED + never-silent: it
+  // returns a typed `ExportResult`, so a failure names itself instead of a silent
+  // null.
+  const result = await channel.exportNode(nodeId, {
+    scale: setting.scale,
+    format: setting.format,
+    contentsOnly: setting.contentsOnly ?? true,
+  });
+  if (!result.ok) {
+    // render-core IS active but the export didn't yield bytes — an unknown /
+    // over-budget node, a cancellation, a hidden/degenerate root, or a dead native
+    // host. A real failure, not "not implemented yet".
+    const mapped = mapExportError(setting.format, result.error);
+    notify(`${setting.format.toUpperCase()} export failed`, { error: true });
+    return { ok: false, error: mapped };
+  }
+  const bytes = result.bytes;
+  const save = await saveFile(bytes, filename, MIME[setting.format]);
+  if (save !== 'saved') {
+    return { ok: false, error: { code: save === 'failed' ? 'save-failed' : 'save-cancelled', message: `Export ${save}` } };
+  }
+  return { ok: true, data: { filename, bytes } };
 }

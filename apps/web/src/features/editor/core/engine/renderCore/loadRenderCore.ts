@@ -157,6 +157,14 @@ export interface RenderCoreModule {
   // non-positive scale / over-cap size).
   _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
   _export_node_len: () => number;
+  // VECTOR PDF export (Task 5.6 — `export_node_pdf`). Emits node `id`'s subtree as
+  // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
+  // bytes in a static buffer, and returns its pointer; `_export_node_pdf_len`
+  // reports that buffer's length (call AFTER — same order contract as `_export_node`).
+  // A zero pointer / zero length signals a hard `PdfExportError` (unknown / hidden /
+  // degenerate root).
+  _export_node_pdf: (id: number, contentsOnly: number) => number;
+  _export_node_pdf_len: () => number;
 }
 
 export interface LoadedRenderCore {
