@@ -2,6 +2,7 @@ import type { SceneGraphLike } from '../scene/SceneGraphLike';
 import type { BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import {
+  approximatedOutcome,
   createExportReportBuilder,
   degradation,
   omittedOutcome,
@@ -10,7 +11,7 @@ import {
   type ExportReport,
 } from '../export';
 import type { SerializeSvgOptions } from './types';
-import { createIdGen, type SerializeContext } from './context';
+import { createIdGen, type DegradationKind, type SerializeContext } from './context';
 import { nodeTransformAttr } from './svgTransform';
 import { emitShapeBody } from './emitShape';
 import { emitEffectsFilter } from './emitEffects';
@@ -67,9 +68,10 @@ interface ViewBox {
  * node with one or more genuinely-dropped features (angular/diamond gradient,
  * backdrop blur, an unapplied blend mode, arrowheads, dropped image attributes,
  * unpositioned text) is one `omitted` outcome PER dropped feature. Still-drawn
- * approximations the pure engine can't bake but CAN draw acceptably — an
- * inside/outside stroke as a centered stroke, corner smoothing as a plain rounded
- * corner — stay `vector` (the geometry is present, so no loss is reported).
+ * approximations the pure engine can't bake but CAN draw as a representative
+ * substitute — an inside/outside stroke as a centered stroke, corner smoothing as
+ * a plain rounded corner — are `approximated` outcomes: the geometry is DRAWN, and
+ * the fidelity loss is REPORTED (never silently claimed faithful).
  */
 export function serializeNodeToSvg(
   graph: SceneGraphLike,
@@ -78,26 +80,35 @@ export function serializeNodeToSvg(
 ): { svg: string; report: ExportReport } {
   const precision = options.precision ?? 3;
   const reportBuilder = createExportReportBuilder();
-  // Degradations recorded by the emitters for the node CURRENTLY being emitted;
-  // `recordOutcome` drains + clears this after each node.
-  let nodeDegradations: ExportDegradation[] = [];
+  // Degradations recorded by the emitters for the node CURRENTLY being emitted,
+  // each tagged with the outcome KIND it drains to; `recordOutcome` drains +
+  // clears this after each node.
+  let nodeDegradations: Array<{ degradation: ExportDegradation; kind: DegradationKind }> = [];
   const ctx: SerializeContext = {
     defs: [],
     precision,
     provider: options.text,
     nextId: createIdGen(),
-    addDegradation(code, detail) {
-      nodeDegradations.push(degradation(code, detail));
+    addDegradation(code, detail, kind = 'omitted') {
+      nodeDegradations.push({ degradation: degradation(code, detail), kind });
     },
   };
 
   // Append one node's outcome(s): a faithful node is one `vector`; a lossy node is
-  // one `omitted` per recorded degradation, all at the node's traversal position.
+  // one outcome per recorded degradation (of the recorded kind — `approximated`
+  // for a still-drawn substitute, `omitted` for a dropped feature), all at the
+  // node's traversal position.
   const recordOutcome = (nodeId: string): void => {
     if (nodeDegradations.length === 0) {
       reportBuilder.add(vectorOutcome(nodeId));
     } else {
-      for (const d of nodeDegradations) reportBuilder.add(omittedOutcome(nodeId, d));
+      for (const d of nodeDegradations) {
+        reportBuilder.add(
+          d.kind === 'approximated'
+            ? approximatedOutcome(nodeId, d.degradation)
+            : omittedOutcome(nodeId, d.degradation),
+        );
+      }
     }
     nodeDegradations = [];
   };

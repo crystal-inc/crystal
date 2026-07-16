@@ -12,9 +12,10 @@ import type { ExportElementOutcome, ExportReport } from '../../src/export';
  * {@link ExportReport} contract (Task 5.2a). Every faithful element is a `vector`
  * outcome; every genuinely-dropped feature is an `omitted` outcome carrying a
  * closed `ExportDegradation` reason (never-silent). Still-drawn approximations
- * the pure engine can't bake but CAN draw acceptably (inside/outside stroke as a
- * centered stroke, corner-smoothing as a plain rounded corner) stay `vector` — the
- * geometry is present, so no degradation is reported (the frozen Phase-5 decision).
+ * the pure engine can't bake but CAN draw as a representative substitute
+ * (inside/outside stroke as a centered stroke, corner-smoothing as a plain
+ * rounded corner) are `approximated` outcomes — the element is DRAWN but the
+ * fidelity loss is REPORTED (never-silent), distinct from a faithful `vector`.
  */
 
 const redFill: Fill = { paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true };
@@ -24,6 +25,10 @@ const omittedReasons = (report: ExportReport): string[] =>
   report.outcomes.filter((o): o is Extract<ExportElementOutcome, { kind: 'omitted' }> => o.kind === 'omitted').map(
     (o) => o.reason.code,
   );
+const approximatedReasons = (report: ExportReport): string[] =>
+  report.outcomes
+    .filter((o): o is Extract<ExportElementOutcome, { kind: 'approximated' }> => o.kind === 'approximated')
+    .map((o) => o.reason.code);
 
 describe('SVG fidelity — faithful vector outcomes', () => {
   it('a plain solid-fill rect is a single vector outcome (no degradation)', () => {
@@ -52,7 +57,18 @@ describe('SVG fidelity — faithful vector outcomes', () => {
     expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: rect.id }]);
   });
 
-  it('inside stroke alignment stays vector, drawn as a centered stroke (no report)', () => {
+  it('a polygon serializes to a faithful vector <path>', () => {
+    const graph = createStandaloneSceneGraph();
+    const polygon = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 5 }, fills: { fills: [redFill] } });
+    graph.addNode(polygon);
+    const { svg, report } = serializeNodeToSvg(graph, polygon.id);
+    expect(svg).toContain('<path');
+    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: polygon.id }]);
+  });
+});
+
+describe('SVG fidelity — approximated (still-drawn but lossy) features', () => {
+  it('an inside stroke is drawn as a centered stroke AND reported approximated + stroke-alignment-approximated', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
@@ -61,11 +77,28 @@ describe('SVG fidelity — faithful vector outcomes', () => {
     });
     graph.addNode(rect);
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
+    // still DRAWN — the centered stroke geometry is present…
     expect(svg).toContain('stroke-width="2"');
-    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: rect.id }]);
+    // …but the alignment loss is REPORTED (never-silent), as an approximated outcome.
+    expect(report.outcomes).toEqual([
+      { kind: 'approximated', nodeId: rect.id, reason: { code: 'stroke-alignment-approximated', detail: expect.any(String) } },
+    ]);
   });
 
-  it('corner smoothing (squircle) stays vector, drawn as a plain rounded rect (no report)', () => {
+  it('an outside stroke is likewise reported approximated + stroke-alignment-approximated', () => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+      fills: { fills: [] },
+      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(3), opacity: 1, position: 'outside', visible: true }] },
+    });
+    graph.addNode(rect);
+    const { svg, report } = serializeNodeToSvg(graph, rect.id);
+    expect(svg).toContain('stroke-width="3"');
+    expect(approximatedReasons(report)).toEqual(['stroke-alignment-approximated']);
+  });
+
+  it('corner smoothing (squircle) is drawn as a plain rounded rect AND reported approximated + squircle-approximated', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
@@ -75,17 +108,12 @@ describe('SVG fidelity — faithful vector outcomes', () => {
     });
     graph.addNode(rect);
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
+    // still DRAWN — the rounded-rect geometry is present…
     expect(svg).toContain('rx="8"');
-    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: rect.id }]);
-  });
-
-  it('a polygon serializes to a faithful vector <path>', () => {
-    const graph = createStandaloneSceneGraph();
-    const polygon = createNode('polygon', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 }, radialShape: { pointCount: 5 }, fills: { fills: [redFill] } });
-    graph.addNode(polygon);
-    const { svg, report } = serializeNodeToSvg(graph, polygon.id);
-    expect(svg).toContain('<path');
-    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: polygon.id }]);
+    // …but the squircle loss is REPORTED as an approximated outcome.
+    expect(report.outcomes).toEqual([
+      { kind: 'approximated', nodeId: rect.id, reason: { code: 'squircle-approximated', detail: expect.any(String) } },
+    ]);
   });
 });
 

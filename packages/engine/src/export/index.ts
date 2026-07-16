@@ -7,6 +7,7 @@
 
 export {
   EXPORT_DEGRADATION_CODES,
+  approximatedOutcome,
   createExportReportBuilder,
   degradation,
   exportError,

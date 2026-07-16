@@ -10,13 +10,21 @@ import type {
 import type { NodeId } from '@repo/engine/nodes';
 
 describe('ExportElementOutcome', () => {
-  it('is discriminated on kind with only the three closed tags', () => {
-    expectTypeOf<ExportElementOutcome['kind']>().toEqualTypeOf<'vector' | 'rasterized' | 'omitted'>();
+  it('is discriminated on kind with only the four closed tags', () => {
+    expectTypeOf<ExportElementOutcome['kind']>().toEqualTypeOf<
+      'vector' | 'rasterized' | 'approximated' | 'omitted'
+    >();
   });
 
   it('a vector outcome has no reason field', () => {
     type Vector = Extract<ExportElementOutcome, { kind: 'vector' }>;
     expectTypeOf<Vector>().toEqualTypeOf<{ readonly kind: 'vector'; readonly nodeId: NodeId }>();
+  });
+
+  it('an approximated outcome carries a degradation reason', () => {
+    type Approximated = Extract<ExportElementOutcome, { kind: 'approximated' }>;
+    expectTypeOf<Approximated>().toHaveProperty('reason');
+    expectTypeOf<Approximated>().toHaveProperty('nodeId');
   });
 });
 

@@ -111,7 +111,7 @@ describe('strokeToAttrs', () => {
     expect(ctx.degradations).toHaveLength(0);
   });
 
-  it('draws an inside stroke as a centered stroke with NO degradation (still-drawn = faithful vector)', () => {
+  it('draws an inside stroke as a centered stroke AND records an approximated stroke-alignment degradation (never-silent)', () => {
     const ctx = makeCtx();
     const attrs = strokeToAttrs(
       {
@@ -123,8 +123,12 @@ describe('strokeToAttrs', () => {
       },
       ctx,
     );
+    // still drawn (geometry present)…
     expect(attrs).toContain('stroke-width="1"');
-    expect(ctx.degradations).toHaveLength(0);
+    // …but reported as an approximation, not silently faithful.
+    expect(ctx.degradations).toHaveLength(1);
+    expect(ctx.degradations[0]!.code).toBe('stroke-alignment-approximated');
+    expect(ctx.degradations[0]!.kind).toBe('approximated');
   });
 
   it('emits dash pattern, cap, and phase', () => {

@@ -2,6 +2,15 @@ import type { ExportDegradationCode } from '../export';
 import type { TextGeometryProvider } from './types';
 
 /**
+ * Which per-element outcome a recorded degradation drains to:
+ *  - `omitted`      — the feature is DROPPED from the output (default).
+ *  - `approximated` — the feature is still DRAWN, but as a lossy substitute (an
+ *                     inside/outside stroke centered, a squircle as a plain rounded
+ *                     corner). The geometry is present; the loss is reported.
+ */
+export type DegradationKind = 'omitted' | 'approximated';
+
+/**
  * The per-pass state threaded through every emit module. Kept in its own file
  * so the emit modules depend on a leaf type (no runtime cycle with `serialize`).
  *
@@ -11,16 +20,17 @@ import type { TextGeometryProvider } from './types';
  *  - `nextId`        — monotonic id generator, prefixed per def kind.
  *  - `addDegradation`— record a fidelity loss for the node CURRENTLY being emitted.
  *                      The serializer drains these per node into the shared
- *                      {@link import('../export').ExportReport} (one `omitted`
- *                      outcome each); a node that records none is a faithful
- *                      `vector` outcome.
+ *                      {@link import('../export').ExportReport} — one outcome each,
+ *                      of the recorded `kind` (`omitted` by default, or
+ *                      `approximated` for a still-drawn lossy substitute). A node
+ *                      that records none is a faithful `vector` outcome.
  */
 export interface SerializeContext {
   defs: string[];
   precision: number;
   provider?: TextGeometryProvider;
   nextId(prefix: string): string;
-  addDegradation(code: ExportDegradationCode, detail?: string): void;
+  addDegradation(code: ExportDegradationCode, detail?: string, kind?: DegradationKind): void;
 }
 
 /** A `prefix` → `prefix0`, `prefix1`, … generator, monotonic across prefixes. */
