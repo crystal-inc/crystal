@@ -13,7 +13,7 @@ import type { AccessibilityStateProvider } from './CanvasAccessibilityController
 /**
  * Project the visible on-canvas CONTROLS into a flat list of screen-space
  * accessible controls: the selection's resize + rotation handles, every selected
- * node's connector endpoints + corner-radius handle, plus the path-vertex /
+ * node's connector endpoints + corner-radius handles, plus the path-vertex /
  * bezier-handle controls of the node currently in path-edit mode.
  *
  * Resize + rotation handles follow the renderer's selection-box model: a SINGLE
@@ -24,9 +24,9 @@ import type { AccessibilityStateProvider } from './CanvasAccessibilityController
  * Handle size is read from the renderer's `SELECTION_HANDLE_SIZE` so the
  * accessibility boxes match the rendered handles exactly (no drift). Per-type
  * controls are gated via `hasComponent` (`points` → connector endpoints,
- * `cornerRadius` → corner-radius handle), never a `node.type` branch. The
- * corner-radius handle is additionally gated to a SINGLE selection, mirroring
- * render-core's `collectCornerHandlesChrome` (`selectedIds.size === 1`); its
+ * `cornerRadius` → the four corner-radius handles), never a `node.type` branch. The
+ * corner-radius handles are additionally gated to a SINGLE selection, mirroring
+ * render-core's `collectCornerHandlesChrome` (`selectedIds.size === 1`); their
  * on-screen size threshold is enforced inside the projector. Path controls are
  * gated purely on `getEditingPathId()` (the same signal the renderer's
  * `PathEditRenderer` uses), so they appear exactly when the path-edit overlay is
