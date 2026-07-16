@@ -178,4 +178,21 @@ describe('useCornerRadius', () => {
     });
     expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(6);
   });
+
+  it('reports supportsPerCorner=false for radial shapes (polygon/star), true for rect', async () => {
+    // Regression: radial shapes are uniform-radius-only (the kernel reads a
+    // scalar and ignores a tuple), so the UI must NOT offer the per-corner
+    // toggle for them — a tuple would silently drop all rounding.
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({ ...createNode('rect', { cornerRadius: { cornerRadius: 8 } }), id: 'r' });
+    page.sceneGraph.addNode({ ...createNode('star', { cornerRadius: { cornerRadius: 8 } }), id: 's' });
+    page.sceneGraph.addNode({ ...createNode('polygon', { cornerRadius: { cornerRadius: 8 } }), id: 'p' });
+
+    expect(renderHook(() => useCornerRadius(['r']), { wrapper }).result.current.supportsPerCorner).toBe(true);
+    expect(renderHook(() => useCornerRadius(['s']), { wrapper }).result.current.supportsPerCorner).toBe(false);
+    expect(renderHook(() => useCornerRadius(['p']), { wrapper }).result.current.supportsPerCorner).toBe(false);
+    // A mixed rect+star selection blocks per-corner (not EVERY node supports it).
+    expect(renderHook(() => useCornerRadius(['r', 's']), { wrapper }).result.current.supportsPerCorner).toBe(false);
+  });
 });
