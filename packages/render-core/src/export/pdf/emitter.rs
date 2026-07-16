@@ -7,19 +7,25 @@
 //! What it emits: per-node world transform, geometry silhouettes (rect / ellipse
 //! / polyline / bezier, reusing `render::geometry::silhouette` — no re-derived
 //! bezier math), solid + linear + radial fills, strokes (centered, dash where
-//! krilla supports), `clip_content` clips, raster images, and TEXT as filled
-//! glyph OUTLINES. Angular / diamond gradients FLATTEN to a representative solid
-//! and are recorded in the `ExportReport` — never silently dropped.
+//! krilla supports), `clip_content` clips, raster images, and TEXT as
+//! SUBSET-EMBEDDED font glyphs. Angular / diamond gradients FLATTEN to a
+//! representative solid and are recorded in the `ExportReport` — never silently
+//! dropped.
 //!
-//! Text is fully vector: each laid-out line's glyph outline (Skia's own
-//! `Paragraph::get_path_at`, positioned by the same block/x offsets + vertical
-//! align the raster `paint_text` uses) is filled — NO font embedding, NO krilla
-//! `simple-text` (embedded-font glyphs are Task 5.4). A text node with no laid-out
-//! layout available records a `text-outlines-deferred` degradation instead of
-//! silently dropping; glyphs the outline path couldn't convert (e.g. COLRv1 color
-//! emoji) record `unconverted-glyphs`. Per-line color is the paragraph's first
-//! span (single-color text — the common case — is exact; a multi-color line
-//! flattens to that representative, a documented v1 fidelity note).
+//! Text (Task 5.4): each laid-out run's positioned glyphs (from Skia's
+//! `Paragraph::visit` — glyph ids + per-glyph positions + the exact face that
+//! shaped the run) are drawn via krilla `draw_glyphs(.., outlined: false)`, so the
+//! run's font program is SUBSET-EMBEDDED (smaller than Task 5.3's filled outlines,
+//! and selectable/searchable via a ToUnicode map built from the run's text). The
+//! face's own sfnt bytes are reassembled from its Skia tables and instanced at the
+//! run's variation position (`export::pdf::font_embed`), so a bold Inter run embeds
+//! bold outlines off the single bundled variable file. A text node with no laid-out
+//! layout records a `text-outlines-deferred` degradation (never a silent drop); a
+//! `.notdef` glyph with no mapping records `unconverted-glyphs`. A face that
+//! PROHIBITS embedding (OS/2 `fsType`) or whose bytes can't be reassembled is a
+//! HARD `PdfExportError` — never a silent outline substitution while claiming an
+//! embedded font. Per-run color is the covering span's color (runs split at style
+//! boundaries, so a run has one color).
 //!
 //! Coordinate model: the caller passes the WORLD→PAGE base matrix (`T(-origin) ·
 //! parent_world`, computed by `render::engine::export`'s `export_bounds` /
@@ -30,7 +36,9 @@
 //! y-flip internally, so the emitter uses the same top-left origin as Skia.
 
 use krilla::color::{rgb, Color as KColor, RegularColor};
-use krilla::geom::{Path as KPath, PathBuilder as KPathBuilder, Size, Transform as KTransform};
+use krilla::geom::{
+    Path as KPath, PathBuilder as KPathBuilder, Point as KPoint, Size, Transform as KTransform,
+};
 use krilla::image::Image as KImage;
 use krilla::num::NormalizedF32;
 use krilla::page::PageSettings;
@@ -39,14 +47,16 @@ use krilla::paint::{
     SpreadMethod, Stop, Stroke as KStroke, StrokeDash,
 };
 use krilla::surface::Surface;
+use krilla::text::{GlyphId as KGlyphId, KrillaGlyph};
 use krilla::{Document, SerializeSettings};
 
-use skia_safe::{Matrix, Path, PathVerb, Point};
+use skia_safe::{Matrix, Path, PathVerb, Point, Typeface};
 
 use std::collections::HashMap;
 
+use crate::export::pdf::font_embed::PdfFontEmbedder;
 use crate::render::geometry::silhouette;
-use crate::render::text::CachedText;
+use crate::render::text::{apply_text_case, CachedText};
 use crate::render::transform::local_matrix;
 use crate::scene::modifiers::{EffectiveLocal, Modifiers};
 use crate::scene::paint_data::{
@@ -106,11 +116,12 @@ pub enum DegradationCode {
     /// A component instance was not vectorized (instance/variant expansion is a
     /// follow-up); its body was skipped.
     InstanceNotVectorized,
-    /// A text node had no laid-out layout available, so its glyph outlines could
-    /// not be emitted — the caller must provide the subtree's text layout.
+    /// A text node had no laid-out layout available, so its glyphs could not be
+    /// embedded — the caller must provide the subtree's text layout. (Wire code
+    /// kept stable across the 5.3 outline → 5.4 embedded-font upgrade.)
     TextOutlinesDeferred,
-    /// Some glyphs on a line could not be converted to an outline path (e.g.
-    /// COLRv1 color emoji / bitmap glyphs) and were skipped.
+    /// Some glyphs in a run had no mapping/outline (a `.notdef`) and were skipped
+    /// rather than embedded as a tofu box.
     UnconvertedGlyphs,
 }
 
@@ -195,14 +206,16 @@ fn serialize_settings() -> SerializeSettings {
 /// caller via the raster export's `export_bounds` / `parent_world_matrix`, so the
 /// vector page frames the exact same region the raster bake would. `images`
 /// resolves image-node asset bytes; `text_layouts` supplies the subtree's laid-out
-/// text (keyed by node id) whose glyph outlines are filled — the caller lays it
-/// out (`layout_text`) exactly as the raster export does, because
-/// `Paragraph::get_path_at` needs `&mut` access to each cached paragraph.
+/// text (keyed by node id) whose positioned glyphs are subset-embedded — the caller
+/// lays it out (`layout_text`) exactly as the raster export does, because
+/// `Paragraph::visit` needs `&mut` access to each cached paragraph. `embedder`
+/// turns each run's Skia face into an embeddable krilla `Font` (production:
+/// `SkiaTypefaceEmbedder`).
 ///
 /// Returns the PDF bytes plus an `ExportReport` of every lossy conversion, or a
 /// typed `PdfExportError` for a hard failure (unknown / hidden root, degenerate
-/// bounds, serialization). Deterministic: the same scene emits byte-identical
-/// output.
+/// bounds, a face that can't be embedded, serialization). Deterministic: the same
+/// scene emits byte-identical output.
 #[allow(clippy::too_many_arguments)]
 pub fn emit_pdf(
     pool: &ShapesPool,
@@ -213,6 +226,7 @@ pub fn emit_pdf(
     base: &Matrix,
     images: &dyn PdfImageResolver,
     text_layouts: &mut HashMap<u32, CachedText>,
+    embedder: &mut dyn PdfFontEmbedder,
 ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
     let root = pool.get(root_id).ok_or(PdfExportError::UnknownNode)?;
     if !root.visible {
@@ -222,7 +236,7 @@ pub fn emit_pdf(
 
     let mut report = ExportReport::default();
     let mut document = Document::new_with(serialize_settings());
-    {
+    let hard_error = {
         let mut page = document.start_page_with(PageSettings::new(size));
         let mut surface = page.surface();
         // WORLD→PAGE, pushed ONCE — the recursion then concats each node's LOCAL
@@ -234,12 +248,22 @@ pub fn emit_pdf(
             modifiers,
             images,
             text_layouts,
+            embedder,
             report: &mut report,
+            hard_error: None,
         };
         emit_node(&mut surface, &mut ctx, root_id);
+        let hard_error = ctx.hard_error;
         surface.pop();
         surface.finish();
         page.finish();
+        hard_error
+    };
+    // A face-embedding hard error (prohibited / unrecoverable bytes) aborts the
+    // WHOLE export — the half-built document is dropped, never serialized. This is
+    // the never-fake-fidelity contract: no silent outline substitution.
+    if let Some(err) = hard_error {
+        return Err(err);
     }
     let bytes = document
         .finish()
@@ -256,7 +280,11 @@ struct EmitCtx<'a> {
     modifiers: &'a Modifiers,
     images: &'a dyn PdfImageResolver,
     text_layouts: &'a mut HashMap<u32, CachedText>,
+    embedder: &'a mut dyn PdfFontEmbedder,
     report: &'a mut ExportReport,
+    /// Set the moment a face proves unembeddable — the walk stops emitting body
+    /// content and `emit_pdf` returns this error instead of serializing.
+    hard_error: Option<PdfExportError>,
 }
 
 /// Emit one node + its subtree. Pushes the node's local transform (+ opacity /
@@ -295,6 +323,9 @@ fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
     emit_body(surface, ctx, &shape, &eff, id);
 
     for &child in ctx.pool.children_of(id) {
+        if ctx.hard_error.is_some() {
+            break;
+        }
         emit_node(surface, ctx, child);
     }
 
@@ -317,6 +348,9 @@ fn emit_body(
     eff: &crate::scene::modifiers::EffectiveLocal,
     id: u32,
 ) {
+    if ctx.hard_error.is_some() {
+        return;
+    }
     match shape.kind {
         Kind::Text => {
             emit_text(surface, ctx, shape, eff, id);
@@ -375,61 +409,227 @@ fn emit_body(
     }
 }
 
-/// Emit a text node as filled glyph OUTLINES. For each laid-out paragraph, each
-/// line's outline (Skia's own `Paragraph::get_path_at`, in paragraph-local space)
-/// is translated by the paragraph's `(x_origin, vertical_align + block_offset)` —
-/// the SAME placement the raster `paint_text` uses — and filled with the
-/// paragraph's representative color. A node with no available layout records
-/// `text-outlines-deferred`; glyphs the outline couldn't convert record
-/// `unconverted-glyphs`. Never silently drops text.
-fn emit_text(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, shape: &Shape, eff: &EffectiveLocal, id: u32) {
+/// A positioned glyph run captured from `Paragraph::visit`. The visitor's slices
+/// are only valid inside the closure, so we copy the glyph ids, per-glyph
+/// positions, and utf8 boundaries into owned buffers; `typeface` is the exact face
+/// (Inter / a fallback / emoji, at its instanced variation) that shaped the run,
+/// carried out for the embedder.
+struct RunData {
+    typeface: Typeface,
+    font_size: f32,
+    /// The run's baseline origin in paragraph-local space.
+    origin: (f32, f32),
+    glyphs: Vec<u16>,
+    /// Per-glyph positions relative to `origin` (paragraph pixels at `font_size`).
+    positions: Vec<(f32, f32)>,
+    /// `glyphs.len() + 1` utf8 byte offsets into the paragraph's built text.
+    utf8_starts: Vec<u32>,
+}
+
+/// Emit a text node as SUBSET-EMBEDDED font glyphs. For each laid-out paragraph,
+/// `Paragraph::visit` yields the positioned runs (glyph ids + positions + the face
+/// that shaped them); each run is drawn via krilla `draw_glyphs(.., outlined:
+/// false)` so its font program is embedded + subset, and a ToUnicode map is built
+/// from the run's text (selectable/searchable). Placement matches the raster
+/// `paint_text`: the paragraph's `(x_origin, vertical_align + block_offset)` frame,
+/// then each glyph at its own `origin + position`. A node with no available layout
+/// records `text-outlines-deferred`; a `.notdef` glyph records `unconverted-glyphs`;
+/// a face that can't be embedded sets `ctx.hard_error` (never silent).
+fn emit_text(
+    surface: &mut Surface<'_>,
+    ctx: &mut EmitCtx<'_>,
+    shape: &Shape,
+    eff: &EffectiveLocal,
+    id: u32,
+) {
     let Some(text) = shape.text.as_ref() else {
         return;
     };
-    // Scope the `&mut CachedText` borrow so `report` (a sibling field of the same
-    // ctx) is free to record `unconverted-glyphs` after the paragraph walk.
-    let any_unconverted = {
+    // Capture every paragraph's positioned runs while holding the `&mut CachedText`
+    // (`visit` needs `&mut`), then release the borrow before touching the embedder /
+    // report (sibling ctx fields). `x0`/`y0` place the paragraph under the box.
+    let per_para: Vec<(f32, f32, usize, Vec<RunData>)> = {
         let Some(cached) = ctx.text_layouts.get_mut(&id) else {
             ctx.report.note(DegradationCode::TextOutlinesDeferred, id);
             return;
         };
         let v_offset = text_v_offset(text, eff.h, cached.total_height);
-        let mut any_unconverted = false;
+        let mut per_para = Vec::with_capacity(cached.paragraphs.len());
         for (p_idx, para) in cached.paragraphs.iter_mut().enumerate() {
             let x0 = cached.x_origins.get(p_idx).copied().unwrap_or(0.0);
             let y0 = v_offset + cached.block_offsets.get(p_idx).copied().unwrap_or(0.0);
-            let rgba = text
-                .paragraphs
-                .get(p_idx)
-                .and_then(|p| p.spans.first())
-                .map(|s| s.color)
-                .unwrap_or(0x0000_00ff);
-            let fill = KFill {
-                paint: rgb_of(rgba).into(),
-                opacity: norm(alpha_of(rgba)),
-                rule: KFillRule::NonZero,
-            };
-            for line in 0..para.line_number() {
-                let (unconverted, path) = para.get_path_at(line);
-                if unconverted > 0 {
-                    any_unconverted = true;
-                }
-                let Some(kpath) = path_to_krilla(&path) else {
-                    continue;
+            let mut runs: Vec<RunData> = Vec::new();
+            para.visit(|_line, info| {
+                let Some(info) = info else {
+                    return;
                 };
-                // The outline is paragraph-local; place it under the node's box.
-                surface.push_transform(&KTransform::from_translate(x0, y0));
-                surface.set_fill(Some(fill.clone()));
-                surface.set_stroke(None);
-                surface.draw_path(&kpath);
-                surface.pop();
+                let count = info.count();
+                if count == 0 {
+                    return;
+                }
+                let origin = info.origin();
+                runs.push(RunData {
+                    typeface: info.font().typeface(),
+                    font_size: info.font().size(),
+                    origin: (origin.x, origin.y),
+                    glyphs: info.glyphs().to_vec(),
+                    positions: info.positions().iter().map(|p| (p.x, p.y)).collect(),
+                    utf8_starts: info.utf8_starts().to_vec(),
+                });
+            });
+            per_para.push((x0, y0, p_idx, runs));
+        }
+        per_para
+    };
+
+    let mut any_unconverted = false;
+    for (x0, y0, p_idx, runs) in per_para {
+        let Some(src_para) = text.paragraphs.get(p_idx) else {
+            continue;
+        };
+        // The paragraph's built text (per-span `apply_text_case`, in order) — the
+        // exact string `Paragraph` shaped, so `utf8_starts` index into it for both
+        // per-run color and the ToUnicode map. `span_spans` are the (byte-end,
+        // color) boundaries used to resolve a run's color by its first byte.
+        let (para_text, span_bounds) = build_para_text(src_para);
+        for run in runs {
+            let kfont = match ctx.embedder.embed(&run.typeface) {
+                Ok(font) => font,
+                Err(err) => {
+                    ctx.hard_error = Some(PdfExportError::Unsupported(err.reason()));
+                    return;
+                }
+            };
+            if draw_embedded_run(surface, &run, kfont, x0, y0, &para_text, &span_bounds) {
+                any_unconverted = true;
             }
         }
-        any_unconverted
-    };
+    }
     if any_unconverted {
         ctx.report.note(DegradationCode::UnconvertedGlyphs, id);
     }
+}
+
+/// Draw one embedded glyph run under the paragraph frame `(x0, y0)`. Each glyph is
+/// placed by its own `origin + position` offset (pure-offset model, so no advance
+/// accumulation to reason about), and its text range maps into the run's text slice
+/// for the ToUnicode map. Returns `true` if any `.notdef` glyph was skipped.
+#[allow(clippy::too_many_arguments)]
+fn draw_embedded_run(
+    surface: &mut Surface<'_>,
+    run: &RunData,
+    kfont: krilla::text::Font,
+    x0: f32,
+    y0: f32,
+    para_text: &str,
+    span_bounds: &[(usize, u32)],
+) -> bool {
+    let size = run.font_size;
+    if size <= 0.0 || run.glyphs.is_empty() {
+        return false;
+    }
+    let run_start = run.utf8_starts.first().copied().unwrap_or(0) as usize;
+    let run_end = run
+        .utf8_starts
+        .last()
+        .copied()
+        .unwrap_or(run_start as u32) as usize;
+    let run_start = run_start.min(para_text.len());
+    let run_end = run_end.min(para_text.len()).max(run_start);
+    let text_slice = &para_text[run_start..run_end];
+
+    // Run color = the span covering the run's first byte (runs split at style
+    // boundaries, so a run carries exactly one color).
+    let rgba = span_color_at(span_bounds, run_start);
+    let fill = KFill {
+        paint: rgb_of(rgba).into(),
+        opacity: norm(alpha_of(rgba)),
+        rule: KFillRule::NonZero,
+    };
+
+    let mut glyphs: Vec<KrillaGlyph> = Vec::with_capacity(run.glyphs.len());
+    let mut any_unconverted = false;
+    for i in 0..run.glyphs.len() {
+        let gid = run.glyphs[i];
+        // A `.notdef` (glyph 0) has no mapping/outline — skip + record, never a tofu.
+        if gid == 0 {
+            any_unconverted = true;
+            continue;
+        }
+        let (px, py) = run.positions.get(i).copied().unwrap_or((0.0, 0.0));
+        // Byte range of this glyph's cluster within the run text slice (for ToUnicode).
+        let g_start = run.utf8_starts.get(i).copied().unwrap_or(0) as usize;
+        let g_end = run.utf8_starts.get(i + 1).copied().unwrap_or(g_start as u32) as usize;
+        let range = clamp_range(g_start, g_end, run_start, text_slice.len());
+        glyphs.push(KrillaGlyph::new(
+            KGlyphId::new(gid as u32),
+            // Pure-offset placement: no accumulated advance; each glyph lands at its
+            // own Skia position relative to the run baseline `start` (offsets are
+            // normalized by `size`, per krilla). `x_offset` is Skia's y-down x; the
+            // glyph offset y is FONT space (y-up), so a Skia y-down `py` negates.
+            0.0,
+            px / size,
+            -py / size,
+            0.0,
+            range,
+            None,
+        ));
+    }
+    if glyphs.is_empty() {
+        return any_unconverted;
+    }
+
+    // The run baseline origin lands in `start` — krilla's y-DOWN surface space (it
+    // owns the flip to PDF text space). Putting the baseline here (not in a font-space
+    // glyph offset) is what keeps the text on-page. The paragraph frame `(x0, y0)` is
+    // the current CTM.
+    surface.push_transform(&KTransform::from_translate(x0, y0));
+    surface.set_fill(Some(fill));
+    surface.set_stroke(None);
+    surface.draw_glyphs(
+        KPoint::from_xy(run.origin.0, run.origin.1),
+        &glyphs,
+        kfont,
+        text_slice,
+        size,
+        false,
+    );
+    surface.pop();
+    any_unconverted
+}
+
+/// Clamp a glyph's absolute utf8 cluster range `[g_start, g_end)` into the run's
+/// text slice (offsets relative to `run_start`, capped at `slice_len`). A degenerate
+/// range collapses to empty — never out of bounds.
+fn clamp_range(g_start: usize, g_end: usize, run_start: usize, slice_len: usize) -> std::ops::Range<usize> {
+    let s = g_start.saturating_sub(run_start).min(slice_len);
+    let e = g_end.saturating_sub(run_start).min(slice_len).max(s);
+    s..e
+}
+
+/// The paragraph's built text (each span's `apply_text_case` output, concatenated
+/// in order — exactly what `Paragraph` shaped) plus per-span `(byte_end, color)`
+/// boundaries for run-color resolution.
+fn build_para_text(para: &crate::text::doc::TextParagraph) -> (String, Vec<(usize, u32)>) {
+    let mut text = String::new();
+    let mut bounds = Vec::with_capacity(para.spans.len());
+    for span in &para.spans {
+        let (t, _map) = apply_text_case(&span.text, span.text_case);
+        text.push_str(&t);
+        bounds.push((text.len(), span.color));
+    }
+    (text, bounds)
+}
+
+/// The color of the span covering byte `at` (the first span whose cumulative end
+/// exceeds it). Defaults to opaque black for an empty paragraph.
+fn span_color_at(bounds: &[(usize, u32)], at: usize) -> u32 {
+    for &(end, color) in bounds {
+        if at < end {
+            return color;
+        }
+    }
+    bounds.last().map(|&(_, c)| c).unwrap_or(0x0000_00ff)
 }
 
 /// The vertical-align block shift for a text node — identical to the raster
@@ -773,12 +973,23 @@ fn line_cap_of(cap: StrokeCap) -> KLineCap {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::export::pdf::font_embed::{FontEmbedError, SkiaTypefaceEmbedder};
     use crate::scene::paint_data::{
         BlendMode, Fill, FillRule as SceneFillRule, GradientStop, Paint as ScenePaint, PathData,
         StrokePosition, SubPath,
     };
     use crate::scene::shape::Kind;
     use crate::scene::shapes_pool::ROOT_PARENT;
+
+    /// A `PdfFontEmbedder` that always fails with a fixed reason — lets the
+    /// hard-error paths (prohibited / unrecoverable bytes) be driven end-to-end
+    /// without needing a real restricted / broken font on disk.
+    struct FailingEmbedder(FontEmbedError);
+    impl PdfFontEmbedder for FailingEmbedder {
+        fn embed(&mut self, _tf: &Typeface) -> Result<krilla::text::Font, FontEmbedError> {
+            Err(self.0)
+        }
+    }
 
     const RED: u32 = 0xFF0000FF;
     const BLUE: u32 = 0x0000FFFF;
@@ -835,7 +1046,17 @@ mod tests {
     fn emit(pool: &ShapesPool, id: u32) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
         let m = Modifiers::new();
         let (w, h, base) = page_and_base(pool, id);
-        emit_pdf(pool, &m, id, w, h, &base, &NoImages, &mut HashMap::new())
+        emit_pdf(
+            pool,
+            &m,
+            id,
+            w,
+            h,
+            &base,
+            &NoImages,
+            &mut HashMap::new(),
+            &mut SkiaTypefaceEmbedder::new(),
+        )
     }
 
     /// Extract the 4 numbers of the FIRST `/MediaBox [l t r b]` in a (plain,
@@ -1129,8 +1350,18 @@ mod tests {
             w: 2,
             h: 2,
         };
-        let (bytes, report) =
-            emit_pdf(&pool, &m, 1, w, h, &base, &resolver, &mut HashMap::new()).expect("emit");
+        let (bytes, report) = emit_pdf(
+            &pool,
+            &m,
+            1,
+            w,
+            h,
+            &base,
+            &resolver,
+            &mut HashMap::new(),
+            &mut SkiaTypefaceEmbedder::new(),
+        )
+        .expect("emit");
         assert!(is_pdf(&bytes));
         assert!(report.degradations.is_empty(), "resolved image is lossless");
         assert!(contains(&bytes, b"Image"), "an image XObject is emitted");
@@ -1173,7 +1404,8 @@ mod tests {
                 10.0,
                 &Matrix::default(),
                 &NoImages,
-                &mut HashMap::new()
+                &mut HashMap::new(),
+                &mut SkiaTypefaceEmbedder::new(),
             ),
             Err(PdfExportError::UnknownNode)
         );
@@ -1242,33 +1474,187 @@ mod tests {
         assert_eq!(report.degradations[0].code.code(), "text-outlines-deferred");
     }
 
+    /// Emit a text scene with the production embedder, returning `(bytes, report)`.
+    fn emit_text_embedded(
+        pool: &ShapesPool,
+        id: u32,
+        layouts: &mut HashMap<u32, CachedText>,
+    ) -> Result<(Vec<u8>, ExportReport), PdfExportError> {
+        let m = Modifiers::new();
+        let (w, h, base) = page_and_base(pool, id);
+        emit_pdf(
+            pool,
+            &m,
+            id,
+            w,
+            h,
+            &base,
+            &NoImages,
+            layouts,
+            &mut SkiaTypefaceEmbedder::new(),
+        )
+    }
+
     #[test]
-    fn text_node_with_layout_emits_filled_glyph_outlines() {
+    fn text_node_with_layout_embeds_a_font_not_just_paths() {
+        let mut pool = ShapesPool::new();
+        let (shape, mut layouts) = text_shape_with_layout(1, "Hello", 200.0, 40.0);
+        pool.upsert(shape);
+
+        let (bytes, report) = emit_text_embedded(&pool, 1, &mut layouts).expect("emit");
+        assert!(is_pdf(&bytes));
+        // A real layout was supplied → NOT deferred, and Inter has no color-emoji /
+        // notdef glyphs for "Hello" → a lossless emit.
+        assert!(!report.has(DegradationCode::TextOutlinesDeferred));
+        assert!(report.degradations.is_empty(), "opaque Latin text is lossless");
+
+        // The upgrade over Task 5.3: the font PROGRAM is embedded (a FontFile), and
+        // the text is a real Type0/CIDFontType2 font — NOT filled outline paths.
+        assert!(
+            contains(&bytes, b"FontFile"),
+            "an embedded font program (FontFile) must be present"
+        );
+        assert!(contains(&bytes, b"Type0"), "text is a composite Type0 font");
+        assert!(
+            contains(&bytes, b"CIDFontType2"),
+            "TrueType glyphs embed as a CIDFontType2 descendant"
+        );
+        // ToUnicode gives selectable/searchable text (the reason to embed vs outline).
+        assert!(
+            contains(&bytes, b"ToUnicode"),
+            "a ToUnicode map makes the text selectable/searchable"
+        );
+    }
+
+    #[test]
+    fn unicode_text_embeds_a_font() {
+        // Cyrillic + Latin — still covered by bundled Inter's real-script range, so
+        // the glyphs embed (no fallback, no unconverted).
+        let mut pool = ShapesPool::new();
+        let (shape, mut layouts) = text_shape_with_layout(1, "Привет Hello", 300.0, 40.0);
+        pool.upsert(shape);
+
+        let (bytes, report) = emit_text_embedded(&pool, 1, &mut layouts).expect("emit");
+        assert!(is_pdf(&bytes));
+        assert!(contains(&bytes, b"FontFile"), "non-Latin text embeds a font");
+        assert!(report.degradations.is_empty(), "real-script Inter text is lossless");
+    }
+
+    #[test]
+    fn multiple_weights_each_embed() {
+        // Two paragraphs, regular (400) + bold (700) off the single variable Inter.
+        // Each instances at its own `wght`, so each is embedded — the emit is a
+        // valid, lossless PDF carrying an embedded font program.
+        use crate::text::doc::{TextData, TextParagraph, TextSpan};
+        fn span(text: &str, weight: i32) -> TextSpan {
+            TextSpan {
+                font_id: 0,
+                font_alias: format!("inter-{weight}-normal"),
+                pm_start: 0,
+                text: text.to_string(),
+                font_size: 24.0,
+                font_weight: weight,
+                color: 0x0000_00ff,
+                letter_spacing: 0.0,
+                letter_spacing_unit: Default::default(),
+                line_height: 0.0,
+                line_height_unit: Default::default(),
+                italic: false,
+                text_case: Default::default(),
+                decoration: Default::default(),
+                decoration_style: 0,
+                decoration_color: 0,
+                decoration_thickness: 0.0,
+                decoration_offset: 0.0,
+            }
+        }
+        fn para(text: &str, weight: i32) -> TextParagraph {
+            TextParagraph {
+                align: Default::default(),
+                list_style: Default::default(),
+                paragraph_spacing: 0.0,
+                paragraph_indent: 0.0,
+                list_level: 0,
+                spans: vec![span(text, weight)],
+            }
+        }
+        let mut pool = ShapesPool::new();
+        let text = TextData {
+            paragraphs: vec![para("Regular", 400), para("Bold", 700)],
+            ..Default::default()
+        };
+        let mut shape = base_shape(1, Kind::Text, 0.0, 0.0, 300.0, 80.0);
+        shape.text = Some(text.clone());
+        let cached = crate::render::text::layout_text(
+            &crate::text::fonts::FontStore::with_bundled(),
+            &text,
+            300.0,
+            80.0,
+            1,
+            None,
+        );
+        let mut layouts = HashMap::new();
+        layouts.insert(1, cached);
+        pool.upsert(shape);
+
+        let (bytes, report) = emit_text_embedded(&pool, 1, &mut layouts).expect("emit");
+        assert!(is_pdf(&bytes));
+        assert!(contains(&bytes, b"FontFile"), "multi-weight text embeds fonts");
+        assert!(report.degradations.is_empty(), "opaque Latin text is lossless");
+    }
+
+    #[test]
+    fn embedded_text_carries_real_glyph_geometry() {
+        // A node WITH layout embeds a font program + subset; the SAME node with NO
+        // layout defers (nothing to embed). The embedded PDF is substantially larger,
+        // proving the glyph program was actually written, not just a font stub.
+        let mut pool = ShapesPool::new();
+        let (shape, mut layouts) = text_shape_with_layout(1, "Hello world", 300.0, 40.0);
+        pool.upsert(shape);
+
+        let (embedded, _) = emit_text_embedded(&pool, 1, &mut layouts).expect("emit");
+        let (deferred, deferred_report) =
+            emit_text_embedded(&pool, 1, &mut HashMap::new()).expect("emit");
+        assert!(deferred_report.has(DegradationCode::TextOutlinesDeferred));
+        assert!(
+            embedded.len() > deferred.len() + 300,
+            "embedded font subset adds real bytes: {} vs {}",
+            embedded.len(),
+            deferred.len()
+        );
+    }
+
+    #[test]
+    fn missing_font_bytes_is_a_typed_hard_error_not_a_silent_outline() {
         let mut pool = ShapesPool::new();
         let (shape, mut layouts) = text_shape_with_layout(1, "Hello", 200.0, 40.0);
         pool.upsert(shape);
         let m = Modifiers::new();
         let (w, h, base) = page_and_base(&pool, 1);
 
-        let (with_glyphs, report) =
-            emit_pdf(&pool, &m, 1, w, h, &base, &NoImages, &mut layouts).expect("emit");
-        assert!(is_pdf(&with_glyphs));
-        // A real layout was supplied → NOT deferred, and Inter has no color-emoji
-        // glyphs to leave unconverted → a lossless emit.
-        assert!(!report.has(DegradationCode::TextOutlinesDeferred));
-        assert!(report.degradations.is_empty(), "opaque Latin text is lossless");
+        let mut embedder = FailingEmbedder(FontEmbedError::BytesUnavailable);
+        let result = emit_pdf(&pool, &m, 1, w, h, &base, &NoImages, &mut layouts, &mut embedder);
+        assert_eq!(
+            result,
+            Err(PdfExportError::Unsupported("font-bytes-unavailable")),
+            "a face with no bytes is a HARD error, never a silent outline"
+        );
+    }
 
-        // The SAME node with NO layout falls back to the deferred path (no glyph
-        // geometry). The glyph-outline PDF must therefore carry substantially more
-        // path data — proving the positioned outlines were actually emitted.
-        let (deferred, deferred_report) =
-            emit_pdf(&pool, &m, 1, w, h, &base, &NoImages, &mut HashMap::new()).expect("emit");
-        assert!(deferred_report.has(DegradationCode::TextOutlinesDeferred));
-        assert!(
-            with_glyphs.len() > deferred.len() + 300,
-            "glyph outlines add real path geometry: {} vs {} bytes",
-            with_glyphs.len(),
-            deferred.len()
+    #[test]
+    fn prohibited_embedding_is_a_typed_hard_error() {
+        let mut pool = ShapesPool::new();
+        let (shape, mut layouts) = text_shape_with_layout(1, "Hello", 200.0, 40.0);
+        pool.upsert(shape);
+        let m = Modifiers::new();
+        let (w, h, base) = page_and_base(&pool, 1);
+
+        let mut embedder = FailingEmbedder(FontEmbedError::EmbeddingProhibited);
+        let result = emit_pdf(&pool, &m, 1, w, h, &base, &NoImages, &mut layouts, &mut embedder);
+        assert_eq!(
+            result,
+            Err(PdfExportError::Unsupported("font-embedding-prohibited")),
+            "a fsType-restricted face aborts the export honestly"
         );
     }
 

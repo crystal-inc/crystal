@@ -37,7 +37,9 @@ use skia_safe::{
     surfaces, AlphaType, Color, ColorType, Data, EncodedImageFormat, Image, ImageInfo, Matrix,
 };
 
-use render_core::export::pdf::{emit_pdf, ExportReport, NoImages, PdfExportError, PdfImageResolver};
+use render_core::export::pdf::{
+    emit_pdf, ExportReport, NoImages, PdfExportError, PdfImageResolver, SkiaTypefaceEmbedder,
+};
 use render_core::render::images::{EmptyImageProvider, ImageProvider};
 use render_core::render::instances::EmptyInstanceProvider;
 use render_core::render::paint::paint_export_subtree;
@@ -267,7 +269,8 @@ fn pdf_raster(
         scene.page_h,
         &Matrix::translate((0.0, 0.0)), // origin at 0 ⇒ world→page identity
         images,
-        &mut HashMap::new(), // no text nodes in the parity scenes
+        &mut HashMap::new(), // no text nodes in these scenes
+        &mut SkiaTypefaceEmbedder::new(),
     )
     .expect("emit_pdf");
 
@@ -629,6 +632,188 @@ fn hidden_root_is_still_a_typed_error() {
         &Matrix::translate((0.0, 0.0)),
         &NoImages,
         &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
     );
     assert_eq!(got, Err(PdfExportError::HiddenRoot));
+}
+
+// ─── TEXT parity (Task 5.4): the SUBSET-EMBEDDED text renders correctly ───────
+//
+// The emitter now draws text as embedded-font glyphs (not filled outlines). This
+// test proves the visual result still matches render-core's OWN Skia raster of the
+// same text: hayro reads the font PROGRAM out of the emitted PDF, rasterizes the
+// glyphs, and we SSIM-compare against the bundled-Inter Skia raster. A structural
+// bug (wrong glyph, wrong position, un-embedded font) collapses the SSIM.
+
+/// A `TextLayoutProvider` over a fixed node→layout map, for the reference raster.
+struct MapTextLayout(HashMap<u32, render_core::render::text::CachedText>);
+impl render_core::render::text::TextLayoutProvider for MapTextLayout {
+    fn layout(&self, node_id: u32) -> Option<&render_core::render::text::CachedText> {
+        self.0.get(&node_id)
+    }
+}
+
+/// A single-span Latin text node + a freshly laid-out `CachedText` (bundled Inter).
+fn text_scene_and_layout(s: &str, w: f32, h: f32) -> (Scene, HashMap<u32, render_core::render::text::CachedText>) {
+    use render_core::text::doc::{TextData, TextParagraph, TextSpan};
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: s.to_string(),
+        font_size: 40.0,
+        font_weight: 400,
+        color: 0x0000_00ff,
+        letter_spacing: 0.0,
+        letter_spacing_unit: Default::default(),
+        line_height: 0.0,
+        line_height_unit: Default::default(),
+        italic: false,
+        text_case: Default::default(),
+        decoration: Default::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: Default::default(),
+            list_style: Default::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span],
+        }],
+        ..Default::default()
+    };
+    let mut shape = base_shape(1, Kind::Text, 0.0, 0.0, w, h);
+    shape.text = Some(text.clone());
+    let cached = render_core::render::text::layout_text(
+        &FontStore::with_bundled(),
+        &text,
+        w,
+        h,
+        1,
+        None,
+    );
+    let mut layout = HashMap::new();
+    layout.insert(1, cached);
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape);
+    (Scene { pool, root: 1, page_w: w, page_h: h }, layout)
+}
+
+/// hayro raster of the embedded-font text PDF at `scale`× → PNG (+ dims).
+fn text_pdf_raster(
+    scene: &Scene,
+    layout: &mut HashMap<u32, render_core::render::text::CachedText>,
+    scale: f32,
+) -> (Vec<u8>, u32, u32) {
+    let modifiers = Modifiers::new();
+    let (bytes, _report) = emit_pdf(
+        &scene.pool,
+        &modifiers,
+        scene.root,
+        scene.page_w,
+        scene.page_h,
+        &Matrix::translate((0.0, 0.0)),
+        &NoImages,
+        layout,
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit_pdf");
+    let pdf = Pdf::new(Arc::new(bytes)).expect("hayro parses the embedded-font PDF");
+    let pages = pdf.pages();
+    assert_eq!(pages.len(), 1);
+    let cache = RenderCache::new();
+    let isettings = InterpreterSettings::default();
+    let rsettings = RenderSettings {
+        x_scale: scale,
+        y_scale: scale,
+        width: None,
+        height: None,
+        bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+    };
+    let pixmap = render(&pages[0], &cache, &isettings, &rsettings);
+    let (pw, ph) = (pixmap.width() as u32, pixmap.height() as u32);
+    (pixmap.into_png().expect("hayro pixmap → png"), pw, ph)
+}
+
+/// render-core's OWN Skia raster of the text (bundled Inter + the layout provider),
+/// at `(dw, dh)` device px (matched to hayro's grid).
+fn text_reference_raster(
+    scene: &Scene,
+    layout: HashMap<u32, render_core::render::text::CachedText>,
+    dw: u32,
+    dh: u32,
+) -> Vec<u8> {
+    let modifiers = Modifiers::new();
+    let mut surface = surfaces::raster_n32_premul((dw as i32, dh as i32)).expect("raster surface");
+    let sx = dw as f32 / scene.page_w;
+    let sy = dh as f32 / scene.page_h;
+    let base = Matrix::scale((sx, sy));
+    let provider = MapTextLayout(layout);
+    paint_export_subtree(
+        surface.canvas(),
+        &scene.pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::with_bundled(),
+        &provider,
+        scene.root,
+        &base,
+        sx,
+        Color::WHITE,
+    );
+    let image = surface.image_snapshot();
+    image
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("encode reference png")
+        .as_bytes()
+        .to_vec()
+}
+
+/// The fraction of pixels that are non-white (ink) — a sanity gate that text was
+/// actually drawn (an un-embedded / dropped font would leave a blank page).
+fn ink_fraction(png: &[u8]) -> f64 {
+    let (w, h, rgba) = decode(png);
+    let mut dark = 0usize;
+    for px in rgba.chunks_exact(4) {
+        if px[0] < 200 || px[1] < 200 || px[2] < 200 {
+            dark += 1;
+        }
+    }
+    dark as f64 / (w * h) as f64
+}
+
+#[test]
+fn embedded_text_pdf_matches_raster() {
+    let (scene, mut layout_emit) = text_scene_and_layout("Hello World", 300.0, 60.0);
+    // A second identical layout for the reference (emit consumes its map via visit).
+    let (_scene2, layout_ref) = text_scene_and_layout("Hello World", 300.0, 60.0);
+
+    let (pdf_png, pw, ph) = text_pdf_raster(&scene, &mut layout_emit, 3.0);
+    let ref_png = text_reference_raster(&scene, layout_ref, pw, ph);
+
+    // Both rasters must actually contain text ink (not a blank page).
+    let pdf_ink = ink_fraction(&pdf_png);
+    let ref_ink = ink_fraction(&ref_png);
+    eprintln!("[pdf-text-parity] pdf_ink={pdf_ink:.4} ref_ink={ref_ink:.4}");
+    assert!(pdf_ink > 0.01, "the embedded-font PDF must render visible text");
+    assert!(ref_ink > 0.01, "the reference raster must render visible text");
+
+    // The embedded glyphs render to the SAME shapes/positions as render-core's own
+    // text raster. Two independent text rasterizers (Skia hinting/AA vs vello_cpu)
+    // diverge more on thin glyph edges than on solid fills, so the text floor is a
+    // notch below the geometry floor — still far above the negative-control regime.
+    let s = ssim(&pdf_png, &ref_png);
+    eprintln!("[pdf-text-parity] SSIM = {s:.4}");
+    const TEXT_PARITY_SSIM: f64 = 0.80;
+    assert!(
+        s >= TEXT_PARITY_SSIM,
+        "embedded text↔raster SSIM {s:.4} below text floor {TEXT_PARITY_SSIM:.2} — the \
+         embedded font renders to different pixels than render-core's own text raster"
+    );
 }
