@@ -1,6 +1,6 @@
 # Capability backlog program — execution ledger
 
-Last updated: 2026-07-16, Phase 3 COMPLETE (gate recorded) — next: Phase 4
+Last updated: 2026-07-16, Phase 4 Tasks 4.0–4.5 done (polygon/star slice COMPLETE, branch GREEN) — next: 4.6 per-side stroke
 Branch: `feat/capability-backlog-program`
 Merge/push policy: do not merge or push without explicit user approval.
 
@@ -361,7 +361,7 @@ Task 3.13 — Phase 3 gate: PASSED (Phase 3 complete). Evidence (fixes in `9d3d6
 **Phase 3 (workspace and geometry) is COMPLETE.** Do not start Phase 4 production code before refreshing the
 Phase 4 plan's current Figma/Penpot research per the program protocol.
 
-### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.4 done, polygon/star author+render, branch GREEN)
+### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.5 done, polygon/star slice COMPLETE, branch GREEN)
 
 - Task 4.0 (research/ownership gate): re-verified clean start — NodeType has no polygon/star (new), paint
   stroke is scalar `width` (per-side comes in 4.6), no radial remnants, delta wire at v2 (4.3 resets to v1),
@@ -420,10 +420,28 @@ Phase 4 plan's current Figma/Penpot research per the program protocol.
   deferred (headless — DOM+renderer+engine tests cover the logic). The polygon/star slice (4.1 kernel → 4.2 types →
   4.3 render → 4.4 authoring) is COMPLETE except format round-trip (4.5).
 
-Next Phase 4: 4.5 round-trip radial shapes across formats (engine SVG static-path export/reimport, figma polygon/star
-param mapping, penpot static-path degradation-with-report, universal-plugin capability/backend runtime mappings — the
-type maps are already registered; 4.5 adds the runtime degradation + tests; TS-safe) → 4.6–4.8 per-side stroke
-(rect-first, full stack) → 4.9 linear-burn gate → 4.10 phase gate. (Deferred cleanup: delta v2→v1 wire rename.)
+- Task 4.5 (`ebe6c5c1` `feat(import): map radial shape capabilities`, DONE_WITH_CONCERNS — honest Phase-5 deferrals):
+  polygon/star round-trip across the surfaces that EXIST today. Native doc + clipboard preserve `radialShape` exactly
+  (characterization test, no re-impl). `.fig` import: `REGULAR_POLYGON`/`STAR` → parametric polygon/star (`pointCount`
+  from `count`, `innerRatio` from `starInnerScale`), contour derived by the ONE kernel; count outside [3,60] (or
+  star ratio non-persistable) → figma flattened `fillGeometry` static path with a NEVER-SILENT warning — and NO
+  spurious warning when figma simply omitted params (no loss). universal-plugin figma backend: hydrating an existing
+  figma polygon/star maps its KIND (read-side) instead of throwing. LEAD-VERIFIED (read `resolveRadial`'s never-silent
+  degradation): engine 2306, universal-plugin 704, web figma-import 313 pass; ALL 5 packages check-types clean.
+  DEFERRED to Phase 5 (surfaces genuinely don't exist yet — NO fake capability planted): (a) Glaze-node→SVG static-path
+  EXPORT — no node→SVG serializer exists (SVG import only); the contour seam (`nodeToSubPaths`→`buildRadialContour`)
+  is ready for a future exporter. (b) universal-plugin CREATE/degrade of polygon/star — neutral `NodeKind` is narrow,
+  `NodeSnapshot` carries no radial params, no radial create-config/capability-descriptor rows; the figma param WRITE +
+  penpot static-path `DegradeWarning` need that SDK architecture first (penpot has no polygon/star primitive at all).
+
+The polygon/star feature slice (4.1 kernel → 4.2 types → 4.3 render → 4.4 authoring → 4.5 round-trip) is COMPLETE for
+the surfaces that exist. Branch fully GREEN (5 pkgs check-types + engine 2306 + renderer 1603 + workspace 196 +
+universal-plugin 704 + web 1542 + Rust cargo 573).
+
+Next Phase 4: 4.6–4.8 per-side stroke (rect-first, FULL stack — this broadly reshapes the `Stroke` model:
+`Stroke.width: number` → `StrokeWeight = uniform | per-side` cascading through paint/engine/renderer/wire/import/export;
+a consequential design area — good point for user engagement) → 4.9 linear-burn parity gate → 4.10 phase gate.
+Deferred cleanups: delta v2→v1 wire rename (cosmetic); SVG export + SDK radial create (Phase 5 surfaces).
 
 ### Phase 5 — import/export: not started
 
