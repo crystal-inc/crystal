@@ -206,8 +206,15 @@ describe('EXPORT_FEATURE_MATRIX', () => {
     }
   });
 
-  it('pdf represents per-side/inside-outside strokes as native vector', () => {
-    expect(exportMatrixCell('pdf', 'inside-outside-stroke')).toEqual({ kind: 'vector' });
+  it('pdf approximates an inside/outside stroke as a centered stroke (not native vector)', () => {
+    // The PDF emitter draws a non-center stroke CENTERED and records
+    // `stroke-alignment-approximated` (it does not emit a border-region path),
+    // so the cell is `approximated`, matching the emitter + the SVG cell — NOT
+    // faithful `vector`. (Corrected: the prior `vector` claim over-stated PDF fidelity.)
+    expect(exportMatrixCell('pdf', 'inside-outside-stroke')).toEqual({
+      kind: 'approximated',
+      reason: 'stroke-alignment-approximated',
+    });
   });
 
   it('svg draws an inside/outside stroke as an APPROXIMATED (still-drawn, centered) outcome', () => {
