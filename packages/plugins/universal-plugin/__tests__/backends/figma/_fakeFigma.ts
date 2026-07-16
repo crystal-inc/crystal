@@ -36,6 +36,14 @@ export interface FakeNode {
   dashPattern?: number[];
   /** `MinimalStrokesMixin.strokeCap` — node-level dash end cap, present only when dashed. */
   strokeCap?: StrokeCap;
+  /** `IndividualStrokesMixin.strokeTopWeight` — per-side weight on rect/frame-like nodes. */
+  strokeTopWeight: number;
+  /** `IndividualStrokesMixin.strokeRightWeight` — per-side weight on rect/frame-like nodes. */
+  strokeRightWeight: number;
+  /** `IndividualStrokesMixin.strokeBottomWeight` — per-side weight on rect/frame-like nodes. */
+  strokeBottomWeight: number;
+  /** `IndividualStrokesMixin.strokeLeftWeight` — per-side weight on rect/frame-like nodes. */
+  strokeLeftWeight: number;
   cornerRadius: number;
   topLeftRadius: number;
   topRightRadius: number;
@@ -169,6 +177,10 @@ export function createFakeFigma(): FakeFigma {
       strokes: [],
       strokeWeight: 1,
       strokeAlign: 'CENTER',
+      strokeTopWeight: 1,
+      strokeRightWeight: 1,
+      strokeBottomWeight: 1,
+      strokeLeftWeight: 1,
       cornerRadius: 0,
       topLeftRadius: 0,
       topRightRadius: 0,

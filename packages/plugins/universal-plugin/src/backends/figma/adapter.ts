@@ -53,6 +53,12 @@ interface WritableNode {
   strokeAlign: FigmaStrokeAlign;
   dashPattern: number[];
   strokeCap: StrokeCap;
+  // `IndividualStrokesMixin` per-side weights — rect / frame-like nodes carry these
+  // independent edge widths alongside the shared `strokeWeight` baseline.
+  strokeTopWeight: number;
+  strokeRightWeight: number;
+  strokeBottomWeight: number;
+  strokeLeftWeight: number;
   cornerRadius: number;
   topLeftRadius: number;
   topRightRadius: number;
@@ -126,6 +132,7 @@ interface ImmediateCheckpoint {
 const FIGMA_MUTABLE_KEYS = [
   'x', 'y', 'rotation', 'name', 'opacity', 'visible', 'locked', 'blendMode',
   'fills', 'strokes', 'strokeWeight', 'strokeAlign', 'dashPattern', 'strokeCap',
+  'strokeTopWeight', 'strokeRightWeight', 'strokeBottomWeight', 'strokeLeftWeight',
   'cornerRadius', 'topLeftRadius', 'topRightRadius', 'bottomRightRadius', 'bottomLeftRadius',
   'effects', 'constraints', 'layoutGrids', 'clipsContent', 'characters',
   'layoutMode', 'primaryAxisAlignItems', 'counterAxisAlignItems',
@@ -660,6 +667,15 @@ export function figmaAdapter(figma: PluginAPI): HostAdapter<SceneNode, VariableC
       node.strokes = figmaStrokes.map((fs) => fs.paint);
       node.strokeWeight = first.weight;
       node.strokeAlign = first.align;
+      // Per-side widths are node-level replacement state too (IndividualStrokesMixin).
+      // Apply the individual edge weights when present; otherwise RESET all four to
+      // the uniform `weight` so a per-side set from a previous write can't survive a
+      // later uniform one — same stale-reset discipline as dashPattern/strokeCap.
+      const perSide = first.perSideWeight;
+      node.strokeTopWeight = perSide?.top ?? first.weight;
+      node.strokeRightWeight = perSide?.right ?? first.weight;
+      node.strokeBottomWeight = perSide?.bottom ?? first.weight;
+      node.strokeLeftWeight = perSide?.left ?? first.weight;
       // These are node-level replacement state in Figma. Reset them when the
       // neutral replacement is solid or omits a cap; otherwise stale values from
       // the previous stroke set survive and reappear on later dashed writes.
@@ -882,9 +898,17 @@ function sameDashPattern(a: number[] | undefined, b: number[] | undefined): bool
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
+/** Two figma per-side weight sets are equal when both absent, or all four sides match. */
+function samePerSide(a: FigmaStroke['perSideWeight'], b: FigmaStroke['perSideWeight']): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return a.top === b.top && a.right === b.right && a.bottom === b.bottom && a.left === b.left;
+}
+
 /**
  * Reject a multi-stroke set whose paints disagree on ANY node-level scalar figma
- * shares (weight / align / dashPattern / cap) — see {@link convertFigmaStrokes}. A
+ * shares (weight / align / dashPattern / cap / per-side weights) — see
+ * {@link convertFigmaStrokes}. figma shares ONE per-side weight set (IndividualStrokes)
+ * across all paints too, so members that disagree on it can't map faithfully. A
  * single stroke (or none) can never diverge, so it always passes.
  */
 function assertUniformFigmaStrokeScalars(figmaStrokes: readonly FigmaStroke[]): void {
@@ -896,12 +920,13 @@ function assertUniformFigmaStrokeScalars(figmaStrokes: readonly FigmaStroke[]): 
       fs.weight !== first.weight ||
       fs.align !== first.align ||
       fs.cap !== first.cap ||
-      !sameDashPattern(fs.dashPattern, first.dashPattern)
+      !sameDashPattern(fs.dashPattern, first.dashPattern) ||
+      !samePerSide(fs.perSideWeight, first.perSideWeight)
     ) {
       throw new Unavailable(
         'node.stroke',
         'figma',
-        'figma shares one node-level strokeWeight/strokeAlign/dashPattern/strokeCap across all paints; the strokes disagree on a scalar',
+        'figma shares one node-level strokeWeight/strokeAlign/dashPattern/strokeCap/per-side weight set across all paints; the strokes disagree on a scalar',
       );
     }
   }
