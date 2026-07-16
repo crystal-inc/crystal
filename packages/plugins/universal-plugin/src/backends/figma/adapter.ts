@@ -1,5 +1,5 @@
 /// <reference types="@figma/plugin-typings" />
-import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, nodeId } from '../../ir/operation';
+import { type CornerRadius, type NodeId, type NodeKind, type NodeSnapshot, type ReadableNodeKind, nodeId } from '../../ir/operation';
 import { type Capabilities, type Capability } from '../../capabilities';
 import type { Stroke } from '../../stroke';
 import type { Constraints } from '../../constraints';
@@ -485,15 +485,22 @@ interface ReadableNode {
   readonly locked: boolean;
 }
 
-const FIGMA_TYPE_TO_KIND: Record<string, NodeKind> = {
+const FIGMA_TYPE_TO_KIND: Record<string, ReadableNodeKind> = {
   RECTANGLE: 'rect',
   ELLIPSE: 'ellipse',
   FRAME: 'frame',
   TEXT: 'text',
   LINE: 'line',
+  // Parametric radial shapes are READ-only in the neutral model — the create
+  // surface's `NodeKind` is deliberately narrow, but hydrating an existing
+  // polygon/star must map its KIND instead of throwing (never-silent). The
+  // parametric params (`pointCount` / `innerRadius`) aren't carried by
+  // `NodeSnapshot` yet — that write/round-trip surface is deferred.
+  POLYGON: 'polygon',
+  STAR: 'star',
 };
 
-const figmaTypeToKind = (type: string): NodeKind => {
+const figmaTypeToKind = (type: string): ReadableNodeKind => {
   const kind = FIGMA_TYPE_TO_KIND[type];
   if (kind === undefined) {
     throw new Unavailable('node.hydrate', 'figma', `figma node type "${type}" is not a mappable neutral kind`);
