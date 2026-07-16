@@ -2318,6 +2318,17 @@ git commit -m "test(e2e): harden cross-target failure artifacts"
 
 ### Task 20: Create the deterministic editor fixture catalog
 
+> **STATUS (2026-07-16, autonomous).** Steps 1–3 + 5 DONE + verified — `web:test __tests__/e2e-fixtures`
+> 57 pass (43 catalog determinism/uniqueness/exhaustiveness + 12 launcher + 2 existing), `web:check-types`
+> + `e2e:check-types` clean; commit `43c1d334`. 12 pure fixtures build BYTE-IDENTICAL twice under a
+> deterministic id generator (text fragments compared as PM-JSON); catalog exhaustive over `E2EFixtureId`
+> (type-enforced via `expectTypeOf`). Harness `e2e/harness/core/fixture.ts` hand-mirrors the product
+> catalog labels (apps/↔e2e/ can't import each other's runtime — kept in lockstep, noted in-file).
+> `components-and-instances` + auto-layout are deterministic APPROXIMATIONS (raw marker components /
+> render-time layout). Follow-up for Task 21: migrate `app.ts`'s local `FIXTURE_BUTTON_NAMES` onto the new
+> registry. Step 4's per-fixture MANUAL browser inspection (names / initial viewport / backend) is LIVE
+> human-gated and stays unchecked.
+
 **Files:**
 - Create: `apps/web/src/features/e2e-fixtures/fixtureCatalog.ts`
 - Expand: `apps/web/src/features/e2e-fixtures/buildE2EFixture.ts`
@@ -2329,7 +2340,7 @@ git commit -m "test(e2e): harden cross-target failure artifacts"
 - Consumes: pure scene builders and fixed E2E setup UI.
 - Produces: named canonical fixtures with unique canvas names and deterministic viewport/profile metadata.
 
-- [ ] **Step 1: Define the exact first full catalog**
+- [x] **Step 1: Define the exact first full catalog**
 
 ```ts
 export type E2EFixtureId =
@@ -2350,13 +2361,13 @@ export type E2EFixtureId =
 Each catalog entry has a user-facing fixture label, unique node/control names, expected initial
 viewport, and pure builder. Builders use no time, randomness, network, or platform branch.
 
-- [ ] **Step 2: Write uniqueness and determinism tests**
+- [x] **Step 2: Write uniqueness and determinism tests**
 
 Build every fixture twice with a deterministic ID generator, serialize sorted nodes, and assert
 byte-for-byte equality. Assert every exposed accessible name is unique inside the fixture and that
 the catalog union and record keys are exhaustive.
 
-- [ ] **Step 3: Extend visible setup UI without exposing mutation commands**
+- [x] **Step 3: Extend visible setup UI without exposing mutation commands**
 
 Render one button per catalog entry in the E2E-only launcher. `app.openFixture(id)` selects the
 button by catalog label, then waits for accessibility readiness. No fixture API is callable during
@@ -2369,7 +2380,7 @@ Run: `pnpm --filter=web test -- __tests__/e2e-fixtures`
 Expected: PASS. Open every fixture in the Codex browser and confirm names, initial viewport, and
 backend diagnostics.
 
-- [ ] **Step 5: Commit canonical fixtures**
+- [x] **Step 5: Commit canonical fixtures**
 
 ```bash
 git add apps/web/src/features/e2e-fixtures apps/web/__tests__/e2e-fixtures e2e/harness/core/fixture.ts
