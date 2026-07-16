@@ -11,7 +11,7 @@ import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
 import { convertEffects } from './convertEffects';
 import { convertText } from './convertText';
-import { resolveImageSrc } from './convertImage';
+import { resolveImageSrc, isImportAssetWithinCap, MAX_IMPORT_ASSET_BYTES } from './convertImage';
 import { appendSvgVectorNodes, isSvgDataUrl, decodeSvgDataUrl } from './convertSvg';
 
 export interface ConvertResult {
@@ -88,9 +88,28 @@ async function processNode(
   // Resolve an image src once — shared by the SVG-as-image interception (next)
   // and the image-node build (below).
   let imageSrc: string | null = null;
+  // True when the asset resolved but exceeded the import size cap and was
+  // dropped — suppresses the later "asset missing" warning (we already reported
+  // the more specific "too large" loss).
+  let assetOversized = false;
   if (nodeType === 'image') {
     const assetId = layer.kind === 'image' ? layer.assetId : hasImageFill(layer.fills)?.assetId;
-    imageSrc = assetId ? resolveImageSrc(assetId, assets) : null;
+    const resolved = assetId ? resolveImageSrc(assetId, assets) : null;
+
+    // Oversized-asset guard: a data URL far beyond a sane cap is DROPPED (never
+    // staged into the node) and reported — a giant asset is never persisted into
+    // the CRDT document / handed to the renderer unbounded, and a giant
+    // SVG-as-image is skipped BEFORE `parseSvg` decodes it. The node falls
+    // through to an empty box.
+    if (resolved && !isImportAssetWithinCap(resolved)) {
+      assetOversized = true;
+      warnings.push({
+        feature: 'asset',
+        reason: `Image asset too large to import for "${layer.name}" (exceeds ${MAX_IMPORT_ASSET_BYTES} bytes); dropped`,
+      });
+    } else {
+      imageSrc = resolved;
+    }
 
     // An SVG used AS an image (`<img src="*.svg">` / CSS `background:url(*.svg)`):
     // the resolved asset is itself SVG markup. Decode it to editable vectors —
@@ -179,9 +198,10 @@ async function processNode(
     }
     if (imageSrc) {
       node.components.image = { src: imageSrc, fit: isImageElement ? 'fill' : 'cover' };
-    } else {
+    } else if (!assetOversized) {
       // Asset missing from the payload — skip the src (the node renders as an
-      // empty box) and surface the loss rather than dropping it silently.
+      // empty box) and surface the loss rather than dropping it silently. An
+      // asset dropped for being OVERSIZED already reported its own loss above.
       warnings.push({
         nodeId: node.id,
         feature: 'asset',
