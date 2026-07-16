@@ -45,6 +45,11 @@ export {
 } from './zoom';
 export { SpatialIndex } from './SpatialIndex';
 export {
+  roundedRectContour,
+  type PerCornerEllipse,
+  type CornerRadii,
+} from './borderGeometry';
+export {
   radialShapePoints,
   buildRadialContour,
   RADIAL_MIN_POINT_COUNT,
