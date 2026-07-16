@@ -1,6 +1,6 @@
 # Capability backlog program — execution ledger
 
-Last updated: 2026-07-16, Phase 4 Tasks 4.0–4.9 done (polygon/star + per-side stroke + linear-burn blend all COMPLETE, branch GREEN) — next: 4.10 Phase 4 gate
+Last updated: 2026-07-16, Phase 4 COMPLETE (4.0–4.10, polygon/star + per-side stroke + linear-burn + gate) — next: Phase 5 import/export
 Branch: `feat/capability-backlog-program`
 Merge/push policy: do not merge or push without explicit user approval.
 
@@ -619,6 +619,24 @@ applies, NOT defer.
 byte-identical) → exposed (UI + figma-import + honest SVG/SDK degrade) → cascade closed (glaze backend blend type) + linear-
 dodge exposed. Branch green: render-core 550 lib + all metal goldens byte-identical, paint 123, renderer 1607/1, SDK 736,
 web blend + svg-export suites green, web/SDK check-types clean. Next: 4.10 Phase 4 gate (full aggregate + fast-check seeds).
+
+**Task 4.10 Phase 4 GATE — PASSED (`f681b6b9` + green aggregate).** Full-aggregate run:
+- engine **2347** (180 files), renderer **1607**/1skip (172), workspace **196**/1skip (22), paint **123** (10),
+  universal-plugin **736** (90), render-core **550 lib** + `--features metal` all 27 suites + goldens BYTE-IDENTICAL.
+- radial fast-check (polygon/star invariants) + pixel goldens are inside engine/renderer/render-core suites — green.
+- check-types clean: engine, renderer, workspace, paint, universal-plugin, and apps/web (the ONLY web errors are the
+  pre-existing `.private/glaze-ai` submodule noise — its stale stroke `width` usage — never our code).
+- **Gate CATCH (fixed `f681b6b9`):** the full web run surfaced 2 STALE tests (`importWarnings.test.ts`,
+  `convertEffects.test.ts`) that used `LINEAR_BURN` as the "no engine equivalent" warning example — but 4.9c correctly
+  made LINEAR_BURN MAP, and now EVERY real Figma blend maps, so retargeted both onto `DISSOLVE` (a dithered-alpha mode
+  with no compositing equivalent) to still exercise the unknown-mode fallback. Both green (21/21).
+- **Known pre-existing web flake (NOT a regression):** under full-parallel load a few `bootstrapWebFonts` MSDF/wasm-bootstrap
+  tests time out (5000ms) → jsdom `wasm fetch failed` + `render-core unavailable`; they PASS in isolation (20/20, 2327ms).
+  All exit-1 non-passes were `onTimeoutError` in that font/wasm category — zero connection to Phase 4 (blend/shape) work.
+
+**PHASE 4 COMPLETE + LEAD-VERIFIED.** Polygon/star slice (4.1–4.5) + per-side stroke (4.6–4.8, incl. live Playwright visual
+gate) + linear-burn blend (4.9, parity-proven custom SkSL blender) + phase gate (4.10). Branch green. Next: Phase 5
+(import/export — Rust krilla PDF, css-tree SVG, staged assets).
 
 ### Phase 5 — import/export: not started
 
