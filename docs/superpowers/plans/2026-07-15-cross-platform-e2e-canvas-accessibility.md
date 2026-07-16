@@ -2671,6 +2671,17 @@ git commit -m "perf(accessibility): scale the complete active-page mirror"
 
 ### Task 25: Add suite taxonomy, repeatability gates, and cheap local commands
 
+> **STATUS (2026-07-16, autonomous).** Steps 1–4 + 6 DONE — verified: `suites.ts` explicit taxonomy
+> (primaries editor/app/renderer/performance/native[macOS-only]/future + composed smoke/full[excl.
+> future]/quarantine), WDIO `--suite` wiring, 9+ local commands, repeatability via a quarantine-list +
+> `--repeat` (NOT silent retries), cost cadence as data/comments (not `e2e/README.md`). `e2e:test:unit`
+> 152 (+9 taxonomy: no-orphan / no-phantom / registry≡disk both ways / full-excludes-future /
+> native-only), `e2e:check-types` clean; commit `df36e784`. DESIGN NOTE: base `config.specs` stays
+> `tests/editor/**` (cheap default + keeps `target.test.ts` green); every suite runs via `--suite` (which
+> REPLACES the base glob), so a plain no-`--suite` `e2e:web` runs only editor — making it run `full` needs
+> a `target.test.ts` edit (flagged, human's call). Step 5's live "run every suite once on both targets" is
+> HUMAN-GATED (the taxonomy tests themselves are done).
+
 **Files:**
 - Create: `e2e/config/suites.ts`
 - Create: `e2e/tests/unit/suites.test.ts`
@@ -2683,13 +2694,13 @@ git commit -m "perf(accessibility): scale the complete active-page mirror"
 - Consumes: complete current test inventory.
 - Produces: explicit `smoke`, `app`, `editor`, `renderer`, `performance`, `native`, `full`, and `future` suites with local-first commands.
 
-- [ ] **Step 1: Define suite membership without filename guessing at runtime**
+- [x] **Step 1: Define suite membership without filename guessing at runtime**
 
 `suites.ts` maps each suite to exact globs and target eligibility. A unit test verifies every spec
 belongs to at least one suite, shared specs are eligible on both current targets, `.macos.e2e.ts`
 is native-only, and performance/future are never included by smoke.
 
-- [ ] **Step 2: Add the permanent local command surface**
+- [x] **Step 2: Add the permanent local command surface**
 
 ```text
 pnpm e2e:web:smoke
@@ -2706,13 +2717,13 @@ pnpm e2e:future:macos
 All commands build the exact matching artifact, run max one native instance locally, and write to
 target/suite artifact roots.
 
-- [ ] **Step 3: Add repeatability and quarantine evidence, not silent retries**
+- [x] **Step 3: Add repeatability and quarantine evidence, not silent retries**
 
 Smoke has zero retries. Full native may retry once only to collect comparison evidence, and the
 run remains failed when the first attempt fails. Add a `repeat=10` command for newly added specs;
 do not hide flaky tests by increasing timeouts or retry counts.
 
-- [ ] **Step 4: Document cost-aware cadence**
+- [x] **Step 4: Document cost-aware cadence**
 
 Current policy: fast web smoke on demand and when useful in local development; full web before a
 meaningful merge; macOS smoke/full intentionally local before native changes/releases;
@@ -2724,7 +2735,7 @@ service are introduced.
 Expected: unit taxonomy PASS, web smoke/full PASS, macOS smoke/full PASS, renderer/performance PASS;
 future suite reports desired missing product behavior separately.
 
-- [ ] **Step 6: Commit permanent local DX**
+- [x] **Step 6: Commit permanent local DX**
 
 ```bash
 git add e2e/config e2e/package.json e2e/tests/unit/suites.test.ts package.json e2e/README.md
