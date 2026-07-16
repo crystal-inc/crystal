@@ -1428,12 +1428,12 @@ describe('RenderCoreCanvasEngine', () => {
       const channel = engine.getExportChannel();
       expect(channel).not.toBeNull();
 
-      const bytes = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
-      expect(bytes).not.toBeNull();
+      const result = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      expect(result.ok).toBe(true);
       // The engine reused createRenderCoreExportChannel verbatim: the exact bytes
       // are copied off the heap and the interned id + PNG code + default quality
       // crossed the FFI.
-      expect(Array.from(bytes!)).toEqual(FAKE_PNG);
+      if (result.ok) expect(Array.from(result.bytes)).toEqual(FAKE_PNG);
       expect(calls).toEqual([
         { id: interned, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
       ]);
@@ -1471,25 +1471,28 @@ describe('RenderCoreCanvasEngine', () => {
 
       const channel = engine.getExportChannel();
       expect(channel).not.toBeNull();
-      const bytes = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      const result = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
 
-      expect(bytes && Array.from(bytes)).toEqual(FAKE_PNG);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(Array.from(result.bytes)).toEqual(FAKE_PNG);
       expect(asyncCalls).toEqual([
         { id: interned, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
       ]);
       engine.destroy();
     });
 
-    it('returns null for an un-interned node id without calling wasm (never-silent)', () => {
+    it('fails for an un-interned node id without calling wasm (never-silent)', async () => {
       const { core, calls } = exportRecordingCore(FAKE_PNG);
       const { engine } = initExportEngine(core);
       const channel = engine.getExportChannel()!;
-      expect(channel.exportNode('does-not-exist', { scale: 1, format: 'png' })).toBeNull();
+      const result = await channel.exportNode('does-not-exist', { scale: 1, format: 'png' });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.kind).toBe('failed');
       expect(calls).toEqual([]); // the un-interned id short-circuits before the FFI
       engine.destroy();
     });
 
-    it('resolves the interned id against the LIVE serializer after a page switch', () => {
+    it('resolves the interned id against the LIVE serializer after a page switch', async () => {
       // The channel reads this.serializer at CALL time, not registration time —
       // so a page switch (fresh serializer, fresh interned-id space) stays correct.
       const { core, calls } = exportRecordingCore(FAKE_PNG);
@@ -1518,8 +1521,8 @@ describe('RenderCoreCanvasEngine', () => {
       expect(g2Interned).toBeDefined();
 
       calls.length = 0;
-      const bytes = channel.exportNode(g2NodeId, { scale: 1, format: 'png' });
-      expect(bytes).not.toBeNull();
+      const result = await channel.exportNode(g2NodeId, { scale: 1, format: 'png' });
+      expect(result.ok).toBe(true);
       expect(calls).toEqual([
         { id: g2Interned, scale: 1, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
       ]);

@@ -8,6 +8,7 @@ vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { createNode } from '@repo/engine/nodes';
+import { createExportReportBuilder, exportError, exportOk, type ExportResult } from '@repo/engine/export';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import {
@@ -19,6 +20,10 @@ import { downloadBlob } from '@/shared/utils/downloadBlob';
 import { notify } from '@repo/ui-kit/feedback/notify';
 
 const cleanups: Array<() => void> = [];
+
+/** A faithful raster {@link ExportResult} over `bytes` — raster bakes everything to
+ *  pixels, so the report is empty (all-faithful). */
+const okResult = (bytes: Uint8Array): ExportResult => exportOk(bytes, createExportReportBuilder().build());
 
 async function setup() {
   const doc = await WorkspaceTesting.open({ workspaceId: `ws-${Math.random().toString(36).slice(2)}` });
@@ -110,10 +115,33 @@ describe('runExport', () => {
     expect(notify).toHaveBeenCalledWith(expect.stringMatching(/export failed/i), { error: true });
   });
 
+  it('maps a bounded resource-limit result to ok:false + a never-silent notify (no download)', async () => {
+    await setup();
+    const emptyReport = createExportReportBuilder().build();
+    setActiveExportChannel({
+      exportNode: vi.fn(() => exportError({ kind: 'resource-limit', limit: 'pixels' }, emptyReport)),
+    });
+    const result = await runExport({ nodeId: 'rect', setting: { format: 'png', scale: 8, suffix: '', contentsOnly: true } });
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('export-resource-limit');
+    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(notify).toHaveBeenCalledWith(expect.stringMatching(/export failed/i), { error: true });
+  });
+
+  it('maps a cancelled result to ok:false with the export-cancelled code', async () => {
+    await setup();
+    const emptyReport = createExportReportBuilder().build();
+    setActiveExportChannel({ exportNode: vi.fn(() => exportError({ kind: 'cancelled' }, emptyReport)) });
+    const result = await runExport({ nodeId: 'rect', setting: { format: 'jpg', scale: 1, suffix: '', contentsOnly: true } });
+    expect(result.ok).toBe(false);
+    expect(result.error?.code).toBe('export-cancelled');
+    expect(downloadBlob).not.toHaveBeenCalled();
+  });
+
   it('PNG → uses the active export channel bytes and downloads an .png', async () => {
     await setup();
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 1, 2, 3]);
-    const exportNode = vi.fn(() => bytes);
+    const exportNode = vi.fn(() => okResult(bytes));
     setActiveExportChannel({ exportNode });
 
     const result = await runExport({
@@ -137,7 +165,7 @@ describe('runExport', () => {
   it('JPG → uses the active export channel bytes and downloads a .jpg', async () => {
     await setup();
     const bytes = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 4, 5, 6]);
-    const exportNode = vi.fn(() => bytes);
+    const exportNode = vi.fn(() => okResult(bytes));
     setActiveExportChannel({ exportNode });
 
     const result = await runExport({
@@ -163,7 +191,7 @@ describe('runExport', () => {
     // The render-core engine registers its channel on init (the wiring this task
     // closes); apps/web reads it through the module-level seam.
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 7]);
-    const channel = { exportNode: vi.fn(() => bytes) };
+    const channel = { exportNode: vi.fn(() => okResult(bytes)) };
     setActiveExportChannel(channel);
     expect(getActiveExportChannel()).toBe(channel);
 
@@ -205,7 +233,7 @@ describe('runExport', () => {
 
   it('returns ok:false when the host save fails instead of claiming the file was saved', async () => {
     await setup();
-    setActiveExportChannel({ exportNode: vi.fn(() => new Uint8Array([1, 2, 3])) });
+    setActiveExportChannel({ exportNode: vi.fn(() => okResult(new Uint8Array([1, 2, 3]))) });
     (downloadBlob as ReturnType<typeof vi.fn>).mockImplementationOnce(() => {
       throw new Error('download blocked');
     });
