@@ -4,6 +4,7 @@ import type {
   WebImportLayerNode,
   WebImportLayerTree,
 } from '@repo/api-contracts';
+import type { ImportWarning } from '@repo/engine/import';
 import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 import { mapKind } from './mapKind';
 import { convertTransform } from './convertTransform';
@@ -16,10 +17,13 @@ import { appendSvgVectorNodes, isSvgDataUrl, decodeSvgDataUrl } from './convertS
 export interface ConvertResult {
   nodes: BaseNode[];
   rootIds: string[];
-  /** Human-readable notes about client-side fidelity losses during conversion
-   *  (missing image assets, undecoded SVG, etc.). Empty when nothing was lost.
-   *  A later unit merges these with the server's capture warnings for the UI. */
-  warnings: string[];
+  /** Typed, source-located notes about client-side fidelity losses during
+   *  conversion (missing/undecodable image assets, truncated SVG, dropped
+   *  background images, …). Each carries the offending engine node id when a node
+   *  still exists for it, a coarse `feature` bucket (`'asset'` for asset-resolution
+   *  failures), and a specific reason. Empty when nothing was lost. A later unit
+   *  merges these with the server's capture warnings for the UI. */
+  warnings: ImportWarning[];
 }
 
 /**
@@ -51,7 +55,7 @@ async function processNode(
   parentId: string | null,
   assets: readonly WebImportAsset[],
   nodes: BaseNode[],
-  warnings: string[],
+  warnings: ImportWarning[],
 ): Promise<string> {
   // Inline `<svg>` element → editable vectors via the engine's SVG importer (the
   // same decoder behind drag-drop + clipboard). Replaces the whole node with the
@@ -59,11 +63,24 @@ async function processNode(
   if (layer.kind === 'svg') {
     const markup = layer.svg.trim();
     if (markup) {
-      return appendSvgVectorNodes(markup, layer, parentId, nodes, warnings);
+      try {
+        return await appendSvgVectorNodes(markup, layer, parentId, nodes, warnings);
+      } catch (err) {
+        // A truncated / malformed `<svg>` (the capture-truncation case) makes the
+        // engine's parseSvg reject cleanly. Report it as a typed asset diagnostic
+        // — NOT an unhandled throw — and fall through to an (empty) placeholder so
+        // the layer isn't dropped entirely.
+        const reason = err instanceof Error ? err.message : String(err);
+        warnings.push({
+          feature: 'asset',
+          reason: `SVG could not be decoded for "${layer.name}" (truncated or malformed): ${reason}`,
+        });
+      }
+    } else {
+      // SVG node with empty markup — nothing to decode; fall through to a default
+      // (empty) path placeholder and surface the loss.
+      warnings.push({ feature: 'Web import', reason: `SVG content empty for "${layer.name}"` });
     }
-    // SVG node with empty markup — nothing to decode; fall through to a default
-    // (empty) path placeholder and surface the loss.
-    warnings.push(`SVG content empty for "${layer.name}"`);
   }
 
   const nodeType = resolveNodeType(layer);
@@ -84,7 +101,10 @@ async function processNode(
       const markup = decodeSvgDataUrl(imageSrc);
       if (markup) {
         if (layer.kind === 'ellipse') {
-          warnings.push(`Ellipse SVG background imported as a rectangle for "${layer.name}"`);
+          warnings.push({
+            feature: 'Web import',
+            reason: `Ellipse SVG background imported as a rectangle for "${layer.name}"`,
+          });
         }
         return appendSvgVectorNodes(markup, layer, parentId, nodes, warnings);
       }
@@ -151,20 +171,32 @@ async function processNode(
     if (layer.kind === 'ellipse') {
       // An ellipse with a background image flattens to a rectangular image node
       // — the elliptical clip is lost. Surface it rather than dropping silently.
-      warnings.push(`Ellipse background image imported as a rectangle for "${layer.name}"`);
+      warnings.push({
+        nodeId: node.id,
+        feature: 'Web import',
+        reason: `Ellipse background image imported as a rectangle for "${layer.name}"`,
+      });
     }
     if (imageSrc) {
       node.components.image = { src: imageSrc, fit: isImageElement ? 'fill' : 'cover' };
     } else {
       // Asset missing from the payload — skip the src (the node renders as an
       // empty box) and surface the loss rather than dropping it silently.
-      warnings.push(`Image asset missing for "${layer.name}"`);
+      warnings.push({
+        nodeId: node.id,
+        feature: 'asset',
+        reason: `Image asset missing for "${layer.name}"`,
+      });
     }
   } else if (hasImageFill(layer.fills)) {
     // A frame with a background image AND children stays a frame so its subtree
     // survives; the engine has no frame-with-image-fill model, so the
     // background image is dropped here — flag it.
-    warnings.push(`Background image not imported for "${layer.name}"`);
+    warnings.push({
+      nodeId: node.id,
+      feature: 'Web import',
+      reason: `Background image not imported for "${layer.name}"`,
+    });
   }
 
   nodes.push(node);
@@ -181,7 +213,10 @@ async function processNode(
         await processNode(child, node.id, assets, nodes, warnings);
       } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);
-        warnings.push(`Skipped "${child.name || child.kind}" — conversion failed: ${reason}`);
+        warnings.push({
+          feature: 'Web import',
+          reason: `Skipped "${child.name || child.kind}" — conversion failed: ${reason}`,
+        });
       }
     }
   }
@@ -200,7 +235,21 @@ async function processNode(
  */
 export async function convertWebLayers(tree: WebImportLayerTree): Promise<ConvertResult> {
   const nodes: BaseNode[] = [];
-  const warnings: string[] = [];
-  const rootId = await processNode(tree.root, null, tree.assets, nodes, warnings);
-  return { nodes, rootIds: [rootId], warnings };
+  const warnings: ImportWarning[] = [];
+  // Root-level never-crash net: per-child failures are already contained in
+  // `processNode`, but the ROOT node has no parent loop to catch it. Any root
+  // conversion failure (a truncated SVG-as-image root, a malformed root, …) is
+  // reported as a typed diagnostic and yields an empty forest rather than
+  // aborting the whole import with an unhandled throw.
+  const rootIds: string[] = [];
+  try {
+    rootIds.push(await processNode(tree.root, null, tree.assets, nodes, warnings));
+  } catch (err) {
+    const reason = err instanceof Error ? err.message : String(err);
+    warnings.push({
+      feature: 'asset',
+      reason: `Skipped "${tree.root.name || tree.root.kind}" — conversion failed: ${reason}`,
+    });
+  }
+  return { nodes, rootIds, warnings };
 }

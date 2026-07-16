@@ -33,7 +33,7 @@
 import type { SourceImportIR, SourceImportPage } from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
 import { computeImageHash } from '@/features/plugin-host/core/ports/imageHash';
-import { dataUrlToBytes } from '@/shared/utils/dataUrl';
+import { decodeDataUrl } from '@/shared/utils/dataUrl';
 import type { FigmaTreeNode } from './buildTree';
 import type { FigmaBlob } from './parseFigFile';
 import { convertFigmaTree } from './convertNode';
@@ -102,10 +102,10 @@ export function convertFigmaTreeToSourceIR(
     for (const node of nodes) {
       const src = node.components.image?.src;
       if (!src || !src.startsWith('data:')) continue;
-      const bytes = dataUrlToBytes(src);
-      if (!bytes) continue; // malformed data URL — the node keeps its src + renders from it
-      const hash = computeImageHash(bytes);
-      assets.set(hash, bytes); // identical bytes collapse to ONE entry (keyed on hash)
+      const decoded = decodeDataUrl(src);
+      if (!decoded.ok) continue; // malformed data URL — the node keeps its src + renders from it
+      const hash = computeImageHash(decoded.bytes);
+      assets.set(hash, decoded.bytes); // identical bytes collapse to ONE entry (keyed on hash)
       imageNodeAssets.set(node.id, hash);
     }
 

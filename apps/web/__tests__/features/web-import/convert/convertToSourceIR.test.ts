@@ -124,6 +124,111 @@ describe('convertWebLayersToSourceIR', () => {
   });
 });
 
+/** A single image layer under a frame root, with a hand-built asset payload. */
+function imageUnderFrame(name: string, assetId: string, assets: WebImportLayerTree['assets']): WebImportLayerTree {
+  return {
+    root: {
+      kind: 'frame',
+      name: 'Root',
+      rect: { x: 0, y: 0, width: 200, height: 200 },
+      opacity: 1,
+      fills: [],
+      cornerRadius: 0,
+      children: [
+        {
+          kind: 'image',
+          name,
+          rect: { x: 0, y: 0, width: 50, height: 50 },
+          opacity: 1,
+          fills: [],
+          cornerRadius: 0,
+          assetId,
+        },
+      ],
+    },
+    assets,
+  };
+}
+
+describe('convertWebLayersToSourceIR — asset failure diagnostics (never-silent)', () => {
+  it('reports a malformed data URL (invalid base64) as a typed node-located warning and continues', async () => {
+    // A malformed base64 payload makes `atob` throw — the resolver must NOT crash
+    // the import; the bad image is dropped, everything else survives.
+    const tree = imageUnderFrame('Broken photo', 'bad', [
+      { id: 'bad', dataUrl: 'data:image/png;base64,@@@not-base64@@@' },
+    ]);
+
+    const ir = await convertWebLayersToSourceIR(tree);
+    const page = ir.pages[0]!;
+
+    // The rest of the tree imported (root frame + the image node still exist).
+    const imageNode = page.nodes.find((n) => n.name === 'Broken photo')!;
+    expect(page.nodes.find((n) => n.name === 'Root')).toBeDefined();
+    expect(imageNode).toBeDefined();
+    // No asset was staged for the undecodable image.
+    expect(page.imageNodeAssets.has(imageNode.id)).toBe(false);
+    expect(ir.assets.size).toBe(0);
+    // A typed, node-located diagnostic names the decode failure.
+    expect(
+      ir.warnings.some(
+        (w) =>
+          w.nodeId === imageNode.id &&
+          w.feature === 'asset' &&
+          /could not be decoded/i.test(w.reason) &&
+          /base64/i.test(w.reason),
+      ),
+    ).toBe(true);
+  });
+
+  it('reports a data URL missing its "," separator (silent-drop path) as a typed warning', async () => {
+    const tree = imageUnderFrame('No comma', 'nc', [
+      { id: 'nc', dataUrl: 'data:image/png;base64' },
+    ]);
+
+    const ir = await convertWebLayersToSourceIR(tree);
+    const imageNode = ir.pages[0]!.nodes.find((n) => n.name === 'No comma')!;
+    expect(ir.assets.size).toBe(0);
+    expect(
+      ir.warnings.some(
+        (w) => w.nodeId === imageNode.id && w.feature === 'asset' && /could not be decoded/i.test(w.reason),
+      ),
+    ).toBe(true);
+  });
+
+  it('reports a blob: URL src (unresolvable post-capture) as a typed node-located warning', async () => {
+    // A blob URL can't survive capture — the asset bytes are gone. It reaches the
+    // node's image src verbatim; the resolver must report it, not silently skip.
+    const tree = imageUnderFrame('Blob image', 'b', [
+      { id: 'b', dataUrl: 'blob:https://example.com/abc-123' },
+    ]);
+
+    const ir = await convertWebLayersToSourceIR(tree);
+    const imageNode = ir.pages[0]!.nodes.find((n) => n.name === 'Blob image')!;
+    expect(ir.assets.size).toBe(0);
+    expect(
+      ir.warnings.some(
+        (w) => w.nodeId === imageNode.id && w.feature === 'asset' && /blob/i.test(w.reason),
+      ),
+    ).toBe(true);
+  });
+
+  it('reports a missing asset with the offending node id (mode 4)', async () => {
+    const tree = imageUnderFrame('Missing photo', 'missing-asset', []);
+
+    const ir = await convertWebLayersToSourceIR(tree);
+    const imageNode = ir.pages[0]!.nodes.find((n) => n.name === 'Missing photo')!;
+    expect(imageNode).toBeDefined();
+    expect(
+      ir.warnings.some(
+        (w) =>
+          w.nodeId === imageNode.id &&
+          w.feature === 'asset' &&
+          w.reason.includes('Image asset missing for "Missing photo"'),
+      ),
+    ).toBe(true);
+  });
+});
+
 describe('web import → finalizeSourceImport', () => {
   it('stages the image into the doc registry + inserts the referencing node', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'web-import-finalize' });
