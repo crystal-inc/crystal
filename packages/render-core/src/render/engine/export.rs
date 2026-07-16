@@ -961,6 +961,109 @@ mod export_metal_tests {
         assert!(opaque > 300, "inline high-scale instance must paint variant text");
     }
 
+    /// GAP 1 — nested-instance variant text without a viewport cache. Exporting an
+    /// OUTER instance whose variant contains an INNER instance whose variant holds
+    /// a TEXT node: the export text-layout pass must recurse through BOTH instance
+    /// variants (it lays out subtree text locally, ignoring viewport culling), and
+    /// the inline-instance paint recursion must carry the live text provider all
+    /// the way down. Extends the single-level
+    /// `high_scale_instance_export_paints_variant_text_inline_independent_of_snapshots`
+    /// to two nesting levels. No `render()` runs, so the frame text cache is empty
+    /// by construction — a blank export here (~0 opaque px) would mean the export
+    /// walk didn't reach the nested variant's text.
+    #[test]
+    fn export_paints_glyphs_for_nested_instance_variant_text() {
+        let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
+            eprintln!(
+                "export_paints_glyphs_for_nested_instance_variant_text: no system-default \
+                 Metal device available; skipping (needs a GUI/GPU session)"
+            );
+            return;
+        };
+        let viewport = Viewport {
+            scale: 0.25,
+            dpr: 1.0,
+            surface_w: SIZE as f32,
+            surface_h: SIZE as f32,
+            ..Viewport::default()
+        };
+        let mut state = RenderState::new(ctx, screen, viewport);
+
+        // Inner variant frame + its text child (id TEXT_ID). The text is laid out
+        // ONLY via the export subtree walk — nothing primes the frame cache.
+        let inner_variant = 10;
+        state.pool.upsert(Shape {
+            id: inner_variant,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 2000.0,
+            y: 2000.0,
+            w: 300.0,
+            h: 40.0,
+            ..Shape::default()
+        });
+        let mut text = text_shape(2000.0, 2000.0, 300.0, 40.0);
+        text.parent = inner_variant;
+        text.x = 0.0;
+        text.y = 0.0;
+        state.pool.upsert(text);
+
+        // Outer variant frame holding an INNER INSTANCE of the inner variant.
+        let inner_instance = 11;
+        let outer_variant = 12;
+        state.pool.upsert(Shape {
+            id: outer_variant,
+            parent: ROOT_PARENT,
+            kind: Kind::Frame,
+            x: 1000.0,
+            y: 1000.0,
+            w: 300.0,
+            h: 40.0,
+            ..Shape::default()
+        });
+        state.pool.upsert(Shape {
+            id: inner_instance,
+            parent: outer_variant,
+            kind: Kind::Instance,
+            x: 0.0,
+            y: 0.0,
+            w: 300.0,
+            h: 40.0,
+            instance_variant: Some(inner_variant),
+            ..Shape::default()
+        });
+
+        // Outer instance of the outer variant — the exported node.
+        state.pool.upsert(Shape {
+            id: 20,
+            parent: ROOT_PARENT,
+            kind: Kind::Instance,
+            x: 400.0,
+            y: 250.0,
+            w: 300.0,
+            h: 40.0,
+            instance_variant: Some(outer_variant),
+            ..Shape::default()
+        });
+
+        // The nested variant's text is NOT in the frame cache (no render ran), so a
+        // painted export can only come from the export-local layout pass reaching it.
+        assert!(
+            !state.text_layout.contains_key(&TEXT_ID),
+            "the nested-instance text must be absent from the frame layout cache"
+        );
+
+        let png = state.export_node(20, 4.0, EXPORT_FORMAT_PNG, 100, true);
+        assert!(!png.is_empty(), "export produced bytes");
+        let (opaque, w, h) = opaque_pixel_count(&png);
+        assert_eq!((w, h), (1200, 160), "export device size is bounds×scale");
+        assert!(
+            opaque > 100,
+            "nested-instance variant text must lay out + paint in export (>100 \
+             opaque px); got {opaque} (0 == the nested-instance-text-blank regression)"
+        );
+    }
+
     #[test]
     fn offscreen_image_exports_native_pixels_without_a_viewport_gpu_texture() {
         let Some((ctx, screen)) = crate::platform::metal::offscreen_pair(SIZE, SIZE) else {
