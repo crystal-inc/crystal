@@ -361,7 +361,7 @@ Task 3.13 — Phase 3 gate: PASSED (Phase 3 complete). Evidence (fixes in `9d3d6
 **Phase 3 (workspace and geometry) is COMPLETE.** Do not start Phase 4 production code before refreshing the
 Phase 4 plan's current Figma/Penpot research per the program protocol.
 
-### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.5 done, polygon/star slice COMPLETE, branch GREEN)
+### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.6 done, polygon/star slice + per-side stroke MODEL, branch GREEN modulo ignored submodule ripple)
 
 - Task 4.0 (research/ownership gate): re-verified clean start — NodeType has no polygon/star (new), paint
   stroke is scalar `width` (per-side comes in 4.6), no radial remnants, delta wire at v2 (4.3 resets to v1),
@@ -438,10 +438,27 @@ The polygon/star feature slice (4.1 kernel → 4.2 types → 4.3 render → 4.4 
 the surfaces that exist. Branch fully GREEN (5 pkgs check-types + engine 2306 + renderer 1603 + workspace 196 +
 universal-plugin 704 + web 1542 + Rust cargo 573).
 
-Next Phase 4: 4.6–4.8 per-side stroke (rect-first, FULL stack — this broadly reshapes the `Stroke` model:
-`Stroke.width: number` → `StrokeWeight = uniform | per-side` cascading through paint/engine/renderer/wire/import/export;
-a consequential design area — good point for user engagement) → 4.9 linear-burn parity gate → 4.10 phase gate.
-Deferred cleanups: delta v2→v1 wire rename (cosmetic); SVG export + SDK radial create (Phase 5 surfaces).
+- Task 4.6 (`31245482` `feat(engine): model rectangular per-side strokes`): the per-side stroke MODEL (rect-only;
+  render/authoring are 4.7/4.8). `EdgeValues<T>` (@repo/shared) + `StrokeWeight = uniform | per-side` (@repo/paint,
+  REPLACING scalar `Stroke.width`) + full helpers (`strokeScalarWidth` reducer, edge access, expand/collapse,
+  equal/validate/parse). Engine fail-closed `decodeStrokeWeight` → typed `SceneSchemaError`; CRDT/clone/bounds/svg
+  migration; variable write-back to a stable edge (representable-but-inert). Every ~21 `stroke.width` reader migrated
+  to `strokeScalarWidth(weight)`; renderer + wire reduce per-side to the effective scalar with `// TODO:` for 4.7.
+  `supportsPerSideStroke` compile-time true ONLY for rect + a TODO at the seam. LEAD-VERIFIED: UNIFORM is byte-for-byte
+  identical (svg corpus snapshot diff is representation-ONLY — `width:2`→`weight:{uniform,value:2}`, values preserved;
+  `getNodeStrokeOutset` reads the reducer). Tests: shared 29 / paint 122 / engine 2320 / renderer 1603 / web 1546 /
+  universal-plugin 704 green; check-types clean on shared/paint/engine/renderer/universal-plugin + apps/web OWN code.
+  Cargo check clean. No separate task-reviewer (lead-verified; the 4.10 gate re-reviews).
+  ACCEPTED per policy: raw `web check-types` shows 4 `TS2353` errors ONLY inside the pinned `.private/glaze-ai`
+  submodule (still constructs strokes with `width`) — the submodule keeps main's pointer + resolves via its own sync
+  workflow; its typecheck ripple is ignored ([[feedback_submodule_no_change_in_pr]]). universal-plugin is decoupled
+  (own `GlazeStroke`, no @repo/paint dep) — stays green.
+
+Next Phase 4: 4.7 render seamless per-side strokes (Rust/render-core — ONE border-geometry builder accounting for
+alignment/corner-radii/joins/zero-width sides/transforms, NO corner gaps or double-alpha; per-side delta transport +
+pixel/golden tests; per-side is inert-at-runtime until 4.8 authors it, so goldens are the verification) → 4.8 per-side
+authoring + SVG/figma/penpot format behavior → 4.9 linear-burn parity gate → 4.10 phase gate. Deferred cleanups:
+delta v2→v1 wire rename; SVG export + SDK radial create (Phase 5); AI submodule's stroke-width usage (syncs separately).
 
 ### Phase 5 — import/export: not started
 
