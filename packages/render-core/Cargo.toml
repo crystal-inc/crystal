@@ -16,12 +16,12 @@ path = "src/main.rs"
 
 [dependencies]
 skia-safe = { version = "0.97", features = ["gl", "textlayout"] }
-# SPIKE (Task 5.3 de-risk): krilla PDF emitter. Pure-Rust (tiny-skia-path /
+# krilla PDF emitter (Task 5.3 — src/export/pdf). Pure-Rust (tiny-skia-path /
 # subsetter / skrifa — NO Skia/C conflict). Pinned; default-features off so we
-# drop `simple-text` (rustybuzz) and keep only raster-images. Plain (non-optional)
-# dependency ON PURPOSE for this spike: it forces `cargo check --target
-# wasm32-unknown-emscripten` to actually compile krilla + its whole dep tree —
-# that compile is the GO/NO-GO the spike exists to answer.
+# drop `simple-text` (rustybuzz) and keep only raster-images (the emitter draws
+# text as glyph OUTLINES + images as rasters, never krilla's own text shaping).
+# Non-optional so `cargo check --target wasm32-unknown-emscripten` keeps krilla +
+# its whole dep tree compiling on the web target alongside the native build.
 krilla = { version = "=0.8.2", default-features = false, features = ["raster-images"] }
 
 [features]
