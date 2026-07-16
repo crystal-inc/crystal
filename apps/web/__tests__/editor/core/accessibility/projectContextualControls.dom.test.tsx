@@ -12,6 +12,7 @@ function makeProvider(
   graph: SceneGraph,
   selectedIds: Iterable<string>,
   viewport: ViewportState = { x: 0, y: 0, scale: 1 },
+  editingPathId: string | null = null,
 ): AccessibilityStateProvider {
   return {
     getGraph: () => graph,
@@ -27,8 +28,15 @@ function makeProvider(
       selectionStart: null,
       selectionEnd: null,
     }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getEditingPathId: () => editingPathId,
     subscribe: () => () => {},
   };
+}
+
+/** A straight path vertex at a local point (no bezier handles). */
+function straightVertex(x: number, y: number) {
+  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' as const };
 }
 
 describe('projectContextualControls', () => {
@@ -112,6 +120,44 @@ describe('projectContextualControls', () => {
     const rect = createNode('rect');
     graph.addNode(rect);
     expect(projectContextualControls(makeProvider(graph, []))).toEqual([]);
+  });
+
+  it('exposes vertex controls for the path node in path-edit mode', () => {
+    const graph = createStandaloneSceneGraph();
+    const path = createNode('path', {
+      transform: { x: 100, y: 100, width: 120, height: 80 },
+      path: {
+        subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(120, 80)], closed: false }],
+        fillRule: 'nonzero',
+      },
+    });
+    path.name = 'Curve';
+    graph.addNode(path);
+
+    // Editing (not selected) → only the path-vertex controls, gated on getEditingPathId.
+    const controls = projectContextualControls(
+      makeProvider(graph, [], { x: 0, y: 0, scale: 1 }, path.id),
+    );
+
+    const vertices = controls.filter((c) => c.kind === 'path-vertex');
+    expect(vertices.map((c) => c.name)).toEqual(['Curve — vertex 1', 'Curve — vertex 2']);
+    expect(controls).toHaveLength(2);
+  });
+
+  it('omits vertex controls when no node is in path-edit mode', () => {
+    const graph = createStandaloneSceneGraph();
+    const path = createNode('path', {
+      transform: { x: 100, y: 100, width: 120, height: 80 },
+      path: {
+        subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(120, 80)], closed: false }],
+        fillRule: 'nonzero',
+      },
+    });
+    path.name = 'Curve';
+    graph.addNode(path);
+
+    const controls = projectContextualControls(makeProvider(graph, [], { x: 0, y: 0, scale: 1 }, null));
+    expect(controls.filter((c) => c.kind === 'path-vertex')).toHaveLength(0);
   });
 
   it('reconciles the projected controls into the mirror contextual layer by role + name', () => {

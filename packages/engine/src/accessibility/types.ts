@@ -17,6 +17,7 @@ export interface AccessibilityRuntimeState {
 export type ContextualControlKind =
   | 'resize-handle'
   | 'rotation-handle'
+  | 'path-vertex'
   | 'connector-endpoint';
 
 export interface AccessibleContextualControl {

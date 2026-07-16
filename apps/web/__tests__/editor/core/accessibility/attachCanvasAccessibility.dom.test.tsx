@@ -7,7 +7,13 @@ import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibilit
 
 type Provider = Pick<
   CanvasStateProvider,
-  'getGraph' | 'getViewport' | 'getSelection' | 'getEditingState' | 'subscribe'
+  | 'getGraph'
+  | 'getViewport'
+  | 'getSelection'
+  | 'getEditingState'
+  | 'getActiveTool'
+  | 'getEditingPathId'
+  | 'subscribe'
 >;
 
 describe('attachCanvasAccessibility', () => {
@@ -45,6 +51,8 @@ describe('attachCanvasAccessibility', () => {
         selectionStart: null,
         selectionEnd: null,
       }),
+      getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+      getEditingPathId: () => null,
       subscribe,
     };
     const host = document.createElement('div');

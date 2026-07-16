@@ -7,7 +7,12 @@ import { SpatialMirrorDom } from './SpatialMirrorDom';
 
 export type AccessibilityStateProvider = Pick<
   CanvasStateProvider,
-  'getGraph' | 'getViewport' | 'getSelection' | 'getEditingState' | 'subscribe'
+  | 'getGraph'
+  | 'getViewport'
+  | 'getSelection'
+  | 'getEditingState'
+  | 'getEditingPathId'
+  | 'subscribe'
 >;
 
 interface ObservableGraph extends SceneGraphLike {
@@ -45,6 +50,7 @@ export class CanvasAccessibilityController {
   private viewport: ReturnType<AccessibilityStateProvider['getViewport']> | null = null;
   private selectedIds: ReadonlySet<string> = new Set();
   private editingId: string | null = null;
+  private editingPathId: string | null = null;
   private started = false;
   private destroyed = false;
 
@@ -117,6 +123,14 @@ export class CanvasAccessibilityController {
       this.queueDirty(runtimeDirtyIds);
       // Selection drives which contextual controls exist — reproject the layer.
       if (selectionChanged) this.reprojectContextualControls();
+    }
+
+    const nextEditingPathId = this.provider.getEditingPathId();
+    if (this.editingPathId !== nextEditingPathId) {
+      this.editingPathId = nextEditingPathId;
+      // Entering / leaving path-edit mode toggles the path-vertex controls —
+      // reproject the layer (same pattern as the selection-change reproject).
+      this.reprojectContextualControls();
     }
   };
 
@@ -284,6 +298,7 @@ export class CanvasAccessibilityController {
   private captureRuntimeState(): void {
     this.selectedIds = this.provider.getSelection().selectedIds;
     this.editingId = this.provider.getEditingState().nodeId;
+    this.editingPathId = this.provider.getEditingPathId();
   }
 
   private readRuntimeState(): RuntimeState {
