@@ -66,50 +66,60 @@ pub fn linear_burn_blender() -> Blender {
     LINEAR_BURN_BLENDER.with(|b| b.clone())
 }
 
+// ── shared test reference (4.9a proof + the 4.9b end-to-end pipeline tests) ──
+// The separable-composite CPU reference + its premul helpers live at module
+// level (behind `#[cfg(test)]`) so the paint-walk integration tests
+// (`render/paint/fills.rs`, `render/strokes.rs`) reuse the SAME reference this
+// module's blender proof is pinned against — one source of truth for the
+// expected linear-burn pixel, never a re-derived twin.
+
+/// Pure CPU reference for the separable linear-burn composite over
+/// PREMULTIPLIED src/dst — byte-for-byte the same math as `LINEAR_BURN_SKSL`.
+/// Inputs and output are premultiplied RGBA in [0, 1].
+#[cfg(test)]
+pub(crate) fn linear_burn_ref(src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
+    let sa = src[3];
+    let da = dst[3];
+    // Guarded un-premultiply (α = 0 → 0), matching the SkSL ternaries.
+    let unpre = |c: f32, a: f32| if a > 0.0 { c / a } else { 0.0 };
+    let cs = [unpre(src[0], sa), unpre(src[1], sa), unpre(src[2], sa)];
+    let cb = [unpre(dst[0], da), unpre(dst[1], da), unpre(dst[2], da)];
+    let mut co = [0.0f32; 3];
+    for i in 0..3 {
+        let b = (cs[i] + cb[i] - 1.0).max(0.0);
+        co[i] = sa * ((1.0 - da) * cs[i] + da * b) + da * cb[i] * (1.0 - sa);
+    }
+    let ao = sa + da * (1.0 - sa);
+    [co[0], co[1], co[2], ao]
+}
+
+/// Premultiply a straight (unpremultiplied) RGBA.
+#[cfg(test)]
+pub(crate) fn premul(c: [f32; 4]) -> [f32; 4] {
+    let a = c[3];
+    [c[0] * a, c[1] * a, c[2] * a, a]
+}
+
+/// Round a premultiplied float RGBA to the 8-bit grid the N32 framebuffer
+/// stores — used to model the dst the blender actually reads (the dst rect
+/// is quantized to 8-bit premul BEFORE the src rect blends over it).
+#[cfg(test)]
+pub(crate) fn quantize8(c: [f32; 4]) -> [f32; 4] {
+    c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() / 255.0)
+}
+
+/// Premultiplied float RGBA → the 8-bit premul bytes a Premul readback yields.
+#[cfg(test)]
+pub(crate) fn premul_bytes(c: [f32; 4]) -> [u8; 4] {
+    c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use skia_safe::{
         surfaces, AlphaType, Color4f, ColorType, ImageInfo, Paint, Rect, Surface,
     };
-
-    /// Pure CPU reference for the separable linear-burn composite over
-    /// PREMULTIPLIED src/dst — byte-for-byte the same math as
-    /// `LINEAR_BURN_SKSL`. Inputs and output are premultiplied RGBA in [0, 1].
-    fn linear_burn_ref(src: [f32; 4], dst: [f32; 4]) -> [f32; 4] {
-        let sa = src[3];
-        let da = dst[3];
-        // Guarded un-premultiply (α = 0 → 0), matching the SkSL ternaries.
-        let unpre = |c: f32, a: f32| if a > 0.0 { c / a } else { 0.0 };
-        let cs = [unpre(src[0], sa), unpre(src[1], sa), unpre(src[2], sa)];
-        let cb = [unpre(dst[0], da), unpre(dst[1], da), unpre(dst[2], da)];
-        let mut co = [0.0f32; 3];
-        for i in 0..3 {
-            let b = (cs[i] + cb[i] - 1.0).max(0.0);
-            co[i] = sa * ((1.0 - da) * cs[i] + da * b) + da * cb[i] * (1.0 - sa);
-        }
-        let ao = sa + da * (1.0 - sa);
-        [co[0], co[1], co[2], ao]
-    }
-
-    /// Premultiply a straight (unpremultiplied) RGBA.
-    fn premul(c: [f32; 4]) -> [f32; 4] {
-        let a = c[3];
-        [c[0] * a, c[1] * a, c[2] * a, a]
-    }
-
-    /// Round a premultiplied float RGBA to the 8-bit grid the N32 framebuffer
-    /// stores — used to model the dst the blender actually reads (the dst rect
-    /// is quantized to 8-bit premul BEFORE the src rect blends over it).
-    fn quantize8(c: [f32; 4]) -> [f32; 4] {
-        c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() / 255.0)
-    }
-
-    /// Premultiplied float RGBA → the 8-bit premul bytes a Premul readback
-    /// yields.
-    fn premul_bytes(c: [f32; 4]) -> [u8; 4] {
-        c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8)
-    }
 
     const W: i32 = 8;
     const H: i32 = 8;

@@ -12,7 +12,7 @@ use crate::render::effects::{
 use crate::render::geometry::silhouette;
 use crate::render::images::draw_image;
 use crate::render::instances::draw_instance;
-use crate::render::paints::skia_blend;
+use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
 use crate::render::text::{override_text_hash, paint_text, paint_text_shadows, text_extent_height};
 use crate::render::transform::local_matrix;
@@ -250,10 +250,11 @@ pub(super) fn paint_subtree(
             layer_paint.set_alpha_f(next_opacity.clamp(0.0, 1.0));
         }
         if needs_blend_layer {
-            // PassThrough/Normal are filtered out above; skia_blend maps the
-            // real blend. (Normal would map to SrcOver — a plain isolation
-            // layer — but the wire never reaches here with Normal today.)
-            layer_paint.set_blend_mode(skia_blend(s.blend_mode));
+            // PassThrough/Normal are filtered out above; apply_user_blend maps
+            // the real blend — a native `SkBlendMode` for most, the custom
+            // blender for linear-burn. (Normal would map to SrcOver — a plain
+            // isolation layer — but the wire never reaches here with Normal today.)
+            apply_user_blend(&mut layer_paint, s.blend_mode);
         }
         tracked_save_layer(canvas, &layer_paint);
     }
