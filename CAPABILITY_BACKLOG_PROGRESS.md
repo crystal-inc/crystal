@@ -808,7 +808,30 @@ GREEN (agent-run; consistent with my prior krilla-wasm builds).** CONCERN: per-g
 placement — visually exact + ToUnicode-searchable, run-accumulated rects a later polish). Pre-existing `shape.rs`
 `items_after_test_module` clippy (untouched, only `--all-targets`).
 
-NEXT (superseded note): **5.4** was upgrade text from glyph-OUTLINES (5.3) to embedded-font glyphs. Use krilla's LOW-LEVEL
+**Task 5.5 PDF effect raster-isolation — DONE + lead-verified (`7a117375` `feat(export): raster-isolate pdf effect
+subtrees`).** Closed a NEVER-SILENT gap (the emitter dropped node effects). Drop/inner shadow + layer blur → RASTER-ISOLATE
+the smallest subtree (node+descendants over `box ⊕ per-side painted_outset`) via the EXISTING `paint_export_subtree` (no
+shadow/blur math reimplemented), axis-aligned in the node's local frame (bake cancels local matrix, emitter re-applies —
+rotated node's island rotates), embedded ONCE as a krilla `raster-images` XObject, subtree vector walk SKIPPED (no
+double-paint, proven by absent Shading for a gradient effect node), reported `rasterized(effect-rasterized)`. backgroundBlur
+→ honest `omitted(backdrop-unsupported)` (backdrop samples composited screen content a minimal bake can't capture — never
+faked). Minimality asserted (island = box+outset, over-4096²-cap rejected). Production `export_node_pdf` pre-bakes an island
+map via a dependency-inverted `PdfEffectRasterizer` trait (mirrors image/text pre-materialization). **Re-verified: pdf_parity
+17 (drop/inner/layer effect SSIM 1.0000) + lib 586, clippy clean, emscripten `cargo check` clean.** CONCERNS: island scale
+fixed `EFFECT_ISLAND_SCALE=2.0×` (PDF has no scale param — documented v1, 4096² cap); GPU offscreen bake is metal-only (CPU
+island geometry + `paint_export_subtree` bake ARE covered; wiring compiles native+wasm).
+
+**PDF EXPORT EMITTER FEATURE-COMPLETE** (5.3 geometry/paint/clip/image + 5.4 embedded fonts + 5.5 effect isolation) — pixel
+parity + never-silent throughout, native cargo 586 + emscripten green.
+
+NEXT: **5.6 export UI + server job semantics** — (a) wasm/native FFI for `export_node_pdf` (a `wasm_api` export + native
+command mirroring `export_node`) so PDF is reachable from JS; (b) TS `ExportChannel` PDF format path → the FFI; (c) wire
+`runExport` (currently returns "PDF coming soon") + map `ExportResult`; (d) **DELETE the forbidden server `exports/` skeleton**
+(`apps/server/.../exports/**` — throws not-implemented + hard-codes Playwright page.pdf()+PNG→PDF+live-SVG + a rival result
+vocab; unmounted — only a comment in `compose.ts:52`); (e) wire `limits`/`AbortSignal` into `ExportSetting` (bounding ready
+in ExportChannel from 5.2b); (f) **RE-MEASURE the wasm gzip vs the 5MB G5 gate** — the PDF path becomes reachable so krilla +
+raster-images decoders (png/jpeg/gif/webp) stop being dead-code-eliminated → if over budget, decide (feature-gate / lazy /
+accept). → 5.7 css-tree → 5.8 source-IR → 5.9 asset-stage → 5.10 fidelity/round-trip → 5.11 gate → Phase 6. Use krilla's LOW-LEVEL
 `Font::new(raw_bytes, idx)` + `surface.draw_glyphs(start, glyphs, font, text, size, outlined:false)` with render-core's
 ALREADY-positioned glyph ids (no shaping → likely NO `simple-text`/rustybuzz feature needed, sidestepping the spike's
 concern-2 emscripten-unverified text path — VERIFY the emscripten build stays green with the font path as part of 5.4).
