@@ -684,17 +684,31 @@ vector/rasterized/omitted + `ExportError` incl. NEW `cancelled`+`resource-limit`
 matrix), `./export` subpath, imports no svg/raster/pdf. Exhaustiveness via `assertNever`. **29 tests (16+6+7), engine 2376,
 check-types clean.**
 
-**DECISION (autonomous, flag for user override) — SVG uses `omitted`, NOT the matrix's `rasterized`, for unrepresentable-
-vector features.** The frozen contract is 3-tag (`vector|rasterized|omitted`, no approximated slot — per the plan's literal
-spec). But the pure-engine SVG serializer CANNOT rasterize (no renderer in `@repo/engine`). So SVG's currently-flattened
-features (angular/diamond gradient → representative solid) have no faithful tag. Chosen: SVG maps genuinely-unrepresentable-
-vector (angular/diamond gradient, backgroundBlur/backdrop) → `omitted` + report (honest drop-with-warning, not a misleading
-solid), and makes faithful-vector what it can (squircle bezier, per-side stroke geometry). PDF (5.3, Krilla+render-core CAN
-bake) keeps `rasterized` — so the matrix is genuinely PER-FORMAT. This DEVIATES from the current flatten-to-solid behavior
-(now dropped, not shown as a solid) and from the 5.1 matrix's `rasterized` rows for SVG. Rationale: respects the frozen
-3-tag contract without reopening it, honest, matches how real tools report unsupported SVG. ALTERNATIVE if the user prefers
-keeping a representative solid: add a 4th `approximated` outcome (a contract refinement). NEXT: 5.2 (decomposed 5.2a
-canonicalize+delete-skeleton → 5.2b SVG fidelity+report → 5.2c raster bounds+cancellation → 5.2d correctness-gap oracles).
+**DECISION (SUPERSEDED → the honest model is a 4-tag outcome, `approximated` added).** Initially chose SVG-omit-only under
+the frozen 3-tag `vector|rasterized|omitted`. Implementation (5.2a) PROVED that insufficient: the pure-engine SVG serializer
+can't rasterize, and inside/outside stroke (centered) + corner-smoothing (rounded) are DRAWN-but-LOSSY — they fit neither
+`omitted` (they're drawn) nor faithful `vector` (they're lossy). 5.2a silently dropped their reports → a never-silent
+violation I caught in lead-verify → fixed by ADDING a 4th `ExportElementOutcome` `approximated` (drawn as a lossy substitute,
+REPORTED). Final per-format model: angular/diamond gradient + blend + image-adjustments + backdrop → `omitted` (SVG can't
+draw them); inside/outside stroke + squircle → `approximated` (drawn + reported); PDF (5.3) keeps `rasterized` for bakeables.
+
+**Task 5.2a — DONE + lead-verified (3 commits).**
+- `fff8f875` `refactor(export): canonicalize svg and raster routes` — `canonicalRoutes.test.ts` (engine + renderer) guards
+  ONE SVG serializer + ONE raster `ExportChannel` (audit found no frontend duplicates; plugin-host + SDK delegate).
+- `1f76d3de` `fix(svg-export): preserve canonical scene content` — `serializeNodeToSvg` now returns `{ svg, ExportReport }`
+  (per-element, scene order); `SvgLossyReport`/`lossyReport.ts` DELETED day-zero-clean; `context.ts` swaps the builder for an
+  `addDegradation` callback drained per node; consumers (runExport, exportPort, SDK export) re-pointed; `fidelity.test.ts`
+  (261 lines). angular/diamond/blend/backdrop/arrowhead/image-attrs/unpositioned-text → `omitted`.
+- `3cec52cc` `fix(export): report approximated vector outcomes` (controller-caught never-silent fix) — added the 4th
+  `approximated` outcome to `ExportResult.ts` + matrix `approximated(reason)` + restored the stroke-alignment + squircle
+  reports as `approximated` (still drawn) in emitPaint/emitShape; matrix SVG rows aligned to the real serializer
+  (inside-stroke/squircle → approximated; angular/diamond/blend/image-adj → omitted). Cross-package cascade checked: only
+  `runExport.ts:103` reads `outcome.kind` (non-exhaustive filter, tolerates the new tag). **Re-verified: engine export+
+  svg-export 104/104, engine check-types clean, web + SDK check-types clean (only `.private/glaze-ai` submodule noise).**
+
+NEXT: 5.2b raster bounds + cancellation (`ExportChannel`: byte/pixel/time ceilings BEFORE allocation + AbortSignal + adopt
+`ExportResult`) → 5.2c correctness-gap oracles (nested-instance variant text, snapshot_variant base matrix, native WIDTH/
+HEIGHT, contentsOnly=false subtree union — one commit each) → 5.3 Krilla PDF (separate pure-Rust unit) → 5.4–5.11.
 
 ### Phase 6 — validation: not started
 
