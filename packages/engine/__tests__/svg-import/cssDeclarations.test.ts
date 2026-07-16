@@ -19,14 +19,24 @@ describe('parseDeclarations', () => {
     expect(parseDeclarations('fill: url(#g);')).toEqual({ fill: 'url(#g)' });
   });
 
+  it('keeps a `;` inside url(...) intact instead of splitting on it', () => {
+    // A data URL carries its own `;` (`data:image/png;base64,…`). The old
+    // `raw.split(';')` mangled it into two broken pieces; css-tree tokenises
+    // the `url(...)` as one token so both declarations survive whole.
+    expect(
+      parseDeclarations('background:url(data:image/png;base64,AAA);fill:red'),
+    ).toEqual({ background: 'url(data:image/png;base64,AAA)', fill: 'red' });
+  });
+
   it('ignores declarations without a colon', () => {
     expect(parseDeclarations('fill:red; broken; stroke:blue')).toEqual({ fill: 'red', stroke: 'blue' });
   });
 
-  it('treats only first colon as separator within a declaration', () => {
-    // Real-world case: pseudo-functions like rgba() contain commas but not colons;
-    // the first-colon-wins rule means values still parse correctly when they
-    // happen to contain colons (rare in SVG, but trivially supported).
-    expect(parseDeclarations('color: rgba(0, 0, 0, 0.5)')).toEqual({ color: 'rgba(0, 0, 0, 0.5)' });
+  it('parses a function value with internal colons/commas as one value', () => {
+    // Pseudo-functions like rgba() contain commas; css-tree tokenises the
+    // whole function as one value. It normalises inter-token whitespace
+    // (`rgba(0, 0, 0, 0.5)` → `rgba(0,0,0,0.5)`), which stays a valid CSS
+    // colour the downstream resolver accepts.
+    expect(parseDeclarations('color: rgba(0, 0, 0, 0.5)')).toEqual({ color: 'rgba(0,0,0,0.5)' });
   });
 });
