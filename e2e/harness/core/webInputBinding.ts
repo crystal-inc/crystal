@@ -4,6 +4,30 @@ import type {
   PointerInputSource,
 } from "./inputBinding.js";
 
+function toBidiSource(source: InputSource) {
+  switch (source.type) {
+    case "pointer":
+      return {
+        type: "pointer" as const,
+        id: source.id,
+        parameters: source.parameters,
+        actions: [...source.actions],
+      };
+    case "key":
+      return {
+        type: "key" as const,
+        id: source.id,
+        actions: [...source.actions],
+      };
+    case "wheel":
+      return {
+        type: "wheel" as const,
+        id: source.id,
+        actions: [...source.actions],
+      };
+  }
+}
+
 async function topLevelContext(driver: WebdriverIO.Browser): Promise<string> {
   if (driver.isBidi !== true) {
     throw new Error(
@@ -38,20 +62,7 @@ async function performAndRelease(
   try {
     await driver.inputPerformActions({
       context,
-      actions: [
-        source.type === "pointer"
-          ? {
-              type: source.type,
-              id: source.id,
-              parameters: source.parameters,
-              actions: [...source.actions],
-            }
-          : {
-              type: source.type,
-              id: source.id,
-              actions: [...source.actions],
-            },
-      ],
+      actions: [toBidiSource(source)],
     });
   } catch (error: unknown) {
     performFailed = true;

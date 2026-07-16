@@ -47,6 +47,21 @@ export function createNativeInputBinding(
         return;
       }
 
+      if (source.type === "wheel") {
+        const action = driver.action("wheel");
+        for (const step of source.actions) {
+          action.scroll({
+            x: step.x,
+            y: step.y,
+            deltaX: step.deltaX,
+            deltaY: step.deltaY,
+            duration: Math.max(2, step.duration),
+          });
+        }
+        await action.perform();
+        return;
+      }
+
       const clickPoint = coordinateClick(source);
       if (clickPoint !== undefined) {
         await driver.execute("macos: click", clickPoint);
@@ -72,6 +87,9 @@ export function createNativeInputBinding(
             break;
           case "pointerUp":
             action.up({ button: step.button });
+            break;
+          case "pause":
+            action.pause(step.duration);
             break;
         }
       }

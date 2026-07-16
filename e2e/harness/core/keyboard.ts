@@ -4,13 +4,26 @@ import type { InputBinding, KeyStep } from "./inputBinding.js";
 
 export interface Keyboard {
   press(chord: string): Promise<void>;
+  type(text: string): Promise<void>;
 }
+
+const KEYBOARD_ID = "glaze-keyboard";
 
 const NAMED_KEYS: Readonly<Record<string, string>> = Object.freeze({
   Alt: Key.Alt,
   Control: Key.Control,
   Meta: Key.Command,
   Shift: Key.Shift,
+  Space: Key.Space,
+  Enter: Key.Enter,
+  Tab: Key.Tab,
+  Escape: Key.Escape,
+  Backspace: Key.Backspace,
+  Delete: Key.Delete,
+  ArrowLeft: Key.ArrowLeft,
+  ArrowRight: Key.ArrowRight,
+  ArrowUp: Key.ArrowUp,
+  ArrowDown: Key.ArrowDown,
 });
 
 function chordKeys(chord: string): readonly string[] {
@@ -43,9 +56,22 @@ export function createKeyboard(binding: InputBinding): Keyboard {
       ] satisfies readonly KeyStep[];
       await binding.perform({
         type: "key",
-        id: "glaze-keyboard",
+        id: KEYBOARD_ID,
         actions,
       });
+    },
+    async type(text: string): Promise<void> {
+      if (text.length === 0) {
+        throw new Error("Keyboard type requires non-empty text");
+      }
+      const actions: KeyStep[] = [];
+      for (const character of text) {
+        actions.push(
+          { type: "keyDown", value: character },
+          { type: "keyUp", value: character },
+        );
+      }
+      await binding.perform({ type: "key", id: KEYBOARD_ID, actions });
     },
   });
 }

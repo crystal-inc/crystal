@@ -126,3 +126,126 @@ test("keyboard rejects malformed chords before creating any input source", async
   await assert.rejects(keyboard.press("Hyper+Z"), /unsupported key/i);
   assert.equal(actionCalls, 0);
 });
+
+test("web keyboard resolves named keys like Space through the BiDi key source", async () => {
+  const performCalls: unknown[] = [];
+  _setGlobal(
+    "browser",
+    {
+      isBidi: true,
+      async browsingContextGetTree() {
+        return { contexts: [{ context: "keyboard-context" }] };
+      },
+      async inputPerformActions(parameters: unknown) {
+        performCalls.push(parameters);
+      },
+      async inputReleaseActions() {},
+    },
+    false,
+  );
+
+  await createInput(WEB_TARGET).keyboard.press("Space");
+
+  assert.deepEqual(performCalls, [
+    {
+      context: "keyboard-context",
+      actions: [
+        {
+          type: "key",
+          id: "glaze-keyboard",
+          actions: [
+            { type: "keyDown", value: Key.Space },
+            { type: "keyUp", value: Key.Space },
+          ],
+        },
+      ],
+    },
+  ]);
+});
+
+test("web keyboard types each character as its own keyDown/keyUp pair in order", async () => {
+  const performCalls: unknown[] = [];
+  _setGlobal(
+    "browser",
+    {
+      isBidi: true,
+      async browsingContextGetTree() {
+        return { contexts: [{ context: "keyboard-context" }] };
+      },
+      async inputPerformActions(parameters: unknown) {
+        performCalls.push(parameters);
+      },
+      async inputReleaseActions() {},
+    },
+    false,
+  );
+
+  await createInput(WEB_TARGET).keyboard.type("Hi");
+
+  assert.deepEqual(performCalls, [
+    {
+      context: "keyboard-context",
+      actions: [
+        {
+          type: "key",
+          id: "glaze-keyboard",
+          actions: [
+            { type: "keyDown", value: "H" },
+            { type: "keyUp", value: "H" },
+            { type: "keyDown", value: "i" },
+            { type: "keyUp", value: "i" },
+          ],
+        },
+      ],
+    },
+  ]);
+});
+
+test("native keyboard types via one classic key source and never BiDi", async () => {
+  const action = new RecordingKeyAction();
+  const bidiCalls: string[] = [];
+  _setGlobal(
+    "browser",
+    {
+      action(type: string) {
+        assert.equal(type, "key");
+        return action;
+      },
+      async inputPerformActions() {
+        bidiCalls.push("perform");
+      },
+    },
+    false,
+  );
+
+  await createInput(MACOS_TARGET).keyboard.type("ab");
+
+  assert.deepEqual(action.steps, [
+    { kind: "down", value: "a" },
+    { kind: "up", value: "a" },
+    { kind: "down", value: "b" },
+    { kind: "up", value: "b" },
+    { kind: "perform" },
+  ]);
+  assert.deepEqual(bidiCalls, []);
+});
+
+test("keyboard type rejects empty text before creating any input source", async () => {
+  let actionCalls = 0;
+  _setGlobal(
+    "browser",
+    {
+      action() {
+        actionCalls += 1;
+        return new RecordingKeyAction();
+      },
+    },
+    false,
+  );
+
+  await assert.rejects(
+    createInput(MACOS_TARGET).keyboard.type(""),
+    /non-empty text/i,
+  );
+  assert.equal(actionCalls, 0);
+});

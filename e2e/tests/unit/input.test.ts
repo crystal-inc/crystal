@@ -12,7 +12,7 @@ import { createInput, pointInBounds } from "../../harness/core/input.js";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 
 interface RecordedStep {
-  readonly kind: "move" | "down" | "up" | "perform";
+  readonly kind: "move" | "down" | "up" | "pause" | "scroll" | "perform";
   readonly parameters?: Readonly<Record<string, unknown>>;
 }
 
@@ -33,6 +33,16 @@ class RecordingPointerAction {
 
   up(parameters: Readonly<Record<string, unknown>>): this {
     this.steps.push({ kind: "up", parameters });
+    return this;
+  }
+
+  pause(duration: number): this {
+    this.steps.push({ kind: "pause", parameters: { duration } });
+    return this;
+  }
+
+  scroll(parameters: Readonly<Record<string, unknown>>): this {
+    this.steps.push({ kind: "scroll", parameters });
     return this;
   }
 
@@ -510,4 +520,229 @@ test("dragBoundsBy rejects invalid deltas before creating a pointer source", asy
   );
   assert.deepEqual(recording.calls, []);
   assert.deepEqual(readActionTrace(), []);
+});
+
+const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
+
+test("web right-click sends a button-2 BiDi down/up and traces a rightClick", async () => {
+  clearActionTrace();
+  const recording = installBidiBrowser();
+  const input = createInput(WEB_TARGET);
+
+  await input.rightClick(BOUNDS);
+
+  assert.deepEqual(recording.performCalls, [
+    {
+      context: "top-level-context",
+      actions: [
+        {
+          type: "pointer",
+          id: "glaze-mouse",
+          parameters: { pointerType: "mouse" },
+          actions: [
+            {
+              type: "pointerMove",
+              origin: "viewport",
+              x: 140,
+              y: 220,
+              duration: 0,
+            },
+            { type: "pointerDown", button: 2 },
+            { type: "pointerUp", button: 2 },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(recording.classicCalls, []);
+  assert.deepEqual(readActionTrace(), [
+    {
+      kind: "rightClick",
+      point: { x: 140, y: 220 },
+      outcome: "succeeded",
+    },
+  ]);
+});
+
+test("web double-click sends two BiDi clicks split by a protocol pause", async () => {
+  clearActionTrace();
+  const recording = installBidiBrowser();
+  const input = createInput(WEB_TARGET);
+
+  await input.doubleClick(BOUNDS);
+
+  assert.deepEqual(recording.performCalls, [
+    {
+      context: "top-level-context",
+      actions: [
+        {
+          type: "pointer",
+          id: "glaze-mouse",
+          parameters: { pointerType: "mouse" },
+          actions: [
+            {
+              type: "pointerMove",
+              origin: "viewport",
+              x: 140,
+              y: 220,
+              duration: 0,
+            },
+            { type: "pointerDown", button: 0 },
+            { type: "pointerUp", button: 0 },
+            { type: "pause", duration: 50 },
+            { type: "pointerDown", button: 0 },
+            { type: "pointerUp", button: 0 },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(readActionTrace(), [
+    { kind: "doubleClick", point: { x: 140, y: 220 }, outcome: "succeeded" },
+  ]);
+});
+
+test("web wheel sends a W3C wheel scroll source and traces the deltas", async () => {
+  clearActionTrace();
+  const recording = installBidiBrowser();
+  const input = createInput(WEB_TARGET);
+
+  await input.wheel(BOUNDS, 0, 240);
+
+  assert.deepEqual(recording.performCalls, [
+    {
+      context: "top-level-context",
+      actions: [
+        {
+          type: "wheel",
+          id: "glaze-wheel",
+          actions: [
+            {
+              type: "scroll",
+              x: 140,
+              y: 220,
+              deltaX: 0,
+              deltaY: 240,
+              duration: 100,
+            },
+          ],
+        },
+      ],
+    },
+  ]);
+  assert.deepEqual(recording.releaseCalls, [{ context: "top-level-context" }]);
+  assert.deepEqual(recording.classicCalls, []);
+  assert.deepEqual(readActionTrace(), [
+    {
+      kind: "wheel",
+      point: { x: 140, y: 220 },
+      deltaX: 0,
+      deltaY: 240,
+      outcome: "succeeded",
+    },
+  ]);
+});
+
+test("native right-click builds a button-2 W3C pointer instead of macos: click", async () => {
+  clearActionTrace();
+  const recording = installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
+
+  await input.rightClick(BOUNDS);
+
+  assert.deepEqual(recording.executeCalls, []);
+  assert.deepEqual(recording.calls, [
+    { type: "pointer", options: { parameters: { pointerType: "mouse" } } },
+  ]);
+  assert.deepEqual(recording.action.steps, [
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+    },
+    { kind: "down", parameters: { button: 2 } },
+    { kind: "up", parameters: { button: 2 } },
+    { kind: "perform" },
+  ]);
+});
+
+test("native double-click replays move/down/up + pause + down/up through the classic builder", async () => {
+  const recording = installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
+
+  await input.doubleClick(BOUNDS);
+
+  assert.deepEqual(recording.executeCalls, []);
+  assert.deepEqual(recording.action.steps, [
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+    },
+    { kind: "down", parameters: { button: 0 } },
+    { kind: "up", parameters: { button: 0 } },
+    { kind: "pause", parameters: { duration: 50 } },
+    { kind: "down", parameters: { button: 0 } },
+    { kind: "up", parameters: { button: 0 } },
+    { kind: "perform" },
+  ]);
+});
+
+test("native long-press holds the pointer down for the protocol hold duration", async () => {
+  const recording = installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
+
+  await input.longPress(BOUNDS);
+
+  assert.deepEqual(recording.action.steps, [
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+    },
+    { kind: "down", parameters: { button: 0 } },
+    { kind: "pause", parameters: { duration: 600 } },
+    { kind: "up", parameters: { button: 0 } },
+    { kind: "perform" },
+  ]);
+});
+
+test("native wheel replays a classic W3C wheel scroll and never JavaScript injection", async () => {
+  const recording = installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
+
+  await input.wheel(BOUNDS, 0, 240);
+
+  assert.deepEqual(recording.executeCalls, []);
+  assert.deepEqual(recording.calls, [{ type: "wheel", options: undefined }]);
+  assert.deepEqual(recording.action.steps, [
+    {
+      kind: "scroll",
+      parameters: { x: 140, y: 220, deltaX: 0, deltaY: 240, duration: 100 },
+    },
+    { kind: "perform" },
+  ]);
+});
+
+test("wheel rejects non-finite deltas before touching the driver", async () => {
+  clearActionTrace();
+  const recording = installRecordingBrowser();
+  const input = createInput(MACOS_TARGET);
+
+  await assert.rejects(input.wheel(BOUNDS, Number.NaN, 0), /finite deltas/);
+  assert.deepEqual(recording.calls, []);
+  assert.deepEqual(readActionTrace(), []);
+});
+
+test("a thrown double-click still releases the BiDi actions and traces a failure", async () => {
+  clearActionTrace();
+  const primaryError = new Error("BiDi perform failed");
+  const recording = installBidiBrowser({ performError: primaryError });
+  const input = createInput(WEB_TARGET);
+
+  await assert.rejects(
+    input.doubleClick(BOUNDS),
+    (error: unknown) => error === primaryError,
+  );
+  assert.deepEqual(recording.releaseCalls, [{ context: "top-level-context" }]);
+  const [entry] = readActionTrace();
+  assert.equal(entry?.kind, "doubleClick");
+  assert.equal(entry?.outcome, "failed");
 });

@@ -7,6 +7,32 @@ export interface E2ETarget {
   baselineKey: "web-chromium-wasm" | "macos-metal";
 }
 
+/**
+ * A capability a target may or may not expose. Grows as new interaction modes
+ * (multi-touch, stylus, …) are added; each primitive that needs one gates on
+ * the binding that provides it rather than branching on the target itself.
+ */
+export type Capability = "multiTouch";
+
+/**
+ * Thrown when a scenario asks for a capability the current target cannot honor.
+ * Never silently emulated — e.g. a multi-touch pinch on a mouse-keyboard target
+ * fails loudly instead of being faked with mouse input.
+ */
+export class CapabilityUnavailableError extends Error {
+  readonly capability: Capability;
+  readonly targetId: string;
+
+  constructor(capability: Capability, targetId: string) {
+    super(
+      `Capability ${JSON.stringify(capability)} is unavailable on target ${JSON.stringify(targetId)}`,
+    );
+    this.name = "CapabilityUnavailableError";
+    this.capability = capability;
+    this.targetId = targetId;
+  }
+}
+
 export const WEB_TARGET: Readonly<E2ETarget> = Object.freeze({
   id: "web-chromium-wasm",
   host: "web",

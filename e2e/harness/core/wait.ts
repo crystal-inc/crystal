@@ -1,5 +1,7 @@
 import { browser } from "@wdio/globals";
 
+import { recordArtifactError } from "./artifacts.js";
+
 export interface WaitUntilValueOptions {
   readonly description: string;
   readonly timeout?: number;
@@ -77,7 +79,14 @@ export async function waitUntilValue<Value>(
       },
     );
   } catch (error: unknown) {
+    const timeoutContext =
+      options.timeout === undefined ? "default" : `${options.timeout}ms`;
     if (!(error instanceof Error) || error.message !== timeoutMessage) {
+      const driverFailure = new Error(
+        `Observable wait for ${options.description} failed (timeout ${timeoutContext})`,
+        { cause: error },
+      );
+      recordArtifactError("observable-wait", driverFailure);
       throw new Error(`Observable wait for ${options.description} failed`, {
         cause: error,
       });
@@ -86,15 +95,34 @@ export async function waitUntilValue<Value>(
       lastRetryableError === undefined
         ? ""
         : `; last retryable error: ${lastRetryableError}`;
-    throw new Error(
-      `Timed out waiting for ${options.description}; last observed: ${lastObserved}${retryableSuffix}`,
+    const timeoutError = new Error(
+      `Timed out waiting for ${options.description} (timeout ${timeoutContext}); last observed: ${lastObserved}${retryableSuffix}`,
       { cause: error },
     );
+    recordArtifactError("observable-wait", timeoutError);
+    throw timeoutError;
   }
 
   if (result.current.kind === "fatal") throw result.current.error;
   if (result.current.kind === "matched") return result.current.value;
   throw new Error(
     `Observable wait for ${options.description} completed without a terminal result; last observed: ${lastObserved}`,
+  );
+}
+
+/**
+ * Generic "poll until this predicate holds" built on the same explicit
+ * value/retryable/fatal engine as `waitUntilValue` — it inherits the identical
+ * timeout, driver/session-failure, and artifact-capture behavior. A thrown
+ * predicate is fatal (a programming error), never a silent retry.
+ */
+export async function waitUntil(
+  predicate: () => boolean | Promise<boolean>,
+  options: WaitUntilValueOptions,
+): Promise<void> {
+  await waitUntilValue(
+    async () => observedValue(await predicate()),
+    (satisfied) => satisfied,
+    options,
   );
 }
