@@ -960,7 +960,7 @@ FUNCTIONALLY COMPLETE.**
   current TODO — model it) · **assets by CONTENT-HASH + a side `Map<hash, Uint8Array>`** replacing inline data-URLs ·
   parents-first · unified warning `{nodeId?,feature,reason}` (Figma's, richest) · multi-page · reconcile SVG's transient
   `_children` tree vs Figma/web flat `BaseNode[]`). Reference model that EXISTS: `VariableImportPlan`/`commitImportPlan`.
-  Decompose: 5.8a IR contract types → 5.8b normalize one importer (reference) → 5.8c the other two.
+  5.8a IR contract DONE (`78dd8cd8` `feat(import): define source ir contract`, engine 2416 + validate 11; BaseNode-reuse, assets Map<hash,bytes>, `imageNodeAssets` side map transitional, closed `SourceIRProblem` union, `@repo/engine/import`). NEXT 5.8b: build the shared atomic finalize (`@repo/workspace`: validateSourceIR → `addImage` staged assets → `insertNodeForest`, one atomic) + wire WEB-IMPORT as reference consumer (hash-stage its data-URLs). Then 5.8c figma+svg. Then 5.10/5.11/Phase 6.
 - **5.9 asset-stage + atomic finalize** — modeled on `VariableImportPlan`/`commitImportPlan`; stage via `addImage` then
   `insertNodeForest` in one atomic; migrate off data-URL-in-`ImageComponent.src`.
 - **5.10 fidelity + round-trips** · **5.11 phase gate** → then **PHASE 6 (validation)**.
