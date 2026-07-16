@@ -42,7 +42,10 @@ import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvas
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
-import { attachCanvasAccessibility } from '@/features/editor/core/accessibility';
+import {
+  attachCanvasAccessibility,
+  type AccessibilityStateProvider,
+} from '@/features/editor/core/accessibility';
 import { canvasBackendStatus } from '@/features/editor/core/engine/canvasBackendStatus';
 import {
   publishFrameMetrics,
@@ -72,7 +75,14 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // Production state/presence — the SAME instances both backends receive, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
     const provider = createStateProvider();
-    const detachAccessibility = attachCanvasAccessibility(container, provider);
+    // `createStateProvider().getGraph()` is typed `SceneGraphLike` by the renderer
+    // contract, but production always returns the observable page `SceneGraph` the
+    // a11y controller subscribes to via `subscribeAll`. Assert that once here, at
+    // the composition root where the concrete provider is created.
+    const detachAccessibility = attachCanvasAccessibility(
+      container,
+      provider as unknown as AccessibilityStateProvider,
+    );
 
     // Track CSS size of the canvas mount for viewport-focus math (shared).
     useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);

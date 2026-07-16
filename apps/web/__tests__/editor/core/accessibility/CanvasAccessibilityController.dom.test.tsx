@@ -9,14 +9,18 @@ import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMi
 
 type Provider = Pick<
   CanvasStateProvider,
-  | 'getGraph'
   | 'getViewport'
   | 'getSelection'
   | 'getEditingState'
   | 'getActiveTool'
   | 'getEditingPathId'
   | 'subscribe'
->;
+> & {
+  // The controller needs an OBSERVABLE graph (`subscribeAll`); the standalone
+  // `SceneGraph` the harness builds is one, so type it concretely rather than the
+  // renderer contract's `SceneGraphLike`.
+  getGraph(): SceneGraph;
+};
 
 function sceneNode(
   id: string,
