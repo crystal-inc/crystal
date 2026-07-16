@@ -675,7 +675,26 @@ paths, import paths, Krilla/css-tree deps) done. FROZEN decisions:
   bug, selector regexes) — parsing only, selector→element matching stays our code.
 - Order: 5.1 fidelity contracts → 5.2 canonicalize+limits+delete-skeleton → 5.3 Krilla PDF → 5.4 fonts → 5.5 raster-
   isolation → 5.6 export UI/server → 5.7 css-tree → 5.8 source-IR → 5.9 asset-stage+atomic → 5.10 fidelity/round-trip
-  → 5.11 gate. NEXT: 5.1.
+  → 5.11 gate.
+
+**Task 5.1 — DONE + lead-verified (`32f392ff` `feat(export): define typed fidelity reports`).** New source-independent
+`packages/engine/src/export/` (`ExportResult.ts` = 11-code closed `ExportDegradationCode` + `ExportElementOutcome`
+vector/rasterized/omitted + `ExportError` incl. NEW `cancelled`+`resource-limit` + `ExportReport` scene-order builder
++ `ExportResult`; `ExportPlan.ts` + `withinPixelBudget`/`withinByteBudget`; `exportMatrix.ts` compile-total feature
+matrix), `./export` subpath, imports no svg/raster/pdf. Exhaustiveness via `assertNever`. **29 tests (16+6+7), engine 2376,
+check-types clean.**
+
+**DECISION (autonomous, flag for user override) — SVG uses `omitted`, NOT the matrix's `rasterized`, for unrepresentable-
+vector features.** The frozen contract is 3-tag (`vector|rasterized|omitted`, no approximated slot — per the plan's literal
+spec). But the pure-engine SVG serializer CANNOT rasterize (no renderer in `@repo/engine`). So SVG's currently-flattened
+features (angular/diamond gradient → representative solid) have no faithful tag. Chosen: SVG maps genuinely-unrepresentable-
+vector (angular/diamond gradient, backgroundBlur/backdrop) → `omitted` + report (honest drop-with-warning, not a misleading
+solid), and makes faithful-vector what it can (squircle bezier, per-side stroke geometry). PDF (5.3, Krilla+render-core CAN
+bake) keeps `rasterized` — so the matrix is genuinely PER-FORMAT. This DEVIATES from the current flatten-to-solid behavior
+(now dropped, not shown as a solid) and from the 5.1 matrix's `rasterized` rows for SVG. Rationale: respects the frozen
+3-tag contract without reopening it, honest, matches how real tools report unsupported SVG. ALTERNATIVE if the user prefers
+keeping a representative solid: add a 4th `approximated` outcome (a contract refinement). NEXT: 5.2 (decomposed 5.2a
+canonicalize+delete-skeleton → 5.2b SVG fidelity+report → 5.2c raster bounds+cancellation → 5.2d correctness-gap oracles).
 
 ### Phase 6 — validation: not started
 
