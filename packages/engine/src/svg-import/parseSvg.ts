@@ -7,6 +7,37 @@ import { resolveStyle, toInheritedStyle } from './styleResolver';
 import { relocalizeFrame } from './relocalizeFrame';
 import { parseStyleSheet, type StyleRule } from './styleSheet';
 
+/**
+ * Maximum nesting depth of SVG elements we will traverse. The recursive
+ * collect / walk / relocalize passes below descend one (in fact several)
+ * JS call frames per SVG nesting level, so a pathologically deep document —
+ * thousands of nested `<g>` — would overflow the native call stack with an
+ * uncontrolled `RangeError: Maximum call stack size exceeded` (observed at
+ * ~1.5–2k levels). Real SVGs, even complex illustrator exports, nest at most
+ * a few dozen levels; this cap sits far above realistic content yet well below
+ * the stack-overflow point, so an adversarial document fails with a clean,
+ * typed error at this boundary instead of crashing the recursion.
+ */
+export const MAX_SVG_NESTING_DEPTH = 512;
+
+/**
+ * Reject a document whose element nesting exceeds {@link MAX_SVG_NESTING_DEPTH}
+ * BEFORE any of the recursive passes run. Measured with an explicit stack so
+ * the check itself can never overflow.
+ */
+function assertBoundedNestingDepth(root: INode): void {
+  const stack: Array<{ node: INode; depth: number }> = [{ node: root, depth: 1 }];
+  while (stack.length > 0) {
+    const { node, depth } = stack.pop()!;
+    if (depth > MAX_SVG_NESTING_DEPTH) {
+      throw new Error(`SVG nesting too deep (exceeds ${MAX_SVG_NESTING_DEPTH} levels)`);
+    }
+    for (const child of node.children ?? []) {
+      stack.push({ node: child, depth: depth + 1 });
+    }
+  }
+}
+
 export async function parseSvg(svgString: string, options: ParseSvgOptions = {}): Promise<ParseSvgResult> {
   // svgson's parser throws a raw `TypeError` ("Cannot read properties of undefined
   // (reading 'children')") on malformed / incomplete markup — e.g. a tag truncated
@@ -21,6 +52,10 @@ export async function parseSvg(svgString: string, options: ParseSvgOptions = {})
   if (ast.name !== 'svg') {
     throw new Error(`Expected root <svg> element, got <${ast.name}>`);
   }
+
+  // Guard the recursive collect / walk / relocalize passes below against a
+  // pathologically deep document overflowing the native call stack.
+  assertBoundedNestingDepth(ast);
 
   // Outer frame size: the caller's override (e.g. a captured on-page rect) when
   // positive on both axes, otherwise the SVG's intrinsic width/height/viewBox.
