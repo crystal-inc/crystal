@@ -38,16 +38,18 @@ use skia_safe::{
 };
 
 use render_core::export::pdf::{
-    emit_pdf, ExportReport, NoImages, PdfExportError, PdfImageResolver, SkiaTypefaceEmbedder,
+    effect_island_geometry, emit_pdf, DegradationCode, ExportReport, NoEffects, NoImages,
+    PdfEffectRasterizer, PdfExportError, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
 };
+use render_core::render::effects::painted_outset_per_side;
 use render_core::render::images::{EmptyImageProvider, ImageProvider};
 use render_core::render::instances::EmptyInstanceProvider;
 use render_core::render::paint::paint_export_subtree;
 use render_core::render::text::EmptyTextLayoutProvider;
 use render_core::scene::modifiers::Modifiers;
 use render_core::scene::paint_data::{
-    BlendMode, Fill, GradientStop, ImageFit, ImageRef, Paint as ScenePaint, Stroke, StrokeCap,
-    StrokePosition,
+    BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef, Paint as ScenePaint,
+    Stroke, StrokeCap, StrokePosition,
 };
 use render_core::scene::shape::{Kind, Shape};
 use render_core::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
@@ -260,6 +262,18 @@ fn pdf_raster(
     scale: f32,
     images: &dyn PdfImageResolver,
 ) -> (Vec<u8>, u32, u32, ExportReport) {
+    pdf_raster_fx(scene, scale, images, &NoEffects)
+}
+
+/// `pdf_raster` with an explicit effect rasterizer (Task 5.5) — the effect-isolation
+/// scenes pass a `RasterizeEffects` that bakes each island through
+/// `paint_export_subtree`; every other scene keeps `&NoEffects`.
+fn pdf_raster_fx(
+    scene: &Scene,
+    scale: f32,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+) -> (Vec<u8>, u32, u32, ExportReport) {
     let modifiers = Modifiers::new();
     let (bytes, report) = emit_pdf(
         &scene.pool,
@@ -269,6 +283,7 @@ fn pdf_raster(
         scene.page_h,
         &Matrix::translate((0.0, 0.0)), // origin at 0 ⇒ world→page identity
         images,
+        effects,
         &mut HashMap::new(), // no text nodes in these scenes
         &mut SkiaTypefaceEmbedder::new(),
     )
@@ -538,6 +553,171 @@ fn diamond_gradient_pdf_matches_the_flattened_solid_intent() {
     assert_parity("diamond_flattened", s);
 }
 
+// ─── effect isolation (Task 5.5): a rasterized effect subtree matches the raster ─
+//
+// A node carrying a non-vector effect (drop/inner shadow, layer blur) is
+// raster-isolated: the emitter embeds the effect subtree as an image at its place.
+// The island is baked through the SAME `paint_export_subtree` the reference raster
+// runs, so the emitted PDF's shadow/blur must SSIM-match render-core's own raster
+// (the effect appears, correctly placed) — proving the isolation + placement, and
+// that the effect is REPORTED (`effect-rasterized`), never dropped.
+
+/// A page-sized frame (no fill) holding a child rect that carries `effect`, inset so
+/// the effect's painted reach fits inside the page. Exporting the frame walks it as
+/// vector, then raster-isolates the child.
+fn scene_effect(effect: Effect) -> Scene {
+    let mut pool = ShapesPool::new();
+    let frame = base_shape(1, Kind::Frame, 0.0, 0.0, 200.0, 200.0);
+    pool.upsert(frame);
+    let mut rect = base_shape(2, Kind::Rect, 70.0, 70.0, 60.0, 60.0);
+    rect.parent = 1;
+    rect.fills = vec![solid_fill(RED)];
+    rect.effects = vec![effect];
+    pool.upsert(rect);
+    Scene { pool, root: 1, page_w: 200.0, page_h: 200.0 }
+}
+
+fn drop_shadow_effect() -> Effect {
+    Effect {
+        kind: EffectKind::DropShadow,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0x0000_00aa,
+        offset: (6.0, 6.0),
+        radius: 16.0,
+        spread: 4.0,
+    }
+}
+
+fn inner_shadow_effect() -> Effect {
+    Effect {
+        kind: EffectKind::InnerShadow,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0x0000_00cc,
+        offset: (4.0, 4.0),
+        radius: 12.0,
+        spread: 0.0,
+    }
+}
+
+fn layer_blur_effect() -> Effect {
+    Effect {
+        kind: EffectKind::Blur,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0,
+        offset: (0.0, 0.0),
+        radius: 6.0,
+        spread: 0.0,
+    }
+}
+
+/// The Task 5.5 effect rasterizer: bakes a node's subtree (fill + effect) into an
+/// island through `paint_export_subtree` (the same effects math the reference runs),
+/// canceling the node's own local matrix so the island is axis-aligned. Parity scenes
+/// are non-rotated, so the node's local matrix is a pure translate (no need for the
+/// crate-internal `local_matrix`).
+struct RasterizeEffects<'a> {
+    pool: &'a ShapesPool,
+    scale: f32,
+}
+
+impl PdfEffectRasterizer for RasterizeEffects<'_> {
+    fn rasterize(&self, id: u32) -> Option<RasterIsland> {
+        let shape = self.pool.get(id)?;
+        let local = Matrix::translate((shape.x, shape.y));
+        let reach = painted_outset_per_side(shape);
+        let geo = effect_island_geometry(shape.w, shape.h, reach, &local, self.scale)?;
+        let modifiers = Modifiers::new();
+        let mut surface = surfaces::raster_n32_premul((geo.dev_w, geo.dev_h))?;
+        paint_export_subtree(
+            surface.canvas(),
+            self.pool,
+            &modifiers,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &FontStore::new(),
+            &EmptyTextLayoutProvider,
+            id,
+            &geo.base,
+            self.scale,
+            Color::TRANSPARENT,
+        );
+        let image = surface.image_snapshot();
+        let (w, h) = (image.width(), image.height());
+        let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        image
+            .read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0), skia_safe::image::CachingHint::Allow)
+            .then_some(())?;
+        Some(RasterIsland {
+            rgba: buf,
+            px_w: w as u32,
+            px_h: h as u32,
+            local_rect: geo.local_rect,
+        })
+    }
+}
+
+/// Emit an effect scene (islands baked at `scale`, displayed 1:1 by hayro) and SSIM
+/// it against render-core's own native raster of the same scene.
+fn effect_parity(scene: &Scene, scale: f32) -> (f64, ExportReport) {
+    let raster = RasterizeEffects { pool: &scene.pool, scale };
+    let (pdf_png, pw, ph, report) = pdf_raster_fx(scene, scale, &NoImages, &raster);
+    let ref_png = skia_reference_raster(scene, pw, ph, &EmptyImageProvider);
+    (ssim(&pdf_png, &ref_png), report)
+}
+
+#[test]
+fn drop_shadow_effect_pdf_rasterizes_and_matches_raster() {
+    let (s, report) = effect_parity(&scene_effect(drop_shadow_effect()), 3.0);
+    assert!(
+        report.has(DegradationCode::EffectRasterized),
+        "the drop-shadow subtree must be raster-isolated + recorded"
+    );
+    assert_parity("drop_shadow_effect", s);
+}
+
+#[test]
+fn inner_shadow_effect_pdf_rasterizes_and_matches_raster() {
+    let (s, report) = effect_parity(&scene_effect(inner_shadow_effect()), 3.0);
+    assert!(report.has(DegradationCode::EffectRasterized), "inner shadow is raster-isolated");
+    assert_parity("inner_shadow_effect", s);
+}
+
+#[test]
+fn layer_blur_effect_pdf_rasterizes_and_matches_raster() {
+    let (s, report) = effect_parity(&scene_effect(layer_blur_effect()), 3.0);
+    assert!(report.has(DegradationCode::EffectRasterized), "layer blur is raster-isolated");
+    assert_parity("layer_blur_effect", s);
+}
+
+/// A `backgroundBlur` node is honestly OMITTED (`backdrop-unsupported`), never faked:
+/// the emit records the degradation and does not vector-emit the frost body.
+#[test]
+fn background_blur_node_reports_backdrop_unsupported() {
+    let effect = Effect {
+        kind: EffectKind::BackgroundBlur,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0,
+        offset: (0.0, 0.0),
+        radius: 12.0,
+        spread: 0.0,
+    };
+    let scene = scene_effect(effect);
+    let (_pdf_png, _pw, _ph, report) = pdf_raster(&scene, 3.0, &NoImages);
+    assert!(
+        report.has(DegradationCode::BackdropUnsupported),
+        "backgroundBlur must be reported backdrop-unsupported (omitted), never silently dropped"
+    );
+    assert!(
+        !report.has(DegradationCode::EffectRasterized),
+        "a backdrop is omitted, not rasterized"
+    );
+}
+
 // ─── NEGATIVE CONTROLS — prove the oracle can fail ────────────────────────────
 
 /// A POSITION bug: the PDF fills the LEFT half of the page; the reference fills the
@@ -631,6 +811,7 @@ fn hidden_root_is_still_a_typed_error() {
         30.0,
         &Matrix::translate((0.0, 0.0)),
         &NoImages,
+        &NoEffects,
         &mut HashMap::new(),
         &mut SkiaTypefaceEmbedder::new(),
     );
@@ -719,6 +900,7 @@ fn text_pdf_raster(
         scene.page_h,
         &Matrix::translate((0.0, 0.0)),
         &NoImages,
+        &NoEffects,
         layout,
         &mut SkiaTypefaceEmbedder::new(),
     )
