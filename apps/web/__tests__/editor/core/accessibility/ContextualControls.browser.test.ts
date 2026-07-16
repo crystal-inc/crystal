@@ -124,8 +124,8 @@ describe('contextual control accessibility layer', () => {
     state.setSelection([rect.id]);
     state.notify();
 
-    // 12 selection handles + 1 corner-radius handle (the rect carries the component).
-    expect(page.getByRole('button').elements()).toHaveLength(13);
+    // 12 selection handles + 4 corner-radius handles (the rect carries the component).
+    expect(page.getByRole('button').elements()).toHaveLength(16);
 
     const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
     const [nw, ne, se, sw] = nodeCorners(graph, rect.id) as [Point, Point, Point, Point];
@@ -176,8 +176,8 @@ describe('contextual control accessibility layer', () => {
 
     state.setSelection([rect.id]);
     state.notify();
-    // 12 selection handles + 1 corner-radius handle.
-    expect(page.getByRole('button').elements()).toHaveLength(13);
+    // 12 selection handles + 4 corner-radius handles.
+    expect(page.getByRole('button').elements()).toHaveLength(16);
 
     state.setSelection([]);
     state.notify();
@@ -235,11 +235,15 @@ describe('contextual control accessibility layer', () => {
     state.setSelection([rect.id]);
     state.notify();
 
-    // The corner-radius handle is reachable by its accessible name.
-    const handle = page.getByRole('button', { name: 'Card — corner radius handle' });
-    expect(handle.elements()).toHaveLength(1);
-    // 12 selection handles + 1 corner-radius handle.
-    expect(page.getByRole('button').elements()).toHaveLength(13);
+    // Each of the four corner-radius handles is reachable by its accessible name.
+    expect(
+      page.getByRole('button', { name: 'Card — top left corner radius handle' }).elements(),
+    ).toHaveLength(1);
+    expect(
+      page.getByRole('button', { name: 'Card — bottom right corner radius handle' }).elements(),
+    ).toHaveLength(1);
+    // 12 selection handles + 4 corner-radius handles.
+    expect(page.getByRole('button').elements()).toHaveLength(16);
   });
 
   it('exposes ONE combined-bounds handle set named "Selection" for a multi-selection', () => {

@@ -231,8 +231,11 @@ export function projectSelectionHandleControls(
  *
  * `computeCombinedBounds` returns an AXIS-ALIGNED world box, so its corners are
  * the four box corners (no rotation) — the same union the renderer's
- * `buildSelectionHitGeometry` multi-selection branch uses. An empty / non-finite
- * / zero-area union yields no controls.
+ * `buildSelectionHitGeometry` multi-selection branch uses. Only an empty /
+ * non-finite union (no finite origin) yields no controls; a FINITE zero-area
+ * union (e.g. two vertical lines at the same x → `{x, y, 0, h}`) still emits the
+ * full handle set, matching `collectSelectionChrome`, which guards finite-origin
+ * ONLY (`Number.isFinite(bounds.x) && Number.isFinite(bounds.y)`).
  */
 export function projectCombinedSelectionHandleControls(
   graph: SceneGraphLike,
@@ -241,12 +244,7 @@ export function projectCombinedSelectionHandleControls(
   handleSize: number,
 ): AccessibleContextualControl[] {
   const bounds = computeCombinedBounds(graph, selectedIds);
-  if (
-    !Number.isFinite(bounds.x) ||
-    !Number.isFinite(bounds.y) ||
-    bounds.width === 0 ||
-    bounds.height === 0
-  ) {
+  if (!Number.isFinite(bounds.x) || !Number.isFinite(bounds.y)) {
     return [];
   }
 
@@ -271,27 +269,31 @@ export function projectCombinedSelectionHandleControls(
 }
 
 /**
- * The single PRIMARY corner-radius handle of a selected node — the inset circle
- * dragged to round the node's corners. Faithful to render-core's
- * `collectCornerHandlesChrome` gating: emitted only when the node carries a
- * `cornerRadius` component (the "type supports it" check — the factory attaches
- * the component per-type, so `hasComponent` IS the type gate; no `node.type`
- * branch) AND the node's ON-SCREEN size is at least `CORNER_RADIUS_MIN_SIZE` on
- * BOTH axes (`width * scale`, `height * scale`). Degenerate (zero-area) or absent
- * nodes, and nodes below that on-screen size, yield nothing — matching the canvas,
- * which draws no corner handle for them.
+ * The FOUR corner-radius handles of a selected node — the inset circles dragged
+ * to round each corner. Faithful to render-core's `collectCornerHandlesChrome`
+ * gating: emitted only when the node carries a `cornerRadius` component (the
+ * "type supports it" check — the factory attaches the component per-type, so
+ * `hasComponent` IS the type gate; no `node.type` branch) AND the node's
+ * ON-SCREEN size is at least `CORNER_RADIUS_MIN_SIZE` on BOTH axes
+ * (`width * scale`, `height * scale`). Degenerate (zero-area) or absent nodes,
+ * and nodes below that on-screen size, yield nothing — matching the canvas,
+ * which draws no corner handles for them.
  *
- * Only the top-left (visual) corner handle is exposed for now; the other three
- * per-corner handles (Alt-drag) are a FUTURE slice. The handle POSITION comes from
- * the SHARED `cornerHandleScreenPositions` — the single owner of the inset formula
- * that render-core's chrome pass and the gesture hit-test also consume — so the
- * accessible box sits exactly on the drawn handle and can never drift. Radii are
- * remapped to VISUAL-corner order (`toVisualCornerOrder`) so a horizontally-flipped
- * node reads the radius that actually paints at each corner.
+ * All four visual corners are exposed, matching render-core: `draw_corner_handles`
+ * paints one handle per corner (`for i in 0..4`), and `CornerRadiusInteraction`
+ * independently hit-tests + drags each corner (`hit.cornerIndex`), so every corner
+ * is a reachable affordance the mirror must expose. Each handle's POSITION comes
+ * from the SHARED `cornerHandleScreenPositions` — the single owner of the inset
+ * formula that render-core's chrome pass and the gesture hit-test also consume — so
+ * the accessible boxes sit exactly on the drawn handles and can never drift. The
+ * controls are emitted in visual-corner order (top-left, top-right, bottom-right,
+ * bottom-left — the same order `cornerHandleScreenPositions` returns and `CORNERS`
+ * enumerates). Radii are remapped to VISUAL-corner order (`toVisualCornerOrder`) so
+ * a horizontally-flipped node reads the radius that actually paints at each corner.
  *
  * The collector's `transformActive` clause is intentionally NOT mirrored: the a11y
  * layer is not presence/gesture-aware yet (a settled-state mirror), so it does not
- * suppress the handle mid-gesture.
+ * suppress the handles mid-gesture.
  */
 export function projectCornerRadiusControls(
   graph: SceneGraphLike,
@@ -316,9 +318,10 @@ export function projectCornerRadiusControls(
   const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
 
   const world = getWorldTransform(graph, nodeId);
-  // Index 0 is the VISUAL top-left handle — the only one exposed today. Reusing the
-  // shared formula keeps the accessible box locked onto the drawn handle.
-  const [topLeft] = cornerHandleScreenPositions({
+  // All four handles' screen positions in visual-corner order (TL, TR, BR, BL) —
+  // the same order `CORNERS` enumerates. Reusing the shared formula keeps every
+  // accessible box locked onto its drawn handle.
+  const positions = cornerHandleScreenPositions({
     x: world.x,
     y: world.y,
     width,
@@ -328,16 +331,19 @@ export function projectCornerRadiusControls(
     viewport,
   });
 
-  return [
-    centeredControlScreen(
+  // One control per visual corner — same slug/label vocabulary as the resize
+  // corners (`CORNERS`), so the accessible names read consistently.
+  return CORNERS.map((spec, i) => {
+    const pos = positions[i]!;
+    return centeredControlScreen(
       nodeId,
-      `${nodeId}:corner-radius`,
+      `${nodeId}:corner-radius:${spec.slug}`,
       'corner-radius-handle',
-      `${node.name} — corner radius handle`,
-      { x: topLeft!.screenX, y: topLeft!.screenY },
+      `${node.name} — ${spec.label} corner radius handle`,
+      { x: pos.screenX, y: pos.screenY },
       handleSize,
-    ),
-  ];
+    );
+  });
 }
 
 /** Name for the vertex at `index` of an `count`-point polyline. */

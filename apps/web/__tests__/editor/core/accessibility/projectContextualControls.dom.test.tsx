@@ -148,7 +148,7 @@ describe('projectContextualControls', () => {
     expect(controls).toHaveLength(14);
   });
 
-  it('adds a corner-radius handle for a single node carrying the component', () => {
+  it('adds all four corner-radius handles for a single node carrying the component', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 100, y: 100, width: 120, height: 80 },
@@ -159,12 +159,19 @@ describe('projectContextualControls', () => {
 
     const controls = projectContextualControls(makeProvider(graph, [rect.id]));
 
+    // Render-core draws one handle per corner and each is independently draggable,
+    // so the mirror exposes all four.
     const cornerRadius = controls.filter((c) => c.kind === 'corner-radius-handle');
-    expect(cornerRadius).toHaveLength(1);
-    expect(cornerRadius[0]!.name).toBe('Card — corner radius handle');
-    expect(cornerRadius[0]!.ownerId).toBe(rect.id);
-    // Single selection: 12 selection handles + 1 corner-radius handle.
-    expect(controls).toHaveLength(13);
+    expect(cornerRadius).toHaveLength(4);
+    expect(cornerRadius.map((c) => c.name)).toEqual([
+      'Card — top left corner radius handle',
+      'Card — top right corner radius handle',
+      'Card — bottom right corner radius handle',
+      'Card — bottom left corner radius handle',
+    ]);
+    for (const control of cornerRadius) expect(control.ownerId).toBe(rect.id);
+    // Single selection: 12 selection handles + 4 corner-radius handles.
+    expect(controls).toHaveLength(16);
   });
 
   it('omits a corner-radius handle for a node without the component', () => {
@@ -295,8 +302,8 @@ describe('projectContextualControls', () => {
     // Screen-space layer is a sibling of the scene, NOT nested under it.
     const scene = host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]');
     expect(layer!.parentElement).toBe(scene!.parentElement);
-    // 12 selection handles + 1 corner-radius handle (the rect carries the component).
-    expect(layer!.querySelectorAll('[role="button"]')).toHaveLength(13);
+    // 12 selection handles + 4 corner-radius handles (the rect carries the component).
+    expect(layer!.querySelectorAll('[role="button"]')).toHaveLength(16);
     const bottomRight = layer!.querySelector<HTMLElement>(
       '[aria-label="Card — bottom right resize handle"]',
     );

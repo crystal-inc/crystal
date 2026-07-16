@@ -508,21 +508,48 @@ describe('projectPathVertexControls', () => {
 const MIN_CORNER_RADIUS_OFFSET_PX = 16;
 
 /**
- * Independent re-derivation of the PRIMARY (top-left) corner-radius handle's
- * world anchor: inset from the box corner along the inward diagonal by
- * `max(min(radiusTL, min(w,h)/2), 16px-in-world)`, rotated about the box center.
+ * The four corner-radius handle slugs/labels in the VISUAL order the projector
+ * (and `cornerHandleScreenPositions`) emit: top-left, top-right, bottom-right,
+ * bottom-left. Shared with the resize corners' vocabulary.
+ */
+const CORNER_SLUGS = ['top-left', 'top-right', 'bottom-right', 'bottom-left'] as const;
+const CORNER_LABELS = ['top left', 'top right', 'bottom right', 'bottom left'] as const;
+
+/** Corner fractions of (w,h) and inward diagonal directions, VISUAL order (TL,TR,BR,BL). */
+const CORNER_FRACS: readonly Point[] = [
+  { x: 0, y: 0 },
+  { x: 1, y: 0 },
+  { x: 1, y: 1 },
+  { x: 0, y: 1 },
+];
+const CORNER_INWARD_DIRS: readonly Point[] = [
+  { x: 1, y: 1 },
+  { x: -1, y: 1 },
+  { x: -1, y: -1 },
+  { x: 1, y: -1 },
+];
+
+/**
+ * Independent re-derivation of ONE corner-radius handle's world anchor (no call
+ * into the shared formula): inset from the box corner `i` along its inward
+ * diagonal by `max(min(radius, min(w,h)/2), 16px-in-world)`, rotated about the
+ * box center. Used to prove the radius VALUE that lands at a corner (floor / flip)
+ * without leaning on `cornerHandleScreenPositions`.
  */
 function cornerRadiusHandleWorld(
   transform: TransformComponent,
-  radiusTL: number,
+  radius: number,
   viewport: ViewportState,
+  corner = 0,
 ): Point {
   const { x, y, width, height, rotation } = transform;
   const maxRadius = Math.min(width, height) / 2;
-  const r = Math.min(radiusTL, maxRadius);
+  const r = Math.min(radius, maxRadius);
   const offset = Math.max(r, MIN_CORNER_RADIUS_OFFSET_PX / viewport.scale);
-  const localX = -width / 2 + offset;
-  const localY = -height / 2 + offset;
+  const frac = CORNER_FRACS[corner]!;
+  const dir = CORNER_INWARD_DIRS[corner]!;
+  const localX = (frac.x - 0.5) * width + dir.x * offset;
+  const localY = (frac.y - 0.5) * height + dir.y * offset;
   const rad = (rotation * Math.PI) / 180;
   const cos = Math.cos(rad);
   const sin = Math.sin(rad);
@@ -531,10 +558,50 @@ function cornerRadiusHandleWorld(
   return { x: cx + localX * cos - localY * sin, y: cy + localX * sin + localY * cos };
 }
 
+/**
+ * The four drawn corner-radius handle SCREEN positions, independently re-derived
+ * through the SAME shared `cornerHandleScreenPositions` source the projector
+ * consumes (fed visual-order radii via `toVisualCornerOrder`), so the accessible
+ * boxes can never drift off the drawn handles.
+ */
+function cornerRadiusPositions(
+  graph: ReturnType<typeof createStandaloneSceneGraph>,
+  id: string,
+  viewport: ViewportState,
+) {
+  const node = graph.getNode(id)!;
+  const world = getWorldTransform(graph, id);
+  const { width, height } = node.components.transform;
+  const raw = node.components.cornerRadius!.cornerRadius;
+  const stored: [number, number, number, number] = Array.isArray(raw) ? raw : [raw, raw, raw, raw];
+  const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
+  return cornerHandleScreenPositions({
+    x: world.x,
+    y: world.y,
+    width,
+    height,
+    rotation: world.rotation,
+    radii,
+    viewport,
+  });
+}
+
+/** Assert a control is a `HANDLE`×`HANDLE` box centered on a SCREEN point. */
+function expectCenteredOnScreen(
+  control: AccessibleContextualControl,
+  screenX: number,
+  screenY: number,
+): void {
+  expect(control.screenBounds.width).toBe(HANDLE);
+  expect(control.screenBounds.height).toBe(HANDLE);
+  expect(control.screenBounds.x + HANDLE / 2).toBeCloseTo(screenX, 9);
+  expect(control.screenBounds.y + HANDLE / 2).toBeCloseTo(screenY, 9);
+}
+
 describe('projectCornerRadiusControls', () => {
   const viewport: ViewportState = { x: 40, y: -20, scale: 2 };
 
-  it('projects one corner-radius handle for a node carrying a cornerRadius component', () => {
+  it('projects FOUR corner-radius handles — one per visual corner — with unique keys + names', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 100, y: 200, width: 120, height: 80, rotation: 0 },
@@ -545,19 +612,36 @@ describe('projectCornerRadiusControls', () => {
 
     const controls = projectCornerRadiusControls(graph, rect.id, viewport, HANDLE);
 
-    expect(controls).toHaveLength(1);
-    const [control] = controls;
-    expect(control!.kind).toBe('corner-radius-handle');
-    expect(control!.role).toBe('button');
-    expect(control!.ownerId).toBe(rect.id);
-    expect(control!.key).toBe(`${rect.id}:corner-radius`);
-    expect(control!.name).toBe('Card — corner radius handle');
-    expect(control!.valueNow).toBeUndefined();
+    // Render-core draws one handle per corner (`for i in 0..4`) and each is
+    // independently hit-testable, so the mirror exposes all four.
+    expect(controls).toHaveLength(CORNER_SLUGS.length);
+    for (const control of controls) {
+      expect(control.kind).toBe('corner-radius-handle');
+      expect(control.role).toBe('button');
+      expect(control.ownerId).toBe(rect.id);
+      expect(control.valueNow).toBeUndefined();
+      expect(control.valueMin).toBeUndefined();
+      expect(control.valueMax).toBeUndefined();
+    }
+    expect(new Set(controls.map((c) => c.key)).size).toBe(CORNER_SLUGS.length);
+    expect(new Set(controls.map((c) => c.name)).size).toBe(CORNER_SLUGS.length);
 
-    // Radius 30 < maxRadius 40 and > worldFloor (16/2=8) → inset by 30.
+    // Per-corner key + name follow the resize corners' slug/label vocabulary.
+    const byKey = new Map(controls.map((c) => [c.key, c] as const));
+    const positions = cornerRadiusPositions(graph, rect.id, viewport);
+    CORNER_SLUGS.forEach((slug, i) => {
+      const control = byKey.get(`${rect.id}:corner-radius:${slug}`);
+      expect(control).toBeDefined();
+      expect(control!.name).toBe(`Card — ${CORNER_LABELS[i]} corner radius handle`);
+      // Each box sits exactly on its drawn handle (shared inset formula).
+      expectCenteredOnScreen(control!, positions[i]!.screenX, positions[i]!.screenY);
+    });
+
+    // Independent (non-shared) TL re-derivation: radius 30 < maxRadius 40 and >
+    // worldFloor (16/2=8) → inset by 30.
     expectCenteredOn(
-      control!,
-      cornerRadiusHandleWorld(rect.components.transform, 30, viewport),
+      byKey.get(`${rect.id}:corner-radius:top-left`)!,
+      cornerRadiusHandleWorld(rect.components.transform, 30, viewport, 0),
       viewport,
     );
   });
@@ -572,15 +656,19 @@ describe('projectCornerRadiusControls', () => {
     graph.addNode(rect);
 
     const controls = projectCornerRadiusControls(graph, rect.id, viewport, HANDLE);
-    // radius 2 < worldFloor (16/2 = 8) → inset floored at 8 world-units.
-    expectCenteredOn(
-      controls[0]!,
-      cornerRadiusHandleWorld(rect.components.transform, 2, viewport),
-      viewport,
-    );
+    expect(controls).toHaveLength(CORNER_SLUGS.length);
+    const byKey = new Map(controls.map((c) => [c.key, c] as const));
+    // radius 2 < worldFloor (16/2 = 8) → inset floored at 8 world-units, per corner.
+    CORNER_SLUGS.forEach((slug, i) => {
+      expectCenteredOn(
+        byKey.get(`${rect.id}:corner-radius:${slug}`)!,
+        cornerRadiusHandleWorld(rect.components.transform, 2, viewport, i),
+        viewport,
+      );
+    });
   });
 
-  it('rotates the handle anchor about the box center', () => {
+  it('rotates every handle anchor about the box center', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 100, y: 200, width: 120, height: 80, rotation: 30 },
@@ -590,16 +678,21 @@ describe('projectCornerRadiusControls', () => {
     graph.addNode(rect);
 
     const controls = projectCornerRadiusControls(graph, rect.id, viewport, HANDLE);
-    expectCenteredOn(
-      controls[0]!,
-      cornerRadiusHandleWorld(rect.components.transform, 24, viewport),
-      viewport,
-    );
+    expect(controls).toHaveLength(CORNER_SLUGS.length);
+    const byKey = new Map(controls.map((c) => [c.key, c] as const));
+    CORNER_SLUGS.forEach((slug, i) => {
+      expectCenteredOn(
+        byKey.get(`${rect.id}:corner-radius:${slug}`)!,
+        cornerRadiusHandleWorld(rect.components.transform, 24, viewport, i),
+        viewport,
+      );
+    });
   });
 
-  it('reads the radius painted at the VISUAL top-left corner for a flipped node', () => {
+  it('reads the radius painted at each VISUAL corner for a flipped node (toVisualCornerOrder)', () => {
     const graph = createStandaloneSceneGraph();
-    // Per-corner radii [TL, TR, BR, BL]; horizontal flip → visual TL shows stored TR (40).
+    // Per-corner radii [TL, TR, BR, BL]; a horizontal flip mirrors WHICH stored
+    // index paints at each visual corner → visual TL shows stored TR (40), etc.
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0, flipHorizontal: true },
       cornerRadius: { cornerRadius: [10, 40, 20, 30] },
@@ -608,10 +701,25 @@ describe('projectCornerRadiusControls', () => {
     graph.addNode(rect);
 
     const controls = projectCornerRadiusControls(graph, rect.id, viewport, HANDLE);
-    // Flipped visual-TL reads stored index 1 (40), not index 0 (10).
+    expect(controls).toHaveLength(CORNER_SLUGS.length);
+    const byKey = new Map(controls.map((c) => [c.key, c] as const));
+
+    // All four boxes sit on the shared positions (which read visual-order radii).
+    const positions = cornerRadiusPositions(graph, rect.id, viewport);
+    CORNER_SLUGS.forEach((slug, i) => {
+      expectCenteredOnScreen(
+        byKey.get(`${rect.id}:corner-radius:${slug}`)!,
+        positions[i]!.screenX,
+        positions[i]!.screenY,
+      );
+    });
+
+    // Independent proof the flip moved the visual-TL radius from stored 10 → 40.
+    const visualRadii = toVisualCornerOrder([10, 40, 20, 30], true);
+    expect(visualRadii[0]).toBe(40);
     expectCenteredOn(
-      controls[0]!,
-      cornerRadiusHandleWorld(rect.components.transform, 40, viewport),
+      byKey.get(`${rect.id}:corner-radius:top-left`)!,
+      cornerRadiusHandleWorld(rect.components.transform, 40, viewport, 0),
       viewport,
     );
   });
@@ -636,7 +744,7 @@ describe('projectCornerRadiusControls', () => {
     expect(projectCornerRadiusControls(graph, 'missing', viewport, HANDLE)).toEqual([]);
   });
 
-  it('emits no handle when the node is below the min on-screen size (gate mirrors the collector)', () => {
+  it('emits no handles when the node is below the min on-screen size (gate mirrors the collector)', () => {
     const graph = createStandaloneSceneGraph();
     // width * scale falls below CORNER_RADIUS_MIN_SIZE on ONE axis → gated out
     // (height stays comfortably above the threshold).
@@ -652,7 +760,7 @@ describe('projectCornerRadiusControls', () => {
     expect(projectCornerRadiusControls(graph, rect.id, viewport, HANDLE)).toEqual([]);
   });
 
-  it('emits the handle exactly at the min on-screen size threshold on both axes', () => {
+  it('emits all four handles exactly at the min on-screen size threshold on both axes', () => {
     const graph = createStandaloneSceneGraph();
     const atWorldSize = CORNER_RADIUS_MIN_SIZE / viewport.scale;
     const rect = createNode('rect', {
@@ -663,10 +771,12 @@ describe('projectCornerRadiusControls', () => {
     graph.addNode(rect);
 
     expect(rect.components.transform.width * viewport.scale).toBe(CORNER_RADIUS_MIN_SIZE);
-    expect(projectCornerRadiusControls(graph, rect.id, viewport, HANDLE)).toHaveLength(1);
+    expect(projectCornerRadiusControls(graph, rect.id, viewport, HANDLE)).toHaveLength(
+      CORNER_SLUGS.length,
+    );
   });
 
-  it('places the handle on cornerHandleScreenPositions[0] (the shared inset formula)', () => {
+  it('places each handle on cornerHandleScreenPositions[i] (the shared inset formula)', () => {
     const graph = createStandaloneSceneGraph();
     // Rotated + per-corner + flipped: exercises every input the shared formula reads.
     const rect = createNode('rect', {
@@ -677,31 +787,17 @@ describe('projectCornerRadiusControls', () => {
     graph.addNode(rect);
 
     const controls = projectCornerRadiusControls(graph, rect.id, viewport, HANDLE);
-    expect(controls).toHaveLength(1);
+    expect(controls).toHaveLength(CORNER_SLUGS.length);
 
-    // Independently re-derive the drawn TL handle through the SAME shared source and
-    // assert the accessible box is centered exactly on it (can never drift).
-    const node = graph.getNode(rect.id)!;
-    const world = getWorldTransform(graph, rect.id);
-    const { width, height } = node.components.transform;
-    const raw = node.components.cornerRadius!.cornerRadius;
-    const stored: [number, number, number, number] = Array.isArray(raw)
-      ? raw
-      : [raw, raw, raw, raw];
-    const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
-    const [tl] = cornerHandleScreenPositions({
-      x: world.x,
-      y: world.y,
-      width,
-      height,
-      rotation: world.rotation,
-      radii,
-      viewport,
+    // Independently re-derive ALL four drawn handles through the SAME shared source
+    // and assert each accessible box is centered exactly on its handle.
+    const positions = cornerRadiusPositions(graph, rect.id, viewport);
+    const byKey = new Map(controls.map((c) => [c.key, c] as const));
+    CORNER_SLUGS.forEach((slug, i) => {
+      const control = byKey.get(`${rect.id}:corner-radius:${slug}`)!;
+      expect(control.screenBounds.x + HANDLE / 2).toBeCloseTo(positions[i]!.screenX, 9);
+      expect(control.screenBounds.y + HANDLE / 2).toBeCloseTo(positions[i]!.screenY, 9);
     });
-
-    const control = controls[0]!;
-    expect(control.screenBounds.x + HANDLE / 2).toBeCloseTo(tl!.screenX, 9);
-    expect(control.screenBounds.y + HANDLE / 2).toBeCloseTo(tl!.screenY, 9);
   });
 });
 
@@ -785,21 +881,63 @@ describe('projectCombinedSelectionHandleControls', () => {
     expect(bounds.width).toBeGreaterThan(100);
   });
 
-  it('returns no controls when the union is empty (all ids absent)', () => {
+  it('drops nothing but the finite-origin guard: an all-absent union clamps to a finite {0,0,0,0} and emits (collector parity)', () => {
     const graph = createStandaloneSceneGraph();
-    expect(
-      projectCombinedSelectionHandleControls(graph, new Set(['x', 'y']), viewport, HANDLE),
-    ).toEqual([]);
+    // `computeCombinedBounds` clamps an empty/absent union to a finite {0,0,0,0}
+    // (never a non-finite origin), so the finite-origin guard PASSES — exactly as
+    // `collectSelectionChrome` does. The mirror therefore emits the degenerate box
+    // rather than diverging from render-core. (The non-finite branch is defensive:
+    // no `computeCombinedBounds` input can reach it.)
+    const bounds = computeCombinedBounds(graph, new Set(['x', 'y']));
+    expect(Number.isFinite(bounds.x)).toBe(true);
+    expect(Number.isFinite(bounds.y)).toBe(true);
+
+    const controls = projectCombinedSelectionHandleControls(
+      graph,
+      new Set(['x', 'y']),
+      viewport,
+      HANDLE,
+    );
+    expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
+    expect(controls).toHaveLength(12);
+    for (const control of controls) {
+      expect(control.ownerId).toBe(COMBINED_SELECTION_OWNER_ID);
+    }
   });
 
-  it('returns no controls for a zero-area union', () => {
+  it('emits the full handle set for a FINITE zero-area union (matches the collector)', () => {
     const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 10, y: 10, width: 0, height: 0 } });
+    // Two zero-width members at the same x → union is finite-origin but zero-area
+    // on the width axis ({x, y, 0, h}). render-core's `collectSelectionChrome`
+    // guards finite-origin ONLY (ALL_HANDLES_MASK), so the mirror must too.
+    const a = createNode('rect', { transform: { x: 10, y: 0, width: 0, height: 50 } });
     graph.addNode(a);
-    const b = createNode('rect', { transform: { x: 10, y: 10, width: 0, height: 0 } });
+    const b = createNode('rect', { transform: { x: 10, y: 100, width: 0, height: 50 } });
     graph.addNode(b);
-    expect(
-      projectCombinedSelectionHandleControls(graph, new Set([a.id, b.id]), viewport, HANDLE),
-    ).toEqual([]);
+
+    const ids = new Set([a.id, b.id]);
+    const bounds = computeCombinedBounds(graph, ids);
+    // Finite origin, zero-area on one axis — the exact case the collector still draws.
+    expect(Number.isFinite(bounds.x)).toBe(true);
+    expect(Number.isFinite(bounds.y)).toBe(true);
+    expect(bounds.width).toBe(0);
+
+    const controls = projectCombinedSelectionHandleControls(graph, ids, viewport, HANDLE);
+    expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
+    expect(controls).toHaveLength(12);
+    for (const control of controls) {
+      expect(control.ownerId).toBe(COMBINED_SELECTION_OWNER_ID);
+    }
+
+    // Handles anchor on the collapsed AABB corners (top-left / bottom-right).
+    const byKey = new Map(controls.map((c) => [c.key, c] as const));
+    expectCenteredOn(byKey.get('selection:resize:top-left')!, { x: bounds.x, y: bounds.y }, viewport);
+    expectCenteredOn(
+      byKey.get('selection:resize:bottom-right')!,
+      { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
+      viewport,
+    );
   });
 });
