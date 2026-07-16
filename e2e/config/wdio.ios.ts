@@ -1,19 +1,23 @@
 import type { AppiumServiceConfig } from "@wdio/appium-service";
 
 import {
-  requirePackagedAppPath,
-  targetForConfig,
+  configureTarget,
+  IOS_TARGET,
+  packagedAppPath,
+  requirePackagedApp,
+  type BuildMode,
 } from "../harness/core/target.js";
 import { artifactPath, createWdioConfig } from "./createWdioConfig.js";
 
 /**
  * iOS simulator target — Appium XCUITest driver over the packaged glaze app.
  *
- * The `.app` bundle path is read from `GLAZE_IOS_APP` via
- * `requirePackagedAppPath`, which throws a fail-fast error NAMING the variable
- * if it is unset — BEFORE the Appium service starts. Device/OS profile come from
- * optional env vars with documented defaults; only the artifact path is a hard
- * gate.
+ * The `.app` bundle path is DERIVED from the deterministic simulator
+ * build-output location (`packagedAppPath`); `onPrepare` fail-fasts NAMING the
+ * expected path + build script if the artifact is absent — BEFORE the Appium
+ * service starts. Device/OS profile come from optional env vars with documented
+ * defaults (per-machine runtime knobs, not the target/artifact); only the
+ * artifact is a hard gate.
  *
  * This is the LOCAL simulator config. A remote farm reuses the SAME target,
  * suites, harness, and specs and differs only in session — see
@@ -28,8 +32,9 @@ interface XcuitestCapabilities extends WebdriverIO.Capabilities {
   "appium:showXcodeLog": boolean;
 }
 
-const target = targetForConfig("ios-simulator");
-const appPath = requirePackagedAppPath(target);
+const target = configureTarget(IOS_TARGET);
+const APP_BUILD_MODE: BuildMode = "debug";
+const appPath = packagedAppPath(target, { mode: APP_BUILD_MODE });
 const baseConfig = createWdioConfig(target);
 const appiumServiceConfig = {
   command: "appium",
@@ -53,6 +58,10 @@ const capabilities = {
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
+  // Fail fast BEFORE Appium starts when the packaged app is not built.
+  onPrepare: () => {
+    requirePackagedApp(target, { mode: APP_BUILD_MODE });
+  },
   mochaOpts: { timeout: 120_000 },
   services: [...(baseConfig.services ?? []), ["appium", appiumServiceConfig]],
   capabilities: [capabilities],

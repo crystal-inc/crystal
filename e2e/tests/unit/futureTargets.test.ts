@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { resolve } from "node:path";
 import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
 import { PRIMARY_SUITES, e2eSpec, wdioSuitesForTarget } from "../../config/suites.js";
+import { repoRoot } from "../../config/createWdioConfig.js";
 import {
   remoteRunRequested,
   resolveRemoteSession,
@@ -18,31 +20,13 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
   currentTarget,
-  requirePackagedAppPath,
+  packagedAppPath,
+  requirePackagedApp,
+  setActiveTarget,
   targetById,
 } from "../../harness/core/target.js";
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
-
-function withEnv(
-  vars: Readonly<Record<string, string | undefined>>,
-  run: () => void,
-): void {
-  const previous = new Map<string, string | undefined>();
-  for (const [name, value] of Object.entries(vars)) {
-    previous.set(name, process.env[name]);
-    if (value === undefined) delete process.env[name];
-    else process.env[name] = value;
-  }
-  try {
-    run();
-  } finally {
-    for (const [name, value] of previous) {
-      if (value === undefined) delete process.env[name];
-      else process.env[name] = value;
-    }
-  }
-}
 
 interface RecordedStep {
   readonly kind: "move" | "down" | "up" | "pause" | "perform";
@@ -157,57 +141,93 @@ test("every os value has a registered locator strategy (a new os cannot skip one
   ]);
 });
 
-test("currentTarget resolves the new touch targets from the environment", () => {
-  withEnv({ GLAZE_E2E_TARGET: "ios-simulator" }, () => {
-    assert.equal(currentTarget(), IOS_TARGET);
-  });
-  withEnv({ GLAZE_E2E_TARGET: "android-emulator" }, () => {
-    assert.equal(currentTarget(), ANDROID_TARGET);
-  });
+test("currentTarget resolves the new touch targets once configured", () => {
+  setActiveTarget(IOS_TARGET);
+  assert.equal(currentTarget(), IOS_TARGET);
+  setActiveTarget(ANDROID_TARGET);
+  assert.equal(currentTarget(), ANDROID_TARGET);
 });
 
-// ── Step 1: fail-fast app-path reader ────────────────────────────────────────
+// ── Step 1: derived app path + fail-fast on absent binary ────────────────────
 
-test("the app-path reader throws naming the exact missing env var, and returns it when set", () => {
-  withEnv({ GLAZE_IOS_APP: undefined }, () => {
-    assert.throws(
-      () => requirePackagedAppPath(IOS_TARGET),
-      (error: unknown) => {
-        assert.ok(error instanceof Error);
-        assert.match(error.message, /GLAZE_IOS_APP/);
-        assert.match(error.message, /missing/);
-        return true;
-      },
-    );
-  });
-  withEnv({ GLAZE_IOS_APP: "  " }, () => {
-    assert.throws(() => requirePackagedAppPath(IOS_TARGET), /GLAZE_IOS_APP.*empty/);
-  });
-  withEnv({ GLAZE_IOS_APP: "/build/glaze.app" }, () => {
-    assert.equal(requirePackagedAppPath(IOS_TARGET), "/build/glaze.app");
-  });
-
-  withEnv({ GLAZE_ANDROID_APP: undefined }, () => {
-    assert.throws(() => requirePackagedAppPath(ANDROID_TARGET), /GLAZE_ANDROID_APP/);
-  });
-  withEnv({ GLAZE_ANDROID_APP: "/build/glaze.apk" }, () => {
-    assert.equal(requirePackagedAppPath(ANDROID_TARGET), "/build/glaze.apk");
-  });
+test("packagedAppPath derives the deterministic build-output path per mode", () => {
+  // macOS (VERIFIED): the debug Tauri bundle location.
+  assert.equal(
+    packagedAppPath(MACOS_TARGET, { mode: "debug" }),
+    resolve(
+      repoRoot,
+      "apps/native/src-tauri/target/debug/bundle/macos/glaze.app",
+    ),
+  );
+  // Mode flows straight into the path.
+  assert.match(
+    packagedAppPath(MACOS_TARGET, { mode: "release" }),
+    /target\/release\/bundle\/macos\/glaze\.app$/,
+  );
+  // iOS / android (UNVERIFIED placeholders) still resolve deterministically.
+  assert.equal(
+    packagedAppPath(IOS_TARGET, { mode: "debug" }),
+    resolve(
+      repoRoot,
+      "apps/native/src-tauri/gen/apple/build/Build/Products/Debug-iphonesimulator/glaze.app",
+    ),
+  );
+  assert.match(
+    packagedAppPath(IOS_TARGET, { mode: "release" }),
+    /Release-iphonesimulator\/glaze\.app$/,
+  );
+  assert.equal(
+    packagedAppPath(ANDROID_TARGET, { mode: "debug" }),
+    resolve(
+      repoRoot,
+      "apps/native/src-tauri/gen/android/app/build/outputs/apk/universal/debug/app-universal-debug.apk",
+    ),
+  );
 });
 
-test("a missing mobile artifact never affects a mouse-keyboard target", () => {
-  withEnv({ GLAZE_IOS_APP: undefined, GLAZE_ANDROID_APP: undefined }, () => {
-    // Web/macOS never read a mobile app-path env var, so their reader rejects
-    // the request outright rather than depending on the (missing) variable.
-    assert.throws(
-      () => requirePackagedAppPath(WEB_TARGET),
-      /does not read its app path/,
-    );
-    assert.throws(
-      () => requirePackagedAppPath(MACOS_TARGET),
-      /does not read its app path/,
-    );
+test("packagedAppPath rejects a target that has no packaged bundle (web)", () => {
+  // Web is served as static dist and has no binary — asking for one is a
+  // programmer error, not a runtime miss.
+  assert.throws(
+    () => packagedAppPath(WEB_TARGET, { mode: "debug" }),
+    /has no packaged application bundle/,
+  );
+});
+
+test("requirePackagedApp fails fast naming the path and the build script when the binary is absent", () => {
+  assert.throws(
+    () =>
+      requirePackagedApp(MACOS_TARGET, { mode: "debug", exists: () => false }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /glaze\.app/);
+      assert.match(error.message, /e2e:build:macos/);
+      return true;
+    },
+  );
+  // Each target names its own (future) build script.
+  assert.throws(
+    () =>
+      requirePackagedApp(ANDROID_TARGET, {
+        mode: "debug",
+        exists: () => false,
+      }),
+    /e2e:build:android/,
+  );
+});
+
+test("requirePackagedApp returns the resolved build-output path when the binary exists", () => {
+  const probed: string[] = [];
+  const path = requirePackagedApp(IOS_TARGET, {
+    mode: "debug",
+    exists: (candidate) => {
+      probed.push(candidate);
+      return true;
+    },
   });
+  assert.equal(path, packagedAppPath(IOS_TARGET, { mode: "debug" }));
+  // The existence check probed exactly the derived path.
+  assert.deepEqual(probed, [path]);
 });
 
 // ── Step 3: touch binding behind the shared gesture API ──────────────────────

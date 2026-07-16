@@ -8,50 +8,28 @@ import {
   repoRoot,
 } from "../../config/createWdioConfig.js";
 import {
+  configureTarget,
   currentTarget,
   MACOS_TARGET,
+  setActiveTarget,
   WEB_TARGET,
   targetById,
-  targetForConfig,
 } from "../../harness/core/target.js";
 
-function withTargetEnv(value: string | undefined, run: () => void): void {
-  const previous = process.env.GLAZE_E2E_TARGET;
-
-  if (value === undefined) {
-    delete process.env.GLAZE_E2E_TARGET;
-  } else {
-    process.env.GLAZE_E2E_TARGET = value;
-  }
-
-  try {
-    run();
-  } finally {
-    if (previous === undefined) {
-      delete process.env.GLAZE_E2E_TARGET;
-    } else {
-      process.env.GLAZE_E2E_TARGET = previous;
-    }
-  }
-}
-
-async function withTargetEnvAsync<T>(
-  value: string,
-  run: () => Promise<T>,
-): Promise<T> {
-  const previous = process.env.GLAZE_E2E_TARGET;
-  process.env.GLAZE_E2E_TARGET = value;
-
-  try {
-    return await run();
-  } finally {
-    if (previous === undefined) {
-      delete process.env.GLAZE_E2E_TARGET;
-    } else {
-      process.env.GLAZE_E2E_TARGET = previous;
-    }
-  }
-}
+// This MUST stay the first test in the file: no target has been configured yet
+// (importing the modules above does not register one), so currentTarget() is
+// expected to reject. Any test that runs configureTarget()/setActiveTarget()
+// before it would mask the failure.
+test("currentTarget throws when no target has been configured", () => {
+  assert.throws(
+    () => currentTarget(),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.match(error.message, /No active E2E target/);
+      return true;
+    },
+  );
+});
 
 test("initial targets pin host, renderer, input, and baseline identity", () => {
   assert.deepEqual(WEB_TARGET, {
@@ -68,51 +46,27 @@ test("initial targets pin host, renderer, input, and baseline identity", () => {
   assert.equal(Object.isFrozen(MACOS_TARGET), true);
 });
 
-test("currentTarget returns the configured frozen target", () => {
-  withTargetEnv("web-chromium-wasm", () => {
-    assert.equal(currentTarget(), WEB_TARGET);
-    assert.equal(Object.isFrozen(currentTarget()), true);
-  });
+test("configureTarget registers the target and returns the same frozen object", () => {
+  const configured = configureTarget(WEB_TARGET);
+
+  assert.equal(configured, WEB_TARGET);
+  assert.equal(currentTarget(), WEB_TARGET);
+  assert.equal(Object.isFrozen(currentTarget()), true);
 });
 
-test("currentTarget rejects a missing or unknown target and lists valid IDs", () => {
-  for (const value of [undefined, "future-target"]) {
-    withTargetEnv(value, () => {
-      assert.throws(
-        () => currentTarget(),
-        (error: unknown) => {
-          assert.ok(error instanceof Error);
-          assert.match(error.message, /web-chromium-wasm/);
-          assert.match(error.message, /macos-metal/);
-          return true;
-        },
-      );
-    });
-  }
+test("setActiveTarget makes currentTarget resolve that exact frozen target", () => {
+  setActiveTarget(MACOS_TARGET);
+
+  assert.equal(currentTarget(), MACOS_TARGET);
+  assert.equal(Object.isFrozen(currentTarget()), true);
 });
 
-test("platform config rejects a target that differs from the environment", () => {
-  withTargetEnv("web-chromium-wasm", () => {
-    assert.throws(
-      () => targetForConfig("macos-metal"),
-      (error: unknown) => {
-        assert.ok(error instanceof Error);
-        assert.match(error.message, /expected.*macos-metal/i);
-        assert.match(error.message, /received.*web-chromium-wasm/i);
-        return true;
-      },
-    );
-  });
-});
+test("config and runtime share the same canonical frozen target", () => {
+  const configTarget = configureTarget(MACOS_TARGET);
 
-test("platform config and runtime share the same canonical frozen target", () => {
-  withTargetEnv("macos-metal", () => {
-    const configTarget = targetForConfig("macos-metal");
-
-    assert.equal(configTarget, MACOS_TARGET);
-    assert.equal(configTarget, currentTarget());
-    assert.equal(Object.isFrozen(configTarget), true);
-  });
+  assert.equal(configTarget, MACOS_TARGET);
+  assert.equal(configTarget, currentTarget());
+  assert.equal(Object.isFrozen(configTarget), true);
 });
 
 test("base WDIO config pins serial execution, artifacts, and renderer baselines", () => {
@@ -176,60 +130,59 @@ test("native base WDIO config does not initialize the web visual service", () =>
 });
 
 test("web WDIO config binds the built app to a fixed Chromium window", async () => {
-  await withTargetEnvAsync("web-chromium-wasm", async () => {
-    const { config } = await import("../../config/wdio.web.js");
+  const { config } = await import("../../config/wdio.web.js");
 
-    assert.equal(config.baseUrl, "http://127.0.0.1:4173");
-    assert.deepEqual(config.services?.at(1), [
-      "static-server",
-      {
-        folders: [
-          {
-            mount: "/",
-            path: resolve(repoRoot, "apps/web/dist"),
-          },
-        ],
-        port: 4173,
-      },
-    ]);
-    assert.deepEqual(config.capabilities, [
-      {
-        browserName: "chrome",
-        webSocketUrl: true,
-        "goog:chromeOptions": {
-          args: ["--window-size=1200,800"],
-        },
-      },
-    ]);
-  });
-});
-
-test("macOS WDIO config binds Appium Mac2 to the packaged Metal app", async () => {
-  await withTargetEnvAsync("macos-metal", async () => {
-    const { config } = await import("../../config/wdio.macos.js");
-
-    assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
-    assert.deepEqual(config.services, [
-      [
-        "appium",
+  assert.equal(config.baseUrl, "http://127.0.0.1:4173");
+  assert.deepEqual(config.services?.at(1), [
+    "static-server",
+    {
+      folders: [
         {
-          command: "appium",
-          logPath: resolve(e2eRoot, "artifacts/macos-metal/appium"),
+          mount: "/",
+          path: resolve(repoRoot, "apps/web/dist"),
         },
       ],
-    ]);
-    assert.deepEqual(config.capabilities, [
-      {
-        platformName: "Mac",
-        "appium:automationName": "Mac2",
-        "appium:bundleId": "com.glaze.editor",
-        "appium:appPath": resolve(
-          repoRoot,
-          "apps/native/src-tauri/target/debug/bundle/macos/glaze.app",
-        ),
-        "appium:noReset": false,
-        "appium:showServerLogs": true,
+      port: 4173,
+    },
+  ]);
+  assert.deepEqual(config.capabilities, [
+    {
+      browserName: "chrome",
+      webSocketUrl: true,
+      "goog:chromeOptions": {
+        args: ["--window-size=1200,800"],
       },
-    ]);
-  });
+    },
+  ]);
+});
+
+test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from the build output", async () => {
+  const { config } = await import("../../config/wdio.macos.js");
+
+  assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
+  assert.deepEqual(config.services, [
+    [
+      "appium",
+      {
+        command: "appium",
+        logPath: resolve(e2eRoot, "artifacts/macos-metal/appium"),
+      },
+    ],
+  ]);
+  assert.deepEqual(config.capabilities, [
+    {
+      platformName: "Mac",
+      "appium:automationName": "Mac2",
+      "appium:bundleId": "com.glaze.editor",
+      "appium:appPath": resolve(
+        repoRoot,
+        "apps/native/src-tauri/target/debug/bundle/macos/glaze.app",
+      ),
+      "appium:noReset": false,
+      "appium:showServerLogs": true,
+    },
+  ]);
+  // The packaged-app fail-fast is a run-time hook, not a module-load side
+  // effect: importing the config for introspection never touches the filesystem.
+  assert.equal(typeof config.onPrepare, "function");
 });
