@@ -5,14 +5,20 @@ import {
   mapAffinePoint,
   nodeWorldAffine,
   pathEditVerticesWorld,
-  screenDistanceToWorld,
-  visualToStoredCorner,
   worldToScreen,
   type Point,
   type ViewportState,
 } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
+import { CORNER_RADIUS_MIN_SIZE } from '../config';
+import { cornerHandleScreenPositions } from '../interactions/helpers/chromeHitTest';
+import { toVisualCornerOrder } from '../interactions/helpers/selectionHitGeometry';
+import {
+  ALL_HANDLES_MASK,
+  HANDLE_BIT,
+  handleMaskForNode,
+} from '../rendering/helpers/selectionGeometry';
 import type { AccessibleContextualControl, ContextualControlKind } from './types';
 
 /**
@@ -31,14 +37,16 @@ interface CornerSpec {
   /** Corner offsets from the box center, as multipliers of half-width / half-height. */
   readonly sx: -1 | 1;
   readonly sy: -1 | 1;
+  /** Handle-mask bit (from `HANDLE_BIT`) — the resize handle is emitted only when set. */
+  readonly bit: number;
 }
 
 /** Order matches `getRotatedCornersWorld`: top-left, top-right, bottom-right, bottom-left. */
 const CORNERS: readonly CornerSpec[] = [
-  { slug: 'top-left', label: 'top left', sx: -1, sy: -1 },
-  { slug: 'top-right', label: 'top right', sx: 1, sy: -1 },
-  { slug: 'bottom-right', label: 'bottom right', sx: 1, sy: 1 },
-  { slug: 'bottom-left', label: 'bottom left', sx: -1, sy: 1 },
+  { slug: 'top-left', label: 'top left', sx: -1, sy: -1, bit: HANDLE_BIT.nw },
+  { slug: 'top-right', label: 'top right', sx: 1, sy: -1, bit: HANDLE_BIT.ne },
+  { slug: 'bottom-right', label: 'bottom right', sx: 1, sy: 1, bit: HANDLE_BIT.se },
+  { slug: 'bottom-left', label: 'bottom left', sx: -1, sy: 1, bit: HANDLE_BIT.sw },
 ];
 
 interface EdgeSpec {
@@ -47,30 +55,30 @@ interface EdgeSpec {
   /** Indices into the corner array whose midpoint is the edge handle position. */
   readonly a: number;
   readonly b: number;
+  /** Handle-mask bit (from `HANDLE_BIT`) — the resize handle is emitted only when set. */
+  readonly bit: number;
 }
 
 const EDGES: readonly EdgeSpec[] = [
-  { slug: 'top', label: 'top', a: 0, b: 1 },
-  { slug: 'right', label: 'right', a: 1, b: 2 },
-  { slug: 'bottom', label: 'bottom', a: 2, b: 3 },
-  { slug: 'left', label: 'left', a: 3, b: 0 },
+  { slug: 'top', label: 'top', a: 0, b: 1, bit: HANDLE_BIT.n },
+  { slug: 'right', label: 'right', a: 1, b: 2, bit: HANDLE_BIT.e },
+  { slug: 'bottom', label: 'bottom', a: 2, b: 3, bit: HANDLE_BIT.s },
+  { slug: 'left', label: 'left', a: 3, b: 0, bit: HANDLE_BIT.w },
 ];
 
 function midpoint(a: Point, b: Point): Point {
   return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
 }
 
-/** A `size`×`size` box centered on `worldPoint` projected through the viewport. */
-function centeredControl(
+/** A `size`×`size` box centered on a SCREEN point. */
+function centeredControlScreen(
   ownerId: string,
   key: string,
   kind: ContextualControlKind,
   name: string,
-  worldPoint: Point,
-  viewport: ViewportState,
+  screen: Point,
   size: number,
 ): AccessibleContextualControl {
-  const screen = worldToScreen(worldPoint, viewport);
   return {
     ownerId,
     key,
@@ -86,14 +94,33 @@ function centeredControl(
   };
 }
 
+/** A `size`×`size` box centered on `worldPoint` projected through the viewport. */
+function centeredControl(
+  ownerId: string,
+  key: string,
+  kind: ContextualControlKind,
+  name: string,
+  worldPoint: Point,
+  viewport: ViewportState,
+  size: number,
+): AccessibleContextualControl {
+  return centeredControlScreen(ownerId, key, kind, name, worldToScreen(worldPoint, viewport), size);
+}
+
 /**
- * Emit the 8 resize handles (4 corners + 4 edge midpoints) and 4 rotation
+ * Emit the resize handles (up to 4 corners + 4 edge midpoints) and 4 rotation
  * affordances (one per corner) for a box given its 4 world corners in
  * `[top-left, top-right, bottom-right, bottom-left]` order (the
  * `getRotatedCornersWorld` order). `ownerId` prefixes the deterministic keys and
  * identifies the control's owner; `ownerName` prefixes the accessible names.
  * Shared by the per-node projection and the combined multi-selection projection
  * so the two can never drift.
+ *
+ * `handleMask` gates the RESIZE handles per bit (from `HANDLE_BIT`), so the mirror
+ * reports exactly the handles render-core's `draw_handles` paints — a text node's
+ * masked corners/edges are omitted here just as they are on the canvas. The
+ * per-node caller passes `handleMaskForNode(node)`; the multi-selection caller
+ * passes `ALL_HANDLES_MASK`, matching `collectSelectionChrome`.
  */
 function emitBoxHandleControls(
   ownerId: string,
@@ -101,12 +128,14 @@ function emitBoxHandleControls(
   corners: readonly Point[],
   viewport: ViewportState,
   handleSize: number,
+  handleMask: number,
 ): AccessibleContextualControl[] {
   const controls: AccessibleContextualControl[] = [];
 
-  // Resize — 4 corners.
+  // Resize — 4 corners, each emitted only when its handle-mask bit is set.
   for (let i = 0; i < CORNERS.length; i++) {
     const spec = CORNERS[i]!;
+    if ((handleMask & spec.bit) === 0) continue;
     controls.push(
       centeredControl(
         ownerId,
@@ -120,8 +149,9 @@ function emitBoxHandleControls(
     );
   }
 
-  // Resize — 4 edge midpoints.
+  // Resize — 4 edge midpoints, same per-bit gating.
   for (const edge of EDGES) {
+    if ((handleMask & edge.bit) === 0) continue;
     controls.push(
       centeredControl(
         ownerId,
@@ -135,10 +165,13 @@ function emitBoxHandleControls(
     );
   }
 
-  // Rotation — one per corner (the renderer's rotation is off-corner zones, so we
-  // anchor a discrete rotation control at each corner position). This intentionally
-  // shares each corner's screen point with the resize handle there; the two carry
-  // distinct name/role/kind, so consumers target them by name, never by hit-point.
+  // Rotation — one per corner. These are affordance LOCATORS for the real rotation
+  // gesture zone at each corner: render-core draws NO rotation glyph (like connector
+  // endpoints), so they are emitted UNCONDITIONALLY, independent of `handleMask`.
+  // Do NOT gate them — masking would hide a reachable rotation affordance that the
+  // canvas still accepts. Each shares its corner's screen point with the resize
+  // handle there; the two carry distinct name/role/kind, so consumers target them by
+  // name, never by hit-point.
   for (let i = 0; i < CORNERS.length; i++) {
     const spec = CORNERS[i]!;
     controls.push(
@@ -179,7 +212,15 @@ export function projectSelectionHandleControls(
 
   const world = getWorldTransform(graph, nodeId);
   const corners = getRotatedCornersWorld(world.x, world.y, width, height, world.rotation);
-  return emitBoxHandleControls(nodeId, node.name, corners, viewport, handleSize);
+  // Faithful to render-core: emit only the resize handles this node's type shows.
+  return emitBoxHandleControls(
+    nodeId,
+    node.name,
+    corners,
+    viewport,
+    handleSize,
+    handleMaskForNode(node),
+  );
 }
 
 /**
@@ -217,34 +258,40 @@ export function projectCombinedSelectionHandleControls(
     { x: bounds.x + bounds.width, y: bounds.y + bounds.height },
     { x: bounds.x, y: bounds.y + bounds.height },
   ];
+  // The combined multi-selection box shows all 8 handles (matches
+  // `collectSelectionChrome`'s `ALL_HANDLES_MASK`).
   return emitBoxHandleControls(
     COMBINED_SELECTION_OWNER_ID,
     COMBINED_SELECTION_OWNER_NAME,
     corners,
     viewport,
     handleSize,
+    ALL_HANDLES_MASK,
   );
 }
 
-/** Minimum screen-px inset of the corner-radius handle from its box corner.
- *  Mirrors the renderer's `MIN_HANDLE_OFFSET` in `chromeHitTest.ts` (the pure
- *  cross-language twin of `cornerHandleScreenPositions`), so the accessible box
- *  sits on the drawn handle. */
-const MIN_CORNER_RADIUS_HANDLE_OFFSET_PX = 16;
-
 /**
  * The single PRIMARY corner-radius handle of a selected node — the inset circle
- * dragged to round the node's corners. Emitted only when the node carries a
+ * dragged to round the node's corners. Faithful to render-core's
+ * `collectCornerHandlesChrome` gating: emitted only when the node carries a
  * `cornerRadius` component (the "type supports it" check — the factory attaches
  * the component per-type, so `hasComponent` IS the type gate; no `node.type`
- * branch). Degenerate (zero-area) or absent nodes yield nothing.
+ * branch) AND the node's ON-SCREEN size is at least `CORNER_RADIUS_MIN_SIZE` on
+ * BOTH axes (`width * scale`, `height * scale`). Degenerate (zero-area) or absent
+ * nodes, and nodes below that on-screen size, yield nothing — matching the canvas,
+ * which draws no corner handle for them.
  *
  * Only the top-left (visual) corner handle is exposed for now; the other three
- * per-corner handles (Alt-drag) are a FUTURE slice. The world anchor mirrors the
- * renderer's `cornerHandleScreenPositions`: inset from the corner along the
- * inward diagonal by `max(effectiveRadius, 16px-in-world)`, rotated about the
- * node's world center. A horizontally-flipped node reads the radius that
- * actually paints at the visual top-left corner via `visualToStoredCorner`.
+ * per-corner handles (Alt-drag) are a FUTURE slice. The handle POSITION comes from
+ * the SHARED `cornerHandleScreenPositions` — the single owner of the inset formula
+ * that render-core's chrome pass and the gesture hit-test also consume — so the
+ * accessible box sits exactly on the drawn handle and can never drift. Radii are
+ * remapped to VISUAL-corner order (`toVisualCornerOrder`) so a horizontally-flipped
+ * node reads the radius that actually paints at each corner.
+ *
+ * The collector's `transformActive` clause is intentionally NOT mirrored: the a11y
+ * layer is not presence/gesture-aware yet (a settled-state mirror), so it does not
+ * suppress the handle mid-gesture.
  */
 export function projectCornerRadiusControls(
   graph: SceneGraphLike,
@@ -257,41 +304,37 @@ export function projectCornerRadiusControls(
   const { width, height } = node.components.transform;
   if (width === 0 || height === 0) return [];
 
-  const stored = node.components.cornerRadius.cornerRadius;
-  const flipHorizontal = node.components.transform.flipHorizontal ?? false;
-  // Radius painted at the VISUAL top-left corner (index 0), flip-aware.
-  const radiusTL = Array.isArray(stored)
-    ? stored[visualToStoredCorner(0, flipHorizontal)]
-    : stored;
+  // On-screen size gate — mirrors `collectCornerHandlesChrome` exactly.
+  const scale = viewport.scale;
+  if (width * scale < CORNER_RADIUS_MIN_SIZE || height * scale < CORNER_RADIUS_MIN_SIZE) {
+    return [];
+  }
 
-  const maxRadius = Math.min(width, height) / 2;
-  const r = Math.min(radiusTL, maxRadius);
-  const worldFloor = screenDistanceToWorld(MIN_CORNER_RADIUS_HANDLE_OFFSET_PX, viewport);
-  const offset = Math.max(r, worldFloor);
+  const cr = node.components.cornerRadius.cornerRadius;
+  const stored: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
+  // Visual-corner order: a flipped node reads the radius painted at each box corner.
+  const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
 
-  // Top-left corner: frac (0,0), inward diagonal (+1, +1). Inset in local space,
-  // then rotate about the node's world center.
   const world = getWorldTransform(graph, nodeId);
-  const localX = -width / 2 + offset;
-  const localY = -height / 2 + offset;
-  const rad = (world.rotation * Math.PI) / 180;
-  const cos = Math.cos(rad);
-  const sin = Math.sin(rad);
-  const cx = world.x + width / 2;
-  const cy = world.y + height / 2;
-  const worldPoint: Point = {
-    x: cx + localX * cos - localY * sin,
-    y: cy + localX * sin + localY * cos,
-  };
+  // Index 0 is the VISUAL top-left handle — the only one exposed today. Reusing the
+  // shared formula keeps the accessible box locked onto the drawn handle.
+  const [topLeft] = cornerHandleScreenPositions({
+    x: world.x,
+    y: world.y,
+    width,
+    height,
+    rotation: world.rotation,
+    radii,
+    viewport,
+  });
 
   return [
-    centeredControl(
+    centeredControlScreen(
       nodeId,
       `${nodeId}:corner-radius`,
       'corner-radius-handle',
       `${node.name} — corner radius handle`,
-      worldPoint,
-      viewport,
+      { x: topLeft!.screenX, y: topLeft!.screenY },
       handleSize,
     ),
   ];

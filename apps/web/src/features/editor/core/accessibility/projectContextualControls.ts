@@ -24,10 +24,13 @@ import type { AccessibilityStateProvider } from './CanvasAccessibilityController
  * Handle size is read from the renderer's `SELECTION_HANDLE_SIZE` so the
  * accessibility boxes match the rendered handles exactly (no drift). Per-type
  * controls are gated via `hasComponent` (`points` → connector endpoints,
- * `cornerRadius` → corner-radius handle), never a `node.type` branch. Path
- * controls are gated purely on `getEditingPathId()` (the same signal the
- * renderer's `PathEditRenderer` uses), so they appear exactly when the path-edit
- * overlay is drawn.
+ * `cornerRadius` → corner-radius handle), never a `node.type` branch. The
+ * corner-radius handle is additionally gated to a SINGLE selection, mirroring
+ * render-core's `collectCornerHandlesChrome` (`selectedIds.size === 1`); its
+ * on-screen size threshold is enforced inside the projector. Path controls are
+ * gated purely on `getEditingPathId()` (the same signal the renderer's
+ * `PathEditRenderer` uses), so they appear exactly when the path-edit overlay is
+ * drawn.
  */
 export function projectContextualControls(
   provider: AccessibilityStateProvider,
@@ -56,7 +59,9 @@ export function projectContextualControls(
     if (hasComponent(node, 'points')) {
       controls.push(...projectConnectorEndpointControls(graph, id, viewport, SELECTION_HANDLE_SIZE));
     }
-    if (hasComponent(node, 'cornerRadius')) {
+    // Corner-radius handles are single-selection only (matches the collector's
+    // `selectedIds.size === 1` gate); the ≥on-screen-size gate lives in the projector.
+    if (selectedIds.size === 1 && hasComponent(node, 'cornerRadius')) {
       controls.push(...projectCornerRadiusControls(graph, id, viewport, SELECTION_HANDLE_SIZE));
     }
   }

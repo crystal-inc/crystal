@@ -265,8 +265,9 @@ describe('contextual control accessibility layer', () => {
     // No per-node resize handles remain in a multi-selection.
     expect(page.getByRole('button', { name: 'A — top left resize handle' }).elements())
       .toHaveLength(0);
-    // 12 combined handles + 1 corner-radius handle per rect (A and B both have it).
-    expect(page.getByRole('button').elements()).toHaveLength(14);
+    // 12 combined handles only — corner-radius handles are single-selection (the
+    // collector's `selectedIds.size === 1` gate), so neither rect contributes one.
+    expect(page.getByRole('button').elements()).toHaveLength(12);
   });
 
   it('re-anchors contextual controls on pan and zoom', () => {
