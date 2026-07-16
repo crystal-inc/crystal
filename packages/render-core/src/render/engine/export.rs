@@ -322,7 +322,7 @@ mod tests {
     use crate::render::images::EmptyImageProvider;
     use crate::render::instances::EmptyInstanceProvider;
     use crate::render::text::EmptyTextLayoutProvider;
-    use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind, Fill, Paint as PaintData};
     use crate::scene::shape::{Kind, Shape};
     use crate::text::fonts::FontStore;
 
@@ -541,6 +541,81 @@ mod tests {
             &px[0..3],
             &[0, 255, 0],
             "inline variant fill lands at the instance's scaled export origin"
+        );
+    }
+
+    /// GAP 4 — `contents_only = false` must union the WHOLE subtree's VISUAL
+    /// bounds, so a child whose DROP SHADOW (an EFFECT, not geometry) reaches past
+    /// the parent frame's own box isn't clipped away. The existing
+    /// `contents_only_false_expands_to_the_subtree_visual_union` covers a
+    /// geometrically-overflowing child; this pins the EFFECT-reach case. Fixed in
+    /// `82c3df10` (per-node `world_aabb.outset(painted_outset)` union); the union
+    /// is computed here from the same primitives (no hardcoded blur-reach magic).
+    #[test]
+    fn contents_only_false_unions_a_child_drop_shadow_reaching_past_the_frame() {
+        let mut pool = ShapesPool::new();
+        // Root frame, no effects → its own painted reach is 0.
+        let mut frame = solid_rect(1, 0.0, 0.0, 100.0, 100.0, 0xFF0000FF);
+        frame.kind = Kind::Frame;
+        pool.upsert(frame);
+        // Child fully INSIDE the frame box, but with a big drop shadow whose
+        // spread alone (60) guarantees its reach spills past the frame on every
+        // side — independent of the exact blur-write-reach formula.
+        pool.upsert(Shape {
+            id: 2,
+            parent: 1,
+            kind: Kind::Rect,
+            x: 30.0,
+            y: 40.0,
+            w: 20.0,
+            h: 20.0,
+            effects: vec![Effect {
+                kind: EffectKind::DropShadow,
+                visible: true,
+                blend_mode: BlendMode::Normal,
+                rgba: 0x000000FF,
+                offset: (0.0, 0.0),
+                radius: 40.0,
+                spread: 60.0,
+            }],
+            ..Shape::default()
+        });
+        let modifiers = Modifiers::new();
+
+        // contents-only clips to the frame's OWN box — the child's shadow is out.
+        assert_eq!(
+            export_bounds(&pool, &modifiers, 1, true),
+            Some((0.0, 0.0, 100.0, 100.0))
+        );
+
+        // The child's VISUAL bounds = its world AABB inflated by its painted reach
+        // (drop-shadow spread + blur), computed with the SAME helper export uses.
+        let frame_box = pool.world_aabb(1, &modifiers).expect("frame aabb");
+        let child_reach = painted_outset(pool.get(2).expect("child"));
+        let child_visual = pool.world_aabb(2, &modifiers).expect("child aabb").outset(child_reach);
+
+        let exp_l = frame_box.x.min(child_visual.x);
+        let exp_t = frame_box.y.min(child_visual.y);
+        let exp_r = (frame_box.x + frame_box.w).max(child_visual.x + child_visual.w);
+        let exp_b = (frame_box.y + frame_box.h).max(child_visual.y + child_visual.h);
+
+        // The union equals frame ∪ child-visual — the shadow reach is included.
+        assert_eq!(
+            export_bounds(&pool, &modifiers, 1, false),
+            Some((exp_l, exp_t, exp_r - exp_l, exp_b - exp_t))
+        );
+
+        // …and it strictly expands past the frame on every side because of the
+        // EFFECT reach (not geometry) — the clip this gap forbids would drop it.
+        assert!(exp_l < frame_box.x, "shadow expands the union left past the frame");
+        assert!(exp_t < frame_box.y, "shadow expands the union top past the frame");
+        assert!(
+            exp_r > frame_box.x + frame_box.w,
+            "shadow expands the union right past the frame"
+        );
+        assert!(
+            exp_b > frame_box.y + frame_box.h,
+            "shadow expands the union bottom past the frame"
         );
     }
 }
