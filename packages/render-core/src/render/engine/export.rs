@@ -18,7 +18,9 @@ use skia_safe::{gpu, Color, EncodedImageFormat, Image, Matrix};
 
 use super::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
 use super::raster::ensure_cpu_source;
-use crate::export::pdf::{emit_pdf, ExportReport, PdfExportError, PdfImageResolver};
+use crate::export::pdf::{
+    emit_pdf, ExportReport, PdfExportError, PdfImageResolver, SkiaTypefaceEmbedder,
+};
 use super::text_nodes::text_layout_job;
 use super::{alloc_render_target, RenderState};
 use crate::render::effects::painted_outset;
@@ -403,6 +405,9 @@ impl RenderState {
         };
         let parent_world = parent_world_matrix(&self.pool, &self.modifiers, id);
         let base = Matrix::translate((-origin_x, -origin_y)) * parent_world;
+        // The face bytes ride on each laid-out run's own Skia typeface, so the
+        // embedder needs no external state beyond its per-export dedup cache.
+        let mut embedder = SkiaTypefaceEmbedder::new();
         emit_pdf(
             &self.pool,
             &self.modifiers,
@@ -412,6 +417,7 @@ impl RenderState {
             &base,
             &resolver,
             &mut text_layouts,
+            &mut embedder,
         )
     }
 }
