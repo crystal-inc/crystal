@@ -9,10 +9,23 @@ export interface E2ETarget {
 
 /**
  * A capability a target may or may not expose. Grows as new interaction modes
- * (multi-touch, stylus, …) are added; each primitive that needs one gates on
- * the binding that provides it rather than branching on the target itself.
+ * (multi-touch, stylus, …) and host integrations (the native OS shell) are
+ * added; each primitive that needs one gates on the binding/host that provides
+ * it rather than branching on the target itself.
+ *
+ * `multiTouch` is an input-binding capability. The remaining members are native
+ * OS-shell capabilities the macOS (`native.ts`) extensions require — a web
+ * target exposes none of them, so each native primitive fails loudly with
+ * `CapabilityUnavailableError` instead of pretending the OS surface exists.
  */
-export type Capability = "multiTouch";
+export type Capability =
+  | "multiTouch"
+  | "nativeWindow"
+  | "nativeMenu"
+  | "nativeClipboard"
+  | "nativeDialog"
+  | "deepLink"
+  | "permissionPrompt";
 
 /**
  * Thrown when a scenario asks for a capability the current target cannot honor.
