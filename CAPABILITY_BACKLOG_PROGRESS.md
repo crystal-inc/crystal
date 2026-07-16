@@ -579,12 +579,28 @@ formula is exact/standard (W3C separable, premultiplied: `co = as·((1−ab)·Cs
 `ao = as + ab·(1−as)`), so parity is provable against a CPU reference (a stronger oracle than a single Figma screenshot).
 Blend in straight sRGB (matching the pipeline; NO linear-light conversion). ⇒ plan's "implement if provable" default
 applies, NOT defer.
-- Task 4.9a (`feat(render-core): prove linear burn blender parity`): DISPATCHED — ISOLATED render-core spike (thread_local
-  `make_for_blender` blender + CPU reference + raster parity fixtures across opaque/partial-alpha/α=0-edges/mid-grey→black,
-  sync + `--features metal`, ≤2/255 tolerance). NO wire/enum/paint-walk change yet. GATE: parity GREEN → wire full-stack
-  (4.9b: paint `'linear-burn'` enum + wire byte + gen:delta + paint-walk blender dispatch + web BLEND_OPTIONS + format);
-  parity CAN'T be met → BLOCKED report → defer with typed-unavailable + `// TODO:` at the blend descriptor
-  (`docs(paint): defer unverified linear burn`).
+- Task 4.9a (`b4c9d031` `feat(render-core): prove linear burn blender parity`): DONE + lead-verified — parity PROVEN.
+  ISOLATED render-core spike: `render/blend.rs` = the linear-burn SkSL (W3C separable, premultiplied) built once via a
+  thread_local `RuntimeEffect::make_for_blender` `Blender` + a CPU reference `linear_burn_ref` (identical math) + a raster
+  parity test over 6 cases (opaque-over-opaque, mid-grey→BLACK signature, partial-alpha both ways, α=0 edges). Max deviation
+  **1/255** within the 2/255 bound (fp16 shader + one 8-bit framebuffer store; the test quantizes dst to model the buffer).
+  RED→GREEN evidenced (stub `return src;` caught, Δ64). GATE PASSED → wired full-stack. NO wire/enum/paint-walk change in
+  this commit. **Re-verified: parity test GREEN.**
+- Task 4.9b (`613e1c71` `feat(paint): add verified linear burn blend`): DONE + lead-verified — linear-burn wired
+  END-TO-END, mirroring linear-dodge at every layer. paint `BlendMode` += `'linear-burn'`; schema `linear-burn: 18` +
+  `gen:delta` (regenerates `BLEND_LINEAR_BURN=18` Rust + TS both sides, idempotent — no drift); render-core `paint_data.rs`
+  `BlendMode::LinearBurn` decode; the SOLE divergence from linear-dodge — a new `apply_user_blend(paint, mode)` seam in
+  `paints.rs` branches `LinearBurn → set_blender(linear_burn_blender())` else `set_blend_mode(skia_blend(mode))`, routed
+  through EVERY user-blend apply site (fills, strokes ×6 — the precomputed `let blend` removed so per-side fill/alignment
+  arms/arrowheads/outside-layer all honor the blender —, group layer walk, inner/drop shadow ×2, backdrop); fixed-blend
+  compositing (Clear/SrcIn/DstOver/Src) untouched; `skia_blend(LinearBurn)` now debug-asserts NON-native (like PassThrough).
+  **Re-verified: render-core lib 550, all 27 metal suites ok (goldens BYTE-IDENTICAL — non-linear-burn unchanged), gen:delta
+  idempotent (only the +1 committed line each side), paint 123, renderer 1607/1skip.** A `Paint` carries a blender OR a
+  blend_mode never both — respected.
+- Task 4.9c (`feat(web): expose linear burn blend and format behavior`): IN PROGRESS — editor UI (`BLEND_OPTIONS` += Linear
+  Burn), figma-import (`LINEAR_BURN → 'linear-burn'`, was falling through), SVG-export HONESTY fix (`mix-blend-mode` has no
+  `linear-burn` NOR `linear-dodge` CSS keyword → report unsupported instead of emitting invalid CSS silently — fixes the
+  pre-existing linear-dodge gap too), SDK loud-degrade (linear-burn ∉ the 16-CSS neutral set; don't expand it).
 
 ### Phase 5 — import/export: not started
 
