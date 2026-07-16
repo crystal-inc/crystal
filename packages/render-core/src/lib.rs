@@ -46,6 +46,11 @@ pub mod platform;
 #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
 pub mod native_api;
 
+// SPIKE (Task 5.3 de-risk): throwaway krilla PDF build-proof. Plain `pub mod`
+// (not cfg(test)) so it also compiles for wasm32-unknown-emscripten — the
+// emscripten check is the GO/NO-GO for putting krilla inside render-core.
+pub mod export;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
