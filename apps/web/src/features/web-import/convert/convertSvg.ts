@@ -1,4 +1,5 @@
 import { parseSvg } from '@repo/engine/svg-import';
+import type { ImportWarning } from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
 
 /** Where to place the parsed SVG: the captured on-page rect + node metadata. */
@@ -71,7 +72,7 @@ export async function appendSvgVectorNodes(
   placement: SvgPlacement,
   parentId: string | null,
   nodes: BaseNode[],
-  warnings: string[],
+  warnings: ImportWarning[],
 ): Promise<string> {
   const { rect, name, opacity } = placement;
   const { tree, skipReport } = await parseSvg(svg, {
@@ -91,7 +92,11 @@ export async function appendSvgVectorNodes(
   // filters, …) so a fidelity loss inside the SVG isn't silent.
   const label = name ? `SVG "${name}"` : 'SVG';
   for (const entry of skipReport.skipped) {
-    warnings.push(`${label}: skipped ${entry.count} ${entry.kind} element(s)`);
+    warnings.push({
+      nodeId: tree.id,
+      feature: 'Web import',
+      reason: `${label}: skipped ${entry.count} ${entry.kind} element(s)`,
+    });
   }
 
   return tree.id;
