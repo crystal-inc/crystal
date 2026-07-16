@@ -129,6 +129,60 @@ describe('CanvasAccessibilityController', () => {
     for (const callback of callbacks) callback(16);
   }
 
+  /** Drain every scheduled frame (build chunks + dirty flushes) to quiescence. */
+  function flushAllFrames(): void {
+    let guard = 0;
+    while (frameCallbacks.size > 0) {
+      if (++guard > 1000) throw new Error('flushAllFrames did not settle');
+      flushFrame();
+    }
+  }
+
+  /**
+   * Force the build scheduler to yield: `performance.now` advances 6ms per read,
+   * so any tree with more than one node materializes across multiple chunks.
+   */
+  function installSteppingClock(stepMs = 6): void {
+    let t = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (t += stepMs));
+  }
+
+  function canvasRoot(host: ParentNode): HTMLElement {
+    const root = host.querySelector<HTMLElement>('[data-canvas-accessibility-root]');
+    expect(root).not.toBeNull();
+    return root!;
+  }
+
+  /** Ids of every node the mirror should expose: visible, no hidden ancestor. */
+  function visibleNodeIds(graph: SceneGraph): Set<string> {
+    const ids = new Set<string>();
+    const walk = (id: string): void => {
+      const node = graph.getNode(id);
+      if (!node || !node.components.appearance.visible) return;
+      ids.add(id);
+      for (const childId of graph.getChildIds(id)) walk(childId);
+    };
+    for (const rootId of graph.getRootIds()) walk(rootId);
+    return ids;
+  }
+
+  /** Every node element the mirror rendered, keyed by id (asserts no duplicates). */
+  function materializedNodeIds(host: ParentNode): Set<string> {
+    const elements = [...host.querySelectorAll<HTMLElement>('[data-node-id]')];
+    const ids = new Set<string>();
+    for (const element of elements) {
+      const id = element.dataset.nodeId!;
+      expect(ids.has(id), `duplicate mirror element for ${id}`).toBe(false);
+      ids.add(id);
+    }
+    return ids;
+  }
+
+  /** The final mirror must expose exactly the graph's visible nodes, once each. */
+  function expectMirrorMatchesGraph(host: ParentNode, graph: SceneGraph): void {
+    expect([...materializedNodeIds(host)].sort()).toEqual([...visibleNodeIds(graph)].sort());
+  }
+
   it('materializes the initial graph parent-first in child order and suppresses hidden branches', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('frame', 'frame'));
@@ -563,5 +617,141 @@ describe('CanvasAccessibilityController', () => {
     expect(host.querySelector('[data-canvas-accessibility-root]')).toBeNull();
     controller.start();
     expect(graphSubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes aria-busy while a chunked build runs and clears it on completion', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 6; i++) graph.addNode(sceneNode(`n${i}`));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+
+    new CanvasAccessibilityController(host, provider).start();
+
+    // The first chunk did bounded work and yielded — the build is not complete.
+    const root = canvasRoot(host);
+    expect(root.getAttribute('aria-busy')).toBe('true');
+    expect(materializedNodeIds(host).size).toBeLessThan(6);
+
+    flushAllFrames();
+
+    expect(root.hasAttribute('aria-busy')).toBe(false);
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('materializes the selected branch first so it is present before the build completes', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 6; i++) graph.addNode(sceneNode(`early-${i}`));
+    graph.addNode(sceneNode('selected', 'rect', { name: 'Selected target' }));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    state.setSelection(new Set(['selected']));
+
+    new CanvasAccessibilityController(host, state.provider).start();
+
+    // Declared LAST in graph order, but its branch is prioritized, so it exists
+    // in the very first (partial) chunk — the readiness a name query relies on.
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+    expect(host.querySelector('[aria-label="Selected target"]')).not.toBeNull();
+
+    flushAllFrames();
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('folds a rename during a pending build into the result with no duplicate element', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    for (let i = 0; i < 6; i++) graph.addNode(sceneNode(`child-${i}`), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+
+    // A rename lands while chunks are still pending.
+    graph.updateNode('child-4', { name: 'Renamed child' });
+    flushAllFrames();
+
+    expect(host.querySelectorAll('[data-node-id="child-4"]')).toHaveLength(1);
+    expect(host.querySelector('[aria-label="Renamed child"]')?.getAttribute('data-node-id'))
+      .toBe('child-4');
+    expect(canvasRoot(host).hasAttribute('aria-busy')).toBe(false);
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('reconciles reparent, reveal, and delete during a pending build without duplicates', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('left', 'frame'));
+    graph.addNode(sceneNode('right', 'frame'));
+    for (let i = 0; i < 4; i++) graph.addNode(sceneNode(`left-${i}`), 'left');
+    graph.addNode(sceneNode('moving', 'frame'), 'left');
+    graph.addNode(sceneNode('hidden', 'frame', { visible: false }));
+    graph.addNode(sceneNode('doomed'));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+
+    // A burst of structural edits while the build is mid-flight.
+    graph.moveNode('moving', 'right');
+    graph.updateComponent('hidden', 'appearance', { visible: true });
+    graph.removeNode('doomed');
+    flushAllFrames();
+
+    expect(host.querySelector('[data-node-id="doomed"]')).toBeNull();
+    expect(host.querySelector('[data-node-id="moving"]')?.parentElement)
+      .toBe(host.querySelector('[data-node-id="right"]'));
+    expect(host.querySelector('[data-node-id="hidden"]')).not.toBeNull();
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('materializes exactly the visible active-page semantic count, excluding hidden branches', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('visible-child'), 'frame');
+    graph.addNode(sceneNode('hidden-frame', 'frame', { visible: false }));
+    graph.addNode(sceneNode('suppressed'), 'hidden-frame');
+    graph.addNode(sceneNode('root-rect'));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    flushAllFrames();
+
+    // frame + visible-child + root-rect (hidden-frame and its child are excluded).
+    expect(materializedNodeIds(host).size).toBe(3);
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('writes exactly one node style for a single-node update and none for a viewport change', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('child'), 'frame');
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    // No stepping clock here: the tiny build completes synchronously in start().
+    new CanvasAccessibilityController(host, state.provider).start();
+    const child = host.querySelector<HTMLElement>('[data-node-id="child"]')!;
+    const upsert = vi.spyOn(SpatialMirrorDom.prototype, 'upsert');
+
+    // A single-node update writes exactly one node's style.
+    graph.updateComponent('child', 'transform', { x: 42, y: 7 });
+    flushFrame();
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(upsert.mock.calls[0]![0].id).toBe('child');
+    const settledTransform = child.style.transform;
+    expect(settledTransform).toContain('translate(42px, 7px)');
+
+    // A viewport change writes zero node styles — the node transform is untouched.
+    upsert.mockClear();
+    state.setViewport({ x: 10, y: 20, scale: 2 });
+    state.notify();
+    expect(upsert).not.toHaveBeenCalled();
+    expect(child.style.transform).toBe(settledTransform);
+    expect(host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]')?.style.transform)
+      .toBe('translate(10px, 20px) scale(2)');
   });
 });
