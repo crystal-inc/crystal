@@ -948,9 +948,19 @@ FUNCTIONALLY COMPLETE.**
   carries only bytes today (`TODO(5.6-report)`); hard-failures already fail loudly; this incompleteness pre-dates PDF (raster
   always had the empty report). Completes the ExportReport contract; do when export polish resumes. Also the minor
   `activeExportChannel` `Raster*`→neutral rename.
-- **5.7 css-tree** — add css-tree to `packages/engine`; replace the regex CSS in `svg-import/` (`cssDeclarations.ts:10`,
-  `styleSheet.ts:85` @media-leak bug, selector regexes); parsing only, selector→element matching stays ours.
-- **5.8 source-IR** — new `engine/src/import/source-ir/**`, union superset of svg/figma/web (assets by content-hash + side map).
+- **5.7 css-tree — DONE + lead-verified (`5e51c23e` `refactor(svg-import): parse css with css-tree`).** css-tree `=3.2.1` +
+  `@types/css-tree` in `packages/engine`. Replaced `cssDeclarations.ts` `split(';')` (→ `parse(declarationList)`) +
+  `styleSheet.ts` `blockRe` regex (→ `parse(stylesheet)`, walk TOP-LEVEL `Rule` only) + selector regexes — regex/split
+  DELETED day-zero-clean; selector→element MATCHING stays ours; unrepresentable selectors → existing `onComplex` skip.
+  **@media-LEAK FIXED** (a Rule nested in `@media`/`@supports` no longer applied globally; bonus `@import` fix). Re-verified:
+  engine 2405, svg-import CSS suites 41, check-types clean. Concern: css-tree `generate` normalizes value whitespace
+  (`rgba(0, 0, 0, 0.5)`→`rgba(0,0,0,0.5)`, semantically identical, one test updated).
+- **5.8 source-IR (NEXT — large, decompose):** new `engine/src/import/source-ir/**`, union superset of svg/figma/web vocabs
+  (all node kinds + component markers · geometry · paint incl. 4 gradients+transform · text w/ per-run marks (SVG-text is a
+  current TODO — model it) · **assets by CONTENT-HASH + a side `Map<hash, Uint8Array>`** replacing inline data-URLs ·
+  parents-first · unified warning `{nodeId?,feature,reason}` (Figma's, richest) · multi-page · reconcile SVG's transient
+  `_children` tree vs Figma/web flat `BaseNode[]`). Reference model that EXISTS: `VariableImportPlan`/`commitImportPlan`.
+  Decompose: 5.8a IR contract types → 5.8b normalize one importer (reference) → 5.8c the other two.
 - **5.9 asset-stage + atomic finalize** — modeled on `VariableImportPlan`/`commitImportPlan`; stage via `addImage` then
   `insertNodeForest` in one atomic; migrate off data-URL-in-`ImageComponent.src`.
 - **5.10 fidelity + round-trips** · **5.11 phase gate** → then **PHASE 6 (validation)**.
