@@ -84,6 +84,7 @@ pub fn draw_stroke_dash(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
             dash,
             dash_phase: 0.0,
             paint: Paint::Solid { rgba },
+            border_contour: None,
         }
     };
 

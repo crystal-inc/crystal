@@ -875,6 +875,7 @@ use crate::tiles::grid::TILE_SIZE;
             visible: true,
             blend_mode: BlendMode::Normal,
             opacity: 1.0,
+            border_contour: None,
         }];
         pool.upsert(blurred);
         // (d) FUSED blur: a solid stroke-less leaf — the mask-filter fusion
@@ -1297,6 +1298,7 @@ use crate::tiles::grid::TILE_SIZE;
             dash: Vec::new(),
             dash_phase: 0.0,
             paint: PaintData::Solid { rgba: 0xFF0000FF },
+            border_contour: None,
         }];
         pool.upsert(r);
         let mut surface = paint_to_surface(&pool, &Modifiers::new(), &test_viewport());
@@ -1323,6 +1325,7 @@ use crate::tiles::grid::TILE_SIZE;
             dash: Vec::new(),
             dash_phase: 0.0,
             paint: PaintData::Solid { rgba },
+            border_contour: None,
         }
     }
 
@@ -1450,6 +1453,7 @@ use crate::tiles::grid::TILE_SIZE;
                 dash: Vec::new(),
                 dash_phase: 0.0,
                 paint: red_blue_gradient(),
+                border_contour: None,
             }];
             let mut pool = ShapesPool::new();
             pool.upsert(s);
@@ -1597,6 +1601,7 @@ use crate::tiles::grid::TILE_SIZE;
             dash: Vec::new(),
             dash_phase: 0.0,
             paint: red_blue_gradient(),
+            border_contour: None,
         }];
         let mut pool = ShapesPool::new();
         pool.upsert(s);
@@ -1762,6 +1767,7 @@ use crate::tiles::grid::TILE_SIZE;
             dash: Vec::new(),
             dash_phase: 0.0,
             paint: PaintData::Solid { rgba: 0x0000FFFF },
+            border_contour: None,
         }];
         let mut pool = ShapesPool::new();
         pool.upsert(s);
@@ -2258,6 +2264,7 @@ use crate::tiles::grid::TILE_SIZE;
             dash: Vec::new(),
             dash_phase: 0.0,
             paint: PaintData::Solid { rgba: 0xFF0000FF },
+            border_contour: None,
         }];
         f.effects = vec![
             Effect {

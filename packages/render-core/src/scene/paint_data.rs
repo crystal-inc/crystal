@@ -242,6 +242,16 @@ pub struct Stroke {
     /// Dash phase — offset into the pattern at the contour start (Skia `phase`).
     pub dash_phase: f32,
     pub paint: Paint,
+    /// PER-SIDE stroke border contour (task 4.7). `None` for a UNIFORM stroke —
+    /// the render pass Skia-strokes the silhouette at `width` exactly as before
+    /// (byte-identical). `Some` for a per-side rectangle stroke: the engine
+    /// transported its precomputed `[outer, inner]` even-odd contour (the SAME
+    /// `borderRegion` output the hit-test + SVG export use) through the PATH
+    /// section AFTER the paint; the render pass FILLS this contour with the
+    /// stroke paint instead of Skia-stroking a silhouette, so different top/
+    /// right/bottom/left widths and corner radii paint seamlessly. The stored
+    /// `fill_rule` is always `EvenOdd` (the border is `outer XOR inner`).
+    pub border_contour: Option<PathData>,
 }
 
 /// Effect type, built from the generated `EFFECT_*` byte constants.

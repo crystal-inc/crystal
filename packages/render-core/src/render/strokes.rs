@@ -55,7 +55,7 @@ use skia_safe::{
 };
 
 use crate::render::arrows::draw_polyline_arrowheads;
-use crate::render::geometry::{clamp_radii, rrect_with_radii, silhouette};
+use crate::render::geometry::{bezier_path, clamp_radii, rrect_with_radii, silhouette};
 use crate::render::paints::{skia_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{ArrowheadKind, StrokeCap, StrokePosition};
@@ -136,6 +136,22 @@ pub fn draw_shape_strokes_dashed(
         let mut paint =
             skia_paint(&stroke.paint, stroke.opacity, eff.w, eff.h, flatten_gradients, anti_alias);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
+
+        // PER-SIDE stroke (task 4.7): the engine transported a precomputed
+        // even-odd `[outer, inner]` border contour — FILL it with the stroke
+        // paint instead of Skia-stroking the silhouette. This is the ONE
+        // seam that makes different top/right/bottom/left widths (and CSS
+        // elliptical corners) paint seamlessly; render-core re-derives no
+        // geometry. No dash on a filled ring, no arrowheads (rect-only). A
+        // uniform stroke (`None`) falls through to the alignment arms below,
+        // byte-identical to before.
+        if let Some(contour) = &stroke.border_contour {
+            let border = bezier_path(contour, 0.0); // 0.0 threshold = no LOD (identity)
+            paint.set_blend_mode(blend);
+            paint.set_style(PaintStyle::Fill);
+            canvas.draw_path(&border, &paint);
+            continue;
+        }
 
         // Clone the prepared paint for this stroke's arrowheads BEFORE the
         // alignment arms mutate it (style/width/dash); heads draw after the
@@ -346,6 +362,7 @@ mod tests {
             dash: Vec::new(),
             dash_phase: 0.0,
             paint: PaintData::Solid { rgba },
+            border_contour: None,
         }
     }
 
@@ -436,6 +453,78 @@ mod tests {
                 "{ctx}: channel {i} differs by {d} (got {got:?}, want {want:?})"
             );
         }
+    }
+
+    // ── per-side border fill (task 4.7) ──────────────────────────────────
+
+    /// A closed axis-aligned rectangular sub-path (four straight corners) in
+    /// LOCAL space — one contour of a per-side border ring.
+    fn rect_sub_path(l: f32, t: f32, r: f32, b: f32) -> SubPath {
+        let v = |x: f32, y: f32| PathVertex {
+            x,
+            y,
+            handle_in: None,
+            handle_out: None,
+            vertex_type: VertexType::Straight,
+        };
+        SubPath::new(true, vec![v(l, t), v(r, t), v(r, b), v(l, b)])
+    }
+
+    /// A per-side stroke whose engine-transported border contour is `[outer,
+    /// inner]` (even-odd): a 100×100 rect with a THICK top (12) + thin right (4)
+    /// + bottom (8) + left (6), so the painted ring width differs per side.
+    fn per_side_stroke(rgba: u32) -> Stroke {
+        let outer = rect_sub_path(0.0, 0.0, 100.0, 100.0);
+        // Inner insets: left 6, top 12, right 4 (→ x 96), bottom 8 (→ y 92).
+        let inner = rect_sub_path(6.0, 12.0, 96.0, 92.0);
+        Stroke {
+            visible: true,
+            blend_mode: BlendMode::Normal,
+            position: StrokePosition::Center,
+            cap: StrokeCap::Butt,
+            opacity: 1.0,
+            // Scalar width the wire also carries (the max side). Irrelevant to the
+            // FILL path — set small so a NON-filling fallback (Skia-stroking the
+            // silhouette) would paint a visibly different 1px band, keeping the
+            // red→green distinction unambiguous.
+            width: 1.0,
+            dash: Vec::new(),
+            dash_phase: 0.0,
+            paint: PaintData::Solid { rgba },
+            border_contour: Some(PathData {
+                fill_rule: FillRule::EvenOdd,
+                sub_paths: vec![outer, inner],
+            }),
+        }
+    }
+
+    #[test]
+    fn per_side_stroke_fills_the_transported_border_contour() {
+        // Rect at world (50, 50), 100×100 → local = world − 50. The engine
+        // transported a per-side border ring (top 12 / right 4 / bottom 8 /
+        // left 6); render-core FILLS that even-odd contour with the stroke
+        // paint — no Skia stroke, no dash.
+        let mut s = base_rect();
+        s.strokes = vec![per_side_stroke(RED)];
+        let mut surface = stroke_surface(&s, None);
+
+        // Top band ~5px deep (local y 5.5): PAINTED. A non-filling fallback would
+        // Skia-stroke the 1px scalar width and leave this EMPTY — the load-bearing
+        // red→green discriminator.
+        assert_px_close(read_px(&mut surface, 100, 55), [255, 0, 0, 255], 3, "top band filled");
+        // Rect interior (local 50.5, 50.5): inside the inner contour → even-odd
+        // leaves it EMPTY (the border is outer XOR inner, not a solid fill).
+        assert_eq!(read_px(&mut surface, 100, 100), [0, 0, 0, 0], "interior empty (even-odd)");
+        // Top-RIGHT corner (local 98.5, 5.5): outside the inner contour on BOTH
+        // axes → top and right bands meet with NO transparent gap (continuous).
+        assert_px_close(read_px(&mut surface, 148, 55), [255, 0, 0, 255], 3, "corner continuous");
+        // Right band (local 98.5, 50.5): inside the 4px right ring → PAINTED.
+        assert_px_close(read_px(&mut surface, 148, 100), [255, 0, 0, 255], 3, "right band filled");
+        // PER-SIDE discriminator (local 94.5, 50.5): 5.5px in from the right edge,
+        // but the right band is only 4px (inner right edge at x 96) → EMPTY. A
+        // UNIFORM 12px ring would paint here; the emptiness proves the ring is
+        // genuinely per-side.
+        assert_eq!(read_px(&mut surface, 144, 100), [0, 0, 0, 0], "thin right band (per-side)");
     }
 
     // ── (a) center ───────────────────────────────────────────────────────
@@ -773,6 +862,7 @@ mod tests {
                 angle: 0.0,
                 transform: None,
             },
+            border_contour: None,
         }];
         let mut surface = stroke_surface(&s, None);
         // Left band (47, 100): local x = −2.5 → t < 0 → clamped red.

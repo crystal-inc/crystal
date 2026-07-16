@@ -374,8 +374,15 @@ fn parse_fills(c: &mut Cursor) -> Result<Vec<Fill>, DeltaError> {
 }
 
 /// STROKE: visible u8 + blendMode u8 + position u8 + cap u8 + opacity f32 +
-/// width f32 + phase f32 + dashCount u16 + pad u16 + dashCount×f32 intervals +
-/// PAINT.
+/// width f32 + phase f32 + dashCount u16 + perSideFlag u8 + pad u8 +
+/// dashCount×f32 intervals + PAINT + [PATH section when perSideFlag == 1].
+///
+/// The per-side flag @18 (the former `_pad` byte) is 0 for a UNIFORM stroke —
+/// no trailing block, byte-identical to before. When it is 1 a PER-SIDE
+/// rectangle stroke follows its paint with a PATH-section-encoded even-odd
+/// `[outer, inner]` border contour (the engine's `borderRegion` output), decoded
+/// by REUSING `parse_path` — the exact same layout a path node writes — into
+/// `Stroke::border_contour` for the render pass to FILL (task 4.7).
 fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
     let count = c.u16()? as usize;
     let mut strokes = Vec::with_capacity(count.min(c.remaining() / 20));
@@ -391,11 +398,21 @@ fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
         let width = c.f32()?;
         let dash_phase = c.f32()?;
         let dash_count = c.u16()? as usize;
-        c.skip(2)?; // pad
+        let per_side_flag = c.u8()?; // @18 — 0 uniform, 1 per-side (border follows the paint)
+        c.skip(1)?; // pad @19
         let mut dash = Vec::with_capacity(dash_count.min(c.remaining() / 4));
         for _ in 0..dash_count {
             dash.push(c.f32()?);
         }
+        let paint = parse_paint(c)?;
+        // A per-side stroke carries its `[outer, inner]` even-odd border contour
+        // AFTER the paint, encoded as a PATH section — decode it by reusing the
+        // exact path/sub-path reader (no geometry twin).
+        let border_contour = if per_side_flag != 0 {
+            Some(parse_path(c)?)
+        } else {
+            None
+        };
         strokes.push(Stroke {
             visible,
             blend_mode: blend,
@@ -405,7 +422,8 @@ fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
             width,
             dash,
             dash_phase,
-            paint: parse_paint(c)?,
+            paint,
+            border_contour,
         });
     }
     Ok(strokes)
