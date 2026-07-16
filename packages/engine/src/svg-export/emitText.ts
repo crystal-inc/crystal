@@ -1,6 +1,5 @@
 import type { BaseNode } from '../nodes/types';
 import { textFragmentToPmJson } from '../nodes/text/textDocFragment';
-import { readPlainText } from '../nodes/text/plainText';
 import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT } from '../nodes/text/fontDefaults';
 import { fmt } from './format';
 import { escapeXmlAttr, escapeXmlText } from './escapeXml';
@@ -52,55 +51,137 @@ interface RunStyle {
   fontFamily: string;
   fontSize: number;
   fontWeight: number;
+  fontStyle: 'normal' | 'italic';
   fill: string;
+  textDecoration: string;
 }
 
+interface FallbackRun {
+  text: string;
+  style: RunStyle;
+}
+
+/**
+ * Headless text fallback — no `TextGeometryProvider`, so runs can't be exactly
+ * positioned. We still preserve everything that survives WITHOUT font metrics:
+ * paragraph structure (one line per block) AND per-run marks (weight / style /
+ * colour / decoration), so a mixed-run styled text node round-trips through
+ * import→export→import instead of collapsing to the first run's style. The
+ * dropped positioning is the ONE `text-unpositioned` degradation (never-silent).
+ */
 function emitFallback(node: BaseNode, ctx: SerializeContext): string {
   ctx.addDegradation('text-unpositioned', `text node "${node.id}" emitted as a single unpositioned block`);
-  const doc = node.components.text?.doc;
-  const style = firstRunStyle(doc);
-  const plain = readPlainText(doc);
+  const paragraphs = extractParagraphs(node.components.text?.doc);
   const p = ctx.precision;
-  const lineHeight = style.fontSize * FALLBACK_LINE_HEIGHT_MULTIPLIER;
-  const lines = plain.length > 0 ? plain.split('\n') : [''];
-  const tspans = lines
-    .map((ln, i) => {
-      const pos = i === 0 ? `y="${fmt(style.fontSize, p)}"` : `dy="${fmt(lineHeight, p)}"`;
-      return `<tspan x="0" ${pos}>${escapeXmlText(ln)}</tspan>`;
-    })
-    .join('');
-  const attrs = [
-    `font-family="${escapeXmlAttr(style.fontFamily)}"`,
-    `font-size="${fmt(style.fontSize, p)}"`,
-    `font-weight="${style.fontWeight}"`,
-    `fill="${escapeXmlAttr(style.fill)}"`,
-  ];
-  return `<text ${attrs.join(' ')}>${tspans}</text>`;
+  const firstSize = firstFontSize(paragraphs);
+  const lineHeight = firstSize * FALLBACK_LINE_HEIGHT_MULTIPLIER;
+
+  const spans: string[] = [];
+  paragraphs.forEach((runs, lineIdx) => {
+    const lineRuns = runs.length > 0 ? runs : [{ text: '', style: defaultRunStyle() }];
+    lineRuns.forEach((run, runIdx) => {
+      const attrs: string[] = [];
+      // Only the FIRST run of a line carries a break position; later runs flow
+      // inline after it (no x/y), so the whole line reads as one styled span row.
+      if (runIdx === 0) {
+        attrs.push('x="0"');
+        attrs.push(lineIdx === 0 ? `y="${fmt(run.style.fontSize, p)}"` : `dy="${fmt(lineHeight, p)}"`);
+      }
+      attrs.push(`font-family="${escapeXmlAttr(run.style.fontFamily)}"`);
+      attrs.push(`font-size="${fmt(run.style.fontSize, p)}"`);
+      attrs.push(`font-weight="${run.style.fontWeight}"`);
+      if (run.style.fontStyle === 'italic') attrs.push('font-style="italic"');
+      attrs.push(`fill="${escapeXmlAttr(run.style.fill)}"`);
+      if (run.style.textDecoration && run.style.textDecoration !== 'none') {
+        attrs.push(`text-decoration="${escapeXmlAttr(run.style.textDecoration)}"`);
+      }
+      spans.push(`<tspan ${attrs.join(' ')}>${escapeXmlText(run.text)}</tspan>`);
+    });
+  });
+  return `<text>${spans.join('')}</text>`;
 }
 
-/** Best-effort representative style from the doc's first text run's marks. */
-function firstRunStyle(doc: unknown): RunStyle {
-  const style: RunStyle = {
+function defaultRunStyle(): RunStyle {
+  return {
     fontFamily: DEFAULT_FONT_FAMILY,
     fontSize: 16,
     fontWeight: DEFAULT_FONT_WEIGHT,
+    fontStyle: 'normal',
     fill: '#000000',
+    textDecoration: 'none',
   };
+}
+
+/** Font size of the first run, used only for the fallback line advance. */
+function firstFontSize(paragraphs: readonly FallbackRun[][]): number {
+  for (const runs of paragraphs) {
+    if (runs.length > 0) return runs[0]!.style.fontSize;
+  }
+  return 16;
+}
+
+/**
+ * Best-effort per-paragraph, per-run styling from the doc's PM JSON. Each
+ * top-level block becomes one line; every text leaf inside it (recursively —
+ * so list items flatten in, preserving their text) becomes a run carrying its
+ * own resolved marks. Guarded: a missing / non-fragment / malformed doc yields
+ * a single empty line so the headless serializer never throws.
+ */
+function extractParagraphs(doc: unknown): FallbackRun[][] {
   try {
     // textFragmentToPmJson requires a real Y.XmlFragment; the try/catch guards
     // a missing / non-fragment doc so the headless serializer never throws.
     const json = textFragmentToPmJson(doc as Parameters<typeof textFragmentToPmJson>[0]);
-    const leaf = findFirstTextLeaf(json);
-    for (const mark of leafMarks(leaf)) {
-      const value = markValue(mark);
-      const type = markType(mark);
-      if (type === 'fontFamily' && typeof value === 'string' && value.length > 0) style.fontFamily = value;
-      else if (type === 'fontSize' && typeof value === 'number' && value > 0) style.fontSize = value;
-      else if (type === 'fontWeight' && typeof value === 'number') style.fontWeight = value;
-      else if (type === 'color' && typeof value === 'string' && value.length > 0) style.fill = value;
-    }
+    const root = asRecord(json);
+    const blocks = root && Array.isArray(root.content) ? root.content : [];
+    const paragraphs = blocks.map((block) => collectRuns(block));
+    return paragraphs.length > 0 ? paragraphs : [[]];
   } catch {
-    // fall through with defaults
+    return [[]];
+  }
+}
+
+/** All text leaves under a block, in order, each with its resolved run style. */
+function collectRuns(block: unknown): FallbackRun[] {
+  const runs: FallbackRun[] = [];
+  const visit = (node: unknown): void => {
+    const rec = asRecord(node);
+    if (!rec) return;
+    if (typeof rec.text === 'string') {
+      runs.push({ text: rec.text, style: runStyleFromMarks(leafMarks(rec)) });
+      return;
+    }
+    if (Array.isArray(rec.content)) for (const child of rec.content) visit(child);
+  };
+  visit(block);
+  return runs;
+}
+
+/** Resolve a text leaf's marks to a full run style, defaults filling the gaps. */
+function runStyleFromMarks(marks: readonly unknown[]): RunStyle {
+  const style = defaultRunStyle();
+  for (const mark of marks) {
+    const value = markValue(mark);
+    switch (markType(mark)) {
+      case 'fontFamily':
+        if (typeof value === 'string' && value.length > 0) style.fontFamily = value;
+        break;
+      case 'fontSize':
+        if (typeof value === 'number' && value > 0) style.fontSize = value;
+        break;
+      case 'fontWeight':
+        if (typeof value === 'number') style.fontWeight = value;
+        break;
+      case 'fontStyle':
+        if (value === 'italic') style.fontStyle = 'italic';
+        break;
+      case 'color':
+        if (typeof value === 'string' && value.length > 0) style.fill = value;
+        break;
+      case 'textDecoration':
+        if (typeof value === 'string' && value.length > 0) style.textDecoration = value;
+        break;
+    }
   }
   return style;
 }
@@ -109,20 +190,6 @@ function firstRunStyle(doc: unknown): RunStyle {
 
 function asRecord(node: unknown): Record<string, unknown> | null {
   return typeof node === 'object' && node !== null ? (node as Record<string, unknown>) : null;
-}
-
-function findFirstTextLeaf(node: unknown): Record<string, unknown> | null {
-  const rec = asRecord(node);
-  if (!rec) return null;
-  if (typeof rec.text === 'string') return rec;
-  const content = rec.content;
-  if (Array.isArray(content)) {
-    for (const child of content) {
-      const found = findFirstTextLeaf(child);
-      if (found) return found;
-    }
-  }
-  return null;
 }
 
 function leafMarks(leaf: Record<string, unknown> | null): unknown[] {
