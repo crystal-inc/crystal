@@ -20,7 +20,8 @@ Each backend feature with an endpoint owns a subfolder holding its contract + th
 ```
 src/
 ├── capture/                 — captureContract = { renderWebLayers } + diagnostics
-├── ai/                      — aiContract = { startPlan, cancelPlan } + evidence/intent/planning schemas
+├── ai/                      — aiContract = { startPlan, cancelPlan, generateCandidate, cancelCandidate }
+│                              + evidence/intent/planning schemas + closed candidate executor/source/result schemas
 ├── web-import/              — shared import vocabulary (capture's output type)
 │   └── layer-tree.ts        — WebImportLayerTree: our normalized, editable design tree
 │                              (kinds: frame/rect/ellipse/text/image/svg) + fills + assets
@@ -44,17 +45,28 @@ The server then `implement`s it + adds it to `main/router.ts`; the web client pi
 - **`WebImportLayerTreeSchema`** — a recursive discriminated union (on `kind`) describing an *editable* design tree, decoupled from both the engine internals and the extractor library. The manual `WebImportLayerNode` type is hand-mirrored with the zod schema (zod's recursive-union limitation); the schema is the runtime source of truth, covered per-kind by tests.
 - **Two image concepts** (both resolve an asset id against `assets`): a `kind: 'image'` NODE (an `<img>`) vs a `type: 'image'` FILL (CSS background-image).
 
-## ai (pilot-only planner transport)
+## ai (pilot-only planner + candidate transport)
 
-The public AI surface is closed and task-specific: `aiContract` contains exactly `startPlan` and `cancelPlan`. It is not a generic completion contract.
+The public AI surface is closed and task-specific: `aiContract` contains exactly `startPlan`, `cancelPlan`, `generateCandidate`, and `cancelCandidate`. It is not a generic completion contract.
 
 - **`startPlan`** accepts a strict `StartPlanRequest`: workspace/run/idempotency identity, client trace ID, snapshot/envelope hashes, execution policy ID, and a versioned `GenerationBriefEnvelope`. Results are the closed `PlanTurnResult` union (`complete`, `needs-context`, `condition-input-rejected`, or `insufficient-context`) with a closed stable failure map.
 - **`cancelPlan`** accepts only schema version plus workspace/run identity and returns the matching `cancelled` result. It has its own closed subset of public failures.
-- A complete provider-authored intent is not trusted merely because it matches the static transport schema. Server code must validate it through `createPlanTurnResultSchema(envelope)`, which scopes citations and material bindings to the exact evidence envelope.
+- **`generateCandidate`** accepts a strict `GenerateCandidateRequest` of pure IDENTITY — workspace/run/candidate-run/idempotency IDs, client trace ID, plan artifact ID, and the expected artifact/plan hashes. Because it is a `z.strictObject`, an `executor`, `provider`, `model`, `temperature`, `maxOutputTokens`, `prompt`, `messages`, `apiKey`, `pipelineVersion`, plan override, or raw `document`/`html`/`program` field is REJECTED at the transport, before any use case runs. The server resolves the preregistered executor assignment and policy; the client cannot replace the brief, plan, context condition, or executor.
+- **`cancelCandidate`** accepts only schema version plus workspace/run/candidate-run identity and carries the narrowest public failure map of the four (a plan-artifact or budget code cannot cross it).
+- A complete provider-authored intent is not trusted merely because it matches the static transport schema. Server code must validate it through `createPlanTurnResultSchema(envelope)` (planning) or `createCandidateTurnResultSchema(authorization)` (candidates), which scope citations and material bindings to the exact evidence envelope / stored artifact authority.
 
 Provider name/model, API keys or authorization, provider messages, reasoning/chain-of-thought, raw provider requests/responses, `providerBoundHash`, and the full server-built provider brief are intentionally absent from the wire schemas. The browser supplies an evidence envelope, but Glaze Server owns admission, the frozen A–D assignment, provider selection, policy projection, exact-oracle resolution, and final authorization.
 
 The A–D experiment semantics live on the server rather than in this transport package: A excludes all evidence; B uses assigned project evidence; C adds only the principle from an exact frozen precedent; D preserves C's assigned local/external identity and adds the verified render and structural subgraph. The precedent oracle resolves exact `ID + canonical hash` references subject to rights and eligibility checks; it does not expose search, ranking, or fallback through this contract.
+
+### Candidate result types
+
+`CandidateTurnResult` is the closed `complete | outcome-unknown` union. A `complete` result names its assigned `executorId` and carries a matching `CandidateSource`:
+
+- **`html-css-v1`** — the bounded sanitized document plus the model-owned `documentHash`, kept DISTINCT from the server-owned `hydratedRenderInputHash`; the normalized `WebImportLayerTree` (the same vendor-neutral vocabulary `capture` speaks), an identity `sourceMap` from each declared candidate element ID to its normalized paths, a browser render artifact + hash, warnings, and limits. `html-css-v1` is a design-document representation, never a website deployment path: the client converts only the validated layer tree and must never insert the document into the DOM.
+- **`native-dsl-v1`** — a closed, versioned design program plus its `programHash`. Not raw engine-node JSON, not arbitrary patches, not a Figma-emulation API.
+
+Both bind every decision-manifest entry's evidence and material references to the stored plan artifact's authority.
 
 The current implementation is a Google-only pilot and is explicitly blocked from production until real authentication and workspace entitlements exist. A future Inspiration Trace UI is not part of this contract: there is currently no public trace procedure and no browser debug panel implemented by the planner transport.
 
