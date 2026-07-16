@@ -361,7 +361,7 @@ Task 3.13 — Phase 3 gate: PASSED (Phase 3 complete). Evidence (fixes in `9d3d6
 **Phase 3 (workspace and geometry) is COMPLETE.** Do not start Phase 4 production code before refreshing the
 Phase 4 plan's current Figma/Penpot research per the program protocol.
 
-### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.1 done)
+### Phase 4 — shapes and paint: IN PROGRESS (Tasks 4.0–4.2 done, branch GREEN)
 
 - Task 4.0 (research/ownership gate): re-verified clean start — NodeType has no polygon/star (new), paint
   stroke is scalar `width` (per-side comes in 4.6), no radial remnants, delta wire at v2 (4.3 resets to v1),
@@ -379,9 +379,27 @@ Phase 4 plan's current Figma/Penpot research per the program protocol.
   clean. (No separate task-reviewer — the geometric re-derivation is a stronger gate than a diff review for
   pure math.)
 
-Next Phase 4: 4.2 polygon/star node types → 4.3 render-core/Rust wire (delta v2→v1 reset — HIGH-RISK: Rust +
-regenerated layouts; do with extra verification or pause cleanly) → 4.4 web tools → 4.5 import → 4.6–4.8
-per-side stroke → 4.9 linear-burn gate → 4.10 phase gate.
+- Task 4.2 (`c2f53b45` `feat(engine): add polygon and star node types`): `polygon`+`star` in `NodeType`,
+  sharing ONE `radialShape` component `{ pointCount; innerRatio? }` (discriminated by `node.type`, feeds the 4.1
+  kernel directly), new `'radial'` geometry primitive. Two-tier validation: persisted/import `[3,60]`/`[0,1]`-incl-0
+  throws typed `SceneSchemaError` (never clamps); authoring rejects `[3,60]`/`[0.001,1]` with `RangeError`.
+  Defaults polygon `pointCount:3`, star `pointCount:5, innerRatio:0.382`. 33 new tests; engine 2300 pass.
+- Task 4.2 CROSS-PACKAGE ATOMIC REGISTRATION (controller-completed, amended into the commit — the engine commit
+  alone left the branch RED): adding a `NodeType` member breaks every exhaustive `Record<NodeType>` /
+  `Record<ReadableNodeKind>` map, so completed them (day-zero clean, branch BUILDS): web `NODE_TYPE_ICONS`
+  (Pentagon/Star) + `ELEMENT_SECTIONS` (rect-like paint surface); plugin `ReadableNodeKind` + `FIGMA_TYPE`
+  ('POLYGON'/'STAR', figma-native) + `PENPOT_TYPE` (null — penpot has no polygon/star; explicit path-degradation
+  + report deferred to Task 4.5, never silent); renderer wire kinds `polygon:13, star:14` in `delta-v2.json` +
+  `pnpm gen:delta` regenerated `KINDS_V2` (TS) + `generated_layout_v2.rs` (Rust). This is TYPE REGISTRATION only
+  (atomic with adding the type); the polygon/star GEOMETRY transport + Rust tessellation/rendering are Task 4.3.
+  Full sweep GREEN: engine/workspace/renderer/web/universal-plugin check-types; engine 2300, universal-plugin 702.
+- Lead-verify: engine tests green + I completed and verified the cross-package integration myself; no separate
+  task-reviewer this task (the Phase 4 gate 4.10 re-reviews comprehensively).
+
+Next Phase 4: 4.3 render-core/Rust wire (transport the buildRadialContour output + Rust tessellation reusing the
+path render path; the plan also resets delta v2→v1 — HIGH-RISK: Rust toolchain + regenerated layouts; do with
+extra verification, or pause cleanly at the current GREEN branch) → 4.4 web tools → 4.5 import → 4.6–4.8 per-side
+stroke → 4.9 linear-burn gate → 4.10 phase gate.
 
 ### Phase 5 — import/export: not started
 
