@@ -113,14 +113,22 @@ export function fillToAttrs(fill: Fill, ctx: SerializeContext): string | null {
 /** Stroke → `stroke="…" stroke-width="…" stroke-opacity="…"` attribute string,
  *  or `null` when hidden / zero-width. SVG strokes are center-aligned; an
  *  inside/outside stroke is drawn centered (the geometry is present, just offset)
- *  — a still-drawn approximation that stays a faithful `vector` outcome, so it is
- *  NOT reported as a degradation (the frozen Phase-5 decision). */
+ *  — a still-drawn approximation. Never-silent: the alignment loss is REPORTED as
+ *  an `approximated` outcome (the element is DRAWN, but not exact), distinct from a
+ *  faithful `vector`. */
 export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | null {
   // Per-side strokes never reach here — `emitShapeBody` routes them to
   // `strokeBorderPathMarkup` (a filled even-odd border path). A uniform weight
   // reduces to its single value.
   const width = strokeScalarWidth(stroke.weight);
   if (!stroke.visible || width <= 0) return null;
+  if (stroke.position !== 'center') {
+    ctx.addDegradation(
+      'stroke-alignment-approximated',
+      `${stroke.position} stroke approximated as SVG center stroke`,
+      'approximated',
+    );
+  }
   if (stroke.blendMode && stroke.blendMode !== 'normal') {
     ctx.addDegradation('blend-mode-unsupported', `stroke blend mode "${stroke.blendMode}" not applied`);
   }

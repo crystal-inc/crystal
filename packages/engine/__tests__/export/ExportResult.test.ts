@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  approximatedOutcome,
   createExportReportBuilder,
   degradation,
   exportError,
@@ -33,6 +34,8 @@ describe('ExportElementOutcome', () => {
           return `vector:${o.nodeId}`;
         case 'rasterized':
           return `rasterized:${o.nodeId}:${o.reason.code}`;
+        case 'approximated':
+          return `approximated:${o.nodeId}:${o.reason.code}`;
         case 'omitted':
           return `omitted:${o.nodeId}:${o.reason.code}`;
         default:
@@ -44,12 +47,15 @@ describe('ExportElementOutcome', () => {
     expect(
       describeOutcome(rasterizedOutcome('n2', degradation('angular-gradient-flattened'))),
     ).toBe('rasterized:n2:angular-gradient-flattened');
+    expect(
+      describeOutcome(approximatedOutcome('n4', degradation('stroke-alignment-approximated'))),
+    ).toBe('approximated:n4:stroke-alignment-approximated');
     expect(describeOutcome(omittedOutcome('n3', degradation('unsupported-node')))).toBe(
       'omitted:n3:unsupported-node',
     );
   });
 
-  it('a vector outcome carries no degradation reason; rasterized/omitted always do', () => {
+  it('a vector outcome carries no degradation reason; rasterized/approximated/omitted always do', () => {
     const v = vectorOutcome('a');
     expect('reason' in v).toBe(false);
 
@@ -61,6 +67,14 @@ describe('ExportElementOutcome', () => {
     const o = omittedOutcome('c', degradation('backdrop-unsupported'));
     expect(o.reason.code).toBe('backdrop-unsupported');
     expect(o.reason.detail).toBeUndefined();
+  });
+
+  it('an approximated outcome is a still-drawn lossy substitute carrying its reason', () => {
+    const a = approximatedOutcome('sq', degradation('squircle-approximated', 'smoothing as rounded'));
+    expect(a.kind).toBe('approximated');
+    expect(a.nodeId).toBe('sq');
+    expect(a.reason.code).toBe('squircle-approximated');
+    expect(a.reason.detail).toBe('smoothing as rounded');
   });
 });
 
@@ -194,6 +208,42 @@ describe('EXPORT_FEATURE_MATRIX', () => {
 
   it('pdf represents per-side/inside-outside strokes as native vector', () => {
     expect(exportMatrixCell('pdf', 'inside-outside-stroke')).toEqual({ kind: 'vector' });
+  });
+
+  it('svg draws an inside/outside stroke as an APPROXIMATED (still-drawn, centered) outcome', () => {
+    expect(exportMatrixCell('svg', 'inside-outside-stroke')).toEqual({
+      kind: 'approximated',
+      reason: 'stroke-alignment-approximated',
+    });
+  });
+
+  it('svg draws corner smoothing (squircle) as an APPROXIMATED (still-drawn, rounded) outcome', () => {
+    expect(exportMatrixCell('svg', 'corner-smoothing')).toEqual({
+      kind: 'approximated',
+      reason: 'squircle-approximated',
+    });
+  });
+
+  it('svg OMITS an angular/diamond gradient — the serializer drops it (no vector equivalent, cannot bake)', () => {
+    expect(exportMatrixCell('svg', 'angular-gradient')).toEqual({
+      kind: 'omitted',
+      reason: 'angular-gradient-flattened',
+    });
+    expect(exportMatrixCell('svg', 'diamond-gradient')).toEqual({
+      kind: 'omitted',
+      reason: 'diamond-gradient-flattened',
+    });
+  });
+
+  it('svg OMITS an unapplied blend mode and dropped image adjustments', () => {
+    expect(exportMatrixCell('svg', 'blend-mode')).toEqual({
+      kind: 'omitted',
+      reason: 'blend-mode-unsupported',
+    });
+    expect(exportMatrixCell('svg', 'image-adjustments')).toEqual({
+      kind: 'omitted',
+      reason: 'image-attributes-dropped',
+    });
   });
 
   it('svg cannot represent a background (backdrop) blur — it is omitted with backdrop-unsupported', () => {

@@ -10,9 +10,11 @@
  *  - Closed unions + `readonly` everywhere; a new member is a compile break, not a
  *    silent drift (see the `assertNever` switches in the tests).
  *  - "Never silent": an element is either emitted FAITHFULLY (`vector`) or its loss
- *    is REPORTED (`rasterized` / `omitted`) with a reason. There is no
- *    "approximated-vector" slot — a format that can't represent a feature as vector
- *    bakes it to pixels (`rasterized`) or drops it (`omitted`), and says so.
+ *    is REPORTED with a reason. A loss takes one of three shapes — `rasterized`
+ *    (baked to pixels), `approximated` (still drawn as a representative lossy
+ *    substitute — e.g. an inside/outside stroke centered, a squircle as a plain
+ *    rounded corner), or `omitted` (dropped entirely). The emitter always says
+ *    which, and why.
  *  - A FAILED export still carries the partial {@link ExportReport} it built before
  *    it stopped, so a caller always learns what happened per element.
  */
@@ -80,15 +82,22 @@ export function degradation(code: ExportDegradationCode, detail?: string): Expor
 }
 
 /**
- * The per-element export outcome — a closed three-tag union:
- *  - `vector`     — emitted faithfully as vector primitives; NO reason (it's not a loss).
- *  - `rasterized` — emitted, but baked to pixels because the format can't express it
- *                   as vector; the `reason` names why.
- *  - `omitted`    — NOT present in the output; the `reason` names why it was dropped.
+ * The per-element export outcome — a closed four-tag union:
+ *  - `vector`       — emitted faithfully as vector primitives; NO reason (it's not a loss).
+ *  - `rasterized`   — emitted, but baked to pixels because the format can't express it
+ *                     as vector; the `reason` names why.
+ *  - `approximated` — emitted as vector, but a LOSSY substitute (a representative
+ *                     approximation still visibly drawn — e.g. an inside/outside
+ *                     stroke rendered centered, corner-smoothing rendered as a plain
+ *                     rounded corner). DISTINCT from `rasterized` (which bakes to
+ *                     pixels) and `omitted` (which drops the element); the geometry
+ *                     is present, but not exact — the `reason` names the fidelity loss.
+ *  - `omitted`      — NOT present in the output; the `reason` names why it was dropped.
  */
 export type ExportElementOutcome =
   | { readonly kind: 'vector'; readonly nodeId: NodeId }
   | { readonly kind: 'rasterized'; readonly nodeId: NodeId; readonly reason: ExportDegradation }
+  | { readonly kind: 'approximated'; readonly nodeId: NodeId; readonly reason: ExportDegradation }
   | { readonly kind: 'omitted'; readonly nodeId: NodeId; readonly reason: ExportDegradation };
 
 /** Construct a faithful ('vector') outcome for `nodeId`. Returns the narrowed member. */
@@ -102,6 +111,15 @@ export function rasterizedOutcome(
   reason: ExportDegradation,
 ): Extract<ExportElementOutcome, { kind: 'rasterized' }> {
   return { kind: 'rasterized', nodeId, reason };
+}
+
+/** Construct an 'approximated' outcome — drawn as vector but as a lossy substitute,
+ *  with the reason it isn't exact. Still visibly rendered (unlike `omitted`). */
+export function approximatedOutcome(
+  nodeId: NodeId,
+  reason: ExportDegradation,
+): Extract<ExportElementOutcome, { kind: 'approximated' }> {
+  return { kind: 'approximated', nodeId, reason };
 }
 
 /** Construct an 'omitted' outcome — dropped from the output, with the reason. */

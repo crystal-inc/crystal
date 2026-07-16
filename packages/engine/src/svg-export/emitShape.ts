@@ -90,8 +90,11 @@ function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
   const box = `x="0" y="0" width="${fmt(t.width, p)}" height="${fmt(t.height, p)}"`;
 
   // Corner smoothing (squircle) is drawn as a plain rounded corner — a still-drawn
-  // approximation the pure engine can't bake but represents acceptably as vector,
-  // so it stays a faithful `vector` outcome (no degradation reported).
+  // approximation the pure engine can't bake. Never-silent: the loss is REPORTED as
+  // an `approximated` outcome (the rounded geometry is DRAWN, but not the squircle).
+  if (hasComponent(node, 'cornerSmoothing') && node.components.cornerSmoothing.cornerSmoothing > 0) {
+    ctx.addDegradation('squircle-approximated', 'corner smoothing approximated as rounded corners', 'approximated');
+  }
 
   const radius = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : 0;
   if (Array.isArray(radius)) {
