@@ -1,6 +1,6 @@
 # Capability backlog program — execution ledger
 
-Last updated: 2026-07-16, Phase 4 Tasks 4.0–4.5 done (polygon/star slice COMPLETE, branch GREEN) — next: 4.6 per-side stroke
+Last updated: 2026-07-16, Phase 4 Tasks 4.0–4.7 done (polygon/star slice + per-side stroke model+render COMPLETE, branch GREEN) — next: 4.8 per-side authoring UI + format behavior
 Branch: `feat/capability-backlog-program`
 Merge/push policy: do not merge or push without explicit user approval.
 
@@ -476,11 +476,45 @@ Figma-researched CSS elliptical-corner model (inner corner `rx = r − adjacent-
 INPUT not special-casing (the user's clean-uniform-helpers requirement); testing incl. Playwright MCP visual
 verification in the real app.
 
-Next Phase 4: 4.7 render seamless per-side strokes (Rust/render-core — ONE border-geometry builder accounting for
-alignment/corner-radii/joins/zero-width sides/transforms, NO corner gaps or double-alpha; per-side delta transport +
-pixel/golden tests; per-side is inert-at-runtime until 4.8 authors it, so goldens are the verification) → 4.8 per-side
-authoring + SVG/figma/penpot format behavior → 4.9 linear-burn parity gate → 4.10 phase gate. Deferred cleanups:
-delta v2→v1 wire rename; SVG export + SDK radial create (Phase 5); AI submodule's stroke-width usage (syncs separately).
+**Task 4.7 render per-side strokes — COMPLETE (sub-tasks 1–4 done+lead-verified; sub-task 5 Playwright deferred into 4.8).**
+Executed as a 5-task sub-plan (`docs/superpowers/plans/2026-07-16-per-side-stroke-render.md`, local):
+
+- Sub-task 1 (`341047ad` `feat(engine): build per-side stroke border region`): the ONE generic
+  `roundedRectContour({width,height,cornerRadii,insets})` builder (KAPPA elliptical arcs, per-corner rx/ry, per-side
+  SIGNED insets; sharp corner = single straight vertex) + `borderRegion(box,radii,weight,position) → [outer,inner]`
+  even-odd, in `packages/engine/src/geometry/borderGeometry.ts`. Also `strokeOutwardExtents` (per-side outward reach,
+  shared with hit-test/export). 16 example+invariant tests. **Controller-fixed bug (amended into `341047ad`):** my
+  spec formula rounded a SHARP outer corner (r=0) to radius `o` under outside/center alignment; corrected to
+  `grow(r,o)=r>0?r+o:0` (Figma/CSS miter a 0-radius corner regardless of stroke) + regression test asserting a sharp
+  rect + outside stroke yields 4 straight vertices. Spec §5.2 updated.
+- Sub-task 2 folded into sub-task 1 (borderRegion shipped together).
+- Sub-task 3 (`8e357758` `feat(renderer): transport per-side stroke border contour`): wire transport. The stroke record
+  (hand-written, not schema-gen — no `gen:delta` needed) reuses the former `_pad` byte as a per-side flag @18; a
+  per-side stroke appends its `borderRegion` `[outer,inner]` as a PATH-section even-odd path AFTER the paint. UNIFORM
+  byte-identical (flag 0, no trailing block). `StrokeWireItem { stroke, borderContour? }`.
+- Sub-task 4 (`7862eb61` `feat(renderer): render per-side rectangle strokes`): render-core FILLS the transported contour.
+  `Stroke.border_contour: Option<PathData>`; `parse_strokes` reads flag @18 + (paint, then `parse_path` for the contour —
+  REUSE, no geometry twin); `draw_shape_strokes_dashed` fills the even-odd ring via `bezier_path` (`PaintStyle::Fill`,
+  no dash) when `Some`, else the unchanged Skia-stroke arms (`continue` before them). Raster test (top-band painted,
+  interior empty via even-odd, corner continuous, per-side discriminator at local 94.5 empty proving the 4px right ring
+  ≠ a uniform 12px ring) + cross-language fixture `v2-perside-stroke.{bin,expected.json}` + genFixturesV2 builder +
+  `_deltaDecodeV2.ts` TS-mirror alignment. **Lead-verified GREEN:** cargo lib 545, `--features metal` 551 lib + 40
+  goldens BYTE-IDENTICAL (uniform unbroken), fixtures_roundtrip 9 (incl. structural assert: Some/EvenOdd/2 closed
+  subpaths), renderer render-core 411 TS. Concern (dump JSON omits the border both sides to keep existing fixtures
+  byte-identical; border reuses the byte-proven PATH layout + a Rust structural assert pins the decode) — accepted, low-value follow-up.
+- Sub-task 5 (Playwright MCP visual gate): DEFERRED into 4.8. Per-side is inert-at-runtime until 4.8 authors it, the
+  shipped WASM artifact is stale (pre-per-side), and the strongest form of this gate is driving the REAL 4.8 authoring
+  UI (a genuine user-path visual test) rather than a scripted mutation on an inert path + a fresh Skia relink now. The
+  spec's own wording anticipates this ("via the 4.8 UI once it lands, or a scripted mutation before then"). Goldens +
+  roundtrip + 411 TS tests already prove geometric correctness. **CONCRETE SEAM:** run the Playwright visual check as
+  part of 4.8 verification, driving per-side authoring in the running editor (rebuild WASM via `scripts/build-wasm.sh`
+  first). No task-reviewer dispatched on 4.7 sub-tasks (lead-verified; the 4.10 gate re-reviews comprehensively).
+
+Next Phase 4: 4.8 per-side stroke authoring UI + SVG/figma/penpot format behavior + the uniform↔per-side conversion op
+(includes the deferred `borderSide` write-back CRDT-read fix at `packages/engine/src/variables/binding/writeBack.ts` —
+`graph.findCollectionItemIndex` so two `borderSide` writes in one atomic don't clobber; AND folds in 4.7's Playwright
+visual gate) → 4.9 linear-burn parity gate → 4.10 phase gate. Deferred cleanups: delta v2→v1 wire rename;
+SVG export + SDK radial create (Phase 5); AI submodule's stroke-width usage (syncs separately).
 
 ### Phase 5 — import/export: not started
 
