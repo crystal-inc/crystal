@@ -71,7 +71,7 @@ describe('fillToAttrs — gradients', () => {
     expect(ctx.defs.join('')).toContain('<radialGradient id="grad0"');
   });
 
-  it('flattens an angular gradient to a solid + reports gradient-unsupported (never-silent)', () => {
+  it('DROPS an angular gradient fill (no solid substitute) + reports angular-gradient-flattened (never-silent)', () => {
     const ctx = makeCtx();
     const attrs = fillToAttrs(
       {
@@ -89,9 +89,9 @@ describe('fillToAttrs — gradients', () => {
       },
       ctx,
     );
-    expect(attrs).toMatch(/fill="#[0-9a-f]{6}"/);
-    expect(attrs).not.toContain('url(');
-    expect(ctx.report.build().lossy.some((e) => e.kind === 'gradient-unsupported')).toBe(true);
+    // The paint is dropped, not flattened to a representative solid.
+    expect(attrs).toBeNull();
+    expect(ctx.degradations.some((d) => d.code === 'angular-gradient-flattened')).toBe(true);
   });
 });
 
@@ -108,12 +108,12 @@ describe('strokeToAttrs', () => {
     const attrs = strokeToAttrs(stroke, ctx);
     expect(attrs).toContain('stroke="#000000"');
     expect(attrs).toContain('stroke-width="2"');
-    expect(ctx.report.build().lossy).toHaveLength(0);
+    expect(ctx.degradations).toHaveLength(0);
   });
 
-  it('reports stroke-alignment-approximated for an inside stroke', () => {
+  it('draws an inside stroke as a centered stroke with NO degradation (still-drawn = faithful vector)', () => {
     const ctx = makeCtx();
-    strokeToAttrs(
+    const attrs = strokeToAttrs(
       {
         paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
         weight: uniformStrokeWeight(1),
@@ -123,7 +123,8 @@ describe('strokeToAttrs', () => {
       },
       ctx,
     );
-    expect(ctx.report.build().lossy.some((e) => e.kind === 'stroke-alignment-approximated')).toBe(true);
+    expect(attrs).toContain('stroke-width="1"');
+    expect(ctx.degradations).toHaveLength(0);
   });
 
   it('emits dash pattern, cap, and phase', () => {

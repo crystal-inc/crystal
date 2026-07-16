@@ -28,18 +28,18 @@ function emitImageBody(node: BaseNode, ctx: SerializeContext): string {
 
   // The SVG `<image>` carries only `src` + the node box; every other image
   // attribute is dropped (the output stretches to the box regardless). Rule 2
-  // (never-silent): record each dropped attribute.
+  // (never-silent): record each dropped attribute as its own degradation.
   if (img.fit !== 'fill') {
-    ctx.report.add('image-attributes-dropped', `image fit "${img.fit}" approximated as stretch`);
+    ctx.addDegradation('image-attributes-dropped', `image fit "${img.fit}" approximated as stretch`);
   }
   if (!imageAdjustmentsAreNeutral(img.adjustments)) {
-    ctx.report.add('image-attributes-dropped', 'image tone adjustments dropped');
+    ctx.addDegradation('image-attributes-dropped', 'image tone adjustments dropped');
   }
   if (img.cropTransform !== undefined && !cropTransformIsIdentity(img.cropTransform)) {
-    ctx.report.add('image-attributes-dropped', 'image crop dropped');
+    ctx.addDegradation('image-attributes-dropped', 'image crop dropped');
   }
   if (img.tileScale !== undefined && img.tileScale !== 1) {
-    ctx.report.add('image-attributes-dropped', `image tile scale ${img.tileScale} dropped`);
+    ctx.addDegradation('image-attributes-dropped', `image tile scale ${img.tileScale} dropped`);
   }
 
   // preserveAspectRatio="none" mirrors the default 'fill' fit (stretch to box).
@@ -89,9 +89,9 @@ function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
   const p = ctx.precision;
   const box = `x="0" y="0" width="${fmt(t.width, p)}" height="${fmt(t.height, p)}"`;
 
-  if (hasComponent(node, 'cornerSmoothing') && node.components.cornerSmoothing.cornerSmoothing > 0) {
-    ctx.report.add('squircle-approximated', 'corner smoothing approximated as rounded corners');
-  }
+  // Corner smoothing (squircle) is drawn as a plain rounded corner — a still-drawn
+  // approximation the pure engine can't bake but represents acceptably as vector,
+  // so it stays a faithful `vector` outcome (no degradation reported).
 
   const radius = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : 0;
   if (Array.isArray(radius)) {
@@ -113,7 +113,7 @@ function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
   if (hasComponent(node, 'arrowheads')) {
     const a = node.components.arrowheads;
     if (a.startArrowhead !== 'none' || a.endArrowhead !== 'none') {
-      ctx.report.add('arrowhead-unsupported', 'line/arrow arrowheads not emitted as geometry');
+      ctx.addDegradation('arrowhead-unsupported', 'line/arrow arrowheads not emitted as geometry');
     }
   }
 
