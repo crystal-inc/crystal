@@ -29,6 +29,7 @@
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { ImportWarning, SourceImportIR } from '@repo/engine/import';
 import { computeImageHash } from '@/features/plugin-host/core/ports/imageHash';
+import { dataUrlToBytes } from '@/shared/utils/dataUrl';
 import { convertWebLayers } from './convertWebLayers';
 
 /** Fresh-import workspaces keep their seeded default page name. */
@@ -46,7 +47,7 @@ export async function convertWebLayersToSourceIR(
   for (const node of nodes) {
     const src = node.components.image?.src;
     if (!src || !src.startsWith('data:')) continue;
-    const bytes = decodeDataUrl(src);
+    const bytes = dataUrlToBytes(src);
     if (!bytes) continue; // malformed data URL — the node keeps its src + renders from it
     const hash = computeImageHash(bytes);
     assets.set(hash, bytes); // identical bytes collapse to ONE entry (keyed on hash)
@@ -60,25 +61,4 @@ export async function convertWebLayersToSourceIR(
       (reason): ImportWarning => ({ feature: WEB_IMPORT_WARNING_FEATURE, reason }),
     ),
   };
-}
-
-/**
- * Decode a `data:` URL body to raw bytes — base64 (`;base64,`) or a
- * percent-encoded text body. Returns null on a malformed URL (no comma).
- */
-function decodeDataUrl(src: string): Uint8Array | null {
-  const comma = src.indexOf(',');
-  if (comma === -1) return null;
-  const meta = src.slice(5, comma); // after "data:"
-  const body = src.slice(comma + 1);
-  if (meta.includes('base64')) {
-    const binary = atob(body);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-  }
-  const decoded = decodeURIComponent(body);
-  const bytes = new Uint8Array(decoded.length);
-  for (let i = 0; i < decoded.length; i += 1) bytes[i] = decoded.charCodeAt(i);
-  return bytes;
 }
