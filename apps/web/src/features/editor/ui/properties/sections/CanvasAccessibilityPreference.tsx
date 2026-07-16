@@ -1,8 +1,8 @@
-import { useId } from "react";
-import { Toggle } from "@repo/ui-kit/inputs/Toggle";
-import { useCanvasAccessibilityStore } from "@/features/editor/core/accessibility/canvasAccessibilityStore";
+import { useId } from 'react';
+import { Toggle } from '@repo/ui-kit/inputs/Toggle';
+import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
 
-const ACCESSIBLE_NAME = "Adapt canvas for screen readers";
+const ACCESSIBLE_NAME = 'Adapt canvas for screen readers';
 
 export function CanvasAccessibilityPreference() {
   const inputId = useId();
