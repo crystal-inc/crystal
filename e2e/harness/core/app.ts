@@ -5,21 +5,16 @@ import {
   isCheckboxChecked,
   isRetryableElementLookupError,
 } from "./element.js";
+import { fixtureLabel, type E2EFixtureId } from "./fixture.js";
 import type { Input } from "./input.js";
 import type { Keyboard } from "./keyboard.js";
 import type { E2ETarget } from "./target.js";
 import { observedValue, retryableObservation, waitUntilValue } from "./wait.js";
 
-export type FixtureName = "single-rectangle";
-
 export interface AppHarness {
   readonly keyboard: Keyboard;
-  openFixture(fixture: FixtureName): Promise<void>;
+  openFixture(fixture: E2EFixtureId): Promise<void>;
 }
-
-const FIXTURE_BUTTON_NAMES = Object.freeze({
-  "single-rectangle": "Open E2E fixture: single rectangle",
-} satisfies Record<FixtureName, string>);
 
 const BACKEND_NAMES = Object.freeze({
   wasm: "Canvas renderer: WASM",
@@ -194,12 +189,12 @@ export function createApp(
 ): AppHarness {
   return Object.freeze({
     keyboard: input.keyboard,
-    async openFixture(fixture: FixtureName): Promise<void> {
+    async openFixture(fixture: E2EFixtureId): Promise<void> {
       if (target.host === "web") await browser.url("/");
 
       const fixtureButton = await waitForUniqueByName(
         target,
-        FIXTURE_BUTTON_NAMES[fixture],
+        fixtureLabel(fixture),
       );
       await input.clickControl(fixtureButton);
       await waitForExpectedBackend(target);

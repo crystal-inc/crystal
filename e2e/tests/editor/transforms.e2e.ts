@@ -1,0 +1,212 @@
+import { browser, expect } from "@wdio/globals";
+
+import { findUniqueByAccessibleName } from "../../harness/core/element.js";
+import { createInput } from "../../harness/core/input.js";
+import { createHarness } from "../../harness/index.js";
+
+// Behavioral runs are HUMAN-GATED. This file only has to typecheck under
+// `e2e:check-types`.
+//
+// Both current targets run on macOS hardware, and the web app maps Cmd → primary
+// action modifier there, so Meta is correct for web and native alike (documented
+// default; revisit only if a non-macOS web host is added). The rotation and flip
+// property controls are icon-only (no text accessible name), so those cases use a
+// focused visual oracle rather than a readable property value.
+
+describe("editor transforms", () => {
+  it("moves a node with a real pointer drag and reports the new position", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("single-rectangle");
+
+    const rectangle = await editor.node("Movable rectangle");
+    await rectangle.click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+
+    await rectangle.dragBy({ x: 90, y: 60 });
+    await editor.waitForPosition({ x: 290, y: 260 });
+  });
+
+  it("edits the X and Y position fields by keyboard", async () => {
+    const { app, editor, target } = createHarness();
+    const input = createInput(target);
+    await app.openFixture("single-rectangle");
+
+    await (await editor.node("Movable rectangle")).click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+
+    // Focus the X field, replace its value, and commit with Enter.
+    await input.clickControl(await findUniqueByAccessibleName(target, "X", browser));
+    await app.keyboard.press("Meta+a");
+    await app.keyboard.type("400");
+    await app.keyboard.press("Enter");
+
+    await input.clickControl(await findUniqueByAccessibleName(target, "Y", browser));
+    await app.keyboard.press("Meta+a");
+    await app.keyboard.type("120");
+    await app.keyboard.press("Enter");
+
+    await editor.waitForPosition({ x: 400, y: 120 });
+  });
+
+  it("resizes from the bottom-right corner handle (grows width and height)", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("selection-and-handles");
+
+    await (await editor.node("Primary handle rect")).click();
+    const width = await editor.property("W");
+    const height = await editor.property("H");
+    const beforeW = Number(await width.value());
+    const beforeH = Number(await height.value());
+
+    await (
+      await editor.handle("Primary handle rect — bottom right resize handle")
+    ).dragBy({ x: 40, y: 40 });
+
+    expect(Number(await width.value())).toBeGreaterThan(beforeW);
+    expect(Number(await height.value())).toBeGreaterThan(beforeH);
+  });
+
+  it("resizes from the top-left corner handle (grows both axes outward)", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("selection-and-handles");
+
+    await (await editor.node("Primary handle rect")).click();
+    const width = await editor.property("W");
+    const height = await editor.property("H");
+    const beforeW = Number(await width.value());
+    const beforeH = Number(await height.value());
+
+    await (
+      await editor.handle("Primary handle rect — top left resize handle")
+    ).dragBy({ x: -40, y: -40 });
+
+    expect(Number(await width.value())).toBeGreaterThan(beforeW);
+    expect(Number(await height.value())).toBeGreaterThan(beforeH);
+  });
+
+  it("resizes from the right edge handle (width only)", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("selection-and-handles");
+
+    await (await editor.node("Primary handle rect")).click();
+    const width = await editor.property("W");
+    const height = await editor.property("H");
+    const beforeW = Number(await width.value());
+    const beforeH = Number(await height.value());
+
+    await (
+      await editor.handle("Primary handle rect — right resize handle")
+    ).dragBy({ x: 48, y: 0 });
+
+    expect(Number(await width.value())).toBeGreaterThan(beforeW);
+    expect(Math.abs(Number(await height.value()) - beforeH)).toBeLessThanOrEqual(1);
+  });
+
+  it("resizes from the bottom edge handle (height only)", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("selection-and-handles");
+
+    await (await editor.node("Primary handle rect")).click();
+    const width = await editor.property("W");
+    const height = await editor.property("H");
+    const beforeW = Number(await width.value());
+    const beforeH = Number(await height.value());
+
+    await (
+      await editor.handle("Primary handle rect — bottom resize handle")
+    ).dragBy({ x: 0, y: 48 });
+
+    expect(Number(await height.value())).toBeGreaterThan(beforeH);
+    expect(Math.abs(Number(await width.value()) - beforeW)).toBeLessThanOrEqual(1);
+  });
+
+  it("rotates a node from its rotation handle", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("selection-and-handles");
+
+    await (await editor.node("Primary handle rect")).click();
+    // The rotation input is icon-only (no readable accessible value), so the
+    // rotated result is asserted visually.
+    await (
+      await editor.handle("Primary handle rect — top right rotation")
+    ).dragBy({ x: 30, y: 40 });
+    await editor.canvas.matchVisual("primary-rect-rotated");
+  });
+
+  it("flips an asymmetric node horizontally", async () => {
+    const { app, editor, target } = createHarness();
+    const input = createInput(target);
+    await app.openFixture("all-node-types");
+
+    // The path is a triangle, so a horizontal flip is visually observable
+    // (a plain rect would look identical after flipping).
+    await (await editor.node("All types path")).click();
+    await input.clickControl(
+      await findUniqueByAccessibleName(target, "Flip horizontal", browser),
+    );
+    await editor.canvas.matchVisual("path-flipped-horizontal");
+  });
+
+  it("selects a deep child under a rotated clipping parent and exposes its handles", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("nested-rotated-clipped");
+
+    await (await editor.node("Deep child square")).click();
+    expect(await editor.selectedNames()).toEqual(["Deep child square"]);
+
+    // The contextual handle projects through a non-commuting grandparent →
+    // parent → child rotation chain; resolving it proves the projection holds.
+    const handle = await editor.handle(
+      "Deep child square — bottom right resize handle",
+    );
+    const bounds = await handle.bounds();
+    expect(bounds.width).toBeGreaterThan(0);
+    expect(bounds.height).toBeGreaterThan(0);
+    await editor.canvas.matchVisual("nested-deep-child-selected");
+  });
+
+  it("undoes and redoes a move", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("single-rectangle");
+
+    const rectangle = await editor.node("Movable rectangle");
+    await rectangle.click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+
+    await rectangle.dragBy({ x: 100, y: 0 });
+    await editor.waitForPosition({ x: 300, y: 200 });
+
+    await app.keyboard.press("Meta+z");
+    await editor.waitForPosition({ x: 200, y: 200 });
+
+    await app.keyboard.press("Meta+Shift+z");
+    await editor.waitForPosition({ x: 300, y: 200 });
+  });
+
+  // Escape cancels an in-flight transform gesture. Pending: `dragBy` performs a
+  // single atomic down-move-up gesture, so there is no mid-gesture point at
+  // which to inject Escape.
+  it.skip("cancels a drag with Escape (no mid-gesture injection)", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("single-rectangle");
+    await (await editor.node("Movable rectangle")).click();
+    await app.keyboard.press("Escape");
+  });
+
+  // Dragging near an aligned edge snaps to it. Pending: the snapped position
+  // depends on renderer snap thresholds with no dedicated accessible oracle;
+  // exact-value assertions would be brittle and are covered in the human passes.
+  it.skip("snaps a dragged node to an aligned edge (no snap oracle)", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("selection-and-handles");
+    await (await editor.node("Secondary handle ellipse")).click();
+  });
+
+  // Clipping hides child content beyond a clipping frame. Pending: clipping is a
+  // pure visual property with no accessible oracle — covered by the
+  // renderer-canonical visual suite (Task 22), not this behavior suite.
+  it.skip("clips child content to its clipping frame (visual-only, covered by Task 22)", async () => {
+    const { app } = createHarness();
+    await app.openFixture("nested-rotated-clipped");
+  });
+});
