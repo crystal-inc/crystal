@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import type { PathVertex, TransformComponent } from '@repo/engine/nodes';
-import { computeCombinedBounds, worldToScreen } from '@repo/engine/geometry';
+import { computeCombinedBounds, getWorldTransform, worldToScreen } from '@repo/engine/geometry';
 import type { Point, ViewportState } from '@repo/engine/geometry';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
@@ -13,6 +13,14 @@ import {
   projectSelectionHandleControls,
 } from '../../src/accessibility/contextualControls';
 import type { AccessibleContextualControl } from '../../src/accessibility';
+import { CORNER_RADIUS_MIN_SIZE } from '../../src/config';
+import { cornerHandleScreenPositions } from '../../src/interactions/helpers/chromeHitTest';
+import { toVisualCornerOrder } from '../../src/interactions/helpers/selectionHitGeometry';
+import {
+  ALL_HANDLES_MASK,
+  HANDLE_BIT,
+  handleMaskForNode,
+} from '../../src/rendering/helpers/selectionGeometry';
 
 const HANDLE = 8;
 
@@ -166,6 +174,44 @@ describe('projectSelectionHandleControls', () => {
   it('returns no controls for an absent owner', () => {
     const graph = createStandaloneSceneGraph();
     expect(projectSelectionHandleControls(graph, 'missing', viewport, HANDLE)).toEqual([]);
+  });
+
+  it('emits only the resize handles enabled by the node handle mask (masked text node)', () => {
+    const graph = createStandaloneSceneGraph();
+    const text = createNode('text', {
+      transform: { x: 100, y: 200, width: 160, height: 80, rotation: 0 },
+    });
+    text.name = 'Label';
+    graph.addNode(text);
+
+    const node = graph.getNode(text.id)!;
+    const mask = handleMaskForNode(node);
+    // A text node is masked — this is the whole point: fewer than all 8 resize handles.
+    expect(mask).not.toBe(ALL_HANDLES_MASK);
+
+    const controls = projectSelectionHandleControls(graph, text.id, viewport, HANDLE);
+
+    // Exactly the resize handles whose bit is set — derived from the mask, not
+    // hardcoded, so a retune of `handleMaskForNode` can't silently drift this test.
+    const enabledResizeKeys = new Set(
+      controls.filter((c) => c.kind === 'resize-handle').map((c) => c.key),
+    );
+    const expected = new Set<string>();
+    const want = (bit: number, slug: string) => {
+      if (mask & bit) expected.add(`${text.id}:resize:${slug}`);
+    };
+    want(HANDLE_BIT.nw, 'top-left');
+    want(HANDLE_BIT.ne, 'top-right');
+    want(HANDLE_BIT.se, 'bottom-right');
+    want(HANDLE_BIT.sw, 'bottom-left');
+    want(HANDLE_BIT.n, 'top');
+    want(HANDLE_BIT.e, 'right');
+    want(HANDLE_BIT.s, 'bottom');
+    want(HANDLE_BIT.w, 'left');
+    expect(enabledResizeKeys).toEqual(expected);
+
+    // Rotation handles are affordance locators — always all 4, independent of the mask.
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
   });
 });
 
@@ -588,6 +634,74 @@ describe('projectCornerRadiusControls', () => {
   it('returns no controls for an absent owner', () => {
     const graph = createStandaloneSceneGraph();
     expect(projectCornerRadiusControls(graph, 'missing', viewport, HANDLE)).toEqual([]);
+  });
+
+  it('emits no handle when the node is below the min on-screen size (gate mirrors the collector)', () => {
+    const graph = createStandaloneSceneGraph();
+    // width * scale falls below CORNER_RADIUS_MIN_SIZE on ONE axis → gated out
+    // (height stays comfortably above the threshold).
+    const belowWorldWidth = CORNER_RADIUS_MIN_SIZE / viewport.scale - 1;
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: belowWorldWidth, height: 200, rotation: 0 },
+      cornerRadius: { cornerRadius: 8 },
+    });
+    rect.name = 'Tiny';
+    graph.addNode(rect);
+
+    expect(rect.components.transform.width * viewport.scale).toBeLessThan(CORNER_RADIUS_MIN_SIZE);
+    expect(projectCornerRadiusControls(graph, rect.id, viewport, HANDLE)).toEqual([]);
+  });
+
+  it('emits the handle exactly at the min on-screen size threshold on both axes', () => {
+    const graph = createStandaloneSceneGraph();
+    const atWorldSize = CORNER_RADIUS_MIN_SIZE / viewport.scale;
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: atWorldSize, height: atWorldSize, rotation: 0 },
+      cornerRadius: { cornerRadius: 4 },
+    });
+    rect.name = 'At threshold';
+    graph.addNode(rect);
+
+    expect(rect.components.transform.width * viewport.scale).toBe(CORNER_RADIUS_MIN_SIZE);
+    expect(projectCornerRadiusControls(graph, rect.id, viewport, HANDLE)).toHaveLength(1);
+  });
+
+  it('places the handle on cornerHandleScreenPositions[0] (the shared inset formula)', () => {
+    const graph = createStandaloneSceneGraph();
+    // Rotated + per-corner + flipped: exercises every input the shared formula reads.
+    const rect = createNode('rect', {
+      transform: { x: 100, y: 200, width: 120, height: 80, rotation: 20, flipHorizontal: true },
+      cornerRadius: { cornerRadius: [10, 40, 20, 30] },
+    });
+    rect.name = 'Shared';
+    graph.addNode(rect);
+
+    const controls = projectCornerRadiusControls(graph, rect.id, viewport, HANDLE);
+    expect(controls).toHaveLength(1);
+
+    // Independently re-derive the drawn TL handle through the SAME shared source and
+    // assert the accessible box is centered exactly on it (can never drift).
+    const node = graph.getNode(rect.id)!;
+    const world = getWorldTransform(graph, rect.id);
+    const { width, height } = node.components.transform;
+    const raw = node.components.cornerRadius!.cornerRadius;
+    const stored: [number, number, number, number] = Array.isArray(raw)
+      ? raw
+      : [raw, raw, raw, raw];
+    const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
+    const [tl] = cornerHandleScreenPositions({
+      x: world.x,
+      y: world.y,
+      width,
+      height,
+      rotation: world.rotation,
+      radii,
+      viewport,
+    });
+
+    const control = controls[0]!;
+    expect(control.screenBounds.x + HANDLE / 2).toBeCloseTo(tl!.screenX, 9);
+    expect(control.screenBounds.y + HANDLE / 2).toBeCloseTo(tl!.screenY, 9);
   });
 });
 

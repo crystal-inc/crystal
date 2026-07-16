@@ -3,6 +3,7 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { ViewportState } from '@repo/engine/geometry';
 import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
+import { projectSelectionHandleControls } from '@repo/renderer/accessibility';
 import { describe, expect, it } from 'vitest';
 import type { AccessibilityStateProvider } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
 import { projectContextualControls } from '@/features/editor/core/accessibility/projectContextualControls';
@@ -130,20 +131,21 @@ describe('projectContextualControls', () => {
       expect(control.name.startsWith('Selection — ')).toBe(true);
     }
 
-    // Per-node controls stay: rect (cornerRadius) → 1 corner-radius handle;
-    // line (points) → 2 endpoints. 'ghost' is skipped.
-    expect(controls.filter((c) => c.kind === 'corner-radius-handle')).toEqual([
-      expect.objectContaining({ ownerId: rect.id, name: 'Rect — corner radius handle' }),
-    ]);
+    // Corner-radius handles are SINGLE-selection only (mirrors the collector's
+    // `selectedIds.size === 1` gate) — a multi-selection shows none, even though the
+    // rect carries a cornerRadius component.
+    expect(controls.filter((c) => c.kind === 'corner-radius-handle')).toEqual([]);
+    // Connector endpoints stay per-node (affordance locators, not size-gated). 'ghost' is skipped.
     expect(controls.filter((c) => c.kind === 'connector-endpoint').map((c) => c.name)).toEqual([
       'Line — start point',
       'Line — end point',
     ]);
 
     const owners = new Set(controls.map((c) => c.ownerId));
-    expect(owners).toEqual(new Set(['selection', rect.id, line.id]));
-    // 12 combined handles + 1 rect corner-radius + 2 line endpoints = 15.
-    expect(controls).toHaveLength(15);
+    // The rect contributes nothing in a multi-selection (no per-node box, no corner-radius).
+    expect(owners).toEqual(new Set(['selection', line.id]));
+    // 12 combined handles + 0 corner-radius (multi-select) + 2 line endpoints = 14.
+    expect(controls).toHaveLength(14);
   });
 
   it('adds a corner-radius handle for a single node carrying the component', () => {
@@ -174,6 +176,28 @@ describe('projectContextualControls', () => {
     const controls = projectContextualControls(makeProvider(graph, [ellipse.id]));
     expect(controls.filter((c) => c.kind === 'corner-radius-handle')).toHaveLength(0);
     expect(controls).toHaveLength(12);
+  });
+
+  it('passes through the masked resize-handle set for a single text selection', () => {
+    const graph = createStandaloneSceneGraph();
+    const text = createNode('text', { transform: { x: 100, y: 100, width: 160, height: 80 } });
+    text.name = 'Label';
+    graph.addNode(text);
+
+    const viewport: ViewportState = { x: 0, y: 0, scale: 1 };
+    const controls = projectContextualControls(makeProvider(graph, [text.id], viewport));
+
+    // The dispatcher routes a single selection straight to the projector, so its
+    // output IS the projector's faithful (masked) handle set — no extra controls
+    // (text has no points / cornerRadius component).
+    const expected = projectSelectionHandleControls(graph, text.id, viewport, SELECTION_HANDLE_SIZE);
+    expect(controls).toEqual(expected);
+
+    // A text node is masked → fewer than the full 8 resize handles are reported…
+    expect(controls.filter((c) => c.kind === 'resize-handle').length).toBeLessThan(8);
+    // …but all 4 rotation locators remain, and there is no corner-radius handle.
+    expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
+    expect(controls.filter((c) => c.kind === 'corner-radius-handle')).toHaveLength(0);
   });
 
   it('returns nothing when nothing is selected', () => {
