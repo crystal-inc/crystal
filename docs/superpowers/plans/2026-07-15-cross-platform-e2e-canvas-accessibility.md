@@ -2171,6 +2171,15 @@ git commit -m "test(e2e): complete cross-platform input primitives"
 
 ### Task 18: Complete editor semantics without creating one adapter per feature
 
+> **STATUS (2026-07-16, autonomous). DONE + fully verified** (this task's gate is types + unit, no live
+> run): `e2e:test:unit` 127 pass, `e2e:check-types` clean; commit `867c62c8`. The contract is enforced by
+> an `Exact<keyof EditorHarness, …>` surface-equality proof PLUS `@ts-expect-error` on each backdoor
+> (`moveNode`/`selectNode`/`nodeById`/`within`/`findByCoordinates`/`command`/`dispatch`) — proven to fail
+> tsc when a backdoor is injected. DISCOVERED-CONSTRAINT deviation: neither the Layers nor property panel
+> exposes selection accessibly, so `selectedNames()` reads the mirror's real `aria-description="Selected"`
+> (never `data-*`). `zoom` deferred (needs a key-held+wheel composite core input doesn't expose; only the
+> correct `pan` ships). The macOS selection predicate is live-unverified (human-gated).
+
 **Files:**
 - Create: `e2e/harness/editor/selection.ts`
 - Create: `e2e/harness/editor/properties.ts`
@@ -2184,7 +2193,7 @@ git commit -m "test(e2e): complete cross-platform input primitives"
 - Consumes: core element/input/wait primitives and contextual accessible nodes.
 - Produces only composable primitives: named node, visible handle, visible property value, canvas-relative point, selection count, viewport gesture, and renderer visual region.
 
-- [ ] **Step 1: Pin the public editor API with a type-only contract**
+- [x] **Step 1: Pin the public editor API with a type-only contract**
 
 ```ts
 interface EditorHarness {
@@ -2209,24 +2218,24 @@ interface EditorNode {
 The types test rejects `moveNode`, `selectNode`, `nodeById`, `within`, `findByCoordinates`, and a
 generic product-command adapter.
 
-- [ ] **Step 2: Implement property and selection observations**
+- [x] **Step 2: Implement property and selection observations**
 
 Read standard UI through accessible role/name and visible values. Selection uses Layers panel or
 property-panel observable state; it does not depend solely on `data-selected`. Handles reuse the
 same accessible-name resolver as scene nodes and physically target their reported bounds.
 
-- [ ] **Step 3: Add relative and canvas coordinate utilities**
+- [x] **Step 3: Add relative and canvas coordinate utilities**
 
 Expose coordinate arithmetic only after a node/handle has been detected by AX. A scenario may
 choose a relative hit point for hollow/irregular geometry, but it may not locate an unnamed object
 by a hard-coded absolute coordinate.
 
-- [ ] **Step 4: Keep platform differences explicit and small**
+- [x] **Step 4: Keep platform differences explicit and small**
 
 One-off differences remain typed `if (target.os === ...)` blocks. Repeated differences belong in
 core input/session bindings, never in `config/targets`. Do not add a `platforms/` behavior folder.
 
-- [ ] **Step 5: Run types and commit the editor harness**
+- [x] **Step 5: Run types and commit the editor harness**
 
 Run: `pnpm e2e:test:unit && pnpm e2e:check-types`
 
