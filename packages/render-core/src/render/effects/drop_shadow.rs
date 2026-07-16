@@ -106,7 +106,11 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
             // fallback (the ONLY dilate route, see the module D3 note). Text
             // (phase 5) has no fill silhouette, so `silhouette` returns None and
             // this short-circuits to None — no fill shadow.
-            Kind::Path | Kind::Text => Some(ShadowGeometry::Morphology(silhouette(shape, eff)?, spread)),
+            // Polygon / star (task 4.3) have arbitrary bezier contours like a
+            // path — same morphology dilate route (no closed-form offset).
+            Kind::Path | Kind::Text | Kind::Polygon | Kind::Star => {
+                Some(ShadowGeometry::Morphology(silhouette(shape, eff)?, spread))
+            }
             Kind::Line | Kind::Arrow => unreachable!("fills suppressed on stroke-only kinds"),
         };
     }

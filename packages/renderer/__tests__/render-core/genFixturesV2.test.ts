@@ -695,6 +695,59 @@ function buildAdvancedSections(): Fixture {
 }
 
 /**
+ * `v2-radial-shapes` (task 4.3) — a parametric polygon + star whose contours are
+ * DERIVED by the engine (`buildRadialContour`) and transported through the
+ * EXISTING path section, tagged with their own wire kinds (polygon 13 / star 14):
+ *
+ *   polygon — a sharp 5-gon with a solid red fill (path section = the closed
+ *     5-vertex contour, nonzero fill rule);
+ *   star — a 6-point star (innerRatio 0.45) with a ROUNDED corner radius +
+ *     smoothing (so the transported contour carries bezier handles) + a solid
+ *     blue fill + an inside stroke.
+ *
+ * The cross-language dump pins that the Rust reader decodes kind=polygon/star
+ * (not "path"), decodes the transported contour byte-for-byte, and that the
+ * engine's canonical contour is what crosses the wire — proving render-core
+ * consumes the ONE kernel's output without re-deriving polygon/star geometry.
+ */
+function buildRadialShapes(): Fixture {
+  const g = createStandaloneSceneGraph();
+
+  const polygon = createNode('polygon', {
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    radialShape: { pointCount: 5 },
+    fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 })] },
+  });
+  g.addNode(polygon, null);
+
+  const star = createNode('star', {
+    transform: { x: 160, y: 0, width: 120, height: 120, rotation: 0 },
+    radialShape: { pointCount: 6, innerRatio: 0.45 },
+    cornerRadius: { cornerRadius: 8 },
+    cornerSmoothing: { cornerSmoothing: 0.5 },
+    fills: { fills: [solidFill({ r: 0, g: 0.4, b: 1, a: 1 }, { opacity: 1 })] },
+    strokes: {
+      strokes: [
+        {
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          width: 2,
+          opacity: 1,
+          position: 'inside',
+          visible: true,
+        },
+      ],
+    },
+  });
+  g.addNode(star, null);
+
+  const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
+  return {
+    bins: [{ file: 'v2-radial-shapes.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
+  };
+}
+
+/**
  * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
  * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
  * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
@@ -795,6 +848,7 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
     'v2-instance-snapshot': buildInstanceSnapshot,
     'v2-text': buildText,
     'v2-advanced-sections': buildAdvancedSections,
+    'v2-radial-shapes': buildRadialShapes,
   };
 
   for (const [name, build] of Object.entries(fixtures)) {

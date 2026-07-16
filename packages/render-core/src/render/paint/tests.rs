@@ -2622,3 +2622,54 @@ use crate::tiles::grid::TILE_SIZE;
         assert_eq!(ctx.resolve_swap(3), None, "a non-ref value never swaps");
         assert_eq!(ctx.resolve_swap(9), None, "an unbound swap def keeps the instance's own variant");
     }
+
+    // ── task 4.3: polygon fills its transported contour ──────────────────
+
+    /// A polygon whose transported radial contour is an up-pointing triangle
+    /// paints its fill through the SAME path silhouette a `path` node uses — a
+    /// pixel proof that `Kind::Polygon` routes through the path tessellation
+    /// (render-core never re-derives the polygon vertices).
+    #[test]
+    fn polygon_fills_its_transported_contour() {
+        use crate::scene::paint_data::{FillRule, PathData, PathVertex, SubPath, VertexType};
+
+        let straight = |x: f32, y: f32| PathVertex {
+            x,
+            y,
+            handle_in: None,
+            handle_out: None,
+            vertex_type: VertexType::Straight,
+        };
+        // World (100,100), 100×100 box; LOCAL contour = up-pointing triangle.
+        let poly = Shape {
+            id: 1,
+            parent: 0,
+            kind: Kind::Polygon,
+            x: 100.0,
+            y: 100.0,
+            w: 100.0,
+            h: 100.0,
+            fills: solid_fills(0xF5A623FF), // amber
+            path: Some(PathData {
+                fill_rule: FillRule::NonZero,
+                sub_paths: vec![SubPath::new(
+                    true,
+                    vec![
+                        straight(50.0, 0.0),
+                        straight(100.0, 100.0),
+                        straight(0.0, 100.0),
+                    ],
+                )],
+            }),
+            ..Shape::default()
+        };
+        let mut pool = ShapesPool::new();
+        pool.upsert(poly);
+        let vp = test_viewport();
+        let mut surface = paint_to_surface(&pool, &Modifiers::new(), &vp);
+
+        // Centroid (world ~150,166) is deep INSIDE the triangle → amber fill.
+        assert_px_close(read_px(&mut surface, 150, 165), [245, 166, 35, 255], 3, "polygon centroid");
+        // Top-left of the box (world 105,105) is a CLIPPED corner → transparent.
+        assert_px_close(read_px(&mut surface, 105, 105), [0, 0, 0, 0], 3, "polygon clipped corner");
+    }

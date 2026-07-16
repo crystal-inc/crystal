@@ -4,7 +4,7 @@
 
 use crate::delta::generated_layout_v2::{
     KIND_ARROW, KIND_ELLIPSE, KIND_FRAME, KIND_GROUP, KIND_IMAGE, KIND_INSTANCE, KIND_LINE,
-    KIND_PATH, KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_TEXT,
+    KIND_PATH, KIND_POLYGON, KIND_RECT, KIND_SECTION, KIND_SLICE, KIND_STAR, KIND_TEXT,
 };
 
 use super::paint_data::{BlendMode, Effect, Fill, ImageRef, PathData, PointsData, Stroke};
@@ -40,6 +40,16 @@ pub enum Kind {
     /// children paint THROUGH — the container decisions are structure-driven
     /// (`children_of`), so no per-kind body work runs for it.
     Group,
+    /// A parametric regular polygon (task 4.3). Its contour is DERIVED by the
+    /// engine (`buildRadialContour`) and transported through the path section —
+    /// render-core never re-derives the vertices/radii/smoothing. It renders
+    /// exactly like `Path` (its `Shape::path` carries the closed contour); the
+    /// distinct kind is kept only so the wire round-trips its identity.
+    Polygon,
+    /// A parametric star (task 4.3). Same as `Polygon` — a derived contour in
+    /// the path section — but with interleaved inner vertices. Renders through
+    /// the path silhouette; the kind is preserved for round-trip fidelity.
+    Star,
 }
 
 impl Kind {
@@ -58,6 +68,8 @@ impl Kind {
             KIND_INSTANCE => Some(Kind::Instance),
             KIND_TEXT => Some(Kind::Text),
             KIND_GROUP => Some(Kind::Group),
+            KIND_POLYGON => Some(Kind::Polygon),
+            KIND_STAR => Some(Kind::Star),
             _ => None,
         }
     }
@@ -137,6 +149,23 @@ pub struct Shape {
     /// `visible` ref against these; `props_hash` (the snapshot cache key) is a
     /// stable digest of the REFERENCED subset (see `snapshot_variants`).
     pub component_props: Option<Vec<(u32, PropValue)>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Kind;
+    use crate::delta::generated_layout_v2::{KIND_PATH, KIND_POLYGON, KIND_STAR};
+
+    #[test]
+    fn polygon_and_star_kind_bytes_map_to_their_variants() {
+        // Task 4.3 — the wire carries polygon=13 / star=14; the reader must map
+        // them (never fail-fast as UnknownKind) so their transported contour is
+        // decoded and rendered like a path.
+        assert_eq!(Kind::from_byte(KIND_POLYGON), Some(Kind::Polygon));
+        assert_eq!(Kind::from_byte(KIND_STAR), Some(Kind::Star));
+        // Sanity: the existing path kind is unchanged.
+        assert_eq!(Kind::from_byte(KIND_PATH), Some(Kind::Path));
+    }
 }
 
 impl Default for Shape {

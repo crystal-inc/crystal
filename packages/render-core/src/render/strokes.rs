@@ -313,7 +313,9 @@ pub(crate) fn silhouette_is_closed(shape: &Shape) -> bool {
         | Kind::Text
         | Kind::Group => true,
         Kind::Line | Kind::Arrow => false,
-        Kind::Path => shape
+        // Polygon / star (task 4.3) render off the SAME path section; their
+        // radial contour is always closed, so this is the path rule verbatim.
+        Kind::Path | Kind::Polygon | Kind::Star => shape
             .path
             .as_ref()
             .is_some_and(|p| !p.sub_paths.is_empty() && p.sub_paths.iter().all(|sp| sp.closed)),

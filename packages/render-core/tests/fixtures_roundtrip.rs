@@ -90,6 +90,42 @@ fn v2_remove_cascade_with_sections() {
 }
 
 #[test]
+fn v2_radial_shapes() {
+    // Cross-language dump parity: TS derived each polygon/star contour via the
+    // engine kernel and transported it through the path section; the Rust reader
+    // decodes kind=polygon/star with that contour, and the dump must match the
+    // TS-authored expected.json byte-for-byte.
+    assert_fixture_v2(&["v2-radial-shapes.bin"], "v2-radial-shapes");
+
+    // Direct structural assertions: the kinds decode distinctly (not "path") and
+    // each carries its transported contour in `Shape::path` — render-core renders
+    // it through the SAME path silhouette (task 4.3), never re-deriving geometry.
+    let buf = std::fs::read(fixtures_dir().join("v2-radial-shapes.bin")).expect("read bin");
+    let mut pool = ShapesPool::new();
+    let applied = apply_delta_v2(&mut pool, &buf).expect("radial delta applies");
+
+    let polygon = pool.get(applied.upserted[0]).expect("polygon shape");
+    assert!(matches!(polygon.kind, Kind::Polygon));
+    let poly_path = polygon.path.as_ref().expect("polygon carries its contour");
+    assert_eq!(poly_path.sub_paths.len(), 1);
+    assert!(poly_path.sub_paths[0].closed);
+    assert_eq!(poly_path.sub_paths[0].vertices.len(), 5); // sharp 5-gon
+
+    let star = pool.get(applied.upserted[1]).expect("star shape");
+    assert!(matches!(star.kind, Kind::Star));
+    let star_path = star.path.as_ref().expect("star carries its contour");
+    // 6-point rounded star: each of the 12 contour points → 2 tangent anchors.
+    assert_eq!(star_path.sub_paths[0].vertices.len(), 24);
+    assert!(
+        star_path.sub_paths[0]
+            .vertices
+            .iter()
+            .any(|v| v.handle_in.is_some() || v.handle_out.is_some()),
+        "the rounded corner radius/smoothing rode the wire as bezier handles"
+    );
+}
+
+#[test]
 fn v2_text() {
     // The cross-language dump parity (Rust reader vs TS-authored expected.json).
     assert_fixture_v2(&["v2-text.bin"], "v2-text");

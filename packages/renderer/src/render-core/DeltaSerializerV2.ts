@@ -11,6 +11,7 @@ import {
   type PathComponent,
   type PointsComponent,
 } from '@repo/engine/nodes';
+import { nodeToSubPaths } from '@repo/engine/paths';
 import type { BlendMode, Effect, Fill, Stroke } from '@repo/paint';
 import {
   HEADER_SIZE,
@@ -871,6 +872,18 @@ export class DeltaSerializerV2 {
     if (path !== undefined && path.subPaths.length > 0) {
       sections.path = path;
       sections.mask |= SECTION_BITS.path;
+    } else if (node.components.radialShape !== undefined) {
+      // Polygon / star: the contour is DERIVED (never stored) from the node's
+      // `radialShape` params + transform box + scalar corner radius/smoothing.
+      // Transport it through the SAME path section so the Rust reader tessellates
+      // the ONE engine-canonical contour — `nodeToSubPaths` is the exact function
+      // the engine's hit-test + SVG export use, so all three trace the same outline
+      // (no re-derivation on either side). Fill rule is nonzero (a simple contour).
+      const subPaths = nodeToSubPaths(node);
+      if (subPaths.length > 0) {
+        sections.path = { fillRule: 'nonzero', subPaths };
+        sections.mask |= SECTION_BITS.path;
+      }
     }
     const image = node.components.image;
     if (image !== undefined) {
