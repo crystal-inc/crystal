@@ -11,6 +11,33 @@ import { fmt } from './format';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
 
+/**
+ * The CSS `mix-blend-mode` keywords (the 16 separable / non-separable blend
+ * modes, minus the `normal` no-op we omit). The engine's `BlendMode` union is a
+ * SUPERSET: `linear-dodge` / `linear-burn` are real render-core modes (custom
+ * SkSL blenders) with NO CSS keyword — emitting `mix-blend-mode:linear-burn`
+ * would be invalid CSS a browser silently ignores. Those degrade to a
+ * `blend-mode-unsupported` report instead (never-silent), matching the per-fill
+ * / per-stroke blend paths in `emitPaint`.
+ */
+const CSS_MIX_BLEND_MODES: ReadonlySet<string> = new Set([
+  'multiply',
+  'screen',
+  'overlay',
+  'darken',
+  'lighten',
+  'color-dodge',
+  'color-burn',
+  'hard-light',
+  'soft-light',
+  'difference',
+  'exclusion',
+  'hue',
+  'saturation',
+  'color',
+  'luminosity',
+]);
+
 interface ViewBox {
   x: number;
   y: number;
@@ -85,10 +112,16 @@ function emitOneNodeParts(
 
   if (appearance.opacity < 1) attrs.push(`opacity="${fmt(appearance.opacity, ctx.precision)}"`);
 
-  // All 16 engine blend modes are valid CSS `mix-blend-mode` keywords; only
-  // 'normal' is the no-op we omit.
-  if (appearance.blendMode && appearance.blendMode !== 'normal') {
-    attrs.push(`style="mix-blend-mode:${appearance.blendMode}"`);
+  // Most engine blend modes are valid CSS `mix-blend-mode` keywords ('normal' is
+  // the no-op we omit); the render-core-only modes (linear-dodge / linear-burn)
+  // have no CSS equivalent → degrade with a report rather than emit invalid CSS.
+  const blendMode = appearance.blendMode;
+  if (blendMode && blendMode !== 'normal') {
+    if (CSS_MIX_BLEND_MODES.has(blendMode)) {
+      attrs.push(`style="mix-blend-mode:${blendMode}"`);
+    } else {
+      ctx.report.add('blend-mode-unsupported', `node blend mode "${blendMode}" has no CSS equivalent`);
+    }
   }
 
   if (hasComponent(node, 'effects')) {
