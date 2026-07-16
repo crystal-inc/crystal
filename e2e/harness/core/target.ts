@@ -1,10 +1,25 @@
 export interface E2ETarget {
-  id: "web-chromium-wasm" | "macos-metal";
+  id:
+    | "web-chromium-wasm"
+    | "macos-metal"
+    | "ios-simulator"
+    | "android-emulator";
   host: "web" | "native";
-  os: "web" | "macos";
-  renderer: "wasm" | "metal";
-  input: "mouse-keyboard";
-  baselineKey: "web-chromium-wasm" | "macos-metal";
+  os: "web" | "macos" | "ios" | "android";
+  /**
+   * The product rendering backend. `wasm` = render-core over WebGL (web);
+   * `metal` = render-core native over Metal (macOS AND iOS share this backend).
+   * `skia-gl` is a PLACEHOLDER for the not-yet-built Android render-core backend
+   * — revise it the moment an Android product renderer ships (there is no
+   * Android product host today; see `requireMobileAppPath`).
+   */
+  renderer: "wasm" | "metal" | "skia-gl";
+  input: "mouse-keyboard" | "touch";
+  baselineKey:
+    | "web-chromium-wasm"
+    | "macos-metal"
+    | "ios-simulator"
+    | "android-emulator";
 }
 
 /**
@@ -13,8 +28,10 @@ export interface E2ETarget {
  * added; each primitive that needs one gates on the binding/host that provides
  * it rather than branching on the target itself.
  *
- * `multiTouch` is an input-binding capability. The remaining members are native
- * OS-shell capabilities the macOS (`native.ts`) extensions require — a web
+ * `multiTouch` is an input-binding capability — the touch binding (`touch.ts`)
+ * provides it (pinch/rotate), the mouse-keyboard bindings do not, so a pinch on
+ * a mouse target fails loudly. The remaining members are native OS-shell
+ * capabilities the macOS (`native.ts`) extensions require — a web or mobile
  * target exposes none of them, so each native primitive fails loudly with
  * `CapabilityUnavailableError` instead of pretending the OS surface exists.
  */
@@ -64,15 +81,101 @@ export const MACOS_TARGET: Readonly<E2ETarget> = Object.freeze({
   baselineKey: "macos-metal",
 });
 
+/**
+ * iOS simulator target. Runs the SAME shared editor scenarios as web/macOS
+ * through touch input (`input: 'touch'`), against the render-core native Metal
+ * backend (identical renderer key to macOS — same product code path). Its
+ * packaged `.app` path is read at config load from `GLAZE_IOS_APP`
+ * (`requireMobileAppPath`), failing fast when the artifact is absent.
+ */
+export const IOS_TARGET: Readonly<E2ETarget> = Object.freeze({
+  id: "ios-simulator",
+  host: "native",
+  os: "ios",
+  renderer: "metal",
+  input: "touch",
+  baselineKey: "ios-simulator",
+});
+
+/**
+ * Android emulator target. Same shared scenarios through touch input. NOTE: no
+ * Android product renderer exists yet, so `renderer: 'skia-gl'` is an explicit
+ * PLACEHOLDER (documented on `E2ETarget.renderer`) to be revised when an Android
+ * product host ships. Its packaged app path is read from `GLAZE_ANDROID_APP`.
+ */
+export const ANDROID_TARGET: Readonly<E2ETarget> = Object.freeze({
+  id: "android-emulator",
+  host: "native",
+  os: "android",
+  renderer: "skia-gl",
+  input: "touch",
+  baselineKey: "android-emulator",
+});
+
 const TARGETS_BY_ID: ReadonlyMap<string, Readonly<E2ETarget>> = new Map<
   string,
   Readonly<E2ETarget>
 >([
   [WEB_TARGET.id, WEB_TARGET],
   [MACOS_TARGET.id, MACOS_TARGET],
+  [IOS_TARGET.id, IOS_TARGET],
+  [ANDROID_TARGET.id, ANDROID_TARGET],
 ]);
 
-const VALID_TARGET_IDS = [WEB_TARGET.id, MACOS_TARGET.id] as const;
+const VALID_TARGET_IDS = [
+  WEB_TARGET.id,
+  MACOS_TARGET.id,
+  IOS_TARGET.id,
+  ANDROID_TARGET.id,
+] as const;
+
+/**
+ * Native mobile targets read the path to their packaged application bundle from
+ * an environment variable — the artifact is built out-of-band, so its location
+ * is not knowable at authoring time. Kept as an explicit map (never derived) so
+ * a new mobile target must opt in deliberately.
+ */
+export const MOBILE_APP_PATH_ENV = {
+  "ios-simulator": "GLAZE_IOS_APP",
+  "android-emulator": "GLAZE_ANDROID_APP",
+} as const satisfies Partial<Record<E2ETarget["id"], string>>;
+
+export type MobileTargetId = keyof typeof MOBILE_APP_PATH_ENV;
+
+const MOBILE_TARGET_IDS = Object.keys(MOBILE_APP_PATH_ENV) as MobileTargetId[];
+
+export function isMobileTarget(
+  target: Readonly<E2ETarget>,
+): target is Readonly<E2ETarget> & { id: MobileTargetId } {
+  return (MOBILE_TARGET_IDS as readonly string[]).includes(target.id);
+}
+
+/**
+ * Resolve a native mobile target's packaged app-bundle path from its env var,
+ * throwing a startup error that NAMES the exact missing variable.
+ *
+ * This runs at WDIO config module-load — i.e. BEFORE Appium starts — so a
+ * missing/empty artifact path fails fast with an actionable message instead of
+ * surfacing as an opaque driver error mid-session. A missing mobile artifact
+ * therefore never touches the web/macOS targets or any local command: those
+ * configs never call this.
+ */
+export function requireMobileAppPath(target: Readonly<E2ETarget>): string {
+  if (!isMobileTarget(target)) {
+    throw new Error(
+      `Target ${JSON.stringify(target.id)} does not read its app path from an environment variable`,
+    );
+  }
+
+  const envVar = MOBILE_APP_PATH_ENV[target.id];
+  const value = process.env[envVar];
+  if (value === undefined || value.trim().length === 0) {
+    throw new Error(
+      `${envVar} must be set to the packaged ${target.os} app bundle path before Appium starts; it is currently ${value === undefined ? "missing" : "empty"}`,
+    );
+  }
+  return value;
+}
 
 export function targetById(id: string): Readonly<E2ETarget> | undefined {
   return TARGETS_BY_ID.get(id);

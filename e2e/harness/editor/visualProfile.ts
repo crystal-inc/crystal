@@ -79,10 +79,39 @@ const MACOS_VISUAL_PROFILE: VisualProfile = Object.freeze({
   animationsDisabled: true,
 });
 
+// PLACEHOLDER nominal profiles for the future mobile targets. Mobile visual
+// baselines are recorded ON-DEVICE (human-gated), so — exactly like the macOS
+// profile's "nominal values the human baseline pass confirms" — these are the
+// reviewer's starting invariants, not runtime-applied capture settings. Revise
+// with the real captured dimensions when mobile visual baselines land.
+const IOS_VISUAL_PROFILE: VisualProfile = Object.freeze({
+  window: Object.freeze({ width: 393, height: 852 }), // iPhone-class logical pt
+  viewport: Object.freeze({ width: 393, height: 852 }),
+  canvas: Object.freeze({ width: 393, height: 852 }),
+  devicePixelRatio: 3,
+  theme: "light",
+  locale: "en-US",
+  bundledFontsOnly: true,
+  animationsDisabled: true,
+});
+
+const ANDROID_VISUAL_PROFILE: VisualProfile = Object.freeze({
+  window: Object.freeze({ width: 412, height: 915 }), // Pixel-class logical px
+  viewport: Object.freeze({ width: 412, height: 915 }),
+  canvas: Object.freeze({ width: 412, height: 915 }),
+  devicePixelRatio: 2.625,
+  theme: "light",
+  locale: "en-US",
+  bundledFontsOnly: true,
+  animationsDisabled: true,
+});
+
 export const VISUAL_PROFILES: Readonly<Record<E2ETarget["id"], VisualProfile>> =
   Object.freeze({
     "web-chromium-wasm": WEB_VISUAL_PROFILE,
     "macos-metal": MACOS_VISUAL_PROFILE,
+    "ios-simulator": IOS_VISUAL_PROFILE,
+    "android-emulator": ANDROID_VISUAL_PROFILE,
   });
 
 /** The deterministic capture profile for a target. */
