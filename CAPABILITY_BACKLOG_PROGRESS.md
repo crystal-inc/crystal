@@ -931,14 +931,22 @@ Phase 5 export side is nearly done. Order + status:
 - **5.6a wire PDF end-to-end ✓ (`f0c82ab1`) — USER-REACHABLE; wasm gzip 4.26MB UNDER the 5MB G5 gate → PDF in the default
   wasm, no feature gate. ExportChannel 36 / runExport 16 / renderer 1628 green.**
 
-REMAINING Phase 5 (resume here):
-- **5.6b** — wire `limits`/`AbortSignal` into `ExportSetting` (bounding ready in ExportChannel since 5.2b); clean the forbidden
-  server `exports/` proposal. NOTE (deviation from plan's "delete"): the server `exports/` is legit UNMOUNTED forward-scaffolding
-  (like `ai`/`documents`, server README feature-map), so do NOT delete the scaffold — remove the forbidden Playwright
-  `page.pdf()`+PNG→PDF+live-SVG proposal in `headless-export-renderer.adapter.ts` + align its rival `export.types.ts` result
-  vocab to the canonical `@repo/engine/export` contract, leaving a clean unmounted hexagonal scaffold.
-- **5.6c** — marshal the Rust `ExportReport` across the export FFI (raster + PDF) → TS, so lossy degradation WARNINGS reach the
-  user (the `TODO(5.6-report)` from 5.6a; completes the ExportReport contract; hard-failures already loud). Also the minor
+**Task 5.6b — DONE + lead-verified (`9e9c5a52` limits + `b454df26` server cleanup).** `DEFAULT_EXPORT_LIMITS` (maxPixels
+4096²=16.7M device-px, maxBytes 256 MiB, maxMs 30s — justified) now flow `runExport` → ExportChannel `bounds`+`limits` for
+raster+PDF → over-budget returns the typed `resource-limit` outcome (the 5.2b bounding is now ACTIVE, not inert); optional
+`ExportSetting.limits?` override added. Server `exports/` scaffold: forbidden Playwright/`page.pdf`/PNG→PDF/live-SVG proposal
+REMOVED (verified: grep finds no such refs), re-pointed to the canonical render-core `export_node`/`export_node_pdf`
+direction, rival `export.types.ts` vocab subordinated to `@repo/engine/export` with TODOs, scaffold KEPT unmounted (still
+`throw not-implemented`). **Re-verified: runExport 21, server 227 (+ canonical-export-channel doc-test), check-types clean.**
+CONCERN: `maxMs` only bites the async native path (sync wasm non-preemptible — pre-existing `TODO(export-cancel)`).
+
+**TASK 5.6 (a+b) COMPLETE — PDF export user-reachable + bounded + server scaffold honest. THE EXPORT SIDE (5.1–5.6) IS
+FUNCTIONALLY COMPLETE.**
+
+- **5.6c (TRACKED FOLLOW-UP, deferred — a missing-warning, NOT a silent breakage):** marshal the Rust `ExportReport` across
+  the export FFI (raster + PDF) → TS so lossy-degradation WARNINGS reach the user. The report IS recorded Rust-side; the FFI
+  carries only bytes today (`TODO(5.6-report)`); hard-failures already fail loudly; this incompleteness pre-dates PDF (raster
+  always had the empty report). Completes the ExportReport contract; do when export polish resumes. Also the minor
   `activeExportChannel` `Raster*`→neutral rename.
 - **5.7 css-tree** — add css-tree to `packages/engine`; replace the regex CSS in `svg-import/` (`cssDeclarations.ts:10`,
   `styleSheet.ts:85` @media-leak bug, selector regexes); parsing only, selector→element matching stays ours.
