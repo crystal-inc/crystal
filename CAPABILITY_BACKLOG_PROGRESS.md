@@ -570,6 +570,22 @@ no per-side.
 **TASK 4.8 COMPLETE + LEAD-VERIFIED** (4.8a–d + SVG export + Playwright gate all green). Branch green (engine/renderer/
 workspace check-types clean after 4.8a's interface change; web DOM + SDK suites green). Next: 4.9 linear-burn parity gate.
 
+**Task 4.9 linear-burn blend — IN PROGRESS (parity spike first, per the plan's prove-or-defer gate).**
+Research: Skia has NO native linear-burn `SkBlendMode` (render-core `skia_blend()` maps every mode to a native one);
+`blend.ts:18-20` already deferred it as P6 "needs a custom SkSL blender". linear-DODGE is already shipped (native Skia
+`Plus`). skia-safe 0.97.2 EXPOSES the custom-blender path (`RuntimeEffect::make_for_blender` → `make_blender` →
+`Paint::set_blender`), and render-core already uses the `thread_local! RuntimeEffect` pattern (DIAMOND_EFFECT). The
+formula is exact/standard (W3C separable, premultiplied: `co = as·((1−ab)·Cs + ab·max(0,Cs+Cb−1)) + ab·Cb·(1−as)`,
+`ao = as + ab·(1−as)`), so parity is provable against a CPU reference (a stronger oracle than a single Figma screenshot).
+Blend in straight sRGB (matching the pipeline; NO linear-light conversion). ⇒ plan's "implement if provable" default
+applies, NOT defer.
+- Task 4.9a (`feat(render-core): prove linear burn blender parity`): DISPATCHED — ISOLATED render-core spike (thread_local
+  `make_for_blender` blender + CPU reference + raster parity fixtures across opaque/partial-alpha/α=0-edges/mid-grey→black,
+  sync + `--features metal`, ≤2/255 tolerance). NO wire/enum/paint-walk change yet. GATE: parity GREEN → wire full-stack
+  (4.9b: paint `'linear-burn'` enum + wire byte + gen:delta + paint-walk blender dispatch + web BLEND_OPTIONS + format);
+  parity CAN'T be met → BLOCKED report → defer with typed-unavailable + `// TODO:` at the blend descriptor
+  (`docs(paint): defer unverified linear burn`).
+
 ### Phase 5 — import/export: not started
 
 Research/design is written in the detailed plan. Key locked decisions are one export channel,
