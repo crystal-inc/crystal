@@ -64,6 +64,40 @@ describe('figmaConverter stroke round-trip (strokeToNeutral ∘ strokeToHost)', 
   });
 });
 
+describe('figmaConverter per-side stroke width (individual strokeTop/Right/Bottom/LeftWeight)', () => {
+  it('a genuine per-side stroke round-trips exactly (distinct sides preserved)', () => {
+    const s = stroke({ color: '#123456', width: 5, align: 'inside', perSideWidth: { top: 1, right: 2, bottom: 3, left: 5 } });
+    expect(rt(s)).toEqual<Stroke>(s);
+  });
+
+  it('strokeToHost lands the four individual weights when per-side', () => {
+    const fs = figmaConverter.strokeToHost(stroke({ color: '#000000', width: 4, perSideWidth: { top: 1, right: 2, bottom: 3, left: 4 } })).value;
+    expect(fs.perSideWeight).toEqual({ top: 1, right: 2, bottom: 3, left: 4 });
+  });
+
+  it('a uniform stroke gains NO per-side weight on the host (no spurious per-side)', () => {
+    const fs = figmaConverter.strokeToHost(stroke({ color: '#000000', width: 2 })).value;
+    expect(fs.perSideWeight).toBeUndefined();
+  });
+
+  it('an all-equal per-side stroke reads back as a scalar width only (collapseStrokeWeight rule)', () => {
+    // Host carries the four weights, but reading back collapses all-equal → scalar,
+    // so no spurious perSideWidth surfaces on the neutral side.
+    const fs = figmaConverter.strokeToHost(stroke({ color: '#000000', width: 3, perSideWidth: { top: 3, right: 3, bottom: 3, left: 3 } })).value;
+    expect(figmaConverter.strokeToNeutral(fs).perSideWidth).toBeUndefined();
+  });
+
+  it('reads figma individual weights into neutral perSideWidth when the four differ', () => {
+    const fs: FigmaStroke = {
+      paint: { type: 'SOLID', color: { r: 0, g: 0, b: 0 }, opacity: 1 },
+      weight: 4,
+      align: 'CENTER',
+      perSideWeight: { top: 1, right: 2, bottom: 3, left: 4 },
+    };
+    expect(figmaConverter.strokeToNeutral(fs).perSideWidth).toEqual({ top: 1, right: 2, bottom: 3, left: 4 });
+  });
+});
+
 describe('figmaConverter stroke — never-silent loud degrade', () => {
   it('strokeToNeutral throws Unavailable for a gradient-paint figma stroke (no neutral shape)', () => {
     // The neutral Stroke is SOLID-color only; a figma stroke painted with a gradient

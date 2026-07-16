@@ -42,6 +42,9 @@ export const glazeConverter: HostConverter<GlazePaint, GlazeStroke, GlazeEffect>
         ...(dashed ? { dashPattern: [...s.dashPattern!] } : {}),
         ...(dashed && s.dashCap !== undefined ? { dashCap: s.dashCap } : {}),
         ...(dashed && s.dashPhase !== undefined ? { dashOffset: s.dashPhase } : {}),
+        // Per-side widths ride 1:1 (glaze has native per-side stroke weight); only
+        // attach when present so a uniform stroke stays byte-stable (no per-side field).
+        ...(s.perSideWidth !== undefined ? { perSideWidth: { ...s.perSideWidth } } : {}),
       },
       degrades: [],
     };
@@ -55,6 +58,10 @@ export const glazeConverter: HostConverter<GlazePaint, GlazeStroke, GlazeEffect>
       );
     }
     const dashed = gs.dashPattern !== undefined && gs.dashPattern.length > 0;
+    // Per-side reads back ONLY when the sides genuinely differ; an all-equal set
+    // collapses to the scalar `width` (mirrors collapseStrokeWeight), so a uniform
+    // stroke never gains a spurious per-side field.
+    const perSide = gs.perSideWidth !== undefined && !glazeSidesAllEqual(gs.perSideWidth) ? gs.perSideWidth : undefined;
     return stroke({
       color: glazeRGBAToHex(gs.paint.color),
       width: gs.width,
@@ -63,6 +70,12 @@ export const glazeConverter: HostConverter<GlazePaint, GlazeStroke, GlazeEffect>
       ...(dashed ? { dashPattern: [...gs.dashPattern!] } : {}),
       ...(dashed && gs.dashCap !== undefined ? { dashCap: gs.dashCap } : {}),
       ...(dashed && gs.dashOffset !== undefined ? { dashPhase: gs.dashOffset } : {}),
+      ...(perSide !== undefined ? { perSideWidth: { ...perSide } } : {}),
     });
   },
 };
+
+/** True when all four sides carry the same width (an effectively-uniform per-side weight). */
+function glazeSidesAllEqual(w: { top: number; right: number; bottom: number; left: number }): boolean {
+  return w.top === w.right && w.right === w.bottom && w.bottom === w.left;
+}

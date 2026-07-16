@@ -212,3 +212,28 @@ describe('glazeConverter stroke round-trip (the FIRST real one — not a throw)'
     expect(() => glazeConverter.strokeToNeutral(gradientStroke)).toThrow(Unavailable);
   });
 });
+
+describe('glazeConverter per-side stroke width (native — maps both directions, no degrade)', () => {
+  it('a genuine per-side stroke round-trips exactly (distinct sides preserved)', () => {
+    const s = stroke({ color: '#00ff00', width: 8, align: 'outside', opacity: 1, perSideWidth: { top: 2, right: 4, bottom: 6, left: 8 } });
+    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s).value);
+    expect(back).toEqual<Stroke>(s);
+  });
+
+  it('strokeToHost carries the per-side widths onto the glaze stroke when per-side', () => {
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#000000', width: 4, perSideWidth: { top: 1, right: 2, bottom: 3, left: 4 } })).value;
+    expect(gs.perSideWidth).toEqual({ top: 1, right: 2, bottom: 3, left: 4 });
+    expect(glazeConverter.strokeToHost(stroke({ color: '#000000', width: 4, perSideWidth: { top: 1, right: 2, bottom: 3, left: 4 } })).degrades).toEqual([]);
+  });
+
+  it('a uniform stroke gains NO per-side field on the host (byte-stable uniform)', () => {
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 })).value;
+    expect(gs.perSideWidth).toBeUndefined();
+    expect(glazeConverter.strokeToNeutral(gs).perSideWidth).toBeUndefined();
+  });
+
+  it('an all-equal per-side glaze stroke reads back as a scalar width only (collapse rule)', () => {
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#000000', width: 3, perSideWidth: { top: 3, right: 3, bottom: 3, left: 3 } })).value;
+    expect(glazeConverter.strokeToNeutral(gs).perSideWidth).toBeUndefined();
+  });
+});

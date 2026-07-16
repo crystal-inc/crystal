@@ -204,6 +204,19 @@ describe('capability descriptor SSOT', () => {
     expect(d?.tier).toBe('extended');
   });
 
+  it('node.perSideStroke: figma + glaze map, penpot degrades (no individual stroke widths) — mirrors node.strokeDash', () => {
+    // Per-side stroke width rides the shared set-strokes operation. figma exposes
+    // strokeTop/Right/Bottom/LeftWeight and glaze the native per-side StrokeWeight
+    // (both map); penpot has only one strokeWidth → a loud collapse-to-uniform degrade.
+    expect(supportFor('node.perSideStroke', 'figma')).toBe('map');
+    expect(supportFor('node.perSideStroke', 'glaze')).toBe('map');
+    expect(supportFor('node.perSideStroke', 'penpot')).toBe('degrade');
+    const d = CAPABILITIES.find((c) => c.method === 'node.perSideStroke');
+    expect(d?.tier).toBe('extended');
+    expect(d?.op).toBe('set-strokes');
+    expect(d?.configField).toBeNull();
+  });
+
   it('keeps text.characters as the read route and exposes plain-text replacement separately', () => {
     const d = CAPABILITIES.find((c) => c.method === 'text.characters');
     expect(d?.op).toBeNull();
