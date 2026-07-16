@@ -90,37 +90,3 @@ export function longPressGesture(
     upStep(LEFT),
   ]);
 }
-
-export type PointerButtonLabel = "left" | "middle" | "right";
-
-export type PointerTraceToken =
-  | "move"
-  | `down:${PointerButtonLabel}`
-  | `up:${PointerButtonLabel}`
-  | `pause:${number}`;
-
-const BUTTON_LABELS: Readonly<Record<PointerButton, PointerButtonLabel>> =
-  Object.freeze({ 0: "left", 1: "middle", 2: "right" });
-
-/**
- * Reduce a pointer step sequence to the readable, order-preserving trace the
- * gesture suite asserts against (`['move', 'down:left', 'up:left']`, …). One
- * token per step, so the exact command ordering is verified without coupling to
- * coordinates.
- */
-export function pointerTrace(
-  steps: readonly PointerStep[],
-): readonly PointerTraceToken[] {
-  return steps.map((step): PointerTraceToken => {
-    switch (step.type) {
-      case "pointerMove":
-        return "move";
-      case "pointerDown":
-        return `down:${BUTTON_LABELS[step.button]}`;
-      case "pointerUp":
-        return `up:${BUTTON_LABELS[step.button]}`;
-      case "pause":
-        return `pause:${step.duration}`;
-    }
-  });
-}

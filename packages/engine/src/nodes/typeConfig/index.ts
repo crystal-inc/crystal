@@ -1,6 +1,5 @@
 export {
   getAccessibilityConfig,
-  getAccessibilityConfigByType,
   getHitTestConfig,
   getHoverBehavior,
   getParentingConfig,

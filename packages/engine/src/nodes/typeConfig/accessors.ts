@@ -32,10 +32,6 @@ export function getAccessibilityConfig(node: BaseNode): AccessibilityConfig {
   return NODE_TYPE_CONFIG[node.type].accessibility;
 }
 
-export function getAccessibilityConfigByType(type: NodeType): AccessibilityConfig {
-  return NODE_TYPE_CONFIG[type].accessibility;
-}
-
 export function getHitTestConfig(node: BaseNode): HitTestConfig {
   return NODE_TYPE_CONFIG[node.type].hitTest;
 }

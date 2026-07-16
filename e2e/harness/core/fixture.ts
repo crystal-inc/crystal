@@ -11,8 +11,7 @@
  * `apps/web/src/features/e2e-fixtures/fixtureCatalog.ts`. The two must stay in
  * lockstep by hand; the product-side determinism/uniqueness suite owns the
  * catalog's correctness, and this file owns the harness view of the same
- * fixtures. (Task 21 migrates `app.ts`'s local `FIXTURE_BUTTON_NAMES` onto this
- * registry so there is a single harness-side source.)
+ * fixtures.
  */
 
 export type E2EFixtureId =
@@ -49,8 +48,3 @@ export const FIXTURE_LABELS = Object.freeze({
 export function fixtureLabel(id: E2EFixtureId): string {
   return FIXTURE_LABELS[id];
 }
-
-/** Every catalog fixture id, in declaration order. */
-export const FIXTURE_IDS = Object.freeze(
-  Object.keys(FIXTURE_LABELS) as readonly E2EFixtureId[],
-);

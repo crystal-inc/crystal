@@ -11,10 +11,10 @@ import {
   doubleClickGesture,
   dragGesture,
   longPressGesture,
-  pointerTrace,
   rightClickGesture,
 } from "../../harness/core/gesture.js";
 import { createInput } from "../../harness/core/input.js";
+import { pointerTrace } from "./_pointerTrace.js";
 import {
   CapabilityUnavailableError,
   MACOS_TARGET,
