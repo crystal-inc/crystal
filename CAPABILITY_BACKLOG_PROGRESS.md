@@ -717,9 +717,26 @@ re-pointed (`runExport`, `exportPort`, `activeExportChannel`). **Re-verified: Ex
 CONCERN (accepted): `ExportSetting` carries no limits/signal, so the UI export path is unbounded/uncancellable TODAY — the
 bounding is READY in the channel, wiring limits into the UI is Task 5.6 (export UI). Rust ABI unchanged this task.
 
-NEXT: 5.2c correctness-gap oracles (nested-instance variant text without viewport cache · snapshot_variant base matrix ·
-native WIDTH/HEIGHT constraints · contentsOnly=false subtree union — one oracle test + one commit per independently-green
-gap; report if a gap does NOT reproduce, don't invent a fix) → 5.3 Krilla PDF (separate pure-Rust unit) → 5.4–5.11.
+**Task 5.2c — DONE + lead-verified (4 test-only commits).** All FOUR audit-flagged export correctness gaps turned out
+ALREADY-CORRECT (fixed by prior export hardening `8aa41fdc` off-screen/off-origin text + base matrix, `82c3df10`
+contents_only subtree union + inline instance painting). Honest outcome: each gap got a NAMED regression-guard oracle with
+PROVEN TEETH (RED under a deliberate break of the exact guarded path, GREEN on revert) — no production code changed.
+`1fe5e49a` variant-snapshot base matrix (`export_paints_instance_variant_at_scaled_origin_via_inline_base_matrix`),
+`acf09706` contents_only=false subtree union via a child drop-shadow overflow, `bff478e5` native/wasm dims single-source
+(`export_device_size_is_the_single_capped_source_for_both_hosts`), `860d5882` nested-instance variant text (metal, ran
+GREEN on real Metal, 2 nesting levels). **Re-verified: all 4 commits touch ONLY `export.rs` test module (no production fn
+added), cargo lib 553/0, metal goldens byte-identical, renderer 1620/1skip, check-types clean.** Pre-existing clippy
+`items_after_test_module` in `scene/shape.rs` (outside diff + documented lint cmd) left untouched.
+
+**TASK 5.2 COMPLETE** (SVG canonical + report/approximated · bounded raster + cancellation · 4 correctness guards). Branch green.
+
+NEXT: **5.3 Krilla PDF emitter** — a SEPARATE pure-Rust unit (krilla 0.8.2, feature `raster-images` only) targeting
+`wasm32-unknown-unknown` (web) + native, NOT render-core's Skia/emscripten wasm; render-core-side (font bytes via
+`register_font`, krilla self-subsets from raw TTF + `outlined` fallback); PathBuilder↔SubPath 1:1, solid+linear+radial
+(angular/diamond FLATTEN+report), clip/state-stack, `raster-images` images; parity oracle = NATIVE test-time pdfium
+rasterize+SSIM vs Skia (not shipped). NO SVG→PDF. → 5.4 fonts → 5.5 raster-isolation → 5.6 export UI/server (delete the
+forbidden server `exports/` skeleton here + wire limits into `ExportSetting`) → 5.7 css-tree → 5.8 source-IR → 5.9
+asset-stage+atomic → 5.10 fidelity/round-trip → 5.11 gate.
 
 ### Phase 6 — validation: not started
 
