@@ -1,6 +1,7 @@
 import type { OperationResult } from '@repo/workspace/operations';
 import type { ExportSetting } from '@repo/engine/nodes';
-import type { ExportError } from '@repo/engine/export';
+import type { ExportError, ExportResourceLimits } from '@repo/engine/export';
+import { getNodeVisualBounds } from '@repo/engine/geometry';
 import { serializeNodeToSvg } from '@repo/engine/svg-export';
 import { notify } from '@repo/ui-kit/feedback/notify';
 import { requireGraph } from '@/features/editor/core/stores/scene';
@@ -12,6 +13,35 @@ export interface RunExportInput {
   nodeId: string;
   setting: ExportSetting;
 }
+
+/**
+ * The DEFAULT export resource-limit policy every export runs under (Task 5.6b).
+ * The {@link ExportChannel} enforces these ceilings (Task 5.2b), but the UI passed
+ * none — so exports were unbounded/uncancellable in practice. This constant is what
+ * runExport hands the channel when a {@link ExportSetting.limits} override isn't
+ * supplied, so an over-budget export now returns the typed `resource-limit` outcome
+ * (never-silent) instead of OOM-ing or running forever.
+ *
+ *  - `maxPixels` — the render-core **4096² device-pixel** cap (16 777 216 px of
+ *    surface area, `bounds × scale` on both axes). render-core already refuses a
+ *    surface over 4096 px on either axis (`MAX_EXPORT_PX`); mirroring that area as a
+ *    TS budget makes the same ceiling fail BEFORE any allocation (the per-axis cap
+ *    stays a backstop). PDF is vector/resolution-independent, so this axis is only
+ *    checked for the raster path (runExport passes `bounds` for png/jpg only).
+ *  - `maxBytes` — a generous **256 MiB** cap on the encoded output. A worst-case
+ *    4096² raster is ~67 MB uncompressed (encoders shrink it further), so 256 MiB
+ *    clears any legitimate PNG/JPG/PDF while still catching a runaway encode.
+ *  - `maxMs` — a **30 s** wall-clock timeout. Enforced on the async native (Tauri)
+ *    path, where it races a hung `export_node` IPC round-trip; the sync wasm bake is
+ *    a single non-preemptible call, so the signal is only honored at its boundary
+ *    (see the ExportChannel TODO). 30 s is generous for one large node on a slow
+ *    device yet bounds a wedged host.
+ */
+export const DEFAULT_EXPORT_LIMITS: ExportResourceLimits = {
+  maxPixels: 4096 * 4096,
+  maxBytes: 256 * 1024 * 1024,
+  maxMs: 30_000,
+};
 
 /** What a successful export produced (returned for the caller / tests; the file
  *  is already saved by the time this resolves). Exactly one of
@@ -155,15 +185,30 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
       error: { code: 'raster-unavailable', message: `${setting.format} export unavailable` },
     };
   }
+  // The pixel budget is a RASTER concern — device px = `bounds × scale`. PDF is a
+  // vector, resolution-independent export, so it carries NO bounds and the channel
+  // skips the pixel ceiling for it (the byte + time ceilings still apply). Raster
+  // hands the node's world visual bounds so the channel can reject an over-budget
+  // surface BEFORE allocation.
+  const isRaster = setting.format === 'png' || setting.format === 'jpg';
+  let bounds: { width: number; height: number } | undefined;
+  if (isRaster) {
+    const visual = getNodeVisualBounds(graph, nodeId);
+    bounds = { width: visual.width, height: visual.height };
+  }
+
   // `await` covers both hosts: the wasm channel returns the result inline, the
   // native (Tauri Metal) channel returns a Promise over the `export_node` /
   // `export_node_pdf` IPC round-trip. The channel is BOUNDED + never-silent: it
   // returns a typed `ExportResult`, so a failure names itself instead of a silent
-  // null.
+  // null. Every export runs under the DEFAULT resource policy unless the setting
+  // carries an explicit `limits` override.
   const result = await channel.exportNode(nodeId, {
     scale: setting.scale,
     format: setting.format,
     contentsOnly: setting.contentsOnly ?? true,
+    bounds,
+    limits: setting.limits ?? DEFAULT_EXPORT_LIMITS,
   });
   if (!result.ok) {
     // render-core IS active but the export didn't yield bytes — an unknown /
