@@ -730,13 +730,33 @@ added), cargo lib 553/0, metal goldens byte-identical, renderer 1620/1skip, chec
 
 **TASK 5.2 COMPLETE** (SVG canonical + report/approximated · bounded raster + cancellation · 4 correctness guards). Branch green.
 
-NEXT: **5.3 Krilla PDF emitter** — a SEPARATE pure-Rust unit (krilla 0.8.2, feature `raster-images` only) targeting
-`wasm32-unknown-unknown` (web) + native, NOT render-core's Skia/emscripten wasm; render-core-side (font bytes via
-`register_font`, krilla self-subsets from raw TTF + `outlined` fallback); PathBuilder↔SubPath 1:1, solid+linear+radial
-(angular/diamond FLATTEN+report), clip/state-stack, `raster-images` images; parity oracle = NATIVE test-time pdfium
-rasterize+SSIM vs Skia (not shipped). NO SVG→PDF. → 5.4 fonts → 5.5 raster-isolation → 5.6 export UI/server (delete the
-forbidden server `exports/` skeleton here + wire limits into `ExportSetting`) → 5.7 css-tree → 5.8 source-IR → 5.9
-asset-stage+atomic → 5.10 fidelity/round-trip → 5.11 gate.
+**Task 5.3 BUILD SPIKE — DONE + lead-verified (`a73c7f36` `chore(export): spike krilla pdf build proof`). VERDICT: GO.**
+Resolved the plan-vs-research conflict WITH EVIDENCE, IN FAVOR OF THE PLAN: put ONE krilla `PdfEmitter` INSIDE render-core,
+compiled for `wasm32-unknown-emscripten` (single-module path). The research's separate-`wasm32-unknown-unknown`-unit hedge
+is NOT needed. Evidence: krilla `=0.8.2` (default-features=false, features=[`raster-images`]) added to render-core Cargo;
+`export/pdf/spike.rs::emit_one_rect_pdf` emits a real `%PDF-` (native test PASS, re-verified 1/1); `cargo check --target
+wasm32-unknown-emscripten -Z build-std` compiled krilla + its WHOLE dep tree + the krilla-using module CLEAN; zero Skia/C
+conflict (pure Rust, flate2→miniz_oxide). API pinned from krilla's own examples: `Fill { paint, rule, opacity }` struct
+literal, `paint: rgb::Color::new(r,g,b).into()`, `PathBuilder::finish()→Option<Path>`, `Document::finish()→Result<Vec<u8>>`.
+**5.3-proper CONCERNS (carry forward):** (1) the pre-existing skia-bindings `*.wasm.a` packaging workaround
+(`ensure_wasm_archives()` in `build-wasm.sh`) is MANDATORY for every emscripten build; a fresh skia download re-triggers it
+(the fetched variant even differed) → pin the skia binary hash. (2) `default-features=false` drops `simple-text` (rustybuzz)
+→ TEXT export (5.4) needs it re-enabled OR pre-shaped glyphs, and emscripten-compat for the TEXT path is UNVERIFIED →
+**do a small `simple-text`+`draw_text` emscripten spike BEFORE 5.4 commits to text.** (3) make krilla `optional=true` behind
+a `pdf-export` feature + measure the wasm gzip delta (raster-images pulls png/jpeg/gif/webp decoders). (4) emscripten is
+check/build-only — emitter tests run NATIVELY only (no wasm test runner).
+
+NEXT — **5.3 PROPER (de-risked, but the largest task in the program — a fresh-scale effort):** build the canonical EXPORT
+DISPLAY-LIST wire (`renderer/.../export/ExportDisplayList.ts` + `ExportDisplayListEncoder.ts` + `schema/export-display-list-
+v1.json` + `scripts/generate-export-display-list.ts` + generated TS/Rust codecs + `render-core/src/export/display_list.rs`)
+so scene traversal is shared, NOT copied per format; then the `display_list → krilla` emitter (`export/pdf/emitter.rs`,
+promote the spike); the compile-time PDF policy (vector geometry/paths/transforms/clips/solid-linear-radial + approved
+blends; positioned glyphs+embedded fonts; static images/crop/opacity as raster; animated/dynamic → typed hard error); wire
+Rust cancellation/bytes/`ExportReport` back through native + wasm exports; parity oracle = two independent renderers
+(Poppler + Chromium/PDFium) in CI, pixel + vector/raster-boundary compare. Commit `feat(export): add direct vector pdf
+emitter`. → 5.4 fonts (do the simple-text spike first) → 5.5 raster-isolation → 5.6 export UI/server (delete the forbidden
+server `exports/` skeleton here + wire limits into `ExportSetting`) → 5.7 css-tree → 5.8 source-IR → 5.9 asset-stage+atomic
+→ 5.10 fidelity/round-trip → 5.11 gate. Then PHASE 6 (validation).
 
 ### Phase 6 — validation: not started
 
