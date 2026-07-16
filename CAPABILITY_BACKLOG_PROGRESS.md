@@ -1,6 +1,6 @@
 # Capability backlog program — execution ledger
 
-Last updated: 2026-07-16, Phase 4 Tasks 4.0–4.8 done (polygon/star + per-side stroke model+render+authoring+format+visual-gate COMPLETE, branch GREEN) — next: 4.9 linear-burn parity gate
+Last updated: 2026-07-16, Phase 4 Tasks 4.0–4.9 done (polygon/star + per-side stroke + linear-burn blend all COMPLETE, branch GREEN) — next: 4.10 Phase 4 gate
 Branch: `feat/capability-backlog-program`
 Merge/push policy: do not merge or push without explicit user approval.
 
@@ -597,10 +597,28 @@ applies, NOT defer.
   **Re-verified: render-core lib 550, all 27 metal suites ok (goldens BYTE-IDENTICAL — non-linear-burn unchanged), gen:delta
   idempotent (only the +1 committed line each side), paint 123, renderer 1607/1skip.** A `Paint` carries a blender OR a
   blend_mode never both — respected.
-- Task 4.9c (`feat(web): expose linear burn blend and format behavior`): IN PROGRESS — editor UI (`BLEND_OPTIONS` += Linear
-  Burn), figma-import (`LINEAR_BURN → 'linear-burn'`, was falling through), SVG-export HONESTY fix (`mix-blend-mode` has no
-  `linear-burn` NOR `linear-dodge` CSS keyword → report unsupported instead of emitting invalid CSS silently — fixes the
-  pre-existing linear-dodge gap too), SDK loud-degrade (linear-burn ∉ the 16-CSS neutral set; don't expand it).
+- Task 4.9c (`9c64fafd` `feat(web): expose linear burn blend and format behavior`): DONE + lead-verified (first dispatch died
+  to a transient server rate-limit mid-run with partial uncommitted work → tree reset clean, re-dispatched fresh). Editor UI
+  (`BLEND_OPTIONS` += Linear Burn), figma-import (`LINEAR_BURN → 'linear-burn'`, no longer falls through), SVG-export HONESTY
+  fix (new `CSS_MIX_BLEND_MODES` set — `mix-blend-mode` has NO `linear-burn`/`linear-dodge` keyword, so both now report
+  `blend-mode-unsupported` instead of emitting invalid CSS the browser silently ignores; fixes the pre-existing linear-dodge
+  gap too), SDK degrade pinned. **web 8 + engine svg-export 48 + SDK blendModeValue 12, no new type errors.**
+- **BlendMode-widening cascade FIX (`2d3ff03c` `fix(universal-plugin): carry linear-burn in the glaze backend blend type`,
+  controller-owned):** 4.9b's `@repo/paint` `BlendMode += 'linear-burn'` broke `apps/web` `pluginBackend.ts` check-types (3
+  errors — engine `Fill`/`Stroke`/`Effect` now carry `'linear-burn'` but the SDK glaze `GlazeBlendMode` was `BlendMode |
+  'linear-dodge'`). I MISSED this in 4.9b verify (didn't run `web:check-types` after the enum widening — lesson: a widely-
+  consumed union widening needs ALL exhaustive consumers rechecked, incl. apps/web). Fix = the precedented one-liner
+  `GlazeBlendMode = BlendMode | 'linear-dodge' | 'linear-burn'` (glaze backend faithfully carries glaze's own modes; the
+  neutral cross-host set stays 16-CSS, degrade at node-level `assertNeutralBlendMode`). No exhaustive `GlazeBlendMode`
+  consumer, so a clean type widening. **web:check-types clean (no pluginBackend errors), SDK 736, SDK check-types clean.**
+- **Consistency (`f8e0c4a2` `feat(web): expose linear-dodge in the blend dropdown`, controller-owned):** 4.9c added Linear Burn
+  to `BLEND_OPTIONS` but Linear Dodge was never there (import-only) → an odd asymmetry (burn selectable, its twin not). Both
+  are real renderable modes, so added Linear Dodge alongside. web blend tests green.
+
+**TASK 4.9 COMPLETE + LEAD-VERIFIED.** linear-burn: parity PROVEN (1/255) → wired end-to-end (custom SkSL blender, goldens
+byte-identical) → exposed (UI + figma-import + honest SVG/SDK degrade) → cascade closed (glaze backend blend type) + linear-
+dodge exposed. Branch green: render-core 550 lib + all metal goldens byte-identical, paint 123, renderer 1607/1, SDK 736,
+web blend + svg-export suites green, web/SDK check-types clean. Next: 4.10 Phase 4 gate (full aggregate + fast-check seeds).
 
 ### Phase 5 — import/export: not started
 
