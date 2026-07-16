@@ -2754,6 +2754,19 @@ Windows application does not stop Tasks 1-25.
 
 ### Task 26: Add future targets without rewriting scenarios
 
+> **STATUS (2026-07-16, autonomous).** Steps 1 + 3 + 5 DONE — verified: `ios-simulator` +
+> `android-emulator` targets (host native, input touch, fail-fast on missing `GLAZE_IOS_APP` /
+> `GLAZE_ANDROID_APP`), `touch.ts` (the SAME gesture API replayed as `pointerType:'touch'` W3C sequences;
+> pinch = 2 synchronized fingers; `createInput` selects it by `input:'touch'` so shared specs don't
+> branch), `remoteProvider.ts` (session-config-only, NO provider SDK; null/free without creds) + iOS/Android
+> wdio scaffolds + suite mapping. `e2e:test:unit` 166 (+14 `futureTargets.test.ts`), `e2e:check-types`
+> clean; commit `f827cb15`. Every shared scenario + `editor.node(name)` UNCHANGED. Necessary type-ripple
+> (`input.ts`/`app.ts`/`artifactManifest.ts`/`visualProfile.ts`, all in e2e/, from the target-union
+> widening). NOTES: Android renderer key `'skia-gl'` is a documented PLACEHOLDER (no Android product
+> backend). Steps 2 (Appium driver doctor), 4 (real-WebView AX proof + hide the `element.ts` os-branch),
+> 7 (end-state gate) are LIVE human-gated; Step 6 (Windows) DEFERRED (no product artifact); `e2e/README.md`
+> left USER-OWNED.
+
 **Files:**
 - Create: `e2e/config/wdio.ios.ts`
 - Create: `e2e/config/wdio.android.ts`
@@ -2769,7 +2782,7 @@ Windows application does not stop Tasks 1-25.
 - Consumes: `GLAZE_IOS_APP`, `GLAZE_ANDROID_APP`, local simulator/emulator identity, Appium XCUITest/UiAutomator2, and optional remote-provider credentials.
 - Produces: future target/session/input bindings while preserving every shared scenario and `editor.node(name)`.
 
-- [ ] **Step 1: Extend target types and fail fast on missing artifacts**
+- [x] **Step 1: Extend target types and fail fast on missing artifacts**
 
 Add `ios-simulator` and `android-emulator` with `host: 'native'`, `input: 'touch'`, renderer keys
 matching the product backend, and independent baseline keys. Config reads exact app paths from
@@ -2782,7 +2795,7 @@ Use Appium XCUITest for iOS and UiAutomator2 for Android. Run each driver's doct
 driver version in setup documentation, and record the simulator/emulator OS/image profile. Do not
 introduce Maestro, CodeceptJS, a Tauri driver, or a generated copy of the web tests.
 
-- [ ] **Step 3: Bind touch semantics behind the existing gesture API**
+- [x] **Step 3: Bind touch semantics behind the existing gesture API**
 
 Single tap/drag/long press use W3C touch actions where supported. Pinch/rotate use synchronized
 multi-action sequences. Add one touch-transport smoke before running the unchanged shared editor
@@ -2796,7 +2809,7 @@ OS AX tree, the shared rectangle spec passes with touch input, and page-source d
 acceptable on 1k/10k fixtures. If a platform exposes a different locator transport, hide it in
 `element.ts`; do not add a second public detector or fallback.
 
-- [ ] **Step 5: Add remote farms as session configuration only**
+- [x] **Step 5: Add remote farms as session configuration only**
 
 `remoteProvider.ts` maps environment credentials, remote capabilities, tunnel settings, and
 artifact URLs. Local and farm targets reference the same suites/harness/specs. No provider SDK may
