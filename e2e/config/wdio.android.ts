@@ -1,7 +1,7 @@
 import type { AppiumServiceConfig } from "@wdio/appium-service";
 
 import {
-  requireMobileAppPath,
+  requirePackagedAppPath,
   targetForConfig,
 } from "../harness/core/target.js";
 import { artifactPath, createWdioConfig } from "./createWdioConfig.js";
@@ -10,7 +10,7 @@ import { artifactPath, createWdioConfig } from "./createWdioConfig.js";
  * Android emulator target — Appium UiAutomator2 driver over the packaged glaze
  * app.
  *
- * The app path is read from `GLAZE_ANDROID_APP` via `requireMobileAppPath`,
+ * The app path is read from `GLAZE_ANDROID_APP` via `requirePackagedAppPath`,
  * which throws a fail-fast error NAMING the variable if it is unset — BEFORE the
  * Appium service starts. The AVD name + device profile come from optional env
  * vars with documented defaults; only the artifact path is a hard gate.
@@ -30,7 +30,7 @@ interface UiAutomator2Capabilities extends WebdriverIO.Capabilities {
 }
 
 const target = targetForConfig("android-emulator");
-const appPath = requireMobileAppPath(target);
+const appPath = requirePackagedAppPath(target);
 const baseConfig = createWdioConfig(target);
 const appiumServiceConfig = {
   command: "appium",

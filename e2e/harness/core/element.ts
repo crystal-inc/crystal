@@ -34,6 +34,13 @@ function isWdioQuery<Element>(
   return "getElements" in query;
 }
 
+/**
+ * Escape a string for an XCTest `-ios predicate string:` selector (NSPredicate
+ * dialect). Shared by the macOS (Mac2) AND iOS (XCUITest) locator strategies —
+ * both drivers consume the identical predicate syntax, so the escaping is one
+ * function. The NUL guard message keeps its "Mac2" wording because macOS is the
+ * live, proven consumer.
+ */
 function escapeMac2PredicateString(value: string): string {
   if (value.includes("\0")) {
     throw new Error("Mac2 accessible names cannot contain NUL (U+0000)");
@@ -49,15 +56,118 @@ function escapeMac2PredicateString(value: string): string {
     .replaceAll("\t", "\\t");
 }
 
+/**
+ * Escape a string for a UiAutomator2 `new UiSelector().description("…")` Java
+ * string literal — backslash + double-quote are the reserved characters.
+ * UNVERIFIED without an Android device.
+ */
+function escapeUiAutomatorString(value: string): string {
+  return value.replaceAll("\\", "\\\\").replaceAll('"', '\\"');
+}
+
+async function readXcTestCheckboxValue(
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  const value = await element.getAttribute("value");
+  if (value === "1") return true;
+  if (value === "0") return false;
+  throw new Error(
+    `Mac2 checkbox value must be "0" or "1"; received ${JSON.stringify(value)}`,
+  );
+}
+
+async function readWebCheckboxChecked(
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  const checked = await element.getProperty("checked");
+  if (typeof checked === "boolean") return checked;
+  throw new Error(
+    `Web checkbox checked property must be boolean; received ${JSON.stringify(checked)}`,
+  );
+}
+
+async function readUiAutomatorChecked(
+  element: WebdriverIO.Element,
+): Promise<boolean> {
+  const checked = await element.getAttribute("checked");
+  if (checked === "true") return true;
+  if (checked === "false") return false;
+  throw new Error(
+    `UiAutomator2 checkbox checked attribute must be "true" or "false"; received ${JSON.stringify(checked)}`,
+  );
+}
+
+/**
+ * The per-os accessibility transport: how to build an accessible-name selector
+ * and how to read a checkbox's checked state on that platform. Adding a target
+ * on a new os is a pure ADDITIVE registration — a new row in `LOCATOR_STRATEGIES`
+ * below — never an edit to a branch here.
+ */
+export interface LocatorStrategy {
+  accessibleNameSelector(name: string): string;
+  isChecked(element: WebdriverIO.Element): Promise<boolean>;
+}
+
+const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
+  // Web (live, proven): WAI-ARIA accessible-name query + the DOM `checked`
+  // property. Byte-identical to the pre-registry web behavior.
+  web: {
+    accessibleNameSelector: (name) => `aria/${name}`,
+    isChecked: readWebCheckboxChecked,
+  },
+  // macOS (live, proven): Appium Mac2 exposes the accessible name as the
+  // XCUIElement `title` attribute and the checked state as a "0"/"1" `value`.
+  // Byte-identical to the pre-registry macOS behavior.
+  macos: {
+    accessibleNameSelector: (name) =>
+      `-ios predicate string:title == '${escapeMac2PredicateString(name)}'`,
+    isChecked: readXcTestCheckboxValue,
+  },
+  // iOS: XCUITest exposes the accessible name as `name`/`label` (NOT the Mac2
+  // `title`) and a switch's state as a "0"/"1" `value` like Mac2. UNVERIFIED
+  // without a device — no iOS run has exercised it yet.
+  ios: {
+    accessibleNameSelector: (name) =>
+      `-ios predicate string:name == '${escapeMac2PredicateString(name)}'`,
+    isChecked: readXcTestCheckboxValue,
+  },
+  // Android: UiAutomator2 matches the accessibility content-description and
+  // reports the checked state as a "true"/"false" `checked` attribute.
+  // UNVERIFIED without a device.
+  android: {
+    accessibleNameSelector: (name) =>
+      `android=new UiSelector().description("${escapeUiAutomatorString(name)}")`,
+    isChecked: readUiAutomatorChecked,
+  },
+};
+
+/**
+ * The os values that have a registered locator strategy. Exported for a runtime
+ * totality check against `E2E_OS_VALUES` — a new os must bring its strategy (the
+ * `Record<E2ETarget["os"], …>` above already enforces this at compile time).
+ */
+export const REGISTERED_LOCATOR_OS: readonly E2ETarget["os"][] = Object.freeze(
+  Object.keys(LOCATOR_STRATEGIES) as E2ETarget["os"][],
+);
+
+function locatorStrategyFor(target: Readonly<E2ETarget>): LocatorStrategy {
+  const strategy = LOCATOR_STRATEGIES[target.os];
+  if (strategy === undefined) {
+    // Defensive: unreachable for any in-union os (the Record is total), but a
+    // target whose os was cast outside the union must fail LOUD naming the os
+    // rather than silently falling back to the web selector.
+    throw new Error(
+      `No locator strategy registered for os ${JSON.stringify(target.os)}`,
+    );
+  }
+  return strategy;
+}
+
 export function selectorForAccessibleName(
   target: Readonly<E2ETarget>,
   name: string,
 ): string {
-  if (target.os === "macos") {
-    return `-ios predicate string:title == '${escapeMac2PredicateString(name)}'`;
-  }
-
-  return `aria/${name}`;
+  return locatorStrategyFor(target).accessibleNameSelector(name);
 }
 
 export async function findAllByAccessibleName<Element>(
@@ -109,18 +219,5 @@ export async function isCheckboxChecked(
   target: Readonly<E2ETarget>,
   element: WebdriverIO.Element,
 ): Promise<boolean> {
-  if (target.os === "macos") {
-    const value = await element.getAttribute("value");
-    if (value === "1") return true;
-    if (value === "0") return false;
-    throw new Error(
-      `Mac2 checkbox value must be "0" or "1"; received ${JSON.stringify(value)}`,
-    );
-  }
-
-  const checked = await element.getProperty("checked");
-  if (typeof checked === "boolean") return checked;
-  throw new Error(
-    `Web checkbox checked property must be boolean; received ${JSON.stringify(checked)}`,
-  );
+  return locatorStrategyFor(target).isChecked(element);
 }

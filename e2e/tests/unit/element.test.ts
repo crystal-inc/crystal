@@ -8,7 +8,13 @@ import {
   selectorForAccessibleName,
   type AccessibleNameSearchRoot,
 } from "../../harness/core/element.js";
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+import {
+  ANDROID_TARGET,
+  IOS_TARGET,
+  MACOS_TARGET,
+  WEB_TARGET,
+  type E2ETarget,
+} from "../../harness/core/target.js";
 
 type AssertTrue<Value extends true> = Value;
 type BrowserImplementsSearchRoot = AssertTrue<
@@ -151,4 +157,65 @@ test("checkbox state fails closed on an unknown accessibility value", async () =
     isCheckboxChecked(WEB_TARGET, element),
     /must be boolean.*"mixed"/,
   );
+});
+
+test("accessible-name transport routes to a per-os locator strategy", () => {
+  // iOS (XCUITest) exposes the accessible name as `name`, not the Mac2 `title`;
+  // Android (UiAutomator2) exposes it as the accessibility content-description.
+  assert.equal(
+    selectorForAccessibleName(IOS_TARGET, "O'Brien"),
+    "-ios predicate string:name == 'O\\'Brien'",
+  );
+  assert.equal(
+    selectorForAccessibleName(ANDROID_TARGET, "Movable rectangle"),
+    'android=new UiSelector().description("Movable rectangle")',
+  );
+  assert.equal(
+    selectorForAccessibleName(ANDROID_TARGET, 'He said "hi"'),
+    'android=new UiSelector().description("He said \\"hi\\"")',
+  );
+});
+
+test("an unregistered os has no locator strategy and fails loud rather than defaulting to web", async () => {
+  const fakeTarget = {
+    ...WEB_TARGET,
+    os: "windows",
+  } as unknown as Readonly<E2ETarget>;
+
+  assert.throws(
+    () => selectorForAccessibleName(fakeTarget, "Anything"),
+    /No locator strategy registered for os "windows"/,
+  );
+
+  const element = {
+    async getAttribute() {
+      return "1";
+    },
+    async getProperty() {
+      return true;
+    },
+  } as unknown as WebdriverIO.Element;
+  await assert.rejects(
+    isCheckboxChecked(fakeTarget, element),
+    /No locator strategy registered for os "windows"/,
+  );
+});
+
+test("checkbox state routes to a per-os accessibility read (ios/android best-effort)", async () => {
+  const reads: string[] = [];
+  const element = {
+    async getAttribute(name: string) {
+      reads.push(`attribute:${name}`);
+      return name === "checked" ? "true" : "1";
+    },
+    async getProperty(name: string) {
+      reads.push(`property:${name}`);
+      return true;
+    },
+  } as unknown as WebdriverIO.Element;
+
+  // iOS mirrors the Mac2/XCTest `value` read; Android reads the `checked` attr.
+  assert.equal(await isCheckboxChecked(IOS_TARGET, element), true);
+  assert.equal(await isCheckboxChecked(ANDROID_TARGET, element), true);
+  assert.deepEqual(reads, ["attribute:value", "attribute:checked"]);
 });

@@ -15,6 +15,7 @@ import {
   rightClickGesture,
   LONG_PRESS_HOLD_MS,
 } from "./gesture.js";
+import type { InputBinding } from "./inputBinding.js";
 import type { Keyboard } from "./keyboard.js";
 import { createKeyboard } from "./keyboard.js";
 import { createNativeInputBinding } from "./nativeInputBinding.js";
@@ -113,17 +114,43 @@ export interface Input extends PointerInput {
   readonly keyboard: Keyboard;
 }
 
+type InputBindingFactory = (driver: WebdriverIO.Browser) => InputBinding;
+
+/**
+ * Native (non-touch) input bindings keyed by os. A mouse-keyboard target
+ * resolves its transport here — web BiDi vs macOS Mac2. It is deliberately
+ * `Partial`: touch targets (ios/android) never reach it (see `resolveInputBinding`),
+ * and a future desktop os (Windows/Linux) is a pure ADDITIVE registration — add
+ * a row here, never edit a branch. An unregistered os fails LOUD rather than
+ * silently defaulting to Mac2.
+ */
+const NATIVE_INPUT_BINDINGS: Partial<
+  Record<E2ETarget["os"], InputBindingFactory>
+> = {
+  web: createWebInputBinding,
+  macos: createNativeInputBinding,
+};
+
+function resolveInputBinding(target: Readonly<E2ETarget>): InputBinding {
+  // Binding is selected by INPUT modality FIRST: a touch target (mobile) binds
+  // the same semantic gestures to a touch pointer. Only non-touch targets fall
+  // through to the per-os native binding registry. The Input surface handed
+  // back is identical either way, so scenarios never branch.
+  if (target.input === "touch") {
+    return createTouchInputBinding(browser);
+  }
+
+  const factory = NATIVE_INPUT_BINDINGS[target.os];
+  if (factory === undefined) {
+    throw new Error(
+      `No non-touch input binding registered for os ${JSON.stringify(target.os)} (target ${JSON.stringify(target.id)})`,
+    );
+  }
+  return factory(browser);
+}
+
 export function createInput(target: Readonly<E2ETarget>): Input {
-  // Binding is selected by INPUT modality first, then host: a touch target
-  // (mobile) binds the same semantic gestures to a touch pointer, while
-  // mouse-keyboard targets split by host (web BiDi vs native Mac2). The Input
-  // surface handed back is identical either way, so scenarios never branch.
-  const binding =
-    target.input === "touch"
-      ? createTouchInputBinding(browser)
-      : target.host === "web"
-        ? createWebInputBinding(browser)
-        : createNativeInputBinding(browser);
+  const binding = resolveInputBinding(target);
 
   return Object.freeze({
     keyboard: createKeyboard(binding),

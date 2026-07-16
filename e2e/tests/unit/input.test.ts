@@ -9,7 +9,12 @@ import {
   recordAction,
 } from "../../harness/core/actionTrace.js";
 import { createInput, pointInBounds } from "../../harness/core/input.js";
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+import {
+  IOS_TARGET,
+  MACOS_TARGET,
+  WEB_TARGET,
+  type E2ETarget,
+} from "../../harness/core/target.js";
 
 interface RecordedStep {
   readonly kind: "move" | "down" | "up" | "pause" | "scroll" | "perform";
@@ -745,4 +750,19 @@ test("a thrown double-click still releases the BiDi actions and traces a failure
   const [entry] = readActionTrace();
   assert.equal(entry?.kind, "doubleClick");
   assert.equal(entry?.outcome, "failed");
+});
+
+test("a non-touch target with no registered native binding fails loud instead of defaulting to Mac2", () => {
+  // A hypothetical non-touch target on an os with no registered native binding
+  // (a future Windows/Linux desktop before it registers its factory). The
+  // registry has no Mac2 fallback — it fails loud naming the os.
+  const fakeTarget = {
+    ...IOS_TARGET,
+    input: "mouse-keyboard",
+  } as unknown as Readonly<E2ETarget>;
+
+  assert.throws(
+    () => createInput(fakeTarget),
+    /No non-touch input binding registered for os "ios"/,
+  );
 });
