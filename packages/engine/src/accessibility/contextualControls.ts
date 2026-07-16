@@ -136,7 +136,9 @@ function emitBoxHandleControls(
   }
 
   // Rotation — one per corner (the renderer's rotation is off-corner zones, so we
-  // anchor a discrete rotation control at each corner position).
+  // anchor a discrete rotation control at each corner position). This intentionally
+  // shares each corner's screen point with the resize handle there; the two carry
+  // distinct name/role/kind, so consumers target them by name, never by hit-point.
   for (let i = 0; i < CORNERS.length; i++) {
     const spec = CORNERS[i]!;
     controls.push(
@@ -306,8 +308,10 @@ function endpointName(ownerName: string, index: number, count: number): string {
  * The endpoints (and any intermediate vertices) of a selected connector — a
  * line or arrow, i.e. any node carrying a `points` component — as screen-space
  * controls. Points are node-local, so they map to world space through the node's
- * full world affine (matching how the shape's geometry is drawn). A node without
- * a `points` component, or an absent node, yields no controls.
+ * full COMPOSED world affine (`nodeWorldAffine`), matching how the shape's geometry
+ * is actually drawn — deliberately NOT the additive `getWorldTransform` the box /
+ * corner handles use, so a nested-rotated connector's endpoints stay on its points.
+ * A node without a `points` component, or an absent node, yields no controls.
  */
 export function projectConnectorEndpointControls(
   graph: SceneGraphLike,

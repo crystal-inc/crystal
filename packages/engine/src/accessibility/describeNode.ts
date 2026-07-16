@@ -13,6 +13,8 @@ export function describeAccessibleNode(
     parentId: node.parentId,
     name: node.name,
     role: config.role,
+    // `exposure` is single-valued today ('when-visible'); this comparison is the
+    // extension point for future 'always'/'never' modes, not a redundant guard.
     hidden: config.exposure === 'when-visible' && !node.components.appearance.visible,
     disabled: node.components.appearance.locked,
     selected: runtime.selected,
