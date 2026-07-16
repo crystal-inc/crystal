@@ -46,8 +46,10 @@ export {
 export { SpatialIndex } from './SpatialIndex';
 export {
   roundedRectContour,
+  borderRegion,
   type PerCornerEllipse,
   type CornerRadii,
+  type RectCornerRadii,
 } from './borderGeometry';
 export {
   radialShapePoints,
