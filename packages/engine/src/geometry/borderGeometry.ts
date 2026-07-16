@@ -1,4 +1,5 @@
 import type { EdgeValues } from '@repo/shared';
+import { expandStrokeWeight, type StrokeWeight } from '@repo/paint';
 import type { PathVertex, SubPath } from '../nodes/types';
 
 /**
@@ -169,4 +170,91 @@ export function roundedRectContour(input: {
   }
 
   return { vertices, closed: true };
+}
+
+/**
+ * The rect's OWN corner radii — one scalar (circular) radius per corner. Kept
+ * distinct from a per-EDGE `EdgeValues` (widths) and from the elliptical
+ * `CornerRadii` the builder consumes: this is the plain author-facing corner
+ * radius that `borderRegion` grows/shrinks per side into the CSS ellipses below.
+ */
+export interface RectCornerRadii {
+  tl: number;
+  tr: number;
+  br: number;
+  bl: number;
+}
+
+/** Split a side's width into an OUTWARD + INWARD portion by stroke alignment. */
+function splitByPosition(
+  width: number,
+  position: 'inside' | 'outside' | 'center',
+): { outward: number; inward: number } {
+  if (position === 'inside') return { outward: 0, inward: width };
+  if (position === 'outside') return { outward: width, inward: 0 };
+  return { outward: width / 2, inward: width / 2 };
+}
+
+/**
+ * Build the `[outer, inner]` contour pair whose even-odd fill IS a rectangle's
+ * per-side (or uniform) stroke border.
+ *
+ * Each side's width is split by `position` into an outward portion `o` (grows
+ * the outer contour) and an inward portion `i` (shrinks the inner one). The
+ * outer contour pushes out by `o` with radii grown to `r + o`; the inner pushes
+ * in by `i` with the CSS elliptical rule — at each corner the horizontal radius
+ * loses the horizontally-adjacent side's inward inset and the vertical radius
+ * the vertically-adjacent side's, each clamped at 0. A uniform weight makes all
+ * `o`/`i` equal, so the pair collapses to a plain rounded ring identical to a
+ * scalar stroke. A zero-width side leaves outer and inner coincident there (no
+ * border on that edge); an all-zero weight paints nothing and returns `[]`.
+ */
+export function borderRegion(
+  box: { width: number; height: number },
+  radii: RectCornerRadii,
+  weight: StrokeWeight,
+  position: 'inside' | 'outside' | 'center',
+): SubPath[] {
+  const w = expandStrokeWeight(weight).values;
+  if (w.top === 0 && w.right === 0 && w.bottom === 0 && w.left === 0) return [];
+
+  const top = splitByPosition(w.top, position);
+  const right = splitByPosition(w.right, position);
+  const bottom = splitByPosition(w.bottom, position);
+  const left = splitByPosition(w.left, position);
+
+  const o = { top: top.outward, right: right.outward, bottom: bottom.outward, left: left.outward };
+  const i = { top: top.inward, right: right.inward, bottom: bottom.inward, left: left.inward };
+
+  // A SHARP base corner (`r === 0`) stays sharp (mitered) even when an outward
+  // stroke expands it — only an already-rounded corner grows to `r + outward`.
+  // Rounding a 0-radius corner by the stroke width would be wrong: Figma/CSS
+  // miter a sharp corner regardless of the stroke.
+  const grow = (r: number, outward: number): number => (r > 0 ? r + outward : 0);
+  const shrink = (r: number, inset: number): number => Math.max(0, r - inset);
+
+  const outer = roundedRectContour({
+    width: box.width,
+    height: box.height,
+    insets: { top: -o.top, right: -o.right, bottom: -o.bottom, left: -o.left },
+    cornerRadii: {
+      tl: { rx: grow(radii.tl, o.left), ry: grow(radii.tl, o.top) },
+      tr: { rx: grow(radii.tr, o.right), ry: grow(radii.tr, o.top) },
+      br: { rx: grow(radii.br, o.right), ry: grow(radii.br, o.bottom) },
+      bl: { rx: grow(radii.bl, o.left), ry: grow(radii.bl, o.bottom) },
+    },
+  });
+  const inner = roundedRectContour({
+    width: box.width,
+    height: box.height,
+    insets: { top: i.top, right: i.right, bottom: i.bottom, left: i.left },
+    cornerRadii: {
+      tl: { rx: shrink(radii.tl, i.left), ry: shrink(radii.tl, i.top) },
+      tr: { rx: shrink(radii.tr, i.right), ry: shrink(radii.tr, i.top) },
+      br: { rx: shrink(radii.br, i.right), ry: shrink(radii.br, i.bottom) },
+      bl: { rx: shrink(radii.bl, i.left), ry: shrink(radii.bl, i.bottom) },
+    },
+  });
+
+  return [outer, inner];
 }

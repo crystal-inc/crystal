@@ -1,10 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { EdgeValues } from '@repo/shared';
+import { uniformStrokeWeight, perSideStrokeWeight } from '@repo/paint';
 import {
   roundedRectContour,
+  borderRegion,
   type CornerRadii,
   type PerCornerEllipse,
 } from '../../src/geometry/borderGeometry';
+import type { SubPath } from '../../src/nodes/types';
 import { rectToSubPath } from '../../src/paths/conversion';
 
 // The KAPPA quarter-arc constant — mirrored from paths/conversion.ts. The value
@@ -173,5 +176,188 @@ describe('roundedRectContour', () => {
     expect(sharp.y).toBeCloseTo(0);
     expect(sharp.handleIn).toBeNull();
     expect(sharp.handleOut).toBeNull();
+  });
+});
+
+// -- borderRegion: alignment split + CSS elliptical inner corners -------------
+
+/** Per-corner scalar (circular) radii — the rect's own corner radii. */
+function scalarRadii(r: number): { tl: number; tr: number; br: number; bl: number } {
+  return { tl: r, tr: r, br: r, bl: r };
+}
+
+interface BBox {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+}
+
+/** Axis-aligned bounds over a contour's anchor vertices. */
+function boundsOf(sub: SubPath): BBox {
+  const xs = sub.vertices.map((v) => v.x);
+  const ys = sub.vertices.map((v) => v.y);
+  return {
+    minX: Math.min(...xs),
+    maxX: Math.max(...xs),
+    minY: Math.min(...ys),
+    maxY: Math.max(...ys),
+  };
+}
+
+/**
+ * Read back the per-corner (rx, ry) of a fully-rounded (8-vertex) inner contour
+ * whose working rect is `[L..R]×[T..B]`. Clockwise from top-left, each corner
+ * emits two edge-tangent vertices, so the radii fall straight out of the
+ * tangent-point offsets from the corner.
+ */
+function innerCornerRadii(inner: SubPath, L: number, T: number, R: number, B: number) {
+  const v = inner.vertices;
+  return {
+    tl: { rx: v[1]!.x - L, ry: v[0]!.y - T },
+    tr: { rx: R - v[2]!.x, ry: v[3]!.y - T },
+    br: { rx: R - v[5]!.x, ry: B - v[4]!.y },
+    bl: { rx: v[6]!.x - L, ry: B - v[7]!.y },
+  };
+}
+
+describe('borderRegion', () => {
+  it('uniform center, radius 0 ⇒ concentric outer/inner boxes, byte-equal to all-equal per-side', () => {
+    const box = { width: 100, height: 60 };
+    const uni = borderRegion(box, scalarRadii(0), uniformStrokeWeight(8), 'center');
+    expect(uni).toHaveLength(2);
+
+    const [outer, inner] = uni;
+    // center → outward 4, inward 4. Outer box grows by 4, inner box shrinks by 4.
+    const ob = boundsOf(outer!);
+    expect(ob.minX).toBeCloseTo(-4);
+    expect(ob.maxX).toBeCloseTo(104);
+    expect(ob.minY).toBeCloseTo(-4);
+    expect(ob.maxY).toBeCloseTo(64);
+
+    const ib = boundsOf(inner!);
+    expect(ib.minX).toBeCloseTo(4);
+    expect(ib.maxX).toBeCloseTo(96);
+    expect(ib.minY).toBeCloseTo(4);
+    expect(ib.maxY).toBeCloseTo(56);
+
+    // A uniform weight and an all-equal per-side weight are the SAME border.
+    const per = borderRegion(
+      box,
+      scalarRadii(0),
+      perSideStrokeWeight({ top: 8, right: 8, bottom: 8, left: 8 }),
+      'center',
+    );
+    expect(per).toEqual(uni);
+  });
+
+  it('inside ⇒ outer at the box edge, inner in by w', () => {
+    const box = { width: 100, height: 60 };
+    const [outer, inner] = borderRegion(box, scalarRadii(0), uniformStrokeWeight(10), 'inside');
+
+    const ob = boundsOf(outer!);
+    expect(ob.minX).toBeCloseTo(0);
+    expect(ob.maxX).toBeCloseTo(100);
+    expect(ob.minY).toBeCloseTo(0);
+    expect(ob.maxY).toBeCloseTo(60);
+
+    const ib = boundsOf(inner!);
+    expect(ib.minX).toBeCloseTo(10);
+    expect(ib.maxX).toBeCloseTo(90);
+    expect(ib.minY).toBeCloseTo(10);
+    expect(ib.maxY).toBeCloseTo(50);
+  });
+
+  it('outside ⇒ outer out by w, inner at the box edge', () => {
+    const box = { width: 100, height: 60 };
+    const [outer, inner] = borderRegion(box, scalarRadii(0), uniformStrokeWeight(10), 'outside');
+
+    const ob = boundsOf(outer!);
+    expect(ob.minX).toBeCloseTo(-10);
+    expect(ob.maxX).toBeCloseTo(110);
+    expect(ob.minY).toBeCloseTo(-10);
+    expect(ob.maxY).toBeCloseTo(70);
+
+    const ib = boundsOf(inner!);
+    expect(ib.minX).toBeCloseTo(0);
+    expect(ib.maxX).toBeCloseTo(100);
+    expect(ib.minY).toBeCloseTo(0);
+    expect(ib.maxY).toBeCloseTo(60);
+  });
+
+  it('sharp corners (radius 0) stay SHARP under an outward stroke — not rounded by the stroke width', () => {
+    // A 0-radius corner must miter, never round to the stroke width. The outer
+    // contour of a sharp rect + outside stroke is a plain expanded rect (4
+    // straight vertices), not an 8-vertex rounded rect.
+    const box = { width: 100, height: 60 };
+    const [outer] = borderRegion(box, scalarRadii(0), uniformStrokeWeight(8), 'outside');
+    expect(outer!.vertices).toHaveLength(4);
+    expect(outer!.vertices.every((v) => v.vertexType === 'straight')).toBe(true);
+    expect(outer!.vertices.map((v) => [v.x, v.y])).toEqual([
+      [-8, -8],
+      [108, -8],
+      [108, 68],
+      [-8, 68],
+    ]);
+  });
+
+  it('per-side inside ⇒ inner corners are CSS ellipses (rx from horiz side, ry from vert side)', () => {
+    const box = { width: 200, height: 120 };
+    const weight = perSideStrokeWeight({ top: 10, right: 2, bottom: 4, left: 6 });
+    const [, inner] = borderRegion(box, scalarRadii(8), weight, 'inside');
+
+    // Inside → the inner contour is inset by each side's full width.
+    const L = 6; // left
+    const T = 10; // top
+    const R = 200 - 2; // width - right
+    const B = 120 - 4; // height - bottom
+
+    // All four corners keep a non-zero rx OR ry, so 8 tangent vertices.
+    expect(inner!.vertices).toHaveLength(8);
+
+    const got = innerCornerRadii(inner!, L, T, R, B);
+    // tl: rx = 8 - left(6) = 2 ; ry = 8 - top(10) = -2 → 0
+    expect(got.tl.rx).toBeCloseTo(2);
+    expect(got.tl.ry).toBeCloseTo(0);
+    // tr: rx = 8 - right(2) = 6 ; ry = 8 - top(10) = -2 → 0
+    expect(got.tr.rx).toBeCloseTo(6);
+    expect(got.tr.ry).toBeCloseTo(0);
+    // br: rx = 8 - right(2) = 6 ; ry = 8 - bottom(4) = 4
+    expect(got.br.rx).toBeCloseTo(6);
+    expect(got.br.ry).toBeCloseTo(4);
+    // bl: rx = 8 - left(6) = 2 ; ry = 8 - bottom(4) = 4
+    expect(got.bl.rx).toBeCloseTo(2);
+    expect(got.bl.ry).toBeCloseTo(4);
+  });
+
+  it('a zero-width side leaves the outer and inner edges coincident (no border there)', () => {
+    const box = { width: 100, height: 60 };
+    const weight = perSideStrokeWeight({ top: 0, right: 8, bottom: 8, left: 8 });
+    const [outer, inner] = borderRegion(box, scalarRadii(0), weight, 'inside');
+
+    expect(outer!.closed).toBe(true);
+    expect(inner!.closed).toBe(true);
+
+    const ob = boundsOf(outer!);
+    const ib = boundsOf(inner!);
+    // top: inset 0 on both ⇒ edges coincide at y = 0.
+    expect(ob.minY).toBeCloseTo(0);
+    expect(ib.minY).toBeCloseTo(0);
+    // bottom: inner inset by 8 ⇒ edges diverge (60 vs 52).
+    expect(ob.maxY).toBeCloseTo(60);
+    expect(ib.maxY).toBeCloseTo(52);
+  });
+
+  it('all sides zero ⇒ [] (the stroke paints nothing)', () => {
+    const box = { width: 100, height: 60 };
+    expect(borderRegion(box, scalarRadii(4), uniformStrokeWeight(0), 'center')).toEqual([]);
+    expect(
+      borderRegion(
+        box,
+        scalarRadii(4),
+        perSideStrokeWeight({ top: 0, right: 0, bottom: 0, left: 0 }),
+        'inside',
+      ),
+    ).toEqual([]);
   });
 });
