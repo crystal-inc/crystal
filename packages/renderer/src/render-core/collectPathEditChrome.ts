@@ -17,12 +17,11 @@
  * path node all place the overlay correctly. The wire carries ABSOLUTE world
  * points (anchor + handle ENDPOINTS, not offsets) — render-core just projects.
  */
-import type { WorldTransformCache } from '@repo/engine/geometry';
+import { pathEditVerticesWorld, type WorldTransformCache } from '@repo/engine/geometry';
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
-import { pathEditVerticesWorld } from '../rendering/helpers/pathEditGeometry';
 import type { FlatPathVertex } from './encodeChrome';
 
 export interface CollectPathEditChromeInputs {

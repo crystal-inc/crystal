@@ -2,8 +2,8 @@ import { Graphics } from 'pixi.js';
 import { hasComponent } from '@repo/engine/nodes';
 import type { DirtyFlags } from '../types';
 import type { EngineContext } from '../core/EnginePlugin';
+import { pathEditVerticesWorld } from '@repo/engine/geometry';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../core/effectiveTransform';
-import { pathEditVerticesWorld } from './helpers/pathEditGeometry';
 import { BaseRenderer } from './RenderingLayer';
 
 const VERTEX_SIZE = 6;

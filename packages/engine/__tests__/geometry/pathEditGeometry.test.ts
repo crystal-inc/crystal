@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { pathEditVerticesWorld } from '../../../src/rendering/helpers/pathEditGeometry';
-import type { PathComponent } from '@repo/engine/nodes';
+import { pathEditVerticesWorld } from '../../src/geometry/pathEditGeometry';
+import type { PathComponent } from '../../src/nodes';
 
 /** A single-subpath path with the given vertices. */
 function path(
