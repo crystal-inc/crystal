@@ -1,0 +1,7 @@
+{
+  "name": "native",
+  "private": true,
+  "scripts": {
+    "dev:native": "cd src-tauri && cargo tauri dev"
+  }
+}
