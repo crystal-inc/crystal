@@ -53,3 +53,9 @@ export {
   zoomViewportToPoint,
 } from './zoom';
 export { SpatialIndex } from './SpatialIndex';
+export {
+  pathEditVerticesWorld,
+  type WorldPoint,
+  type PathEditVertexWorld,
+  type PathEditWorldFrame,
+} from './pathEditGeometry';

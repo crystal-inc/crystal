@@ -19,7 +19,7 @@
  * model); this helper resolves them to ABSOLUTE world endpoints so downstream
  * consumers just draw/project a point.
  */
-import type { PathComponent } from '@repo/engine/nodes';
+import type { PathComponent } from '../nodes';
 
 /** A world-space point. */
 export interface WorldPoint {
