@@ -2391,6 +2391,14 @@ git commit -m "test(e2e): add deterministic editor fixture catalog"
 
 ### Task 21: Add comprehensive editor behavior specs
 
+> **STATUS (2026-07-16, autonomous).** Steps 1–4 + 7 DONE — specs AUTHORED + typecheck-verified (NOT
+> behavior-verified): 10 black-box editor behavior specs (~40 `it` + 21 documented `it.skip` capability
+> gaps) using ONLY the public harness + Task-20 fixtures; `e2e:check-types` clean, `e2e:test:unit` 143
+> (app.ts migrated onto `fixture.ts`); verified no JS-injection / `data-*` / coordinate-first / backdoor
+> (typecheck rejects backdoors). Commit `0d85e1f8`. Steps 5–6 (run web-first then macOS; full suite twice)
+> are LIVE HUMAN-GATED — the behavioral correctness of every assertion (esp. tool-shortcut chords + the
+> reload-preserves-URL persistence assumption) is UNVERIFIED until a human runs `e2e:web`/`e2e:macos`.
+
 **Files:**
 - Create: `e2e/tests/editor/selection.e2e.ts`
 - Create: `e2e/tests/editor/transforms.e2e.ts`
@@ -2407,27 +2415,27 @@ git commit -m "test(e2e): add deterministic editor fixture catalog"
 - Consumes: only the public core/editor harness and fixture catalog.
 - Produces: shared black-box behavior coverage on web/WASM and macOS/Metal.
 
-- [ ] **Step 1: Write selection/navigation cases**
+- [x] **Step 1: Write selection/navigation cases**
 
 Cover single selection, background deselection, Shift multi-select, marquee, overlap/z-order
 selection, entering/leaving a group, locked object behavior, hidden object absence, and Layers
 panel synchronization. Assertions use visible Layers/properties/selection chrome plus focused
 visual checks.
 
-- [ ] **Step 2: Write transform cases**
+- [x] **Step 2: Write transform cases**
 
 Cover mouse drag, X/Y property edit, resize from every corner/edge family, rotation handle,
 horizontal/vertical flip behavior, nested rotated parent, clipping, snapping, cancel with Escape,
 and undo/redo. Every action begins from a named node/handle AX bound.
 
-- [ ] **Step 3: Write creation, deletion, hierarchy, and persistence cases**
+- [x] **Step 3: Write creation, deletion, hierarchy, and persistence cases**
 
 Cover creating each current node type with real toolbar/pointer input, rename, duplicate, delete,
 group/ungroup, reparent, reorder, frame/section behavior, reload, app restart, and reopening the
 same workspace. Focused creation tests may start from an empty fixture; no action is performed by
 the fixture builder.
 
-- [ ] **Step 4: Write text and advanced editor cases**
+- [x] **Step 4: Write text and advanced editor cases**
 
 Cover text creation, double-click edit entry, typing, multiline selection, IME smoke, font/property
 changes, components/instances/variants, auto layout, constraints, path vertices, gradient stops,
@@ -2454,7 +2462,7 @@ pnpm e2e:macos -- --suite editor
 
 Expected: all implemented current-product behaviors PASS twice from deterministic reset.
 
-- [ ] **Step 7: Commit behavior specs in reviewable groups**
+- [x] **Step 7: Commit behavior specs in reviewable groups**
 
 Commit after each coherent file group with messages `test(e2e): cover editor selection`,
 `test(e2e): cover editor transforms`, `test(e2e): cover editor text editing`, and equivalent
