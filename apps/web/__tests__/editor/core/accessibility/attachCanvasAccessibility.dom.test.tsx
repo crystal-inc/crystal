@@ -1,5 +1,6 @@
 import { createNode } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '@repo/renderer';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { attachCanvasAccessibility } from '@/features/editor/core/accessibility/attachCanvasAccessibility';
@@ -7,14 +8,17 @@ import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibilit
 
 type Provider = Pick<
   CanvasStateProvider,
-  | 'getGraph'
   | 'getViewport'
   | 'getSelection'
   | 'getEditingState'
   | 'getActiveTool'
   | 'getEditingPathId'
   | 'subscribe'
->;
+> & {
+  // The a11y controller needs an OBSERVABLE graph (`subscribeAll`); the standalone
+  // `SceneGraph` this harness builds is one, so type it concretely.
+  getGraph(): SceneGraph;
+};
 
 describe('attachCanvasAccessibility', () => {
   beforeEach(() => {

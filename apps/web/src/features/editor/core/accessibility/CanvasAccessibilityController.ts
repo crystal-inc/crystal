@@ -8,13 +8,16 @@ import { SpatialMirrorDom } from './SpatialMirrorDom';
 
 export type AccessibilityStateProvider = Pick<
   CanvasStateProvider,
-  | 'getGraph'
-  | 'getViewport'
-  | 'getSelection'
-  | 'getEditingState'
-  | 'getEditingPathId'
-  | 'subscribe'
->;
+  'getViewport' | 'getSelection' | 'getEditingState' | 'getEditingPathId' | 'subscribe'
+> & {
+  /**
+   * The active page's scene graph. Typed as `ObservableGraph` — not the renderer
+   * contract's `SceneGraphLike` — because the controller subscribes via
+   * `subscribeAll`. Production always supplies a full `SceneGraph`, narrowed once
+   * at the `attachCanvasAccessibility` boundary, so the controller stays cast-free.
+   */
+  getGraph(): ObservableGraph;
+};
 
 interface ObservableGraph extends SceneGraphLike {
   subscribeAll(listener: (dirtyIds: ReadonlySet<string>) => void): () => void;
@@ -74,7 +77,7 @@ export class CanvasAccessibilityController {
     this.viewport = this.provider.getViewport();
     this.mirror.setViewport(this.viewport);
     this.captureRuntimeState();
-    this.connectGraph(this.provider.getGraph() as ObservableGraph);
+    this.connectGraph(this.provider.getGraph());
     this.reprojectContextualControls();
     this.unsubscribeProvider = this.provider.subscribe(this.handleProviderChange);
   }
@@ -95,7 +98,7 @@ export class CanvasAccessibilityController {
   private readonly handleProviderChange = (): void => {
     if (!this.started || this.destroyed || !this.mirror) return;
 
-    const nextGraph = this.provider.getGraph() as ObservableGraph;
+    const nextGraph = this.provider.getGraph();
     if (nextGraph !== this.graph) {
       this.cancelPendingFrame();
       this.disconnectGraph();
