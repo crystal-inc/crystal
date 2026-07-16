@@ -3,7 +3,7 @@ import { dirname, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { browser } from "@wdio/globals";
-import { convertIndexedToRgb, decode, encode, type DecodedPng } from "fast-png";
+import { decode, encode, type DecodedPng } from "fast-png";
 import pixelmatch from "pixelmatch";
 
 import type { E2ETarget } from "../core/target.js";
@@ -75,131 +75,52 @@ function decodePng(png: Buffer, label: string): DecodedPng {
   }
 }
 
-function assertChannelCount(
-  channels: number,
-  label: string,
-): asserts channels is 1 | 2 | 3 | 4 {
-  if (channels < 1 || channels > 4) {
-    throw new Error(`${label} has unsupported PNG channel count ${channels}`);
-  }
-}
-
-function transparencyAlpha(
-  data: DecodedPng["data"],
-  source: number,
-  channels: 1 | 2 | 3 | 4,
-  transparency: Uint16Array | undefined,
-  label: string,
-): number {
-  if (transparency === undefined) return 255;
-  if (channels === 1 && transparency.length === 1) {
-    return data[source] === transparency[0] ? 0 : 255;
-  }
-  if (channels === 3 && transparency.length === 3) {
-    return data[source] === transparency[0] &&
-      data[source + 1] === transparency[1] &&
-      data[source + 2] === transparency[2]
-      ? 0
-      : 255;
-  }
-  throw new Error(
-    `${label} has invalid transparency data for ${channels} PNG channels`,
-  );
-}
-
-function channelsToRgba8(
-  data: DecodedPng["data"],
-  pixelCount: number,
-  channels: number,
-  transparency: Uint16Array | undefined,
-  label: string,
-): Uint8Array {
-  assertChannelCount(channels, label);
-
-  if (data.length !== pixelCount * channels) {
+/**
+ * Decode a macOS element-screenshot PNG to packed RGBA8. A real Mac2 element
+ * screenshot is ALWAYS an 8-bit RGB or RGBA PNG, so this decoder handles only
+ * those two shapes and FAILS LOUD on anything else (grayscale, indexed palette,
+ * a tRNS transparency chunk, or a non-8-bit depth) — an unexpected shape is a
+ * bug to surface, not a representation to silently guess at.
+ */
+function rgba8(image: DecodedPng, label: string): Uint8Array {
+  if (image.palette !== undefined) {
     throw new Error(
-      `${label} PNG payload length does not match its dimensions`,
+      `${label} must be an 8-bit RGB or RGBA PNG; indexed-palette PNGs are unsupported`,
     );
+  }
+  if (image.transparency !== undefined) {
+    throw new Error(
+      `${label} must be an 8-bit RGB or RGBA PNG; a tRNS transparency chunk is unsupported`,
+    );
+  }
+  if (image.depth !== 8) {
+    throw new Error(
+      `${label} must use 8-bit PNG channels; received depth ${image.depth}`,
+    );
+  }
+  if (image.channels !== 3 && image.channels !== 4) {
+    throw new Error(
+      `${label} must be an 8-bit RGB or RGBA PNG; received ${image.channels} channels`,
+    );
+  }
+
+  const channels = image.channels;
+  const { data } = image;
+  const pixelCount = image.width * image.height;
+  if (data.length !== pixelCount * channels) {
+    throw new Error(`${label} PNG payload length does not match its dimensions`);
   }
 
   const rgba = new Uint8Array(pixelCount * 4);
   for (let pixel = 0; pixel < pixelCount; pixel += 1) {
     const source = pixel * channels;
     const destination = pixel * 4;
-    const first = data[source];
-    if (first === undefined) {
-      throw new Error(`${label} PNG payload ended before pixel ${pixel}`);
-    }
-
-    if (channels <= 2) {
-      rgba[destination] = first;
-      rgba[destination + 1] = first;
-      rgba[destination + 2] = first;
-      rgba[destination + 3] =
-        channels === 2
-          ? (data[source + 1] ?? 255)
-          : transparencyAlpha(data, source, channels, transparency, label);
-    } else {
-      rgba[destination] = first;
-      rgba[destination + 1] = data[source + 1] ?? 0;
-      rgba[destination + 2] = data[source + 2] ?? 0;
-      rgba[destination + 3] =
-        channels === 4
-          ? (data[source + 3] ?? 255)
-          : transparencyAlpha(data, source, channels, transparency, label);
-    }
+    rgba[destination] = data[source] ?? 0;
+    rgba[destination + 1] = data[source + 1] ?? 0;
+    rgba[destination + 2] = data[source + 2] ?? 0;
+    rgba[destination + 3] = channels === 4 ? (data[source + 3] ?? 255) : 255;
   }
   return rgba;
-}
-
-function rgba8(image: DecodedPng, label: string): Uint8Array {
-  const pixelCount = image.width * image.height;
-  if (image.palette !== undefined) {
-    if (image.channels !== 1) {
-      throw new Error(
-        `${label} indexed PNG must use one index channel; received ${image.channels}`,
-      );
-    }
-    const paletteChannels = image.palette[0]?.length;
-    if (paletteChannels !== 3 && paletteChannels !== 4) {
-      throw new Error(
-        `${label} indexed PNG palette must contain RGB or RGBA colors`,
-      );
-    }
-    if (image.palette.some((color) => color.length !== paletteChannels)) {
-      throw new Error(
-        `${label} indexed PNG palette has inconsistent color channels`,
-      );
-    }
-    let expanded: Uint8Array;
-    try {
-      expanded = convertIndexedToRgb(image);
-    } catch (error: unknown) {
-      throw new Error(`${label} indexed PNG palette could not be expanded`, {
-        cause: error,
-      });
-    }
-    return channelsToRgba8(
-      expanded,
-      pixelCount,
-      paletteChannels,
-      undefined,
-      label,
-    );
-  }
-
-  if (image.depth !== 8) {
-    throw new Error(
-      `${label} must use 8-bit PNG channels; received depth ${image.depth}`,
-    );
-  }
-  return channelsToRgba8(
-    image.data,
-    pixelCount,
-    image.channels,
-    image.transparency,
-    label,
-  );
 }
 
 interface PngComparison {

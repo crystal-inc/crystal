@@ -27,7 +27,7 @@ function translateAffine(tx: number, ty: number): Affine2D {
   return { ...IDENTITY_AFFINE, tx, ty };
 }
 
-export function concatAffine(left: Affine2D, right: Affine2D): Affine2D {
+function concatAffine(left: Affine2D, right: Affine2D): Affine2D {
   return {
     a: normalize(left.a * right.a + left.c * right.b),
     b: normalize(left.b * right.a + left.d * right.b),

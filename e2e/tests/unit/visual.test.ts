@@ -306,59 +306,29 @@ test("macOS missing-baseline write errors are registered without replacing the a
   }
 });
 
-test("macOS visual expands indexed PNG palette colors before comparison", async () => {
-  const indexedRed = indexedPixelPng([255, 0, 0, 255]);
-  const indexedBlue = indexedPixelPng([0, 0, 255, 255]);
-  _setGlobal(
-    "browser",
-    {
-      async takeElementScreenshot() {
-        return indexedBlue.toString("base64");
-      },
-    },
-    false,
-  );
-
-  await withNativeBaseline(
-    "task9-indexed-color",
-    indexedRed,
-    async (baselinesRoot) => {
-      await assert.rejects(
-        matchCanvasVisual(
-          MACOS_TARGET,
-          root,
-          "task9-indexed-color",
-          baselinesRoot,
-        ),
-        /differs by 100%.*maximum is 0\.5%/,
-      );
-    },
-  );
-});
-
 test("macOS visual failure writes renderer-keyed actual and diff diagnostics", async () => {
   const tag = "task10-native-diagnostics";
-  const indexedRed = indexedPixelPng([255, 0, 0, 255]);
-  const indexedBlue = indexedPixelPng([0, 0, 255, 255]);
+  const red = imagePng(4, [255, 0, 0, 255]);
+  const blue = imagePng(4, [0, 0, 255, 255]);
   const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
   _setGlobal(
     "browser",
     {
       async takeElementScreenshot() {
-        return indexedBlue.toString("base64");
+        return blue.toString("base64");
       },
     },
     false,
   );
 
   try {
-    await withNativeBaseline(tag, indexedRed, async (baselinesRoot) => {
+    await withNativeBaseline(tag, red, async (baselinesRoot) => {
       await assert.rejects(
         matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
         /differs by 100%/,
       );
-      assert.deepEqual(await readFile(paths.actual), indexedBlue);
-      assert.deepEqual(await readFile(paths.expected), indexedRed);
+      assert.deepEqual(await readFile(paths.actual), blue);
+      assert.deepEqual(await readFile(paths.expected), red);
       assert.ok((await readFile(paths.diff)).length > 0);
       assert.match(paths.actual, /artifacts\/macos-metal\/visual\/actual/);
       assert.match(paths.expected, /artifacts\/macos-metal\/visual\/expected/);
@@ -396,14 +366,14 @@ test("macOS visual failure writes renderer-keyed actual and diff diagnostics", a
 
 test("macOS visual preserves its primary mismatch while registering rejected diagnostic writes", async () => {
   const tag = "task10-native-diagnostic-write-error";
-  const indexedRed = indexedPixelPng([255, 0, 0, 255]);
-  const indexedBlue = indexedPixelPng([0, 0, 255, 255]);
+  const red = imagePng(4, [255, 0, 0, 255]);
+  const blue = imagePng(4, [0, 0, 255, 255]);
   const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
   _setGlobal(
     "browser",
     {
       async takeElementScreenshot() {
-        return indexedBlue.toString("base64");
+        return blue.toString("base64");
       },
     },
     false,
@@ -412,7 +382,7 @@ test("macOS visual preserves its primary mismatch while registering rejected dia
   await mkdir(paths.actual, { recursive: true });
 
   try {
-    await withNativeBaseline(tag, indexedRed, async (baselinesRoot) => {
+    await withNativeBaseline(tag, red, async (baselinesRoot) => {
       await assert.rejects(
         matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
         /differs by 100%/,
@@ -430,36 +400,6 @@ test("macOS visual preserves its primary mismatch while registering rejected dia
       ),
     );
   }
-});
-
-test("macOS visual expands indexed PNG palette transparency before comparison", async () => {
-  const opaqueRed = indexedPixelPng([255, 0, 0, 255]);
-  const transparentRed = indexedPixelPng([255, 0, 0, 0]);
-  _setGlobal(
-    "browser",
-    {
-      async takeElementScreenshot() {
-        return transparentRed.toString("base64");
-      },
-    },
-    false,
-  );
-
-  await withNativeBaseline(
-    "task9-indexed-alpha",
-    opaqueRed,
-    async (baselinesRoot) => {
-      await assert.rejects(
-        matchCanvasVisual(
-          MACOS_TARGET,
-          root,
-          "task9-indexed-alpha",
-          baselinesRoot,
-        ),
-        /differs by 100%.*maximum is 0\.5%/,
-      );
-    },
-  );
 });
 
 test("macOS visual enforces the 0.5 percent native mismatch boundary", async () => {
@@ -516,14 +456,11 @@ test("macOS visual enforces the 0.5 percent native mismatch boundary", async () 
   );
 });
 
-test("macOS visual normalizes every accepted 8-bit PNG representation", async () => {
+test("macOS visual normalizes both accepted 8-bit PNG representations (RGB and RGBA)", async () => {
   const baseline = imagePng(4, [128, 128, 128, 255]);
   const representations = [
-    ["gray", imagePng(1, [128])],
-    ["gray-alpha", imagePng(2, [128, 255])],
     ["rgb", imagePng(3, [128, 128, 128])],
     ["rgba", imagePng(4, [128, 128, 128, 255])],
-    ["indexed", indexedPixelPng([128, 128, 128, 255])],
   ] as const;
 
   for (const [representation, actual] of representations) {
@@ -540,6 +477,43 @@ test("macOS visual normalizes every accepted 8-bit PNG representation", async ()
     await withNativeBaseline(tag, baseline, async (baselinesRoot) => {
       await matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot);
     });
+  }
+});
+
+test("macOS visual fails loud on PNG shapes a real screenshot cannot be", async () => {
+  const baseline = imagePng(4, [128, 128, 128, 255]);
+  const unsupported = [
+    ["grayscale", imagePng(1, [128])],
+    ["grayscale-alpha", imagePng(2, [128, 255])],
+    ["indexed", indexedPixelPng([128, 128, 128, 255])],
+  ] as const;
+
+  for (const [shape, actual] of unsupported) {
+    const tag = `task-unsupported-${shape}`;
+    const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+    _setGlobal(
+      "browser",
+      {
+        async takeElementScreenshot() {
+          return actual.toString("base64");
+        },
+      },
+      false,
+    );
+    try {
+      await withNativeBaseline(tag, baseline, async (baselinesRoot) => {
+        await assert.rejects(
+          matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+          /must be an 8-bit RGB or RGBA PNG/,
+        );
+      });
+    } finally {
+      await Promise.all(
+        [paths.actual, paths.expected, paths.diff].map((path) =>
+          rm(dirname(path), { recursive: true, force: true }),
+        ),
+      );
+    }
   }
 });
 

@@ -33,10 +33,6 @@ export const SCALE_MATERIALIZATION_BUDGET_MS: Readonly<
   Record<"1k" | "10k" | "100k", number>
 > = Object.freeze({ "1k": 100, "10k": 1_000, "100k": 10_000 });
 
-/** Incremental reconcile p95 budgets from the plan. */
-export const RECONCILE_P95_BUDGET_MS = 8;
-export const VIEWPORT_P95_BUDGET_MS = 2;
-
 /** Generous readiness timeout so a cold 100k build is not a false timeout. */
 const READINESS_TIMEOUT_MS = 30_000;
 

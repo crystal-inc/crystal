@@ -43,8 +43,6 @@ import type { E2ETarget } from "../harness/core/target.js";
  *   EXPECTED-RED       — `future`: oracle specs for not-yet-built behavior; run
  *                          on purpose to watch for a feature landing, never in a
  *                          gating run.
- *
- * See `SUITE_CADENCE` below for the machine-readable form.
  * ────────────────────────────────────────────────────────────────────────────
  */
 
@@ -171,19 +169,6 @@ export const SMOKE_SPECS = [
  * e2e-root-relative paths.
  */
 export const QUARANTINE: readonly string[] = [];
-
-/**
- * Machine-readable cadence map (mirrors the doc block above). Consumers can key
- * cost decisions off this instead of re-deriving from `PRIMARY_SUITES.cost`.
- */
-export const SUITE_CADENCE = {
-  /** Run on every change / in a tight local loop. */
-  cheap: ["smoke", "editor", "app"],
-  /** Run deliberately — heavier, slower, or host-gated. */
-  expensive: ["renderer", "performance", "native", "full"],
-  /** Run on purpose to watch for a feature landing; never gate on these. */
-  expectedRed: ["future"],
-} as const satisfies Record<string, readonly SuiteName[]>;
 
 const SPEC_GLOB_SUFFIX = "**/*.e2e.ts";
 
