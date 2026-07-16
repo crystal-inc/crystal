@@ -1,0 +1,127 @@
+import { describe, expect, it, vi } from 'vitest';
+import { createNode, type BaseNode } from '@repo/engine/nodes';
+import type { SourceImportIR } from '@repo/engine/import';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import {
+  finalizeSourceImport,
+  SourceImportValidationError,
+} from '../../src/import/finalizeSourceImport';
+
+const BYTES = new Uint8Array([137, 80, 78, 71, 1, 2, 3, 4]);
+const HASH = 'deadbeefcafef00d';
+
+function imageNode(id: string): BaseNode {
+  const node = createNode('image', {
+    transform: { x: 0, y: 0, width: 120, height: 90, rotation: 0 },
+    image: { src: 'data:image/png;base64,AAAA', fit: 'fill' },
+  });
+  node.id = id;
+  node.name = 'Hero';
+  node.parentId = null;
+  return node;
+}
+
+/** A valid one-page IR: a single image node whose asset resolves in `assets`. */
+function validIR(nodeIds: readonly string[] = ['img-1'], hash = HASH): SourceImportIR {
+  const nodes = nodeIds.map(imageNode);
+  return {
+    pages: [
+      {
+        meta: { name: 'Imported' },
+        nodes,
+        rootIds: nodeIds,
+        imageNodeAssets: new Map(nodeIds.map((id) => [id, hash])),
+      },
+    ],
+    assets: new Map([[hash, BYTES]]),
+    warnings: [],
+  };
+}
+
+describe('finalizeSourceImport', () => {
+  it('stages the asset by hash + inserts the referencing node', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-valid' });
+    const page = doc.getPages()[0]!;
+
+    const result = await finalizeSourceImport(doc, validIR(), { label: 'Import' });
+
+    expect(doc.getImage(HASH)).toEqual(BYTES);
+    expect(page.sceneGraph.getNode('img-1')).toBeDefined();
+    expect(result.rootIdsByPage.get(page.id)).toEqual(['img-1']);
+    expect(result.warnings).toEqual([]);
+  });
+
+  it('inserts the whole forest as ONE undo step (single undo reverts every node)', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-undo' });
+    const page = doc.getPages()[0]!;
+
+    await finalizeSourceImport(doc, validIR(['img-1', 'img-2'], HASH), { label: 'Import' });
+    expect(page.sceneGraph.getNode('img-1')).toBeDefined();
+    expect(page.sceneGraph.getNode('img-2')).toBeDefined();
+
+    // A SINGLE undo reverts the entire node insert (not one step per node).
+    doc.undo.undo();
+
+    expect(page.sceneGraph.getNode('img-1')).toBeUndefined();
+    expect(page.sceneGraph.getNode('img-2')).toBeUndefined();
+    // The staged image is content-addressed and NOT undo-scoped (the doc's
+    // `yImages` registry is outside the UndoManager scope by design), so its
+    // bytes survive the undo — a harmless dedup-forever orphan.
+    expect(doc.getImage(HASH)).toEqual(BYTES);
+  });
+
+  it('stages a shared asset hash exactly once for two referencing nodes (dedup)', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-dedup' });
+    const page = doc.getPages()[0]!;
+
+    const spy = vi.spyOn(doc, 'addImage');
+    await finalizeSourceImport(doc, validIR(['img-1', 'img-2'], HASH), { label: 'Import' });
+
+    expect(spy).toHaveBeenCalledTimes(1);
+    expect(doc.getImage(HASH)).toEqual(BYTES);
+    expect(page.sceneGraph.getNode('img-1')).toBeDefined();
+    expect(page.sceneGraph.getNode('img-2')).toBeDefined();
+  });
+
+  it('skips staging an asset hash already present in the registry (dedup)', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-dedup-present' });
+
+    const original = new Uint8Array([9, 9, 9]);
+    doc.addImage(HASH, original);
+
+    const spy = vi.spyOn(doc, 'addImage');
+    await finalizeSourceImport(doc, validIR(['img-1'], HASH), { label: 'Import' });
+
+    expect(spy).not.toHaveBeenCalled();
+    // The pre-existing bytes are untouched — finalize never overwrote them.
+    expect(doc.getImage(HASH)).toEqual(original);
+  });
+
+  it('rejects an invalid IR with a typed error and writes NOTHING', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'finalize-invalid' });
+    const page = doc.getPages()[0]!;
+    const nodesBefore = page.sceneGraph.getAllNodes().size;
+
+    // Dangling root — `rootIds` names a node that isn't in the page.
+    const invalid: SourceImportIR = {
+      pages: [
+        {
+          meta: { name: 'Bad' },
+          nodes: [imageNode('img-1')],
+          rootIds: ['ghost-missing'],
+          imageNodeAssets: new Map([['img-1', HASH]]),
+        },
+      ],
+      assets: new Map([[HASH, BYTES]]),
+      warnings: [],
+    };
+
+    await expect(finalizeSourceImport(doc, invalid, { label: 'Import' })).rejects.toBeInstanceOf(
+      SourceImportValidationError,
+    );
+
+    // Aborted before any write: no node added, no asset staged.
+    expect(page.sceneGraph.getAllNodes().size).toBe(nodesBefore);
+    expect(doc.getImage(HASH)).toBeNull();
+  });
+});

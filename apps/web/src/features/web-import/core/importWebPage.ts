@@ -10,10 +10,9 @@
  * round-trip; production defaults to the typed oRPC capture client.
  */
 import type { CaptureResult } from '@repo/api-contracts';
-import { createImportedWorkspace } from '@repo/workspace/operations';
-import { convertWebLayers } from '@/features/web-import/convert';
+import { createImportedWorkspace, finalizeSourceImport } from '@repo/workspace/operations';
+import { convertWebLayersToSourceIR } from '@/features/web-import/convert';
 import { renderWebLayers } from '@/features/web-import/api/captureClient';
-import { addWebImportToTarget } from './addWebImportToTarget';
 
 export interface ImportWebPageDeps {
   /** Capture a URL → full capture result. Defaults to the oRPC capture client. */
@@ -61,26 +60,31 @@ export async function importWebPage(
   const target = normalizeImportUrl(url);
 
   const result = await render(target);
-  const converted = await convertWebLayers(result.layerTree);
+  // Lower the captured tree into the shared source-IR: content-addressed image
+  // assets + a validated, parents-first node graph + unified warnings.
+  const ir = await convertWebLayersToSourceIR(result.layerTree);
 
   // Fonts are not loaded here: the imported text's families live on the doc's
   // text nodes, and the workspace-open boot (`bootstrapDocumentFonts`) scans +
   // loads them — same flow as any other workspace open.
 
-  // Open a fresh workspace, drop the forest in as one undo step, and let the
-  // shared helper own the new-workspace lifecycle (id + pooled open + index
-  // registration + warm handoff to the editor's open).
+  // Open a fresh workspace and finalize the IR into it as one atomic action
+  // (validate → stage assets → insert nodes). The shared helper owns the
+  // new-workspace lifecycle (id + pooled open + index registration + warm
+  // handoff to the editor's open).
   const { workspaceId, dispose } = await createImportedWorkspace(
     { workspaceName: workspaceNameFromUrl(target) },
     async (doc) => {
-      const page = doc.getPages()[0]!;
-      await addWebImportToTarget(converted, { doc, pageId: page.id });
+      await finalizeSourceImport(doc, ir, { label: 'Import web page' });
     },
   );
 
   // Server diagnostics first (they describe the capture), then the client-side
-  // conversion fidelity warnings.
-  const warnings = [...result.warnings.map((w) => w.message), ...converted.warnings];
+  // conversion fidelity warnings (the IR's normalized reasons).
+  const warnings = [
+    ...result.warnings.map((w) => w.message),
+    ...ir.warnings.map((w) => w.reason),
+  ];
 
   return { workspaceId, warnings, dispose };
 }
