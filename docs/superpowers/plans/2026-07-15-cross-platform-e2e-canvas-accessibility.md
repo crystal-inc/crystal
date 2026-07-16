@@ -2088,6 +2088,14 @@ git commit -m "feat(accessibility): expose visible canvas controls"
 
 ### Task 17: Complete core sessions, observable waits, keyboard, wheel, and pointer gestures
 
+> **STATUS (2026-07-16, autonomous).** Steps 1–3 (gesture traces, W3C primitives + target bindings,
+> keyboard `type`/named keys, `CapabilityUnavailableError`-gated pinch, session launch/reload/close/reset,
+> generic `waitUntil`) DONE + unit-verified — `e2e:test:unit` 113 pass (+26), `e2e:check-types` clean;
+> commit `87bb3e83`. Cross-transport (web-BiDi vs native-Mac2) traces unit-asserted; no JS injection.
+> Step 4's `input-smoke.e2e.ts` is AUTHORED and typechecks; Steps 4–5's LIVE runs (`e2e:web` BiDi,
+> `e2e:macos` Mac2) + `session` restart EFFECTS + native gesture/wheel behavior are HUMAN-GATED (not
+> headlessly runnable), so those two checkboxes stay unchecked until a human runs them.
+
 **Files:**
 - Create: `e2e/harness/core/session.ts`
 - Expand: `e2e/harness/core/wait.ts`
@@ -2103,7 +2111,7 @@ git commit -m "feat(accessibility): expose visible canvas controls"
 - Consumes: W3C actions and current target metadata.
 - Produces: launch/reload/close/reset, `waitUntil`, click/double-click/right-click/drag/long-press, key chords, text input, wheel scroll, pinch descriptor, and complete action traces.
 
-- [ ] **Step 1: Write table-driven gesture traces before commands**
+- [x] **Step 1: Write table-driven gesture traces before commands**
 
 ```ts
 const EXPECTED_TRACES = {
@@ -2118,7 +2126,7 @@ const EXPECTED_TRACES = {
 Test exact ordering, button release on thrown commands, bounds validation, and typed target
 capability errors.
 
-- [ ] **Step 2: Implement common W3C primitives and narrow target bindings**
+- [x] **Step 2: Implement common W3C primitives and narrow target bindings**
 
 Desktop web/macOS use mouse W3C actions. Future touch targets bind the same semantic gesture to a
 touch pointer in one target binding; the scenario API does not branch. Unsupported multi-touch
@@ -2128,7 +2136,7 @@ mouse input.
 Keyboard chords normalize `Meta`/`Control` only through an explicit test branch or semantic
 operation. Wheel uses W3C wheel actions on web/macOS. No primitive uses JavaScript injection.
 
-- [ ] **Step 3: Add session reset and observable wait behavior**
+- [x] **Step 3: Add session reset and observable wait behavior**
 
 Reset restarts the target application/browser, returns to the picker, and clears only the fixed
 E2E fixture workspace through its visible launcher path. Expand Task 9's existing explicit
