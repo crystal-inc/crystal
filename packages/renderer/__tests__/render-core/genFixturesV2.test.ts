@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
-import { solidFill, uniformStrokeWeight } from '@repo/paint';
+import { perSideStrokeWeight, solidFill, uniformStrokeWeight } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
 import { serializeChrome, type FlatChromeState } from '../../src/render-core/encodeChrome';
@@ -748,6 +748,44 @@ function buildRadialShapes(): Fixture {
 }
 
 /**
+ * `v2-perside-stroke` (task 4.7) — a rounded rect with a PER-SIDE stroke
+ * (top 12 / right 4 / bottom 8 / left 6, inside-aligned, corner radius 16). The
+ * serializer derives the stroke's `[outer, inner]` even-odd border contour via
+ * the engine `borderRegion` and transports it through the PATH section AFTER the
+ * paint (per-side flag @18 = 1). render-core decodes it into
+ * `Stroke::border_contour` and FILLS it. The cross-language dump pins that the
+ * TS writer and the Rust reader agree on the per-side wire (flag + trailing
+ * contour block) — the `fixtures_roundtrip` test additionally asserts the
+ * decoded contour is two closed sub-paths.
+ */
+function buildPerSideStroke(): Fixture {
+  const g = createStandaloneSceneGraph();
+
+  const rect = createNode('rect', {
+    transform: { x: 0, y: 0, width: 120, height: 80 },
+    cornerRadius: { cornerRadius: 16 },
+    strokes: {
+      strokes: [
+        {
+          paint: { type: 'solid', color: { r: 0.1, g: 0.4, b: 0.9, a: 1 } },
+          weight: perSideStrokeWeight({ top: 12, right: 4, bottom: 8, left: 6 }),
+          opacity: 1,
+          position: 'inside',
+          visible: true,
+        },
+      ],
+    },
+  });
+  g.addNode(rect, null);
+
+  const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
+  return {
+    bins: [{ file: 'v2-perside-stroke.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
+  };
+}
+
+/**
  * `chrome` — the chrome CHANNEL fixture (a SEPARATE wire from the scene delta).
  * Encodes a known `FlatChromeState` (a marquee + 2 snap lines + a label "Frame 1"
  * + a cursor "Ann" + a corner-handle record + a path-vertex record + two measure
@@ -849,6 +887,7 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
     'v2-text': buildText,
     'v2-advanced-sections': buildAdvancedSections,
     'v2-radial-shapes': buildRadialShapes,
+    'v2-perside-stroke': buildPerSideStroke,
   };
 
   for (const [name, build] of Object.entries(fixtures)) {

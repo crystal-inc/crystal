@@ -134,6 +134,9 @@ function strokeToDecoded(stroke: Stroke) {
     dash: stroke.dashPattern ?? [],
     dashPhase: stroke.dashOffset ?? 0,
     paint: paintToDecoded(stroke.paint),
+    // The forest arbitrary only generates UNIFORM stroke weights, so no per-side
+    // border contour ever rides the wire here (the dump omits it either way).
+    border: null,
   };
 }
 
