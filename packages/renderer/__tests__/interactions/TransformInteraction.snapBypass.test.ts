@@ -14,7 +14,7 @@ import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 
 function setup() {
@@ -75,7 +75,7 @@ function setup() {
       if (name === 'snap') return snapRenderer;
       return undefined;
     },
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   return {
     graph,
@@ -102,7 +102,7 @@ function ptr(opts: { metaKey?: boolean; ctrlKey?: boolean } = {}): PointerEvent 
 }
 
 describe('TransformInteraction resize snap-bypass', () => {
-  function dragRightEdge(graph: SceneGraph, ctx: EngineContext, move: PointerEvent) {
+  function dragRightEdge(graph: SceneGraph, ctx: SharedEngineContext, move: PointerEvent) {
     const interaction = new TransformInteraction(ctx);
     // Grab the right-edge handle at the moving node's right edge (world 200,90).
     const down = { ...ptr(), type: 'pointerdown' } as unknown as PointerEvent;

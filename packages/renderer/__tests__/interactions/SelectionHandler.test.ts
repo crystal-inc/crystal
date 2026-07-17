@@ -19,7 +19,7 @@ import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 
@@ -165,7 +165,7 @@ function setup(
     worldTransformCache: new WorldTransformCache(),
     spatialIndex,
     localScene: new LocalScene(graph),
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   const handler = new SelectionHandler();
   handler.init(ctx);

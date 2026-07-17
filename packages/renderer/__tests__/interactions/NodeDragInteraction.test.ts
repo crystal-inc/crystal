@@ -21,7 +21,7 @@ import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 
@@ -124,14 +124,14 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recordin
 interface PresenceRecorder {
   current: GesturePresence | null;
   setCalls: (GesturePresence | null)[];
-  provider: EngineContext['presence'];
+  provider: SharedEngineContext['presence'];
 }
 
 function makePresence(): PresenceRecorder {
   const rec: PresenceRecorder = {
     current: null,
     setCalls: [],
-    provider: undefined as unknown as EngineContext['presence'],
+    provider: undefined as unknown as SharedEngineContext['presence'],
   };
   rec.provider = {
     getLocalPresence: () => rec.current,
@@ -290,7 +290,7 @@ function setup(
     spatialIndex,
     localScene,
     lodFlags: {},
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   const drag = new NodeDragInteraction(ctx);
   return {
@@ -457,7 +457,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
       spatialIndex,
       localScene,
       lodFlags: {},
-    } as unknown as EngineContext;
+    } as unknown as SharedEngineContext;
     return {
       graph,
       localScene,
@@ -534,7 +534,7 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
       spatialIndex,
       localScene,
       lodFlags: {},
-    } as unknown as EngineContext;
+    } as unknown as SharedEngineContext;
     return {
       graph,
       localScene,

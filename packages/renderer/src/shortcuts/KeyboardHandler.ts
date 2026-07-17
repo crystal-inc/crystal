@@ -4,7 +4,7 @@
  * Thin dispatcher: iterates over KEYBOARD_SHORTCUTS and delegates to action
  * functions when a matching key + modifier combination is detected.
  */
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { InteractionMode } from '../types';
 import { BaseInputHandler } from '../interactions/InteractionLayer';
 import { KEYBOARD_SHORTCUTS } from './shortcuts';
@@ -23,7 +23,7 @@ export class KeyboardHandler extends BaseInputHandler {
   onPointerMove(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {}
 
-  init(context: EngineContext): void {
+  init(context: SharedEngineContext): void {
     super.init(context);
 
     this.unsubscribe = context.keyboard.onKeydown((e: KeyboardEvent) => {

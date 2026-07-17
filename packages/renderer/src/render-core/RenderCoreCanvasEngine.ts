@@ -284,7 +284,7 @@ export class RenderCoreCanvasEngine {
     // upscaling the whole frame: uniform blur on every node kind).
     this.densityWatcher = installCanvasDensityWatcher(container, applyDensity);
 
-    this.dirtyTracker = new DirtyTracker(stateProvider, undefined, presence);
+    this.dirtyTracker = new DirtyTracker(stateProvider, presence);
 
     // The push-path wake shared by `ctx.requestRender` AND every wake-source
     // subscription (both had identical bodies): signal a state change so the

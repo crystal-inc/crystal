@@ -3,7 +3,7 @@
  * ephemeral overlay BOTH backends merge over the committed scene on read
  * (PixiJS `getEffectiveNode`, render-core `mergeLocalScene`).
  *
- * The engine owns exactly one `LocalScene` (on its `EngineContext`); it is the
+ * The engine owns exactly one `LocalScene` (on its `SharedEngineContext`); it is the
  * SAME instance the preview consumer writes AI ghosts to and the renderer reads.
  * Non-canvas code that wants to preview onto that overlay — the property panel's
  * `useLiveEditSession` scrub previews — needs a handle to it, but the instance lives

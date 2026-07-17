@@ -63,7 +63,7 @@ vi.mock('pixi.js', () => {
 
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
@@ -76,7 +76,7 @@ interface SelectionState {
 }
 
 interface TestHarness {
-  ctx: EngineContext;
+  ctx: SharedEngineContext;
   selection: SelectionState;
   setActiveTool: (tool: string) => void;
   setLabelHit: (id: string | null) => void;
@@ -156,7 +156,7 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
   };
 
   return {
-    ctx: ctx as unknown as EngineContext,
+    ctx: ctx as unknown as SharedEngineContext,
     selection,
     setActiveTool: (t: string) => {
       activeTool = t;
