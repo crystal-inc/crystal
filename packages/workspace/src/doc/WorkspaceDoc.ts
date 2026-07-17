@@ -13,7 +13,6 @@
  */
 
 import * as Y from 'yjs';
-import type { NodeLifecycleHooks } from '@repo/engine/scene';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
@@ -26,16 +25,15 @@ import {
 import { Undo } from '../undo/Undo';
 import { VariableStore } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
+import { WorkspacePages } from './WorkspacePages';
 import { PluginDataStore, assertPluginDataRoot } from '../plugin-data/PluginDataStore';
 import { createRefCountedPool } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
-import { indexAfter } from '@repo/engine/scene';
 import {
   assertCurrentWorkspaceSchemaVersion,
   WorkspaceSchemaVersionError,
 } from './workspaceSchema';
-import { NODES, SYS_ID, SYS_INDEX, SYS_NAME, SYS_VERSION } from '@repo/engine/scene';
 import {
   META,
   META_STORE_VERSION,
@@ -46,7 +44,6 @@ import {
   type WorkspaceRoots,
 } from './workspaceRoots';
 import { seedFreshWorkspace } from './seedWorkspace';
-import { clonePageInto } from './pageClone';
 import {
   deleteLocalEditingSlot,
   readLocalEditingNodeId,
@@ -162,18 +159,15 @@ export class WorkspaceDoc {
     return this._undo;
   }
 
-  private readonly pages = new Map<string, WorkspacePage>();
-  private pageObserver: (() => void) | null = null;
   /**
-   * Per-page shallow observers for SYS_NAME / SYS_INDEX changes. Attached in
-   * `bootstrapPage`, detached in `reconcilePages` when a page is removed.
-   * Must be `observe` (not `observeDeep`) on each yPage — using `observeDeep`
-   * on the yPages registry poisons the SceneGraph's `yNodes.observeDeep` by
-   * turning its event paths into absolute paths (Yjs quirk: when an ancestor
-   * is observeDeep, inner observers receive paths relative to the ancestor
-   * instead of relative to themselves).
+   * Pages manager: owns the live pages map, the registry-level + per-page
+   * observers, and page-list fan-out. The public page methods below are thin
+   * delegators. Constructed in the constructor (with a late-bound `yPages`
+   * accessor) so it always exists — before schema init its pages map is empty
+   * and a CRUD call throws through the accessor's `requireRoots`, exactly as
+   * the in-doc version did.
    */
-  private readonly pageMetaObservers = new Map<string, () => void>();
+  private readonly _pages: WorkspacePages;
   private roots: WorkspaceRoots | null = null;
   private get yMeta(): Y.Map<unknown> { return this.requireRoots().meta; }
   private get yPages(): Y.Map<Y.Map<unknown>> { return this.requireRoots().pages; }
@@ -216,8 +210,6 @@ export class WorkspaceDoc {
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
   private runtimeInitialized = false;
-  private sortedPagesCache: readonly WorkspacePage[] | null = null;
-  private readonly pageListListeners = new Set<() => void>();
 
   /**
    * Open a `WorkspaceDoc` backed by y-indexeddb. This is the canonical entry
@@ -371,6 +363,9 @@ export class WorkspaceDoc {
 
     this.valueSourceIndex = new ValueSourceIndex();
     this.componentRegistry = new ComponentRegistry();
+    // The `yPages` registry is bound after schema hydration, so hand the
+    // manager a late-bound accessor rather than the Y.Map itself.
+    this._pages = new WorkspacePages(this, () => this.yPages);
 
     // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
     // happen AFTER `attachPersistence` has synced the IndexedDB state, so
@@ -439,46 +434,26 @@ export class WorkspaceDoc {
     transact(this.ydoc, DRAG_ORIGIN, fn);
   }
 
-  // --- Pages ---
+  // --- Pages (thin delegators over the WorkspacePages manager) ---
 
   getPages(): readonly WorkspacePage[] {
-    if (this.sortedPagesCache) return this.sortedPagesCache;
-    const sorted = [...this.pages.values()].sort((a, b) =>
-      a.index < b.index ? -1 : a.index > b.index ? 1 : 0,
-    );
-    this.sortedPagesCache = sorted;
-    return sorted;
+    return this._pages.getPages();
   }
 
   getPage(id: string): WorkspacePage | undefined {
-    return this.pages.get(id);
+    return this._pages.getPage(id);
   }
 
   addPage(name: string): string {
-    const id = `page-${crypto.randomUUID()}`;
-    transact(this.ydoc, this, () => {
-      const yPage = new Y.Map<unknown>();
-      yPage.set(SYS_ID, id);
-      yPage.set(SYS_NAME, name);
-      yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
-      yPage.set(SYS_VERSION, 1);
-      yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
-      this.yPages.set(id, yPage);
-    });
-    return id;
+    return this._pages.addPage(name);
   }
 
   removePage(id: string): void {
-    transact(this.ydoc, this, () => {
-      this.yPages.delete(id);
-    });
+    this._pages.removePage(id);
   }
 
   renamePage(id: string, name: string): void {
-    transact(this.ydoc, this, () => {
-      const yPage = this.yPages.get(id);
-      yPage?.set(SYS_NAME, name);
-    });
+    this._pages.renamePage(id, name);
   }
 
   /**
@@ -487,24 +462,14 @@ export class WorkspaceDoc {
    * `SceneGraph.reorderChildren`.
    */
   reorderPages(newOrder: readonly string[]): void {
-    transact(this.ydoc, this, () => {
-      const yPages = this.yPages;
-      let prev: string | null = null;
-      for (const id of newOrder) {
-        const yPage = yPages.get(id);
-        if (!yPage) continue;
-        const next = indexAfter(prev);
-        yPage.set(SYS_INDEX, next);
-        prev = next;
-      }
-    });
+    this._pages.reorderPages(newOrder);
   }
 
   /**
-   * Deep-clone a page with fresh node ids. Walks every entry in the source
-   * page's `yNodes` and rebuilds each node Y.Map by copying primitives and
-   * recreating nested Y-types (Y.Map, Y.Array, Y.Text) — nested Y-types
-   * cannot be attached to two parents.
+   * Deep-clone a page with fresh node ids. Delegates to the pages manager,
+   * which walks every entry in the source page's `yNodes` and rebuilds each
+   * node Y.Map by copying primitives and recreating nested Y-types (Y.Map,
+   * Y.Array, Y.Text) — nested Y-types cannot be attached to two parents.
    *
    * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID`
    * plus any cross-node references (`componentSet.defaultVariantId`,
@@ -514,17 +479,7 @@ export class WorkspaceDoc {
    * Returns the new page id.
    */
   duplicatePage(id: string, newName?: string): string {
-    const newPageId = `page-${crypto.randomUUID()}`;
-    transact(this.ydoc, this, () => {
-      clonePageInto({
-        yPages: this.yPages,
-        sourceId: id,
-        newPageId,
-        newName,
-        lastPageIndex: this.lastPageIndex(),
-      });
-    });
-    return newPageId;
+    return this._pages.duplicatePage(id, newName);
   }
 
   /**
@@ -533,8 +488,7 @@ export class WorkspaceDoc {
    * `getPages()` already reflects the new state.
    */
   subscribePages(cb: () => void): () => void {
-    this.pageListListeners.add(cb);
-    return () => this.pageListListeners.delete(cb);
+    return this._pages.subscribePageList(cb);
   }
 
   // --- Editing sessions (per-client text-editing marker) ---
@@ -643,18 +597,14 @@ export class WorkspaceDoc {
         });
       }
     });
-    await attempt(() => { if (this.pageObserver) this.yPages.unobserve(this.pageObserver); });
-    this.pageObserver = null;
+    // Pages manager owns the pageObserver + per-page meta observers + the
+    // pages map; it unobserves them (pageObserver first, then per-page) and
+    // destroys each page, collecting failures through the same `attempt`.
+    await this._pages.teardown(attempt);
     if (this.editingSessionsObserver) {
       await attempt(() => this.yEditingSessions.unobserve(this.editingSessionsObserver!));
     }
     this.editingSessionsObserver = null;
-    for (const [id, observer] of this.pageMetaObservers) {
-      await attempt(() => this.yPages.get(id)?.unobserve(observer));
-    }
-    this.pageMetaObservers.clear();
-    for (const page of this.pages.values()) await attempt(() => page.destroy());
-    this.pages.clear();
     await attempt(() => this._undo?.destroy());
     this._undo = null;
     await attempt(() => this._variableStore?.destroy());
@@ -738,23 +688,18 @@ export class WorkspaceDoc {
 
     this._pluginData = new PluginDataStore(this.yPluginData, this.ydoc, this);
 
-    this.yPages.forEach((yPage, id) => {
-      this.bootstrapPage(id, yPage);
-    });
-
-    // Observe page add/remove at the registry level ONLY. Per-page name/index
-    // changes are observed via shallow `observe` on each individual yPage.
-    this.pageObserver = () => {
-      this.reconcilePages(this.yPages);
-      this.notifyPageListListeners();
-    };
-    this.yPages.observe(this.pageObserver);
+    // Bootstrap every existing page + attach the registry-level page observer.
+    // Undo scope is DUAL-PATH: on this init path the pages manager's undo is
+    // still unattached, so its `addToScope` guard is a NO-OP — initial pages
+    // are instead scoped via the `scope` array passed to `new Undo(...)` below.
+    // Runtime page-adds (reconcile path) use `addToScope` after `attachUndo`.
+    this._pages.bootstrapInitial();
 
     this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
     this.yEditingSessions.observe(this.editingSessionsObserver);
 
     const scope: Y.AbstractType<any>[] = [
-      ...[...this.pages.values()].map((page) => page.yNodes),
+      ...this._pages.yNodesList(),
       this.ySets,
       this.yModes,
       this.yCollections,
@@ -765,6 +710,9 @@ export class WorkspaceDoc {
       this.yPluginData,
     ];
     this._undo = new Undo(scope, this);
+    // Hand the UndoManager to the pages manager so runtime page-adds (the
+    // reconcile path) can `addToScope` their yNodes mid-transaction.
+    this._pages.attachUndo(this._undo);
 
     attachAtomic(this);
     this._variableStore = new VariableStore(
@@ -793,95 +741,16 @@ export class WorkspaceDoc {
 
   private runtimeAttachmentState(): WorkspaceRuntimeAttachmentState {
     return {
-      pageObserverAttached: this.pageObserver !== null,
+      pageObserverAttached: this._pages.isPageObserverAttached(),
       editingObserverAttached: this.editingSessionsObserver !== null,
       undoInitialized: this._undo !== null,
       variableStoreInitialized: this._variableStore !== null,
     };
   }
 
-  private bootstrapPage(id: string, yPage: Y.Map<unknown>): void {
-    const page = new WorkspacePage(this.ydoc, yPage, this);
-    this.pages.set(id, page);
-    // Register the page's yNodes as an undo scope before any hooks run. For
-    // the constructor path, `this._undo` isn't assigned yet — initial pages
-    // are instead scoped via the `scope` array passed to `new Undo(...)`. For
-    // `reconcilePages` (runtime page add), the UndoManager exists and accepts
-    // scope additions mid-transaction per Yjs docs — this ensures node adds
-    // in the same transaction that created the page are tracked.
-    if (this._undo) this._undo.addToScope(page.yNodes);
-    // Shallow observer: sys:name / sys:index changes on this yPage trigger a
-    // page-list re-sort and listener fan-out. Must be `observe` (not
-    // `observeDeep`) to avoid polluting SceneGraph's nested path semantics.
-    const metaObserver = () => this.notifyPageListListeners();
-    yPage.observe(metaObserver);
-    this.pageMetaObservers.set(id, metaObserver);
-    // Merge per-page hooks from both cross-page indexes.
-    const valueSourceHooks = this.valueSourceIndex.createHooksForPage(id, () => page.sceneGraph);
-    const registryHooks = this.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
-    const pluginDataHooks: NodeLifecycleHooks = {
-      onNodeRemoved: (nodeId) => this.pluginData.removeTarget(nodeId),
-    };
-    page.setHooks(mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks));
-    // Rebuild indexes against any pre-existing content (cold-loaded pages).
-    this.valueSourceIndex.rebuildPage(id, page.sceneGraph);
-    this.componentRegistry.rebuildPage(id, page.sceneGraph);
-  }
-
-  private notifyPageListListeners(): void {
-    // Invalidate sort cache — rename or reorder can change the order.
-    this.sortedPagesCache = null;
-    for (const cb of [...this.pageListListeners]) cb();
-  }
-
   private notifyEditingSessionsListeners(): void {
     for (const cb of [...this.editingSessionsListeners]) cb();
   }
-
-  private reconcilePages(yPages: Y.Map<Y.Map<unknown>>): void {
-    const liveIds = new Set([...yPages.keys()]);
-    for (const id of this.pages.keys()) {
-      if (!liveIds.has(id)) {
-        this.valueSourceIndex.removePage(id);
-        this.componentRegistry.removePage(id);
-        const observer = this.pageMetaObservers.get(id);
-        if (observer) {
-          // The yPage is already detached; unobserve is a no-op but safe.
-          this.pageMetaObservers.delete(id);
-        }
-        this.pages.get(id)!.destroy();
-        this.pages.delete(id);
-      }
-    }
-    yPages.forEach((yPage, id) => {
-      if (!this.pages.has(id)) {
-        this.bootstrapPage(id, yPage);
-      }
-    });
-    this.sortedPagesCache = null;
-  }
-
-  private lastPageIndex(): string | null {
-    const pages = this.getPages();
-    return pages.length > 0 ? pages[pages.length - 1]!.index || null : null;
-  }
-}
-
-function mergeHooks(a: NodeLifecycleHooks, b: NodeLifecycleHooks): NodeLifecycleHooks {
-  return {
-    onNodeAdded: (node) => {
-      a.onNodeAdded?.(node);
-      b.onNodeAdded?.(node);
-    },
-    onNodeRemoved: (id, node) => {
-      a.onNodeRemoved?.(id, node);
-      b.onNodeRemoved?.(id, node);
-    },
-    onComponentChanged: (id, key) => {
-      a.onComponentChanged?.(id, key);
-      b.onComponentChanged?.(id, key);
-    },
-  };
 }
 
 function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {
