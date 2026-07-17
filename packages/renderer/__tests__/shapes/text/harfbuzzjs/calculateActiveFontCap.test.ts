@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach } from 'vitest';
-import { calculateActiveFontCap } from '../../../../src/shapes/text/sdf/calculateActiveFontCap';
+import { calculateActiveFontCap } from '../../../../src/shapes/text/harfbuzzjs/calculateActiveFontCap';
 
 const original = globalThis.navigator;
 afterEach(() => {

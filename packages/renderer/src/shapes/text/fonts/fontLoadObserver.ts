@@ -42,7 +42,6 @@
  */
 import { fontTupleKey, scanDocFonts } from '@repo/engine/nodes';
 import { getRegistered } from '../harfbuzzjs/fontRegistry';
-import { hasMsdfFont, findNearestMsdfInFamily } from '../msdf';
 import type { FontLoader } from './fontLoader';
 import { attachTextNodeProbe, type SceneLike } from './textNodeProbe';
 
@@ -77,29 +76,13 @@ export function attachFontLoadObserver(
     const tuples = scanDocFonts(scene);
     for (const font of tuples) {
       const key = fontTupleKey(font.family, font.weight, font.italic);
-      // Exact tuple already has an MSDF (worker bake committed) — nothing to
-      // load. Clear the attempt dedup: if this slot is later LRU-evicted
-      // (registry + atlas dropped under memory pressure on a heavy-font doc),
-      // the next probe must re-fetch it rather than treat it as permanently
-      // attempted and leave it stuck on the Inter fallback / blank.
-      if (hasMsdfFont(font.family, font.weight, font.italic)) {
-        attempted.delete(key);
-        continue;
-      }
-      // ANY variant of this family already has MSDF — the family was
-      // bootstrapped, the exact tuple just hasn't finished baking yet.
-      // Example: Inter Regular has registered + baked but Inter italic
-      // bake is still in flight (kicked off by `bootstrapInterFromMsdf`
-      // registering the italic TTF). Firing `ensureFontLoaded` here would
-      // either no-op (the
-      // loader's in-flight coalesce) OR — worse — race against the
-      // bundled bootstrap and double-register from fontsource. Skip.
-      if (findNearestMsdfInFamily(font.family, font.weight, font.italic)) continue;
-      // No MSDF anywhere for the family, but the harfbuzzjs font handle is
-      // already registered (e.g. picker-loaded font whose bake hasn't
-      // completed). The SDF prewarm bridge is already wired against that
-      // registration — skip to avoid double-firing the loader. Clear the dedup
-      // for the same eviction-recovery reason as the baked branch above.
+      // The harfbuzzjs font handle is already registered (e.g. a picker-loaded
+      // font, or one the bootstrap already warmed) — the downstream pipeline
+      // is wired against that registration, so skip to avoid double-firing the
+      // loader. Clear the attempt dedup: if this slot is later LRU-evicted
+      // (registry dropped under memory pressure on a heavy-font doc), the next
+      // probe must re-fetch it rather than treat it as permanently attempted
+      // and leave it stuck on fallback / blank.
       if (getRegistered(font.family, font.weight, font.italic)) {
         attempted.delete(key);
         continue;

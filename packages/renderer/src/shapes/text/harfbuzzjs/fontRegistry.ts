@@ -3,7 +3,7 @@ import { fontTupleKey as keyOf } from '@repo/engine/nodes';
 import { loadHarfBuzz } from './loader';
 import { isCodepointCoveredByFont } from './coverageCheck';
 import { parseCssUnicodeRange } from './unicodeRange';
-import { calculateActiveFontCap } from '../sdf/calculateActiveFontCap';
+import { calculateActiveFontCap } from './calculateActiveFontCap';
 
 /**
  * Shared registration of a font binary across two engines:
