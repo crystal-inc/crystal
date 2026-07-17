@@ -88,10 +88,13 @@ export class ResolutionCache {
     Map<string, VariableResolutionSnapshot>
   >();
 
-  constructor(
-    private readonly source: ResolutionSource,
-    private readonly previewStore: VariablePreviewStore,
-  ) {}
+  private readonly source: ResolutionSource;
+  private readonly previewStore: VariablePreviewStore;
+
+  constructor(source: ResolutionSource, previewStore: VariablePreviewStore) {
+    this.source = source;
+    this.previewStore = previewStore;
+  }
 
   getFlatContext(): ReadonlyMap<string, Variable> {
     if (!this.flatContext) this.rebuildCaches();
