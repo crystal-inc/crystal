@@ -40,6 +40,6 @@ WASI_SDK="$SDK" RQUICKJS_SYS_NO_WASI_SDK=1 \
   cargo build --manifest-path "$ROOT/Cargo.toml" --target wasm32-wasip1 --release --lib
 
 SOURCE="$ROOT/target/wasm32-wasip1/release/glaze_plugin_runtime_native.wasm"
-DEST="$ROOT/../plugins/plugin-runtime/src/web/generated/quickjsGuest.wasm"
+DEST="$ROOT/../plugin-runtime/src/web/generated/quickjsGuest.wasm"
 cp "$SOURCE" "$DEST"
 shasum -a 256 "$DEST"
