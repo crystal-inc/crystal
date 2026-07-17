@@ -1,10 +1,8 @@
 import { describe, it, expect, vi } from 'vitest';
 import * as Y from 'yjs';
 import type { BaseNode } from '@repo/engine/nodes';
-import {
-  WorkspaceDoc,
-  WorkspacePersistenceError,
-} from '../src/doc/WorkspaceDoc';
+import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
+import { WorkspacePersistenceError } from '../src/persistence/types';
 import { WorkspaceSchemaVersionError } from '../src/doc/workspaceSchema';
 import { WorkspaceTesting } from '../src/testing';
 

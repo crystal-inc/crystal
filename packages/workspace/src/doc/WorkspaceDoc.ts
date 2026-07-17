@@ -50,12 +50,6 @@ import {
   writeLocalEditingNodeId,
 } from './editingSessions';
 
-// Persistence contracts + the canonical IDB name now live in
-// `../persistence/types`. Re-exported here so the historical
-// `./doc/WorkspaceDoc` import path stays stable for in-package consumers.
-export { workspaceDbName, WorkspacePersistenceError };
-export type { WorkspacePersistenceFactory, WorkspacePersistenceProvider };
-
 export interface WorkspaceDocOptions {
   workspaceId: string;
   workspaceName?: string;
