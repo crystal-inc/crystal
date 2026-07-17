@@ -7,12 +7,9 @@ import { cssToPixi } from '@repo/paint';
 import { DirtyTracker, ALL_SENTINEL as ALL_NODES_SENTINEL } from '../core/DirtyTracker';
 import type { DirtyFlags } from '../types';
 import { RenderScheduler } from '../core/RenderScheduler';
-import { KeyboardEmitter } from '../core/KeyboardEmitter';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
-import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { FULL_DETAIL } from '../core/lod';
 import { DeltaSerializerV2 } from './DeltaSerializerV2';
 import { createPresenceModifierBridge, type PresenceModifierBridge } from './PresenceModifierBridge';
 import { effectiveBodyParentOffset } from './effectiveBodyParentOffset';
@@ -35,6 +32,8 @@ import { createAssetPushChannel, type AssetPushChannel } from './assetPushChanne
 import { applyDeltaWithRecovery, type DeltaRecoveryHost } from './deltaApplyRecovery';
 import { installTextLayoutSource } from './installTextLayoutSource';
 import { installCanvasDensityWatcher, type CanvasDensityWatcher } from './canvasDensityWatcher';
+import { buildEngineContext } from './buildEngineContext';
+import { wireInputAndWakeSources } from './wireInputAndWakeSources';
 // Re-exported so consumers importing these from `RenderCoreCanvasEngine` (its
 // frozen public surface) need no change — the definitions live in the
 // frame-metrics module now.
@@ -140,7 +139,13 @@ export class RenderCoreCanvasEngine {
    * The latch starts `true` so the very first frame always polls (initial bulk).
    */
   private stateDirtySignaled = true;
-  private wakeUnsubs: Array<() => void> = [];
+  /**
+   * The single disposer returned by `wireInputAndWakeSources` — tears down the
+   * six pointer listeners AND the state/presence/variable wake-source
+   * subscriptions in one call. `null` until `init` wires them (so a `destroy`
+   * after a partial/failed init is a safe no-op), and nulled after teardown.
+   */
+  private wireTeardown: (() => void) | null = null;
 
   private canvas: HTMLCanvasElement | null = null;
   private core: RenderCoreHandle | null = null;
@@ -281,42 +286,30 @@ export class RenderCoreCanvasEngine {
 
     this.dirtyTracker = new DirtyTracker(stateProvider, undefined, presence);
 
-    const keyboard = new KeyboardEmitter();
-    keyboard.start();
+    // The push-path wake shared by `ctx.requestRender` AND every wake-source
+    // subscription (both had identical bodies): signal a state change so the
+    // next frame re-diffs (7f.2).
+    const requestRender = (): void => {
+      this.stateDirtySignaled = true;
+      this.scheduler.invalidate();
+      this.wake();
+    };
 
-    const worldTransformCache = new WorldTransformCache();
-    const spatialIndex = new SpatialIndex();
-    const localScene = new LocalScene(stateProvider.getGraph());
-
-    this.context = {
+    // Assemble the render-agnostic context (keyboard, world-transform cache,
+    // spatial index, overlay LocalScene, text-editing shim, lodFlags) out of
+    // line — the shell keeps only its frame-loop driver.
+    this.context = buildEngineContext({
       canvas,
       state: stateProvider,
       presence,
-      keyboard,
       dirtyTracker: this.dirtyTracker,
-      getPlugin: <T>(name: string) => this.plugins.get(name) as T | undefined,
-      requestRender: () => {
-        // A push-path wake (preview renderers, text-doc observer): signal the
-        // poll so the next frame re-diffs (7f.2).
-        this.stateDirtySignaled = true;
-        this.scheduler.invalidate();
-        this.wake();
-      },
-      textEditing: null,
-      worldTransformCache,
-      spatialIndex,
-      localScene,
-      lodFlags: { ...FULL_DETAIL },
-    };
+      plugins: this.plugins,
+      requestRender,
+    });
+    // Keep the concrete shim reference the driver tears down in `destroy`.
+    this.textEditing = this.context.textEditing;
 
     const ctx = this.context;
-    const shim: TextEditingShim = {
-      enterEditing: (nodeId: string) => ctx.state.enterEditing(nodeId),
-      exitEditing: () => ctx.state.exitEditing(),
-      destroy: () => {},
-    };
-    this.textEditing = shim;
-    this.context.textEditing = shim;
 
     // Bind the render-core scene pipeline to the active page's graph.
     this.bindGraph(stateProvider.getGraph() as unknown as SceneGraph);
@@ -349,27 +342,20 @@ export class RenderCoreCanvasEngine {
     };
     this.plugins.set('containerLabels', labelHitProvider);
 
-    // Pointer input → InteractionLayer, with pointer capture for off-canvas drag.
-    canvas.addEventListener('pointerdown', this.onPointerDown);
-    canvas.addEventListener('pointermove', this.onPointer);
-    canvas.addEventListener('pointerup', this.onPointerUp);
-    canvas.addEventListener('pointercancel', this.onPointerUp);
-    canvas.addEventListener('lostpointercapture', this.onPointerUp);
-    canvas.addEventListener('pointerleave', this.onPointerLeave);
-
-    // Wake sources — the JS shell PUSHES a change signal (7f.2) so the loop
-    // polls only on a real change, not on every woken (e.g. drain) frame.
-    const wake = () => {
-      this.stateDirtySignaled = true;
-      this.scheduler.invalidate();
-      this.wake();
-    };
-    this.wakeUnsubs.push(stateProvider.subscribe(wake));
-    this.wakeUnsubs.push(presence.subscribe(wake));
-    const varStore = stateProvider.getVariableStore?.();
-    if (varStore?.subscribe) {
-      this.wakeUnsubs.push(varStore.subscribe(wake));
-    }
+    // Attach pointer input + subscribe the wake sources out of line. The single
+    // disposer returned tears down every listener + subscription in `destroy`
+    // (no inline re-list of the same six listeners there). `wake` is the SAME
+    // push-path signal `ctx.requestRender` uses.
+    this.wireTeardown = wireInputAndWakeSources({
+      canvas,
+      state: stateProvider,
+      presence,
+      onPointerDown: this.onPointerDown,
+      onPointerMove: this.onPointer,
+      onPointerUp: this.onPointerUp,
+      onPointerLeave: this.onPointerLeave,
+      wake: requestRender,
+    });
 
     this.dirtyTracker.markAll();
     this.scheduler.invalidate();
@@ -914,18 +900,12 @@ export class RenderCoreCanvasEngine {
       this.rafId = null;
     }
 
-    for (const unsub of this.wakeUnsubs) unsub();
-    this.wakeUnsubs = [];
-
-    const canvas = this.canvas;
-    if (canvas) {
-      canvas.removeEventListener('pointerdown', this.onPointerDown);
-      canvas.removeEventListener('pointermove', this.onPointer);
-      canvas.removeEventListener('pointerup', this.onPointerUp);
-      canvas.removeEventListener('pointercancel', this.onPointerUp);
-      canvas.removeEventListener('lostpointercapture', this.onPointerUp);
-      canvas.removeEventListener('pointerleave', this.onPointerLeave);
-    }
+    // Tear down the six pointer listeners + the wake-source subscriptions in one
+    // call (the disposer `wireInputAndWakeSources` returned). Null after so a
+    // double destroy — or a destroy after a partial init that never wired — is a
+    // no-op.
+    this.wireTeardown?.();
+    this.wireTeardown = null;
 
     if (this.densityWatcher) {
       this.densityWatcher.destroy();
