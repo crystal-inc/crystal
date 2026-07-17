@@ -1,0 +1,6 @@
+//! macOS-only glue.
+//!
+//! Today: the plugin sandbox adapter. The XPC host embedding (`macos-host`) is
+//! macOS-only; iOS enables only the network broker, so the sandbox launcher
+//! lives here rather than under the shared `apple` folder.
+pub mod sandbox;
