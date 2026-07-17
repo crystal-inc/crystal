@@ -1,0 +1,336 @@
+// The mask-gated paint sections that follow an UPSERT's CORE block, in the
+// FIXED wire order fills → strokes → effects → points → path → image. Each
+// decoder reads through the bounds-checked `Cursor`, so a truncated/garbage
+// section is `Err`, never a panic; unknown enum bytes are `UnknownKind`.
+
+use super::error::DeltaError;
+use super::reader::{blend_mode, Cursor};
+use crate::delta::generated_layout_v2::{
+    HANDLE_FLAG_IN, HANDLE_FLAG_OUT, PAINT_ANGULAR, PAINT_DIAMOND, PAINT_LINEAR, PAINT_RADIAL,
+    PAINT_SOLID,
+};
+use crate::scene::paint_data::{
+    ArrowheadKind, Effect, EffectKind, Fill, FillRule, GradientStop, ImageFit, ImageRef, Paint,
+    PathData, PathVertex, PointsData, Stroke, StrokeCap, StrokePosition, SubPath, VertexType,
+};
+use crate::scene::path_simplify::{compute_effective_areas, SIMPLIFY_MIN_VERTICES};
+
+/// Parse the TRAILING gradient-transform gate: a `hasTransform u8` flag and,
+/// when set, the 2×3 affine as `f32×6`. A `0` flag → `None` (axis-aligned,
+/// byte-for-byte the pre-transform behavior); a `1` flag → `Some([f32; 6])`.
+/// Every read is `Cursor`-bounds-checked, so a truncated buffer surfaces as
+/// `Truncated`, never a panic.
+pub(super) fn parse_gradient_transform(c: &mut Cursor) -> Result<Option<[f32; 6]>, DeltaError> {
+    if c.u8()? == 0 {
+        return Ok(None);
+    }
+    Ok(Some([
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+        c.f32()?,
+    ]))
+}
+
+/// Parse one PAINT block (shared by fills + strokes).
+pub(super) fn parse_paint(c: &mut Cursor) -> Result<Paint, DeltaError> {
+    let paint_type = c.u8()?;
+    if paint_type == PAINT_SOLID {
+        return Ok(Paint::Solid { rgba: c.u32()? });
+    }
+    // Reject an unknown type byte BEFORE consuming the stop list — otherwise
+    // garbage bytes get read as a stop count and the wire-drift case surfaces
+    // as a misleading `Truncated` instead of `UnknownKind`.
+    if !matches!(
+        paint_type,
+        PAINT_LINEAR | PAINT_RADIAL | PAINT_ANGULAR | PAINT_DIAMOND
+    ) {
+        return Err(DeltaError::UnknownKind(paint_type));
+    }
+    // All gradient types start with the stop list.
+    let stop_count = c.u16()? as usize;
+    let mut stops = Vec::with_capacity(stop_count.min(c.remaining() / 8));
+    for _ in 0..stop_count {
+        stops.push(GradientStop {
+            position: c.f32()?,
+            rgba: c.u32()?,
+        });
+    }
+    // Per-kind geometry, then the shared trailing transform gate (same order the
+    // TS writer emits: geometry FIRST, `hasTransform` flag LAST).
+    match paint_type {
+        PAINT_LINEAR => {
+            let angle = c.f32()?;
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Linear {
+                stops,
+                angle,
+                transform,
+            })
+        }
+        PAINT_RADIAL => {
+            let center = (c.f32()?, c.f32()?);
+            let radius = (c.f32()?, c.f32()?);
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Radial {
+                stops,
+                center,
+                radius,
+                transform,
+            })
+        }
+        PAINT_ANGULAR => {
+            let center = (c.f32()?, c.f32()?);
+            let angle = c.f32()?;
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Angular {
+                stops,
+                center,
+                angle,
+                transform,
+            })
+        }
+        PAINT_DIAMOND => {
+            let center = (c.f32()?, c.f32()?);
+            let radius = (c.f32()?, c.f32()?);
+            let transform = parse_gradient_transform(c)?;
+            Ok(Paint::Diamond {
+                stops,
+                center,
+                radius,
+                transform,
+            })
+        }
+        other => Err(DeltaError::UnknownKind(other)),
+    }
+}
+
+/// FILL: visible u8 + blendMode u8 + pad u16 + opacity f32 + PAINT.
+pub(super) fn parse_fills(c: &mut Cursor) -> Result<Vec<Fill>, DeltaError> {
+    let count = c.u16()? as usize;
+    let mut fills = Vec::with_capacity(count.min(c.remaining() / 8));
+    for _ in 0..count {
+        let visible = c.u8()? != 0;
+        let blend = blend_mode(c.u8()?)?;
+        c.skip(2)?; // pad
+        let opacity = c.f32()?;
+        fills.push(Fill {
+            visible,
+            blend_mode: blend,
+            opacity,
+            paint: parse_paint(c)?,
+        });
+    }
+    Ok(fills)
+}
+
+/// STROKE: visible u8 + blendMode u8 + position u8 + cap u8 + opacity f32 +
+/// width f32 + phase f32 + dashCount u16 + perSideFlag u8 + pad u8 +
+/// dashCount×f32 intervals + PAINT + [PATH section when perSideFlag == 1].
+///
+/// The per-side flag @18 (the former `_pad` byte) is 0 for a UNIFORM stroke —
+/// no trailing block, byte-identical to before. When it is 1 a PER-SIDE
+/// rectangle stroke follows its paint with a PATH-section-encoded even-odd
+/// `[outer, inner]` border contour (the engine's `borderRegion` output), decoded
+/// by REUSING `parse_path` — the exact same layout a path node writes — into
+/// `Stroke::border_contour` for the render pass to FILL (task 4.7).
+pub(super) fn parse_strokes(c: &mut Cursor) -> Result<Vec<Stroke>, DeltaError> {
+    let count = c.u16()? as usize;
+    let mut strokes = Vec::with_capacity(count.min(c.remaining() / 20));
+    for _ in 0..count {
+        let visible = c.u8()? != 0;
+        let blend = blend_mode(c.u8()?)?;
+        let position_byte = c.u8()?;
+        let position =
+            StrokePosition::from_byte(position_byte).ok_or(DeltaError::UnknownKind(position_byte))?;
+        let cap_byte = c.u8()?;
+        let cap = StrokeCap::from_byte(cap_byte).ok_or(DeltaError::UnknownKind(cap_byte))?;
+        let opacity = c.f32()?;
+        let width = c.f32()?;
+        let dash_phase = c.f32()?;
+        let dash_count = c.u16()? as usize;
+        let per_side_flag = c.u8()?; // @18 — 0 uniform, 1 per-side (border follows the paint)
+        c.skip(1)?; // pad @19
+        let mut dash = Vec::with_capacity(dash_count.min(c.remaining() / 4));
+        for _ in 0..dash_count {
+            dash.push(c.f32()?);
+        }
+        let paint = parse_paint(c)?;
+        // A per-side stroke carries its `[outer, inner]` even-odd border contour
+        // AFTER the paint, encoded as a PATH section — decode it by reusing the
+        // exact path/sub-path reader (no geometry twin).
+        let border_contour = if per_side_flag != 0 {
+            Some(parse_path(c)?)
+        } else {
+            None
+        };
+        strokes.push(Stroke {
+            visible,
+            blend_mode: blend,
+            position,
+            cap,
+            opacity,
+            width,
+            dash,
+            dash_phase,
+            paint,
+            border_contour,
+        });
+    }
+    Ok(strokes)
+}
+
+/// EFFECT (24 B): type u8 + visible u8 + blendMode u8 + pad u8 + rgba u32 +
+/// offsetX f32 + offsetY f32 + radius f32 + spread f32.
+pub(super) fn parse_effects(c: &mut Cursor) -> Result<Vec<Effect>, DeltaError> {
+    let count = c.u16()? as usize;
+    let mut effects = Vec::with_capacity(count.min(c.remaining() / 24));
+    for _ in 0..count {
+        let kind_byte = c.u8()?;
+        let kind = EffectKind::from_byte(kind_byte).ok_or(DeltaError::UnknownKind(kind_byte))?;
+        let visible = c.u8()? != 0;
+        let blend = blend_mode(c.u8()?)?;
+        c.skip(1)?; // pad
+        effects.push(Effect {
+            kind,
+            visible,
+            blend_mode: blend,
+            rgba: c.u32()?,
+            offset: (c.f32()?, c.f32()?),
+            radius: c.f32()?,
+            spread: c.f32()?,
+        });
+    }
+    Ok(effects)
+}
+
+/// POINTS: count u16 + startArrowhead u8 + endArrowhead u8 + (x, y) f32 pairs.
+pub(super) fn parse_points(c: &mut Cursor) -> Result<PointsData, DeltaError> {
+    let count = c.u16()? as usize;
+    let start_byte = c.u8()?;
+    let end_byte = c.u8()?;
+    let start_arrowhead =
+        ArrowheadKind::from_byte(start_byte).ok_or(DeltaError::UnknownKind(start_byte))?;
+    let end_arrowhead =
+        ArrowheadKind::from_byte(end_byte).ok_or(DeltaError::UnknownKind(end_byte))?;
+    let mut points = Vec::with_capacity(count.min(c.remaining() / 8));
+    for _ in 0..count {
+        points.push((c.f32()?, c.f32()?));
+    }
+    Ok(PointsData {
+        start_arrowhead,
+        end_arrowhead,
+        points,
+    })
+}
+
+/// PATH: fillRule u8 + pad u8 + subPathCount u16; per sub-path closed u8 + pad
+/// u8 + vertexCount u16; per vertex 28 B (x, y, hIn, hOut f32×6 + vertexType
+/// u8 + handleFlags u8 + pad u8×2). A handle is `None` when its flag bit is
+/// cleared — the f32 slots are carried on the wire but ignored.
+pub(super) fn parse_path(c: &mut Cursor) -> Result<PathData, DeltaError> {
+    let rule_byte = c.u8()?;
+    let fill_rule = FillRule::from_byte(rule_byte).ok_or(DeltaError::UnknownKind(rule_byte))?;
+    c.skip(1)?; // pad
+    let sub_path_count = c.u16()? as usize;
+    let mut sub_paths = Vec::with_capacity(sub_path_count.min(c.remaining() / 4));
+    for _ in 0..sub_path_count {
+        let closed = c.u8()? != 0;
+        c.skip(1)?; // pad
+        let vertex_count = c.u16()? as usize;
+        let mut vertices = Vec::with_capacity(vertex_count.min(c.remaining() / 28));
+        for _ in 0..vertex_count {
+            let x = c.f32()?;
+            let y = c.f32()?;
+            let h_in = (c.f32()?, c.f32()?);
+            let h_out = (c.f32()?, c.f32()?);
+            let type_byte = c.u8()?;
+            let vertex_type =
+                VertexType::from_byte(type_byte).ok_or(DeltaError::UnknownKind(type_byte))?;
+            let handle_flags = c.u8()?;
+            c.skip(2)?; // pad
+            vertices.push(PathVertex {
+                x,
+                y,
+                handle_in: (handle_flags & HANDLE_FLAG_IN != 0).then_some(h_in),
+                handle_out: (handle_flags & HANDLE_FLAG_OUT != 0).then_some(h_out),
+                vertex_type,
+            });
+        }
+        sub_paths.push(SubPath::new(closed, vertices));
+    }
+
+    // 8c.3 — GEOMETRY LOD: compute the per-vertex Visvalingam-Whyatt effective
+    // areas ONCE here, on geometry change (a delta carries the new path → this
+    // recomputes). Gated on the TOTAL vertex count across sub-paths: below
+    // `SIMPLIFY_MIN_VERTICES` the overhead isn't worth it, so the weights stay
+    // EMPTY (the paint filter then uses the full vertex list — byte-identical).
+    // Computed in the mirror, never crossing back into the engine; the stored
+    // vertices are untouched (simplification is a draw-time filter only).
+    let total_vertices: usize = sub_paths.iter().map(|sp| sp.vertices.len()).sum();
+    if total_vertices > SIMPLIFY_MIN_VERTICES {
+        for sp in &mut sub_paths {
+            sp.effective_areas = compute_effective_areas(&sp.vertices, sp.closed);
+        }
+    }
+
+    Ok(PathData {
+        fill_rule,
+        sub_paths,
+    })
+}
+
+// IMAGE flags-byte bits — gate the OPTIONAL tone / crop / tile blocks. Mirror
+// the TS writer's `imageRefFlags` (encodeSections.ts).
+const IMAGE_FLAG_ADJUST: u8 = 1;
+const IMAGE_FLAG_CROP: u8 = 2;
+const IMAGE_FLAG_TILE: u8 = 4;
+
+/// IMAGE (VARIABLE, flags-gated — 8..64 B):
+///   base 8 B : assetId u32 + fit u8 + flags u8 + _pad u16
+///   [ADJUST] 28 B : f32×7 (exposure … shadows)
+///   [CROP]   24 B : f32×6 (2×3 affine [a, b, tx, c, d, ty])
+///   [TILE]    4 B : f32   (tileScale)
+/// Every read is cursor-bounds-checked; the whole record must still land on
+/// `body_end` (checked by the caller → `BodyLenMismatch`).
+pub(super) fn parse_image(c: &mut Cursor) -> Result<ImageRef, DeltaError> {
+    let asset_id = c.u32()?;
+    let fit_byte = c.u8()?;
+    let fit = ImageFit::from_byte(fit_byte).ok_or(DeltaError::UnknownKind(fit_byte))?;
+    let flags = c.u8()?;
+    c.skip(2)?; // _pad u16
+
+    let adjust = if flags & IMAGE_FLAG_ADJUST != 0 {
+        let mut a = [0.0f32; 7];
+        for slot in a.iter_mut() {
+            *slot = c.f32()?;
+        }
+        Some(a)
+    } else {
+        None
+    };
+    let crop = if flags & IMAGE_FLAG_CROP != 0 {
+        let mut m = [0.0f32; 6];
+        for slot in m.iter_mut() {
+            *slot = c.f32()?;
+        }
+        Some(m)
+    } else {
+        None
+    };
+    let tile_scale = if flags & IMAGE_FLAG_TILE != 0 {
+        Some(c.f32()?)
+    } else {
+        None
+    };
+
+    Ok(ImageRef {
+        asset_id,
+        fit,
+        adjust,
+        crop,
+        tile_scale,
+    })
+}
