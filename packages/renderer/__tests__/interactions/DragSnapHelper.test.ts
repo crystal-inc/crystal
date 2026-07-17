@@ -12,7 +12,7 @@ import { hasMod } from '@repo/shared';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { DragSnapHelper } from '../../src/interactions/gestures/NodeDragInteraction/DragSnapHelper';
 
 function setup() {
@@ -34,7 +34,7 @@ function setup() {
     state,
     getPlugin: (name: string) =>
       name === 'snap' ? { setGuides, clearGuides } : undefined,
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   return { graph, ctx, setGuides, clearGuides };
 }

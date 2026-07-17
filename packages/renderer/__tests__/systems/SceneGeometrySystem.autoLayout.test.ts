@@ -11,7 +11,7 @@ import {
 import type { LayoutResult } from "../../src/shapes/text/types";
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {
-  // Minimal EngineContext stub — only what SceneGeometrySystem touches.
+  // Minimal SharedEngineContext stub — only what SceneGeometrySystem touches.
   // Use the graph itself as the source of truth, and route updates back through it.
   return {
     state: {

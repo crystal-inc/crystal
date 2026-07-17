@@ -11,7 +11,7 @@ import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 
 function setup() {
@@ -52,7 +52,7 @@ function setup() {
     // The fork's plugin set: NO 'selection' renderer. Only cursorManager / snap
     // would resolve (and they're absent here too).
     getPlugin: () => undefined,
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   return { ctx, getPresence: () => lastPresence };
 }

@@ -161,27 +161,6 @@ describe('DirtyTracker', () => {
     expect(flags.viewport).toBe(true);
   });
 
-  it('detects screen dimension change via poll', () => {
-    const screen = { width: 800, height: 600 };
-    const app = { screen } as any;
-    const dt = new DirtyTracker(mockProvider(), app);
-    dt.flush();
-    screen.width = 1024;
-    dt.poll();
-    const flags = dt.flush();
-    expect(flags.viewport).toBe(true);
-  });
-
-  it('does not flag viewport when screen dimensions unchanged', () => {
-    const screen = { width: 800, height: 600 };
-    const app = { screen } as any;
-    const dt = new DirtyTracker(mockProvider(), app);
-    dt.flush();
-    dt.poll();
-    const flags = dt.flush();
-    expect(flags.viewport).toBe(false);
-  });
-
   it('detects editing cursor change via poll', () => {
     let editing = { nodeId: 'node_1' as string | null, cursorPos: 0, selectionStart: null as number | null, selectionEnd: null as number | null };
     const provider = mockProvider({
@@ -198,7 +177,7 @@ describe('DirtyTracker', () => {
 
   it('flags background when the canvas-background keyed override changes, and again when it clears', () => {
     const presence = makeKeyedPresence();
-    const dt = new DirtyTracker(mockProvider(), undefined, presence);
+    const dt = new DirtyTracker(mockProvider(), presence);
     // Prime once so the theme snapshot settles (the first poll flags background
     // from the theme block regardless); this isolates the keyed-override signal.
     dt.poll();
@@ -222,7 +201,7 @@ describe('DirtyTracker', () => {
 
   it('does not flag background from an unrelated keyed slot (e.g. AI preview)', () => {
     const presence = makeKeyedPresence();
-    const dt = new DirtyTracker(mockProvider(), undefined, presence);
+    const dt = new DirtyTracker(mockProvider(), presence);
     dt.poll();
     dt.flush();
 
