@@ -1,7 +1,7 @@
     use super::*;
     use skia_safe::{image::CachingHint, AlphaType, ColorType, Data, Image, ImageInfo};
 
-    use crate::render::{FrameType, InstantClock, Viewport};
+    use crate::render::{FrameType, InstantClock, RenderState, Viewport};
     use crate::scene::paint_data::{
         BlendMode, Fill, ImageFit, ImageRef, LetterSpacingUnit, LineHeightUnit, ListStyle, Paint as PaintData,
         TextAlign, TextCase, TextDecoration,
