@@ -24,12 +24,14 @@ export type { UserId } from './types';
 
 export {
   WorkspaceDoc,
-  workspaceDbName,
   type WorkspaceDocOptions,
+} from './doc/WorkspaceDoc';
+export {
+  workspaceDbName,
   WorkspacePersistenceError,
   type WorkspacePersistenceFactory,
   type WorkspacePersistenceProvider,
-} from './doc/WorkspaceDoc';
+} from './persistence/types';
 export {
   CURRENT_WORKSPACE_SCHEMA_VERSION,
   WorkspaceSchemaVersionError,

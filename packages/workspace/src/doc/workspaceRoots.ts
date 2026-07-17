@@ -1,0 +1,112 @@
+/**
+ * Canonical top-level Y.Map roots of a workspace document, plus the keys inside
+ * its `meta` root and the helpers that BIND / INSPECT those roots.
+ *
+ * A `WorkspaceDoc`'s Y.Doc holds a fixed set of root maps (meta, pages, sets,
+ * modes, collections, activeModes, setStatuses, editingSessions, images,
+ * pluginData). This module is the single source of truth for their names, packs
+ * them into a typed `WorkspaceRoots` bundle (`bindWorkspaceRoots`), and gates a
+ * hydrated document's roots for schema compatibility (`inspectHydratedRootTypes`).
+ */
+
+import * as Y from 'yjs';
+import { WorkspaceSchemaVersionError } from './workspaceSchema';
+
+export const META = 'meta';
+export const PAGES = 'pages';
+export const SETS = 'sets';
+export const MODES = 'modes';
+export const COLLECTIONS = 'collections';
+export const ACTIVE_MODES = 'activeModes';
+export const SET_STATUSES = 'setStatuses';
+export const EDITING_SESSIONS = 'editingSessions';
+export const IMAGES = 'images';
+export const PLUGIN_DATA = 'pluginData';
+
+export const META_WORKSPACE_ID = 'workspaceId';
+export const META_WORKSPACE_NAME = 'workspaceName';
+export const META_UPDATED_AT = 'updatedAt';
+export const META_CREATED_AT = 'createdAt';
+export const META_STORE_VERSION = 'storeVersion';
+export const META_BASE_FONT_SIZE = 'baseFontSize';
+
+export const KNOWN_ROOTS = new Set([
+  META,
+  PAGES,
+  SETS,
+  MODES,
+  COLLECTIONS,
+  ACTIVE_MODES,
+  SET_STATUSES,
+  EDITING_SESSIONS,
+  IMAGES,
+  PLUGIN_DATA,
+]);
+
+export interface WorkspaceRoots {
+  readonly meta: Y.Map<unknown>;
+  readonly pages: Y.Map<Y.Map<unknown>>;
+  readonly sets: Y.Map<Y.Map<unknown>>;
+  readonly modes: Y.Map<Y.Map<unknown>>;
+  readonly collections: Y.Map<Y.Map<unknown>>;
+  readonly activeModes: Y.Map<string>;
+  readonly setStatuses: Y.Map<string>;
+  readonly editingSessions: Y.Map<string | null>;
+  readonly images: Y.Map<Uint8Array>;
+  readonly pluginData: Y.Map<unknown>;
+}
+
+/**
+ * Roots decoded from an update initially use Yjs's bare AbstractType. Map
+ * operations populate its keyed store while sequence types populate `_start`.
+ * Inspect that evidence before asking Yjs for a typed getter, since the getter
+ * itself would otherwise mask an incompatible persisted root type.
+ */
+export function isMapCompatibleHydratedRoot(root: Y.AbstractType<any>): boolean {
+  if (root instanceof Y.Map) return true;
+  return Object.getPrototypeOf(root) === Y.AbstractType.prototype && root._start === null;
+}
+
+function bindRootMap<T>(doc: Y.Doc, name: string): Y.Map<T> {
+  const existing = doc.share.get(name);
+  if (existing === undefined) return doc.getMap<T>(name);
+  if (!isMapCompatibleHydratedRoot(existing)) {
+    throw new WorkspaceSchemaVersionError(`invalid root type ${name}`);
+  }
+  return existing instanceof Y.Map ? existing : doc.getMap<T>(name);
+}
+
+/** Bind every canonical root map into a typed `WorkspaceRoots` bundle. */
+export function bindWorkspaceRoots(doc: Y.Doc): WorkspaceRoots {
+  return {
+    meta: bindRootMap<unknown>(doc, META),
+    pages: bindRootMap<Y.Map<unknown>>(doc, PAGES),
+    sets: bindRootMap<Y.Map<unknown>>(doc, SETS),
+    modes: bindRootMap<Y.Map<unknown>>(doc, MODES),
+    collections: bindRootMap<Y.Map<unknown>>(doc, COLLECTIONS),
+    activeModes: bindRootMap<string>(doc, ACTIVE_MODES),
+    setStatuses: bindRootMap<string>(doc, SET_STATUSES),
+    editingSessions: bindRootMap<string | null>(doc, EDITING_SESSIONS),
+    images: bindRootMap<Uint8Array>(doc, IMAGES),
+    pluginData: bindRootMap<unknown>(doc, PLUGIN_DATA),
+  };
+}
+
+/**
+ * Classify a Y.Doc's current roots: `'fresh'` when nothing has been shared yet
+ * (a cold document), `'persisted'` when it hydrated from an update. Throws a
+ * `WorkspaceSchemaVersionError` on any unknown root name or incompatible root
+ * type, so a foreign / corrupt document fails fast before runtime attachment.
+ */
+export function inspectHydratedRootTypes(doc: Y.Doc): 'fresh' | 'persisted' {
+  if (doc.share.size === 0) return 'fresh';
+  for (const [name, root] of doc.share) {
+    if (!KNOWN_ROOTS.has(name)) {
+      throw new WorkspaceSchemaVersionError(`unknown root ${name}`);
+    }
+    if (!isMapCompatibleHydratedRoot(root)) {
+      throw new WorkspaceSchemaVersionError(`invalid root type ${name}`);
+    }
+  }
+  return 'persisted';
+}
