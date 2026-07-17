@@ -76,6 +76,24 @@ const FORBIDDEN_PIXI_SYMBOLS = [
   'InstanceRenderer',
   'BackgroundRenderer',
   'PencilPreviewRenderer',
+  // The PixiJS shape template-method base + the dead rendering/ plugin layer.
+  'BaseShape',
+  'RenderingLayer',
+  'BaseRenderer',
+  'MarqueeRenderer',
+  'SnapRenderer',
+  'PenPreviewRenderer',
+  'GradientPatternCache',
+  // The retired MSDF/SDF text-atlas subsystem (render-core bakes text in Rust).
+  'msdfAtlasTextEnabled',
+  'hasMsdfFont',
+  'getMsdfFontFamily',
+  'registerMsdfFont',
+  'registerStaticMsdfAtlas',
+  'createSdfPrewarm',
+  'createDocSdfExtractor',
+  'attachSubsetLoadObserver',
+  'buildDynamicBitmapFont',
 ] as const;
 
 /** Source files that were the retired Pixi engine + shape/rendering registration. */
@@ -107,6 +125,27 @@ const DELETED_SOURCE_FILES = [
   'packages/renderer/src/traits/ImageLoader.ts',
   'apps/web/src/features/editor/spike/ShadowSsimSpikeScreen.tsx',
   'apps/web/src/features/editor/core/workspace/installDevCanvasHooks.ts',
+  // The PixiJS shape template-method base + the dead rendering/ plugin layer.
+  'packages/renderer/src/shapes/BaseShape.ts',
+  'packages/renderer/src/shapes/applyEffects.ts',
+  'packages/renderer/src/shapes/helpers.ts',
+  'packages/renderer/src/rendering/RenderingLayer.ts',
+  'packages/renderer/src/rendering/MarqueeRenderer.ts',
+  'packages/renderer/src/rendering/SnapRenderer.ts',
+  'packages/renderer/src/rendering/PenPreviewRenderer.ts',
+  'packages/renderer/src/rendering/GradientPatternCache.ts',
+  // The retired MSDF/SDF text-atlas subsystem + its apps/web boot.
+  'packages/renderer/src/shapes/text/keys.ts',
+  'packages/renderer/src/shapes/text/fonts/subsetLoadObserver.ts',
+  'apps/web/src/features/editor/core/fonts/sdfPrewarmHost.ts',
+  'apps/web/src/features/editor/core/fonts/bootstrapInterFromMsdf.ts',
+] as const;
+
+/** MSDF/SDF text-atlas folders retired wholesale — render-core bakes text in Rust. */
+const DELETED_SOURCE_DIRS = [
+  'packages/renderer/src/shapes/text/msdf',
+  'packages/renderer/src/shapes/text/sdf',
+  'packages/renderer/src/shapes/text/render',
 ] as const;
 
 describe('one production render-core backend (Pixi retired)', () => {
@@ -243,6 +282,25 @@ describe('one production render-core backend (Pixi retired)', () => {
   describe('retired Pixi source files are gone', () => {
     it.each(DELETED_SOURCE_FILES)('%s does not exist', (rel) => {
       expect(existsSync(join(REPO_ROOT, rel))).toBe(false);
+    });
+
+    it.each(DELETED_SOURCE_DIRS)('%s directory does not exist', (rel) => {
+      expect(existsSync(join(REPO_ROOT, rel))).toBe(false);
+    });
+  });
+
+  describe('the pixi.js dependency is gone — renderer paints only via render-core', () => {
+    it('no packages/renderer/src file imports pixi.js', () => {
+      const offenders = sourceFiles(RENDERER_SRC)
+        .filter((abs) => /from\s*['"]pixi\.js/.test(stripComments(readFileSync(abs, 'utf8'))))
+        .map((abs) => abs.slice(REPO_ROOT.length + 1));
+      expect(offenders).toEqual([]);
+    });
+
+    it('renderer package.json declares neither pixi.js nor the dead msdfgen-wasm baker', () => {
+      const pkg = read('packages/renderer/package.json');
+      expect(/"pixi\.js"/.test(pkg)).toBe(false);
+      expect(/"msdfgen-wasm"/.test(pkg)).toBe(false);
     });
   });
 });
