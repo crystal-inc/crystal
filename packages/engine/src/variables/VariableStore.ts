@@ -68,11 +68,9 @@ import {
   validateName,
   validateVariablePath,
 } from './validation';
-import { resolveFromContext } from './resolution';
 import type {
   ResolutionResult,
   VariableResolutionContext,
-  VariableResolutionLookup,
 } from './resolution';
 import { transact } from '../crdt/transact';
 import {
@@ -84,16 +82,11 @@ import {
   SYS_INDEX,
   SYS_NAME,
   SYS_VERSION,
-  VAR_DESCRIPTION,
   VAR_PATH,
-  VAR_SCOPES,
-  VAR_TYPE,
-  VAR_VALUE,
 } from './keys';
 import { rebuildCollectionShadow, rebuildModeShadow } from './shadow';
 import { indexAfter, sortedEntriesBySysIndex } from '../crdt/FractionalIndex';
 import { deepClone } from '../utils/clone';
-import { shallowEqual } from '../utils/equality';
 import { allocateVariableIds, createVariableId } from './identity';
 import {
   decodePersistedVariableRecord,
@@ -112,116 +105,45 @@ import {
   emptyPersistentOrderedMap,
   persistentOrderedMapFrom,
   PersistentOrderedMap,
-  PersistentOrderedSet,
 } from '../collections/PersistentOrderedMap';
 import {
   VariablePreviewStore,
   type VariablePreviewOwner,
 } from './preview/VariablePreviewStore';
 import { VariableDependencyIndex } from './VariableDependencyIndex';
+import {
+  buildCollectionYMap,
+  buildModeYMap,
+  buildVariableYMap,
+  patchVariableFields,
+  syncStringMap,
+  writeSetStatuses,
+} from './setState';
+import {
+  createMutableVariableStoreChange,
+  materializeVariableStoreChange,
+  mergeVariableStoreChange,
+  type Listener,
+  type MutableActiveModeChange,
+  type MutableVariableRecordChange,
+  type MutableVariableStoreChange,
+  type VariableStoreChangeInput,
+} from './storeChanges';
+import {
+  ResolutionCache,
+  type VariableResolutionSnapshot,
+  type VariableResolutionSnapshotOptions,
+} from './ResolutionCache';
 
-export interface VariableRecordChange {
-  readonly kind: 'added' | 'changed' | 'removed';
-  readonly variableId: VariableId;
-  readonly previousSetId?: string;
-  readonly previousPath?: string;
-  readonly setId?: string;
-  readonly path?: string;
-}
-
-export interface VariableActiveModeChange {
-  readonly collectionId: string;
-  readonly previousModeId?: string;
-  readonly modeId?: string;
-}
-
-export interface VariableStoreChange {
-  readonly version: number;
-  readonly storeVersion: number;
-  readonly variableChanges: readonly VariableRecordChange[];
-  readonly changedPaths: readonly string[];
-  readonly affectedPaths: readonly string[];
-  readonly changedSetIds: readonly string[];
-  readonly changedModeIds: readonly string[];
-  readonly changedCollectionIds: readonly string[];
-  readonly activeModeChanges: readonly VariableActiveModeChange[];
-  readonly changedSetStatusIds: readonly string[];
-  readonly previewVariableIds: readonly VariableId[];
-  readonly previewOwners: readonly VariablePreviewOwner[];
-  readonly origins: readonly unknown[];
-  readonly baseFontSizeChanged: boolean;
-  readonly resolutionContextChanged: boolean;
-}
-
-interface MutableVariableRecordChange {
-  readonly variableId: VariableId;
-  readonly hadPrevious: boolean;
-  readonly previousSetId?: string;
-  readonly previousPath?: string;
-  hasCurrent: boolean;
-  setId?: string;
-  path?: string;
-}
-
-interface MutableActiveModeChange {
-  readonly collectionId: string;
-  readonly hadPrevious: boolean;
-  readonly previousModeId?: string;
-  hasCurrent: boolean;
-  modeId?: string;
-}
-
-interface MutableVariableStoreChange {
-  canonicalChanged: boolean;
-  readonly variableChanges: Map<VariableId, MutableVariableRecordChange>;
-  readonly changedPaths: Set<string>;
-  readonly changedSetIds: Set<string>;
-  readonly changedModeIds: Set<string>;
-  readonly changedCollectionIds: Set<string>;
-  readonly activeModeChanges: Map<string, MutableActiveModeChange>;
-  readonly changedSetStatusIds: Set<string>;
-  readonly previewVariableIds: Set<VariableId>;
-  readonly previewOwners: Set<VariablePreviewOwner>;
-  readonly origins: Set<unknown>;
-  baseFontSizeChanged: boolean;
-  resolutionContextChanged: boolean;
-}
-
-type VariableStoreChangeInput = Partial<
-  Pick<
-    MutableVariableStoreChange,
-    'baseFontSizeChanged' | 'resolutionContextChanged'
-  >
-> & {
-  readonly variableChanges?: Iterable<MutableVariableRecordChange>;
-  readonly changedPaths?: Iterable<string>;
-  readonly changedSetIds?: Iterable<string>;
-  readonly changedModeIds?: Iterable<string>;
-  readonly changedCollectionIds?: Iterable<string>;
-  readonly activeModeChanges?: Iterable<MutableActiveModeChange>;
-  readonly changedSetStatusIds?: Iterable<string>;
-  readonly previewVariableIds?: Iterable<VariableId>;
-  readonly previewOwners?: Iterable<VariablePreviewOwner>;
-  readonly origins?: Iterable<unknown>;
-};
-
-type Listener = (change: VariableStoreChange) => void;
-
-export interface VariableResolutionSnapshotOptions {
-  readonly modeOverrides?: Readonly<Record<string, string>>;
-  readonly excludePreviewOwner?: VariablePreviewOwner;
-}
-
-export interface VariableResolutionSnapshot {
-  readonly flatContext: ReadonlyMap<string, Variable>;
-  readonly enabledPaths: ReadonlySet<string>;
-  readonly revision: {
-    readonly storeVersion: number;
-    readonly projectionRevision: number;
-    readonly scope: 'global' | 'scoped';
-    readonly effectiveModes: string;
-  };
-}
+export type {
+  VariableActiveModeChange,
+  VariableRecordChange,
+  VariableStoreChange,
+} from './storeChanges';
+export type {
+  VariableResolutionSnapshot,
+  VariableResolutionSnapshotOptions,
+} from './ResolutionCache';
 
 interface VariableSetState {
   readonly id: string;
@@ -249,9 +171,8 @@ export class VariableStore {
   private collectionShadow = emptyPersistentOrderedMap<string, VariableCollection>();
   private activeModesShadow = emptyPersistentOrderedMap<string, string>();
   private readonly ownershipIndex: NameOwnershipIndex;
+  private readonly resolutionCache: ResolutionCache;
 
-  private flatContext: PersistentOrderedMap<string, Variable> | null = null;
-  private enabledPaths: PersistentOrderedSet<string> | null = null;
   private setOrderCache: readonly string[] | null = null;
 
   private baseFontSize = 16;
@@ -261,10 +182,6 @@ export class VariableStore {
   private pendingChange: MutableVariableStoreChange | null = null;
 
   private readonly listeners = new Set<Listener>();
-  private readonly resolutionSnapshots = new Map<
-    VariablePreviewOwner | null,
-    Map<string, VariableResolutionSnapshot>
-  >();
   private readonly dependencyIndex = new VariableDependencyIndex();
 
   private readonly setsObserver: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
@@ -293,8 +210,24 @@ export class VariableStore {
     this.variableIdGenerator = options.variableIdGenerator ?? createVariableId;
     this.onVariableStoreWork = options.onVariableStoreWork;
     this.previewStore = options.previewStore ?? new VariablePreviewStore();
+    this.resolutionCache = new ResolutionCache(
+      {
+        getStoreVersion: () => this.storeVersionCounter,
+        getSetOrder: () => this.getSetOrder(),
+        getSetStatus: (setId) => this.getSetStatus(setId),
+        getSetState: (setId) => this.setStates.get(setId),
+        setIds: () => this.setStates.keys(),
+        getVariableLocation: (variableId) => this.getVariableLocation(variableId),
+        getVariableAtPath: (setId, path) => this.getVariableAtPath(setId, path),
+        getActiveModes: () => this.activeModesShadow,
+        forEachActiveMode: (cb) =>
+          this.yActiveModes.forEach((modeId, collectionId) => cb(modeId, collectionId)),
+        getMode: (modeId) => this.modeShadow.get(modeId),
+      },
+      this.previewStore,
+    );
     this.unsubscribePreviews = this.previewStore.subscribe((change) => {
-      this.invalidatePreviewCache(change.affectedOwners);
+      this.resolutionCache.invalidatePreviews(change.affectedOwners);
       for (const variableId of change.affectedVariableIds) {
         this.refreshDependencyEntries(variableId);
       }
@@ -461,7 +394,7 @@ export class VariableStore {
           },
           set.id,
         );
-        yVariables.set(variableId, this.buildVariableYMap(prepared));
+        yVariables.set(variableId, buildVariableYMap(prepared));
       }
       ySet.set(SET_VARIABLES, yVariables);
       setRecords.push([set.id, ySet]);
@@ -470,24 +403,13 @@ export class VariableStore {
     const modeRecords: Array<readonly [string, Y.Map<unknown>]> = [];
     for (const mode of preparedModes) {
       if (!replaceExisting && this.yModes.has(mode.id)) continue;
-      const yMode = new Y.Map<unknown>();
-      yMode.set(SYS_ID, mode.id);
-      yMode.set(SYS_NAME, mode.name);
-      yMode.set(SYS_VERSION, 1);
-      yMode.set(MODE_GROUP, mode.group);
-      yMode.set(MODE_SELECTED_SETS, deepClone(mode.selectedSets));
-      modeRecords.push([mode.id, yMode]);
+      modeRecords.push([mode.id, buildModeYMap(mode)]);
     }
 
     const collectionRecords: Array<readonly [string, Y.Map<unknown>]> = [];
     for (const collection of preparedCollections) {
       if (!replaceExisting && this.yCollections.has(collection.id)) continue;
-      const yCollection = new Y.Map<unknown>();
-      yCollection.set(SYS_ID, collection.id);
-      yCollection.set(SYS_NAME, collection.name);
-      yCollection.set(SYS_VERSION, 1);
-      yCollection.set(COLLECTION_MODE_IDS, [...collection.modeIds]);
-      collectionRecords.push([collection.id, yCollection]);
+      collectionRecords.push([collection.id, buildCollectionYMap(collection)]);
     }
 
     const baseFontSizeChanged = this.baseFontSize !== plan.baseFontSize;
@@ -506,11 +428,11 @@ export class VariableStore {
         for (const [id, yMode] of modeRecords) this.yModes.set(id, yMode);
         for (const [id, yCollection] of collectionRecords) this.yCollections.set(id, yCollection);
         syncStringMap(this.yActiveModes, plan.activeModes);
-        this.writeSetStatuses(plan.setStatuses);
+        writeSetStatuses(this.ySetStatuses, plan.setStatuses);
       });
 
       if (baseFontSizeChanged) {
-        this.invalidateCache();
+        this.resolutionCache.invalidate();
         this.bumpAndNotify({
           baseFontSizeChanged: true,
           resolutionContextChanged: true,
@@ -574,7 +496,7 @@ export class VariableStore {
     yMap.set(SYS_INDEX, indexAfter(this.lastSetIndex()));
     const yVars = new Y.Map<Y.Map<unknown>>();
     for (const [variableId, variable] of preparedVariables) {
-      yVars.set(variableId, this.buildVariableYMap(variable));
+      yVars.set(variableId, buildVariableYMap(variable));
     }
     yMap.set(SET_VARIABLES, yVars);
     transact(this.ydoc, this.origin, () => {
@@ -658,7 +580,7 @@ export class VariableStore {
       }
       statuses.set(id, status);
       this.yActiveModes.clear();
-      this.writeSetStatuses(statuses);
+      writeSetStatuses(this.ySetStatuses, statuses);
     });
   }
 
@@ -762,7 +684,7 @@ export class VariableStore {
     const ySet = this.ySets.get(setId);
     const currentVariables = ySet?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
     const existing = currentVariables?.get(variableId);
-    const replacement = existing ? undefined : this.buildVariableYMap(prepared);
+    const replacement = existing ? undefined : buildVariableYMap(prepared);
     transact(this.ydoc, this.origin, () => {
       if (!ySet) return;
       let yVars = currentVariables;
@@ -1071,7 +993,7 @@ export class VariableStore {
       },
       input.destination.setId,
     );
-    const replacement = this.buildVariableYMap(prepared);
+    const replacement = buildVariableYMap(prepared);
     transact(this.ydoc, this.origin, () => {
       sourceVariables.delete(input.variableId);
       destinationVariables.set(input.variableId, replacement);
@@ -1121,7 +1043,7 @@ export class VariableStore {
       },
       input.destination.setId,
     );
-    const replacement = this.buildVariableYMap(prepared);
+    const replacement = buildVariableYMap(prepared);
     transact(this.ydoc, this.origin, () => destination.set(variableId, replacement));
     return freezeResult({ ok: true, variableId });
   }
@@ -1206,7 +1128,7 @@ export class VariableStore {
         },
         input.destination.setId,
       );
-      const replacement = this.buildVariableYMap(prepared);
+      const replacement = buildVariableYMap(prepared);
       plan.push({
         sourceVariableId: input.variableId,
         variableId,
@@ -1258,13 +1180,7 @@ export class VariableStore {
     );
     if (conflict) return conflict;
     transact(this.ydoc, this.origin, () => {
-      const yMap = new Y.Map<unknown>();
-      yMap.set(SYS_ID, preparedMode.id);
-      yMap.set(SYS_NAME, preparedMode.name);
-      yMap.set(SYS_VERSION, 1);
-      yMap.set(MODE_GROUP, preparedMode.group);
-      yMap.set(MODE_SELECTED_SETS, deepClone(preparedMode.selectedSets));
-      this.yModes.set(preparedMode.id, yMap);
+      this.yModes.set(preparedMode.id, buildModeYMap(preparedMode));
     });
     return freezeResult({ ok: true, modeId: preparedMode.id });
   }
@@ -1335,12 +1251,7 @@ export class VariableStore {
     );
     if (conflict) return conflict;
     transact(this.ydoc, this.origin, () => {
-      const yMap = new Y.Map<unknown>();
-      yMap.set(SYS_ID, preparedCollection.id);
-      yMap.set(SYS_NAME, preparedCollection.name);
-      yMap.set(SYS_VERSION, 1);
-      yMap.set(COLLECTION_MODE_IDS, [...preparedCollection.modeIds]);
-      this.yCollections.set(preparedCollection.id, yMap);
+      this.yCollections.set(preparedCollection.id, buildCollectionYMap(preparedCollection));
     });
     return freezeResult({ ok: true, collectionId: preparedCollection.id });
   }
@@ -1435,112 +1346,35 @@ export class VariableStore {
       if (!mode) return;
       for (const cfg of mode.selectedSets) next.set(cfg.setId, cfg.status);
     });
-    this.writeSetStatuses(next);
+    writeSetStatuses(this.ySetStatuses, next);
   }
 
-  // --- Resolver views ---
+  // --- Resolver views (delegated to ResolutionCache) ---
 
   getFlatContext(): ReadonlyMap<string, Variable> {
-    if (!this.flatContext) this.rebuildCaches();
-    return this.flatContext!;
+    return this.resolutionCache.getFlatContext();
   }
 
   getEnabledPaths(): ReadonlySet<string> {
-    if (!this.enabledPaths) this.rebuildCaches();
-    return this.enabledPaths!;
+    return this.resolutionCache.getEnabledPaths();
   }
 
   resolve(path: string): ResolutionResult<ResolvedValue> {
-    return resolveFromContext(path, this.getResolutionContext());
+    return this.resolutionCache.resolve(path);
   }
 
   getResolutionContext(): VariableResolutionContext {
-    return Object.freeze({
-      lookup: (path: string): VariableResolutionLookup => this.lookupActivePath(path),
-    });
+    return this.resolutionCache.getResolutionContext();
   }
 
   getResolutionSnapshot(
     options: VariableResolutionSnapshotOptions = {},
   ): VariableResolutionSnapshot {
-    const scope = options.modeOverrides ? 'scoped' : 'global';
-    const effectiveModeMap = new Map(this.activeModesShadow);
-    if (options.modeOverrides) {
-      for (const [collectionId, modeId] of Object.entries(
-        options.modeOverrides,
-      )) {
-        effectiveModeMap.set(collectionId, modeId);
-      }
-    }
-    const effectiveModes = normalizedModeKey(
-      Object.fromEntries(effectiveModeMap),
-    );
-    const projectionRevision = this.previewStore.getContextRevision(
-      options.excludePreviewOwner,
-    );
-    const projectionContext = this.previewStore.getContextKey(
-      options.excludePreviewOwner,
-    );
-    const key = `${this.storeVersionCounter}:${projectionContext}:${scope}:${effectiveModes}`;
-    const ownerKey = options.excludePreviewOwner ?? null;
-    let ownerSnapshots = this.resolutionSnapshots.get(ownerKey);
-    const cached = ownerSnapshots?.get(key);
-    if (cached) return cached;
-
-    const values = options.modeOverrides
-      ? this.getContextWithOverrides(
-          { ...options.modeOverrides },
-          options.excludePreviewOwner,
-        )
-      : options.excludePreviewOwner
-        ? this.buildResolutionValues(
-            (setId) => this.getSetStatus(setId),
-            options.excludePreviewOwner,
-          )
-        : {
-            flatContext: this.getFlatContext(),
-            enabledPaths: this.getEnabledPaths(),
-          };
-    const snapshot = Object.freeze({
-      ...values,
-      revision: Object.freeze({
-        storeVersion: this.storeVersionCounter,
-        projectionRevision,
-        scope,
-        effectiveModes,
-      }),
-    });
-    if (!ownerSnapshots) {
-      ownerSnapshots = new Map();
-      this.resolutionSnapshots.set(ownerKey, ownerSnapshots);
-    }
-    ownerSnapshots.set(key, snapshot);
-    return snapshot;
+    return this.resolutionCache.getResolutionSnapshot(options);
   }
 
   getAffectedVariablePaths(changedPaths: Iterable<string>): readonly string[] {
     return this.dependencyIndex.getAffectedPaths(changedPaths);
-  }
-
-  private lookupActivePath(path: string): VariableResolutionLookup {
-    let result: VariableResolutionLookup = { kind: 'Missing', path };
-    for (const setId of this.getSetOrder()) {
-      if (this.getSetStatus(setId) === 'disabled') continue;
-      const candidates = this.getEffectiveVariablesAtPath(setId, path);
-      if (candidates.length > 1) {
-        result = {
-          kind: 'Conflict',
-          path,
-          conflictingIds: Object.freeze(
-            candidates.map((variable) => variable.id),
-          ),
-        };
-        continue;
-      }
-      const variable = candidates[0];
-      if (variable) result = { kind: 'Found', variable };
-    }
-    return result;
   }
 
   /**
@@ -1573,29 +1407,7 @@ export class VariableStore {
     flatContext: ReadonlyMap<string, Variable>;
     enabledPaths: ReadonlySet<string>;
   } {
-    // 1. Compute effective active modes: global overlaid with per-node overrides.
-    const effectiveModes = new Map<string, string>();
-    this.yActiveModes.forEach((modeId, collectionId) => {
-      effectiveModes.set(collectionId, modeId);
-    });
-    for (const [collectionId, modeId] of Object.entries(overrides)) {
-      effectiveModes.set(collectionId, modeId);
-    }
-
-    // 2. Derive per-set status from effectiveModes (mirrors
-    //    applySetStatusesFromActiveModes, but without touching the Y.Doc).
-    const effectiveStatuses = new Map<string, SetStatus>();
-    for (const id of this.setStates.keys()) effectiveStatuses.set(id, 'disabled');
-    for (const modeId of effectiveModes.values()) {
-      const mode = this.modeShadow.get(modeId);
-      if (!mode) continue;
-      for (const cfg of mode.selectedSets) effectiveStatuses.set(cfg.setId, cfg.status);
-    }
-
-    return this.buildResolutionValues(
-      (setId) => effectiveStatuses.get(setId) ?? 'disabled',
-      excludePreviewOwner,
-    );
+    return this.resolutionCache.getContextWithOverrides(overrides, excludePreviewOwner);
   }
 
   // --- Base font size ---
@@ -1608,7 +1420,7 @@ export class VariableStore {
     if (!Number.isFinite(v) || v <= 0) return;
     if (this.baseFontSize === v) return;
     this.baseFontSize = v;
-    this.invalidateCache();
+    this.resolutionCache.invalidate();
     this.bumpAndNotify({
       baseFontSizeChanged: true,
       resolutionContextChanged: true,
@@ -1671,28 +1483,6 @@ export class VariableStore {
     const entries = sortedEntriesBySysIndex(this.ySets);
     const last = entries[entries.length - 1];
     return last ? ((last[1].get(SYS_INDEX) as string | undefined) ?? null) : null;
-  }
-
-  private buildVariableYMap(variable: PreparedPersistedVariableRecord): Y.Map<unknown> {
-    const yVar = new Y.Map<unknown>();
-    yVar.set(VAR_PATH, variable.path);
-    yVar.set(VAR_TYPE, variable.type);
-    if (variable.description !== undefined) yVar.set(VAR_DESCRIPTION, variable.description);
-    if (variable.scopes !== undefined) yVar.set(VAR_SCOPES, [...variable.scopes]);
-    yVar.set(VAR_VALUE, variable.value);
-    return yVar;
-  }
-
-  private writeSetStatuses(next: ReadonlyMap<string, SetStatus>): void {
-    // Prune entries that no longer appear, then upsert the rest. Idempotent
-    // writes to unchanged keys are cheap — Y.Map compares values.
-    const keep = new Set(next.keys());
-    this.ySetStatuses.forEach((_v, k) => {
-      if (!keep.has(k)) this.ySetStatuses.delete(k);
-    });
-    for (const [k, v] of next) {
-      if (this.ySetStatuses.get(k) !== v) this.ySetStatuses.set(k, v);
-    }
   }
 
   private onSetsChanged(events: Y.YEvent<Y.AbstractType<unknown>>[]): void {
@@ -1918,8 +1708,8 @@ export class VariableStore {
         this.setSnapshots = this.setSnapshots.withEntry(setId, materializeVariableSet(state));
     }
     const flatVariablesVisited = invalidateAllFlatCaches
-      ? (this.invalidateCache(), 0)
-      : this.refreshCachedPaths(flatPathsChanged);
+      ? (this.resolutionCache.invalidate(), 0)
+      : this.resolutionCache.refreshCachedPaths(flatPathsChanged);
     this.onVariableStoreWork?.({
       shadowVariablesDecoded,
       ownershipVariablesChanged: ownershipStats.variablesVisited,
@@ -1956,7 +1746,7 @@ export class VariableStore {
       });
     }
     this.ownershipIndex.applyModeChanges(changes);
-    this.invalidateCache();
+    this.resolutionCache.invalidate();
     this.bumpAndNotify({
       changedModeIds: changedIds,
       resolutionContextChanged: true,
@@ -2013,7 +1803,7 @@ export class VariableStore {
         this.activeModesShadow = this.activeModesShadow.withEntry(collectionId, modeId);
       }
     }
-    this.invalidateCache();
+    this.resolutionCache.invalidate();
     this.bumpAndNotify({
       activeModeChanges,
       resolutionContextChanged: true,
@@ -2022,18 +1812,12 @@ export class VariableStore {
   }
 
   private onSetStatusesChanged(event: Y.YMapEvent<string>): void {
-    this.invalidateCache();
+    this.resolutionCache.invalidate();
     this.bumpAndNotify({
       changedSetStatusIds: event.changes.keys.keys(),
       resolutionContextChanged: true,
       origins: [event.transaction.origin],
     });
-  }
-
-  private invalidateCache(): void {
-    this.flatContext = null;
-    this.enabledPaths = null;
-    this.resolutionSnapshots.clear();
   }
 
   private refreshDependencyEntries(variableId: VariableId): void {
@@ -2045,72 +1829,6 @@ export class VariableStore {
         this.dependencyIndex.upsert(this.previewStore.getEffective(canonical));
       }
     }
-  }
-
-  private invalidatePreviewCache(
-    affectedOwners: readonly VariablePreviewOwner[],
-  ): void {
-    this.flatContext = null;
-    this.enabledPaths = null;
-    if (affectedOwners.length !== 1) {
-      this.resolutionSnapshots.clear();
-      return;
-    }
-    const unchangedOwner = affectedOwners[0]!;
-    for (const owner of this.resolutionSnapshots.keys()) {
-      if (owner !== unchangedOwner) this.resolutionSnapshots.delete(owner);
-    }
-  }
-
-  private refreshCachedPaths(paths: ReadonlySet<string>): number {
-    if (this.previewStore.hasPreviews()) {
-      this.invalidateCache();
-      return 0;
-    }
-    if (!this.flatContext || !this.enabledPaths) return 0;
-    let variablesVisited = 0;
-    for (const path of paths) {
-      this.flatContext = this.flatContext.without(path);
-      this.enabledPaths = this.enabledPaths.without(path);
-      for (const setId of this.getSetOrder()) {
-        const status = this.getSetStatus(setId);
-        if (status === 'disabled') continue;
-        variablesVisited += 1;
-        const located = this.getVariableAtPath(setId, path);
-        if (located.kind !== 'Found') continue;
-        const canonical = this.setStates
-          .get(setId)
-          ?.variables.get(located.variableId);
-        const variable = canonical
-          ? this.previewStore.getEffective(canonical)
-          : undefined;
-        if (!variable || !this.isVariableResolvable(variable)) continue;
-        this.flatContext = this.flatContext.withEntry(path, variable);
-        this.enabledPaths =
-          status === 'enabled'
-            ? this.enabledPaths.withValue(path)
-            : this.enabledPaths.without(path);
-      }
-    }
-    return variablesVisited;
-  }
-
-  private rebuildCaches(): {
-    flatContext: ReadonlyMap<string, Variable>;
-    enabledPaths: ReadonlySet<string>;
-  } {
-    const values = this.buildResolutionValues((setId) =>
-      this.getSetStatus(setId),
-    );
-    this.flatContext = values.flatContext as PersistentOrderedMap<
-      string,
-      Variable
-    >;
-    this.enabledPaths = values.enabledPaths as PersistentOrderedSet<string>;
-    return {
-      flatContext: this.flatContext,
-      enabledPaths: this.enabledPaths,
-    };
   }
 
   private bumpAndNotify(input: VariableStoreChangeInput): void {
@@ -2160,213 +1878,6 @@ export class VariableStore {
   private getVariableYMap(setId: string): Y.Map<Y.Map<unknown>> | undefined {
     return this.ySets.get(setId)?.get(SET_VARIABLES) as Y.Map<Y.Map<unknown>> | undefined;
   }
-
-  private isVariableResolvable(variable: Variable): boolean {
-    if (variable.id === undefined || variable.setId === undefined || variable.path === undefined) {
-      return false;
-    }
-    const location = this.getVariableLocation(variable.id);
-    if (location.kind !== 'Found') return false;
-    const path = this.getVariableAtPath(variable.setId, variable.path);
-    return path.kind === 'Found' && path.variableId === variable.id;
-  }
-
-  private buildResolutionValues(
-    statusForSet: (setId: string) => SetStatus,
-    excludePreviewOwner?: VariablePreviewOwner,
-  ): {
-    flatContext: ReadonlyMap<string, Variable>;
-    enabledPaths: ReadonlySet<string>;
-  } {
-    let context = emptyPersistentOrderedMap<string, Variable>();
-    let enabled = PersistentOrderedSet.empty<string>();
-    for (const setId of this.getSetOrder()) {
-      const status = statusForSet(setId);
-      if (status === 'disabled') continue;
-      const set = this.setStates.get(setId);
-      if (!set) continue;
-      for (const [path, variables] of this.getEffectiveVariablesByPath(
-        set,
-        excludePreviewOwner,
-      )) {
-        if (variables.length !== 1) {
-          context = context.without(path);
-          enabled = enabled.without(path);
-          continue;
-        }
-        context = context.withEntry(path, variables[0]!);
-        enabled =
-          status === 'enabled'
-            ? enabled.withValue(path)
-            : enabled.without(path);
-      }
-    }
-    return freezeResult({ flatContext: context, enabledPaths: enabled });
-  }
-
-  private getEffectiveVariablesByPath(
-    set: VariableSetState,
-    excludePreviewOwner?: VariablePreviewOwner,
-  ): Map<string, MaterializedVariable[]> {
-    const paths = new Map<string, MaterializedVariable[]>();
-    for (const canonical of set.variables.values()) {
-      if (this.getVariableLocation(canonical.id).kind !== 'Found') continue;
-      const variable = this.previewStore.getEffective(
-        canonical,
-        excludePreviewOwner,
-      );
-      if (variable.setId !== set.id) continue;
-      const bucket = paths.get(variable.path);
-      if (bucket) bucket.push(variable);
-      else paths.set(variable.path, [variable]);
-    }
-    return paths;
-  }
-
-  private getEffectiveVariablesAtPath(
-    setId: string,
-    path: string,
-  ): MaterializedVariable[] {
-    const set = this.setStates.get(setId);
-    if (!set) return [];
-    return this.getEffectiveVariablesByPath(set).get(path) ?? [];
-  }
-}
-
-function normalizedModeKey(modes: Readonly<Record<string, string>>): string {
-  return Object.entries(modes)
-    .sort(([left], [right]) => compareCodeUnits(left, right))
-    .map(
-      ([collectionId, modeId]) =>
-        `${collectionId.length}:${collectionId}${modeId.length}:${modeId}`,
-    )
-    .join('|');
-}
-
-// ---------------------------------------------------------------------------
-
-function createMutableVariableStoreChange(): MutableVariableStoreChange {
-  return {
-    canonicalChanged: false,
-    variableChanges: new Map(),
-    changedPaths: new Set(),
-    changedSetIds: new Set(),
-    changedModeIds: new Set(),
-    changedCollectionIds: new Set(),
-    activeModeChanges: new Map(),
-    changedSetStatusIds: new Set(),
-    previewVariableIds: new Set(),
-    previewOwners: new Set(),
-    origins: new Set(),
-    baseFontSizeChanged: false,
-    resolutionContextChanged: false,
-  };
-}
-
-function mergeVariableStoreChange(
-  target: MutableVariableStoreChange,
-  input: VariableStoreChangeInput,
-): void {
-  for (const change of input.variableChanges ?? []) {
-    const existing = target.variableChanges.get(change.variableId);
-    if (!existing) {
-      target.variableChanges.set(change.variableId, { ...change });
-      continue;
-    }
-    existing.hasCurrent = change.hasCurrent;
-    existing.setId = change.setId;
-    existing.path = change.path;
-  }
-  for (const path of input.changedPaths ?? []) target.changedPaths.add(path);
-  for (const setId of input.changedSetIds ?? []) target.changedSetIds.add(setId);
-  for (const modeId of input.changedModeIds ?? []) target.changedModeIds.add(modeId);
-  for (const collectionId of input.changedCollectionIds ?? [])
-    target.changedCollectionIds.add(collectionId);
-  for (const change of input.activeModeChanges ?? []) {
-    const existing = target.activeModeChanges.get(change.collectionId);
-    if (!existing) {
-      target.activeModeChanges.set(change.collectionId, { ...change });
-      continue;
-    }
-    existing.hasCurrent = change.hasCurrent;
-    existing.modeId = change.modeId;
-  }
-  for (const setId of input.changedSetStatusIds ?? [])
-    target.changedSetStatusIds.add(setId);
-  for (const variableId of input.previewVariableIds ?? [])
-    target.previewVariableIds.add(variableId);
-  for (const owner of input.previewOwners ?? []) target.previewOwners.add(owner);
-  for (const origin of input.origins ?? []) target.origins.add(origin);
-  target.baseFontSizeChanged ||= input.baseFontSizeChanged === true;
-  target.resolutionContextChanged ||= input.resolutionContextChanged === true;
-}
-
-function materializeVariableStoreChange(
-  source: MutableVariableStoreChange,
-  version: number,
-  storeVersion: number,
-  affectedPathsFor: (paths: Iterable<string>) => readonly string[],
-): VariableStoreChange {
-  const variableChanges = [...source.variableChanges.values()]
-    .sort((left, right) => compareCodeUnits(left.variableId, right.variableId))
-    .flatMap((change): VariableRecordChange[] => {
-      if (!change.hadPrevious && !change.hasCurrent) return [];
-      const kind = !change.hadPrevious
-        ? 'added'
-        : !change.hasCurrent
-          ? 'removed'
-          : 'changed';
-      return [
-        Object.freeze({
-          kind,
-          variableId: change.variableId,
-          ...(change.previousSetId === undefined
-            ? {}
-            : { previousSetId: change.previousSetId }),
-          ...(change.previousPath === undefined ? {} : { previousPath: change.previousPath }),
-          ...(change.setId === undefined ? {} : { setId: change.setId }),
-          ...(change.path === undefined ? {} : { path: change.path }),
-        }),
-      ];
-    });
-  const changedPaths = Object.freeze([...source.changedPaths].sort(compareCodeUnits));
-  const activeModeChanges = [...source.activeModeChanges.values()]
-    .sort((left, right) => compareCodeUnits(left.collectionId, right.collectionId))
-    .flatMap((change): VariableActiveModeChange[] => {
-      if (!change.hadPrevious && !change.hasCurrent) return [];
-      return [
-        Object.freeze({
-          collectionId: change.collectionId,
-          ...(change.previousModeId === undefined
-            ? {}
-            : { previousModeId: change.previousModeId }),
-          ...(change.modeId === undefined ? {} : { modeId: change.modeId }),
-        }),
-      ];
-    });
-  return Object.freeze({
-    version,
-    storeVersion,
-    variableChanges: Object.freeze(variableChanges),
-    changedPaths,
-    affectedPaths: Object.freeze([...affectedPathsFor(changedPaths)]),
-    changedSetIds: Object.freeze([...source.changedSetIds].sort(compareCodeUnits)),
-    changedModeIds: Object.freeze([...source.changedModeIds].sort(compareCodeUnits)),
-    changedCollectionIds: Object.freeze(
-      [...source.changedCollectionIds].sort(compareCodeUnits),
-    ),
-    activeModeChanges: Object.freeze(activeModeChanges),
-    changedSetStatusIds: Object.freeze(
-      [...source.changedSetStatusIds].sort(compareCodeUnits),
-    ),
-    previewVariableIds: Object.freeze(
-      [...source.previewVariableIds].sort(compareCodeUnits),
-    ),
-    previewOwners: Object.freeze([...source.previewOwners]),
-    origins: Object.freeze([...source.origins]),
-    baseFontSizeChanged: source.baseFontSizeChanged,
-    resolutionContextChanged: source.resolutionContextChanged,
-  });
 }
 
 // ---------------------------------------------------------------------------
@@ -2430,38 +1941,8 @@ function materializeVariableSet(state: VariableSetState): MaterializedVariableSe
   return state.snapshot;
 }
 
-function syncStringMap(target: Y.Map<string>, source: ReadonlyMap<string, string>): void {
-  for (const key of [...target.keys()]) {
-    if (!source.has(key)) target.delete(key);
-  }
-  for (const [key, value] of source) {
-    if (target.get(key) !== value) target.set(key, value);
-  }
-}
-
 function freezeResult<T extends object>(result: T): T {
   return deepFreeze(result);
-}
-
-/**
- * Patch an existing variable Y.Map in place — only writes fields whose
- * incoming value differs from the current one. Preserves CRDT history on
- * unchanged fields and avoids bumping the Y.Map version for no-op edits.
- */
-function patchVariableFields(yMap: Y.Map<unknown>, v: PreparedPersistedVariableRecord): void {
-  if (yMap.get(VAR_PATH) !== v.path) yMap.set(VAR_PATH, v.path);
-  if (yMap.get(VAR_TYPE) !== v.type) yMap.set(VAR_TYPE, v.type);
-  if (!shallowEqual(yMap.get(VAR_VALUE), v.value)) {
-    yMap.set(VAR_VALUE, v.value);
-  }
-  if (yMap.get(VAR_DESCRIPTION) !== v.description) {
-    if (v.description === undefined) yMap.delete(VAR_DESCRIPTION);
-    else yMap.set(VAR_DESCRIPTION, v.description);
-  }
-  if (!shallowEqual(yMap.get(VAR_SCOPES), v.scopes)) {
-    if (v.scopes === undefined) yMap.delete(VAR_SCOPES);
-    else yMap.set(VAR_SCOPES, [...v.scopes]);
-  }
 }
 
 function sameLocation(left: VariableLocation, right: VariableLocation): boolean {
