@@ -27,7 +27,7 @@
 
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { onMsdfRegistered, type RenderCoreCanvasEngine } from '@repo/renderer';
+import { type RenderCoreCanvasEngine } from '@repo/renderer';
 import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
@@ -126,12 +126,6 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       const onFontsLoaded = (): void => live.markDirty();
       document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
 
-      // MSDF BitmapFonts register OUTSIDE `document.fonts`. Without this kick the
-      // engine never knows to retry a text node whose first recompute happened
-      // before its MSDF landed, and the run renders blank until something else
-      // dirties it.
-      const offMsdf = onMsdfRegistered(() => live.markDirty());
-
       // Wire the preview consumer for the active page; re-install on page switch.
       let previewCtrl: AbortController | null = null;
       let installedGraph: unknown = null;
@@ -181,7 +175,6 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         // teardown can't mirror onto a dead overlay.
         setCurrentLocalScene(null);
         document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
-        offMsdf();
         unsubScene();
         previewCtrl?.abort();
         previewCtrl = null;

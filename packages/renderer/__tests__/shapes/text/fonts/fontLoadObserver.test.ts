@@ -2,7 +2,6 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import { attachFontLoadObserver } from '../../../../src/shapes/text/fonts/fontLoadObserver';
 import { clearFontRegistry, registerFont } from '../../../../src/shapes/text/harfbuzzjs/fontRegistry';
-import { clearMsdfRegistry } from '../../../../src/shapes/text/msdf';
 
 // HarfBuzz runs in node; we only need to stub the browser FontFace API so
 // `registerFont` can populate the registry without a real DOM.
@@ -93,7 +92,6 @@ function makeScene() {
 describe('attachFontLoadObserver', () => {
   beforeEach(() => {
     clearFontRegistry();
-    clearMsdfRegistry();
   });
 
   it('fires ensureFontLoaded for a tuple that arrives post-bootstrap (multiplayer peer scenario)', async () => {
