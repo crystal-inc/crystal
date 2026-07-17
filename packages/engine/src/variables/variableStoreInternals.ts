@@ -7,6 +7,15 @@
  * ONLY through `bumpAndNotify` / `batchNotifications`. `pendingChange`, the
  * version counters, and the ResolutionCache invalidation cadence never leave the
  * facade — this interface exposes the entry points, not the state behind them.
+ *
+ * CONTRACT for op authors: the raw `ySets`/`yModes`/`yCollections`/… handles
+ * below are exposed for direct CRDT mutation, but a write to any of them is only
+ * half an operation. Every mutation that changes canonical state MUST be paired
+ * with a `bumpAndNotify(...)` (directly, or inside a `batchNotifications(...)`
+ * wrapper) so the version counter advances and the ResolutionCache invalidates —
+ * a silent Y.Map write that skips it leaves resolvers reading a stale snapshot
+ * (the snapshot-cache key embeds the version counter). Nothing here structurally
+ * enforces this; it is the discipline the change-batch owner relies on.
  */
 
 import type * as Y from 'yjs';
