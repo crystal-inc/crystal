@@ -164,6 +164,8 @@ importers:
         specifier: ^2.9.14
         version: 2.9.14
 
+  apps/native: {}
+
   apps/server:
     dependencies:
       '@builder.io/html-to-figma':
