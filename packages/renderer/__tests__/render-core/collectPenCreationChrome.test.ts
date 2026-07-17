@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { ViewportState } from '@repo/engine/geometry';
 import type { PathVertex } from '@repo/engine/nodes';
 import { collectPenCreationChrome } from '../../src/render-core/collectPenCreationChrome';
-import type { PenPreviewState } from '../../src/rendering/PenPreviewRenderer';
+import type { PenPreviewState } from '../../src/render-core/penChromeTypes';
 
 function vertex(x: number, y: number, over: Partial<PathVertex> = {}): PathVertex {
   return { x, y, handleIn: null, handleOut: null, vertexType: 'straight', ...over };
