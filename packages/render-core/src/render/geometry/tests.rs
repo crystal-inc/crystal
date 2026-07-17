@@ -1,0 +1,736 @@
+//! Unit + golden tests for the `geometry` silhouette builders. White-box: poke
+//! the box / squircle / path builders + the silhouette dispatch directly + read
+//! pixels. (The two cache-memo tests reach the private thread-local
+//! `SILHOUETTE_CACHE` / `SilhouetteCache.map`, so they live in `cache.rs`.)
+
+use super::*;
+use crate::scene::modifiers::EffectiveLocal;
+use crate::scene::paint_data::{
+    ArrowheadKind, FillRule, PathData, PathVertex, PointsData, SubPath, VertexType,
+};
+use crate::scene::shape::{Kind, Shape};
+use skia_safe::{surfaces, Color, Paint, PathFillType, Point, Rect};
+
+// ── helpers ──────────────────────────────────────────────────────────
+
+/// All on-curve + control points of a path, in verb order. Segment recs
+/// repeat their start point — harmless for proximity assertions.
+fn path_points(path: &Path) -> Vec<Point> {
+    let mut pts = Vec::new();
+    for rec in path.iter() {
+        pts.extend_from_slice(rec.points());
+    }
+    pts
+}
+
+/// The verb sequence of a path.
+fn path_verbs(path: &Path) -> Vec<skia_safe::PathVerb> {
+    path.iter().map(|rec| rec.verb()).collect()
+}
+
+/// Assert the path carries a point within `tol` of `(x, y)`.
+fn assert_has_point(path: &Path, x: f32, y: f32, tol: f32) {
+    let pts = path_points(path);
+    assert!(
+        pts.iter()
+            .any(|p| (p.x - x).abs() <= tol && (p.y - y).abs() <= tol),
+        "no point within {tol} of ({x}, {y}); points: {pts:?}"
+    );
+}
+
+/// Rasterize `path` filled white into a `w`×`h` RGBA buffer (unpremul).
+fn rasterize(path: &Path, w: i32, h: i32) -> Vec<u8> {
+    let mut surface = surfaces::raster_n32_premul((w, h)).expect("raster surface");
+    surface.canvas().clear(Color::TRANSPARENT);
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_color(Color::WHITE);
+    surface.canvas().draw_path(path, &paint);
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (w, h),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    assert!(image.read_pixels(
+        &info,
+        &mut buf,
+        (w * 4) as usize,
+        (0, 0),
+        skia_safe::image::CachingHint::Allow,
+    ));
+    buf
+}
+
+fn straight(x: f32, y: f32) -> PathVertex {
+    PathVertex {
+        x,
+        y,
+        handle_in: None,
+        handle_out: None,
+        vertex_type: VertexType::Straight,
+    }
+}
+
+// ── (a) rect / rrect ─────────────────────────────────────────────────
+
+#[test]
+fn zero_radii_builds_a_plain_rect() {
+    let path = rounded_rect_path(200.0, 100.0, [0.0; 4], 0.0);
+    let (rect, ..) = path.is_rect().expect("plain rect");
+    assert_eq!(rect, Rect::from_wh(200.0, 100.0));
+}
+
+#[test]
+fn rect_with_radii_is_an_rrect() {
+    let path = rounded_rect_path(200.0, 100.0, [10.0; 4], 0.0);
+    let rrect = path.is_rrect().expect("rrect-backed path");
+    assert_eq!(rrect.bounds(), &Rect::from_wh(200.0, 100.0));
+    assert_eq!(rrect.radii(skia_safe::rrect::Corner::UpperLeft).x, 10.0);
+    assert_eq!(rrect.radii(skia_safe::rrect::Corner::LowerRight).y, 10.0);
+}
+
+#[test]
+fn rrect_honors_per_corner_radii() {
+    let path = rounded_rect_path(200.0, 100.0, [10.0, 20.0, 30.0, 40.0], 0.0);
+    let rrect = path.is_rrect().expect("rrect-backed path");
+    assert_eq!(rrect.radii(skia_safe::rrect::Corner::UpperLeft).x, 10.0);
+    assert_eq!(rrect.radii(skia_safe::rrect::Corner::UpperRight).x, 20.0);
+    assert_eq!(rrect.radii(skia_safe::rrect::Corner::LowerRight).x, 30.0);
+    assert_eq!(rrect.radii(skia_safe::rrect::Corner::LowerLeft).x, 40.0);
+}
+
+// ── (b) per-edge radius clamp ──────────────────────────────────
+
+#[test]
+fn radii_clamp_limits_each_corner_to_half_of_each_adjacent_edge() {
+    // Tall rect: the 100-wide TOP edge clamps both its corners to 50 even
+    // though the 300-tall side edges would allow 150 (matrix §1 case —
+    // 60/60 on a 100-long edge → effective 50/50).
+    assert_eq!(
+        clamp_radii(100.0, 300.0, [60.0, 60.0, 60.0, 60.0]),
+        [50.0; 4]
+    );
+    // Radii that fit pass through untouched.
+    assert_eq!(
+        clamp_radii(200.0, 100.0, [10.0, 20.0, 30.0, 40.0]),
+        [10.0, 20.0, 30.0, 40.0]
+    );
+    // Negative radii floor to 0.
+    assert_eq!(clamp_radii(100.0, 100.0, [-5.0, 0.0, 10.0, 0.0])[0], 0.0);
+}
+
+#[test]
+fn radii_clamp_is_per_corner_not_css_proportional() {
+    // The CSS rule scales radii by a SHARED factor only when a pair
+    // overflows its edge. [100, 0, 0, 0] on 100×300 does NOT overflow any
+    // edge under CSS (100 + 0 ≤ 100 and 100 + 0 ≤ 300) so CSS keeps 100;
+    // the per-edge clamp limits the single corner to min(100, w/2, h/2) = 50.
+    assert_eq!(
+        clamp_radii(100.0, 300.0, [100.0, 0.0, 0.0, 0.0]),
+        [50.0, 0.0, 0.0, 0.0]
+    );
+}
+
+#[test]
+fn clamped_radii_paint_without_overlap() {
+    // 100×300 with r=60 on both top corners → effective 50/50: the two
+    // arcs meet exactly at the top-edge midpoint (50, 0), so (50, 1) is
+    // INSIDE. With v1's unclamped/overlapping radii the arcs would
+    // self-intersect past the midpoint.
+    let path = rounded_rect_path(100.0, 300.0, [60.0, 60.0, 0.0, 0.0], 0.0);
+    assert!(path.contains((50.0, 1.0)));
+    // Deep inside the clamped TL arc's cut → outside the silhouette.
+    assert!(!path.contains((2.0, 2.0)));
+
+    // CSS-discriminator pixel: with the per-edge clamp (tl = 50) the left
+    // edge below y = 50 is straight, so (1, 60) is inside. CSS would keep
+    // tl = 100, whose arc at y = 60 only starts at x ≈ 8.35 → outside.
+    let path = rounded_rect_path(100.0, 300.0, [100.0, 0.0, 0.0, 0.0], 0.0);
+    assert!(path.contains((1.0, 60.0)));
+}
+
+// ── (c) squircle (corner smoothing) ──────────────────────────────────
+
+#[test]
+fn smoothing_zero_is_identical_to_plain_rrect() {
+    let path = rounded_rect_path(100.0, 100.0, [20.0; 4], 0.0);
+    assert!(path.is_rrect().is_some());
+}
+
+#[test]
+fn squircle_passes_through_hand_computed_control_points() {
+    // w = h = 100, r = 20, cs = 0.6, budget = 50 (uniform radii). From the
+    // TS math (helpers.ts computeCornerParams / drawSmoothedCorner):
+    //   maxSmoothing = 50/20 − 1 = 1.5 → cs = 0.6
+    //   p = (1 + 0.6)·20 = 32      arcMeasure = 90·0.4 = 36°, tilt = 27°
+    //   arcSectionLength = sin(18°)·20·√2 = 8.74032
+    //   c = 20·tan(13.5°)·cos(27°) = 4.27823     d = c·tan(27°) = 2.17987
+    //   b = (32 − 8.74032 − 4.27823 − 2.17987)/3 = 5.60053   a = 11.20105
+    // First (top-right) corner, traversed from moveTo (tl.p, 0) = (32, 0):
+    //   lineTo (68, 0)
+    //   cubic cp1 (79.20105, 0) cp2 (84.80158, 0) end (89.07981, 2.17987)
+    //   arc cubic cp1 (92.84305, 4.09734) cp2 (95.90266, 7.15695)
+    //             end (97.82013, 10.92019)
+    let path = rounded_rect_path(100.0, 100.0, [20.0; 4], 0.6);
+    let tol = 2e-2;
+    assert_has_point(&path, 32.0, 0.0, tol); // moveTo
+    assert_has_point(&path, 68.0, 0.0, tol); // transition start
+    assert_has_point(&path, 79.20105, 0.0, tol); // bezier 1 cp1
+    assert_has_point(&path, 84.80158, 0.0, tol); // bezier 1 cp2
+    assert_has_point(&path, 89.07981, 2.17987, tol); // bezier 1 end
+    assert_has_point(&path, 92.84305, 4.09734, tol); // arc cubic cp1
+    assert_has_point(&path, 95.90266, 7.15695, tol); // arc cubic cp2
+    assert_has_point(&path, 97.82013, 10.92019, tol); // arc cubic end
+}
+
+#[test]
+fn squircle_transition_cuts_inside_the_plain_rrect() {
+    // At x = 84 the plain-rrect top boundary sits at y ≈ 0.404 while the
+    // squircle's first transition bezier sits at y ≈ 0.612 — the smoothed
+    // corner removes more material along the edge approach. Point
+    // (84, 0.5) is therefore inside the rrect but OUTSIDE the squircle.
+    let rrect = rounded_rect_path(100.0, 100.0, [20.0; 4], 0.0);
+    let squircle = rounded_rect_path(100.0, 100.0, [20.0; 4], 0.6);
+    assert!(rrect.contains((84.0, 0.5)));
+    assert!(!squircle.contains((84.0, 0.5)));
+    // Deep interior is inside both.
+    assert!(rrect.contains((50.0, 50.0)));
+    assert!(squircle.contains((50.0, 50.0)));
+}
+
+/// The alpha channel of an RGBA buffer at (x, y).
+fn alpha_at(buf: &[u8], w: usize, x: usize, y: usize) -> u8 {
+    buf[(y * w + x) * 4 + 3]
+}
+
+/// Point-tolerance raster comparison: wherever the two coverage buffers
+/// disagree by more than AA noise, the pixel must sit on the shape's own
+/// AA boundary band (its 5×5 neighborhood spans empty→full coverage).
+/// Byte equality is unachievable BY CONSTRUCTION: Skia rasterizes conic
+/// arcs (the crate's SVG `a` commands) and kappa cubics (our arc section)
+/// through different curve walkers — identical geometry already differs
+/// by up to ~70 alpha on edge pixels. An interior/exterior pixel that
+/// disagrees is a REAL shape divergence and fails.
+fn assert_rasters_agree_within_boundary_band(a: &[u8], b: &[u8], w: usize, h: usize) {
+    for y in 0..h {
+        for x in 0..w {
+            let diff = (alpha_at(a, w, x, y) as i32 - alpha_at(b, w, x, y) as i32).abs();
+            if diff <= 24 {
+                continue;
+            }
+            let mut has_empty = false;
+            let mut has_full = false;
+            for ny in y.saturating_sub(2)..(y + 3).min(h) {
+                for nx in x.saturating_sub(2)..(x + 3).min(w) {
+                    let v = alpha_at(a, w, nx, ny);
+                    has_empty |= v <= 16;
+                    has_full |= v >= 240;
+                }
+            }
+            assert!(
+                has_empty && has_full,
+                "raster diff {diff} at ({x}, {y}) lies OFF the boundary band — real shape divergence"
+            );
+        }
+    }
+}
+
+#[test]
+fn squircle_matches_reference_crate_raster() {
+    // Cross-verification against the `figma_squircle` crate (the Rust
+    // port of the squircle JS reference). Uniform radii only — the
+    // crate's uniform budget (min(w,h)/2) matches our per-edge budget for
+    // equal corners, so the shapes must agree to sub-pixel tolerance.
+    // Non-uniform radii use a different budget-distribution heuristic in
+    // the crate, so the TS port (pinned by the control-point test above)
+    // is the contract there.
+    for (size, r, cs) in [(100.0f32, 20.0f32, 0.6f32), (100.0, 40.0, 1.0)] {
+        let ours = rounded_rect_path(size, size, [r; 4], cs);
+        let svg = figma_squircle::get_svg_path(
+            figma_squircle::FigmaSquircleParams::default()
+                .size(size)
+                .corner_radius(r)
+                .corner_smoothing(cs),
+        );
+        let theirs =
+            skia_safe::utils::parse_path::from_svg(&svg).expect("crate svg parses");
+
+        let a = rasterize(&ours, size as i32, size as i32);
+        let b = rasterize(&theirs, size as i32, size as i32);
+        assert_rasters_agree_within_boundary_band(&a, &b, size as usize, size as usize);
+    }
+}
+
+// ── (d) ellipse ──────────────────────────────────────────────────────
+
+#[test]
+fn ellipse_path_is_an_oval_in_the_local_box() {
+    let path = ellipse_path(80.0, 40.0);
+    assert_eq!(path.is_oval(), Some(Rect::from_wh(80.0, 40.0)));
+}
+
+// ── (e) polyline ─────────────────────────────────────────────────────
+
+#[test]
+fn polyline_path_connects_points_without_closing() {
+    let data = PointsData {
+        start_arrowhead: ArrowheadKind::None,
+        end_arrowhead: ArrowheadKind::None,
+        points: vec![(0.0, 0.0), (50.0, 30.0), (100.0, 0.0)],
+    };
+    let path = polyline_path(&data);
+    assert_eq!(path.count_points(), 3);
+    assert_eq!(
+        path_verbs(&path),
+        vec![
+            skia_safe::PathVerb::Move,
+            skia_safe::PathVerb::Line,
+            skia_safe::PathVerb::Line,
+        ]
+    );
+    assert_has_point(&path, 50.0, 30.0, 1e-6);
+}
+
+#[test]
+fn empty_polyline_yields_an_empty_path() {
+    let data = PointsData {
+        start_arrowhead: ArrowheadKind::None,
+        end_arrowhead: ArrowheadKind::None,
+        points: vec![],
+    };
+    assert!(polyline_path(&data).is_empty());
+}
+
+// ── (f) bezier path ──────────────────────────────────────────────────
+
+#[test]
+fn bezier_segment_uses_relative_handles_as_cubic_control_points() {
+    // from (0,0) handle_out (10,5); to (60,0) handle_in (−10,5):
+    // cubic cp1 = (10,5), cp2 = (50,5) — handles are anchor-RELATIVE.
+    let data = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![SubPath::new(
+            false,
+            vec![
+                PathVertex {
+                    x: 0.0,
+                    y: 0.0,
+                    handle_in: None,
+                    handle_out: Some((10.0, 5.0)),
+                    vertex_type: VertexType::Asymmetric,
+                },
+                PathVertex {
+                    x: 60.0,
+                    y: 0.0,
+                    handle_in: Some((-10.0, 5.0)),
+                    handle_out: None,
+                    vertex_type: VertexType::Asymmetric,
+                },
+            ],
+        )],
+    };
+    let path = bezier_path(&data, 0.0);
+    assert_has_point(&path, 10.0, 5.0, 1e-6);
+    assert_has_point(&path, 50.0, 5.0, 1e-6);
+    assert_has_point(&path, 60.0, 0.0, 1e-6);
+    assert_eq!(
+        path_verbs(&path),
+        vec![skia_safe::PathVerb::Move, skia_safe::PathVerb::Cubic]
+    );
+}
+
+#[test]
+fn one_null_handle_degrades_the_cubic_toward_a_line() {
+    // Only `to.handle_in` set → still a cubic, with cp1 collapsed onto
+    // the `from` anchor (PathShape.ts: missing handle contributes 0).
+    let data = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![SubPath::new(
+            false,
+            vec![
+                straight(0.0, 0.0),
+                PathVertex {
+                    x: 60.0,
+                    y: 0.0,
+                    handle_in: Some((-20.0, 10.0)),
+                    handle_out: None,
+                    vertex_type: VertexType::Asymmetric,
+                },
+            ],
+        )],
+    };
+    let path = bezier_path(&data, 0.0);
+    assert_eq!(
+        path_verbs(&path),
+        vec![skia_safe::PathVerb::Move, skia_safe::PathVerb::Cubic]
+    );
+    assert_has_point(&path, 0.0, 0.0, 1e-6); // cp1 == from anchor
+    assert_has_point(&path, 40.0, 10.0, 1e-6); // cp2 = to + handle_in
+}
+
+#[test]
+fn closed_sub_path_closes_through_the_last_segment() {
+    // Closing segment last→first is a REAL segment (can carry handles),
+    // followed by close() — mirrors PathShape.ts drawSubPathInto.
+    let data = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![SubPath::new(
+            true,
+            vec![
+                straight(0.0, 0.0),
+                straight(100.0, 0.0),
+                straight(100.0, 100.0),
+                straight(0.0, 100.0),
+            ],
+        )],
+    };
+    let path = bezier_path(&data, 0.0);
+    assert!(path.is_last_contour_closed());
+    assert!(path.contains((50.0, 50.0)));
+}
+
+// ── (f') polygon / star reuse the path silhouette (task 4.3) ─────────
+#[test]
+fn polygon_and_star_reuse_the_path_silhouette() {
+    // A closed triangle contour — the transported radial contour. Polygon
+    // and star carry it in the SAME path section a `path` node uses, so
+    // their silhouette must be byte-identical to a `path` node's over the
+    // same data: render-core never re-derives radial geometry.
+    let contour = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![SubPath::new(
+            true,
+            vec![
+                straight(50.0, 0.0),
+                straight(100.0, 100.0),
+                straight(0.0, 100.0),
+            ],
+        )],
+    };
+    let mk = |kind: Kind| Shape {
+        id: 1,
+        kind,
+        w: 100.0,
+        h: 100.0,
+        path: Some(contour.clone()),
+        ..Shape::default()
+    };
+    let path_shape = mk(Kind::Path);
+    let poly_shape = mk(Kind::Polygon);
+    let star_shape = mk(Kind::Star);
+    let sil_path =
+        silhouette(&path_shape, &EffectiveLocal::from_shape(&path_shape)).expect("path silhouette");
+    let sil_poly =
+        silhouette(&poly_shape, &EffectiveLocal::from_shape(&poly_shape)).expect("polygon silhouette");
+    let sil_star =
+        silhouette(&star_shape, &EffectiveLocal::from_shape(&star_shape)).expect("star silhouette");
+    // Same verbs AND control points as the path kind — no re-derivation.
+    assert_eq!(path_verbs(&sil_poly), path_verbs(&sil_path));
+    assert_eq!(path_verbs(&sil_star), path_verbs(&sil_path));
+    assert_eq!(path_points(&sil_poly), path_points(&sil_path));
+    assert_eq!(path_points(&sil_star), path_points(&sil_path));
+    // And it is a real filled region (inside the triangle vs. a bare corner).
+    assert!(sil_poly.contains((50.0, 66.0)));
+    assert!(!sil_poly.contains((2.0, 2.0)));
+}
+
+#[test]
+fn evenodd_fill_rule_maps_to_skia_and_punches_holes() {
+    let ring = |closed_square: [f32; 2], size: f32| {
+        SubPath::new(
+            true,
+            vec![
+                straight(closed_square[0], closed_square[1]),
+                straight(closed_square[0] + size, closed_square[1]),
+                straight(closed_square[0] + size, closed_square[1] + size),
+                straight(closed_square[0], closed_square[1] + size),
+            ],
+        )
+    };
+    let evenodd = PathData {
+        fill_rule: FillRule::EvenOdd,
+        sub_paths: vec![ring([0.0, 0.0], 100.0), ring([25.0, 25.0], 50.0)],
+    };
+    let path = bezier_path(&evenodd, 0.0);
+    assert_eq!(path.fill_type(), PathFillType::EvenOdd);
+    assert!(path.contains((10.0, 50.0))); // between the rings
+    assert!(!path.contains((50.0, 50.0))); // inside the inner ring → hole
+
+    // Same geometry, nonzero rule: both rings wind the same way, so the
+    // inner region stays filled.
+    let nonzero = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![ring([0.0, 0.0], 100.0), ring([25.0, 25.0], 50.0)],
+    };
+    let path = bezier_path(&nonzero, 0.0);
+    assert_eq!(path.fill_type(), PathFillType::Winding);
+    assert!(path.contains((50.0, 50.0)));
+}
+
+// ── (g) geometry LOD: Visvalingam-Whyatt path simplification (8c.3) ───────
+
+/// Build an OPEN high-vertex polyline: a sine ripple sampled at `n` points
+/// along x — many near-collinear interior vertices (small effective area) the
+/// VW filter can shed when zoomed out. Carries the precomputed weights so the
+/// `bezier_path` LOD filter engages (as the parser would for a >100-vertex
+/// path).
+fn ripple_subpath(n: usize) -> SubPath {
+    use crate::scene::path_simplify::compute_effective_areas;
+    let verts: Vec<PathVertex> = (0..n)
+        .map(|i| {
+            let t = i as f32;
+            straight(t, (t * 0.35).sin() * 4.0)
+        })
+        .collect();
+    let mut sp = SubPath::new(false, verts);
+    sp.effective_areas = compute_effective_areas(&sp.vertices, sp.closed);
+    sp
+}
+
+#[test]
+fn zero_threshold_path_is_byte_identical_to_the_full_path() {
+    // The IDENTITY guarantee: at threshold 0 the LOD path equals the path
+    // built ignoring the weights entirely (the normal-zoom / golden case).
+    let sp = ripple_subpath(150);
+    let with_weights = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![sp.clone()],
+    };
+    // Same vertices, but NO weights → the no-filter branch.
+    let no_weights = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![SubPath::new(sp.closed, sp.vertices.clone())],
+    };
+    let a = bezier_path(&with_weights, 0.0);
+    let b = bezier_path(&no_weights, 0.0);
+    assert_eq!(a.count_points(), b.count_points());
+    assert_eq!(path_points(&a), path_points(&b));
+}
+
+#[test]
+fn positive_threshold_drops_subthreshold_vertices() {
+    // A real (positive) threshold sheds the low-area ripple vertices, so the
+    // LOD path has STRICTLY fewer points than the full path — fewer segments
+    // to tessellate. Endpoints survive (the path doesn't shorten).
+    let sp = ripple_subpath(150);
+    let data = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![sp.clone()],
+    };
+    let full = bezier_path(&data, 0.0);
+    let simplified = bezier_path(&data, 8.0);
+    assert!(
+        simplified.count_points() < full.count_points(),
+        "LOD must drop vertices: full={} simplified={}",
+        full.count_points(),
+        simplified.count_points()
+    );
+    // Endpoints preserved: the first and last anchor still appear.
+    let first = sp.vertices.first().unwrap();
+    let last = sp.vertices.last().unwrap();
+    assert_has_point(&simplified, first.x, first.y, 1e-4);
+    assert_has_point(&simplified, last.x, last.y, 1e-4);
+}
+
+#[test]
+fn empty_weights_ignore_the_threshold() {
+    // A path below the simplify gate carries NO weights — even a positive
+    // threshold leaves it at full detail (the parser never simplified it).
+    let data = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![SubPath::new(false, ripple_subpath(20).vertices)],
+    };
+    let full = bezier_path(&data, 0.0);
+    let with_threshold = bezier_path(&data, 100.0);
+    assert_eq!(full.count_points(), with_threshold.count_points());
+}
+
+#[test]
+fn simplified_path_stays_visually_close_to_the_full_path() {
+    // The dropped detail is sub-pixel by construction (low-area ripple), so a
+    // raster of the simplified FILL must agree with the full one within an AA
+    // boundary band — the same "looks identical" contract the squircle test
+    // uses. Close a tall ripple band into a fillable region.
+    use crate::scene::path_simplify::compute_effective_areas;
+    let n = 200usize;
+    let mut verts: Vec<PathVertex> = (0..n)
+        .map(|i| {
+            let t = i as f32 * 0.5;
+            straight(t, 20.0 + (t * 0.6).sin() * 1.0) // ±1px ripple on the top edge
+        })
+        .collect();
+    // Close the band: down the right edge, along the bottom, up the left.
+    verts.push(straight((n - 1) as f32 * 0.5, 80.0));
+    verts.push(straight(0.0, 80.0));
+    let mut sp = SubPath::new(true, verts);
+    sp.effective_areas = compute_effective_areas(&sp.vertices, sp.closed);
+    let data = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![sp],
+    };
+
+    let full = bezier_path(&data, 0.0);
+    let simplified = bezier_path(&data, 4.0);
+    assert!(simplified.count_points() < full.count_points());
+
+    let (w, h) = (110, 90);
+    let a = rasterize(&full, w, h);
+    let b = rasterize(&simplified, w, h);
+    assert_rasters_agree_within_boundary_band(&a, &b, w as usize, h as usize);
+}
+
+#[test]
+fn measure_tessellation_reduction_on_a_high_vertex_path() {
+    // SYNTHETIC MEASUREMENT (8c.3): a 2000-vertex pen-drawn-style stroke (a
+    // dense noisy spline). At a far-zoom-out factor the device-area threshold
+    // sheds the sub-pixel detail. Reports the vertex-count (≈ tessellation
+    // segment) reduction + the path-build time win — the per-frame work the
+    // LOD filter saves on vector-heavy docs. Run with `--nocapture` to read it.
+    use crate::render::lod::{path_simplify_threshold, LodFlags, PATH_SIMPLIFY_DEVICE_AREA};
+    use std::time::Instant;
+
+    let n = 2000usize;
+    // A wandering polyline: small steps with a slowly turning direction +
+    // high-frequency jitter — many low-area interior vertices, like a hand
+    // (or pressure-sampled) pen stroke.
+    let mut verts: Vec<PathVertex> = Vec::with_capacity(n);
+    let (mut x, mut y, mut ang) = (0.0f32, 0.0f32, 0.0f32);
+    for i in 0..n {
+        let t = i as f32;
+        ang += 0.05 * (t * 0.013).sin();
+        x += ang.cos() * 2.0 + (t * 0.7).sin() * 0.15;
+        y += ang.sin() * 2.0 + (t * 0.9).cos() * 0.15;
+        verts.push(straight(x, y));
+    }
+    let mut sp = SubPath::new(false, verts);
+    sp.effective_areas =
+        crate::scene::path_simplify::compute_effective_areas(&sp.vertices, sp.closed);
+    let data = PathData {
+        fill_rule: FillRule::NonZero,
+        sub_paths: vec![sp],
+    };
+
+    // Far zoom-out: simplification ON. Threshold from the held band machinery.
+    let on = LodFlags {
+        simplify_paths: true,
+        ..LodFlags::default()
+    };
+    let factor = 0.1f32; // 0.1× zoom, dpr 1
+    let threshold = path_simplify_threshold(on, factor);
+    assert!(threshold > 0.0);
+    assert_eq!(threshold, PATH_SIMPLIFY_DEVICE_AREA / (factor * factor));
+
+    // Time the build BOTH ways (the build IS the tessellation feed — Skia
+    // tessellates the contour at fill time, proportional to point count).
+    let iters = 200;
+    let t0 = Instant::now();
+    let mut full_pts = 0usize;
+    for _ in 0..iters {
+        full_pts = bezier_path(&data, 0.0).count_points();
+    }
+    let full_ns = t0.elapsed().as_nanos() / iters as u128;
+
+    let t1 = Instant::now();
+    let mut simp_pts = 0usize;
+    for _ in 0..iters {
+        simp_pts = bezier_path(&data, threshold).count_points();
+    }
+    let simp_ns = t1.elapsed().as_nanos() / iters as u128;
+
+    let vtx_reduction = 100.0 * (1.0 - simp_pts as f32 / full_pts as f32);
+    eprintln!(
+        "[8c.3 measure] n={n} factor={factor} threshold={threshold:.1} \
+         full_pts={full_pts} simplified_pts={simp_pts} \
+         vertex_reduction={vtx_reduction:.1}% \
+         build_full={full_ns}ns build_simplified={simp_ns}ns"
+    );
+    // The synthetic stroke must shed a substantial fraction at 0.1× zoom.
+    assert!(
+        vtx_reduction > 30.0,
+        "expected a meaningful tessellation cut, got {vtx_reduction:.1}%"
+    );
+}
+
+// ── silhouette dispatch ──────────────────────────────────────────────
+
+fn shape_of(kind: Kind, w: f32, h: f32) -> Shape {
+    Shape {
+        id: 1,
+        kind,
+        w,
+        h,
+        ..Shape::default()
+    }
+}
+
+#[test]
+fn silhouette_dispatches_rect_family_to_rounded_rect() {
+    for kind in [Kind::Rect, Kind::Frame, Kind::Section, Kind::Image] {
+        let mut s = shape_of(kind.clone(), 120.0, 80.0);
+        s.corner_radius = [8.0; 4];
+        let eff = EffectiveLocal::from_shape(&s);
+        let path = silhouette(&s, &eff).expect("rect family has a silhouette");
+        let rrect = path.is_rrect().unwrap_or_else(|| panic!("{kind:?} → rrect"));
+        assert_eq!(rrect.bounds(), &Rect::from_wh(120.0, 80.0));
+    }
+}
+
+#[test]
+fn silhouette_uses_effective_geometry_not_the_base_shape() {
+    // A gesture box-override changes w/h/radii — the silhouette must read
+    // the EFFECTIVE values (D10: placement on the matrix, body from eff).
+    let s = shape_of(Kind::Rect, 50.0, 50.0);
+    let eff = EffectiveLocal {
+        x: 0.0,
+        y: 0.0,
+        w: 200.0,
+        h: 100.0,
+        rotation: 0.0,
+        corner_radius: [12.0; 4],
+    };
+    let path = silhouette(&s, &eff).expect("rect silhouette");
+    let rrect = path.is_rrect().expect("override radii → rrect");
+    assert_eq!(rrect.bounds(), &Rect::from_wh(200.0, 100.0));
+}
+
+#[test]
+fn silhouette_slice_is_its_outline_rect() {
+    // Slice has no fill — the rect IS the dashed marker outline that
+    // stroke consumers draw. Returning the rect (not None) keeps one
+    // dispatch for B.3's stroke pass.
+    let s = shape_of(Kind::Slice, 64.0, 32.0);
+    let eff = EffectiveLocal::from_shape(&s);
+    let path = silhouette(&s, &eff).expect("slice outline rect");
+    let (rect, ..) = path.is_rect().expect("plain rect");
+    assert_eq!(rect, Rect::from_wh(64.0, 32.0));
+}
+
+#[test]
+fn silhouette_ellipse_line_and_path_dispatch() {
+    let s = shape_of(Kind::Ellipse, 80.0, 40.0);
+    let eff = EffectiveLocal::from_shape(&s);
+    assert_eq!(
+        silhouette(&s, &eff).expect("ellipse").is_oval(),
+        Some(Rect::from_wh(80.0, 40.0))
+    );
+
+    let mut line = shape_of(Kind::Line, 100.0, 0.0);
+    line.points = Some(PointsData {
+        start_arrowhead: ArrowheadKind::None,
+        end_arrowhead: ArrowheadKind::None,
+        points: vec![(0.0, 0.0), (100.0, 0.0)],
+    });
+    let eff = EffectiveLocal::from_shape(&line);
+    assert_eq!(silhouette(&line, &eff).expect("line").count_points(), 2);
+
+    // Missing section data → no silhouette (nothing to draw).
+    let line = shape_of(Kind::Arrow, 100.0, 0.0);
+    let eff = EffectiveLocal::from_shape(&line);
+    assert!(silhouette(&line, &eff).is_none());
+    let path_shape = shape_of(Kind::Path, 100.0, 100.0);
+    let eff = EffectiveLocal::from_shape(&path_shape);
+    assert!(silhouette(&path_shape, &eff).is_none());
+}
