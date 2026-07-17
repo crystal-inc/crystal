@@ -50,7 +50,6 @@ pub(crate) enum IsolationFailure {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum HandshakeFailure {
     WrongSecret,
-    InvalidProtocol,
     Closed,
 }
 
@@ -58,7 +57,6 @@ pub(crate) enum HandshakeFailure {
 pub(crate) enum ExecutionFailure {
     Closed,
     InvalidProtocol,
-    Runtime(String),
 }
 
 pub(crate) trait SandboxedProcess {

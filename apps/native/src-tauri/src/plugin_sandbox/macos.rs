@@ -1,7 +1,10 @@
 use std::{
-    ffi::{c_char, c_void, CStr, CString},
     path::{Path, PathBuf},
-    ptr::NonNull,
+    time::Duration,
+};
+
+use glaze_plugin_runtime_native::platform::macos::{
+    AuthResult, ExecFailure, XpcHostConfig, XpcPluginClient,
 };
 
 use super::{
@@ -9,42 +12,17 @@ use super::{
     SandboxedProcess,
 };
 
-#[repr(C)]
-struct XpcResponse {
-    ptr: *mut u8,
-    len: usize,
-    status: i32,
-}
-
+/// The bundled XPC service's identity. App-specific — the packaged host in the
+/// `glaze-plugin-runtime-native` crate is bundle-id-agnostic; this app pins
+/// `com.glaze.editor.plugin-host` here and passes the same id to the crate's
+/// `build-macos-host.sh` in `build.rs`.
 const SERVICE_NAME: &str = "com.glaze.editor.plugin-host";
 const CODE_SIGNING_REQUIREMENT: &str = "identifier \"com.glaze.editor.plugin-host\"";
 const BUNDLE_RELATIVE_PATH: &str = "XPCServices/GlazePluginHost.xpc";
 
-unsafe extern "C" {
-    fn glaze_xpc_client_create(
-        service_name: *const c_char,
-        code_signing_requirement: *const c_char,
-        error: *mut *mut c_char,
-    ) -> *mut c_void;
-    fn glaze_xpc_client_authenticate(
-        client: *mut c_void,
-        secret: *const u8,
-        secret_len: usize,
-        timeout_millis: u64,
-    ) -> i32;
-    fn glaze_xpc_client_is_alive(client: *mut c_void) -> bool;
-    fn glaze_xpc_client_execute(
-        client: *mut c_void,
-        secret: *const u8,
-        secret_len: usize,
-        request: *const u8,
-        request_len: usize,
-        timeout_millis: u64,
-    ) -> XpcResponse;
-    fn glaze_xpc_response_free(response: XpcResponse);
-    fn glaze_xpc_client_invalidate(client: *mut c_void);
-    fn glaze_xpc_error_free(error: *mut c_char);
-}
+/// Handshake / execute reply ceilings — a wedged service can't hang the host.
+const AUTHENTICATE_TIMEOUT: Duration = Duration::from_secs(2);
+const EXECUTE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug)]
 pub(crate) struct MacOsIsolationAdapter {
@@ -66,83 +44,54 @@ impl IsolationAdapter for MacOsIsolationAdapter {
 
     fn launch(&self, _spec: &LaunchSpec) -> Result<Self::Process, IsolationFailure> {
         validate_service_bundle(&self.service_bundle)?;
-        let service = CString::new(SERVICE_NAME).expect("static service name");
-        let requirement = CString::new(CODE_SIGNING_REQUIREMENT).expect("static requirement");
-        let mut error = std::ptr::null_mut();
-        // SAFETY: Both C strings outlive the call; ownership of any error is transferred to us.
-        let client =
-            unsafe { glaze_xpc_client_create(service.as_ptr(), requirement.as_ptr(), &mut error) };
-        NonNull::new(client)
-            .map(|client| XpcProcess {
-                client: Some(client),
-            })
-            .ok_or_else(|| IsolationFailure::Spawn(take_error(error)))
+        let config = XpcHostConfig {
+            service_name: SERVICE_NAME.to_owned(),
+            code_signing_requirement: CODE_SIGNING_REQUIREMENT.to_owned(),
+        };
+        let client = XpcPluginClient::connect(&config)
+            .map_err(|error| IsolationFailure::Spawn(format!("{error:?}")))?;
+        Ok(XpcProcess {
+            client: Some(client),
+        })
     }
 }
 
+/// Wraps the packaged crate client. Owns the connection for the process's lifetime;
+/// dropping (via [`SandboxedProcess::kill`] or `Drop`) cancels + releases it.
 pub(crate) struct XpcProcess {
-    client: Option<NonNull<c_void>>,
+    client: Option<XpcPluginClient>,
 }
-
-// The Objective-C bridge serializes connection state and NSXPCConnection is thread-safe.
-unsafe impl Send for XpcProcess {}
 
 impl SandboxedProcess for XpcProcess {
     fn authenticate(&mut self, secret: &[u8; 32]) -> Result<(), HandshakeFailure> {
-        let client = self.client.ok_or(HandshakeFailure::Closed)?;
-        // SAFETY: The retained bridge handle and secret buffer are valid for the call.
-        match unsafe {
-            glaze_xpc_client_authenticate(client.as_ptr(), secret.as_ptr(), secret.len(), 2_000)
-        } {
-            0 => Ok(()),
-            1 => Err(HandshakeFailure::WrongSecret),
-            2 => Err(HandshakeFailure::InvalidProtocol),
-            _ => Err(HandshakeFailure::Closed),
+        let client = self.client.as_ref().ok_or(HandshakeFailure::Closed)?;
+        match client.authenticate(secret, AUTHENTICATE_TIMEOUT) {
+            AuthResult::Accepted => Ok(()),
+            AuthResult::Rejected => Err(HandshakeFailure::WrongSecret),
+            AuthResult::Closed => Err(HandshakeFailure::Closed),
         }
     }
 
     fn is_alive(&mut self) -> bool {
-        self.client
-            .is_some_and(|client| unsafe { glaze_xpc_client_is_alive(client.as_ptr()) })
+        self.client.as_ref().is_some_and(XpcPluginClient::is_alive)
     }
 
     fn execute(&mut self, secret: &[u8; 32], request: &[u8]) -> Result<Vec<u8>, ExecutionFailure> {
-        let client = self.client.ok_or(ExecutionFailure::Closed)?;
-        // SAFETY: The bridge handle and both borrowed byte slices are valid for the call.
-        let response = unsafe {
-            glaze_xpc_client_execute(
-                client.as_ptr(),
-                secret.as_ptr(),
-                secret.len(),
-                request.as_ptr(),
-                request.len(),
-                30_000,
-            )
-        };
-        if response.status != 0 {
-            return Err(match response.status {
-                2 => ExecutionFailure::InvalidProtocol,
-                3 => ExecutionFailure::Closed,
-                _ => ExecutionFailure::Runtime("XPC guest execution failed".into()),
-            });
-        }
-        if response.ptr.is_null() && response.len != 0 {
-            return Err(ExecutionFailure::InvalidProtocol);
-        }
-        let bytes = if response.len == 0 {
-            Vec::new()
-        } else {
-            // SAFETY: A successful response owns a readable allocation until freed below.
-            unsafe { std::slice::from_raw_parts(response.ptr, response.len) }.to_vec()
-        };
-        unsafe { glaze_xpc_response_free(response) };
-        Ok(bytes)
+        let client = self.client.as_ref().ok_or(ExecutionFailure::Closed)?;
+        client
+            .execute(secret, request, EXECUTE_TIMEOUT)
+            .map_err(|error| match error {
+                ExecFailure::Unauthorized | ExecFailure::Malformed => {
+                    ExecutionFailure::InvalidProtocol
+                }
+                ExecFailure::Closed => ExecutionFailure::Closed,
+            })
     }
 
     fn kill(&mut self) {
         if let Some(client) = self.client.take() {
-            // SAFETY: Ownership of the retained handle is returned exactly once.
-            unsafe { glaze_xpc_client_invalidate(client.as_ptr()) };
+            client.invalidate();
+            // dropped here → the connection is cancelled + released
         }
     }
 }
@@ -167,18 +116,6 @@ fn validate_service_bundle(bundle: &Path) -> Result<(), IsolationFailure> {
         ));
     }
     Ok(())
-}
-
-fn take_error(error: *mut c_char) -> String {
-    if error.is_null() {
-        return "could not connect to the bundled XPC service".into();
-    }
-    // SAFETY: The bridge returns a NUL-terminated allocation and transfers ownership.
-    let message = unsafe { CStr::from_ptr(error) }
-        .to_string_lossy()
-        .into_owned();
-    unsafe { glaze_xpc_error_free(error) };
-    message
 }
 
 #[cfg(test)]
