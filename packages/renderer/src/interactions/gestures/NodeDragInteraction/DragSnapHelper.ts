@@ -2,7 +2,7 @@ import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snappi
 import { screenDistanceToWorld } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
-import type { SnapRenderer } from '../../../rendering/SnapRenderer';
+import type { SnapGuideStore } from '../../../render-core/SnapGuideStore';
 
 /**
  * Computes snap for dragged nodes (single or multi-selection).
@@ -29,7 +29,7 @@ export class DragSnapHelper {
     const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
     const snapResult = computeSnap(movingBounds, siblings, threshold);
 
-    const snapRenderer = this.context.getPlugin<SnapRenderer>('snap');
+    const snapRenderer = this.context.getPlugin<SnapGuideStore>('snap');
     snapRenderer?.setGuides(snapResult.guides);
 
     return {
@@ -39,6 +39,6 @@ export class DragSnapHelper {
   }
 
   clearGuides(): void {
-    this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
+    this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
   }
 }

@@ -27,11 +27,7 @@
  */
 import type { PathVertex } from '@repo/engine/nodes';
 import { screenDistanceToWorld, type ViewportState } from '@repo/engine/geometry';
-import {
-  CONNECT_DIST,
-  HINT_DIST,
-  type PenPreviewState,
-} from '../rendering/PenPreviewRenderer';
+import { CONNECT_DIST, HINT_DIST, type PenPreviewState } from './penChromeTypes';
 import type { FlatPathVertex, FlatPenGuide } from './encodeChrome';
 
 export interface CollectPenCreationChromeInputs {

@@ -23,7 +23,7 @@ import type { DirtyFlags } from '../../src/types';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
 import type { MarqueeState } from '../../src/interactions/gestures/MarqueeInteraction';
-import type { PenPreviewState } from '../../src/rendering/PenPreviewRenderer';
+import type { PenPreviewState } from '../../src/render-core/penChromeTypes';
 import { ChromeProducer } from '../../src/render-core/ChromeProducer';
 import { FULL_DETAIL } from '../../src/core/lod';
 import { CONTAINER_LABEL_COLOR_LIGHT, CONTAINER_LABEL_GAP_PX } from '../../src/config';

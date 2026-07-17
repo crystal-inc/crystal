@@ -26,7 +26,7 @@ import type { CanvasInteraction } from '../CanvasInteraction';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
-import type { SnapRenderer } from '../../rendering/SnapRenderer';
+import type { SnapGuideStore } from '../../render-core/SnapGuideStore';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
@@ -366,7 +366,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     // --- Snap logic (resize mode only, unrotated, no shift, no mod bypass) ---
     if (mode === 'resize' && handle && !shift && !snapBypass) {
-      const snapRenderer = this.context.getPlugin<SnapRenderer>('snap');
+      const snapRenderer = this.context.getPlugin<SnapGuideStore>('snap');
       const isSingle = startNodes.size === 1;
 
       if (isSingle) {
@@ -475,7 +475,7 @@ export class TransformInteraction implements CanvasInteraction {
     } else if (mode === 'resize') {
       // Shift held, no handle, or Ctrl/Cmd snap-bypass — clear guides (both the
       // Pixi draw and, via getGuides(), the chrome feed).
-      this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
+      this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
     }
 
     // Auto-layout: strip resize on axes the parent's layout owns. Fill
@@ -733,7 +733,7 @@ export class TransformInteraction implements CanvasInteraction {
 
   private cleanupListeners(): void {
     this.removeKeyListeners();
-    this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
+    this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
     this.getCursorManager()?.resetTemporary();
     this.cursorSet = false;
   }

@@ -22,7 +22,7 @@ import {
 import { hitTestLabel as pickLabelAt, type LabelHitInfo } from '../interactions/helpers/chromeHitTest';
 import type { LabelMeasure } from '../rendering/helpers/containerLabelLayout';
 import type { MarqueeState } from '../interactions/gestures/MarqueeInteraction';
-import type { PenPreviewState } from '../rendering/PenPreviewRenderer';
+import type { PenPreviewState } from './penChromeTypes';
 
 /** The marquee getter the `'selection'` plugin (SelectionHandler) exposes. */
 interface MarqueeSource {
