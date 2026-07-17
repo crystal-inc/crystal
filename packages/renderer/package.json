@@ -12,7 +12,6 @@
     "./shapes/text/logicalToPhysical": "./src/shapes/text/logicalToPhysical.ts",
     "./shapes/text/selectionRects": "./src/shapes/text/selectionRects.ts",
     "./shapes/text/hitTest": "./src/shapes/text/hitTest.ts",
-    "./sdfWorker": "./src/shapes/text/sdf/sdfWorker.ts",
     "./core/PresenceProvider": "./src/core/PresenceProvider.ts",
     "./render-core/DeltaSerializerV2": "./src/render-core/DeltaSerializerV2.ts",
     "./render-core/PresenceModifierBridge": "./src/render-core/PresenceModifierBridge.ts",
