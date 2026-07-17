@@ -2,7 +2,7 @@
 set -eu
 
 SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-RUNTIME_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../../../../../packages/plugin-runtime-native" && pwd)
+RUNTIME_DIR=$(CDPATH= cd -- "$SCRIPT_DIR/../../../../../packages/plugins/plugin-runtime-native" && pwd)
 LOCK="$SCRIPT_DIR/.build-lock"
 
 until mkdir "$LOCK" 2>/dev/null; do

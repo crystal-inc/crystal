@@ -25,7 +25,7 @@ fn build_macos_plugin_host() {
     println!(
         "cargo:rerun-if-changed={}",
         manifest_dir
-            .join("../../../packages/plugin-runtime-native/src")
+            .join("../../../packages/plugins/plugin-runtime-native/src")
             .display()
     );
 
