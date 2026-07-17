@@ -39,7 +39,7 @@
       "signingIdentity": "-",
       "minimumSystemVersion": "13.0",
       "files": {
-        "XPCServices/GlazePluginHost.xpc": "macos/plugin-host/build/GlazePluginHost.xpc"
+        "XPCServices/GlazePluginHost.xpc": "macos/plugin-host-build/GlazePluginHost.xpc"
       }
     }
   }

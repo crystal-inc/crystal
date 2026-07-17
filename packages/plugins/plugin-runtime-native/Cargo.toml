@@ -7,17 +7,35 @@ license = "MIT"
 publish = false
 
 [lib]
-crate-type = ["rlib", "cdylib", "staticlib"]
+# rlib: the service bin + apps consuming the client; cdylib: the wasm embedding.
+crate-type = ["rlib", "cdylib"]
 
 [[bin]]
 name = "glaze-plugin-host"
 path = "src/bin/glaze-plugin-host.rs"
+
+# The macOS XPC service executable, bundled as GlazePluginHost.xpc. Only builds
+# with the macos-host feature (and only on macOS — see the feature note).
+[[bin]]
+name = "glaze-plugin-host-macos"
+path = "src/bin/glaze-plugin-host-macos.rs"
+required-features = ["macos-host"]
+
+[features]
+# The macOS XPC host embedding (service + client) over libxpc. macOS-only by
+# contract — enabling it on a non-Apple target pulls `block2` (Apple-only) and
+# will not build. The default build (web/wasm, stdio bin) never enables it.
+macos-host = ["dep:block2"]
 
 [dependencies]
 rquickjs = { version = "=0.12.1", features = ["loader"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 thiserror = "2"
+# Blocks for the two libxpc handlers (xpc_main connection handler + per-connection
+# event handler), supplied from Rust. Gated by `macos-host`; absent from the default
+# (web/wasm) build.
+block2 = { version = "0.6", optional = true }
 
 [dev-dependencies]
 pretty_assertions = "1"
