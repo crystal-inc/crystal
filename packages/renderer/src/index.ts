@@ -162,7 +162,7 @@ export {
   sdfFontKeyForHash,
   type SdfBitmapFontStore,
 } from './shapes/text/sdf/sdfBitmapFontStore';
-export { calculateActiveFontCap } from './shapes/text/sdf/calculateActiveFontCap';
+export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActiveFontCap';
 export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
 export { seedStaticAtlasAtlasState } from './shapes/text/sdf/seedStaticAtlasAtlasState';
 export { onFontRegistered, getAllRegistered } from './shapes/text/harfbuzzjs/fontRegistry';

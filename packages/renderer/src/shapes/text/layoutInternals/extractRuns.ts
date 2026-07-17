@@ -34,9 +34,6 @@ export function extractRuns(paragraph: Block, pmContentStart: number): Unwrapped
     const lineHeightPx = resolveLineHeight(
       marks.lineHeight as LineHeightValue | undefined,
       fontSize,
-      fontFamily,
-      fontWeight,
-      fontStyle === 'italic',
     );
     const letterSpacing = resolveLetterSpacing(
       marks.letterSpacing as LetterSpacingValue | undefined,

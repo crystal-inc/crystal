@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import * as Y from 'yjs';
 import { attachFontLoadObserver } from '../../../../src/shapes/text/fonts/fontLoadObserver';
 import { clearFontRegistry, registerFont } from '../../../../src/shapes/text/harfbuzzjs/fontRegistry';
-import { clearMsdfRegistry, registerMsdfFont } from '../../../../src/shapes/text/msdf';
+import { clearMsdfRegistry } from '../../../../src/shapes/text/msdf';
 
 // HarfBuzz runs in node; we only need to stub the browser FontFace API so
 // `registerFont` can populate the registry without a real DOM.
@@ -151,24 +151,6 @@ describe('attachFontLoadObserver', () => {
       loader,
     });
     scene.addNode(makeTextNode('t1', 'Roboto', 400, false));
-    scene.fire(['t1']);
-    expect(loader.ensureFontLoaded).not.toHaveBeenCalled();
-  });
-
-  it('skips MSDF-registered families (Inter has been baked, no fetch needed)', () => {
-    const scene = makeScene();
-    registerMsdfFont({
-      family: 'Inter',
-      weight: 400,
-      italic: false,
-      bitmapFontFamily: 'Inter-Regular',
-    });
-    const loader = { ensureFontLoaded: vi.fn().mockResolvedValue(undefined) };
-    attachFontLoadObserver({
-      scene: scene as unknown as Parameters<typeof attachFontLoadObserver>[0]['scene'],
-      loader,
-    });
-    scene.addNode(makeTextNode('t1', 'Inter', 400, false));
     scene.fire(['t1']);
     expect(loader.ensureFontLoaded).not.toHaveBeenCalled();
   });

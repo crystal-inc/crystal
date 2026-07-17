@@ -7,10 +7,6 @@ import type {
   LineHeightValue,
   TextAlign,
 } from './types';
-import {
-  DEFAULT_FONT_FAMILY,
-  DEFAULT_FONT_WEIGHT,
-} from '@repo/engine/nodes';
 import { AUTO_LINE_HEIGHT_MULTIPLIER, DEFAULT_FONT_SIZE, resolveLineHeight } from './measure';
 import { wrapRunsIntoLines } from './wrap';
 import { computeAlignmentOffset, computeJustifySlack } from './align';
@@ -212,16 +208,7 @@ function defaultEmptyLineHeight(paragraph: Block): number {
   if (first && first.type === 'text') {
     const marks = Object.fromEntries((first.marks ?? []).map((m) => [m.type, m.attrs?.value]));
     const fontSize = (marks.fontSize as number) ?? DEFAULT_FONT_SIZE;
-    const fontFamily = (marks.fontFamily as string) ?? DEFAULT_FONT_FAMILY;
-    const fontWeight = (marks.fontWeight as number) ?? DEFAULT_FONT_WEIGHT;
-    const fontItalic = (marks.fontStyle as string) === 'italic';
-    return resolveLineHeight(
-      marks.lineHeight as LineHeightValue | undefined,
-      fontSize,
-      fontFamily,
-      fontWeight,
-      fontItalic,
-    );
+    return resolveLineHeight(marks.lineHeight as LineHeightValue | undefined, fontSize);
   }
   return DEFAULT_FONT_SIZE * AUTO_LINE_HEIGHT_MULTIPLIER;
 }

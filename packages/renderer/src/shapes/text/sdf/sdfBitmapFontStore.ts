@@ -1,6 +1,6 @@
 import type { BitmapFont } from 'pixi.js';
 import type { AtlasPageAllocator } from './atlasPageAllocator';
-import { calculateActiveFontCap } from './calculateActiveFontCap';
+import { calculateActiveFontCap } from '../harfbuzzjs/calculateActiveFontCap';
 
 export interface SdfFontKey {
   /**
