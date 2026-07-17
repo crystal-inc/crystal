@@ -1,39 +1,51 @@
-use std::{
-    path::{Path, PathBuf},
-    time::Duration,
-};
+//! The macOS [`IsolationAdapter`] — launches the guest inside the packaged
+//! `GlazePluginHost.xpc` service and speaks to it through the libxpc client.
+//!
+//! The service's identity ([`MacOsSandboxConfig`]) is the host app's value, derived
+//! from its bundle id; the bundle's location + executable name are fixed by this
+//! crate's packaging (`build-macos-host.sh`).
 
-use glaze_plugin_runtime_native::platform::macos::{
-    AuthResult, ExecFailure, XpcHostConfig, XpcPluginClient,
-};
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use super::{
     ExecutionFailure, HandshakeFailure, IsolationAdapter, IsolationFailure, LaunchSpec,
     SandboxedProcess,
 };
+use crate::platform::macos::{AuthResult, ExecFailure, XpcHostConfig, XpcPluginClient};
 
-/// The bundled XPC service's identity. App-specific — the packaged host in the
-/// `glaze-plugin-runtime-native` crate is bundle-id-agnostic; this app pins
-/// `com.glaze.editor.plugin-host` here and passes the same id to the crate's
-/// `build-macos-host.sh` in `build.rs`.
-const SERVICE_NAME: &str = "com.glaze.editor.plugin-host";
-const CODE_SIGNING_REQUIREMENT: &str = "identifier \"com.glaze.editor.plugin-host\"";
+/// The bundled XPC service's identity: its bundle id and the code-signing requirement
+/// its binary must satisfy. App-supplied (derived from the host app's bundle id).
+#[derive(Clone, Debug)]
+pub struct MacOsSandboxConfig {
+    pub service_name: String,
+    pub code_signing_requirement: String,
+}
+
+/// The packaged service's location inside the app bundle + its executable name —
+/// fixed by this crate's `build-macos-host.sh`.
 const BUNDLE_RELATIVE_PATH: &str = "XPCServices/GlazePluginHost.xpc";
+const SERVICE_BUNDLE_NAME: &str = "GlazePluginHost.xpc";
+const SERVICE_EXECUTABLE: &str = "GlazePluginHost";
 
 /// Handshake / execute reply ceilings — a wedged service can't hang the host.
 const AUTHENTICATE_TIMEOUT: Duration = Duration::from_secs(2);
 const EXECUTE_TIMEOUT: Duration = Duration::from_secs(30);
 
 #[derive(Clone, Debug)]
-pub(crate) struct MacOsIsolationAdapter {
+pub struct MacOsIsolationAdapter {
+    config: MacOsSandboxConfig,
     service_bundle: PathBuf,
 }
 
 impl MacOsIsolationAdapter {
-    pub(crate) fn from_resource_dir(resource_dir: &Path) -> Result<Self, IsolationFailure> {
+    /// Resolve + validate the bundled service under `resource_dir` for a service of
+    /// the given identity.
+    pub fn new(config: MacOsSandboxConfig, resource_dir: &Path) -> Result<Self, IsolationFailure> {
         let bundle = resource_dir.join(BUNDLE_RELATIVE_PATH);
         validate_service_bundle(&bundle)?;
         Ok(Self {
+            config,
             service_bundle: bundle,
         })
     }
@@ -45,8 +57,8 @@ impl IsolationAdapter for MacOsIsolationAdapter {
     fn launch(&self, _spec: &LaunchSpec) -> Result<Self::Process, IsolationFailure> {
         validate_service_bundle(&self.service_bundle)?;
         let config = XpcHostConfig {
-            service_name: SERVICE_NAME.to_owned(),
-            code_signing_requirement: CODE_SIGNING_REQUIREMENT.to_owned(),
+            service_name: self.config.service_name.clone(),
+            code_signing_requirement: self.config.code_signing_requirement.clone(),
         };
         let client = XpcPluginClient::connect(&config)
             .map_err(|error| IsolationFailure::Spawn(format!("{error:?}")))?;
@@ -56,9 +68,9 @@ impl IsolationAdapter for MacOsIsolationAdapter {
     }
 }
 
-/// Wraps the packaged crate client. Owns the connection for the process's lifetime;
-/// dropping (via [`SandboxedProcess::kill`] or `Drop`) cancels + releases it.
-pub(crate) struct XpcProcess {
+/// A launched guest, backed by the libxpc client. Dropping (via `kill` or `Drop`)
+/// cancels + releases the connection.
+pub struct XpcProcess {
     client: Option<XpcPluginClient>,
 }
 
@@ -91,7 +103,6 @@ impl SandboxedProcess for XpcProcess {
     fn kill(&mut self) {
         if let Some(client) = self.client.take() {
             client.invalidate();
-            // dropped here → the connection is cancelled + released
         }
     }
 }
@@ -103,12 +114,12 @@ fn validate_service_bundle(bundle: &Path) -> Result<(), IsolationFailure> {
         ));
     }
     let bundle_name = bundle.file_name().and_then(|name| name.to_str());
-    if bundle_name != Some("GlazePluginHost.xpc") {
+    if bundle_name != Some(SERVICE_BUNDLE_NAME) {
         return Err(IsolationFailure::Policy(
             "unexpected XPC service identity".into(),
         ));
     }
-    let executable = bundle.join("Contents/MacOS/GlazePluginHost");
+    let executable = bundle.join("Contents/MacOS").join(SERVICE_EXECUTABLE);
     let info = bundle.join("Contents/Info.plist");
     if !executable.is_file() || !info.is_file() {
         return Err(IsolationFailure::Unavailable(
@@ -124,6 +135,13 @@ mod tests {
 
     use super::*;
 
+    fn config() -> MacOsSandboxConfig {
+        MacOsSandboxConfig {
+            service_name: "com.example.app.plugin-host".into(),
+            code_signing_requirement: "identifier \"com.example.app.plugin-host\"".into(),
+        }
+    }
+
     #[test]
     fn resolves_only_the_deterministic_bundled_xpc_identity() {
         let root = std::env::temp_dir().join(format!("glaze-xpc-test-{}", std::process::id()));
@@ -136,7 +154,7 @@ mod tests {
         .unwrap();
         fs::write(bundle.join("Contents/Info.plist"), b"fixture").unwrap();
 
-        let adapter = MacOsIsolationAdapter::from_resource_dir(&root).unwrap();
+        let adapter = MacOsIsolationAdapter::new(config(), &root).unwrap();
         assert_eq!(adapter.service_bundle, bundle);
         fs::remove_dir_all(root).unwrap();
     }
@@ -146,7 +164,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("glaze-xpc-missing-{}", std::process::id()));
         fs::create_dir_all(&root).unwrap();
         assert!(matches!(
-            MacOsIsolationAdapter::from_resource_dir(&root),
+            MacOsIsolationAdapter::new(config(), &root),
             Err(IsolationFailure::Unavailable(_))
         ));
         assert!(matches!(

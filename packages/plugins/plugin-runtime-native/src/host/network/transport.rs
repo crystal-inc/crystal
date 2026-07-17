@@ -4,7 +4,7 @@ use futures_util::StreamExt;
 use reqwest::{redirect::Policy, Client, Method};
 use url::Url;
 
-use super::{NetworkResponse, PluginNetworkError};
+use super::{NetworkError, NetworkResponse};
 
 pub async fn request_pinned(
     url: &Url,
@@ -14,19 +14,15 @@ pub async fn request_pinned(
     body: Option<&[u8]>,
     response_limit: usize,
     timeout: Duration,
-) -> Result<NetworkResponse, PluginNetworkError> {
+) -> Result<NetworkResponse, NetworkError> {
     let client = Client::builder()
         .no_proxy()
         .redirect(Policy::none())
         .timeout(timeout)
-        .resolve(
-            url.host_str().ok_or(PluginNetworkError::OriginDenied)?,
-            address,
-        )
+        .resolve(url.host_str().ok_or(NetworkError::OriginDenied)?, address)
         .build()
-        .map_err(|_| PluginNetworkError::TransportFailure)?;
-    let method =
-        Method::from_bytes(method.as_bytes()).map_err(|_| PluginNetworkError::MethodDenied)?;
+        .map_err(|_| NetworkError::TransportFailure)?;
+    let method = Method::from_bytes(method.as_bytes()).map_err(|_| NetworkError::MethodDenied)?;
     let mut request = client.request(method, url.clone());
     for (name, value) in headers {
         request = request.header(name, value);
@@ -37,7 +33,7 @@ pub async fn request_pinned(
     let response = request
         .send()
         .await
-        .map_err(|_| PluginNetworkError::TransportFailure)?;
+        .map_err(|_| NetworkError::TransportFailure)?;
     let status = response.status().as_u16();
     let headers = response
         .headers()
@@ -52,9 +48,9 @@ pub async fn request_pinned(
     let mut stream = response.bytes_stream();
     let mut body = Vec::new();
     while let Some(chunk) = stream.next().await {
-        let chunk = chunk.map_err(|_| PluginNetworkError::TransportFailure)?;
+        let chunk = chunk.map_err(|_| NetworkError::TransportFailure)?;
         if body.len().saturating_add(chunk.len()) > response_limit {
-            return Err(PluginNetworkError::ResponseTooLarge);
+            return Err(NetworkError::ResponseTooLarge);
         }
         body.extend_from_slice(&chunk);
     }

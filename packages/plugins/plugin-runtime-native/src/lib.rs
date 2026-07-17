@@ -1,4 +1,6 @@
 mod guest;
+#[cfg(feature = "native-host")]
+pub mod host;
 mod limits;
 #[cfg(all(target_os = "macos", feature = "macos-host"))]
 pub mod platform;

@@ -1,67 +1,17 @@
-mod resolver;
-mod transport;
-
-use std::{
-    collections::{BTreeMap, BTreeSet},
-    time::Duration,
-};
+use std::{collections::BTreeSet, time::Duration};
 
 use serde::{Deserialize, Serialize};
 use tauri::State;
-use url::Url;
+
+use glaze_plugin_runtime_native::host::network::{
+    execute, NetworkError, NetworkPolicy, NetworkRequest, NetworkResponse,
+};
 
 use crate::plugin_store::{is_valid_network_origin, read_installed_manifest, PluginStoreState};
 
-const MAX_REDIRECTS: usize = 5;
-const RESPONSE_HEADERS: [&str; 5] = [
-    "cache-control",
-    "content-language",
-    "content-type",
-    "etag",
-    "last-modified",
-];
-const FORBIDDEN_REQUEST_HEADERS: [&str; 11] = [
-    "cookie",
-    "host",
-    "connection",
-    "content-length",
-    "proxy-authorization",
-    "proxy-connection",
-    "te",
-    "trailer",
-    "transfer-encoding",
-    "upgrade",
-    "forwarded",
-];
-
-#[derive(Clone, Debug)]
-pub struct NetworkPolicy {
-    pub exact_origins: BTreeSet<String>,
-    pub methods: BTreeSet<String>,
-    pub request_headers: BTreeSet<String>,
-    pub max_request_bytes: usize,
-    pub max_response_bytes: usize,
-    pub timeout: Duration,
-    pub allow_local_network: bool,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-pub struct NetworkRequest {
-    pub url: String,
-    pub method: String,
-    pub headers: BTreeMap<String, String>,
-    pub body: Option<Vec<u8>>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct NetworkResponse {
-    pub status: u16,
-    pub headers: BTreeMap<String, String>,
-    pub body: Vec<u8>,
-}
-
+/// The frontend-facing broker error (serialized to the plugin UI). Covers both the
+/// authority failures this command derives from the store and the transport failures
+/// the broker returns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(tag = "kind")]
 pub enum PluginNetworkError {
@@ -79,6 +29,21 @@ pub enum PluginNetworkError {
     GrantMismatch,
 }
 
+impl From<NetworkError> for PluginNetworkError {
+    fn from(error: NetworkError) -> Self {
+        match error {
+            NetworkError::OriginDenied => Self::OriginDenied,
+            NetworkError::MethodDenied => Self::MethodDenied,
+            NetworkError::RequestTooLarge => Self::RequestTooLarge,
+            NetworkError::DnsFailure => Self::DnsFailure,
+            NetworkError::AddressDenied => Self::AddressDenied,
+            NetworkError::RedirectDenied => Self::RedirectDenied,
+            NetworkError::ResponseTooLarge => Self::ResponseTooLarge,
+            NetworkError::TransportFailure => Self::TransportFailure,
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct NetworkCommand {
@@ -87,6 +52,9 @@ pub(crate) struct NetworkCommand {
     request: NetworkRequest,
 }
 
+/// Broker one plugin network request: re-derive the plugin's network authority from
+/// its installed package + persisted grants, build the [`NetworkPolicy`], and hand it
+/// to the crate broker. The guest can never supply or restore its own authority.
 #[tauri::command]
 pub(crate) async fn plugin_network_request(
     input: NetworkCommand,
@@ -146,7 +114,9 @@ pub(crate) async fn plugin_network_request(
         // TODO: Add native local-network grants after a separate prominent permission is approved.
         allow_local_network: false,
     };
-    execute(&policy, input.request).await
+    execute(&policy, input.request)
+        .await
+        .map_err(PluginNetworkError::from)
 }
 
 fn parse_origin_grant(raw: &str) -> Result<String, PluginNetworkError> {
@@ -156,117 +126,17 @@ fn parse_origin_grant(raw: &str) -> Result<String, PluginNetworkError> {
     Ok(raw.to_owned())
 }
 
-pub async fn execute(
-    policy: &NetworkPolicy,
-    mut request: NetworkRequest,
-) -> Result<NetworkResponse, PluginNetworkError> {
-    if !policy.methods.contains(&request.method) {
-        return Err(PluginNetworkError::MethodDenied);
-    }
-    if request.body.as_ref().map_or(0, Vec::len) > policy.max_request_bytes {
-        return Err(PluginNetworkError::RequestTooLarge);
-    }
-    request.headers = sanitize_request_headers(&request.headers, policy);
-
-    for redirect in 0..=MAX_REDIRECTS {
-        let url = authorize_url(&request.url, &policy.exact_origins)?;
-        let port = url
-            .port_or_known_default()
-            .ok_or(PluginNetworkError::OriginDenied)?;
-        let addresses = resolver::resolve_public(
-            url.host_str().ok_or(PluginNetworkError::OriginDenied)?,
-            port,
-            policy.allow_local_network,
-        )?;
-        let mut response = transport::request_pinned(
-            &url,
-            addresses[0],
-            &request.method,
-            &request.headers,
-            request.body.as_deref(),
-            policy.max_response_bytes,
-            policy.timeout,
-        )
-        .await?;
-        if !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
-            response
-                .headers
-                .retain(|name, _| RESPONSE_HEADERS.contains(&name.as_str()));
-            return Ok(response);
-        }
-        if redirect == MAX_REDIRECTS {
-            return Err(PluginNetworkError::RedirectDenied);
-        }
-        let location = response
-            .headers
-            .get("location")
-            .ok_or(PluginNetworkError::RedirectDenied)?;
-        request.url = url
-            .join(location)
-            .map_err(|_| PluginNetworkError::RedirectDenied)?
-            .into();
-        if matches!(response.status, 301..=303) {
-            request.method = "GET".into();
-            request.body = None;
-            request.headers.remove("content-type");
-            request.headers.remove("content-encoding");
-        }
-    }
-    Err(PluginNetworkError::RedirectDenied)
-}
-
-fn authorize_url(raw: &str, exact_origins: &BTreeSet<String>) -> Result<Url, PluginNetworkError> {
-    let url = Url::parse(raw).map_err(|_| PluginNetworkError::OriginDenied)?;
-    if url.scheme() != "https" || !url.username().is_empty() || url.password().is_some() {
-        return Err(PluginNetworkError::OriginDenied);
-    }
-    if !exact_origins.contains(&url.origin().ascii_serialization()) {
-        return Err(PluginNetworkError::OriginDenied);
-    }
-    Ok(url)
-}
-
-fn sanitize_request_headers(
-    input: &BTreeMap<String, String>,
-    policy: &NetworkPolicy,
-) -> BTreeMap<String, String> {
-    input
-        .iter()
-        .filter_map(|(raw_name, value)| {
-            let name = raw_name.to_ascii_lowercase();
-            (policy.request_headers.contains(&name)
-                && !FORBIDDEN_REQUEST_HEADERS.contains(&name.as_str())
-                && name
-                    .bytes()
-                    .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'-'))
-            .then(|| (name, value.clone()))
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
-    use super::{authorize_url, parse_origin_grant, NetworkCommand};
+    use super::{parse_origin_grant, NetworkCommand};
     use crate::plugin_store::read_installed_manifest;
-    use std::{
-        collections::BTreeSet,
-        io::{Cursor, Write},
-    };
+    use std::io::{Cursor, Write};
     use zip::{write::SimpleFileOptions, ZipWriter};
 
     #[derive(serde::Deserialize)]
     struct OriginCorpus {
         accepted: Vec<String>,
         rejected: Vec<String>,
-    }
-
-    #[test]
-    fn exact_origin_policy_rejects_neighboring_authority() {
-        let grants = BTreeSet::from(["https://api.example.com".to_owned()]);
-        assert!(authorize_url("https://api.example.com/v1", &grants).is_ok());
-        assert!(authorize_url("https://sub.api.example.com/v1", &grants).is_err());
-        assert!(authorize_url("https://api.example.com:8443/v1", &grants).is_err());
-        assert!(authorize_url("https://user:pw@api.example.com/v1", &grants).is_err());
     }
 
     #[test]
