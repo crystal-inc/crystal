@@ -138,7 +138,7 @@ pub(super) fn parent_world_matrix(pool: &ShapesPool, modifiers: &Modifiers, id: 
     world
 }
 
-mod raster;
+mod encoded;
 mod pdf;
 
 #[cfg(test)]

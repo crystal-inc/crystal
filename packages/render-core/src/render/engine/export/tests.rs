@@ -1,7 +1,7 @@
 use super::*;
 
 use skia_safe::{Color, Image};
-use super::raster::encode_export;
+use super::encoded::encode_export;
 use crate::export::pdf::effect_island_geometry;
 use crate::render::effects::painted_outset_per_side;
 use crate::render::paint::paint_export_subtree;
