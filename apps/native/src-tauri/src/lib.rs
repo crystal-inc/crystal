@@ -14,6 +14,7 @@ mod host;
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 mod layer;
 mod plugin_network;
+#[cfg(target_os = "macos")]
 mod plugin_sandbox;
 mod plugin_store;
 

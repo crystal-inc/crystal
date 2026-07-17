@@ -6,7 +6,7 @@ use std::{
 
 use ipnet::IpNet;
 
-use super::PluginNetworkError;
+use super::NetworkError;
 
 static DENIED_NETWORKS: LazyLock<Vec<IpNet>> = LazyLock::new(|| {
     [
@@ -50,20 +50,20 @@ pub fn resolve_public(
     hostname: &str,
     port: u16,
     allow_local_network: bool,
-) -> Result<Vec<SocketAddr>, PluginNetworkError> {
+) -> Result<Vec<SocketAddr>, NetworkError> {
     let addresses: BTreeSet<_> = (hostname, port)
         .to_socket_addrs()
-        .map_err(|_| PluginNetworkError::DnsFailure)?
+        .map_err(|_| NetworkError::DnsFailure)?
         .collect();
     if addresses.is_empty() {
-        return Err(PluginNetworkError::DnsFailure);
+        return Err(NetworkError::DnsFailure);
     }
     if !allow_local_network
         && addresses
             .iter()
             .any(|address| !is_public_address(address.ip()))
     {
-        return Err(PluginNetworkError::AddressDenied);
+        return Err(NetworkError::AddressDenied);
     }
     Ok(addresses.into_iter().collect())
 }
