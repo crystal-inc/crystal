@@ -1,0 +1,358 @@
+// Flat shape pool with a parent-link + `by_parent` index. Storage is a dense
+// Vec + id→index map, the hierarchy is parent-link based, and the child lists
+// are rebuilt from deltas
+// (engine model: NO denormalized child list lives on the shape itself).
+
+use std::collections::{HashMap, HashSet};
+
+use super::modifiers::Modifiers;
+use super::shape::{Kind, Shape};
+
+mod affine;
+mod indexes;
+mod reorder;
+#[cfg(test)]
+mod tests;
+
+pub use affine::{local_affine, Aabb, Affine};
+
+/// Sentinel parent id meaning "root" (matches the TS interner, which reserves 0
+/// for root/null parent).
+pub const ROOT_PARENT: u32 = 0;
+
+pub struct ShapesPool {
+    shapes: Vec<Shape>,
+    id_to_idx: HashMap<u32, usize>,
+    // parent id (0 = root) → ordered child ids. A parent's entry can exist
+    // before the parent shape itself is inserted (forward references).
+    by_parent: HashMap<u32, Vec<u32>>,
+    // Per-node TEXT content version (phase 5, B.1). Bumped on EVERY upsert of a
+    // `Kind::Text` node, so the render-side text-layout cache can detect "this
+    // node's text changed → re-lay-out, only this node" with a cheap u64 compare
+    // (`version_of`). Non-text nodes never get an entry. `clear()` (a BULK reset)
+    // drops the map — the new scene's text nodes start fresh from version 1.
+    text_versions: HashMap<u32, u64>,
+    // PER-KIND/PER-FEATURE LIVE COUNTS (8 perf: O(changed) idle frame). Maintained
+    // incrementally on `upsert` / `remove` / `clear` so a per-frame render pre-pass
+    // for a node category the scene LACKS short-circuits in O(1) instead of scanning
+    // the whole pool. Each counts the number of LIVE shapes contributing to that
+    // category — `text_count > 0` gates `layout_text_nodes`, `image_count` gates
+    // `decode_referenced_assets`, `instance_count` gates `snapshot_referenced_
+    // variants`, `effect_node_count` (shapes with ≥1 visible effect) gates
+    // `bake_effect_leaves`. An in-place upsert that changes a node's kind / effect
+    // presence decrements the OLD contribution before adding the new (see
+    // `kind_count_of` / `has_visible_effect`).
+    text_count: usize,
+    image_count: usize,
+    instance_count: usize,
+    effect_node_count: usize,
+    // PER-KIND/PER-FEATURE ID BUCKETS (8 round-1 perf: O(nodes-per-kind), not O(scene) idle pre-pass).
+    // The counts above answer "does the scene have ANY node of this category?" in O(1)
+    // — but when the answer is yes, the pre-pass still needed `pool.ids()` (whole-pool
+    // scan) to FIND the (usually small) working set every frame. These buckets hold the
+    // exact LIVE id set per category so a pre-pass iterates ONLY its kind's nodes:
+    // `text_ids` drives `layout_text_nodes`, `image_ids` drives `decode_referenced_
+    // assets`, `instance_ids` drives `referenced_variant_ids`/`snapshot_referenced_
+    // variants`, `effect_node_ids` (shapes with ≥1 visible effect) drives
+    // `bake_effect_leaves`. Maintained at the SAME sites as the counts (`adjust_buckets`
+    // mirrors `adjust_counts` 1:1), so an in-place kind flip MOVES the id between
+    // buckets and a recursive remove drops it from its bucket — the bucket must stay
+    // EXACT (a missed text id = unlaid-out text = visual bug). A `HashSet<u32>` so the
+    // pre-passes get O(bucket) iteration and the maintenance is O(1) per id.
+    text_ids: HashSet<u32>,
+    image_ids: HashSet<u32>,
+    instance_ids: HashSet<u32>,
+    effect_node_ids: HashSet<u32>,
+    // REVERSE VARIANT→INSTANCES INDEX (#2/#3: editing a variant must repaint its
+    // instances). `instance_ids` above answers "which nodes are instances"; this
+    // answers the inverse "which instances reference variant root V", so a change
+    // inside a variant subtree can find the on-screen instances that blit its shared
+    // snapshot and re-rasterize their (elsewhere-on-canvas) tiles. Keyed on each
+    // instance's `instance_variant` LINK — maintained at the SAME sites as
+    // `adjust_buckets` via `adjust_variant_index`, but on the link, not the kind.
+    // Empty key sets are pruned so `is_variant_key` never reports a phantom variant.
+    instances_by_variant: HashMap<u32, HashSet<u32>>,
+}
+
+/// Whether a shape carries at least one visible effect (the cheap predicate the
+/// `effect_node_count` is keyed on — a superset of `should_cache_effect_leaf`'s
+/// full eligibility, which the bake pre-pass still applies per node). Used only
+/// for the O(1) short-circuit: if the scene has ZERO effect-bearing nodes, the
+/// whole effect-leaf bake pre-pass is skipped.
+fn has_visible_effect(shape: &Shape) -> bool {
+    shape.effects.iter().any(|e| e.visible)
+}
+
+impl ShapesPool {
+    pub fn new() -> Self {
+        Self {
+            shapes: Vec::new(),
+            id_to_idx: HashMap::new(),
+            by_parent: HashMap::new(),
+            text_versions: HashMap::new(),
+            text_count: 0,
+            image_count: 0,
+            instance_count: 0,
+            effect_node_count: 0,
+            text_ids: HashSet::new(),
+            image_ids: HashSet::new(),
+            instance_ids: HashSet::new(),
+            effect_node_ids: HashSet::new(),
+            instances_by_variant: HashMap::new(),
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.shapes.clear();
+        self.id_to_idx.clear();
+        self.by_parent.clear();
+        self.text_versions.clear();
+        self.text_count = 0;
+        self.image_count = 0;
+        self.instance_count = 0;
+        self.effect_node_count = 0;
+        self.text_ids.clear();
+        self.image_ids.clear();
+        self.instance_ids.clear();
+        self.effect_node_ids.clear();
+        self.instances_by_variant.clear();
+    }
+
+    pub fn len(&self) -> usize {
+        self.shapes.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.shapes.is_empty()
+    }
+
+    pub fn get(&self, id: u32) -> Option<&Shape> {
+        self.id_to_idx.get(&id).map(|&idx| &self.shapes[idx])
+    }
+
+    /// Iterator over every live shape id in the pool (unordered — callers that
+    /// need determinism sort the result, e.g. the canonical `dump_json_v2`).
+    pub fn ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.id_to_idx.keys().copied()
+    }
+
+    /// The per-node TEXT content version (B.1). Bumped on each upsert of a
+    /// `Kind::Text` node; 0 for a node that has never been upserted as text.
+    /// The render-side text-layout cache compares this against the version it
+    /// last laid out at, re-laying-out only when they diverge.
+    pub fn version_of(&self, id: u32) -> u64 {
+        self.text_versions.get(&id).copied().unwrap_or(0)
+    }
+
+    /// Ordered child ids of `parent` (0 = root). Empty slice if none.
+    pub fn children_of(&self, parent: u32) -> &[u32] {
+        self.by_parent
+            .get(&parent)
+            .map(|v| v.as_slice())
+            .unwrap_or(&[])
+    }
+
+    /// Convenience accessor for the top-level child ids.
+    pub fn roots(&self) -> &[u32] {
+        self.children_of(ROOT_PARENT)
+    }
+
+    /// The shape's WORLD-space axis-aligned bounds under the D10 hierarchical
+    /// transform model (parity matrix §1 / D10): the gesture-effective local
+    /// rect `(0, 0, eff.w, eff.h)` mapped through the composed ancestor-chain
+    /// matrix (each node's center-pivot `T·R·F·T` local matrix,
+    /// parent_world · local). `modifiers` supplies the per-id gesture overlays
+    /// (translation / box / corner; pass `&Modifiers::new()` when no gesture is
+    /// active — `ShapesPool` taking `&Modifiers` directly is the deliberate
+    /// minimal seam, both types live in `scene/`); an ancestor's overlay
+    /// composes BEFORE its local matrix, so descendants inherit it. This is
+    /// the INDEXING-side twin of the paint walk's Skia matrix — both must
+    /// produce the same numbers (pinned by tests). An unknown ancestor
+    /// (forward reference) is treated as root; the hop cap guards malformed
+    /// parent cycles. `None` when `id` itself isn't in the pool.
+    pub fn world_aabb(&self, id: u32, modifiers: &Modifiers) -> Option<Aabb> {
+        let shape = self.get(id)?;
+        let eff = modifiers.effective_local(shape);
+        let world = self
+            .parent_world_affine(id, modifiers)?
+            .concat(&local_affine(shape, &eff));
+        Some(world.map_rect_aabb(eff.w, eff.h))
+    }
+
+    /// The composed WORLD matrix of `id`'s PARENT chain — every ancestor's
+    /// local matrix multiplied root-down, EXCLUDING `id`'s own local matrix
+    /// (concat `local_affine(shape, …)` onto the result to get the node's full
+    /// world matrix, as `world_aabb` does). Walks node→root accumulating the
+    /// product via left-multiplication (`acc = local(parent) · acc`) — no
+    /// per-node allocation. `modifiers` supplies each ancestor's gesture
+    /// overlay (folded in via `effective_local`).
+    /// Public so the tile re-indexer can seed a subtree DFS with the subtree
+    /// root's parent matrix and compose ONE local matrix per descendant.
+    /// An unknown ancestor (forward reference) is treated as root; the hop cap
+    /// guards malformed parent cycles (only constructible from a corrupt
+    /// delta) from wedging the render thread. `None` when `id` itself isn't in
+    /// the pool.
+    pub fn parent_world_affine(&self, id: u32, modifiers: &Modifiers) -> Option<Affine> {
+        let mut current = self.get(id)?;
+        let mut acc = Affine::IDENTITY;
+        let mut hops = 0usize;
+        while current.parent != ROOT_PARENT && hops < 10_000 {
+            let Some(parent) = self.get(current.parent) else {
+                break;
+            };
+            let eff = modifiers.effective_local(parent);
+            // Left-multiply: the nearer ancestor was applied LAST, so each
+            // farther ancestor wraps the accumulated product from the left —
+            // yielding local(root) · … · local(nearest parent).
+            acc = local_affine(parent, &eff).concat(&acc);
+            current = parent;
+            hops += 1;
+        }
+        Some(acc)
+    }
+
+    /// Insert or update a shape. If the id already exists and its parent
+    /// changed, the `by_parent` index is repaired (unlink from old parent,
+    /// append under the new one). A not-yet-present parent is fine — its child
+    /// list is created eagerly, so a child can arrive before its parent.
+    pub fn upsert(&mut self, shape: Shape) {
+        let id = shape.id;
+        let new_parent = shape.parent;
+
+        // TEXT version bump (B.1): every upsert of a text node advances its
+        // content version, so the render-side layout cache re-lays-out exactly
+        // this node (and no other) on the next pre-pass. Done before the storage
+        // write so it covers both the insert and the in-place update branch.
+        if matches!(shape.kind, Kind::Text) {
+            *self.text_versions.entry(id).or_insert(0) += 1;
+        }
+
+        if let Some(&idx) = self.id_to_idx.get(&id) {
+            let old_parent = self.shapes[idx].parent;
+            if old_parent != new_parent {
+                self.unlink_from_parent(old_parent, id);
+                self.by_parent.entry(new_parent).or_default().push(id);
+            }
+            // In-place update: drop the OLD shape's count contribution before the
+            // overwrite, then add the NEW one's — so a kind / effect change is
+            // reflected exactly (the kind/effects may differ between versions).
+            let new_kind = shape.kind.clone();
+            let new_has_effect = has_visible_effect(&shape);
+            let new_variant = shape.instance_variant;
+            let old = std::mem::replace(&mut self.shapes[idx], shape);
+            let old_kind = old.kind.clone();
+            let old_has_effect = has_visible_effect(&old);
+            self.adjust_counts(&old_kind, old_has_effect, -1);
+            self.adjust_counts(&new_kind, new_has_effect, 1);
+            self.adjust_buckets(id, &old_kind, old_has_effect, -1);
+            self.adjust_buckets(id, &new_kind, new_has_effect, 1);
+            self.adjust_variant_index(id, old.instance_variant, -1);
+            self.adjust_variant_index(id, new_variant, 1);
+        } else {
+            let ins_kind = shape.kind.clone();
+            let ins_has_effect = has_visible_effect(&shape);
+            let ins_variant = shape.instance_variant;
+            self.adjust_counts(&ins_kind, ins_has_effect, 1);
+            self.adjust_buckets(id, &ins_kind, ins_has_effect, 1);
+            self.adjust_variant_index(id, ins_variant, 1);
+            let idx = self.shapes.len();
+            self.shapes.push(shape);
+            self.id_to_idx.insert(id, idx);
+            self.by_parent.entry(new_parent).or_default().push(id);
+        }
+    }
+
+    /// Recursively remove a shape and all its descendants (matches the engine's
+    /// recursive `removeNode`). Returns every removed id — the subtree root AND
+    /// the cascaded descendants — so callers (the tile grid re-sync) can drop
+    /// exactly those entries without diffing the pool. Empty if the id is
+    /// unknown.
+    ///
+    /// DEFENSE-IN-DEPTH (P0 #13): `apply_delta_v2`'s `would_create_parent_cycle`
+    /// guard is the PRIMARY defense — a delta can no longer construct a
+    /// parent-link cycle (self-parent, or A→B→A) in the first place. The
+    /// `visited` set below is a backstop in case a cycle ever reaches this
+    /// method some other way (a future direct `upsert` caller, a test, a bug in
+    /// the guard): without it, a self-parent or 2-cycle's `by_parent` children
+    /// list re-discovers the same id forever, growing `to_remove` unbounded and
+    /// hanging the render thread (confirmed: 4+ s / ~17 MB/s before this fix).
+    /// A legitimate subtree never revisits an id, so the set costs one hash
+    /// lookup per node on the happy path.
+    pub fn remove(&mut self, id: u32) -> Vec<u32> {
+        if !self.id_to_idx.contains_key(&id) {
+            return Vec::new();
+        }
+
+        // Collect the full subtree (the node + every descendant) first, so we
+        // can drop them in one pass without invalidating indices mid-walk.
+        let mut to_remove: Vec<u32> = Vec::new();
+        let mut visited: HashSet<u32> = HashSet::new();
+        let mut stack = vec![id];
+        while let Some(current) = stack.pop() {
+            if !visited.insert(current) {
+                continue; // already processed — a malformed cycle, not a real subtree
+            }
+            to_remove.push(current);
+            if let Some(children) = self.by_parent.get(&current) {
+                stack.extend(children.iter().copied());
+            }
+        }
+
+        // Unlink the subtree root from its parent's child list.
+        if let Some(&idx) = self.id_to_idx.get(&id) {
+            let parent = self.shapes[idx].parent;
+            self.unlink_from_parent(parent, id);
+        }
+
+        // Drop each subtree node from storage + its own child-list bucket.
+        for &victim in &to_remove {
+            self.by_parent.remove(&victim);
+            self.remove_one_from_storage(victim);
+        }
+        to_remove
+    }
+
+    /// Remove a single id from the dense Vec, keeping `id_to_idx` consistent via
+    /// swap-remove (the moved tail element gets its index rewritten).
+    fn remove_one_from_storage(&mut self, id: u32) {
+        // Drop any text version so a recycled id starts fresh (it will be
+        // re-bumped to 1 on the next text upsert). Non-text ids have no entry.
+        self.text_versions.remove(&id);
+        let Some(idx) = self.id_to_idx.remove(&id) else {
+            return;
+        };
+        // Drop this shape's contribution to the per-kind / per-feature counts +
+        // buckets (both in lockstep — the bucket must never retain a removed id).
+        let victim = &self.shapes[idx];
+        let (vkind, vhas_effect, vvariant) = (
+            victim.kind.clone(),
+            has_visible_effect(victim),
+            victim.instance_variant,
+        );
+        self.adjust_counts(&vkind, vhas_effect, -1);
+        self.adjust_buckets(id, &vkind, vhas_effect, -1);
+        self.adjust_variant_index(id, vvariant, -1);
+        let last = self.shapes.len() - 1;
+        self.shapes.swap_remove(idx);
+        if idx != last {
+            // The element that was at `last` now lives at `idx`.
+            let moved_id = self.shapes[idx].id;
+            self.id_to_idx.insert(moved_id, idx);
+        }
+    }
+
+    /// Remove `id` from `parent`'s ordered child list, preserving order.
+    fn unlink_from_parent(&mut self, parent: u32, id: u32) {
+        if let Some(children) = self.by_parent.get_mut(&parent) {
+            if let Some(pos) = children.iter().position(|&c| c == id) {
+                children.remove(pos);
+            }
+        }
+    }
+}
+
+impl Default for ShapesPool {
+    fn default() -> Self {
+        Self::new()
+    }
+}

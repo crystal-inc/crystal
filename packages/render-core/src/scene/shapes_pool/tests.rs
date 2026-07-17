@@ -1,0 +1,562 @@
+use super::*;
+
+fn shape(id: u32, parent: u32) -> Shape {
+    Shape {
+        id,
+        parent,
+        ..Shape::default()
+    }
+}
+
+fn pool_with_children() -> ShapesPool {
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(1, ROOT_PARENT));
+    pool.upsert(shape(2, 1));
+    pool.upsert(shape(3, 1));
+    pool.upsert(shape(4, 1));
+    pool
+}
+
+fn kind_shape(id: u32, parent: u32, kind: Kind) -> Shape {
+    Shape {
+        id,
+        parent,
+        kind,
+        ..Shape::default()
+    }
+}
+
+fn effect_shape(id: u32, parent: u32, visible: bool) -> Shape {
+    use crate::scene::paint_data::{BlendMode, Effect, EffectKind};
+    Shape {
+        id,
+        parent,
+        effects: vec![Effect {
+            kind: EffectKind::DropShadow,
+            blend_mode: BlendMode::Normal,
+            visible,
+            rgba: 0,
+            offset: (0.0, 0.0),
+            radius: 4.0,
+            spread: 0.0,
+        }],
+        ..Shape::default()
+    }
+}
+
+#[test]
+fn per_kind_counts_track_insert_and_remove() {
+    let mut pool = ShapesPool::new();
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.image_count(), 0);
+    assert_eq!(pool.instance_count(), 0);
+    assert_eq!(pool.effect_node_count(), 0);
+
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+    pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
+    pool.upsert(kind_shape(3, ROOT_PARENT, Kind::Instance));
+    pool.upsert(kind_shape(4, ROOT_PARENT, Kind::Rect)); // a kind we don't count
+    assert_eq!(pool.text_count(), 1);
+    assert_eq!(pool.image_count(), 1);
+    assert_eq!(pool.instance_count(), 1);
+
+    pool.remove(2); // drop the image
+    assert_eq!(pool.image_count(), 0);
+    assert_eq!(pool.text_count(), 1);
+    assert_eq!(pool.instance_count(), 1);
+
+    pool.remove(1);
+    pool.remove(3);
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.instance_count(), 0);
+}
+
+#[test]
+fn in_place_kind_flip_adjusts_counts() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+    assert_eq!(pool.text_count(), 1);
+    assert_eq!(pool.image_count(), 0);
+    // Re-upsert the SAME id as an image — the old text contribution must be
+    // dropped and the new image contribution added (no double-count, no leak).
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Image));
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.image_count(), 1);
+}
+
+#[test]
+fn effect_node_count_tracks_visible_effects() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(effect_shape(1, ROOT_PARENT, true));
+    pool.upsert(effect_shape(2, ROOT_PARENT, false)); // invisible effect — not counted
+    assert_eq!(pool.effect_node_count(), 1);
+
+    // Flip node 1's effect to invisible in place → count drops.
+    pool.upsert(effect_shape(1, ROOT_PARENT, false));
+    assert_eq!(pool.effect_node_count(), 0);
+
+    // Flip node 2's effect to visible in place → count rises.
+    pool.upsert(effect_shape(2, ROOT_PARENT, true));
+    assert_eq!(pool.effect_node_count(), 1);
+
+    pool.remove(2);
+    assert_eq!(pool.effect_node_count(), 0);
+}
+
+#[test]
+fn clear_resets_all_counts() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+    pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
+    pool.upsert(effect_shape(3, ROOT_PARENT, true));
+    pool.clear();
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.image_count(), 0);
+    assert_eq!(pool.instance_count(), 0);
+    assert_eq!(pool.effect_node_count(), 0);
+}
+
+/// Collect a bucket into a sorted Vec so tests can assert exact membership.
+fn sorted(ids: impl Iterator<Item = u32>) -> Vec<u32> {
+    let mut v: Vec<u32> = ids.collect();
+    v.sort_unstable();
+    v
+}
+
+#[test]
+fn per_kind_buckets_track_insert_and_remove() {
+    let mut pool = ShapesPool::new();
+    assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
+
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+    pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
+    pool.upsert(kind_shape(3, ROOT_PARENT, Kind::Instance));
+    pool.upsert(kind_shape(4, ROOT_PARENT, Kind::Rect)); // not bucketed
+    assert_eq!(sorted(pool.text_ids()), vec![1]);
+    assert_eq!(sorted(pool.image_ids()), vec![2]);
+    assert_eq!(sorted(pool.instance_ids()), vec![3]);
+
+    pool.remove(2);
+    assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
+    assert_eq!(sorted(pool.text_ids()), vec![1]);
+    assert_eq!(sorted(pool.instance_ids()), vec![3]);
+}
+
+#[test]
+fn in_place_kind_flip_moves_id_between_buckets() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+    assert_eq!(sorted(pool.text_ids()), vec![1]);
+    assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
+    // Flip the SAME id from text → image: it must LEAVE text and ENTER image,
+    // never appear in both (the bucket-exactness invariant).
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Image));
+    assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
+    assert_eq!(sorted(pool.image_ids()), vec![1]);
+}
+
+#[test]
+fn effect_node_bucket_tracks_visible_effects() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(effect_shape(1, ROOT_PARENT, true));
+    pool.upsert(effect_shape(2, ROOT_PARENT, false)); // invisible — not bucketed
+    assert_eq!(sorted(pool.effect_node_ids()), vec![1]);
+
+    // Flip node 1's effect to invisible in place → leaves the bucket.
+    pool.upsert(effect_shape(1, ROOT_PARENT, false));
+    assert_eq!(sorted(pool.effect_node_ids()), Vec::<u32>::new());
+
+    // Flip node 2's effect to visible in place → enters the bucket.
+    pool.upsert(effect_shape(2, ROOT_PARENT, true));
+    assert_eq!(sorted(pool.effect_node_ids()), vec![2]);
+
+    pool.remove(2);
+    assert_eq!(sorted(pool.effect_node_ids()), Vec::<u32>::new());
+}
+
+#[test]
+fn buckets_clear_resets_membership() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+    pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Image));
+    pool.upsert(effect_shape(3, ROOT_PARENT, true));
+    pool.clear();
+    assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
+    assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
+    assert_eq!(sorted(pool.instance_ids()), Vec::<u32>::new());
+    assert_eq!(sorted(pool.effect_node_ids()), Vec::<u32>::new());
+}
+
+#[test]
+fn recursive_remove_drops_descendants_from_buckets() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Frame));
+    pool.upsert(kind_shape(2, 1, Kind::Text));
+    pool.upsert(kind_shape(3, 2, Kind::Image));
+    assert_eq!(sorted(pool.text_ids()), vec![2]);
+    assert_eq!(sorted(pool.image_ids()), vec![3]);
+    // Removing the frame cascades — descendants must leave their buckets too.
+    pool.remove(1);
+    assert_eq!(sorted(pool.text_ids()), Vec::<u32>::new());
+    assert_eq!(sorted(pool.image_ids()), Vec::<u32>::new());
+}
+
+#[test]
+fn bucket_count_parity_holds_across_mixed_mutations() {
+    // The buckets must stay an EXACT cardinality match for the counts at all
+    // times — the count is the O(1) gate, the bucket is its working set.
+    let mut pool = ShapesPool::new();
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Text));
+    pool.upsert(kind_shape(2, ROOT_PARENT, Kind::Text));
+    pool.upsert(kind_shape(3, ROOT_PARENT, Kind::Image));
+    pool.upsert(effect_shape(4, ROOT_PARENT, true));
+    // A node that is BOTH an image kind AND carries a visible effect lands in
+    // two buckets — count parity must still hold for each independently.
+    let mut img_fx = kind_shape(5, ROOT_PARENT, Kind::Image);
+    img_fx.effects = effect_shape(0, 0, true).effects;
+    pool.upsert(img_fx);
+
+    let check = |p: &ShapesPool| {
+        assert_eq!(p.text_ids().count(), p.text_count());
+        assert_eq!(p.image_ids().count(), p.image_count());
+        assert_eq!(p.instance_ids().count(), p.instance_count());
+        assert_eq!(p.effect_node_ids().count(), p.effect_node_count());
+    };
+    check(&pool);
+
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Instance)); // flip text → instance
+    check(&pool);
+    pool.remove(3);
+    check(&pool);
+    pool.upsert(effect_shape(4, ROOT_PARENT, false)); // effect off
+    check(&pool);
+}
+
+#[test]
+fn recursive_remove_decrements_descendant_counts() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(kind_shape(1, ROOT_PARENT, Kind::Frame));
+    pool.upsert(kind_shape(2, 1, Kind::Text));
+    pool.upsert(kind_shape(3, 2, Kind::Image));
+    assert_eq!(pool.text_count(), 1);
+    assert_eq!(pool.image_count(), 1);
+    // Removing the frame cascades to its text + image descendants.
+    pool.remove(1);
+    assert_eq!(pool.text_count(), 0);
+    assert_eq!(pool.image_count(), 0);
+}
+
+#[test]
+fn reorder_children_replaces_order_and_reports_minimal_moved_set() {
+    let mut pool = pool_with_children();
+    assert_eq!(pool.children_of(1), &[2, 3, 4]);
+    // [2,3,4] → [4,2,3] bumps the LAST child to the FRONT. Only id 4 actually
+    // crossed anything — 2 and 3 kept their relative order — so the MINIMAL
+    // moved set is {4}, not all three (the LIS-complement, not index-equality).
+    assert_eq!(pool.reorder_children(1, &[4, 2, 3]), Some(vec![4]));
+    assert_eq!(pool.children_of(1), &[4, 2, 3]);
+}
+
+#[test]
+fn reorder_children_reports_only_the_moved_ids() {
+    let mut pool = pool_with_children();
+    // Identity: nothing moved.
+    assert_eq!(pool.reorder_children(1, &[2, 3, 4]), Some(vec![]));
+    // [2,3,4] → [2,4,3] swaps the tail two: 2 keeps its slot, and one of {3,4}
+    // is on the kept subsequence while the other is the single mover.
+    assert_eq!(pool.reorder_children(1, &[2, 4, 3]), Some(vec![4]));
+}
+
+#[test]
+fn reorder_children_front_insert_moves_only_one_not_the_whole_shifted_band() {
+    // The 67ms-blocker shape: a long child list with the LAST element bumped to
+    // the FRONT. Every other id's ABSOLUTE index shifts by one, but their
+    // RELATIVE order is unchanged, so the minimal moved set is exactly {the
+    // bumped id} — NOT the whole list. This is the bound that makes the root
+    // reorder O(1) instead of O(roots).
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(1, ROOT_PARENT));
+    let n = 50u32;
+    for id in 10..(10 + n) {
+        pool.upsert(shape(id, 1));
+    }
+    let old: Vec<u32> = (10..(10 + n)).collect();
+    assert_eq!(pool.children_of(1), old.as_slice());
+    // Move the last (id 10+n-1) to the front.
+    let mut new = vec![10 + n - 1];
+    new.extend(10..(10 + n - 1));
+    assert_eq!(pool.reorder_children(1, &new), Some(vec![10 + n - 1]));
+}
+
+#[test]
+fn reorder_children_rejects_mismatched_sets_without_mutating() {
+    let mut pool = pool_with_children();
+    // Missing member.
+    assert_eq!(pool.reorder_children(1, &[2, 3]), None);
+    // Foreign member.
+    assert_eq!(pool.reorder_children(1, &[2, 3, 99]), None);
+    // Duplicate (same length, but not the same set).
+    assert_eq!(pool.reorder_children(1, &[2, 3, 3]), None);
+    assert_eq!(pool.children_of(1), &[2, 3, 4]);
+}
+
+#[test]
+fn reorder_children_accepts_empty_for_childless_parent() {
+    let mut pool = pool_with_children();
+    assert_eq!(pool.reorder_children(2, &[]), Some(vec![]));
+    // Root works too.
+    assert_eq!(pool.reorder_children(ROOT_PARENT, &[1]), Some(vec![]));
+}
+
+// ── P0 #13: would_create_parent_cycle (the wire-boundary cycle guard) ────
+// First principles: linking `child`'s parent to `new_parent` closes a cycle
+// iff `new_parent == child` (self-parent) OR walking up `new_parent`'s
+// EXISTING chain reaches `child`. An unknown ancestor (forward reference) is
+// treated as root → NOT a cycle. These pin the primary defense that makes an
+// adversarial buffer unable to construct a cycle in the first place.
+
+#[test]
+fn cycle_guard_flags_self_parent() {
+    // Self-parent is the trivial one-hop cycle — flagged even when the id
+    // isn't in the pool yet (the check is on the requested link, not state).
+    let pool = ShapesPool::new();
+    assert!(pool.would_create_parent_cycle(5, 5));
+}
+
+#[test]
+fn cycle_guard_flags_a_direct_two_cycle_against_current_state() {
+    // Pool: 2 is a child of 1 (1 at root). Requesting 1's parent = 2 would
+    // close 1→2→1. Walk up from new_parent 2: 2's parent is 1 == child → cycle.
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(1, ROOT_PARENT));
+    pool.upsert(shape(2, 1));
+    assert!(pool.would_create_parent_cycle(1, 2));
+}
+
+#[test]
+fn cycle_guard_flags_a_multi_hop_loop() {
+    // Chain 1 ← 2 ← 3 (3 under 2 under 1). Requesting 1's parent = 3 closes
+    // 1→3→2→1. Walk up from 3 reaches 1 after two hops → cycle.
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(1, ROOT_PARENT));
+    pool.upsert(shape(2, 1));
+    pool.upsert(shape(3, 2));
+    assert!(pool.would_create_parent_cycle(1, 3));
+}
+
+#[test]
+fn cycle_guard_allows_non_cyclic_and_forward_references() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(1, ROOT_PARENT));
+    pool.upsert(shape(2, ROOT_PARENT));
+    // Sibling reparent (1 under 2): walking up from 2 reaches root, not 1.
+    assert!(!pool.would_create_parent_cycle(1, 2));
+    // Root parent is never a cycle.
+    assert!(!pool.would_create_parent_cycle(1, ROOT_PARENT));
+    // Forward parent reference (99 not yet in the pool) → treated as root,
+    // NOT a cycle — the documented forward-reference contract is unaffected.
+    assert!(!pool.would_create_parent_cycle(5, 99));
+}
+
+fn geo_shape(id: u32, parent: u32, x: f32, y: f32, w: f32, h: f32) -> Shape {
+    Shape {
+        id,
+        parent,
+        x,
+        y,
+        w,
+        h,
+        ..Shape::default()
+    }
+}
+
+fn no_drag() -> Modifiers {
+    Modifiers::new()
+}
+
+/// f32 trig leaves tiny residue at exact right angles — compare with eps.
+fn assert_aabb_close(aabb: Aabb, x: f32, y: f32, w: f32, h: f32) {
+    let eps = 1e-3;
+    assert!(
+        (aabb.x - x).abs() < eps
+            && (aabb.y - y).abs() < eps
+            && (aabb.w - w).abs() < eps
+            && (aabb.h - h).abs() < eps,
+        "expected ({x}, {y}, {w}, {h}), got {aabb:?}"
+    );
+}
+
+fn text_shape(id: u32, parent: u32) -> Shape {
+    Shape {
+        id,
+        parent,
+        kind: Kind::Text,
+        ..Shape::default()
+    }
+}
+
+#[test]
+fn text_version_bumps_per_upsert_and_resets_on_remove() {
+    let mut pool = ShapesPool::new();
+    // A never-seen id is version 0.
+    assert_eq!(pool.version_of(1), 0);
+
+    // First text upsert → 1, each subsequent → +1.
+    pool.upsert(text_shape(1, ROOT_PARENT));
+    assert_eq!(pool.version_of(1), 1);
+    pool.upsert(text_shape(1, ROOT_PARENT));
+    assert_eq!(pool.version_of(1), 2);
+
+    // A non-text node never gets a version.
+    pool.upsert(shape(2, ROOT_PARENT));
+    assert_eq!(pool.version_of(2), 0);
+
+    // Removal drops the version; a recycled id starts fresh at 1.
+    pool.remove(1);
+    assert_eq!(pool.version_of(1), 0);
+    pool.upsert(text_shape(1, ROOT_PARENT));
+    assert_eq!(pool.version_of(1), 1);
+
+    // BULK clear wipes versions.
+    pool.clear();
+    assert_eq!(pool.version_of(1), 0);
+}
+
+#[test]
+fn world_aabb_unrotated_equals_world_rect() {
+    let mut pool = ShapesPool::new();
+    pool.upsert(geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0));
+    assert_aabb_close(pool.world_aabb(1, &no_drag()).unwrap(), 10.0, 20.0, 100.0, 50.0);
+    assert!(pool.world_aabb(99, &no_drag()).is_none());
+}
+
+#[test]
+fn world_aabb_rotated_matches_hand_computed_corners() {
+    // 100×50 at (10,20) rotated 90° about its center (60,45): the AABB
+    // swaps width/height around the (unmoved) center →
+    // x ∈ [60−25, 60+25] = [35, 85], y ∈ [45−50, 45+50] = [−5, 95].
+    let mut pool = ShapesPool::new();
+    let mut s = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
+    s.rotation = 90.0;
+    pool.upsert(s);
+    assert_aabb_close(pool.world_aabb(1, &no_drag()).unwrap(), 35.0, -5.0, 50.0, 100.0);
+}
+
+#[test]
+fn world_aabb_child_under_rotated_parent_matches_paint_model_d10() {
+    // The EXACT scene of paint.rs's D10 pixel test: parent frame (0,0)
+    // 100×100 rotated 90°, child (150,0) 80×20. Paint puts the child's
+    // world center at (90,190) rotated 90° → AABB x ∈ [80,100],
+    // y ∈ [150,230]. This pins the hand-rolled affine to the Skia matrix
+    // path — the two must produce the same numbers.
+    let mut pool = ShapesPool::new();
+    let mut parent = geo_shape(1, ROOT_PARENT, 0.0, 0.0, 100.0, 100.0);
+    parent.rotation = 90.0;
+    pool.upsert(parent);
+    pool.upsert(geo_shape(2, 1, 150.0, 0.0, 80.0, 20.0));
+    assert_aabb_close(pool.world_aabb(2, &no_drag()).unwrap(), 80.0, 150.0, 20.0, 80.0);
+}
+
+#[test]
+fn world_aabb_inherits_ancestor_drag_translation() {
+    // Drag overlay on the parent shifts the child's world AABB too — the
+    // translation composes BEFORE the parent's local matrix (D10 mirror of
+    // the paint walk's modifier handling).
+    let mut pool = ShapesPool::new();
+    pool.upsert(geo_shape(1, ROOT_PARENT, 0.0, 0.0, 100.0, 100.0));
+    pool.upsert(geo_shape(2, 1, 10.0, 10.0, 30.0, 30.0));
+    let mut drag = Modifiers::new();
+    drag.set_modifier(1, 200.0, 0.0);
+    assert_aabb_close(pool.world_aabb(2, &drag).unwrap(), 210.0, 10.0, 30.0, 30.0);
+    assert_aabb_close(pool.world_aabb(1, &drag).unwrap(), 200.0, 0.0, 100.0, 100.0);
+}
+
+#[test]
+fn world_aabb_flip_horizontal_keeps_rect_bounds() {
+    // A center-pivot horizontal flip mirrors geometry in place — the AABB
+    // of the plain rect is unchanged.
+    let mut pool = ShapesPool::new();
+    let mut s = geo_shape(1, ROOT_PARENT, 10.0, 20.0, 100.0, 50.0);
+    s.flip_horizontal = true;
+    pool.upsert(s);
+    assert_aabb_close(pool.world_aabb(1, &no_drag()).unwrap(), 10.0, 20.0, 100.0, 50.0);
+}
+
+// ── reverse variant→instances index (#2/#3) ────────────────────────────────
+
+fn instance_shape(id: u32, parent: u32, variant: Option<u32>) -> Shape {
+    Shape {
+        id,
+        parent,
+        kind: Kind::Instance,
+        instance_variant: variant,
+        ..Shape::default()
+    }
+}
+
+#[test]
+fn variant_index_links_instances_to_their_variant_root() {
+    // Two instances of variant 10, one of variant 20. The reverse index resolves
+    // each variant to exactly its instances (the #2/#3 repaint fan-out).
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(10, ROOT_PARENT)); // variant root
+    pool.upsert(shape(20, ROOT_PARENT)); // another variant root
+    pool.upsert(instance_shape(100, ROOT_PARENT, Some(10)));
+    pool.upsert(instance_shape(101, ROOT_PARENT, Some(10)));
+    pool.upsert(instance_shape(102, ROOT_PARENT, Some(20)));
+
+    assert!(pool.is_variant_key(10));
+    assert!(pool.is_variant_key(20));
+    assert!(!pool.is_variant_key(999));
+    let mut of_10 = pool.instances_of(10);
+    of_10.sort_unstable();
+    assert_eq!(of_10, vec![100, 101]);
+    assert_eq!(pool.instances_of(20), vec![102]);
+}
+
+#[test]
+fn owning_variants_of_walks_up_to_the_variant_root() {
+    // Variant 10 → child 11 → grandchild 12, with one instance of 10. Editing the
+    // GRANDCHILD resolves up to variant 10 (the whole subtree is snapshotted); an
+    // UNRELATED root resolves to nothing. (Re-homed from the deleted
+    // `invalidated_variant_ids` tests — the ancestor walk lives on the pool now.)
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(10, ROOT_PARENT));
+    pool.upsert(shape(11, 10));
+    pool.upsert(shape(12, 11));
+    pool.upsert(shape(30, ROOT_PARENT)); // unrelated
+    pool.upsert(instance_shape(100, ROOT_PARENT, Some(10)));
+
+    assert_eq!(pool.owning_variants_of(12), vec![10]);
+    assert_eq!(pool.owning_variants_of(11), vec![10]);
+    assert_eq!(pool.owning_variants_of(10), vec![10]); // a variant root edited directly
+    assert!(pool.owning_variants_of(30).is_empty());
+}
+
+#[test]
+fn variant_index_prunes_when_the_last_instance_leaves() {
+    // Removing the only instance drops the variant key entirely — no phantom that
+    // would make `is_variant_key` lie after the instance is gone.
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(10, ROOT_PARENT));
+    pool.upsert(instance_shape(100, ROOT_PARENT, Some(10)));
+    assert!(pool.is_variant_key(10));
+    pool.remove(100);
+    assert!(!pool.is_variant_key(10));
+    assert!(pool.instances_of(10).is_empty());
+}
+
+#[test]
+fn variant_index_follows_an_in_place_relink() {
+    // An in-place upsert that re-points an instance from variant 10 to 20 moves it
+    // between buckets (old link removed, new added) — no stale entry under 10.
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape(10, ROOT_PARENT));
+    pool.upsert(shape(20, ROOT_PARENT));
+    pool.upsert(instance_shape(100, ROOT_PARENT, Some(10)));
+    assert_eq!(pool.instances_of(10), vec![100]);
+    pool.upsert(instance_shape(100, ROOT_PARENT, Some(20)));
+    assert!(pool.instances_of(10).is_empty());
+    assert!(!pool.is_variant_key(10));
+    assert_eq!(pool.instances_of(20), vec![100]);
+}
