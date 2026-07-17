@@ -12,10 +12,12 @@ use std::fmt;
 
 use serde::Deserialize;
 
-#[cfg(all(target_os = "macos", feature = "macos-host"))]
-mod macos;
-#[cfg(all(target_os = "macos", feature = "macos-host"))]
-pub use macos::{MacOsIsolationAdapter, MacOsSandboxConfig};
+// The macOS `IsolationAdapter` lives with the rest of the platform's macOS code
+// under `platform::macos`; re-exported here so the public path
+// `host::sandbox::{MacOsIsolationAdapter, MacOsSandboxConfig}` stays stable. This
+// tree is otherwise platform-agnostic (no `#[cfg(target_os = …)]`).
+#[cfg(all(target_os = "macos", feature = "macos-host", feature = "native-host"))]
+pub use crate::platform::macos::{MacOsIsolationAdapter, MacOsSandboxConfig};
 
 /// Resource ceilings for one guest execution.
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]

@@ -8,11 +8,12 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use super::{
+use crate::host::sandbox::{
     ExecutionFailure, HandshakeFailure, IsolationAdapter, IsolationFailure, LaunchSpec,
     SandboxedProcess,
 };
-use crate::platform::macos::{AuthResult, ExecFailure, XpcHostConfig, XpcPluginClient};
+
+use super::{AuthResult, ExecFailure, XpcHostConfig, XpcPluginClient};
 
 /// The bundled XPC service's identity: its bundle id and the code-signing requirement
 /// its binary must satisfy. App-supplied (derived from the host app's bundle id).
