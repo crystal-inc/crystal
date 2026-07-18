@@ -32,8 +32,7 @@
  */
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { ImportWarning, SourceImportIR } from '@repo/engine/import';
-import { computeImageHash } from '@repo/shared';
-import { decodeDataUrl } from '@repo/shared';
+import { stageImageNodeAssets } from '@repo/engine/import';
 import { convertWebLayers } from './convertWebLayers';
 
 /** Fresh-import workspaces keep their seeded default page name. */
@@ -49,36 +48,20 @@ export async function convertWebLayersToSourceIR(
   // append to the SAME list so every loss surfaces through one channel.
   const allWarnings: ImportWarning[] = [...warnings];
 
-  const assets = new Map<string, Uint8Array>();
-  const imageNodeAssets = new Map<string, string>();
-  for (const node of nodes) {
-    const src = node.components.image?.src;
-    if (!src) continue;
-    if (!src.startsWith('data:')) {
-      // A non-`data:` src (a `blob:` / `http:` URL) can't be resolved to bytes
-      // post-capture — the referenced blob is long gone. Report it, drop the image.
-      const scheme = src.slice(0, src.indexOf(':')) || 'unknown';
-      allWarnings.push({
-        nodeId: node.id,
-        feature: ASSET_WARNING_FEATURE,
-        reason: `Image source could not be staged for "${node.name}" — unsupported "${scheme}:" URL (expected a data: URL); blob URLs do not survive capture`,
-      });
-      continue;
-    }
-    const decoded = decodeDataUrl(src);
-    if (!decoded.ok) {
-      // Malformed / undecodable data URL — `decodeDataUrl` never throws, so a bad
-      // base64 payload can't crash the whole import. Drop the image, report why.
-      allWarnings.push({
-        nodeId: node.id,
-        feature: ASSET_WARNING_FEATURE,
-        reason: `Image data could not be decoded for "${node.name}" — ${decoded.reason}`,
-      });
-      continue;
-    }
-    const hash = computeImageHash(decoded.bytes);
-    assets.set(hash, decoded.bytes); // identical bytes collapse to ONE entry (keyed on hash)
-    imageNodeAssets.set(node.id, hash);
+  // Stage every image node's data-URL once (shared with the .fig importer). Each
+  // staging failure becomes a typed, node-located ImportWarning here — a non-data
+  // src (a `blob:` / `http:` URL gone post-capture) or an undecodable data URL is
+  // dropped, never silently skipped and never a crash.
+  const { assets, imageNodeAssets, failures } = stageImageNodeAssets(nodes);
+  for (const failure of failures) {
+    allWarnings.push({
+      nodeId: failure.nodeId,
+      feature: ASSET_WARNING_FEATURE,
+      reason:
+        failure.kind === 'non-data-url'
+          ? `Image source could not be staged for "${failure.name}" — unsupported "${failure.scheme}:" URL (expected a data: URL); blob URLs do not survive capture`
+          : `Image data could not be decoded for "${failure.name}" — ${failure.reason}`,
+    });
   }
 
   return {
