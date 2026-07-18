@@ -163,7 +163,7 @@ test("checkbox state fails closed on an unknown accessibility value", async () =
   );
 });
 
-test("accessible-name transport routes to a per-os locator strategy", () => {
+test("accessible-name transport routes to a registered platform strategy", () => {
   // iOS (XCUITest) exposes the accessible name as `name`, not the Mac2 `title`;
   // Android (UiAutomator2) exposes it as the accessibility content-description.
   assert.equal(
@@ -180,15 +180,16 @@ test("accessible-name transport routes to a per-os locator strategy", () => {
   );
 });
 
-test("an unregistered os has no locator strategy and fails loud rather than defaulting to web", async () => {
+test("an unregistered target has no locator strategy and fails loud rather than defaulting to web", async () => {
   const fakeTarget = {
     ...WEB_TARGET,
+    id: "windows-desktop",
     os: "windows",
   } as unknown as Readonly<E2ETarget>;
 
   assert.throws(
     () => selectorForAccessibleName(fakeTarget, "Anything"),
-    /No locator strategy registered for os "windows"/,
+    /No platform adapter registration for target "windows-desktop"/,
   );
 
   const element = {
@@ -201,7 +202,7 @@ test("an unregistered os has no locator strategy and fails loud rather than defa
   } as unknown as WebdriverIO.Element;
   await assert.rejects(
     isCheckboxChecked(fakeTarget, element),
-    /No locator strategy registered for os "windows"/,
+    /No platform adapter registration for target "windows-desktop"/,
   );
 });
 
@@ -211,9 +212,9 @@ test("an unregistered os has no locator strategy and fails loud rather than defa
  * predicate until it holds. Exercises the accessible-name WAIT helpers against
  * their own module-global `browser` transport.
  */
-function installSequencedBrowser(
-  steps: readonly (() => readonly symbol[])[],
-): { readonly selectors: string[] } {
+function installSequencedBrowser(steps: readonly (() => readonly symbol[])[]): {
+  readonly selectors: string[];
+} {
   let index = 0;
   const selectors: string[] = [];
   _setGlobal(
@@ -290,7 +291,7 @@ test("waitForAbsentByAccessibleName resolves once the name is gone", async () =>
   );
 });
 
-test("checkbox state routes to a per-os accessibility read (ios/android best-effort)", async () => {
+test("checkbox state routes to the registered accessibility adapter (ios/android best-effort)", async () => {
   const reads: string[] = [];
   const element = {
     async getAttribute(name: string) {

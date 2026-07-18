@@ -860,7 +860,7 @@ test("keyboard use on a target without keyboard capability fails with the shared
   );
 });
 
-test("a target declaring pointer without a registered adapter fails loud", () => {
+test("an unregistered target fails before any platform input fallback", () => {
   const fakeTarget = {
     ...IOS_TARGET,
     id: "future-desktop",
@@ -869,6 +869,6 @@ test("a target declaring pointer without a registered adapter fails loud", () =>
 
   assert.throws(
     () => createInput(fakeTarget),
-    /No input adapter registered for capability "pointer" on target "future-desktop"/,
+    /No platform adapter registration for target "future-desktop"/,
   );
 });

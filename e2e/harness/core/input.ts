@@ -6,6 +6,11 @@ import {
   type ActionGeometry,
   type Point,
 } from "./actionTrace.js";
+import {
+  inputAdapterKey,
+  type InputAdapterCapability,
+  type InputAdapterKey,
+} from "./adapters.js";
 import { elementBounds } from "./element.js";
 import {
   clickGesture,
@@ -23,7 +28,6 @@ import {
   CapabilityUnavailableError,
   supportsCapability,
   type E2ETarget,
-  type HarnessCapability,
 } from "./target.js";
 import { createTouchInputBinding } from "./touch.js";
 import { wheelSource } from "./wheel.js";
@@ -119,42 +123,19 @@ export interface Input extends PointerInput {
   readonly keyboard: Keyboard;
 }
 
-type InputAdapterCapability = Extract<
-  HarnessCapability,
-  "pointer" | "keyboard" | "scrollWheel" | "multiTouch"
->;
-
 type InputBindingFactory = (driver: WebdriverIO.Browser) => InputBinding;
-type TargetInputAdapters = Partial<
-  Readonly<Record<InputAdapterCapability, InputBindingFactory>>
->;
 
 /**
  * Transport registrations are per semantic capability, not per exclusive
  * input mode. That matters for multi-modal devices: adding touch support to a
  * web/desktop target must not replace its mouse pointer or keyboard transport.
- * A future platform adds one explicit row and only the capabilities it really
- * implements; there is no web, Mac2, or touch fallback.
+ * `adapters.ts` decides which key every target/capability receives; this
+ * focused module only maps those keys to implementations.
  */
-const INPUT_ADAPTERS: Readonly<Record<E2ETarget["id"], TargetInputAdapters>> = {
-  "web-chromium-wasm": {
-    pointer: createWebInputBinding,
-    keyboard: createWebInputBinding,
-    scrollWheel: createWebInputBinding,
-  },
-  "macos-metal": {
-    pointer: createMacOsInputBinding,
-    keyboard: createMacOsInputBinding,
-    scrollWheel: createMacOsInputBinding,
-  },
-  "ios-simulator": {
-    pointer: createTouchInputBinding,
-    multiTouch: createTouchInputBinding,
-  },
-  "android-emulator": {
-    pointer: createTouchInputBinding,
-    multiTouch: createTouchInputBinding,
-  },
+const INPUT_BINDINGS: Readonly<Record<InputAdapterKey, InputBindingFactory>> = {
+  "web-bidi": createWebInputBinding,
+  "macos-w3c": createMacOsInputBinding,
+  "appium-touch": createTouchInputBinding,
 };
 
 function createCapabilityInputBinding(
@@ -163,16 +144,7 @@ function createCapabilityInputBinding(
   const instances = new Map<InputBindingFactory, InputBinding>();
 
   function resolveAdapter(capability: InputAdapterCapability): InputBinding {
-    if (!supportsCapability(target, capability)) {
-      throw new CapabilityUnavailableError(capability, target.id);
-    }
-
-    const factory = INPUT_ADAPTERS[target.id]?.[capability];
-    if (factory === undefined) {
-      throw new Error(
-        `No input adapter registered for capability ${JSON.stringify(capability)} on target ${JSON.stringify(target.id)}`,
-      );
-    }
+    const factory = INPUT_BINDINGS[inputAdapterKey(target, capability)];
 
     const existing = instances.get(factory);
     if (existing !== undefined) return existing;

@@ -9,6 +9,7 @@ import {
 import { fixtureLabel, type E2EFixtureId } from "./fixture.js";
 import type { Input } from "./input.js";
 import type { Keyboard } from "./keyboard.js";
+import { prepareFixturePicker } from "./session.js";
 import type { E2ETarget } from "./target.js";
 import {
   observedValue,
@@ -102,7 +103,10 @@ async function enableCanvasAccessibility(
     );
     await input.clickControl(header);
     toggles = [
-      await waitForUniqueByAccessibleName(target, ACCESSIBILITY_PREFERENCE_NAME),
+      await waitForUniqueByAccessibleName(
+        target,
+        ACCESSIBILITY_PREFERENCE_NAME,
+      ),
     ];
   }
 
@@ -114,7 +118,10 @@ async function enableCanvasAccessibility(
   }
   if (!(await isCheckboxChecked(target, toggle))) {
     await input.clickControl(
-      await waitForUniqueByAccessibleName(target, ACCESSIBILITY_PREFERENCE_NAME),
+      await waitForUniqueByAccessibleName(
+        target,
+        ACCESSIBILITY_PREFERENCE_NAME,
+      ),
     );
 
     // Re-resolve the unique toggle each poll (the click may re-render it) and
@@ -142,7 +149,7 @@ export function createApp(
   return Object.freeze({
     keyboard: input.keyboard,
     async openFixture(fixture: E2EFixtureId): Promise<void> {
-      if (target.host === "web") await browser.url("/");
+      await prepareFixturePicker(target);
 
       const fixtureButton = await waitForUniqueByAccessibleName(
         target,

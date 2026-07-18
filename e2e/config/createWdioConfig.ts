@@ -4,8 +4,12 @@ import { resolve } from "node:path";
 import type { Options } from "@wdio/types";
 import type { VisualServiceOptions } from "@wdio/visual-service";
 
-import type { E2ETarget } from "../harness/core/target.js";
+import {
+  visualAdapterKey,
+  type VisualAdapterKey,
+} from "../harness/core/adapters.js";
 import { createFailureArtifactHooks } from "../harness/core/artifacts.js";
+import { supportsCapability, type E2ETarget } from "../harness/core/target.js";
 import { isVisualBaselineUpdate } from "../harness/core/visualBaselineUpdate.js";
 import { wdioSuitesForTarget } from "./suites.js";
 
@@ -47,6 +51,13 @@ export function createWdioConfig(
     formatImageName: "{tag}",
     autoSaveBaseline: isVisualBaselineUpdate(),
   } satisfies VisualServiceOptions;
+  const visualServices = {
+    "web-wdio-visual": [["visual", visualServiceOptions]],
+    "macos-png": [],
+  } satisfies Record<
+    VisualAdapterKey,
+    NonNullable<Options.Testrunner["services"]>
+  >;
 
   return {
     runner: "local",
@@ -69,7 +80,9 @@ export function createWdioConfig(
     mochaOpts: { timeout: 60_000 },
     reporters: ["spec"],
     outputDir: resolve(e2eRoot, "artifacts", target.id),
-    services: target.os === "web" ? [["visual", visualServiceOptions]] : [],
+    services: supportsCapability(target, "visualComparison")
+      ? visualServices[visualAdapterKey(target)]
+      : [],
     beforeTest: artifactHooks.beforeTest,
     afterTest: artifactHooks.afterTest,
   };
