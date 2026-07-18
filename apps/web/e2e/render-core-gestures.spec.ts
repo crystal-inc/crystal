@@ -8,7 +8,7 @@
  *
  * Doc state is read through `window.__designerDebug` (dev-only, installed in
  * `useBootstrapWorkspace`). render-core is asserted loaded by watching for the
- * `render_core.js` WASM-glue fetch — if PixiJS loads instead, the suite fails.
+ * `render_core.js` WASM-glue fetch; failure to start the canonical renderer fails the suite.
  *
  * Coordinate model: the editor's side/top panels are `position: fixed` and
  * overlay the full-bleed canvas, so gestures must land in the central "safe

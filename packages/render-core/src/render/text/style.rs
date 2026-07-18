@@ -145,8 +145,7 @@ pub(super) fn build_paragraph(
 /// down this list in order (run family → fallbacks → emoji), so a single run
 /// containing mixed scripts + emoji paints correctly — Inter renders the
 /// Latin/Cyrillic/Greek graphemes it covers, and graphemes Inter lacks (CJK,
-/// emoji) resolve to whichever registered fallback covers them. This mirrors the
-/// current PixiJS renderer's coverage-split fallback.
+/// emoji) resolve to whichever registered fallback covers them.
 ///
 /// Only Inter is BUNDLED, so for a default `FontStore::with_bundled()` the chain
 /// is EMPTY and this appends nothing (the family list is just `[font_alias]`,
@@ -194,8 +193,7 @@ pub(super) fn span_to_text_style(fonts: &FontStore, span: &TextSpan) -> TextStyl
     // Line height (B.3). Skia's `set_height` is a MULTIPLIER of the font size,
     // so px / percent line heights are converted to a ratio. `Auto` keeps the
     // font's own metrics (no override). `set_half_leading(true)` centers the
-    // glyph band within the line box — matches the
-    // current PixiJS renderer's vertical centering.
+    // glyph band within the line box.
     match span.line_height_unit {
         LineHeightUnit::Auto => {
             style.set_height_override(false);

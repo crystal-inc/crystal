@@ -161,8 +161,7 @@ pub fn paint_chrome(
         if sel.is_drop_target {
             // Drop target: a thicker SOLID outline in the selection color, so it
             // reads distinctly from a plain selection (the node being dropped
-            // INTO) without the busier dashed look. Mirrors the PixiJS
-            // `SelectionRenderer.drawDropTarget` (`stroke({ width: 2 })`, solid).
+            // INTO) without the busier dashed look.
             stroke.set_stroke_width(hairline * DROP_TARGET_STROKE_MUL);
         } else if !sel.is_primary && !sel.show_handles {
             // A non-primary, handle-less box is a per-node outline in a
@@ -209,8 +208,7 @@ pub fn paint_chrome(
 
     // ── LABELS (container names above their box) ────────────────────────
     // LOD GATE (8c.1): below LOD_MIN_LABEL the held `show_labels` flag is off, so
-    // container labels are not drawn (TS parity: ContainerLabelRenderer hides
-    // labels below the threshold). The flag is computed with hysteresis upstream
+    // container labels are not drawn below the threshold. The flag is computed with hysteresis upstream
     // so it doesn't flicker at the boundary.
     if show_labels && !chrome.labels.is_empty() {
         draw_labels(canvas, chrome, viewport, fonts, dpr);

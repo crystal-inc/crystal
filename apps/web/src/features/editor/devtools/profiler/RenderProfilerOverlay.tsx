@@ -15,7 +15,7 @@
  *   3. PER-PASS + TS-STAGES — the wasm per-pass breakdown AND the ts-engine
  *      per-stage breakdown (current + avg), so the dominant pass/stage reads at a
  *      glance.
- *   4. THREADS / LoAF — compact lanes: Main, Image-decode + Font-bake workers
+ *   4. THREADS / LoAF — compact lanes: Main, Image-decode worker, GPU, and LoAF
  *      (queue depth + last/avg ms, highlighted when backed up), GPU (flush-submit),
  *      and a LoAF lane listing recent long animation frames (the browser's own
  *      "what blocked main thread").

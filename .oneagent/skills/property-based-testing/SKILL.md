@@ -38,7 +38,7 @@ Use this skill proactively during development when you encounter patterns where 
 Do NOT use this skill for:
 - Simple getters/setters without transformation logic
 - One-off scripts or throwaway code
-- Side-effectful code that cannot be isolated (PIXI rendering into a real GPU context, network calls)
+- Side-effectful code that cannot be isolated (rendering into a real GPU context, network calls)
 - Tests where specific example cases are sufficient and edge cases are well-understood
 - Integration or end-to-end testing (PBT is best for unit/component testing)
 

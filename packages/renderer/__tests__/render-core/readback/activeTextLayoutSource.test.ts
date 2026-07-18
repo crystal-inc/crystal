@@ -21,7 +21,7 @@ afterEach(() => {
 });
 
 describe('activeTextLayoutSource — registration', () => {
-  it('starts with no source (PixiJS backend)', () => {
+  it('starts with no active layout source', () => {
     expect(getActiveTextLayoutSource()).toBeNull();
     expect(resolveLayoutSnapshotFromSource('n1')).toBeNull();
   });

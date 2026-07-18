@@ -1,7 +1,7 @@
 // Visvalingam-Whyatt path simplification — geometry LOD for high-vertex bezier
 // paths (8c.3). Computed ENTIRELY in render-core's own scene mirror on
-// delta-apply, stored alongside the decoded `PathData`; never crosses back into
-// `@repo/engine`. The live PixiJS path renderer is untouched.
+// delta-apply and stored alongside the decoded `PathData`; it never crosses back
+// into `@repo/engine`.
 //
 // THE CACHED-AREA TRICK (Visvalingam-Whyatt 1990 / bost.ocks.org/mike/simplify):
 // each interior vertex of a polyline has an "effective area" = the area of the

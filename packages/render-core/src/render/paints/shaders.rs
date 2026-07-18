@@ -50,13 +50,12 @@ pub(super) fn linear_shader(
     )
 }
 
-/// Radial gradient (helpers.ts:53-65): center and radius are normalized over
-/// the bounds, and Pixi's local texture space maps the 0..1 box NON-uniformly
-/// onto w×h — so the painted semi-axes are `(radius.x·w, radius.y·h)`. Skia's
+/// Radial gradient: center and radius are normalized over the bounds, mapping
+/// the 0..1 box non-uniformly onto w×h, so the painted semi-axes are
+/// `(radius.x·w, radius.y·h)`. Skia's
 /// radial is circular: bake the radius `R = radius.x·w`, then scale the y axis
 /// by `(radius.y·h) / (radius.x·w)` around the center via the local matrix
-/// (Pixi's `scale: radius.y / radius.x` at helpers.ts:54, re-expressed in px
-/// space). Degenerate radius components (zero, negative, non-finite) collapse
+/// in local px space. Degenerate radius components (zero, negative, non-finite) collapse
 /// to helpers.ts:54's `|| 0.001` fallback via `guard_radius`.
 pub(super) fn radial_shader(
     stops: &[GradientStop],
@@ -97,8 +96,8 @@ pub(super) fn radial_shader(
     )
 }
 
-/// Angular (sweep) gradient (GradientPatternCache.ts:66-69): today's renderer
-/// computes `t = ((atan2(dy, dx) − offsetAngle + π/2) mod 2π) / 2π` — t = 0 at
+/// Angular (sweep) gradient computes
+/// `t = ((atan2(dy, dx) − offsetAngle + π/2) mod 2π) / 2π` — t = 0 at
 /// 12 o'clock, sweeping clockwise. Skia's sweep starts at 3 o'clock and, in
 /// y-down canvas space, ALSO runs clockwise — so the mapping is ONLY a
 /// `(angle − 90)°` rotation of gradient space about the center (no direction
@@ -141,7 +140,7 @@ pub(super) fn angular_shader(
     )
 }
 
-/// Diamond gradient SkSL (GradientPatternCache.ts:71-75): `t = |x'| + |y'|`
+/// Diamond gradient SkSL: `t = |x'| + |y'|`
 /// in radius space — `x' = (x − cx)/rx`, `y' = (y − cy)/ry` — sampled against
 /// a 1D linear-gradient ramp CHILD shader (Skia has no native diamond).
 /// The ramp is a unit-length x-axis gradient eval'd at `(t, 0.5)`.
@@ -200,8 +199,8 @@ pub(super) fn diamond_shader(
         }
     }
     let (cx, cy) = (center.0 * w, center.1 * h);
-    // Radii in LOCAL px with the `|| 1` guard from GradientPatternCache.ts:71-72
-    // (hardened: non-finite / negative also fall back — see `guard_radius`).
+    // Radii in local px with a 1px fallback. Non-finite and negative values also
+    // fall back; see `guard_radius`.
     let rx = guard_radius(radius.0 * w, 1.0);
     let ry = guard_radius(radius.1 * h, 1.0);
     // Uniform bytes in declaration order: center (float2) + inv_radius (float2).

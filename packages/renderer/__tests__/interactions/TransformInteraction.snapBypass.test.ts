@@ -3,8 +3,8 @@
  *
  * A resize that lands within the snap threshold normally snaps and shows a
  * guide. Holding Ctrl (Cmd on macOS) DISABLES snapping for that frame: the
- * resize math runs un-snapped and the guides are cleared (both the Pixi
- * SnapRenderer draw and, via getGuides(), the v2 chrome feed). Mirrors the
+ * resize math runs un-snapped and the guides are cleared in the shared
+ * snap-guide store consumed by the chrome feed. Mirrors the
  * drag path's `!hasMod(e)` bypass in NodeDragInteraction.
  */
 import { describe, it, expect, vi } from 'vitest';
@@ -55,7 +55,7 @@ function setup() {
   // right-edge midpoint (world 200,90 → screen 200,90 at identity viewport) lands
   // the 'e' handle without any selection-renderer plugin.
   const cursorManager = { setTemporary: vi.fn(), resetTemporary: vi.fn() };
-  const snapRenderer = { setGuides, clearGuides };
+  const snapGuideStore = { setGuides, clearGuides };
 
   const keyboard = { onKeydown: () => () => {}, onKeyup: () => () => {} };
 
@@ -72,7 +72,7 @@ function setup() {
     },
     getPlugin: (name: string) => {
       if (name === 'cursorManager') return cursorManager;
-      if (name === 'snap') return snapRenderer;
+      if (name === 'snap') return snapGuideStore;
       return undefined;
     },
   } as unknown as SharedEngineContext;

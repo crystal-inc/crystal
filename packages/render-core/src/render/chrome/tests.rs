@@ -62,20 +62,18 @@ fn handle_size_is_zoom_invariant() {
     assert_eq!(side_lo, HANDLE_PX * dpr); // 8 CSS px × 2 dpr = 16 device px square.
 }
 
-/// CHROME FIDELITY (PixiJS parity): the screen-space chrome constants must
-/// match the legacy `SelectionRenderer` / `config.ts` values so the
-/// render-core highlight reads at-or-above the old PixiJS look.
+/// CHROME FIDELITY: lock the canonical screen-space chrome constants.
 ///
 /// - handle side = `SELECTION_HANDLE_SIZE` (8 CSS px) → 8 × dpr device px,
 /// - selection / hover / handle-border stroke = 1 CSS px (`HAIRLINE_PX`),
 /// - snap-guide color = `SNAP_GUIDE_COLOR` (`0xff3366`),
 /// - drop-target stroke = 2 CSS px solid (`width: 2`, no dash).
 #[test]
-fn chrome_constants_match_pixi_targets() {
-    // Handle side: PixiJS SELECTION_HANDLE_SIZE = 8.
+fn chrome_constants_match_canonical_targets() {
+    // Handle side: SELECTION_HANDLE_SIZE = 8.
     assert_eq!(HANDLE_PX, 8.0, "handle side must match SELECTION_HANDLE_SIZE");
 
-    // Hairline: PixiJS selection/hover/handle-border stroke width = 1.
+    // Selection, hover, and handle-border hairline = 1 CSS px.
     assert_eq!(HAIRLINE_PX, 1.0, "hairline must be a 1px CSS stroke");
 
     // The handle's drawn device side at dpr 2 is 8 × 2 = 16 device px.
@@ -83,7 +81,7 @@ fn chrome_constants_match_pixi_targets() {
     let device_side = HANDLE_PX * dpr;
     assert_eq!(device_side, 16.0, "handle device side at dpr 2");
 
-    // Snap guide color: PixiJS SNAP_GUIDE_COLOR = 0xff3366 (opaque ARGB).
+    // Snap guide color: SNAP_GUIDE_COLOR = 0xff3366 (opaque ARGB).
     let c = Color::from(SNAP_GUIDE_RED);
     assert_eq!(
         (c.a(), c.r(), c.g(), c.b()),
@@ -91,7 +89,7 @@ fn chrome_constants_match_pixi_targets() {
         "snap guide color must match SNAP_GUIDE_COLOR 0xff3366",
     );
 
-    // Drop target: a 2× SOLID stroke (PixiJS width: 2), never dashed.
+    // Drop target: a 2× solid stroke, never dashed.
     assert_eq!(DROP_TARGET_STROKE_MUL, 2.0, "drop-target stroke = 2 CSS px");
 }
 

@@ -794,8 +794,8 @@ pub extern "C" fn text_extents(id: u32) -> *const u8 {
 // ──────────────────── EYEDROPPER PIXEL READ-BACK (9b.7) ─────────────────────
 //
 // The ONLY renderer→TS PIXEL channel besides the text-layout snapshots. After
-// the flip the eyedropper picks a color from the GL/Skia surface render-core
-// paints, not the (no-longer-painting) PixiJS canvas. `sample_pixels(x, y, w, h)`
+// The eyedropper picks a color from the GL/Skia surface render-core paints.
+// `sample_pixels(x, y, w, h)`
 // reads a screen-space device-pixel rect off the on-screen surface as tightly-
 // packed UNPREMULTIPLIED RGBA8888 (top-left origin, w*h*4 bytes); the JS side
 // reads `sample_pixels_len` bytes off the heap. Same static-Vec + pointer

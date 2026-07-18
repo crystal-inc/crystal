@@ -3,63 +3,17 @@
  * driven by `onPointerMove`. Three paths feed into hover state:
  *
  *   1. Wrong active tool → clear hover, return.
- *   2. ContainerLabelRenderer.hitTestLabel (screen-space) → label hover wins
+ *   2. Container-label hit testing (screen-space) → label hover wins
  *      over body and bypasses drill scope (top-level frames are reachable
  *      only via their label).
  *   3. Engine `hitTest` + `findClickTarget` (step-by-step drill through the
  *      scope of open containers).
  *
- * PixiJS is mocked because the gesture interactions (Transform/NodeDrag/
- * CornerRadius/PathEdit/Marquee) import it via Container/Graphics at module
- * eval time. The renderer plugin we depend on — ContainerLabelRenderer — is
- * faked at the `getPlugin('containerLabels')` boundary so the test never
- * builds the real label-layout/text pipeline.
+ * The container-label boundary is faked so the test never builds the real
+ * label-layout/text pipeline.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-
-vi.mock('pixi.js', () => {
-  class Container {
-    children: unknown[] = [];
-    addChild(c: unknown): void {
-      this.children.push(c);
-    }
-    destroy(): void {}
-  }
-  class Graphics {
-    clear(): this {
-      return this;
-    }
-    moveTo(): this {
-      return this;
-    }
-    lineTo(): this {
-      return this;
-    }
-    closePath(): this {
-      return this;
-    }
-    stroke(): this {
-      return this;
-    }
-    rect(): this {
-      return this;
-    }
-    fill(): this {
-      return this;
-    }
-    destroy(): void {}
-  }
-  class Text {
-    visible = true;
-    width = 0;
-    style: Record<string, unknown> = {};
-    position = { set: () => {} };
-    text = '';
-    destroy(): void {}
-  }
-  return { Container, Graphics, Text };
-});
 
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';

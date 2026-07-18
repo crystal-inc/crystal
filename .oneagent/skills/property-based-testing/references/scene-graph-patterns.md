@@ -119,15 +119,15 @@ it('regression: getRecentChangedNodeIds survives observer clear (pending accumul
 });
 ```
 
-## 4. Shape-Tree Invariants for the Renderer
+## 4. Delta Projection Invariants for the Renderer
 
-**Pattern**: The renderer holds a `Map<string, BaseShape>` mirroring the SceneGraph. Two invariants:
+**Pattern**: the renderer serializes SceneGraph changes into render-core deltas. Core invariants:
 
-- **I-S1**: shape exists ⇔ node exists (no orphans, no missed syncs)
-- **I-S2**: `shape.container.parent` matches the expected parent (root container for rooted shapes, `FrameShape.childContainer` for children of frames)
-- **I-S3**: destroyed shapes detach from parent and mark `container.destroyed`
+- **I-D1**: every changed supported node produces a deterministic encoded record
+- **I-D2**: transform projection preserves the engine's world-transform semantics
+- **I-D3**: deleting a node produces a matching delete record and clears serializer state
 
-**Live reference**: `packages/renderer/__tests__/invariants/_rendererChecks.ts` — the `assertShapeTreeInvariants` helper.
+**Live references**: `packages/renderer/__tests__/render-core/delta/invariants/`.
 
 ```ts
 export function assertShapeTreeInvariants(
@@ -151,7 +151,7 @@ export function assertShapeTreeInvariants(
 }
 ```
 
-The renderer suite installs a **fake PIXI surface** (`FakeContainer`, `FakeShape` — see `_rendererArbitraries.ts`) so the tests run in Node without a real GPU context. Invariants read from the fake hierarchy directly.
+The renderer suite installs a **fake renderer surface** (`FakeContainer`, `FakeShape` — see `_rendererArbitraries.ts`) so the tests run in Node without a real GPU context. Invariants read from the fake hierarchy directly.
 
 ## 5. Selection Invariants
 

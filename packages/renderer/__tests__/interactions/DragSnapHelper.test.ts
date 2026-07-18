@@ -2,7 +2,7 @@
  * DragSnapHelper + the Ctrl/Cmd snap-bypass.
  *
  * The helper computes the snap-corrected delta for a drag and feeds the
- * resulting guides to the `SnapRenderer` (single source the v2 chrome pass
+ * resulting guides to the snap-guide store (the chrome pass
  * reads via `getGuides()`). The bypass itself lives in `NodeDragInteraction`'s
  * `onPointerMove` (`if (!hasMod(e))`), so we pin the gate's contract directly:
  * with the mod modifier held the snap compute is skipped and guides cleared.
@@ -40,7 +40,7 @@ function setup() {
 }
 
 describe('DragSnapHelper.computeSnap', () => {
-  it('snaps the moving node and feeds the guide to the SnapRenderer', () => {
+  it('snaps the moving node and feeds the guide to the snap-guide store', () => {
     const { graph, ctx, setGuides } = setup();
     const helper = new DragSnapHelper(ctx);
 
@@ -55,7 +55,7 @@ describe('DragSnapHelper.computeSnap', () => {
     ]);
   });
 
-  it('clearGuides forwards to the SnapRenderer', () => {
+  it('clearGuides forwards to the snap-guide store', () => {
     const { ctx, clearGuides } = setup();
     const helper = new DragSnapHelper(ctx);
     helper.clearGuides();

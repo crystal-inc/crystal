@@ -32,7 +32,7 @@ const {
 }));
 
 // Stub the renderer surface the bootstrap depends on so the test runs without
-// a real font fetch or a real PixiJS Cache. `loadHarfBuzz` is left real —
+// a real font fetch or live browser font registration. `loadHarfBuzz` is left real —
 // harfbuzzjs runs in node — so `bootstrapBundledFonts` resolves its
 // belt-and-braces `await hbPromise`.
 vi.mock('@repo/renderer', async () => {

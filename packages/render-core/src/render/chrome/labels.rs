@@ -27,13 +27,10 @@ pub(super) fn draw_labels(
                 continue;
             }
             let corners = device_corners(&label.bbox, viewport);
-            // Anchor semantics = the PixiJS twin (`ContainerLabelRenderer`:
-            // `text.anchor.set(0, 1)` at the shared-layout anchor): the
-            // text's BOTTOM-left sits `CONTAINER_LABEL_GAP_PX` above the
+            // The text's bottom-left sits `CONTAINER_LABEL_GAP_PX` above the
             // node's rotated top-left corner. Skia's draw_text_blob anchors
             // at the alphabetic BASELINE, so lift by the font's descent —
-            // without it every label sat ~descent lower than pixi's (the
-            // roaming label-band SSIM divergence).
+            // without it every label sits roughly one descent too low.
             let font_px = label.font_size * dpr;
             let font = Font::from_typeface(typeface.clone(), font_px);
             let (_, metrics) = font.metrics();

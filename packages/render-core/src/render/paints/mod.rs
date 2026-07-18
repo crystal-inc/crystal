@@ -6,14 +6,8 @@
 // COLOR SEMANTICS (D11 — pinned, not incidental): gradient stops interpolate
 // in STRAIGHT (unpremultiplied) sRGB — `Interpolation { in_premul: No,
 // color_space: Destination, hue_method: Shorter }` is set EXPLICITLY on every
-// gradient. Parity caveat: "matches today's TS renderer" holds for
-// LINEAR/RADIAL only (Canvas2D `addColorStop` and PixiJS fill textures lerp
-// raw sRGB bytes). For ANGULAR/DIAMOND today's TS renderer routes through
-// GradientPatternCache → sampleGradient → interpolateColor, which
-// interpolates stops in OKLCH — so D11's straight-sRGB unification is a
-// DELIBERATE visible shift for those two types (re-baseline class), not a
-// behavior-preserving port. Straight (not premultiplied) is the shared
-// semantic across all four: a red→transparent-blue gradient drags the blue
+// gradient. Straight (not premultiplied) is the shared semantic across all
+// four gradient types: a red→transparent-blue gradient drags the blue
 // COLOR in at the midpoint (rgb≈(127,0,127) @ a≈127), it does not fade
 // premultiplied red.
 //
@@ -23,10 +17,6 @@
 // shader paint that alpha multiplies the shader output (exactly the
 // fill-opacity semantic), while for a solid paint we fold
 // `packed_alpha × opacity` ourselves before `set_color4f`.
-//
-// PARITY SOURCES (TS renderer):
-//   - linear / radial geometry + stop clamping: `packages/renderer/src/shapes/helpers.ts:28-65`
-//   - angular / diamond math: `packages/renderer/src/rendering/GradientPatternCache.ts:62-76`
 //
 // This module is folderized by concern: `blend` (blend-mode dispatch), `color`
 // (unpackers + D11 spec), `gradient` (ramp + local-matrix helpers), `shaders`

@@ -1142,13 +1142,12 @@ use crate::tiles::grid::TILE_SIZE;
     }
 
     #[test]
-    fn per_fill_blend_applies_in_array_order_not_pixi_grouping() {
-        // Anti-regression against PixiJS's blend GROUPING (known gap, matrix
-        // §2): fills must paint in ARRAY order. Background: opaque white rect.
+    fn per_fill_blend_applies_in_array_order() {
+        // Fills must paint in array order. Background: opaque white rect.
         // Top shape: fill[0] = multiply red, fill[1] = normal blue @ a=0x80.
         //   ARRAY order: multiply(red, white) = red, then SrcOver blue@128
         //     → (255·0.498, 0, 255·0.502) ≈ (127, 0, 128).
-        //   PIXI grouping (normal group first, multiply after): blue@128 over
+        //   Incorrect grouping (normal group first, multiply after): blue@128 over
         //     white = (128, 128, 255), then multiply by red → (128, 0, 0) —
         //     the blue channel (128 vs 0) is the discriminator.
         let mut pool = ShapesPool::new();
@@ -1281,7 +1280,7 @@ use crate::tiles::grid::TILE_SIZE;
 
     #[test]
     fn strokes_paint_after_fills_in_the_tile_walk() {
-        // TS parity (BaseShape.redraw): fills first, then strokes — the
+        // Canonical paint order: fills first, then strokes — the
         // stroke's inner half must paint OVER the fill. Green-filled rect at
         // (50,50) 100×100 with a red w=8 center stroke (band x ∈ [46, 54] on
         // the left edge).
@@ -1426,9 +1425,8 @@ use crate::tiles::grid::TILE_SIZE;
     fn line_and_arrow_suppress_fills_and_paint_gradient_strokes() {
         // Stroke-only kinds (B.5): a fill on a line/arrow must paint NOTHING —
         // Skia would otherwise implicitly close the open polyline and fill the
-        // enclosed region, which PixiJS (LineShape/ArrowShape: strokes only)
-        // never painted. The gradient stroke resolves against the local box
-        // (eff.w/h) — the same box TS BaseShape gradient strokes use.
+        // enclosed region. The gradient stroke resolves against the local box
+        // (`eff.w/h`).
         for kind in [Kind::Line, Kind::Arrow] {
             // 3-point bent polyline at (50,50): local (0,0)→(50,50)→(100,0) —
             // world vertices (50,50), (100,100), (150,50).
@@ -1617,8 +1615,8 @@ use crate::tiles::grid::TILE_SIZE;
     #[test]
     fn clipping_frames_own_stroke_survives_its_clip() {
         // B.4 ride-along pin, end-to-end through the tile walk: a
-        // clip_content frame's OWN stroke draws BEFORE its clip is pushed
-        // (PixiJS masks only the child container), so the stroke's outer half
+        // clip_content frame's own stroke draws before its child-content clip is
+        // pushed, so the stroke's outer half
         // survives — while children ARE clipped.
         let mut f = frame(1, 0, 50.0, 50.0, 100.0, 100.0, 0xE8E8E8FF);
         f.clip_content = true;
@@ -1854,8 +1852,7 @@ use crate::tiles::grid::TILE_SIZE;
 
     #[test]
     fn slice_constants_are_css_px_on_high_dpr() {
-        // CSS-PX SEMANTICS discriminator (TS parity — SliceShape.ts divides by
-        // `viewport.scale` ONLY; PixiJS resolution handles dpr): at scale 1,
+        // CSS-pixel semantics discriminator: at scale 1,
         // dpr 2 the canvas factor is 2, but slice constants stay in CSS px —
         // dash 10 CSS px = 10 world units = 20 DEVICE px. Slice at world
         // (10.25, 10.25), r = 6 CSS px → contour start world (16.25, 10.25) →
