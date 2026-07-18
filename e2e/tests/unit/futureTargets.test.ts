@@ -11,6 +11,7 @@ import {
 } from "../../config/suites.js";
 import { repoRoot } from "../../config/createWdioConfig.js";
 import {
+  composeSessionConfig,
   remoteRunRequested,
   resolveRemoteSession,
 } from "../../config/remoteProvider.js";
@@ -392,7 +393,7 @@ test("a fully configured remote run maps into a WDIO session config", () => {
     GLAZE_REMOTE_HOST: "hub.example.com",
     GLAZE_REMOTE_TUNNEL: "tunnel-7",
     GLAZE_REMOTE_BUILD: "build-42",
-    GLAZE_REMOTE_APP_URL: "bs://uploaded-app",
+    GLAZE_REMOTE_APP_REFERENCE: "bs://uploaded-app",
   });
 
   assert.ok(session);
@@ -404,7 +405,7 @@ test("a fully configured remote run maps into a WDIO session config", () => {
     user: "user-1",
     key: "secret-key",
   });
-  assert.equal(session.appOverride, "bs://uploaded-app");
+  assert.equal(session.appReference, "bs://uploaded-app");
   assert.deepEqual(session.capabilities, {
     "glaze:remoteOptions": { build: "build-42", tunnelIdentifier: "tunnel-7" },
   });
@@ -439,6 +440,95 @@ test("remote capabilities JSON is merged, and malformed JSON fails naming the va
         GLAZE_REMOTE_CAPABILITIES: "{not-json",
       }),
     /GLAZE_REMOTE_CAPABILITIES/,
+  );
+});
+
+test("local session composition keeps local services, app path, and prepare gate", () => {
+  const onPrepare = () => {};
+  const localService: [string, { command: string }] = [
+    "appium",
+    { command: "appium" },
+  ];
+  const session = composeSessionConfig({
+    remote: null,
+    capabilities: {
+      platformName: "iOS",
+      "appium:app": "/local/glaze.app",
+    },
+    localServices: [localService],
+    localOnPrepare: onPrepare,
+    appCapability: "appium:app",
+  });
+
+  assert.equal(session.execution, "local");
+  assert.deepEqual(session.connection, {});
+  assert.deepEqual(session.capabilities, [
+    {
+      platformName: "iOS",
+      "appium:app": "/local/glaze.app",
+    },
+  ]);
+  assert.deepEqual(session.services, [localService]);
+  assert.equal(session.onPrepare, onPrepare);
+});
+
+test("remote session replaces the local app, drops local Appium, and bypasses the local prepare gate", () => {
+  const remote = resolveRemoteSession({
+    GLAZE_REMOTE_PROVIDER: "browserstack",
+    GLAZE_REMOTE_USER: "user-1",
+    GLAZE_REMOTE_KEY: "secret-key",
+    GLAZE_REMOTE_HOST: "hub.example.com",
+    GLAZE_REMOTE_APP_REFERENCE: "bs://uploaded-app",
+    GLAZE_REMOTE_CAPABILITIES: JSON.stringify({
+      "bstack:options": { projectName: "glaze" },
+    }),
+  });
+  assert.ok(remote);
+  const session = composeSessionConfig({
+    remote,
+    capabilities: {
+      platformName: "iOS",
+      "appium:app": "/local/glaze.app",
+      "appium:deviceName": "iPhone 15",
+    },
+    localServices: [["appium", { command: "appium" }]],
+    localOnPrepare: () => {
+      throw new Error("must not inspect the local app");
+    },
+    appCapability: "appium:app",
+  });
+
+  assert.equal(session.execution, "remote");
+  assert.deepEqual(session.connection, remote.connection);
+  assert.deepEqual(session.capabilities, [
+    {
+      platformName: "iOS",
+      "appium:app": "bs://uploaded-app",
+      "appium:deviceName": "iPhone 15",
+      "bstack:options": { projectName: "glaze" },
+    },
+  ]);
+  assert.deepEqual(session.services, []);
+  assert.equal(session.onPrepare, undefined);
+});
+
+test("a remote packaged-app target requires a server-visible app reference", () => {
+  const remote = resolveRemoteSession({
+    GLAZE_REMOTE_PROVIDER: "grid",
+    GLAZE_REMOTE_USER: "u",
+    GLAZE_REMOTE_KEY: "k",
+    GLAZE_REMOTE_HOST: "grid.example.com",
+  });
+  assert.ok(remote);
+
+  assert.throws(
+    () =>
+      composeSessionConfig({
+        remote,
+        capabilities: { "appium:app": "/local/glaze.app" },
+        appCapability: "appium:app",
+      }),
+    /GLAZE_REMOTE_APP_REFERENCE.*grid/i,
   );
 });
 

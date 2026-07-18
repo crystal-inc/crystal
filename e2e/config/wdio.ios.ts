@@ -13,6 +13,10 @@ import {
   createExecutionContext,
   createTargetExecutionProfile,
 } from "./executionProfile.js";
+import {
+  composeSessionConfig,
+  resolveRemoteSession,
+} from "./remoteProvider.js";
 
 /**
  * iOS simulator target — Appium XCUITest driver over the packaged glaze app.
@@ -38,6 +42,7 @@ interface XcuitestCapabilities extends WebdriverIO.Capabilities {
 }
 
 const target = configureTarget(IOS_TARGET);
+const remote = resolveRemoteSession();
 const deviceName = process.env.GLAZE_IOS_DEVICE ?? "iPhone 15";
 const osVersion = process.env.GLAZE_IOS_VERSION ?? "managed";
 export const execution = configureExecution(
@@ -45,7 +50,7 @@ export const execution = configureExecution(
     createTargetExecutionProfile(target, {
       deviceName,
       osVersion,
-      execution: "local",
+      execution: remote === null ? "local" : "remote",
     }),
   ),
 );
@@ -71,14 +76,21 @@ const capabilities = {
   "appium:noReset": false,
   "appium:showXcodeLog": true,
 } satisfies XcuitestCapabilities;
+export const session = composeSessionConfig({
+  remote,
+  capabilities,
+  localServices: [["appium", appiumServiceConfig]],
+  localOnPrepare: () => {
+    requirePackagedApp(target, { mode: APP_BUILD_MODE });
+  },
+  appCapability: "appium:app",
+});
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
-  // Fail fast BEFORE Appium starts when the packaged app is not built.
-  onPrepare: () => {
-    requirePackagedApp(target, { mode: APP_BUILD_MODE });
-  },
+  ...session.connection,
+  ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
   mochaOpts: { timeout: 120_000 },
-  services: [...(baseConfig.services ?? []), ["appium", appiumServiceConfig]],
-  capabilities: [capabilities],
+  services: [...(baseConfig.services ?? []), ...session.services],
+  capabilities: session.capabilities,
 };
