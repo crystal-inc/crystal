@@ -4,8 +4,12 @@ import { fileURLToPath } from "node:url";
 
 import { browser } from "@wdio/globals";
 
-import { createNative } from "./native.js";
-import type { E2ETarget } from "./target.js";
+import { createMacOsShell } from "./macosShell.js";
+import {
+  CapabilityUnavailableError,
+  supportsCapability,
+  type E2ETarget,
+} from "./target.js";
 
 /**
  * Typed file-fixture boundary for the file-import/export suites.
@@ -67,24 +71,42 @@ export interface FileTransport {
   importDocument(id: InputDocumentId): Promise<void>;
 }
 
+type FileImportAdapter = (
+  target: Readonly<E2ETarget>,
+  absolutePath: string,
+) => Promise<void>;
+
+const FILE_IMPORT_ADAPTERS: Partial<
+  Record<E2ETarget["id"], FileImportAdapter>
+> = {
+  ["web-chromium-wasm"]: async (_target, absolutePath) => {
+    const remotePath = await browser.uploadFile(absolutePath);
+    const input = await browser.$(WEB_FILE_INPUT_SELECTOR);
+    await input.setValue(remotePath);
+  },
+  ["macos-metal"]: async (target, absolutePath) => {
+    await createMacOsShell(target).chooseFileInOpenDialog(absolutePath);
+  },
+};
+
 export function createFileTransport(
   target: Readonly<E2ETarget>,
 ): FileTransport {
   return Object.freeze({
     async importDocument(id: InputDocumentId): Promise<void> {
-      const path = inputDocumentPath(id);
-      if (target.host === "web") {
-        // Upload the local file to the browser driver, then hand the remote
-        // path to the (hidden, product-owned) file input the visible control
-        // forwards to. This is the single non-accessible transport step.
-        const remotePath = await browser.uploadFile(path);
-        const input = await browser.$(WEB_FILE_INPUT_SELECTOR);
-        await input.setValue(remotePath);
-        return;
+      if (!supportsCapability(target, "fileImport")) {
+        throw new CapabilityUnavailableError("fileImport", target.id);
       }
-      // Native: the visible import control opens an NSOpenPanel; select the
-      // document through the typed Mac2 open-dialog primitive.
-      await createNative(target).chooseFileInOpenDialog(path);
+
+      const adapter = FILE_IMPORT_ADAPTERS[target.id];
+      if (adapter === undefined) {
+        throw new Error(
+          `No file-import adapter registered for target ${JSON.stringify(target.id)}`,
+        );
+      }
+
+      const path = inputDocumentPath(id);
+      await adapter(target, path);
     },
   });
 }

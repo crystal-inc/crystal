@@ -1,4 +1,8 @@
-import { isRetryableElementLookupError } from "../core/element.js";
+import {
+  isRetryableElementLookupError,
+  readAccessibleName,
+  selectorForSelectedMarker,
+} from "../core/element.js";
 import type { E2ETarget } from "../core/target.js";
 import {
   observedValue,
@@ -30,23 +34,6 @@ function isWdioQuery(query: unknown): query is WdioQuery {
   return typeof query === "object" && query !== null && "getElements" in query;
 }
 
-/**
- * Selector for the selected-scene-node mirror elements, scoped inside the canvas
- * root. Platform-divergent by necessity — a CSS attribute selector on web, an
- * XCUIElement predicate over the AX help attribute on macOS.
- */
-function selectedMarkerSelector(target: Readonly<E2ETarget>): string {
-  if (target.os === "macos") {
-    return `-ios predicate string:help CONTAINS '${SELECTED_TOKEN}'`;
-  }
-  return `[aria-description*="${SELECTED_TOKEN}"]`;
-}
-
-/** The accessible attribute that carries a scene node's name, per platform. */
-function nameAttribute(target: Readonly<E2ETarget>): string {
-  return target.os === "macos" ? "title" : "aria-label";
-}
-
 async function queryAll(
   root: WebdriverIO.Element,
   selector: string,
@@ -60,11 +47,17 @@ async function readName(
   target: Readonly<E2ETarget>,
   element: WebdriverIO.Element,
 ): Promise<string> {
-  const name = await element.getAttribute(nameAttribute(target));
-  if (typeof name !== "string" || name.length === 0) {
-    throw new Error("A selected scene node is missing its accessible name");
+  try {
+    return await readAccessibleName(target, element);
+  } catch (error: unknown) {
+    if (
+      error instanceof Error &&
+      error.message === "Element is missing its accessible name"
+    ) {
+      throw new Error("A selected scene node is missing its accessible name");
+    }
+    throw error;
   }
-  return name;
 }
 
 async function observeSelectedNames(
@@ -74,9 +67,13 @@ async function observeSelectedNames(
   let marked: readonly WebdriverIO.Element[];
   try {
     root = await resolveCanvasRoot(target);
-    marked = await queryAll(root, selectedMarkerSelector(target));
+    marked = await queryAll(
+      root,
+      selectorForSelectedMarker(target, SELECTED_TOKEN),
+    );
   } catch (error: unknown) {
-    if (isRetryableElementLookupError(error)) return retryableObservation(error);
+    if (isRetryableElementLookupError(error))
+      return retryableObservation(error);
     throw error;
   }
 
@@ -87,7 +84,8 @@ async function observeSelectedNames(
     // Sorted so the result is independent of AX enumeration order.
     return observedValue(Object.freeze([...names].sort()));
   } catch (error: unknown) {
-    if (isRetryableElementLookupError(error)) return retryableObservation(error);
+    if (isRetryableElementLookupError(error))
+      return retryableObservation(error);
     throw error;
   }
 }
@@ -100,7 +98,11 @@ async function observeSelectedNames(
 export async function readSelectedNames(
   target: Readonly<E2ETarget>,
 ): Promise<readonly string[]> {
-  return waitUntilValue(() => observeSelectedNames(target), () => true, {
-    description: "canvas selection",
-  });
+  return waitUntilValue(
+    () => observeSelectedNames(target),
+    () => true,
+    {
+      description: "canvas selection",
+    },
+  );
 }

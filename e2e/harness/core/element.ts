@@ -111,6 +111,8 @@ async function readUiAutomatorChecked(
  */
 export interface LocatorStrategy {
   accessibleNameSelector(name: string): string;
+  selectedMarkerSelector(token: string): string;
+  readonly accessibleNameAttribute: string;
   isChecked(element: WebdriverIO.Element): Promise<boolean>;
 }
 
@@ -119,6 +121,9 @@ const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
   // property. Byte-identical to the pre-registry web behavior.
   web: {
     accessibleNameSelector: (name) => `aria/${name}`,
+    selectedMarkerSelector: (token) =>
+      `[aria-description*="${token.replaceAll('"', '\\"')}"]`,
+    accessibleNameAttribute: "aria-label",
     isChecked: readWebCheckboxChecked,
   },
   // macOS (live, proven): Appium Mac2 exposes the accessible name as the
@@ -127,6 +132,9 @@ const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
   macos: {
     accessibleNameSelector: (name) =>
       `-ios predicate string:title == '${escapeMac2PredicateString(name)}'`,
+    selectedMarkerSelector: (token) =>
+      `-ios predicate string:help CONTAINS '${escapeMac2PredicateString(token)}'`,
+    accessibleNameAttribute: "title",
     isChecked: readXcTestCheckboxValue,
   },
   // iOS: XCUITest exposes the accessible name as `name`/`label` (NOT the Mac2
@@ -135,6 +143,9 @@ const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
   ios: {
     accessibleNameSelector: (name) =>
       `-ios predicate string:name == '${escapeMac2PredicateString(name)}'`,
+    selectedMarkerSelector: (token) =>
+      `-ios predicate string:value CONTAINS '${escapeMac2PredicateString(token)}'`,
+    accessibleNameAttribute: "name",
     isChecked: readXcTestCheckboxValue,
   },
   // Android: UiAutomator2 matches the accessibility content-description and
@@ -143,6 +154,9 @@ const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
   android: {
     accessibleNameSelector: (name) =>
       `android=new UiSelector().description("${escapeUiAutomatorString(name)}")`,
+    selectedMarkerSelector: (token) =>
+      `android=new UiSelector().descriptionContains("${escapeUiAutomatorString(token)}")`,
+    accessibleNameAttribute: "content-desc",
     isChecked: readUiAutomatorChecked,
   },
 };
@@ -174,6 +188,26 @@ export function selectorForAccessibleName(
   name: string,
 ): string {
   return locatorStrategyFor(target).accessibleNameSelector(name);
+}
+
+export function selectorForSelectedMarker(
+  target: Readonly<E2ETarget>,
+  token: string,
+): string {
+  return locatorStrategyFor(target).selectedMarkerSelector(token);
+}
+
+export async function readAccessibleName(
+  target: Readonly<E2ETarget>,
+  element: WebdriverIO.Element,
+): Promise<string> {
+  const name = await element.getAttribute(
+    locatorStrategyFor(target).accessibleNameAttribute,
+  );
+  if (typeof name !== "string" || name.length === 0) {
+    throw new Error("Element is missing its accessible name");
+  }
+  return name;
 }
 
 export async function findAllByAccessibleName<Element>(

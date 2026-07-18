@@ -1,7 +1,7 @@
 import { expect } from "@wdio/globals";
 
 import { createFileTransport } from "../../harness/core/files.js";
-import { createNative } from "../../harness/core/native.js";
+import { createMacOsShell } from "../../harness/core/macosShell.js";
 import { currentTarget } from "../../harness/core/target.js";
 
 // macOS-ONLY native system-dialog coverage. Behavioral runs are HUMAN-GATED and
@@ -28,14 +28,14 @@ describe("macOS system dialogs", () => {
   // Open a `glaze://` deep link. Pending: the product registers no deep-link URL
   // scheme yet, so there is nothing for the OS handler to route to.
   it.skip("opens a glaze:// deep link (no registered URL scheme)", async () => {
-    const native = createNative(currentTarget());
+    const native = createMacOsShell(currentTarget());
     await native.openDeepLink("glaze://open");
   });
 
   // Answer a system permission prompt. Pending: the product requests no OS
   // permissions, so no prompt is raised to accept or dismiss.
   it.skip("accepts and dismisses a permission prompt (no product permission request)", async () => {
-    const native = createNative(currentTarget());
+    const native = createMacOsShell(currentTarget());
     await native.acceptPermissionPrompt();
     await native.dismissPermissionPrompt();
   });
@@ -44,7 +44,7 @@ describe("macOS system dialogs", () => {
   // native-capability check, not a product-exposed behavior; it is skipped until
   // a product flow (e.g. copy-as-SVG) makes the pasteboard content observable.
   it.skip("round-trips the system pasteboard (no product pasteboard flow)", async () => {
-    const native = createNative(currentTarget());
+    const native = createMacOsShell(currentTarget());
     await native.writeClipboard("glaze");
     expect(await native.readClipboard()).toBe("glaze");
   });

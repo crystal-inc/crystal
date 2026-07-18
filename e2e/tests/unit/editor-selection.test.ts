@@ -3,7 +3,12 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+import {
+  ANDROID_TARGET,
+  IOS_TARGET,
+  MACOS_TARGET,
+  WEB_TARGET,
+} from "../../harness/core/target.js";
 import { readSelectedNames } from "../../harness/editor/selection.js";
 
 interface SelectedElement {
@@ -69,6 +74,26 @@ test("macOS selection queries the AX help predicate and reads the title attribut
   assert.deepEqual(await readSelectedNames(MACOS_TARGET), ["Gamma"]);
   assert.deepEqual(markerSelectors, [
     "-ios predicate string:help CONTAINS 'Selected'",
+  ]);
+});
+
+test("iOS selection queries the XCUITest value and reads the accessible name", async () => {
+  const { markerSelectors } = installBrowser([labelled("name", "Delta")]);
+
+  assert.deepEqual(await readSelectedNames(IOS_TARGET), ["Delta"]);
+  assert.deepEqual(markerSelectors, [
+    "-ios predicate string:value CONTAINS 'Selected'",
+  ]);
+});
+
+test("Android selection queries content description and reads it as the accessible name", async () => {
+  const { markerSelectors } = installBrowser([
+    labelled("content-desc", "Epsilon"),
+  ]);
+
+  assert.deepEqual(await readSelectedNames(ANDROID_TARGET), ["Epsilon"]);
+  assert.deepEqual(markerSelectors, [
+    'android=new UiSelector().descriptionContains("Selected")',
   ]);
 });
 
