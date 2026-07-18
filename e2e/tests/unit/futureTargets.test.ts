@@ -23,6 +23,7 @@ import {
   packagedAppPath,
   requirePackagedApp,
   setActiveTarget,
+  supportsCapability,
   targetById,
 } from "../../harness/core/target.js";
 
@@ -95,24 +96,45 @@ function installTouchBrowser(): {
 
 // ── Step 1: target capability fields ─────────────────────────────────────────
 
-test("ios/android targets pin host, os, renderer, touch input, and baseline", () => {
+test("ios/android targets pin coherent identities and independent input capabilities", () => {
   assert.deepEqual(IOS_TARGET, {
     id: "ios-simulator",
     host: "native",
     os: "ios",
     renderer: "metal",
-    input: "touch",
     baselineKey: "ios-simulator",
+    supports: [
+      "accessibility",
+      "pointer",
+      "touch",
+      "multiTouch",
+      "canvasPan",
+      "sessionLifecycle",
+      "failureEvidence",
+    ],
   });
   assert.deepEqual(ANDROID_TARGET, {
     id: "android-emulator",
     host: "native",
     os: "android",
     renderer: "skia-gl",
-    input: "touch",
     baselineKey: "android-emulator",
+    supports: [
+      "accessibility",
+      "pointer",
+      "touch",
+      "multiTouch",
+      "canvasPan",
+      "sessionLifecycle",
+      "failureEvidence",
+    ],
   });
+  assert.equal(supportsCapability(IOS_TARGET, "touch"), true);
+  assert.equal(supportsCapability(IOS_TARGET, "multiTouch"), true);
+  assert.equal(supportsCapability(IOS_TARGET, "scrollWheel"), false);
+  assert.equal(supportsCapability(IOS_TARGET, "keyboard"), false);
   assert.equal(Object.isFrozen(IOS_TARGET), true);
+  assert.equal(Object.isFrozen(IOS_TARGET.supports), true);
   assert.equal(Object.isFrozen(ANDROID_TARGET), true);
 });
 
@@ -417,10 +439,11 @@ test("the existing web/macOS targets and their suite taxonomy are unaffected", (
     host: "web",
     os: "web",
     renderer: "wasm",
-    input: "mouse-keyboard",
     baselineKey: "web-chromium-wasm",
+    supports: WEB_TARGET.supports,
   });
-  assert.equal(MACOS_TARGET.input, "mouse-keyboard");
+  assert.equal(supportsCapability(MACOS_TARGET, "keyboard"), true);
+  assert.equal(supportsCapability(MACOS_TARGET, "scrollWheel"), true);
   assert.equal(MACOS_TARGET.renderer, "metal");
 
   const web = wdioSuitesForTarget(WEB_TARGET);

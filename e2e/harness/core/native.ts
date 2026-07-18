@@ -4,8 +4,9 @@ import { createKeyboard, type Keyboard } from "./keyboard.js";
 import { createNativeInputBinding } from "./nativeInputBinding.js";
 import {
   CapabilityUnavailableError,
-  type Capability,
+  supportsCapability,
   type E2ETarget,
+  type HarnessCapability,
 } from "./target.js";
 
 /**
@@ -77,9 +78,9 @@ export interface NativeShell {
 
 function requireNative(
   target: Readonly<E2ETarget>,
-  capability: Capability,
+  capability: HarnessCapability,
 ): void {
-  if (target.os !== "macos") {
+  if (!supportsCapability(target, capability)) {
     throw new CapabilityUnavailableError(capability, target.id);
   }
 }
