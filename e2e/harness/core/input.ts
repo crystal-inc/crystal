@@ -19,7 +19,11 @@ import type { InputBinding } from "./inputBinding.js";
 import type { Keyboard } from "./keyboard.js";
 import { createKeyboard } from "./keyboard.js";
 import { createNativeInputBinding } from "./nativeInputBinding.js";
-import { CapabilityUnavailableError, type E2ETarget } from "./target.js";
+import {
+  CapabilityUnavailableError,
+  supportsCapability,
+  type E2ETarget,
+} from "./target.js";
 import { createTouchInputBinding } from "./touch.js";
 import { wheelSource } from "./wheel.js";
 import { createWebInputBinding } from "./webInputBinding.js";
@@ -142,7 +146,7 @@ function resolveInputBinding(target: Readonly<E2ETarget>): InputBinding {
   // the same semantic gestures to a touch pointer. Only non-touch targets fall
   // through to the per-os native binding registry. The Input surface handed
   // back is identical either way, so scenarios never branch.
-  if (target.input === "touch") {
+  if (supportsCapability(target, "touch")) {
     return createTouchInputBinding(browser, target.id);
   }
 

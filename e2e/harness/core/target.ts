@@ -2,12 +2,29 @@ import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export interface E2ETarget {
-  id:
-    | "web-chromium-wasm"
-    | "macos-metal"
-    | "ios-simulator"
-    | "android-emulator";
+export type HarnessCapability =
+  | "accessibility"
+  | "pointer"
+  | "touch"
+  | "keyboard"
+  | "multiTouch"
+  | "scrollWheel"
+  | "canvasPan"
+  | "fileImport"
+  | "visualComparison"
+  | "webPageExecution"
+  | "sessionLifecycle"
+  | "failureEvidence"
+  | "macosShell"
+  | "nativeWindow"
+  | "nativeMenu"
+  | "nativeClipboard"
+  | "nativeDialog"
+  | "deepLink"
+  | "permissionPrompt";
+
+interface TargetDefinition {
+  readonly id: string;
   host: "web" | "native";
   os: "web" | "macos" | "ios" | "android";
   /**
@@ -18,40 +35,119 @@ export interface E2ETarget {
    * Android product host today; see `packagedAppPath`).
    */
   renderer: "wasm" | "metal" | "skia-gl";
-  input: "mouse-keyboard" | "touch";
-  baselineKey:
-    | "web-chromium-wasm"
-    | "macos-metal"
-    | "ios-simulator"
-    | "android-emulator";
+  baselineKey: string;
+  readonly supports: readonly HarnessCapability[];
 }
 
 /**
- * A capability a target may or may not expose. Grows as new interaction modes
- * (multi-touch, stylus, …) and host integrations (the native OS shell) are
- * added; each primitive that needs one gates on the binding/host that provides
- * it rather than branching on the target itself.
- *
- * `multiTouch` and `scrollWheel` are input-binding capabilities — the touch
- * binding (`touch.ts`) provides `multiTouch` (pinch/rotate) but not `scrollWheel`
- * (a finger has no scroll wheel), while the mouse-keyboard bindings provide
- * `scrollWheel` but not `multiTouch`. So a pinch on a mouse target and a wheel
- * on a touch target BOTH fail loudly with the SAME `CapabilityUnavailableError`
- * shape rather than one throwing a plain `Error`. The remaining members are
- * native OS-shell capabilities the macOS (`native.ts`) extensions require — a
- * web or mobile target exposes none of them, so each native primitive fails
- * loudly with `CapabilityUnavailableError` instead of pretending the OS surface
- * exists.
+ * Freeze a target together with its capability set while retaining every literal
+ * field. `E2ETarget` is derived from the resulting registry, so its identity
+ * fields form a discriminated union instead of an independently mixable product.
  */
-export type Capability =
-  | "multiTouch"
-  | "scrollWheel"
-  | "nativeWindow"
-  | "nativeMenu"
-  | "nativeClipboard"
-  | "nativeDialog"
-  | "deepLink"
-  | "permissionPrompt";
+function defineTarget<const Target extends TargetDefinition>(
+  target: Target,
+): Readonly<Target> {
+  return Object.freeze({
+    ...target,
+    supports: Object.freeze([...target.supports]),
+  }) as Readonly<Target>;
+}
+
+export const WEB_TARGET = defineTarget({
+  id: "web-chromium-wasm",
+  host: "web",
+  os: "web",
+  renderer: "wasm",
+  baselineKey: "web-chromium-wasm",
+  supports: [
+    "accessibility",
+    "pointer",
+    "keyboard",
+    "scrollWheel",
+    "canvasPan",
+    "fileImport",
+    "visualComparison",
+    "webPageExecution",
+    "sessionLifecycle",
+    "failureEvidence",
+  ],
+});
+
+export const MACOS_TARGET = defineTarget({
+  id: "macos-metal",
+  host: "native",
+  os: "macos",
+  renderer: "metal",
+  baselineKey: "macos-metal",
+  supports: [
+    "accessibility",
+    "pointer",
+    "keyboard",
+    "scrollWheel",
+    "canvasPan",
+    "fileImport",
+    "visualComparison",
+    "sessionLifecycle",
+    "failureEvidence",
+    "macosShell",
+    "nativeWindow",
+    "nativeMenu",
+    "nativeClipboard",
+    "nativeDialog",
+    "deepLink",
+    "permissionPrompt",
+  ],
+});
+
+export const IOS_TARGET = defineTarget({
+  id: "ios-simulator",
+  host: "native",
+  os: "ios",
+  renderer: "metal",
+  baselineKey: "ios-simulator",
+  supports: [
+    "accessibility",
+    "pointer",
+    "touch",
+    "multiTouch",
+    "canvasPan",
+    "sessionLifecycle",
+    "failureEvidence",
+  ],
+});
+
+export const ANDROID_TARGET = defineTarget({
+  id: "android-emulator",
+  host: "native",
+  os: "android",
+  renderer: "skia-gl",
+  baselineKey: "android-emulator",
+  supports: [
+    "accessibility",
+    "pointer",
+    "touch",
+    "multiTouch",
+    "canvasPan",
+    "sessionLifecycle",
+    "failureEvidence",
+  ],
+});
+
+export const E2E_TARGETS = Object.freeze({
+  [WEB_TARGET.id]: WEB_TARGET,
+  [MACOS_TARGET.id]: MACOS_TARGET,
+  [IOS_TARGET.id]: IOS_TARGET,
+  [ANDROID_TARGET.id]: ANDROID_TARGET,
+});
+
+export type E2ETarget = (typeof E2E_TARGETS)[keyof typeof E2E_TARGETS];
+
+export function supportsCapability(
+  target: Readonly<E2ETarget>,
+  capability: HarnessCapability,
+): boolean {
+  return (target.supports as readonly HarnessCapability[]).includes(capability);
+}
 
 /**
  * Thrown when a scenario asks for a capability the current target cannot honor.
@@ -59,10 +155,10 @@ export type Capability =
  * fails loudly instead of being faked with mouse input.
  */
 export class CapabilityUnavailableError extends Error {
-  readonly capability: Capability;
+  readonly capability: HarnessCapability;
   readonly targetId: string;
 
-  constructor(capability: Capability, targetId: string) {
+  constructor(capability: HarnessCapability, targetId: string) {
     super(
       `Capability ${JSON.stringify(capability)} is unavailable on target ${JSON.stringify(targetId)}`,
     );
@@ -90,65 +186,9 @@ export const E2E_OS_VALUES: readonly E2ETarget["os"][] = Object.freeze(
   Object.keys(E2E_OS_PRESENCE) as E2ETarget["os"][],
 );
 
-export const WEB_TARGET: Readonly<E2ETarget> = Object.freeze({
-  id: "web-chromium-wasm",
-  host: "web",
-  os: "web",
-  renderer: "wasm",
-  input: "mouse-keyboard",
-  baselineKey: "web-chromium-wasm",
-});
-
-export const MACOS_TARGET: Readonly<E2ETarget> = Object.freeze({
-  id: "macos-metal",
-  host: "native",
-  os: "macos",
-  renderer: "metal",
-  input: "mouse-keyboard",
-  baselineKey: "macos-metal",
-});
-
-/**
- * iOS simulator target. Runs the SAME shared editor scenarios as web/macOS
- * through touch input (`input: 'touch'`), against the render-core native Metal
- * backend (identical renderer key to macOS — same product code path). Its
- * packaged `.app` path is DERIVED from the deterministic simulator build-output
- * location (`packagedAppPath`), failing fast when the artifact is absent.
- */
-export const IOS_TARGET: Readonly<E2ETarget> = Object.freeze({
-  id: "ios-simulator",
-  host: "native",
-  os: "ios",
-  renderer: "metal",
-  input: "touch",
-  baselineKey: "ios-simulator",
-});
-
-/**
- * Android emulator target. Same shared scenarios through touch input. NOTE: no
- * Android product renderer exists yet, so `renderer: 'skia-gl'` is an explicit
- * PLACEHOLDER (documented on `E2ETarget.renderer`) to be revised when an Android
- * product host ships. Its packaged app path is DERIVED from the deterministic
- * emulator build-output location (`packagedAppPath`).
- */
-export const ANDROID_TARGET: Readonly<E2ETarget> = Object.freeze({
-  id: "android-emulator",
-  host: "native",
-  os: "android",
-  renderer: "skia-gl",
-  input: "touch",
-  baselineKey: "android-emulator",
-});
-
-const TARGETS_BY_ID: ReadonlyMap<string, Readonly<E2ETarget>> = new Map<
-  string,
-  Readonly<E2ETarget>
->([
-  [WEB_TARGET.id, WEB_TARGET],
-  [MACOS_TARGET.id, MACOS_TARGET],
-  [IOS_TARGET.id, IOS_TARGET],
-  [ANDROID_TARGET.id, ANDROID_TARGET],
-]);
+const TARGETS_BY_ID: ReadonlyMap<string, Readonly<E2ETarget>> = new Map(
+  Object.entries(E2E_TARGETS),
+);
 
 export function targetById(id: string): Readonly<E2ETarget> | undefined {
   return TARGETS_BY_ID.get(id);

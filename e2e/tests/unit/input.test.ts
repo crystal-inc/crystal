@@ -836,7 +836,7 @@ test("a non-touch target with no registered native binding fails loud instead of
   // registry has no Mac2 fallback — it fails loud naming the os.
   const fakeTarget = {
     ...IOS_TARGET,
-    input: "mouse-keyboard",
+    supports: ["accessibility", "pointer"],
   } as unknown as Readonly<E2ETarget>;
 
   assert.throws(

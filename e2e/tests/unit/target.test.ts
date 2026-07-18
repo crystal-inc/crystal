@@ -10,10 +10,13 @@ import {
 import {
   configureTarget,
   currentTarget,
+  IOS_TARGET,
   MACOS_TARGET,
   setActiveTarget,
+  supportsCapability,
   WEB_TARGET,
   targetById,
+  type E2ETarget,
 } from "../../harness/core/target.js";
 
 // This MUST stay the first test in the file: no target has been configured yet
@@ -31,19 +34,46 @@ test("currentTarget throws when no target has been configured", () => {
   );
 });
 
-test("initial targets pin host, renderer, input, and baseline identity", () => {
+test("initial targets pin a coherent identity and semantic capabilities", () => {
   assert.deepEqual(WEB_TARGET, {
     id: "web-chromium-wasm",
     host: "web",
     os: "web",
     renderer: "wasm",
-    input: "mouse-keyboard",
     baselineKey: "web-chromium-wasm",
+    supports: [
+      "accessibility",
+      "pointer",
+      "keyboard",
+      "scrollWheel",
+      "canvasPan",
+      "fileImport",
+      "visualComparison",
+      "webPageExecution",
+      "sessionLifecycle",
+      "failureEvidence",
+    ],
   });
   assert.equal(MACOS_TARGET.renderer, "metal");
+  assert.equal(supportsCapability(MACOS_TARGET, "macosShell"), true);
+  assert.equal(supportsCapability(WEB_TARGET, "macosShell"), false);
   assert.equal(targetById("macos-metal"), MACOS_TARGET);
   assert.equal(Object.isFrozen(WEB_TARGET), true);
+  assert.equal(Object.isFrozen(WEB_TARGET.supports), true);
   assert.equal(Object.isFrozen(MACOS_TARGET), true);
+});
+
+test("the target union rejects contradictory platform identity at type-check time", () => {
+  // @ts-expect-error An iOS target cannot carry Android/web identity fields.
+  const impossible: E2ETarget = {
+    id: "ios-simulator",
+    host: "web",
+    os: "android",
+    renderer: "metal",
+    baselineKey: "macos-metal",
+    supports: IOS_TARGET.supports,
+  };
+  assert.ok(impossible);
 });
 
 test("configureTarget registers the target and returns the same frozen object", () => {
