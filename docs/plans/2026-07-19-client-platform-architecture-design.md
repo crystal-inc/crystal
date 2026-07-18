@@ -125,6 +125,12 @@ More specific variants take precedence over broader ones, and the unsuffixed
 file is the shared fallback. Exact supported suffixes and resolver integration
 will be specified in the implementation plan.
 
+The endpoint and target are selected explicitly by development and build
+commands. Platform identity is not inferred at runtime and is not carried in an
+environment variable. Environment variables remain appropriate only for values
+that are genuinely injected by a deployment or developer environment, such as
+an API origin or a credential.
+
 Suffixes are an escape hatch for genuine product or platform differences, not
 the primary dependency-injection mechanism. Capabilities that differ by host
 but have the same product meaning should normally be represented by a typed host

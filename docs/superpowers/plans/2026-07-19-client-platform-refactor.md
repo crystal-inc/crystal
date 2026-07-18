@@ -18,6 +18,8 @@
 - Browser-only host implementations may exist only under `apps/web`.
 - A shared unsuffixed module is the default; add a suffixed variant only for a real platform difference.
 - Supported precedence is host+OS, OS, host, family, then unsuffixed fallback.
+- Select the client target through explicit package scripts and CLI modes, never through an environment variable or runtime detection.
+- Reserve environment variables for externally injected deployment values such as API origins and credentials.
 - Keep package import names stable when moving folders (`@repo/ui-kit`, `@repo/eslint-config`, and `@repo/typescript-config`).
 
 ---
@@ -585,22 +587,43 @@ Change `apps/native/src-tauri/tauri.conf.json` build settings to:
 }
 ```
 
-Configure native Vite on `127.0.0.1:5174`. Add native `dev`, `build`, `test`, `check-types`, and `lint` scripts. Change root `native:dev` to start `native#dev` and `native#dev:native`, and make `native#dev` depend on `@repo/render-core#build:wasm` in `turbo.json`.
+Configure native Vite on `127.0.0.1:5174`. Add explicit macOS and iOS variants for the `dev`, `build`, `test`, and `check-types` scripts, plus the existing `lint` and Tauri commands. Keep generic Turbo tasks as aliases to the macOS variants. Make both native Vite development tasks depend on `@repo/render-core#build:wasm` in `turbo.json`.
 
 - [ ] **Step 7: Configure target-specific suffixes**
 
-The Vite config must require `GLAZE_NATIVE_OS` to be one of `macos`, `ios`, `windows`, `linux`, or `android`, and pass `{ host: 'tauri', os }` to `viteExtensions`. Add `tsconfig.macos.json` and `tsconfig.ios.json` extending `tsconfig.app.json` with the exact module suffix arrays from `moduleSuffixes`.
+The Vite config receives an explicit CLI mode and maps `tauri-macos`, `tauri-ios`, `tauri-windows`, `tauri-linux`, and `tauri-android` to the corresponding `{ host: 'tauri', os }` value passed to `viteExtensions`. An unknown mode fails with a readable error. Do not read `process.env`, `import.meta.env`, or a `.env.<platform>` file to determine the platform.
+
+Add `tsconfig.macos.json` and `tsconfig.ios.json` extending `tsconfig.app.json` with the exact module suffix arrays from `moduleSuffixes`. Define the current native scripts as:
+
+```json
+{
+  "dev": "pnpm dev:macos",
+  "dev:macos": "vite --mode tauri-macos --host 127.0.0.1 --port 5174",
+  "dev:ios": "vite --mode tauri-ios --host 127.0.0.1 --port 5174",
+  "dev:native": "cd src-tauri && cargo tauri dev",
+  "dev:ios:tauri": "cd src-tauri && cargo tauri ios dev 'iPad Pro 11-inch (M5)'",
+  "build": "pnpm build:macos",
+  "build:macos": "tsc -p tsconfig.macos.json && vite build --mode tauri-macos",
+  "build:ios": "tsc -p tsconfig.ios.json && vite build --mode tauri-ios",
+  "test": "pnpm test:macos",
+  "test:macos": "vitest run --mode tauri-macos",
+  "test:ios": "vitest run --mode tauri-ios",
+  "check-types": "pnpm check-types:macos",
+  "check-types:macos": "tsc -p tsconfig.macos.json --noEmit",
+  "check-types:ios": "tsc -p tsconfig.ios.json --noEmit"
+}
+```
 
 Set root scripts to provide the target explicitly:
 
 ```json
 {
-  "native:dev": "GLAZE_NATIVE_OS=macos turbo run native#dev native#dev:native",
-  "native:ios": "GLAZE_NATIVE_OS=ios pnpm --filter native dev"
+  "native:dev": "turbo run native#dev:macos native#dev:native",
+  "native:ios": "turbo run native#dev:ios native#dev:ios:tauri"
 }
 ```
 
-Preserve the existing simulator command under a separate `native:ios:tauri` script so the Vite server and Tauri CLI can be run independently during debugging.
+These scripts are the platform declaration. No `VITE_PLATFORM`, `GLAZE_NATIVE_OS`, or equivalent configuration variable exists.
 
 - [ ] **Step 8: Install both endpoint hosts and remove compatibility code**
 
@@ -634,9 +657,9 @@ The resulting production code and tests must read as if `ClientHost` had always 
 
 - [ ] **Step 9: Verify native targets, web isolation, and Rust host**
 
-Run: `GLAZE_NATIVE_OS=macos pnpm --filter native test && GLAZE_NATIVE_OS=macos pnpm --filter native check-types && GLAZE_NATIVE_OS=macos pnpm --filter native build`
+Run: `pnpm --filter native test:macos && pnpm --filter native check-types:macos && pnpm --filter native build:macos`
 
-Run: `GLAZE_NATIVE_OS=ios pnpm --filter native check-types && GLAZE_NATIVE_OS=ios pnpm --filter native build`
+Run: `pnpm --filter native test:ios && pnpm --filter native check-types:ios && pnpm --filter native build:ios`
 
 Run from `apps/native/src-tauri`: `cargo test && cargo clippy --all-targets -- -D warnings`
 
@@ -686,9 +709,9 @@ The web test expects `'web'`. Native macOS expects `'tauri'`. Native iOS expects
 
 Run: `pnpm --filter web test -- platform-resolution.test.ts`
 
-Run: `GLAZE_NATIVE_OS=macos pnpm --filter native test -- platform-resolution.test.ts`
+Run: `pnpm --filter native test:macos -- platform-resolution.test.ts`
 
-Run: `GLAZE_NATIVE_OS=ios pnpm --filter native test -- platform-resolution.test.ts`
+Run: `pnpm --filter native test:ios -- platform-resolution.test.ts`
 
 Expected values: `web`, `tauri`, and `tauri-ios` respectively.
 
