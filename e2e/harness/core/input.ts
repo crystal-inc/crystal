@@ -18,11 +18,12 @@ import {
 import type { InputBinding } from "./inputBinding.js";
 import type { Keyboard } from "./keyboard.js";
 import { createKeyboard } from "./keyboard.js";
-import { createNativeInputBinding } from "./nativeInputBinding.js";
+import { createMacOsInputBinding } from "./macosInputBinding.js";
 import {
   CapabilityUnavailableError,
   supportsCapability,
   type E2ETarget,
+  type HarnessCapability,
 } from "./target.js";
 import { createTouchInputBinding } from "./touch.js";
 import { wheelSource } from "./wheel.js";
@@ -118,49 +119,107 @@ export interface Input extends PointerInput {
   readonly keyboard: Keyboard;
 }
 
+type InputAdapterCapability = Extract<
+  HarnessCapability,
+  "pointer" | "keyboard" | "scrollWheel" | "multiTouch"
+>;
+
 type InputBindingFactory = (driver: WebdriverIO.Browser) => InputBinding;
+type TargetInputAdapters = Partial<
+  Readonly<Record<InputAdapterCapability, InputBindingFactory>>
+>;
 
 /**
- * Native (non-touch) input bindings keyed by os. A mouse-keyboard target
- * resolves its transport here — web BiDi vs macOS Mac2. It is deliberately
- * `Partial`: touch targets (ios/android) never reach it (see `resolveInputBinding`),
- * and a future desktop os (Windows/Linux) is a pure ADDITIVE registration — add
- * a row here, never edit a branch. An unregistered os fails LOUD rather than
- * silently defaulting to Mac2.
- *
- * INTENTIONALLY `Partial` (unlike the compile-total `LOCATOR_STRATEGIES` in
- * `element.ts`, which every os must have): a touch-only os legitimately has NO
- * native mouse-keyboard binding, so the missing rows are correct, not gaps. The
- * contract is enforced at RUNTIME instead — `resolveInputBinding` throws naming
- * the os when a non-touch target lands on an unregistered row.
+ * Transport registrations are per semantic capability, not per exclusive
+ * input mode. That matters for multi-modal devices: adding touch support to a
+ * web/desktop target must not replace its mouse pointer or keyboard transport.
+ * A future platform adds one explicit row and only the capabilities it really
+ * implements; there is no web, Mac2, or touch fallback.
  */
-const NATIVE_INPUT_BINDINGS: Partial<
-  Record<E2ETarget["os"], InputBindingFactory>
-> = {
-  web: createWebInputBinding,
-  macos: createNativeInputBinding,
+const INPUT_ADAPTERS: Readonly<Record<E2ETarget["id"], TargetInputAdapters>> = {
+  "web-chromium-wasm": {
+    pointer: createWebInputBinding,
+    keyboard: createWebInputBinding,
+    scrollWheel: createWebInputBinding,
+  },
+  "macos-metal": {
+    pointer: createMacOsInputBinding,
+    keyboard: createMacOsInputBinding,
+    scrollWheel: createMacOsInputBinding,
+  },
+  "ios-simulator": {
+    pointer: createTouchInputBinding,
+    multiTouch: createTouchInputBinding,
+  },
+  "android-emulator": {
+    pointer: createTouchInputBinding,
+    multiTouch: createTouchInputBinding,
+  },
 };
 
-function resolveInputBinding(target: Readonly<E2ETarget>): InputBinding {
-  // Binding is selected by INPUT modality FIRST: a touch target (mobile) binds
-  // the same semantic gestures to a touch pointer. Only non-touch targets fall
-  // through to the per-os native binding registry. The Input surface handed
-  // back is identical either way, so scenarios never branch.
-  if (supportsCapability(target, "touch")) {
-    return createTouchInputBinding(browser, target.id);
+function createCapabilityInputBinding(
+  target: Readonly<E2ETarget>,
+): InputBinding {
+  const instances = new Map<InputBindingFactory, InputBinding>();
+
+  function resolveAdapter(capability: InputAdapterCapability): InputBinding {
+    if (!supportsCapability(target, capability)) {
+      throw new CapabilityUnavailableError(capability, target.id);
+    }
+
+    const factory = INPUT_ADAPTERS[target.id]?.[capability];
+    if (factory === undefined) {
+      throw new Error(
+        `No input adapter registered for capability ${JSON.stringify(capability)} on target ${JSON.stringify(target.id)}`,
+      );
+    }
+
+    const existing = instances.get(factory);
+    if (existing !== undefined) return existing;
+
+    const instance = factory(browser);
+    instances.set(factory, instance);
+    return instance;
   }
 
-  const factory = NATIVE_INPUT_BINDINGS[target.os];
-  if (factory === undefined) {
-    throw new Error(
-      `No non-touch input binding registered for os ${JSON.stringify(target.os)} (target ${JSON.stringify(target.id)})`,
-    );
-  }
-  return factory(browser);
+  // Pointer is the minimum useful Input contract. Resolve it eagerly so a
+  // target declaring pointer without wiring its adapter fails at construction,
+  // rather than halfway through a scenario.
+  const pointer = resolveAdapter("pointer");
+
+  const binding: InputBinding = {
+    async perform(source): Promise<void> {
+      switch (source.type) {
+        case "pointer":
+          await pointer.perform(source);
+          return;
+        case "key":
+          await resolveAdapter("keyboard").perform(source);
+          return;
+        case "wheel":
+          await resolveAdapter("scrollWheel").perform(source);
+          return;
+      }
+    },
+    async performControlClick(source, elementId): Promise<void> {
+      await pointer.performControlClick(source, elementId);
+    },
+    async pinch(gesture) {
+      const adapter = resolveAdapter("multiTouch");
+      if (adapter.pinch === undefined) {
+        throw new Error(
+          `Input adapter for capability "multiTouch" on target ${JSON.stringify(target.id)} does not implement pinch`,
+        );
+      }
+      await adapter.pinch(gesture);
+    },
+  };
+
+  return Object.freeze(binding);
 }
 
 export function createInput(target: Readonly<E2ETarget>): Input {
-  const binding = resolveInputBinding(target);
+  const binding = createCapabilityInputBinding(target);
 
   return Object.freeze({
     keyboard: createKeyboard(binding),
@@ -247,9 +306,14 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       );
     },
     async pinch(bounds: Rect, scale: number = 0.5): Promise<void> {
+      if (!supportsCapability(target, "multiTouch")) {
+        throw new CapabilityUnavailableError("multiTouch", target.id);
+      }
       const performPinch = binding.pinch;
       if (performPinch === undefined) {
-        throw new CapabilityUnavailableError("multiTouch", target.id);
+        throw new Error(
+          `Input binding for target ${JSON.stringify(target.id)} does not expose pinch`,
+        );
       }
       if (!(scale > 0)) {
         throw new Error("Pinch scale must be positive");

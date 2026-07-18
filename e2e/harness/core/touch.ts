@@ -5,7 +5,6 @@ import type {
   PinchGesture,
   PointerInputSource,
 } from "./inputBinding.js";
-import { CapabilityUnavailableError, type E2ETarget } from "./target.js";
 
 /**
  * Touch input binding (Appium XCUITest / UiAutomator2, W3C touch actions).
@@ -111,7 +110,6 @@ function fingerContact(
 
 export function createTouchInputBinding(
   driver: WebdriverIO.Browser,
-  targetId: E2ETarget["id"],
 ): InputBinding {
   return Object.freeze({
     async perform(source: InputSource): Promise<void> {
@@ -129,9 +127,10 @@ export function createTouchInputBinding(
           await replayTouchPointer(driver, source);
           return;
         case "wheel":
-          // A finger has no scroll wheel; fail with the SAME typed capability
-          // shape a mouse pinch throws (`use pinch to zoom on a touch target`).
-          throw new CapabilityUnavailableError("scrollWheel", targetId);
+          // Capability routing rejects wheel use before a wheel source reaches
+          // this focused touch adapter. Keep the adapter itself fail-closed if
+          // it is ever called directly or wired incorrectly.
+          throw new Error("Touch input adapter cannot replay a wheel source");
       }
     },
     async performControlClick(source: PointerInputSource): Promise<void> {

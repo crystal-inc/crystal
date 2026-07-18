@@ -1,7 +1,7 @@
 import { browser } from "@wdio/globals";
 
 import { createKeyboard, type Keyboard } from "./keyboard.js";
-import { createNativeInputBinding } from "./nativeInputBinding.js";
+import { createMacOsInputBinding } from "./macosInputBinding.js";
 import {
   CapabilityUnavailableError,
   supportsCapability,
@@ -92,10 +92,10 @@ async function clickElement(selector: string): Promise<void> {
 }
 
 export function createMacOsShell(target: Readonly<E2ETarget>): MacOsShell {
-  // The native key binding is the same one `createInput` uses for the native
+  // The macOS key binding is the same one `createInput` uses for the macOS
   // target, so menu key equivalents and dialog typing go through the exact W3C
   // action path the rest of the harness does — no parallel keystroke logic.
-  const keyboard: Keyboard = createKeyboard(createNativeInputBinding(browser));
+  const keyboard: Keyboard = createKeyboard(createMacOsInputBinding(browser));
 
   return Object.freeze({
     async closeWindow(): Promise<void> {
