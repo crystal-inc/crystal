@@ -3,10 +3,10 @@
 # correctly. Cheap + idempotent — verifies in microseconds, repairs only if
 # broken. Safe to run on every dev/build/test (wired into `pre*` + git hooks).
 #
-# Does NOT touch git state: no `submodule update`, no checkout/reset/clean, no
-# pnpm, no sync:rules. Only ever creates/replaces the SYMLINK paths in the
-# manifest — never tracked submodule content. So it can never disturb local
-# work on a submodule branch.
+# Does NOT update, checkout, reset, or clean Git content. It creates/replaces
+# symlink paths from the manifest and maintains skip-worktree only for the
+# nested back-link's local symlink representation. A real initialized nested
+# checkout is validated and preserved.
 #
 # Usage: bash scripts/ensure-links.sh   (or `pnpm ensure:links`)
 set -euo pipefail
@@ -18,11 +18,37 @@ cd "$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/links.manifest.sh
 source scripts/links.manifest.sh
 
+NESTED_PUBLIC_CHECKOUT=".private/glaze-ai/.private/glaze"
+
+is_valid_real_nested_public_checkout() {
+  local checkout="$1"
+  local actual_head checkout_root expected_head expected_root
+
+  [ "$checkout" = "$NESTED_PUBLIC_CHECKOUT" ] || return 1
+  [ -d "$checkout" ] && [ ! -L "$checkout" ] || return 1
+
+  checkout_root="$(GIT_NO_REPLACE_OBJECTS=1 git -C "$checkout" rev-parse --show-toplevel 2>/dev/null)" || return 1
+  checkout_root="$(cd "$checkout_root" 2>/dev/null && pwd -P)" || return 1
+  expected_root="$(cd "$checkout" 2>/dev/null && pwd -P)" || return 1
+  [ "$checkout_root" = "$expected_root" ] || return 1
+
+  actual_head="$(GIT_NO_REPLACE_OBJECTS=1 git -C "$checkout" rev-parse HEAD 2>/dev/null)" || return 1
+  expected_head="$(GIT_NO_REPLACE_OBJECTS=1 git -C .private/glaze-ai rev-parse HEAD:.private/glaze 2>/dev/null)" || return 1
+  [ "$actual_head" = "$expected_head" ]
+}
+
 restore_link() {
   local link="$1" target="$2"
 
   # Already correct → nothing to do (the common, hot path).
   if [ -L "$link" ] && [ "$(readlink "$link")" = "$target" ]; then
+    return 0
+  fi
+
+  # A recursively initialized fresh checkout uses the committed gitlink as a
+  # real repository. Preserve it only when both its physical root and HEAD are
+  # exactly the private tree's recorded nested public commit.
+  if is_valid_real_nested_public_checkout "$link"; then
     return 0
   fi
 
@@ -66,10 +92,15 @@ if [ "${#LINKS[@]}" -gt 0 ]; then
   done
 fi
 
-# The nested back-link is a symlink locally but a gitlink in glaze-ai's index;
-# skip-worktree keeps `git status` inside glaze-ai from erroring on it.
+# The local back-link symlink intentionally differs from the private gitlink and
+# needs skip-worktree. A real checkout must remain visible to Git, including
+# malformed or foreign paths that this script refused above.
 if [ -d ".private/glaze-ai" ]; then
-  (cd .private/glaze-ai && git update-index --skip-worktree .private/glaze 2>/dev/null) || true
+  if [ -L "$NESTED_PUBLIC_CHECKOUT" ]; then
+    GIT_NO_REPLACE_OBJECTS=1 git -C .private/glaze-ai update-index --skip-worktree .private/glaze
+  else
+    GIT_NO_REPLACE_OBJECTS=1 git -C .private/glaze-ai update-index --no-skip-worktree .private/glaze
+  fi
 fi
 
 exit "$status"
