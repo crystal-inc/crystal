@@ -115,7 +115,7 @@
 - Modify: `e2e/config/wdio.macos.ts`
 - Modify: `e2e/tests/unit/futureTargets.test.ts`
 
-- [ ] Add failing config tests showing a remote app URL replaces the local app and bypasses local existence checks.
+- [ ] Add failing config tests showing a server-visible remote app reference replaces the local app and bypasses local existence checks.
 - [ ] Add failing tests proving every target config remains local and credential-free when remote settings are absent.
 - [ ] Create one local/remote session composition function used by every target config.
 - [ ] Ensure no provider SDK or provider detail enters scenarios/harness.

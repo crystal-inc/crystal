@@ -13,6 +13,10 @@ import {
   createExecutionContext,
   createTargetExecutionProfile,
 } from "./executionProfile.js";
+import {
+  composeSessionConfig,
+  resolveRemoteSession,
+} from "./remoteProvider.js";
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:appPath": string;
@@ -23,12 +27,13 @@ interface Mac2Capabilities extends WebdriverIO.Capabilities {
 }
 
 const target = configureTarget(MACOS_TARGET);
+const remote = resolveRemoteSession();
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, {
       deviceName: process.env.GLAZE_MACOS_DEVICE ?? "Local Mac",
       osVersion: process.env.GLAZE_MACOS_VERSION ?? "managed",
-      execution: "local",
+      execution: remote === null ? "local" : "remote",
     }),
   ),
 );
@@ -49,15 +54,21 @@ const capabilities = {
   "appium:noReset": false,
   "appium:showServerLogs": true,
 } satisfies Mac2Capabilities;
+export const session = composeSessionConfig({
+  remote,
+  capabilities,
+  localServices: [["appium", appiumServiceConfig]],
+  localOnPrepare: () => {
+    requirePackagedApp(target, { mode: APP_BUILD_MODE });
+  },
+  appCapability: "appium:appPath",
+});
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
-  // Fail fast BEFORE Appium starts when the packaged app is not built — naming
-  // the expected path and the build script (`pnpm e2e:build:macos`).
-  onPrepare: () => {
-    requirePackagedApp(target, { mode: APP_BUILD_MODE });
-  },
+  ...session.connection,
+  ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
   mochaOpts: { timeout: 60_000 },
-  services: [...(baseConfig.services ?? []), ["appium", appiumServiceConfig]],
-  capabilities: [capabilities],
+  services: [...(baseConfig.services ?? []), ...session.services],
+  capabilities: session.capabilities,
 };

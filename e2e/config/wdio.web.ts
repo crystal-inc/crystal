@@ -9,14 +9,19 @@ import {
   createExecutionContext,
   createTargetExecutionProfile,
 } from "./executionProfile.js";
+import {
+  composeSessionConfig,
+  resolveRemoteSession,
+} from "./remoteProvider.js";
 
 const target = configureTarget(WEB_TARGET);
+const remote = resolveRemoteSession();
 export const execution = configureExecution(
   createExecutionContext(
     createTargetExecutionProfile(target, {
       deviceName: process.env.GLAZE_WEB_DEVICE ?? "Chromium",
       osVersion: process.env.GLAZE_WEB_VERSION ?? "managed",
-      execution: "local",
+      execution: remote === null ? "local" : "remote",
     }),
   ),
 );
@@ -30,21 +35,22 @@ const staticServerOptions = {
   ],
   port: 4173,
 } satisfies StaticServerOptions;
+const capabilities = {
+  browserName: "chrome",
+  webSocketUrl: true,
+  "goog:chromeOptions": {
+    args: ["--window-size=1200,800"],
+  },
+} satisfies WebdriverIO.Capabilities;
+export const session = composeSessionConfig({ remote, capabilities });
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
+  ...session.connection,
   baseUrl: "http://127.0.0.1:4173",
   services: [
     ...(baseConfig.services ?? []),
     ["static-server", staticServerOptions],
   ],
-  capabilities: [
-    {
-      browserName: "chrome",
-      webSocketUrl: true,
-      "goog:chromeOptions": {
-        args: ["--window-size=1200,800"],
-      },
-    },
-  ],
+  capabilities: session.capabilities,
 };

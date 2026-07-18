@@ -50,7 +50,7 @@ The run identity is explicit configuration (`GLAZE_E2E_RUN_ID` in automated/para
 
 ## Remote sessions
 
-Remote provider mapping is composed by every target WDIO config through one session resolver. A remote application URL replaces a local packaged path and bypasses the local artifact existence check where an uploaded application is applicable. Local execution remains the default and requires no credentials or paid service; contract tests exercise that default for every target config.
+Remote provider mapping is composed by every target WDIO config through one session resolver. A server-visible application reference replaces a local packaged path and bypasses the local artifact existence check. For iOS/Android this may be an uploaded artifact URL or provider id; Mac2 requires a path visible on the remote Appium host. Local execution remains the default and requires no credentials or paid service; contract tests exercise that default for every target config.
 
 ## Contract tests
 

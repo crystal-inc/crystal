@@ -243,3 +243,21 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
   // effect: importing the config for introspection never touches the filesystem.
   assert.equal(typeof config.onPrepare, "function");
 });
+
+test("every target config defaults to a credential-free local session", async () => {
+  const modules = [
+    await import("../../config/wdio.web.js"),
+    await import("../../config/wdio.macos.js"),
+    await import("../../config/wdio.ios.js"),
+    await import("../../config/wdio.android.js"),
+  ];
+
+  for (const module of modules) {
+    assert.equal(module.session.execution, "local");
+    assert.equal(module.execution.profile.execution, "local");
+    assert.deepEqual(module.session.connection, {});
+    assert.equal(Reflect.get(module.config, "user"), undefined);
+    assert.equal(Reflect.get(module.config, "key"), undefined);
+    assert.equal(Reflect.get(module.config, "hostname"), undefined);
+  }
+});

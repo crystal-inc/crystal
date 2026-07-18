@@ -15,17 +15,17 @@
  * free. Only once a remote run is explicitly requested does a missing required
  * credential fail — and it fails NAMING the exact variable.
  *
- * Composition (a farm config, kept out of this task's scope, would do):
+ * Every target config passes its target-owned local capabilities and services
+ * through `composeSessionConfig`. The composition strips local transports and
+ * local artifact checks for a farm run while leaving scenario code untouched.
  *
  * ```ts
  * const remote = resolveRemoteSession();
- * export const config = {
- *   ...createWdioConfig(target),
- *   ...(remote?.connection ?? {}),          // hub connection, or local
- *   capabilities: [{ ...localCaps, ...(remote?.capabilities ?? {}) }],
- * };
+ * const session = composeSessionConfig({ remote, capabilities: localCaps });
  * ```
  */
+
+import type { Options } from "@wdio/types";
 
 /** Env vars this module reads. Kept explicit so the contract is greppable. */
 const ENV = {
@@ -38,7 +38,7 @@ const ENV = {
   path: "GLAZE_REMOTE_PATH",
   tunnel: "GLAZE_REMOTE_TUNNEL",
   build: "GLAZE_REMOTE_BUILD",
-  appUrl: "GLAZE_REMOTE_APP_URL",
+  appReference: "GLAZE_REMOTE_APP_REFERENCE",
   capabilities: "GLAZE_REMOTE_CAPABILITIES",
 } as const;
 
@@ -65,10 +65,33 @@ export interface RemoteSession {
   /** Provider capability patch merged onto the target's own capabilities. */
   readonly capabilities: Readonly<Record<string, unknown>>;
   /**
-   * Uploaded app-artifact URL (mobile). When present it OVERRIDES a local app
-   * path — a farm runs the uploaded build, so no local artifact is required.
+   * App reference visible to the remote Appium server. This is normally an
+   * uploaded artifact URL/id on mobile, and a server-local `.app` path for
+   * Mac2. It replaces the developer machine's local build path.
    */
-  readonly appOverride: string | undefined;
+  readonly appReference: string | undefined;
+}
+
+type WdioServices = NonNullable<Options.Testrunner["services"]>;
+type PrepareHook = () => void | Promise<void>;
+
+export interface SessionCompositionInput {
+  readonly remote: RemoteSession | null;
+  readonly capabilities: WebdriverIO.Capabilities;
+  /** Services that provide a local transport, for example local Appium. */
+  readonly localServices?: WdioServices;
+  /** Local artifact validation; deliberately absent from a remote session. */
+  readonly localOnPrepare?: PrepareHook;
+  /** Capability containing a packaged app path/URL for native targets. */
+  readonly appCapability?: `appium:${string}`;
+}
+
+export interface SessionComposition {
+  readonly execution: "local" | "remote";
+  readonly connection: Readonly<Partial<RemoteConnection>>;
+  readonly capabilities: WebdriverIO.Capabilities[];
+  readonly services: WdioServices;
+  readonly onPrepare: PrepareHook | undefined;
 }
 
 function readOptional(env: RemoteEnv, name: string): string | undefined {
@@ -87,9 +110,7 @@ function readRequired(env: RemoteEnv, name: string, provider: string): string {
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return (
-    typeof value === "object" && value !== null && !Array.isArray(value)
-  );
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 /**
@@ -107,7 +128,7 @@ export function remoteRunRequested(env: RemoteEnv = process.env): boolean {
  * - Provider named but a required credential missing → throws NAMING the var.
  * - Fully configured → a session config carrying the hub connection, a merged
  *   capability patch (provider options + tunnel/build + any operator-supplied
- *   `GLAZE_REMOTE_CAPABILITIES` JSON), and an optional uploaded-app override.
+ *   `GLAZE_REMOTE_CAPABILITIES` JSON), and an optional remote app reference.
  */
 export function resolveRemoteSession(
   env: RemoteEnv = process.env,
@@ -169,6 +190,63 @@ export function resolveRemoteSession(
     provider,
     connection,
     capabilities,
-    appOverride: readOptional(env, ENV.appUrl),
+    appReference: readOptional(env, ENV.appReference),
+  };
+}
+
+/**
+ * Compose the complete local/remote WDIO session boundary for one target.
+ *
+ * Local is intentionally the identity path: no connection credentials are
+ * created and the target's capabilities, transport services, and artifact
+ * validation remain intact. Remote swaps only protocol/session concerns:
+ * provider capabilities are merged, local Appium is removed, and a reference
+ * visible to remote Appium replaces the developer machine's app path.
+ */
+export function composeSessionConfig(
+  input: SessionCompositionInput,
+): SessionComposition {
+  if (
+    input.appCapability !== undefined &&
+    !(input.appCapability in input.capabilities)
+  ) {
+    throw new Error(
+      `Local capabilities do not declare ${JSON.stringify(input.appCapability)}`,
+    );
+  }
+
+  if (input.remote === null) {
+    return {
+      execution: "local",
+      connection: {},
+      capabilities: [{ ...input.capabilities }],
+      services: [...(input.localServices ?? [])],
+      onPrepare: input.localOnPrepare,
+    };
+  }
+
+  if (
+    input.appCapability !== undefined &&
+    input.remote.appReference === undefined
+  ) {
+    throw new Error(
+      `${ENV.appReference} must be set for remote packaged-app target on ${JSON.stringify(input.remote.provider)}`,
+    );
+  }
+
+  const capabilities = {
+    ...input.capabilities,
+    ...input.remote.capabilities,
+  } as WebdriverIO.Capabilities & Record<string, unknown>;
+  if (input.appCapability !== undefined) {
+    capabilities[input.appCapability] = input.remote.appReference;
+  }
+
+  return {
+    execution: "remote",
+    connection: input.remote.connection,
+    capabilities: [capabilities],
+    services: [],
+    onPrepare: undefined,
   };
 }

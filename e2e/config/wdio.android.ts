@@ -13,6 +13,10 @@ import {
   createExecutionContext,
   createTargetExecutionProfile,
 } from "./executionProfile.js";
+import {
+  composeSessionConfig,
+  resolveRemoteSession,
+} from "./remoteProvider.js";
 
 /**
  * Android emulator target — Appium UiAutomator2 driver over the packaged glaze
@@ -40,6 +44,7 @@ interface UiAutomator2Capabilities extends WebdriverIO.Capabilities {
 }
 
 const target = configureTarget(ANDROID_TARGET);
+const remote = resolveRemoteSession();
 const deviceName = process.env.GLAZE_ANDROID_DEVICE ?? "Android Emulator";
 const osVersion = process.env.GLAZE_ANDROID_VERSION ?? "managed";
 export const execution = configureExecution(
@@ -47,7 +52,7 @@ export const execution = configureExecution(
     createTargetExecutionProfile(target, {
       deviceName,
       osVersion,
-      execution: "local",
+      execution: remote === null ? "local" : "remote",
     }),
   ),
 );
@@ -74,14 +79,21 @@ const capabilities = {
   "appium:autoGrantPermissions": true,
   "appium:noReset": false,
 } satisfies UiAutomator2Capabilities;
+export const session = composeSessionConfig({
+  remote,
+  capabilities,
+  localServices: [["appium", appiumServiceConfig]],
+  localOnPrepare: () => {
+    requirePackagedApp(target, { mode: APP_BUILD_MODE });
+  },
+  appCapability: "appium:app",
+});
 
 export const config: WebdriverIO.Config = {
   ...baseConfig,
-  // Fail fast BEFORE Appium starts when the packaged app is not built.
-  onPrepare: () => {
-    requirePackagedApp(target, { mode: APP_BUILD_MODE });
-  },
+  ...session.connection,
+  ...(session.onPrepare === undefined ? {} : { onPrepare: session.onPrepare }),
   mochaOpts: { timeout: 120_000 },
-  services: [...(baseConfig.services ?? []), ["appium", appiumServiceConfig]],
-  capabilities: [capabilities],
+  services: [...(baseConfig.services ?? []), ...session.services],
+  capabilities: session.capabilities,
 };
