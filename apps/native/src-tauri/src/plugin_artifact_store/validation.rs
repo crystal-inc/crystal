@@ -1,7 +1,7 @@
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 
-use super::error::PluginStoreError;
+use super::error::PluginArtifactStoreError;
 use super::manifest::read_installed_manifest;
 use super::types::{GrantState, Installation, Provenance};
 
@@ -42,7 +42,7 @@ pub(crate) fn validate_grants(
     grants: &GrantState,
     plugin_id: &str,
     artifact_digest: &str,
-) -> Result<(), PluginStoreError> {
+) -> Result<(), PluginArtifactStoreError> {
     let unique_permissions: BTreeSet<&str> =
         grants.permissions.iter().map(String::as_str).collect();
     let unique_origins: BTreeSet<&str> =
@@ -61,14 +61,14 @@ pub(crate) fn validate_grants(
             .iter()
             .any(|origin| !is_valid_network_origin(origin))
     {
-        return Err(PluginStoreError::InvalidGrantState);
+        return Err(PluginArtifactStoreError::InvalidGrantState);
     }
     Ok(())
 }
 
 pub(crate) fn validate_installation_authority(
     installation: &Installation,
-) -> Result<(), PluginStoreError> {
+) -> Result<(), PluginArtifactStoreError> {
     let manifest = read_installed_manifest(&installation.artifact.package_bytes)?;
     let granted_permissions: BTreeSet<&str> = installation
         .grants
@@ -107,7 +107,7 @@ pub(crate) fn validate_installation_authority(
             .iter()
             .any(|origin| !is_valid_network_origin(origin))
     {
-        return Err(PluginStoreError::InvalidGrantState);
+        return Err(PluginArtifactStoreError::InvalidGrantState);
     }
     Ok(())
 }
