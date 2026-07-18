@@ -1,6 +1,6 @@
 # Client Platform Architecture
 
-Status: accepted  
+Status: accepted
 Date: 2026-07-19
 
 ## Context
