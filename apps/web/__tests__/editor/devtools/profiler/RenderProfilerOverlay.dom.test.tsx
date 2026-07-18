@@ -202,8 +202,8 @@ describe('RenderProfilerOverlay', () => {
     expect(screen.queryByLabelText('Paint breakdown')).toBeNull();
   });
 
-  it('degrades gracefully under the PixiJS backend', () => {
-    setProfilerBackend('pixi');
+  it('degrades gracefully while the renderer is loading', () => {
+    setProfilerBackend('loading');
     render(<RenderProfilerOverlay />);
     openOverlay();
     expect(screen.getByText(/render-core not active/)).toBeTruthy();
@@ -272,7 +272,6 @@ describe('RenderProfilerOverlay', () => {
     expect(screen.getByText(/threads \/ lanes/)).toBeTruthy();
     expect(screen.getByText(/^main$/)).toBeTruthy();
     expect(screen.getByText(/image-decode/)).toBeTruthy();
-    expect(screen.getByText(/font-bake/)).toBeTruthy();
     expect(screen.getByText(/^gpu$/)).toBeTruthy();
     expect(screen.getByText(/^loaf$/)).toBeTruthy();
   });

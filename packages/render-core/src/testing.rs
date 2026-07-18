@@ -1736,8 +1736,7 @@ pub fn draw_chrome_labels(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {
 /// 8c.1: container labels GATED OFF by LOD. The SAME label set as
 /// `draw_chrome_labels`, but painted with the held `show_labels` flag FALSE (the
 /// state a viewport below `LOD_MIN_LABEL` produces). EXPECT a blank white frame —
-/// the LOD gate suppresses every container label below the threshold (TS parity:
-/// ContainerLabelRenderer hides labels at far zoom-out). All the OTHER chrome
+/// the LOD gate suppresses every container label below the threshold. All other chrome
 /// (selection, handles, snap, hover, cursors) is unaffected — only labels gate —
 /// but this fixture carries labels only, so the whole frame is empty.
 pub fn draw_chrome_labels_gated(canvas: &skia_safe::Canvas, _w: f32, _h: f32) {

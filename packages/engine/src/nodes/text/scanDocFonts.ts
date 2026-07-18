@@ -31,7 +31,7 @@ import {
   DEFAULT_ITALIC,
   resolveLeafFontTuple,
 } from './fontDefaults';
-import { fontTupleKey } from './scanDocCodepoints';
+import { fontTupleKey } from './fontTupleKey';
 
 export interface UsedFont {
   family: string;

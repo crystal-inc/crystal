@@ -1,5 +1,4 @@
 // packages/renderer/src/core/DirtyTracker.ts
-import type { Application } from 'pixi.js';
 import type { NodeComponents } from '@repo/engine/nodes';
 import type { CanvasStateProvider, DirtyFlags } from '../types';
 import {
@@ -57,8 +56,6 @@ export class DirtyTracker {
   private lastBackground = 0;
   private lastBackgroundPattern = '';
   private lastCanvasColor = '';
-  private lastScreenWidth = 0;
-  private lastScreenHeight = 0;
   private lastEditingNodeId: string | null = null;
   private lastEditingCursorPos = 0;
   private lastEditingSelStart: number | null = null;
@@ -71,17 +68,15 @@ export class DirtyTracker {
    * Last value of the ephemeral canvas-background override keyed slot
    * (`gesture/canvasBackground`). A canvas-preference scrub writes it through
    * keyed presence without changing the stored preference; clearing the slot on
-   * release makes BackgroundRenderer return to the stored value.
+   * release makes the background return to the stored value.
    * Fresh object per preview frame, so reference-compare detects every step.
    */
   private lastBgOverride: unknown = undefined;
   private readonly state: CanvasStateProvider;
   private readonly presenceProvider: PresenceProvider | null;
-  private readonly app?: Application;
 
-  constructor(state: CanvasStateProvider, app?: Application, presence?: PresenceProvider) {
+  constructor(state: CanvasStateProvider, presence?: PresenceProvider) {
     this.state = state;
-    this.app = app;
     this.presenceProvider = presence ?? null;
     this.snapshot();
   }
@@ -163,16 +158,6 @@ export class DirtyTracker {
       this.lastSubTool = tool.activeSubTool;
     }
 
-    if (this.app) {
-      const sw = this.app.screen.width;
-      const sh = this.app.screen.height;
-      if (sw !== this.lastScreenWidth || sh !== this.lastScreenHeight) {
-        this._viewport = true;
-        this.lastScreenWidth = sw;
-        this.lastScreenHeight = sh;
-      }
-    }
-
     const editing = this.state.getEditingState();
     if (
       editing.nodeId !== this.lastEditingNodeId ||
@@ -202,8 +187,8 @@ export class DirtyTracker {
 
     if (this.presenceProvider) {
       // Ephemeral canvas-background preference preview. Feed it into the same
-      // `background` flag the stored theme uses, so BackgroundRenderer
-      // redraws the live override (and reverts when the slot clears on release).
+      // `background` flag the stored theme uses, so the live override is redrawn
+      // (and reverts when the slot clears on release).
       const bgOverride = readKeyedPresenceSlot(this.presenceProvider, CANVAS_BACKGROUND_GESTURE_SLOT);
       if (bgOverride !== this.lastBgOverride) {
         this._background = true;
@@ -316,10 +301,6 @@ export class DirtyTracker {
     const tool = this.state.getActiveTool();
     this.lastTool = tool.activeTool;
     this.lastSubTool = tool.activeSubTool;
-    if (this.app) {
-      this.lastScreenWidth = this.app.screen.width;
-      this.lastScreenHeight = this.app.screen.height;
-    }
     const editing = this.state.getEditingState();
     this.lastEditingNodeId = editing.nodeId;
     this.lastEditingCursorPos = editing.cursorPos;

@@ -29,7 +29,7 @@ import { DEFAULT_LAYOUT_CONFIG, resolveConstraints } from '@repo/engine/layout';
 import type { ConstraintsComponent } from '@repo/engine/nodes';
 import type { DirtyFlags } from '../../src/types';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 
@@ -81,7 +81,7 @@ function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedI
       },
     },
     getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   return { ctx, commit, commitEphemeral, getPresence: () => lastPresence };
 }

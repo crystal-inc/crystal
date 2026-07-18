@@ -19,7 +19,7 @@
 // already re-baked is SHARP (more snapshot pixels per local unit), not blurry. The
 // step is DEBOUNCED to the settled tile band (no per-band re-bake mid-zoom-sweep;
 // the existing snapshot blits stretched during the sweep), and constant WITHIN a
-// band (a within-band zoom shows it slightly soft — the accepted PixiJS tradeoff).
+// band (a within-band zoom shows it slightly soft — an accepted quality tradeoff).
 // The device snapshot size (`variant box × step`) is capped at
 // `MAX_SNAPSHOT_TEXTURE_PX` (4096); a step that would exceed it for a large variant
 // is reduced to fit (down to the flat 1.0 floor) so we never demand an oversized

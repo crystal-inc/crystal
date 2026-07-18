@@ -172,9 +172,7 @@ fn stroke_fill_path(path: &Path, width: f32) -> Option<Path> {
 /// shadows and are handled elsewhere.
 ///
 /// Opacity chain: shadow alpha = effect color's packed alpha × the
-/// accumulated `world_opacity` — the same ancestor chain fills use (TS: the
-/// shadow container is a child of the node container, so PixiJS multiplies
-/// the node's alpha onto it).
+/// accumulated `world_opacity` — the same ancestor chain fills use.
 pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, world_opacity: f32) {
     for effect in &shape.effects {
         if !effect.visible || effect.kind != EffectKind::DropShadow {

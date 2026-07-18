@@ -1,20 +1,20 @@
 /**
- * Task 9b.9 — FORKED-ENGINE VALIDATION (the capstone proof).
+ * RenderCoreCanvasEngine validation harness.
  *
- * THROWAWAY harness. Constructs the FORKED `RenderCoreCanvasEngine` (render-core
+ * THROWAWAY harness. Constructs `RenderCoreCanvasEngine` (render-core
  * Skia/Rust/WASM) on a REAL `WorkspaceDoc` and renders it end-to-end — the proof
  * the capstone works as a real engine class, not hand-wired `core.*` calls like
- * the 9a integration spike. The fork runs the SAME systems + interaction handlers
- * the production PixiJS engine uses (via `createRenderCoreEngine`), drives the
+ * the 9a integration spike. It runs the production systems and interaction
+ * handlers via `createRenderCoreEngine`, drives the
  * render-core frame loop, and switches pages through the bulk re-seed handshake.
  *
  * Driven proofs (each an on-screen button + `window.__RCENGINE__` for a driver):
- *   - render the doc (the fork's own render-on-demand loop paints frame one)
- *   - pan/zoom → ViewportManager → set_viewport (no Pixi container mutate)
+ *   - render the doc (the engine's render-on-demand loop paints frame one)
+ *   - pan/zoom → ViewportManager → set_viewport
  *   - selection → the chrome producer pushes a selection box via set_chrome
  *   - page switch → new graph ref → serializeBulk re-seed (the 9b.4 handshake)
  *
- * The fork owns the canvas + the loop; this screen only builds the
+ * The engine owns the canvas + the loop; this screen only builds the
  * CanvasStateProvider over the doc + wires the loaded render-core handle in.
  */
 import { useRef, useState } from 'react';
@@ -193,7 +193,7 @@ export function RenderCoreEngineSpikeScreen() {
         activeGraph = page1.sceneGraph;
         activePageId = page1.id;
 
-        // Construct + init the FORK — the SAME systems/handlers as production,
+        // Construct + initialize the engine with the production systems/handlers,
         // driving render-core. `createRenderCoreEngine` wires the viewport sink
         // + the Skia eyedropper.
         engine = createRenderCoreEngine(loaded, canvas);
@@ -210,7 +210,7 @@ export function RenderCoreEngineSpikeScreen() {
           if (!next) return;
           activeGraph = next.sceneGraph;
           activePageId = page2Id;
-          // Fire a store change → the fork polls a new graph ref → bulk re-seed.
+          // Fire a store change → the engine polls a new graph ref → bulk re-seed.
           fire();
           engine?.markDirty();
         };
@@ -237,10 +237,10 @@ export function RenderCoreEngineSpikeScreen() {
 
   return (
     <div style={{ padding: 16, fontFamily: 'monospace', background: '#fff', minHeight: '100vh' }}>
-      <h1 style={{ fontSize: 16 }}>RenderCoreCanvasEngine spike (9b.9) — forked engine on a real doc</h1>
+      <h1 style={{ fontSize: 16 }}>RenderCoreCanvasEngine spike — engine on a real doc</h1>
       <p style={{ fontSize: 12, color: '#555' }}>
-        The FORKED engine (render-core) running the SAME systems + interaction handlers as the PixiJS
-        engine, driving the render-core frame loop end-to-end over a real <b>WorkspaceDoc</b>.
+        The render-core engine running the production systems and interaction handlers, driving the
+        frame loop end-to-end over a real <b>WorkspaceDoc</b>.
       </p>
       <div style={{ display: 'flex', gap: 8, marginBottom: 8, fontSize: 12, flexWrap: 'wrap' }}>
         <button type="button" data-run="pan" onClick={() => window.__RCENGINE__?.panZoom?.({ x: -200, y: -100, scale: 0.5 })}>

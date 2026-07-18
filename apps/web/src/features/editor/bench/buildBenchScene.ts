@@ -20,7 +20,7 @@ import { solidFill, uniformStrokeWeight, type Effect, type Fill, type GradientPa
  * The scenes scale up to stress different rendering costs:
  *  - S1/S2 — mixed content (solid + gradient rects, text, nested frames) plus
  *            a fixed all-kinds showcase row below the grid (ellipse / line /
- *            arrow / path / section) for the renderer-v2 visual smoke (B.7)
+ *            arrow / path / section) for the render-core visual smoke (B.7)
  *  - S3    — a flood of solid rects in a grid (fill batching)
  *  - S4    — text-heavy (glyph layout + atlas)
  *  - S5    — effect-heavy (shadow / blur filter passes)
@@ -655,8 +655,8 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
 /**
  * B#4 — the PARITY-SURFACE breadth scene. The shadow corpus historically only
  * exercised LINEAR gradients, CENTER strokes, and unsmoothed corners, so parity
- * for the rest of render-core's non-text drawing surface was never MEASURED (it is
- * IMPLEMENTED — just never diffed vs PixiJS). This fixed-coordinate scene lays out
+ * for the rest of render-core's non-text drawing surface was never measured. This
+ * fixed-coordinate scene lays out
  * one node per uncovered draw feature in a tidy band so the dual-render harness can
  * score each in isolation:
  *

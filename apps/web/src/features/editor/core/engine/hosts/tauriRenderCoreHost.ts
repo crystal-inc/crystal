@@ -2,14 +2,14 @@
  * `TauriRenderCoreHost` — the IPC transport implementation of `RenderCoreHost`
  * (`@repo/renderer`) that drives the NATIVE Metal
  * render-core across the Tauri v2 command boundary. The `RenderCoreCanvasEngine`
- * fork holds this instead of the in-process WASM handle; every method it calls
+ * engine holds this instead of the in-process WASM handle; every method it calls
  * becomes a Tauri `invoke(...)`.
  *
  * DESIGN (mirrors the Rust `RenderHost`):
  *   - VOID methods are FIRE-AND-FORGET — `invoke` is issued synchronously and the
  *     returned promise is NOT awaited. The FIRST rejection LATCHES the host DEAD:
  *     `onHostDead(reason)` fires ONCE and every later call is a no-op. The mount
- *     chain (`useCanvasEngine`) uses `onHostDead` to descend to the WASM backend.
+ *     mount (`useCanvasEngine`) uses `onHostDead` to surface a fatal renderer state.
  *   - `applyDeltas` returns the invoke promise mapped to render-core's i32 status:
  *     resolve → `Number(result)`, reject → latch dead + `-100`. CRUCIAL bounded
  *     contract (review carry-forward): once DEAD, `applyDeltas` returns a resolved

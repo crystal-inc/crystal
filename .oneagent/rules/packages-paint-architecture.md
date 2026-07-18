@@ -7,89 +7,108 @@ applyTo: "packages/paint/**"
 
 # @repo/paint
 
-Color types, style definitions, and conversions. Pure TypeScript, zero runtime dependencies. Single source of truth for everything color-related across the monorepo — engine, renderer, ui-kit, and web app all import directly.
+Color, paint, stroke, effect, blend, and conversion primitives. The package is pure TypeScript and depends only on `@repo/shared` for shared value helpers and `culori` for OKLCH conversion. Engine, renderer, ui-kit, and the web app import these values directly.
 
 ## Folder layout
 
 ```
 src/
 ├── types/                  — all type definitions (no runtime)
-│   ├── rgba.ts             — RGBA, HSVA, HSLA (normalized 0-1) + isRGBA guard
-│   ├── paint.ts            — ColorStop, SolidPaint, gradient paints, Paint
+│   ├── rgba.ts             — RGBA, HSVA, HSLA, OKLCHA + isRGBA guard
+│   ├── paint.ts            — solid/gradient/image paints + gradient transforms
 │   ├── blend.ts            — BlendMode (16 CSS blend modes)
 │   ├── fill.ts             — Fill { paint, opacity, visible, blendMode?, referenceId? }
-│   ├── stroke.ts           — Stroke { paint, width, opacity, position, visible, blendMode?, referenceId? }
-│   └── effect.ts           — Effect + EffectType ('dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur')
+│   ├── stroke.ts           — Stroke + uniform/per-side StrokeWeight
+│   ├── imageAdjustments.ts — image tone controls, clamping, wire order
+│   └── effect.ts           — Effect + EffectType
 ├── constants/
 │   └── colors.ts           — BLACK, WHITE (frozen RGBA)
 ├── styles/
-│   └── defaults.ts         — createDefaultFill(), createDefaultStroke(), solidFill(color, opts?)
+│   ├── defaults.ts         — createDefaultFill(), createDefaultStroke(), solidFill()
+│   └── strokeWeight.ts     — construction, mapping, equality, validation
 ├── conversions/
 │   ├── hex.ts              — rgbaToHex, rgbaToHex8, hexToRgba
 │   ├── hsv.ts              — rgbaToHsva, hsvaToRgba
 │   ├── hsl.ts              — rgbaToHsla, hslaToRgba
-│   └── output.ts           — rgbaToPixi (0xRRGGBB), rgbaToCss, cssToPixi
-└── gradient.ts             — interpolateColor, sampleGradient
+│   ├── oklch.ts            — rgbaToOklch, oklchToRgba
+│   └── output.ts           — rgbaToCss, cssToRgb24, cssToRgba32
+├── gradient.ts             — interpolateColor, sampleGradient
+├── colorStop.ts            — stable-id color-stop construction
+└── equality.ts             — structural paint/fill/stroke equality
 ```
 
 ## Color spaces
 
-| Format | Shape | Range | Used for |
-|--------|-------|-------|----------|
-| **RGBA** | `{ r, g, b, a }` | 0–1 | Primary internal format. Node components. Math. |
-| **HSVA** | `{ h, s, v, a }` | h: 0–360, s/v/a: 0–1 | Color picker (primary color space) |
-| **HSLA** | `{ h, s, l, a }` | h: 0–360, s/l/a: 0–1 | Color input fields |
-| **Hex** | `#RRGGBB` / `#RRGGBBAA` | — | Display, legacy storage |
-| **PixiJS int** | `0xRRGGBB` | — | Renderer fills/strokes |
-| **CSS string** | `rgba(r, g, b, a)` (0–255) | — | CSS style attributes |
+| Format         | Shape                      | Range                      | Used for                                        |
+| -------------- | -------------------------- | -------------------------- | ----------------------------------------------- |
+| **RGBA**       | `{ r, g, b, a }`           | 0–1                        | Primary internal format. Node components. Math. |
+| **HSVA**       | `{ h, s, v, a }`           | h: 0–360, s/v/a: 0–1       | Color picker (primary color space)              |
+| **HSLA**       | `{ h, s, l, a }`           | h: 0–360, s/l/a: 0–1       | Color input fields                              |
+| **OKLCHA**     | `{ l, c, h, a }`           | normalized lightness/alpha | Perceptual color conversion                     |
+| **Hex**        | `#RRGGBB` / `#RRGGBBAA`    | —                          | Display, legacy storage                         |
+| **RGB24 int**  | `0xRRGGBB`                 | —                          | Renderer fills/strokes and background colors    |
+| **CSS string** | `rgba(r, g, b, a)` (0–255) | —                          | CSS style attributes                            |
 
 ## Paint model
 
 ```ts
 type Paint = SolidPaint | GradientPaint | ImagePaint;
 
-interface SolidPaint          { type: 'solid'; color: RGBA; }
+interface SolidPaint {
+  type: "solid";
+  color: RGBA;
+}
 
-type GradientPaint = LinearGradientPaint | RadialGradientPaint
-                  | AngularGradientPaint | DiamondGradientPaint;
+type GradientPaint =
+  | LinearGradientPaint
+  | RadialGradientPaint
+  | AngularGradientPaint
+  | DiamondGradientPaint;
 
 interface LinearGradientPaint {
-  type: 'linear-gradient';
+  type: "linear-gradient";
   stops: ColorStop[];
-  angle: number;               // degrees
+  angle: number; // degrees
+  transform?: GradientTransform;
 }
 
 interface RadialGradientPaint {
-  type: 'radial-gradient';
+  type: "radial-gradient";
   stops: ColorStop[];
   center: Point;
   radius: { x: number; y: number };
 }
 
 interface AngularGradientPaint {
-  type: 'angular-gradient';
+  type: "angular-gradient";
   stops: ColorStop[];
   center: Point;
   angle: number;
 }
 
 interface DiamondGradientPaint {
-  type: 'diamond-gradient';
+  type: "diamond-gradient";
   stops: ColorStop[];
   center: Point;
   radius: { x: number; y: number };
 }
 
-interface ColorStop { position: number /* 0–1 */; color: RGBA; }
+interface ColorStop {
+  position: number /* 0–1 */;
+  color: RGBA;
+}
 
 // Image fill — only a content-hash HANDLE lives on the paint; the bytes resolve
 // against the document's image registry (`WorkspaceDoc.getImage`).
-type ImageScaleMode = 'fill' | 'fit' | 'crop' | 'tile';
+type ImageScaleMode = "fill" | "fit" | "crop" | "tile";
 
 interface ImagePaint {
-  type: 'image';
-  imageHash: string;            // resolves bytes against the doc image registry
-  scaleMode: ImageScaleMode;    // how the texture fits the node's box
+  type: "image";
+  imageHash: string; // resolves bytes against the doc image registry
+  scaleMode: ImageScaleMode; // how the texture fits the node's box
+  adjustments?: ImageAdjustments;
+  cropTransform?: GradientTransform;
+  tileScale?: number;
 }
 ```
 
@@ -100,35 +119,49 @@ interface ImagePaint {
 ```ts
 interface Fill {
   paint: Paint;
-  opacity: number;              // 0-1
+  opacity: number; // 0-1
   visible: boolean;
   blendMode?: BlendMode;
-  referenceId?: string;         // lazy stable handle for variable binding etc.
+  referenceId?: string; // lazy stable handle for variable binding etc.
 }
 
 interface Stroke {
   paint: Paint;
   width: number;
   opacity: number;
-  position: 'inside' | 'outside' | 'center';
+  position: "inside" | "outside" | "center";
   visible: boolean;
   blendMode?: BlendMode;
   referenceId?: string;
 }
 
 interface Effect {
-  type: EffectType;             // 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur'
+  type: EffectType; // 'dropShadow' | 'innerShadow' | 'blur' | 'backgroundBlur'
   visible: boolean;
-  color?: RGBA;                 // shadow types only
+  color?: RGBA; // shadow types only
   offset?: { x: number; y: number };
-  radius: number;               // blur amount
-  spread?: number;              // shadow types
+  radius: number; // blur amount
+  spread?: number; // shadow types
   referenceId?: string;
 }
 
-type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'lighten'
-               | 'color-dodge' | 'color-burn' | 'hard-light' | 'soft-light'
-               | 'difference' | 'exclusion' | 'hue' | 'saturation' | 'color' | 'luminosity';
+type BlendMode =
+  | "normal"
+  | "multiply"
+  | "screen"
+  | "overlay"
+  | "darken"
+  | "lighten"
+  | "color-dodge"
+  | "color-burn"
+  | "hard-light"
+  | "soft-light"
+  | "difference"
+  | "exclusion"
+  | "hue"
+  | "saturation"
+  | "color"
+  | "luminosity";
 ```
 
 `referenceId` is a lazy handle generated when an external system (variable binding, animation, component override) first needs to refer to this specific fill/stroke/effect inside its parent's array. It's not entity identity — moving the fill to a different node keeps the same handle.
@@ -136,28 +169,42 @@ type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'ligh
 ## Usage
 
 ```ts
-import { type RGBA, type Paint, type SolidPaint, BLACK, WHITE } from '@repo/paint';
-import { type Fill, type Stroke, type Effect, type EffectType, type BlendMode } from '@repo/paint';
-import { rgbaToHex, hexToRgba, rgbaToPixi, cssToPixi } from '@repo/paint';
-import { sampleGradient } from '@repo/paint';
-import { createDefaultFill, createDefaultStroke } from '@repo/paint';
+import {
+  type RGBA,
+  type Paint,
+  type SolidPaint,
+  BLACK,
+  WHITE,
+} from "@repo/paint";
+import {
+  type Fill,
+  type Stroke,
+  type Effect,
+  type EffectType,
+  type BlendMode,
+} from "@repo/paint";
+import { rgbaToHex, hexToRgba, cssToRgb24, cssToRgba32 } from "@repo/paint";
+import { rgbaToOklch, oklchToRgba } from "@repo/paint";
+import { sampleGradient } from "@repo/paint";
+import { createDefaultFill, createDefaultStroke } from "@repo/paint";
+import { uniformStrokeWeight, perSideStrokeWeight } from "@repo/paint";
 ```
 
 No subpath exports — everything comes from the top-level barrel.
 
 ## Who imports this
 
-| Package | What it uses |
-|---------|--------------|
-| `@repo/engine` | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults |
-| `@repo/renderer` | `rgbaToPixi`, `rgbaToCss` for drawing; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
-| `@repo/ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields |
-| `apps/web` | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns |
+| Package          | What it uses                                                                                                            |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `@repo/engine`   | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults     |
+| `@repo/renderer` | `cssToRgb24` for packed renderer colors; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
+| `@repo/ui-kit`   | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields                          |
+| `apps/web`       | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns                                                           |
 
 ## Conventions
 
 - RGBA is the internal format. Convert to HSVA/HSLA only at picker/input boundaries.
-- Anything writing to a PixiJS shape uses `rgbaToPixi` (24-bit int) and a separate alpha channel.
+- Use `cssToRgb24` at packed `0xRRGGBB` boundaries and `cssToRgba32` where straight alpha is carried in `0xRRGGBBAA`.
 - CSS strings (`rgbaToCss`) are for CSS-driven UI, not for renderer.
 
 ## Testing

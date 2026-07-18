@@ -4,8 +4,8 @@
  * Single source of truth for the `fontFamily` / `fontWeight` / `fontStyle`
  * mark defaults. `schema.ts` declares the corresponding marks via
  * `markAttrs(DEFAULT_FONT_FAMILY)` / `markAttrs(DEFAULT_FONT_WEIGHT)` /
- * `markAttrs(DEFAULT_FONT_STYLE)`, and the document scanners
- * (`scanDocFonts`, `scanDocCodepoints`) resolve marks-absent runs to these
+ * `markAttrs(DEFAULT_FONT_STYLE)`, and the document font scanner resolves
+ * marks-absent runs to these
  * same values. Keeping them here means the schema and the scanners reference
  * ONE constant instead of holding their own copies in lockstep via a comment.
  */
@@ -21,19 +21,18 @@ export const DEFAULT_FONT_STYLE = 'normal' as const;
 
 /**
  * Whether the default style is italic. Derived from `DEFAULT_FONT_STYLE` so
- * the boolean view the scanners use stays in lockstep with the string view
+ * the boolean view the scanner uses stays in lockstep with the string view
  * the schema declares.
  */
 export const DEFAULT_ITALIC = DEFAULT_FONT_STYLE === ('italic' as string);
 
-/** A PM mark as it appears in the scanners' parsed doc JSON. */
+/** A PM mark as it appears in the scanner's parsed doc JSON. */
 type FontMark = { type: string; attrs?: Record<string, unknown> };
 
 /**
  * Resolve a text leaf's `(family, weight, italic)` from its PM marks, falling
  * back to the inherited values for any mark the leaf doesn't carry. The single
- * definition both doc scanners (`scanDocFonts`, `scanDocCodepoints`) use — the
- * per-leaf resolution was previously copy-pasted byte-for-byte in each.
+ * definition the document font scanner uses.
  */
 export function resolveLeafFontTuple(
   marks: readonly FontMark[] | undefined,

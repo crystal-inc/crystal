@@ -48,7 +48,7 @@ export function writeOverridesToGraph(
 /**
  * Write a WORLD-space transform override into the graph's LOCAL frame.
  *
- * The render merge (`NodeSyncRenderer.applyOverride` /
+ * The render merge (`mergeLocalScene` /
  * `effectiveTransform.getEffectiveWorldTransform`) treats the override x/y as
  * world and, for the body, subtracts `effectiveBodyParentOffset` — i.e.
  * `getParentWorldOffset` of the parent the mirror draws the node under. This is

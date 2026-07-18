@@ -19,9 +19,8 @@ import {
 
 /**
  * Assemble the `RenderCoreCanvasEngine` (the render-core renderer) with its
- * systems + interaction handlers. render-core paints from the delta + chrome +
- * presence, so there is no PixiJS `rendering/` layer. Two plugins are wired
- * specifically for render-core:
+ * systems + interaction handlers. render-core paints from the delta, chrome,
+ * and presence streams. Two plugins are wired specifically for render-core:
  *   - `ViewportManager(engine.viewportSink)` — pushes `set_viewport`,
  *   - `EyedropperHandler(core.samplePixel)` — reads the picked pixel off the
  *     Skia surface.

@@ -293,8 +293,8 @@ impl RenderState {
     }
 
     /// PRODUCTION canvas-background channel (9b.5): set the document's canvas
-    /// background — the page color + the dot/grid color (both 24-bit `0xRRGGBB`,
-    /// the engine's `cssToPixi` output) + the pattern byte (0 = dots, 1 = plain).
+    /// background — the page color + the dot/grid color (both 24-bit `0xRRGGBB`)
+    /// plus the pattern byte (0 = dots, 1 = plain).
     /// Stored only — NO tile re-bake, NO dirtying: the background is a screen-space
     /// pass repainted every frame inside `blit_visible`. TS pushes this when
     /// `getCanvasBackground()` / the theme dot color changes (it's cheap + idle so

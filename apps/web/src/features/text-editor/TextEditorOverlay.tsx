@@ -46,7 +46,7 @@ function computeNodeScreenRect(nodeId: string, viewport: ViewportState): ScreenR
     const { screenX, screenY } = worldToScreen(wt.x, wt.y, viewport);
     // Keep width / height in NATIVE coords. The host applies viewport.scale
     // via CSS transform so the entire DOM subtree (font, glyphs, layout)
-    // scales together with the PixiJS canvas — that's what makes PM's
+    // scales together with the render-core canvas — that's what makes PM's
     // `coordsAtPos` align with the canvas-painted glyphs at any zoom.
     return {
       left: screenX,
@@ -139,7 +139,7 @@ function ActiveTextEditor({ nodeId }: { nodeId: string }) {
   // the ref is set before the mount effect runs. We hide it until positioned.
   //
   // Combine viewport.scale + rotation into a single CSS transform with origin
-  // 0,0. Scale FIRST then rotate, mirroring the PixiJS container order
+  // 0,0. Scale first then rotate, matching the canvas transform order
   // (scale-then-rotate around top-left). With native width/height + visual
   // scaling via transform, the entire PM editable subtree (font glyphs,
   // marks' inline CSS, line wrap) scales together with the canvas, so

@@ -5,7 +5,7 @@ import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import { textSchema, type TextPreset } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
-import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/activeTextLayoutSource';
+import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import {
@@ -64,7 +64,7 @@ export interface MountTextEditorOptions {
 //      `selectionDecorationPlugin` renders both selection band and caret as
 //      DOM overlays; the natives would double-paint with browser defaults.
 //   2. `.glaze-text-selection` — per-line rects emitted by the plugin.
-//      `color-mix` gives `--selection` 30% alpha so the PixiJS-rendered
+//      `color-mix` gives `--selection` 30% alpha so the canvas-rendered
 //      glyphs underneath stay visible through the translucent band.
 //   3. `.glaze-caret` + `@keyframes glaze-caret-blink` — 1px-wide vertical
 //      strip positioned from the engine's text layout (see
@@ -143,11 +143,9 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
       getNodeId: () => nodeId,
       subscribeNodeChanges: (listener) =>
         subscribeEffectiveSceneNode(nodeId, listener),
-      // READ-BACK-FIRST layout source (9d.2). Under the forked render-core
-      // engine this returns render-core's glyph-complete layout snapshot; under
-      // PixiJS (no source registered) it returns `null` so the plugin uses the
-      // in-thread `layoutTextDoc` exactly as before. The plugin falls back to
-      // in-thread on a `null` MISS either way, so the first-frame race is
+      // Read-back-first layout source. It returns render-core's glyph-complete
+      // snapshot when available, or `null` so the plugin uses in-thread
+      // `layoutTextDoc`. The first-frame race is
       // covered without a missing caret.
       getLayoutSnapshot: resolveLayoutSnapshotFromSource,
     }),
@@ -192,7 +190,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     },
   });
 
-  // The contenteditable inside is transparent — the PixiJS canvas is the
+  // The contenteditable inside is transparent — the render-core canvas is the
   // visible surface. We keep it in the DOM so the browser handles IME,
   // selection, and keyboard events natively.
   const editable = view.dom as HTMLElement;
@@ -215,7 +213,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   editable.style.minHeight = '100%';
   editable.style.width = '100%';
   // Whitespace mode must mirror the canvas's wrap behavior so PM's wrap
-  // points line up with what PixiJS paints — otherwise `coordsAtPos`
+  // points line up with rendered text — otherwise `coordsAtPos`
   // returns a position on a PM-only second line (the host is exactly as
   // wide as the canvas's measured single line, and contenteditable's
   // default wrap quirk breaks even at non-whitespace boundaries when the
@@ -228,9 +226,9 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   editable.style.whiteSpace = wrapsOnCanvas ? 'pre-wrap' : 'pre';
 
   // Mirror the preset's run-level typography on the editable so PM's glyph
-  // measurement matches the PixiJS canvas. Without this, PM inherits the
+  // measurement matches the canvas. Without this, PM inherits the
   // page's default sans-serif at the browser-default ~1.5 line-height,
-  // while PixiJS paints Inter at lineHeight × 1.2 — caret coordinates from
+  // while the canvas paints Inter at lineHeight × 1.2 — caret coordinates from
   // `coordsAtPos` then point at PM's measured x, which falls inside the
   // canvas-rendered glyph rather than at its trailing edge.
   // Canvas measurement uses `${weight} ${size}px ${family}` (see

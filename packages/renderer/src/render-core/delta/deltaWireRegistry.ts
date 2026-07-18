@@ -1,0 +1,175 @@
+import { ensureAssetLoaded } from '../channels/assetRegistry';
+
+/**
+ * The wire id space + structure mirror the {@link DeltaSerializerV2} writes
+ * against. Holds every string→u32 intern table the binary protocol speaks plus
+ * the per-parent child-order mirror + parent-link map that the incremental /
+ * overlay diff reconcile against. Extracted as the shared low-level ENABLER: the
+ * section collectors, the buffer encoder, and the overlay diff all take this
+ * registry as a param instead of reaching into serializer private state.
+ *
+ * Reset policy mirrors the original serializer exactly:
+ * - `resetIdSpace()` (a bulk) clears the NODE id space + structure mirror.
+ * - the asset / font / componentPropDef intern maps are NOT reset by a bulk —
+ *   their identity (what `register_font` / `register_asset` / a componentProps
+ *   reference key on) outlives the node id space.
+ */
+export class DeltaWireRegistry {
+  /**
+   * Intern table mapping string node ids to compact u32 ids the binary
+   * protocol speaks. Monotonic counter starting at 1 — 0 is reserved for the
+   * root / null parent. REMOVE retires an id (the number is NOT reused).
+   */
+  private readonly interned = new Map<string, number>();
+  private nextInternId = 1;
+
+  /**
+   * `src → assetId` intern map for image sections (monotonic from 1). The
+   * actual bytes transfer is task C.5 — only the id crosses the wire here.
+   * NOT reset by a bulk: asset identity outlives the node id space.
+   */
+  private readonly assetIds = new Map<string, number>();
+  private nextAssetId = 1;
+
+  /**
+   * `{family,weight,italic}` → fontId intern map for text spans (monotonic from
+   * 1). The fontId is the key `register_font` (A.4) keys its loaded face on, so
+   * — like `assetIds` — font identity outlives the node id space and is NOT
+   * reset by a bulk.
+   */
+  private readonly fontIds = new Map<string, number>();
+  private nextFontId = 1;
+
+  /**
+   * `componentPropertyDef.id` (string) → interned u32 for the componentProps
+   * section (B.1a). BOTH sides of a property reference this: a variant-child's
+   * `componentPropertyReferences` (def-ids it binds to) AND an instance's
+   * `componentProperties` value keys — so the Rust reader can match a child's
+   * `visible` ref against the instance's value by the same interned id. Like the
+   * font / asset intern maps, monotonic from 1 and NOT reset by a bulk (property
+   * identity outlives the node id space).
+   */
+  private readonly componentPropDefIds = new Map<string, number>();
+  private nextComponentPropDefId = 1;
+
+  /**
+   * Mirror of the child order the Rust pool holds, per emitted parent (`null`
+   * key = root). Drives both the REORDER diff (see `reconcileChildOrder`) and
+   * the recursive intern retirement on REMOVE (the engine's cascading
+   * `removeNode` surfaces only the container's id, so descendants are walked
+   * through this map — fixing v1's accepted intern leak). Cleared on a bulk.
+   */
+  readonly childOrder = new Map<string | null, string[]>();
+
+  /** Parent each emitted node was last serialized under (`null` = root).
+   *  Cleared on a bulk. */
+  readonly parentOf = new Map<string, string | null>();
+
+  /** Intern a node id, assigning a fresh monotonic u32 on first sight. */
+  intern(nodeId: string): number {
+    const existing = this.interned.get(nodeId);
+    if (existing !== undefined) return existing;
+    const id = this.nextInternId++;
+    this.interned.set(nodeId, id);
+    return id;
+  }
+
+  /**
+   * Returns the interned u32 for a live node id, or `undefined` when the id
+   * isn't interned (never seen, or retired by a REMOVE).
+   */
+  internedId(nodeId: string): number | undefined {
+    return this.interned.get(nodeId);
+  }
+
+  /** Whether a node id currently holds an interned u32 (not retired). */
+  isInterned(nodeId: string): boolean {
+    return this.interned.has(nodeId);
+  }
+
+  /**
+   * Intern an image src, assigning a fresh monotonic asset id on first sight.
+   * On first sight ALSO kicks off the asset's byte load (fire-and-forget,
+   * coalesced + idempotent in the registry) so the bytes land on the SEPARATE
+   * asset channel — the wire carries only this id. The engine's `installAssetPush`
+   * forwards the registered bytes under `resolveAssetId(src)` (== this id), and
+   * re-paints off the placeholder when they arrive. Standalone callers (tests)
+   * that never wire the push simply never have a registered asset — the load is
+   * best-effort and never throws into the serialize path.
+   */
+  assetIdFor(src: string): number {
+    const existing = this.assetIds.get(src);
+    if (existing !== undefined) return existing;
+    const id = this.nextAssetId++;
+    this.assetIds.set(src, id);
+    void ensureAssetLoaded(src);
+    return id;
+  }
+
+  /**
+   * Intern a `{family,weight,italic}` font tuple, assigning a fresh monotonic
+   * fontId on first sight. Like `assetIdFor`, NOT reset by a bulk — font
+   * identity (what `register_font` keys on) outlives the node id space.
+   */
+  fontIdFor(family: string, weight: number, italic: boolean): number {
+    const key = `${family}|${weight}|${italic ? 1 : 0}`;
+    const existing = this.fontIds.get(key);
+    if (existing !== undefined) return existing;
+    const id = this.nextFontId++;
+    this.fontIds.set(key, id);
+    return id;
+  }
+
+  /**
+   * Intern a component-property `def.id` string, assigning a fresh monotonic u32
+   * on first sight (B.1a). Used for BOTH a child's `componentPropertyReferences`
+   * and an instance's `componentProperties` value keys, so a `visible` ref and
+   * the instance value it resolves against carry the SAME interned id on the
+   * wire. Like `fontIdFor`, NOT reset by a bulk.
+   */
+  componentPropDefIdFor(defId: string): number {
+    const existing = this.componentPropDefIds.get(defId);
+    if (existing !== undefined) return existing;
+    const id = this.nextComponentPropDefId++;
+    this.componentPropDefIds.set(defId, id);
+    return id;
+  }
+
+  /**
+   * Bulk reset: re-establish the NODE id space + structure mirror from scratch.
+   * The asset / font / componentPropDef intern maps are deliberately NOT cleared
+   * (their identity outlives the node id space).
+   */
+  resetIdSpace(): void {
+    this.interned.clear();
+    this.nextInternId = 1;
+    this.childOrder.clear();
+    this.parentOf.clear();
+  }
+
+  /** Recursively retire a removed subtree's intern entries + order mirror. */
+  retireSubtree(nodeId: string): void {
+    const children = this.childOrder.get(nodeId);
+    if (children !== undefined) {
+      for (const childId of [...children]) this.retireSubtree(childId);
+    }
+    this.childOrder.delete(nodeId);
+    this.interned.delete(nodeId);
+    this.parentOf.delete(nodeId);
+  }
+}
+
+/** Append `value` to the array at `key`, creating the array on first use. */
+export function appendTo<K>(map: Map<K, string[]>, key: K, value: string): void {
+  const list = map.get(key);
+  if (list !== undefined) list.push(value);
+  else map.set(key, [value]);
+}
+
+export function arraysEqual(a: readonly string[], b: readonly string[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i] !== b[i]) return false;
+  }
+  return true;
+}

@@ -162,7 +162,7 @@ export interface CanvasStateProvider {
      * loop to wake on variable edits (mode switch, token value change) — the
      * DirtyTracker only POLLS the store version, so without a push the canvas
      * would stay asleep through a variable change. Optional so test mocks can
-     * omit it; CanvasEngine guards on its presence.
+     * omit it; the engine guards on its presence.
      */
     subscribe?(cb: () => void): () => void;
   } | null;

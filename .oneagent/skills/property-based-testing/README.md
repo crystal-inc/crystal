@@ -67,7 +67,7 @@ The skill points to concrete examples in the repo:
 |---------|------|
 | Hierarchy invariants + `assertHierarchyInvariants` | `packages/workspace/__tests__/invariants/_invariantChecks.ts` |
 | `fc.commands` stateful driver for `SceneGraph` | `packages/workspace/__tests__/invariants/_arbitraries.ts` |
-| Renderer shape-tree invariants + fake PIXI | `packages/renderer/__tests__/invariants/_rendererChecks.ts` |
+| Renderer projection invariants + fake host | `packages/renderer/__tests__/invariants/_rendererChecks.ts` |
 | Selection invariants with `it.fails(...)` | `apps/web/__tests__/invariants/selection.invariants.test.ts` |
 | Undo roundtrip property | `packages/workspace/__tests__/invariants/scene-graph.invariants.test.ts` |
 

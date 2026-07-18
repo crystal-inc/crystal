@@ -174,8 +174,8 @@ async function runExportUnsafe(input: RunExportInput): Promise<OperationResult<E
   // stays pure-engine (handled above).
   const channel = getActiveExportChannel();
   if (!channel) {
-    // No active channel — the PixiJS fallback is mounted, or the engine isn't up
-    // yet. Every render-core export (raster + PDF/krilla) genuinely needs the
+    // No active channel — the engine is not up yet. Every render-core export
+    // (raster + PDF/krilla) genuinely needs the
     // render-core renderer.
     notify(`${setting.format.toUpperCase()} export needs the render-core renderer`, {
       error: true,

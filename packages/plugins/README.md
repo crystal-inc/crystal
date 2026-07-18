@@ -1,44 +1,107 @@
 # packages/plugins
 
-The **plugin platform** domain — the packages that let plugins be *authored* and
-*run*. This is a group folder (like `packages/server/*`), **not** a package: it has
-no `package.json` of its own. Packages here are grouped by domain and split by
-**role**, not by target tool. Publishability is carried by each package's npm
-**scope**, never by this folder.
+The plugin-platform workspace group. It contains the host-neutral SDK, the shared TypeScript runtime contracts and browser sandbox, and the reusable native guest/host implementation.
+
+The directory itself is not a package. Each child owns its own manifest, dependencies, tests, and publication boundary.
 
 ## Packages
 
-| Package | Scope | Role |
-|---|---|---|
-| `universal-plugin` | `@glaze/*` — publishable OSS (Apache-2.0) | Write-once-run-everywhere plugin SDK. One neutral `universal.*` API + per-host backends (figma / glaze / penpot) + inbound façades + the `uplug` CLI. Authors write once; the SDK ships *inside* each tool's own plugin sandbox. See its own README for the narrow-waist/IR architecture. |
+| Package                                                 | Role                                                                                                                                                                                          |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `@glaze/plugin-runtime`                                 | Artifact parsing, manifest validation, install lifecycle, permissions, RPC envelopes, request ledger, plugin data, storage, network-origin policy, `PluginVm`, and browser `QuickJsWorkerVm`. |
+| `glaze-plugin-runtime-native`                           | Rust QuickJS-NG guest runtime, wire protocol, resource limits, native network broker, and macOS XPC service/client.                                                                           |
+| [`@glaze/universal-plugin`](universal-plugin/README.md) | Host-neutral authoring SDK, operation IR, capability registry, Glaze/Figma/Penpot backends and façades, session layer, and `uplug` tooling.                                                   |
 
-## Planned (the folder is grouped in anticipation)
+`@glaze/plugin-runtime` and `@glaze/universal-plugin` are currently private workspace packages with Apache-2.0 source licensing. The Rust runtime is an internal, non-published crate consumed by `apps/native`.
 
-glaze's OWN plugin **host** runs plugins inside the app TODAY — it lives in
-`apps/web/src/features/plugin-host/` (a first-class left-rail view): a real
-`WorkspaceSurface`-backed session, the sandboxed UI iframe + postMessage bridge, and
-the side-channel host ports (notify / viewport / image / clientStorage / fonts). It is
-**trusted-only** — plugin MAIN code runs in-page; there is no JS isolate around it yet,
-and plugin loading is a single bundled sample (no install-from-URL / manifest).
+## Responsibility split
 
-The forward-looking work that would land HERE (as internal `@repo/*` packages beside
-the publishable SDK) is the extraction + hardening of that host:
+```text
+plugin artifact (.zip)
+        │ parse + validate + digest
+        ▼
+@glaze/plugin-runtime
+  ├─ installation/catalog contract
+  ├─ permission authorization
+  ├─ RPC/storage/network contracts
+  └─ PluginVm interface
+        │
+        ├─ browser → QuickJsWorkerVm
+        └─ native  → glaze-plugin-runtime-native
+                         ├─ macOS XPC sandbox
+                         └─ native network broker
 
-- **`plugin-runtime`** — extract the host runtime out of `apps/web` into a reusable
-  package, and add the missing **JS isolate** around plugin MAIN: SES `Compartment`
-  (trusted) → rquickjs (untrusted). A `PluginVm` seam over `WorkspaceSurface`. The
-  session shape is already `main(api)` so wrapping it needs no plugin-code change.
-- Any host/runtime helpers that outgrow a single consumer.
+@glaze/universal-plugin
+  └─ plugin authoring API and host adapters used inside the sandbox
+```
 
-## Split axis
+The runtime controls whether code may execute and which host operations it may request. The universal SDK controls how plugin code describes design-tool operations across supported hosts. Neither package receives application stores directly.
 
-- **Publishable SDK — `@glaze/*`:** a client library that ships inside each host's
-  plugin sandbox (figma / glaze / penpot). External authors install it. Neutral,
-  understated-but-disclosed authorship (see the package's `TRADEMARKS.md`). Lives here
-  today (`universal-plugin`).
-- **Internal runtime — `@repo/*`:** glaze's own host — the sandbox, the UI iframe, the
-  `WorkspaceSurface` wiring. Never published; workspace-only. Lives in `apps/web` today
-  (`features/plugin-host/`), to be extracted here when it earns a package.
+## TypeScript runtime
 
-Same folder (the plugin domain), different scope (external vs internal) — one place
-to look for anything plugin-related.
+`plugin-runtime/src/` is organized by authority boundary:
+
+```text
+src/
+├── package/       archive limits, digest, manifest, validated artifact
+├── install/       installation flow, lifecycle, artifact-store contract
+├── permissions/   registry and RPC authorization
+├── rpc/           bounded/versioned envelopes and request ledger
+├── storage/       quota-aware storage session and backend contract
+├── pluginData/    private/shared plugin-data validation
+├── network/       exact-origin policy parsing and authorization
+├── vm/            host-neutral PluginVm interface
+└── web/           QuickJS worker implementation and generated WASM glue
+```
+
+Artifact storage is injected through `PluginArtifactStore`. The browser host implements it with IndexedDB in `apps/web`; the Tauri host implements it with its application-data directory in `apps/native`. Storage location and catalog persistence therefore remain host concerns, while lifecycle rules stay shared.
+
+The package exports validated contracts from its root barrel. Consumers should not reach into `src/` internals.
+
+## Native runtime
+
+`plugin-runtime-native` embeds the same QuickJS-NG guest semantics behind Rust types and a bounded wire protocol.
+
+- The default library and stdio host support conformance testing and reusable embedding.
+- Feature `native-host` enables the permissioned HTTP/DNS broker.
+- Feature `macos-host` enables the macOS XPC service and authenticated client.
+- The macOS service is packaged as `GlazePluginHost.xpc`, App-Sandboxed, signature-pinned, and authenticated with a per-connection secret.
+
+See the [macOS host packaging reference](plugin-runtime-native/macos/README.md) for bundle assembly and signing rules.
+
+## Application adapters
+
+`apps/web/src/features/plugin-host/` composes runtime contracts with the current workspace surface and plugin UI:
+
+- browser/native backend selection;
+- installed-plugin registry and views;
+- permission-aware RPC dispatch;
+- storage, export, fonts, images, notification, and viewport ports;
+- sandboxed plugin UI iframe/postMessage bridge.
+
+`apps/native/src-tauri/` supplies the native artifact store, network Tauri command, and macOS sandbox command. These adapters are application-specific and intentionally remain outside the reusable runtime packages.
+
+## Verification
+
+```bash
+pnpm --filter @glaze/plugin-runtime test
+pnpm --filter @glaze/plugin-runtime check-types
+pnpm --filter @glaze/plugin-runtime lint
+
+pnpm --filter @glaze/universal-plugin test
+pnpm --filter @glaze/universal-plugin check-types
+pnpm --filter @glaze/universal-plugin lint
+
+cd packages/plugins/plugin-runtime-native
+cargo test
+cargo clippy --all-targets -- -D warnings
+```
+
+## Development rules
+
+- Treat package archives, manifests, RPC envelopes, and native wire messages as untrusted input.
+- Enforce byte, entry, request, time, and storage limits before allocating or executing work.
+- Authorize every host operation through the permission registry; never infer authority from UI state.
+- Keep concrete IndexedDB, Tauri path, XPC bundle, and application-store wiring in host adapters.
+- Add plugin capabilities as explicit RPC/port contracts instead of broadening sandbox entitlements.
+- Keep neutral SDK behavior deterministic and report unsupported or degraded host capabilities explicitly.

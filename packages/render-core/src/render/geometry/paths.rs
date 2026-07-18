@@ -1,0 +1,117 @@
+// Polyline + bezier silhouettes: open line/arrow polylines and the `PathData`
+// bezier contour builder (sub-paths of cubic/line segments, even-odd holes,
+// geometry-LOD Visvalingam-Whyatt simplification).
+//
+// BEZIER PATHS: vertex handles are RELATIVE offsets from their anchor (engine
+// `PathVertex` model, mirrored from `PathShape.ts`): segment i→i+1 is a cubic
+// with cp1 = from + handle_out, cp2 = to + handle_in; both handles absent →
+// straight line. A closed sub-path's closing segment runs last→first with the
+// same rule, then `close()`.
+
+use skia_safe::{Path, PathBuilder, PathFillType};
+
+use crate::scene::paint_data::{FillRule, PathData, PathVertex, PointsData, SubPath};
+use crate::scene::path_simplify::simplified_indices;
+
+/// Open polyline silhouette from line/arrow points (LOCAL coordinates).
+pub fn polyline_path(points: &PointsData) -> Path {
+    let mut pb = PathBuilder::new();
+    let mut iter = points.points.iter();
+    if let Some(&(x, y)) = iter.next() {
+        pb.move_to((x, y));
+        for &(x, y) in iter {
+            pb.line_to((x, y));
+        }
+    }
+    pb.detach()
+}
+
+/// Bezier-path silhouette from `PathData`: sub-paths of cubic/line segments
+/// (relative handles — see module note), `close()` per closed sub-path, and
+/// the fill rule mapped onto Skia's `PathFillType`.
+///
+/// GEOMETRY LOD (8c.3): `area_threshold` is the zoom-band doubled-area cutoff —
+/// a vertex whose precomputed Visvalingam-Whyatt weight is below it is DROPPED
+/// (sub-pixel detail at the current zoom). `0.0` is the IDENTITY (no
+/// simplification → byte-identical to the full path), so at normal/golden zoom
+/// the output is unchanged. A sub-path with EMPTY weights (below the simplify
+/// gate) is also drawn in full regardless of the threshold.
+pub fn bezier_path(data: &PathData, area_threshold: f32) -> Path {
+    let mut pb = PathBuilder::new_with_fill_type(match data.fill_rule {
+        FillRule::NonZero => PathFillType::Winding,
+        FillRule::EvenOdd => PathFillType::EvenOdd,
+    });
+    for sub_path in &data.sub_paths {
+        add_sub_path(&mut pb, sub_path, area_threshold);
+    }
+    pb.detach()
+}
+
+/// One sub-path: moveTo the first vertex, segment to each next vertex, and —
+/// when closed — a REAL closing segment last→first (it can carry handles,
+/// mirroring `PathShape.ts` `drawSubPathInto`) followed by `close()`.
+///
+/// GEOMETRY LOD (8c.3): when `area_threshold > 0` AND the sub-path carries
+/// precomputed VW weights, the vertices are first FILTERED to those whose weight
+/// is `>= area_threshold` (`simplified_indices` — a pure O(n) pass; endpoints /
+/// the closed-ring anchor are pinned `INFINITY` and always survive). The dropped
+/// vertices take their handles with them, so the surviving anchors bridge
+/// directly — exactly what a coarser polyline would do. A closed sub-path stays
+/// closed (its closing segment runs survivor-last → survivor-first). With
+/// `area_threshold == 0` or empty weights the full vertex list is used (identity).
+fn add_sub_path(pb: &mut PathBuilder, sub_path: &SubPath, area_threshold: f32) {
+    // Decide the vertices to draw: the full list, or the LOD-filtered subset.
+    // The filter only engages when there's a positive threshold AND a weight per
+    // vertex (the parser computed them — high-vertex path). Otherwise identity.
+    let use_filter = area_threshold > 0.0
+        && sub_path.effective_areas.len() == sub_path.vertices.len()
+        && !sub_path.effective_areas.is_empty();
+
+    if !use_filter {
+        add_vertices(pb, &sub_path.vertices, sub_path.closed);
+        return;
+    }
+
+    let kept = simplified_indices(&sub_path.effective_areas, area_threshold);
+    // A degenerate filter result (< 1 vertex) can't draw — fall back to full.
+    if kept.is_empty() {
+        add_vertices(pb, &sub_path.vertices, sub_path.closed);
+        return;
+    }
+    let verts: Vec<PathVertex> = kept.iter().map(|&i| sub_path.vertices[i]).collect();
+    add_vertices(pb, &verts, sub_path.closed);
+}
+
+/// Emit `vertices` as one contour: moveTo the first, segment to each next, and
+/// (closed) a real closing segment last→first + `close()`. Shared by the full
+/// and LOD-filtered draw paths so the segment rule can't drift between them.
+fn add_vertices(pb: &mut PathBuilder, vertices: &[PathVertex], closed: bool) {
+    let Some(first) = vertices.first() else {
+        return;
+    };
+    pb.move_to((first.x, first.y));
+    for pair in vertices.windows(2) {
+        add_segment(pb, &pair[0], &pair[1]);
+    }
+    if closed && vertices.len() > 1 {
+        add_segment(pb, vertices.last().expect("non-empty"), first);
+        pb.close();
+    }
+}
+
+/// One segment: a straight line when BOTH facing handles are absent,
+/// otherwise a cubic with each missing handle degrading its control point
+/// onto the anchor (handles are anchor-relative offsets).
+fn add_segment(pb: &mut PathBuilder, from: &PathVertex, to: &PathVertex) {
+    if from.handle_out.is_none() && to.handle_in.is_none() {
+        pb.line_to((to.x, to.y));
+        return;
+    }
+    let (out_x, out_y) = from.handle_out.unwrap_or((0.0, 0.0));
+    let (in_x, in_y) = to.handle_in.unwrap_or((0.0, 0.0));
+    pb.cubic_to(
+        (from.x + out_x, from.y + out_y),
+        (to.x + in_x, to.y + in_y),
+        (to.x, to.y),
+    );
+}

@@ -14,8 +14,8 @@
 
 import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
 import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
-import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/renderInstrumentation';
-import { latencyStats, type LatencyStats } from '@repo/renderer/render-core/flipGateMetrics';
+import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
+import { latencyStats, type LatencyStats } from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
 
 /** 60fps frame budget (ms) — the over-budget threshold + the graph reference line. */
 export const FRAME_BUDGET_MS = 16.7;
@@ -268,7 +268,7 @@ export function serializeNdjson(frames: readonly ProfilerFrame[]): string {
 // ── v2: frame-budget split ───────────────────────────────────────────────────
 
 /** Re-export the LoAF reducer + shapes so the overlay imports them from one place. */
-export { loafStats, type LoafEntry, type LoafStats } from '@repo/renderer/render-core/flipGateMetrics';
+export { loafStats, type LoafEntry, type LoafStats } from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
 
 /**
  * The three buckets a frame's real rAF budget (`dt`, ms) splits into — so the

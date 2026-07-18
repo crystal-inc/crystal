@@ -4,7 +4,7 @@ glaze's backend (Fastify + TypeScript), part of the pnpm/Turborepo monorepo. Thi
 
 ## Architecture (read this before adding code)
 
-**Modular monolith — feature-based (vertical slices) + hexagonal (ports & adapters).** Fastify is the *delivery layer only*; business logic never imports it. Dependencies are wired with awilix at a composition root and resolved per-request via `@fastify/awilix`.
+**Modular monolith — feature-based (vertical slices) + hexagonal (ports & adapters).** Fastify is the _delivery layer only_; business logic never imports it. Dependencies are wired with awilix at a composition root and resolved per-request via `@fastify/awilix`.
 
 **Dependency rule** (enforced by `@repo/eslint-config/server` → `eslint-plugin-boundaries`; a violation fails lint):
 
@@ -88,16 +88,17 @@ Every secret/API key lives in **server config only**, read through the `SecretsP
 
 ## Feature map (target)
 
-| Feature | Role |
-|---|---|
-| `capture` ✅ | render a URL/HTML in a LOCAL headless browser (Playwright/Chromium, self-hosted — no managed service/key) → normalized `WebImportLayerTree` (SSRF-hardened). A standalone capability — any consumer can use it |
-| `documents` | document lifecycle, persistence, snapshots, versioning, validation |
-| `realtime` | rooms, presence, connection auth, broadcast, reconnect (neutral transport) |
-| `ai` | secure provider proxy + assistant |
-| `assets` | image/file storage |
-| `exports` `auth` `comments` `billing` | later |
+| Feature                               | Role                                                                                                                                                                                                           |
+| ------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `capture` ✅                          | render a URL/HTML in a LOCAL headless browser (Playwright/Chromium, self-hosted — no managed service/key) → normalized `WebImportLayerTree` (SSRF-hardened). A standalone capability — any consumer can use it |
+| `documents`                           | document lifecycle, persistence, snapshots, versioning, validation                                                                                                                                             |
+| `realtime`                            | rooms, presence, connection auth, broadcast, reconnect (neutral transport)                                                                                                                                     |
+| `ai`                                  | secure provider proxy + assistant                                                                                                                                                                              |
+| `assets`                              | image/file storage                                                                                                                                                                                             |
+| `plugin-network`                      | hosted plugin HTTP broker with digest-bound tokens, DNS/IP validation, nonce replay protection, and a server-authoritative grant port; implemented but intentionally not registered or mounted yet             |
+| `exports` `auth` `comments` `billing` | later                                                                                                                                                                                                          |
 
-**Document-layer decomposition (target, realized incrementally):** `document-model` (neutral types/commands) ← `document-runtime` (port: applyCommand/applyUpdate/snapshot) ← `document-yjs` (Yjs adapter) + `document-protocol` (persisted/sync formats, versions, migrations). Yjs is the document core *behind ports*, so it can later be swapped for a custom server-authoritative model without rewriting consumers.
+**Document-layer decomposition (target, realized incrementally):** `document-model` (neutral types/commands) ← `document-runtime` (port: applyCommand/applyUpdate/snapshot) ← `document-yjs` (Yjs adapter) + `document-protocol` (persisted/sync formats, versions, migrations). Yjs is the document core _behind ports_, so it can later be swapped for a custom server-authoritative model without rewriting consumers.
 
 ## Logging
 
@@ -114,13 +115,13 @@ Structured pino, built for scale. The shape:
 
 The package is named `server` (an app, unscoped like `web` / `native` — not `@repo/*`), so run a package script directly with `pnpm --filter server <script>`, or use the root shortcut.
 
-| Direct (`pnpm --filter server …`) | Root shortcut | What |
-|---|---|---|
-| `dev` | `pnpm server:dev` | run the server with `tsx watch` |
-| `build` / `start` | `pnpm server:build` / `pnpm server:start` | compile with `tsc` / run the compiled output |
-| `test` / `test:watch` | `pnpm server:test` / `pnpm server:test:watch` | Vitest (single run / watch) |
-| `lint` | `pnpm server:lint` | ESLint (fails on any warning) |
-| `check-types` | `pnpm server:check-types` | `tsc --noEmit` |
-| `export:openapi` | `pnpm server:export:openapi` | emit `openapi.json` from the oRPC contracts |
+| Direct (`pnpm --filter server …`) | Root shortcut                                 | What                                         |
+| --------------------------------- | --------------------------------------------- | -------------------------------------------- |
+| `dev`                             | `pnpm server:dev`                             | run the server with `tsx watch`              |
+| `build` / `start`                 | `pnpm server:build` / `pnpm server:start`     | compile with `tsc` / run the compiled output |
+| `test` / `test:watch`             | `pnpm server:test` / `pnpm server:test:watch` | Vitest (single run / watch)                  |
+| `lint`                            | `pnpm server:lint`                            | ESLint (fails on any warning)                |
+| `check-types`                     | `pnpm server:check-types`                     | `tsc --noEmit`                               |
+| `export:openapi`                  | `pnpm server:export:openapi`                  | emit `openapi.json` from the oRPC contracts  |
 
 `pnpm web:dev` starts the server **alongside** the web app (both run in parallel). To run the app without the backend, use `pnpm web:dev:only`.

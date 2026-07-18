@@ -1,88 +1,60 @@
 import {
   loadHarfBuzz,
   createFontLoader,
-  createDocSdfExtractor,
   loadCachedFonts,
   touchFont,
-  attachSdfReBakeObserver,
-  attachSubsetLoadObserver,
   attachFontLoadObserver,
   registerFont,
   setCurrentDocFontCount,
-  calculateActiveFontCap,
   type CachedFontEntry,
   type FontLoader,
 } from '@repo/renderer';
 import { fontTupleKey, scanDocFonts, type UsedFont } from '@repo/engine/nodes';
 import type { WorkspacePage } from '@repo/workspace';
+import axios from 'axios';
+import interVariable from '@/assets/fonts/InterVariable.ttf?url';
+import interVariableItalic from '@/assets/fonts/InterVariable-Italic.ttf?url';
 import { FONT_LIST } from './fontList';
 import { buildFontManifest } from './fontManifest';
-import { bootstrapInterFromMsdf } from './bootstrapInterFromMsdf';
-import {
-  initSdfPrewarmHost,
-  setSdfDocExtractor,
-  setSdfDocStrategy,
-  getSdfPrewarm,
-  getCurrentSdfDocExtractor,
-} from './sdfPrewarmHost';
 
-/**
- * Whether the live canvas backend paints text from an MSDF/SDF glyph atlas.
- *
- * render-core — the sole production renderer — paints text natively through Skia
- * and needs no atlas, so this is `false`. It gates every MSDF-only step (the
- * msdfgen prewarm worker, the per-doc re-bake observer, the subset-load fetches,
- * the bake strategy) so the render-core path NEVER spins up the worker, bakes an
- * atlas, or fetches a font subset. Font REGISTRATION (harfbuzzjs byte bus) + the
- * font-load observer + `setCurrentDocFontCount` stay ungated: render-core needs
- * the bytes + the LRU sizing too.
- *
- * The MSDF/SDF glyph-atlas subsystem it gates (`sdfPrewarmHost` + the renderer's
- * `shapes/text/{msdf,sdf}` modules) is retained but inert — its full removal is a
- * dedicated follow-up (it is deeply entangled with the harfbuzz font-registration
- * boot the render-core path depends on). See task-3.12 report.
- */
-function msdfAtlasTextEnabled(): boolean {
-  return false;
-}
+// Inter ships as two variable TTFs (one per slant), each covering the full
+// weight range. These four (weight, italic) slots are the bundled default the
+// canvas paints from; the rasterizer instantiates each weight via the `wght`
+// axis.
+const INTER_SLOTS: readonly { weight: number; italic: boolean }[] = [
+  { weight: 400, italic: false },
+  { weight: 700, italic: false },
+  { weight: 400, italic: true },
+  { weight: 700, italic: true },
+];
 
 let bootstrapped: Promise<void> | null = null;
 
 /**
- * Fetch + register the bundled font binaries.
+ * Fetch + register the bundled Inter font binaries with harfbuzzjs.
  *
  * Idempotent while pending — concurrent callers share the same in-flight
  * promise so the binaries are fetched and registered exactly once per
  * attempt. On failure the memo is reset (see catch block) so a later call
  * can retry from a clean state rather than re-handing-out a permanently
- * rejected promise. Must resolve before any text node tries to paint; the
- * engine's first `TextShape.recompute()` calls `getNearestRegistered(...)`
- * which RETURNS NULL when the registry has no entry — the run renders
- * blank, and the SDF prewarm marks the engine dirty once the bake lands.
+ * rejected promise. Must resolve before any text node tries to paint: the
+ * registration puts each (weight, italic) slot on the harfbuzz byte-bus,
+ * and render-core reads those bytes (via `onFontRegistered`) to shape +
+ * paint Inter natively through Skia.
  *
- * With variable fonts, one TTF per slant covers the full weight range. The
- * rasterizer instantiates the requested weight via `Font.setVariations({
- * wght })`, and the atlas keys distinct weights into distinct tiles so 400
- * and 700 produce visually distinct glyphs from the same source TTF.
+ * Inter ships as two variable TTFs (regular + italic); one TTF per slant
+ * covers the full weight range, and the rasterizer instantiates the
+ * requested weight via the `wght` axis, so 400 and 700 produce visually
+ * distinct glyphs from the same source TTF. `bundled: true` marks each slot
+ * as local full-coverage so a covered codepoint never triggers a remote
+ * fontsource fetch. Layout (Canvas2D + harfbuzzjs shaping) and the PM
+ * editor's CSS @font-face both consume the same registration.
  *
  * The first thing we do is kick off `loadHarfBuzz()` so the harfbuzzjs
  * module init runs in parallel with the font fetches. Without this kick,
  * harfbuzzjs only initialises inside the first `registerFont` (which awaits
  * `loadHarfBuzz` internally) AFTER the first font arrives — serializing
  * the two steps on workspace open.
- *
- * Inter is bootstrapped through `bootstrapInterFromMsdf` — Basic Latin
- * (0x20-0x7E) is paintable on first frame from pre-baked static MSDF
- * atlases shipped at `public/fonts/inter-msdf/`. Other scripts
- * (latin-ext / cyrillic / greek / vietnamese) still flow through the
- * existing `subsetLoadObserver` → fontLoader → `onFontRegistered` →
- * SDF prewarm bake pipeline the first time a covered codepoint appears
- * in the doc.
- *
- * Net effect: the cold-cache boot drops from 60s+ (eager runtime bake of
- * all four Inter (weight, italic) cmaps × ~2820 codepoints each) to
- * ~1-2s (four atlas fetches in parallel + harfbuzzjs registration). The
- * canvas mounts as soon as both phases land.
  */
 export function bootstrapBundledFonts(): Promise<void> {
   if (bootstrapped) return bootstrapped;
@@ -91,24 +63,35 @@ export function bootstrapBundledFonts(): Promise<void> {
     // `loadHarfBuzz` is idempotent — the `registerFont` calls below share
     // this same in-flight promise instead of starting a fresh init.
     const hbPromise = loadHarfBuzz();
-    // Spin up the SDF prewarm — PixiJS-only (TODO(retire-pixi)). render-core
-    // renders text natively via Skia and never bakes an atlas, so skipping the
-    // prewarm here means no msdfgen worker + no WASM fetch on the render-core
-    // happy path. The per-doc glyph extractor is installed separately by
-    // `createDocObserverHandle`; the prewarm bridge no-ops until one lands.
-    if (msdfAtlasTextEnabled()) initSdfPrewarmHost();
     try {
-      // Register Inter (all 4 weight/italic slots) from static MSDF
-      // atlases + bundled TTFs. The MSDF entries are placed under the
-      // canonical Cache + registry keys BEFORE harfbuzzjs registration
-      // fires onFontRegistered, so the SDF prewarm listener observes
-      // `hasMsdfFont === true` for each slot and skips re-baking the
-      // cmap at boot.
-      await bootstrapInterFromMsdf();
-      // Belt-and-braces: ensure harfbuzzjs is fully ready before we
-      // resolve. `registerFont` already awaits it internally, but if a
-      // future caller observes `bootstrapped` resolution to gate
-      // HB-dependent work, this guarantees the WASM is live.
+      // Fetch the two Inter variable TTFs (one per slant) and register all
+      // four (weight, italic) slots with harfbuzzjs + document.fonts. The
+      // regular TTF backs both non-italic slots, the italic TTF both italic
+      // slots — the `wght` axis distinguishes 400 from 700.
+      const [regularBuffer, italicBuffer] = await Promise.all([
+        axios
+          .get<ArrayBuffer>(interVariable, { responseType: 'arraybuffer' })
+          .then((r) => r.data),
+        axios
+          .get<ArrayBuffer>(interVariableItalic, { responseType: 'arraybuffer' })
+          .then((r) => r.data),
+      ]);
+      await Promise.all(
+        INTER_SLOTS.map((slot) =>
+          registerFont('Inter', slot.italic ? italicBuffer : regularBuffer, {
+            weight: slot.weight,
+            italic: slot.italic,
+            axes: { wght: slot.weight },
+            // Local full-coverage TTF — the font-load observer never fires a
+            // remote fontsource fetch for a covered Inter codepoint.
+            bundled: true,
+          }),
+        ),
+      );
+      // Belt-and-braces: ensure harfbuzzjs is fully ready before we resolve.
+      // `registerFont` already awaits it internally, but if a future caller
+      // observes `bootstrapped` resolution to gate HB-dependent work, this
+      // guarantees the WASM is live.
       await hbPromise;
     } catch (err) {
       // Reset so a subsequent call can retry — without this, a transient
@@ -135,8 +118,8 @@ let sharedLoader: FontLoader | null = null;
  * `ensureFontLoaded` is a no-op for families absent from the manifest,
  * so the picker's 50+ Google Fonts would otherwise silently fall back to
  * bundled Inter on canvas. With this default, hovering Montserrat in the
- * picker fires a CSS-then-binary fetch and the SDF worker has the typeface
- * ready by the time the user clicks.
+ * picker fires a CSS-then-binary fetch and the typeface is registered with
+ * harfbuzzjs by the time the user clicks.
  */
 export function getSharedFontLoader(): FontLoader {
   if (!sharedLoader) {
@@ -165,41 +148,44 @@ interface DocumentFontBootstrapResult {
 }
 
 /**
- * Per-bootstrap handle owning the three per-doc observers (SDF re-bake,
- * subset load, font load) plus the SDF doc extractor slot.
+ * Module-level token identifying which `DocObserverHandle` currently owns the
+ * shared harfbuzz doc-font-count slot. Each `attach` claims ownership (last
+ * attach wins), mirroring how a page switch re-points the live observer. Under
+ * a StrictMode double-mount the loser bootstrap reads `isCurrent() === false`
+ * and leaves the winner's font-count write untouched.
+ */
+let currentObserverToken: object | null = null;
+
+/**
+ * Per-bootstrap handle owning the per-doc font-load observer.
  *
  * Replaces a previous module-level singleton design that broke under
  * StrictMode-concurrent bootstraps: the loser's teardown could detach the
- * winner's observers because both shared one set of module slots. Here each
- * call to `createDocObserverHandle` gets its own captured unsubs; dispose
- * only tears down THIS handle's state. The module-level SDF doc extractor
- * is still shared (only one can be active at a time), but dispose only
- * nulls it when identity matches — concurrent bootstraps no longer step on
- * each other.
+ * winner's observer because both shared one set of module slots. Here each
+ * call to `createDocObserverHandle` gets its own captured unsub; dispose
+ * only tears down THIS handle's state. Ownership of the shared harfbuzz
+ * font-count slot is tracked by a per-handle token, so a loser bootstrap's
+ * dispose can't clobber the winner.
  */
 export interface DocObserverHandle {
   /**
    * Re-point this handle at a new scene (page switch). Detaches the prior
-   * observers attached by THIS handle and installs fresh ones, plus
-   * re-installs the SDF doc extractor so prewarm fans glyphs against the
-   * new scene's text nodes.
+   * font-load observer attached by THIS handle and installs a fresh one for
+   * the new scene, and re-claims ownership of the shared font-count slot.
    */
   rewireForScene(scene: WorkspacePage['sceneGraph']): void;
   /**
-   * True when THIS handle's extractor is still the active one (identity check
-   * via `getCurrentSdfDocExtractor()`). A loser bootstrap whose extractor was
-   * overwritten by the winner reads false here. Same identity mechanism the
-   * dispose path uses — lets the fire-and-forget `loadDocumentFonts` gate its
-   * shared strategy + font-count writes on "am I still the current owner?"
-   * so a loser that resolves AFTER the winner can't trample those slots.
+   * True when THIS handle is still the current owner of the shared font-count
+   * slot. A loser bootstrap whose ownership was claimed by the winner reads
+   * false here — it lets the fire-and-forget `loadDocumentFonts` gate its
+   * shared font-count write on "am I still the current owner?" so a loser that
+   * resolves AFTER the winner can't trample the slot.
    */
   isCurrent(): boolean;
   /**
-   * Detach this handle's observers. Idempotent — second call is a no-op.
-   * Only resets the shared SDF doc extractor + doc font count when this
-   * handle is still the current owner (identity check via
-   * `getCurrentSdfDocExtractor()`), so a loser bootstrap's dispose can't
-   * clobber the winner's state.
+   * Detach this handle's font-load observer. Idempotent — second call is a
+   * no-op. Only resets the shared doc font count when this handle is still the
+   * current owner, so a loser bootstrap's dispose can't clobber the winner.
    */
   dispose(): void;
 }
@@ -208,48 +194,27 @@ export function createDocObserverHandle(
   initialScene: WorkspacePage['sceneGraph'],
   loader: FontLoader = getSharedFontLoader(),
 ): DocObserverHandle {
-  // TODO(retire-pixi): MSDF prewarm is PixiJS-only — render-core never bakes.
-  if (msdfAtlasTextEnabled()) initSdfPrewarmHost();
-
-  let reBakeUnsub: (() => void) | null = null;
-  let subsetUnsub: (() => void) | null = null;
+  // This handle's ownership identity for the shared font-count slot.
+  const token: object = {};
   let fontLoadUnsub: (() => void) | null = null;
-  // Tracks the extractor THIS handle installed — the identity probe in
-  // dispose compares against `getCurrentSdfDocExtractor()` to avoid yanking
-  // a sibling bootstrap's extractor when this handle ran loser in a race.
-  let myExtractor: ReturnType<typeof createDocSdfExtractor> | null = null;
   let disposed = false;
 
   function attach(scene: WorkspacePage['sceneGraph']): void {
     if (disposed) return;
 
-    // Detach prior subscriptions registered by THIS handle (page switch
+    // Detach the prior subscription registered by THIS handle (page switch
     // within the same workspace). New handles never see leftovers because
     // their local closure starts empty.
-    reBakeUnsub?.();
-    reBakeUnsub = null;
-    subsetUnsub?.();
-    subsetUnsub = null;
     fontLoadUnsub?.();
     fontLoadUnsub = null;
 
-    const extractor = createDocSdfExtractor(scene);
-    myExtractor = extractor;
-    setSdfDocExtractor(extractor);
+    // Claim ownership of the shared harfbuzz font-count slot (last attach
+    // wins), so `isCurrent()` and the dispose reset resolve deterministically.
+    currentObserverToken = token;
 
-    // The extractor + font-count gating stay ungated so `isCurrent()` and the
-    // harfbuzz LRU sizing work on BOTH backends. The bake-driving observers are
-    // PixiJS-only: on render-core the prewarm is never inited, so `getSdfPrewarm()`
-    // is null (re-bake observer skipped) and the subset observer — which fetches
-    // subsets to grow the MSDF atlas — is gated off too (render-core has the full
-    // TTF via the byte bus, no subsets needed). TODO(retire-pixi).
-    const prewarm = getSdfPrewarm();
-    if (prewarm) {
-      reBakeUnsub = attachSdfReBakeObserver({ scene, prewarm });
-    }
-    if (msdfAtlasTextEnabled()) {
-      subsetUnsub = attachSubsetLoadObserver({ scene, loader });
-    }
+    // The font-load observer keeps the harfbuzz byte-bus fed as new (family,
+    // weight, italic) tuples enter the doc — typing, a multiplayer peer, a
+    // page switch — so render-core always has the bytes it needs to paint.
     fontLoadUnsub = attachFontLoadObserver({ scene, loader });
   }
 
@@ -258,26 +223,20 @@ export function createDocObserverHandle(
   return {
     rewireForScene: attach,
     isCurrent() {
-      return myExtractor !== null && getCurrentSdfDocExtractor() === myExtractor;
+      return currentObserverToken === token;
     },
     dispose() {
       if (disposed) return;
       disposed = true;
-      reBakeUnsub?.();
-      reBakeUnsub = null;
-      subsetUnsub?.();
-      subsetUnsub = null;
       fontLoadUnsub?.();
       fontLoadUnsub = null;
-      // Identity check — only reset shared module state when THIS handle's
-      // extractor is still the active one. A concurrent bootstrap that won
-      // the StrictMode race has already overwritten the slot; clearing it
-      // here would yank the winner's plumbing out from under it.
-      if (myExtractor !== null && getCurrentSdfDocExtractor() === myExtractor) {
-        setSdfDocExtractor(null);
+      // Only reset the shared font-count when THIS handle still owns it. A
+      // concurrent bootstrap that won the StrictMode race already claimed the
+      // slot; clearing it here would yank the winner's LRU sizing.
+      if (currentObserverToken === token) {
+        currentObserverToken = null;
         setCurrentDocFontCount(0);
       }
-      myExtractor = null;
     },
   };
 }
@@ -287,16 +246,15 @@ export function createDocObserverHandle(
  * referenced by text nodes, then fan out parallel warm-cache reads + loader
  * fetches for each. Caller should also have called
  * `createDocObserverHandle(scene)` so subsequent dynamic font registers
- * + text mutations re-trigger SDF bakes — `loadDocumentFonts` only does the
- * one-shot warm-up.
+ * + text mutations keep the byte-bus fed — `loadDocumentFonts` only does
+ * the one-shot warm-up.
  *
  * `handle` is THIS bootstrap's `DocObserverHandle`. It gates the shared
- * `setCurrentDocFontCount` + `setSdfDocStrategy` writes: under a StrictMode
- * double-mount the loser's fire-and-forget call can resolve AFTER the winner
- * has published its own strategy/font-count, so we bail BEFORE touching
- * either slot once `handle.isCurrent()` reads false. Same identity mechanism
- * the handle's dispose uses for the extractor — no parallel guard. When no
- * handle is passed (standalone tests, custom callers) the writes always run.
+ * `setCurrentDocFontCount` write: under a StrictMode double-mount the loser's
+ * fire-and-forget call can resolve AFTER the winner has published its own
+ * font-count, so we bail BEFORE touching the slot once `handle.isCurrent()`
+ * reads false. When no handle is passed (standalone tests, custom callers)
+ * the write always runs.
  */
 export async function loadDocumentFonts(
   page: Pick<WorkspacePage, 'sceneGraph'>,
@@ -304,40 +262,14 @@ export async function loadDocumentFonts(
   handle?: DocObserverHandle,
 ): Promise<DocumentFontBootstrapResult> {
   const scanned = scanDocFonts(page.sceneGraph);
-
-  // Strategy gating: decide how `scanUsedGlyphsFor` should behave for the
-  // bakes about to fire. Three regimes based on doc font count vs the
-  // device-memory-derived cap:
-  //   count ≤ cap        → eager-all (every font cmap eagerly baked)
-  //   cap < count ≤ 2×   → eager-top-n (cap fonts eager, rest lazy)
-  //   count > 2×cap      → lazy-all (per-codepoint, ~50ms typing latency)
-  // Must be set BEFORE the per-tuple fan-out below — `ensureFontLoaded`
-  // triggers `onFontRegistered` → `scanUsedGlyphsFor`, which reads this slot.
-  const cap = calculateActiveFontCap();
   const fontCount = new Set(
     scanned.map((f) => fontTupleKey(f.family, f.weight, f.italic)),
   ).size;
-  let strategy: 'eager-all' | 'eager-top-n' | 'lazy-all';
-  if (fontCount <= cap) {
-    strategy = 'eager-all';
-  } else if (fontCount <= cap * 2) {
-    strategy = 'eager-top-n';
-  } else {
-    strategy = 'lazy-all';
-    console.warn(
-      `[loadDocumentFonts] doc has ${fontCount} fonts (cap ${cap}). ` +
-        `Falling back to lazy bake — typing in new font will have ~50ms latency.`,
-    );
-  }
-  const topNFamilies =
-    strategy === 'eager-top-n'
-      ? new Set(rankFontsByGlyphCount(scanned).slice(0, cap).map((f) => f.family))
-      : undefined;
 
-  // Ownership gate for the two shared module writes below. A StrictMode loser
-  // bootstrap whose extractor the winner already overwrote reads `isCurrent()
-  // === false` and bails here — it never tramples the winner's font-count or
-  // strategy. The winner (and any standalone caller without a handle) writes.
+  // Ownership gate for the shared font-count write below. A StrictMode loser
+  // bootstrap that the winner already superseded reads `isCurrent() === false`
+  // and bails here — it never tramples the winner's font-count. The winner
+  // (and any standalone caller without a handle) writes.
   if (handle === undefined || handle.isCurrent()) {
     // Tell the harfbuzzjs fontRegistry how many distinct fonts the doc
     // references so its dynamic LRU cap grows to fit. Without this, a doc
@@ -347,9 +279,6 @@ export async function loadDocumentFonts(
     // demand. MUST happen BEFORE the fan-out so the first eviction check
     // already sees the inflated cap.
     setCurrentDocFontCount(fontCount);
-    // TODO(retire-pixi): the bake strategy drives the msdfgen prewarm (PixiJS-
-    // only); render-core never bakes, so skip the write on its happy path.
-    if (msdfAtlasTextEnabled()) setSdfDocStrategy({ strategy, topNFamilies });
   }
 
   if (scanned.length === 0) return { scanned, failed: [] };
@@ -427,11 +356,4 @@ export async function loadDocumentFonts(
     }),
   );
   return { scanned, failed };
-}
-
-function rankFontsByGlyphCount(fonts: readonly UsedFont[]): readonly UsedFont[] {
-  // v1: scan order — top fonts in scan order also typically have the most
-  // text in the doc. Frequency-weighted ranking is a refinement that doesn't
-  // change correctness; punted to a separate spec.
-  return fonts;
 }

@@ -1,12 +1,12 @@
 // packages/renderer/src/render-core/RenderCoreHost.ts
 import type { RGBA } from '@repo/paint';
-import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
-import type { RenderCoreExportExports, RenderCoreAsyncExport } from './ExportChannel';
+import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
+import type { RenderCoreExportExports, RenderCoreAsyncExport } from './readback/ExportChannel';
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
- * backend. It is the structural subset of the concrete backend the fork
- * (`RenderCoreCanvasEngine`) drives, declared HERE so the renderer package stays
+ * backend. It is the structural subset of the concrete backend
+ * `RenderCoreCanvasEngine` drives, declared HERE so the renderer package stays
  * free of the wasm import + the `@repo/render-core` dependency — apps/web loads
  * the module and injects a handle that satisfies this shape.
  *

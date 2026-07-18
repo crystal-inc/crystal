@@ -8,7 +8,7 @@
  *   - hasSource ⇒ hasParts is false (and vice versa) — mutually exclusive
  */
 import { describe, expect } from 'vitest';
-import { it, fc } from '@fast-check/vitest';
+import { it } from '@fast-check/vitest';
 import { forEachSource, mapSources } from '../../../src/variables/walk';
 import { hasSource, hasParts } from '../../../src/variables/predicates';
 import { arbAnyVariableValue } from './_arbitraries';

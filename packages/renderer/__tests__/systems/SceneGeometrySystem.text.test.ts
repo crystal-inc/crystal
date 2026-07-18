@@ -74,7 +74,7 @@ function setAutoResize(
 }
 
 /**
- * Minimal EngineContext stub.
+ * Minimal SharedEngineContext stub.
  * commitEphemeral runs its callback immediately so writes land in the graph.
  * commit is mocked but does nothing — its call count proves the system
  * never creates undo entries.

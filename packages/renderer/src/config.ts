@@ -87,22 +87,6 @@ export const LOD_SOLID_FILLS = 0.35;
 /** Container labels show at >= this scale; below, they're hidden. */
 export const LOD_MIN_LABEL = 0.2;
 
-// Effect-texture cache (shapes/applyEffects.ts) — leaf shapes with visible
-// effects are baked to a flat Sprite so the filter pass runs once, not per frame.
-/** Master switch: false = fully-live effects (debug/perf-comparison escape hatch). */
-export const EFFECT_CACHE_ENABLED = true;
-/** Hard cap on a baked texture's pixel dimension (PixiJS clamps/fails above ~4096²). */
-export const MAX_CACHE_TEXTURE_PX = 4096;
-/** Upper bound on the zoom-stepped bake resolution multiplier. The real limiter is
- * the texture pixel cap (clamped per element by its padded size); this just stops a
- * tiny element from demanding an absurd resolution at extreme zoom. */
-export const MAX_CACHE_RESOLUTION = 16;
-/** Layer-blur `Effect.radius` → PixiJS `BlurFilter` strength. Our blur radius
- * over-diffuses when fed to Pixi's strength 1:1, so this factor scales it back to
- * the intended softness. Visually tuned. Used for the filter strength AND the bake
- * padding (kept in lockstep so bake frames stay as tight as possible). */
-export const LAYER_BLUR_TO_PIXI_STRENGTH = 0.32;
-
 // Interaction
 export const MIN_SIZE = 1;
 export const MIN_DRAG_THRESHOLD = 1;
@@ -122,15 +106,15 @@ export const SIZE_LABEL_BG_RADIUS = 3;
 
 export const MASK_FILL_COLOR = 0xffffff;
 
-// Container labels — screen-space, rendered by `ContainerLabelRenderer` in
-// the UI layer (one Text per eligible container, sized in pixels, hover and
+// Container labels — screen-space chrome emitted for each eligible container,
+// sized in pixels, hover and
 // selection aware, ellipsis truncation, collision avoidance).
 export const CONTAINER_LABEL_GAP_PX = 6;
 export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
-// The component purple (`#9747FF`) as a 24-bit PixiJS fill — the container
+// The component purple (`#9747FF`) as a 24-bit `0xRRGGBB` fill — the container
 // label color for component / component-set nodes. The render-core chrome pass
 // mirrors this as the wire-RGBA `0x9747FFFF` (Rust's `COMPONENT_PURPLE`).
 export const CONTAINER_LABEL_COMPONENT_COLOR = 0x9747ff;

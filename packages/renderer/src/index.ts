@@ -1,7 +1,7 @@
 // packages/renderer/src/index.ts
 // Types
 export type { CanvasStateProvider, DirtyFlags, InteractionMode, EditingState, CanvasBackgroundState } from './types';
-export type { Disposable, EnginePlugin, EngineContext, SharedEngineContext } from './core/EnginePlugin';
+export type { Disposable, EnginePlugin, SharedEngineContext } from './core/EnginePlugin';
 export type {
   PresenceProvider,
   GesturePresence,
@@ -55,16 +55,16 @@ export {
   type ExportNodeIdResolver,
   type RenderCoreExportExports,
   type RenderCoreAsyncExport,
-} from './render-core/ExportChannel';
+} from './render-core/readback/ExportChannel';
 export {
   parseFrameMetrics,
   FRAME_METRICS_BYTES,
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
   type PaintBreakdown,
-} from './render-core/FrameMetricsSnapshot';
-export { ChromeProducer } from './render-core/ChromeProducer';
-export { SnapGuideStore } from './render-core/SnapGuideStore';
+} from './render-core/readback/FrameMetricsSnapshot';
+export { ChromeProducer } from './render-core/chrome/ChromeProducer';
+export { SnapGuideStore } from './render-core/chrome/SnapGuideStore';
 export type { ViewportSink } from './systems/ViewportManager';
 
 // Layers
@@ -121,50 +121,7 @@ export type {
 // share ONE write model.
 export { writeOverridesToGraph } from './interactions/writeOverrides';
 
-// MSDF font registry. The SDF worker bakes each (family, weight, italic)
-// tuple via msdfgen-wasm (see ./sdf/*) and registers the resulting
-// BitmapFont here so `TextShape.buildSprites` can dispatch per-run to
-// PixiJS's native SDF pipeline. Single unified pipeline — Inter and every
-// other font flow through the same worker bake path.
-export {
-  registerMsdfFont,
-  clearMsdfFontEntry,
-  hasMsdfFont,
-  getMsdfFontFamily,
-  onMsdfRegistered,
-  MSDF_GLYPH_SIZE,
-  SDF_PXRANGE,
-  // Static-atlas registration (used by apps that ship pre-baked MSDF atlases
-  // generated via msdf-bmfont-xml — see
-  // apps/web/scripts/build-bundled-msdf-atlases.ts). Bundled atlases let
-  // the canvas paint on first frame instead of waiting for the runtime
-  // msdfgen-wasm bake of every cmap codepoint at cold start.
-  registerStaticMsdfAtlas,
-} from './shapes/text/msdf';
-
-// Dynamic SDF runtime — worker host + prewarm bridge + font builder +
-// re-bake observer. Apps/web wires these together at boot in
-// sdfPrewarmHost.ts. The worker entry itself is exposed under the
-// `./sdfWorker` subpath (see package.json#exports) so Vite can pick it
-// up via `new Worker(new URL('@repo/renderer/sdfWorker', import.meta.url),
-// { type: 'module' })`.
-export { createSdfWorkerHost, SdfWorkerHostDestroyedError } from './shapes/text/sdf/sdfWorkerHost';
-export { createSdfWorkerPool, type SdfWorkerPool } from './shapes/text/sdf/sdfWorkerPool';
-export { extractAllCodepointsFromFace } from './shapes/text/sdf/eagerCodepointExtractor';
-export {
-  createSdfPrewarm,
-  type SdfPrewarm,
-  type ExtractedGlyphsByTypeface,
-} from './shapes/text/sdf/sdfPrewarm';
-export { buildDynamicBitmapFont } from './shapes/text/sdf/sdfFontBuilder';
-export {
-  createSdfBitmapFontStore,
-  sdfFontKeyForHash,
-  type SdfBitmapFontStore,
-} from './shapes/text/sdf/sdfBitmapFontStore';
-export { calculateActiveFontCap } from './shapes/text/sdf/calculateActiveFontCap';
-export { attachSdfReBakeObserver } from './shapes/text/sdf/sdfReBakeObserver';
-export { seedStaticAtlasAtlasState } from './shapes/text/sdf/seedStaticAtlasAtlasState';
+export { calculateActiveFontCap } from './shapes/text/harfbuzzjs/calculateActiveFontCap';
 export { onFontRegistered, getAllRegistered } from './shapes/text/harfbuzzjs/fontRegistry';
 export type { RegisteredFont } from './shapes/text/harfbuzzjs/fontRegistry';
 // CSS font-family string helper — quotes the family + appends the same
@@ -205,9 +162,7 @@ export {
   touchFont,
   type CachedFontEntry,
 } from './shapes/text/fonts/fontPersistence';
-export { attachSubsetLoadObserver } from './shapes/text/fonts/subsetLoadObserver';
 export { attachFontLoadObserver } from './shapes/text/fonts/fontLoadObserver';
-export { createDocSdfExtractor } from './shapes/text/sdf/createDocSdfExtractor';
 
 /**
  * Eagerly start loading harfbuzzjs. Apps that know they'll render text

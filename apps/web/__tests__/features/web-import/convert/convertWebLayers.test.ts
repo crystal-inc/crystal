@@ -141,7 +141,7 @@ describe('convertWebLayers', () => {
     };
     const { nodes, rootIds } = await convertWebLayers(tree);
     const root = nodes.find((n) => n.id === rootIds[0]);
-    // SVG can't be a PixiJS texture — it imports as a vector frame, NOT an image.
+    // SVG imports as editable vector content rather than a raster image node.
     expect(root?.type).toBe('frame');
     expect(root?.components.image).toBeUndefined();
     const child = nodes.find((n) => n.parentId === root?.id);

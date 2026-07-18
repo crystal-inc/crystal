@@ -16,7 +16,17 @@ pub mod client;
 pub mod service;
 pub mod sys;
 
+// The macOS sandbox adapter (the guest-isolation `IsolationAdapter` for the
+// launcher). It additionally needs `native-host`, because the launcher traits it
+// implements live under the agnostic `host/` tree (gated by `native-host`). The
+// `.xpc` service bin builds with `macos-host` but WITHOUT `native-host`, so this
+// submodule must stay absent there.
+#[cfg(all(target_os = "macos", feature = "macos-host", feature = "native-host"))]
+mod sandbox;
+
 pub use client::{AuthResult, ConnectError, ExecFailure, XpcHostConfig, XpcPluginClient};
+#[cfg(all(target_os = "macos", feature = "macos-host", feature = "native-host"))]
+pub use sandbox::{MacOsIsolationAdapter, MacOsSandboxConfig};
 
 /// Session-secret length in bytes — must match the host's per-launch IPC secret.
 pub const SECRET_LEN: usize = 32;

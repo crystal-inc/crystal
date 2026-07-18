@@ -1,6 +1,6 @@
 /**
- * Gap 2 (9b.13): under the forked render-core engine there is NO PixiJS
- * `SelectionRenderer` plugin — the `'selection'` plugin name resolves to the
+ * Handle grabs under render-core use projected selection geometry; there is no
+ * selection painter plugin — the `'selection'` plugin name resolves to the
  * `SelectionHandler` (no `hitTestHandles`). TransformInteraction must STILL start
  * a resize/rotate gesture on a handle grab, by sourcing the handle geometry from
  * the engine context (render-agnostic) instead of `getPlugin('selection')`.
@@ -11,7 +11,7 @@ import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 
 function setup() {
@@ -52,7 +52,7 @@ function setup() {
     // The fork's plugin set: NO 'selection' renderer. Only cursorManager / snap
     // would resolve (and they're absent here too).
     getPlugin: () => undefined,
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   return { ctx, getPresence: () => lastPresence };
 }
@@ -71,7 +71,7 @@ function downAt(screenX: number, screenY: number): PointerEvent {
   } as unknown as PointerEvent;
 }
 
-describe('TransformInteraction handle grab under the fork (no PixiJS SelectionRenderer)', () => {
+describe('TransformInteraction handle grab from projected selection geometry', () => {
   it('starts a resize gesture when grabbing the right-edge handle', () => {
     const { ctx, getPresence } = setup();
     const interaction = new TransformInteraction(ctx);

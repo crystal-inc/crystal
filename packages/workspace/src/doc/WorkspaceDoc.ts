@@ -13,104 +13,46 @@
  */
 
 import * as Y from 'yjs';
-import type { NodeLifecycleHooks } from '@repo/engine/scene';
 import { ValueSourceIndex } from '../indexes/ValueSourceIndex';
 import { ComponentRegistry } from '../indexes/ComponentRegistry';
 import { Persistence } from '../persistence/Persistence';
+import {
+  workspaceDbName,
+  WorkspacePersistenceError,
+  type WorkspacePersistenceFactory,
+  type WorkspacePersistenceProvider,
+} from '../persistence/types';
 import { Undo } from '../undo/Undo';
-import { VariableStore, SET_VARIABLES } from '@repo/engine/variables';
+import { VariableStore } from '@repo/engine/variables';
 import { WorkspacePage } from './WorkspacePage';
-import { PluginDataStore, assertPluginDataRoot, initializeFreshPluginDataRoot } from '../plugin-data/PluginDataStore';
+import { WorkspacePages } from './WorkspacePages';
+import { PluginDataStore, assertPluginDataRoot } from '../plugin-data/PluginDataStore';
 import { createRefCountedPool } from '@repo/shared';
 import { transact, type LocalOrigin } from '@repo/engine/scene';
 import { attachAtomic } from '../atomic/attachAtomic';
-import { indexAfter } from '@repo/engine/scene';
 import {
   assertCurrentWorkspaceSchemaVersion,
-  CURRENT_WORKSPACE_SCHEMA_VERSION,
   WorkspaceSchemaVersionError,
 } from './workspaceSchema';
 import {
-  COMPONENT_SET_DEFAULT_VARIANT_ID,
-  INSTANCE_ACTIVE_VARIANT_ID,
-  INSTANCE_MAIN_COMPONENT_ID,
-  NODES,
-  SYS_ID,
-  SYS_INDEX,
-  SYS_NAME,
-  SYS_PARENT_ID,
-  SYS_VERSION,
-} from '@repo/engine/scene';
-
-const META = 'meta';
-const PAGES = 'pages';
-const SETS = 'sets';
-const MODES = 'modes';
-const COLLECTIONS = 'collections';
-const ACTIVE_MODES = 'activeModes';
-const SET_STATUSES = 'setStatuses';
-const EDITING_SESSIONS = 'editingSessions';
-const IMAGES = 'images';
-const PLUGIN_DATA = 'pluginData';
-const META_WORKSPACE_ID = 'workspaceId';
-const META_WORKSPACE_NAME = 'workspaceName';
-const META_UPDATED_AT = 'updatedAt';
-const META_CREATED_AT = 'createdAt';
-const META_STORE_VERSION = 'storeVersion';
-const META_BASE_FONT_SIZE = 'baseFontSize';
-
-const KNOWN_ROOTS = new Set([
   META,
-  PAGES,
-  SETS,
-  MODES,
-  COLLECTIONS,
-  ACTIVE_MODES,
-  SET_STATUSES,
-  EDITING_SESSIONS,
-  IMAGES,
+  META_STORE_VERSION,
   PLUGIN_DATA,
-]);
-
-interface WorkspaceRoots {
-  readonly meta: Y.Map<unknown>;
-  readonly pages: Y.Map<Y.Map<unknown>>;
-  readonly sets: Y.Map<Y.Map<unknown>>;
-  readonly modes: Y.Map<Y.Map<unknown>>;
-  readonly collections: Y.Map<Y.Map<unknown>>;
-  readonly activeModes: Y.Map<string>;
-  readonly setStatuses: Y.Map<string>;
-  readonly editingSessions: Y.Map<string | null>;
-  readonly images: Y.Map<Uint8Array>;
-  readonly pluginData: Y.Map<unknown>;
-}
+  bindWorkspaceRoots,
+  inspectHydratedRootTypes,
+  isMapCompatibleHydratedRoot,
+  type WorkspaceRoots,
+} from './workspaceRoots';
+import { seedFreshWorkspace } from './seedWorkspace';
+import {
+  deleteLocalEditingSlot,
+  readLocalEditingNodeId,
+  writeLocalEditingNodeId,
+} from './editingSessions';
 
 export interface WorkspaceDocOptions {
   workspaceId: string;
   workspaceName?: string;
-}
-
-export interface WorkspacePersistenceProvider {
-  whenSynced(): Promise<void>;
-  destroy(): Promise<void>;
-}
-
-export type WorkspacePersistenceFactory = (
-  dbName: string,
-  doc: Y.Doc,
-) => WorkspacePersistenceProvider;
-
-export class WorkspacePersistenceError extends Error {
-  readonly code = 'WorkspacePersistenceFailed' as const;
-  readonly stage: 'construction' | 'synchronization';
-  readonly cause: unknown;
-
-  constructor(stage: 'construction' | 'synchronization', cause: unknown) {
-    super(`Workspace persistence ${stage} failed`);
-    this.name = 'WorkspacePersistenceError';
-    this.stage = stage;
-    this.cause = cause;
-  }
 }
 
 /** @internal Observable only through the test-only WorkspaceTesting seam. */
@@ -121,16 +63,6 @@ export interface WorkspaceRuntimeAttachmentState {
   variableStoreInitialized: boolean;
 }
 
-/**
- * Canonical IndexedDB database name for a workspace id. Centralised so web
- * consumers that need to directly drop the db (e.g. "delete workspace" UX)
- * don't duplicate the naming convention.
- */
-export function workspaceDbName(workspaceId: string): string {
-  return `designer-workspace-${workspaceId}`;
-}
-
-const BOOTSTRAP_ORIGIN: LocalOrigin = { kind: 'bootstrap' };
 const DRAG_ORIGIN: LocalOrigin = { kind: 'drag' };
 
 /**
@@ -221,18 +153,15 @@ export class WorkspaceDoc {
     return this._undo;
   }
 
-  private readonly pages = new Map<string, WorkspacePage>();
-  private pageObserver: (() => void) | null = null;
   /**
-   * Per-page shallow observers for SYS_NAME / SYS_INDEX changes. Attached in
-   * `bootstrapPage`, detached in `reconcilePages` when a page is removed.
-   * Must be `observe` (not `observeDeep`) on each yPage — using `observeDeep`
-   * on the yPages registry poisons the SceneGraph's `yNodes.observeDeep` by
-   * turning its event paths into absolute paths (Yjs quirk: when an ancestor
-   * is observeDeep, inner observers receive paths relative to the ancestor
-   * instead of relative to themselves).
+   * Pages manager: owns the live pages map, the registry-level + per-page
+   * observers, and page-list fan-out. The public page methods below are thin
+   * delegators. Constructed in the constructor (with a late-bound `yPages`
+   * accessor) so it always exists — before schema init its pages map is empty
+   * and a CRUD call throws through the accessor's `requireRoots`, exactly as
+   * the in-doc version did.
    */
-  private readonly pageMetaObservers = new Map<string, () => void>();
+  private readonly _pages: WorkspacePages;
   private roots: WorkspaceRoots | null = null;
   private get yMeta(): Y.Map<unknown> { return this.requireRoots().meta; }
   private get yPages(): Y.Map<Y.Map<unknown>> { return this.requireRoots().pages; }
@@ -275,8 +204,6 @@ export class WorkspaceDoc {
   private persistence?: WorkspacePersistenceProvider;
   private destroyed = false;
   private runtimeInitialized = false;
-  private sortedPagesCache: readonly WorkspacePage[] | null = null;
-  private readonly pageListListeners = new Set<() => void>();
 
   /**
    * Open a `WorkspaceDoc` backed by y-indexeddb. This is the canonical entry
@@ -430,6 +357,9 @@ export class WorkspaceDoc {
 
     this.valueSourceIndex = new ValueSourceIndex();
     this.componentRegistry = new ComponentRegistry();
+    // The `yPages` registry is bound after schema hydration, so hand the
+    // manager a late-bound accessor rather than the Y.Map itself.
+    this._pages = new WorkspacePages(this, () => this.yPages);
 
     // IMPORTANT: we do NOT seed the doc in the constructor. Seeding must
     // happen AFTER `attachPersistence` has synced the IndexedDB state, so
@@ -498,46 +428,26 @@ export class WorkspaceDoc {
     transact(this.ydoc, DRAG_ORIGIN, fn);
   }
 
-  // --- Pages ---
+  // --- Pages (thin delegators over the WorkspacePages manager) ---
 
   getPages(): readonly WorkspacePage[] {
-    if (this.sortedPagesCache) return this.sortedPagesCache;
-    const sorted = [...this.pages.values()].sort((a, b) =>
-      a.index < b.index ? -1 : a.index > b.index ? 1 : 0,
-    );
-    this.sortedPagesCache = sorted;
-    return sorted;
+    return this._pages.getPages();
   }
 
   getPage(id: string): WorkspacePage | undefined {
-    return this.pages.get(id);
+    return this._pages.getPage(id);
   }
 
   addPage(name: string): string {
-    const id = `page-${crypto.randomUUID()}`;
-    transact(this.ydoc, this, () => {
-      const yPage = new Y.Map<unknown>();
-      yPage.set(SYS_ID, id);
-      yPage.set(SYS_NAME, name);
-      yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
-      yPage.set(SYS_VERSION, 1);
-      yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
-      this.yPages.set(id, yPage);
-    });
-    return id;
+    return this._pages.addPage(name);
   }
 
   removePage(id: string): void {
-    transact(this.ydoc, this, () => {
-      this.yPages.delete(id);
-    });
+    this._pages.removePage(id);
   }
 
   renamePage(id: string, name: string): void {
-    transact(this.ydoc, this, () => {
-      const yPage = this.yPages.get(id);
-      yPage?.set(SYS_NAME, name);
-    });
+    this._pages.renamePage(id, name);
   }
 
   /**
@@ -546,24 +456,14 @@ export class WorkspaceDoc {
    * `SceneGraph.reorderChildren`.
    */
   reorderPages(newOrder: readonly string[]): void {
-    transact(this.ydoc, this, () => {
-      const yPages = this.yPages;
-      let prev: string | null = null;
-      for (const id of newOrder) {
-        const yPage = yPages.get(id);
-        if (!yPage) continue;
-        const next = indexAfter(prev);
-        yPage.set(SYS_INDEX, next);
-        prev = next;
-      }
-    });
+    this._pages.reorderPages(newOrder);
   }
 
   /**
-   * Deep-clone a page with fresh node ids. Walks every entry in the source
-   * page's `yNodes` and rebuilds each node Y.Map by copying primitives and
-   * recreating nested Y-types (Y.Map, Y.Array, Y.Text) — nested Y-types
-   * cannot be attached to two parents.
+   * Deep-clone a page with fresh node ids. Delegates to the pages manager,
+   * which walks every entry in the source page's `yNodes` and rebuilds each
+   * node Y.Map by copying primitives and recreating nested Y-types (Y.Map,
+   * Y.Array, Y.Text) — nested Y-types cannot be attached to two parents.
    *
    * Node ids are regenerated via `crypto.randomUUID()` and `SYS_PARENT_ID`
    * plus any cross-node references (`componentSet.defaultVariantId`,
@@ -573,65 +473,7 @@ export class WorkspaceDoc {
    * Returns the new page id.
    */
   duplicatePage(id: string, newName?: string): string {
-    const newPageId = `page-${crypto.randomUUID()}`;
-    transact(this.ydoc, this, () => {
-      const yPages = this.yPages;
-      const source = yPages.get(id);
-      if (!source) return;
-
-      const sourceNodes = source.get(NODES) as Y.Map<Y.Map<unknown>> | undefined;
-      const sourceName = (source.get(SYS_NAME) as string | undefined) ?? 'Untitled';
-
-      // Pre-compute id remap so parent/ref rewrites can be done in a single pass.
-      const idMap = new Map<string, string>();
-      if (sourceNodes) {
-        for (const oldId of sourceNodes.keys()) {
-          idMap.set(oldId, crypto.randomUUID());
-        }
-      }
-
-      const newYNodes = new Y.Map<Y.Map<unknown>>();
-      const yPage = new Y.Map<unknown>();
-      yPage.set(SYS_ID, newPageId);
-      yPage.set(SYS_NAME, newName ?? `${sourceName} copy`);
-      yPage.set(SYS_INDEX, indexAfter(this.lastPageIndex()));
-      yPage.set(SYS_VERSION, 1);
-      yPage.set(NODES, newYNodes);
-      // Attach to the doc first so subsequent nested sets have a live parent.
-      yPages.set(newPageId, yPage);
-
-      if (sourceNodes) {
-        sourceNodes.forEach((yNode, oldId) => {
-          const newId = idMap.get(oldId)!;
-          // Read remap-relevant fields from the SOURCE before cloning — the
-          // cloned Y.Map must be attached to its parent before any reads/writes
-          // on it, so we gather the remap inputs from the source first.
-          const oldParent = yNode.get(SYS_PARENT_ID) as string | null | undefined;
-          const oldDefaultVariant = yNode.get(COMPONENT_SET_DEFAULT_VARIANT_ID) as string | undefined;
-          const oldMainComponent = yNode.get(INSTANCE_MAIN_COMPONENT_ID) as string | undefined;
-          const oldActiveVariant = yNode.get(INSTANCE_ACTIVE_VARIANT_ID) as string | undefined;
-
-          const cloned = deepCloneYMap(yNode);
-          // Attach before mutating to ensure Y-internal state is valid.
-          newYNodes.set(newId, cloned);
-
-          cloned.set(SYS_ID, newId);
-          cloned.set(SYS_PARENT_ID, oldParent ? idMap.get(oldParent) ?? oldParent : null);
-          if (oldDefaultVariant !== undefined) {
-            cloned.set(COMPONENT_SET_DEFAULT_VARIANT_ID, idMap.get(oldDefaultVariant) ?? oldDefaultVariant);
-          }
-          if (oldMainComponent !== undefined) {
-            // Instances may point at a component in another page — only remap
-            // when the target was inside the duplicated page.
-            cloned.set(INSTANCE_MAIN_COMPONENT_ID, idMap.get(oldMainComponent) ?? oldMainComponent);
-          }
-          if (oldActiveVariant !== undefined) {
-            cloned.set(INSTANCE_ACTIVE_VARIANT_ID, idMap.get(oldActiveVariant) ?? oldActiveVariant);
-          }
-        });
-      }
-    });
-    return newPageId;
+    return this._pages.duplicatePage(id, newName);
   }
 
   /**
@@ -640,8 +482,7 @@ export class WorkspaceDoc {
    * `getPages()` already reflects the new state.
    */
   subscribePages(cb: () => void): () => void {
-    this.pageListListeners.add(cb);
-    return () => this.pageListListeners.delete(cb);
+    return this._pages.subscribePageList(cb);
   }
 
   // --- Editing sessions (per-client text-editing marker) ---
@@ -662,9 +503,7 @@ export class WorkspaceDoc {
    * the undo inverse symmetric (a future write can replace it cleanly).
    */
   setLocalEditingNodeId(nodeId: string | null): void {
-    transact(this.ydoc, this, () => {
-      this.yEditingSessions.set(String(this.ydoc.clientID), nodeId);
-    });
+    writeLocalEditingNodeId(this.ydoc, this.yEditingSessions, this, nodeId);
   }
 
   /**
@@ -675,14 +514,12 @@ export class WorkspaceDoc {
    * node removal) or where undoing wouldn't make sense (page switch).
    */
   setLocalEditingNodeIdSilently(nodeId: string | null): void {
-    this.ephemeralLive(() => {
-      this.yEditingSessions.set(String(this.ydoc.clientID), nodeId);
-    });
+    writeLocalEditingNodeId(this.ydoc, this.yEditingSessions, DRAG_ORIGIN, nodeId);
   }
 
   /** Read the local client's current editing-session target. */
   getLocalEditingNodeId(): string | null {
-    return this.yEditingSessions.get(String(this.ydoc.clientID)) ?? null;
+    return readLocalEditingNodeId(this.ydoc, this.yEditingSessions);
   }
 
   /**
@@ -750,22 +587,18 @@ export class WorkspaceDoc {
     await attempt(() => {
       if (this.runtimeInitialized) {
         this.ephemeralLive(() => {
-          this.yEditingSessions.delete(String(this.ydoc.clientID));
+          deleteLocalEditingSlot(this.ydoc, this.yEditingSessions);
         });
       }
     });
-    await attempt(() => { if (this.pageObserver) this.yPages.unobserve(this.pageObserver); });
-    this.pageObserver = null;
+    // Pages manager owns the pageObserver + per-page meta observers + the
+    // pages map; it unobserves them (pageObserver first, then per-page) and
+    // destroys each page, collecting failures through the same `attempt`.
+    await this._pages.teardown(attempt);
     if (this.editingSessionsObserver) {
       await attempt(() => this.yEditingSessions.unobserve(this.editingSessionsObserver!));
     }
     this.editingSessionsObserver = null;
-    for (const [id, observer] of this.pageMetaObservers) {
-      await attempt(() => this.yPages.get(id)?.unobserve(observer));
-    }
-    this.pageMetaObservers.clear();
-    for (const page of this.pages.values()) await attempt(() => page.destroy());
-    this.pages.clear();
     await attempt(() => this._undo?.destroy());
     this._undo = null;
     await attempt(() => this._variableStore?.destroy());
@@ -796,48 +629,20 @@ export class WorkspaceDoc {
   /**
    * Seeds meta + a default page + a default `global` variable set if (and
    * only if) the underlying Y.Doc is empty. Idempotent — no-op when pages
-   * or meta already exist.
+   * or meta already exist. Implemented by `seedFreshWorkspace` in
+   * `./seedWorkspace`; this wrapper keeps the destroyed-guard + threads the
+   * bound roots.
    *
    * Private — triggered from `open()` (cold start) or `attachPersistence()`
    * (hot start). External callers should use `WorkspaceDoc.open(...)`.
-   *
-   * Writes use a dedicated `BOOTSTRAP_ORIGIN` so `Y.UndoManager` (trackedOrigin
-   * is `this`) skips them — user's first undo can't revert seeding.
    */
   private bootstrapFreshWorkspace(): void {
     if (this.destroyed) return;
-    if (this.yMeta.size > 0 || this.yPages.size > 0) return;
-    const pageId = `page-${crypto.randomUUID()}`;
-    const setId = `set-${crypto.randomUUID()}`;
-    const ySets = this.ySets;
-    transact(this.ydoc, BOOTSTRAP_ORIGIN, () => {
-      this.yMeta.set(META_WORKSPACE_ID, this.workspaceId);
-      this.yMeta.set(META_WORKSPACE_NAME, this.workspaceName);
-      this.yMeta.set(META_CREATED_AT, Date.now());
-      this.yMeta.set(META_UPDATED_AT, Date.now());
-      this.yMeta.set(META_STORE_VERSION, CURRENT_WORKSPACE_SCHEMA_VERSION);
-      this.yMeta.set(META_BASE_FONT_SIZE, 16);
-      initializeFreshPluginDataRoot(this.yPluginData);
-      const yPage = new Y.Map<unknown>();
-      yPage.set(SYS_ID, pageId);
-      yPage.set(SYS_NAME, 'Page 1');
-      yPage.set(SYS_INDEX, indexAfter(null));
-      yPage.set(SYS_VERSION, 1);
-      yPage.set(NODES, new Y.Map<Y.Map<unknown>>());
-      this.yPages.set(pageId, yPage);
-      // Default `global` variable set — gives the variable manager a target
-      // to add tokens to without forcing the user to create a set first.
-      // Guarded so that hot-start (which goes through the same bootstrap
-      // path post-sync) doesn't double-seed when sets already exist.
-      if (ySets.size === 0) {
-        const yGlobalSet = new Y.Map<unknown>();
-        yGlobalSet.set(SYS_ID, setId);
-        yGlobalSet.set(SYS_NAME, 'global');
-        yGlobalSet.set(SYS_VERSION, 1);
-        yGlobalSet.set(SYS_INDEX, indexAfter(null));
-        yGlobalSet.set(SET_VARIABLES, new Y.Map<Y.Map<unknown>>());
-        ySets.set(setId, yGlobalSet);
-      }
+    seedFreshWorkspace({
+      ydoc: this.ydoc,
+      roots: this.requireRoots(),
+      workspaceId: this.workspaceId,
+      workspaceName: this.workspaceName,
     });
   }
 
@@ -849,7 +654,7 @@ export class WorkspaceDoc {
    */
   private async initializeAfterHydration(): Promise<void> {
     if (this.destroyed) return;
-    const hydrationKind = this.inspectHydratedRootTypes();
+    const hydrationKind = inspectHydratedRootTypes(this.ydoc);
     if (hydrationKind === 'persisted') {
       const rawMeta = this.ydoc.share.get(META);
       if (!rawMeta) throw new WorkspaceSchemaVersionError(`missing root ${META}`);
@@ -877,23 +682,18 @@ export class WorkspaceDoc {
 
     this._pluginData = new PluginDataStore(this.yPluginData, this.ydoc, this);
 
-    this.yPages.forEach((yPage, id) => {
-      this.bootstrapPage(id, yPage);
-    });
-
-    // Observe page add/remove at the registry level ONLY. Per-page name/index
-    // changes are observed via shallow `observe` on each individual yPage.
-    this.pageObserver = () => {
-      this.reconcilePages(this.yPages);
-      this.notifyPageListListeners();
-    };
-    this.yPages.observe(this.pageObserver);
+    // Bootstrap every existing page + attach the registry-level page observer.
+    // Undo scope is DUAL-PATH: on this init path the pages manager's undo is
+    // still unattached, so its `addToScope` guard is a NO-OP — initial pages
+    // are instead scoped via the `scope` array passed to `new Undo(...)` below.
+    // Runtime page-adds (reconcile path) use `addToScope` after `attachUndo`.
+    this._pages.bootstrapInitial();
 
     this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
     this.yEditingSessions.observe(this.editingSessionsObserver);
 
     const scope: Y.AbstractType<any>[] = [
-      ...[...this.pages.values()].map((page) => page.yNodes),
+      ...this._pages.yNodesList(),
       this.ySets,
       this.yModes,
       this.yCollections,
@@ -904,6 +704,9 @@ export class WorkspaceDoc {
       this.yPluginData,
     ];
     this._undo = new Undo(scope, this);
+    // Hand the UndoManager to the pages manager so runtime page-adds (the
+    // reconcile path) can `addToScope` their yNodes mid-transaction.
+    this._pages.attachUndo(this._undo);
 
     attachAtomic(this);
     this._variableStore = new VariableStore(
@@ -918,33 +721,9 @@ export class WorkspaceDoc {
     this.runtimeInitialized = true;
   }
 
-  private inspectHydratedRootTypes(): 'fresh' | 'persisted' {
-    if (this.ydoc.share.size === 0) return 'fresh';
-    for (const [name, root] of this.ydoc.share) {
-      if (!KNOWN_ROOTS.has(name)) {
-        throw new WorkspaceSchemaVersionError(`unknown root ${name}`);
-      }
-      if (!isMapCompatibleHydratedRoot(root)) {
-        throw new WorkspaceSchemaVersionError(`invalid root type ${name}`);
-      }
-    }
-    return 'persisted';
-  }
-
   private bindCanonicalRoots(): void {
     if (this.roots) return;
-    this.roots = {
-      meta: bindRootMap<unknown>(this.ydoc, META),
-      pages: bindRootMap<Y.Map<unknown>>(this.ydoc, PAGES),
-      sets: bindRootMap<Y.Map<unknown>>(this.ydoc, SETS),
-      modes: bindRootMap<Y.Map<unknown>>(this.ydoc, MODES),
-      collections: bindRootMap<Y.Map<unknown>>(this.ydoc, COLLECTIONS),
-      activeModes: bindRootMap<string>(this.ydoc, ACTIVE_MODES),
-      setStatuses: bindRootMap<string>(this.ydoc, SET_STATUSES),
-      editingSessions: bindRootMap<string | null>(this.ydoc, EDITING_SESSIONS),
-      images: bindRootMap<Uint8Array>(this.ydoc, IMAGES),
-      pluginData: bindRootMap<unknown>(this.ydoc, PLUGIN_DATA),
-    };
+    this.roots = bindWorkspaceRoots(this.ydoc);
   }
 
   private requireRoots(): WorkspaceRoots {
@@ -956,150 +735,16 @@ export class WorkspaceDoc {
 
   private runtimeAttachmentState(): WorkspaceRuntimeAttachmentState {
     return {
-      pageObserverAttached: this.pageObserver !== null,
+      pageObserverAttached: this._pages.isPageObserverAttached(),
       editingObserverAttached: this.editingSessionsObserver !== null,
       undoInitialized: this._undo !== null,
       variableStoreInitialized: this._variableStore !== null,
     };
   }
 
-  private bootstrapPage(id: string, yPage: Y.Map<unknown>): void {
-    const page = new WorkspacePage(this.ydoc, yPage, this);
-    this.pages.set(id, page);
-    // Register the page's yNodes as an undo scope before any hooks run. For
-    // the constructor path, `this._undo` isn't assigned yet — initial pages
-    // are instead scoped via the `scope` array passed to `new Undo(...)`. For
-    // `reconcilePages` (runtime page add), the UndoManager exists and accepts
-    // scope additions mid-transaction per Yjs docs — this ensures node adds
-    // in the same transaction that created the page are tracked.
-    if (this._undo) this._undo.addToScope(page.yNodes);
-    // Shallow observer: sys:name / sys:index changes on this yPage trigger a
-    // page-list re-sort and listener fan-out. Must be `observe` (not
-    // `observeDeep`) to avoid polluting SceneGraph's nested path semantics.
-    const metaObserver = () => this.notifyPageListListeners();
-    yPage.observe(metaObserver);
-    this.pageMetaObservers.set(id, metaObserver);
-    // Merge per-page hooks from both cross-page indexes.
-    const valueSourceHooks = this.valueSourceIndex.createHooksForPage(id, () => page.sceneGraph);
-    const registryHooks = this.componentRegistry.createHooksForPage(id, () => page.sceneGraph);
-    const pluginDataHooks: NodeLifecycleHooks = {
-      onNodeRemoved: (nodeId) => this.pluginData.removeTarget(nodeId),
-    };
-    page.setHooks(mergeHooks(mergeHooks(valueSourceHooks, registryHooks), pluginDataHooks));
-    // Rebuild indexes against any pre-existing content (cold-loaded pages).
-    this.valueSourceIndex.rebuildPage(id, page.sceneGraph);
-    this.componentRegistry.rebuildPage(id, page.sceneGraph);
-  }
-
-  private notifyPageListListeners(): void {
-    // Invalidate sort cache — rename or reorder can change the order.
-    this.sortedPagesCache = null;
-    for (const cb of [...this.pageListListeners]) cb();
-  }
-
   private notifyEditingSessionsListeners(): void {
     for (const cb of [...this.editingSessionsListeners]) cb();
   }
-
-  private reconcilePages(yPages: Y.Map<Y.Map<unknown>>): void {
-    const liveIds = new Set([...yPages.keys()]);
-    for (const id of this.pages.keys()) {
-      if (!liveIds.has(id)) {
-        this.valueSourceIndex.removePage(id);
-        this.componentRegistry.removePage(id);
-        const observer = this.pageMetaObservers.get(id);
-        if (observer) {
-          // The yPage is already detached; unobserve is a no-op but safe.
-          this.pageMetaObservers.delete(id);
-        }
-        this.pages.get(id)!.destroy();
-        this.pages.delete(id);
-      }
-    }
-    yPages.forEach((yPage, id) => {
-      if (!this.pages.has(id)) {
-        this.bootstrapPage(id, yPage);
-      }
-    });
-    this.sortedPagesCache = null;
-  }
-
-  private lastPageIndex(): string | null {
-    const pages = this.getPages();
-    return pages.length > 0 ? pages[pages.length - 1]!.index || null : null;
-  }
-}
-
-function bindRootMap<T>(doc: Y.Doc, name: string): Y.Map<T> {
-  const existing = doc.share.get(name);
-  if (existing === undefined) return doc.getMap<T>(name);
-  if (!isMapCompatibleHydratedRoot(existing)) {
-    throw new WorkspaceSchemaVersionError(`invalid root type ${name}`);
-  }
-  return existing instanceof Y.Map ? existing : doc.getMap<T>(name);
-}
-
-/**
- * Roots decoded from an update initially use Yjs's bare AbstractType. Map
- * operations populate its keyed store while sequence types populate `_start`.
- * Inspect that evidence before asking Yjs for a typed getter, since the getter
- * itself would otherwise mask an incompatible persisted root type.
- */
-function isMapCompatibleHydratedRoot(root: Y.AbstractType<any>): boolean {
-  if (root instanceof Y.Map) return true;
-  return Object.getPrototypeOf(root) === Y.AbstractType.prototype && root._start === null;
-}
-
-/**
- * Deep-clone a Y.Map, recreating any nested Y.Map / Y.Array / Y.Text values.
- * Plain JSON values are copied via structured-clone (JSON round-trip is used
- * as a safe universal fallback since Y stored values are always JSON-shaped).
- *
- * A Y-type cannot be attached to two parents, so we cannot just re-set the
- * original child on a new map — we have to reconstruct each nested type.
- */
-function deepCloneYMap(src: Y.Map<unknown>): Y.Map<unknown> {
-  const dst = new Y.Map<unknown>();
-  src.forEach((value, key) => {
-    dst.set(key, cloneYValue(value));
-  });
-  return dst;
-}
-
-function cloneYValue(value: unknown): unknown {
-  if (value instanceof Y.Map) {
-    return deepCloneYMap(value as Y.Map<unknown>);
-  }
-  if (value instanceof Y.Array) {
-    const out = new Y.Array<unknown>();
-    const items: unknown[] = [];
-    for (const item of value as Y.Array<unknown>) items.push(cloneYValue(item));
-    if (items.length) out.push(items);
-    return out;
-  }
-  if (value instanceof Y.Text) {
-    return new Y.Text(value.toString());
-  }
-  if (value === null || typeof value !== 'object') return value;
-  // Plain JSON-shaped value (array of primitives, object, etc.).
-  return JSON.parse(JSON.stringify(value));
-}
-
-function mergeHooks(a: NodeLifecycleHooks, b: NodeLifecycleHooks): NodeLifecycleHooks {
-  return {
-    onNodeAdded: (node) => {
-      a.onNodeAdded?.(node);
-      b.onNodeAdded?.(node);
-    },
-    onNodeRemoved: (id, node) => {
-      a.onNodeRemoved?.(id, node);
-      b.onNodeRemoved?.(id, node);
-    },
-    onComponentChanged: (id, key) => {
-      a.onComponentChanged?.(id, key);
-      b.onComponentChanged?.(id, key);
-    },
-  };
 }
 
 function uint8ArraysEqual(a: Uint8Array, b: Uint8Array): boolean {

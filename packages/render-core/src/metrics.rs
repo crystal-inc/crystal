@@ -425,7 +425,7 @@ pub fn delta_error_count() -> u32 {
 /// GROUND TRUTH vs ATTRIBUTED. `resource_count` / `resource_bytes` /
 /// `purgeable_bytes` come straight from Skia's `DirectContext` resource cache —
 /// they cover EVERY GPU resource Skia allocated in this context (tile textures,
-/// instance snapshots, decoded images, the text MSDF/SkParagraph atlases, plus
+/// instance snapshots, decoded images, Skia text resources, plus
 /// Skia's own internal buffers). `resource_bytes` is the number the GATE caps
 /// against. The remaining four fields are a per-pool ATTRIBUTED estimate the
 /// caller fills from its own pool sizes; the last (`text_atlas_residual`) is the

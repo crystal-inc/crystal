@@ -8,7 +8,7 @@ Three-layer architecture with dependency inversion:
 
 ```
 apps/web          — React UI + Zustand stores (orchestrator)
-    └── @repo/renderer  — PixiJS rendering engine (plugin-based)
+    └── @repo/renderer  — render-core host, interactions, and chrome projection
             └── @repo/engine          — pure TypeScript domain model (zero deps)
 ```
 
@@ -34,8 +34,8 @@ For deeper context on how rules, skills, and instructions are authored and propa
 Each package has a dedicated architecture rule (auto-generated from READMEs via `pnpm sync:rules`), loaded automatically when editing files in that package:
 
 - `@repo/engine architecture` (`packages-engine-architecture.md`) — ECS-inspired node component model, SceneGraph API, geometry functions (transforms, bounds, coordinates, resize/rotate/scale), traversal and hierarchy
-- `@repo/renderer architecture` (`packages-renderer-architecture.md`) — plugin-based three-layer engine (systems, interactions, rendering), DirtyTracker, BaseShape template method pattern, ShapeFactory, handler vs gesture distinction
-- `@repo/paint architecture` (`packages-paint-architecture.md`) — pure TypeScript color types, style definitions (Fill, Stroke, Effect), color space conversions (RGBA, HSVA, hex, PixiJS), Paint model (solid + gradient), shared across entire monorepo
+- `@repo/renderer architecture` (`packages-renderer-architecture.md`) — render-core host lifecycle, delta serialization, chrome projection, interactions, and readback channels
+- `@repo/paint architecture` (`packages-paint-architecture.md`) — pure TypeScript color types, style definitions (Fill, Stroke, Effect), color space conversions (RGBA, HSVA, OKLCH, hex, packed RGB), and shared paint models
 - `@repo/ui-kit architecture` (`packages-ui-kit-architecture.md`) — shared React component library, glass morphism containers, ScrubInput, color picker system (solid + gradients), framework-agnostic drag-and-drop, CSS variable theming
 - `web architecture` (`apps-web-architecture.md`) — Three-layer compound component architecture (hooks → compounds → templates), Zustand stores wrapped by core hooks, CanvasStateProvider bridge, swappable layout templates
 - `native architecture` (`apps-native-architecture.md`) — Tauri v2 shell (macOS + iOS) compositing the web editor over a native Metal `RenderHost` behind a transparent webview
@@ -44,7 +44,7 @@ Each package has a dedicated architecture rule (auto-generated from READMEs via 
 
 - React 19, TypeScript 5.9, Vite
 - Zustand (state management, apps/web only)
-- PixiJS 8 (canvas rendering, renderer only)
+- Rust/Skia render-core (WebGL/WASM on web, Metal in native)
 - Tailwind CSS 4
 - Vitest (testing)
 - pnpm workspaces + Turborepo
