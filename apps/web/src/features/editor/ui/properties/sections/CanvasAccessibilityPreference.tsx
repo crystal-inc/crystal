@@ -1,13 +1,12 @@
 import { useId } from 'react';
 import { Toggle } from '@repo/ui-kit/inputs/Toggle';
-import { useCanvasAccessibilityStore } from '@/features/editor/core/accessibility/canvasAccessibilityStore';
+import { useCanvasAccessibility } from '@/features/editor/core/hooks';
 
 const ACCESSIBLE_NAME = 'Adapt canvas for screen readers';
 
 export function CanvasAccessibilityPreference() {
   const inputId = useId();
-  const enabled = useCanvasAccessibilityStore((state) => state.enabled);
-  const setEnabled = useCanvasAccessibilityStore((state) => state.setEnabled);
+  const { enabled, setEnabled } = useCanvasAccessibility();
 
   return (
     <div className="flex items-center justify-between gap-3 text-section-label text-foreground-secondary">

@@ -1,8 +1,7 @@
 /**
  * Screen-space hit-testing for selection chrome — the resize handles and the
- * off-corner rotation hot-zones. Extracted from `SelectionRenderer.hitTestHandles`
- * so the gesture layer can pick a handle / rotate gesture independently of which
- * renderer (Pixi today, engine-drawn chrome at flip) painted the chrome.
+ * off-corner rotation hot-zones. The gesture layer can pick a handle or rotation
+ * gesture independently from the render pass that painted the chrome.
  *
  * All coordinates are screen-space px. The geometry (handle screen points +
  * corner outward vectors) is produced by the selection renderer each frame and
@@ -91,8 +90,7 @@ export function hitTestHandles(
 // The four inset circles dragged to round a rect's corners. The SCREEN positions
 // depend on a per-corner inset offset (`max(radius, 16px-floor)`), so the offset
 // formula is owned HERE — `cornerHandleScreenPositions` is the single source of
-// truth both the live PixiJS `CornerRadiusRenderer` (draw + hit) and the relocated
-// `hitTestCornerHandles` consume. The render-core engine pass re-derives the same
+// truth consumed by `hitTestCornerHandles`. The render-core pass re-derives the same
 // math in Rust from the pure world record (no shared code across the language
 // boundary, but identical formula).
 
@@ -210,10 +208,9 @@ export function hitTestCornerHandles(
 // Clicking a container's name label always selects that container, regardless of
 // drill scope (the only way to select a top-level frame or any section, whose
 // bodies are label-only). The hit test runs against the labels' SCREEN rects —
-// the same anchor + measured extent the label layout produced. Relocated from
-// `ContainerLabelRenderer.hitTestLabel` so the gesture layer can pick a label
-// independently of which renderer (Pixi today, engine-drawn chrome at flip)
-// painted it. Pure: the caller hands in the per-label screen rects.
+// the same anchor + measured extent the label layout produced. The gesture layer
+// can pick a label independently from painting. Pure: the caller hands in the
+// per-label screen rects.
 
 /**
  * One visible container label's SCREEN-space rect + its node id. `anchorX` /

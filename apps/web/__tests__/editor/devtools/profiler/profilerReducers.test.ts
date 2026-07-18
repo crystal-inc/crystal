@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { FrameMetricsSnapshot, PaintBreakdown } from '@repo/renderer';
 import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
 import type { TsEngineTiming } from '@repo/renderer/render-core/RenderCoreCanvasEngine';
-import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/renderInstrumentation';
+import type { WorkerLaneSnapshot } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
 import {
   FRAME_BUDGET_MS,
   PASS_DESCRIPTORS,
@@ -454,8 +454,8 @@ describe('isLaneBackedUp / laneReadout', () => {
   });
 
   it('builds a readout with the backed-up flag', () => {
-    const ro = laneReadout('font-bake', lane({ active: 3, lastDurationMs: 12 }));
-    expect(ro.label).toBe('font-bake');
+    const ro = laneReadout('image-decode', lane({ active: 3, lastDurationMs: 12 }));
+    expect(ro.label).toBe('image-decode');
     expect(ro.lane.lastDurationMs).toBe(12);
     expect(ro.backedUp).toBe(true);
   });

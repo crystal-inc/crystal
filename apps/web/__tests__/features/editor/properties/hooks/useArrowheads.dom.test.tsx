@@ -5,6 +5,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useArrowheads } from '@/features/editor/ui/properties/hooks/useArrowheads';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
@@ -16,6 +17,7 @@ async function setup(): Promise<{
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );

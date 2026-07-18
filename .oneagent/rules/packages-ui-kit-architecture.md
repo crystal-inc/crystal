@@ -20,6 +20,7 @@ src/
 ├── hooks/                      — useDraftEditor (draft + commit-on-Enter/blur + cancel-on-Escape + parse-error machinery)
 ├── icons/                      — inline SVG icons (beyond lucide)
 ├── buttons/
+│   ├── Button.tsx              — general button primitive
 │   ├── IconButton.tsx          — variant-aware icon button
 │   ├── ToolIconButton.tsx      — icon (+ optional label) button with active-indicator treatment: hover color, accent (+ optional icon fill); icon-only buttons also lift + show a dot, labelled ones mark active by accent alone (toolbar tools + left-rail nav)
 │   └── SectionAddButton.tsx    — the always-visible "+" on a section header, shared across the left panel (Pages, variable groups) and the right properties panel (Fill/Stroke/Effects)
@@ -29,14 +30,20 @@ src/
 │   ├── Panel.tsx
 │   ├── Pill.tsx
 │   ├── Popover.tsx
-│   └── Dialog.tsx
+│   ├── Dialog.tsx
+│   └── ScrollArea.tsx
 ├── inputs/
 │   ├── Input/                  — base text input (folder for variants)
 │   ├── HexInput.tsx
 │   ├── Select/                — custom dropdown: nested groups, keyboard nav + typeahead, overlay-positioned (always on-screen); a drop-in for a native <select> (flat options unchanged)
 │   ├── InputRow.tsx
 │   ├── ColorPicker.tsx         — inline picker (non-popover)
+│   ├── Toggle.tsx
+│   ├── SegmentedControl.tsx
 │   └── parseCssShorthand.ts    — pure parser + expandShorthandToSides/Corners helpers (1/2/3/4-value CSS-spec rules)
+├── feedback/
+│   ├── notify.ts               — framework-neutral notification publisher
+│   └── Toaster.tsx             — notification viewport
 ├── layout/
 │   ├── Row.tsx                 — labeled row primitive
 │   ├── Section.tsx             — collapsible section
@@ -68,14 +75,19 @@ src/
 No top-level barrel. Each component is exported under its own path:
 
 ```ts
-import { cn } from '@repo/ui-kit/utils/cn';
-import { IconButton } from '@repo/ui-kit/buttons/IconButton';
-import { Panel } from '@repo/ui-kit/containers/Panel';
-import { Input } from '@repo/ui-kit/inputs/Input';
-import { Row } from '@repo/ui-kit/layout/Row';
-import { Section } from '@repo/ui-kit/layout/Section';
-import { ColorPickerPopover, ColorSwatch, GradientPanel } from '@repo/ui-kit/color';
-import { DragProvider, useDraggable } from '@repo/ui-kit/list/drag';
+import { cn } from "@repo/ui-kit/utils/cn";
+import { IconButton } from "@repo/ui-kit/buttons/IconButton";
+import { Panel } from "@repo/ui-kit/containers/Panel";
+import { Input } from "@repo/ui-kit/inputs/Input";
+import { Row } from "@repo/ui-kit/layout/Row";
+import { Section } from "@repo/ui-kit/layout/Section";
+import {
+  ColorPickerPopover,
+  ColorSwatch,
+  GradientPanel,
+} from "@repo/ui-kit/color";
+import { DragProvider, useDraggable } from "@repo/ui-kit/list/drag";
+import { notify } from "@repo/ui-kit/feedback/notify";
 ```
 
 Benefits: explicit imports mirror the directory structure, tree-shaking works per component, and renaming a file surfaces as a broken import (not a silent barrel change).
@@ -93,6 +105,7 @@ Benefits: explicit imports mirror the directory structure, tree-shaking works pe
 Every component reads from CSS custom properties — zero hardcoded colors. The consuming app sets the variables (light/dark modes); components adapt without code changes.
 
 Common variable groups:
+
 - **Glass** — `--glass-bg`, `--glass-blur`, `--glass-border`, `--glass-shadow`
 - **Inputs** — `--panel-input-bg`, `--panel-separator`
 - **Text** — `--foreground`, `--foreground-muted`, `--foreground-secondary`

@@ -1,4 +1,16 @@
 export { generateId, setIdGenerator } from './utils/id';
+export { deepFreeze } from './utils/deepFreeze';
+export { decodeDataUrl, type DataUrlDecodeResult } from './utils/dataUrl';
+export { computeImageHash } from './utils/imageHash';
+export { readFileAsDataURL, getImageDimensions } from './utils/image';
+export {
+  EDGE_KEYS,
+  type Edge,
+  type EdgeValues,
+  uniformEdges,
+  mapEdges,
+  edgeValuesEqual,
+} from './utils/edgeValues';
 export { createRefCountedPool, type RefCountedPool } from './utils/refCountedPool';
 export { hasMod } from './utils/modifiers';
 export {

@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { validateName } from '../../src/variables/validation';
+import { validateName, validateVariablePath } from '../../src/variables/validation';
 
 describe('validateName', () => {
   it('accepts simple name', () => {
@@ -30,4 +30,26 @@ describe('validateName', () => {
   it('rejects backslash in name', () => {
     expect(validateName('a\\b').ok).toBe(false);
   });
+  it.each(['\uD800', '\uD801', '\uDC00', 'prefix\uD800x', 'valid\uDC00'])(
+    'rejects malformed UTF-16 without echoing content: %j',
+    (name) => {
+      expect(validateName(name)).toEqual({
+        ok: false,
+        reason: 'Name must be well-formed UTF-16',
+        code: 'MalformedUtf16',
+      });
+      expect(validateVariablePath(`group.${name}`)).toEqual({
+        ok: false,
+        reason: 'Variable path must be well-formed UTF-16',
+        code: 'MalformedUtf16',
+      });
+    },
+  );
+  it.each(['\0', '\uFFFD', 'e\u0301', '😀', '𝄞'])(
+    'accepts valid edge content verbatim: %j',
+    (name) => {
+      expect(validateName(name)).toEqual({ ok: true });
+      expect(validateVariablePath(name)).toEqual({ ok: true });
+    },
+  );
 });

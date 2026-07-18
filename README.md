@@ -1,134 +1,164 @@
-# Designer
+# Glaze
 
-A design tool built as a monorepo. Pure TypeScript domain model, CRDT-backed document with real-time persistence, PixiJS canvas, React 19 editor.
+Glaze is a design editor implemented as a pnpm/Turborepo monorepo. The browser application and the Tauri shell share the same React editor, document model, interaction engine, plugin platform, and Skia render core.
 
-## Layer cake
+This README is the technical entry point for contributors. Product-facing documentation belongs in a separate public document.
 
+## Runtime surfaces
+
+| Surface                                | Role                                                                                                                                                               |
+| -------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [`apps/web`](apps/web/README.md)       | React 19 editor. Runs render-core through WASM/WebGL in a browser and supplies the UI, workspace integration, imports, and plugin host.                            |
+| [`apps/native`](apps/native/README.md) | Tauri v2 shell for macOS and iPadOS. Hosts the same web application over a native Metal surface and provides native plugin, network, and file-system capabilities. |
+| [`apps/server`](apps/server/README.md) | Fastify modular monolith. Exposes typed oRPC procedures; URL/HTML capture is the current reference feature.                                                        |
+
+## Architecture
+
+```text
+apps/web ─────────────────────────────────────────────────────────────┐
+   │                                                                 │
+   ├─ @repo/workspace ── @repo/engine ── @repo/paint                │
+   ├─ @repo/renderer ─── @repo/render-core                           │
+   ├─ @repo/ui-kit ───── @repo/shared                                │
+   ├─ @glaze/plugin-runtime ── @glaze/universal-plugin               │
+   └─ @repo/api-contracts ── oRPC ── apps/server                     │
+                                                                     │
+apps/native ── Tauri IPC / Metal / native plugin capabilities ──────┘
 ```
-apps/web              React editor — composes everything into the user-facing app
-apps/native           Tauri desktop/iPad shell for the web app
 
-@repo/workspace       Yjs-backed document layer (CRDT, persistence, undo, variables)
-@repo/renderer        PixiJS rendering engine (plugin-based, reads state via interface)
-@repo/engine          Pure domain model (nodes, geometry, scene, paths, variables)
-@repo/ui-kit          Shared React UI primitives (glass containers, inputs, color picker)
-@repo/paint           Color + style types
-@repo/shared          Small shared utilities
+Dependencies point toward the package that owns a concept. Applications compose packages; lower-level packages never import application state.
 
-@repo/typescript-config  Shared tsconfig
-@repo/eslint-config      Shared ESLint config
+### Core packages
 
-@repo/ai              AI experiment platform — bridge, runtime (kinds/behaviors/store/commands),
-                      dev panel, LLM adapters, Vite proxy. Lives in `.private/glaze-ai` as
-                      a separate sub-monorepo (private git submodule). Consumed by apps/web
-                      via installAi(surface, { providers }). Workspace surface knows nothing about it.
+| Package                                               | Owns                                                                                                                   |
+| ----------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| [`@repo/paint`](packages/paint/README.md)             | Color, paint, stroke, effect, blend, and conversion types.                                                             |
+| [`@repo/engine`](packages/engine/README.md)           | Nodes, scene graph, geometry, layout, paths, variables, imports, exports, and domain operations.                       |
+| [`@repo/workspace`](packages/workspace/README.md)     | `WorkspaceDoc`, pages, Yjs persistence, atomic actions, undo, indexes, and the host-facing workspace surface.          |
+| [`@repo/renderer`](packages/renderer/README.md)       | Canvas interactions, scene projection, delta serialization, editor chrome, text layout, and render-core orchestration. |
+| [`@repo/render-core`](packages/render-core/README.md) | Rust/Skia rasterization, scene mirror, tile cache, WASM/WebGL host, and native Metal host.                             |
+| [`@repo/ui-kit`](packages/ui-kit/README.md)           | Shared React primitives and presentation-only component systems.                                                       |
+| [`@repo/shared`](packages/shared/README.md)           | Small framework-neutral utilities and opt-in React hooks.                                                              |
+
+### Platform packages
+
+| Package                                                                  | Owns                                                                                                                             |
+| ------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------- |
+| [`@glaze/plugin-runtime`](packages/plugins/README.md)                    | Plugin package validation, installation lifecycle, permissions, RPC, storage, network policy, and the browser QuickJS worker VM. |
+| `glaze-plugin-runtime-native`                                            | Rust QuickJS guest runtime, native network broker, and macOS XPC sandbox host. Documented with the plugin platform.              |
+| [`@glaze/universal-plugin`](packages/plugins/universal-plugin/README.md) | Host-neutral plugin SDK, capability registry, operation IR, adapters, façades, and `uplug` tooling.                              |
+| [`@repo/api-contracts`](packages/server/api-contracts/README.md)         | Shared oRPC/Zod request and response contracts for the web client and server.                                                    |
+| [`@repo/eslint-config`](packages/eslint-config/README.md)                | Shared ESLint flat configurations and architectural boundary rules.                                                              |
+
+The optional private AI workspace is integrated only through host contracts. Its implementation and documentation are maintained in its own repository.
+
+## Stable runtime flows
+
+### Document and session state
+
+`WorkspaceDoc.open()` hydrates a Yjs document, attaches IndexedDB persistence, and exposes per-page engine scene graphs. Shared document mutations run through `await doc.atomic('Label', fn)` so persistence, collaboration updates, and labeled undo remain one operation.
+
+Transient state such as selection, viewport, active tool, hover, and caret position lives in app-owned Zustand stores. Gesture previews use presence and `LocalScene`; the committed graph changes once when the gesture finishes.
+
+### Rendering
+
+`apps/web` injects document state and presence into `RenderCoreCanvasEngine`. The renderer derives geometry and interactions, serializes changed scene data and chrome, then sends them through `RenderCoreHost`.
+
+- Browsers load the Rust render core as WASM and render through WebGL.
+- Tauri uses the same host protocol over IPC and renders through Metal on a dedicated native thread.
+
+Render-core is read-only over the document. Rendering failures therefore surface as a visible renderer status without mutating document state.
+
+### Plugins
+
+Plugin artifacts are validated and installed through `@glaze/plugin-runtime`. Browser execution uses a QuickJS worker; macOS execution uses the reusable native runtime inside a sandboxed XPC service. The web host exposes explicit, permission-checked ports for workspace operations, storage, UI, fonts, images, viewport actions, exports, and notifications.
+
+### Backend API
+
+`@repo/api-contracts` is the shared typed boundary. The server implements those contracts as feature-scoped oRPC routers, while the web application consumes one typed client. Vendor-specific or infrastructure-specific types stay behind server adapters.
+
+## First-time setup
+
+Requirements:
+
+- Node.js 18 or newer;
+- pnpm 9.15.9 through Corepack;
+- Rust 1.96.0 for native/render-core work;
+- Xcode for macOS or iPadOS builds;
+- the pinned Emscripten toolchain for rebuilding render-core WASM.
+
+After cloning, initialize the private submodule and workspace links before pnpm resolves workspace dependencies:
+
+```bash
+corepack enable
+pnpm setup:submodules --bootstrap
 ```
 
-Dependencies flow downward. No package imports upward. `@repo/engine` has zero framework dependencies. `@repo/renderer` never knows Zustand or Yjs exists — it reads state through narrow interfaces. `@repo/workspace` owns the document lifecycle and all CRDT concerns. `apps/web` wires everything together. `@repo/ai` consumes a `WorkspaceSurface` from `@repo/workspace` and is the only package allowed to know about AI providers.
-
-## What each layer owns
-
-| Layer | Owns |
-|-------|------|
-| `@repo/paint` | Color types (RGBA, HSVA, HSLA), paint model (solid + gradients), style types (Fill, Stroke, Effect, BlendMode), color conversions. |
-| `@repo/engine` | `BaseNode` with component bags, `SceneGraph` and `VariableStore` classes (Yjs-backed, with POJO shadow caches), CRDT plumbing (`transact`, fractional indices, observer dispatch), geometry (transforms, bounds, resize/rotate/scale), bezier paths, snapping, variable resolver + binding. |
-| `@repo/workspace` | `WorkspaceDoc` factory (Y.Doc + pages), composes engine's `SceneGraph`/`VariableStore` per page, `Y.UndoManager` wrapper with labeled stack items, `y-indexeddb` persistence with StrictMode safety, cross-page indexes (binding, component-set), workspace-picker index. |
-| `@repo/renderer` | `CanvasEngine` orchestrator, plugin-based systems/interactions/renderers, per-node-type shape classes, `DirtyTracker` polling, `PresenceProvider` for gesture previews. |
-| `@repo/ui-kit` | Glass morphism containers, scrub input, color picker, drag system. Pure presentational — no state management. |
-| `apps/web` | Three-layer UI architecture (core hooks / compound components / templates), Zustand stores for per-user session state, React context for the `WorkspaceDoc`, variables UI, workspace picker. |
-| `@repo/ai` | Bridge contract consuming a `WorkspaceSurface`, experiment runtime with the kind × behavior plugin framework (toggle + choice kinds, cache + fake behaviors, generic KV store, programmatic command channel), tabbed dev panel (Experiments / Active / Records / Commands), LLM adapters, `installAi(surface, { providers })` entry, `aiProxy` Vite plugin, `aiProviderKeysSchema` Zod helper for hosts that want a typed provider-key parse step. Lives in `.private/glaze-ai`. |
-
-## Key architectural patterns
-
-### Dependency inversion at the renderer boundary
-
-The renderer never imports stores or the document. Two interfaces (`CanvasStateProvider`, `PresenceProvider`) are implemented by `apps/web` and injected. This keeps the canvas reusable and testable.
-
-### Document state vs. session state
-
-`@repo/workspace`'s `WorkspaceDoc` owns the **document** — scene graph, variables, undo history, canvas background, page list. Shared between collaborators (multiplayer-ready).
-
-`apps/web` Zustand stores own **session state** — selection, viewport, active tool, hover, editing caret, theme. Per-user, never persisted to the document.
-
-### Gestures commit once
-
-Transform gestures (drag, resize, rotate, corner-radius) write to `PresenceProvider` every frame instead of the scene graph. On `pointerup` they commit once via `state.commit(label, fn)` which routes to `await doc.atomic(...)`. Result: one undo entry per gesture, and the architecture is ready for `y-protocols/awareness` once multiplayer ships.
-
-### Atomic actions with labeled undo
-
-Every undoable write goes through `await doc.atomic('Action name', fn)`. `fn` can be sync or async; the method always returns `Promise<T>`. The label rides on the Yjs transaction `origin` as a `LocalOrigin` object (`{ kind: 'local', label, host }`). The `stack-item-added` handler reads the label and writes it to `stackItem.meta`. Selection + editing caret are carried alongside via a sidecar so Cmd+Z restores the exact UI state. Top-level `atomic` calls serialize through a per-doc queue so undo/redo and atomics never race.
-
-### Async doc factory
-
-`WorkspaceDoc.open(...)` is the only way to create a doc. It constructs, attaches persistence, awaits the initial sync, and seeds defaults only if the underlying IDB is empty — preventing duplicate-page accumulation on re-entry. Private constructor, public factory. A separate `@repo/workspace/testing` subpath provides `WorkspaceTesting.open(...)` for in-memory unit tests.
-
-### AI lives in a private sub-monorepo
-
-`@repo/ai` is a sub-monorepo in `.private/glaze-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together at workspace bootstrap: a local `installAiFromEnv(surface)` helper maps `VITE_*_API_KEY` env vars to `@repo/ai`'s `AiProviders` shape and calls `installAi(surface, { providers })`. The library never sees Vite-specific names — apps can source keys from env, a server response, or a secrets manager. A conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`) renders the dev panel. The submodule pointer is bumped **deliberately**: the submodule normally sits on a local working branch (≠ the recorded pointer), so a `pre-commit` guard keeps that pointer change out of unrelated commits (it auto-unstages it, with a notice) — the host records a specific AI revision only when you opt in (`BUMP_SUBMODULE=1 git commit …`), and the dedicated bump CI does exactly that.
-
-**First-time setup.** After `git clone`, run `pnpm setup:submodules --bootstrap` once — it initializes the submodule(s), creates the workspace symlinks, sets `core.hooksPath = .githooks`, and runs `pnpm install`. Plain `pnpm install` alone is not enough on a fresh clone: pnpm resolves the workspace (which includes `@repo/ai`) before its own `postinstall` runs, so without the submodule initialized first the resolve step fails.
-
-**Staying in sync.** The workspace symlinks self-heal at three layers, so a stale/broken link never reaches a build:
-
-- **Point of use** — `pnpm ensure:links` (cheap, idempotent — verifies in ms, repairs only if broken) runs before every dev/build/test/typecheck (via `pre*` scripts + a Turbo `//#ensure:links` dependency). This is the catch-all: it fixes the links regardless of *how* they broke (branch switch, reset, CI, a submodule-internal merge).
-- **Git hooks** — `.githooks/` `post-checkout`/`post-merge`/`post-rewrite` run `ensure:links` on every branch switch / pull / rebase, and when the submodule pointer actually moves they additionally reconcile (`setup:submodules --update`) and re-sync rules. A `pre-commit` guard auto-unstages a submodule pointer bump (with a notice), so a stray `git add -A` still commits your real changes but leaves the working-branch pointer out; opt in with `BUMP_SUBMODULE=1` to include it.
-- **Manual** — `pnpm setup:submodules` is the escape hatch.
-
-None of these ever touch a submodule that has local commits or uncommitted changes (`--update` refuses to detach local work), so working on a submodule branch is safe.
-
-## Stack
-
-React 19 · TypeScript 5.9 · Vite · Zustand (web only) · PixiJS 8 · Yjs + y-indexeddb · Tailwind CSS 4 · Vitest · pnpm + Turborepo
+The bootstrap command initializes submodules, creates workspace links, installs dependencies, configures repository hooks, and synchronizes generated agent rules. For an existing checkout, `pnpm ensure:links` repairs links without reinstalling the workspace.
 
 ## Development
 
-All-at-once commands run via Turborepo:
-
 ```bash
-pnpm install          # install everything
-pnpm dev              # start all dev servers
-pnpm test             # run every test suite
-pnpm check-types      # typecheck the whole monorepo
-pnpm lint             # lint everything
-pnpm build            # build all packages and apps
+pnpm dev          # run workspace development tasks through Turborepo
+pnpm build        # build all packages and applications
+pnpm test         # run all test suites
+pnpm check-types  # type-check the monorepo
+pnpm lint         # lint the monorepo and repository invariants
 ```
 
-Per-package aliases (skip having to remember `pnpm --filter=...`):
+Common focused commands:
 
 ```bash
-pnpm web:dev                pnpm web:test                pnpm web:check-types
-pnpm native:dev
-pnpm engine:test            pnpm engine:test:watch       pnpm engine:check-types
-pnpm workspace:test         pnpm workspace:test:watch    pnpm workspace:check-types
-pnpm renderer:test          pnpm renderer:test:watch     pnpm renderer:check-types
-pnpm paint:test             pnpm paint:test:watch
-pnpm ui-kit:test            pnpm ui-kit:test:watch
-pnpm shared:test
+pnpm web:dev                 # web editor + server
+pnpm web:dev:only            # web editor only
+pnpm native:dev              # web dev task + Tauri shell
+pnpm server:dev
+
+pnpm renderer:test
+pnpm renderer:check-types
+pnpm engine:test
+pnpm workspace:test
+pnpm paint:test
+pnpm ui-kit:test
 ```
 
-## Per-package docs
+Every workspace package also supports its own manifest scripts through `pnpm --filter <package> <script>`.
 
-Each package has a technical README with folder layout, public API, and house rules:
+## Documentation index
+
+Application references:
+
+- [`apps/web`](apps/web/README.md)
+- [`apps/web` editor compounds](apps/web/src/features/editor/ui/README.md)
+- [`apps/native`](apps/native/README.md)
+- [`apps/server`](apps/server/README.md)
+
+Package references:
 
 - [`packages/paint`](packages/paint/README.md)
 - [`packages/engine`](packages/engine/README.md)
 - [`packages/workspace`](packages/workspace/README.md)
 - [`packages/renderer`](packages/renderer/README.md)
+- [`packages/render-core`](packages/render-core/README.md)
 - [`packages/ui-kit`](packages/ui-kit/README.md)
+- [`packages/ui-kit` drag system](packages/ui-kit/src/list/drag/README.md)
 - [`packages/shared`](packages/shared/README.md)
-- [`apps/web`](apps/web/README.md)
-- [`apps/native`](apps/native/README.md)
-- [`.private/glaze-ai`](.private/glaze-ai/README.md) — AI sub-monorepo (`@repo/ai`)
-- [`.private/glaze-ai/packages/ai`](.private/glaze-ai/packages/ai/README.md) — `@repo/ai` package reference
+- [`packages/eslint-config`](packages/eslint-config/README.md)
+- [`packages/plugins`](packages/plugins/README.md)
+- [`packages/plugins/plugin-runtime-native` macOS host](packages/plugins/plugin-runtime-native/macos/README.md)
+- [`packages/plugins/universal-plugin`](packages/plugins/universal-plugin/README.md)
+- [`packages/server/api-contracts`](packages/server/api-contracts/README.md)
+
+Package README files are sources for generated `.oneagent/rules/*-architecture.md` mirrors. After changing one, run `pnpm sync:rules`; do not edit its generated mirror by hand.
 
 ## House rules
 
-- **No upward imports.** Lower layers never import from higher ones.
-- **No re-export bridges between packages.** Import from the owner — `BaseNode` from `@repo/engine/nodes`, `SceneGraph` from `@repo/engine/scene`, `RGBA` from `@repo/paint`.
-- **`@repo/engine` stays pure TypeScript.** No React, no Zustand, no Yjs.
-- **`@repo/renderer` stays Zustand-free.** State arrives through `CanvasStateProvider` and `PresenceProvider` interfaces.
-- **Never call `new WorkspaceDoc(...)`.** Use `WorkspaceDoc.open(...)` (production) or `WorkspaceTesting.open(...)` (tests).
-- **Every undoable write uses `await doc.atomic('Label', fn)`.** Unlabeled writes produce unlabeled undo entries.
-- **Gestures write to presence per-frame, commit once on pointerup.** Don't mutate the scene graph inside `pointermove`.
-- **React 19 conventions.** Use `use()` for context, ref as a regular prop, no `forwardRef`.
-- **Compound UI in `apps/web`** carries zero domain logic — render what hooks hand you.
+- Import a concept from the package that owns it; do not add cross-package re-export bridges.
+- Keep `@repo/engine` free of React and application state.
+- Keep application stores and concrete host loaders out of `@repo/renderer`.
+- Treat render-core delta layouts and native command surfaces as versioned cross-language protocols.
+- Use `WorkspaceDoc.open()` in production and `WorkspaceTesting.open()` in tests.
+- Route user-visible writes through labeled `doc.atomic` actions.
+- Keep per-frame gesture state in presence/`LocalScene`, then commit once.
+- Use React 19 conventions: `use()` for context, refs as ordinary props, and no `forwardRef`.
+- Preserve unrelated work in the shared branch, especially the private submodule pointer.

@@ -16,7 +16,7 @@ import type { NodeId } from './ir/operation';
  */
 export interface DegradeDetail {
   /** Which nuance was lost. Extensible — a new producer adds a member. */
-  field: 'gradientShear' | 'strokeDash' | 'imageScaleMode';
+  field: 'gradientShear' | 'strokeDash' | 'imageScaleMode' | 'textStructure' | 'perSideStrokeWidth';
   /** Human-readable reason, same voice as {@link import('./errors').Unavailable}'s `reason`. */
   reason: string;
   /** The lossy neutral input that couldn't cross faithfully. */

@@ -5,7 +5,7 @@ import { wrapInContainer } from '@/features/editor/core/operations/wrapInContain
 /**
  * Interactive "Wrap in frame / section / group" behavior — reads from the
  * selection store and delegates to the canonical wrapInContainer op, then sets
- * selection to the new container. The canonical op wraps itself in `doc.atomic`
+ * selection to the new container. The canonical op wraps itself in one labeled workspace action
  * so the resulting mutation lands as a single undo entry. `'group'` is the
  * Cmd+G path (WRAP, not an in-place type conversion).
  */

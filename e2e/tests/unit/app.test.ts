@@ -27,7 +27,6 @@ interface FakeElement {
 
 function installFixtureBrowser(
   target: Readonly<E2ETarget>,
-  renderer: "expected" | "pixi" = "expected",
   options: Readonly<{
     initialAccessibilityEnabled?: boolean;
     toggleWorks?: boolean;
@@ -110,10 +109,7 @@ function installFixtureBrowser(
     if (name === "Open E2E fixture: single rectangle" && screen === "picker")
       return [fixtureButton];
     if (screen !== "editor") return [];
-    if (name === expectedDiagnostic && renderer === "expected")
-      return [diagnostic];
-    if (name === "Canvas renderer: Pixi" && renderer === "pixi")
-      return [diagnostic];
+    if (name === expectedDiagnostic) return [diagnostic];
     if (name === "Preferences") return [preferencesHeader];
     if (name === "Adapt canvas for screen readers" && preferencesOpen)
       return [preferenceToggle];
@@ -125,7 +121,6 @@ function installFixtureBrowser(
     "Open E2E fixture: single rectangle",
     "Canvas renderer: WASM",
     "Canvas renderer: Metal",
-    "Canvas renderer: Pixi",
     "Preferences",
     "Adapt canvas for screen readers",
     "Canvas",
@@ -258,7 +253,7 @@ for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
   });
 
   test(`fixture setup on ${target.id} leaves an already-enabled preference on`, async () => {
-    const recording = installFixtureBrowser(target, "expected", {
+    const recording = installFixtureBrowser(target, {
       initialAccessibilityEnabled: true,
     });
 
@@ -270,7 +265,7 @@ for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
   });
 
   test(`fixture setup on ${target.id} fails if the preference stays disabled after one click`, async () => {
-    const recording = installFixtureBrowser(target, "expected", {
+    const recording = installFixtureBrowser(target, {
       toggleWorks: false,
     });
 
@@ -281,17 +276,6 @@ for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
     assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
   });
 }
-
-test("fixture setup fails immediately on Pixi instead of accepting a fallback renderer", async () => {
-  installFixtureBrowser(WEB_TARGET, "pixi");
-
-  await assert.rejects(
-    createApp(WEB_TARGET, createInput(WEB_TARGET)).openFixture(
-      "single-rectangle",
-    ),
-    /Pixi.*web-chromium-wasm/i,
-  );
-});
 
 test("one canonical target survives active-target mutation across app, editor, locator, and visual", async () => {
   setActiveTarget(WEB_TARGET);

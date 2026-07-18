@@ -2,7 +2,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { LodSystem } from '../../src/systems/LodSystem';
 import { FULL_DETAIL, type LodFlags } from '../../src/core/lod';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import type { DirtyFlags } from '../../src/types';
 
 function makeDirty(over: Partial<DirtyFlags> = {}): DirtyFlags {
@@ -29,7 +29,7 @@ function makeContext(initialScale: number) {
     state: { getViewport: () => viewport },
     dirtyTracker: { markAll, flush: () => makeDirty(), markNode: () => {} },
     lodFlags,
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
   return { context, markAll, viewport, lodFlags };
 }
 

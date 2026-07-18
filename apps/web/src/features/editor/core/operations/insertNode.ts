@@ -3,6 +3,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
 /**
@@ -41,5 +42,5 @@ export async function insertNode(
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Insert node', () => _insertNode(input));
+  return runWorkspaceAction(doc, 'Insert node', () => _insertNode(input));
 }

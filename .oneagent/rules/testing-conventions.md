@@ -35,15 +35,15 @@ packages/engine/__tests__/
     └── ...
 ```
 
-Same shape for the renderer:
+Same shape for the renderer delta layer:
 
 ```
-packages/renderer/__tests__/rendering/
-├── GradientPatternCache.test.ts
+packages/renderer/__tests__/render-core/delta/
+├── DeltaSerializerV2.test.ts
 └── invariants/
-    ├── node-sync.invariants.test.ts
-    ├── _rendererArbitraries.ts
-    └── _rendererChecks.ts
+    ├── delta.invariants.test.ts
+    ├── transformEquivalence.invariants.test.ts
+    └── _arbitraries.ts
 ```
 
 **Shared invariant helpers** — when two or more features use the same arbitraries — live at the test root in a top-level `invariants/` folder:

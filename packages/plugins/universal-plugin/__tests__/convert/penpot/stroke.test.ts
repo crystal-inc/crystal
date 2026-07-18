@@ -147,3 +147,28 @@ describe('penpotConverter stroke — never-silent degrade (dash loss reported vi
     expect(() => penpotConverter.strokeToNeutral(ps)).toThrow(Unavailable);
   });
 });
+
+describe('penpotConverter per-side stroke width — never-silent degrade (penpot has no individual widths)', () => {
+  it('a per-side stroke collapses to a uniform max width AND reports a perSideStrokeWidth degrade', () => {
+    const s = stroke({ color: '#000000', width: 8, perSideWidth: { top: 2, right: 4, bottom: 6, left: 8 } });
+    const out = convertStrokeToPenpot(s);
+    // Uniform-max reduction (matches glaze's strokeScalarWidth: the max side).
+    expect(out.value.strokeWidth).toBe(8);
+    // ...and the loss is REPORTED, never a silent collapse.
+    expect(out.degrades).toHaveLength(1);
+    expect(out.degrades[0]).toMatchObject({ field: 'perSideStrokeWidth', to: 8 });
+    expect(out.degrades[0]!.from).toEqual({ top: 2, right: 4, bottom: 6, left: 8 });
+  });
+
+  it('a uniform (no perSideWidth) stroke reports NO per-side degrade (no false positive)', () => {
+    const out = convertStrokeToPenpot(stroke({ color: '#000000', width: 3 }));
+    expect(out.value.strokeWidth).toBe(3);
+    expect(out.degrades.filter((d) => d.field === 'perSideStrokeWidth')).toEqual([]);
+  });
+
+  it('an all-equal per-side stroke is NOT a degrade (equal sides are effectively uniform)', () => {
+    const out = convertStrokeToPenpot(stroke({ color: '#000000', width: 5, perSideWidth: { top: 5, right: 5, bottom: 5, left: 5 } }));
+    expect(out.value.strokeWidth).toBe(5);
+    expect(out.degrades.filter((d) => d.field === 'perSideStrokeWidth')).toEqual([]);
+  });
+});

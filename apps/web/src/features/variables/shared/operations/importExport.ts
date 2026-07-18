@@ -1,10 +1,9 @@
 /**
  * Import/export variable files.
  *
- * Export serializes the active doc's VariableStore to DTCG JSON and
- * streams the file to the user's downloads. Import parses either a
- * full serialized-variable-store shape (older exports) or a DTCG token
- * tree (DTCG nested format) and writes it into the doc.
+ * Export serializes the active doc's complete VariableStore to Glaze's
+ * canonical multi-set interchange shape. Import accepts that current native
+ * shape or a standard nested DTCG token tree.
  *
  * Imports wipe any existing sets/modes/collections and replace them with
  * the imported contents inside a single labeled transaction so Cmd+Z
@@ -13,14 +12,16 @@
 
 import {
   serializeVariableStore,
-  deserializeIntoVariableStore,
-  flattenDTCG,
+  replaceVariableStoreFromSerialized,
+  replaceVariableStoreFromDtcg,
   type SerializedVariableStore,
+  type DtcgVariableStoreInput,
   type ImportReport,
 } from '@repo/engine/variables';
 import { generateId } from '@repo/shared';
 import { type WorkspaceDoc, propagateAllValueSources } from '@repo/workspace';
 import { saveFile } from '@/shared/utils/saveFile';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 export async function exportVariables(doc: WorkspaceDoc): Promise<void> {
   const data = serializeVariableStore(doc.variableStore);
@@ -28,9 +29,7 @@ export async function exportVariables(doc: WorkspaceDoc): Promise<void> {
   await saveFile(json, 'variables.tokens.json', 'application/json');
 }
 
-export type ImportResult =
-  | { ok: true; report: ImportReport }
-  | { ok: false; error: string };
+export type ImportResult = { ok: true; report: ImportReport } | { ok: false; error: string };
 
 /**
  * Replace the doc's variable store contents with `data` inside a single
@@ -38,16 +37,27 @@ export type ImportResult =
  * Returns the import report so the caller can surface skipped / migrated
  * tokens in the UI.
  */
-async function replaceAll(doc: WorkspaceDoc, data: SerializedVariableStore): Promise<ImportReport> {
-  const store = doc.variableStore;
-  return doc.atomic('Import variables', () => {
-    for (const [id] of [...store.getSets()]) store.removeSet(id);
-    for (const [id] of [...store.getVariableModes()]) store.removeVariableMode(id);
-    for (const [id] of [...store.getVariableCollections()]) store.removeVariableCollection(id);
-    store.clearAllActiveVariableModes();
+async function replaceAll(
+  doc: WorkspaceDoc,
+  data: SerializedVariableStore,
+): Promise<ImportReport> {
+  return runWorkspaceAction(doc, 'Import variables', (mutation) => {
+    const report = replaceVariableStoreFromSerialized(
+      mutation.variables(),
+      data,
+    );
+    propagateAllValueSources(doc, mutation);
+    return report;
+  });
+}
 
-    const report = deserializeIntoVariableStore(store, data);
-    propagateAllValueSources(doc);
+async function replaceAllDtcg(
+  doc: WorkspaceDoc,
+  data: DtcgVariableStoreInput,
+): Promise<ImportReport> {
+  return runWorkspaceAction(doc, 'Import variables', (mutation) => {
+    const report = replaceVariableStoreFromDtcg(mutation.variables(), data);
+    propagateAllValueSources(doc, mutation);
     return report;
   });
 }
@@ -68,7 +78,7 @@ export async function importVariables(doc: WorkspaceDoc, file: File): Promise<Im
 
   const obj = json as Record<string, unknown>;
 
-  if (obj.sets && obj.modes && obj.collections) {
+  if (obj.kind === 'glaze-variable-store') {
     try {
       const report = await replaceAll(doc, obj as unknown as SerializedVariableStore);
       return { ok: true, report };
@@ -78,15 +88,14 @@ export async function importVariables(doc: WorkspaceDoc, file: File): Promise<Im
   }
 
   try {
-    // Validate upfront so we fail before touching the doc. `replaceAll` will
-    // re-flatten inside the transaction.
-    flattenDTCG(obj);
     const name = file.name.replace(/\.(tokens\.json|tokens|json)$/, '') || 'Imported';
-    const report = await replaceAll(doc, {
-      sets: { [generateId()]: { name, variables: obj } },
+    const setId = generateId();
+    const report = await replaceAllDtcg(doc, {
+      sets: { [setId]: { name, variables: obj } },
       modes: {},
       collections: {},
       activeModes: {},
+      setStatuses: { [setId]: 'enabled' },
     });
     return { ok: true, report };
   } catch (err) {

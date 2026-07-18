@@ -20,6 +20,8 @@ export const ACCESSIBILITY_NODE_CASES = [
   { type: 'group', role: 'group', name: 'Group' },
   { type: 'rect', role: 'img', name: 'Rectangle' },
   { type: 'ellipse', role: 'img', name: 'Ellipse' },
+  { type: 'polygon', role: 'img', name: 'Polygon' },
+  { type: 'star', role: 'img', name: 'Star' },
   { type: 'text', role: 'img', name: 'Text' },
   { type: 'line', role: 'img', name: 'Line' },
   { type: 'arrow', role: 'img', name: 'Arrow' },

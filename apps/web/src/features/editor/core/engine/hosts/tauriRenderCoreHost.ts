@@ -2,14 +2,14 @@
  * `TauriRenderCoreHost` — the IPC transport implementation of `RenderCoreHost`
  * (`@repo/renderer`) that drives the NATIVE Metal
  * render-core across the Tauri v2 command boundary. The `RenderCoreCanvasEngine`
- * fork holds this instead of the in-process WASM handle; every method it calls
+ * engine holds this instead of the in-process WASM handle; every method it calls
  * becomes a Tauri `invoke(...)`.
  *
  * DESIGN (mirrors the Rust `RenderHost`):
  *   - VOID methods are FIRE-AND-FORGET — `invoke` is issued synchronously and the
  *     returned promise is NOT awaited. The FIRST rejection LATCHES the host DEAD:
  *     `onHostDead(reason)` fires ONCE and every later call is a no-op. The mount
- *     chain (`useCanvasEngine`) uses `onHostDead` to descend to the WASM backend.
+ *     mount (`useCanvasEngine`) uses `onHostDead` to surface a fatal renderer state.
  *   - `applyDeltas` returns the invoke promise mapped to render-core's i32 status:
  *     resolve → `Number(result)`, reject → latch dead + `-100`. CRUCIAL bounded
  *     contract (review carry-forward): once DEAD, `applyDeltas` returns a resolved
@@ -388,6 +388,19 @@ export function createTauriRenderCoreHost(
       exportNode(id, scale, format, quality, contentsOnly): Promise<Uint8Array | null> {
         if (dead) return Promise.resolve(null);
         return orderedInvoke('export_node', { id, scale, format, quality, contentsOnly }).then(
+          (r) => {
+            const bytes = toBytes(r);
+            return bytes && bytes.length > 0 ? bytes : null;
+          },
+          () => null,
+        );
+      },
+      // Vector PDF (Task 5.6) — the native twin of the wasm `_export_node_pdf`
+      // FFI. Resolution-independent, so no scale/format/quality. Same non-fatal
+      // failure model as `exportNode` (null, never a dead-latch).
+      exportNodePdf(id, contentsOnly): Promise<Uint8Array | null> {
+        if (dead) return Promise.resolve(null);
+        return orderedInvoke('export_node_pdf', { id, contentsOnly }).then(
           (r) => {
             const bytes = toBytes(r);
             return bytes && bytes.length > 0 ? bytes : null;

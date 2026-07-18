@@ -1,6 +1,6 @@
 /**
  * `useEditSelection` is the PATCH-based multi-id property write fan-out. It
- * routes per-id component patches through the live gesture (`useLiveGesture`):
+ * routes per-id component patches through `useLiveEditSession`:
  *
  * - **Typed edit** (no active gesture) — each call is one discrete `doc.atomic`:
  *   all per-id patches land in ONE Yjs transaction (one shadow rebuild, one undo
@@ -27,7 +27,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useEditSelection } from '@/features/editor/ui/properties/hooks/useEditSelection';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -67,7 +67,7 @@ const opacity = (doc: WorkspaceDoc, id: string) =>
 /** renderHook value: both the fan-out and the gesture lifecycle. */
 const useHarness = (ids: readonly string[]) => ({
   edit: useEditSelection(ids),
-  gesture: useLiveGesture(),
+  gesture: useLiveEditSession(),
 });
 
 describe('useEditSelection', () => {

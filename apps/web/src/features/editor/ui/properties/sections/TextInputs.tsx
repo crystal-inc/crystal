@@ -25,6 +25,7 @@ import type { ListKind } from '@repo/engine/nodes';
 import type { BindingTarget } from '@repo/engine/variables';
 import { LineHeightInput } from './text/LineHeightInput';
 import { LetterSpacingInput } from './text/LetterSpacingInput';
+import { useTextMarkNumberEditBinding } from '@/features/editor/core/workspace/useTextMarkNumberEditBinding';
 
 interface ToggleOption<T extends string> {
   value: T;
@@ -165,21 +166,18 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
   // dispatched through `apply*AtScope`.
   const scope = useTextEditScope(ids);
 
-  // TODO(live-gesture): the numeric typography scrubs (`fontSize`, `lineHeight`,
-  // `letterSpacing` — draggable fields that reach `mark(...)` every frame) STAY
-  // discrete (one atomic per frame) instead of batching-on-release via the
-  // `useEditSelection` LocalScene-preview path like corner-radius / image did.
-  // Reason — mechanism gap, not an oversight: typography is stored as ProseMirror
-  // MARKS inside the text node's `Y.XmlFragment`, NOT as a `NodeComponents`
-  // override. The gesture preview model is component-patch → `LocalScene.override`,
-  // which has no representation for a run-scoped PM mark, so a mark scrub can't be
-  // expressed as a LocalScene patch. Migrating needs a mark-level ephemeral
-  // preview channel; out of scope until then.
   const mark = (markName: string, value: unknown) => {
     applyMarkAtScope(scope, ids, markName, value).catch((e) =>
       console.error('Edit text failed:', e),
     );
   };
+  const fontSizeEdit = useTextMarkNumberEditBinding({
+    nodeIds: ids,
+    scope,
+    markName: 'fontSize',
+    target: FONT_SIZE_TARGET,
+    label: EDIT_LABEL.fontSize,
+  });
   const paragraph = (attrName: string, value: unknown) => {
     applyParagraphAttrAtScope(scope, ids, attrName, value).catch((e) =>
       console.error('Edit text failed:', e),
@@ -193,8 +191,8 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
 
   // Canvas-side font load — fired alongside any mark mutation that changes
   // the active (family, weight, italic) tuple. Without this kick the run
-  // mark mutation lands instantly but the new font isn't in the font
-  // registry yet, so MSDF dispatch skips the run and it paints blank until
+  // mark mutation lands instantly but the new font is not in the font registry
+  // yet, so the run paints blank until
   // something else triggers a font load (hover-intent on another picker
   // row, doc reopen, …). Italic is hardcoded false because the panel
   // doesn't expose a fontStyle toggle today — when one ships, plumb the
@@ -280,6 +278,7 @@ export function TextInputs({ ids }: { ids: readonly string[] }) {
               label="Size"
               value={valueOrFallback<number>(fontSize, 16)}
               onChange={(v) => { detach(FONT_SIZE_TARGET); mark('fontSize', v); }}
+              editBinding={fontSizeEdit}
               mixed={isMixed(fontSize)}
               min={1}
             />

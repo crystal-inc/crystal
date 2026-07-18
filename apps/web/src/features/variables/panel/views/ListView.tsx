@@ -1,5 +1,5 @@
 import { Plus } from 'lucide-react';
-import type { VariableSet, VariableType } from '@repo/engine/variables';
+import type { MaterializedVariableSet, VariableId, VariableType } from '@repo/engine/variables';
 import { Select } from '@repo/ui-kit/inputs/Select';
 import { VariableList } from '../../shared/components/VariableList';
 import { buildSetSelectTree } from '../../shared/setsTree';
@@ -10,11 +10,16 @@ import type { UseVariableListActions } from '../../shared/hooks';
 type TriggerAnchor = { x: number; y: number };
 
 interface ListViewProps {
-  sets: readonly VariableSet[];
+  sets: readonly MaterializedVariableSet[];
   activeSetId: string | null;
   onSelectSet: (id: string) => void;
   /** Open the EDIT popup for an existing variable, anchored at the trigger. */
-  onEditVariable: (path: string, anchor?: TriggerAnchor) => void;
+  onEditVariable: (
+    setId: string,
+    variableId: VariableId,
+    path: string,
+    anchor?: TriggerAnchor,
+  ) => void;
   /** Open the CREATE popup, anchored at the trigger, optionally seeding the type. */
   onCreateVariable: (type?: VariableType, anchor?: TriggerAnchor) => void;
   /** Group/variable mutation handlers shared with the manager. */
@@ -50,7 +55,9 @@ export function ListView({
         <button
           type="button"
           disabled={activeSetId == null}
-          title={activeSetId == null ? 'No variable set — create one in the manager (⤢)' : undefined}
+          title={
+            activeSetId == null ? 'No variable set — create one in the manager (⤢)' : undefined
+          }
           onClick={(e) => onCreateVariable('color', anchorBesideTrigger(e.currentTarget))}
           className="flex items-center gap-1 h-6 px-2 rounded-md text-section-label font-medium text-[var(--foreground-secondary)] hover:text-[var(--foreground)] hover:bg-[var(--surface-hover)] transition-colors disabled:opacity-40 disabled:pointer-events-none"
         >

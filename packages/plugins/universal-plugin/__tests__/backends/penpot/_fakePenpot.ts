@@ -48,12 +48,52 @@ export interface FakeShape {
   /** `Board.clipContent` — ONLY a board carries it (present for board shapes). */
   clipContent?: boolean;
   removed: boolean;
+  parent: FakeShape | null;
+  readonly parentIndex: number;
+  children?: FakeShape[];
+  characters?: string;
+  flex?: FakeFlexLayout;
+  layoutChild?: FakeLayoutChild;
+  addFlexLayout?(): FakeFlexLayout;
+  appendChild?(shape: FakeShape): void;
+  insertChild?(index: number, shape: FakeShape): void;
   resize(width: number, height: number): void;
   remove(): void;
+  getPluginData?(key: string): string;
+  setPluginData?(key: string, value: string): void;
+  getSharedPluginData?(namespace: string, key: string): string;
+  setSharedPluginData?(namespace: string, key: string, value: string): void;
+}
+
+export interface FakeFlexLayout {
+  dir: 'row' | 'column';
+  wrap: 'nowrap';
+  alignItems: 'start' | 'center' | 'end';
+  justifyContent: 'start' | 'center' | 'end' | 'space-between' | 'space-around' | 'space-evenly';
+  rowGap: number;
+  columnGap: number;
+  topPadding: number;
+  rightPadding: number;
+  bottomPadding: number;
+  leftPadding: number;
+  horizontalSizing: 'fix' | 'auto' | 'fill';
+  verticalSizing: 'fix' | 'auto' | 'fill';
+  remove(): void;
+}
+
+export interface FakeLayoutChild {
+  absolute: boolean;
+  horizontalSizing: 'fix' | 'auto' | 'fill';
+  verticalSizing: 'fix' | 'auto' | 'fill';
+  minWidth: number | null;
+  maxWidth: number | null;
+  minHeight: number | null;
+  maxHeight: number | null;
 }
 
 export interface FakePage {
   children: FakeShape[];
+  root: FakeShape;
   getShapeById(id: string): FakeShape | null;
 }
 
@@ -64,6 +104,22 @@ export interface FakePenpot {
   selection: FakeShape[];
   /** Materialize a registered, un-parented shape of `type` (for seeding selection). */
   makeShape(type: string): FakeShape;
+  tokenSets: FakeTokenSet[];
+}
+
+export interface FakeToken {
+  id: string;
+  type: 'number' | 'color';
+  name: string;
+  value: string;
+}
+
+export interface FakeTokenSet {
+  id: string;
+  name: string;
+  tokens: FakeToken[];
+  addToken(input: { type: 'number' | 'color'; name: string; value: string }): FakeToken;
+  remove(): void;
 }
 
 const NAME_BY_TYPE: Record<string, string> = {
@@ -75,11 +131,40 @@ const NAME_BY_TYPE: Record<string, string> = {
 
 export function createFakePenpot(): FakePenpot {
   const byId = new Map<string, FakeShape>();
-  const children: FakeShape[] = [];
   const selection: FakeShape[] = [];
   let idCounter = 0;
+  const tokenSets: FakeTokenSet[] = [];
+
+  const detach = (shape: FakeShape): void => {
+    const siblings = shape.parent?.children;
+    if (siblings) {
+      const index = siblings.indexOf(shape);
+      if (index >= 0) siblings.splice(index, 1);
+    }
+    shape.parent = null;
+  };
+
+  const place = (parent: FakeShape, shape: FakeShape, index?: number): void => {
+    detach(shape);
+    const target = parent.children ?? [];
+    target.splice(index === undefined ? target.length : Math.min(index, target.length), 0, shape);
+    shape.parent = parent;
+    if (parent.flex && !shape.layoutChild) {
+      shape.layoutChild = {
+        absolute: false,
+        horizontalSizing: 'fix',
+        verticalSizing: 'fix',
+        minWidth: null,
+        maxWidth: null,
+        minHeight: null,
+        maxHeight: null,
+      };
+    }
+  };
 
   const make = (type: string, name: string, width: number, height: number): FakeShape => {
+    const privatePluginData = new Map<string, string>();
+    const sharedPluginData = new Map<string, string>();
     const shape: FakeShape = {
       id: `fake-${++idCounter}`,
       type,
@@ -103,17 +188,61 @@ export function createFakePenpot(): FakePenpot {
       borderRadiusBottomLeft: 0,
       // Only a board carries `clipContent` — a rect/ellipse/text must NOT have the
       // key, so the adapter's board guard rejects a clipContent write on it.
-      ...(type === 'board' ? { clipContent: false } : {}),
+      ...(type === 'board' ? {
+        clipContent: false,
+        addFlexLayout: () => {
+          const flex: FakeFlexLayout = {
+            dir: 'row', wrap: 'nowrap', alignItems: 'start', justifyContent: 'start',
+            rowGap: 0, columnGap: 0,
+            topPadding: 0, rightPadding: 0, bottomPadding: 0, leftPadding: 0,
+            horizontalSizing: 'fix', verticalSizing: 'fix',
+            remove: () => {
+              shape.flex = undefined;
+              for (const child of shape.children ?? []) child.layoutChild = undefined;
+            },
+          };
+          shape.flex = flex;
+          for (const child of shape.children ?? []) {
+            child.layoutChild ??= {
+              absolute: false, horizontalSizing: 'fix', verticalSizing: 'fix',
+              minWidth: null, maxWidth: null, minHeight: null, maxHeight: null,
+            };
+          }
+          return flex;
+        },
+      } : {}),
+      ...(type === 'board' || type === 'group' ? { children: [] } : {}),
+      ...(type === 'text' ? { characters: '' } : {}),
       removed: false,
+      parent: null,
+      get parentIndex() {
+        return shape.parent?.children?.indexOf(shape) ?? -1;
+      },
+      ...(type === 'board' || type === 'group'
+        ? {
+            appendChild: (child: FakeShape) => place(shape, child),
+            insertChild: (index: number, child: FakeShape) => place(shape, child, index),
+          }
+        : {}),
       resize: (w, h) => {
         shape.width = w;
         shape.height = h;
       },
       remove: () => {
         shape.removed = true;
-        const i = children.indexOf(shape);
-        if (i >= 0) children.splice(i, 1);
+        detach(shape);
         byId.delete(shape.id);
+      },
+      getPluginData: (key) => privatePluginData.get(key) ?? '',
+      setPluginData: (key, value) => {
+        if (value === '') privatePluginData.delete(key);
+        else privatePluginData.set(key, value);
+      },
+      getSharedPluginData: (namespace, key) => sharedPluginData.get(`${namespace}\0${key}`) ?? '',
+      setSharedPluginData: (namespace, key, value) => {
+        const composite = `${namespace}\0${key}`;
+        if (value === '') sharedPluginData.delete(composite);
+        else sharedPluginData.set(composite, value);
       },
     };
     byId.set(shape.id, shape);
@@ -124,12 +253,16 @@ export function createFakePenpot(): FakePenpot {
   // factories APPEND; the seed helper (`makeShape`) registers but does NOT parent.
   const create = (type: string, name: string, width: number, height: number): FakeShape => {
     const shape = make(type, name, width, height);
-    children.push(shape);
+    place(root, shape);
     return shape;
   };
 
+  const root = make('group', 'Root', 0, 0);
+  const rootChildren = root.children!;
+
   const page: FakePage = {
-    children,
+    children: rootChildren,
+    root,
     getShapeById: (id) => byId.get(id) ?? null,
   };
 
@@ -141,8 +274,50 @@ export function createFakePenpot(): FakePenpot {
     // fake always returns a shape so the happy path runs — the null case is out
     // of scope for this in-memory store.
     createText: (_chars: string) => create('text', 'Text', 100, 20),
+    group: (shapes: FakeShape[]) => {
+      if (shapes.length === 0) return null;
+      const parent = shapes[0]!.parent ?? root;
+      const index = Math.max(0, shapes[0]!.parentIndex);
+      const group = make('group', 'Group', 100, 100);
+      place(parent, group, index);
+      for (const shape of shapes) place(group, shape);
+      return group;
+    },
+    ungroup: (group: FakeShape) => {
+      const parent = group.parent ?? root;
+      const index = Math.max(0, group.parentIndex);
+      const grouped = [...(group.children ?? [])];
+      detach(group);
+      byId.delete(group.id);
+      grouped.forEach((shape, offset) => place(parent, shape, index + offset));
+    },
     currentPage: page,
     selection,
+    library: {
+      local: {
+        tokens: {
+          sets: tokenSets,
+          addSet: ({ name }: { name: string }) => {
+            const set: FakeTokenSet = {
+              id: `token-set-${++idCounter}`,
+              name,
+              tokens: [],
+              addToken: (input) => {
+                const token = { id: `token-${++idCounter}`, ...input };
+                set.tokens.push(token);
+                return token;
+              },
+              remove: () => {
+                const index = tokenSets.indexOf(set);
+                if (index >= 0) tokenSets.splice(index, 1);
+              },
+            };
+            tokenSets.push(set);
+            return set;
+          },
+        },
+      },
+    },
   };
 
   return {
@@ -150,5 +325,6 @@ export function createFakePenpot(): FakePenpot {
     page,
     selection,
     makeShape: (type) => make(type, NAME_BY_TYPE[type] ?? type, 100, 100),
+    tokenSets,
   };
 }

@@ -11,15 +11,12 @@ function makeHarness() {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
 
+  const commit = vi.fn(async (_label: string, action: (scene: typeof graph) => void) => action(graph));
   const state = {
     getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pencil' } satisfies ActiveTool)),
     getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
     getGraph: vi.fn(() => graph),
-    addNode: vi.fn((node: any, parentId?: string | null) => graph.addNode(node, parentId ?? null)),
-    updateComponent: vi.fn((id: string, key: any, partial: any) =>
-      graph.updateComponent(id, key, partial),
-    ),
-    removeNode: vi.fn((id: string) => graph.removeNode(id)),
+    commit,
     select: vi.fn(),
     setActiveTool: vi.fn(),
   };
@@ -82,11 +79,11 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     expect(harness.graph.getAllNodes().size).toBe(0);
   });
 
-  it('on commit clears the ghost AND creates the real path node in the graph', () => {
+  it('on pointerup clears the ghost and creates the real path in one commit', async () => {
     handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
     handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
     handler.onPointerMove(new PointerEvent('pointermove', { clientX: 40, clientY: 50 }), canvas);
-    handler.onPointerUp(new PointerEvent('pointerup', { clientX: 40, clientY: 50 }), canvas);
+    await handler.onPointerUp(new PointerEvent('pointerup', { clientX: 40, clientY: 50 }), canvas);
 
     // Ghost cleared.
     expect([...harness.localScene.ghostIds()]).toHaveLength(0);
@@ -101,6 +98,7 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     expect(real.components.path!.subPaths[0]!.vertices.length).toBeGreaterThanOrEqual(2);
 
     expect(harness.state.select).toHaveBeenCalledWith([real.id]);
+    expect(harness.state.commit).toHaveBeenCalledTimes(1);
   });
 
   it('clears the ghost without creating a node when the stroke is a single point', () => {
@@ -110,4 +108,19 @@ describe('PencilCreationHandler — LocalScene ghost preview', () => {
     expect([...harness.localScene.ghostIds()]).toHaveLength(0);
     expect(harness.graph.getAllNodes().size).toBe(0);
   });
+
+  it.each(['pointer-cancel', 'lost-capture', 'context-changed', 'destroy'] as const)(
+    '%s drops the stroke without a document mutation',
+    (reason) => {
+      handler.onPointerDown(new PointerEvent('pointerdown', { clientX: 10, clientY: 10 }), canvas);
+      handler.onPointerMove(new PointerEvent('pointermove', { clientX: 20, clientY: 30 }), canvas);
+
+      if (reason === 'destroy') handler.destroy();
+      else handler.onCancel(reason);
+
+      expect(harness.graph.getAllNodes().size).toBe(0);
+      expect(harness.state.commit).not.toHaveBeenCalled();
+      expect(harness.localScene.isEmpty()).toBe(true);
+    },
+  );
 });

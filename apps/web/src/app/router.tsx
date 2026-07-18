@@ -11,7 +11,6 @@ type Route =
   | { screen: 'spike-tiling'; sceneId: string }
   | { screen: 'spike-integration' }
   | { screen: 'spike-rendercore-engine' }
-  | { screen: 'spike-shadow-ssim' }
   | { screen: 'spike-flip-gate' };
 
 interface RoutePattern {
@@ -25,19 +24,12 @@ const routePatterns: RoutePattern[] = [
     match: (path) => (path === '/spike-integration' ? { screen: 'spike-integration' } : null),
     toPath: (route) => (route.screen === 'spike-integration' ? '/spike-integration' : null),
   },
-  // Dev-only phase-9 9b.9 forked-engine validation (the capstone proof).
+  // Dev-only render-core engine validation harness.
   {
     match: (path) =>
       path === '/spike-rendercore-engine' ? { screen: 'spike-rendercore-engine' } : null,
     toPath: (route) =>
       route.screen === 'spike-rendercore-engine' ? '/spike-rendercore-engine' : null,
-  },
-  // Dev-only phase-9 9c.1 shadow render + SSIM dual-render parity harness.
-  {
-    match: (path) =>
-      path === '/spike-shadow-ssim' ? { screen: 'spike-shadow-ssim' } : null,
-    toPath: (route) =>
-      route.screen === 'spike-shadow-ssim' ? '/spike-shadow-ssim' : null,
   },
   // Dev-only phase-9 9d.1 flip gate harness (latency / pacing / IME).
   {

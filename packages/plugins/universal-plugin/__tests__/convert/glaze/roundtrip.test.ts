@@ -4,6 +4,7 @@ import {
   solid,
   linearGradient,
   radialGradient,
+  imageFill,
   type LinearGradient,
   type RadialGradient,
   type Solid,
@@ -109,13 +110,31 @@ describe('glazeConverter round-trip (paintToNeutral ∘ paintToHost)', () => {
       expect(rt(p)).toEqual<RadialGradient>(p);
     });
   });
+
+  it('round-trips a canonical image fill including crop and adjustments', () => {
+    const paint = imageFill({
+      imageHash: 'sha256:abc',
+      scaleMode: 'crop',
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+      adjustments: {
+        exposure: 0.2,
+        contrast: -0.1,
+        saturation: 0.3,
+        temperature: 0.1,
+        tint: -0.2,
+        highlights: 0.4,
+        shadows: -0.5,
+      },
+    });
+    expect(rt(paint)).toEqual(paint);
+  });
 });
 
 describe('paintToNeutral — never-silent degrade for glaze-native kinds with no neutral shape', () => {
   // The glaze-native GlazePaint union faithfully mirrors @repo/paint (so an engine
   // Fill is assignable straight into a GlazeFill at the host boundary — no cast),
-  // but the NEUTRAL SDK paint is solid / linear / radial only. Reading an
-  // angular / diamond / image paint back to neutral MUST throw a typed Unavailable
+  // but the NEUTRAL SDK paint deliberately omits angular / diamond. Reading one
+  // of those paints back to neutral MUST throw a typed Unavailable
   // (the never-silent read degrade), never drop the fill or fabricate a paint.
   const stops = [
     { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
@@ -124,7 +143,6 @@ describe('paintToNeutral — never-silent degrade for glaze-native kinds with no
   const cases: GlazePaint[] = [
     { type: 'angular-gradient', center: { x: 0.5, y: 0.5 }, angle: 90, stops },
     { type: 'diamond-gradient', center: { x: 0.5, y: 0.5 }, radius: { x: 0.5, y: 0.5 }, stops },
-    { type: 'image', imageHash: 'abc123', scaleMode: 'fill' },
   ];
 
   it.each(cases)('paintToNeutral throws Unavailable for a $type glaze paint', (p) => {
@@ -192,5 +210,30 @@ describe('glazeConverter stroke round-trip (the FIRST real one — not a throw)'
       visible: true,
     };
     expect(() => glazeConverter.strokeToNeutral(gradientStroke)).toThrow(Unavailable);
+  });
+});
+
+describe('glazeConverter per-side stroke width (native — maps both directions, no degrade)', () => {
+  it('a genuine per-side stroke round-trips exactly (distinct sides preserved)', () => {
+    const s = stroke({ color: '#00ff00', width: 8, align: 'outside', opacity: 1, perSideWidth: { top: 2, right: 4, bottom: 6, left: 8 } });
+    const back = glazeConverter.strokeToNeutral(glazeConverter.strokeToHost(s).value);
+    expect(back).toEqual<Stroke>(s);
+  });
+
+  it('strokeToHost carries the per-side widths onto the glaze stroke when per-side', () => {
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#000000', width: 4, perSideWidth: { top: 1, right: 2, bottom: 3, left: 4 } })).value;
+    expect(gs.perSideWidth).toEqual({ top: 1, right: 2, bottom: 3, left: 4 });
+    expect(glazeConverter.strokeToHost(stroke({ color: '#000000', width: 4, perSideWidth: { top: 1, right: 2, bottom: 3, left: 4 } })).degrades).toEqual([]);
+  });
+
+  it('a uniform stroke gains NO per-side field on the host (byte-stable uniform)', () => {
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#ff0000', width: 1 })).value;
+    expect(gs.perSideWidth).toBeUndefined();
+    expect(glazeConverter.strokeToNeutral(gs).perSideWidth).toBeUndefined();
+  });
+
+  it('an all-equal per-side glaze stroke reads back as a scalar width only (collapse rule)', () => {
+    const gs = glazeConverter.strokeToHost(stroke({ color: '#000000', width: 3, perSideWidth: { top: 3, right: 3, bottom: 3, left: 3 } })).value;
+    expect(glazeConverter.strokeToNeutral(gs).perSideWidth).toBeUndefined();
   });
 });

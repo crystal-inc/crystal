@@ -9,6 +9,7 @@ import { hasComponent } from '@repo/engine/nodes';
 import { generateId } from '@repo/shared';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
@@ -70,7 +71,7 @@ export async function addComponentProperty(
 ): Promise<OperationResult<{ defId: string }>> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return doc.atomic('Add component property', () => _addComponentProperty(input));
+  return runWorkspaceAction(doc, 'Add component property', () => _addComponentProperty(input));
 }
 
 // ── edit ─────────────────────────────────────────────────────────────────
@@ -105,7 +106,7 @@ async function _editComponentProperty(input: EditComponentPropertyInput): Promis
 export async function editComponentProperty(input: EditComponentPropertyInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return doc.atomic('Edit component property', () => _editComponentProperty(input));
+  return runWorkspaceAction(doc, 'Edit component property', () => _editComponentProperty(input));
 }
 
 // ── delete (cascades) ──────────────────────────────────────────────────────
@@ -172,5 +173,5 @@ async function _deleteComponentProperty(input: DeleteComponentPropertyInput): Pr
 export async function deleteComponentProperty(input: DeleteComponentPropertyInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return doc.atomic('Delete component property', () => _deleteComponentProperty(input));
+  return runWorkspaceAction(doc, 'Delete component property', () => _deleteComponentProperty(input));
 }

@@ -82,6 +82,7 @@ const STRICT: SectionType[] = [
   'transform',
   'constraints',
   'layoutGrid',
+  'radialShape',
   'appearance',
   'text',
   'arrowheads',

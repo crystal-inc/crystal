@@ -1,0 +1,109 @@
+//! World-scaled chrome overlays: the layout-grid design-aid bands (drawn FIRST,
+//! under everything) and the live-measurement dimension lines. Unlike the
+//! constant-px interaction chrome, the grid bands scale with content.
+
+use super::consts::{
+    EQUAL_MARK_GAP_PX, EQUAL_MARK_HALF_PX, HAIRLINE_PX, MEASURE_MAGENTA, MEASURE_TICK_PX, SNAP_RED,
+};
+use super::project::world_to_device;
+use crate::render::Viewport;
+use crate::render::paints::rgba_color;
+use crate::scene::chrome_state::{ChromeLayoutGrid, ChromeMeasureLine};
+use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
+
+/// Draw the layout-grid overlay bands (L2b): each band is an axis-aligned WORLD
+/// rect projected with the SAME `world_to_device` as everything else (no swim),
+/// filled with the grid's own color (RGBA straight, usually low alpha → the
+/// translucent overlay look). Bands scale with content (world→device), unlike the
+/// constant-px interaction chrome — a grid line tracks the frame at every zoom.
+/// The producer already skipped invisible grids + frames without a grid, so this
+/// unconditionally fills whatever bands it's handed.
+pub(super) fn draw_layout_grids(canvas: &Canvas, grids: &[ChromeLayoutGrid], vp: &Viewport) {
+    let mut fill = Paint::default();
+    fill.set_anti_alias(true);
+    fill.set_style(PaintStyle::Fill);
+    for g in grids {
+        fill.set_color(rgba_color(g.color));
+        let (x0, y0) = world_to_device(g.x, g.y, vp);
+        let (x1, y1) = world_to_device(g.x + g.w, g.y + g.h, vp);
+        canvas.draw_rect(Rect::new(x0, y0, x1, y1), &fill);
+    }
+}
+
+/// Draw the live-measurement dimension lines (7c.2): each segment is a red
+/// (`SNAP_RED`) `1*dpr` line between two PURE WORLD endpoints, projected with the
+/// SAME `world_to_device` as everything else (no swim), with a short perpendicular
+/// end-tick (`MEASURE_TICK_PX*dpr` half-length) at whichever end carries the tick
+/// flag. The distance NUMBER is a separate red label (the existing label path), so
+/// this fn only draws geometry. The tick direction is the segment's perpendicular
+/// in DEVICE space, so it stays a constant on-screen length at any zoom.
+pub(super) fn draw_measure_lines(
+    canvas: &Canvas,
+    lines: &[ChromeMeasureLine],
+    vp: &Viewport,
+    dpr: f32,
+) {
+    let tick = MEASURE_TICK_PX * dpr;
+
+    let mut paint = Paint::default();
+    paint.set_anti_alias(true);
+    paint.set_style(PaintStyle::Stroke);
+    paint.set_stroke_width(HAIRLINE_PX * dpr);
+
+    for line in lines {
+        // Equal-spacing markers draw in magenta; plain distance measures in red.
+        paint.set_color(Color::from(if line.equal_mark {
+            MEASURE_MAGENTA
+        } else {
+            SNAP_RED
+        }));
+
+        let (x1, y1) = world_to_device(line.x1, line.y1, vp);
+        let (x2, y2) = world_to_device(line.x2, line.y2, vp);
+        canvas.draw_line((x1, y1), (x2, y2), &paint);
+
+        // Perpendicular unit vector in DEVICE space (constant on-screen tick).
+        let dx = x2 - x1;
+        let dy = y2 - y1;
+        let len = (dx * dx + dy * dy).sqrt();
+        if len > f32::EPSILON {
+            let (px, py) = (-dy / len, dx / len);
+            if line.start_tick {
+                canvas.draw_line(
+                    (x1 - px * tick, y1 - py * tick),
+                    (x1 + px * tick, y1 + py * tick),
+                    &paint,
+                );
+            }
+            if line.end_tick {
+                canvas.draw_line(
+                    (x2 - px * tick, y2 - py * tick),
+                    (x2 + px * tick, y2 + py * tick),
+                    &paint,
+                );
+            }
+
+            // Equal-spacing affordance (7c.3): a small `=` marker at the segment
+            // midpoint — two short parallel ticks running ALONG the segment,
+            // offset to either side of its perpendicular center. Constant
+            // on-screen size at any zoom (device-space px). The unit vectors are
+            // `(dx/len, dy/len)` (along) and `(px, py)` (perpendicular).
+            if line.equal_mark {
+                let (ax, ay) = (dx / len, dy / len);
+                let mx = (x1 + x2) * 0.5;
+                let my = (y1 + y2) * 0.5;
+                let half = EQUAL_MARK_HALF_PX * dpr;
+                let off = EQUAL_MARK_GAP_PX * dpr;
+                for s in [-off, off] {
+                    let cx = mx + px * s;
+                    let cy = my + py * s;
+                    canvas.draw_line(
+                        (cx - ax * half, cy - ay * half),
+                        (cx + ax * half, cy + ay * half),
+                        &paint,
+                    );
+                }
+            }
+        }
+    }
+}

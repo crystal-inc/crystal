@@ -21,6 +21,8 @@ export interface InstallPreviewConsumerOptions {
 }
 
 export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): void {
+  const owner = Symbol('ai-preview');
+  let projection = opts.localScene.forOwner(owner);
   // Bridge payloads → ghost ops in LocalScene. Validate BEFORE touching
   // LocalScene — a malformed write, an in-progress status push, or a stray
   // tombstone must not nuke a live preview the user hasn't acted on yet.
@@ -29,11 +31,11 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     const parsed = payload as PreviewPayload;
     if (!Array.isArray(parsed.ops)) return;
 
-    opts.localScene.setEnabled(true);   // restore visibility for new suggestion
-    opts.localScene.clear();
+    projection.clear();
+    projection = opts.localScene.forOwner(owner);
     for (const op of parsed.ops) {
       try {
-        applyOpToLocalScene(op, opts.localScene, opts.sceneGraph);
+        applyOpToLocalScene(op, projection, opts.sceneGraph);
       } catch (e) {
         console.warn('[preview] interpreter skipped op', op.kind, e);
       }
@@ -45,7 +47,7 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     // empty — surfacing the key-hint chip in that case would lie about a
     // ghost the user can't see. Match the soft-dismiss path by emitting
     // `false` so any previously-stuck "true" state clears.
-    opts.onPreviewActiveChange?.(!opts.localScene.isEmpty());
+    opts.onPreviewActiveChange?.(!projection.isEmpty());
   });
 
   // Real-node cleanup cascade
@@ -53,23 +55,26 @@ export function installPreviewConsumer(opts: InstallPreviewConsumerOptions): voi
     for (const id of removed) opts.localScene.handleRealNodeRemoved(id);
   });
 
-  // Copilot-style soft dismiss — when selection changes, hide the overlay.
-  // State is preserved (ghosts/reparents/overrides intact); the renderer just
-  // ignores LocalScene. A new preview payload re-enables before rewriting.
+  // A selection change dismisses only this producer's projection.
   let prevSelection = useSelectionStore.getState().selectedIds;
   const offSelection = useSelectionStore.subscribe((state) => {
     if (state.selectedIds === prevSelection) return;
     prevSelection = state.selectedIds;
-    opts.localScene.setEnabled(false);
+    projection.clear();
+    projection = opts.localScene.forOwner(owner);
     opts.onPreviewActiveChange?.(false);
   });
 
   // Teardown
-  opts.signal.addEventListener('abort', () => {
-    offKeyed();
-    offStructure();
-    offSelection();
-    opts.localScene.clear();
-    opts.onPreviewActiveChange?.(false);
-  }, { once: true });
+  opts.signal.addEventListener(
+    'abort',
+    () => {
+      offKeyed();
+      offStructure();
+      offSelection();
+      projection.clear();
+      opts.onPreviewActiveChange?.(false);
+    },
+    { once: true },
+  );
 }

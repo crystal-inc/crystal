@@ -5,6 +5,7 @@ export {
   rotationToGradientTransform,
   rotationFromGradientTransform,
 } from './GradientPanel';
+export { usePointerOwnership, type PointerOwnershipOptions } from './usePointerOwnership';
 export { GradientStopBar } from './GradientStopBar';
 export { SaturationBrightnessArea } from './SaturationBrightnessArea';
 export { HueSlider } from './HueSlider';

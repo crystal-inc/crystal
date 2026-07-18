@@ -151,10 +151,11 @@ describe("canonical affine geometry", () => {
 
   it("exposes affine matrix fields as readonly", () => {
     const matrix: Affine2D = IDENTITY_AFFINE;
-    if (false) {
+    const invalidMutation = (value: Affine2D): void => {
       // @ts-expect-error Affine matrices are immutable values.
-      matrix.a = 2;
-    }
+      value.a = 2;
+    };
+    expect(typeof invalidMutation).toBe("function");
     expect(matrix.a).toBe(1);
   });
 

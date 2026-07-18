@@ -9,9 +9,8 @@ import { lodFlagsFor, nextLodFlags, type LodFlags } from '../core/lod';
  * publishes them on `ctx.lodFlags` for shapes + renderers to read at redraw
  * time.
  *
- * Registered EARLY in the system layer (before NodeSyncRenderer in the
- * rendering layer) so the flags are already current when shapes redraw
- * this same frame.
+ * Registered early in the system layer so the flags are current before scene
+ * serialization and rendering in the same frame.
  *
  * Cheap on pan: it only does work when `dirty.viewport` is set, and only calls
  * `dirtyTracker.markAll()` when a flag actually CHANGES. Each flag has its own

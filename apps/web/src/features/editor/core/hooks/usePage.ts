@@ -1,8 +1,9 @@
 /**
  * Page CRUD and reactive page list hooks against the active `WorkspaceDoc`.
  *
- * Each `add/remove/rename` call goes through `doc.atomic(...)` so
- * it lands in the undo stack as a single named entry.
+ * Each `add/remove/rename` call goes through `runWorkspaceAction(...)` (the
+ * single labeled workspace-action boundary) so it lands in the undo stack as a
+ * single named entry.
  *
  * Listing pages piggybacks on the scene store's `structuralVersion` — any
  * page add/remove mutates the Y.Doc which in turn wakes scene-level
@@ -14,6 +15,7 @@
 import { useCallback, useSyncExternalStore } from 'react';
 import type { WorkspacePage } from '@repo/workspace';
 import { useWorkspaceDoc } from '../workspace/WorkspaceDocContext';
+import { runWorkspaceAction } from '../workspace/workspaceActions';
 import { useActivePageStore } from '../stores/activePage';
 
 interface PageInfo {
@@ -32,7 +34,7 @@ export function usePageActions() {
 
   const addPage = useCallback(
     async (name?: string): Promise<string> => {
-      const id = await doc.atomic('Add page', () => doc.addPage(name ?? 'Untitled'));
+      const id = await runWorkspaceAction(doc, 'Add page', () => doc.addPage(name ?? 'Untitled'));
       setActivePageId(id);
       return id;
     },
@@ -43,7 +45,7 @@ export function usePageActions() {
     (id: string) => {
       const activeId = useActivePageStore.getState().activePageId;
       // Post-action logic runs inside the atomic fn so we stay fire-and-forget.
-      doc.atomic('Remove page', () => {
+      runWorkspaceAction(doc, 'Remove page', () => {
         doc.removePage(id);
         // If we just deleted the active page, fall back to the first
         // remaining page. The structuralVersion bump from removal triggers
@@ -60,7 +62,7 @@ export function usePageActions() {
 
   const renamePage = useCallback(
     (id: string, name: string) => {
-      doc.atomic('Rename page', () => doc.renamePage(id, name)).catch((e) =>
+      runWorkspaceAction(doc, 'Rename page', () => doc.renamePage(id, name)).catch((e) =>
         console.error('Rename page failed:', e),
       );
     },
@@ -69,7 +71,7 @@ export function usePageActions() {
 
   const reorderPages = useCallback(
     (newOrder: readonly string[]) => {
-      doc.atomic('Reorder pages', () => doc.reorderPages(newOrder)).catch((e) =>
+      runWorkspaceAction(doc, 'Reorder pages', () => doc.reorderPages(newOrder)).catch((e) =>
         console.error('Reorder pages failed:', e),
       );
     },
@@ -78,7 +80,7 @@ export function usePageActions() {
 
   const duplicatePage = useCallback(
     async (id: string): Promise<string> => {
-      const newId = await doc.atomic('Duplicate page', () => doc.duplicatePage(id));
+      const newId = await runWorkspaceAction(doc, 'Duplicate page', () => doc.duplicatePage(id));
       setActivePageId(newId);
       return newId;
     },

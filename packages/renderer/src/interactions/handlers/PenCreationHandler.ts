@@ -1,19 +1,16 @@
-import { screenToWorld, getParentWorldOffset, screenDistanceToWorld } from '@repo/engine/geometry';
-import { findFrameAtPoint } from '@repo/engine/scene';
-import { createNode, type PathVertex } from '@repo/engine/nodes';
+import { getParentWorldOffset, screenDistanceToWorld, screenToWorld } from '@repo/engine/geometry';
+import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
+import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
-import { BaseInputHandler } from '../InteractionLayer';
-import {
-  CONNECT_DIST,
-  type PenPreviewRenderer,
-  type PenPreviewState,
-} from '../../rendering/PenPreviewRenderer';
+import { CONNECT_DIST, type PenPreviewState } from '../../render-core/chrome/penChromeTypes';
 import { isKey } from '../../shortcuts/matching';
+import { BaseInputHandler, type InteractionCancelReason } from '../InteractionLayer';
+import { StagedPathCreation } from '../StagedPathCreation';
 
 interface SubPath {
-  vertices: PathVertex[];
-  closed: boolean;
+  readonly vertices: PathVertex[];
+  readonly closed: boolean;
 }
 
 function straightVertex(x: number, y: number): PathVertex {
@@ -24,34 +21,20 @@ export class PenCreationHandler extends BaseInputHandler {
   readonly name = 'pen-creation';
   readonly priority = 80;
 
-  private _isDrawing = false;
-  /** Completed sub-paths */
+  private drawing = false;
   private completedSubPaths: SubPath[] = [];
-  /** Currently being drawn */
   private currentVertices: PathVertex[] = [];
-  private createdNodeId: string | null = null;
+  private draftNode: BaseNode | null = null;
+  private creation: StagedPathCreation | null = null;
   private parentFrameId: string | null = null;
   private parentOffset = { x: 0, y: 0 };
   private dragStartPoint: { x: number; y: number } | null = null;
   private isDragging = false;
   private cursorWorld: { x: number; y: number } | null = null;
-  private unsubKeys?: () => void;
+  private unsubscribeKeys?: () => void;
 
-  private getPreview(): PenPreviewRenderer | undefined {
-    return this.context.getPlugin<PenPreviewRenderer>('pen-preview');
-  }
-
-  /**
-   * The live in-progress pen-creation state, or null when no pen gesture is
-   * active. The SAME shape `setPreview` hands the PixiJS `PenPreviewRenderer`,
-   * exposed so the engine chrome builder (`collectPenCreationChrome`, 9b.12) can
-   * read it each frame and emit the creation chrome onto the chrome channel — the
-   * path that survives the render-core flip when `PenPreviewRenderer` stops
-   * running. Returns a fresh snapshot each call (live arrays referenced by value,
-   * not cloned — the caller only reads).
-   */
   getPenPreviewState(): PenPreviewState | null {
-    if (!this._isDrawing) return null;
+    if (!this.drawing) return null;
     return {
       vertices: this.currentVertices,
       completedSubPaths: this.completedSubPaths,
@@ -60,37 +43,23 @@ export class PenCreationHandler extends BaseInputHandler {
     };
   }
 
-  private updatePreview(): void {
-    const preview = this.getPreview();
-    if (!preview) return;
-    if (!this._isDrawing) {
-      preview.setPreview(null);
-      return;
-    }
-    preview.setPreview({
-      vertices: this.currentVertices,
-      completedSubPaths: this.completedSubPaths,
-      cursorWorld: this.cursorWorld,
-      parentOffset: this.parentOffset,
-    });
-  }
-
   isActiveInMode(mode: InteractionMode): boolean {
     return mode === 'draw' || mode === 'select';
   }
 
+  isInteractionActive(): boolean {
+    return this.drawing;
+  }
+
   canHandle(_event: PointerEvent, _canvas: HTMLCanvasElement): boolean {
-    if (this._isDrawing) return true;
+    if (this.drawing) return true;
     const { activeTool, activeSubTool } = this.context.state.getActiveTool();
     return activeTool === 'pen' && activeSubTool === 'pen';
   }
 
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
     const worldPoint = this.toWorld(event, canvas);
-
-    if (!this._isDrawing) {
-      this.startDrawing(worldPoint);
-    }
+    if (!this.drawing) this.startDrawing(worldPoint);
 
     this.dragStartPoint = worldPoint;
     this.isDragging = false;
@@ -98,69 +67,54 @@ export class PenCreationHandler extends BaseInputHandler {
 
     const localX = worldPoint.x - this.parentOffset.x;
     const localY = worldPoint.y - this.parentOffset.y;
-
-    const viewport = this.context.state.getViewport();
-    const connectDist = screenDistanceToWorld(CONNECT_DIST, viewport);
-    const hit = this.findHitVertex((v) => Math.hypot(localX - v.x, localY - v.y) < connectDist);
-
-    if (hit && this.currentVertices.length >= 1) {
-      // Connect to existing vertex, complete current sub-path, lift pen
-      this.currentVertices.push(straightVertex(hit.x, hit.y));
-      this.completeCurrentSubPath(false);
+    if (this.shouldCloseAt(localX, localY)) {
+      this.completedSubPaths.push({ vertices: [...this.currentVertices], closed: true });
+      this.currentVertices = [];
+      this.projectPath();
+      void this.finishPath();
       return;
     }
 
     this.currentVertices.push(straightVertex(localX, localY));
-    this.commitToSceneGraph();
-    this.updatePreview();
+    this.projectPath();
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
-    if (!this._isDrawing) return;
-
+    if (!this.drawing) return;
     const worldPoint = this.toWorld(event, canvas);
     this.cursorWorld = worldPoint;
 
-    this.updatePreview();
-
-    // If not dragging (between clicks), just track cursor for preview line
-    if (!this.dragStartPoint) return;
+    if (!this.dragStartPoint) {
+      return;
+    }
 
     const dx = worldPoint.x - this.dragStartPoint.x;
     const dy = worldPoint.y - this.dragStartPoint.y;
-
-    if (Math.sqrt(dx * dx + dy * dy) > 2) {
-      this.isDragging = true;
+    if (Math.hypot(dx, dy) > 2) this.isDragging = true;
+    if (!this.isDragging) {
+      return;
     }
-
-    if (!this.isDragging) return;
 
     const last = this.currentVertices[this.currentVertices.length - 1];
     if (!last) return;
-
     let handleOutX = dx;
     let handleOutY = dy;
-
-    // Shift constrains to 45 degree increments
     if (event.shiftKey) {
       const angle = Math.atan2(handleOutY, handleOutX);
       const snapped = Math.round(angle / (Math.PI / 4)) * (Math.PI / 4);
-      const length = Math.sqrt(handleOutX * handleOutX + handleOutY * handleOutY);
+      const length = Math.hypot(handleOutX, handleOutY);
       handleOutX = Math.cos(snapped) * length;
       handleOutY = Math.sin(snapped) * length;
     }
-
+    last.handleOut = { x: handleOutX, y: handleOutY };
     if (event.altKey) {
-      last.handleOut = { x: handleOutX, y: handleOutY };
+      last.handleIn = null;
       last.vertexType = 'disconnected';
     } else {
-      last.handleOut = { x: handleOutX, y: handleOutY };
       last.handleIn = { x: -handleOutX, y: -handleOutY };
       last.vertexType = 'mirrored';
     }
-
-    this.commitToSceneGraph();
-    this.updatePreview();
+    this.projectPath();
   }
 
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {
@@ -168,68 +122,43 @@ export class PenCreationHandler extends BaseInputHandler {
     this.isDragging = false;
   }
 
-  /** Finds first hit vertex across current + completed sub-paths */
-  private findHitVertex(hitTest: (v: PathVertex) => boolean): PathVertex | null {
-    for (const v of this.currentVertices) {
-      if (hitTest(v)) return v;
-    }
-    for (const sp of this.completedSubPaths) {
-      for (const v of sp.vertices) {
-        if (hitTest(v)) return v;
-      }
-    }
-    return null;
+  onCancel(_reason: InteractionCancelReason): void {
+    this.cancelDrawing();
   }
 
-  /** Completes the current sub-path (closed or open) without finalizing the element */
-  private completeCurrentSubPath(closed: boolean): void {
-    if (this.currentVertices.length < 2) return;
-
-    this.completedSubPaths.push({
-      vertices: [...this.currentVertices],
-      closed,
-    });
-    this.currentVertices = [];
-    this.commitToSceneGraph();
-    this.updatePreview();
+  private shouldCloseAt(x: number, y: number): boolean {
+    if (this.currentVertices.length < 2) return false;
+    const first = this.currentVertices[0]!;
+    const distance = screenDistanceToWorld(CONNECT_DIST, this.context.state.getViewport());
+    return Math.hypot(x - first.x, y - first.y) < distance;
   }
 
   private startDrawing(worldPoint: { x: number; y: number }): void {
-    this._isDrawing = true;
-    this.currentVertices = [];
+    this.drawing = true;
     this.completedSubPaths = [];
-
-    const state = this.context.state;
-    const graph = state.getGraph();
-
+    this.currentVertices = [];
+    const graph = this.context.state.getGraph();
     this.parentFrameId = findFrameAtPoint(graph, worldPoint.x, worldPoint.y);
-    if (this.parentFrameId) {
-      this.parentOffset = getParentWorldOffset(graph, this.parentFrameId);
-    } else {
-      this.parentOffset = { x: 0, y: 0 };
-    }
-
-    const node = createNode('path', { transform: { x: 0, y: 0, width: 0, height: 0 } });
-
-    if (this.parentFrameId) {
-      state.addNode(node, this.parentFrameId);
-    } else {
-      state.addNode(node);
-    }
-
-    this.createdNodeId = node.id;
-    this.unsubKeys = this.context.keyboard.onKeydown(this.onKeyDown);
+    this.parentOffset = this.parentFrameId
+      ? getParentWorldOffset(graph, this.parentFrameId)
+      : { x: 0, y: 0 };
+    this.draftNode = createNode('path', {
+      transform: { x: 0, y: 0, width: 1, height: 1 },
+    });
+    this.creation = new StagedPathCreation({
+      localScene: this.context.localScene,
+      state: this.context.state,
+      owner: Symbol('pen-creation'),
+    });
+    this.unsubscribeKeys = this.context.keyboard.onKeydown(this.onKeyDown);
   }
 
-  private onKeyDown = (e: KeyboardEvent): void => {
-    if (isKey(e, ['escape', 'enter'])) {
-      e.stopPropagation();
-      this.finishPath();
-    } else if (isKey(e, 'backspace')) {
-      e.preventDefault();
-      this.removeLastVertex();
-    } else if (isKey(e, 'z') && isKey(e, 'ctrl')) {
-      e.preventDefault();
+  private onKeyDown = (event: KeyboardEvent): void => {
+    if (isKey(event, ['escape', 'enter'])) {
+      event.stopPropagation();
+      void this.finishPath();
+    } else if (isKey(event, 'backspace') || (isKey(event, 'z') && isKey(event, 'ctrl'))) {
+      event.preventDefault();
       this.removeLastVertex();
     }
   };
@@ -237,103 +166,87 @@ export class PenCreationHandler extends BaseInputHandler {
   private removeLastVertex(): void {
     if (this.currentVertices.length > 0) {
       this.currentVertices.pop();
-      if (this.currentVertices.length === 0 && this.completedSubPaths.length === 0) {
-        this.cancelDrawing();
-      } else {
-        this.commitToSceneGraph();
-        this.updatePreview();
-      }
     } else if (this.completedSubPaths.length > 0) {
-      // Undo the last completed sub-path — bring it back as current
       const last = this.completedSubPaths.pop()!;
-      this.currentVertices = last.vertices;
-      this.commitToSceneGraph();
-      this.updatePreview();
+      this.currentVertices = [...last.vertices];
     }
+    if (this.currentVertices.length === 0 && this.completedSubPaths.length === 0) {
+      this.cancelDrawing();
+      return;
+    }
+    this.projectPath();
   }
 
-  /** Builds all sub-paths (completed + current) and commits to scene graph */
-  private commitToSceneGraph(): void {
-    if (!this.createdNodeId) return;
+  private projectPath(): void {
+    const creation = this.creation;
+    const node = this.buildPathNode();
+    if (creation && node) creation.preview(node, this.parentFrameId);
+  }
 
-    const allSubPaths = this.getAllSubPaths();
-    if (allSubPaths.length === 0) return;
-
-    // Collect all vertices for bounds computation
-    const allVertices = allSubPaths.flatMap((sp) => sp.vertices);
-    if (allVertices.length === 0) return;
-
+  private buildPathNode(): BaseNode | null {
+    if (!this.draftNode) return null;
+    const subPaths = [...this.completedSubPaths];
+    if (this.currentVertices.length > 0) {
+      subPaths.push({ vertices: this.currentVertices, closed: false });
+    }
+    const allVertices = subPaths.flatMap((subPath) => subPath.vertices);
+    if (allVertices.length === 0) return null;
     const bounds = computeVertexBounds(allVertices);
-
-    const normalizedSubPaths = allSubPaths.map((sp) => ({
-      vertices: normalizeVertices(sp.vertices, bounds),
-      closed: sp.closed,
-    }));
-
-    const state = this.context.state;
-    state.updateComponent(this.createdNodeId, 'path', {
-      subPaths: normalizedSubPaths,
-      fillRule: 'nonzero',
-    });
-    state.updateComponent(this.createdNodeId, 'transform', {
+    const node = structuredClone(this.draftNode);
+    node.components.transform = {
       x: bounds.minX,
       y: bounds.minY,
       width: Math.max(bounds.maxX - bounds.minX, 1),
       height: Math.max(bounds.maxY - bounds.minY, 1),
-    });
+      rotation: 0,
+    };
+    node.components.path = {
+      subPaths: subPaths.map((subPath) => ({
+        vertices: normalizeVertices(subPath.vertices, bounds),
+        closed: subPath.closed,
+      })),
+      fillRule: 'nonzero',
+    };
+    return node;
   }
 
-  private getAllSubPaths(): SubPath[] {
-    const all = [...this.completedSubPaths];
+  private async finishPath(): Promise<void> {
+    if (!this.drawing) return;
     if (this.currentVertices.length >= 2) {
-      all.push({ vertices: this.currentVertices, closed: false });
-    }
-    return all;
-  }
-
-  private finishPath(): void {
-    if (!this.createdNodeId) return;
-
-    // Include current sub-path if it has vertices
-    if (this.currentVertices.length >= 2) {
-      this.completedSubPaths.push({
-        vertices: [...this.currentVertices],
-        closed: false,
-      });
+      this.completedSubPaths.push({ vertices: [...this.currentVertices], closed: false });
       this.currentVertices = [];
+      this.projectPath();
     }
-
     if (this.completedSubPaths.length === 0) {
       this.cancelDrawing();
       return;
     }
-
-    this.commitToSceneGraph();
-    this.context.state.select([this.createdNodeId]);
-    this.context.state.setActiveTool('move');
+    const creation = this.creation;
     this.reset();
+    const node = await creation?.commit('Create path');
+    if (!node) return;
+    this.context.state.select([node.id]);
+    this.context.state.setActiveTool('move');
   }
 
   private cancelDrawing(): void {
-    if (this.createdNodeId) {
-      this.context.state.removeNode(this.createdNodeId);
-    }
+    this.creation?.cancel();
     this.reset();
   }
 
   private reset(): void {
-    this.unsubKeys?.();
-    this.unsubKeys = undefined;
-    this._isDrawing = false;
-    this.currentVertices = [];
+    this.unsubscribeKeys?.();
+    this.unsubscribeKeys = undefined;
+    this.drawing = false;
     this.completedSubPaths = [];
-    this.createdNodeId = null;
+    this.currentVertices = [];
+    this.draftNode = null;
+    this.creation = null;
     this.parentFrameId = null;
     this.parentOffset = { x: 0, y: 0 };
     this.dragStartPoint = null;
     this.isDragging = false;
     this.cursorWorld = null;
-    this.updatePreview();
   }
 
   private toWorld(event: PointerEvent, canvas: HTMLCanvasElement) {
@@ -343,9 +256,6 @@ export class PenCreationHandler extends BaseInputHandler {
   }
 
   destroy(): void {
-    if (this.createdNodeId) {
-      this.context.state.removeNode(this.createdNodeId);
-    }
-    this.reset();
+    this.cancelDrawing();
   }
 }

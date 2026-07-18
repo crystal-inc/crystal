@@ -8,7 +8,9 @@ import type { Variable, VariableSet } from '@repo/engine/variables';
 import { asPureReference } from '@repo/engine/variables';
 import { createNode, textSchema } from '@repo/engine/nodes';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { uniformStrokeWeight } from '@repo/paint';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
 import {
   applyVariable,
   removeVariable,
@@ -82,9 +84,9 @@ async function seedTextRun(
 async function addVariable(doc: WorkspaceDoc, setId: string, variable: Variable) {
   await doc.atomic('seed variable', () => {
     if (!doc.variableStore.getSet(setId)) {
-      doc.variableStore.addSet(makeSet(setId, {}));
+      addTestSet(doc.variableStore, makeSet(setId, {}));
     }
-    doc.variableStore.setVariable(setId, variable.name, variable);
+    setTestVariable(doc.variableStore, setId, variable.name, variable);
   });
 }
 
@@ -284,7 +286,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
           {
             referenceId: 'stroke-A',
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            width: 1,
+            weight: uniformStrokeWeight(1),
             opacity: 1,
             position: 'center',
             visible: true,
@@ -313,7 +315,7 @@ describe('applyVariable — border (composite fanout to first stroke)', () => {
 
     const stroke = graph.getNode(node.id)!.components.strokes!.strokes[0]!;
     expect(stroke.paint).toEqual({ type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } });
-    expect(stroke.width).toBe(4);
+    expect(stroke.weight).toEqual(uniformStrokeWeight(4));
 
     const sources = graph.getNode(node.id)!.components.valueSources!.sources;
     expect(asPureReference(sources['stroke:stroke-A:paint']?.source ?? '')).toBe('border.thick');

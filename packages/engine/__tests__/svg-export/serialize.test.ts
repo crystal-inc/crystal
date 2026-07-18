@@ -23,7 +23,8 @@ describe('serializeNodeToSvg — geometry', () => {
     expect(svg).toContain('fill="#ff0000"');
     // root transform stripped → viewBox is the node box at the origin
     expect(svg).toContain('viewBox="0 0 100 50"');
-    expect(report.lossy).toHaveLength(0);
+    // a faithful rect is a single vector outcome, no degradation
+    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: rect.id }]);
   });
 
   it('serializes an ellipse node to <ellipse>', () => {
@@ -179,6 +180,43 @@ describe('serializeNodeToSvg — hierarchy & transforms', () => {
     // Root rotation is stripped. The 90° parent maps its own box to x=90..110
     // and the child to x=95..105; union with the root remains 0..110 × 0..100.
     expect(svg).toContain('viewBox="0 0 110 100"');
+  });
+});
+
+describe('serializeNodeToSvg — node appearance blend modes', () => {
+  const blendedRect = (blendMode: string) => {
+    const graph = createStandaloneSceneGraph();
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
+      appearance: { blendMode: blendMode as never },
+      fills: { fills: [redFill] },
+    });
+    graph.addNode(rect);
+    return serializeNodeToSvg(graph, rect.id);
+  };
+
+  const hasBlendOmit = (report: { outcomes: readonly { kind: string; reason?: { code: string } }[] }): boolean =>
+    report.outcomes.some((o) => o.kind === 'omitted' && o.reason?.code === 'blend-mode-unsupported');
+
+  it('emits mix-blend-mode for a valid CSS blend keyword (multiply)', () => {
+    const { svg, report } = blendedRect('multiply');
+    expect(svg).toContain('mix-blend-mode:multiply');
+    expect(hasBlendOmit(report)).toBe(false);
+  });
+
+  it('does NOT emit invalid CSS for linear-burn — reports it unsupported instead', () => {
+    // `linear-burn` is a real engine/render-core mode but has NO CSS
+    // mix-blend-mode keyword — emitting it would be invalid CSS the browser
+    // silently drops. Never-silent: degrade with an omitted outcome, no style=.
+    const { svg, report } = blendedRect('linear-burn');
+    expect(svg).not.toContain('mix-blend-mode');
+    expect(hasBlendOmit(report)).toBe(true);
+  });
+
+  it('does NOT emit invalid CSS for linear-dodge — reports it unsupported instead', () => {
+    const { svg, report } = blendedRect('linear-dodge');
+    expect(svg).not.toContain('mix-blend-mode');
+    expect(hasBlendOmit(report)).toBe(true);
   });
 });
 

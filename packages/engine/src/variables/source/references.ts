@@ -88,6 +88,20 @@ export function replaceReference(source: string, oldPath: string, newPath: strin
   });
 }
 
+/** Apply a simultaneous path mapping in one reference scan (swap-safe). */
+export function replaceReferences(
+  source: string,
+  paths: ReadonlyMap<string, string>,
+): string {
+  return source.replace(REFERENCE_RE, (raw, bracedPath, dollarPath) => {
+    const path = (bracedPath ?? dollarPath)?.trim();
+    if (!path) return raw;
+    const replacement = paths.get(path);
+    if (replacement === undefined) return raw;
+    return bracedPath !== undefined ? `{${replacement}}` : `$${replacement}`;
+  });
+}
+
 /**
  * Replace every reference (in either `{path}` or `$path` form) with the
  * string returned by `resolve(path)`. The path passed to `resolve` is the

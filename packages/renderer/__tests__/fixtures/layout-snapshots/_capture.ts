@@ -14,10 +14,10 @@
  * that the new baselines reflect the desired output — the whole point of
  * this corpus is to make accidental drift loud.
  *
- * The fixtures cover the slice of PM features the CURRENT (PIXI.Text-based)
- * `TextShape` handles correctly. RTL / CJK / emoji / variable-font scenarios
- * are deferred to Task 10's Playwright visual regression — those land where
- * the SDF (PixiJS BitmapText) impl is the source of truth.
+ * The fixtures cover the deterministic TypeScript layout projection used to
+ * feed render-core. RTL / CJK / emoji / variable-font scenarios belong in the
+ * browser visual-regression corpus, where shaping and rasterization run through
+ * the production renderer.
  */
 import { writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';

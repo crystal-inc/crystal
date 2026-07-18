@@ -12,6 +12,8 @@ import type {
 } from './types/paint';
 import type { Fill } from './types/fill';
 import type { Stroke } from './types/stroke';
+import type { ImageAdjustments } from './types/imageAdjustments';
+import { strokeWeightsEqual } from './styles/strokeWeight';
 
 /**
  * Field-by-field structural equality on RGBA channels.
@@ -44,6 +46,19 @@ function equalTransform(a: GradientTransform | undefined, b: GradientTransform |
   if (a === undefined || b === undefined) return a === b;
   return (
     a[0] === b[0] && a[1] === b[1] && a[2] === b[2] && a[3] === b[3] && a[4] === b[4] && a[5] === b[5]
+  );
+}
+
+function equalImageAdjustments(a: ImageAdjustments | undefined, b: ImageAdjustments | undefined): boolean {
+  if (a === undefined || b === undefined) return a === b;
+  return (
+    a.exposure === b.exposure &&
+    a.contrast === b.contrast &&
+    a.saturation === b.saturation &&
+    a.temperature === b.temperature &&
+    a.tint === b.tint &&
+    a.highlights === b.highlights &&
+    a.shadows === b.shadows
   );
 }
 
@@ -91,7 +106,13 @@ export function equalPaint(a: Paint, b: Paint): boolean {
     }
     case 'image': {
       const bb = b as ImagePaint;
-      return a.imageHash === bb.imageHash && a.scaleMode === bb.scaleMode;
+      return (
+        a.imageHash === bb.imageHash &&
+        a.scaleMode === bb.scaleMode &&
+        a.tileScale === bb.tileScale &&
+        equalTransform(a.cropTransform, bb.cropTransform) &&
+        equalImageAdjustments(a.adjustments, bb.adjustments)
+      );
     }
   }
 }
@@ -114,7 +135,7 @@ export function equalFill(a: Fill, b: Fill): boolean {
  * is ignored.
  */
 export function equalStroke(a: Stroke, b: Stroke): boolean {
-  if (a.width !== b.width) return false;
+  if (!strokeWeightsEqual(a.weight, b.weight)) return false;
   if (a.opacity !== b.opacity) return false;
   if (a.visible !== b.visible) return false;
   if (a.position !== b.position) return false;

@@ -794,8 +794,8 @@ pub extern "C" fn text_extents(id: u32) -> *const u8 {
 // ──────────────────── EYEDROPPER PIXEL READ-BACK (9b.7) ─────────────────────
 //
 // The ONLY renderer→TS PIXEL channel besides the text-layout snapshots. After
-// the flip the eyedropper picks a color from the GL/Skia surface render-core
-// paints, not the (no-longer-painting) PixiJS canvas. `sample_pixels(x, y, w, h)`
+// The eyedropper picks a color from the GL/Skia surface render-core paints.
+// `sample_pixels(x, y, w, h)`
 // reads a screen-space device-pixel rect off the on-screen surface as tightly-
 // packed UNPREMULTIPLIED RGBA8888 (top-left origin, w*h*4 bytes); the JS side
 // reads `sample_pixels_len` bytes off the heap. Same static-Vec + pointer
@@ -886,6 +886,62 @@ pub extern "C" fn export_node(
 pub extern "C" fn export_node_len() -> usize {
     // SAFETY: single-threaded read of the static buffer's length.
     unsafe { (*&raw const EXPORT_NODE_BUF).len() }
+}
+
+// ─────────────────────── OFFSCREEN NODE PDF EXPORT (5.6) ─────────────────────
+//
+// Emit node `id`'s subtree as a resolution-independent VECTOR PDF (`RenderState::
+// export_node_pdf` → the `export::pdf` krilla emitter). Vector, so there is NO
+// scale/format/quality — only `id` + `contents_only`. Same static-Vec + pointer +
+// `_len` convention as `export_node`: call `export_node_pdf` (serializes into the
+// static buffer, returns the pointer) THEN `export_node_pdf_len`; the JS side
+// copies that many bytes off `HEAPU8` before the next call. An empty buffer
+// (`export_node_pdf_len == 0`) signals a HARD `PdfExportError` (unknown / hidden /
+// degenerate root) — the TS caller reports it rather than saving a broken file
+// (never-silent). This maps the emitter's report exactly onto the raster export's
+// bytes-or-empty path.
+//
+// NOTE: the emitter ALSO returns an `ExportReport` of lossy-but-representable
+// degradations (angular/diamond flatten, effect rasterization, …); those are
+// dropped here — this FFI carries only the bytes, mirroring the raster path's
+// empty report. Marshaling the PDF degradation report across the FFI is a
+// follow-up (TODO(5.6-report)); the emitter still records them, and every HARD
+// failure fails loudly via the empty buffer.
+
+/// Heap return buffer for `export_node_pdf`. Held in a static so the pointer
+/// outlives the call; overwritten on the next `export_node_pdf` (JS reads first).
+static mut EXPORT_NODE_PDF_BUF: Vec<u8> = Vec::new();
+
+/// Emit node `id`'s subtree as a VECTOR PDF (`contents_only != 0` frames to the
+/// node's own box; `0` unions the whole subtree), stash the bytes into the static
+/// buffer, and return its pointer. Pair with `export_node_pdf_len` (call AFTER). A
+/// hard `PdfExportError` (or an uninitialized core) yields an EMPTY buffer.
+#[no_mangle]
+pub extern "C" fn export_node_pdf(id: u32, contents_only: u32) -> *const u8 {
+    STATE.with(|s| {
+        let buf = match s.borrow_mut().as_mut() {
+            Some(state) => state
+                .export_node_pdf(id, contents_only != 0)
+                .map(|(bytes, _report)| bytes)
+                .unwrap_or_default(),
+            None => Vec::new(),
+        };
+        unsafe {
+            EXPORT_NODE_PDF_BUF = buf;
+        }
+    });
+    // SAFETY: single-threaded; the static Vec's buffer outlives the call, JS reads
+    // `export_node_pdf_len` bytes synchronously before the next call overwrites it.
+    // `&raw const` reads the data pointer without forming a reference to the mutable
+    // static (matches `export_node`).
+    unsafe { (*(&raw const EXPORT_NODE_PDF_BUF)).as_ptr() }
+}
+
+/// Byte length of the last `export_node_pdf` buffer (call AFTER it).
+#[no_mangle]
+pub extern "C" fn export_node_pdf_len() -> usize {
+    // SAFETY: single-threaded read of the static buffer's length.
+    unsafe { (*&raw const EXPORT_NODE_PDF_BUF).len() }
 }
 
 /// Rendered width of the UTF-8 label string at `[ptr, len)` measured with the

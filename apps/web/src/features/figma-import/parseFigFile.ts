@@ -372,6 +372,12 @@ export interface FigmaNodeChange {
   // Arc/donut parameters on ellipses. Full disc = { 0, 2π, 0 }; a ring has
   // innerRadius > 0 and/or a partial angular sweep (progress indicators).
   arcData?: { startingAngle: number; endingAngle: number; innerRadius: number };
+  // Parametric radial shapes (REGULAR_POLYGON / STAR). `count` is the number of
+  // outer points; `starInnerScale` (STAR only) is the inner-radius ratio in
+  // [0,1]. Figma ALSO pre-flattens the shape into `fillGeometry`, so a shape
+  // whose count is outside the engine's editable range falls back to that path.
+  count?: number;
+  starInnerScale?: number;
   startArrowhead?: string;
   endArrowhead?: string;
   // Per-node export instructions (PNG/JPG/SVG/PDF @ scale/width/height + suffix).

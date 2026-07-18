@@ -26,11 +26,17 @@ describe('convertBlendMode', () => {
     expect(push).not.toHaveBeenCalled();
   });
 
-  it('falls back to normal + warns for Figma modes with no engine equivalent', () => {
-    // LINEAR_BURN ("Plus darker") needs a custom SkSL blender — not yet mapped.
+  it('maps LINEAR_BURN to linear-burn (custom SkSL blender) without a warning', () => {
+    // Previously fell back to 'normal' + warned; now a first-class engine mode.
     const push = vi.fn();
-    expect(convertBlendMode('LINEAR_BURN', push)).toBe('normal');
-    expect(push).toHaveBeenCalledWith('Blend mode', expect.stringContaining('LINEAR_BURN'));
+    expect(convertBlendMode('LINEAR_BURN', push)).toBe('linear-burn');
+    expect(push).not.toHaveBeenCalled();
+  });
+
+  it('falls back to normal + warns for a Figma mode with no engine equivalent', () => {
+    const push = vi.fn();
+    expect(convertBlendMode('SOME_FUTURE_MODE', push)).toBe('normal');
+    expect(push).toHaveBeenCalledWith('Blend mode', expect.stringContaining('SOME_FUTURE_MODE'));
   });
 
   it('falls back to normal for an unknown mode instead of producing an invalid value', () => {

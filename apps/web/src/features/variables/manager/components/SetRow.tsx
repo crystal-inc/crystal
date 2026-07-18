@@ -8,7 +8,7 @@ interface SetRowProps {
   isRenaming: boolean;
   /** Called with the trimmed new name when the user commits the rename.
    *  Empty/whitespace commits a no-op (only `onRenameDone` fires). */
-  onRename: (next: string) => void;
+  onRename: (next: string) => Promise<boolean>;
   /** Called after a commit or Escape to close the rename UI. */
   onRenameDone: () => void;
   onClick: () => void;
@@ -130,8 +130,13 @@ export function SetRow({
       <RenameInput
         name={name}
         onCommit={(next) => {
-          if (next) onRename(next);
-          onRenameDone();
+          if (!next) {
+            onRenameDone();
+            return;
+          }
+          void onRename(next).then((ok) => {
+            if (ok) onRenameDone();
+          });
         }}
       />
     );

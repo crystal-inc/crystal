@@ -1,12 +1,18 @@
 /// <reference types="@figma/plugin-typings" />
 import type { HostConverter } from '../HostConverter';
-import { linearGradient, solid } from '../../paint';
+import { imageFill, linearGradient, solid } from '../../paint';
 import { Unavailable } from '../../errors';
 import { convertPaintToFigma } from './paint';
 import { convertStrokeToFigma, convertStrokeToNeutral, type FigmaStroke } from './stroke';
 import { convertEffectToFigma, convertEffectToNeutral } from './effect';
 import { figmaRGBToHex } from './color';
 import { gradientTransformToAngle, figmaTransformToFlat } from './gradientTransform';
+import {
+  figmaFiltersToNeutral,
+  figmaScaleModeToNeutral,
+  figmaTransformToCrop,
+} from './image';
+import { adjustmentsAreNeutral } from '../../image';
 
 export { figmaConstraintToNeutral, neutralConstraintToFigma } from './constraints';
 export { neutralLayoutGridsToFigma, figmaLayoutGridsToNeutral } from './layoutGrid';
@@ -22,7 +28,8 @@ export { convertEffectToFigma, convertEffectToNeutral } from './effect';
  *   `strokeAlign` + `dashPattern` + `strokeCap`, so `FigmaStroke` reifies ONE of them);
  *   `HEffect` = the ambient figma `Effect`.
  * - `paintToNeutral` is the inbound inverse of {@link convertPaintToFigma}. It
- *   reads `SOLID` + `GRADIENT_LINEAR` back; every other figma paint type throws.
+ *   reads `SOLID`, `GRADIENT_LINEAR`, and `IMAGE` back; every other figma paint
+ *   type throws.
  *   Radial is a documented outbound-only asymmetry — `paintToHost` can't emit it,
  *   so there's nothing to read back.
  * - `strokeToHost` / `strokeToNeutral` map a neutral SOLID-color stroke ↔ a `FigmaStroke`
@@ -52,6 +59,20 @@ export const figmaConverter: HostConverter<Paint, FigmaStroke, Effect> = {
             position: s.position,
           })),
         });
+      case 'IMAGE': {
+        if (hostPaint.imageHash === null) {
+          throw new Unavailable('paint.toNeutral', 'figma', 'image paint has no image hash');
+        }
+        const adjustments = figmaFiltersToNeutral(hostPaint.filters);
+        return imageFill({
+          imageHash: hostPaint.imageHash,
+          scaleMode: figmaScaleModeToNeutral(hostPaint.scaleMode),
+          ...(hostPaint.opacity === undefined || hostPaint.opacity === 1 ? {} : { opacity: hostPaint.opacity }),
+          ...(adjustmentsAreNeutral(adjustments) ? {} : { adjustments }),
+          ...(hostPaint.imageTransform ? { cropTransform: figmaTransformToCrop(hostPaint.imageTransform) } : {}),
+          ...(hostPaint.scalingFactor === undefined ? {} : { tileScale: hostPaint.scalingFactor }),
+        });
+      }
       default:
         throw new Unavailable('paint.toNeutral', 'figma', `cannot read figma paint type: ${hostPaint.type}`);
     }

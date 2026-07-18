@@ -5,7 +5,7 @@ import { usePluginHostStore } from './pluginHostStore';
 
 describe('createUiHost ownership', () => {
   beforeEach(() => {
-    usePluginHostStore.setState({ openPluginId: null, ui: null });
+    usePluginHostStore.getState().reset();
   });
 
   it('clears owned UI and unregisters the iframe when the session signal aborts', () => {

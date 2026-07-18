@@ -2,6 +2,7 @@ import type { AlignSelectionInput, OperationResult } from '@repo/workspace/opera
 import { alignNodes, type AlignAxis, type AlignAnchor } from '@repo/engine/operations';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 const ANCHOR_LABELS: Record<AlignAxis, Record<AlignAnchor, string>> = {
   horizontal: { start: 'Align left', center: 'Align center H', end: 'Align right' },
@@ -33,5 +34,5 @@ export async function _alignSelection(input: AlignSelectionInput): Promise<Opera
 export async function alignSelection(input: AlignSelectionInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return doc.atomic(ANCHOR_LABELS[input.axis][input.anchor], () => _alignSelection(input));
+  return runWorkspaceAction(doc, ANCHOR_LABELS[input.axis][input.anchor], () => _alignSelection(input));
 }

@@ -21,5 +21,5 @@ export {
   clampImageAdjustments,
 } from './imageAdjustments';
 export type { Fill } from './fill';
-export type { Stroke, StrokeCap } from './stroke';
+export type { Stroke, StrokeCap, StrokeWeight } from './stroke';
 export type { Effect, EffectType } from './effect';

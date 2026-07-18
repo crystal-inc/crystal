@@ -1,45 +1,58 @@
 /**
- * Gap 2 (9b.13): under the forked render-core engine there is NO PixiJS
- * `SelectionRenderer` plugin — the `'selection'` plugin name resolves to the
+ * Handle grabs under render-core use projected selection geometry; there is no
+ * selection painter plugin — the `'selection'` plugin name resolves to the
  * `SelectionHandler` (no `hitTestHandles`). TransformInteraction must STILL start
  * a resize/rotate gesture on a handle grab, by sourcing the handle geometry from
  * the engine context (render-agnostic) instead of `getPlugin('selection')`.
  */
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 
 function setup() {
   const graph = createStandaloneSceneGraph();
   // A single 100×80 node at world (100,50). Its right-edge midpoint ('e' handle)
   // sits at world (200,90) → screen (200,90) at identity viewport.
-  graph.addNode({ ...createNode('rect', { transform: { x: 100, y: 50, width: 100, height: 80 } }), id: 'a' });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 100, y: 50, width: 100, height: 80 },
+    }),
+    id: 'a',
+  });
   const selectedIds = new Set<string>(['a']);
   let lastPresence: unknown = null;
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
 
   const ctx = {
     state,
+    localScene: new LocalScene(graph),
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => null,
-      setLocalPresence: (p: unknown) => { lastPresence = p; },
+      setLocalPresence: (p: unknown) => {
+        lastPresence = p;
+      },
     },
     // The fork's plugin set: NO 'selection' renderer. Only cursorManager / snap
     // would resolve (and they're absent here too).
     getPlugin: () => undefined,
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   return { ctx, getPresence: () => lastPresence };
 }
@@ -58,7 +71,7 @@ function downAt(screenX: number, screenY: number): PointerEvent {
   } as unknown as PointerEvent;
 }
 
-describe('TransformInteraction handle grab under the fork (no PixiJS SelectionRenderer)', () => {
+describe('TransformInteraction handle grab from projected selection geometry', () => {
   it('starts a resize gesture when grabbing the right-edge handle', () => {
     const { ctx, getPresence } = setup();
     const interaction = new TransformInteraction(ctx);
@@ -67,7 +80,10 @@ describe('TransformInteraction handle grab under the fork (no PixiJS SelectionRe
     expect(grabbed).toBe(true);
     expect(interaction.isActive).toBe(true);
     // Presence seeded with a resize gesture for the selected node.
-    const presence = getPresence() as { kind: string; nodeIds: string[] } | null;
+    const presence = getPresence() as {
+      kind: string;
+      nodeIds: string[];
+    } | null;
     expect(presence?.kind).toBe('resize');
     expect(presence?.nodeIds).toContain('a');
   });

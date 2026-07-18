@@ -2,6 +2,29 @@ import type { WorkspaceDoc } from '../doc/WorkspaceDoc';
 import { ActionQueue } from './ActionQueue';
 import { AtomicContext } from './AtomicContext';
 import { AtomicError } from './AtomicError';
+import type { LocalOrigin } from '@repo/engine/scene';
+
+type AttachedAtomic = <T>(
+  label: string,
+  fn: () => T | Promise<T>,
+  origin?: LocalOrigin,
+) => Promise<T>;
+
+const attachedAtomics = new WeakMap<WorkspaceDoc, AttachedAtomic>();
+
+/** @internal Canonical action entry used by WorkspaceActionRunner. */
+export function runAttachedAtomic<T>(
+  doc: WorkspaceDoc,
+  label: string,
+  origin: LocalOrigin,
+  fn: () => T | Promise<T>,
+): Promise<T> {
+  const atomic = attachedAtomics.get(doc);
+  if (!atomic) {
+    throw new Error('Workspace atomic runtime is not attached');
+  }
+  return atomic(label, fn, origin);
+}
 
 /**
  * Installs `.atomic(label, fn)` on a `WorkspaceDoc`. Serializes top-level
@@ -12,22 +35,20 @@ import { AtomicError } from './AtomicError';
  * queue and run `fn` directly; their writes flow into the outer atom under
  * the outer's label. See §6 of the design spec for the full table.
  *
- * TODO(queue-protect-undo): the original design also queue-wrapped
- * `doc.undo.undo` / `doc.undo.redo` so user `Cmd+Z` couldn't run while an
- * atomic is mid-flight. That wrapping was reverted because
- * `AtomicContext.rollback` calls `doc.undo.undo()` synchronously in a loop
- * and the async queue wrapper made `undoStackLength` not decrement in the
- * same JS task, producing an infinite loop. Today `doc.undo.undo` runs
- * immediately and can race with an in-flight atomic — rare in practice (no
- * AI UI integration yet) but real, especially before multiplayer / AI UI
- * lands.
+ * Undo and redo use the same queue. Atomic rollback calls the explicit
+ * immediate recovery primitive because it already owns the queue.
  */
 export function attachAtomic(doc: WorkspaceDoc): void {
   let activeAtomic: AtomicContext | null = null;
   const queue = new ActionQueue();
+  doc.undo.setHistoryActionScheduler((action) => queue.runSyncOrEnqueue(action));
 
-  async function runAtomic<T>(label: string, fn: () => T | Promise<T>): Promise<T> {
-    const ctx = new AtomicContext(label, doc);
+  async function runAtomic<T>(
+    label: string,
+    fn: () => T | Promise<T>,
+    origin?: LocalOrigin,
+  ): Promise<T> {
+    const ctx = new AtomicContext(label, doc, null, origin);
     // Phase 1: open. If this throws, no state was mutated and `activeAtomic`
     // was never set — surface the error directly. rolledBack=false because
     // there were no writes to revert.
@@ -54,15 +75,21 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     }
   }
 
-  doc.atomic = <T>(label: string, fn: () => T | Promise<T>): Promise<T> => {
+  const atomic: AttachedAtomic = <T>(
+    label: string,
+    fn: () => T | Promise<T>,
+    origin?: LocalOrigin,
+  ): Promise<T> => {
     if (activeAtomic !== null) {
       // Reentrant inner call — bypass queue, run fn directly so its writes
       // flow into the outer atomic. Promise.resolve wraps sync results so
       // the signature stays Promise<T>.
       return Promise.resolve(fn());
     }
-    return queue.enqueue(() => runAtomic(label, fn));
+    return queue.enqueue(() => runAtomic(label, fn, origin));
   };
+  attachedAtomics.set(doc, atomic);
+  doc.atomic = (label, fn) => atomic(label, fn);
 
   // --- ephemeral (async, untracked) -----------------------------------------
   // The async counterpart of `doc.ephemeralLive`. SceneGraph mutations
@@ -84,7 +111,7 @@ export function attachAtomic(doc: WorkspaceDoc): void {
       // NON-FATAL hazard, surfaced in EVERY env: `atomic` writes route through the
       // SAME WorkspaceDoc origin that ephemeral removes from trackedOrigins, so an
       // atomic write landing during this open ephemeral window silently misses the
-      // undo stack. We don't throw (a stray overlap must not break a live gesture)
+      // undo stack. We don't throw (a stray overlap must not break a live edit)
       // and don't serialize (that shares the reverted undo-queue hazard) — but in
       // production this loss is otherwise INVISIBLE, so log it once so a real
       // overlap is diagnosable from a user report.

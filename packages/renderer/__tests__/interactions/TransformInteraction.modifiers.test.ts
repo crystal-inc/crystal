@@ -13,10 +13,11 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 
 interface TransformOverride {
@@ -39,7 +40,12 @@ function setup() {
   const graph = createStandaloneSceneGraph();
   // A single 100×80 node at world (100,50). Its right-edge midpoint ('e' handle)
   // sits at world (200,90); its se corner at (200,130); nw corner at (100,50).
-  graph.addNode({ ...createNode('rect', { transform: { x: 100, y: 50, width: 100, height: 80 } }), id: 'a' });
+  graph.addNode({
+    ...createNode('rect', {
+      transform: { x: 100, y: 50, width: 100, height: 80 },
+    }),
+    id: 'a',
+  });
   const selectedIds = new Set<string>(['a']);
   let lastPresence: Presence | null = null;
 
@@ -50,34 +56,67 @@ function setup() {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
 
   const ctx = {
     state,
+    localScene: new LocalScene(graph),
     keyboard: {
-      onKeydown: (cb: (e: KeyboardEvent) => void) => { keydownCbs.add(cb); return () => keydownCbs.delete(cb); },
-      onKeyup: (cb: (e: KeyboardEvent) => void) => { keyupCbs.add(cb); return () => keyupCbs.delete(cb); },
+      onKeydown: (cb: (e: KeyboardEvent) => void) => {
+        keydownCbs.add(cb);
+        return () => keydownCbs.delete(cb);
+      },
+      onKeyup: (cb: (e: KeyboardEvent) => void) => {
+        keyupCbs.add(cb);
+        return () => keyupCbs.delete(cb);
+      },
     },
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => lastPresence,
-      setLocalPresence: (p: Presence | null) => { lastPresence = p; },
+      setLocalPresence: (p: Presence | null) => {
+        lastPresence = p;
+      },
     },
     getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
-  const fireKeydown = (e: Partial<KeyboardEvent>) => { for (const cb of keydownCbs) cb(e as KeyboardEvent); };
-  const fireKeyup = (e: Partial<KeyboardEvent>) => { for (const cb of keyupCbs) cb(e as KeyboardEvent); };
+  const fireKeydown = (e: Partial<KeyboardEvent>) => {
+    for (const cb of keydownCbs) cb(e as KeyboardEvent);
+  };
+  const fireKeyup = (e: Partial<KeyboardEvent>) => {
+    for (const cb of keyupCbs) cb(e as KeyboardEvent);
+  };
 
-  return { graph, ctx, getPresence: () => lastPresence, fireKeydown, fireKeyup };
+  return {
+    graph,
+    ctx,
+    getPresence: () => lastPresence,
+    fireKeydown,
+    fireKeyup,
+  };
 }
 
 const RECT = { left: 0, top: 0 } as DOMRect;
 
-function ptr(type: string, screenX: number, screenY: number, mods: { shiftKey?: boolean; altKey?: boolean; metaKey?: boolean; ctrlKey?: boolean } = {}): PointerEvent {
+function ptr(
+  type: string,
+  screenX: number,
+  screenY: number,
+  mods: {
+    shiftKey?: boolean;
+    altKey?: boolean;
+    metaKey?: boolean;
+    ctrlKey?: boolean;
+  } = {},
+): PointerEvent {
   return {
     clientX: screenX,
     clientY: screenY,
@@ -161,7 +200,13 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
     expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(80);
 
     // Press Shift WITHOUT moving the pointer → recompute to proportional.
-    fireKeydown({ key: 'Shift', shiftKey: true, altKey: false, metaKey: false, ctrlKey: false });
+    fireKeydown({
+      key: 'Shift',
+      shiftKey: true,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    });
     expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(160);
   });
 
@@ -177,7 +222,13 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
     // shiftKey:false — the old code's `isKey(e, 'shift')` went false and the
     // physical 'Shift' key was filtered out, so NO recompute fired and the
     // proportional lock stuck. It must now recompute back to free (height 80).
-    fireKeyup({ key: 'Shift', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
+    fireKeyup({
+      key: 'Shift',
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    });
     expect(getPresence()!.overrides.get('a')!.transform!.height).toBe(80);
   });
 
@@ -190,7 +241,13 @@ describe('TransformInteraction live mid-gesture modifier recompute (snap without
     expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(60);
 
     // Release Alt without moving → recompute back to corner-anchored (x 100).
-    fireKeyup({ key: 'Alt', shiftKey: false, altKey: false, metaKey: false, ctrlKey: false });
+    fireKeyup({
+      key: 'Alt',
+      shiftKey: false,
+      altKey: false,
+      metaKey: false,
+      ctrlKey: false,
+    });
     expect(getPresence()!.overrides.get('a')!.transform!.x).toBe(100);
   });
 });

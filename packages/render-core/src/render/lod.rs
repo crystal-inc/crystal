@@ -1,5 +1,5 @@
-//! LEVEL-OF-DETAIL (LOD) flags with hysteresis — the Rust port of the live
-//! PixiJS policy in `packages/renderer/src/core/lod.ts`.
+//! LEVEL-OF-DETAIL (LOD) flags with hysteresis. The TS thresholds live in
+//! `packages/renderer/src/core/lod.ts`.
 //!
 //! As the user zooms out, expensive per-node work (shadows, gradient/pattern
 //! fills, text glyph layout, container labels) provides ever-diminishing visual
@@ -15,9 +15,8 @@
 //!      hysteresis dead-band around its boundary, so panning/jittering exactly
 //!      at a threshold keeps the prior state instead of flipping every frame.
 //!
-//! PARITY: the thresholds, the hysteresis fraction, and the `>=` / `<` direction
-//! of each flag MUST match `lod.ts` so render-core and the live PixiJS renderer
-//! agree on what is shown at every zoom (it matters at the flip). The thresholds
+//! The thresholds, the hysteresis fraction, and the `>=` / `<` direction of each
+//! flag MUST match `lod.ts` so projection and painting agree at every zoom. The thresholds
 //! are the GENERATED constants (drift-guarded against the TS `config.ts` by
 //! `deltaLayoutV2.test.ts`), so they can't drift; `HYSTERESIS` is mirrored here
 //! by value (the dead-band test below pins it).
@@ -31,8 +30,8 @@ use crate::delta::generated_layout_v2::{LOD_HIDE_TEXT, LOD_MIN_LABEL, LOD_SHADOW
 pub const HYSTERESIS: f32 = 0.05;
 
 /// PATH GEOMETRY LOD (8c.3). The scale AT-OR-BELOW which Visvalingam-Whyatt path
-/// simplification engages. ONLY a render-core-internal LOD knob (no TS twin — the
-/// live PixiJS path renderer is untouched in phase 8), so it is NOT a generated
+/// simplification engages. It is a render-core-internal LOD knob with no TS twin,
+/// so it is not a generated
 /// constant; it is pinned by the test below. Chosen well under 0.5× so normal
 /// working zoom (and every golden, rendered at scale 1) drops ZERO vertices: at
 /// `scale >= LOD_PATH_SIMPLIFY` the threshold is exactly 0 (identity filter).

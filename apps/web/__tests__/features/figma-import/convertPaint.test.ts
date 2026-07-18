@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { uniformStrokeWeight } from '@repo/paint';
 import {
   convertFills,
   convertStrokes,
@@ -223,7 +224,7 @@ describe('convertStrokes', () => {
     );
 
     expect(strokes).toHaveLength(1);
-    expect(strokes[0].width).toBe(2);
+    expect(strokes[0].weight).toEqual(uniformStrokeWeight(2));
     expect(strokes[0].position).toBe('inside');
   });
 
@@ -234,7 +235,7 @@ describe('convertStrokes', () => {
       undefined,
     );
 
-    expect(strokes[0].width).toBe(1);
+    expect(strokes[0].weight).toEqual(uniformStrokeWeight(1));
     expect(strokes[0].position).toBe('center');
   });
 

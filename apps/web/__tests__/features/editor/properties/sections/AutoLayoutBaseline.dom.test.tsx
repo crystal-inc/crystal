@@ -6,6 +6,8 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { AutoLayoutDetails } from '@/features/editor/ui/properties/sections/AutoLayoutSection';
 import { createNode } from '@repo/engine/nodes';
 import type { LayoutConfig } from '@repo/engine/layout';
+import { LocalScene } from '@repo/engine/scene';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 
 function makeLayout(mode: 'horizontal' | 'vertical'): LayoutConfig {
   return {
@@ -28,6 +30,7 @@ async function renderDetails(mode: 'horizontal' | 'vertical') {
     setup: (doc) => {
       const page = doc.getPages()[0];
       attachSceneGraph(page.sceneGraph);
+      setCurrentLocalScene(new LocalScene(page.sceneGraph));
       page.sceneGraph.addNode({
         ...createNode('frame', { children: { clipContent: true, layout: makeLayout(mode) } }),
         id: 'a',
@@ -40,7 +43,10 @@ async function renderDetails(mode: 'horizontal' | 'vertical') {
   return { ...utils, readCross };
 }
 
-afterEach(() => cleanup());
+afterEach(() => {
+  setCurrentLocalScene(null);
+  cleanup();
+});
 
 describe('AutoLayout baseline cross-align cell', () => {
   it('shows the Baseline cell for a HORIZONTAL layout and writes crossAxisAlign', async () => {

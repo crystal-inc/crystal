@@ -36,14 +36,13 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     reorderChildren: vi.fn(), updateNode: vi.fn(), updateComponent: vi.fn(),
     updateCollectionItem: vi.fn(), insertCollectionItem: vi.fn(), removeCollectionItem: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
-    commit: (_label: string, fn: () => void) => Promise.resolve(fn()),
+    commit: async () => undefined,
     commitEphemeral: (fn: () => void) => fn(),
     select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
     clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
-    setCanvasBackground: vi.fn(),
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
     getEditingPathId: () => null,
     setEditingPathId: vi.fn(),
@@ -162,27 +161,6 @@ describe('DirtyTracker', () => {
     expect(flags.viewport).toBe(true);
   });
 
-  it('detects screen dimension change via poll', () => {
-    const screen = { width: 800, height: 600 };
-    const app = { screen } as any;
-    const dt = new DirtyTracker(mockProvider(), app);
-    dt.flush();
-    screen.width = 1024;
-    dt.poll();
-    const flags = dt.flush();
-    expect(flags.viewport).toBe(true);
-  });
-
-  it('does not flag viewport when screen dimensions unchanged', () => {
-    const screen = { width: 800, height: 600 };
-    const app = { screen } as any;
-    const dt = new DirtyTracker(mockProvider(), app);
-    dt.flush();
-    dt.poll();
-    const flags = dt.flush();
-    expect(flags.viewport).toBe(false);
-  });
-
   it('detects editing cursor change via poll', () => {
     let editing = { nodeId: 'node_1' as string | null, cursorPos: 0, selectionStart: null as number | null, selectionEnd: null as number | null };
     const provider = mockProvider({
@@ -199,13 +177,13 @@ describe('DirtyTracker', () => {
 
   it('flags background when the canvas-background keyed override changes, and again when it clears', () => {
     const presence = makeKeyedPresence();
-    const dt = new DirtyTracker(mockProvider(), undefined, presence);
+    const dt = new DirtyTracker(mockProvider(), presence);
     // Prime once so the theme snapshot settles (the first poll flags background
     // from the theme block regardless); this isolates the keyed-override signal.
     dt.poll();
     dt.flush();
 
-    // A docState gesture writes the override to the keyed slot (no doc commit).
+    // A canvas-preference gesture writes the override to the local keyed slot.
     presence.setLocalKey('gesture/canvasBackground', { pattern: 'dots', color: '#111111' });
     dt.poll();
     expect(dt.flush().background).toBe(true);
@@ -223,7 +201,7 @@ describe('DirtyTracker', () => {
 
   it('does not flag background from an unrelated keyed slot (e.g. AI preview)', () => {
     const presence = makeKeyedPresence();
-    const dt = new DirtyTracker(mockProvider(), undefined, presence);
+    const dt = new DirtyTracker(mockProvider(), presence);
     dt.poll();
     dt.flush();
 

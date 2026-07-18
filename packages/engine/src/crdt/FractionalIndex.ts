@@ -37,7 +37,7 @@ export function indicesBetween(
 
 /**
  * Compare two index strings for sort order. `null` / `undefined` entries
- * sort last — helpful for rebuilding arrays when a value is mid-migration.
+ * sort last — helpful for rebuilding arrays while a value is being moved.
  */
 export function compareIndices(a: string | null | undefined, b: string | null | undefined): number {
   if (a == null && b == null) return 0;

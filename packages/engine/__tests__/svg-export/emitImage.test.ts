@@ -2,13 +2,18 @@ import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
-import type { SvgLossyEntry } from '../../src/svg-export/types';
+import type { ExportElementOutcome, ExportReport } from '../../src/export';
 
-const imageEntry = (report: { lossy: SvgLossyEntry[] }): SvgLossyEntry | undefined =>
-  report.lossy.find((e) => e.kind === 'image-attributes-dropped');
+const droppedImageDetails = (report: ExportReport): (string | undefined)[] =>
+  report.outcomes
+    .filter(
+      (o): o is Extract<ExportElementOutcome, { kind: 'omitted' }> =>
+        o.kind === 'omitted' && o.reason.code === 'image-attributes-dropped',
+    )
+    .map((o) => o.reason.detail);
 
 describe('serializeNodeToSvg — image', () => {
-  it('emits <image> and reports NO loss for a plain fill image', () => {
+  it('emits <image> and reports a faithful vector outcome for a plain fill image', () => {
     const graph = createStandaloneSceneGraph();
     const img = createNode('image', {
       transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
@@ -19,10 +24,10 @@ describe('serializeNodeToSvg — image', () => {
     const { svg, report } = serializeNodeToSvg(graph, img.id);
     expect(svg).toContain('<image');
     expect(svg).toContain('href="data:image/png;base64,AAAA"');
-    expect(imageEntry(report)).toBeUndefined();
+    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: img.id }]);
   });
 
-  it('reports every dropped image attribute (fit / adjustments / crop / tileScale)', () => {
+  it('emits one omitted outcome per dropped image attribute (fit / adjustments / crop / tileScale)', () => {
     const graph = createStandaloneSceneGraph();
     const img = createNode('image', {
       transform: { x: 0, y: 0, width: 80, height: 60, rotation: 0 },
@@ -45,16 +50,14 @@ describe('serializeNodeToSvg — image', () => {
     graph.addNode(img);
 
     const { report } = serializeNodeToSvg(graph, img.id);
-    const entry = imageEntry(report);
-    expect(entry).toBeDefined();
-    // fit≠fill + non-neutral adjustments + non-identity crop + tileScale≠1 = 4 losses.
-    expect(entry!.count).toBe(4);
-    expect(entry!.details).toEqual([
+    // fit≠fill + non-neutral adjustments + non-identity crop + tileScale≠1 = 4 omitted outcomes.
+    expect(droppedImageDetails(report)).toEqual([
       'image fit "cover" approximated as stretch',
       'image tone adjustments dropped',
       'image crop dropped',
       'image tile scale 2 dropped',
     ]);
+    expect(report.outcomes.every((o) => o.nodeId === img.id)).toBe(true);
   });
 
   it('does not report crop for the identity transform or a neutral tileScale', () => {
@@ -71,6 +74,7 @@ describe('serializeNodeToSvg — image', () => {
     graph.addNode(img);
 
     const { report } = serializeNodeToSvg(graph, img.id);
-    expect(imageEntry(report)).toBeUndefined();
+    expect(droppedImageDetails(report)).toHaveLength(0);
+    expect(report.outcomes).toEqual([{ kind: 'vector', nodeId: img.id }]);
   });
 });

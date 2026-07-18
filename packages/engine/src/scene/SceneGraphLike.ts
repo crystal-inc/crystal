@@ -92,6 +92,12 @@ export interface SceneGraphLike {
     index: number,
     partial: Partial<CollectionItem<K>>,
   ): void;
+  /** Replace the complete ordered collection in one CRDT transaction. */
+  replaceCollectionItems<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    items: readonly CollectionItem<K>[],
+  ): void;
   /** Insert a new item into an array-backed component. When `index` is
    *  omitted, the item is appended at the end. */
   insertCollectionItem<K extends CollectionKey>(
@@ -126,6 +132,19 @@ export interface SceneGraphLike {
     collection: K,
     itemKey: string,
   ): number;
+  /**
+   * Read one collection item at its sort-order `index` from the live CRDT
+   * state — so it reflects writes queued earlier in the SAME Yjs transaction
+   * (the shadow hasn't rebuilt yet). The read companion to
+   * `updateCollectionItem`; use it when a write must compose on top of an
+   * earlier same-transaction write. Returns `undefined` when the collection or
+   * index is absent.
+   */
+  getCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+  ): CollectionItem<K> | undefined;
 
   // --- Batching ---
   batchUpdate(fn: () => void): void;

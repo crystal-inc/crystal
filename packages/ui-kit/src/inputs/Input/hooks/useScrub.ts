@@ -1,5 +1,5 @@
 import { useState, useRef, useCallback, type PointerEvent } from 'react';
-import { useWindowEvent } from '@repo/shared/react';
+import { useMountEffect, useWindowEvent } from '@repo/shared/react';
 
 interface UseScrubOptions {
   value: number;
@@ -28,14 +28,19 @@ export function useScrub({
   onScrubCancel,
 }: UseScrubOptions) {
   const [scrubbing, setScrubbing] = useState(false);
+  const active = useRef(false);
+  const cancelCallback = useRef(onScrubCancel);
+  cancelCallback.current = onScrubCancel;
   const scrubStartValue = useRef(value);
   const accumulatedDelta = useRef(0);
 
   const startScrub = useCallback(
     (e: PointerEvent) => {
+      if (active.current) return;
       e.preventDefault();
       scrubStartValue.current = value;
       accumulatedDelta.current = 0;
+      active.current = true;
       setScrubbing(true);
       onScrubStart?.();
       (e.currentTarget as HTMLElement).requestPointerLock();
@@ -58,6 +63,8 @@ export function useScrub({
   // Escape can't double-fire — the mouseup listener is already gone.
   const finish = useCallback(
     (cancelled: boolean) => {
+      if (!active.current) return;
+      active.current = false;
       setScrubbing(false);
       document.exitPointerLock();
       if (cancelled) onScrubCancel?.();
@@ -67,6 +74,7 @@ export function useScrub({
   );
 
   const handleUp = useCallback(() => finish(false), [finish]);
+  const handleBlur = useCallback(() => finish(true), [finish]);
   const handleKey = useCallback(
     (e: KeyboardEvent) => {
       if (e.key === 'Escape') finish(true);
@@ -77,6 +85,13 @@ export function useScrub({
   useWindowEvent('mousemove', handleMove, scrubbing);
   useWindowEvent('mouseup', handleUp, scrubbing);
   useWindowEvent('keydown', handleKey, scrubbing);
+  useWindowEvent('blur', handleBlur, scrubbing);
+  useMountEffect(() => () => {
+    if (!active.current) return;
+    active.current = false;
+    document.exitPointerLock();
+    cancelCallback.current?.();
+  });
 
   return { scrubbing, startScrub };
 }

@@ -6,9 +6,11 @@
  * the same way `expression.ts:evaluateExpression` already does.
  */
 import { describe, it, expect } from 'vitest';
-import { resolveVariableValue } from '../../../src/variables/resolution';
+import { resolveVariableValue as resolveVariableValueResult } from '../../../src/variables/resolution';
+import { resolvedValue } from '../resolution/_resultTestUtils';
 
-const EMPTY = new Map();
+const resolveVariableValue = (...args: Parameters<typeof resolveVariableValueResult>) =>
+  resolvedValue(resolveVariableValueResult(...args));
 
 describe('evalSource — expression evaluator hardening', () => {
   const ctx = new Map([

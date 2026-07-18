@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createExportReportBuilder, exportOk } from '@repo/engine/export';
 import { createExportPort } from './exportPort';
 
 describe('createExportPort', () => {
@@ -6,12 +7,12 @@ describe('createExportPort', () => {
     const calls: unknown[] = [];
     const port = createExportPort({} as never, {
       getGraph: () => ({}) as never,
-      serializeSvg: () => ({ svg: '<svg/>', report: { lossy: [] } }),
+      serializeSvg: () => ({ svg: '<svg/>', report: { outcomes: [] } }),
       createText: () => ({ getPositionedText: () => null }),
       getRasterChannel: () => ({
         exportNode: async (id, opts) => {
           calls.push({ id, opts });
-          return new Uint8Array([1, 2, 3]);
+          return exportOk(new Uint8Array([1, 2, 3]), createExportReportBuilder().build());
         },
       }),
     });

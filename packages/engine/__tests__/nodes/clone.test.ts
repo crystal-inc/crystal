@@ -5,6 +5,7 @@ import { cloneNode } from '../../src/nodes/clone';
 import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
 import { setIdGenerator } from '@repo/shared';
+import { uniformStrokeWeight } from '@repo/paint';
 
 let counter = 0;
 beforeEach(() => {
@@ -34,7 +35,7 @@ describe('cloneNode — stroke dash', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            width: 2,
+            weight: uniformStrokeWeight(2),
             opacity: 1,
             position: 'center',
             visible: true,
@@ -63,7 +64,7 @@ describe('cloneNode — stroke dash', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            width: 1,
+            weight: uniformStrokeWeight(1),
             opacity: 1,
             position: 'center',
             visible: true,
@@ -187,7 +188,9 @@ describe('cloneNode — valueSources component', () => {
     expect(src.source).toBe('{brand.primary}');
     expect(src.modifier).toEqual({ type: 'darken', value: '0.1', space: 'lch' });
     // ...but the modifier is a NEW object, and the sources map / entry are new.
-    expect(src.modifier).not.toBe(node.components.valueSources!.sources['fill:ref-1:paint']!.modifier);
+    expect(src.modifier).not.toBe(
+      node.components.valueSources!.sources['fill:ref-1:paint']!.modifier,
+    );
     expect(cloned.components.valueSources).not.toBe(node.components.valueSources);
     expect(src).not.toBe(node.components.valueSources!.sources['fill:ref-1:paint']);
   });
@@ -195,19 +198,28 @@ describe('cloneNode — valueSources component', () => {
   it('mutating the clone modifier does NOT leak into the original', () => {
     const node = createNode('rect');
     node.components.valueSources = {
-      sources: { 'fill:r:paint': { source: '{a}', modifier: { type: 'alpha', value: '0.5', space: 'srgb' } } },
+      sources: {
+        'fill:r:paint': { source: '{a}', modifier: { type: 'alpha', value: '0.5', space: 'srgb' } },
+      },
     };
     const cloned = cloneNode(node);
 
-    cloned.components.valueSources!.sources['fill:r:paint']!.modifier!.value = '0.9';
+    (cloned.components.valueSources!.sources['fill:r:paint']!.modifier as { value: string }).value =
+      '0.9';
 
     expect(node.components.valueSources!.sources['fill:r:paint']!.modifier!.value).toBe('0.5');
   });
 
-  it('clones an image-paint fill as an independent flat handle', () => {
+  it('clones an image-paint fill as an independent value', () => {
     const node = createNode('rect');
     node.components.fills = {
-      fills: [{ paint: { type: 'image', imageHash: 'abc', scaleMode: 'fill' }, opacity: 1, visible: true }],
+      fills: [
+        {
+          paint: { type: 'image', imageHash: 'abc', scaleMode: 'fill' },
+          opacity: 1,
+          visible: true,
+        },
+      ],
     };
 
     const cloned = cloneNode(node);
@@ -215,6 +227,29 @@ describe('cloneNode — valueSources component', () => {
 
     expect(paint).toEqual({ type: 'image', imageHash: 'abc', scaleMode: 'fill' });
     expect(paint).not.toBe(node.components.fills!.fills[0]!.paint);
+  });
+
+  it('deep-clones image-paint crop and adjustments', () => {
+    const node = createNode('rect');
+    node.components.fills = {
+      fills: [{
+        paint: {
+          type: 'image',
+          imageHash: 'abc',
+          scaleMode: 'crop',
+          cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+          adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+        },
+        opacity: 1,
+        visible: true,
+      }],
+    };
+    const source = node.components.fills.fills[0]!.paint;
+    const cloned = cloneNode(node).components.fills!.fills[0]!.paint;
+    if (source.type !== 'image' || cloned.type !== 'image') throw new Error('expected image paint');
+    expect(cloned).toEqual(source);
+    expect(cloned.cropTransform).not.toBe(source.cropTransform);
+    expect(cloned.adjustments).not.toBe(source.adjustments);
   });
 });
 
@@ -238,8 +273,12 @@ describe('cloneNode — exportSettings component', () => {
     });
     // distinct array + distinct entry objects
     expect(cloned.components.exportSettings).not.toBe(node.components.exportSettings);
-    expect(cloned.components.exportSettings!.settings).not.toBe(node.components.exportSettings.settings);
-    expect(cloned.components.exportSettings!.settings[0]).not.toBe(node.components.exportSettings.settings[0]);
+    expect(cloned.components.exportSettings!.settings).not.toBe(
+      node.components.exportSettings.settings,
+    );
+    expect(cloned.components.exportSettings!.settings[0]).not.toBe(
+      node.components.exportSettings.settings[0],
+    );
 
     // mutating the clone must not leak into the original
     cloned.components.exportSettings!.settings[0]!.scale = 99;
@@ -292,8 +331,8 @@ describe('cloneNode — gradient transform', () => {
             type: 'linear-gradient',
             angle: 0,
             stops: [
-              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
             ],
             transform: [0, -1, 1, 1, 0, 0],
           },
@@ -327,7 +366,7 @@ describe('cloneNode — gradient transform', () => {
           paint: {
             type: 'linear-gradient',
             angle: 45,
-            stops: [{ position: 0, color: { r: 1, g: 1, b: 1, a: 1 } }],
+            stops: [{ id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } }],
           },
           opacity: 1,
           visible: true,

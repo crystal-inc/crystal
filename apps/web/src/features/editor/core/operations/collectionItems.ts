@@ -7,6 +7,7 @@ import type {
 import type { Fill, Stroke, Effect } from '@repo/paint';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * The op's `item` is an untyped record (plugin / LLM-supplied paint object).
@@ -80,7 +81,7 @@ export async function insertCollectionItem(input: InsertCollectionItemInput): Pr
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic(`Add ${input.collection} item`, () => _insertCollectionItem(input));
+  return runWorkspaceAction(doc, `Add ${input.collection} item`, () => _insertCollectionItem(input));
 }
 
 /**
@@ -93,7 +94,7 @@ export async function updateCollectionItem(input: UpdateCollectionItemInput): Pr
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic(`Update ${input.collection} item`, () => _updateCollectionItem(input));
+  return runWorkspaceAction(doc, `Update ${input.collection} item`, () => _updateCollectionItem(input));
 }
 
 /**
@@ -106,5 +107,5 @@ export async function removeCollectionItem(input: RemoveCollectionItemInput): Pr
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic(`Remove ${input.collection} item`, () => _removeCollectionItem(input));
+  return runWorkspaceAction(doc, `Remove ${input.collection} item`, () => _removeCollectionItem(input));
 }

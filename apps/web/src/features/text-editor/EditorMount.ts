@@ -5,7 +5,7 @@ import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import { textSchema, type TextPreset } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
-import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/activeTextLayoutSource';
+import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import {
@@ -14,8 +14,10 @@ import {
 } from './selectionDecoration';
 import { yUndoBridge } from './yUndoBridge';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
-import { requireGraph } from '@/features/editor/core/stores/scene';
-import { env } from '@/env';
+import {
+  getCurrentEffectiveNode,
+  subscribeEffectiveSceneNode,
+} from '@/features/editor/core/engine/currentLocalScene';
 
 export interface MountedEditor {
   view: EditorView;
@@ -62,7 +64,7 @@ export interface MountTextEditorOptions {
 //      `selectionDecorationPlugin` renders both selection band and caret as
 //      DOM overlays; the natives would double-paint with browser defaults.
 //   2. `.glaze-text-selection` — per-line rects emitted by the plugin.
-//      `color-mix` gives `--selection` 30% alpha so the PixiJS-rendered
+//      `color-mix` gives `--selection` 30% alpha so the canvas-rendered
 //      glyphs underneath stay visible through the translucent band.
 //   3. `.glaze-caret` + `@keyframes glaze-caret-blink` — 1px-wide vertical
 //      strip positioned from the engine's text layout (see
@@ -115,30 +117,18 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
 
   // The selection-decoration plugin needs a live snapshot of the editing
   // node's text + transform components on every render so the engine layout
-  // it computes matches what the canvas paints. `requireGraph()` throws when
-  // there's no active page (e.g. mid page-swap teardown) — surface that as
-  // `null` so the plugin clears its overlay instead of crashing PM's update
-  // cycle.
+  // it computes matches what the canvas paints. The effective scene is the
+  // only source here: owner-scoped previews and canonical nodes share one
+  // projection, so decoration geometry cannot drift during a scrub.
   const getEditingNode = (): EditingNodeSnapshot | null => {
-    try {
-      const node = requireGraph().getNode(nodeId);
-      if (!node?.components.text) return null;
-      return {
-        components: {
-          text: node.components.text,
-          transform: node.components.transform,
-        },
-      };
-    } catch (err) {
-      // Dev-only surface so a silent fallback doesn't hide a real teardown
-      // race / scene-shim misconfiguration. In production we still swallow —
-      // the plugin clears its overlay and PM keeps running.
-      if (env.MODE !== 'production') {
-        // eslint-disable-next-line no-console
-        console.warn('[selectionDecoration] getNode failed:', err);
-      }
-      return null;
-    }
+    const node = getCurrentEffectiveNode(nodeId);
+    if (!node?.components.text) return null;
+    return {
+      components: {
+        text: node.components.text,
+        transform: node.components.transform,
+      },
+    };
   };
 
   const plugins: Plugin[] = [
@@ -151,11 +141,11 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
       // transform + viewport state give us the screen-space origin and
       // rotation we need to undo). See `selectionDecoration.ts`.
       getNodeId: () => nodeId,
-      // READ-BACK-FIRST layout source (9d.2). Under the forked render-core
-      // engine this returns render-core's glyph-complete layout snapshot; under
-      // PixiJS (no source registered) it returns `null` so the plugin uses the
-      // in-thread `layoutTextDoc` exactly as before. The plugin falls back to
-      // in-thread on a `null` MISS either way, so the first-frame race is
+      subscribeNodeChanges: (listener) =>
+        subscribeEffectiveSceneNode(nodeId, listener),
+      // Read-back-first layout source. It returns render-core's glyph-complete
+      // snapshot when available, or `null` so the plugin uses in-thread
+      // `layoutTextDoc`. The first-frame race is
       // covered without a missing caret.
       getLayoutSnapshot: resolveLayoutSnapshotFromSource,
     }),
@@ -200,7 +190,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
     },
   });
 
-  // The contenteditable inside is transparent — the PixiJS canvas is the
+  // The contenteditable inside is transparent — the render-core canvas is the
   // visible surface. We keep it in the DOM so the browser handles IME,
   // selection, and keyboard events natively.
   const editable = view.dom as HTMLElement;
@@ -223,7 +213,7 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   editable.style.minHeight = '100%';
   editable.style.width = '100%';
   // Whitespace mode must mirror the canvas's wrap behavior so PM's wrap
-  // points line up with what PixiJS paints — otherwise `coordsAtPos`
+  // points line up with rendered text — otherwise `coordsAtPos`
   // returns a position on a PM-only second line (the host is exactly as
   // wide as the canvas's measured single line, and contenteditable's
   // default wrap quirk breaks even at non-whitespace boundaries when the
@@ -236,9 +226,9 @@ export function mountTextEditor(options: MountTextEditorOptions): MountedEditor 
   editable.style.whiteSpace = wrapsOnCanvas ? 'pre-wrap' : 'pre';
 
   // Mirror the preset's run-level typography on the editable so PM's glyph
-  // measurement matches the PixiJS canvas. Without this, PM inherits the
+  // measurement matches the canvas. Without this, PM inherits the
   // page's default sans-serif at the browser-default ~1.5 line-height,
-  // while PixiJS paints Inter at lineHeight × 1.2 — caret coordinates from
+  // while the canvas paints Inter at lineHeight × 1.2 — caret coordinates from
   // `coordsAtPos` then point at PM's measured x, which falls inside the
   // canvas-rendered glyph rather than at its trailing edge.
   // Canvas measurement uses `${weight} ${size}px ${family}` (see

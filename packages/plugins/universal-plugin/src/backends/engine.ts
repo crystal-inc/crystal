@@ -4,7 +4,8 @@ import { validateOps } from '../ir/validate';
 import { routeSetOp } from '../ir/route';
 import { Unavailable } from '../errors';
 import type { DegradeDetail, DegradeWarning } from '../degrade';
-import type { HostAdapter } from './HostAdapter';
+import type { HostAdapter, HostCommitContext } from './HostAdapter';
+import type { VariableRef, VariableSetRef } from '../variable';
 
 /**
  * Build a {@link HostBackend} from a per-host {@link HostAdapter}. This is the
@@ -23,7 +24,7 @@ import type { HostAdapter } from './HostAdapter';
  *   6. on failure: remove new nodes, invoke deferred compensation, and restore
  *      immediate-host checkpoints without masking the original error.
  */
-export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
+export function createBackend<H, S, V>(adapter: HostAdapter<H, S, V>): HostBackend {
   const resolve = (ctx: Map<NodeId, H>, ref: NodeId): H => {
     const handle = ctx.get(ref);
     if (handle === undefined) {
@@ -70,7 +71,12 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
    * the set handlers use, accumulating their warnings. Exhaustive over the
    * `Operation` union — the `never` default fails compilation if a variant is added.
    */
-  const applyOne = (ctx: Map<NodeId, H>, op: Operation): DegradeWarning[] => {
+  const applyOne = (
+    ctx: Map<NodeId, H>,
+    variableSets: Map<VariableSetRef, S>,
+    variables: Map<VariableRef, V>,
+    op: Operation,
+  ): DegradeWarning[] => {
     switch (op.kind) {
       case 'create': {
         const handle = adapter.createNode(op.nodeKind);
@@ -78,10 +84,25 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         const warnings: DegradeWarning[] = [];
         for (const [field, value] of Object.entries(op.config)) {
           if (value === undefined) continue;
-          warnings.push(...applyOne(ctx, routeSetOp(field, op.ref, value)));
+          warnings.push(...applyOne(ctx, variableSets, variables, routeSetOp(field, op.ref, value)));
         }
         return warnings;
       }
+      case 'place-node':
+        adapter.placeNode(resolve(ctx, op.ref), op.parent === null ? null : resolve(ctx, op.parent), op.index);
+        return [];
+      case 'group': {
+        const handle = adapter.groupNodes(
+          op.nodes.map((ref) => resolve(ctx, ref)),
+          op.parent === null ? null : resolve(ctx, op.parent),
+          op.index,
+        );
+        ctx.set(op.ref, handle);
+        return [];
+      }
+      case 'ungroup':
+        adapter.ungroup(resolve(ctx, op.ref));
+        return [];
       case 'set-scalar':
         return enrich(adapter.setScalar(resolve(ctx, op.ref), op.prop, op.value), op.ref);
       case 'set-fills':
@@ -90,6 +111,31 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return enrich(adapter.setStrokes(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-effects':
         return enrich(adapter.setEffects(resolve(ctx, op.ref), op.value), op.ref);
+      case 'set-text':
+        return enrich(adapter.setText(resolve(ctx, op.ref), op.characters), op.ref);
+      case 'set-image-properties':
+        return enrich(adapter.setImageProperties(resolve(ctx, op.ref), op.value), op.ref);
+      case 'set-flex-layout':
+        return enrich(adapter.setFlexLayout(resolve(ctx, op.ref), op.value), op.ref);
+      case 'set-flex-child':
+        return enrich(adapter.setFlexChild(resolve(ctx, op.ref), resolve(ctx, op.parent), op.value), op.ref);
+      case 'create-variable-set':
+        variableSets.set(op.ref, adapter.variables.createSet(op.name));
+        return [];
+      case 'create-variable': {
+        const set = variableSets.get(op.set);
+        if (set === undefined) {
+          throw new Unavailable('variables.set', adapter.host, `variable set "${String(op.set)}" is not in this commit's context`);
+        }
+        variables.set(op.ref, adapter.variables.createVariable(set, op.name, op.value));
+        return [];
+      }
+      case 'set-private-plugin-data':
+        adapter.pluginData.setPrivate(resolve(ctx, op.ref), op.key, op.value);
+        return [];
+      case 'set-shared-plugin-data':
+        adapter.pluginData.setShared(resolve(ctx, op.ref), op.namespace, op.key, op.value);
+        return [];
       case 'set-corner':
         return enrich(adapter.setCorner(resolve(ctx, op.ref), op.value), op.ref);
       case 'set-constraints':
@@ -99,9 +145,7 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       case 'set-component-property':
         return enrich(adapter.setComponentProperty(resolve(ctx, op.ref), op.defId, op.value), op.ref);
       case 'remove':
-        // Irreversible removals are applied in a final phase after every other
-        // fallible mutation succeeds. Validation rejects later uses of the ref,
-        // so deferring does not change observable stream semantics.
+        adapter.remove(resolve(ctx, op.ref));
         return [];
       default: {
         const _never: never = op;
@@ -126,6 +170,15 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         }
         return;
       }
+      case 'place-node':
+        adapter.assertPlacement(op.index);
+        return;
+      case 'group':
+        adapter.assertGroup(op.nodes.length, op.index);
+        return;
+      case 'ungroup':
+        adapter.assertUngroup();
+        return;
       case 'set-scalar':
         adapter.assertScalar(op.prop, op.value);
         return;
@@ -137,6 +190,30 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         return;
       case 'set-effects':
         adapter.assertEffects(op.value);
+        return;
+      case 'set-text':
+        adapter.assertText(op.characters);
+        return;
+      case 'set-image-properties':
+        adapter.assertImageProperties(op.value);
+        return;
+      case 'set-flex-layout':
+        adapter.assertFlexLayout(op.value);
+        return;
+      case 'set-flex-child':
+        adapter.assertFlexChild(op.value);
+        return;
+      case 'create-variable-set':
+        adapter.variables.assertSet(op.name);
+        return;
+      case 'create-variable':
+        adapter.variables.assertVariable(op.name, op.value);
+        return;
+      case 'set-private-plugin-data':
+        adapter.pluginData.assertPrivate(op.key, op.value);
+        return;
+      case 'set-shared-plugin-data':
+        adapter.pluginData.assertShared(op.namespace, op.key, op.value);
         return;
       case 'set-corner':
         adapter.assertCorner(op.value);
@@ -151,7 +228,7 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         adapter.assertComponentProperty(op.defId, op.value);
         return;
       case 'remove':
-        return; // ref resolution is a runtime ctx concern, not a degrade
+        return;
       default: {
         const _never: never = op;
         throw new Unavailable('node.validate', adapter.host, `unhandled operation: ${JSON.stringify(_never)}`);
@@ -164,7 +241,7 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
   // omits these, so the spread contributes nothing and the backend stays narrow.
   const richReadPort = {
     ...(adapter.getNodeRich ? { getNodeRich: (id: NodeId) => adapter.getNodeRich!(id) } : {}),
-    ...(adapter.findAll ? { findAll: (filter?: Parameters<NonNullable<HostAdapter<H>['findAll']>>[0]) => adapter.findAll!(filter) } : {}),
+    ...(adapter.findAll ? { findAll: (filter?: Parameters<NonNullable<HostAdapter<H, S, V>['findAll']>>[0]) => adapter.findAll!(filter) } : {}),
     ...(adapter.getSelectionRich ? { getSelectionRich: () => adapter.getSelectionRich!() } : {}),
     ...(adapter.getPageRoot ? { getPageRoot: () => adapter.getPageRoot!() } : {}),
   };
@@ -184,12 +261,32 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       for (const op of ops) assertOne(op);
 
       const ctx = new Map<NodeId, H>();
+      const variableSets = new Map<VariableSetRef, S>();
+      const variables = new Map<VariableRef, V>();
       // Pre-hydrate any ref an op targets that ISN'T created in this same stream
       // (an edit against an existing node), so the sync apply pass can resolve it.
       const created = new Set<NodeId>();
-      for (const op of ops) if (op.kind === 'create') created.add(op.ref);
+      const grouped = new Set<NodeId>();
+      const createdVariableSets = new Set<VariableSetRef>();
+      for (const op of ops) {
+        if (op.kind === 'create') created.add(op.ref);
+        if (op.kind === 'group') grouped.add(op.ref);
+        if (op.kind === 'create-variable-set') createdVariableSets.add(op.ref);
+      }
+      const materialized = new Set<NodeId>([...created, ...grouped]);
       const external = new Set<NodeId>();
-      for (const op of ops) if (!created.has(op.ref)) external.add(op.ref);
+      const includeExternal = (ref: NodeId | null): void => {
+        if (ref !== null && !materialized.has(ref)) external.add(ref);
+      };
+      for (const op of ops) {
+        if (op.kind !== 'create' && op.kind !== 'group' && op.kind !== 'create-variable-set' && op.kind !== 'create-variable') includeExternal(op.ref);
+        if (op.kind === 'place-node') includeExternal(op.parent);
+        if (op.kind === 'set-flex-child') includeExternal(op.parent);
+        if (op.kind === 'group') {
+          for (const ref of op.nodes) includeExternal(ref);
+          includeExternal(op.parent);
+        }
+      }
       for (const id of external) {
         const handle = await adapter.resolveExisting(id);
         if (handle === null) {
@@ -204,7 +301,8 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
       // preserving immediate-host atomicity without mutating then compensating.
       if (adapter.assertTarget) {
         for (const op of ops) {
-          if (created.has(op.ref)) continue;
+          if (op.kind === 'create-variable-set' || op.kind === 'create-variable') continue;
+          if (!external.has(op.ref)) continue;
           adapter.assertTarget(resolve(ctx, op.ref), op);
         }
       }
@@ -213,20 +311,47 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
         for (const id of external) checkpoints.set(id, adapter.checkpoint(resolve(ctx, id)));
       }
 
+      const pluginDataCheckpoints: Array<{ handle: H; checkpoint: unknown }> = [];
+      if (adapter.pluginData.checkpoint && adapter.pluginData.restore) {
+        for (const op of ops) {
+          if ((op.kind !== 'set-private-plugin-data' && op.kind !== 'set-shared-plugin-data') || !external.has(op.ref))
+            continue;
+          const handle = resolve(ctx, op.ref);
+          pluginDataCheckpoints.push({
+            handle,
+            checkpoint: adapter.pluginData.checkpoint(handle, op),
+          });
+        }
+      }
+
       // Accumulate the soft degrade warnings across the apply pass. Returned ONLY
       // if the commit LANDS (below) — a rollback-throw discards them, since the
       // writes they described were reverted.
       const warnings: DegradeWarning[] = [];
+      const commitContext: HostCommitContext<H, S, V> = { nodes: ctx, variableSets, variables };
       try {
-        for (const op of ops) if (op.kind !== 'remove') warnings.push(...applyOne(ctx, op));
-        for (const op of ops) if (op.kind === 'remove') adapter.remove(resolve(ctx, op.ref));
+        for (const op of ops) {
+          if (op.kind !== 'remove' && op.kind !== 'ungroup') warnings.push(...applyOne(ctx, variableSets, variables, op));
+        }
+        for (const op of ops) {
+          if (op.kind === 'remove' || op.kind === 'ungroup') warnings.push(...applyOne(ctx, variableSets, variables, op));
+        }
         // Deferred adapters buffer during apply. Keep flush inside the same error
         // boundary so their rollback hook can compensate a partially failed drain.
-        if (adapter.flush) await adapter.flush(ctx);
+        if (adapter.flush) await adapter.flush(commitContext);
       } catch (err) {
         // A host setter or deferred command can still fail after earlier writes.
         // Remove new nodes, compensate deferred writes, then restore checkpoints.
         // Cleanup is best-effort and never masks the original error.
+        for (const ref of grouped) {
+          const handle = ctx.get(ref);
+          if (handle === undefined) continue;
+          try {
+            adapter.ungroup(handle);
+          } catch {
+            // Best effort: the group may already have been ungrouped in the terminal pass.
+          }
+        }
         for (const ref of created) {
           const handle = ctx.get(ref);
           if (handle === undefined) continue; // never reached / already gone
@@ -236,9 +361,18 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
             // swallow: cleanup is best-effort, the original `err` is what matters
           }
         }
+        for (const ref of [...createdVariableSets].reverse()) {
+          const handle = variableSets.get(ref);
+          if (handle === undefined) continue;
+          try {
+            adapter.variables.removeSet(handle);
+          } catch {
+            // Best effort; preserve the original failure.
+          }
+        }
         if (adapter.rollback) {
           try {
-            await adapter.rollback(ctx);
+            await adapter.rollback(commitContext);
           } catch {
             // Best effort; preserve the original failure.
           }
@@ -249,6 +383,15 @@ export function createBackend<H>(adapter: HostAdapter<H>): HostBackend {
             if (handle === undefined) continue;
             try {
               await adapter.restore(handle, checkpoint);
+            } catch {
+              // Best effort; preserve the original failure.
+            }
+          }
+        }
+        if (adapter.pluginData.restore) {
+          for (const { handle, checkpoint } of pluginDataCheckpoints.reverse()) {
+            try {
+              await adapter.pluginData.restore(handle, checkpoint);
             } catch {
               // Best effort; preserve the original failure.
             }

@@ -57,7 +57,9 @@ pub(super) fn bump_paint_kind(kind: &Kind) {
             Kind::Ellipse => &mut p.ellipse,
             Kind::Line => &mut p.line,
             Kind::Arrow => &mut p.arrow,
-            Kind::Path => &mut p.path,
+            // Polygon / star (task 4.3) paint through the path silhouette — they
+            // attribute to the same `path` cost bucket (observability only).
+            Kind::Path | Kind::Polygon | Kind::Star => &mut p.path,
             Kind::Slice => &mut p.slice,
             Kind::Section => &mut p.section,
             Kind::Image => &mut p.image,

@@ -78,7 +78,6 @@ Barrel exports from `./src/index.ts`:
 | `atomicWithStackItemMeta(doc, label, patchMeta, fn)` | atomic + caller-controlled stack-item meta patch (see Undo §) |
 | `Persistence` | y-indexeddb wrapper |
 | `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
-| `CanvasBackground`, `CanvasBackgroundPattern` | shared canvas background state |
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
@@ -110,7 +109,6 @@ ydoc
 ├── collections        Y.Map<collectionId, Y.Map>
 ├── activeModes        Y.Map<collectionId, modeId>   — shared theme context
 ├── setStatuses        Y.Map<setId, 'enabled' | 'source' | 'disabled'>
-├── canvasBackground   Y.Map                   — { pattern, color }
 └── editingSessions    Y.Map<clientId, nodeId | null>  — per-client text-editing target
 ```
 
@@ -212,7 +210,8 @@ Apps/web's `atomicWithPreSelectionSnapshot` is a thin specialization of this —
 Kept in sync via per-page `NodeLifecycleHooks` (hook contract defined in `@repo/engine/scene`):
 
 - **`ValueSourceIndex`** — `referenced source path → BoundNodeRef[]`. A node's `valueSources` entries each hold a source string; the index keys off every path the source references (`findReferences`), so an expression like `{a} * {b}` registers under both. Used by `propagateValueSources` and rename-with-consumers. Maintains a reverse index `pageId:nodeId → Set<path>` so `onNodeRemoved` is O(k) instead of O(all paths).
-- **`ComponentRegistry`** — `pageId → Set<componentSetId>`. Used by the renderer's `ComponentSetResizer` system.
+- **`ComponentRegistry`** — `pageId → Set<componentSetId>`. Used by renderer
+  scene-geometry projection and component operations.
 
 Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from both indexes, attached via `SceneGraph.setHooks`. On page removal, both indexes drop the page's entries.
 

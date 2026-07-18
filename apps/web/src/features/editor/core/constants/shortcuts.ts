@@ -20,6 +20,12 @@ export const SHORTCUTS: Shortcut[] = [
   { key: 's', tool: 'frame', subTool: 'slice' },
   { key: 'r', tool: 'shapes', subTool: 'rect' },
   { key: 'o', tool: 'shapes', subTool: 'ellipse' },
+  // Polygon / star reuse the free single keys: the shape family's mnemonic
+  // letters (r/o/l/s) are already taken, so `g` (poly-G-on) and `a` (st-A-r)
+  // are the closest free keys. Plain `g` never collides with Cmd/Ctrl+G group —
+  // `matchesShortcut` requires an exact modifier match.
+  { key: 'g', tool: 'shapes', subTool: 'polygon' },
+  { key: 'a', tool: 'shapes', subTool: 'star' },
   { key: 'l', tool: 'shapes', subTool: 'line' },
   { key: 't', tool: 'text' },
   { key: 'p', tool: 'pen', subTool: 'pen' },

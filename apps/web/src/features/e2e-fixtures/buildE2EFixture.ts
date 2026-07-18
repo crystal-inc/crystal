@@ -6,7 +6,14 @@ import {
   type TransformComponent,
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { solidFill, type Effect, type EffectType, type LinearGradientPaint, type RGBA } from '@repo/paint';
+import {
+  solidFill,
+  uniformStrokeWeight,
+  type Effect,
+  type EffectType,
+  type LinearGradientPaint,
+  type RGBA,
+} from '@repo/paint';
 
 /**
  * Pure scene builders for the canonical E2E fixture catalog. Each function
@@ -66,8 +73,16 @@ function linearGradient(): LinearGradientPaint {
     type: 'linear-gradient',
     angle: 45,
     stops: [
-      { position: 0, color: { r: 0.9, g: 0.2, b: 0.4, a: 1 } },
-      { position: 1, color: { r: 0.2, g: 0.5, b: 0.95, a: 1 } },
+      {
+        id: 'fixture-gradient-start',
+        position: 0,
+        color: { r: 0.9, g: 0.2, b: 0.4, a: 1 },
+      },
+      {
+        id: 'fixture-gradient-end',
+        position: 1,
+        color: { r: 0.2, g: 0.5, b: 0.95, a: 1 },
+      },
     ],
   };
 }
@@ -128,6 +143,20 @@ export function buildAllNodeTypes(graph: SceneGraph): void {
   });
   ellipse.name = 'All types ellipse';
   graph.addNode(ellipse, null);
+
+  const polygon = createNode('polygon', {
+    transform: { x: 560, y: 0, width: 100, height: 100 },
+    fills: { fills: [solidFill(AMBER)] },
+  });
+  polygon.name = 'All types polygon';
+  graph.addNode(polygon, null);
+
+  const star = createNode('star', {
+    transform: { x: 700, y: 0, width: 100, height: 100 },
+    fills: { fills: [solidFill(BLUE)] },
+  });
+  star.name = 'All types star';
+  graph.addNode(star, null);
 
   const text = makeText('All types text', { x: 0, y: 140, width: 120, height: 40 }, 'Type sampler');
   graph.addNode(text, null);
@@ -422,7 +451,13 @@ export function buildRendererCanonicalEffects(graph: SceneGraph): void {
     fills: { fills: [solidFill({ r: 1, g: 1, b: 1, a: 1 })] },
     strokes: {
       strokes: [
-        { paint: { type: 'solid', color: RED }, width: 6, opacity: 1, position: 'outside', visible: true },
+        {
+          paint: { type: 'solid', color: RED },
+          weight: uniformStrokeWeight(6),
+          opacity: 1,
+          position: 'outside',
+          visible: true,
+        },
       ],
     },
   });

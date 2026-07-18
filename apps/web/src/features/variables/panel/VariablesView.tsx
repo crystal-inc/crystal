@@ -52,9 +52,11 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
   // elsewhere): otherwise the draft's type collapses to 'color' while the value
   // stays non-color and the value input crashes.
   const showEditModal =
-    actions.creatingType !== null ||
+    (actions.creatingType !== null && activeSetId !== null) ||
     (actions.editingPath !== null &&
-      sets.find((s) => s.id === activeSetId)?.variables[actions.editingPath] !== undefined);
+      actions.editingVariableId !== null &&
+      actions.editingSetId !== null);
+  const modalSetId = actions.editingVariableId !== null ? actions.editingSetId : activeSetId;
 
   return (
     <div className="flex flex-col">
@@ -99,12 +101,16 @@ export function VariablesView({ onClose, onPopOut }: VariablesViewProps) {
        *  from the trigger via `useVariableListActions`). Mounted only while
        *  creating/editing; portals to the body, so it sits over the canvas next
        *  to the sidebar, never inside the card. */}
-      {showEditModal && activeSetId && (
+      {showEditModal && modalSetId && (
         <EditVariableModal
           // Key on the target so re-pointing (edit A → edit B, edit → create)
           // remounts + re-seeds the draft — reset-with-key, no effect.
-          key={actions.editingPath !== null ? `edit:${actions.editingPath}` : `new:${actions.creatingType}`}
-          setId={activeSetId}
+          key={JSON.stringify(actions.editingVariableId !== null
+            ? ['edit', actions.editingSetId, actions.editingVariableId, actions.editingPath]
+            : ['new', actions.creatingType])}
+          setId={modalSetId}
+          editSetId={actions.editingSetId}
+          editVariableId={actions.editingVariableId}
           editPath={actions.editingPath}
           defaultType={actions.creatingType}
           onClose={actions.handleCloseEdit}

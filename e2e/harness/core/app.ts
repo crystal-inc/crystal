@@ -33,7 +33,6 @@ const BACKEND_NAMES = Object.freeze({
   "skia-gl": "Canvas renderer: Skia",
 } satisfies Record<E2ETarget["renderer"], string>);
 
-const PIXI_BACKEND_NAME = "Canvas renderer: Pixi";
 const PREFERENCES_HEADER_NAME = "Preferences";
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 const CANVAS_NAME = "Canvas";
@@ -45,12 +44,12 @@ async function waitForExpectedBackend(
   await waitUntilValue(
     async () => {
       let expected: readonly WebdriverIO.Element[];
-      let pixi: readonly WebdriverIO.Element[];
       try {
-        [expected, pixi] = await Promise.all([
-          findAllByAccessibleName(target, expectedName, browser),
-          findAllByAccessibleName(target, PIXI_BACKEND_NAME, browser),
-        ]);
+        expected = await findAllByAccessibleName(
+          target,
+          expectedName,
+          browser,
+        );
       } catch (error: unknown) {
         if (isRetryableElementLookupError(error)) {
           return retryableObservation(error);
@@ -60,11 +59,6 @@ async function waitForExpectedBackend(
       if (expected.length > 1) {
         throw new Error(
           `Expected one accessible name ${JSON.stringify(expectedName)}, found ${expected.length}`,
-        );
-      }
-      if (pixi.length > 0) {
-        throw new Error(
-          `Canvas renderer Pixi is forbidden for target ${target.id}; expected ${expectedName}`,
         );
       }
       if (expected.length === 0) {

@@ -40,11 +40,14 @@ describe('.fig lossy-import warnings — never silently drop', () => {
   });
 
   // ── convertBlendMode ─────────────────────────────────────────────────────
-  it('warns when a blend mode has no engine equivalent (LINEAR_BURN)', () => {
-    const warnings = collectWarnings([treeNode('RECTANGLE', 'Shaded', { blendMode: 'LINEAR_BURN' })]);
+  it('warns when a blend mode has no engine equivalent (DISSOLVE)', () => {
+    // Every REAL Figma blend maps now (the 16 CSS + linear-dodge + linear-burn +
+    // normal/pass-through); DISSOLVE is a dithered-alpha mode with no compositing
+    // equivalent — it exercises the unknown-mode fallback (→ normal + a warning).
+    const warnings = collectWarnings([treeNode('RECTANGLE', 'Shaded', { blendMode: 'DISSOLVE' })]);
     const w = find(warnings, 'Blend mode');
     expect(w).toBeDefined();
-    expect(w!.reason).toContain('LINEAR_BURN');
+    expect(w!.reason).toContain('DISSOLVE');
     // Node-scoped losses carry the engine node id.
     expect(typeof w!.nodeId).toBe('string');
   });

@@ -1,0 +1,52 @@
+[package]
+name = "glaze-plugin-runtime-native"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96"
+license = "MIT"
+publish = false
+
+[lib]
+# rlib: the service bin + apps consuming the client; cdylib: the wasm embedding.
+crate-type = ["rlib", "cdylib"]
+
+[[bin]]
+name = "glaze-plugin-host"
+path = "src/bin/glaze-plugin-host.rs"
+
+# The macOS XPC service executable, bundled as GlazePluginHost.xpc. Only builds
+# with the macos-host feature (and only on macOS — see the feature note).
+[[bin]]
+name = "glaze-plugin-host-macos"
+path = "src/bin/glaze-plugin-host-macos.rs"
+required-features = ["macos-host"]
+
+[features]
+# The macOS XPC host embedding (service + client) over libxpc. macOS-only by
+# contract — enabling it on a non-Apple target pulls `block2` (Apple-only) and
+# will not build. The default build (web/wasm, stdio bin) never enables it.
+macos-host = ["dep:block2"]
+# The native plugin HOST runtime: the sandbox launcher + the in-process, permissioned
+# network broker. Pulls the HTTP/DNS/randomness stack, so the guest/wasm build never
+# enables it. The macOS sandbox adapter also needs `macos-host` (a host app enables both).
+native-host = ["dep:reqwest", "dep:ipnet", "dep:url", "dep:futures-util", "dep:getrandom"]
+
+[dependencies]
+rquickjs = { version = "=0.12.1", features = ["loader"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+# Blocks for the two libxpc handlers (xpc_main connection handler + per-connection
+# event handler), supplied from Rust. Gated by `macos-host`; absent from the default
+# (web/wasm) build.
+block2 = { version = "0.6", optional = true }
+# The native-host runtime's HTTP/DNS/randomness stack. All optional, gated by
+# `native-host`; the default (web/wasm) build pulls none of them.
+reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls-native-roots", "stream"], optional = true }
+ipnet = { version = "2.11.0", optional = true }
+url = { version = "2.5.8", optional = true }
+futures-util = { version = "0.3.31", optional = true }
+getrandom = { version = "0.3.4", optional = true }
+
+[dev-dependencies]
+pretty_assertions = "1"

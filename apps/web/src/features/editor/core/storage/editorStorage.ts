@@ -19,6 +19,7 @@ export const EDITOR_STORAGE_KEYS = {
   panelWidth: (side: 'left' | 'right') => `panel:${side}:width`,
   panelsCollapsed: 'panelsCollapsed',
   variablesSurface: 'variablesSurface',
+  canvasPreferences: 'canvasPreferences',
 } as const;
 
 const PREFIX = 'editor:';

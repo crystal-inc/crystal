@@ -10,15 +10,36 @@ const setupArb = fc.record({
   opCount: fc.integer({ min: 0, max: 20 }),
   ops: fc.array(
     fc.oneof(
-      fc.record({ kind: fc.constant('addGhost' as const), parentSlot: fc.integer({ min: -1, max: 5 }) }),
-      fc.record({ kind: fc.constant('hide' as const), realSlot: fc.integer({ min: 0, max: 5 }) }),
-      fc.record({ kind: fc.constant('unhide' as const), realSlot: fc.integer({ min: 0, max: 5 }) }),
-      fc.record({ kind: fc.constant('override' as const), realSlot: fc.integer({ min: 0, max: 5 }) }),
-      fc.record({ kind: fc.constant('releaseOverride' as const), realSlot: fc.integer({ min: 0, max: 5 }) }),
-      fc.record({ kind: fc.constant('reorder' as const), realSlot: fc.integer({ min: 0, max: 5 }), idx: fc.string({ minLength: 1, maxLength: 4 }) }),
-      fc.record({ kind: fc.constant('releaseReorder' as const), realSlot: fc.integer({ min: 0, max: 5 }) }),
+      fc.record({
+        kind: fc.constant('addGhost' as const),
+        parentSlot: fc.integer({ min: -1, max: 5 }),
+      }),
+      fc.record({
+        kind: fc.constant('hide' as const),
+        realSlot: fc.integer({ min: 0, max: 5 }),
+      }),
+      fc.record({
+        kind: fc.constant('unhide' as const),
+        realSlot: fc.integer({ min: 0, max: 5 }),
+      }),
+      fc.record({
+        kind: fc.constant('override' as const),
+        realSlot: fc.integer({ min: 0, max: 5 }),
+      }),
+      fc.record({
+        kind: fc.constant('releaseOverride' as const),
+        realSlot: fc.integer({ min: 0, max: 5 }),
+      }),
+      fc.record({
+        kind: fc.constant('reorder' as const),
+        realSlot: fc.integer({ min: 0, max: 5 }),
+        idx: fc.string({ minLength: 1, maxLength: 4 }),
+      }),
+      fc.record({
+        kind: fc.constant('releaseReorder' as const),
+        realSlot: fc.integer({ min: 0, max: 5 }),
+      }),
       fc.record({ kind: fc.constant('clear' as const) }),
-      fc.record({ kind: fc.constant('setEnabled' as const), value: fc.boolean() }),
     ),
     { maxLength: 20 },
   ),
@@ -50,18 +71,39 @@ describe('LocalScene invariants (property-based)', () => {
           case 'addGhost': {
             const g = createNode('rect');
             const parent = op.parentSlot >= 0 && op.parentSlot < reals.length ? reals[op.parentSlot]!.id : null;
-            local.addNode(g, parent);
+            local.forOwner('test').addGhost(g, parent);
             ghosts.push(g);
             break;
           }
-          case 'hide': if (op.realSlot < reals.length) local.hide(reals[op.realSlot]!.id); break;
-          case 'unhide': if (op.realSlot < reals.length) local.unhide(reals[op.realSlot]!.id); break;
-          case 'override': if (op.realSlot < reals.length) local.override(reals[op.realSlot]!.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } }); break;
-          case 'releaseOverride': if (op.realSlot < reals.length) local.releaseOverride(reals[op.realSlot]!.id); break;
-          case 'reorder': if (op.realSlot < reals.length) local.reorder(reals[op.realSlot]!.id, op.idx); break;
-          case 'releaseReorder': if (op.realSlot < reals.length) local.releaseReorder(reals[op.realSlot]!.id); break;
-          case 'clear': local.clear(); break;
-          case 'setEnabled': local.setEnabled(op.value); break;
+          case 'hide':
+            if (op.realSlot < reals.length) local.forOwner('test').setHidden(reals[op.realSlot]!.id, true);
+            break;
+          case 'unhide':
+            if (op.realSlot < reals.length) local.forOwner('test').setHidden(reals[op.realSlot]!.id, false);
+            break;
+          case 'override':
+            if (op.realSlot < reals.length)
+              local.forOwner('test').overrideNode(reals[op.realSlot]!.id, {
+                appearance: {
+                  opacity: 0.5,
+                  visible: true,
+                  locked: false,
+                  blendMode: 'normal',
+                },
+              });
+            break;
+          case 'releaseOverride':
+            if (op.realSlot < reals.length) local.forOwner('test').releaseOverride(reals[op.realSlot]!.id);
+            break;
+          case 'reorder':
+            if (op.realSlot < reals.length) local.forOwner('test').reorder(reals[op.realSlot]!.id, op.idx);
+            break;
+          case 'releaseReorder':
+            if (op.realSlot < reals.length) local.forOwner('test').releaseReorder(reals[op.realSlot]!.id);
+            break;
+          case 'clear':
+            local.forOwner('test').clear();
+            break;
         }
       } catch {
         // Some ops intentionally throw — that's a spec'd behavior
@@ -89,16 +131,32 @@ describe('LocalScene invariants (property-based)', () => {
           case 'addGhost': {
             const g = createNode('rect');
             const parent = op.parentSlot >= 0 && op.parentSlot < reals.length ? reals[op.parentSlot]!.id : null;
-            local.addNode(g, parent);
+            local.forOwner('test').addGhost(g, parent);
             break;
           }
-          case 'hide': if (op.realSlot < reals.length) local.hide(reals[op.realSlot]!.id); break;
-          case 'override': if (op.realSlot < reals.length) local.override(reals[op.realSlot]!.id, { appearance: { opacity: 0.5, visible: true, locked: false, blendMode: 'normal' } }); break;
-          case 'reorder': if (op.realSlot < reals.length) local.reorder(reals[op.realSlot]!.id, op.idx); break;
+          case 'hide':
+            if (op.realSlot < reals.length) local.forOwner('test').setHidden(reals[op.realSlot]!.id, true);
+            break;
+          case 'override':
+            if (op.realSlot < reals.length)
+              local.forOwner('test').overrideNode(reals[op.realSlot]!.id, {
+                appearance: {
+                  opacity: 0.5,
+                  visible: true,
+                  locked: false,
+                  blendMode: 'normal',
+                },
+              });
+            break;
+          case 'reorder':
+            if (op.realSlot < reals.length) local.forOwner('test').reorder(reals[op.realSlot]!.id, op.idx);
+            break;
         }
-      } catch { /* ignore */ }
+      } catch {
+        /* ignore */
+      }
     }
-    local.clear();
+    local.forOwner('test').clear();
     if (!local.isEmpty()) throw new Error('LocalScene not empty after clear()');
   });
 });

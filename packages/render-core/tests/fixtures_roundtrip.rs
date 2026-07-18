@@ -21,8 +21,8 @@ use render_core::scene::{
     Kind, PropValue, ShapesPool, SnapLine,
 };
 use render_core::scene::paint_data::{
-    AutoResize, BlendMode, ImageFit, LetterSpacingUnit, LineHeightUnit, StrokeCap, TextAlign,
-    TextDecoration, VerticalAlign,
+    AutoResize, BlendMode, FillRule, ImageFit, LetterSpacingUnit, LineHeightUnit, StrokeCap,
+    TextAlign, TextDecoration, VerticalAlign,
 };
 
 fn fixtures_dir() -> PathBuf {
@@ -86,6 +86,79 @@ fn v2_remove_cascade_with_sections() {
             "v2-remove-cascade-with-sections.delta.bin",
         ],
         "v2-remove-cascade-with-sections",
+    );
+}
+
+#[test]
+fn v2_radial_shapes() {
+    // Cross-language dump parity: TS derived each polygon/star contour via the
+    // engine kernel and transported it through the path section; the Rust reader
+    // decodes kind=polygon/star with that contour, and the dump must match the
+    // TS-authored expected.json byte-for-byte.
+    assert_fixture_v2(&["v2-radial-shapes.bin"], "v2-radial-shapes");
+
+    // Direct structural assertions: the kinds decode distinctly (not "path") and
+    // each carries its transported contour in `Shape::path` — render-core renders
+    // it through the SAME path silhouette (task 4.3), never re-deriving geometry.
+    let buf = std::fs::read(fixtures_dir().join("v2-radial-shapes.bin")).expect("read bin");
+    let mut pool = ShapesPool::new();
+    let applied = apply_delta_v2(&mut pool, &buf).expect("radial delta applies");
+
+    let polygon = pool.get(applied.upserted[0]).expect("polygon shape");
+    assert!(matches!(polygon.kind, Kind::Polygon));
+    let poly_path = polygon.path.as_ref().expect("polygon carries its contour");
+    assert_eq!(poly_path.sub_paths.len(), 1);
+    assert!(poly_path.sub_paths[0].closed);
+    assert_eq!(poly_path.sub_paths[0].vertices.len(), 5); // sharp 5-gon
+
+    let star = pool.get(applied.upserted[1]).expect("star shape");
+    assert!(matches!(star.kind, Kind::Star));
+    let star_path = star.path.as_ref().expect("star carries its contour");
+    // 6-point rounded star: each of the 12 contour points → 2 tangent anchors.
+    assert_eq!(star_path.sub_paths[0].vertices.len(), 24);
+    assert!(
+        star_path.sub_paths[0]
+            .vertices
+            .iter()
+            .any(|v| v.handle_in.is_some() || v.handle_out.is_some()),
+        "the rounded corner radius/smoothing rode the wire as bezier handles"
+    );
+}
+
+#[test]
+fn v2_perside_stroke() {
+    // Cross-language dump parity: TS derived a per-side rectangle stroke's
+    // `[outer, inner]` even-odd border contour via the engine `borderRegion` and
+    // transported it through the PATH section AFTER the paint (per-side flag @18);
+    // the Rust reader decodes the flag + trailing contour, and the dump (which
+    // OMITS the border on both sides, like the uniform path) must still match the
+    // TS-authored expected.json — proving the two agree on the per-side wire.
+    assert_fixture_v2(&["v2-perside-stroke.bin"], "v2-perside-stroke");
+
+    // Direct structural assertion: the decoded stroke carries its transported
+    // border contour as two CLOSED sub-paths (outer + inner) with the even-odd
+    // fill rule — the ring render-core FILLS instead of Skia-stroking.
+    let buf = std::fs::read(fixtures_dir().join("v2-perside-stroke.bin")).expect("read bin");
+    let mut pool = ShapesPool::new();
+    let applied = apply_delta_v2(&mut pool, &buf).expect("per-side delta applies");
+
+    let rect = pool.get(applied.upserted[0]).expect("rect shape");
+    assert!(matches!(rect.kind, Kind::Rect));
+    assert_eq!(rect.strokes.len(), 1);
+    let stroke = &rect.strokes[0];
+    let border = stroke
+        .border_contour
+        .as_ref()
+        .expect("per-side stroke carries its transported border contour");
+    assert_eq!(border.fill_rule, FillRule::EvenOdd);
+    assert_eq!(border.sub_paths.len(), 2, "border is [outer, inner]");
+    assert!(
+        border.sub_paths.iter().all(|sp| sp.closed),
+        "both border contours are closed"
+    );
+    assert!(
+        border.sub_paths.iter().all(|sp| sp.vertices.len() >= 4),
+        "each rounded-rect contour has at least its four corners"
     );
 }
 

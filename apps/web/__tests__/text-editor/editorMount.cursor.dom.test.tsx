@@ -15,6 +15,8 @@ import { prosemirrorJSONToYXmlFragment } from 'y-prosemirror';
 import { TextSelection } from 'prosemirror-state';
 import { renderWithDoc } from '../_test-utils';
 import { textSchema } from '@repo/engine/nodes';
+import { LocalScene } from '@repo/engine/scene';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useEditingStore } from '@/features/editor/core/stores/editing';
 import { useTextEditMode } from '@/features/text-editor/editMode';
@@ -86,6 +88,7 @@ async function seedMultiParagraphTextNode(
       },
     },
   });
+  setCurrentLocalScene(new LocalScene(page.sceneGraph));
   return nodeId;
 }
 
@@ -116,6 +119,7 @@ async function seedTextNode(
       },
     },
   });
+  setCurrentLocalScene(new LocalScene(page.sceneGraph));
   return nodeId;
 }
 
@@ -138,6 +142,7 @@ beforeEach(() => {
 
 afterEach(() => {
   useSceneStore.setState({ graph: null } as never);
+  setCurrentLocalScene(null);
 });
 
 async function findProseMirror(): Promise<HTMLElement> {
@@ -213,7 +218,7 @@ describe('EditorMount — initial selection', () => {
 
 /**
  * The PM contenteditable is the only DOM element that receives focus during
- * text editing — the visible glyphs come from PixiJS. Without ARIA roles a
+ * text editing — the visible glyphs come from render-core. Without ARIA roles a
  * screen reader sees a generic contenteditable, not a text input; without
  * `spellcheck=false` the browser may paint red squigglies that leak through
  * the transparent editable on top of the canvas-rendered text. Both are
@@ -313,7 +318,7 @@ describe('EditorMount — cursor + selection propagation', () => {
  * Vertical arrow navigation must follow the engine's text layout, not the
  * browser's DOM line geometry. PM's default ArrowDown uses
  * `Range.getClientRects` against the contenteditable's painted lines — those
- * lines can drift from the PixiJS-painted lines on proportional fonts,
+ * lines can drift from the render-core lines on proportional fonts,
  * percent line-height, or any font-fallback divergence. The keymap built in
  * `buildNavigationKeymap` maps the current PM head to the engine layout,
  * walks one line in the requested direction, and snaps back to the closest

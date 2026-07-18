@@ -1,6 +1,8 @@
 import type { RGBA } from './rgba';
+import type { ImageAdjustments } from './imageAdjustments';
 
 export interface ColorStop {
+  readonly id: string;
   position: number; // 0-1
   color: RGBA;
 }
@@ -13,7 +15,7 @@ export interface ColorStop {
  * scale + translate — the axis-aligned `angle`/`center`/`radius` fields can't
  * represent. When present it is the source of truth for the gradient's
  * orientation (the renderer applies it as the Skia local matrix); the
- * `angle`/`center`/`radius` fields remain as the derived/legacy convenience the
+ * `angle`/`center`/`radius` fields remain the axis-aligned geometry that the
  * engine's non-render consumers read. Absent = axis-aligned (identity),
  * preserving every current gradient exactly.
  */
@@ -75,6 +77,9 @@ export interface ImagePaint {
   type: 'image';
   imageHash: string;
   scaleMode: ImageScaleMode;
+  adjustments?: ImageAdjustments;
+  cropTransform?: [number, number, number, number, number, number];
+  tileScale?: number;
 }
 
 export type Paint = SolidPaint | GradientPaint | ImagePaint;

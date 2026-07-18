@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { cssToPixi } from '@repo/paint';
+import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
   RenderCoreCanvasEngine,
@@ -11,23 +11,23 @@ import {
   type FrameMetricsSample,
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
-import type { FrameMetricsSnapshot } from '../../src/render-core/FrameMetricsSnapshot';
+import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
 import {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type RenderCoreExportExports,
-} from '../../src/render-core/ExportChannel';
+} from '../../src/render-core/readback/ExportChannel';
 import {
   registerAsset,
   clearAssetRegistry,
-} from '../../src/render-core/assetRegistry';
+} from '../../src/render-core/channels/assetRegistry';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
-import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
+import { DecodedPoolV2, applyDeltaV2ToPool } from './delta/_deltaDecodeV2';
 
 /**
  * A recording {@link RenderCoreHandle}: every wasm-bound call is logged so the
@@ -379,7 +379,7 @@ describe('RenderCoreCanvasEngine', () => {
       | { kind: 'setBackground'; bg: number; dot: number; pattern: number }
       | undefined;
     expect(bg).toBeDefined();
-    expect(bg!.bg).toBe(cssToPixi('#ff0000')); // the override, NOT committed 0xf5f5f5
+    expect(bg!.bg).toBe(cssToRgb24('#ff0000')); // the override, NOT committed 0xf5f5f5
     expect(bg!.pattern).toBe(1); // 'plain'
     expect(bg!.dot).toBe(0xcccccc); // dot colour stays from the committed theme
 
@@ -437,7 +437,7 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
-  it('ViewportManager under render-core calls set_viewport (not a Pixi container mutate)', () => {
+  it('ViewportManager forwards viewport state to render-core', () => {
     const { core, calls } = recordingCore();
     const graph = seedGraph();
     const sp = makeStateProvider(graph);
@@ -453,7 +453,7 @@ describe('RenderCoreCanvasEngine', () => {
     // Pan/zoom the viewport + wake → ViewportManager pushes set_viewport. The
     // viewport's SCREEN-CSS pan (x: -150, y: 75) is converted to render-core's
     // WORLD-space pan by dividing by the scale (÷2 → -75, 37.5), so the on-screen
-    // device translation (tx·scale·dpr) matches the PixiJS content-container pan.
+    // device translation is tx·scale·dpr in render-core screen space.
     sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
     engine.markDirty();
     flushFrames(1);
@@ -1376,6 +1376,8 @@ describe('RenderCoreCanvasEngine', () => {
           return PTR;
         },
         _export_node_len: () => payload.length,
+        _export_node_pdf: () => PTR,
+        _export_node_pdf_len: () => payload.length,
         HEAPU8: heap,
       };
       const core: RenderCoreHandle = {
@@ -1428,12 +1430,12 @@ describe('RenderCoreCanvasEngine', () => {
       const channel = engine.getExportChannel();
       expect(channel).not.toBeNull();
 
-      const bytes = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
-      expect(bytes).not.toBeNull();
+      const result = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      expect(result.ok).toBe(true);
       // The engine reused createRenderCoreExportChannel verbatim: the exact bytes
       // are copied off the heap and the interned id + PNG code + default quality
       // crossed the FFI.
-      expect(Array.from(bytes!)).toEqual(FAKE_PNG);
+      if (result.ok) expect(Array.from(result.bytes)).toEqual(FAKE_PNG);
       expect(calls).toEqual([
         { id: interned, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
       ]);
@@ -1442,8 +1444,8 @@ describe('RenderCoreCanvasEngine', () => {
     });
 
     it('returns null when the handle did not inject the export exports (graceful degrade)', () => {
-      // The shared recordingCore has NO rasterExport (an older build / PixiJS
-      // fallback / a test stub) → no channel → apps/web reports "unavailable".
+      // The shared recordingCore has no rasterExport (an older build or a test
+      // stub) → no channel → apps/web reports "unavailable".
       const { core } = recordingCore();
       const { engine } = initExportEngine(core);
       expect(engine.getExportChannel()).toBeNull();
@@ -1471,25 +1473,28 @@ describe('RenderCoreCanvasEngine', () => {
 
       const channel = engine.getExportChannel();
       expect(channel).not.toBeNull();
-      const bytes = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
+      const result = await channel!.exportNode(nodeId, { scale: 2, format: 'png' });
 
-      expect(bytes && Array.from(bytes)).toEqual(FAKE_PNG);
+      expect(result.ok).toBe(true);
+      if (result.ok) expect(Array.from(result.bytes)).toEqual(FAKE_PNG);
       expect(asyncCalls).toEqual([
         { id: interned, scale: 2, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
       ]);
       engine.destroy();
     });
 
-    it('returns null for an un-interned node id without calling wasm (never-silent)', () => {
+    it('fails for an un-interned node id without calling wasm (never-silent)', async () => {
       const { core, calls } = exportRecordingCore(FAKE_PNG);
       const { engine } = initExportEngine(core);
       const channel = engine.getExportChannel()!;
-      expect(channel.exportNode('does-not-exist', { scale: 1, format: 'png' })).toBeNull();
+      const result = await channel.exportNode('does-not-exist', { scale: 1, format: 'png' });
+      expect(result.ok).toBe(false);
+      if (!result.ok) expect(result.error.kind).toBe('failed');
       expect(calls).toEqual([]); // the un-interned id short-circuits before the FFI
       engine.destroy();
     });
 
-    it('resolves the interned id against the LIVE serializer after a page switch', () => {
+    it('resolves the interned id against the LIVE serializer after a page switch', async () => {
       // The channel reads this.serializer at CALL time, not registration time —
       // so a page switch (fresh serializer, fresh interned-id space) stays correct.
       const { core, calls } = exportRecordingCore(FAKE_PNG);
@@ -1518,8 +1523,8 @@ describe('RenderCoreCanvasEngine', () => {
       expect(g2Interned).toBeDefined();
 
       calls.length = 0;
-      const bytes = channel.exportNode(g2NodeId, { scale: 1, format: 'png' });
-      expect(bytes).not.toBeNull();
+      const result = await channel.exportNode(g2NodeId, { scale: 1, format: 'png' });
+      expect(result.ok).toBe(true);
       expect(calls).toEqual([
         { id: g2Interned, scale: 1, format: EXPORT_FORMAT_CODE.png, quality: DEFAULT_JPEG_QUALITY },
       ]);

@@ -3,9 +3,9 @@ import { bulletList, orderedList, listItem } from 'prosemirror-schema-list';
 import { DEFAULT_FONT_FAMILY, DEFAULT_FONT_WEIGHT, DEFAULT_FONT_STYLE } from './fontDefaults';
 
 /**
- * Build inline CSS for a paragraph from its attrs. Mirrors what the PixiJS
- * layout pipeline uses (`align.ts` for textAlign, paragraph spacing/indent
- * in `layout.ts`). When the PM editable sits on top of the canvas-painted
+ * Build inline CSS for a paragraph from its attrs. It matches the deterministic
+ * renderer layout rules for text alignment, paragraph spacing, and indentation.
+ * When the PM editable sits on top of the canvas-painted
  * glyphs (transparent contenteditable shim for IME), these styles ensure
  * the editable's line wrapping, x-extent, and per-line top offsets agree
  * with what the canvas paints — so `coordsAtPos` for caret/selection rendering
@@ -100,7 +100,7 @@ const markAttrs = (defaultValue: unknown) => ({
 
 /**
  * Map a mark name + its `attrs.value` to inline CSS that produces the same
- * glyph metrics the PixiJS canvas paints with. Returns `null` for marks that
+ * glyph metrics as the renderer layout. Returns `null` for marks that
  * are purely visual (color, decorations) — those would override the editable's
  * `color: transparent` and reveal the system-font glyphs underneath the
  * canvas. The editable is the IME shim; only metric-affecting properties
@@ -180,7 +180,7 @@ const styledSpan = (markName: string) => (mark: Mark): readonly [string, ...unkn
 
 // Marks that don't affect glyph metrics (color, decoration, hyperlink) keep
 // the structural-only span. Setting their CSS would paint visible glyphs on
-// top of the PixiJS canvas — the canvas already renders them in the chosen
+// top of the render-core canvas — the canvas already renders them in the chosen
 // color/decoration. The editable stays metric-faithful but invisible.
 const SPAN_TODOM = (): readonly ['span', 0] => ['span', 0] as const;
 

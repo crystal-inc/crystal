@@ -1,11 +1,20 @@
 import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
-import type { BaseNode } from '@repo/engine/nodes';
+import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
+import { createVariableId } from '@repo/engine/variables';
+import { generateId } from '@repo/shared';
+import {
+  createColorStop,
+  strokeScalarWidth,
+  uniformStrokeWeight,
+  type Fill,
+  type Paint,
+  type Stroke,
+} from '@repo/paint';
 import type {
   InsertNodeInput,
   UpdateComponentInput,
-  InsertCollectionItemInput,
   SetInstancePropertyInput,
 } from '@repo/workspace/operations';
 import {
@@ -20,6 +29,9 @@ import {
   type GlazeSurface,
   type GlazeRichNode,
   type GlazeCornerRadius,
+  type GlazeFill,
+  type GlazePaint,
+  type GlazeStroke,
   glazeRichNodeToNeutral,
 } from '@glaze/universal-plugin/glaze';
 import {
@@ -47,8 +59,8 @@ import { createExportPort } from './ports/exportPort';
  * legitimately meet the neutral `@glaze/universal-plugin` — every other layer stays neutral.
  *
  * The op-flush is NOT hand-written: the SDK's glaze adapter already interprets the
- * neutral `Operation` stream (`create` / `set-*` / `remove`) into
- * `insertNode` / `updateComponent` / `insertCollectionItem` / `removeNode` calls.
+ * neutral operation stream into the workspace's canonical node, hierarchy,
+ * component, collection, and text commands.
  * We reuse it by building a structural `GlazeSurface` whose WRITE methods route to
  * the `WorkspaceActions` handed in by `surface.transact(label, …)` — so one
  * `commit(label, ops)` becomes exactly one labeled undo entry. Reads come off
@@ -89,19 +101,96 @@ function toGlazeCorner(node: BaseNode): GlazeCornerRadius | undefined {
     : { topLeft: c[0], topRight: c[1], bottomRight: c[2], bottomLeft: c[3] };
 }
 
+function toGlazePaint(paint: Paint): GlazePaint {
+  if (paint.type === 'solid') return { type: 'solid', color: { ...paint.color } };
+  if (paint.type === 'image') {
+    return {
+      type: 'image',
+      imageHash: paint.imageHash,
+      scaleMode: paint.scaleMode,
+      ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
+      ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
+      ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
+    };
+  }
+  const stops = paint.stops.map(({ position, color }) => ({ position, color: { ...color } }));
+  const transform = paint.transform ? { transform: [...paint.transform] as typeof paint.transform } : {};
+  switch (paint.type) {
+    case 'linear-gradient': return { type: paint.type, angle: paint.angle, stops, ...transform };
+    case 'radial-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+    case 'angular-gradient': return { type: paint.type, center: { ...paint.center }, angle: paint.angle, stops, ...transform };
+    case 'diamond-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+  }
+}
+
+function fromGlazePaint(paint: GlazePaint): Paint {
+  if (paint.type === 'solid') return { type: 'solid', color: { ...paint.color } };
+  if (paint.type === 'image') {
+    return {
+      type: 'image',
+      imageHash: paint.imageHash,
+      scaleMode: paint.scaleMode,
+      ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
+      ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
+      ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
+    };
+  }
+  const stops = paint.stops.map((stop) => createColorStop({
+    position: stop.position,
+    color: { ...stop.color },
+  }));
+  const transform = paint.transform ? { transform: [...paint.transform] as typeof paint.transform } : {};
+  switch (paint.type) {
+    case 'linear-gradient': return { type: paint.type, angle: paint.angle, stops, ...transform };
+    case 'radial-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+    case 'angular-gradient': return { type: paint.type, center: { ...paint.center }, angle: paint.angle, stops, ...transform };
+    case 'diamond-gradient': return { type: paint.type, center: { ...paint.center }, radius: { ...paint.radius }, stops, ...transform };
+  }
+}
+
+function toGlazeFill(fill: Fill): GlazeFill {
+  return { ...fill, paint: toGlazePaint(fill.paint) };
+}
+
+function toGlazeStroke(stroke: Stroke): GlazeStroke {
+  // GlazeStroke carries a scalar `width` (the plugin SDK is uniform-only); a
+  // per-side weight reduces to its effective scalar (max side).
+  const { weight, ...rest } = stroke;
+  return { ...rest, paint: toGlazePaint(stroke.paint), width: strokeScalarWidth(weight) };
+}
+
+function fromGlazeFill(fill: GlazeFill): Fill {
+  return { ...fill, paint: fromGlazePaint(fill.paint) };
+}
+
+function fromGlazeStroke(stroke: GlazeStroke): Stroke {
+  const { width, ...rest } = stroke;
+  return { ...rest, paint: fromGlazePaint(stroke.paint), weight: uniformStrokeWeight(width) };
+}
+
+function fromGlazeNodeComponents(
+  components: Record<string, unknown> | undefined,
+): Partial<NodeComponents> | undefined {
+  if (!components) return undefined;
+  const result = { ...components } as Record<string, unknown>;
+  if (Array.isArray(result.fills)) {
+    result.fills = { fills: (result.fills as GlazeFill[]).map(fromGlazeFill) };
+  }
+  if (Array.isArray(result.strokes)) {
+    result.strokes = { strokes: (result.strokes as GlazeStroke[]).map(fromGlazeStroke) };
+  }
+  if (Array.isArray(result.effects)) result.effects = { effects: result.effects };
+  return result as Partial<NodeComponents>;
+}
+
 function baseNodeToGlazeRich(node: BaseNode, childrenIds: readonly string[]): GlazeRichNode {
   const scalar = baseNodeToScalar(node);
   return {
     id: node.id,
     ...scalar,
-    // The SDK's GlazeFill/GlazeStroke/GlazeEffect faithfully mirror @repo/paint's
-    // Fill/Stroke/Effect by structure (every paint kind + blendMode/referenceId), so
-    // the engine arrays are DIRECTLY ASSIGNABLE here — no cast. An unmappable host
-    // paint (image / angular / diamond) surfaces later as a typed `Unavailable` when
-    // the glaze adapter's host→neutral converter reads it — the never-silent read
-    // degrade (`convertPaintToNeutral`).
-    fills: hasComponent(node, 'fills') ? node.components.fills.fills : [],
-    strokes: hasComponent(node, 'strokes') ? node.components.strokes.strokes : [],
+    // Internal interaction identities never cross the plugin contract.
+    fills: hasComponent(node, 'fills') ? node.components.fills.fills.map(toGlazeFill) : [],
+    strokes: hasComponent(node, 'strokes') ? node.components.strokes.strokes.map(toGlazeStroke) : [],
     cornerRadius: toGlazeCorner(node),
     effects: hasComponent(node, 'effects') ? node.components.effects.effects : [],
     blendMode: node.components.appearance.blendMode,
@@ -119,6 +208,8 @@ function baseNodeToGlazeRich(node: BaseNode, childrenIds: readonly string[]): Gl
 function createGlazeSurface(
   surface: WorkspaceSurface,
   getActions: () => WorkspaceActions,
+  pluginId?: string,
+  doc?: WorkspaceDoc,
 ): { glazeSurface: GlazeSurface; readActionSnapshot: NonNullable<SessionBackend['readActionSnapshot']> } {
   const snapCache = new Map<string, NonNullable<GlazeScalar>>();
   let lastSelection: string[] = [];
@@ -147,15 +238,128 @@ function createGlazeSurface(
   }
 
   const glazeSurface: GlazeSurface = {
+    ...(pluginId ? { pluginId } : {}),
     // WRITES → the current transact's WorkspaceActions (OperationResult ⊇ GlazeOpResult).
-    insertNode: (input) =>
-      getActions().insertNode({
+    setPrivatePluginData: async ({ targetId, key, value }) => {
+      if (!doc || !pluginId) {
+        return {
+          ok: false,
+          error: {
+            code: 'plugin-identity-unavailable',
+            message: 'Private plugin data requires a mounted document and installed plugin identity',
+          },
+        };
+      }
+      const result = doc.pluginData.writePrivate({
+        targetId,
+        pluginId,
+        key,
+        value,
+      });
+      return result.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            error: {
+              code: result.error.kind,
+              message: `Plugin data rejected: ${result.error.kind}`,
+            },
+          };
+    },
+    setSharedPluginData: async ({ targetId, namespace, key, value }) => {
+      if (!doc)
+        return {
+          ok: false,
+          error: {
+            code: 'document-unavailable',
+            message: 'Shared plugin data requires a mounted document',
+          },
+        };
+      const result = doc.pluginData.writeShared({
+        targetId,
+        namespace,
+        key,
+        value,
+      });
+      return result.ok
+        ? { ok: true }
+        : {
+            ok: false,
+            error: {
+              code: result.error.kind,
+              message: `Plugin data rejected: ${result.error.kind}`,
+            },
+          };
+    },
+    createVariableSet: async ({ name }) => {
+      const setId = generateId();
+      const result = await getActions().createVariableSet({ set: { id: setId, name, variables: {} } });
+      return result.ok ? { ok: true, data: { setId } } : { ok: false, error: result.error };
+    },
+    createVariable: async ({ setId, name, value }) => {
+      const variableId = createVariableId();
+      const result = await getActions().setVariable({
+        setId,
+        variableId,
+        path: name,
+        variable: {
+          name,
+          type: value.type,
+          value: { type: value.type, source: String(value.value) },
+        },
+      });
+      return result.ok ? { ok: true, data: { variableId: String(variableId) } } : { ok: false, error: result.error };
+    },
+    insertNode: (input) => {
+      const components = fromGlazeNodeComponents(input.node.components);
+      return getActions().insertNode({
         parentId: input.parentId,
-        node: input.node as InsertNodeInput['node'],
+        node: {
+          ...input.node,
+          ...(components ? { components } : {}),
+        } as InsertNodeInput['node'],
         index: input.index,
-      }),
+      });
+    },
     updateComponent: (input) => getActions().updateComponent(input as UpdateComponentInput),
-    insertCollectionItem: (input) => getActions().insertCollectionItem(input as InsertCollectionItemInput),
+    moveNode: (input) => getActions().moveNode(input),
+    updateNode: (input) => getActions().updateNode(input),
+    groupNodes: async (input) => {
+      const grouped = await getActions().wrapInContainer({ nodeIds: input.nodeIds, type: 'group' });
+      const containerId = grouped.data?.containerId;
+      if (!grouped.ok || containerId === undefined) {
+        return { ok: false, error: grouped.error ?? { code: 'group-failed', message: 'Group returned no id' } };
+      }
+      const moved = await getActions().moveNode({
+        nodeId: containerId,
+        newParentId: input.parentId,
+        ...(input.index === undefined ? {} : { index: input.index }),
+      });
+      if (!moved.ok) return { ok: false, error: moved.error };
+      return { ok: true, data: { nodeId: String(containerId) } };
+    },
+    ungroupNodes: async (input) => {
+      const result = await getActions().unwrapContainer({ nodeIds: input.nodeIds });
+      return result.ok
+        ? { ok: true, data: { childIds: result.data?.childIds.map(String) ?? [] } }
+        : result;
+    },
+    replaceCollectionItems: (input) => {
+      if (input.collection === 'fills') {
+        return getActions().replaceCollectionItems({
+          ...input,
+          items: input.items.map(fromGlazeFill),
+        });
+      }
+      if (input.collection === 'strokes') {
+        return getActions().replaceCollectionItems({
+          ...input,
+          items: input.items.map(fromGlazeStroke),
+        });
+      }
+      return getActions().replaceCollectionItems(input);
+    },
+    setTextContent: (input) => getActions().setTextContent(input),
     setInstanceProperty: (input) =>
       getActions().setInstanceProperty({
         instanceId: input.nodeId,
@@ -240,7 +444,7 @@ export function createPluginBackend(
     return currentActions;
   };
 
-  const { glazeSurface, readActionSnapshot } = createGlazeSurface(surface, requireActions);
+  const { glazeSurface, readActionSnapshot } = createGlazeSurface(surface, requireActions, pluginId, doc);
   const glazeBackend = createGlazeBackend(glazeSurface);
   const stubs = unimplementedRuntimePorts('glaze');
 

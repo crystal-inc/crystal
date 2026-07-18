@@ -3,11 +3,8 @@ import type { EnginePlugin, SharedEngineContext, Disposable } from './EnginePlug
 
 /**
  * `Ctx` defaults to the render-agnostic {@link SharedEngineContext}: the systems
- * + interactions layers init against it, so the SAME layer drives both the
- * PixiJS `CanvasEngine` (which passes the full `EngineContext`, assignable to
- * the shared one) and the forked `RenderCoreCanvasEngine`. The PixiJS-only
- * `RenderingLayer` pins `Ctx = EngineContext` so its plugins can read `app` /
- * `layers`.
+ * + interactions layers init against it, so the SAME layer drives the engine
+ * regardless of the concrete renderer behind it.
  */
 export abstract class EngineLayer<Ctx extends SharedEngineContext = SharedEngineContext>
   implements Disposable

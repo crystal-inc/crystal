@@ -24,10 +24,36 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
   const capabilities: Capabilities = { host: 'glaze', has: () => false, fidelity: () => 'none' };
   const adapter: HostAdapter<Rec> = {
     host: 'glaze',
+    pluginData: {
+      setPrivate: () => {},
+      setShared: () => {},
+      assertPrivate: () => {},
+      assertShared: () => {},
+    },
+    variables: {
+      createSet: (name) => ({ name }),
+      createVariable: (set, name, value) => ({ set, name, value }),
+      removeSet: () => {},
+      assertSet: () => {},
+      assertVariable: () => {},
+    },
     createNode: (kind) => {
       const rec: Rec = { kind };
       records.push(rec); // materialize + "parent" in one step, like a real host
       return rec;
+    },
+    placeNode: (h, parent, index) => {
+      h.parent = parent;
+      h.index = index;
+    },
+    groupNodes: (handles, parent, index) => {
+      const rec: Rec = { kind: 'group', children: [...handles], parent, index };
+      records.push(rec);
+      return rec;
+    },
+    ungroup: (h) => {
+      const index = records.indexOf(h);
+      if (index >= 0) records.splice(index, 1);
     },
     setScalar: (h, prop, value) => {
       h[prop] = value;
@@ -45,6 +71,16 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
       h.effects = effects;
       return [];
     },
+    setText: (h, characters) => {
+      h.characters = characters;
+      return [];
+    },
+    setImageProperties: (h, value) => {
+      h.imageProperties = value;
+      return [];
+    },
+    setFlexLayout: () => [],
+    setFlexChild: () => [],
     setCorner: (h, value) => {
       h.cornerRadius = value;
       return [];
@@ -68,12 +104,19 @@ function fakeAdapter(opts: { failFills?: boolean } = {}): {
       if (i >= 0) records.splice(i, 1);
     },
     assertNodeKind: () => {},
+    assertPlacement: () => {},
+    assertGroup: () => {},
+    assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
       if (opts.failFills) throw new Unavailable('node.fill', 'glaze', 'fills unsupported in this fake');
     },
     assertStrokes: () => {},
     assertEffects: () => {},
+    assertText: () => {},
+    assertImageProperties: () => {},
+    assertFlexLayout: () => {},
+    assertFlexChild: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},
@@ -147,11 +190,34 @@ describe('createBackend — shared engine over a HostAdapter', () => {
     let n = 0;
     const adapter: HostAdapter<Record<string, unknown>> = {
       host: 'glaze',
+      pluginData: {
+        setPrivate: () => {},
+        setShared: () => {},
+        assertPrivate: () => {},
+        assertShared: () => {},
+      },
+      variables: {
+        createSet: (name) => ({ name }),
+        createVariable: (set, name, value) => ({ set, name, value }),
+        removeSet: () => {},
+        assertSet: () => {},
+        assertVariable: () => {},
+      },
       capabilities: { host: 'glaze', has: () => false, fidelity: () => 'none' },
       createNode: (kind) => {
         const rec: Record<string, unknown> = { kind };
         records.push(rec);
         return rec;
+      },
+      placeNode: () => {},
+      groupNodes: (handles) => {
+        const rec: Record<string, unknown> = { kind: 'group', children: [...handles] };
+        records.push(rec);
+        return rec;
+      },
+      ungroup: (handle) => {
+        const index = records.indexOf(handle);
+        if (index >= 0) records.splice(index, 1);
       },
       setScalar: (h, prop, value) => {
         h[prop] = value;
@@ -160,6 +226,10 @@ describe('createBackend — shared engine over a HostAdapter', () => {
       setFills: () => [],
       setStrokes: () => [],
       setEffects: () => [],
+      setText: () => [],
+      setImageProperties: () => [],
+      setFlexLayout: () => [],
+      setFlexChild: () => [],
       setCorner: () => [],
       setConstraints: () => [],
       setLayoutGrids: () => [],
@@ -169,10 +239,17 @@ describe('createBackend — shared engine over a HostAdapter', () => {
         if (i >= 0) records.splice(i, 1);
       },
       assertNodeKind: () => {},
+      assertPlacement: () => {},
+      assertGroup: () => {},
+      assertUngroup: () => {},
       assertScalar: () => {},
       assertFills: () => {},
       assertStrokes: () => {},
       assertEffects: () => {},
+      assertText: () => {},
+      assertImageProperties: () => {},
+      assertFlexLayout: () => {},
+      assertFlexChild: () => {},
       assertCorner: () => {},
       assertConstraints: () => {},
       assertLayoutGrids: () => {},

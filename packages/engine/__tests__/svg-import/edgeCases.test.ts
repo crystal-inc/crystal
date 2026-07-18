@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { uniformStrokeWeight } from '@repo/paint';
 import { parseSvg } from '../../src/svg-import';
 import type { BaseNode } from '../../src/nodes/types';
 
@@ -57,7 +58,7 @@ describe('parseSvg — edge cases', () => {
       </svg>`;
       const { tree } = await parseSvg(svg);
       const stroke = children(tree)[0]!.components.strokes?.strokes[0];
-      expect(stroke?.width).toBe(1);
+      expect(stroke?.weight).toEqual(uniformStrokeWeight(1));
     });
 
     it('non-numeric stop-opacity falls back to 1', async () => {
@@ -465,16 +466,19 @@ describe('parseSvg — edge cases', () => {
       expect(animate?.count).toBe(3);
     });
 
-    it('<text> reports as `text` skip kind, doesn\'t emit any node', async () => {
+    it('<text> imports as a native text node (no longer skipped)', async () => {
       const svg = `<svg width="10" height="10" xmlns="http://www.w3.org/2000/svg">
         <text x="0" y="10">hello</text>
         <rect width="10" height="10"/>
       </svg>`;
       const { tree, skipReport } = await parseSvg(svg);
-      expect(skipReport.skipped.some((s) => s.kind === 'text')).toBe(true);
-      // Only the rect survives.
-      expect(children(tree)).toHaveLength(1);
-      expect(children(tree)[0]!.type).toBe('path');
+      // Plain text is now imported, not reported as an unsupported feature.
+      expect(skipReport.skipped.some((s) => s.kind === 'text-feature')).toBe(false);
+      // Both the text node and the rect survive.
+      const kids = children(tree);
+      expect(kids).toHaveLength(2);
+      expect(kids.some((c) => c.type === 'text')).toBe(true);
+      expect(kids.some((c) => c.type === 'path')).toBe(true);
     });
   });
 });

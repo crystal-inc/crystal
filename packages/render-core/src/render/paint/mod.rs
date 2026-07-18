@@ -18,16 +18,14 @@
 //   (the compose step in `wasm_api`), never a shape's position within a tile.
 //   This keeps a cached tile texture valid across pans (Chrome-cc model).
 //
-// TRANSFORM (parity matrix §1 / D10 — hierarchical composition):
-//   Transforms compose HIERARCHICALLY, PixiJS nested-container
-//   semantics (`absoluteTransform = parent × relative`). A shape's stored
+// TRANSFORM (hierarchical composition):
+//   Transforms compose as `absoluteTransform = parent × relative`. A shape's stored
 //   (x, y) is LOCAL — parent-relative, the UNROTATED top-left. Its node-local
 //   matrix is
 //
 //     T(x + w/2, y + h/2) · R(rotation°) · F(flipH: scale(-1,1)) · T(-w/2, -h/2)
 //
-//   — pivot at the shape's own center (exactly today's PixiJS
-//   `pivot.set(w/2,h/2); position.set(x+w/2, y+h/2)`), rotation in DEGREES.
+//   — pivot at the shape's own center, rotation in degrees.
 //   World matrix = product down the ancestor chain (parent_world · local), so
 //   a child of a rotated frame ORBITS and rotates with it — its POSITION
 //   rotates too, not just its body. Scale through ancestors stays 1 (no scale
@@ -66,18 +64,17 @@
 //   instance snapshots) walks the full subtree (the pre-C.8 behavior).
 //
 // PAINT SCOPE (B.3 + B.4): the FULL fill list per shape — every visible fill
-// in ARRAY order (bottom-to-top, matrix §2 "kolejność"; NOT PixiJS's grouping
-// by blend mode, a known gap this pass fixes), per-fill blend mode, fill
+// in array order (bottom-to-top, never grouped by blend mode), per-fill blend mode, fill
 // geometry from `geometry::silhouette` (rect/rrect/squircle/ellipse/path share
 // ONE outline source), node opacity, frame clipping, and the per-effect
 // device-size gradient flatten (a gradient collapses to a solid only when the
 // shape it fills is a near-dot on screen — `gradient_below_perceptible`,
 // computed per shape in the walk; NOT a global zoom flag).
-// Then the stroke pass (B.4, `render/strokes.rs`) — TS parity: BaseShape.
-// redraw draws fills then strokes, and children are separate display objects
+// Then the stroke pass (B.4, `render/strokes.rs`). The canonical order is
+// fills then strokes, followed by children
 // added after, so the order is fills → strokes → children. A frame's own
-// stroke is NOT clipped by its own clip (PixiJS masks only the child
-// container), so strokes draw BEFORE the clip is pushed.
+// stroke is not clipped by its own child-content clip, so strokes draw before
+// the clip is pushed.
 // SLICE (B.6) takes a dedicated marker pass instead of fills/strokes — see
 // `draw_slice_marker`. No text yet.
 //
@@ -87,11 +84,8 @@
 // (`viewport.scale < LOD_SHADOWS` strict → skipped; blur is NOT gated). Layer
 // blur wraps the node's WHOLE scope — shadows, body, AND children — in a
 // `save_layer` whose paint carries a Gaussian image filter (σ = radius/2).
-// BLUR-CHILDREN DECISION (TS evidence): applyEffects.ts sets
-// `container.filters` on the shape's ROOT container, and ClipRegion.ts adds a
-// frame's childContainer INTO that same root container — so PixiJS today
-// blurs the children (and the shadow children) along with the body. The
-// save_layer here mirrors that exactly. InnerShadow is task C.2;
+// BLUR-CHILDREN DECISION: the effect covers the node's entire compositing
+// scope, so children and shadows blur with the body. InnerShadow is task C.2;
 // BackgroundBlur is post-flip (design doc C.6) — both silently skipped.
 //
 // PAINTED-REACH CULL (C.1 step 1b — the former KNOWN CULLING GAP, now
@@ -230,15 +224,12 @@ struct PaintPass<'a> {
     /// LOD shadows flag (HELD, same model — `LodFlags::show_shadows`,
     /// `scale >= LOD_SHADOWS` with hysteresis): drop/inner shadows are SKIPPED
     /// when off. Layer blur is NOT gated — it changes the shape's own appearance
-    /// materially (TS parity: BaseShape.applyNodeEffects filters only shadow
-    /// kinds, keeps blur).
+    /// materially, so it remains enabled independently of the shadow LOD.
     show_shadows: bool,
     /// The viewport zoom factor WITHOUT dpr — the slice marker pass divides
     /// its SCREEN-pixel (CSS px) constants by this to get world units, so the
-    /// dashed outline stays screen-stable across zoom AND reads the same
-    /// logical size on any dpr (TS parity: SliceShape.ts divides by
-    /// `viewport.scale` only; PixiJS resolution handles dpr — matrix §1
-    /// "w px ekranu"). B.6.
+    /// dashed outline stays screen-stable across zoom and reads the same
+    /// logical size on any dpr. B.6.
     screen_scale: f32,
     /// Decoded image assets, keyed by interned asset id (C.5). A `Kind::Image`
     /// node resolves its `ImageRef.asset_id` here; a miss (no asset registered

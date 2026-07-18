@@ -2,7 +2,7 @@
  * DragSnapHelper + the Ctrl/Cmd snap-bypass.
  *
  * The helper computes the snap-corrected delta for a drag and feeds the
- * resulting guides to the `SnapRenderer` (single source the v2 chrome pass
+ * resulting guides to the snap-guide store (the chrome pass
  * reads via `getGuides()`). The bypass itself lives in `NodeDragInteraction`'s
  * `onPointerMove` (`if (!hasMod(e))`), so we pin the gate's contract directly:
  * with the mod modifier held the snap compute is skipped and guides cleared.
@@ -12,7 +12,7 @@ import { hasMod } from '@repo/shared';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { DragSnapHelper } from '../../src/interactions/gestures/NodeDragInteraction/DragSnapHelper';
 
 function setup() {
@@ -34,13 +34,13 @@ function setup() {
     state,
     getPlugin: (name: string) =>
       name === 'snap' ? { setGuides, clearGuides } : undefined,
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   return { graph, ctx, setGuides, clearGuides };
 }
 
 describe('DragSnapHelper.computeSnap', () => {
-  it('snaps the moving node and feeds the guide to the SnapRenderer', () => {
+  it('snaps the moving node and feeds the guide to the snap-guide store', () => {
     const { graph, ctx, setGuides } = setup();
     const helper = new DragSnapHelper(ctx);
 
@@ -55,7 +55,7 @@ describe('DragSnapHelper.computeSnap', () => {
     ]);
   });
 
-  it('clearGuides forwards to the SnapRenderer', () => {
+  it('clearGuides forwards to the snap-guide store', () => {
     const { ctx, clearGuides } = setup();
     const helper = new DragSnapHelper(ctx);
     helper.clearGuides();

@@ -1,0 +1,170 @@
+// Hand-rolled 2D affine transform + axis-aligned world bounds for the flat
+// scene mirror. DELIBERATELY Skia-free (D10) so `scene/` carries no rendering
+// deps; the tiles layer converts to its own `Bounds` at the call site.
+// `Affine` / `local_affine` are pinned against `render/transform.rs::local_matrix`
+// by `tests/transform_equivalence.rs` — move them byte-for-byte.
+
+use super::super::modifiers::EffectiveLocal;
+use super::super::shape::Shape;
+
+/// Axis-aligned world bounds of a transformed shape (`world_aabb`). Plain
+/// floats — `scene/` stays Skia-free (the tiles layer converts to its own
+/// `Bounds` at the call site).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Aabb {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Aabb {
+    /// Inflate uniformly on every side by `d` (the painted-reach inflation —
+    /// `render/effects.rs::painted_outset` — applied by the tile indexer in
+    /// `wasm_api::update_subtree_tiles`; the paint cull applies the same
+    /// outset via Skia's `Rect::with_outset`).
+    pub fn outset(self, d: f32) -> Aabb {
+        Aabb {
+            x: self.x - d,
+            y: self.y - d,
+            w: self.w + 2.0 * d,
+            h: self.h + 2.0 * d,
+        }
+    }
+}
+
+/// Hand-rolled 2D affine matrix — DELIBERATELY not skia_safe's `Matrix` so the
+/// scene mirror stays free of rendering deps (D10 choice, documented in the
+/// phase-4 plan). Layout matches the Canvas2D `setTransform(a, b, c, d, tx, ty)`
+/// convention:
+///   x' = a·x + c·y + tx
+///   y' = b·x + d·y + ty
+/// `concat(m, n)` is the matrix product m×n — `n` applies FIRST (same order as
+/// Skia's `Matrix::concat`), so `paint.rs`'s Skia composition and this one
+/// produce the SAME world matrices (pinned by tests below + the paint pixel
+/// tests).
+///
+/// f32 throughout: deep ancestor chains accumulate f32 rounding drift, but the
+/// Skia paint path composes the SAME f32 local matrices in the same order, so
+/// both sides drift identically — parity holds without reaching for f64.
+#[derive(Clone, Copy, Debug)]
+pub struct Affine {
+    a: f32,
+    b: f32,
+    c: f32,
+    d: f32,
+    tx: f32,
+    ty: f32,
+}
+
+impl Affine {
+    pub const IDENTITY: Affine = Affine {
+        a: 1.0,
+        b: 0.0,
+        c: 0.0,
+        d: 1.0,
+        tx: 0.0,
+        ty: 0.0,
+    };
+
+    fn translate(tx: f32, ty: f32) -> Affine {
+        Affine {
+            tx,
+            ty,
+            ..Affine::IDENTITY
+        }
+    }
+
+    fn rotate_deg(deg: f32) -> Affine {
+        let (sin, cos) = deg.to_radians().sin_cos();
+        // y-down screen space: positive degrees rotate clockwise visually,
+        // matching Skia's `Matrix::rotate_deg`.
+        Affine {
+            a: cos,
+            b: sin,
+            c: -sin,
+            d: cos,
+            tx: 0.0,
+            ty: 0.0,
+        }
+    }
+
+    fn scale(sx: f32, sy: f32) -> Affine {
+        Affine {
+            a: sx,
+            d: sy,
+            ..Affine::IDENTITY
+        }
+    }
+
+    /// `self × rhs` — `rhs` applies FIRST (Skia concat order).
+    pub fn concat(&self, rhs: &Affine) -> Affine {
+        Affine {
+            a: self.a * rhs.a + self.c * rhs.b,
+            b: self.b * rhs.a + self.d * rhs.b,
+            c: self.a * rhs.c + self.c * rhs.d,
+            d: self.b * rhs.c + self.d * rhs.d,
+            tx: self.a * rhs.tx + self.c * rhs.ty + self.tx,
+            ty: self.b * rhs.tx + self.d * rhs.ty + self.ty,
+        }
+    }
+
+    fn map_point(&self, x: f32, y: f32) -> (f32, f32) {
+        (
+            self.a * x + self.c * y + self.tx,
+            self.b * x + self.d * y + self.ty,
+        )
+    }
+
+    /// AABB of the local rect `(0, 0, w, h)`'s 4 mapped corners.
+    pub fn map_rect_aabb(&self, w: f32, h: f32) -> Aabb {
+        self.map_rect_aabb_ltrb(0.0, 0.0, w, h)
+    }
+
+    /// AABB of an arbitrary LOCAL rect `(x0, y0)..(x1, y1)` mapped through this
+    /// affine — the per-side-reach twin of [`Self::map_rect_aabb`] (P3): a drop
+    /// shadow's offset is LOCAL (it rotates with the node), so the tile indexer
+    /// inflates the LOCAL rect per side and maps the inflated corners, instead
+    /// of outsetting the already-mapped AABB (wrong under rotation).
+    pub fn map_rect_aabb_ltrb(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Aabb {
+        let corners = [
+            self.map_point(x0, y0),
+            self.map_point(x1, y0),
+            self.map_point(x0, y1),
+            self.map_point(x1, y1),
+        ];
+        let (mut min_x, mut min_y) = corners[0];
+        let (mut max_x, mut max_y) = corners[0];
+        for &(x, y) in &corners[1..] {
+            min_x = min_x.min(x);
+            min_y = min_y.min(y);
+            max_x = max_x.max(x);
+            max_y = max_y.max(y);
+        }
+        Aabb {
+            x: min_x,
+            y: min_y,
+            w: max_x - min_x,
+            h: max_y - min_y,
+        }
+    }
+}
+
+/// The node-local transform per D10 (parity matrix §1) — the SAME formula as
+/// `render/transform.rs::local_matrix` (the painting twin; the two MUST stay in
+/// lockstep or the dirty-tile footprint desyncs from the pixels):
+/// `T(x + w/2, y + h/2) · R(rotation°) · F(flipH) · T(-w/2, -h/2)`
+/// over the gesture-effective values (`Modifiers::effective_local` — box
+/// override replaces x/y/w/h/rotation, drag translation already folded into
+/// `eff.x`/`eff.y`, composing BEFORE the local matrix so descendants ride
+/// along). Flip stays the shape's own. Public so a subtree walker (the tile
+/// re-indexer in `wasm_api`) can compose ONE local matrix per visited node
+/// onto a precomposed parent `Affine` instead of re-walking the ancestor
+/// chain per descendant.
+pub fn local_affine(s: &Shape, eff: &EffectiveLocal) -> Affine {
+    let flip_x = if s.flip_horizontal { -1.0 } else { 1.0 };
+    Affine::translate(eff.x + eff.w * 0.5, eff.y + eff.h * 0.5)
+        .concat(&Affine::rotate_deg(eff.rotation))
+        .concat(&Affine::scale(flip_x, 1.0))
+        .concat(&Affine::translate(-eff.w * 0.5, -eff.h * 0.5))
+}

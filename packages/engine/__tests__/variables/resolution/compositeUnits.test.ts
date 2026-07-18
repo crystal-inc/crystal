@@ -5,7 +5,7 @@
  * `_dimensionCases` matrix so every unit shape is exercised.
  */
 import { describe, expect, it } from 'vitest';
-import { resolveCompositeVariableValue } from '../../../src/variables/resolution';
+import { resolveCompositeVariableValue as resolveCompositeVariableValueResult } from '../../../src/variables/resolution';
 import type {
   AnyVariableValue,
   BoxShadowPart,
@@ -14,6 +14,11 @@ import type {
   ResolvedBorderValue,
 } from '../../../src/variables/types';
 import { DIMENSION_CASES } from '../_dimensionCases';
+import { resolvedValue } from './_resultTestUtils';
+
+const resolveCompositeVariableValue = (
+  ...args: Parameters<typeof resolveCompositeVariableValueResult>
+) => resolvedValue(resolveCompositeVariableValueResult(...args));
 
 describe('typography parts apply unit conversion', () => {
   for (const { source, expectedPx } of DIMENSION_CASES) {
@@ -52,7 +57,6 @@ describe('typography parts apply unit conversion', () => {
     });
   }
 });
-
 describe('border width applies unit conversion', () => {
   for (const { source, expectedPx } of DIMENSION_CASES) {
     it(`width "${source}" resolves to ${expectedPx}`, () => {

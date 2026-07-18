@@ -1,6 +1,7 @@
 import type { ConvertNodeTypeInput, OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { convertNodeType as engineConvertNodeType, canConvertNodeType } from '@repo/engine/operations';
 
 /**
@@ -41,5 +42,5 @@ export async function convertNodeType(input: ConvertNodeTypeInput): Promise<Oper
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Convert type', () => _convertNodeType(input));
+  return runWorkspaceAction(doc, 'Convert type', () => _convertNodeType(input));
 }

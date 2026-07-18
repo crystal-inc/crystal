@@ -12,7 +12,7 @@ use crate::render::effects::{
 use crate::render::geometry::silhouette;
 use crate::render::images::draw_image;
 use crate::render::instances::draw_instance;
-use crate::render::paints::skia_blend;
+use crate::render::paints::apply_user_blend;
 use crate::render::strokes::draw_shape_strokes;
 use crate::render::text::{override_text_hash, paint_text, paint_text_shadows, text_extent_height};
 use crate::render::transform::local_matrix;
@@ -250,18 +250,18 @@ pub(super) fn paint_subtree(
             layer_paint.set_alpha_f(next_opacity.clamp(0.0, 1.0));
         }
         if needs_blend_layer {
-            // PassThrough/Normal are filtered out above; skia_blend maps the
-            // real blend. (Normal would map to SrcOver — a plain isolation
-            // layer — but the wire never reaches here with Normal today.)
-            layer_paint.set_blend_mode(skia_blend(s.blend_mode));
+            // PassThrough/Normal are filtered out above; apply_user_blend maps
+            // the real blend — a native `SkBlendMode` for most, the custom
+            // blender for linear-burn. (Normal would map to SrcOver — a plain
+            // isolation layer — but the wire never reaches here with Normal today.)
+            apply_user_blend(&mut layer_paint, s.blend_mode);
         }
         tracked_save_layer(canvas, &layer_paint);
     }
 
     // LAYER BLUR (C.1): one save_layer per visible blur effect, wrapping the
-    // node's WHOLE scope — shadows, body, AND children (see the module
-    // BLUR-CHILDREN DECISION note: PixiJS puts the filter on the root
-    // container which holds the child container, so children blur today).
+    // node's whole scope — shadows, body, and children (see the module's
+    // blur-children decision).
     // Pushed even when the body misses the tile — a child inside the tile
     // must still paint blurred. NOT LOD-gated (blur ≠ shadow). Counted into the
     // same per-frame save_layer tally as the D2/D4 layers (step 1b telemetry).
@@ -561,7 +561,7 @@ pub(super) fn paint_subtree(
     // corner clamp. For a radius-0 frame `silhouette` returns a plain rect path
     // — `clip_path` over a rect path is equivalent to `clip_rect`, so radius-0
     // clipping (the tile_paint golden's frame) stays binary-identical. AA on
-    // the clip matches today's PixiJS mask (anti-aliased fill).
+    // the clip remains anti-aliased.
     if clips {
         if let Some(path) = silhouette(s, &eff) {
             canvas.clip_path(&path, skia_safe::ClipOp::Intersect, true);

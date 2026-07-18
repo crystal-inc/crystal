@@ -1,5 +1,30 @@
 export * from './types';
-export { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue, evaluateExpression, applyColorModifier, applyColorModifierDirect, makeEvalContext, literalToResolvedValue, resolvedValueToParsedLiteral } from './resolution';
+export * from './conflicts';
+export {
+  createVariableId,
+  allocateVariableIds,
+  parseVariableId,
+  VariableIdentityAllocationError,
+  VARIABLE_ID_ALLOCATION_ATTEMPTS,
+  type VariableIdentityAllocationFailure,
+} from './identity';
+export {
+  resolveVariableValue,
+  resolveFromContext,
+  resolveCompositeVariableValue,
+  evaluateExpression,
+  applyColorModifier,
+  applyColorModifierDirect,
+  makeEvalContext,
+  literalToResolvedValue,
+  resolvedValueToParsedLiteral,
+  isResolved,
+  asVariableResolutionContext,
+  type ResolutionResult,
+  type VariableResolutionContext,
+  type VariableResolutionContextInput,
+  type VariableResolutionLookup,
+} from './resolution';
 export { parseSource, type ParsedSource } from './source/parseSource';
 export { type ParsedLiteral } from './source/literalParsers';
 export {
@@ -7,12 +32,29 @@ export {
   containsReference,
   asPureReference,
   replaceReference,
+  replaceReferences,
   substituteReferences,
 } from './source/references';
-export { VariableStore } from './VariableStore';
+export {
+  VariableStore,
+  type VariableActiveModeChange,
+  type VariableRecordChange,
+  type VariableResolutionSnapshot,
+  type VariableResolutionSnapshotOptions,
+  type VariableStoreChange,
+} from './VariableStore';
+export {
+  VariablePreviewStore,
+  type OwnedVariablePreviewStore,
+  type VariablePreviewChange,
+  type VariablePreviewOwner,
+} from './preview/VariablePreviewStore';
+export { VariableDependencyIndex } from './VariableDependencyIndex';
 export {
   rewriteRefsInVariableValue,
+  rewriteRefsInVariableValueBatch,
   type RemapReport,
+  type VariableConsumerRenameFailure,
 } from './rename';
 export * from './binding';
 export {
@@ -21,19 +63,79 @@ export {
   serializeVariableValue,
   parseVariableValue,
   serializeVariableStore,
+  serializeVariableStoreToDtcg,
   deserializeIntoVariableStore,
+  deserializeDtcgIntoVariableStore,
+  replaceVariableStoreFromSerialized,
+  replaceVariableStoreFromDtcg,
   dtcgToInternalType,
   internalToDtcgType,
   type FlattenResult,
+  type FlattenDTCGOptions,
+  VariableImportConflictError,
+  type VariableImportConflictKind,
+  VariableImportReferenceError,
+  VariableImportValidationError,
+  type VariableImportValidationFailure,
+  type VariableImportReferenceFailure,
+  type VariableImportReferenceKind,
+  type VariableImportReferenceRelation,
+  VariableExportConflictError,
+  type VariableExportConflictKind,
 } from './serialization';
 export { specializeDTCGDimension } from './dtcg-import';
-export { SET_VARIABLES } from './keys';
 export {
-  computeUsageIndex,
-  type UsageInfo,
-  type UsageLocation,
-} from './usage';
-export { validateVariableValue, validateName, type ValidationResult } from './validation';
+  decodePersistedVariableRecord,
+  preparePersistedVariableRecord,
+  PersistedVariableDecodeError,
+  type PersistedVariableDecodeFailure,
+  type PersistedVariableDecodeBudget,
+  type PersistedVariableDecodeOptions,
+  type PersistedVariableRecordReader,
+  type PreparedPersistedVariableRecord,
+} from './persistedVariable';
+export {
+  SET_VARIABLES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_VERSION,
+  VAR_DESCRIPTION,
+  VAR_PATH,
+  VAR_SCOPES,
+  VAR_TYPE,
+  VAR_VALUE,
+} from './keys';
+export { computeUsageIndex, type UsageInfo, type UsageLocation } from './usage';
+export {
+  assertWellFormedUtf16,
+  assertValidIdentityString,
+  assertValidDataString,
+  assertValidEntityName,
+  assertMatchingIdentityString,
+  assertOptionalMatchingIdentityString,
+  isWellFormedUtf16,
+  VariableDataValidationError,
+  type VariableDataValidationFailure,
+  validateVariableValue,
+  validateName,
+  validateVariablePath,
+  type ValidationResult,
+} from './validation';
+export {
+  VARIABLE_SCOPES_BY_TYPE,
+  VARIABLE_SCOPE_VALUES,
+  isScopeApplicableToType,
+  isVariableScope,
+  isCanonicalVariableScopeSelection,
+  toggleVariableScopeSelection,
+  variableScopesForExport,
+} from './scopes';
+export { isSetStatus, prepareVariableCollection, prepareVariableMode } from './preparedEntities';
+export {
+  allocateDuplicateGroupPrefix,
+  type DuplicateGroupPrefixAllocation,
+} from './pathAllocation';
 export { defaultTargetsForVariable, compatibleTargetsForVariable } from './apply';
 export { hasSource, hasParts, isMultiShadow } from './predicates';
 export { forEachSource, mapSources } from './walk';
