@@ -1,4 +1,4 @@
-import { useState, useRef, useCallback, type PointerEvent } from 'react';
+import { useState, useRef, useEffect, useCallback, type PointerEvent } from 'react';
 import { useMountEffect, useWindowEvent } from '@repo/shared/react';
 
 interface UseScrubOptions {
@@ -30,7 +30,9 @@ export function useScrub({
   const [scrubbing, setScrubbing] = useState(false);
   const active = useRef(false);
   const cancelCallback = useRef(onScrubCancel);
-  cancelCallback.current = onScrubCancel;
+  useEffect(() => {
+    cancelCallback.current = onScrubCancel;
+  });
   const scrubStartValue = useRef(value);
   const accumulatedDelta = useRef(0);
 

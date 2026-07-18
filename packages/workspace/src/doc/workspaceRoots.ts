@@ -62,6 +62,7 @@ export interface WorkspaceRoots {
  * Inspect that evidence before asking Yjs for a typed getter, since the getter
  * itself would otherwise mask an incompatible persisted root type.
  */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs exposes hydrated shared roots as AbstractType<YEvent<any>>.
 export function isMapCompatibleHydratedRoot(root: Y.AbstractType<any>): boolean {
   if (root instanceof Y.Map) return true;
   return Object.getPrototypeOf(root) === Y.AbstractType.prototype && root._start === null;

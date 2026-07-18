@@ -101,6 +101,7 @@ export class Undo {
     return Promise.resolve();
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- required by Y.UndoManager's scope API.
   constructor(scope: Y.AbstractType<any> | Y.AbstractType<any>[], trackedOrigin: object) {
     this.manager = new Y.UndoManager(scope, {
       trackedOrigins: new Set([trackedOrigin]),
@@ -144,6 +145,7 @@ export class Undo {
   }
 
   /** Add a scope member after construction (e.g. new page added). */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- required by Y.UndoManager's scope API.
   addToScope(scope: Y.AbstractType<any>): void {
     this.manager.addToScope(scope);
   }
