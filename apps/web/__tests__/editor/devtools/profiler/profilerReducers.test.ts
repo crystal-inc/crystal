@@ -454,8 +454,8 @@ describe('isLaneBackedUp / laneReadout', () => {
   });
 
   it('builds a readout with the backed-up flag', () => {
-    const ro = laneReadout('font-bake', lane({ active: 3, lastDurationMs: 12 }));
-    expect(ro.label).toBe('font-bake');
+    const ro = laneReadout('image-decode', lane({ active: 3, lastDurationMs: 12 }));
+    expect(ro.label).toBe('image-decode');
     expect(ro.lane.lastDurationMs).toBe(12);
     expect(ro.backedUp).toBe(true);
   });

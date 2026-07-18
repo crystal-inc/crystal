@@ -13,9 +13,8 @@ use crate::scene::paint_data::GradientStop;
 use super::color::{straight_srgb, unpack_color4f};
 
 /// Stops → parallel (colors, positions) arrays for the Skia gradient API.
-/// Positions are NaN-guarded + clamped to [0, 1] (helpers.ts:34-37 — the
-/// last-line defence so a drag-overshot stop like 1.00191 never bricks the
-/// pipeline), then sorted ascending (GradientPatternCache.ts:60; Skia requires
+/// Positions are NaN-guarded + clamped to [0, 1] as a last-line defence so a
+/// drag-overshot stop like 1.00191 never bricks the pipeline, then sorted ascending (Skia requires
 /// monotonic positions where Canvas2D tolerated any order).
 pub(super) fn ramp_stops(stops: &[GradientStop]) -> (Vec<Color4f>, Vec<f32>) {
     let mut pairs: Vec<(f32, Color4f)> = stops
@@ -49,14 +48,8 @@ pub(super) fn clamped_straight_gradient<'a>(colors: &'a [Color4f], pos: &'a [f32
 /// cos/sin sweep the unit box, then start/end map onto (w, h) —
 /// `start = ((0.5 − cos·0.5)·w, (0.5 − sin·0.5)·h)`, `end` mirrored.
 ///
-/// SHEAR FIDELITY (flagged for the B.7 visual-parity gate): PixiJS computes
-/// `t` in UNIT space — it normalizes x/w and y/h BEFORE projecting onto the
-/// gradient axis — so on non-square bounds with diagonal angles today's
-/// iso-lines are SHEARED (not perpendicular to the start→end axis). Our
-/// px-space endpoints yield true perpendicular iso-lines: the endpoints (and
-/// every axis-aligned angle) agree exactly, the diagonal midfield differs.
-/// If unit-space parity turns out to matter at B.7, define the gradient in
-/// unit space and apply a `scale(w, h)` local matrix instead.
+/// On non-square bounds, px-space endpoints keep diagonal iso-lines
+/// perpendicular to the start→end axis. Axis-aligned angles map exactly.
 /// The Skia LOCAL matrix for a gradient carrying an explicit 2×3 `transform`.
 ///
 /// The engine `transform` maps NORMALIZED box space [0,1]² → gradient-unit
@@ -78,8 +71,7 @@ pub(super) fn gradient_transform_local(t: &[f32; 6], w: f32, h: f32) -> Option<M
     Some(Matrix::scale((w, h)) * inv)
 }
 
-/// TS-parity radius guard (`|| 0.001` at helpers.ts:54, `|| 1` at
-/// GradientPatternCache.ts:71-72), hardened for Rust: JS `||` only catches
+/// Radius guard matching the TS projection defaults, hardened for Rust: JS `||` only catches
 /// the falsy 0/NaN, but a non-finite or negative component here would feed
 /// NaN (or an inverted axis) into the local matrix — so ALL degenerate
 /// values (non-finite or ≤ 0) collapse to the same fallback the zero guard

@@ -10,11 +10,8 @@
 //! `PIXEL_GRID_FULL`, and the dot grid fades OUT over `DOT_FADE_START`→`DOT_FADE_END`
 //! — how those two bands sit relative to each other sets the transition (a brief
 //! overlap where both show, or a clean hand-off), tunable via the constants below.
-//! Same `DOT_SPACING` / LOD thresholds as the live PixiJS `BackgroundRenderer`
-//! (`packages/renderer/src/rendering/BackgroundRenderer.ts`); the divergences are
-//! the crossfade timing (that fallback couples the dots to a later grid onset) and
-//! Z-ORDER (it keeps the pixel grid behind content) — render-core is canonical and
-//! owns this timing plus the over-content overlay.
+//! `DOT_SPACING`, the LOD thresholds, crossfade timing, and z-order below define
+//! the canonical background behavior.
 //!
 //! WHY A RENDER-CORE PASS, NOT A CSS LAYER (decision I4): the eyedropper (9b.7)
 //! reads pixels off the render-core WebGL canvas, so a CSS background under the
@@ -25,8 +22,7 @@
 //! DEVICE px (`* dpr`), constant-size at any zoom; only the SPACING tracks the
 //! viewport (world `DOT_SPACING` × the device factor). The grid stays crisp.
 //!
-//! The bg/dot colors arrive on the wire as 24-bit `0xRRGGBB` (the engine's
-//! `cssToPixi` drops alpha); the per-frame dot/grid ALPHA is computed render-side
+//! The bg/dot colors arrive on the wire as 24-bit `0xRRGGBB`; the per-frame dot/grid ALPHA is computed render-side
 //! from the viewport scale (the LOD crossfade), exactly as the TS renderer does.
 
 use crate::render::Viewport;
@@ -53,18 +49,14 @@ const DOT_MIN_SPACING: f32 = 4.0;
 // given alpha. It lives here today because: (1) the background is painted INSIDE the
 // Rust frame loop for the eyedropper (decision I4), so a per-frame alpha would add
 // wire chatter for something that's a pure fn of the scale Rust already holds;
-// (2) it MIRRORS the renderer's LOD model (`@repo/renderer` config + `core/lod`),
-// where zoom-driven visibility is classically a renderer concern; (3) its
-// `DOT_SPACING`/LOD thresholds still hand-mirror the retiring PixiJS
-// `BackgroundRenderer` (the crossfade constants no longer do — see the module doc).
-// A clean future
+// (2) it matches the renderer's LOD model (`@repo/renderer` config + `core/lod`),
+// where zoom-driven visibility is a renderer concern. A clean future
 // split: push these THRESHOLDS from TS over the wire once, keep the cheap per-frame
 // evaluation here. Until then, this is the single source of truth for the timing.
 
 /// The pixel grid is FULLY present at/above this scale; below it the grid fades in
 /// over the short band `PIXEL_GRID_FADE_SPAN` — a quick "appear" animation. Lower it
-/// to show the grid at a closer zoom. (render-core is canonical: the retired PixiJS
-/// fallback shows the grid only at a further zoom, behind content.)
+/// to show the grid at a closer zoom.
 const PIXEL_GRID_FULL: f32 = 5.0;
 /// Width (in scale units) of the pixel grid's fade-in band immediately below
 /// `PIXEL_GRID_FULL` — the "appear" animation. Smaller = a snappier fade-in.
@@ -105,7 +97,7 @@ impl BackgroundPattern {
 }
 
 /// The decoded canvas-background state pushed from TS via `set_background`. The
-/// colors are 24-bit `0xRRGGBB` (the engine's `cssToPixi` output — no alpha).
+/// colors are 24-bit `0xRRGGBB` with no alpha channel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BackgroundState {
     /// Page background color, `0xRRGGBB` (opaque — fills the whole canvas).

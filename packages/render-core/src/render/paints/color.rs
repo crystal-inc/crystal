@@ -8,8 +8,7 @@ use skia_safe::{Color, Color4f};
 
 /// D11: straight (unpremultiplied) sRGB interpolation, pinned explicitly on
 /// every gradient — never rely on a default that an skia-safe upgrade could
-/// silently change. `Destination` color space = the raw byte lerp Canvas2D /
-/// PixiJS perform (the parity source's behavior).
+/// silently change. `Destination` color space performs a raw sRGB byte lerp.
 pub(super) fn straight_srgb() -> Interpolation {
     Interpolation {
         in_premul: interpolation::InPremul::No,

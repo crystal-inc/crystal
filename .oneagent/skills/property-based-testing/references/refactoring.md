@@ -6,7 +6,7 @@ Identify code that could be refactored to enable or improve property-based testi
 
 | Pattern | Problem | Solution | Properties Enabled |
 |---------|---------|----------|-------------------|
-| I/O mixed with logic | Can't test without mocks / real PIXI / real Yjs | Extract pure core | Multiple |
+| I/O mixed with logic | Can't test without mocks / a real renderer / real Yjs | Extract pure core | Multiple |
 | Encode without decode | No roundtrip possible | Add inverse operation | Roundtrip |
 | Hardcoded config | Can't test edge cases | Inject dependencies | Full coverage |
 | In-place mutation returning `void` | Hard to verify before/after | Keep mutation, also expose a pure reducer | Comparison properties |
@@ -15,15 +15,15 @@ Identify code that could be refactored to enable or improve property-based testi
 
 ## The monorepo pattern: pure core / stateful shell
 
-This is already the dominant pattern in the repo — `@repo/engine` is pure TS (no Yjs, no PIXI, no stores); `@repo/workspace` wraps it with Yjs persistence; `@repo/renderer` wraps the same engine types with PIXI; `apps/web` wires everything through Zustand. **Property tests almost always target the pure-core layer, or stub the shell.**
+This is already the dominant pattern in the repo — `@repo/engine` is pure TS (no Yjs, renderer, or stores); `@repo/workspace` wraps it with Yjs persistence; `@repo/renderer` projects the same engine types into render-core; `apps/web` wires everything through Zustand. **Property tests almost always target the pure-core layer, or stub the shell.**
 
-When a new module is hard to test, ask: *which layer does this belong in?* If the answer is "pure" but the file currently imports PIXI, `Y.Doc`, or a store — extract the pure core.
+When a new module is hard to test, ask: *which layer does this belong in?* If the answer is "pure" but the file currently imports a renderer host, `Y.Doc`, or a store — extract the pure core.
 
 ## Refactoring Patterns
 
 ### 1. Extract Pure Core from Impure Functions (High Impact)
 
-**Pattern**: A function mixes domain logic with I/O (Yjs, PIXI, DOM, network).
+**Pattern**: A function mixes domain logic with I/O (Yjs, renderer host, DOM, network).
 
 ```ts
 // BEFORE — hard to test; needs a real Y.Doc + Yjs observer + fake timers
@@ -197,5 +197,5 @@ For each refactoring opportunity:
 - **Breaking public API without warning**: flag breaking changes clearly and offer backwards-compatible alternatives
 - **Over-engineering**: not every function needs to be perfectly testable — prioritize high-value code (geometry, serialization, scene-graph ops, resolution)
 - **Ignoring existing tests**: run `pnpm test` after refactoring to verify behavior unchanged
-- **Refactoring into the wrong layer**: a new helper that imports PIXI does not belong in `@repo/engine`
+- **Refactoring into the wrong layer**: a new helper that imports a renderer host does not belong in `@repo/engine`
 - **Not considering effort vs value**: a complex refactor that only enables "no crash" is rarely worth it

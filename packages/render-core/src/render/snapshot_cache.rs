@@ -11,14 +11,12 @@
 // frame stamp (the LRU key). A SEPARATE `content_version` field guards content
 // staleness (see `get_or_bake`).
 //
-// ZOOM-STEPPED RESOLUTION (ported from PixiJS `shapes/applyEffects.ts`
-// `steppedCacheResolution`). `makeImageSnapshot` bakes at the CURRENT size
+// ZOOM-STEPPED RESOLUTION. `makeImageSnapshot` bakes at the current size
 // ignoring later scale, so a 1×-baked snapshot looks blurry once zoomed in. We
 // bake HIGHER when zoomed in — but step the resolution to the coarse `ZOOM_LADDER`
 // band (constant WITHIN a band → NO re-bake mid-zoom, only on a step crossing),
 // clamped to `MAX_SNAPSHOT_RESOLUTION` and × dpr. Between steps the snapshot is
-// BLITTED (scaled), so it's slightly soft when zoomed within a band — exactly the
-// PixiJS tradeoff (accepted).
+// blitted (scaled), so it is slightly soft when zoomed within a band.
 //
 // 4096² CAP (ported `MAX_CACHE_TEXTURE_PX` + `cacheBoundsWithinCap`). A snapshot's
 // device dimension (the padded box × step) must be ≤ `MAX_SNAPSHOT_TEXTURE_PX` —
@@ -38,12 +36,12 @@ use std::collections::HashMap;
 use skia_safe::Image;
 
 /// Hard cap on a snapshot's device pixel dimension (Skia / the GPU clamp/fail
-/// above ~4096²). Ported from PixiJS `MAX_CACHE_TEXTURE_PX`. A padded effect box
+/// above ~4096²). A padded effect box
 /// whose device size exceeds this in either axis falls back to the live filter.
 pub const MAX_SNAPSHOT_TEXTURE_PX: f32 = 4096.0;
 
 /// Clamp on the stepped snapshot resolution so a deep zoom never demands an
-/// enormous texture. Ported from PixiJS `MAX_CACHE_RESOLUTION`.
+/// enormous texture.
 pub const MAX_SNAPSHOT_RESOLUTION: f32 = 4.0;
 
 /// The snapshot resolution for a viewport `scale` × `dpr`:
@@ -75,9 +73,8 @@ pub fn stepped_snapshot_step(scale: f32, dpr: f32) -> f32 {
     step.min(MAX_SNAPSHOT_RESOLUTION) * dpr
 }
 
-/// Would a padded box of `padded_w × padded_h` LOCAL units, baked at device
-/// `step`, stay within the GPU texture cap? Ported from PixiJS
-/// `cacheBoundsWithinCap`: the device dimension is `padded × step`, and above
+/// Would a padded box of `padded_w × padded_h` local units, baked at device
+/// `step`, stay within the GPU texture cap? The device dimension is `padded × step`, and above
 /// `MAX_SNAPSHOT_TEXTURE_PX` in either axis Skia clamps/fails, so the consumer
 /// falls back to the live path. The caller passes the box ALREADY padded by the
 /// effect reach on every side (`+ painted_outset × 2`).

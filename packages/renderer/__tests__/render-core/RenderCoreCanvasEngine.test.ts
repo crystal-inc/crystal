@@ -437,7 +437,7 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
-  it('ViewportManager under render-core calls set_viewport (not a Pixi container mutate)', () => {
+  it('ViewportManager forwards viewport state to render-core', () => {
     const { core, calls } = recordingCore();
     const graph = seedGraph();
     const sp = makeStateProvider(graph);
@@ -453,7 +453,7 @@ describe('RenderCoreCanvasEngine', () => {
     // Pan/zoom the viewport + wake → ViewportManager pushes set_viewport. The
     // viewport's SCREEN-CSS pan (x: -150, y: 75) is converted to render-core's
     // WORLD-space pan by dividing by the scale (÷2 → -75, 37.5), so the on-screen
-    // device translation (tx·scale·dpr) matches the PixiJS content-container pan.
+    // device translation is tx·scale·dpr in render-core screen space.
     sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
     engine.markDirty();
     flushFrames(1);
@@ -1444,8 +1444,8 @@ describe('RenderCoreCanvasEngine', () => {
     });
 
     it('returns null when the handle did not inject the export exports (graceful degrade)', () => {
-      // The shared recordingCore has NO rasterExport (an older build / PixiJS
-      // fallback / a test stub) → no channel → apps/web reports "unavailable".
+      // The shared recordingCore has no rasterExport (an older build or a test
+      // stub) → no channel → apps/web reports "unavailable".
       const { core } = recordingCore();
       const { engine } = initExportEngine(core);
       expect(engine.getExportChannel()).toBeNull();

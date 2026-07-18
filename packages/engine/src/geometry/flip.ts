@@ -11,7 +11,7 @@ export type FlipAxis = 'horizontal' | 'vertical';
  *
  * The data model carries only `flipHorizontal` (vertical flip is derivable
  * from horizontal flip + rotation), and the renderer composes the visual as
- * `scale → rotate` (PixiJS standard). For "click flip H makes the shape look
+ * `scale → rotate`, matching the renderer transform convention. For "click flip H makes the shape look
  * like a mirror of itself" (standard design-tool behavior), the stored rotation has to be
  * NEGATED — not passed through — because `reflectX ∘ rotate(θ) = rotate(-θ) ∘
  * reflectX` is the canonical identity for composing a reflection with an

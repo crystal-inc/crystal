@@ -3,20 +3,16 @@
 //! accent shared across the chrome draw passes.
 
 // ── Constants (CSS px → device px via `* dpr`); mirror config.ts discipline ──
-/// Handle side length in CSS px. Constant regardless of zoom. Mirrors the
-/// PixiJS `SELECTION_HANDLE_SIZE` (8) so render-core's resize handles read the
-/// same on-screen size as the legacy renderer.
+/// Handle side length in CSS px. Constant regardless of zoom.
 pub(super) const HANDLE_PX: f32 = 8.0;
 /// Hairline stroke width in CSS px — a 1px line at any zoom.
 pub(super) const HAIRLINE_PX: f32 = 1.0;
 /// Component-selection accent (skia ARGB) — component purple `#9747FF`.
 pub(super) const COMPONENT_PURPLE: u32 = 0xFF9747FF;
-/// Snap-guide accent (skia ARGB) — mirrors the PixiJS `SNAP_GUIDE_COLOR`
-/// (`0xff3366`, the pink-red snap line) so the snap guides read the SAME
-/// color as the legacy renderer (was a flat `#FF0000`, which read harsher).
+/// Snap-guide accent (skia ARGB), the pink-red `#FF3366` snap line.
 pub(super) const SNAP_GUIDE_RED: u32 = 0xFFFF3366;
 /// Live-measurement accent (skia ARGB) — distance red `#FF0000`. Used by
-/// the measurement dimension lines (no live PixiJS producer to mirror).
+/// the measurement dimension lines.
 pub(super) const SNAP_RED: u32 = 0xFFFF0000;
 /// Equal-distribution accent (skia ARGB) — equal-spacing magenta `#FF00FF`.
 /// Equal-spacing markers (segment + `=` glyph) draw in this instead of `SNAP_RED`
@@ -25,11 +21,9 @@ pub(super) const MEASURE_MAGENTA: u32 = 0xFFFF00FF;
 /// Marquee fill alpha (over the selection color).
 pub(super) const MARQUEE_FILL_ALPHA: u8 = 0x1A; // ~0.1
 /// Drop-target outline stroke multiplier — reads thicker than a plain selection.
-/// Mirrors the PixiJS `drawDropTarget` (`width: 2` solid).
 pub(super) const DROP_TARGET_STROKE_MUL: f32 = 2.0;
 /// Per-node outline alpha in a MULTI-selection (the non-primary, handle-less
-/// boxes), so the primary combined bbox reads as the main chrome. Mirrors the
-/// PixiJS `SelectionRenderer`'s `alpha: 0.5` on per-node outlines.
+/// boxes), so the primary combined bbox reads as the main chrome.
 pub(super) const SECONDARY_BOX_ALPHA: u8 = 0x80; // ~0.5
 /// Cursor arrow length in CSS px (× dpr). A small pointer triangle.
 pub(super) const CURSOR_ARROW_PX: f32 = 14.0;
@@ -41,10 +35,8 @@ pub(super) const TEXT_GAP_PX: f32 = 4.0;
 
 /// Gap between a container label's TEXT BOTTOM and the node's top edge, in CSS
 /// px — MUST equal the TS `CONTAINER_LABEL_GAP_PX` (renderer `config.ts`): the
-/// shared layout pass (`layoutContainerLabels`) computes pixi's anchors with
-/// it, and the wire ships only the node box, so this pass re-derives the same
-/// anchor. Drift here = every label sits offset vs the PixiJS twin (the SSIM
-/// corpus caught exactly that as roaming label-band divergences).
+/// shared layout pass (`layoutContainerLabels`) computes anchors with it, and
+/// the wire ships only the node box, so this pass re-derives the same anchor.
 pub(super) const CONTAINER_LABEL_GAP_PX: f32 = 6.0;
 /// Corner-radius handle circle radius in CSS px (× dpr). Mirrors the TS
 /// `CORNER_RADIUS_HANDLE_RADIUS`.
@@ -55,7 +47,7 @@ pub(super) const CORNER_HANDLE_RADIUS_PX: f32 = 3.5;
 pub(super) const CORNER_HANDLE_MIN_OFFSET_PX: f32 = 16.0;
 /// Path-edit anchor square side in CSS px (× dpr). Mirrors the TS `VERTEX_SIZE`.
 pub(super) const PATH_VERTEX_PX: f32 = 6.0;
-/// Path-edit anchor stroke width in CSS px (× dpr). Mirrors the PixiJS `1.5`.
+/// Path-edit anchor stroke width in CSS px (× dpr).
 pub(super) const PATH_VERTEX_STROKE_PX: f32 = 1.5;
 /// Path-edit bezier control-handle circle radius in CSS px (× dpr). Mirrors the
 /// TS `HANDLE_RADIUS`.
@@ -70,21 +62,19 @@ pub(super) const EQUAL_MARK_HALF_PX: f32 = 3.0;
 /// from the segment center (CSS px × dpr) — so the two ticks sit `2 *
 /// EQUAL_MARK_GAP_PX` apart.
 pub(super) const EQUAL_MARK_GAP_PX: f32 = 2.0;
-/// Pen-creation rubber-band segment alpha (over the selection color). Mirrors the
-/// PixiJS `PenPreviewRenderer`'s `alpha: 0.4` preview line.
+/// Pen-creation rubber-band segment alpha (over the selection color).
 pub(super) const PEN_RUBBER_BAND_ALPHA: u8 = 0x66; // ~0.4
-/// Pen-creation vertex hint-ring radius in CSS px (× dpr). Mirrors the PixiJS
+/// Pen-creation vertex hint-ring radius in CSS px (× dpr):
 /// `VERTEX_SIZE / 2 + 2` (6/2 + 2 = 5).
 pub(super) const PEN_HINT_RING_RADIUS_PX: f32 = 5.0;
-/// Pen-creation hint-ring stroke width in CSS px (× dpr). Mirrors the PixiJS `2`.
+/// Pen-creation hint-ring stroke width in CSS px (× dpr).
 pub(super) const PEN_HINT_RING_STROKE_PX: f32 = 2.0;
-/// Pen-creation connect `×` half-arm length in CSS px (× dpr). Mirrors the PixiJS
-/// `crossSize` (2.5).
+/// Pen-creation connect `×` half-arm length in CSS px (× dpr).
 pub(super) const PEN_CONNECT_CROSS_HALF_PX: f32 = 2.5;
-/// Pen-creation connect `×` stroke width in CSS px (× dpr). Mirrors the PixiJS `1.5`.
+/// Pen-creation connect `×` stroke width in CSS px (× dpr).
 pub(super) const PEN_CONNECT_CROSS_STROKE_PX: f32 = 1.5;
-/// Pen-creation connect `×` accent (skia ARGB) — amber/orange close cue,
-/// matching the PixiJS `CONNECT_COLOR` `0xf59e0b` at `alpha: 0.8`.
+/// Pen-creation connect `×` accent (skia ARGB) — amber/orange close cue
+/// `#F59E0B` at 0.8 alpha.
 pub(super) const PEN_CONNECT_AMBER: u32 = 0xCCF59E0B; // 0.8 alpha, #F59E0B
 
 /// Per-corner inward diagonal directions: TL, TR, BR, BL. Mirrors the TS

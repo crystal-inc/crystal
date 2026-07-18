@@ -30,7 +30,7 @@ pub fn layout_width(mode: AutoResize, box_w: f32) -> f32 {
 /// RESIZE MODIFIER box. During a resize gesture the renderer writes a per-id box
 /// override (`set_modifier_box`) every frame with the LIVE width/height — the
 /// graph isn't mutated until commit. The text layout must re-wrap to that live
-/// width so wrapping updates per frame (PixiJS parity); without this the
+/// width so wrapping updates per frame; without this the
 /// paragraph stays wrapped to the COMMITTED width until pointerup.
 ///
 /// `committed` is the node's committed `(w, h)`; `modifier_box` is the active

@@ -175,7 +175,7 @@ fn non_finite_radius_does_not_panic_and_paints_deterministically() {
 
 #[test]
 fn angular_starts_at_12_oclock_clockwise() {
-    // GradientPatternCache.ts:66-69: t = 0 at 12 o'clock, clockwise sweep.
+    // t = 0 at 12 o'clock with a clockwise sweep.
     // Skia's sweep starts at 3 o'clock (also clockwise in y-down) → the
     // −90° offset is the ONLY correction, no direction flip.
     let data = PaintData::Angular {
@@ -211,7 +211,7 @@ fn angular_starts_at_12_oclock_clockwise() {
 
 #[test]
 fn diamond_runtime_effect_manhattan_ramp() {
-    // GradientPatternCache.ts:71-75: t = |dx|/rx + |dy|/ry. 200×200,
+    // t = |dx|/rx + |dy|/ry. For a 200×200 box,
     // center (100,100) px, rx = ry = 100 px.
     let data = PaintData::Diamond {
         stops: stops(&[(0.0, RED), (1.0, BLUE)]),

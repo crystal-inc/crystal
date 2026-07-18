@@ -1,6 +1,6 @@
 /**
- * Gap 2 (9b.13): under the forked render-core engine there is NO PixiJS
- * `SelectionRenderer` plugin — the `'selection'` plugin name resolves to the
+ * Handle grabs under render-core use projected selection geometry; there is no
+ * selection painter plugin — the `'selection'` plugin name resolves to the
  * `SelectionHandler` (no `hitTestHandles`). TransformInteraction must STILL start
  * a resize/rotate gesture on a handle grab, by sourcing the handle geometry from
  * the engine context (render-agnostic) instead of `getPlugin('selection')`.
@@ -71,7 +71,7 @@ function downAt(screenX: number, screenY: number): PointerEvent {
   } as unknown as PointerEvent;
 }
 
-describe('TransformInteraction handle grab under the fork (no PixiJS SelectionRenderer)', () => {
+describe('TransformInteraction handle grab from projected selection geometry', () => {
   it('starts a resize gesture when grabbing the right-edge handle', () => {
     const { ctx, getPresence } = setup();
     const interaction = new TransformInteraction(ctx);

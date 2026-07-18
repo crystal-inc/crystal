@@ -1,7 +1,7 @@
 /**
  * Gap 1 (9b.13): under the forked render-core engine the transient GESTURE chrome
  * — marquee rubber-band, snap guide lines, and the pen-creation preview — has no
- * PixiJS renderer to draw it (`getPlugin('marquee' | 'snap' | 'pen-preview')`
+ * renderer-specific painter (`getPlugin('marquee' | 'snap' | 'pen-preview')`
  * returns undefined under the fork). `ChromeProducer` must gather that chrome from
  * the live-edit state each frame so it flows to `set_chrome` instead.
  *
@@ -233,7 +233,7 @@ describe('ChromeProducer — container labels (frame names)', () => {
 /**
  * Click-to-select on a container's NAME label. `SelectionHandler` resolves the
  * hit test via `getPlugin('containerLabels').hitTestLabel`; under render-core the
- * `ChromeProducer` is that provider (the Pixi `ContainerLabelRenderer` that used
+ * `ChromeProducer` is that provider (the previous label producer that used
  * to answer it isn't in the fork). The hit area is the PAINTED TEXT extent only —
  * a click past the name but still inside the (wider) frame box must NOT select.
  */

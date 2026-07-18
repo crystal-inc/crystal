@@ -70,7 +70,7 @@ function inputs(graph: SceneGraphLike, selectedIds: Set<string>) {
 }
 
 describe('buildCornerRadiusHitHandles (render-agnostic corner handles)', () => {
-  it('emits 4 corner handles for a single rect under the fork (no PixiJS renderer)', () => {
+  it('emits 4 projected corner handles for a single rect', () => {
     const graph = makeGraph({ a: makeRect('a') });
     const handles = buildCornerRadiusHitHandles(inputs(graph, new Set(['a'])));
     expect(handles).toHaveLength(4);

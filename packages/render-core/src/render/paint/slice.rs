@@ -14,8 +14,7 @@ use crate::scene::paint_data::StrokeCap;
 // sends no fills/strokes for slices, and the marker pass ignores any that
 // arrive. All constants are SCREEN pixels (CSS px — matrix §1 "w px ekranu"):
 // at zoom 2× a dash still reads as 10 CSS px, and on a dpr-2 display it spans
-// 20 device px exactly like today's PixiJS output (which divides by
-// `viewport.scale` only; resolution handles dpr). Each constant is divided by
+// 20 device px. Each constant is divided by
 // the zoom factor (NOT ×dpr) before drawing in world/local space.
 
 /// SliceShape.ts `SLICE_OUTLINE_COLOR` — subtle gray, readable but

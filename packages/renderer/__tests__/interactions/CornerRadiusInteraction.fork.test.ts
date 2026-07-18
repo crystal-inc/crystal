@@ -1,9 +1,9 @@
 /**
- * BUG#1: under the forked render-core engine there is NO PixiJS
- * `CornerRadiusRenderer` plugin — `getPlugin('cornerRadius')` resolves to
- * undefined. `CornerRadiusInteraction` must STILL start (and commit) a
+ * Corner-handle gestures operate from projected chrome geometry; there is no
+ * dedicated corner-radius painter — `getPlugin('cornerRadius')` resolves to
+ * undefined. `CornerRadiusInteraction` must still start (and commit) a
  * corner-radius gesture on a handle grab, by sourcing the handle geometry from
- * the engine context (render-agnostic) instead of the plugin.
+ * the engine context instead of a painter plugin.
  *
  * BUG#4: dragging a flipped node's corner handle must write the radius to the
  * STORED corner whose rounding paints at the grabbed VISUAL corner.
@@ -88,7 +88,7 @@ function pe(type: string, screenX: number, screenY: number): PointerEvent {
 }
 
 describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
-  it('starts a gesture on a corner handle grab with NO PixiJS renderer present', () => {
+  it('starts a gesture from projected corner-handle geometry', () => {
     const { ctx } = setup();
     const handles = buildCornerRadiusHitHandles({
       selectedIds: new Set(['a']),

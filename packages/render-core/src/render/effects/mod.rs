@@ -10,7 +10,7 @@
 // SHADOW DRAW APPROACH: each drop shadow paints the SPREAD-ADJUSTED silhouette
 // directly, filled with the effect color, with a Gaussian-blur IMAGE FILTER on
 // the paint, translated by the effect offset (offset is LOCAL — it rotates
-// with the node, like today's PixiJS shadow container). We deliberately do NOT
+// with the node). We deliberately do NOT
 // use `image_filters::drop_shadow_only`: that renders a shadow OF drawn
 // content, which would force drawing the body a second time just to derive the
 // shadow — for a solid silhouette the two are pixel-equivalent, and painting

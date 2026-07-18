@@ -128,7 +128,7 @@ function nodeChangeAffectsGrids(dirty: DirtyFlags): boolean {
  * (`getAllNodes()` + per-label `measureText`) and `collectLayoutGridsChrome`
  * (`getAllNodes()` + a per-node component check). Re-running either on every awake
  * frame — including every Partial-settle drain frame — is a fixed O(scene) tax
- * (the PixiJS `ContainerLabelRenderer` gates the same label work on `shouldUpdate`).
+ * so both follow the same dirty-flag invalidation boundary as the scene delta.
  * So BOTH results are CACHED and recomputed only on a relevant `DirtyFlags` change:
  * labels on a label-relevant change (transform / appearance / structure / scale /
  * selection), grids on a grid-relevant change (transform / layoutGrids / structure —
@@ -225,8 +225,7 @@ export class ChromeProducer {
     const { activeTool } = ctx.state.getActiveTool();
     const editingPathId = ctx.state.getEditingPathId();
 
-    // A live transform gesture hides the corner-radius handles (matches the
-    // PixiJS CornerRadiusRenderer gate).
+    // A live transform gesture hides the corner-radius handles.
     const local = presence.getLocalPresence();
     const transformActive =
       local !== null && (local.kind === 'resize' || local.kind === 'rotate' || local.kind === 'scale');
@@ -370,12 +369,10 @@ export class ChromeProducer {
   /**
    * Screen-space hit test for click-to-select on a container's NAME label — the
    * render-core provider behind `getPlugin('containerLabels')` that
-   * `SelectionHandler` resolves (under PixiJS the `ContainerLabelRenderer` was
-   * this plugin; the fork has no such renderer, so the label-layout owner answers
-   * instead). Re-lays out the labels at the LIVE viewport, because labels are
+   * `SelectionHandler` resolves. The label-layout owner answers directly.
+   * Re-lays out the labels at the live viewport, because labels are
    * screen-space chrome — a pan moves them, so the hit rects must track the
-   * current viewport (the same freshness the Pixi renderer had by re-laying-out
-   * each frame). ONLY the painted text extent is hittable (`screenWidth` /
+   * current viewport. Only the painted text extent is hittable (`screenWidth` /
    * `screenHeight`), never the whole container width. Returns the node id under
    * the point, or null.
    */

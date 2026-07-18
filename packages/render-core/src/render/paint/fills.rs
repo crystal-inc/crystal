@@ -12,10 +12,9 @@ use crate::scene::shape::{Kind, Shape};
 /// Draw every VISIBLE fill of one shape into `canvas` (whose matrix already
 /// carries the tile transform AND the shape's world matrix) in LOCAL space.
 ///
-/// ORDER (parity matrix §2 "kolejność" — anti-regression vs PixiJS): fills
-/// paint in ARRAY order, bottom-to-top, each with ITS OWN blend mode. Never
-/// grouped by blend mode — PixiJS batches same-blend fills together (a known
-/// gap), which reorders e.g. `[multiply, normal]` and changes the composite.
+/// ORDER: fills paint in array order, bottom-to-top, each with its own blend
+/// mode. Never group by blend mode, because that would reorder combinations
+/// such as `[multiply, normal]` and change the composite.
 ///
 /// GEOMETRY: one `silhouette` path per shape (geometry.rs — the single LOCAL
 /// outline source: per-edge corner clamp, squircle, ellipse, bezier), shared by
@@ -27,12 +26,11 @@ use crate::scene::shape::{Kind, Shape};
 /// STROKE-ONLY KINDS (B.5): fills are SUPPRESSED on line/arrow — TS parity
 /// (LineShape/ArrowShape draw strokes only); their silhouette is an OPEN
 /// polyline, and a fill paint would have Skia implicitly close + fill the
-/// contour, painting a region PixiJS never painted.
+/// contour and paint an unintended enclosed region.
 ///
 /// KNOWN SCOPE EDGE (owned by the `path` kind's parity pass): `skia_paint`
 /// resolves gradient geometry against `eff.w`/`eff.h`. For line/arrow that IS
-/// the contract (B.5 decision — the engine transform box, the same box TS's
-/// BaseShape gradient strokes resolve against); for the `path` kind the
+/// the contract (B.5 decision — the engine transform box); for the `path` kind the
 /// silhouette's bounds may not equal the box — decided when path painting
 /// gets its parity pass.
 ///
@@ -193,4 +191,3 @@ mod tests {
         check_fill_case("opaque-over-opaque", [0.5, 0.5, 0.9, 1.0], [0.75, 0.5, 0.25, 1.0]);
     }
 }
-

@@ -21,8 +21,8 @@ use skia_safe::{Canvas, Color, Paint, PaintStyle, Rect};
 /// 16px/scale)` so a near-zero-radius corner still shows a handle a constant 16
 /// SCREEN-px inside. The local handle point is rotated about the box center in
 /// WORLD space, then projected with the SAME `world_to_device` as everything
-/// else (no swim). Circle radius is constant device px (`* dpr`). Mirrors the TS
-/// `CornerRadiusRenderer` geometry exactly.
+/// else (no swim). Circle radius is constant device px (`* dpr`) and matches the
+/// TS chrome projection geometry.
 pub(super) fn draw_corner_handles(
     canvas: &Canvas,
     ch: &ChromeCornerHandles,
@@ -81,8 +81,7 @@ pub(super) fn draw_corner_handles(
 /// effective world affine, the bug-fix locus), so this just projects each point
 /// with the SAME `world_to_device` as the rest of the chrome (no swim) and applies
 /// the constant device-px sizes. Uses `accent` (the theme selection color) for
-/// strokes — the PixiJS literal `0x0d99ff` is the selection blue ≈ the light-theme
-/// selectionColor, so routing through the theme keeps the two passes consistent.
+/// strokes. Routing the accent through the theme keeps every chrome pass consistent.
 pub(super) fn draw_path_edit_vertices(
     canvas: &Canvas,
     vertices: &[ChromePathVertex],
@@ -144,8 +143,7 @@ pub(super) fn draw_path_edit_vertices(
 /// Draw the pen-creation guides (9b.12): the rubber-band segment + each vertex
 /// hint ring / connect cross. The wire carries PURE WORLD anchors (TS resolved
 /// local→world), projected with the SAME `world_to_device` as everything else (no
-/// swim). Every size is constant device px (`* dpr`). Mirrors the PixiJS
-/// `PenPreviewRenderer`:
+/// swim). Every size is constant device px (`* dpr`):
 /// - `is_rubber_band` — a `selection_color` line at `PEN_RUBBER_BAND_ALPHA` from
 ///   `(x1,y1)` to `(x2,y2)`.
 /// - `is_hint` — a `selection_color` ring at `(x1,y1)` (the "vertex here" hint).
