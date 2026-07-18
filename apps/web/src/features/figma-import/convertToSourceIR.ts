@@ -31,9 +31,8 @@
  * `imageNodeAssets` channel — same as web import.
  */
 import type { SourceImportIR, SourceImportPage } from '@repo/engine/import';
+import { stageImageNodeAssets } from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
-import { computeImageHash } from '@repo/shared';
-import { decodeDataUrl } from '@repo/shared';
 import type { FigmaTreeNode } from './buildTree';
 import type { FigmaBlob } from './parseFigFile';
 import { convertFigmaTree } from './convertNode';
@@ -98,16 +97,13 @@ export function convertFigmaTreeToSourceIR(
     // converter emits children-first, so reorder before the nodes leave here.
     const nodes = orderParentsFirst(converted, rootIds);
 
-    const imageNodeAssets = new Map<string, string>();
-    for (const node of nodes) {
-      const src = node.components.image?.src;
-      if (!src || !src.startsWith('data:')) continue;
-      const decoded = decodeDataUrl(src);
-      if (!decoded.ok) continue; // malformed data URL — the node keeps its src + renders from it
-      const hash = computeImageHash(decoded.bytes);
-      assets.set(hash, decoded.bytes); // identical bytes collapse to ONE entry (keyed on hash)
-      imageNodeAssets.set(node.id, hash);
-    }
+    // Stage this canvas's image nodes (shared with web import). The `.fig`
+    // importer reproduces its historical silent skip — a non-data or undecodable
+    // src keeps its inline `src` and renders from it — so staging `failures` are
+    // ignored. Merge the page-local assets into the canvas-shared store; identical
+    // bytes across canvases collapse to one entry (both keyed on the same hash).
+    const { imageNodeAssets, assets: pageAssets } = stageImageNodeAssets(nodes);
+    for (const [hash, bytes] of pageAssets) assets.set(hash, bytes);
 
     pages.push({
       meta: { name: canvasNode.node.name || `Page ${i + 1}` },
