@@ -27,12 +27,10 @@ src/
 │   │   │   ├── workspace/          — WorkspaceDoc integration + canvas-engine lifecycle
 │   │   │   │   ├── WorkspaceDocContext.tsx   — React context + useWorkspaceDoc / useVariableStore (reactive node access goes through the scene-store shim's useSceneNode)
 │   │   │   │   ├── useBootstrapWorkspace.ts  — WorkspaceDoc.open() + scene shim wiring
-│   │   │   │   ├── useCanvasEngine.ts        — PixiJS engine init + preview consumer wiring + ResizeObserver viewport-size tracking; mount ONCE at canvas root
+│   │   │   │   ├── useCanvasEngine.ts        — injected canvas-backend lifecycle + ResizeObserver viewport-size tracking; mount ONCE at canvas root
 │   │   │   │   ├── useUndo.ts                — reactive undo state + selection sidecar
 │   │   │   │   ├── useUndoKeyboard.ts        — Cmd+Z / Cmd+Shift+Z / Cmd+Y
 │   │   │   │   └── useDuplicateKeyboard.ts   — Cmd+D
-│   │   │   ├── preview/            — LocalScene overlay consumer
-│   │   │   │   └── installPreviewConsumer.ts — generic preview subscriber (parameterized `keyPattern`); translates incoming `Operation`s into LocalScene ghosts via `applyOpToLocalScene`, soft-dismisses on selection change, cascades real-node removal
 │   │   │   ├── stores/             — session-local Zustand stores (per-user, transient)
 │   │   │   │   ├── scene.ts        — thin reactive shim over the active page's SceneGraph
 │   │   │   │   ├── selection.ts    — selectedIds, hoveredId, editingPathId, dropTargetFrameId
@@ -271,18 +269,6 @@ Property panel sections for a selected section: `transform`, `fill`, `appearance
 ## Slice tool
 
 The frame tool has a `slice` sub-tool (`S` shortcut) that draws a marker-only node — a screen-stable dashed outline used for designating export regions. Slice is `rootOnly` in the engine's `NODE_TYPE_CONFIG`, so the layers-panel drag controller, `CreationHandler`, and figma-import all refuse to parent it under anything other than the document root. Its interior is click-transparent (engine `getHitTestConfig` → `outlineOnly`), so a click inside the slice falls through to the node underneath — unless the slice is already selected, in which case the full bounds become hittable so the user can drag the slice from its interior.
-
-## Preview overlay (LocalScene consumer)
-
-`core/preview/installPreviewConsumer.ts` is the apps/web subscriber that turns presence-keyed `Operation` payloads into `LocalScene` ghosts on the canvas. The hook chain that wires it:
-
-1. `useCanvasEngine(containerRef)` (in `core/workspace/`) mounts the PixiJS engine, then on every active-page change calls `installPreviewConsumer({ presence, sceneGraph, localScene, signal, keyPattern })`.
-2. `keyPattern` is supplied by the caller (`'ai/preview/*'` today — the only producer is `@repo/ai/bridge`); the consumer itself is producer-agnostic.
-3. For each valid payload, the consumer re-enables `LocalScene`, clears prior ghosts, and dispatches every `Operation` through `applyOpToLocalScene` (from `@repo/workspace/operations`). Malformed payloads (`null`, missing `ops`, non-array) are dropped BEFORE touching `LocalScene` so a stray status push never nukes a live preview.
-4. Selection change → `localScene.setEnabled(false)` (Copilot-style soft dismiss; state preserved, renderer ignores overlay until a new payload re-enables).
-5. `subscribeStructure(({ removed }))` → `localScene.handleRealNodeRemoved(id)` per removed real id (cleanup cascade).
-
-Producers (today AI bridge; future drag previews, color hovers, wrap-this-selection overlays) write keyed presence payloads of shape `{ experimentId?: string; ops: Operation[] }`; the consumer + renderer handle everything else.
 
 ## Canvas context menu
 

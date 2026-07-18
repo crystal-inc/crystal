@@ -73,22 +73,6 @@ vi.mock('@repo/workspace', () => ({
   })),
 }));
 
-vi.mock('@/features/workspace-surface', () => ({
-  createWorkspaceSurface: vi.fn(() => ({})),
-}));
-
-vi.mock('@repo/ai/bridge', () => ({
-  setBridgeWorkspace: vi.fn(),
-}));
-
-vi.mock('@repo/ai/runtime', () => ({
-  runExperiment: vi.fn(async () => undefined),
-}));
-
-vi.mock('../../engine/presenceProvider', () => ({
-  presenceProvider: {},
-}));
-
 vi.mock('../../stores/scene', () => ({
   attachSceneGraph: vi.fn(() => () => {}),
 }));
@@ -109,10 +93,6 @@ vi.mock('../../stores/activePage', () => ({
 
 vi.mock('../selectionPruning', () => ({
   attachSelectionPruning: vi.fn(() => () => {}),
-}));
-
-vi.mock('@/env', () => ({
-  env: { MODE: 'test' },
 }));
 
 // The real bootstrap awaits `bootstrapBundledFonts` (which loads the

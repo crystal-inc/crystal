@@ -14,8 +14,8 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   // canvas can paint Inter and the PM contenteditable can resolve the
   // CSS face. No per-mount font-loading work belongs here.
 
-  // Engine lifecycle + preview consumer + viewport-size tracking. All
-  // container-mount concerns live behind this hook.
+  // Engine lifecycle, neutral LocalScene wake-up, and viewport-size tracking.
+  // All container-mount concerns live behind this hook.
   useCanvasEngine(containerRef);
 
   const value: CanvasContextValue = useMemo(() => ({

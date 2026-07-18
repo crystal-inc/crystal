@@ -5,7 +5,7 @@ import { createComponent } from '@/features/editor/core/operations/component-nod
 
 /**
  * Interactive ⌥⌘K behavior — reads from the selection store and delegates to
- * the canonical createComponent op. For programmatic use (AI bridge, tests),
+ * the canonical createComponent op. For programmatic use and tests,
  * call createComponent({ nodeIds }) directly.
  */
 export async function createComponentFromSelection(): Promise<OperationResult<{ setId: NodeId; variantIds: NodeId[] }>> {

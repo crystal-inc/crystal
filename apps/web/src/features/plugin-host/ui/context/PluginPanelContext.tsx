@@ -9,10 +9,9 @@
  * components themselves.
  *
  * The Provider is where the plugin-host meets the workspace: it builds a
- * {@link WorkspaceSurface} off the active `WorkspaceDoc` (the same
- * `createWorkspaceSurface` the AI bridge is wired with at bootstrap — there is no
+ * dedicated {@link WorkspaceSurface} off the active `WorkspaceDoc`. There is no
  * shared surface accessor, so each running plugin gets its own surface scoped to
- * its session `AbortController`) and drives {@link openPlugin}. Running plugin UI
+ * its session `AbortController`, then passes it to {@link openPlugin}. Running plugin UI
  * STATE lives in `pluginHostStore` (read via `usePluginHost`); the live
  * `PluginSession` handle is imperative and kept in a ref (never in React state).
  */

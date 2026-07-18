@@ -13,11 +13,19 @@ import { createRef } from 'react';
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
 const pixiInit = vi.fn(() => Promise.resolve());
+let localSceneChangeListener: (() => void) | null = null;
+const unsubscribeLocalScene = vi.fn();
+const localScene = {
+  subscribe: vi.fn((listener: () => void) => {
+    localSceneChangeListener = listener;
+    return unsubscribeLocalScene;
+  }),
+};
 const pixiEngine = {
   init: pixiInit,
   destroy: vi.fn(),
   markDirty: vi.fn(),
-  getLocalScene: vi.fn(() => null),
+  getLocalScene: vi.fn(() => localScene),
 };
 const createEngine = vi.fn(() => pixiEngine);
 
@@ -26,7 +34,7 @@ const forkEngine = {
   init: forkInit,
   destroy: vi.fn(),
   markDirty: vi.fn(),
-  getLocalScene: vi.fn(() => null),
+  getLocalScene: vi.fn(() => localScene),
   getExportChannel: vi.fn(() => null),
   reapplyAfterRestore: vi.fn(),
   // The fork mirrors the real RenderCoreCanvasEngine's DEV-path surface, exercised
@@ -66,12 +74,6 @@ vi.mock('@/features/editor/core/engine/stateProvider', () => ({
   createStateProvider: () => realStateProvider,
 }));
 
-// Quiet the ancillary wiring's store reads (they're harmless but keep the test
-// focused on the branch selection).
-vi.mock('@/features/editor/core/preview/installPreviewConsumer', () => ({
-  installPreviewConsumer: vi.fn(),
-}));
-
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 
@@ -80,13 +82,14 @@ function mountWithContainer() {
   const div = document.createElement('div');
   document.body.appendChild(div);
   (ref as { current: HTMLDivElement | null }).current = div;
-  const result = renderHook(() => useCanvasEngine(ref));
-  return { result, div };
+  const mounted = renderHook(() => useCanvasEngine(ref));
+  return { ...mounted, div };
 }
 
 describe('useCanvasEngine — flip branch', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    localSceneChangeListener = null;
     loadRenderCore.mockImplementation(() => Promise.resolve(loadedCore));
     window.history.replaceState({}, '', '/');
     vi.unstubAllEnvs();
@@ -123,6 +126,19 @@ describe('useCanvasEngine — flip branch', () => {
     // `setFrameMetricsSink`) threw in the DEV block and the hook quietly fell
     // back to Pixi, making this test validate the fallback instead of render-core.
     expect(createEngine).not.toHaveBeenCalled();
+  });
+
+  it('wakes the renderer for neutral LocalScene mutations and unsubscribes on teardown', async () => {
+    const { unmount } = mountWithContainer();
+
+    await waitFor(() => expect(localScene.subscribe).toHaveBeenCalledTimes(1));
+    forkEngine.markDirty.mockClear();
+    expect(localSceneChangeListener).not.toBeNull();
+    localSceneChangeListener?.();
+    expect(forkEngine.markDirty).toHaveBeenCalledTimes(1);
+
+    unmount();
+    expect(unsubscribeLocalScene).toHaveBeenCalledTimes(1);
   });
 
   it('builds the PixiJS engine when VITE_RENDER_CORE=0 (explicit build opt-out)', () => {

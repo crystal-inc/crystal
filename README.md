@@ -18,13 +18,13 @@ apps/native           Tauri desktop/iPad shell for the web app
 @repo/typescript-config  Shared tsconfig
 @repo/eslint-config      Shared ESLint config
 
-@repo/ai              AI experiment platform — bridge, runtime (kinds/behaviors/store/commands),
-                      dev panel, LLM adapters, Vite proxy. Lives in `.private/glaze-ai` as
-                      a separate sub-monorepo (private git submodule). Consumed by apps/web
-                      via installAi(surface, { providers }). Workspace surface knows nothing about it.
+@repo/ai              Private inspiration-program contracts, orchestration, study mechanics,
+                      and Lab UI ports. Lives in `.private/glaze-ai` as a separate
+                      sub-monorepo (private git submodule); it is not mounted against the
+                      active editor document.
 ```
 
-Dependencies flow downward. No package imports upward. `@repo/engine` has zero framework dependencies. `@repo/renderer` never knows Zustand or Yjs exists — it reads state through narrow interfaces. `@repo/workspace` owns the document lifecycle and all CRDT concerns. `apps/web` wires everything together. `@repo/ai` consumes a `WorkspaceSurface` from `@repo/workspace` and is the only package allowed to know about AI providers.
+Dependencies flow downward. No package imports upward. `@repo/engine` has zero framework dependencies. `@repo/renderer` never knows Zustand or Yjs exists — it reads state through narrow interfaces. `@repo/workspace` owns the document lifecycle and all CRDT concerns. `apps/web` wires the editor together. Provider/model/executor selection stays behind the server policy boundary; the browser receives no provider credentials.
 
 ## What each layer owns
 
@@ -36,7 +36,7 @@ Dependencies flow downward. No package imports upward. `@repo/engine` has zero f
 | `@repo/renderer` | `CanvasEngine` orchestrator, plugin-based systems/interactions/renderers, per-node-type shape classes, `DirtyTracker` polling, `PresenceProvider` for gesture previews. |
 | `@repo/ui-kit` | Glass morphism containers, scrub input, color picker, drag system. Pure presentational — no state management. |
 | `apps/web` | Three-layer UI architecture (core hooks / compound components / templates), Zustand stores for per-user session state, React context for the `WorkspaceDoc`, variables UI, workspace picker. |
-| `@repo/ai` | Bridge contract consuming a `WorkspaceSurface`, experiment runtime with the kind × behavior plugin framework (toggle + choice kinds, cache + fake behaviors, generic KV store, programmatic command channel), tabbed dev panel (Experiments / Active / Records / Commands), LLM adapters, `installAi(surface, { providers })` entry, `aiProxy` Vite plugin, `aiProviderKeysSchema` Zod helper for hosts that want a typed provider-key parse step. Lives in `.private/glaze-ai`. |
+| `@repo/ai` | Private inspiration-generation kernel contracts, experiment mechanics, immutable artifacts/traces, and role-scoped Lab ports. It depends on exact public contract packages and never exposes provider credentials or provider selection to the browser. Lives in `.private/glaze-ai`. |
 
 ## Key architectural patterns
 
@@ -64,7 +64,7 @@ Every undoable write goes through `await doc.atomic('Action name', fn)`. `fn` ca
 
 ### AI lives in a private sub-monorepo
 
-`@repo/ai` is a sub-monorepo in `.private/glaze-ai` — its own pnpm workspace, its own Turborepo pipeline, its own README. It depends on `@repo/workspace`'s surface contract but the surface itself stays pure workspace-domain (scene / selection / viewport / page / tool / awareness / variables — no commands, no AI). `apps/web` wires the two together at workspace bootstrap: a local `installAiFromEnv(surface)` helper maps `VITE_*_API_KEY` env vars to `@repo/ai`'s `AiProviders` shape and calls `installAi(surface, { providers })`. The library never sees Vite-specific names — apps can source keys from env, a server response, or a secrets manager. A conditional mount (`{env.MODE !== 'production' && <AiDevPanel />}`) renders the dev panel. The submodule pointer is bumped **deliberately**: the submodule normally sits on a local working branch (≠ the recorded pointer), so a `pre-commit` guard keeps that pointer change out of unrelated commits (it auto-unstages it, with a notice) — the host records a specific AI revision only when you opt in (`BUMP_SUBMODULE=1 git commit …`), and the dedicated bump CI does exactly that.
+`@repo/ai` is a sub-monorepo in `.private/glaze-ai` — its own pnpm workspace, Turborepo pipeline, and README. It consumes exact, pinned public contract packages for snapshots, candidate operations, transport DTOs, and web import. The active editor does not install an AI bridge, preview consumer, provider SDK, or experiment autostart. The inspiration Lab is composed later through role-scoped read/action ports; provider/model/executor policy remains server-side. The submodule pointer is bumped **deliberately**: a pre-commit guard keeps incidental pointer changes out of unrelated commits, while the reviewed integration workflow records exact public and private revisions.
 
 **First-time setup.** After `git clone`, run `pnpm setup:submodules --bootstrap` once — it initializes the submodule(s), creates the workspace symlinks, sets `core.hooksPath = .githooks`, and runs `pnpm install`. Plain `pnpm install` alone is not enough on a fresh clone: pnpm resolves the workspace (which includes `@repo/ai`) before its own `postinstall` runs, so without the submodule initialized first the resolve step fails.
 

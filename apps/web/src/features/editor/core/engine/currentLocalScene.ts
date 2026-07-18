@@ -4,7 +4,7 @@
  * (PixiJS `getEffectiveNode`, render-core `mergeLocalScene`).
  *
  * The engine owns exactly one `LocalScene` (on its `EngineContext`); it is the
- * SAME instance the preview consumer writes AI ghosts to and the renderer reads.
+ * SAME instance direct-manipulation gestures write to and the renderer reads.
  * Non-canvas code that wants to preview onto that overlay — the property panel's
  * `useLiveGesture` scrub previews — needs a handle to it, but the instance lives
  * inside the `useCanvasEngine` closure. This accessor mirrors `currentDoc.ts`:

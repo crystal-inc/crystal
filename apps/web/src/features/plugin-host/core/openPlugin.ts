@@ -24,10 +24,9 @@ export interface OpenPluginOptions extends OpenPluginSessionOptions {
  * `SessionBackend` off the workspace surface (with the R5 side-channel ports) and
  * opens a long-lived session.
  *
- * The `surface` is INJECTED — the same shape `installAiFromEnv(surface)` follows
- * in `useBootstrapWorkspace` (a long-lived consumer wired at bootstrap). The R4
- * Plugins panel calls this with the mounted workspace's surface + doc, the
- * plugin's id (for clientStorage scoping), and a figma/penpot plugin module.
+ * The `surface` is injected by the Plugins panel together with the mounted
+ * workspace doc, the plugin id (for clientStorage scoping), and the
+ * figma/penpot plugin module.
  */
 export function openPlugin(
   module: PluginModule,

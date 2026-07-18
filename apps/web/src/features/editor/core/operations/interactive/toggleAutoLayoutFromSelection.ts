@@ -7,7 +7,7 @@ import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLa
  * to the canonical `toggleAutoLayout` surface op (which handles all the
  * per-cardinality branching). Updates the selection to the resulting frame(s).
  *
- * For programmatic use (AI bridge, tests), call `toggleAutoLayout({ nodeIds })`
+ * For programmatic use and tests, call `toggleAutoLayout({ nodeIds })`
  * directly — or `applyAutoLayout` / `removeAutoLayout` for pure intent without
  * toggling. The canonical op wraps itself in `doc.atomic` so the resulting
  * mutation lands as a single undo entry.

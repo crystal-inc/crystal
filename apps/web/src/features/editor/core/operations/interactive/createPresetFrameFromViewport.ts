@@ -8,7 +8,7 @@ import { createPresetFrame } from '@/features/editor/core/operations/createPrese
  * the canonical `createPresetFrame` surface op, then selects the new frame.
  * Called from the properties panel preset grid.
  *
- * For programmatic use (AI bridge, tests), call
+ * For programmatic use and tests, call
  * `createPresetFrame({ preset, position })` directly with an explicit world
  * position.
  */

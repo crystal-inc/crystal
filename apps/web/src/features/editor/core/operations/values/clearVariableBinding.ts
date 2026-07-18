@@ -23,7 +23,7 @@ async function _clearVariableBinding(input: ClearBindingInput): Promise<Operatio
 /**
  * Canonical clearVariableBinding — typed surface input, OperationResult envelope.
  * Drops the binding at the specified target without requiring knowledge of which
- * variable was bound (used by auto-detach-on-edit flows and the AI bridge).
+ * variable was bound (used by auto-detach-on-edit and other programmatic flows).
  */
 export async function clearVariableBinding(input: ClearBindingInput): Promise<OperationResult> {
   const doc = getCurrentDoc();

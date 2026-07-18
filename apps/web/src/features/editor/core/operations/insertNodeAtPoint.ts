@@ -35,8 +35,8 @@ async function _insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<Operat
  * post-place absorb step.
  *
  * Surface op — callable from UI flows (drag-and-drop, click-to-create,
- * paste-at-cursor) and from the AI bridge (e.g. AI-driven inserts at a
- * specific world point).
+ * paste-at-cursor) and neutral programmatic callers that provide an explicit
+ * world point.
  */
 export async function insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<OperationResult<{ nodeId: NodeId }>> {
   const doc = getCurrentDoc();

@@ -31,16 +31,9 @@ import {
 import { claimImportHandoff } from '@repo/workspace/operations';
 import { useMountEffect } from '@repo/shared/react';
 import { setCurrentDoc } from '../engine/currentDoc';
-import { presenceProvider } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
-import { setBridgeWorkspace } from '@repo/ai/bridge';
-import { runExperiment } from '@repo/ai/runtime';
-// App.tsx registers the browser-safe autocomplete experiment at module load.
-// Calling `runExperiment` here finds that already-registered entry.
-import { env } from '@/env';
-import { createWorkspaceSurface } from '@/features/workspace-surface';
 import {
   bootstrapBundledFonts,
   loadDocumentFonts,
@@ -139,10 +132,6 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
   const doc = await WorkspaceDoc.open({ workspaceId });
 
   try {
-    const workspaceController = new AbortController();
-    const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
-    installLocalAiBridge(surface);
-
     // Best-effort — the editor is still fully functional if this fails.
     await stampWorkspaceIndex(workspaceId);
 
@@ -241,26 +230,6 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     await doc.destroy().catch(() => {});
     throw err;
   }
-}
-
-/**
- * Install only the workspace bridge used by local development experiments.
- * Provider-backed planning crosses the typed Glaze Server transport; browser
- * configuration never contains provider keys or selects a provider/model.
- * The bridge surface is installed in development so local-only
- * experiments (e.g. the autocomplete numeric detector) can connect and read
- * the workspace. The numeric path runs entirely client-side.
- */
-function installLocalAiBridge(surface: Parameters<typeof setBridgeWorkspace>[0]): void {
-  if (env.MODE === 'production') return;
-  setBridgeWorkspace(surface);
-
-  // Auto-start the autocomplete experiment. Local-only by design — relies on
-  // the numeric detector (pure pattern recognition over scene snapshots).
-  // The experiment runs until the workspace surface signal fires.
-  runExperiment('autocomplete').catch((err) => {
-    console.error('[autocomplete] failed to start:', err);
-  });
 }
 
 /** Stamp the workspace index entry (created if missing). Best-effort. */
