@@ -3,7 +3,7 @@ import type { WebImportLayerTree } from '@repo/api-contracts';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { convertWebLayersToSourceIR } from '@/features/web-import/convert/convertToSourceIR';
-import { computeImageHash } from '@/features/plugin-host/core/ports/imageHash';
+import { computeImageHash } from '@repo/shared';
 import { sampleTree, SAMPLE_ASSET_DATA_URL } from './fixtures/sampleTree';
 
 /** Decode a base64 `data:` URL body to raw bytes (mirrors the converter's decode). */

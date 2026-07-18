@@ -32,7 +32,7 @@
  */
 import type { SourceImportIR, SourceImportPage } from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
-import { computeImageHash } from '@/features/plugin-host/core/ports/imageHash';
+import { computeImageHash } from '@repo/shared';
 import { decodeDataUrl } from '@repo/shared';
 import type { FigmaTreeNode } from './buildTree';
 import type { FigmaBlob } from './parseFigFile';

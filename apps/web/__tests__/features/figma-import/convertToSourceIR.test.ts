@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import { finalizeSourceImport } from '@repo/workspace/operations';
 import { convertFigmaTreeToSourceIR } from '@/features/figma-import/convertToSourceIR';
-import { computeImageHash } from '@/features/plugin-host/core/ports/imageHash';
+import { computeImageHash } from '@repo/shared';
 import type { FigmaTreeNode } from '@/features/figma-import/buildTree';
 import { treeNode } from './_fixtures';
 
