@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { decodeDataUrl } from '@/shared/utils/dataUrl';
+import { decodeDataUrl } from '../../src/utils/dataUrl';
 
 /** A 1×1 transparent PNG data URL — a minimal valid base64 asset payload. */
 const PNG_DATA_URL =
