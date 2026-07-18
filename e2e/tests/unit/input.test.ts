@@ -347,9 +347,9 @@ test("native control click preserves element identity for XCUIElement.click", as
   const recording = installRecordingBrowser();
   const input = createInput(MACOS_TARGET);
 
-  await input.clickControl(
-    { elementId: "native-control" } as WebdriverIO.Element,
-  );
+  await input.clickControl({
+    elementId: "native-control",
+  } as WebdriverIO.Element);
 
   assert.deepEqual(recording.executeCalls, [
     {
@@ -795,7 +795,12 @@ test("touch pinch traces the gesture and drives one synchronized two-finger sequ
 
   assert.deepEqual(recording.actionsLengths, [2]);
   assert.deepEqual(readActionTrace(), [
-    { kind: "pinch", center: { x: 140, y: 220 }, scale: 2, outcome: "succeeded" },
+    {
+      kind: "pinch",
+      center: { x: 140, y: 220 },
+      scale: 2,
+      outcome: "succeeded",
+    },
   ]);
 });
 
@@ -830,17 +835,40 @@ test("wheel on a touch target fails as the SAME unavailable-capability shape and
   assert.equal(entry?.outcome, "failed");
 });
 
-test("a non-touch target with no registered native binding fails loud instead of defaulting to Mac2", () => {
-  // A hypothetical non-touch target on an os with no registered native binding
-  // (a future Windows/Linux desktop before it registers its factory). The
-  // registry has no Mac2 fallback — it fails loud naming the os.
+test("a target may expose touch without replacing its registered pointer transport", async () => {
+  const recording = installBidiBrowser();
+  const hybridWebTarget = {
+    ...WEB_TARGET,
+    supports: [...WEB_TARGET.supports, "touch"],
+  } as unknown as Readonly<E2ETarget>;
+
+  await createInput(hybridWebTarget).clickBounds(BOUNDS);
+
+  assert.equal(recording.performCalls.length, 1);
+  assert.deepEqual(recording.classicCalls, []);
+});
+
+test("keyboard use on a target without keyboard capability fails with the shared typed error", async () => {
+  installTouchGestureBrowser();
+
+  await assert.rejects(
+    createInput(IOS_TARGET).keyboard.press("Enter"),
+    (error: unknown) =>
+      error instanceof CapabilityUnavailableError &&
+      error.capability === "keyboard" &&
+      error.targetId === IOS_TARGET.id,
+  );
+});
+
+test("a target declaring pointer without a registered adapter fails loud", () => {
   const fakeTarget = {
     ...IOS_TARGET,
+    id: "future-desktop",
     supports: ["accessibility", "pointer"],
   } as unknown as Readonly<E2ETarget>;
 
   assert.throws(
     () => createInput(fakeTarget),
-    /No non-touch input binding registered for os "ios"/,
+    /No input adapter registered for capability "pointer" on target "future-desktop"/,
   );
 });

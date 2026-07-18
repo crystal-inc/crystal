@@ -26,7 +26,7 @@ function coordinateClick(
   return Object.freeze({ x: move.x, y: move.y });
 }
 
-export function createNativeInputBinding(
+export function createMacOsInputBinding(
   driver: WebdriverIO.Browser,
 ): InputBinding {
   return Object.freeze({
