@@ -1,4 +1,7 @@
-use super::{GrantState, Installation, PluginStore, PluginStoreError, Provenance, Snapshot};
+use super::{
+    FileSystemPluginArtifactStore, GrantState, Installation, PluginArtifactStoreError, Provenance,
+    Snapshot,
+};
 use std::fs;
 use std::io::{Cursor, Write};
 use std::path::PathBuf;
@@ -11,7 +14,7 @@ fn test_root(name: &str) -> PathBuf {
         .expect("clock")
         .as_nanos();
     std::env::temp_dir().join(format!(
-        "glaze-plugin-store-{name}-{}-{nonce}",
+        "glaze-plugin-artifact-store-{name}-{}-{nonce}",
         std::process::id()
     ))
 }
@@ -64,7 +67,7 @@ fn snapshot(version: &str, bytes: &[u8]) -> Installation {
 #[test]
 fn persists_and_atomically_replaces_content_addressed_snapshots() {
     let root = test_root("replace");
-    let mut store = PluginStore::open_or_create(&root).expect("fresh store");
+    let mut store = FileSystemPluginArtifactStore::open_or_create(&root).expect("fresh store");
     let first = snapshot("1.0.0", b"first package");
     store.activate(&first, None).expect("first activation");
     let second = snapshot("2.0.0", b"second package");
@@ -73,7 +76,7 @@ fn persists_and_atomically_replaces_content_addressed_snapshots() {
         .expect("atomic update");
     drop(store);
 
-    let store = PluginStore::open_or_create(&root).expect("reopen");
+    let store = FileSystemPluginArtifactStore::open_or_create(&root).expect("reopen");
     assert_eq!(store.list_active().expect("list").len(), 1);
     let active = store
         .read_active("dev.glaze.example")
@@ -97,7 +100,7 @@ fn persists_and_atomically_replaces_content_addressed_snapshots() {
 #[test]
 fn persists_digest_bound_revocations_without_rewriting_the_artifact() {
     let root = test_root("revoke");
-    let mut store = PluginStore::open_or_create(&root).expect("fresh store");
+    let mut store = FileSystemPluginArtifactStore::open_or_create(&root).expect("fresh store");
     let installation = snapshot("1.0.0", b"package bytes");
     store.activate(&installation, None).expect("activate");
     let revoked = GrantState {
@@ -115,11 +118,11 @@ fn persists_digest_bound_revocations_without_rewriting_the_artifact() {
     };
     assert!(matches!(
         store.update_grants(&undeclared, &installation.artifact.digest),
-        Err(PluginStoreError::InvalidGrantState)
+        Err(PluginArtifactStoreError::InvalidGrantState)
     ));
     drop(store);
 
-    let active = PluginStore::open_or_create(&root)
+    let active = FileSystemPluginArtifactStore::open_or_create(&root)
         .expect("reopen")
         .read_active("dev.glaze.example")
         .expect("read")
@@ -137,8 +140,8 @@ fn rejects_missing_or_different_catalog_versions_without_repair() {
     let missing = test_root("missing");
     fs::create_dir_all(&missing).expect("root");
     assert!(matches!(
-        PluginStore::open_or_create(&missing),
-        Err(PluginStoreError::CatalogVersionMissing)
+        FileSystemPluginArtifactStore::open_or_create(&missing),
+        Err(PluginArtifactStoreError::CatalogVersionMissing)
     ));
     assert!(!missing.join("catalog.json").exists());
     fs::remove_dir_all(missing).expect("cleanup");
@@ -151,8 +154,8 @@ fn rejects_missing_or_different_catalog_versions_without_repair() {
     )
     .expect("catalog");
     assert!(matches!(
-        PluginStore::open_or_create(&different),
-        Err(PluginStoreError::UnsupportedCatalogVersion(2))
+        FileSystemPluginArtifactStore::open_or_create(&different),
+        Err(PluginArtifactStoreError::UnsupportedCatalogVersion(2))
     ));
     assert_eq!(
         fs::read_to_string(different.join("catalog.json")).expect("unchanged"),
@@ -164,14 +167,14 @@ fn rejects_missing_or_different_catalog_versions_without_repair() {
 #[test]
 fn failed_candidate_and_corrupt_persisted_bytes_never_replace_the_current_snapshot() {
     let root = test_root("corrupt");
-    let mut store = PluginStore::open_or_create(&root).expect("fresh");
+    let mut store = FileSystemPluginArtifactStore::open_or_create(&root).expect("fresh");
     let first = snapshot("1.0.0", b"first package");
     store.activate(&first, None).expect("first");
     let mut invalid = snapshot("2.0.0", b"second package");
     invalid.artifact.digest = "0".repeat(64);
     assert!(matches!(
         store.activate(&invalid, Some(&first.artifact.digest)),
-        Err(PluginStoreError::DigestMismatch)
+        Err(PluginArtifactStoreError::DigestMismatch)
     ));
     assert_eq!(
         store
@@ -191,7 +194,7 @@ fn failed_candidate_and_corrupt_persisted_bytes_never_replace_the_current_snapsh
     .expect("corrupt");
     assert!(matches!(
         store.read_active("dev.glaze.example"),
-        Err(PluginStoreError::ArtifactCorrupt { .. })
+        Err(PluginArtifactStoreError::ArtifactCorrupt { .. })
     ));
     fs::remove_dir_all(root).expect("cleanup");
 }
@@ -199,7 +202,7 @@ fn failed_candidate_and_corrupt_persisted_bytes_never_replace_the_current_snapsh
 #[test]
 fn rejects_oversized_or_invalid_snapshot_metadata_before_writing() {
     let root = test_root("limits");
-    let mut store = PluginStore::open_or_create(&root).expect("fresh");
+    let mut store = FileSystemPluginArtifactStore::open_or_create(&root).expect("fresh");
     let mut oversized = snapshot("1.0.0", b"main");
     oversized
         .artifact
@@ -209,14 +212,14 @@ fn rejects_oversized_or_invalid_snapshot_metadata_before_writing() {
     oversized.grants.artifact_digest = oversized.artifact.digest.clone();
     assert!(matches!(
         store.activate(&oversized, None),
-        Err(PluginStoreError::PackageTooLarge)
+        Err(PluginArtifactStoreError::PackageTooLarge)
     ));
     oversized.artifact.package_bytes.clear();
     oversized.artifact.digest = super::sha256_hex(&oversized.artifact.package_bytes);
     oversized.artifact.plugin_id = "../not-an-id".to_owned();
     assert!(matches!(
         store.activate(&oversized, None),
-        Err(PluginStoreError::InvalidSnapshot)
+        Err(PluginArtifactStoreError::InvalidSnapshot)
     ));
     assert!(store.list_active().expect("empty").is_empty());
     fs::remove_dir_all(root).expect("cleanup");
@@ -226,7 +229,7 @@ fn rejects_oversized_or_invalid_snapshot_metadata_before_writing() {
 fn arbitrary_update_restart_remove_and_failed_candidate_sequences_match_the_model() {
     for seed in 0_u64..20 {
         let root = test_root(&format!("model-{seed}"));
-        let mut store = PluginStore::open_or_create(&root).expect("fresh");
+        let mut store = FileSystemPluginArtifactStore::open_or_create(&root).expect("fresh");
         let mut expected: Option<Installation> = None;
         let mut state = seed + 1;
         let mut version = 0;
@@ -253,7 +256,7 @@ fn arbitrary_update_restart_remove_and_failed_candidate_sequences_match_the_mode
                 }
                 1 => {
                     drop(store);
-                    store = PluginStore::open_or_create(&root).expect("restart");
+                    store = FileSystemPluginArtifactStore::open_or_create(&root).expect("restart");
                 }
                 2 => {
                     if let Some(active) = expected.take() {
@@ -272,7 +275,7 @@ fn arbitrary_update_restart_remove_and_failed_candidate_sequences_match_the_mode
                                 .as_ref()
                                 .map(|active| active.artifact.digest.as_str())
                         ),
-                        Err(PluginStoreError::DigestMismatch)
+                        Err(PluginArtifactStoreError::DigestMismatch)
                     ));
                 }
             }
@@ -301,7 +304,7 @@ fn refuses_to_follow_a_symlink_at_an_artifact_path() {
 
     let root = test_root("symlink");
     let outside = test_root("outside");
-    let mut store = PluginStore::open_or_create(&root).expect("fresh");
+    let mut store = FileSystemPluginArtifactStore::open_or_create(&root).expect("fresh");
     let active = snapshot("1.0.0", b"package bytes");
     store.activate(&active, None).expect("activate");
     fs::write(&outside, &active.artifact.package_bytes).expect("outside file");
@@ -313,7 +316,7 @@ fn refuses_to_follow_a_symlink_at_an_artifact_path() {
 
     assert!(matches!(
         store.read_active("dev.glaze.example"),
-        Err(PluginStoreError::ArtifactCorrupt { .. })
+        Err(PluginArtifactStoreError::ArtifactCorrupt { .. })
     ));
     assert_eq!(
         fs::read(&outside).expect("outside unchanged"),

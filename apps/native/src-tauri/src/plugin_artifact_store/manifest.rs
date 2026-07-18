@@ -1,7 +1,7 @@
 use serde::Deserialize;
 use std::io::{Cursor, Read};
 
-use super::error::PluginStoreError;
+use super::error::PluginArtifactStoreError;
 
 #[derive(Deserialize)]
 pub(crate) struct InstalledManifestNetwork {
@@ -19,18 +19,18 @@ pub(crate) struct InstalledManifest {
 
 pub(crate) fn read_installed_manifest(
     package: &[u8],
-) -> Result<InstalledManifest, PluginStoreError> {
+) -> Result<InstalledManifest, PluginArtifactStoreError> {
     let mut archive = zip::ZipArchive::new(Cursor::new(package))
-        .map_err(|_| PluginStoreError::InvalidSnapshot)?;
+        .map_err(|_| PluginArtifactStoreError::InvalidSnapshot)?;
     let mut entry = archive
         .by_name("manifest.json")
-        .map_err(|_| PluginStoreError::InvalidSnapshot)?;
+        .map_err(|_| PluginArtifactStoreError::InvalidSnapshot)?;
     if entry.size() > 256 * 1024 {
-        return Err(PluginStoreError::InvalidSnapshot);
+        return Err(PluginArtifactStoreError::InvalidSnapshot);
     }
     let mut bytes = Vec::with_capacity(entry.size() as usize);
     entry
         .read_to_end(&mut bytes)
-        .map_err(|_| PluginStoreError::InvalidSnapshot)?;
-    serde_json::from_slice(&bytes).map_err(|_| PluginStoreError::InvalidSnapshot)
+        .map_err(|_| PluginArtifactStoreError::InvalidSnapshot)?;
+    serde_json::from_slice(&bytes).map_err(|_| PluginArtifactStoreError::InvalidSnapshot)
 }

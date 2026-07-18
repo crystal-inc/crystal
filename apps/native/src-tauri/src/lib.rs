@@ -11,8 +11,8 @@
 
 mod commands;
 mod platform;
+mod plugin_artifact_store;
 mod plugin_network;
-mod plugin_store;
 
 use std::sync::{Arc, Mutex};
 
@@ -76,10 +76,15 @@ pub fn run() {
             main_layer: Mutex::new(None),
         })
         .setup(|app| {
-            let plugin_store_root = app.path().app_data_dir()?.join("plugins");
-            let plugin_store = plugin_store::PluginStore::open_or_create(plugin_store_root)
+            let plugin_artifact_store_root = app.path().app_data_dir()?.join("plugins");
+            let plugin_artifact_store =
+                plugin_artifact_store::FileSystemPluginArtifactStore::open_or_create(
+                    plugin_artifact_store_root,
+                )
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
-            app.manage(plugin_store::PluginStoreState::new(plugin_store));
+            app.manage(plugin_artifact_store::PluginArtifactStoreState::new(
+                plugin_artifact_store,
+            ));
 
             #[cfg(target_os = "macos")]
             app.manage(platform::macos::sandbox::PlatformSandboxState::new(
@@ -175,11 +180,11 @@ pub fn run() {
             commands::export_node,
             commands::export_node_pdf,
             commands::set_canvas_rect,
-            plugin_store::plugin_store_list,
-            plugin_store::plugin_store_read,
-            plugin_store::plugin_store_activate,
-            plugin_store::plugin_store_update_grants,
-            plugin_store::plugin_store_remove,
+            plugin_artifact_store::plugin_artifact_store_list,
+            plugin_artifact_store::plugin_artifact_store_read,
+            plugin_artifact_store::plugin_artifact_store_activate,
+            plugin_artifact_store::plugin_artifact_store_update_grants,
+            plugin_artifact_store::plugin_artifact_store_remove,
             #[cfg(target_os = "macos")]
             platform::macos::sandbox::plugin_sandbox_execute,
             plugin_network::plugin_network_request,

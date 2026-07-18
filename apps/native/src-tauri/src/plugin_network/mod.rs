@@ -7,7 +7,9 @@ use glaze_plugin_runtime_native::host::network::{
     execute, NetworkError, NetworkPolicy, NetworkRequest, NetworkResponse,
 };
 
-use crate::plugin_store::{is_valid_network_origin, read_installed_manifest, PluginStoreState};
+use crate::plugin_artifact_store::{
+    is_valid_network_origin, read_installed_manifest, PluginArtifactStoreState,
+};
 
 /// The frontend-facing broker error (serialized to the plugin UI). Covers both the
 /// authority failures this command derives from the store and the transport failures
@@ -58,7 +60,7 @@ pub(crate) struct NetworkCommand {
 #[tauri::command]
 pub(crate) async fn plugin_network_request(
     input: NetworkCommand,
-    store: State<'_, PluginStoreState>,
+    store: State<'_, PluginArtifactStoreState>,
 ) -> Result<NetworkResponse, PluginNetworkError> {
     let snapshot = store
         .read_active(input.plugin_id.clone())
@@ -129,7 +131,7 @@ fn parse_origin_grant(raw: &str) -> Result<String, PluginNetworkError> {
 #[cfg(test)]
 mod tests {
     use super::{parse_origin_grant, NetworkCommand};
-    use crate::plugin_store::read_installed_manifest;
+    use crate::plugin_artifact_store::read_installed_manifest;
     use std::io::{Cursor, Write};
     use zip::{write::SimpleFileOptions, ZipWriter};
 

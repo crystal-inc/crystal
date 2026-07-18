@@ -2,7 +2,7 @@ use serde::Serialize;
 use std::fmt;
 
 #[derive(Debug)]
-pub(crate) enum PluginStoreError {
+pub(crate) enum PluginArtifactStoreError {
     CatalogVersionMissing,
     UnsupportedCatalogVersion(u64),
     InvalidCatalog,
@@ -15,13 +15,13 @@ pub(crate) enum PluginStoreError {
     Io(std::io::Error),
 }
 
-impl From<std::io::Error> for PluginStoreError {
+impl From<std::io::Error> for PluginArtifactStoreError {
     fn from(value: std::io::Error) -> Self {
         Self::Io(value)
     }
 }
 
-impl fmt::Display for PluginStoreError {
+impl fmt::Display for PluginArtifactStoreError {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::CatalogVersionMissing => formatter.write_str("plugin catalog version is missing"),
@@ -41,12 +41,12 @@ impl fmt::Display for PluginStoreError {
             Self::ArtifactCorrupt { plugin_id, digest } => {
                 write!(formatter, "plugin artifact {plugin_id}@{digest} is corrupt")
             }
-            Self::Io(error) => write!(formatter, "plugin store I/O failed: {error}"),
+            Self::Io(error) => write!(formatter, "plugin artifact store I/O failed: {error}"),
         }
     }
 }
 
-impl std::error::Error for PluginStoreError {
+impl std::error::Error for PluginArtifactStoreError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Io(error) => Some(error),
@@ -57,7 +57,7 @@ impl std::error::Error for PluginStoreError {
 
 #[derive(Debug, Serialize)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-pub(crate) enum PluginStoreCommandError {
+pub(crate) enum PluginArtifactStoreCommandError {
     CatalogVersionMissing,
     UnsupportedCatalogVersion { found: u64 },
     InvalidCatalog,
@@ -70,23 +70,23 @@ pub(crate) enum PluginStoreCommandError {
     StorageFailure,
 }
 
-impl From<PluginStoreError> for PluginStoreCommandError {
-    fn from(value: PluginStoreError) -> Self {
+impl From<PluginArtifactStoreError> for PluginArtifactStoreCommandError {
+    fn from(value: PluginArtifactStoreError) -> Self {
         match value {
-            PluginStoreError::CatalogVersionMissing => Self::CatalogVersionMissing,
-            PluginStoreError::UnsupportedCatalogVersion(found) => {
+            PluginArtifactStoreError::CatalogVersionMissing => Self::CatalogVersionMissing,
+            PluginArtifactStoreError::UnsupportedCatalogVersion(found) => {
                 Self::UnsupportedCatalogVersion { found }
             }
-            PluginStoreError::InvalidCatalog => Self::InvalidCatalog,
-            PluginStoreError::ConcurrentModification => Self::ConcurrentModification,
-            PluginStoreError::InvalidSnapshot => Self::InvalidSnapshot,
-            PluginStoreError::PackageTooLarge => Self::PackageTooLarge,
-            PluginStoreError::DigestMismatch => Self::DigestMismatch,
-            PluginStoreError::InvalidGrantState => Self::InvalidGrantState,
-            PluginStoreError::ArtifactCorrupt { plugin_id, digest } => {
+            PluginArtifactStoreError::InvalidCatalog => Self::InvalidCatalog,
+            PluginArtifactStoreError::ConcurrentModification => Self::ConcurrentModification,
+            PluginArtifactStoreError::InvalidSnapshot => Self::InvalidSnapshot,
+            PluginArtifactStoreError::PackageTooLarge => Self::PackageTooLarge,
+            PluginArtifactStoreError::DigestMismatch => Self::DigestMismatch,
+            PluginArtifactStoreError::InvalidGrantState => Self::InvalidGrantState,
+            PluginArtifactStoreError::ArtifactCorrupt { plugin_id, digest } => {
                 Self::ArtifactCorrupt { plugin_id, digest }
             }
-            PluginStoreError::Io(_) => Self::StorageFailure,
+            PluginArtifactStoreError::Io(_) => Self::StorageFailure,
         }
     }
 }

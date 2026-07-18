@@ -3,7 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use super::error::{PluginStoreCommandError, PluginStoreError};
+use super::error::{PluginArtifactStoreCommandError, PluginArtifactStoreError};
 use super::persistence::{read_artifact_bytes, remove_if_exists, write_atomic, write_catalog};
 use super::types::{Catalog, CatalogEntry, GrantState, Installation, Snapshot, Trust, TrustStatus};
 use super::validation::{
@@ -12,17 +12,17 @@ use super::validation::{
 };
 use super::{ARTIFACTS_DIRECTORY, CATALOG_FILE, CATALOG_VERSION, MAX_PACKAGE_BYTES};
 
-pub(crate) struct PluginStore {
+pub(crate) struct FileSystemPluginArtifactStore {
     root: PathBuf,
     catalog: Catalog,
 }
 
-pub(crate) struct PluginStoreState {
-    pub(crate) inner: Arc<Mutex<PluginStore>>,
+pub(crate) struct PluginArtifactStoreState {
+    pub(crate) inner: Arc<Mutex<FileSystemPluginArtifactStore>>,
 }
 
-impl PluginStoreState {
-    pub(crate) fn new(store: PluginStore) -> Self {
+impl PluginArtifactStoreState {
+    pub(crate) fn new(store: FileSystemPluginArtifactStore) -> Self {
         Self {
             inner: Arc::new(Mutex::new(store)),
         }
@@ -31,23 +31,23 @@ impl PluginStoreState {
     pub(crate) async fn read_active(
         &self,
         plugin_id: String,
-    ) -> Result<Option<Installation>, PluginStoreCommandError> {
+    ) -> Result<Option<Installation>, PluginArtifactStoreCommandError> {
         let store = Arc::clone(&self.inner);
         tauri::async_runtime::spawn_blocking(move || {
             let store = store
                 .lock()
-                .map_err(|_| PluginStoreCommandError::StorageFailure)?;
+                .map_err(|_| PluginArtifactStoreCommandError::StorageFailure)?;
             store
                 .read_active(&plugin_id)
-                .map_err(PluginStoreCommandError::from)
+                .map_err(PluginArtifactStoreCommandError::from)
         })
         .await
-        .map_err(|_| PluginStoreCommandError::StorageFailure)?
+        .map_err(|_| PluginArtifactStoreCommandError::StorageFailure)?
     }
 }
 
-impl PluginStore {
-    pub(crate) fn open_or_create(root: impl AsRef<Path>) -> Result<Self, PluginStoreError> {
+impl FileSystemPluginArtifactStore {
+    pub(crate) fn open_or_create(root: impl AsRef<Path>) -> Result<Self, PluginArtifactStoreError> {
         let root = root.as_ref();
         if !root.exists() {
             fs::create_dir_all(root.join(ARTIFACTS_DIRECTORY))?;
@@ -61,22 +61,22 @@ impl PluginStore {
 
         let catalog_path = root.join(CATALOG_FILE);
         if !catalog_path.exists() {
-            return Err(PluginStoreError::CatalogVersionMissing);
+            return Err(PluginArtifactStoreError::CatalogVersionMissing);
         }
         let bytes = fs::read(&catalog_path)?;
         let value: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|_| PluginStoreError::InvalidCatalog)?;
+            serde_json::from_slice(&bytes).map_err(|_| PluginArtifactStoreError::InvalidCatalog)?;
         let Some(version) = value.get("catalogVersion") else {
-            return Err(PluginStoreError::CatalogVersionMissing);
+            return Err(PluginArtifactStoreError::CatalogVersionMissing);
         };
         let Some(version) = version.as_u64() else {
-            return Err(PluginStoreError::InvalidCatalog);
+            return Err(PluginArtifactStoreError::InvalidCatalog);
         };
         if version != u64::from(CATALOG_VERSION) {
-            return Err(PluginStoreError::UnsupportedCatalogVersion(version));
+            return Err(PluginArtifactStoreError::UnsupportedCatalogVersion(version));
         }
         let catalog: Catalog =
-            serde_json::from_value(value).map_err(|_| PluginStoreError::InvalidCatalog)?;
+            serde_json::from_value(value).map_err(|_| PluginArtifactStoreError::InvalidCatalog)?;
         fs::create_dir_all(root.join(ARTIFACTS_DIRECTORY))?;
         let store = Self {
             root: root.to_owned(),
@@ -89,14 +89,14 @@ impl PluginStore {
     pub(crate) fn read_active(
         &self,
         plugin_id: &str,
-    ) -> Result<Option<Installation>, PluginStoreError> {
+    ) -> Result<Option<Installation>, PluginArtifactStoreError> {
         let Some(entry) = self.catalog.active.get(plugin_id) else {
             return Ok(None);
         };
         let bytes =
             read_artifact_bytes(&self.artifact_path(&entry.digest), plugin_id, &entry.digest)?;
         if sha256_hex(&bytes) != entry.digest {
-            return Err(PluginStoreError::ArtifactCorrupt {
+            return Err(PluginArtifactStoreError::ArtifactCorrupt {
                 plugin_id: plugin_id.to_owned(),
                 digest: entry.digest.clone(),
             });
@@ -118,16 +118,17 @@ impl PluginStore {
         Ok(Some(installation))
     }
 
-    pub(crate) fn list_active(&self) -> Result<Vec<Installation>, PluginStoreError> {
+    pub(crate) fn list_active(&self) -> Result<Vec<Installation>, PluginArtifactStoreError> {
         self.catalog
             .active
             .keys()
             .map(|plugin_id| {
-                self.read_active(plugin_id)?
-                    .ok_or_else(|| PluginStoreError::ArtifactCorrupt {
+                self.read_active(plugin_id)?.ok_or_else(|| {
+                    PluginArtifactStoreError::ArtifactCorrupt {
                         plugin_id: plugin_id.clone(),
                         digest: String::new(),
-                    })
+                    }
+                })
             })
             .collect()
     }
@@ -136,10 +137,10 @@ impl PluginStore {
         &mut self,
         installation: &Installation,
         expected_active_digest: Option<&str>,
-    ) -> Result<(), PluginStoreError> {
+    ) -> Result<(), PluginArtifactStoreError> {
         let snapshot = &installation.artifact;
         if snapshot.package_bytes.len() > MAX_PACKAGE_BYTES {
-            return Err(PluginStoreError::PackageTooLarge);
+            return Err(PluginArtifactStoreError::PackageTooLarge);
         }
         if snapshot.catalog_version != CATALOG_VERSION
             || !matches!(snapshot.trust.status, TrustStatus::Unverified)
@@ -148,10 +149,10 @@ impl PluginStore {
             || snapshot.version.len() > 128
             || !valid_provenance(&snapshot.provenance)
         {
-            return Err(PluginStoreError::InvalidSnapshot);
+            return Err(PluginArtifactStoreError::InvalidSnapshot);
         }
         if !is_digest(&snapshot.digest) || sha256_hex(&snapshot.package_bytes) != snapshot.digest {
-            return Err(PluginStoreError::DigestMismatch);
+            return Err(PluginArtifactStoreError::DigestMismatch);
         }
         validate_grants(&installation.grants, &snapshot.plugin_id, &snapshot.digest)?;
         validate_installation_authority(installation)?;
@@ -161,7 +162,7 @@ impl PluginStore {
             .get(&snapshot.plugin_id)
             .map(|entry| entry.digest.as_str());
         if current_digest != expected_active_digest {
-            return Err(PluginStoreError::ConcurrentModification);
+            return Err(PluginArtifactStoreError::ConcurrentModification);
         }
 
         let artifact_path = self.artifact_path(&snapshot.digest);
@@ -172,7 +173,7 @@ impl PluginStore {
                 &snapshot.digest,
             )?) != snapshot.digest
             {
-                return Err(PluginStoreError::ArtifactCorrupt {
+                return Err(PluginArtifactStoreError::ArtifactCorrupt {
                     plugin_id: snapshot.plugin_id.clone(),
                     digest: snapshot.digest.clone(),
                 });
@@ -213,19 +214,19 @@ impl PluginStore {
         &mut self,
         grants: &GrantState,
         expected_active_digest: &str,
-    ) -> Result<(), PluginStoreError> {
+    ) -> Result<(), PluginArtifactStoreError> {
         let entry = self
             .catalog
             .active
             .get(&grants.plugin_id)
-            .ok_or(PluginStoreError::ConcurrentModification)?;
+            .ok_or(PluginArtifactStoreError::ConcurrentModification)?;
         if entry.digest != expected_active_digest {
-            return Err(PluginStoreError::ConcurrentModification);
+            return Err(PluginArtifactStoreError::ConcurrentModification);
         }
         validate_grants(grants, &grants.plugin_id, expected_active_digest)?;
         let active = self
             .read_active(&grants.plugin_id)?
-            .ok_or(PluginStoreError::ConcurrentModification)?;
+            .ok_or(PluginArtifactStoreError::ConcurrentModification)?;
         validate_installation_authority(&Installation {
             artifact: active.artifact,
             grants: grants.clone(),
@@ -244,14 +245,14 @@ impl PluginStore {
         &mut self,
         plugin_id: &str,
         expected_active_digest: &str,
-    ) -> Result<(), PluginStoreError> {
+    ) -> Result<(), PluginArtifactStoreError> {
         let current = self
             .catalog
             .active
             .get(plugin_id)
             .map(|entry| entry.digest.as_str());
         if current != Some(expected_active_digest) {
-            return Err(PluginStoreError::ConcurrentModification);
+            return Err(PluginArtifactStoreError::ConcurrentModification);
         }
         let mut next = self.catalog.clone();
         next.active.remove(plugin_id);
@@ -274,7 +275,7 @@ impl PluginStore {
             .join(format!("{digest}.glaze-plugin"))
     }
 
-    fn garbage_collect(&self) -> Result<(), PluginStoreError> {
+    fn garbage_collect(&self) -> Result<(), PluginArtifactStoreError> {
         let referenced: BTreeSet<&str> = self
             .catalog
             .active

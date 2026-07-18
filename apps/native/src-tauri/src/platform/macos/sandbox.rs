@@ -9,7 +9,7 @@ use glaze_plugin_runtime_native::host::sandbox::{
     SandboxLimits,
 };
 
-use crate::plugin_store::{read_installed_manifest, PluginStoreState};
+use crate::plugin_artifact_store::{read_installed_manifest, PluginArtifactStoreState};
 
 const MAX_EXECUTION_REQUEST_BYTES: usize = 20 * 1024 * 1024;
 
@@ -114,7 +114,7 @@ pub(crate) struct SandboxExecuteCommand {
 pub(crate) async fn plugin_sandbox_execute(
     input: SandboxExecuteCommand,
     state: State<'_, PlatformSandboxState>,
-    store: State<'_, PluginStoreState>,
+    store: State<'_, PluginArtifactStoreState>,
 ) -> Result<Vec<u8>, SandboxCommandError> {
     if input.request.len() > MAX_EXECUTION_REQUEST_BYTES {
         return Err(command_error(
