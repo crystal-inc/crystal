@@ -165,12 +165,8 @@ export class TransformInteraction implements CanvasInteraction {
    * rotate-corner geometry from the engine context (the SAME effective transforms
    * the chrome pass draws) and pick the handle / rotate arc under the screen point.
    *
-   * Replaces the old `getPlugin('selection').hitTestHandles(...)` path, which only
-   * worked under the PixiJS engine (where `SelectionRenderer` registered the
-   * `'selection'` plugin AND stored the handle geometry as a draw side effect).
-   * Under the forked render-core engine the `'selection'` plugin is the
-   * `SelectionHandler` (no `hitTestHandles`), so handle-grab silently never started.
-   * Sourcing the geometry here makes handle-grab work on BOTH backends.
+   * Geometry is sourced directly from scene and viewport state, keeping handle
+   * hit-testing independent from renderer-owned draw state.
    */
   private hitTestSelectionHandles(screenX: number, screenY: number): SelectionHit {
     const { selectedIds, hoveredId } = this.context.state.getSelection();
@@ -366,7 +362,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     // --- Snap logic (resize mode only, unrotated, no shift, no mod bypass) ---
     if (mode === 'resize' && handle && !shift && !snapBypass) {
-      const snapRenderer = this.context.getPlugin<SnapGuideStore>('snap');
+      const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
       const isSingle = startNodes.size === 1;
 
       if (isSingle) {
@@ -401,15 +397,15 @@ export class TransformInteraction implements CanvasInteraction {
             width: snapResult.bounds.width,
             height: snapResult.bounds.height,
           });
-          snapRenderer?.setGuides(snapResult.guides);
+          snapGuideStore?.setGuides(snapResult.guides);
         } else {
-          snapRenderer?.clearGuides();
+          snapGuideStore?.clearGuides();
         }
       } else {
         // Skip snap if any selected node is rotated
         const hasRotated = [...startNodes.values()].some((s) => s.rotation !== 0);
         if (hasRotated) {
-          snapRenderer?.clearGuides();
+          snapGuideStore?.clearGuides();
         } else {
           const graph = this.context.state.getGraph();
 
@@ -469,12 +465,11 @@ export class TransformInteraction implements CanvasInteraction {
             }
           }
 
-          snapRenderer?.setGuides(snapResult.guides);
+          snapGuideStore?.setGuides(snapResult.guides);
         }
       }
     } else if (mode === 'resize') {
-      // Shift held, no handle, or Ctrl/Cmd snap-bypass — clear guides (both the
-      // Pixi draw and, via getGuides(), the chrome feed).
+      // Shift held, no handle, or Ctrl/Cmd snap-bypass — clear the chrome guide feed.
       this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
     }
 

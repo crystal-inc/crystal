@@ -7,9 +7,7 @@
  * Singleton state is module-level — process-wide, not test-isolated.
  * Tests must `vi.resetModules()` between cases.
  *
- * harfbuzzjs is also used in the SDF worker (sdfWorker.ts imports it for
- * glyph outline extraction). This module is the main-thread counterpart —
- * fontRegistry uses it for `(family, weight, italic)` cmap lookups and
+ * `fontRegistry` uses harfbuzzjs for `(family, weight, italic)` cmap lookups and
  * the run segmenter uses it for codepoint coverage checks.
  */
 import * as hb from 'harfbuzzjs';

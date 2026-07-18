@@ -1,8 +1,8 @@
 /**
  * Task D.6 — `/spike-tiling/:sceneId` tiling-renderer spike.
  *
- * Dev-only screen that drives the Rust/WASM TILING renderer (`@repo/render-core`)
- * on a bench scene so we can eyeball it vs the PixiJS baseline:
+ * Dev-only screen that drives the Rust/WASM tiling renderer (`@repo/render-core`)
+ * on a bench scene for visual inspection:
  *   - load wasm + JS-create the WebGL2 (stencil) context + `init_gl`,
  *   - bulk-load the scene through `DeltaSerializerV2.serializeBulk()` → `apply_deltas`,
  *   - a rAF render loop with an 8ms budget (re-arm on Partial frames),

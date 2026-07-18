@@ -4,9 +4,9 @@
  * The workspace surface read `getRenderedBounds(id)` needs the renderer's
  * laid-out text measurement to detect `autoResize: 'fixed'` text whose content
  * overflows its fixed box (the transform stays pinned to the box, so a pure
- * graph read can't see the overflow). The surface is constructed (in
- * `useBootstrapWorkspace`) before — and independently of — the PixiJS engine,
- * so we mirror the `currentDoc.ts` pattern: the canvas-engine mount publishes a
+ * graph read can't see the overflow). The surface is constructed in
+ * `useBootstrapWorkspace` before the render engine, so we mirror the
+ * `currentDoc.ts` pattern: the engine mount publishes a
  * provider here, the surface read consumes it at call time.
  *
  * Returns `undefined` when no engine is mounted (e.g. headless tests with no

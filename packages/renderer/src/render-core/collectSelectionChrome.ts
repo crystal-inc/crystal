@@ -1,10 +1,7 @@
 /**
  * Walk the current selection + presence overrides into the WORLD-space selection
- * chrome the engine-drawn chrome pass consumes (`FlatChromeSelection[]` + an
- * optional size-badge label). This is the world-space sibling of the live
- * PixiJS `SelectionRenderer`, which computes the same geometry in SCREEN space
- * for its own draw. Both read effective (presence-aware) transforms and the
- * shared `handleMaskForNode`, so the two renderers paint the same selection.
+ * chrome records (`FlatChromeSelection[]` + an optional size-badge label). It
+ * reads effective (presence-aware) transforms and the shared `handleMaskForNode`.
  *
  * The wire records carry world boxes (`x,y,w,h,rotation`); render-core projects
  * them to screen at draw time with the SAME viewport the tile blit used, so the
@@ -38,8 +35,7 @@ export interface CollectedSelectionChrome {
 }
 
 /**
- * Format the size-badge text the same way the Pixi `SizeLabel` does so the two
- * renderers' badges read identically.
+ * Format the size-badge text as rounded width × height dimensions.
  */
 function badgeText(width: number, height: number): string {
   return `${Math.round(width)} × ${Math.round(height)}`;
@@ -123,7 +119,7 @@ export function collectSelectionChrome(
   } else if (selectedIds.size > 1) {
     // Per-node light outlines (no handles), then a combined bbox WITH handles.
     // When a gesture is live we accumulate a world AABB from the presence-aware
-    // rotated corners (mirrors SelectionRenderer); otherwise fall back to the
+    // rotated corners; otherwise fall back to the
     // engine's computeCombinedBounds for the committed math.
     const presenceActive = presence.getLocalPresence() !== null;
     let minX = Infinity;

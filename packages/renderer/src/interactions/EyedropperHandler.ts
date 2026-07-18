@@ -92,7 +92,7 @@ export class EyedropperHandler extends BaseInputHandler {
     // CSS → DEVICE pixel. The same mapping for both painters: render-core paints
     // the GL/Skia surface at the canvas's device dimensions (the viewport `dpr`
     // it was pushed with), so `canvas.width / rect.width` folds in DPR for the
-    // render-core read exactly as it does for the PixiJS canvas read.
+    // render-core read exactly as it does for any canvas readback.
     const x = Math.round((clientX - rect.left) * (canvas.width / rect.width));
     const y = Math.round((clientY - rect.top) * (canvas.height / rect.height));
 

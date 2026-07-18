@@ -1,13 +1,9 @@
 /**
- * Shared observer shell for the per-doc font observers.
+ * Shared observer shell for per-document font loading.
  *
- * `fontLoadObserver`, `subsetLoadObserver`, and `sdfReBakeObserver` all follow
- * the same skeleton: run a `probe()` once at attach, then subscribe to scene
- * mutations and re-run `probe()` only when a dirty batch touched a text node.
- * `createDocSdfExtractor` shares the same minimal scene shape. This module owns
- * the duplicated `SceneLike` interface, the `hasTextNodeIn` gate, and the
- * attach helper so the three observers stay in lockstep — each keeps its own
- * `probe` body (their dedup / coverage logic legitimately differs).
+ * The loader runs a `probe()` once at attach, then subscribes to scene mutations
+ * and re-runs only when a dirty batch touched a text node. This module owns the
+ * minimal `SceneLike` interface, the `hasTextNodeIn` gate, and the attach helper.
  */
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 

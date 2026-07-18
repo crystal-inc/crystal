@@ -1,6 +1,5 @@
 /**
- * The renderer-v2 frame-metrics read-back (8a.3) — the WASM/WebGL VALIDATION
- * surface for the phase-8 measurement harness.
+ * Render-core frame-metrics read-back for profiler and measurement harnesses.
  *
  * render-core's `read_frame_metrics()` wasm export packs the LAST `render`
  * frame's per-frame counters (`FrameMetrics`) PLUS the current `VramReport` into

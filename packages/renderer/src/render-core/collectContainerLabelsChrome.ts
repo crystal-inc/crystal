@@ -1,16 +1,13 @@
 /**
- * Walk the scene + presence overrides into the container-label chrome the
- * engine-drawn chrome pass consumes (`FlatChromeLabel[]`). This is the
- * world-space sibling of the live PixiJS `ContainerLabelRenderer`, which paints
- * the same labels in SCREEN space. BOTH consume the ONE shared layout pass
- * (`layoutContainerLabels`) — eligibility + anchor + canvas-measure ellipsis +
- * collision (largest-node-area-first) + min-width gate — so the two TS paths
- * can't drift.
+ * Walk the scene + presence overrides into container-label chrome records
+ * (`FlatChromeLabel[]`). The collector consumes the shared `layoutContainerLabels`
+ * pass for eligibility, anchors, canvas-measured ellipsis, collision ordering,
+ * and the minimum-width gate.
  *
  * THE DECISION (locked): the label READBACK (`measureLabel`) is async, so it
  * can't drive a synchronous per-frame collect. TS therefore does the full label
- * LAYOUT here — including the synchronous canvas `measureText` the legacy
- * renderer used — and emits the FINAL surviving labels with their already-
+ * LAYOUT here — including synchronous canvas `measureText` — and emits the final
+ * surviving labels with their already-
  * ellipsized text. Rust draws each label dumb at its box's projected top-left
  * (the existing label-draw path, unchanged). The canvas-metrics-vs-Skia-metrics
  * drift is one-character cosmetic on ellipsis (labels are Inter-only, short,
@@ -63,7 +60,7 @@ export interface CollectContainerLabelsChromeInputs {
   lodFlags: LodFlags;
   /**
    * Measure rendered text extent. Injected so the host can supply a real canvas
-   * `measureText` (matching the legacy renderer); tests pass a deterministic
+   * `measureText`; tests pass a deterministic
    * stub. Returns the screen-space width/height of `text` at `fontSize` CSS px.
    */
   measure: (text: string, fontSize: number) => LabelMeasure;
@@ -136,8 +133,8 @@ export function collectContainerLabelsChrome(
 ): FlatChromeLabel[] {
   return laidOutContainerLabels(inputs).map((l) => {
     // 24-bit fill → 0xRRGGBBAA straight. A hovered-but-unselected label dims to
-    // CONTAINER_LABEL_HOVER_ALPHA (matching the live ContainerLabelRenderer's
-    // Pixi alpha); everything else is opaque. The wire's only per-label alpha is
+    // CONTAINER_LABEL_HOVER_ALPHA; everything else is opaque. The wire's only
+    // per-label alpha is
     // the color's A byte, so the dim is baked there.
     const alpha =
       l.hovered && !l.selected ? Math.round(CONTAINER_LABEL_HOVER_ALPHA * 255) : 0xff;

@@ -3,14 +3,14 @@
  *  - the preview consumer (subscribes to bridge preview payloads, applies
  *    them as LocalScene ghosts, re-installs on page switch)
  *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
- *  - font-ready re-renders (CSS `loadingdone` + MSDF registration)
+ *  - font-ready re-renders (CSS `loadingdone` + font registration)
  *
  * ONE render-core backend per platform (`resolveCanvasBackend`): the WASM-backed
- * `RenderCoreCanvasEngine` in a browser, the native (Tauri Metal) fork over an IPC
+ * `RenderCoreCanvasEngine` in a browser, the native (Tauri Metal) host over an IPC
  * host inside Tauri. Both receive the SAME production `stateProvider` /
  * `presenceProvider`, so committing gestures mutate the real document.
  *
- * There is NO PixiJS fallback rung and NO descending ladder. If render-core fails
+ * There is no fallback ladder. If render-core fails
  * to load/init, loses a WebGL context it can't restore, or (native) latches its
  * IPC host dead mid-session, the hook writes a VISIBLE typed fatal status
  * (`rendererStatus`) — `RendererFatalOverlay` renders it. The document is never
@@ -222,8 +222,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     }
 
     /**
-     * Build the render-core fork: create the GL canvas (device-pixel sized),
-     * load the WASM + init_gl, construct the fork over the REAL provider, init.
+     * Build the render-core engine: create the GL canvas (device-pixel sized),
+     * load the WASM + init_gl, construct the engine over the real provider, init.
      * On any failure during the async load it surfaces the typed fatal state.
      */
     function mountRenderCore(): void {
@@ -261,27 +261,27 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         }
         renderCore = loaded;
         try {
-          const fork = createRenderCoreEngine(loaded, canvas);
-          engine = fork;
-          // The fork's init is synchronous; it pushes fonts/background/text-layout
+          const renderEngine = createRenderCoreEngine(loaded, canvas);
+          engine = renderEngine;
+          // Initialization is synchronous; it pushes fonts/background/text-layout
           // source internally (see RenderCoreCanvasEngine.init).
-          fork.init(container!, provider, presenceProvider);
-          ancillaryTeardown = wireAncillary(fork);
+          renderEngine.init(container!, provider, presenceProvider);
+          ancillaryTeardown = wireAncillary(renderEngine);
           // Register the render-core RASTER-EXPORT channel into apps/web's export
           // seam so runExport's PNG/JPG path reaches a real channel. `null` when
           // the wasm build lacks the export exports → runExport stays never-silent
           // ("raster export unavailable").
-          setActiveExportChannel(fork.getExportChannel());
+          setActiveExportChannel(renderEngine.getExportChannel());
           if (import.meta.env.DEV) {
             // Dev-only: expose the render-core device-pixel sampler + a settle
             // drive so the e2e image-paint gate can force a fresh frame then
             // assert a node painted a real bitmap.
             setDevSamplePixel(
               (x, y) => loaded.samplePixel(x, y),
-              () => fork.settleToFull(),
+              () => renderEngine.settleToFull(),
             );
             setProfilerBackend('render-core');
-            fork.setFrameMetricsSink((sample) =>
+            renderEngine.setFrameMetricsSink((sample) =>
               publishFrameMetrics({
                 snapshot: sample.snapshot,
                 timestampMs: sample.timestampMs,
@@ -289,8 +289,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
                 tsEngine: sample.tsEngine,
               }),
             );
-            registerDebugTilesHandler((on) => fork.setDebugTiles(on));
-            registerPhantomCheckHandler((on) => fork.setPhantomCheck(on));
+            registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
+            registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));
           }
           markReady();
         } catch (err) {
@@ -303,7 +303,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     }
 
     /**
-     * Build the native render-core fork over the Tauri IPC host. There is NO GL
+     * Build the native render-core engine over the Tauri IPC host. There is NO GL
      * canvas here — the native Metal layer paints BENEATH the webview — but
      * `createRenderCoreEngine` still needs a DOM canvas for input sizing +
      * ResizeObserver geometry. So we create the SAME element the WASM path does,
@@ -311,7 +311,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
      * the native layer geometry is wired through the host's `setCanvasRect`.
      * If the Tauri host can't be constructed (IPC absent), its init throws, or the
      * host dies mid-session (`onHostDead`), we surface the typed fatal state —
-     * there is no WASM/Pixi rung to descend to.
+     * there is no fallback rung to descend to.
      */
     function mountNative(): void {
       if (cancelled) return;
@@ -334,16 +334,16 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           onHostDead: (reason) => fatal(`native render host died (${reason})`),
         });
         nativeHost = host;
-        const fork = createRenderCoreEngine(host, canvas);
-        engine = fork;
-        // The fork's init is synchronous; it pushes fonts/background/text-layout
+        const renderEngine = createRenderCoreEngine(host, canvas);
+        engine = renderEngine;
+        // Initialization is synchronous; it pushes fonts/background/text-layout
         // source internally (see RenderCoreCanvasEngine.init).
-        fork.init(container!, provider, presenceProvider);
-        ancillaryTeardown = wireAncillary(fork);
-        // Raster-export parity: the native fork's getExportChannel() returns an
+        renderEngine.init(container!, provider, presenceProvider);
+        ancillaryTeardown = wireAncillary(renderEngine);
+        // The native engine's getExportChannel() returns an
         // async ExportChannel over the Tauri `export_node` IPC, so PNG/JPG export
         // works on native too.
-        setActiveExportChannel(fork.getExportChannel());
+        setActiveExportChannel(renderEngine.getExportChannel());
         // Align the native Metal layer to the webview canvas: push its CSS rect +
         // dpr once now and on every layout change (set_canvas_rect).
         nativeCanvasRectDispose = wireCanvasRect(host, canvas);
@@ -351,7 +351,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
           // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');
-          fork.setFrameMetricsSink((sample) =>
+          renderEngine.setFrameMetricsSink((sample) =>
             publishFrameMetrics({
               snapshot: sample.snapshot,
               timestampMs: sample.timestampMs,
@@ -359,8 +359,8 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
               tsEngine: sample.tsEngine,
             }),
           );
-          registerDebugTilesHandler((on) => fork.setDebugTiles(on));
-          registerPhantomCheckHandler((on) => fork.setPhantomCheck(on));
+          registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
+          registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));
         }
         markReady();
       } catch (err) {

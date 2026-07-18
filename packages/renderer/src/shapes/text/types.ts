@@ -24,7 +24,7 @@ export type FontStyle = 'normal' | 'italic';
 /**
  * Per-glyph-run rendering parameters. One run is a contiguous slice of text
  * within a single line whose marks are identical — the layout pipeline produces
- * runs ready for direct PIXI emission.
+ * runs ready for rendering.
  */
 export interface LayoutRun {
   text: string;

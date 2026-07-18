@@ -106,15 +106,15 @@ export const SIZE_LABEL_BG_RADIUS = 3;
 
 export const MASK_FILL_COLOR = 0xffffff;
 
-// Container labels — screen-space, rendered by `ContainerLabelRenderer` in
-// the UI layer (one Text per eligible container, sized in pixels, hover and
+// Container labels — screen-space chrome emitted for each eligible container,
+// sized in pixels, hover and
 // selection aware, ellipsis truncation, collision avoidance).
 export const CONTAINER_LABEL_GAP_PX = 6;
 export const CONTAINER_LABEL_MIN_WIDTH_PX = 16;
 export const CONTAINER_LABEL_COLOR_LIGHT = 0x555555;
 export const CONTAINER_LABEL_COLOR_DARK = 0xb3b3b3;
 export const CONTAINER_LABEL_HOVER_ALPHA = 0.7;
-// The component purple (`#9747FF`) as a 24-bit PixiJS fill — the container
+// The component purple (`#9747FF`) as a 24-bit `0xRRGGBB` fill — the container
 // label color for component / component-set nodes. The render-core chrome pass
 // mirrors this as the wire-RGBA `0x9747FFFF` (Rust's `COMPONENT_PURPLE`).
 export const CONTAINER_LABEL_COMPONENT_COLOR = 0x9747ff;

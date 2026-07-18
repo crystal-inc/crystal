@@ -1,7 +1,6 @@
 /**
  * Module-level singleton holding the live canvas engine's `LocalScene` — the
- * ephemeral overlay BOTH backends merge over the committed scene on read
- * (PixiJS `getEffectiveNode`, render-core `mergeLocalScene`).
+ * ephemeral overlay `mergeLocalScene` projects over the committed scene on read.
  *
  * The engine owns exactly one `LocalScene` (on its `SharedEngineContext`); it is the
  * SAME instance the preview consumer writes AI ghosts to and the renderer reads.
@@ -9,7 +8,7 @@
  * `useLiveEditSession` scrub previews — needs a handle to it, but the instance lives
  * inside the `useCanvasEngine` closure. This accessor mirrors `currentDoc.ts`:
  * engine bootstrap (`useCanvasEngine.wireAncillary`) publishes the live scene
- * here and clears it on teardown / mid-session fallback.
+ * here and clears it on teardown.
  *
  * `null` before the engine mounts (picker / boot screen) and after it tears
  * down. A `useLiveEditSession` binding reads it at first preview; when null the edit

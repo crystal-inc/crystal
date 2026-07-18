@@ -1,17 +1,14 @@
 /**
  * Walk the node being path-edited into the WORLD-space path-edit overlay records
- * the engine-drawn chrome pass consumes (`FlatPathVertex[]`). This is the
- * world-space sibling of the live PixiJS `PathEditRenderer`, which computes the
- * same per-vertex anchor + bezier-handle geometry in SCREEN space for its own
- * draw. Both share ONE local→world mapper (`pathEditVerticesWorld`), so the two
- * renderers can never drift.
+ * the chrome pass consumes (`FlatPathVertex[]`). The collector uses the shared
+ * local→world mapper `pathEditVerticesWorld`.
  *
- * Gating mirrors `PathEditRenderer.update`: vertices are emitted ONLY when
+ * Vertices are emitted only when
  * `getEditingPathId()` names a node that exists and carries a `path` component.
  * Empty array in every other case.
  *
- * The bug fix (vs. the original `PathEditRenderer`): each vertex's world point is
- * computed through `getEffectiveWorldTransform` (presence-aware world origin +
+ * Each vertex's world point is computed through `getEffectiveWorldTransform`
+ * (presence-aware world origin +
  * rotation; ancestor offset folded in) + `getEffectiveLocalSize` (the rotation
  * pivot), so a rotated path, a path nested in a frame, and a live drag of the
  * path node all place the overlay correctly. The wire carries ABSOLUTE world
@@ -35,7 +32,7 @@ export interface CollectPathEditChromeInputs {
 
 /**
  * Build the path-edit overlay's world records, or an empty array when nothing is
- * being path-edited. Gating is identical to `PathEditRenderer.update`.
+ * being path-edited.
  */
 export function collectPathEditChrome(inputs: CollectPathEditChromeInputs): FlatPathVertex[] {
   const { editingPathId, graph, presence, worldTransformCache } = inputs;

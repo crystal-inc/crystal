@@ -12,8 +12,8 @@ import type { FlatTextDoc, FlatTextParagraph, FlatTextSpan } from './encodeSecti
 
 /**
  * Flatten a text node's container config + `Y.XmlFragment` doc into the wire's
- * {@link FlatTextDoc} — the shape the v2 encoder consumes. This is the ONE
- * place the renderer-v2 boundary touches ProseMirror/Yjs for text: it reads the
+ * {@link FlatTextDoc} — the shape the v2 encoder consumes. This is the one
+ * place the render-core boundary touches ProseMirror/Yjs for text: it reads the
  * PM-JSON via the engine's `textFragmentToPmJson`, resolves marks-absent runs
  * to the engine font defaults, and accumulates each run's source PM position
  * (`pmStart`, code units) so editor read-backs can map a PM position to a wire

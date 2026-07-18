@@ -27,8 +27,8 @@ export interface FrameSample {
   /**
    * render-core's `render()` outcome for this frame: `0` Full (schedule
    * drained), `1` Partial (timesliced — legitimately continuing), `-1` uninit,
-   * or `null` if the frame ran no render-core render (e.g. a pure-PixiJS frame
-   * or a frame that short-circuited). Drives the Partial-ratio carve-out.
+   * or `null` if the frame ran no render-core render (for example a frame that
+   * short-circuited). Drives the Partial-ratio carve-out.
    */
   frameType: number | null;
   /**

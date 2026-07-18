@@ -17,7 +17,7 @@ export interface MergedEntry {
 }
 
 /**
- * Produce the node entries the renderer-v2 delta layer should serialize, with
+ * Produce the node entries the render-core delta layer should serialize, with
  * the five {@link LocalScene} overlay mechanics applied:
  *
  * - **addNode** (ghost) — ghost nodes appear in the merged output.

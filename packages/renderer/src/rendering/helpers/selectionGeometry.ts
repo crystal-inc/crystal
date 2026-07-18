@@ -1,15 +1,14 @@
 /**
  * Shared selection-chrome geometry — the SINGLE source of truth for the
  * selection box corners, the 8 transform handles, and which handles a node
- * shows. Both the live PixiJS `SelectionRenderer` (screen-space draw + hit-test)
- * and the engine-drawn chrome pass (`ChromeStateBuilder` → world-space wire
- * records) compute from these helpers so the two renderers can never drift.
+ * shows. The chrome pass (`ChromeStateBuilder` → world-space wire records) and
+ * interaction hit-testing compute from these helpers so they cannot drift.
  *
  * The wire carries WORLD-space boxes (render-core projects to screen at draw
- * time); the Pixi path needs SCREEN-space corners + handle points. This module
+ * time); interaction hit-testing needs SCREEN-space corners + handle points. This module
  * exposes both: `handleMaskForNode` (renderer-agnostic) feeds the wire, while
  * `screenBoxFromWorld` / `rotatedScreenCorners` / `handlePointsFromCorners`
- * back the Pixi draw + `chromeHitTest`.
+ * back `chromeHitTest`.
  *
  * Handle-bit order MUST match the Rust `draw_handles` bit order
  * (`render/chrome.rs`): 0=nw 1=ne 2=se 3=sw 4=n 5=e 6=s 7=w — corners first
@@ -57,7 +56,7 @@ export interface ChromeWorldBox {
  * e/w side handles (width is user-controlled, height auto), `auto-height`
  * shows sides + corners (no top/bottom mid), `fixed` shows all.
  *
- * Mirrors `SelectionRenderer.filterHandlesForNode` exactly — same allow-lists.
+ * Uses the same allow-lists as the selection chrome producer.
  */
 export function handleMaskForNode(node: BaseNode): number {
   if (!hasComponent(node, 'text')) return ALL_HANDLES_MASK;
@@ -89,7 +88,7 @@ export function screenBoxFromWorld(
 
 /**
  * The four rotated screen corners of a box, in nw, ne, se, sw order. Rotation
- * is about the box center. Matches `SelectionRenderer.getRotatedCorners`.
+ * is about the box center.
  */
 export function rotatedScreenCorners(box: ChromeScreenBox): [Point, Point, Point, Point] {
   const cx = box.x + box.w / 2;

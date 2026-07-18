@@ -3,11 +3,10 @@
  * SSIM harness's divergence attribution (the sibling of `projectNodeBoxes`,
  * which only covers scene NODES).
  *
- * WHY: container labels are CHROME — screen-space text both renderers derive
- * from the ONE shared layout pass (`layoutContainerLabels`) but rasterize with
- * different glyph engines (PixiJS `Text` = canvas2d texture with its own
- * padding; render-core = Skia `TextBlob`). Their pixels legitimately differ by
- * a couple of px of glyph placement/AA, exactly like scene TEXT runs — but a
+ * Container labels are chrome: screen-space text derived from the shared
+ * `layoutContainerLabels` pass and rasterized by render-core's Skia `TextBlob`.
+ * Their pixels can differ from an approved golden by a couple of pixels of glyph
+ * placement or antialiasing, exactly like scene text runs — but a
  * label region overlaps no node AABB, so the attributor saw `kinds: []` and the
  * classifier escalated it to a must-fix parity failure. Worse, the regions ROAM:
  * when surrounding pixels shift (e.g. a compose change), the same label diff
@@ -15,7 +14,7 @@
  * stands alone (`kinds: []` → must-fix) — a nondeterministic gate.
  *
  * The fix: hand the attributor one box per SURVIVING label (same shared layout,
- * same anchor math as both renderers), kind `text` with `reBaseline: true` — a
+ * same anchor math as the chrome collector), kind `text` with `reBaseline: true` — a
  * label diff then classifies exactly like any other glyph-rasterizer
  * divergence: re-baseline class, surfaced for human sign-off, never a silent
  * pass and never a roaming must-fix.
@@ -48,7 +47,7 @@ export interface ProjectLabelBoxesInputs {
 /**
  * One attribution box per surviving container label, in capture device px.
  * Uses a canvas-2d measure (the collector's convention) — the box is padded,
- * so the one-character ellipsis drift vs Pixi's own measure is immaterial.
+ * so one-character ellipsis drift from the golden measure is immaterial.
  */
 export function projectLabelBoxes(inputs: ProjectLabelBoxesInputs): ProjectedNodeBox[] {
   const { graph, presence, viewport, dpr, deviceWidth, deviceHeight } = inputs;

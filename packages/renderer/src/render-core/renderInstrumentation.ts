@@ -1,14 +1,12 @@
 /**
  * DEV-tools instrumentation bus for the OFF-the-render() costs the per-frame
- * metrics read-back can't see — worker-pool activity (SDF/MSDF font bakes) and
- * the off-thread image decode. The render-core profiler v2 reads these to draw
- * its "threads / workers" lanes (so "the font worker is backed up" or "image
- * decode queue is deep" is visible), alongside the wasm per-pass µs and the
+ * metrics read-back can't see — currently off-thread image decode. The
+ * render-core profiler reads these alongside the wasm per-pass µs and the
  * TS-engine per-stage timings the engine sink supplies.
  *
  * This is a tiny module-level COUNTER bus, not a pub/sub: the producers
- * (`sdfWorkerPool.generate`, the engine's off-thread decode) call the `report*`
- * functions, which mutate a module-level {@link InstrumentationState}; the
+ * (the engine's off-thread decode) call the `report*` functions, which mutate a
+ * module-level {@link InstrumentationState}; the
  * profiler polls {@link readInstrumentation} at its ~10Hz refresh. No
  * subscription / fan-out — the profiler already has a refresh tick, so a pull is
  * cheaper than pushing every bake/decode through a listener set.
@@ -22,8 +20,6 @@
 
 /** A point-in-time snapshot of worker + decode activity (read by the profiler). */
 export interface InstrumentationSnapshot {
-  /** SDF/MSDF font-bake worker pool. */
-  fontWorker: WorkerLaneSnapshot;
   /** Off-thread image decode (`createImageBitmap` + pixel read-back). */
   imageDecode: WorkerLaneSnapshot;
   /** `apply_deltas` rejections (render-core-audit P0 #19). */
@@ -82,7 +78,6 @@ function emptyDeltaErrors(): DeltaErrorSnapshot {
 }
 
 const state = {
-  fontWorker: emptyLane(),
   imageDecode: emptyLane(),
 };
 
@@ -108,16 +103,6 @@ function complete(lane: MutableLane, durationMs: number): void {
   const d = Number.isFinite(durationMs) && durationMs > 0 ? durationMs : 0;
   lane.lastDurationMs = d;
   if (d > lane.maxDurationMs) lane.maxDurationMs = d;
-}
-
-/** Report an SDF/MSDF font-bake ENQUEUED on the worker pool. */
-export function reportFontBakeEnqueued(): void {
-  enqueue(state.fontWorker);
-}
-
-/** Report an SDF/MSDF font-bake COMPLETE with its wall-clock duration (ms). */
-export function reportFontBakeComplete(durationMs: number): void {
-  complete(state.fontWorker, durationMs);
 }
 
 /** Report an off-thread image decode ENQUEUED. */
@@ -146,7 +131,6 @@ export function reportDeltaApplyError(code: number, reason: string, wasBulk: boo
 /** Read a deep copy of the current instrumentation state (safe to retain). */
 export function readInstrumentation(): InstrumentationSnapshot {
   return {
-    fontWorker: { ...state.fontWorker },
     imageDecode: { ...state.imageDecode },
     deltaErrors: { ...deltaErrorState },
   };
@@ -156,10 +140,10 @@ export function readInstrumentation(): InstrumentationSnapshot {
  * Reset the completion counters + peaks + durations to zero, KEEPING the live
  * `active` count (in-flight tasks haven't finished — zeroing them would make a
  * completion underflow). The profiler resets per-window so the peak/completed
- * figures are window-local, not since-page-load. Optional `lane` resets just one.
+ * figures are window-local, not since-page-load.
  */
-export function resetInstrumentation(lane?: LaneKey): void {
-  const lanes: LaneKey[] = lane ? [lane] : ['fontWorker', 'imageDecode'];
+export function resetInstrumentation(): void {
+  const lanes: LaneKey[] = ['imageDecode'];
   for (const k of lanes) {
     const l = state[k];
     l.peakActive = l.active;

@@ -1,12 +1,8 @@
 /**
- * Walk an in-progress PEN-CREATION gesture into the chrome records the
- * engine-drawn chrome pass consumes (9b.12). This is the world-space sibling of
- * the live PixiJS `PenPreviewRenderer`, which drew the SAME decorations in screen
- * space onto a `Graphics`. Once the flip points render-core at the visible
- * painter (9e), the PixiJS `PenPreviewRenderer` no longer runs, so this collector
- * is how the pen's creation chrome reaches the screen.
+ * Walk an in-progress pen-creation gesture into the world-space chrome records
+ * consumed by the render-core chrome pass.
  *
- * What it reproduces (the `PenPreviewRenderer` set):
+ * It emits:
  * - **Vertex squares** (every placed vertex, current + completed sub-paths) and
  *   the **last vertex's bezier control handles** → emitted as `pathVertices`
  *   (`FlatPathVertex`), the SAME records path-edit uses (identical screen-space
@@ -48,8 +44,8 @@ const EMPTY: CollectedPenCreationChrome = { pathVertices: [], penGuides: [] };
 
 /**
  * Build the pen-creation chrome records from the live interaction state, or empty
- * records when no pen gesture is in progress. Gating mirrors
- * `PenPreviewRenderer.draw`: nothing is emitted when `pen` is null.
+ * records when no pen gesture is in progress. Nothing is emitted when `pen` is
+ * null.
  */
 export function collectPenCreationChrome(
   inputs: CollectPenCreationChromeInputs,
@@ -72,8 +68,8 @@ export function collectPenCreationChrome(
   const pathVertices: FlatPathVertex[] = [];
   const penGuides: FlatPenGuide[] = [];
 
-  // Vertex squares for ALL placed vertices (anchors only — handles are emitted
-  // for the last vertex below, matching `PenPreviewRenderer`).
+  // Vertex squares for all placed vertices (anchors only — handles are emitted
+  // for the last vertex below).
   for (const v of allVertices) {
     pathVertices.push({
       ax: toWorldX(v.x),
@@ -88,8 +84,7 @@ export function collectPenCreationChrome(
   }
 
   // The last current vertex carries the live bezier handles (dragged to curve).
-  // `PenPreviewRenderer` overlays the handle stubs on top of that vertex's square
-  // — we encode them on a SEPARATE record at the same anchor so the existing
+  // Encode handle stubs on a separate record at the same anchor so the existing
   // path-vertex draw (square + handle stubs) reproduces it exactly.
   const lastVertex = vertices.length > 0 ? vertices[vertices.length - 1]! : null;
   if (lastVertex && lastVertex.handleOut) {
@@ -118,7 +113,7 @@ export function collectPenCreationChrome(
     });
   }
 
-  // Vertex proximity hint (ring) + connect cross (×), mirroring `PenPreviewRenderer`:
+  // Vertex proximity hint (ring) + connect cross (×):
   // the first vertex within `HINT_DIST` of the cursor gets a ring; if also within
   // `CONNECT_DIST`, a connect cross. Distances compared in WORLD units (screen
   // thresholds converted via the viewport), cursor in the SAME local frame.

@@ -62,8 +62,8 @@ export interface SharedEngineContext {
    */
   spatialIndex: SpatialIndex;
   /**
-   * Ephemeral overlay scene. Always present — CanvasEngine constructs it on init().
-   * NodeSyncRenderer reads the effective view through LocalScene's resolvers;
+   * Ephemeral overlay scene. Always present — the engine constructs it on init().
+   * Scene serialization reads the effective view through LocalScene's resolvers;
    * external consumers write to it from the host app. An empty LocalScene is a
    * pass-through (no ghosts, no overrides, no hides) so callers don't need to
    * special-case its presence.

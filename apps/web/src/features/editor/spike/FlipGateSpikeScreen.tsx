@@ -3,7 +3,7 @@
  *
  * THROWAWAY measurement harness. The flip's go/no-go scorecard has four axes;
  * axis 1 (SSIM parity) is the 9c shadow harness. THIS screen measures the OTHER
- * three, in a REAL browser, on the FORKED `RenderCoreCanvasEngine` driving a real
+ * three, in a REAL browser, on `RenderCoreCanvasEngine` driving a real
  * `WorkspaceDoc` with a text node:
  *
  *   - Axis 2 — caret latency: input→caret-paint p50/p95/p99 (gate p95 < 20ms) +
@@ -21,7 +21,7 @@
  *
  * Instrumentation point: the harness WRAPS the loaded render-core `render`
  * function BEFORE handing the handle to `createRenderCoreEngine`, so every
- * `core.render(now, budget)` the forked engine makes is timestamped with its
+ * `core.render(now, budget)` call the engine makes is timestamped with its
  * outcome code + the per-frame `instanceRebakes` (9b.11) — no engine edits.
  * A keypress marks `performance.now()`; the next wrapped render after that mark
  * (with the edit in the delta) closes the latency window. rAF deltas + a LoAF
@@ -45,14 +45,14 @@
  *      → the engine slept through edits (the ~66ms = the harness's multi-frame
  *      wait). FIX: bridge `graph.subscribeAll → fire()` (see the init block).
  *   2. FORK BUG (DeltaSerializerV2 double-drain): `getRecentChangedNodeIds()` is a
- *      DRAIN-ONCE accumulator. The fork's `DirtyTracker.poll()` drains it, THEN
+ *      DRAIN-ONCE accumulator. `DirtyTracker.poll()` drains it, THEN
  *      `serializeIncremental()` drained it AGAIN — getting an EMPTY set, silently
  *      dropping every committed edit (text never re-rasterized → first-frame +
  *      IME repaint false). FIX: the engine hands the tracker's flushed node-id
  *      set to `serializeIncremental(changedIds)` (single shared drain). This bug
  *      was latent because drags go through PRESENCE (the bridge), not the
  *      committed-delta path — the serializer's incremental had never been
- *      exercised through the fork's DirtyTracker for a real graph edit.
+ *      exercised through the engine's DirtyTracker for a real graph edit.
  * The harness + reducers are unchanged from 9d.1; only the wake wiring (1) lives
  * here. (2) is a renderer fix. The gate is wired to RE-MEASURE, not hand-tuned.
  */
@@ -171,8 +171,8 @@ export function FlipGateSpikeScreen() {
     // (for the Partial carve-out) + instanceRebakes. `tilesRerastered` is the
     // authoritative "render-core repainted changed content this frame" signal
     // (a tile whose content changed re-rasterized) — used for first-frame +
-    // IME-repaint correctness, which a glyph-pixel diff can't carry reliably in
-    // this minimal harness (the production MSDF atlas bootstrap isn't replicated).
+    // IME-repaint correctness, which a glyph-pixel diff cannot carry reliably in
+    // this minimal harness.
     // Ostatni koszt TS-strony klatki (TsEngineTiming.totalMs) z sinka metryk —
     // emitowany PO core.render tej samej klatki, więc odczyt na kolejnym rAF
     // (krok osi pacing) dotyczy tej właśnie, ukończonej klatki.
@@ -728,7 +728,7 @@ export function FlipGateSpikeScreen() {
     <div style={{ padding: 16, fontFamily: 'monospace', background: '#fff', minHeight: '100vh' }}>
       <h1 style={{ fontSize: 16 }}>Flip gate harness (9d.1) — latency / pacing / IME on render-core</h1>
       <p style={{ fontSize: 12, color: '#555', maxWidth: 900 }}>
-        The forked <b>RenderCoreCanvasEngine</b> driving a real doc with a text node. Measures the
+        <b>RenderCoreCanvasEngine</b> driving a real doc with a text node. Measures the
         3 non-SSIM flip axes: caret input→paint latency (p95 &lt; 20ms + first-frame correctness),
         frame-pacing (% &lt; 16.7ms, LoAF, Partial-ratio carve-out, idle=0), and the IME matrix
         (CJK / dead-key / emoji — composition events simulated; the IME axis verifies the

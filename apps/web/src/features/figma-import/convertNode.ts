@@ -368,7 +368,7 @@ function mapNodeType(figmaType: string, nc: NodeChange, hasChildren: boolean): N
   // it to a path. The primitive can't express the inner radius / partial sweep.
   if (figmaType === 'ELLIPSE') return isArcEllipse(nc) ? 'path' : 'ellipse';
   if (figmaType === 'TEXT') return 'text';
-  // Engine renders arrowheads only on 'arrow' nodes (LineShape ignores them).
+  // Arrowheads render only on `arrow` nodes.
   // convertArrowheads is the single source of truth: non-null = there is
   // something visible to render.
   if (figmaType === 'LINE') return convertArrowheads(nc) ? 'arrow' : 'line';
@@ -433,10 +433,10 @@ function resolveImageSrc(
     if (bytes[0] === 0x47 && bytes[1] === 0x49) return 'image/gif';
     if (bytes[0] === 0x52 && bytes[1] === 0x49 && bytes.length > 9 && bytes[8] === 0x57 && bytes[9] === 0x45) return 'image/webp';
     if (bytes[0] === 0x3c) return 'image/svg+xml';
-    return 'image/png'; // fallback — PixiJS needs a known type
+    return 'image/png'; // fallback for unknown binary image formats
   }
 
-  // Convert bytes to data URL so PixiJS can identify the format
+  // Convert bytes to a typed data URL for asset decoding.
   function toDataUrl(bytes: Uint8Array): string {
     const mime = detectMime(bytes);
     // Encode in 8KB chunks to avoid O(n²) string concatenation
@@ -639,9 +639,8 @@ function processNode(
     };
   }
 
-  // Effects. Attach when Figma carries effects even if this node type has no
-  // effects component by default (e.g. section — SectionShape inherits
-  // BaseShape's effect application). Otherwise an authored shadow is lost.
+  // Attach effects whenever Figma carries them, even if this node type has no
+  // effects component by default. Otherwise an authored shadow is lost.
   {
     const effects = convertEffects(nc.effects, pushForNode);
     if (node.components.effects || effects.length > 0) {

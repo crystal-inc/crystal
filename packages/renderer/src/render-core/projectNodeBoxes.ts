@@ -9,11 +9,11 @@
  * failure. This is the one place that touches the engine graph; it produces the
  * pure `ProjectedNodeBox[]` the attribution consumes.
  *
- * Screen projection mirrors the renderer's content transform:
+ * Screen projection mirrors render-core's content transform:
  *   screen_css = world * scale + viewport.{x,y}
  *   device     = screen_css * dpr
- * (`set_viewport(x, y, scale, w, h, dpr)` on render-core and the PixiJS content
- * container use exactly this, so the projected box lines up with both frames.)
+ * (`set_viewport(x, y, scale, w, h, dpr)` uses this transform, so the projected
+ * box lines up with the captured frame.)
  */
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { getNodeRotatedVisualBounds } from '@repo/engine/geometry';
@@ -37,14 +37,13 @@ export interface ProjectViewport {
 /**
  * True when a node carries a RE-BASELINE-class visual: any visible blur / drop /
  * inner shadow effect, any visible gradient fill, OR it is a component INSTANCE.
- * Such a node's divergence is an expected Skia-vs-PixiJS substrate difference, not
- * a parity bug.
+ * Such a node's divergence from the approved golden is re-baseline-classified,
+ * not treated as a geometry parity bug.
  *
- * Instances are re-baseline because render-core snapshots each variant at a FLAT
- * device factor 1.0 (the documented C.7 zoom-flat limitation — the same blur-at-zoom
- * tradeoff PixiJS's own instance snapshots have), so a zoomed instance is EXPECTED
- * to differ from PixiJS at the sub-pixel level. This is a known accepted divergence,
- * not a draw bug, so it is flagged for human sign-off rather than failing the gate.
+ * Instances are re-baseline because render-core snapshots each variant at a flat
+ * device factor 1.0 (the documented C.7 zoom-flat limitation), so a zoomed instance
+ * can differ from the golden at the sub-pixel level. This is flagged for human
+ * sign-off rather than failing the gate.
  */
 function isReBaselineNode(graph: SceneGraphLike, id: string): boolean {
   const node = graph.getNode(id);
@@ -56,9 +55,8 @@ function isReBaselineNode(graph: SceneGraphLike, id: string): boolean {
   }
   if (hasComponent(node, 'fills')) {
     const fills = node.components.fills?.fills ?? [];
-    // GRADIENT fills tessellate differently on Skia vs PixiJS → expected divergence.
-    // Solid AND image fills do not: an image fill flattens to the SAME
-    // IMAGE_PAINT_PLACEHOLDER grey on both backends, so it renders identically and
+    // Gradient fills are re-baseline-class visuals. Solid and image fills are not:
+    // an image fill flattens to the shared IMAGE_PAINT_PLACEHOLDER grey and
     // stays under strict parity (only gradients re-baseline).
     if (fills.some((f) => f.visible && f.paint.type !== 'solid' && f.paint.type !== 'image')) {
       return true;

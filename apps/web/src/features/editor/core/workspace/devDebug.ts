@@ -17,8 +17,8 @@ import { insertNode } from '../operations/insertNode';
 
 /**
  * Device-pixel reader off the active renderer's surface, set by `useCanvasEngine`
- * when the render-core backend mounts (`setDevSamplePixel`). Null on PixiJS or
- * before the fork loads. The e2e image-paint gate reads it to assert an image
+ * when render-core mounts (`setDevSamplePixel`). Null before the engine loads.
+ * The e2e image-paint gate reads it to assert an image
  * node painted a real bitmap (non-background) on render-core.
  */
 type SamplePixel = (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
@@ -29,7 +29,7 @@ let samplePixelImpl: SamplePixel | null = null;
  * `useCanvasEngine` alongside the sampler. Needed before a `samplePixel` read:
  * the GL surface uses `preserveDrawingBuffer: false`, so a sample taken when no
  * render happened this turn reads a cleared (black) buffer. Returns whether a
- * Full frame was reached. Null on PixiJS / before the fork loads.
+ * Full frame was reached. Null before the engine loads.
  */
 type SettleRender = () => boolean;
 let settleRenderImpl: SettleRender | null = null;
@@ -85,7 +85,7 @@ export interface DesignerDebug {
   ) => Promise<string | null>;
   /**
    * Read one DEVICE pixel off the render-core surface at screen-space (x, y).
-   * `null` on the PixiJS backend or before the fork loads. The image-paint gate
+   * `null` before render-core loads. The image-paint gate
    * asserts a node's center pixel is a real (non-background) color.
    */
   samplePixel: (x: number, y: number) =>
@@ -94,7 +94,7 @@ export interface DesignerDebug {
   /**
    * Drive render-core to a fully-painted frame so the next `samplePixel` reads a
    * fresh framebuffer (the GL surface doesn't preserve the drawing buffer).
-   * `false` on PixiJS / when no Full frame was reached.
+   * `false` when no Full frame was reached.
    */
   settleRender: () => boolean;
 }

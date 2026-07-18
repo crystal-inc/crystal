@@ -29,12 +29,12 @@ import { env } from '@/env';
  * overlays positioned by engine-computed text layout rather than the
  * browser's DOM `Range.getClientRects` / `view.coordsAtPos` pair.
  *
- * Why the rewrite: PM's DOM coords are CSS-driven — accurate only when the
- * editable's painted glyphs match the PixiJS-painted glyphs exactly. The
+ * PM's DOM coords are CSS-driven and accurate only when the editable's painted
+ * glyphs match the canvas-painted glyphs. The
  * mark `toDOM` in `packages/engine/src/nodes/text/schema.ts` does heroic
  * CSS-replication to keep these in sync, but they drift on letterSpacing
  * percent units, `small-caps`, viewport zoom, and anywhere the browser's
- * font-fallback chain diverges from PixiJS's. Reading the same layout the
+ * font-fallback chain diverges from render-core's. Reading the same layout the
  * canvas uses (`shapes/text/layout.ts`) makes the overlay pixel-perfect
  * with the painted glyphs by construction.
  *
@@ -94,13 +94,11 @@ export interface SelectionDecorationPluginContext {
    */
   subscribeNodeChanges(listener: () => void): () => void;
   /**
-   * READ-BACK-FIRST layout source (9d.2). Under the forked render-core engine
-   * there is no PixiJS `TextShape`, so the caret/selection geometry must come
-   * from render-core's glyph-complete layout READ-BACK (`getLayoutSnapshot`,
-   * 9b.8). Returns the snapshot when render-core has laid the node out, or
+   * Read-back-first layout source. Caret and selection geometry comes from
+   * render-core's glyph-complete layout snapshot. Returns the snapshot when
+   * render-core has laid the node out, or
    * `null` on a cache MISS (the first edit frame / a just-invalidated node —
-   * render-core's render pre-pass hasn't run for it yet) AND under the PixiJS
-   * backend (no source registered). On `null` the plugin falls back to an
+   * render-core's render pre-pass hasn't run for it yet). On `null` the plugin falls back to an
    * in-thread `layoutTextDoc` THAT frame, so the caret is never missing.
    *
    * Optional — when absent (e.g. older callers / tests) the plugin always uses

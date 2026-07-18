@@ -1,9 +1,6 @@
 /**
  * Walk EVERY frame-with-layout-grids in the scene into the WORLD-space overlay
- * bands the render-core chrome pass draws (`FlatLayoutGrid[]`) — the backend-
- * native L2b grid overlay (Path B). This is the render-core counterpart to a
- * PixiJS-side overlay renderer; there is no live PixiJS twin (grids ship on the
- * render-core path only).
+ * bands the render-core chrome pass draws (`FlatLayoutGrid[]`).
  *
  * The reference tool renders grids on ALL frames that carry a grid, not just the
  * selected ones — so this collector is O(scene), walking `graph.getAllNodes()`

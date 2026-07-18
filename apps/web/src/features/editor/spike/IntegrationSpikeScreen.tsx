@@ -1,10 +1,8 @@
 /**
  * Task 9a.1 — END-TO-END LIVE-DOC INTEGRATION SPIKE (GATE-ZERO for the flip).
  *
- * THROWAWAY measurement harness. render-core (Skia/Rust/WASM) was built behind
- * PixiJS across phases 0-8 but has NEVER been wired into the live editor
- * end-to-end. This screen is the FIRST time the delta + presence + chrome path
- * runs against a REAL `SceneGraph` + `LocalScene` + presence over a realistic
+ * Throwaway measurement harness for the delta + presence + chrome path running
+ * end-to-end against a real `SceneGraph` + `LocalScene` + presence over a realistic
  * doc (`real-file`, ~10k mixed nodes) in the browser.
  *
  * The deliverable is the MEASUREMENT + the blocker verdict, NOT production code.

@@ -10,8 +10,8 @@ export const SAMPLES_PAGE_NAME = '__samples__';
  * Clone a subtree for a saved sample. `instance` markers are KEPT: an instance's
  * content is a snapshot of its active variant, which lives on the page (under its
  * ComponentSet) — `deepCloneSubtree` copies the `activeVariantId` verbatim, so a
- * cloned instance still resolves against that live variant and the renderer's
- * InstanceRenderer paints it. Stripping the instance marker (an earlier attempt to
+ * cloned instance still resolves against that live variant and renders it.
+ * Stripping the instance marker (an earlier attempt to
  * fix a replay freeze that turned out to be an unrelated viewport-animation bug)
  * turned instances into empty frames and DROPPED their visible content (e.g. the
  * images inside avatar/logo components). So we no longer strip it.

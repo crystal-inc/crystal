@@ -25,8 +25,8 @@
  * and `usePanelPosition()` (position + drag), then composes the presentational
  * section components in `./components/`. All live sampling / reduction and the
  * position math live in the two hooks; the sparkline paint is `./paintSparkline`.
- * Under the PixiJS kill-switch (no render-core metrics) it shows a
- * "render-core not active" notice.
+ * When render-core metrics are unavailable it shows a "render-core not active"
+ * notice.
  */
 
 import { type CSSProperties } from 'react';

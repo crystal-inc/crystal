@@ -2,8 +2,8 @@
  * The production canvas backend selector.
  *
  * render-core (Skia/Rust) is the ONLY renderer: the WASM-backed
- * `RenderCoreCanvasEngine` in a browser, the native (Tauri Metal) fork inside a
- * Tauri shell. There is exactly one backend per platform — no PixiJS, no runtime
+ * `RenderCoreCanvasEngine` in a browser, the native (Tauri Metal) host inside a
+ * Tauri shell. There is exactly one backend per platform, with no runtime
  * fallback ladder, no URL / localStorage / build kill-switch override. A failed
  * or missing render-core surfaces a visible typed fatal startup state
  * (`useCanvasEngine` → `rendererStatus`), never a silent fallback.

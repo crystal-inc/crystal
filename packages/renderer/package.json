@@ -30,7 +30,6 @@
     "./render-core/parityAttribution": "./src/render-core/parityAttribution.ts",
     "./render-core/projectNodeBoxes": "./src/render-core/projectNodeBoxes.ts",
     "./render-core/projectLabelBoxes": "./src/render-core/projectLabelBoxes.ts",
-    "./render-core/shadowCorpus": "./src/render-core/shadowCorpus.ts",
     "./render-core/flipGateMetrics": "./src/render-core/flipGateMetrics.ts",
     "./render-core/generated/deltaLayoutV2": "./src/render-core/generated/deltaLayoutV2.ts"
   },
