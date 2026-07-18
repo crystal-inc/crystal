@@ -52,7 +52,7 @@ async function _addVariant(
     for (let i = 1; i < clones.length; i++) {
       scene.addNode(clones[i]!, clones[i]!.parentId);
     }
-    // ComponentSetResizer system auto-resizes the set on next frame
+    // SceneGeometrySystem refits the component set on the next frame.
 
     // Keep the set's VARIANT-axis defs in step with the new variant's name.
     syncVariantDefs(graph, input.setId);

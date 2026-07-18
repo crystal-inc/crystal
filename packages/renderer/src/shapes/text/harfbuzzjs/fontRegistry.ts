@@ -13,10 +13,9 @@ import { calculateActiveFontCap } from './calculateActiveFontCap';
  *     metrics queries, and table access all key off the exact same outlines.
  *
  * Both registrations come from a single ArrayBuffer source so the two engines
- * can't drift. The deterministic SHA-256 hash of the buffer is what the atlas
- * uses as its `fontHash` cache key — re-registering the same buffer is a
- * no-op, and replacing a family with a different buffer rotates the hash so
- * downstream caches naturally invalidate.
+ * can't drift. The deterministic SHA-256 hash identifies the exact font bytes:
+ * re-registering the same buffer is a no-op, while replacing a family with a
+ * different buffer rotates the hash for downstream resource invalidation.
  *
  * Keying: entries are keyed by `(family, weight, italic)` — registering
  * `('Inter', regular)` does NOT replace `('Inter', bold)`. Lookups can ask
@@ -33,7 +32,7 @@ export interface RegisteredFont {
   /**
    * harfbuzzjs Face — exposes `upem`, `referenceTable(...)`, `getAxisInfos()`,
    * `collectUnicodes()` etc. Some callers need the face for raw table /
-   * metadata access (e.g. computing upem, walking the cmap for SDF baking).
+   * metadata access (for example computing upem or walking the cmap).
    */
   face: hb.Face;
   /**
@@ -67,7 +66,7 @@ export interface RegisteredFont {
    * (weight, italic) slots — e.g. bundled `InterVariable-Italic.ttf`
    * registered at both (Inter, 400, italic) AND (Inter, 700, italic) so
    * we can lazy-bake italic + bold-italic from one binary. Each slot
-   * stores its own axes so the worker knows what weight to bake at.
+   * stores its own axes so shaping and render-core registration use the intended face.
    *
    * Absent (= empty axes) for single-weight registrations.
    */
@@ -136,19 +135,15 @@ export interface RegisterFontOptions {
 // inserts the slot at the tail so the oldest-touched slot is always the
 // first one returned by `keys().next()`. Eviction drops the head slot
 // when the size exceeds `getCurrentCap()` (dynamic — grows with the
-// active doc's font count up to `HARD_CAP`). The bitmap-font store's
-// cap sits below the registry's BASE cap so the GPU-bound store evicts
-// a slot's BitmapFont strictly before the registry evicts the matching
-// TTF metadata. Eviction releases the browser `FontFace` registration;
-// the harfbuzzjs `Face`/`Font` handles are FinalizationRegistry-managed
+// active doc's font count up to `HARD_CAP`). Eviction releases the browser
+// `FontFace` registration; the harfbuzzjs `Face`/`Font` handles are
+// FinalizationRegistry-managed
 // so they self-clean once the array reference drops.
 const registry = new Map<string, RegisteredFont[]>();
 
 /**
- * Multiplier applied to `calculateActiveFontCap()` to compute the BASE
- * cap. Sits above the bitmap-font store's cap so a slot's GPU-bound
- * BitmapFont evicts strictly before the registry evicts its TTF metadata
- * — no explicit liveness check needed.
+ * Multiplier applied to `calculateActiveFontCap()` to retain shaping metadata
+ * for a wider working set than the immediately active document.
  */
 const BASE_CAP_MULTIPLIER = 2;
 
@@ -261,8 +256,8 @@ const registrationListeners = new Set<(entry: RegisteredFont) => void>();
 
 /**
  * Subscribe to per-font registration events. Fires AFTER each `registerFont`
- * resolves successfully with the new entry. Used by the SDF subsystem to
- * kick off dynamic SDF generation when a font binary lands.
+ * resolves successfully with the new entry. Consumers use it to push newly
+ * available bytes to render-core and wake text layout.
  */
 export function onFontRegistered(listener: (entry: RegisteredFont) => void): () => void {
   registrationListeners.add(listener);
@@ -282,8 +277,8 @@ const DEFAULT_ITALIC = false;
  *   cached hash, no FontFace re-add and no Face/Font re-build.
  * - Same `(family, weight, italic)`, different buffer → tears down the
  *   previous entry (`document.fonts.delete`) before registering the new one.
- *   The hash rotates so atlas entries keyed on the old hash age out of the
- *   LRU naturally. harfbuzzjs Face/Font handles are reclaimed by the
+ *   The hash rotates so downstream resource keys no longer match stale bytes.
+ *   harfbuzzjs Face/Font handles are reclaimed by the
  *   library's FinalizationRegistry; no explicit free is needed.
  * - Different `(family, weight, italic)` triplet → a new entry; existing
  *   entries for the same family but other weights / italic remain intact.
@@ -375,11 +370,9 @@ export async function registerFont(
         registry.set(mapKey, [entry]);
       }
       // LRU eviction: cap the slot count so a long picker-hover session
-      // doesn't accumulate dozens of ~500KB TTF buffers. The cap sits
-      // above the bitmap-font store's cap so any GPU-bound atlas has
-      // already been evicted before we drop the matching TTF metadata.
+      // doesn't accumulate dozens of ~500KB TTF buffers.
       evictOldestSlot();
-      // Notify SDF subsystem (or other consumers) that a new font is ready.
+      // Notify resource and layout consumers that a new font is ready.
       for (const listener of registrationListeners) {
         try {
           listener(entry);

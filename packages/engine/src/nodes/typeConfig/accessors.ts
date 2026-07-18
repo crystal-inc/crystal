@@ -155,9 +155,8 @@ export function isInertContainer(node: BaseNode): boolean {
  *  - any component on the node whose `COMPONENT_CONFIG` sets
  *    `autoFitsToChildren` (componentSet — a frame-typed node with the marker).
  *
- * Mirrors `isInertContainer`. The renderer fan-out's ComponentSetResizer reads
- * this instead of the former `hasComponent(node,'componentSet')` hardcode, so
- * the auto-fit behaviour now covers groups for free.
+ * Mirrors `isInertContainer`. The renderer's scene-geometry projection reads
+ * this single predicate for every auto-fitting container.
  */
 export function isAutoFittingContainer(node: BaseNode): boolean {
   if (getParentingConfig(node).autoFitsToChildren) return true;
