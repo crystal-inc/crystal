@@ -12,7 +12,7 @@
 
 import { useRef, useState, useCallback } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { readInstrumentation } from '@repo/renderer/render-core/renderInstrumentation';
+import { readInstrumentation } from '@repo/renderer/render-core/instrumentation/renderInstrumentation';
 import {
   FRAME_BUDGET_MS,
   computeFrameTimeStats,

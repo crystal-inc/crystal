@@ -55,16 +55,16 @@ export {
   type ExportNodeIdResolver,
   type RenderCoreExportExports,
   type RenderCoreAsyncExport,
-} from './render-core/ExportChannel';
+} from './render-core/readback/ExportChannel';
 export {
   parseFrameMetrics,
   FRAME_METRICS_BYTES,
   PAINT_BREAKDOWN_ZERO,
   type FrameMetricsSnapshot,
   type PaintBreakdown,
-} from './render-core/FrameMetricsSnapshot';
-export { ChromeProducer } from './render-core/ChromeProducer';
-export { SnapGuideStore } from './render-core/SnapGuideStore';
+} from './render-core/readback/FrameMetricsSnapshot';
+export { ChromeProducer } from './render-core/chrome/ChromeProducer';
+export { SnapGuideStore } from './render-core/chrome/SnapGuideStore';
 export type { ViewportSink } from './systems/ViewportManager';
 
 // Layers

@@ -5,7 +5,7 @@ import { ySyncPlugin } from 'y-prosemirror';
 import type * as Y from 'yjs';
 import { textSchema, type TextPreset } from '@repo/engine/nodes';
 import { fontFamilyWithFallback } from '@repo/renderer';
-import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/activeTextLayoutSource';
+import { resolveLayoutSnapshotFromSource } from '@repo/renderer/render-core/readback/activeTextLayoutSource';
 import { buildNavigationKeymap, buildTextKeymap } from './keymap';
 import { buildPresetStoredMarks } from './storedMarks';
 import {

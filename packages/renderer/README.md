@@ -33,8 +33,15 @@ src/
 ├── core/                 engine contracts, dirty tracking, scheduling, presence
 ├── systems/              viewport, spatial index, LOD, scene-geometry projection
 ├── interactions/         gesture sessions, hit testing, handlers, graph commits
-├── render-core/          host driver, serializers, chrome, channels, previews,
-│                         readback/export, metrics, and parity tooling
+├── render-core/          render-core integration boundary
+│   ├── channels/         font and asset registration/push channels
+│   ├── chrome/           editor chrome collectors, projection, and encoding
+│   ├── delta/            scene-delta collection, serialization, and recovery
+│   ├── instrumentation/  SSIM, parity attribution, flip gates, diagnostics
+│   ├── preview/          LocalScene merge and presence modifier projection
+│   ├── readback/         text layout, frame metrics, readback, and export
+│   ├── generated/        shared wire-layout constants
+│   └── *.ts              engine driver, host contract, wake/input/density wiring
 ├── rendering/helpers/    pure geometry shared by chrome production and hit tests
 ├── shapes/text/          deterministic text layout, caret/selection geometry,
 │                         font registry, loading, persistence, and HarfBuzz access
@@ -45,6 +52,8 @@ src/
 ```
 
 `rendering/helpers/` contains calculations only. Drawing commands are produced through the render-core delta and chrome protocols.
+
+`__tests__/render-core/` mirrors these concern folders. Driver lifecycle tests stay at its root; concern-specific tests live beside the same relative boundary as their source modules.
 
 ## Frame lifecycle
 

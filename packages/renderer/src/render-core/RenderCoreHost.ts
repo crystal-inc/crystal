@@ -1,7 +1,7 @@
 // packages/renderer/src/render-core/RenderCoreHost.ts
 import type { RGBA } from '@repo/paint';
-import type { FrameMetricsSnapshot } from './FrameMetricsSnapshot';
-import type { RenderCoreExportExports, RenderCoreAsyncExport } from './ExportChannel';
+import type { FrameMetricsSnapshot } from './readback/FrameMetricsSnapshot';
+import type { RenderCoreExportExports, RenderCoreAsyncExport } from './readback/ExportChannel';
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core

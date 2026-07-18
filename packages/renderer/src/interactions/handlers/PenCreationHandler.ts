@@ -3,7 +3,7 @@ import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
-import { CONNECT_DIST, type PenPreviewState } from '../../render-core/penChromeTypes';
+import { CONNECT_DIST, type PenPreviewState } from '../../render-core/chrome/penChromeTypes';
 import { isKey } from '../../shortcuts/matching';
 import { BaseInputHandler, type InteractionCancelReason } from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
