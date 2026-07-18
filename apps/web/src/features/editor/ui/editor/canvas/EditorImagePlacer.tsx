@@ -5,7 +5,7 @@ import { isSvgFile } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { usePendingDrop, useSelectionActions, useViewport } from '@/features/editor/core/hooks';
 import { registerImagePickerInput } from '@/features/editor/core/utils/imagePicker';
-import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
+import { readFileAsDataURL, getImageDimensions } from '@repo/shared';
 import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 
