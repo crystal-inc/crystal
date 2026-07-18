@@ -12,8 +12,6 @@ import { resolvedValue } from '../resolution/_resultTestUtils';
 const resolveVariableValue = (...args: Parameters<typeof resolveVariableValueResult>) =>
   resolvedValue(resolveVariableValueResult(...args));
 
-const EMPTY = new Map();
-
 describe('evalSource — expression evaluator hardening', () => {
   const ctx = new Map([
     ['a', { name: 'a', type: 'number', value: { type: 'number', source: '1' } }],

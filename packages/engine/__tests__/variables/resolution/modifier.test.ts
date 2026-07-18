@@ -12,7 +12,6 @@ const resolveVariableValue = (...args: Parameters<typeof resolveVariableValueRes
 
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 const BLUE: RGBA = { r: 0, g: 0, b: 1, a: 1 };
-const WHITE: RGBA = { r: 1, g: 1, b: 1, a: 1 };
 
 describe('applyColorModifierDirect', () => {
   it('alpha sets the a channel and ignores space', () => {
