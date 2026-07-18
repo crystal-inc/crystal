@@ -302,6 +302,9 @@ importers:
       '@repo/ui-kit':
         specifier: workspace:*
         version: link:../../packages/ui-kit
+      '@repo/web-import':
+        specifier: workspace:*
+        version: link:../../packages/web-import
       '@repo/workspace':
         specifier: workspace:*
         version: link:../../packages/workspace
@@ -923,6 +926,40 @@ importers:
       vitest:
         specifier: catalog:testing
         version: 3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
+
+  packages/web-import:
+    dependencies:
+      '@repo/api-contracts':
+        specifier: workspace:*
+        version: link:../server/api-contracts
+      '@repo/engine':
+        specifier: workspace:*
+        version: link:../engine
+      '@repo/paint':
+        specifier: workspace:*
+        version: link:../paint
+    devDependencies:
+      '@repo/eslint-config':
+        specifier: workspace:*
+        version: link:../eslint-config
+      '@repo/typescript-config':
+        specifier: workspace:*
+        version: link:../typescript-config
+      '@types/node':
+        specifier: ^24.12.0
+        version: 24.12.4
+      eslint:
+        specifier: catalog:eslint-9
+        version: 9.39.4(jiti@2.6.1)
+      fast-check:
+        specifier: catalog:testing
+        version: 4.7.0
+      typescript:
+        specifier: catalog:typescript-5
+        version: 5.9.3
+      vitest:
+        specifier: catalog:testing
+        version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
 
   packages/workspace:
     dependencies:

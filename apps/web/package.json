@@ -31,6 +31,7 @@
     "@repo/renderer": "workspace:*",
     "@repo/shared": "workspace:*",
     "@repo/ui-kit": "workspace:*",
+    "@repo/web-import": "workspace:*",
     "@repo/workspace": "workspace:*",
     "@t3-oss/env-core": "catalog:",
     "@tanstack/react-query": "catalog:react-19",

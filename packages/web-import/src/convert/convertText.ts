@@ -1,9 +1,10 @@
 import { rgbaToHex } from '@repo/paint';
 import type { WebImportLayerNode } from '@repo/api-contracts';
 import { buildTextDocFragment, type TextComponent } from '@repo/engine/nodes';
-import { resolveAvailableFontFamily } from '@/features/editor/core/fonts/resolveFontFamily';
 
 type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
+
+export type ResolveFontFamily = (authoredFamily: string) => string;
 
 /** Resolve a line's height in px from the captured fontSize + optional lineHeight. */
 function effectiveLineHeightPx(fontSize: number, lineHeight: WebTextNode['text']['lineHeight']): number {
@@ -64,17 +65,20 @@ function resolveAutoResize(node: WebTextNode): TextComponent['autoResize'] {
  * paragraph attrs. Anything absent falls back to the engine's schema defaults.
  * Color is captured as normalized RGBA but the engine stores it as a hex
  * `color` mark. The captured `font-family` (often a CSS stack or a system font)
- * is resolved to a family this app can render — anything we don't ship maps to
- * Inter, silently (see `resolveAvailableFontFamily`).
+ * is resolved through a host capability so this package stays independent of
+ * any app-specific font registry.
  */
-export function convertText(node: WebTextNode): TextComponent {
+export function convertText(
+  node: WebTextNode,
+  resolveFontFamily: ResolveFontFamily,
+): TextComponent {
   const { characters, fontSize, fontFamily, color, fontWeight, fontStyle, lineHeight, letterSpacing, textAlign, textCase, textDecoration } =
     node.text;
   const colorHex = rgbaToHex({ r: color.r, g: color.g, b: color.b, a: color.a });
 
   const marks: { type: string; attrs: { value: unknown; variableRef: null } }[] = [
     { type: 'fontSize', attrs: { value: fontSize, variableRef: null } },
-    { type: 'fontFamily', attrs: { value: resolveAvailableFontFamily(fontFamily), variableRef: null } },
+    { type: 'fontFamily', attrs: { value: resolveFontFamily(fontFamily), variableRef: null } },
     { type: 'color', attrs: { value: colorHex, variableRef: null } },
   ];
   // Weight + italic recovered by the capture's computed-style pass (the extractor drops them);

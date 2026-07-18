@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { convertFills, convertStrokes, hasImageFill } from '@/features/web-import/convert/convertPaint';
+import { convertFills, convertStrokes, hasImageFill } from '@repo/web-import';
 
 describe('convertFills', () => {
   it('converts a solid fill to an engine fill with a solid paint', () => {

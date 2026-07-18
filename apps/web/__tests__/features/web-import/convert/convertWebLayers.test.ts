@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { BaseNode } from '@repo/engine/nodes';
-import { convertWebLayers } from '@/features/web-import/convert/convertWebLayers';
+import { convertWebLayers } from '@/features/web-import/convert';
 import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from './fixtures/sampleTree';
 
 function byName(nodes: BaseNode[], name: string): BaseNode {
@@ -39,6 +39,102 @@ describe('convertWebLayers', () => {
     const imageIdx = nodes.findIndex((n) => n.name === 'Hero photo');
     expect(rootIdx).toBeLessThan(textIdx);
     expect(rootIdx).toBeLessThan(imageIdx);
+  });
+
+  it('preserves deterministic depth-first materialization across a nested, styled page', async () => {
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'frame',
+        name: 'Page',
+        rect: { x: 0, y: 0, width: 800, height: 600 },
+        opacity: 1,
+        fills: [{ type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } }],
+        cornerRadius: 0,
+        children: [
+          {
+            kind: 'frame',
+            name: 'Card',
+            rect: { x: 24, y: 40, width: 320, height: 220 },
+            opacity: 0.9,
+            fills: [{ type: 'solid', color: { r: 0.1, g: 0.2, b: 0.3, a: 1 } }],
+            strokes: [{ color: { r: 0.8, g: 0.8, b: 0.8, a: 1 }, weight: 2 }],
+            effects: [
+              {
+                type: 'drop-shadow',
+                color: { r: 0, g: 0, b: 0, a: 0.25 },
+                offset: { x: 0, y: 8 },
+                blur: 16,
+                spread: 0,
+              },
+            ],
+            cornerRadius: [4, 8, 12, 16],
+            children: [
+              {
+                kind: 'text',
+                name: 'Rich heading',
+                rect: { x: 40, y: 56, width: 240, height: 48 },
+                opacity: 1,
+                fills: [],
+                cornerRadius: 0,
+                text: {
+                  characters: 'Imported heading',
+                  fontSize: 32,
+                  fontFamily: 'Inter',
+                  fontWeight: 700,
+                  fontStyle: 'italic',
+                  lineHeight: { unit: 'percent', value: 120 },
+                  letterSpacing: { unit: 'px', value: 1 },
+                  textAlign: 'center',
+                  textCase: 'upper',
+                  textDecoration: 'underline',
+                  color: { r: 1, g: 1, b: 1, a: 1 },
+                },
+              },
+              {
+                kind: 'image',
+                name: 'Card image',
+                rect: { x: 40, y: 120, width: 160, height: 96 },
+                opacity: 0.75,
+                fills: [],
+                cornerRadius: 10,
+                assetId: SAMPLE_ASSET_ID,
+              },
+            ],
+          },
+          {
+            kind: 'rect',
+            name: 'Footer rule',
+            rect: { x: 24, y: 560, width: 752, height: 2 },
+            opacity: 0.5,
+            fills: [{ type: 'solid', color: { r: 0.2, g: 0.2, b: 0.2, a: 1 } }],
+            cornerRadius: 1,
+          },
+        ],
+      },
+      assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
+    };
+
+    const { nodes, warnings } = await convertWebLayers(tree);
+
+    expect(nodes.map((node) => node.name)).toEqual([
+      'Page',
+      'Card',
+      'Rich heading',
+      'Card image',
+      'Footer rule',
+    ]);
+    expect(new Set(nodes.map((node) => node.id)).size).toBe(nodes.length);
+    for (const [index, node] of nodes.entries()) {
+      if (node.parentId !== null) {
+        expect(nodes.findIndex((candidate) => candidate.id === node.parentId)).toBeLessThan(index);
+      }
+    }
+    expect(byName(nodes, 'Card').components.transform).toMatchObject({ x: 24, y: 40, width: 320, height: 220 });
+    expect(byName(nodes, 'Card').components.strokes?.strokes).toHaveLength(1);
+    expect(byName(nodes, 'Card').components.effects?.effects).toHaveLength(1);
+    expect(byName(nodes, 'Rich heading').components.text?.doc.toString()).toContain('Imported heading');
+    expect(byName(nodes, 'Card image').components.image?.src).toBe(SAMPLE_ASSET_DATA_URL);
+    expect(warnings).toEqual([]);
   });
 
   it('sets parentId on children to the frame id', async () => {

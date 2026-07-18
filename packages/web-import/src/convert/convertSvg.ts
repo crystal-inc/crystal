@@ -8,6 +8,19 @@ export interface SvgPlacement {
   opacity: number;
 }
 
+export interface AppendSvgVectorNodesOptions {
+  readonly layerPath: readonly number[];
+  readonly createNodeId: (source: {
+    readonly layerPath: readonly number[];
+    readonly ordinal: number;
+  }) => string;
+}
+
+export interface SvgMaterialization {
+  readonly rootId: string;
+  readonly nativeNodeIds: readonly string[];
+}
+
 const SVG_DATA_URL_RE = /^data:image\/svg\+xml[;,]/i;
 
 /** Is this asset data URL an SVG (`data:image/svg+xml;…` / `,…`)? */
@@ -44,12 +57,23 @@ export function decodeSvgDataUrl(dataUrl: string): string | null {
  * what `attachTransientChildren` does against a live SceneGraph, but for the
  * pre-insert flat-array model the web-import converter builds.
  */
-function flattenInto(node: BaseNode, parentId: string | null, nodes: BaseNode[]): void {
+function flattenInto(
+  node: BaseNode,
+  parentId: string | null,
+  nodes: BaseNode[],
+  options: AppendSvgVectorNodesOptions,
+): void {
+  node.id = options.createNodeId({
+    layerPath: options.layerPath,
+    ordinal: nodes.length,
+  });
   node.parentId = parentId;
   const children = (node as { _children?: BaseNode[] })._children;
   delete (node as { _children?: BaseNode[] })._children;
   nodes.push(node);
-  if (children) for (const child of children) flattenInto(child, node.id, nodes);
+  if (children) {
+    for (const child of children) flattenInto(child, node.id, nodes, options);
+  }
 }
 
 /**
@@ -72,7 +96,8 @@ export async function appendSvgVectorNodes(
   parentId: string | null,
   nodes: BaseNode[],
   warnings: string[],
-): Promise<string> {
+  options: AppendSvgVectorNodesOptions,
+): Promise<SvgMaterialization> {
   const { rect, name, opacity } = placement;
   const { tree, skipReport } = await parseSvg(svg, {
     size: { width: rect.width, height: rect.height },
@@ -85,7 +110,9 @@ export async function appendSvgVectorNodes(
   tree.components.transform = { ...tree.components.transform, x: rect.x, y: rect.y };
   tree.components.appearance = { ...tree.components.appearance, opacity };
 
-  flattenInto(tree, parentId, nodes);
+  const vectorNodes: BaseNode[] = [];
+  flattenInto(tree, parentId, vectorNodes, options);
+  nodes.push(...vectorNodes);
 
   // Surface anything the SVG importer couldn't represent (embedded text, masks,
   // filters, …) so a fidelity loss inside the SVG isn't silent.
@@ -94,5 +121,8 @@ export async function appendSvgVectorNodes(
     warnings.push(`${label}: skipped ${entry.count} ${entry.kind} element(s)`);
   }
 
-  return tree.id;
+  return {
+    rootId: tree.id,
+    nativeNodeIds: vectorNodes.map((node) => node.id),
+  };
 }

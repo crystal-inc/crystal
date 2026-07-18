@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { textFragmentToPmJson } from '@repo/engine/nodes';
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { convertText } from '@/features/web-import/convert/convertText';
+import { convertText as convertTextCore } from '@repo/web-import';
 
 type WebTextNode = Extract<WebImportLayerNode, { kind: 'text' }>;
+
+const convertText = (node: WebTextNode) => convertTextCore(node, (family) => family);
 
 function textNode(
   text: Partial<WebTextNode['text']> & { characters: string },

@@ -4,7 +4,7 @@ import {
   appendSvgVectorNodes,
   decodeSvgDataUrl,
   isSvgDataUrl,
-} from '@/features/web-import/convert/convertSvg';
+} from '@repo/web-import';
 
 const MARKUP = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L24 24"/></svg>';
 
@@ -52,12 +52,16 @@ describe('appendSvgVectorNodes', () => {
   it('appends the vector subtree (parents first) sized to the placement rect', async () => {
     const nodes: BaseNode[] = [];
     const warnings: string[] = [];
-    const rootId = await appendSvgVectorNodes(
+    const { rootId, nativeNodeIds } = await appendSvgVectorNodes(
       MARKUP,
       { rect: { x: 10, y: 20, width: 48, height: 48 }, name: 'Logo', opacity: 0.4 },
       'parent-1',
       nodes,
       warnings,
+      {
+        layerPath: [2],
+        createNodeId: ({ layerPath, ordinal }) => `node:${layerPath.join('.')}:${ordinal}`,
+      },
     );
 
     const root = nodes.find((n) => n.id === rootId);
@@ -69,6 +73,7 @@ describe('appendSvgVectorNodes', () => {
 
     // Root pushed before its descendants (insert order for the scene graph).
     expect(nodes[0]?.id).toBe(rootId);
+    expect(nativeNodeIds).toEqual(nodes.map((node) => node.id));
     // The path child is present and parented under the root.
     const child = nodes.find((n) => n.parentId === rootId);
     expect(child?.type).toBe('path');
@@ -87,6 +92,10 @@ describe('appendSvgVectorNodes', () => {
       null,
       nodes,
       warnings,
+      {
+        layerPath: [],
+        createNodeId: ({ ordinal }) => `node:${ordinal}`,
+      },
     );
     expect(warnings.some((w) => w.includes('Label') && w.includes('text'))).toBe(true);
   });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { resolveImageSrc } from '@/features/web-import/convert/convertImage';
+import { resolveImageSrc } from '@repo/web-import';
 import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from './fixtures/sampleTree';
 
 describe('resolveImageSrc', () => {

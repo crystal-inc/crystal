@@ -1,4 +1,3 @@
-import { generateId } from '@repo/shared';
 import type {
   WebImportAsset,
   WebImportLayerNode,
@@ -20,6 +19,84 @@ export interface ConvertResult {
    *  (missing image assets, undecoded SVG, etc.). Empty when nothing was lost.
    *  A later unit merges these with the server's capture warnings for the UI. */
   warnings: string[];
+}
+
+export interface NodeIdSource {
+  readonly layerPath: readonly number[];
+  readonly ordinal: number;
+}
+
+export interface MaterializedEntry {
+  readonly layerPath: readonly number[];
+  readonly nativeNodeIds: readonly string[];
+}
+
+export interface ConvertWebLayersOptions {
+  readonly createNodeId: (source: NodeIdSource) => string;
+  readonly resolveFontFamily: (authoredFamily: string) => string;
+  readonly onMaterialized?: (entry: MaterializedEntry) => void;
+}
+
+export type WebImportHostCapability = keyof ConvertWebLayersOptions;
+
+/** A trusted host capability failed or violated the converter's invariants. */
+export class WebImportHostError extends Error {
+  readonly capability: WebImportHostCapability;
+
+  constructor(capability: WebImportHostCapability, cause: unknown) {
+    const reason = cause instanceof Error ? cause.message : String(cause);
+    super(`Web import host capability "${capability}" failed: ${reason}`, { cause });
+    this.name = 'WebImportHostError';
+    this.capability = capability;
+  }
+}
+
+function callHostCapability<T>(
+  capability: WebImportHostCapability,
+  call: () => T,
+): T {
+  try {
+    return call();
+  } catch (cause) {
+    throw new WebImportHostError(capability, cause);
+  }
+}
+
+function allocateNodeId(
+  source: NodeIdSource,
+  options: ConvertWebLayersOptions,
+  allocatedNodeIds: Set<string>,
+): string {
+  const id = callHostCapability('createNodeId', () =>
+    options.createNodeId({
+      layerPath: Object.freeze([...source.layerPath]),
+      ordinal: source.ordinal,
+    }),
+  );
+  if (allocatedNodeIds.has(id)) {
+    throw new WebImportHostError(
+      'createNodeId',
+      new Error(`createNodeId returned duplicate id "${id}"`),
+    );
+  }
+  allocatedNodeIds.add(id);
+  return id;
+}
+
+function reportMaterialized(
+  layerPath: readonly number[],
+  nativeNodeIds: readonly string[],
+  onMaterialized: ConvertWebLayersOptions['onMaterialized'],
+): void {
+  if (!onMaterialized) return;
+  callHostCapability('onMaterialized', () =>
+    onMaterialized(
+      Object.freeze({
+        layerPath: Object.freeze([...layerPath]),
+        nativeNodeIds: Object.freeze([...nativeNodeIds]),
+      }),
+    ),
+  );
 }
 
 /**
@@ -48,10 +125,13 @@ function resolveNodeType(layer: WebImportLayerNode): NodeType {
  */
 async function processNode(
   layer: WebImportLayerNode,
+  layerPath: readonly number[],
   parentId: string | null,
   assets: readonly WebImportAsset[],
   nodes: BaseNode[],
   warnings: string[],
+  options: ConvertWebLayersOptions,
+  allocatedNodeIds: Set<string>,
 ): Promise<string> {
   // Inline `<svg>` element → editable vectors via the engine's SVG importer (the
   // same decoder behind drag-drop + clipboard). Replaces the whole node with the
@@ -59,7 +139,23 @@ async function processNode(
   if (layer.kind === 'svg') {
     const markup = layer.svg.trim();
     if (markup) {
-      return appendSvgVectorNodes(markup, layer, parentId, nodes, warnings);
+      const materialization = await appendSvgVectorNodes(
+        markup,
+        layer,
+        parentId,
+        nodes,
+        warnings,
+        {
+          layerPath,
+          createNodeId: (source) => allocateNodeId(source, options, allocatedNodeIds),
+        },
+      );
+      reportMaterialized(
+        layerPath,
+        materialization.nativeNodeIds,
+        options.onMaterialized,
+      );
+      return materialization.rootId;
     }
     // SVG node with empty markup — nothing to decode; fall through to a default
     // (empty) path placeholder and surface the loss.
@@ -86,7 +182,23 @@ async function processNode(
         if (layer.kind === 'ellipse') {
           warnings.push(`Ellipse SVG background imported as a rectangle for "${layer.name}"`);
         }
-        return appendSvgVectorNodes(markup, layer, parentId, nodes, warnings);
+        const materialization = await appendSvgVectorNodes(
+          markup,
+          layer,
+          parentId,
+          nodes,
+          warnings,
+          {
+            layerPath,
+            createNodeId: (source) => allocateNodeId(source, options, allocatedNodeIds),
+          },
+        );
+        reportMaterialized(
+          layerPath,
+          materialization.nativeNodeIds,
+          options.onMaterialized,
+        );
+        return materialization.rootId;
       }
     }
   }
@@ -94,7 +206,7 @@ async function processNode(
   const transform = convertTransform(layer.rect);
   const node = createNode(nodeType, { transform });
 
-  node.id = generateId();
+  node.id = allocateNodeId({ layerPath, ordinal: 0 }, options, allocatedNodeIds);
   // Keep the engine's friendly default name (`createNode` set it) for unnamed elements;
   // only override when the capture carried a real authored name.
   if (layer.name) node.name = layer.name;
@@ -139,7 +251,11 @@ async function processNode(
   }
 
   if (layer.kind === 'text') {
-    node.components.text = convertText(layer);
+    node.components.text = convertText(layer, (authoredFamily) =>
+      callHostCapability('resolveFontFamily', () =>
+        options.resolveFontFamily(authoredFamily),
+      ),
+    );
   }
 
   // Image src resolution, for both an image ELEMENT (`kind: 'image'`) and a
@@ -168,9 +284,10 @@ async function processNode(
   }
 
   nodes.push(node);
+  reportMaterialized(layerPath, [node.id], options.onMaterialized);
 
   if (layer.kind === 'frame') {
-    for (const child of layer.children) {
+    for (const [childIndex, child] of layer.children.entries()) {
       // Per-node resilience: a single child that fails to convert (malformed SVG,
       // an unexpected shape, a bad text doc, …) is SKIPPED with a warning instead
       // of aborting the WHOLE import — the same "surface the loss, never fail
@@ -178,8 +295,18 @@ async function processNode(
       // nearest parent, so only the failing child's subtree is dropped; siblings
       // and already-pushed ancestors survive.
       try {
-        await processNode(child, node.id, assets, nodes, warnings);
+        await processNode(
+          child,
+          [...layerPath, childIndex],
+          node.id,
+          assets,
+          nodes,
+          warnings,
+          options,
+          allocatedNodeIds,
+        );
       } catch (err) {
+        if (err instanceof WebImportHostError) throw err;
         const reason = err instanceof Error ? err.message : String(err);
         warnings.push(`Skipped "${child.name || child.kind}" — conversion failed: ${reason}`);
       }
@@ -198,9 +325,21 @@ async function processNode(
  * Async because SVG layers are decoded to vector geometry through the engine's
  * `parseSvg` importer.
  */
-export async function convertWebLayers(tree: WebImportLayerTree): Promise<ConvertResult> {
+export async function convertWebLayers(
+  tree: WebImportLayerTree,
+  options: ConvertWebLayersOptions,
+): Promise<ConvertResult> {
   const nodes: BaseNode[] = [];
   const warnings: string[] = [];
-  const rootId = await processNode(tree.root, null, tree.assets, nodes, warnings);
+  const rootId = await processNode(
+    tree.root,
+    [],
+    null,
+    tree.assets,
+    nodes,
+    warnings,
+    options,
+    new Set(),
+  );
   return { nodes, rootIds: [rootId], warnings };
 }
