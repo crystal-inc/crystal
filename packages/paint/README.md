@@ -21,7 +21,7 @@ src/
 │   ├── hex.ts              — rgbaToHex, rgbaToHex8, hexToRgba
 │   ├── hsv.ts              — rgbaToHsva, hsvaToRgba
 │   ├── hsl.ts              — rgbaToHsla, hslaToRgba
-│   └── output.ts           — rgbaToPixi (0xRRGGBB), rgbaToCss, cssToPixi
+│   └── output.ts           — rgbaToCss, cssToRgb24, cssToRgba32
 └── gradient.ts             — interpolateColor, sampleGradient
 ```
 
@@ -33,7 +33,7 @@ src/
 | **HSVA** | `{ h, s, v, a }` | h: 0–360, s/v/a: 0–1 | Color picker (primary color space) |
 | **HSLA** | `{ h, s, l, a }` | h: 0–360, s/l/a: 0–1 | Color input fields |
 | **Hex** | `#RRGGBB` / `#RRGGBBAA` | — | Display, legacy storage |
-| **PixiJS int** | `0xRRGGBB` | — | Renderer fills/strokes |
+| **RGB24 int** | `0xRRGGBB` | — | Renderer fills/strokes and background colors |
 | **CSS string** | `rgba(r, g, b, a)` (0–255) | — | CSS style attributes |
 
 ## Paint model
@@ -131,7 +131,7 @@ type BlendMode = 'normal' | 'multiply' | 'screen' | 'overlay' | 'darken' | 'ligh
 ```ts
 import { type RGBA, type Paint, type SolidPaint, BLACK, WHITE } from '@repo/paint';
 import { type Fill, type Stroke, type Effect, type EffectType, type BlendMode } from '@repo/paint';
-import { rgbaToHex, hexToRgba, rgbaToPixi, cssToPixi } from '@repo/paint';
+import { rgbaToHex, hexToRgba, cssToRgb24, cssToRgba32 } from '@repo/paint';
 import { sampleGradient } from '@repo/paint';
 import { createDefaultFill, createDefaultStroke } from '@repo/paint';
 ```
@@ -143,14 +143,14 @@ No subpath exports — everything comes from the top-level barrel.
 | Package | What it uses |
 |---------|--------------|
 | `@repo/engine` | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults |
-| `@repo/renderer` | `rgbaToPixi`, `rgbaToCss` for drawing; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
+| `@repo/renderer` | `cssToRgb24` for packed renderer colors; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
 | `@repo/ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields |
 | `apps/web` | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns |
 
 ## Conventions
 
 - RGBA is the internal format. Convert to HSVA/HSLA only at picker/input boundaries.
-- Anything writing to a PixiJS shape uses `rgbaToPixi` (24-bit int) and a separate alpha channel.
+- Use `cssToRgb24` at packed `0xRRGGBB` boundaries and `cssToRgba32` where straight alpha is carried in `0xRRGGBBAA`.
 - CSS strings (`rgbaToCss`) are for CSS-driven UI, not for renderer.
 
 ## Testing

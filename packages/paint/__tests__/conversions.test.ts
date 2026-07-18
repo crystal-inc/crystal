@@ -7,9 +7,8 @@ import {
   hsvaToRgba,
   rgbaToHsla,
   hslaToRgba,
-  rgbaToPixi,
   rgbaToCss,
-  cssToPixi,
+  cssToRgb24,
   cssToRgba32,
 } from '../src/conversions';
 import type { RGBA } from '../src/types/rgba';
@@ -85,32 +84,26 @@ describe('hsl conversions', () => {
 });
 
 describe('output conversions', () => {
-  it('rgbaToPixi packs into 0xRRGGBB', () => {
-    expect(rgbaToPixi({ r: 1, g: 0, b: 0, a: 1 })).toBe(0xff0000);
-    expect(rgbaToPixi({ r: 0, g: 1, b: 0, a: 1 })).toBe(0x00ff00);
-    expect(rgbaToPixi({ r: 0, g: 0, b: 1, a: 1 })).toBe(0x0000ff);
-  });
-
   it('rgbaToCss emits rgba() string', () => {
     expect(rgbaToCss({ r: 1, g: 0, b: 0, a: 0.5 })).toBe('rgba(255, 0, 0, 0.5)');
   });
 
-  it('cssToPixi parses #hex and rgb()/rgba()', () => {
-    expect(cssToPixi('#ff0000')).toBe(0xff0000);
-    expect(cssToPixi('#f00')).toBe(0xff0000);
-    expect(cssToPixi('rgb(255, 0, 0)')).toBe(0xff0000);
-    expect(cssToPixi('rgba(0, 255, 0, 0.5)')).toBe(0x00ff00);
+  it('cssToRgb24 parses #hex and rgb()/rgba()', () => {
+    expect(cssToRgb24('#ff0000')).toBe(0xff0000);
+    expect(cssToRgb24('#f00')).toBe(0xff0000);
+    expect(cssToRgb24('rgb(255, 0, 0)')).toBe(0xff0000);
+    expect(cssToRgb24('rgba(0, 255, 0, 0.5)')).toBe(0x00ff00);
   });
 
-  it('cssToPixi parses named colors via culori', () => {
-    expect(cssToPixi('red')).toBe(0xff0000);
-    expect(cssToPixi('black')).toBe(0x000000);
-    expect(cssToPixi('cornflowerblue')).toBe(0x6495ed);
+  it('cssToRgb24 parses named colors via culori', () => {
+    expect(cssToRgb24('red')).toBe(0xff0000);
+    expect(cssToRgb24('black')).toBe(0x000000);
+    expect(cssToRgb24('cornflowerblue')).toBe(0x6495ed);
   });
 
-  it('cssToPixi returns 0x000000 for invalid input', () => {
-    expect(cssToPixi('not-a-color')).toBe(0x000000);
-    expect(cssToPixi('')).toBe(0x000000);
+  it('cssToRgb24 returns 0x000000 for invalid input', () => {
+    expect(cssToRgb24('not-a-color')).toBe(0x000000);
+    expect(cssToRgb24('')).toBe(0x000000);
   });
 
   it('cssToRgba32 packs 0xRRGGBBAA, defaulting alpha to opaque', () => {
@@ -146,16 +139,6 @@ describe('gamut clamping + rounding (edge cases)', () => {
   it('rgbaToHex8 clamps colour AND alpha to [0,1]', () => {
     expect(rgbaToHex8({ r: 2, g: -1, b: 2, a: 5 })).toBe('#ff00ffff');
     expect(rgbaToHex8({ r: 1, g: 1, b: 1, a: -3 })).toBe('#ffffff00');
-  });
-
-  it('rgbaToPixi clamps out-of-range channels', () => {
-    expect(rgbaToPixi({ r: 2, g: -1, b: 2, a: 1 })).toBe(0xff00ff);
-    expect(rgbaToPixi({ r: -5, g: -5, b: -5, a: 1 })).toBe(0x000000);
-  });
-
-  it('rgbaToPixi rounds a mid-channel half UP (Math.round(127.5)=128=0x80)', () => {
-    // 0.5 * 255 = 127.5 → Math.round → 128 → 0x80. Pins the rounding direction.
-    expect(rgbaToPixi({ r: 0.5, g: 0, b: 0, a: 1 })).toBe(0x800000);
   });
 
   it('hexToRgba returns opaque black for an unparseable string', () => {

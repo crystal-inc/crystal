@@ -15,7 +15,7 @@ import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations
 import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
-import { cssToPixi, cssToRgba32 } from '@repo/paint';
+import { cssToRgb24, cssToRgba32 } from '@repo/paint';
 
 let cachedTheme: string | null = null;
 let cachedThemeResult: ReturnType<CanvasStateProvider['getTheme']> | null = null;
@@ -62,10 +62,10 @@ export function createStateProvider(): CanvasStateProvider {
 
       const style = getComputedStyle(document.documentElement);
       const dotColorRaw = style.getPropertyValue('--canvas-dot').trim() || '#e0e0e0';
-      const dotColor = cssToPixi(dotColorRaw);
+      const dotColor = cssToRgb24(dotColorRaw);
       const primaryRaw = style.getPropertyValue('--primary').trim() || '#4f6ef7';
       const selectionRaw = style.getPropertyValue('--selection').trim() || '#2196F3';
-      const background = cssToPixi(canvasBg.color);
+      const background = cssToRgb24(canvasBg.color);
       // Accent colors ride the render-core chrome wire, which is 0xRRGGBBAA
       // straight — so they carry alpha (a translucent `--selection` is honored);
       // `background` / `dotColor` feed the opaque background pass and stay 0xRRGGBB.
@@ -200,7 +200,7 @@ export function createStateProvider(): CanvasStateProvider {
     // Coverage note (render-on-demand wake sources): this aggregate covers the
     // Zustand stores + scene (scene reaches it via
     // useSceneStore, bumped by attachSceneGraph's subscribeAll). It deliberately
-    // does NOT cover the VariableStore or the PresenceProvider — CanvasEngine
+    // does NOT cover the VariableStore or the PresenceProvider — the engine
     // subscribes to those two SEPARATELY (via getVariableStore().subscribe and
     // presence.subscribe) so the wake wiring stays in the renderer and we avoid
     // double-firing the same notification through two channels.
