@@ -8,7 +8,18 @@ import {
   readActionTrace,
   recordAction,
 } from "../../harness/core/actionTrace.js";
-import { createInput, pointInBounds } from "../../harness/core/input.js";
+import { clickGesture } from "../../harness/core/gesture.js";
+import {
+  createInput,
+  performSinglePointerSequence,
+  pointInBounds,
+  type RelativePoint,
+} from "../../harness/core/input.js";
+import type {
+  InputBinding,
+  InputSource,
+} from "../../harness/core/inputBinding.js";
+import { viewportPoint } from "../../harness/core/inputSequence.js";
 import {
   CapabilityUnavailableError,
   IOS_TARGET,
@@ -166,6 +177,7 @@ function installBidiBrowser(options?: {
 
 test("relative point defaults to center and rounds fractional viewport coordinates", () => {
   assert.deepEqual(pointInBounds({ x: 100, y: 200, width: 80, height: 40 }), {
+    coordinateSpace: "viewport",
     x: 140,
     y: 220,
   });
@@ -174,8 +186,39 @@ test("relative point defaults to center and rounds fractional viewport coordinat
       { x: 100.2, y: 200.2, width: 80.4, height: 40.4 },
       { x: 0.25, y: 0.75 },
     ),
-    { x: 120, y: 231 },
+    { coordinateSpace: "viewport", x: 120, y: 231 },
   );
+
+  if (false) {
+    const relative: RelativePoint = { x: 0.5, y: 0.5 };
+    // @ts-expect-error Relative points are not protocol viewport points.
+    const _viewport: ReturnType<typeof viewportPoint> = relative;
+  }
+});
+
+test("single-pointer fallback rejects a multi-source chord without replaying any source", async () => {
+  const performed: InputSource[] = [];
+  const binding: InputBinding = {
+    async perform(source) {
+      performed.push(source);
+    },
+    async performControlClick() {},
+  };
+
+  await assert.rejects(
+    performSinglePointerSequence(
+      binding,
+      clickGesture(viewportPoint(20, 30), { whileHolding: ["Shift"] }),
+    ),
+    /exactly one pointer source/i,
+  );
+  assert.deepEqual(performed, []);
+
+  await performSinglePointerSequence(
+    binding,
+    clickGesture(viewportPoint(20, 30)),
+  );
+  assert.equal(performed.length, 1);
 });
 
 test("pointInBounds rejects non-finite, empty, outside, and off-viewport coordinates", () => {
@@ -220,7 +263,7 @@ test("web click uses one BiDi viewport move/down/up sequence and releases it", a
               origin: "viewport",
               x: 140,
               y: 220,
-              duration: 0,
+              duration: 120,
             },
             { type: "pointerDown", button: 0 },
             { type: "pointerUp", button: 0 },
@@ -234,7 +277,7 @@ test("web click uses one BiDi viewport move/down/up sequence and releases it", a
   assert.deepEqual(readActionTrace(), [
     {
       kind: "click",
-      point: { x: 140, y: 220 },
+      point: { coordinateSpace: "viewport", x: 140, y: 220 },
       transitions: ["move", "down", "up"],
       outcome: "succeeded",
     },
@@ -261,7 +304,7 @@ test("web control click preserves the element contract but still uses BiDi coord
               origin: "viewport",
               x: 140,
               y: 220,
-              duration: 0,
+              duration: 120,
             },
             { type: "pointerDown", button: 0 },
             { type: "pointerUp", button: 0 },
@@ -297,7 +340,7 @@ test("web drag uses one duration-based BiDi move and never classic actions", asy
               origin: "viewport",
               x: 140,
               y: 220,
-              duration: 0,
+              duration: 120,
             },
             { type: "pointerDown", button: 0 },
             {
@@ -305,7 +348,7 @@ test("web drag uses one duration-based BiDi move and never classic actions", asy
               origin: "viewport",
               x: 260,
               y: 300,
-              duration: 300,
+              duration: 288,
             },
             { type: "pointerUp", button: 0 },
           ],
@@ -318,8 +361,8 @@ test("web drag uses one duration-based BiDi move and never classic actions", asy
   assert.deepEqual(readActionTrace(), [
     {
       kind: "drag",
-      start: { x: 140, y: 220 },
-      end: { x: 260, y: 300 },
+      start: { coordinateSpace: "viewport", x: 140, y: 220 },
+      end: { coordinateSpace: "viewport", x: 260, y: 300 },
       transitions: ["move", "down", "move", "up"],
       outcome: "succeeded",
     },
@@ -380,12 +423,12 @@ test("native drag honors Mac2's move floor without an extra pressed tick", async
   assert.deepEqual(recording.action.steps, [
     {
       kind: "move",
-      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 120 },
     },
     { kind: "down", parameters: { button: 0 } },
     {
       kind: "move",
-      parameters: { origin: "viewport", x: 260, y: 300, duration: 300 },
+      parameters: { origin: "viewport", x: 260, y: 300, duration: 288 },
     },
     { kind: "up", parameters: { button: 0 } },
     { kind: "perform" },
@@ -463,7 +506,7 @@ test("a rejected native coordinate click is traced as failed and preserves the d
   assert.deepEqual(readActionTrace(), [
     {
       kind: "click",
-      point: { x: 20, y: 25 },
+      point: { coordinateSpace: "viewport", x: 20, y: 25 },
       transitions: ["move", "down", "up"],
       outcome: "failed",
       error: {
@@ -551,7 +594,7 @@ test("web right-click sends a button-2 BiDi down/up and traces a rightClick", as
               origin: "viewport",
               x: 140,
               y: 220,
-              duration: 0,
+              duration: 120,
             },
             { type: "pointerDown", button: 2 },
             { type: "pointerUp", button: 2 },
@@ -564,7 +607,7 @@ test("web right-click sends a button-2 BiDi down/up and traces a rightClick", as
   assert.deepEqual(readActionTrace(), [
     {
       kind: "rightClick",
-      point: { x: 140, y: 220 },
+      point: { coordinateSpace: "viewport", x: 140, y: 220 },
       outcome: "succeeded",
     },
   ]);
@@ -591,7 +634,7 @@ test("web double-click sends two BiDi clicks split by a protocol pause", async (
               origin: "viewport",
               x: 140,
               y: 220,
-              duration: 0,
+              duration: 120,
             },
             { type: "pointerDown", button: 0 },
             { type: "pointerUp", button: 0 },
@@ -604,7 +647,11 @@ test("web double-click sends two BiDi clicks split by a protocol pause", async (
     },
   ]);
   assert.deepEqual(readActionTrace(), [
-    { kind: "doubleClick", point: { x: 140, y: 220 }, outcome: "succeeded" },
+    {
+      kind: "doubleClick",
+      point: { coordinateSpace: "viewport", x: 140, y: 220 },
+      outcome: "succeeded",
+    },
   ]);
 });
 
@@ -641,7 +688,7 @@ test("web wheel sends a W3C wheel scroll source and traces the deltas", async ()
   assert.deepEqual(readActionTrace(), [
     {
       kind: "wheel",
-      point: { x: 140, y: 220 },
+      point: { coordinateSpace: "viewport", x: 140, y: 220 },
       deltaX: 0,
       deltaY: 240,
       outcome: "succeeded",
@@ -663,7 +710,7 @@ test("native right-click builds a button-2 W3C pointer instead of macos: click",
   assert.deepEqual(recording.action.steps, [
     {
       kind: "move",
-      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 120 },
     },
     { kind: "down", parameters: { button: 2 } },
     { kind: "up", parameters: { button: 2 } },
@@ -681,7 +728,7 @@ test("native double-click replays move/down/up + pause + down/up through the cla
   assert.deepEqual(recording.action.steps, [
     {
       kind: "move",
-      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 120 },
     },
     { kind: "down", parameters: { button: 0 } },
     { kind: "up", parameters: { button: 0 } },
@@ -701,7 +748,7 @@ test("native long-press holds the pointer down for the protocol hold duration", 
   assert.deepEqual(recording.action.steps, [
     {
       kind: "move",
-      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 120 },
     },
     { kind: "down", parameters: { button: 0 } },
     { kind: "pause", parameters: { duration: 600 } },
@@ -797,7 +844,7 @@ test("touch pinch traces the gesture and drives one synchronized two-finger sequ
   assert.deepEqual(readActionTrace(), [
     {
       kind: "pinch",
-      center: { x: 140, y: 220 },
+      center: { coordinateSpace: "viewport", x: 140, y: 220 },
       scale: 2,
       outcome: "succeeded",
     },

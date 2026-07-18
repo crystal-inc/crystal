@@ -30,8 +30,13 @@ test("viewport bounds and canvas-relative point derive from the AX-detected root
   }) as WebdriverIO.Element);
 
   assert.deepEqual(await viewport.bounds(), CANVAS_BOUNDS);
-  assert.deepEqual(await viewport.point(), { x: 500, y: 400 });
+  assert.deepEqual(await viewport.point(), {
+    coordinateSpace: "viewport",
+    x: 500,
+    y: 400,
+  });
   assert.deepEqual(await viewport.point({ x: 0.25, y: 0.75 }), {
+    coordinateSpace: "viewport",
     x: 250,
     y: 600,
   });

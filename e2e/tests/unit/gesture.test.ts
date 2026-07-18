@@ -4,79 +4,274 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import {
-  DOUBLE_CLICK_PAUSE_MS,
-  DRAG_MOVE_DURATION_MS,
-  LONG_PRESS_HOLD_MS,
   clickGesture,
   doubleClickGesture,
+  dragAndCancelGesture,
+  dragByGesture,
   dragGesture,
+  dragThroughGesture,
   longPressGesture,
+  movePointerGesture,
   rightClickGesture,
+  wheelGesture,
 } from "../../harness/core/gesture.js";
 import { createInput } from "../../harness/core/input.js";
-import { pointerTrace } from "./_pointerTrace.js";
+import { viewportPoint } from "../../harness/core/inputSequence.js";
+import {
+  APPROACH_DURATION_MS,
+  DOUBLE_CLICK_PAUSE_MS,
+  DRAG_MAX_DURATION_MS,
+  DRAG_MIN_DURATION_MS,
+  DRAG_MS_PER_PIXEL,
+  LONG_PRESS_HOLD_MS,
+  WHEEL_SCROLL_DURATION_MS,
+  dragDuration,
+  dragThroughDurations,
+} from "../../harness/core/motionProfile.js";
 import {
   CapabilityUnavailableError,
   MACOS_TARGET,
   WEB_TARGET,
 } from "../../harness/core/target.js";
 
-const POINT = { x: 140, y: 220 };
-const END = { x: 260, y: 300 };
+const START = viewportPoint(140, 220);
+const END = viewportPoint(260, 300);
+const W3C_KEY = Object.freeze({
+  Alt: "\uE00A",
+  Control: "\uE009",
+  Meta: "\uE03D",
+  Shift: "\uE008",
+  Space: "\uE00D",
+  Escape: "\uE00C",
+});
 
-const EXPECTED_TRACES = {
-  click: ["move", "down:left", "up:left"],
-  doubleClick: [
-    "move",
-    "down:left",
-    "up:left",
-    "pause:50",
-    "down:left",
-    "up:left",
-  ],
-  rightClick: ["move", "down:right", "up:right"],
-  drag: ["move", "down:left", "move", "up:left"],
-  longPress: ["move", "down:left", "pause:600", "up:left"],
-} as const;
-
-const GESTURE_CASES = [
-  { name: "click", source: clickGesture(POINT) },
-  { name: "doubleClick", source: doubleClickGesture(POINT) },
-  { name: "rightClick", source: rightClickGesture(POINT) },
-  { name: "drag", source: dragGesture(POINT, END) },
-  { name: "longPress", source: longPressGesture(POINT) },
-] as const;
-
-for (const { name, source } of GESTURE_CASES) {
-  test(`${name} gesture emits its exact ordered pointer trace`, () => {
-    assert.deepEqual(pointerTrace(source.actions), EXPECTED_TRACES[name]);
-  });
+function source(
+  sequence: ReturnType<typeof clickGesture>,
+  type: "key" | "pointer" | "wheel",
+) {
+  const result = sequence.sources.find((candidate) => candidate.type === type);
+  assert.ok(result, `missing ${type} source`);
+  return result;
 }
 
-test("gesture builders derive their pauses from the shared protocol constants", () => {
+test("locks the named-gesture motion profile and clamps total drag duration", () => {
+  assert.equal(APPROACH_DURATION_MS, 120);
+  assert.equal(DRAG_MS_PER_PIXEL, 2);
+  assert.equal(DRAG_MIN_DURATION_MS, 180);
+  assert.equal(DRAG_MAX_DURATION_MS, 900);
   assert.equal(DOUBLE_CLICK_PAUSE_MS, 50);
   assert.equal(LONG_PRESS_HOLD_MS, 600);
-  assert.equal(DRAG_MOVE_DURATION_MS, 300);
-  assert.deepEqual(pointerTrace(longPressGesture(POINT, 900).actions), [
-    "move",
-    "down:left",
-    "pause:900",
-    "up:left",
+  assert.equal(WHEEL_SCROLL_DURATION_MS, 100);
+  assert.equal(dragDuration(viewportPoint(0, 0), viewportPoint(10, 0)), 180);
+  assert.equal(
+    dragDuration(viewportPoint(0, 0), viewportPoint(10_000, 0)),
+    900,
+  );
+  assert.equal(dragDuration(viewportPoint(0, 0), viewportPoint(150, 0)), 300);
+  assert.throws(
+    () => dragDuration(viewportPoint(Number.NaN, 0), viewportPoint(1, 1)),
+    /finite point/i,
+  );
+});
+
+test("movePointerGesture approaches without pressing a button", () => {
+  const sequence = movePointerGesture(START);
+
+  assert.deepEqual(sequence.requiredCapabilities, ["pointer"]);
+  assert.deepEqual(source(sequence, "pointer").actions, [
+    {
+      type: "pointerMove",
+      origin: "viewport",
+      x: 140,
+      y: 220,
+      duration: 120,
+    },
   ]);
 });
 
-test("drag carries the requested travel duration on its second move", () => {
-  const source = dragGesture(POINT, END, 120);
-  const travel = source.actions[2];
-  assert.equal(travel?.type, "pointerMove");
-  assert.equal(travel?.type === "pointerMove" ? travel.duration : -1, 120);
+test("click, double-click, right-click, and long-press use fixed physical traces", () => {
+  assert.deepEqual(source(clickGesture(START), "pointer").actions, [
+    { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
+    { type: "pointerDown", button: 0 },
+    { type: "pointerUp", button: 0 },
+  ]);
+  assert.deepEqual(source(doubleClickGesture(START), "pointer").actions, [
+    { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
+    { type: "pointerDown", button: 0 },
+    { type: "pointerUp", button: 0 },
+    { type: "pause", duration: 50 },
+    { type: "pointerDown", button: 0 },
+    { type: "pointerUp", button: 0 },
+  ]);
+  assert.deepEqual(source(rightClickGesture(START), "pointer").actions, [
+    { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
+    { type: "pointerDown", button: 2 },
+    { type: "pointerUp", button: 2 },
+  ]);
+  assert.deepEqual(source(longPressGesture(START), "pointer").actions, [
+    { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
+    { type: "pointerDown", button: 0 },
+    { type: "pause", duration: 600 },
+    { type: "pointerUp", button: 0 },
+  ]);
 });
 
-test("gesture sources are deeply frozen so callers cannot mutate a shared shape", () => {
-  const source = doubleClickGesture(POINT);
-  assert.equal(Object.isFrozen(source), true);
-  assert.equal(Object.isFrozen(source.actions), true);
-  assert.equal(Object.isFrozen(source.parameters), true);
+test("drag supports arbitrary viewport points, delta motion, and the middle button", () => {
+  const drag = dragGesture(START, END);
+  assert.deepEqual(source(drag, "pointer").actions, [
+    { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
+    { type: "pointerDown", button: 0 },
+    { type: "pointerMove", origin: "viewport", x: 260, y: 300, duration: 288 },
+    { type: "pointerUp", button: 0 },
+  ]);
+
+  assert.deepEqual(
+    source(dragByGesture(START, { x: 120, y: 80 }, { button: "middle" }), "pointer")
+      .actions,
+    [
+      { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
+      { type: "pointerDown", button: 1 },
+      { type: "pointerMove", origin: "viewport", x: 260, y: 300, duration: 288 },
+      { type: "pointerUp", button: 1 },
+    ],
+  );
+});
+
+for (const heldKey of ["Shift", "Alt", "Meta", "Control", "Space"] as const) {
+  test(`${heldKey} stays held throughout click, drag, and wheel sequences`, () => {
+    for (const sequence of [
+      clickGesture(START, { whileHolding: [heldKey] }),
+      dragGesture(START, END, { whileHolding: [heldKey] }),
+      wheelGesture(START, { deltaY: -120, whileHolding: [heldKey] }),
+    ]) {
+      const key = source(sequence, "key");
+      assert.equal(key.actions[0]?.type, "keyDown");
+      assert.equal(
+        key.actions[0]?.type === "keyDown" ? key.actions[0].value : undefined,
+        W3C_KEY[heldKey],
+      );
+      assert.equal(key.actions.at(-1)?.type, "keyUp");
+      assert.equal(key.actions.length, source(sequence, sequence.sources.some((item) => item.type === "wheel") ? "wheel" : "pointer").actions.length);
+    }
+  });
+}
+
+test("whileHolding removes repeated keys and rejects unsupported keys before compilation", () => {
+  const sequence = clickGesture(START, {
+    whileHolding: ["Shift", "Shift", "Alt"],
+  });
+  const key = source(sequence, "key");
+  assert.equal(
+    key.actions.filter((action) => action.type === "keyDown").length,
+    2,
+  );
+  assert.throws(
+    () => clickGesture(START, { whileHolding: ["Hyper" as "Shift"] }),
+    /unsupported held key.*Hyper/i,
+  );
+});
+
+test("dragThrough allocates one clamped path duration proportionally", () => {
+  const sequence = dragThroughGesture([
+    viewportPoint(10, 10),
+    viewportPoint(40, 10),
+    viewportPoint(40, 50),
+  ]);
+  const pointer = source(sequence, "pointer");
+
+  assert.deepEqual(pointer.actions, [
+    { type: "pointerMove", origin: "viewport", x: 10, y: 10, duration: 120 },
+    { type: "pointerDown", button: 0 },
+    { type: "pointerMove", origin: "viewport", x: 40, y: 10, duration: 77 },
+    { type: "pointerMove", origin: "viewport", x: 40, y: 50, duration: 103 },
+    { type: "pointerUp", button: 0 },
+  ]);
+  const travelTotal = pointer.actions
+    .slice(2, 4)
+    .reduce(
+      (total, action) =>
+        total + (action.type === "pointerMove" ? action.duration : 0),
+      0,
+    );
+  assert.equal(travelTotal, DRAG_MIN_DURATION_MS);
+});
+
+test("dragThrough handles zero-length segments deterministically and requires a path", () => {
+  const sequence = dragThroughGesture([
+    viewportPoint(10, 10),
+    viewportPoint(10, 10),
+    viewportPoint(20, 10),
+  ]);
+  const moves = source(sequence, "pointer").actions.filter(
+    (action) => action.type === "pointerMove",
+  );
+  assert.deepEqual(moves.map((move) => move.duration), [120, 0, 180]);
+  assert.throws(() => dragThroughGesture([START]), /at least two points/i);
+});
+
+test("dragThrough keeps every rounded segment non-negative on long paths", () => {
+  const points = Array.from({ length: 1_001 }, (_, x) =>
+    viewportPoint(x, 0),
+  );
+  const durations = dragThroughDurations(points);
+
+  assert.equal(durations.reduce((total, duration) => total + duration, 0), 900);
+  assert.equal(durations.every((duration) => duration >= 0), true);
+});
+
+test("dragAndCancel presses and releases Escape before pointer up", () => {
+  const sequence = dragAndCancelGesture(START, END, {
+    whileHolding: ["Shift"],
+  });
+
+  assert.deepEqual(source(sequence, "key").actions, [
+    { type: "keyDown", value: W3C_KEY.Shift },
+    { type: "pause", duration: 0 },
+    { type: "pause", duration: 0 },
+    { type: "keyDown", value: W3C_KEY.Escape },
+    { type: "keyUp", value: W3C_KEY.Escape },
+    { type: "pause", duration: 0 },
+    { type: "keyUp", value: W3C_KEY.Shift },
+  ]);
+  assert.deepEqual(source(sequence, "pointer").actions, [
+    { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
+    { type: "pointerDown", button: 0 },
+    { type: "pointerMove", origin: "viewport", x: 260, y: 300, duration: 288 },
+    { type: "pause", duration: 0 },
+    { type: "pause", duration: 0 },
+    { type: "pointerUp", button: 0 },
+    { type: "pause", duration: 0 },
+  ]);
+});
+
+test("modifier-wheel zoom compiles one synchronized key and wheel sequence", () => {
+  const sequence = wheelGesture(START, {
+    deltaY: -120,
+    whileHolding: ["Meta"],
+  });
+
+  assert.deepEqual(sequence.requiredCapabilities, ["keyboard", "scrollWheel"]);
+  assert.deepEqual(source(sequence, "wheel").actions, [
+    {
+      type: "scroll",
+      origin: "viewport",
+      x: 140,
+      y: 220,
+      deltaX: 0,
+      deltaY: -120,
+      duration: 100,
+    },
+    { type: "pause", duration: 0 },
+  ]);
+});
+
+test("named gesture options do not expose timing overrides", () => {
+  if (false) {
+    // @ts-expect-error Named click timing is owned by motionProfile.ts.
+    clickGesture(START, { durationMs: 1 });
+    // @ts-expect-error Named drag timing is owned by motionProfile.ts.
+    dragGesture(START, END, { durationMs: 1 });
+  }
 });
 
 test("pinch throws a typed capability error on a mouse-keyboard target", async () => {

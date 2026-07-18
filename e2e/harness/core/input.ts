@@ -4,7 +4,6 @@ import {
   actionFailure,
   recordAction,
   type ActionGeometry,
-  type Point,
 } from "./actionTrace.js";
 import {
   inputAdapterKey,
@@ -18,12 +17,25 @@ import {
   doubleClickGesture,
   longPressGesture,
   rightClickGesture,
-  LONG_PRESS_HOLD_MS,
 } from "./gesture.js";
 import type { InputBinding } from "./inputBinding.js";
+import type {
+  InputSequence,
+  PointerSequenceInputSource,
+} from "./inputSequence.js";
+import { viewportPoint } from "./inputSequence.js";
 import type { Keyboard } from "./keyboard.js";
 import { createKeyboard } from "./keyboard.js";
 import { createMacOsInputBinding } from "./macosInputBinding.js";
+import { LONG_PRESS_HOLD_MS } from "./motionProfile.js";
+import {
+  assertViewportPoint,
+  CENTER,
+  pointInBounds,
+  type Point,
+  type Rect,
+  type RelativePoint,
+} from "./pointerGeometry.js";
 import {
   CapabilityUnavailableError,
   supportsCapability,
@@ -33,57 +45,37 @@ import { createTouchInputBinding } from "./touch.js";
 import { wheelSource } from "./wheel.js";
 import { createWebInputBinding } from "./webInputBinding.js";
 
-export type { Point } from "./actionTrace.js";
-
-export interface Rect {
-  readonly x: number;
-  readonly y: number;
-  readonly width: number;
-  readonly height: number;
-}
-
-export interface RelativePoint {
-  readonly x: number;
-  readonly y: number;
-}
-
-const CENTER: Readonly<RelativePoint> = Object.freeze({ x: 0.5, y: 0.5 });
+export {
+  CENTER,
+  pointInBounds,
+  type BoundsTarget,
+  type Point,
+  type Rect,
+  type RelativePoint,
+} from "./pointerGeometry.js";
+export { viewportPoint, type ViewportPoint } from "./inputSequence.js";
 
 function allFinite(values: readonly number[]): boolean {
   return values.every(Number.isFinite);
 }
 
-function assertViewportPoint(point: Point): void {
-  if (point.x < 0 || point.y < 0) {
+function requireSinglePointerSource(
+  sequence: InputSequence,
+): PointerSequenceInputSource {
+  const [source] = sequence.sources;
+  if (sequence.sources.length !== 1 || source?.type !== "pointer") {
     throw new Error(
-      `Pointer point must use non-negative viewport coordinates; received (${point.x}, ${point.y})`,
+      "Single-pointer input fallback requires exactly one pointer source",
     );
   }
+  return source;
 }
 
-export function pointInBounds(
-  bounds: Rect,
-  relative: RelativePoint = CENTER,
-): Point {
-  if (!allFinite([bounds.x, bounds.y, bounds.width, bounds.height])) {
-    throw new Error("Pointer target requires finite bounds");
-  }
-  if (bounds.width <= 0 || bounds.height <= 0) {
-    throw new Error("Pointer target requires positive width and height");
-  }
-  if (!allFinite([relative.x, relative.y])) {
-    throw new Error("Relative pointer point must be finite");
-  }
-  if (relative.x < 0 || relative.x > 1 || relative.y < 0 || relative.y > 1) {
-    throw new Error("Relative pointer coordinates must be between 0 and 1");
-  }
-
-  const point = {
-    x: Math.round(bounds.x + bounds.width * relative.x),
-    y: Math.round(bounds.y + bounds.height * relative.y),
-  };
-  assertViewportPoint(point);
-  return point;
+export async function performSinglePointerSequence(
+  binding: InputBinding,
+  sequence: InputSequence,
+): Promise<void> {
+  await binding.perform(requireSinglePointerSource(sequence));
 }
 
 async function performWithTrace(
@@ -200,7 +192,10 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       await performWithTrace(
         { kind: "click", point, transitions: ["move", "down", "up"] },
         () =>
-          binding.performControlClick(clickGesture(point), element.elementId),
+          binding.performControlClick(
+            requireSinglePointerSource(clickGesture(point)),
+            element.elementId,
+          ),
       );
     },
     async clickBounds(
@@ -210,7 +205,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       const point = pointInBounds(bounds, relative);
       await performWithTrace(
         { kind: "click", point, transitions: ["move", "down", "up"] },
-        () => binding.perform(clickGesture(point)),
+        () => performSinglePointerSequence(binding, clickGesture(point)),
       );
     },
     async doubleClick(
@@ -219,7 +214,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
     ): Promise<void> {
       const point = pointInBounds(bounds, relative);
       await performWithTrace({ kind: "doubleClick", point }, () =>
-        binding.perform(doubleClickGesture(point)),
+        performSinglePointerSequence(binding, doubleClickGesture(point)),
       );
     },
     async rightClick(
@@ -228,7 +223,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
     ): Promise<void> {
       const point = pointInBounds(bounds, relative);
       await performWithTrace({ kind: "rightClick", point }, () =>
-        binding.perform(rightClickGesture(point)),
+        performSinglePointerSequence(binding, rightClickGesture(point)),
       );
     },
     async longPress(
@@ -238,7 +233,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       const point = pointInBounds(bounds, relative);
       await performWithTrace(
         { kind: "longPress", point, holdMs: LONG_PRESS_HOLD_MS },
-        () => binding.perform(longPressGesture(point)),
+        () => performSinglePointerSequence(binding, longPressGesture(point)),
       );
     },
     async dragBoundsBy(bounds: Rect, delta: Point): Promise<void> {
@@ -247,10 +242,10 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       }
 
       const start = pointInBounds(bounds);
-      const end = {
-        x: Math.round(start.x + delta.x),
-        y: Math.round(start.y + delta.y),
-      };
+      const end = viewportPoint(
+        Math.round(start.x + delta.x),
+        Math.round(start.y + delta.y),
+      );
       assertViewportPoint(end);
 
       await performWithTrace(
@@ -260,7 +255,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
           end,
           transitions: ["move", "down", "move", "up"],
         },
-        () => binding.perform(dragGesture(start, end)),
+        () => performSinglePointerSequence(binding, dragGesture(start, end)),
       );
     },
     async wheel(
