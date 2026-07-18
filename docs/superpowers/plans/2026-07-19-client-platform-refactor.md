@@ -521,8 +521,12 @@ git commit -m "feat(web): add browser client host"
 - Modify: `packages/client/product/src/ProductApp.tsx`
 - Modify: `packages/client/product/src/navigation/RouterProvider.tsx`
 - Modify: `packages/client/product/src/features/editor/core/workspace/useCanvasEngine.ts`
+- Modify: `packages/client/product/__tests__/editor/core/engine/one-production-backend.architecture.test.ts`
 - Delete: `packages/client/product/src/shared/host/isTauri.ts`
 - Delete: `packages/client/product/src/shared/utils/saveFile.ts`
+- Delete: `packages/client/product/src/features/editor/core/engine/engineFlip.ts`
+- Delete: `packages/client/product/__tests__/shared/utils/saveFile.dom.test.tsx`
+- Delete: `packages/client/product/__tests__/editor/core/engine/engineFlip.dom.test.tsx`
 - Delete: `apps/web/src/app/tauriViewportLock.ts`
 - Modify: `package.json`
 - Modify: `turbo.json`
@@ -609,6 +613,25 @@ if (import.meta.hot) import.meta.hot.dispose(disposeHost);
 
 Change product navigation, files, renderer selection, and viewport policy to require `getClientHost()`. Delete `getClientHostOrNull`, `isTauri`, the mixed save implementation, the old web-owned viewport lock, and every compatibility branch. Remove `@tauri-apps/*` dependencies from `@repo/product` and `web`.
 
+Migrate every current runtime-detection call site; none may be preserved under a new name:
+
+| Current responsibility | Current source after Task 3 | Final owner and mechanism |
+| --- | --- | --- |
+| File save branch | `packages/client/product/src/shared/utils/saveFile.ts` | Product calls `ClientHost.files.save`; `apps/web` owns browser downloads and `apps/native` owns Tauri dialog/fs |
+| Renderer selection | `packages/client/product/src/features/editor/core/engine/engineFlip.ts` | `useCanvasEngine` switches on the installed `ClientHost.renderer` value |
+| Webview viewport lock | `apps/web/src/app/tauriViewportLock.ts` | `apps/native` supplies `ClientHost.configureViewport`; web supplies a no-op |
+| Tauri environment detection | `packages/client/product/src/shared/host/isTauri.ts` | Deleted; endpoint composition roots select the host explicitly |
+| Tauri invoke discovery | `apps/native/src/host/tauriRenderCoreHost.ts` after the move | Inject `invoke` from `@tauri-apps/api/core`; never inspect `window.__TAURI__` or `window.__TAURI_INTERNALS__` |
+
+Replace the old detector-oriented tests as part of the same step:
+
+- delete `engineFlip.dom.test.tsx`; renderer selection is covered by web/native host tests;
+- delete the mixed `saveFile.dom.test.tsx`; browser and Tauri persistence are covered in their owning apps;
+- move and rewrite `tauriViewportLock.dom.test.tsx` so it directly tests the native host policy without installing a Tauri marker on `window`;
+- rewrite `one-production-backend.architecture.test.ts` to assert explicit host-provided renderer selection and the absence of runtime Tauri detection, rather than matching an `isTauri()` ternary.
+
+The resulting production code and tests must read as if `ClientHost` had always been the platform boundary. Do not leave migration aliases, deprecated exports, detector mocks, `window` markers, compatibility comments, or forwarding wrappers.
+
 - [ ] **Step 9: Verify native targets, web isolation, and Rust host**
 
 Run: `GLAZE_NATIVE_OS=macos pnpm --filter native test && GLAZE_NATIVE_OS=macos pnpm --filter native check-types && GLAZE_NATIVE_OS=macos pnpm --filter native build`
@@ -619,7 +642,9 @@ Run from `apps/native/src-tauri`: `cargo test && cargo clippy --all-targets -- -
 
 Run: `pnpm --filter web test && pnpm --filter web check-types && pnpm --filter web build`
 
-Expected: every command exits 0; native builds write `apps/native/dist`; Tauri no longer refers to `apps/web/dist`; `rg "@tauri-apps|__TAURI|isTauri" packages/client/product apps/web` returns no matches; `pnpm --filter web why @tauri-apps/plugin-dialog` and `pnpm --filter web why @tauri-apps/plugin-fs` print no dependency path.
+Run: `rg -n "isTauri|__TAURI__|__TAURI_INTERNALS__" apps packages --glob '*.{ts,tsx,js,jsx}'`
+
+Expected: every build/test command exits 0; native builds write `apps/native/dist`; Tauri no longer refers to `apps/web/dist`; the `rg` command prints no matches; `pnpm --filter web why @tauri-apps/plugin-dialog` and `pnpm --filter web why @tauri-apps/plugin-fs` print no dependency path.
 
 - [ ] **Step 10: Commit**
 
