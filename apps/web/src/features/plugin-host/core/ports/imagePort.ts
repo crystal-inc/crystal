@@ -1,6 +1,6 @@
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { ImageRegistryPort } from '@glaze/universal-plugin/session';
-import { computeImageHash } from './imageHash';
+import { computeImageHash } from '@repo/shared';
 
 /**
  * The apps/web IMAGE port (R5b): the SDK's neutral `createImage` capability

@@ -32,7 +32,7 @@
  */
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { ImportWarning, SourceImportIR } from '@repo/engine/import';
-import { computeImageHash } from '@/features/plugin-host/core/ports/imageHash';
+import { computeImageHash } from '@repo/shared';
 import { decodeDataUrl } from '@repo/shared';
 import { convertWebLayers } from './convertWebLayers';
 
