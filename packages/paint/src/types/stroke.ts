@@ -1,3 +1,4 @@
+import type { EdgeValues } from '@repo/shared';
 import type { Paint } from './paint';
 import type { BlendMode } from './blend';
 
@@ -11,6 +12,21 @@ import type { BlendMode } from './blend';
  */
 export type StrokeCap = 'butt' | 'round' | 'square';
 
+/**
+ * A stroke's thickness — the ONE normalized representation after decode. A
+ * stroke is either `uniform` (a single width, the common case) or `per-side`
+ * (independent `top / right / bottom / left` widths — a rectangular per-side
+ * border). Every consumer reads through the `@repo/paint` stroke-weight helpers
+ * (`strokeScalarWidth`, `strokeWeightEdge`, …) rather than branching on `kind`.
+ *
+ * uniform ↔ per-side conversion is always one explicit op (`expandStrokeWeight`
+ * copies the uniform value to all sides; `collapseStrokeWeight` folds an
+ * all-equal per-side weight back to uniform).
+ */
+export type StrokeWeight =
+  | { readonly kind: 'uniform'; readonly value: number }
+  | { readonly kind: 'per-side'; readonly values: EdgeValues<number> };
+
 export interface Stroke {
   /**
    * Stable reference identifier for external systems (variable binding,
@@ -20,7 +36,7 @@ export interface Stroke {
    */
   referenceId?: string;
   paint: Paint;
-  width: number;
+  weight: StrokeWeight;
   opacity: number;
   position: 'inside' | 'outside' | 'center';
   visible: boolean;

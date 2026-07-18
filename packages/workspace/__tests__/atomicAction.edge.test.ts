@@ -321,43 +321,54 @@ describe('doc.atomic — Category C: Queue serialization', () => {
     await doc.destroy();
   });
 
-  it('C10: doc.undo runs immediately (not queue-serialized in MVP) — DOCUMENTED CURRENT BEHAVIOR', async () => {
-    /**
-     * DOCUMENTED CURRENT BEHAVIOR (not necessarily desired):
-     * `doc.undo.undo()` is called directly on the UndoManager and is NOT
-     * routed through the ActionQueue. This means if an atomic is in-flight
-     * and undo is called concurrently, they can interleave.
-     *
-     * This test captures the current behavior: undo fired while an atomic is
-     * queued runs synchronously, then the atomic runs afterward.
-     *
-     * Desired future behavior (tracked, not implemented): undo should be
-     * serialized through the same queue as atomic actions.
-     */
+  it('C10: undo requested behind an atomic runs after that atomic', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-c10' });
     const page = doc.getPages()[0]!;
 
-    // Set up a prior stack item to undo
     await doc.atomic('setup', () => {
       page.sceneGraph.addNode(rect('c10-prior'));
     });
-    expect(doc.undo.undoStackLength).toBe(1);
 
-    // Fire an atomic (queued, async) and immediately call undo before it starts
-    // In current MVP: undo is immediate (not queue-aware), atomic runs after
     const atomicPromise = doc.atomic('later', () => {
       page.sceneGraph.addNode(rect('c10-later'));
     });
+    const undoPromise = doc.undo.undoAsync();
 
-    // undo() is synchronous; fires before the queued atomic runs
-    doc.undo.undo();
+    await Promise.all([atomicPromise, undoPromise]);
 
-    await atomicPromise;
-
-    // Current behavior: undo fired first (stack now 0), then atomic ran (stack now 1)
     expect(doc.undo.undoStackLength).toBe(1);
-    expect(page.sceneGraph.getNode('c10-prior')).toBeUndefined(); // was undone
-    expect(page.sceneGraph.getNode('c10-later')).toBeDefined();   // from later atomic
+    expect(page.sceneGraph.getNode('c10-prior')).toBeDefined();
+    expect(page.sceneGraph.getNode('c10-later')).toBeUndefined();
+    await doc.destroy();
+  });
+
+  it('C10b: undo queued behind a cancelled atomic applies to prior history', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'edge-c10b' });
+    const page = doc.getPages()[0]!;
+    await doc.atomic('setup', () => {
+      page.sceneGraph.addNode(rect('c10b-prior'));
+    });
+
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    let started!: () => void;
+    const startedPromise = new Promise<void>((resolve) => { started = resolve; });
+    const atomicPromise = doc.atomic('cancelled', async () => {
+      page.sceneGraph.addNode(rect('c10b-cancelled'));
+      started();
+      await gate;
+      throw new Error('cancel');
+    });
+    await startedPromise;
+
+    const undoPromise = doc.undo.undoAsync();
+    release();
+
+    await expect(atomicPromise).rejects.toBeInstanceOf(AtomicError);
+    await undoPromise;
+    expect(page.sceneGraph.getNode('c10b-cancelled')).toBeUndefined();
+    expect(page.sceneGraph.getNode('c10b-prior')).toBeUndefined();
+    expect(doc.undo.undoStackLength).toBe(0);
     await doc.destroy();
   });
 
@@ -573,7 +584,7 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
     await doc.destroy();
   });
 
-  it('E18: successful atomic followed by failing atomic — redo is cleared after rollback', async () => {
+  it('E18: a failed action without writes preserves unrelated redo history', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'edge-e18' });
     const page = doc.getPages()[0]!;
 
@@ -582,13 +593,33 @@ describe('doc.atomic — Category E: Rollback fidelity', () => {
     doc.undo.undo();
     expect(doc.undo.canRedo()).toBe(true);
 
-    // Now run a failing atomic — rollback should call clearRedo()
     await expect(
       doc.atomic('failing', () => { throw new Error('boom'); }),
     ).rejects.toBeInstanceOf(AtomicError);
 
-    // Rollback clears redo
-    expect(doc.undo.canRedo()).toBe(false);
+    expect(doc.undo.canRedo()).toBe(true);
+    await doc.undo.redoAsync();
+    expect(page.sceneGraph.getNode('e18-node')).toBeDefined();
+    await doc.destroy();
+  });
+
+  it('E18b: rollback after writes restores unrelated redo history', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'edge-e18b' });
+    const page = doc.getPages()[0]!;
+    await doc.atomic('add', () => { page.sceneGraph.addNode(rect('e18b-prior')); });
+    await doc.undo.undoAsync();
+
+    await expect(
+      doc.atomic('failing', () => {
+        page.sceneGraph.addNode(rect('e18b-failed'));
+        throw new Error('boom');
+      }),
+    ).rejects.toBeInstanceOf(AtomicError);
+
+    expect(page.sceneGraph.getNode('e18b-failed')).toBeUndefined();
+    expect(doc.undo.canRedo()).toBe(true);
+    await doc.undo.redoAsync();
+    expect(page.sceneGraph.getNode('e18b-prior')).toBeDefined();
     await doc.destroy();
   });
 });
@@ -827,7 +858,7 @@ describe('doc.atomic — Category F: ActionQueue stress', () => {
   // or ctx.rollback() throws after entering the catch — the `activeAtomic`
   // flag would be left pointing at the unopened/half-rolled context. Every
   // subsequent doc.atomic call would then take the reentrant branch
-  // indefinitely, bypassing the queue and the buffers (i.e. all future
+    // indefinitely, bypassing the queue and network buffer (i.e. all future
   // user actions would land outside their own atomic context).
   //
   // These tests inject a throw at the relevant moment and verify that the

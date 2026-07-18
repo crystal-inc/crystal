@@ -1,5 +1,6 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import { setIdGenerator } from '@repo/shared';
+import { uniformStrokeWeight } from '@repo/paint';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { getNodeStrokeOutset, getNodeVisualBounds } from '../../src/geometry/bounds';
@@ -18,19 +19,19 @@ describe('getNodeStrokeOutset', () => {
 
   it('returns width for outside strokes', () => {
     const node = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
-    node.components.strokes = { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 10, opacity: 1, position: 'outside', visible: true }] };
+    node.components.strokes = { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(10), opacity: 1, position: 'outside', visible: true }] };
     expect(getNodeStrokeOutset(node)).toBe(10);
   });
 
   it('returns half-width for center strokes', () => {
     const node = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
-    node.components.strokes = { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 8, opacity: 1, position: 'center', visible: true }] };
+    node.components.strokes = { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(8), opacity: 1, position: 'center', visible: true }] };
     expect(getNodeStrokeOutset(node)).toBe(4);
   });
 
   it('returns 0 for inside strokes', () => {
     const node = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
-    node.components.strokes = { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 10, opacity: 1, position: 'inside', visible: true }] };
+    node.components.strokes = { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(10), opacity: 1, position: 'inside', visible: true }] };
     expect(getNodeStrokeOutset(node)).toBe(0);
   });
 
@@ -38,9 +39,9 @@ describe('getNodeStrokeOutset', () => {
     const node = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
     node.components.strokes = {
       strokes: [
-        { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 4, opacity: 1, position: 'center', visible: true },
-        { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 20, opacity: 1, position: 'outside', visible: false },
-        { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 6, opacity: 1, position: 'outside', visible: true },
+        { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(4), opacity: 1, position: 'center', visible: true },
+        { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(20), opacity: 1, position: 'outside', visible: false },
+        { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(6), opacity: 1, position: 'outside', visible: true },
       ],
     };
     expect(getNodeStrokeOutset(node)).toBe(6);
@@ -58,7 +59,7 @@ describe('getNodeVisualBounds', () => {
   it('extends transform bounds by outside stroke width', () => {
     const graph = createStandaloneSceneGraph();
     const node = createNode('frame', { transform: { x: 100, y: 100, width: 200, height: 200 } });
-    node.components.strokes = { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, width: 10, opacity: 1, position: 'outside', visible: true }] };
+    node.components.strokes = { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(10), opacity: 1, position: 'outside', visible: true }] };
     graph.addNode(node);
     expect(getNodeVisualBounds(graph, node.id)).toEqual({ x: 90, y: 90, width: 220, height: 220 });
   });

@@ -26,7 +26,19 @@ export class VersionConflictError extends AppError {
   readonly httpStatus = 409
 }
 
-/** A snapshot/op-log could not be migrated to the current schema/protocol version on load. */
+/** A snapshot has malformed version metadata or no registered path to the current format. */
+export class DocumentSchemaVersionError extends AppError {
+  readonly code = 'UNSUPPORTED_DOCUMENT_SCHEMA_VERSION'
+  readonly httpStatus = 422
+  readonly version: unknown
+
+  constructor(version: unknown) {
+    super(`Unsupported document schema version: ${String(version)}`)
+    this.version = version
+  }
+}
+
+/** A registered migration failed or produced a format other than the step it declared. */
 export class MigrationFailedError extends AppError {
   readonly code = 'MIGRATION_FAILED'
   readonly httpStatus = 500

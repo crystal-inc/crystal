@@ -17,7 +17,6 @@ const {
   attachSubsetLoadObserverMock,
   attachFontLoadObserverMock,
   axiosGetMock,
-  resolveCanvasBackendMock,
   initSdfPrewarmHostMock,
 } = vi.hoisted(() => ({
   registerFontMock: vi.fn().mockResolvedValue(undefined),
@@ -43,17 +42,15 @@ const {
   // through the font loader. Bootstrap of Inter goes through
   // `bootstrapInterFromMsdfMock` above, not axios directly in this test.
   axiosGetMock: vi.fn(() => Promise.resolve({ data: new ArrayBuffer(0) })),
-  // The flip flag (engineFlip.resolveCanvasBackend). Defaults to 'pixi' in
-  // beforeEach so the existing SDF-wiring assertions hold; the render-core gate
-  // block below flips it to 'render-core'.
-  resolveCanvasBackendMock: vi.fn(() => 'pixi' as 'pixi' | 'render-core'),
-  // Spy on the prewarm init so we can assert it's gated off on render-core.
+  // Spy on the prewarm init so we can assert it stays gated off — render-core is
+  // the only backend and paints text natively (Skia), so it never bakes an atlas.
   initSdfPrewarmHostMock: vi.fn(),
 }));
 
 // Models the gate's `getSdfPrewarm()` linkage: the prewarm instance exists ONLY
-// after `initSdfPrewarmHost()` ran (so on render-core, where init is gated off,
-// `getSdfPrewarm()` is null → the re-bake observer is skipped). Reset per test.
+// after `initSdfPrewarmHost()` ran. Production never calls it now (the MSDF atlas
+// is gated off), so `getSdfPrewarm()` stays null → the re-bake observer is always
+// skipped, exactly as at runtime. Reset per test.
 let prewarmInited = false;
 
 // Stub the renderer surface the bootstrap depends on so the test runs
@@ -111,16 +108,10 @@ vi.mock('@/features/editor/core/fonts/sdfPrewarmHost', () => ({
   }),
   getCurrentSdfDocExtractor: vi.fn(() => currentDocExtractor),
   setSdfDocStrategy: setSdfDocStrategyMock,
-  // The prewarm exists only after init ran — so on render-core (init gated off)
-  // this is null and the re-bake observer attach branch is skipped, exactly as
-  // in production. On 'pixi' (the test default) init runs → non-null → re-bake
-  // attaches, keeping the existing per-scene-rewire assertions valid.
+  // The prewarm exists only after init ran — production never inits it (the MSDF
+  // atlas is gated off), so this stays null and the re-bake observer attach
+  // branch is always skipped, exactly as at runtime.
   getSdfPrewarm: vi.fn(() => (prewarmInited ? {} : null)),
-}));
-
-// Stub the flip flag so the gate (`pixiMsdfEnabled`) is controllable per test.
-vi.mock('@/features/editor/core/engine/engineFlip', () => ({
-  resolveCanvasBackend: resolveCanvasBackendMock,
 }));
 
 // `import axios from 'axios'` resolves through the module's `default`
@@ -161,9 +152,6 @@ beforeEach(() => {
   attachSubsetLoadObserverMock.mockReset().mockImplementation(() => vi.fn());
   attachFontLoadObserverMock.mockReset().mockImplementation(() => vi.fn());
   axiosGetMock.mockClear();
-  // Default backend = PixiJS so the existing SDF-wiring assertions hold; the
-  // render-core gate block overrides this per test.
-  resolveCanvasBackendMock.mockReset().mockReturnValue('pixi');
   initSdfPrewarmHostMock.mockReset();
   prewarmInited = false;
 });
@@ -233,7 +221,7 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     expect(result.failed).toEqual([]);
     // Cache hit → registerFont called with the cached buffer + axes (default
     // `{ wght: 400 }` because the cached entry has no persisted axes —
-    // legacy entries pre-Issue 5 land here).
+    // current single-binary entries land here).
     expect(registerFontMock).toHaveBeenCalledTimes(1);
     expect(registerFontMock).toHaveBeenCalledWith('Roboto', robotoBuffer, {
       weight: 400,
@@ -403,9 +391,9 @@ describe('loadDocumentFonts hybrid lazy load', () => {
     });
   });
 
-  it('canonical-latin entry wins deterministically over a legacy undefined entry on warm-cache pick', async () => {
-    // Issue 6: when IDB enumeration returns BOTH a `subsetTag: 'latin'` and
-    // a legacy `subsetTag: undefined` entry for the same tuple, the
+  it('canonical-latin entry wins deterministically over a single-binary entry on warm-cache pick', async () => {
+    // When IDB enumeration returns BOTH a `subsetTag: 'latin'` and
+    // a valid single-binary `subsetTag: undefined` entry for the same tuple, the
     // two-pass loader must prefer 'latin' regardless of which appears
     // first in the iterator.
     vi.resetModules();
@@ -448,7 +436,8 @@ describe('loadDocumentFonts hybrid lazy load', () => {
   });
 });
 
-describe('loadDocumentFonts strategy gating', () => {
+
+describe('loadDocumentFonts — the MSDF bake strategy is never pushed (prewarm gated off)', () => {
   function makePageWithScannedFonts(
     fonts: { family: string; weight: number; italic: boolean }[],
   ) {
@@ -463,9 +452,7 @@ describe('loadDocumentFonts strategy gating', () => {
     };
   }
 
-  it('selects eager-all for docs under cap', async () => {
-    // jsdom has no `navigator.deviceMemory`; calculateActiveFontCap falls
-    // back to 4GB → cap = 16. A single-font doc is comfortably under cap.
+  it('never pushes a bake strategy — render-core paints text natively', async () => {
     vi.resetModules();
     scanDocFontsMock.mockReturnValue([{ family: 'A', weight: 400, italic: false }]);
     const { loadDocumentFonts } = await import(
@@ -473,13 +460,13 @@ describe('loadDocumentFonts strategy gating', () => {
     );
     const page = makePageWithScannedFonts([{ family: 'A', weight: 400, italic: false }]);
     await loadDocumentFonts(page);
-    expect(setSdfDocStrategyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ strategy: 'eager-all' }),
-    );
+    expect(setSdfDocStrategyMock).not.toHaveBeenCalled();
   });
 
-  it('selects lazy-all for docs with > 2× cap fonts and emits a console warning', async () => {
-    // cap = 16 under jsdom fallback; 60 distinct tuples blows past 2×.
+  it('still emits the >2×cap console warning (the strategy computation is ungated)', async () => {
+    // cap = 16 under jsdom fallback; 60 distinct tuples blows past 2×. The warn
+    // is not gated on the MSDF prewarm, so it still fires — only the strategy
+    // PUSH (which would drive the prewarm) is gated off.
     vi.resetModules();
     const many = Array.from({ length: 60 }, (_, i) => ({
       family: `F${i}`,
@@ -493,40 +480,13 @@ describe('loadDocumentFonts strategy gating', () => {
     );
     const page = makePageWithScannedFonts(many);
     await loadDocumentFonts(page);
-    expect(setSdfDocStrategyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ strategy: 'lazy-all' }),
-    );
     expect(warnSpy).toHaveBeenCalled();
+    expect(setSdfDocStrategyMock).not.toHaveBeenCalled();
     warnSpy.mockRestore();
-  });
-
-  it('selects eager-top-n for docs between cap and 2× cap, populating topNFamilies', async () => {
-    // cap = 16; 20 distinct tuples sits in the (cap, 2*cap] band.
-    vi.resetModules();
-    const fonts = Array.from({ length: 20 }, (_, i) => ({
-      family: `F${i}`,
-      weight: 400,
-      italic: false,
-    }));
-    scanDocFontsMock.mockReturnValue(fonts);
-    const { loadDocumentFonts } = await import(
-      '@/features/editor/core/fonts/bootstrapWebFonts'
-    );
-    const page = makePageWithScannedFonts(fonts);
-    await loadDocumentFonts(page);
-    const call = setSdfDocStrategyMock.mock.calls.at(-1)?.[0] as
-      | { strategy: string; topNFamilies?: Set<string> }
-      | undefined;
-    expect(call?.strategy).toBe('eager-top-n');
-    // v1 ranking is scan order; first `cap` families land in the eager set.
-    expect(call?.topNFamilies?.size).toBe(16);
-    expect(call?.topNFamilies?.has('F0')).toBe(true);
-    expect(call?.topNFamilies?.has('F15')).toBe(true);
-    expect(call?.topNFamilies?.has('F16')).toBe(false);
   });
 });
 
-describe('loadDocumentFonts StrictMode loser-bootstrap gate (strategy + font-count)', () => {
+describe('loadDocumentFonts StrictMode loser-bootstrap gate (font-count)', () => {
   function makePage(fonts: { family: string; weight: number; italic: boolean }[]) {
     scanDocFontsMock.mockReturnValue(fonts);
     return {
@@ -548,37 +508,30 @@ describe('loadDocumentFonts StrictMode loser-bootstrap gate (strategy + font-cou
     >[0];
   }
 
-  it('loser resolving AFTER winner does NOT write strategy / font-count (winner owns the extractor slot)', async () => {
-    // The reverse-order race for the last two unguarded shared writes. The
+  it('loser resolving AFTER winner does NOT write the font-count (winner owns the extractor slot)', async () => {
+    // The reverse-order race for the shared harfbuzz font-count write. The
     // loser's fire-and-forget `loadDocumentFonts` resolves after the winner
-    // already installed its own extractor + published its strategy. The
-    // loser's handle reads `isCurrent() === false` (winner overwrote the
-    // shared extractor slot) and bails BEFORE touching either slot.
+    // already installed its own extractor. The loser's handle reads
+    // `isCurrent() === false` and bails BEFORE touching the slot.
     vi.resetModules();
     const { createDocObserverHandle, loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
 
-    // Loser attaches first, then winner overwrites the shared extractor slot
-    // (mirrors `setSdfDocExtractor` last-write-wins; `getCurrentSdfDocExtractor`
-    // returns the winner's after this).
     const loser = createDocObserverHandle(fakeScene('loser'));
     createDocObserverHandle(fakeScene('winner'));
     expect(loser.isCurrent()).toBe(false);
 
-    setSdfDocStrategyMock.mockClear();
     setCurrentDocFontCountMock.mockClear();
 
-    // Loser's late prescan — must NOT trample the winner's published slots.
     await loadDocumentFonts(makePage([{ family: 'A', weight: 400, italic: false }]), undefined, loser);
 
-    expect(setSdfDocStrategyMock).not.toHaveBeenCalled();
     expect(setCurrentDocFontCountMock).not.toHaveBeenCalled();
+    // The bake strategy is gated off entirely — never written, winner or loser.
+    expect(setSdfDocStrategyMock).not.toHaveBeenCalled();
   });
 
-  it('current owner DOES write strategy / font-count', async () => {
-    // Control: the still-current handle (the winner, or a lone bootstrap)
-    // writes both slots — the gate only blocks losers.
+  it('current owner writes the font-count (but never the bake strategy)', async () => {
     vi.resetModules();
     const { createDocObserverHandle, loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
@@ -587,36 +540,32 @@ describe('loadDocumentFonts StrictMode loser-bootstrap gate (strategy + font-cou
     const winner = createDocObserverHandle(fakeScene('winner'));
     expect(winner.isCurrent()).toBe(true);
 
-    setSdfDocStrategyMock.mockClear();
     setCurrentDocFontCountMock.mockClear();
 
     await loadDocumentFonts(makePage([{ family: 'A', weight: 400, italic: false }]), undefined, winner);
 
-    expect(setSdfDocStrategyMock).toHaveBeenCalledWith(
-      expect.objectContaining({ strategy: 'eager-all' }),
-    );
+    // harfbuzz LRU sizing is needed on render-core too — ungated.
     expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(1);
+    // The MSDF bake strategy drives the (gated-off) prewarm — never pushed.
+    expect(setSdfDocStrategyMock).not.toHaveBeenCalled();
   });
 
-  it('no handle (standalone caller) always writes', async () => {
-    // The `handle` param is optional — standalone tests / custom callers with
-    // no race context keep the original unconditional write behavior.
+  it('no handle (standalone caller) writes the font-count', async () => {
     vi.resetModules();
     const { loadDocumentFonts } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
 
-    setSdfDocStrategyMock.mockClear();
     setCurrentDocFontCountMock.mockClear();
 
     await loadDocumentFonts(makePage([{ family: 'A', weight: 400, italic: false }]));
 
-    expect(setSdfDocStrategyMock).toHaveBeenCalled();
     expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(1);
+    expect(setSdfDocStrategyMock).not.toHaveBeenCalled();
   });
 });
 
-describe('createDocObserverHandle', () => {
+describe('createDocObserverHandle — font-load observer + extractor; MSDF prewarm off', () => {
   function fakeScene(label: string) {
     return {
       getAllNodes: () => new Map(),
@@ -627,7 +576,7 @@ describe('createDocObserverHandle', () => {
     >[0];
   }
 
-  it('attaches all three observers to the initial scene on construction', async () => {
+  it('wires the font-load observer + extractor; the MSDF re-bake/subset observers + prewarm stay off', async () => {
     vi.resetModules();
     const { createDocObserverHandle } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
@@ -635,30 +584,22 @@ describe('createDocObserverHandle', () => {
     const scene = fakeScene('s1');
     createDocObserverHandle(scene);
 
-    expect(attachSdfReBakeObserverMock).toHaveBeenCalledTimes(1);
-    expect(attachSdfReBakeObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
-    expect(attachSubsetLoadObserverMock).toHaveBeenCalledTimes(1);
-    expect(attachSubsetLoadObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
+    // MSDF pipeline is gated off — render-core never bakes an atlas.
+    expect(initSdfPrewarmHostMock).not.toHaveBeenCalled();
+    expect(attachSdfReBakeObserverMock).not.toHaveBeenCalled();
+    expect(attachSubsetLoadObserverMock).not.toHaveBeenCalled();
+    // The byte-bus font-load observer + the extractor (for the isCurrent guard)
+    // stay wired — render-core needs the bytes + the LRU sizing.
     expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(1);
     expect(attachFontLoadObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
     expect(createDocSdfExtractorMock).toHaveBeenCalledWith(scene);
     expect(setSdfDocExtractorMock).toHaveBeenCalledTimes(1);
   });
 
-  it('rewireForScene detaches prior observers and attaches fresh ones (page switch)', async () => {
+  it('rewireForScene detaches the prior font-load observer and attaches a fresh one (page switch)', async () => {
     vi.resetModules();
-    const reBakeUnsub1 = vi.fn();
-    const subsetUnsub1 = vi.fn();
     const fontUnsub1 = vi.fn();
-    const reBakeUnsub2 = vi.fn();
-    const subsetUnsub2 = vi.fn();
     const fontUnsub2 = vi.fn();
-    attachSdfReBakeObserverMock
-      .mockImplementationOnce(() => reBakeUnsub1)
-      .mockImplementationOnce(() => reBakeUnsub2);
-    attachSubsetLoadObserverMock
-      .mockImplementationOnce(() => subsetUnsub1)
-      .mockImplementationOnce(() => subsetUnsub2);
     attachFontLoadObserverMock
       .mockImplementationOnce(() => fontUnsub1)
       .mockImplementationOnce(() => fontUnsub2);
@@ -670,25 +611,22 @@ describe('createDocObserverHandle', () => {
     const scene2 = fakeScene('s2');
 
     const handle = createDocObserverHandle(scene1);
-    expect(reBakeUnsub1).not.toHaveBeenCalled();
+    expect(fontUnsub1).not.toHaveBeenCalled();
 
     handle.rewireForScene(scene2);
-    expect(reBakeUnsub1).toHaveBeenCalledTimes(1);
-    expect(subsetUnsub1).toHaveBeenCalledTimes(1);
     expect(fontUnsub1).toHaveBeenCalledTimes(1);
-    expect(reBakeUnsub2).not.toHaveBeenCalled();
+    expect(fontUnsub2).not.toHaveBeenCalled();
 
-    expect(attachSdfReBakeObserverMock).toHaveBeenCalledTimes(2);
-    expect(attachSdfReBakeObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
+    expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(2);
+    expect(attachFontLoadObserverMock.mock.calls[1]?.[0]?.scene).toBe(scene2);
+    // MSDF observers still never attach across the switch.
+    expect(attachSdfReBakeObserverMock).not.toHaveBeenCalled();
+    expect(attachSubsetLoadObserverMock).not.toHaveBeenCalled();
   });
 
-  it('dispose unsubscribes observers and clears the doc extractor', async () => {
+  it('dispose unsubscribes the font-load observer and clears the doc extractor', async () => {
     vi.resetModules();
-    const reBakeUnsub = vi.fn();
-    const subsetUnsub = vi.fn();
     const fontUnsub = vi.fn();
-    attachSdfReBakeObserverMock.mockImplementationOnce(() => reBakeUnsub);
-    attachSubsetLoadObserverMock.mockImplementationOnce(() => subsetUnsub);
     attachFontLoadObserverMock.mockImplementationOnce(() => fontUnsub);
 
     const { createDocObserverHandle } = await import(
@@ -697,21 +635,15 @@ describe('createDocObserverHandle', () => {
     const handle = createDocObserverHandle(fakeScene('s1'));
     handle.dispose();
 
-    expect(reBakeUnsub).toHaveBeenCalledTimes(1);
-    expect(subsetUnsub).toHaveBeenCalledTimes(1);
     expect(fontUnsub).toHaveBeenCalledTimes(1);
-    // Identity matched (single handle, single extractor), so dispose clears
-    // the shared slot.
+    // Identity matched (single handle, single extractor), so dispose clears the
+    // shared slot.
     expect(setSdfDocExtractorMock).toHaveBeenLastCalledWith(null);
   });
 
   it('dispose is idempotent across repeated calls', async () => {
     vi.resetModules();
-    const reBakeUnsub = vi.fn();
-    const subsetUnsub = vi.fn();
     const fontUnsub = vi.fn();
-    attachSdfReBakeObserverMock.mockImplementationOnce(() => reBakeUnsub);
-    attachSubsetLoadObserverMock.mockImplementationOnce(() => subsetUnsub);
     attachFontLoadObserverMock.mockImplementationOnce(() => fontUnsub);
 
     const { createDocObserverHandle } = await import(
@@ -720,29 +652,16 @@ describe('createDocObserverHandle', () => {
     const handle = createDocObserverHandle(fakeScene('s1'));
     handle.dispose();
     handle.dispose();
-    expect(reBakeUnsub).toHaveBeenCalledTimes(1);
-    expect(subsetUnsub).toHaveBeenCalledTimes(1);
     expect(fontUnsub).toHaveBeenCalledTimes(1);
   });
 
-  it('subscribe / unsubscribe counts balance across a typical session (open → switch → switch → close)', async () => {
+  it('subscribe / unsubscribe counts balance across a session (open → switch → switch → close)', async () => {
     vi.resetModules();
-    const unsubs: Array<{ rebake: ReturnType<typeof vi.fn>; subset: ReturnType<typeof vi.fn>; font: ReturnType<typeof vi.fn> }> = [];
-    function makeUnsubs() {
-      const set = { rebake: vi.fn(), subset: vi.fn(), font: vi.fn() };
-      unsubs.push(set);
-      return set;
-    }
-    attachSdfReBakeObserverMock.mockImplementation(() => makeUnsubs().rebake);
-    let i = -1;
-    attachSubsetLoadObserverMock.mockImplementation(() => {
-      i += 1;
-      return unsubs[i]!.subset;
-    });
-    let j = -1;
+    const fontUnsubs: ReturnType<typeof vi.fn>[] = [];
     attachFontLoadObserverMock.mockImplementation(() => {
-      j += 1;
-      return unsubs[j]!.font;
+      const u = vi.fn();
+      fontUnsubs.push(u);
+      return u;
     });
 
     const { createDocObserverHandle } = await import(
@@ -753,32 +672,18 @@ describe('createDocObserverHandle', () => {
     handle.rewireForScene(fakeScene('s3'));
     handle.dispose();
 
-    expect(unsubs.length).toBe(3);
-    for (const u of unsubs) {
-      expect(u.rebake).toHaveBeenCalledTimes(1);
-      expect(u.subset).toHaveBeenCalledTimes(1);
-      expect(u.font).toHaveBeenCalledTimes(1);
+    expect(fontUnsubs.length).toBe(3);
+    for (const u of fontUnsubs) {
+      expect(u).toHaveBeenCalledTimes(1);
     }
   });
 
-  it('StrictMode race — loser handle disposing AFTER winner attaches leaves winner observers intact', async () => {
-    // Reproduces the bug: two bootstraps run concurrently. The loser's
-    // dispose must NOT detach the winner's observers (used to happen via
-    // module-level singleton slots). With per-handle captured unsubs, each
-    // dispose only walks its own handle's state.
+  it('StrictMode race — loser handle disposing AFTER winner attaches leaves the winner intact', async () => {
+    // Two bootstraps run concurrently. The loser's dispose must NOT detach the
+    // winner's observer, nor clear the shared extractor slot (the winner owns it).
     vi.resetModules();
-    const loserReBakeUnsub = vi.fn();
-    const loserSubsetUnsub = vi.fn();
     const loserFontUnsub = vi.fn();
-    const winnerReBakeUnsub = vi.fn();
-    const winnerSubsetUnsub = vi.fn();
     const winnerFontUnsub = vi.fn();
-    attachSdfReBakeObserverMock
-      .mockImplementationOnce(() => loserReBakeUnsub)
-      .mockImplementationOnce(() => winnerReBakeUnsub);
-    attachSubsetLoadObserverMock
-      .mockImplementationOnce(() => loserSubsetUnsub)
-      .mockImplementationOnce(() => winnerSubsetUnsub);
     attachFontLoadObserverMock
       .mockImplementationOnce(() => loserFontUnsub)
       .mockImplementationOnce(() => winnerFontUnsub);
@@ -786,100 +691,37 @@ describe('createDocObserverHandle', () => {
     const { createDocObserverHandle } = await import(
       '@/features/editor/core/fonts/bootstrapWebFonts'
     );
-    // Loser bootstrap attaches first.
     const loser = createDocObserverHandle(fakeScene('loser'));
-    // Winner attaches next — overwrites the shared SDF extractor slot.
     const winner = createDocObserverHandle(fakeScene('winner'));
-    // Loser's dispose runs after winner attached.
     loser.dispose();
 
-    // CRITICAL: winner's observers MUST NOT be detached.
-    expect(winnerReBakeUnsub).not.toHaveBeenCalled();
-    expect(winnerSubsetUnsub).not.toHaveBeenCalled();
+    // Winner's observer MUST NOT be detached.
     expect(winnerFontUnsub).not.toHaveBeenCalled();
-    // Loser's own observers ARE detached.
-    expect(loserReBakeUnsub).toHaveBeenCalledTimes(1);
-    expect(loserSubsetUnsub).toHaveBeenCalledTimes(1);
+    // Loser's own observer IS detached.
     expect(loserFontUnsub).toHaveBeenCalledTimes(1);
-    // CRITICAL: the shared SDF extractor slot must NOT be cleared — winner
-    // is still the owner. Identity check passed.
+    // The shared SDF extractor slot must NOT be cleared — winner is still owner.
     const lastSetCall =
       setSdfDocExtractorMock.mock.calls[setSdfDocExtractorMock.mock.calls.length - 1];
     expect(lastSetCall?.[0]).not.toBeNull();
 
-    // Winner's dispose still works.
+    // Winner's dispose still works and clears the slot (it was the owner).
     winner.dispose();
-    expect(winnerReBakeUnsub).toHaveBeenCalledTimes(1);
-    expect(winnerSubsetUnsub).toHaveBeenCalledTimes(1);
     expect(winnerFontUnsub).toHaveBeenCalledTimes(1);
-    // Now the extractor slot IS cleared (winner was the owner).
     expect(setSdfDocExtractorMock).toHaveBeenLastCalledWith(null);
   });
 });
 
-describe('render-core backend gates the MSDF / SDF pipeline (TODO retire-pixi)', () => {
-  function fakeScene(label: string) {
-    return {
-      getAllNodes: () => new Map(),
-      subscribeAll: () => () => {},
-      __label: label,
-    } as unknown as Parameters<
-      typeof import('@/features/editor/core/fonts/bootstrapWebFonts').createDocObserverHandle
-    >[0];
-  }
-  function makePage(fonts: { family: string; weight: number; italic: boolean }[]) {
-    scanDocFontsMock.mockReturnValue(fonts);
-    return {
-      sceneGraph: {
-        getAllNodes: () => new Map(),
-        subscribeAll: () => () => {},
-      } as unknown as Parameters<
-        typeof import('@/features/editor/core/fonts/bootstrapWebFonts').loadDocumentFonts
-      >[0]['sceneGraph'],
-    };
-  }
-
-  it('createDocObserverHandle: no prewarm + no re-bake/subset observers, but font-load + extractor stay wired', async () => {
+describe('the MSDF/SDF glyph-atlas prewarm is inert (render-core paints text natively)', () => {
+  it('bootstrapBundledFonts still registers Inter (byte bus) but never spins up the prewarm', async () => {
     vi.resetModules();
-    resolveCanvasBackendMock.mockReturnValue('render-core');
-    const { createDocObserverHandle } = await import(
-      '@/features/editor/core/fonts/bootstrapWebFonts'
-    );
-    const scene = fakeScene('rc');
-    createDocObserverHandle(scene);
-
-    // The expensive PixiJS-only MSDF pipeline is OFF on render-core.
-    expect(initSdfPrewarmHostMock).not.toHaveBeenCalled();
-    expect(attachSdfReBakeObserverMock).not.toHaveBeenCalled(); // prewarm null → branch skipped
-    expect(attachSubsetLoadObserverMock).not.toHaveBeenCalled(); // gated off
-    // The byte-bus font-load observer + the extractor (for isCurrent()) stay ON
-    // — render-core needs the bytes, and the StrictMode identity guard still works.
-    expect(attachFontLoadObserverMock).toHaveBeenCalledTimes(1);
-    expect(attachFontLoadObserverMock.mock.calls[0]?.[0]?.scene).toBe(scene);
-    expect(setSdfDocExtractorMock).toHaveBeenCalledTimes(1);
-  });
-
-  it('loadDocumentFonts: writes the harfbuzz font-count (both backends) but NOT the bake strategy', async () => {
-    vi.resetModules();
-    resolveCanvasBackendMock.mockReturnValue('render-core');
-    const { loadDocumentFonts } = await import(
-      '@/features/editor/core/fonts/bootstrapWebFonts'
-    );
-    await loadDocumentFonts(makePage([{ family: 'A', weight: 400, italic: false }]));
-
-    expect(setCurrentDocFontCountMock).toHaveBeenCalledWith(1); // harfbuzz LRU — both backends
-    expect(setSdfDocStrategyMock).not.toHaveBeenCalled(); // drives the msdfgen prewarm — PixiJS-only
-  });
-
-  it('bootstrapBundledFonts: still registers Inter (byte bus) but never spins up the prewarm', async () => {
-    vi.resetModules();
-    resolveCanvasBackendMock.mockReturnValue('render-core');
     const bootstrapBundledFonts = (
       await import('@/features/editor/core/fonts/bootstrapWebFonts')
     ).bootstrapBundledFonts;
     await bootstrapBundledFonts();
 
-    expect(bootstrapInterFromMsdfMock).toHaveBeenCalled(); // Inter bytes reach Skia via registration
-    expect(initSdfPrewarmHostMock).not.toHaveBeenCalled(); // no msdfgen worker / WASM fetch
+    // Inter bytes still reach Skia via harfbuzz registration.
+    expect(bootstrapInterFromMsdfMock).toHaveBeenCalled();
+    // No msdgen worker / WASM fetch — the atlas pipeline never spins up.
+    expect(initSdfPrewarmHostMock).not.toHaveBeenCalled();
   });
 });

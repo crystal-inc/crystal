@@ -1,7 +1,7 @@
 import { type FacadeContext, type RichReadBackend, runWithFacade, runWithFacadeRich } from '../runWithFacade';
 import { makeStrictProxy } from '../unimplemented';
 import { type FigmaNode, figmaNodeProxy } from './node';
-import { type NodeId, type NodeKind, nodeId } from '../../../ir/operation';
+import { type NodeId, type ReadableNodeKind, nodeId } from '../../../ir/operation';
 import type { RichNodeSnapshot } from '../../../ir/read';
 import type { StagedAll } from '../../universal/recorder';
 import { Unimplemented } from '../../../errors';
@@ -50,6 +50,12 @@ const FIGMA_EVENT_KIND: Partial<Record<FigmaEventType, NeutralEventKind>> = {
 };
 
 /** The slice of the figma plugin root (`figma`) this thin façade re-shapes. */
+export interface FigmaPageLike {
+  get selection(): readonly FigmaNode[];
+  findAll(callback?: (node: FigmaNode) => boolean): FigmaNode[];
+  findOne(callback: (node: FigmaNode) => boolean): FigmaNode | null;
+}
+
 export interface FigmaLike {
   createRectangle(): FigmaNode;
   createEllipse(): FigmaNode;
@@ -58,13 +64,9 @@ export interface FigmaLike {
   createLine(): FigmaNode;
   /** An existing node by id — rich on a rich run (`null` when absent), a bounded recorder handle otherwise. */
   getNodeById(id: string): FigmaNode | null;
-  readonly currentPage: {
-    get selection(): readonly FigmaNode[];
-    /** Rich run only — every scene node, optionally filtered. Throws `Unimplemented` on the one-shot path. */
-    findAll(callback?: (node: FigmaNode) => boolean): FigmaNode[];
-    /** Rich run only — the first matching scene node, or `null`. */
-    findOne(callback: (node: FigmaNode) => boolean): FigmaNode | null;
-  };
+  readonly currentPage: FigmaPageLike;
+  group(nodes: readonly FigmaNode[], parent: FigmaNode | FigmaPageLike, index?: number): FigmaNode;
+  ungroup(node: FigmaNode): readonly FigmaNode[];
   /** Session run only — subscribe to a scene event. Throws `Unimplemented` on the one-shot path or for an unmapped type. */
   on(type: FigmaEventType, callback: FigmaEventCallback): void;
   /** Session run only — subscribe once; the listener auto-removes after its first delivery. */
@@ -148,7 +150,8 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
   // Every node proxy carries the (session-only) export capability off the context —
   // `mk` threads it so `node.exportAsync` resolves through `runtime.export`; on the
   // one-shot path `ctx.export` is undefined → `exportAsync` throws `Unimplemented`.
-  const mk = (staged: StagedAll, kind?: NodeKind): FigmaNode => figmaNodeProxy(staged, kind, undefined, ctx.export);
+  const mk = (staged: StagedAll, kind?: ReadableNodeKind): FigmaNode =>
+    figmaNodeProxy(staged, kind, undefined, ctx.export);
 
   // Mutually-referential proxy factory (children/parent resolve to sibling
   // proxies). Both are const arrows referenced only at call time, so no TDZ hit.
@@ -180,6 +183,7 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
       enumerable: true,
     });
   }
+  const pageProxy = makeStrictProxy(currentPage, 'figma', 'figma.currentPage') as FigmaPageLike;
 
   // rect/frame handles already carry the full StagedAll surface; ellipse/text/line
   // are kind-narrowed statically, but the recorder hands back ONE uniform runtime
@@ -191,7 +195,21 @@ export function figmaFacade(ctx: FacadeContext): FigmaLike {
     createText: () => mk(ctx.tx.createText() as StagedAll, 'text'),
     createLine: () => mk(ctx.tx.createLine() as StagedAll, 'line'),
     getNodeById: (id) => (rich ? resolveById(nodeId(id)) : mk(ctx.tx.node(nodeId(id)))),
-    currentPage: makeStrictProxy(currentPage, 'figma', 'figma.currentPage') as FigmaLike['currentPage'],
+    currentPage: pageProxy,
+    group: (nodes, parent, index) =>
+      mk(
+        ctx.tx.group(
+          nodes.map((node) => ({ ref: nodeId(node.id) })),
+          'id' in parent ? { ref: nodeId(parent.id) } : null,
+          index,
+        ),
+        'group',
+      ),
+    ungroup: (node) => {
+      const children = rich?.getNode(nodeId(node.id))?.childrenIds.map(resolveById).filter((child): child is FigmaNode => child !== null) ?? [];
+      ctx.tx.ungroup({ ref: nodeId(node.id) });
+      return children;
+    },
   };
 
   // `on` / `once` / `off` are attached only on a session run (`ctx.events` present).
@@ -367,6 +385,8 @@ export interface FigmaSessionLike {
   createLine(): FigmaNode;
   getNodeById(id: string): FigmaNode | null;
   readonly currentPage: FigmaLike['currentPage'];
+  group(nodes: readonly FigmaNode[], parent: FigmaNode | FigmaPageLike, index?: number): FigmaNode;
+  ungroup(node: FigmaNode): readonly FigmaNode[];
   on(type: FigmaEventType, callback: FigmaEventCallback): void;
   once(type: FigmaEventType, callback: FigmaEventCallback): void;
   off(type: FigmaEventType, callback: FigmaEventCallback): void;
@@ -429,6 +449,8 @@ export function figmaSessionFacade(
     get currentPage() {
       return actionRunner.current().currentPage;
     },
+    group: (nodes, parent, index) => actionRunner.current().group(nodes, parent, index),
+    ungroup: (node) => actionRunner.current().ungroup(node),
     ...events,
     showUI: (source, opts) => runtime.ui.show(source, { kind: 'html', ...opts }),
     ui,

@@ -24,7 +24,7 @@ export interface ParentingConfig {
    *  constraints (`true`) or scale rigidly with the container (`false`)?
    *  Frame / section: true (children honour their constraints). Group: false
    *  (a group is constraint-less — its children move/scale with it as one).
-   *  Read by the renderer fan-out's ConstraintsSystem + TransformInteraction;
+   *  Read by SceneGeometryProjection and TransformInteraction;
    *  the engine only owns the field + default. Default: true. */
   constrainsChildren: boolean;
   /** This container has NO paintable box: no fills, strokes, clip, or corner
@@ -105,8 +105,10 @@ export interface ParentingConfig {
 }
 
 export interface GeometryConfig {
-  /** Primitive shape representation. `'none'` for marker-only types like slice. */
-  primitive: 'rect' | 'ellipse' | 'polyline' | 'path' | 'none';
+  /** Primitive shape representation. `'radial'` is the parametric polygon/star
+   *  contour derived from the node's `radialShape` params via the kernel.
+   *  `'none'` for marker-only types like slice. */
+  primitive: 'rect' | 'ellipse' | 'polyline' | 'path' | 'radial' | 'none';
   /** This type's position/size are ALWAYS snapped to whole pixels on commit,
    *  even when the user's pixel-grid preference is off. Containers (frame,
    *  section) set this so they stay pixel-aligned regardless of the toggle;

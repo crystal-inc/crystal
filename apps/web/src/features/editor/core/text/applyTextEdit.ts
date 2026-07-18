@@ -1,16 +1,13 @@
 import type { OperationResult } from '@repo/workspace/operations';
-import {
-  textSchema,
-  findParagraphRangeAt,
-  type NodeId,
-  type ListKind,
-} from '@repo/engine/nodes';
+import { textSchema, findParagraphRangeAt, type NodeId, type ListKind } from '@repo/engine/nodes';
 import { applyTextMark } from '@/features/editor/core/operations/text/applyTextMark';
 import { applyParagraphAttr } from '@/features/editor/core/operations/text/applyParagraphAttr';
 import { applyListKind } from '@/features/editor/core/operations/text/applyListKind';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getActiveTextEditingContext } from '@/features/text-editor/activeContext';
 import type { TextEditScope } from './editScope';
+import type { Mark } from 'prosemirror-model';
+import type { EditorView } from 'prosemirror-view';
 
 const ok: OperationResult = { ok: true };
 
@@ -85,7 +82,12 @@ export async function applyParagraphAttrAtScope(
   }
   const range = paragraphRangeForCursor(scope.nodeId, scope.pos);
   if (!range) return ok;
-  return applyParagraphAttr({ nodeIds: [scope.nodeId], attrName, value, range });
+  return applyParagraphAttr({
+    nodeIds: [scope.nodeId],
+    attrName,
+    value,
+    range,
+  });
 }
 
 /** Apply a list kind across the scope. */
@@ -128,12 +130,60 @@ export async function applyListKindAtScope(
 function setStoredMark(markName: string, value: unknown, variableRef: string | null): void {
   const ctx = getActiveTextEditingContext();
   if (!ctx) return;
+  setStoredMarkOnView(ctx.view, markName, value, variableRef);
+}
+
+function setStoredMarkOnView(view: EditorView, markName: string, value: unknown, variableRef: string | null): void {
   const markType = textSchema.marks[markName];
   if (!markType) return;
-  const { view } = ctx;
   const current = view.state.storedMarks ?? view.state.selection.$from.marks();
   const next = markType.create({ value, variableRef }).addToSet(current);
   view.dispatch(view.state.tr.setStoredMarks(next));
+}
+
+/**
+ * Cursor-only live edit for ProseMirror stored marks. It intentionally never
+ * touches the Yjs fragment: a scrub changes what the next typed character
+ * inherits, while cancel restores the exact prior stored-mark set.
+ */
+export class StoredMarkLiveEditSession {
+  private view: EditorView | null = null;
+  private snapshot: readonly Mark[] | null = null;
+  private active = false;
+
+  begin(): void {
+    if (this.active) throw new Error('Stored-mark live edit is already active');
+    const context = getActiveTextEditingContext();
+    if (!context) throw new Error('Stored-mark live edit requires an active text editor');
+    this.view = context.view;
+    this.snapshot = context.view.state.storedMarks;
+    this.active = true;
+  }
+
+  preview(markName: string, value: unknown, variableRef: string | null = null): void {
+    if (!this.active || !this.view) return;
+    if (getActiveTextEditingContext()?.view !== this.view) {
+      this.cancel();
+      throw new Error('Stored-mark live-edit target changed');
+    }
+    setStoredMarkOnView(this.view, markName, value, variableRef);
+  }
+
+  commit(): void {
+    this.finish();
+  }
+
+  cancel(): void {
+    if (!this.active || !this.view) return;
+    this.view.dispatch(this.view.state.tr.setStoredMarks(this.snapshot ? [...this.snapshot] : null));
+    this.finish();
+  }
+
+  private finish(): void {
+    this.active = false;
+    this.view = null;
+    this.snapshot = null;
+  }
 }
 
 /**
@@ -143,10 +193,7 @@ function setStoredMark(markName: string, value: unknown, variableRef: string | n
  * sync via y-prosemirror; the headless walk inside `findParagraphRangeAt`
  * matches what PM would resolve on the live view.
  */
-function paragraphRangeForCursor(
-  nodeId: NodeId,
-  pos: number,
-): { from: number; to: number } | null {
+function paragraphRangeForCursor(nodeId: NodeId, pos: number): { from: number; to: number } | null {
   try {
     const node = requireGraph().getNode(nodeId);
     const fragment = node?.components.text?.doc;

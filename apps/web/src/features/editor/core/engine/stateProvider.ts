@@ -12,6 +12,8 @@ import { createComponentFromSelection } from '@/features/editor/core/operations/
 import { createInstanceSync } from '@/features/editor/core/operations/component-nodes/createInstance';
 import { getCurrentDoc } from './currentDoc';
 import { toggleAutoLayoutFromSelection } from '@/features/editor/core/operations/interactive/toggleAutoLayoutFromSelection';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
+import { useCanvasPreferencesStore } from '@/features/editor/core/stores/canvasPreferences';
 
 import { cssToPixi, cssToRgba32 } from '@repo/paint';
 
@@ -54,8 +56,7 @@ export function createStateProvider(): CanvasStateProvider {
 
     getTheme: () => {
       const { theme } = useAppThemeStore.getState();
-      const doc = getCurrentDoc();
-      const canvasBg = doc?.getCanvasBackground() ?? { pattern: 'dots' as const, color: '#f6f7f8' };
+      const canvasBg = useCanvasPreferencesStore.getState().background;
       const cacheKey = `${theme}|${canvasBg.pattern}|${canvasBg.color}`;
       if (cachedTheme === cacheKey && cachedThemeResult) return cachedThemeResult;
 
@@ -115,21 +116,20 @@ export function createStateProvider(): CanvasStateProvider {
     removeCollectionItem: (nodeId, collection, index) =>
       requireGraph().removeCollectionItem(nodeId, collection, index),
 
-    // Labeled gesture commit — routes through the active WorkspaceDoc so
-    // the whole `fn()` body lands in a single undo stack entry carrying
-    // `label`. Falls back to running `fn` directly if the doc hasn't been
-    // mounted yet (shouldn't happen at runtime; guards against initialization
-    // races in tests).
+    // Labeled interaction commit. The callback receives the scene capability
+    // owned by the active workspace action, so the full edit becomes one undo
+    // entry carrying `label`.
     commit: async (label, fn) => {
       const doc = getCurrentDoc();
-      if (doc) await doc.atomic(label, fn);
-      else fn();
+      if (!doc) throw new Error('Cannot commit without an active workspace document');
+      const graph = requireGraph();
+      const page = doc.getPages().find((candidate) => candidate.sceneGraph === graph);
+      if (!page) throw new Error('Active scene graph does not belong to the current workspace document');
+      await runWorkspaceAction(doc, label, (mutation) => fn(mutation.scene(page.id)));
     },
 
-    // Live-preview writes from a gesture (pointermove). Not tracked by
-    // undo; the gesture's pointerup pairs this with a single `commit(label)`
-    // so the whole gesture is one undo entry. Falls back to running `fn`
-    // directly in test setups where the doc hasn't mounted yet.
+    // Ephemeral document writes used by operations that deliberately opt into
+    // the document's non-undoable live channel.
     commitEphemeral: (fn) => {
       const doc = getCurrentDoc();
       if (doc) doc.ephemeralLive(fn);
@@ -161,12 +161,6 @@ export function createStateProvider(): CanvasStateProvider {
     // Page mutations
     setActivePage: (pageId: string) =>
       useActivePageStore.getState().setActivePageId(pageId),
-
-    // Canvas background (shared doc state). No atomic wrapper here — this is only
-    // ever called from a gesture's `commit(...)` docState write-back, which
-    // already opened the labeled atomic (doc.atomic); the nested doc write
-    // coalesces into it, so a background drag stays ONE undo entry.
-    setCanvasBackground: (bg) => getCurrentDoc()?.setCanvasBackground(bg),
 
     // Editing
     getEditingState: () => {
@@ -204,14 +198,13 @@ export function createStateProvider(): CanvasStateProvider {
     // Observation — re-run whenever any contributing store mutates.
     //
     // Coverage note (render-on-demand wake sources): this aggregate covers the
-    // 8 Zustand stores + canvas background + scene (scene reaches it via
+    // Zustand stores + scene (scene reaches it via
     // useSceneStore, bumped by attachSceneGraph's subscribeAll). It deliberately
     // does NOT cover the VariableStore or the PresenceProvider — CanvasEngine
     // subscribes to those two SEPARATELY (via getVariableStore().subscribe and
     // presence.subscribe) so the wake wiring stays in the renderer and we avoid
     // double-firing the same notification through two channels.
     subscribe: (listener) => {
-      const doc = getCurrentDoc();
       const unsubs = [
         useSceneStore.subscribe(listener),
         useSelectionStore.subscribe(listener),
@@ -221,7 +214,7 @@ export function createStateProvider(): CanvasStateProvider {
         useFrameLockStore.subscribe(listener),
         useActivePageStore.subscribe(listener),
         useEditingStore.subscribe(listener),
-        doc ? doc.subscribeCanvasBackground(listener) : () => {},
+        useCanvasPreferencesStore.subscribe(listener),
       ];
       return () => unsubs.forEach((u) => u());
     },

@@ -19,7 +19,7 @@ function makeHarness() {
   const graph = createStandaloneSceneGraph();
   const localScene = new LocalScene(graph);
 
-  const commit = vi.fn(async (_label: string, fn: () => void) => { fn(); });
+  const commit = vi.fn(async (_label: string, fn: (scene: typeof graph) => void) => { fn(graph); });
   const select = vi.fn();
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
@@ -33,7 +33,7 @@ function makeHarness() {
     setActiveTool,
   } as unknown as CanvasStateProvider;
 
-  // LiveGesture with overlay: 'localScene' never calls presence, but the
+  // NodeLiveEditSession with overlay: 'localScene' never calls presence, but the
   // constructor stores it — a minimal stub is enough.
   const presence = {} as unknown as PresenceProvider;
 
@@ -251,5 +251,50 @@ describe('CreationHandler — text tool', () => {
     expect(nodes[0]!.type).toBe('text');
     expect(nodes[0]!.components.text!.autoResize).toBe('auto-both');
     expect(h.enterEditing).toHaveBeenCalledWith(nodes[0]!.id);
+  });
+});
+
+describe('CreationHandler — radial shapes (polygon / star)', () => {
+  it('drag-create commits a polygon carrying the engine default radialShape { pointCount: 3 }', async () => {
+    const h = makeHarness();
+    h.setTool('shapes', 'polygon');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(90, 70), canvas);
+    // Ghost only — the committed graph stays empty during the draw.
+    expect(h.graph.getAllNodes().size).toBe(0);
+    const ghost = h.localScene.getNode([...h.localScene.ghostIds()][0]!)!;
+    expect(ghost.type).toBe('polygon');
+
+    await h.handler.onPointerUp(up(90, 70), canvas);
+
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.commit.mock.calls[0]![0]).toBe('Create polygon');
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]!.type).toBe('polygon');
+    // Default polygon: a top-facing triangle, no inner ratio.
+    expect(nodes[0]!.components.radialShape).toEqual({ pointCount: 3 });
+    expect(nodes[0]!.components.transform).toMatchObject({ x: 10, y: 10, width: 80, height: 60 });
+    expect(h.localScene.isEmpty()).toBe(true);
+  });
+
+  it('drag-create commits a star carrying the engine default radialShape { pointCount: 5, innerRatio: 0.382 }', async () => {
+    const h = makeHarness();
+    h.setTool('shapes', 'star');
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    h.handler.onPointerMove(move(90, 70), canvas);
+    await h.handler.onPointerUp(up(90, 70), canvas);
+
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    expect(h.commit.mock.calls[0]![0]).toBe('Create star');
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]!.type).toBe('star');
+    expect(nodes[0]!.components.radialShape).toMatchObject({ pointCount: 5 });
+    expect(nodes[0]!.components.radialShape!.innerRatio).toBeCloseTo(0.382, 5);
   });
 });

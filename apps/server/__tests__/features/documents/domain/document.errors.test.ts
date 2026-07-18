@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { AppError } from '@/shared/errors/base-error'
 import {
   CommandRejectedError,
+  DocumentSchemaVersionError,
   DocumentNotFoundError,
   MigrationFailedError,
   UpdateRejectedError,
@@ -30,8 +31,15 @@ describe('documents domain errors', () => {
     expect(err.httpStatus).toBe(409)
   })
 
+  it('DocumentSchemaVersionError exposes the rejected version', () => {
+    const err = new DocumentSchemaVersionError(2)
+    expect(err.code).toBe('UNSUPPORTED_DOCUMENT_SCHEMA_VERSION')
+    expect(err.httpStatus).toBe(422)
+    expect(err.version).toBe(2)
+  })
+
   it('MigrationFailedError → MIGRATION_FAILED / 500', () => {
-    const err = new MigrationFailedError('below floor')
+    const err = new MigrationFailedError('broken step')
     expect(err.code).toBe('MIGRATION_FAILED')
     expect(err.httpStatus).toBe(500)
   })

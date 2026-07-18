@@ -3,6 +3,7 @@ import { parseDeclarations } from './cssDeclarations';
 import { parseFontFamily } from './parseFontFamily';
 
 type TextAnchor = 'start' | 'middle' | 'end';
+type FontStyle = 'normal' | 'italic';
 
 /**
  * Project a `ResolvedStyle` onto an `InheritedStyle` — i.e. the subset of
@@ -21,6 +22,8 @@ export function toInheritedStyle(s: ResolvedStyle): InheritedStyle {
     currentColor: s.currentColor,
     fontFamily: s.fontFamily,
     fontSize: s.fontSize,
+    fontWeight: s.fontWeight,
+    fontStyle: s.fontStyle,
     textAnchor: s.textAnchor,
   };
 }
@@ -38,6 +41,9 @@ export interface ResolvedStyle {
   /** CSS-inherited font props (used by `<text>` resolution; ignored elsewhere). */
   fontFamily: string;
   fontSize: number;
+  /** Normalized to the engine's two supported weights (400 / 700). */
+  fontWeight: number;
+  fontStyle: FontStyle;
   textAnchor: TextAnchor;
 }
 
@@ -52,6 +58,8 @@ export interface InheritedStyle {
   currentColor?: string;
   fontFamily?: string;
   fontSize?: number;
+  fontWeight?: number;
+  fontStyle?: FontStyle;
   textAnchor?: TextAnchor;
 }
 
@@ -66,8 +74,35 @@ const DEFAULTS: ResolvedStyle = {
   currentColor: '#000',
   fontFamily: 'Inter',
   fontSize: 16,
+  fontWeight: 400,
+  fontStyle: 'normal',
   textAnchor: 'start',
 };
+
+/**
+ * Normalize an SVG/CSS `font-weight` to the engine's two supported weights.
+ * Keywords `bold`/`bolder` and numeric weights ≥ 600 collapse to 700; everything
+ * else (incl. `normal`, `lighter`, sub-600 numerics) collapses to 400. An
+ * unparseable value falls back to the inherited weight.
+ */
+function normalizeFontWeight(raw: string | undefined, fallback: number): number {
+  if (raw === undefined) return fallback;
+  const lower = raw.trim().toLowerCase();
+  if (lower === 'bold' || lower === 'bolder') return 700;
+  if (lower === 'normal' || lower === 'lighter') return 400;
+  const parsed = parseFloat(lower);
+  if (!Number.isFinite(parsed)) return fallback;
+  return parsed >= 600 ? 700 : 400;
+}
+
+/** Normalize `font-style`: `italic`/`oblique` → italic, `normal` → normal. */
+function normalizeFontStyle(raw: string | undefined, fallback: FontStyle): FontStyle {
+  if (raw === undefined) return fallback;
+  const lower = raw.trim().toLowerCase();
+  if (lower === 'italic' || lower === 'oblique') return 'italic';
+  if (lower === 'normal') return 'normal';
+  return fallback;
+}
 
 function n(v: string | undefined, fallback: number): number {
   if (v === undefined) return fallback;
@@ -161,6 +196,14 @@ export function resolveStyle(
     fontSize: n(
       inline['font-size'] ?? attrs['font-size'] ?? stylesheet['font-size'],
       inherited.fontSize ?? DEFAULTS.fontSize,
+    ),
+    fontWeight: normalizeFontWeight(
+      inline['font-weight'] ?? attrs['font-weight'] ?? stylesheet['font-weight'],
+      inherited.fontWeight ?? DEFAULTS.fontWeight,
+    ),
+    fontStyle: normalizeFontStyle(
+      inline['font-style'] ?? attrs['font-style'] ?? stylesheet['font-style'],
+      inherited.fontStyle ?? DEFAULTS.fontStyle,
     ),
     textAnchor,
   };

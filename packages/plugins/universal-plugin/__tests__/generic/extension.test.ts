@@ -26,11 +26,27 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
   const capabilities: Capabilities = { host: 'glaze', has: () => false, fidelity: () => 'none' };
   const adapter: HostAdapter<Rec> = {
     host: 'glaze',
+    pluginData: {
+      setPrivate: () => {},
+      setShared: () => {},
+      assertPrivate: () => {},
+      assertShared: () => {},
+    },
+    variables: {
+      createSet: (name) => ({ name }),
+      createVariable: (set, name, value) => ({ set, name, value }),
+      removeSet: () => {},
+      assertSet: () => {},
+      assertVariable: () => {},
+    },
     createNode: (kind) => {
       const rec: Rec = { kind };
       records.push(rec); // materialize + "parent" in one step, like a real host
       return rec;
     },
+    placeNode: () => {},
+    groupNodes: (handles) => ({ kind: 'group', children: [...handles] }),
+    ungroup: () => {},
     // The SINGLE scalar write path — every scalar (x, name, opacity, …) lands here.
     setScalar: (h, prop, value) => {
       scalarWrites.push([prop, value]);
@@ -49,6 +65,16 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
       h.effects = effects;
       return [];
     },
+    setText: (h, characters) => {
+      h.characters = characters;
+      return [];
+    },
+    setImageProperties: (h, value) => {
+      h.imageProperties = value;
+      return [];
+    },
+    setFlexLayout: () => [],
+    setFlexChild: () => [],
     setCorner: (h, value) => {
       h.cornerRadius = value;
       return [];
@@ -73,10 +99,17 @@ function sampleAdapter(): { adapter: HostAdapter<Rec>; records: Rec[]; scalarWri
     },
     // The pure validators mirror the (trivial) mappers — nothing degrades on this host.
     assertNodeKind: () => {},
+    assertPlacement: () => {},
+    assertGroup: () => {},
+    assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {},
     assertStrokes: () => {},
     assertEffects: () => {},
+    assertText: () => {},
+    assertImageProperties: () => {},
+    assertFlexLayout: () => {},
+    assertFlexChild: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},

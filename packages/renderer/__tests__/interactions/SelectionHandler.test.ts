@@ -54,7 +54,7 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
     insertCollectionItem: (id, c, item, i) => graph.insertCollectionItem(id, c, item, i),
     removeCollectionItem: (id, c, i) => graph.removeCollectionItem(id, c, i),
     toggleAutoLayoutOnSelection: vi.fn(),
-    commit: (_label, fn) => { fn(); return Promise.resolve(); },
+    commit: (_label, fn) => { fn(graph); return Promise.resolve(); },
     commitEphemeral: (fn) => fn(),
     select: vi.fn((ids: string[]) => {
       selectedIds.clear();
@@ -73,7 +73,6 @@ function makeProvider(graph: SceneGraph, selectedIds: Set<string>) {
     setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
-    setCanvasBackground: vi.fn(),
     setLock: vi.fn(),
     clearLock: vi.fn(),
     tryReleaseLock: vi.fn(),

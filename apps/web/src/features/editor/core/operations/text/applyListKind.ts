@@ -2,6 +2,7 @@ import type { ApplyListKindInput, OperationResult } from '@repo/workspace/operat
 import { applyListKindToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 
 export function _applyListKind(input: ApplyListKindInput): OperationResult {
@@ -25,5 +26,5 @@ export function _applyListKind(input: ApplyListKindInput): OperationResult {
 export async function applyListKind(input: ApplyListKindInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return doc.atomic(editLabelFor('listStyle'), () => _applyListKind(input));
+  return runWorkspaceAction(doc, editLabelFor('listStyle'), () => _applyListKind(input));
 }

@@ -8,11 +8,12 @@
  * rendering indentation. Mirrors `setsTree.ts` but for dot-paths.
  */
 
-import type { Variable } from '@repo/engine/variables';
+import type { Variable, VariableId } from '@repo/engine/variables';
 
 export interface VariablesTreeLeaf {
   kind: 'leaf';
   path: string;
+  variableId: VariableId;
   variable: Variable;
   label: string;
   level: number;
@@ -29,15 +30,15 @@ export interface VariablesTreeFolder {
 export type VariablesTreeNode = VariablesTreeLeaf | VariablesTreeFolder;
 
 export function buildVariablesTree(
-  entries: Array<[string, Variable]>,
+  entries: Array<[VariableId, string, Variable]>,
 ): VariablesTreeNode[] {
   const out: VariablesTreeNode[] = [];
   const seenFolders = new Set<string>();
 
-  for (const [path, variable] of entries) {
+  for (const [variableId, path, variable] of entries) {
     const segments = path.split('.').filter((s) => s.length > 0);
     if (segments.length === 0) {
-      out.push({ kind: 'leaf', path, variable, label: path, level: 0, parentPath: '' });
+      out.push({ kind: 'leaf', variableId, path, variable, label: path, level: 0, parentPath: '' });
       continue;
     }
 
@@ -58,6 +59,7 @@ export function buildVariablesTree(
     const parentPath = segments.slice(0, segments.length - 1).join('.');
     out.push({
       kind: 'leaf',
+      variableId,
       path,
       variable,
       label: leafLabel,

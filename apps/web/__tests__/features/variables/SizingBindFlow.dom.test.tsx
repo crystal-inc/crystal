@@ -14,6 +14,7 @@ import { applyVariable } from '@/features/editor/core/operations/values/apply';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { renderWithDoc } from '../../_test-utils';
 import { DIMENSION_CASES } from '@engine-test/variables/_dimensionCases';
+import { addTestSet } from '../../_variableTestUtils';
 
 describe('binding sizing variable to a node width — full flow', () => {
   afterEach(() => cleanup());
@@ -21,7 +22,7 @@ describe('binding sizing variable to a node width — full flow', () => {
   it('REGRESSION: writes value even if currentDoc pointer is unset (e.g. bootstrap race)', async () => {
     const { doc } = await renderWithDoc(<div />, {
       setup: (doc) => {
-        doc.variableStore.addSet({
+        addTestSet(doc.variableStore, {
           id: 's',
           name: 'Sizing',
           variables: { 'asd.d': { name: 'asd.d', type: 'sizing', value: { type: 'sizing', source: '102px' } } },
@@ -61,7 +62,7 @@ describe('binding sizing variable to a node width — full flow', () => {
     it(`source "${source}" lands as transform.width=${expectedWidth}`, async () => {
       const { doc } = await renderWithDoc(<div />, {
         setup: (doc) => {
-          doc.variableStore.addSet({
+          addTestSet(doc.variableStore, {
             id: 's',
             name: 'Sizing',
             variables: {

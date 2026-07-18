@@ -1,5 +1,4 @@
 import type {
-  Variable,
   VariableType,
   CompositeVariableType,
   ResolvedValue,
@@ -18,6 +17,12 @@ import { makeEvalContext } from './context';
 import { parseSource } from '../source/parseSource';
 import { hasSource, hasParts, isMultiShadow } from '../predicates';
 import { narrowDimension } from '../narrowing';
+import { asVariableResolutionContext } from './context';
+import {
+  freezeResolutionResult,
+  type ResolutionResult,
+  type VariableResolutionContextInput,
+} from './types';
 
 /**
  * Resolve a composite token (typography/border/boxShadow) against a context.
@@ -31,24 +36,52 @@ import { narrowDimension } from '../narrowing';
 export function resolveCompositeVariableValue(
   compositeValue: AnyVariableValue,
   type: CompositeVariableType,
-  context: ReadonlyMap<string, Variable>,
+  context: VariableResolutionContextInput,
   visited: Set<string>,
-): ResolvedValue | undefined {
+): ResolutionResult<ResolvedValue> {
+  return freezeResolutionResult(
+    resolveCompositeVariableValueInternal(compositeValue, type, context, visited),
+  );
+}
+
+function resolveCompositeVariableValueInternal(
+  compositeValue: AnyVariableValue,
+  type: CompositeVariableType,
+  context: VariableResolutionContextInput,
+  visited: Set<string>,
+): ResolutionResult<ResolvedValue> {
   if (hasSource(compositeValue)) {
     // Composite-as-reference: the source is "{path}" or similar.
     // Resolve by looking up the referenced variable.
     const ast = parseSource(compositeValue.source, 'string');
-    if (ast.kind !== 'reference') return undefined;
+    if (ast.kind !== 'reference') {
+      return { kind: 'Invalid', reason: 'Composite source must be a single reference' };
+    }
     const refPath = ast.path as string;
-    if (visited.has(refPath)) return undefined;
+    if (visited.has(refPath)) {
+      return {
+        kind: 'Cycle',
+        path: refPath,
+        cycle: Object.freeze([...visited, refPath]),
+      };
+    }
     const branch = new Set(visited);
     branch.add(refPath);
-    const refVar = context.get(refPath);
-    if (!refVar || refVar.type !== type) return undefined;
-    return resolveCompositeVariableValue(refVar.value, type, context, branch);
+    const lookup = asVariableResolutionContext(context).lookup(refPath);
+    if (lookup.kind !== 'Found') return lookup;
+    if (lookup.variable.type !== type) {
+      return {
+        kind: 'Invalid',
+        path: refPath,
+        reason: `Expected ${type}, got ${lookup.variable.type}`,
+      };
+    }
+    return resolveCompositeVariableValueInternal(lookup.variable.value, type, context, branch);
   }
 
-  if (!hasParts(compositeValue)) return undefined;
+  if (!hasParts(compositeValue)) {
+    return { kind: 'Invalid', reason: `Missing ${type} parts` };
+  }
   const parts = (compositeValue as { parts: unknown }).parts;
 
   const ctx = makeEvalContext(context, visited);
@@ -60,8 +93,6 @@ export function resolveCompositeVariableValue(
       return resolveBoxShadowParts(parts as BoxShadowPart | BoxShadowPart[], ctx);
     case 'border':
       return resolveBorderParts(parts as BorderParts, ctx);
-    default:
-      return undefined;
   }
 }
 
@@ -71,151 +102,146 @@ function resolvePartAsNumber(
   src: string | undefined,
   type: VariableType,
   ctx: EvalContext,
-): number | undefined {
-  if (src === undefined) return undefined;
+): ResolutionResult<number> {
+  if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };
   const result = resolveTokenSource(src, type, ctx);
-  if (!result.ok) return undefined;
-  const lit = result.literal;
-  if (lit.type !== 'dimension') return undefined;
-  return narrowDimension(lit);
+  if (result.kind !== 'Resolved') return result;
+  const lit = result.value;
+  if (lit.type !== 'dimension') return { kind: 'Invalid', reason: `Expected ${type} number` };
+  return { kind: 'Resolved', value: narrowDimension(lit) };
 }
 
 function resolvePartAsString(
   src: string | undefined,
   type: VariableType,
   ctx: EvalContext,
-): string | undefined {
-  if (src === undefined) return undefined;
+): ResolutionResult<string> {
+  if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };
   const result = resolveTokenSource(src, type, ctx);
-  if (!result.ok) return undefined;
-  const resolved = literalToResolvedValue(result.literal);
-  return typeof resolved === 'string' ? resolved : String(resolved);
+  if (result.kind !== 'Resolved') return result;
+  const resolved = literalToResolvedValue(result.value);
+  return { kind: 'Resolved', value: typeof resolved === 'string' ? resolved : String(resolved) };
 }
 
-function resolvePartAsColor(
-  src: string | undefined,
-  ctx: EvalContext,
-): RGBA | undefined {
-  if (src === undefined) return undefined;
+function resolvePartAsColor(src: string | undefined, ctx: EvalContext): ResolutionResult<RGBA> {
+  if (src === undefined) return { kind: 'Invalid', reason: 'Missing color part' };
   const result = resolveTokenSource(src, 'color', ctx);
-  if (!result.ok) return undefined;
-  if (result.literal.type !== 'color') return undefined;
-  return result.literal.rgba;
+  if (result.kind !== 'Resolved') return result;
+  if (result.value.type !== 'color') return { kind: 'Invalid', reason: 'Expected color part' };
+  return { kind: 'Resolved', value: result.value.rgba };
 }
 
 function resolvePartAsNumberOrString(
   src: string | undefined,
   type: VariableType,
   ctx: EvalContext,
-): number | string | undefined {
-  if (src === undefined) return undefined;
+): ResolutionResult<number | string> {
+  if (src === undefined) return { kind: 'Invalid', reason: `Missing ${type} part` };
   const result = resolveTokenSource(src, type, ctx);
-  if (!result.ok) return undefined;
-  const lit = result.literal;
-  if (lit.type === 'dimension') return narrowDimension(lit);
-  if (lit.type === 'fontWeight') return lit.value;
-  if (lit.type === 'string') return lit.value;
-  return undefined;
+  if (result.kind !== 'Resolved') return result;
+  const lit = result.value;
+  if (lit.type === 'dimension') return { kind: 'Resolved', value: narrowDimension(lit) };
+  if (lit.type === 'fontWeight') return { kind: 'Resolved', value: lit.value };
+  if (lit.type === 'string') return { kind: 'Resolved', value: lit.value };
+  return { kind: 'Invalid', reason: `Expected ${type} number or string` };
 }
 
 function resolvePartAsStringOrArray(
   src: string | undefined,
   ctx: EvalContext,
-): string | string[] | undefined {
-  if (src === undefined) return undefined;
+): ResolutionResult<string | string[]> {
+  if (src === undefined) return { kind: 'Invalid', reason: 'Missing fontFamily part' };
   const result = resolveTokenSource(src, 'fontFamily', ctx);
-  if (!result.ok) return undefined;
-  const lit = result.literal;
-  if (lit.type === 'string') return lit.value;
-  return undefined;
+  if (result.kind !== 'Resolved') return result;
+  const lit = result.value;
+  if (lit.type === 'string') return { kind: 'Resolved', value: lit.value };
+  return { kind: 'Invalid', reason: 'Expected font family string' };
 }
 
 function resolveTypographyParts(
   parts: TypographyParts,
   ctx: EvalContext,
-): ResolvedTypographyValue | undefined {
+): ResolutionResult<ResolvedTypographyValue> {
   const fontFamily = resolvePartAsStringOrArray(parts.fontFamily, ctx);
   const fontSize = resolvePartAsNumber(parts.fontSize, 'fontSize', ctx);
   const fontWeight = resolvePartAsNumberOrString(parts.fontWeight, 'fontWeight', ctx);
   const lineHeight = resolvePartAsNumber(parts.lineHeight, 'lineHeight', ctx);
   const letterSpacing = resolvePartAsNumber(parts.letterSpacing, 'letterSpacing', ctx);
 
-  if (
-    fontFamily === undefined ||
-    fontSize === undefined ||
-    fontWeight === undefined ||
-    lineHeight === undefined ||
-    letterSpacing === undefined
-  ) {
-    return undefined;
-  }
+  if (fontFamily.kind !== 'Resolved') return fontFamily;
+  if (fontSize.kind !== 'Resolved') return fontSize;
+  if (fontWeight.kind !== 'Resolved') return fontWeight;
+  if (lineHeight.kind !== 'Resolved') return lineHeight;
+  if (letterSpacing.kind !== 'Resolved') return letterSpacing;
 
   const result: ResolvedTypographyValue = {
-    fontFamily,
-    fontSize,
-    fontWeight,
-    lineHeight,
-    letterSpacing,
+    fontFamily: fontFamily.value,
+    fontSize: fontSize.value,
+    fontWeight: fontWeight.value,
+    lineHeight: lineHeight.value,
+    letterSpacing: letterSpacing.value,
   };
 
   if (parts.paragraphSpacing !== undefined) {
     const v = resolvePartAsNumber(parts.paragraphSpacing, 'paragraphSpacing', ctx);
-    if (v !== undefined) result.paragraphSpacing = v;
+    if (v.kind !== 'Resolved') return v;
+    result.paragraphSpacing = v.value;
   }
   if (parts.textCase !== undefined) {
     const v = resolvePartAsString(parts.textCase, 'textCase', ctx);
-    if (v !== undefined) result.textCase = v as ResolvedTypographyValue['textCase'];
+    if (v.kind !== 'Resolved') return v;
+    result.textCase = v.value as ResolvedTypographyValue['textCase'];
   }
   if (parts.textDecoration !== undefined) {
     const v = resolvePartAsString(parts.textDecoration, 'textDecoration', ctx);
-    if (v !== undefined) result.textDecoration = v as ResolvedTypographyValue['textDecoration'];
+    if (v.kind !== 'Resolved') return v;
+    result.textDecoration = v.value as ResolvedTypographyValue['textDecoration'];
   }
 
-  return result;
+  return { kind: 'Resolved', value: result };
 }
 
 function resolveSingleBoxShadowPart(
   part: BoxShadowPart,
   ctx: EvalContext,
-): ResolvedBoxShadowValue | undefined {
+): ResolutionResult<ResolvedBoxShadowValue> {
   const x = resolvePartAsNumber(part.x, 'dimension', ctx);
   const y = resolvePartAsNumber(part.y, 'dimension', ctx);
   const blur = resolvePartAsNumber(part.blur, 'dimension', ctx);
   const spread = resolvePartAsNumber(part.spread, 'dimension', ctx);
   const color = resolvePartAsColor(part.color, ctx);
 
-  if (
-    x === undefined ||
-    y === undefined ||
-    blur === undefined ||
-    spread === undefined ||
-    color === undefined
-  ) {
-    return undefined;
-  }
+  if (x.kind !== 'Resolved') return x;
+  if (y.kind !== 'Resolved') return y;
+  if (blur.kind !== 'Resolved') return blur;
+  if (spread.kind !== 'Resolved') return spread;
+  if (color.kind !== 'Resolved') return color;
 
   return {
-    x,
-    y,
-    blur,
-    spread,
-    color,
-    type: part.type,
+    kind: 'Resolved',
+    value: {
+      x: x.value,
+      y: y.value,
+      blur: blur.value,
+      spread: spread.value,
+      color: color.value,
+      type: part.type,
+    },
   };
 }
 
 function resolveBoxShadowParts(
   parts: BoxShadowPart | BoxShadowPart[],
   ctx: EvalContext,
-): ResolvedBoxShadowValue | ResolvedBoxShadowValue[] | undefined {
+): ResolutionResult<ResolvedBoxShadowValue | ResolvedBoxShadowValue[]> {
   if (isMultiShadow(parts)) {
     const results: ResolvedBoxShadowValue[] = [];
     for (const part of parts) {
       const resolved = resolveSingleBoxShadowPart(part, ctx);
-      if (resolved === undefined) return undefined;
-      results.push(resolved);
+      if (resolved.kind !== 'Resolved') return resolved;
+      results.push(resolved.value);
     }
-    return results;
+    return { kind: 'Resolved', value: results };
   }
   return resolveSingleBoxShadowPart(parts, ctx);
 }
@@ -223,14 +249,14 @@ function resolveBoxShadowParts(
 function resolveBorderParts(
   parts: BorderParts,
   ctx: EvalContext,
-): ResolvedBorderValue | undefined {
+): ResolutionResult<ResolvedBorderValue> {
   const color = resolvePartAsColor(parts.color, ctx);
   const width = resolvePartAsNumber(parts.width, 'borderWidth', ctx);
 
-  if (color === undefined || width === undefined) return undefined;
+  if (color.kind !== 'Resolved') return color;
+  if (width.kind !== 'Resolved') return width;
 
   const style = (parts.style ?? 'solid') as 'solid' | 'dashed' | 'dotted';
 
-  return { color, width, style };
+  return { kind: 'Resolved', value: { color: color.value, width: width.value, style } };
 }
-

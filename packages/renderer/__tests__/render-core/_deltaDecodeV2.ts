@@ -155,6 +155,15 @@ export interface DecodedStrokeV2 {
   dash: number[];
   dashPhase: number;
   paint: DecodedPaintV2;
+  /**
+   * PER-SIDE stroke border contour (task 4.7): the `[outer, inner]` even-odd
+   * PATH section that follows the paint when the per-side flag @18 is set. Decoded
+   * here so the cursor stays byte-aligned; `null` for a uniform stroke. NOT
+   * emitted by `strokeJson` (the dump omits it — the Rust `write_stroke` does too),
+   * so the cross-language dump equality holds while render-core's structural
+   * fixture assertion pins the decoded contour directly.
+   */
+  border: DecodedPathV2 | null;
 }
 
 export interface DecodedEffectV2 {
@@ -484,10 +493,16 @@ function parseStrokes(c: Cursor): DecodedStrokeV2[] {
     const width = c.f32();
     const dashPhase = c.f32();
     const dashCount = c.u16();
-    c.skip(2); // pad
+    const perSideFlag = c.u8(); // @18 — 0 uniform, 1 per-side (border follows the paint)
+    c.skip(1); // pad @19
     const dash: number[] = [];
     for (let j = 0; j < dashCount; j++) dash.push(c.f32());
-    strokes.push({ visible, blendMode, position, cap, opacity, width, dash, dashPhase, paint: parsePaint(c) });
+    const paint = parsePaint(c);
+    // A per-side stroke carries its even-odd `[outer, inner]` border contour AFTER
+    // the paint, encoded as a PATH section — decode it with the SAME reader so the
+    // cursor stays aligned for the next stroke / section.
+    const border = perSideFlag !== 0 ? parsePath(c) : null;
+    strokes.push({ visible, blendMode, position, cap, opacity, width, dash, dashPhase, paint, border });
   }
   return strokes;
 }

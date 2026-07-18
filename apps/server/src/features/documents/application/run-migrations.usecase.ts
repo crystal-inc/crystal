@@ -5,17 +5,9 @@ export interface RunMigrationsDeps {
   protocol: DocumentProtocolPort
 }
 
-/**
- * Run snapshot-version → current migrations on load (spec §8.6). Deterministic; never runs ad-hoc in
- * a route handler — it lives here and delegates to `document-protocol`. Throws `MigrationFailedError`
- * (upstream) when a snapshot is below the supported floor or a migration step fails.
- *
- * SKELETON: throws `not implemented`.
- */
+/** Runs the document-protocol chain before any snapshot reaches the runtime. */
 export type RunMigrationsUseCase = (snapshot: DocumentSnapshot) => Promise<DocumentSnapshot>
 
-export function createRunMigrationsUseCase(_deps: RunMigrationsDeps): RunMigrationsUseCase {
-  return () => {
-    throw new Error('runMigrations: not implemented')
-  }
+export function createRunMigrationsUseCase(deps: RunMigrationsDeps): RunMigrationsUseCase {
+  return (snapshot) => deps.protocol.migrateToCurrent(snapshot)
 }

@@ -5,6 +5,7 @@ import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { captureSelectionSnapshot } from '@/features/editor/core/workspace/captureSelection';
 import { atomicWithPreSelectionSnapshot } from '@/features/editor/core/workspace/atomicWithPreSelectionSnapshot';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /** Reset fields used by the live PM session — cursor + selection range. */
 const CLEAR_CURSOR = { cursorPos: 0, selectionStart: null, selectionEnd: null };
@@ -137,21 +138,21 @@ export const useEditingStore = create<EditingStoreState>((set, get) => ({
     pendingCleanup = { nodeId, graph, doc };
     set({ nodeId, lastEntrySource: 'user', ...CLEAR_CURSOR });
 
-    // Plain `doc.atomic` — the global selection sidecar's POST-write
+    // Plain workspace action — the global selection sidecar's POST-write
     // snapshot is correct here (see contract above). No pre-state override
     // needed.
     //
     // Known race (rare, observable but not incorrect): if `exitEditing`
     // fires SYNCHRONOUSLY after this enter — within the same JS task —
-    // the exit's Zustand flip lands while this enter's atomic is still
-    // queued in the ActionQueue. Order ends up: enter Zustand sync (N) →
-    // exit Zustand sync (null) → enter atomic resolves (yjs N) → bridge
-    // sets Zustand N → PM briefly remounts → exit atomic resolves (yjs
+    // the exit's Zustand flip lands while this enter's action is still
+    // queued behind the runner. Order ends up: enter Zustand sync (N) →
+    // exit Zustand sync (null) → enter action resolves (yjs N) → bridge
+    // sets Zustand N → PM briefly remounts → exit action resolves (yjs
     // null) → bridge sets Zustand null → PM unmounts. A one-frame
     // mount/unmount cycle. Practically requires a sub-100ms enter-exit
     // dance — humans don't usually trigger this, but synthetic test
     // sequences can.
-    doc.atomic('Enter editing', () => {
+    runWorkspaceAction(doc, 'Enter editing', () => {
       doc.setLocalEditingNodeId(nodeId);
     }).catch((error: unknown) => {
       console.error('[editing] enterEditing atomic failed', error);

@@ -2,6 +2,7 @@ import type { SetTextContentInput, OperationResult } from '@repo/workspace/opera
 import { setPlainTextOnYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * Internal logic for setTextContent — pure work, no atomic boundary.
@@ -38,5 +39,5 @@ export function _setTextContent(input: SetTextContentInput): OperationResult {
 export async function setTextContent(input: SetTextContentInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return doc.atomic('Set text', () => _setTextContent(input));
+  return runWorkspaceAction(doc, 'Set text', () => _setTextContent(input));
 }

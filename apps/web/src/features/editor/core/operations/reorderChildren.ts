@@ -1,6 +1,7 @@
 import type { ReorderChildrenInput, OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * Internal logic for reorderChildren — pure work, no atomic boundary.
@@ -59,5 +60,5 @@ export async function reorderChildren(input: ReorderChildrenInput): Promise<Oper
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Reorder', () => _reorderChildren(input));
+  return runWorkspaceAction(doc, 'Reorder', () => _reorderChildren(input));
 }

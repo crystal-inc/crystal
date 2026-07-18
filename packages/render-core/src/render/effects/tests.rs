@@ -42,6 +42,7 @@ use std::path::PathBuf;
             dash: Vec::new(),
             dash_phase: 0.0,
             paint: PaintData::Solid { rgba },
+            border_contour: None,
         }
     }
 

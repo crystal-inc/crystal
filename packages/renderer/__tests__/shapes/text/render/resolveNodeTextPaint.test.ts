@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { BaseNode } from '@repo/engine/nodes';
-import type { Fill, Stroke, RGBA } from '@repo/paint';
+import { uniformStrokeWeight, type Fill, type Stroke, type RGBA } from '@repo/paint';
 import { resolveNodeTextPaint } from '../../../../src/shapes/text/render/resolveNodeTextPaint';
 
 /**
@@ -90,8 +90,8 @@ describe('resolveNodeTextPaint', () => {
             type: 'linear-gradient',
             angle: 0,
             stops: [
-              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
             ],
           },
           opacity: 1,
@@ -110,8 +110,8 @@ describe('resolveNodeTextPaint', () => {
             type: 'linear-gradient',
             angle: 0,
             stops: [
-              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
             ],
           },
           opacity: 1,
@@ -148,7 +148,7 @@ describe('resolveNodeTextPaint', () => {
         {
           paint: solid(0, 0, 0),
           opacity: 1,
-          width: 2,
+          weight: uniformStrokeWeight(2),
           visible: true,
           position: 'center',
         },
@@ -168,7 +168,7 @@ describe('resolveNodeTextPaint', () => {
         {
           paint: solid(0, 0, 0, 0.6),
           opacity: 0.5,
-          width: 1,
+          weight: uniformStrokeWeight(1),
           visible: true,
           position: 'center',
         },
@@ -179,8 +179,8 @@ describe('resolveNodeTextPaint', () => {
 
     it('skips visible:false strokes', () => {
       const strokes: Stroke[] = [
-        { paint: solid(1, 0, 0), opacity: 1, width: 2, visible: false, position: 'center' },
-        { paint: solid(0, 1, 0), opacity: 1, width: 3, visible: true, position: 'center' },
+        { paint: solid(1, 0, 0), opacity: 1, weight: uniformStrokeWeight(2), visible: false, position: 'center' },
+        { paint: solid(0, 1, 0), opacity: 1, weight: uniformStrokeWeight(3), visible: true, position: 'center' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
       expect(result.strokes).toHaveLength(1);
@@ -189,8 +189,8 @@ describe('resolveNodeTextPaint', () => {
 
     it('skips strokes with width <= 0', () => {
       const strokes: Stroke[] = [
-        { paint: solid(1, 0, 0), opacity: 1, width: 0, visible: true, position: 'center' },
-        { paint: solid(0, 1, 0), opacity: 1, width: 4, visible: true, position: 'center' },
+        { paint: solid(1, 0, 0), opacity: 1, weight: uniformStrokeWeight(0), visible: true, position: 'center' },
+        { paint: solid(0, 1, 0), opacity: 1, weight: uniformStrokeWeight(4), visible: true, position: 'center' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
       expect(result.strokes).toHaveLength(1);
@@ -204,16 +204,16 @@ describe('resolveNodeTextPaint', () => {
             type: 'linear-gradient',
             angle: 0,
             stops: [
-              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
             ],
           },
           opacity: 1,
-          width: 2,
+          weight: uniformStrokeWeight(2),
           visible: true,
           position: 'center',
         },
-        { paint: solid(0, 1, 0), opacity: 1, width: 3, visible: true, position: 'center' },
+        { paint: solid(0, 1, 0), opacity: 1, weight: uniformStrokeWeight(3), visible: true, position: 'center' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
       expect(result.strokes).toHaveLength(1);
@@ -222,10 +222,10 @@ describe('resolveNodeTextPaint', () => {
 
     it('returns up to 3 strokes in node order, preserving each position', () => {
       const strokes: Stroke[] = [
-        { paint: solid(1, 0, 0), opacity: 1, width: 1, visible: true, position: 'center' },
-        { paint: solid(0, 1, 0), opacity: 1, width: 2, visible: true, position: 'outside' },
-        { paint: solid(0, 0, 1), opacity: 1, width: 3, visible: true, position: 'inside' },
-        { paint: solid(1, 1, 0), opacity: 1, width: 4, visible: true, position: 'center' },
+        { paint: solid(1, 0, 0), opacity: 1, weight: uniformStrokeWeight(1), visible: true, position: 'center' },
+        { paint: solid(0, 1, 0), opacity: 1, weight: uniformStrokeWeight(2), visible: true, position: 'outside' },
+        { paint: solid(0, 0, 1), opacity: 1, weight: uniformStrokeWeight(3), visible: true, position: 'inside' },
+        { paint: solid(1, 1, 0), opacity: 1, weight: uniformStrokeWeight(4), visible: true, position: 'center' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
       // Cap at 3 — additional strokes past index 2 are dropped silently.
@@ -242,7 +242,7 @@ describe('resolveNodeTextPaint', () => {
       // Pins the position pass-through — the renderer's stroke pipeline now
       // honors position via PIXI Graphics `alignment` (0 / 0.5 / 1).
       const strokes: Stroke[] = [
-        { paint: solid(0, 0, 0), opacity: 1, width: 2, visible: true, position: 'inside' },
+        { paint: solid(0, 0, 0), opacity: 1, weight: uniformStrokeWeight(2), visible: true, position: 'inside' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
       expect(result.strokes[0]!.position).toBe('inside');
@@ -250,23 +250,23 @@ describe('resolveNodeTextPaint', () => {
 
     it('skips a mix of invisible / gradient / zero-width strokes', () => {
       const strokes: Stroke[] = [
-        { paint: solid(1, 0, 0), opacity: 1, width: 1, visible: false, position: 'center' },
+        { paint: solid(1, 0, 0), opacity: 1, weight: uniformStrokeWeight(1), visible: false, position: 'center' },
         {
           paint: {
             type: 'linear-gradient',
             angle: 0,
             stops: [
-              { position: 0, color: { r: 0, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 1, g: 1, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 0, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 1, g: 1, b: 1, a: 1 } },
             ],
           },
           opacity: 1,
-          width: 2,
+          weight: uniformStrokeWeight(2),
           visible: true,
           position: 'center',
         },
-        { paint: solid(0, 1, 0), opacity: 1, width: 0, visible: true, position: 'center' },
-        { paint: solid(0, 0, 1), opacity: 1, width: 2, visible: true, position: 'center' },
+        { paint: solid(0, 1, 0), opacity: 1, weight: uniformStrokeWeight(0), visible: true, position: 'center' },
+        { paint: solid(0, 0, 1), opacity: 1, weight: uniformStrokeWeight(2), visible: true, position: 'center' },
       ];
       const result = resolveNodeTextPaint(makeNode({ strokes: { strokes } }));
       expect(result.strokes).toHaveLength(1);

@@ -16,6 +16,10 @@ export type BlendMode =
   | 'color'
   | 'luminosity'
   // Additive compositing ("Plus lighter" / the mainstream tool's LINEAR_DODGE) — maps to the
-  // native Skia `Plus` blend. Its darkening twin (linear-burn) needs a custom
-  // SkSL blender and is deliberately NOT included (roadmap P6).
-  | 'linear-dodge';
+  // native Skia `Plus` blend.
+  | 'linear-dodge'
+  // Subtractive compositing (LINEAR_BURN) — the darkening twin of linear-dodge.
+  // Skia has no native `SkBlendMode` for it, so render-core applies it via a
+  // custom SkSL blender (`linear_burn_blender`), proven pixel-exact against the
+  // separable-composite reference. First class end-to-end, same as linear-dodge.
+  | 'linear-burn';

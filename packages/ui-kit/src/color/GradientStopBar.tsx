@@ -1,107 +1,112 @@
-import { useRef, useCallback } from 'react';
-import { rgbaToCss, type ColorStop, type RGBA } from '@repo/paint';
+import { useCallback, useRef } from 'react';
+import { createColorStop, rgbaToCss, type ColorStop, type RGBA } from '@repo/paint';
+import { usePointerOwnership } from './usePointerOwnership';
 
 interface GradientStopBarProps {
   stops: ColorStop[];
-  selectedIndex: number;
+  selectedId: string;
   onChange: (stops: ColorStop[]) => void;
-  onSelectStop: (index: number) => void;
-  /** Fired when a stop drag begins (before the first `onChange`) — lets a
-   *  consumer open a batch-on-release write session so the whole drag is one
-   *  undo entry. Purely a callback out; this component holds no session state. */
+  onSelectStop: (id: string) => void;
   onInteractionStart?: () => void;
-  /** Fired when the stop drag ends (pointer up / cancel). */
   onInteractionEnd?: () => void;
+  onInteractionCancel?: () => void;
 }
 
 export function GradientStopBar({
   stops,
-  selectedIndex,
+  selectedId,
   onChange,
   onSelectStop,
   onInteractionStart,
   onInteractionEnd,
+  onInteractionCancel,
 }: GradientStopBarProps) {
   const barRef = useRef<HTMLDivElement>(null);
-  const dragging = useRef<number | null>(null);
-
+  const draggingId = useRef<string | null>(null);
   const gradientCss = stops
-    .map((s) => `${rgbaToCss(s.color)} ${s.position * 100}%`)
+    .map((stop) => `${rgbaToCss(stop.color)} ${stop.position * 100}%`)
     .join(', ');
 
-  const handlePointerDown = useCallback(
-    (index: number, e: React.PointerEvent) => {
-      e.stopPropagation();
-      onInteractionStart?.();
-      dragging.current = index;
-      onSelectStop(index);
-      (e.target as HTMLElement).setPointerCapture(e.pointerId);
-    },
-    [onSelectStop, onInteractionStart],
-  );
+  const updateDraggedStop = useCallback((event: React.PointerEvent<HTMLElement>) => {
+    const id = draggingId.current;
+    const bar = barRef.current;
+    if (!id || !bar) return;
+    const rect = bar.getBoundingClientRect();
+    const position = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const next = stops
+      .map((stop) => stop.id === id ? { ...stop, position } : stop)
+      .sort((a, b) => a.position - b.position);
+    onChange(next);
+  }, [stops, onChange]);
 
-  const handlePointerMove = useCallback(
-    (e: React.PointerEvent) => {
-      if (dragging.current === null) return;
-      const bar = barRef.current;
-      if (!bar) return;
-      const rect = bar.getBoundingClientRect();
-      const pos = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
-
-      const newStops = [...stops];
-      const updatedStop = { ...newStops[dragging.current]!, position: pos };
-      newStops[dragging.current!] = updatedStop;
-      newStops.sort((a, b) => a.position - b.position);
-      const newIndex = newStops.indexOf(updatedStop);
-      dragging.current = newIndex;
-      onChange(newStops);
-      onSelectStop(newIndex);
-    },
-    [stops, onChange, onSelectStop],
-  );
-
-  const handlePointerUp = useCallback(() => {
-    if (dragging.current === null) return;
-    dragging.current = null;
+  const finish = useCallback(() => {
+    draggingId.current = null;
     onInteractionEnd?.();
   }, [onInteractionEnd]);
+  const cancel = useCallback(() => {
+    draggingId.current = null;
+    onInteractionCancel?.();
+  }, [onInteractionCancel]);
+  const pointer = usePointerOwnership({
+    onStart: onInteractionStart,
+    onUpdate: updateDraggedStop,
+    onCommit: finish,
+    onCancel: cancel,
+    updateOnStart: false,
+  });
 
-  const handleBarClick = useCallback(
-    (e: React.MouseEvent) => {
-      if (dragging.current !== null) return;
-      const bar = barRef.current;
-      if (!bar) return;
-      const rect = bar.getBoundingClientRect();
-      const pos = (e.clientX - rect.left) / rect.width;
-      const newColor: RGBA = { r: 0.5, g: 0.5, b: 0.5, a: 1 };
-      const newStops = [...stops, { position: pos, color: newColor }];
-      newStops.sort((a, b) => a.position - b.position);
-      onChange(newStops);
-      const newIndex = newStops.findIndex((s) => s.position === pos && s.color === newColor);
-      onSelectStop(newIndex >= 0 ? newIndex : 0);
-    },
-    [stops, onChange, onSelectStop],
-  );
+  const beginStopDrag = useCallback((stopId: string, event: React.PointerEvent<HTMLElement>) => {
+    draggingId.current = stopId;
+    onSelectStop(stopId);
+    pointer.onPointerDown(event);
+  }, [onSelectStop, pointer]);
+
+  const handleBarClick = useCallback((event: React.MouseEvent) => {
+    const bar = barRef.current;
+    if (!bar) return;
+    const rect = bar.getBoundingClientRect();
+    const position = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    const color: RGBA = { r: 0.5, g: 0.5, b: 0.5, a: 1 };
+    const stop = createColorStop({ position, color });
+    onChange([...stops, stop].sort((a, b) => a.position - b.position));
+    onSelectStop(stop.id);
+  }, [stops, onChange, onSelectStop]);
+
+  const removeStop = useCallback((stopId: string) => {
+    if (stops.length <= 2) return;
+    const index = stops.findIndex((stop) => stop.id === stopId);
+    if (index < 0) return;
+    const next = stops.filter((stop) => stop.id !== stopId);
+    onChange(next);
+    onSelectStop(next[Math.min(index, next.length - 1)]!.id);
+  }, [stops, onChange, onSelectStop]);
 
   return (
     <div
       ref={barRef}
+      data-testid="gradient-stop-bar"
       className="relative h-6 w-full rounded-sm cursor-pointer"
-      style={{ background: `linear-gradient(to right, ${gradientCss})` }}
+      style={{ background: `linear-gradient(to right, ${gradientCss})`, touchAction: 'none' }}
       onClick={handleBarClick}
-      onPointerMove={handlePointerMove}
-      onPointerUp={handlePointerUp}
-      onPointerCancel={handlePointerUp}
     >
-      {stops.map((stop, i) => (
+      {stops.map((stop) => (
         <div
-          key={`${stop.position.toFixed(4)}-${stop.color.r.toFixed(3)}-${stop.color.g.toFixed(3)}-${stop.color.b.toFixed(3)}`}
+          key={stop.id}
+          data-gradient-stop-id={stop.id}
           className={`absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-5 rounded-sm border-2 cursor-grab ${
-            i === selectedIndex ? 'border-white' : 'border-foreground-muted'
+            stop.id === selectedId ? 'border-white' : 'border-foreground-muted'
           }`}
-          style={{ left: `${stop.position * 100}%`, backgroundColor: rgbaToCss(stop.color) }}
-          onPointerDown={(e) => handlePointerDown(i, e)}
-          onDoubleClick={() => { if (stops.length > 2) { onChange(stops.filter((_, idx) => idx !== i)); onSelectStop(Math.min(i, stops.length - 2)); } }}
+          style={{ left: `${stop.position * 100}%`, backgroundColor: rgbaToCss(stop.color), touchAction: 'none' }}
+          onPointerDown={(event) => beginStopDrag(stop.id, event)}
+          onPointerMove={pointer.onPointerMove}
+          onPointerUp={pointer.onPointerUp}
+          onPointerCancel={pointer.onPointerCancel}
+          onLostPointerCapture={pointer.onLostPointerCapture}
+          onClick={(event) => event.stopPropagation()}
+          onDoubleClick={(event) => {
+            event.stopPropagation();
+            removeStop(stop.id);
+          }}
         />
       ))}
     </div>

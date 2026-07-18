@@ -10,7 +10,8 @@ import { convertPathD } from './convertPath';
 import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
 import { convertImageElement } from './convertImage';
-import type { Effect, Fill, Stroke } from '@repo/paint';
+import { convertTextElement } from './convertText';
+import { uniformStrokeWeight, type Effect, type Fill, type Stroke } from '@repo/paint';
 import { parseFilter } from './convertFilter';
 import { applyClipPath } from './applyClipPath';
 import { localizePath } from './localizePath';
@@ -86,10 +87,10 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
       // SVG <g> is a pure grouping primitive — a transform + children container
       // with no box of its own (no fill, no stroke, no clip). The engine's
       // 'group' node is the faithful mapping: `getNodeDefaults('group')` seeds
-      // ONLY the container discriminator (`children.clipContent: false`) and
-      // DELIBERATELY no fills/strokes/cornerRadius/effects (a group has no body
-      // to cast a shadow from — effects forward to children), so the downstream
-      // box-gates skip it. No frame-only semantics are grafted on.
+      // the container discriminator (`children.clipContent: false`) plus the
+      // group-owned subtree-effects bag. It deliberately has no fills, strokes,
+      // or corner radius, so paint-box gates skip it. No frame-only semantics
+      // are grafted on.
       //
       // Transform stays {0,0,0,0} here — `parseSvg` runs a post-pass
       // (`relocalizeFrame`) that computes the tight bbox bottom-up (a group
@@ -147,17 +148,13 @@ function walkOne(node: INode, ctx: WalkContext): BaseNode[] | null {
     case 'animateMotion':
       ctx.report.add('animate');
       return null;
-    case 'text':
-      // TODO(svg-import/text-node): emit `createNode('text', { text: { content,
-      // fontFamily: style.fontFamily, fontSize: style.fontSize, textAnchor:
-      // style.textAnchor, ... } })` here once the renderer has a TextShape
-      // consuming `TextComponent` natively (PixiJS Text / BitmapText) plus
-      // an async font registry (Google Fonts loader, Inter fallback while a
-      // missing family loads — standard design-tool behaviour). Style fields are
-      // already piped through `resolveStyle` / `parseFontFamily`, so the
-      // future body is purely structural: read `style.*`, build the node.
-      ctx.report.add('text');
-      return null;
+    case 'text': {
+      // SVG `<text>` → a native (ProseMirror / Y.XmlFragment) engine text node.
+      // `style` already carries the resolved font/fill/anchor for this element;
+      // the converter handles per-<tspan> run overrides + baseline placement.
+      const textNode = convertTextElement(node, transform, style, ctx.report, ctx.defs);
+      return textNode ? [textNode] : null;
+    }
     default:
       if (node.children && node.children.length > 0) {
         return walk(node, { ...ctx, transform });
@@ -212,7 +209,7 @@ function resolveStrokes(
 ): Stroke[] {
   const paint = resolvePaintValue(style.stroke, style.strokeOpacity * style.opacity, style.currentColor, defs, elementBox);
   return paint
-    ? [{ paint, width: style.strokeWidth, opacity: 1, position: 'center', visible: true, blendMode: 'normal' }]
+    ? [{ paint, weight: uniformStrokeWeight(style.strokeWidth), opacity: 1, position: 'center', visible: true, blendMode: 'normal' }]
     : [];
 }
 

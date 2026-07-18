@@ -5,6 +5,10 @@ import { hasComponent } from '../nodes/guards';
 import { canAcceptChildInGraph, getParentingConfig, isInertContainer } from '../nodes/typeConfig';
 import { overlapsFrame } from '../geometry/bounds';
 import { getParentWorldOffset } from '../geometry/worldTransform';
+import {
+  getStyleTargetPolicy,
+  type StyleTargetProperty,
+} from './styleTargetPolicy';
 
 /**
  * Returns the deepest frame whose bounds contain the given world-space point.
@@ -169,32 +173,13 @@ export function filterToTopLevel(
   });
 }
 
-/**
- * Resolve a selection to the nodes a STYLE edit (fill / stroke / effects) should
- * land on.
- *
- * A box-less container (`getParentingConfig(node).boxless` — a group) owns no
- * paintable box of its own; it is transparent for style and forwards a fill /
- * stroke / effects edit down to the paintable descendants it wraps (a group has
- * no body, so its own effect casts from nothing — the edit must land where it
- * renders). So for each id:
- *
- *  - box-less container → RECURSE into its children (the group itself is never
- *    a style target — it has no box to paint), and
- *  - any other node → it IS a style target; STOP (do not recurse). A nested
- *    frame holds its own fill, so it's a target, not a passthrough — we never
- *    reach into a frame's children.
- *
- * Recursion therefore passes ONLY through box-less groups and stops at the
- * first real paintable node. Order follows the selection then child order;
- * duplicates (a group and one of its own children both selected) collapse to
- * one entry. Pure graph query — no UI, no selection-store. Empty input, an
- * empty group, and ids missing from the graph all contribute nothing.
- */
+/** Resolve a selection through the compile-time-total per-property policy. */
 export function resolveStyleTargetIds(
   graph: SceneGraphLike,
   ids: readonly NodeId[],
+  property: StyleTargetProperty,
 ): NodeId[] {
+  const policy = getStyleTargetPolicy(property);
   const out: NodeId[] = [];
   const seen = new Set<NodeId>();
 
@@ -202,9 +187,13 @@ export function resolveStyleTargetIds(
     const node = graph.getNode(id);
     if (!node) return;
     if (getParentingConfig(node).boxless) {
-      for (const childId of graph.getChildIds(id)) visit(childId as NodeId);
-      return;
+      if (policy.groupRoute === 'compatible-descendants') {
+        for (const childId of graph.getChildIds(id)) visit(childId as NodeId);
+        return;
+      }
+      if (policy.groupRoute === 'unavailable') return;
     }
+    if (!policy.supports(node)) return;
     if (seen.has(id)) return;
     seen.add(id);
     out.push(id);

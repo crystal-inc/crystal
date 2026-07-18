@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { yXmlFragmentToProsemirrorJSON } from 'y-prosemirror';
 import { canAcceptChild, type TextComponent } from '@repo/engine/nodes';
+import { uniformStrokeWeight } from '@repo/paint';
 import { convertFigmaTree } from '@/features/figma-import/convertNode';
 import { createWarningCollector } from '@/features/figma-import/importWarnings';
 import { treeNode } from './_fixtures';
@@ -101,7 +102,7 @@ describe('convertFigmaTree — orphaned children on non-frame shapes', () => {
     const result = convertFigmaTree([tree], [], new Map());
     const text = result.nodes.find(n => n.type === 'text')!;
     expect(text.components.strokes?.strokes).toHaveLength(1);
-    expect(text.components.strokes!.strokes[0].width).toBe(2);
+    expect(text.components.strokes!.strokes[0].weight).toEqual(uniformStrokeWeight(2));
   });
 
   it('does not attach an empty strokes component to a text node without strokes', () => {

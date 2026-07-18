@@ -48,12 +48,15 @@ describe('configToOps', () => {
     ]);
   });
 
-  it('refuses text characters as a create field (READ-ONLY getter; no host writes it)', () => {
-    // `text.characters` is a getter-only capability — no adapter implements the
-    // write — so it is NOT a create-config field. Passing it is a never-silent
-    // throw at plan-build time, not a set-scalar op that would throw at commit.
-    // @ts-expect-error characters is not a TextConfig create field
-    expect(() => configToOps('text', nodeId('n5'), { characters: 'hi' })).toThrow(InvalidConfigFieldError);
+  it('carries initial text characters in the create config without a duplicate write op', () => {
+    const ops = configToOps('text', nodeId('n5'), { characters: 'hi' });
+    expect(ops).toEqual([
+      expect.objectContaining({
+        kind: 'create',
+        nodeKind: 'text',
+        config: expect.objectContaining({ characters: 'hi' }),
+      }),
+    ]);
   });
 
   it('skips undefined-valued fields', () => {

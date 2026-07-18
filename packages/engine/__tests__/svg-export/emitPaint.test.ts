@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { Fill, Stroke } from '@repo/paint';
+import { uniformStrokeWeight, type Fill, type Stroke } from '@repo/paint';
 import { fillToAttrs, strokeToAttrs } from '../../src/svg-export/emitPaint';
 import { makeCtx } from './_ctx';
 
@@ -32,8 +32,8 @@ describe('fillToAttrs — gradients', () => {
           type: 'linear-gradient',
           angle: 90,
           stops: [
-            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
           ],
         },
         opacity: 1,
@@ -59,8 +59,8 @@ describe('fillToAttrs — gradients', () => {
           center: { x: 0.5, y: 0.5 },
           radius: { x: 0.5, y: 0.5 },
           stops: [
-            { position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
-            { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+            { id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
+            { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
           ],
         },
         opacity: 1,
@@ -71,7 +71,7 @@ describe('fillToAttrs — gradients', () => {
     expect(ctx.defs.join('')).toContain('<radialGradient id="grad0"');
   });
 
-  it('flattens an angular gradient to a solid + reports gradient-unsupported (never-silent)', () => {
+  it('DROPS an angular gradient fill (no solid substitute) + reports angular-gradient-flattened (never-silent)', () => {
     const ctx = makeCtx();
     const attrs = fillToAttrs(
       {
@@ -80,8 +80,8 @@ describe('fillToAttrs — gradients', () => {
           center: { x: 0.5, y: 0.5 },
           angle: 0,
           stops: [
-            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
           ],
         },
         opacity: 1,
@@ -89,9 +89,9 @@ describe('fillToAttrs — gradients', () => {
       },
       ctx,
     );
-    expect(attrs).toMatch(/fill="#[0-9a-f]{6}"/);
-    expect(attrs).not.toContain('url(');
-    expect(ctx.report.build().lossy.some((e) => e.kind === 'gradient-unsupported')).toBe(true);
+    // The paint is dropped, not flattened to a representative solid.
+    expect(attrs).toBeNull();
+    expect(ctx.degradations.some((d) => d.code === 'angular-gradient-flattened')).toBe(true);
   });
 });
 
@@ -100,7 +100,7 @@ describe('strokeToAttrs', () => {
     const ctx = makeCtx();
     const stroke: Stroke = {
       paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-      width: 2,
+      weight: uniformStrokeWeight(2),
       opacity: 1,
       position: 'center',
       visible: true,
@@ -108,29 +108,34 @@ describe('strokeToAttrs', () => {
     const attrs = strokeToAttrs(stroke, ctx);
     expect(attrs).toContain('stroke="#000000"');
     expect(attrs).toContain('stroke-width="2"');
-    expect(ctx.report.build().lossy).toHaveLength(0);
+    expect(ctx.degradations).toHaveLength(0);
   });
 
-  it('reports stroke-alignment-approximated for an inside stroke', () => {
+  it('draws an inside stroke as a centered stroke AND records an approximated stroke-alignment degradation (never-silent)', () => {
     const ctx = makeCtx();
-    strokeToAttrs(
+    const attrs = strokeToAttrs(
       {
         paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-        width: 1,
+        weight: uniformStrokeWeight(1),
         opacity: 1,
         position: 'inside',
         visible: true,
       },
       ctx,
     );
-    expect(ctx.report.build().lossy.some((e) => e.kind === 'stroke-alignment-approximated')).toBe(true);
+    // still drawn (geometry present)…
+    expect(attrs).toContain('stroke-width="1"');
+    // …but reported as an approximation, not silently faithful.
+    expect(ctx.degradations).toHaveLength(1);
+    expect(ctx.degradations[0]!.code).toBe('stroke-alignment-approximated');
+    expect(ctx.degradations[0]!.kind).toBe('approximated');
   });
 
   it('emits dash pattern, cap, and phase', () => {
     const attrs = strokeToAttrs(
       {
         paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-        width: 3,
+        weight: uniformStrokeWeight(3),
         opacity: 1,
         position: 'center',
         visible: true,

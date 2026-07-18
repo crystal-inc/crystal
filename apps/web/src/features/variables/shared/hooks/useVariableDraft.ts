@@ -1,15 +1,30 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
+import { useMountEffect } from '@repo/shared/react';
 import {
   getDefaultVariableValue,
   validateVariableValue,
   validateName,
   GENERAL_TYPE_OPTIONS,
+  toggleVariableScopeSelection,
   type Variable,
+  type VariableId,
+  type VariableScope,
   type VariableType,
   type AnyVariableValue,
   type GeneralTypeOption,
 } from '@repo/engine/variables';
-import { useVariableSet, useVariableActions } from '@/features/editor/core/variables';
+import {
+  useVariableActions,
+  useVariableAtPath,
+  useVariableById,
+} from '@/features/editor/core/variables';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import {
+  getCurrentLocalScene,
+  subscribeCurrentLocalScene,
+} from '@/features/editor/core/engine/currentLocalScene';
+import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { VariableLiveEditSession } from '@/features/editor/core/workspace/projections/VariableLiveEditProjection';
 import { useUsageCount } from './useUsageCount';
 
 /**
@@ -40,6 +55,8 @@ export function computeValidationError(
 }
 
 interface DraftInit {
+  editSetId: string | null;
+  editVariableId: VariableId | null;
   editPath: string | null;
   defaultType: VariableType | null;
 }
@@ -56,13 +73,15 @@ export interface VariableDraft {
   name: string;
   value: AnyVariableValue;
   description: string;
-  scopes: string[];
+  scopes: VariableScope[];
   updateConsumers: boolean;
   // derived flags
   isEditMode: boolean;
   isEmpty: boolean;
   isDuplicate: boolean;
   validationError: string | null;
+  saveError: string | null;
+  resolutionError: string | null;
   canSave: boolean;
   showConsentRow: boolean;
   usageTotal: number;
@@ -72,9 +91,9 @@ export interface VariableDraft {
   setName: (name: string) => void;
   setValue: (value: AnyVariableValue) => void;
   setDescription: (description: string) => void;
-  toggleScope: (scope: string) => void;
+  toggleScope: (scope: VariableScope) => void;
   setUpdateConsumers: (updateConsumers: boolean) => void;
-  save: () => Promise<{ conflict?: boolean }>;
+  save: () => Promise<{ conflict?: boolean; error?: string }>;
 }
 
 /**
@@ -94,16 +113,36 @@ export interface VariableDraft {
  * call sites key it on its target, so this hook re-seeds from `init` naturally
  * (reset-with-key) — there is no imperative reset path.
  */
-export function useVariableDraft(setId: string, init: DraftInit): VariableDraft {
-  const variableSet = useVariableSet(setId);
-  const { setVariable, updateVariableAtomic } = useVariableActions();
+export function useVariableDraft(
+  setId: string,
+  init: DraftInit,
+): VariableDraft {
+  const doc = useWorkspaceDoc();
+  const { setVariable } = useVariableActions();
 
   // All state is seeded from `init` at mount; re-targeting is a remount
   // (reset-with-key at the call site), so there's no imperative re-seed.
   const [editPath] = useState<string | null>(init.editPath);
+  const [editSetId] = useState<string | null>(init.editSetId);
+  const [editVariableId] = useState<VariableId | null>(init.editVariableId);
 
-  const existing = editPath ? variableSet?.variables[editPath] : undefined;
-  const isEditMode = editPath !== null && existing !== undefined;
+  const existingLookup = useVariableById(editVariableId);
+  const hasExpectedLocation =
+    existingLookup.kind === 'Found' &&
+    editSetId !== null &&
+    existingLookup.location.setId === editSetId &&
+    existingLookup.location.path === editPath;
+  const existing = hasExpectedLocation ? existingLookup.variable : undefined;
+  const isEditMode = editSetId !== null || editVariableId !== null || editPath !== null;
+  const resolutionError = !isEditMode
+    ? null
+    : existingLookup.kind === 'VariableLocationConflict'
+      ? 'The selected variable has conflicting locations. Resolve the conflict before editing.'
+      : existingLookup.kind === 'Missing'
+        ? 'The selected variable was removed or replaced.'
+        : !hasExpectedLocation
+          ? 'The selected variable moved while this editor was open.'
+          : null;
 
   const initialGeneral: GeneralTypeOption = isEditMode
     ? GENERAL_TYPE_OPTIONS[0]! // unused in edit mode (chooser hidden)
@@ -122,7 +161,7 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
   // The concrete stored type, resolved from the funnel in create mode. A
   // grouping with no child chosen has no resolved type yet (Save is gated).
   const resolvedType: VariableType | null = isEditMode
-    ? existing!.type
+    ? (existing?.type ?? null)
     : (childType ?? generalOption.defaultType);
 
   // `type` is what every downstream field (value input, scoping, validation)
@@ -132,12 +171,120 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
 
   const initialName = existing?.name ?? editPath ?? '';
   const [name, setName] = useState(initialName);
+  const targetSetId = isEditMode && editSetId !== null ? editSetId : setId;
+  const destinationLookup = useVariableAtPath(targetSetId, name);
   const [value, setValue] = useState<AnyVariableValue>(
     existing?.value ?? getDefaultVariableValue(type),
   );
   const [description, setDescription] = useState(existing?.description ?? '');
-  const [scopes, setScopes] = useState<string[]>(existing?.scopes ?? []);
+  const [scopes, setScopes] = useState<VariableScope[]>([...(existing?.scopes ?? [])]);
   const [updateConsumers, setUpdateConsumers] = useState(true);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const liveEditRef = useRef<VariableLiveEditSession | null>(null);
+  const draftRef = useRef({
+    name: initialName,
+    value: existing?.value ?? getDefaultVariableValue(type),
+    description: existing?.description ?? '',
+    scopes: [...(existing?.scopes ?? [])] as VariableScope[],
+    updateConsumers: true,
+    dirty: new Set<'path' | 'name' | 'value' | 'description' | 'scopes'>(),
+  });
+
+  const cancelLiveEdit = useCallback(() => {
+    liveEditRef.current?.cancel();
+    liveEditRef.current = null;
+  }, []);
+
+  useMountEffect(() => {
+    const unsubscribePage = useActivePageStore.subscribe(() =>
+      cancelLiveEdit(),
+    );
+    const unsubscribeScene = subscribeCurrentLocalScene(cancelLiveEdit);
+    return () => {
+      unsubscribePage();
+      unsubscribeScene();
+      cancelLiveEdit();
+    };
+  });
+
+  const previewDraft = useCallback(() => {
+    if (
+      resolutionError ||
+      !isEditMode ||
+      editSetId === null ||
+      editPath === null ||
+      editVariableId === null
+    )
+      return;
+    let session = liveEditRef.current;
+    if (!session) {
+      const localScene = getCurrentLocalScene();
+      const pageId = useActivePageStore.getState().activePageId;
+      session = new VariableLiveEditSession({
+        doc,
+        ...(localScene && pageId ? { localScene, pageId } : {}),
+      });
+      session.begin();
+      liveEditRef.current = session;
+    }
+    const draft = draftRef.current;
+    const changes: Record<string, unknown> = {};
+    if (draft.dirty.has('path')) changes.path = draft.name;
+    if (draft.dirty.has('name')) changes.name = draft.name;
+    if (draft.dirty.has('value')) changes.value = draft.value;
+    if (draft.dirty.has('description')) {
+      changes.description = draft.description.trim() || undefined;
+    }
+    if (draft.dirty.has('scopes')) {
+      changes.scopes = draft.scopes.length > 0 ? draft.scopes : undefined;
+    }
+    session.preview({
+      variableId: editVariableId,
+      expectedLocation: { setId: editSetId, path: editPath },
+      changes,
+      updateConsumers: draft.updateConsumers,
+    });
+  }, [doc, editPath, editSetId, editVariableId, isEditMode, resolutionError]);
+
+  const setDraftName = useCallback(
+    (nextName: string) => {
+      draftRef.current.name = nextName;
+      draftRef.current.dirty.add('path');
+      draftRef.current.dirty.add('name');
+      setName(nextName);
+      previewDraft();
+    },
+    [previewDraft],
+  );
+
+  const setDraftValue = useCallback(
+    (nextValue: AnyVariableValue) => {
+      draftRef.current.value = nextValue;
+      draftRef.current.dirty.add('value');
+      setValue(nextValue);
+      previewDraft();
+    },
+    [previewDraft],
+  );
+
+  const setDraftDescription = useCallback(
+    (nextDescription: string) => {
+      draftRef.current.description = nextDescription;
+      draftRef.current.dirty.add('description');
+      setDescription(nextDescription);
+      previewDraft();
+    },
+    [previewDraft],
+  );
+
+  const setDraftUpdateConsumers = useCallback(
+    (nextUpdateConsumers: boolean) => {
+      draftRef.current.updateConsumers = nextUpdateConsumers;
+      setUpdateConsumers(nextUpdateConsumers);
+      if (draftRef.current.dirty.has('path')) previewDraft();
+    },
+    [previewDraft],
+  );
 
   // Switch the funnel's general bucket: reset specialization, scopes, AND the
   // value. No useEffect — the reset rides the click handler.
@@ -163,7 +310,7 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     (next: VariableType | null) => {
       setChildType(next);
       setScopes([]);
-      setValue(getDefaultVariableValue((next ?? generalOption.defaultType) ?? 'color'));
+      setValue(getDefaultVariableValue(next ?? generalOption.defaultType ?? 'color'));
     },
     [generalOption],
   );
@@ -176,7 +323,7 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
   const showConsentRow = hasNameChanged && usageTotal > 0;
 
   const isEmpty = name.trim() === '';
-  const isDuplicate = !isEmpty && name !== editPath && name in (variableSet?.variables ?? {});
+  const isDuplicate = !isEmpty && name !== editPath && destinationLookup.kind !== 'Missing';
 
   // Run engine validators on the typed value + name. Only raw values get
   // range-checked — references and expressions resolve at display time
@@ -188,16 +335,29 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
   // Groupings (Combination / Option) have no generic value — Save stays
   // disabled until a child specialization is chosen (resolvedType becomes
   // non-null). Leaves / umbrellas always have a concrete resolvedType.
-  const canSave = !isEmpty && !isDuplicate && !validationError && resolvedType !== null;
+  const canSave =
+    !resolutionError && !isEmpty && !isDuplicate && !validationError && resolvedType !== null;
 
-  const toggleScope = useCallback((scope: string) => {
-    setScopes((prev) =>
-      prev.includes(scope) ? prev.filter((s) => s !== scope) : [...prev, scope],
-    );
-  }, []);
+  const toggleScope = useCallback(
+    (scope: VariableScope) => {
+      const nextScopes = toggleVariableScopeSelection(
+        draftRef.current.scopes,
+        scope,
+      );
+      draftRef.current.scopes = nextScopes;
+      draftRef.current.dirty.add('scopes');
+      setScopes(nextScopes);
+      previewDraft();
+    },
+    [previewDraft],
+  );
 
-  const save = useCallback(async (): Promise<{ conflict?: boolean }> => {
+  const save = useCallback(async (): Promise<{
+    conflict?: boolean;
+    error?: string;
+  }> => {
     if (!canSave) return {};
+    setSaveError(null);
 
     const nextVariable: Variable = {
       name,
@@ -207,18 +367,27 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
       scopes: scopes.length > 0 ? scopes : undefined,
     };
 
-    if (isEditMode && editPath !== null) {
-      // Rename (if path changed) + field update in ONE history entry. The
-      // consent flag controls whether other variables' refs and node
-      // bindings get rewritten to the new path.
-      const result = await updateVariableAtomic(setId, editPath, name, nextVariable, {
-        updateConsumers,
-      });
-      if (result.conflict) return { conflict: true };
-    } else {
-      setVariable(setId, name, nextVariable);
+    try {
+      if (
+        isEditMode &&
+        editSetId !== null &&
+        editPath !== null &&
+        editVariableId !== null
+      ) {
+        if (draftRef.current.dirty.size === 0) return {};
+        previewDraft();
+        const session = liveEditRef.current;
+        liveEditRef.current = null;
+        await session?.commit('Edit variable');
+      } else {
+        await setVariable(setId, name, nextVariable);
+      }
+      return {};
+    } catch {
+      const error = 'Could not save variable';
+      setSaveError(error);
+      return { error };
     }
-    return {};
   }, [
     canSave,
     name,
@@ -227,11 +396,13 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     description,
     scopes,
     isEditMode,
+    editSetId,
     editPath,
+    editVariableId,
     updateConsumers,
     setId,
     setVariable,
-    updateVariableAtomic,
+    previewDraft,
   ]);
 
   return {
@@ -240,25 +411,27 @@ export function useVariableDraft(setId: string, init: DraftInit): VariableDraft 
     generalOption,
     resolvedType,
     type,
-    name,
-    value,
-    description,
-    scopes,
+    name: resolutionError ? (editPath ?? '') : name,
+    value: resolutionError ? getDefaultVariableValue(type) : value,
+    description: resolutionError ? '' : description,
+    scopes: resolutionError ? [] : scopes,
     updateConsumers,
     isEditMode,
     isEmpty,
     isDuplicate,
     validationError,
+    saveError,
+    resolutionError,
     canSave,
     showConsentRow,
     usageTotal,
     selectGeneral,
     selectChild,
-    setName,
-    setValue,
-    setDescription,
+    setName: setDraftName,
+    setValue: setDraftValue,
+    setDescription: setDraftDescription,
     toggleScope,
-    setUpdateConsumers,
+    setUpdateConsumers: setDraftUpdateConsumers,
     save,
   };
 }

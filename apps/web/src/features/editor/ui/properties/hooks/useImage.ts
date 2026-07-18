@@ -12,7 +12,7 @@ import { NEUTRAL_IMAGE_ADJUSTMENTS, type ImageAdjustments } from '@repo/paint';
  * Two write paths, split by whether the edit is DRAGGED:
  * - **SCRUB / drag** (`setTileScale`, `setAdjustment` — the tile-scale field and
  *   the 7 tone-adjustment fields are draggable numeric inputs) → `useEditSelection`,
- *   which emits a FULL `image` component patch per node through the live gesture.
+ *   which emits a FULL `image` component patch per node through the live-edit session.
  *   During a gesture the patch PREVIEWS on the `LocalScene` overlay (committed
  *   graph pristine, no version bump) and the whole drag lands as ONE undo entry on
  *   release; a one-shot with no active gesture is a single discrete atomic. The

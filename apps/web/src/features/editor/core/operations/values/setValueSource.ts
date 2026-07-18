@@ -40,6 +40,7 @@ import {
 import type { OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '../../stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 export interface SetValueSourceInput {
   nodeId: string;
@@ -111,7 +112,7 @@ export async function setValueSource(input: SetValueSourceInput): Promise<Operat
     context: doc.variableStore.getFlatContext(),
     baseFontSize: doc.variableStore.getBaseFontSize(),
   };
-  return doc.atomic('Edit value', () => _setValueSource(input, env));
+  return runWorkspaceAction(doc, 'Edit value', () => _setValueSource(input, env));
 }
 
 /**
@@ -135,5 +136,5 @@ export async function clearValueSource(input: ClearValueSourceInput): Promise<Op
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Edit value', () => _clearValueSource(input));
+  return runWorkspaceAction(doc, 'Edit value', () => _clearValueSource(input));
 }

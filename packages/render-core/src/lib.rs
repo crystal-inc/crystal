@@ -46,6 +46,12 @@ pub mod platform;
 #[cfg(all(feature = "metal", not(target_os = "emscripten")))]
 pub mod native_api;
 
+// Export subsystem (Task 5.3): the direct vector-PDF emitter walks the scene
+// mirror + reuses the raster export's geometry helpers to emit a PDF via krilla.
+// Plain `pub mod` (not cfg(test)) so it also compiles for
+// wasm32-unknown-emscripten — the emscripten check keeps krilla building there.
+pub mod export;
+
 pub fn raster_smoke() -> Vec<u8> {
     use skia_safe::{surfaces, Color, Paint, Rect};
     let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");

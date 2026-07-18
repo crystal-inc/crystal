@@ -19,8 +19,8 @@
  * blocked by a persistence problem.
  */
 
-const DB_NAME = 'glaze-fonts-v1';
-const DB_VERSION = 2;
+const DB_NAME = 'glaze-fonts';
+const DB_VERSION = 1;
 
 const STORE_CACHE = 'cache';
 const STORE_USER_ASSETS = 'userAssets';
@@ -144,10 +144,9 @@ function awaitTransaction(tx: IDBTransaction): Promise<void> {
 }
 
 /**
- * Open (or create on first use) the font cache DB. Schema upgrades happen
- * here — current schema is v2 (introduced subset-tagged keys; pre-v2
- * entries are dropped on upgrade since the key shape changed). Future
- * bumps increment DB_VERSION and add a branch in onupgradeneeded.
+ * Open (or create on first use) the canonical font cache DB. This
+ * pre-production schema starts directly at version 1 with subset-tagged
+ * keys and both final stores; there is no earlier internal shape to convert.
  *
  * The promise rejects when IDB itself fails to open (corrupt DB, quota
  * blown, browser refusing to open). Callers wrap in try/catch and degrade.
@@ -159,18 +158,6 @@ function openDb(): Promise<IDBDatabase> {
     const request = idb.open(DB_NAME, DB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
-      // v1 → v2 schema change: keyOf now includes `subsetTag` so the same
-      // (source, family, weight, italic) tuple can hold one entry per
-      // fetched subset. Pre-bump entries don't carry the tag and would
-      // collide under the new key shape, so drop both stores cleanly.
-      // Acceptable data loss: returning users re-fetch font binaries on
-      // first visit after the bump (~120KB × N fonts).
-      if (db.objectStoreNames.contains(STORE_CACHE)) {
-        db.deleteObjectStore(STORE_CACHE);
-      }
-      if (db.objectStoreNames.contains(STORE_USER_ASSETS)) {
-        db.deleteObjectStore(STORE_USER_ASSETS);
-      }
       const store = db.createObjectStore(STORE_CACHE, { keyPath: 'key' });
       // LRU eviction reads entries in ascending lastUsed order — index is
       // mandatory for cache, redundant for userAssets (no eviction there).

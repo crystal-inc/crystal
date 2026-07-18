@@ -24,10 +24,16 @@ export { InvalidConfigFieldError } from './ir/route';
 
 // --- Paint / stroke / effect value types ---
 export * from './paint';
+export * from './image';
 export * from './stroke';
 export * from './effect';
 export * from './constraints';
 export * from './layoutGrid';
+export * from './flexLayout';
+export * from './variable';
+
+// --- Convert (host paint/stroke conversion contract) ---
+export * from './pluginData';
 
 // --- Convert (host paint/stroke conversion contract) ---
 export type { ConversionResult, HostConverter } from './convert/HostConverter';

@@ -45,11 +45,12 @@ interface GradientPanelProps {
    *  drag on any of them opens ONE batch-on-release write session upstream. */
   onInteractionStart?: () => void;
   onInteractionEnd?: () => void;
+  onInteractionCancel?: () => void;
 }
 
-export function GradientPanel({ paint, onChange, onInteractionStart, onInteractionEnd }: GradientPanelProps) {
-  const [selectedStop, setSelectedStop] = useState(0);
-  const currentStop = paint.stops[selectedStop] ?? paint.stops[0]!;
+export function GradientPanel({ paint, onChange, onInteractionStart, onInteractionEnd, onInteractionCancel }: GradientPanelProps) {
+  const [selectedStopId, setSelectedStopId] = useState(() => paint.stops[0]!.id);
+  const currentStop = paint.stops.find((stop) => stop.id === selectedStopId) ?? paint.stops[0]!;
   const stopHsva = rgbaToHsva(currentStop.color);
 
   const handleStopsChange = useCallback(
@@ -60,10 +61,10 @@ export function GradientPanel({ paint, onChange, onInteractionStart, onInteracti
   const handleStopColorChange = useCallback(
     (hsva: HSVA) => {
       const newColor = hsvaToRgba(hsva);
-      const newStops = paint.stops.map((s, i) => i === selectedStop ? { ...s, color: newColor } : s);
+      const newStops = paint.stops.map((stop) => stop.id === currentStop.id ? { ...stop, color: newColor } : stop);
       onChange({ ...paint, stops: newStops } as GradientPaint);
     },
-    [paint, selectedStop, onChange],
+    [paint, currentStop.id, onChange],
   );
 
   const handleAngleChange = useCallback(
@@ -92,11 +93,12 @@ export function GradientPanel({ paint, onChange, onInteractionStart, onInteracti
           type selector) — GradientPanel renders only the per-kind editors. */}
       <GradientStopBar
         stops={paint.stops}
-        selectedIndex={selectedStop}
+        selectedId={currentStop.id}
         onChange={handleStopsChange}
-        onSelectStop={setSelectedStop}
+        onSelectStop={setSelectedStopId}
         onInteractionStart={onInteractionStart}
         onInteractionEnd={onInteractionEnd}
+        onInteractionCancel={onInteractionCancel}
       />
 
       {'angle' in paint && (
@@ -134,18 +136,21 @@ export function GradientPanel({ paint, onChange, onInteractionStart, onInteracti
         onChange={handleStopColorChange}
         onInteractionStart={onInteractionStart}
         onInteractionEnd={onInteractionEnd}
+        onInteractionCancel={onInteractionCancel}
       />
       <HueSlider
         hsva={stopHsva}
         onChange={handleStopColorChange}
         onInteractionStart={onInteractionStart}
         onInteractionEnd={onInteractionEnd}
+        onInteractionCancel={onInteractionCancel}
       />
       <AlphaSlider
         hsva={stopHsva}
         onChange={handleStopColorChange}
         onInteractionStart={onInteractionStart}
         onInteractionEnd={onInteractionEnd}
+        onInteractionCancel={onInteractionCancel}
       />
       <ColorInputs hsva={stopHsva} onChange={handleStopColorChange} />
     </div>

@@ -66,8 +66,8 @@ describe('interpolateColor', () => {
 
 describe('sampleGradient', () => {
   const stops: ColorStop[] = [
-    { position: 0, color: RED },
-    { position: 1, color: BLUE },
+    { id: 'red', position: 0, color: RED },
+    { id: 'blue', position: 1, color: BLUE },
   ];
   it('samples start', () => {
     const r = sampleGradient(stops, 0);
@@ -100,9 +100,9 @@ describe('sampleGradient', () => {
   });
   it('handles 3 stops', () => {
     const threeStops: ColorStop[] = [
-      { position: 0, color: RED },
-      { position: 0.5, color: WHITE },
-      { position: 1, color: BLUE },
+      { id: 'red', position: 0, color: RED },
+      { id: 'white', position: 0.5, color: WHITE },
+      { id: 'blue', position: 1, color: BLUE },
     ];
     const mid = sampleGradient(threeStops, 0.5);
     expect(mid.r).toBeCloseTo(1);
@@ -115,7 +115,7 @@ describe('sampleGradient', () => {
   });
 
   it('single stop → that colour for any t (incl. out of range)', () => {
-    const one: ColorStop[] = [{ position: 0.3, color: RED }];
+    const one: ColorStop[] = [{ id: 'red', position: 0.3, color: RED }];
     expect(sampleGradient(one, 0)).toEqual(RED);
     expect(sampleGradient(one, 0.3)).toEqual(RED);
     expect(sampleGradient(one, 1)).toEqual(RED);
@@ -125,8 +125,8 @@ describe('sampleGradient', () => {
   it('clamps below the first stop / above the last stop position (offset stops)', () => {
     // Stops that do NOT span [0,1]: first at 0.25, last at 0.75.
     const offset: ColorStop[] = [
-      { position: 0.25, color: RED },
-      { position: 0.75, color: BLUE },
+      { id: 'red', position: 0.25, color: RED },
+      { id: 'blue', position: 0.75, color: BLUE },
     ];
     // t below the first stop position → first colour (flat plateau, no extrapolation).
     expect(sampleGradient(offset, 0.1)).toEqual(RED);
@@ -136,8 +136,8 @@ describe('sampleGradient', () => {
 
   it('is monotonic across an achromatic BLACK→WHITE gradient', () => {
     const g: ColorStop[] = [
-      { position: 0, color: BLACK },
-      { position: 1, color: WHITE },
+      { id: 'black', position: 0, color: BLACK },
+      { id: 'white', position: 1, color: WHITE },
     ];
     let prev = sampleGradient(g, 0);
     for (let i = 1; i <= 20; i++) {

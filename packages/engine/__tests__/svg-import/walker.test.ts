@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { uniformStrokeWeight } from '@repo/paint';
 import { parseSvg } from '../../src/svg-import';
 
 describe('walker — paths', () => {
@@ -104,7 +105,7 @@ describe('walker — paint', () => {
     const path = (tree as any)._children[0];
     expect(path.components.fills.fills).toHaveLength(0);
     expect(path.components.strokes.strokes).toHaveLength(1);
-    expect(path.components.strokes.strokes[0].width).toBe(2);
+    expect(path.components.strokes.strokes[0].weight).toEqual(uniformStrokeWeight(2));
   });
 
   it('inherits fill from <g>', async () => {

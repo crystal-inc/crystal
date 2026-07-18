@@ -5,18 +5,19 @@
  *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
  *  - font-ready re-renders (CSS `loadingdone` + MSDF registration)
  *
- * Which engine runs is THE FLIP (`resolveCanvasBackend`): PixiJS `CanvasEngine`,
- * the WASM-backed `RenderCoreCanvasEngine`, or the native (Tauri Metal) fork —
- * same forked engine over an IPC host. All receive the SAME production
- * `stateProvider` / `presenceProvider`, so committing gestures mutate the real
- * document regardless of backend.
+ * ONE render-core backend per platform (`resolveCanvasBackend`): the WASM-backed
+ * `RenderCoreCanvasEngine` in a browser, the native (Tauri Metal) fork over an IPC
+ * host inside Tauri. Both receive the SAME production `stateProvider` /
+ * `presenceProvider`, so committing gestures mutate the real document.
  *
- * Backends form a one-way fallback ladder: `render-core-native → render-core
- * (wasm) → pixi`. If a rung's init fails — OR it dies mid-session (WASM context
- * loss, native IPC hard-failure) — the hook descends to the next rung for the
- * rest of the session WITHOUT bricking the editor (the document is never
- * touched; every render-core backend is read-only over it). It never climbs back
- * up. PixiJS is the terminal rung.
+ * There is NO PixiJS fallback rung and NO descending ladder. If render-core fails
+ * to load/init, loses a WebGL context it can't restore, or (native) latches its
+ * IPC host dead mid-session, the hook writes a VISIBLE typed fatal status
+ * (`rendererStatus`) — `RendererFatalOverlay` renders it. The document is never
+ * touched (render-core is read-only over the scene), so a failure is a rendering
+ * outage the user can recover from by reloading, not data loss. Legitimate
+ * render-core SELF-recovery (WebGL context-restore reapply) still runs — that is
+ * render-core resilience, not a fallback.
  *
  * Returns nothing — the engine takes over the DOM container on mount and
  * cleans up (engine, GL canvas, WASM, observer, subscriptions) on unmount.
@@ -26,19 +27,19 @@
 
 import type { RefObject } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import { onMsdfRegistered, type RenderCoreCanvasEngine, type CanvasEngine } from '@repo/renderer';
-import { createEngine, createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
-import { installDevCanvasHooks } from '@/features/editor/core/workspace/installDevCanvasHooks';
+import { onMsdfRegistered, type RenderCoreCanvasEngine } from '@repo/renderer';
+import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
 import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
-import { resolveCanvasBackend, type CanvasBackend } from '@/features/editor/core/engine/engineFlip';
+import { resolveCanvasBackend } from '@/features/editor/core/engine/engineFlip';
 import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
 import { createTauriRenderCoreHost } from '@/features/editor/core/engine/hosts/tauriRenderCoreHost';
 import { wireCanvasRect } from '@/features/editor/core/engine/hosts/wireCanvasRect';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
@@ -51,11 +52,11 @@ import {
 
 /**
  * The minimal engine surface the ancillary wiring (font re-render listeners +
- * the preview consumer) depends on — shared verbatim by both backends.
+ * the preview consumer) depends on.
  */
 interface LiveEngine {
   markDirty(): void;
-  getLocalScene(): ReturnType<CanvasEngine['getLocalScene']>;
+  getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
   destroy(): void;
 }
 
@@ -66,11 +67,23 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
     let cancelled = false;
 
-    // Production state/presence — the SAME instances both backends receive, so
+    // Reset any prior fatal state (StrictMode remount / navigation) before we
+    // attempt to bring the backend up.
+    useRendererStatusStore.getState().setRendererStatus({ kind: 'pending' });
+
+    /** Surface a VISIBLE typed fatal state — there is no fallback backend. */
+    function fatal(reason: string, err?: unknown): void {
+      if (cancelled) return;
+      console.error(`[useCanvasEngine] render-core unavailable: ${reason}`, err);
+      teardownCurrentEngine();
+      useRendererStatusStore.getState().setRendererStatus({ kind: 'fatal', reason });
+    }
+
+    // Production state/presence — the SAME instances the backend receives, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
     const provider = createStateProvider();
 
-    // Track CSS size of the canvas mount for viewport-focus math (shared).
+    // Track CSS size of the canvas mount for viewport-focus math.
     useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
     const resizeObserver = new ResizeObserver(([entry]) => {
       if (!entry) return;
@@ -79,36 +92,31 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     });
     resizeObserver.observe(container);
 
-    // The currently-mounted engine + its post-init ancillary teardown. Re-pointed
-    // on a mid-session fallback (fork → PixiJS).
+    // The mounted engine + its post-init ancillary teardown.
     let engine: LiveEngine | null = null;
     let ancillaryTeardown: (() => void) | null = null;
     // Render-core's loaded handle (GL context + WASM) — torn down on unmount /
-    // fallback. Null on the native + PixiJS paths.
+    // fatal. Null on the native path.
     let renderCore: LoadedRenderCore | null = null;
-    // The native (Tauri IPC) render-core host — torn down on unmount / fallback.
-    // Null on the WASM + PixiJS paths.
+    // The native (Tauri IPC) render-core host — torn down on unmount / fatal.
+    // Null on the WASM path.
     let nativeHost: ReturnType<typeof createTauriRenderCoreHost> | null = null;
     // Disconnects the native canvas-rect ResizeObserver (set_canvas_rect wiring).
-    // Null on the WASM + PixiJS paths.
+    // Null on the WASM path.
     let nativeCanvasRectDispose: (() => void) | null = null;
     // The canvas render-core uses (the WASM path owns a WebGL surface on it; the
     // native path uses it only for input sizing / geometry — no GL). Removed on
-    // unmount / fallback. Null on the PixiJS path.
+    // unmount / fatal.
     let glCanvas: HTMLCanvasElement | null = null;
-    // The rung currently mounted (or being mounted). Fallbacks are one-way per
-    // rung: a straggler fallback from a rung we've already left (its `from` no
-    // longer equals this) is ignored, so a failing backend can never flicker.
-    let currentBackend: CanvasBackend | null = null;
 
     /**
-     * Wire the post-init ancillary every backend shares: font-ready re-renders
-     * + the preview consumer (re-installed on page switch). Returns its teardown.
+     * Wire the post-init ancillary: font-ready re-renders + the preview consumer
+     * (re-installed on page switch). Returns its teardown.
      */
     function wireAncillary(live: LiveEngine): () => void {
       // Publish the engine's LocalScene so non-canvas code (the property panel's
-      // `useLiveGesture` scrub previews) can mirror onto the SAME overlay the
-      // renderer merges. Cleared on teardown / fallback below.
+      // `useLiveEditSession` scrub previews) can mirror onto the SAME overlay the
+      // renderer merges. Cleared on teardown below.
       setCurrentLocalScene(live.getLocalScene());
 
       // Google fonts (e.g. from a .fig import) load asynchronously; text
@@ -118,11 +126,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       const onFontsLoaded = (): void => live.markDirty();
       document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
 
-      // MSDF BitmapFonts (baked by the dynamic SDF worker; see sdfPrewarm)
-      // register OUTSIDE `document.fonts` — they live in PixiJS's Cache, not the
-      // CSS FontFaceSet. Without this kick the engine never knows to retry a text
-      // node whose first recompute happened before its MSDF landed, and the run
-      // renders blank until something else dirties it.
+      // MSDF BitmapFonts register OUTSIDE `document.fonts`. Without this kick the
+      // engine never knows to retry a text node whose first recompute happened
+      // before its MSDF landed, and the run renders blank until something else
+      // dirties it.
       const offMsdf = onMsdfRegistered(() => live.markDirty());
 
       // Wire the preview consumer for the active page; re-install on page switch.
@@ -171,7 +178,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
       return () => {
         // The published LocalScene is this engine's — drop it so a scrub after
-        // teardown / fallback can't mirror onto a dead overlay.
+        // teardown can't mirror onto a dead overlay.
         setCurrentLocalScene(null);
         document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
         offMsdf();
@@ -180,9 +187,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         previewCtrl = null;
         installedGraph = null;
         // Dev-only: the render-core profiler handlers close over the engine, so
-        // clear them on teardown/fallback — otherwise toggling a profiler
-        // checkbox after the fork is gone would call into a destroyed engine.
-        // (Whole block is tree-shaken from production.)
+        // clear them on teardown — otherwise toggling a profiler checkbox after
+        // the engine is gone would call into a destroyed engine. (Whole block is
+        // tree-shaken from production.)
         if (import.meta.env.DEV) {
           registerDebugTilesHandler(null);
           registerPhantomCheckHandler(null);
@@ -190,43 +197,17 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       };
     }
 
-    /** Build the PixiJS engine + wire ancillary once its async init resolves. */
-    function mountPixi(): void {
-      if (cancelled) return;
-      currentBackend = 'pixi';
-      const pixi = createEngine();
-      engine = pixi;
-      pixi.init(container!, provider, presenceProvider).then(() => {
-        if (cancelled) {
-          pixi.destroy();
-          return;
-        }
-        ancillaryTeardown = wireAncillary(pixi);
-        // Under the PixiJS kill-switch there are no render-core metrics — tell the
-        // profiler overlay to degrade (dev-only).
-        if (import.meta.env.DEV) setProfilerBackend('pixi');
-        // Dev-only canvas debug hooks (window.__fitContent/__focusRect/__focusNode/
-        // __setPage/__PIXI_APP__) for console + headless screenshot driving. PixiJS
-        // path only — they expose the Pixi Application; stripped from prod by the DEV guard.
-        if (import.meta.env.DEV) installDevCanvasHooks(pixi, provider);
-      }).catch((err) => {
-        if (!cancelled) console.error('CanvasEngine init failed:', err);
-      });
-    }
-
     /**
      * Tear down whatever engine + backend resources are currently mounted — the
-     * WASM GL handle, the native IPC host, the render-core canvas, the
-     * fork/Pixi engine, and the shared ancillary. Shared by the unmount cleanup
-     * and every fallback. Each `?.` is a no-op for the backends that don't own
-     * that resource.
+     * WASM GL handle, the native IPC host, the render-core canvas, the engine,
+     * and the shared ancillary. Shared by the unmount cleanup and the fatal path.
+     * Each `?.` is a no-op for the backend that doesn't own that resource.
      */
     function teardownCurrentEngine(): void {
       ancillaryTeardown?.();
       ancillaryTeardown = null;
-      // The fork owned the raster-export channel — clear it so PNG/JPG export
-      // reports never-silent ("unavailable") instead of calling a torn-down engine
-      // (PixiJS has no export channel).
+      // Clear the raster-export channel so PNG/JPG export reports never-silent
+      // ("unavailable") instead of calling a torn-down engine.
       setActiveExportChannel(null);
       if (import.meta.env.DEV) setDevSamplePixel(null);
       engine?.destroy();
@@ -241,40 +222,18 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
       glCanvas = null;
     }
 
-    /**
-     * Descend one rung of the fallback ladder after `from` fails or dies:
-     * native → wasm, wasm → pixi (pixi is terminal). The document is untouched —
-     * every render-core backend is read-only over the scene — so the user keeps
-     * editing seamlessly. One-way: a straggler fallback whose `from` no longer
-     * matches the mounted rung (e.g. a late native IPC rejection arriving after
-     * we already descended to wasm) is ignored, so a failing backend can't
-     * flicker or climb back up.
-     */
-    function fallbackFrom(from: CanvasBackend, reason: string, err?: unknown): void {
-      if (cancelled || currentBackend !== from) return;
-      // [TRAIL-DEBUG] record the full descent so a headless probe can read it.
-      const __d = (window as unknown as { __BACKEND_DEBUG?: Record<string, unknown> }).__BACKEND_DEBUG;
-      if (__d) {
-        __d.fellBack = true;
-        __d.fallbackReason = `${reason}: ${err instanceof Error ? err.message : String(err)}`;
-        const descent = (__d.descent as string[] | undefined) ?? [];
-        descent.push(`${from}: ${reason}`);
-        __d.descent = descent;
-      }
-      console.warn(`[useCanvasEngine] ${from} unavailable — descending: ${reason}`, err);
-      teardownCurrentEngine();
-      if (from === 'render-core-native') mountRenderCore();
-      else if (from === 'render-core') mountPixi();
-      // 'pixi' is terminal — there is no lower rung.
+    /** Mark render-core ready (clears the pending status). */
+    function markReady(): void {
+      if (cancelled) return;
+      useRendererStatusStore.getState().setRendererStatus({ kind: 'ready' });
     }
 
     /**
      * Build the render-core fork: create the GL canvas (device-pixel sized),
      * load the WASM + init_gl, construct the fork over the REAL provider, init.
-     * On any failure during the async load it falls back to PixiJS.
+     * On any failure during the async load it surfaces the typed fatal state.
      */
     function mountRenderCore(): void {
-      currentBackend = 'render-core';
       const dpr = window.devicePixelRatio || 1;
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(container!.clientWidth * dpr);
@@ -291,11 +250,13 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         onContextRestored: (reinitOk) => {
           if (cancelled) return;
           if (reinitOk) {
+            // Legitimate render-core self-recovery — reapply the scene onto the
+            // re-acquired context. This is resilience, not a fallback.
             (engine as RenderCoreCanvasEngine | null)?.reapplyAfterRestore?.();
           } else {
-            // The re-acquired context couldn't be wrapped — the fork can't
-            // paint. Descend so the session isn't a black canvas.
-            fallbackFrom('render-core', 'WebGL context restore failed');
+            // The re-acquired context couldn't be wrapped — render-core can't
+            // paint and there is no fallback backend.
+            fatal('WebGL context restore failed');
           }
         },
       }).then((loaded) => {
@@ -314,25 +275,18 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           fork.init(container!, provider, presenceProvider);
           ancillaryTeardown = wireAncillary(fork);
           // Register the render-core RASTER-EXPORT channel into apps/web's export
-          // seam (X2 → Phase-7 export E) so runExport's PNG/JPG path reaches a real
-          // channel. Bound to the fork's private wasm module + live delta serializer
-          // — resolved at call time, so it stays correct across page switches.
-          // Cleared on fallback / unmount (below), mirroring the text-layout source.
-          // `null` when the wasm build lacks the export exports → runExport stays
-          // never-silent ("raster export unavailable"). NOT a dev-only feature.
+          // seam so runExport's PNG/JPG path reaches a real channel. `null` when
+          // the wasm build lacks the export exports → runExport stays never-silent
+          // ("raster export unavailable").
           setActiveExportChannel(fork.getExportChannel());
-          // Dev-only: expose the render-core device-pixel sampler + a settle
-          // drive so the e2e image-paint gate can force a fresh frame (the GL
-          // surface doesn't preserve the drawing buffer) then assert a node
-          // painted a real bitmap.
           if (import.meta.env.DEV) {
+            // Dev-only: expose the render-core device-pixel sampler + a settle
+            // drive so the e2e image-paint gate can force a fresh frame then
+            // assert a node painted a real bitmap.
             setDevSamplePixel(
               (x, y) => loaded.samplePixel(x, y),
               () => fork.settleToFull(),
             );
-            // Feed the perf-overlay bus: each rendered frame's render-core metrics
-            // flow through the engine sink to the profiler. Zero-cost in prod
-            // (this whole block is stripped) and when no overlay subscribes.
             setProfilerBackend('render-core');
             fork.setFrameMetricsSink((sample) =>
               publishFrameMetrics({
@@ -342,17 +296,16 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
                 tsEngine: sample.tsEngine,
               }),
             );
-            // Let the profiler's tile-debug checkbox drive render-core's overlay.
             registerDebugTilesHandler((on) => fork.setDebugTiles(on));
-            // Let the profiler's phantom-check checkbox drive render-core's probe.
             registerPhantomCheckHandler((on) => fork.setPhantomCheck(on));
           }
+          markReady();
         } catch (err) {
-          fallbackFrom('render-core', 'render-core engine init threw', err);
+          fatal('render-core engine init threw', err);
         }
       }).catch((err) => {
         // loadRenderCore rejected (WASM fetch, GL acquire, or init_gl non-zero).
-        fallbackFrom('render-core', 'render-core failed to load', err);
+        fatal('render-core failed to load', err);
       });
     }
 
@@ -361,15 +314,14 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
      * canvas here — the native Metal layer paints BENEATH the webview — but
      * `createRenderCoreEngine` still needs a DOM canvas for input sizing +
      * ResizeObserver geometry. So we create the SAME element the WASM path does,
-     * MINUS `loadRenderCore`'s GL acquisition (no `getContext`, no context-loss
-     * listeners); it stays visually transparent, and Phase 3 wires the actual
-     * native layer geometry through the host's `setCanvasRect` (set_canvas_rect).
-     * If the Tauri host can't be constructed (IPC absent) or its init throws — or
-     * the host dies mid-session (`onHostDead`) — we descend to the WASM fork.
+     * MINUS `loadRenderCore`'s GL acquisition; it stays visually transparent, and
+     * the native layer geometry is wired through the host's `setCanvasRect`.
+     * If the Tauri host can't be constructed (IPC absent), its init throws, or the
+     * host dies mid-session (`onHostDead`), we surface the typed fatal state —
+     * there is no WASM/Pixi rung to descend to.
      */
     function mountNative(): void {
       if (cancelled) return;
-      currentBackend = 'render-core-native';
       const dpr = window.devicePixelRatio || 1;
       const canvas = document.createElement('canvas');
       canvas.width = Math.round(container!.clientWidth * dpr);
@@ -384,10 +336,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
       try {
         const host = createTauriRenderCoreHost({
-          // Mid-session native death (IPC hard-failure) descends to the WASM fork
-          // for the rest of the session. One-way (see `fallbackFrom`).
-          onHostDead: (reason) =>
-            fallbackFrom('render-core-native', `native host died (${reason})`),
+          // Mid-session native death (IPC hard-failure) is fatal — there is no
+          // lower rung. Surfaces the typed fatal state.
+          onHostDead: (reason) => fatal(`native render host died (${reason})`),
         });
         nativeHost = host;
         const fork = createRenderCoreEngine(host, canvas);
@@ -397,16 +348,15 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
         fork.init(container!, provider, presenceProvider);
         ancillaryTeardown = wireAncillary(fork);
         // Raster-export parity: the native fork's getExportChannel() returns an
-        // async ExportChannel over the Tauri `export_node` IPC (X2), so PNG/JPG
-        // export works on native too. Arms the same seam mountRenderCore does.
+        // async ExportChannel over the Tauri `export_node` IPC, so PNG/JPG export
+        // works on native too.
         setActiveExportChannel(fork.getExportChannel());
         // Align the native Metal layer to the webview canvas: push its CSS rect +
-        // dpr once now and on every layout change (set_canvas_rect). No-op on the
-        // other backends (this path only).
+        // dpr once now and on every layout change (set_canvas_rect).
         nativeCanvasRectDispose = wireCanvasRect(host, canvas);
         if (import.meta.env.DEV) {
           // No `setDevSamplePixel` on native: the eyedropper read-back is async
-          // (IPC), while the dev sampler hook is synchronous — Phase 3 wires it.
+          // (IPC), while the dev sampler hook is synchronous.
           setProfilerBackend('render-core');
           fork.setFrameMetricsSink((sample) =>
             publishFrameMetrics({
@@ -419,34 +369,16 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           registerDebugTilesHandler((on) => fork.setDebugTiles(on));
           registerPhantomCheckHandler((on) => fork.setPhantomCheck(on));
         }
+        markReady();
       } catch (err) {
-        fallbackFrom('render-core-native', 'native host init threw', err);
+        fatal('native render host init threw', err);
       }
     }
 
-    // [TRAIL-DEBUG] expose the backend decision + fallback reason so a headless
-    // Playwright session can confirm which renderer actually mounted.
-    if (import.meta.env.DEV) {
-      (window as unknown as { __BACKEND_DEBUG?: unknown }).__BACKEND_DEBUG = {
-        resolved: resolveCanvasBackend(),
-        viteFlag: import.meta.env.VITE_RENDER_CORE ?? '(undefined)',
-        urlOverride: new URLSearchParams(window.location.search).get('renderer'),
-        lsOverride: (() => { try { return window.localStorage.getItem('renderer'); } catch { return 'THREW'; } })(),
-        mounted: null,
-        fellBack: false,
-        fallbackReason: null,
-        descent: [],
-      };
-    }
-    const __dbg = (window as unknown as { __BACKEND_DEBUG?: Record<string, unknown> }).__BACKEND_DEBUG;
-    const backend = resolveCanvasBackend();
-    if (__dbg) __dbg.mounted = `${backend}(attempt)`;
-    if (backend === 'render-core-native') {
+    if (resolveCanvasBackend() === 'render-core-native') {
       mountNative();
-    } else if (backend === 'render-core') {
-      mountRenderCore();
     } else {
-      mountPixi();
+      mountRenderCore();
     }
 
     return () => {

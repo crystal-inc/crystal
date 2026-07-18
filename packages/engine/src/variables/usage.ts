@@ -1,13 +1,12 @@
 import type { BaseNode } from '../nodes/types';
-import type { AnyVariableValue, VariableSet } from './types';
+import type { AnyVariableValue, MaterializedVariableSet } from './types';
 import { asPureReference, findReferences } from './source/references';
 import { forEachSource } from './walk';
 import { hasSource, hasParts } from './predicates';
 
-/** Minimal store surface consumed by `computeUsageIndex`. Compatible with
- *  both the legacy engine VariableStore and the Y-backed @repo/workspace one. */
+/** Minimal canonical store surface consumed by `computeUsageIndex`. */
 interface VariableStoreLike {
-  getSets(): ReadonlyMap<string, VariableSet>;
+  getSets(): ReadonlyMap<string, MaterializedVariableSet>;
 }
 
 // --- Public types ---
@@ -47,7 +46,9 @@ export function collectReferencedPaths(value: AnyVariableValue): string[] {
 /**
  * Classify the top-level kind of a token for usage categorization.
  */
-function classifyTokenKind(value: AnyVariableValue): 'reference' | 'expression' | 'composite-field' {
+function classifyTokenKind(
+  value: AnyVariableValue,
+): 'reference' | 'expression' | 'composite-field' {
   if (hasSource(value)) {
     if (asPureReference(value.source) !== null) return 'reference';
     if (findReferences(value.source).length > 0) return 'expression';
@@ -64,7 +65,7 @@ function classifyTokenKind(value: AnyVariableValue): 'reference' | 'expression' 
  *
  * The `graph` parameter is optional — when omitted (and `pages` is also
  * omitted), only variable-to-variable usages are counted (useful during
- * serialization/migration where the graph isn't yet available).
+ * serialization/import where the graph isn't yet available).
  */
 export function computeUsageIndex(
   store: VariableStoreLike,
@@ -94,7 +95,8 @@ export function computeUsageIndex(
 
   // 1. Variable-to-variable references (every set)
   for (const set of store.getSets().values()) {
-    for (const [varPath, variable] of Object.entries(set.variables)) {
+    for (const variable of set.variables.values()) {
+      const varPath = variable.path ?? variable.name;
       const referenced = collectReferencedPaths(variable.value);
       if (referenced.length === 0) continue;
 

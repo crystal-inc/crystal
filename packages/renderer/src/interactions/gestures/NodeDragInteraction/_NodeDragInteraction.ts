@@ -9,17 +9,17 @@
  *
  * Transform state flow (OVERLAY model — read-only-core compatible):
  * - pointerdown: cache pre-drag world start of every dragged node; arm a
- *   `LiveGesture` (kind `'drag'`, presence backend) and seed the presence frame.
+ *   `NodeLiveEditSession` (kind `'drag'`, presence backend) and seed the presence frame.
  * - pointermove: drive OVERLAYS, never the graph:
  *     • translation → `gesture.preview({ kind:'node', patch:{ transform } })`
  *       per dragged id (WORLD x/y). The primitive lands each on the presence
  *       overlay (kind `'drag'`); the canvas renderer merges via
  *       `effectiveTransform`, the render-core mirror via `PresenceModifierBridge`.
  *       NO graph write.
- *     • reparent (dwell into a frame) → `localScene.reparent(id, frameId)`.
+ *     • reparent (dwell into a frame) → `overlay.reparent(id, frameId)`.
  *       This LocalScene claim is NodeDrag's OWN overlay logic (the primitive
  *       doesn't own it); the renderer places the shape under the ghost parent.
- *     • reorder (auto-layout flow) → `localScene.reorder(id, fractionalIndex)`.
+ *     • reorder (auto-layout flow) → `overlay.reorder(id, fractionalIndex)`.
  *   The graph stays the single source of truth; every consumer that reads the
  *   merged view (canvas, render-core) sees the gesture live, but the document
  *   is untouched.
@@ -27,11 +27,10 @@
  *   state ONCE — the `finalize` REPLACES the primitive's default override write
  *   with the reparent-aware body: real transform writes + real `moveNode`
  *   reparent + real `reorderChildren` + prune, then `maybeAbsorbAfterPlace`.
- *   Exactly one labeled undo entry. `cleanup` releases the LocalScene
- *   reparent/reorder claims (the primitive clears presence + its own overrides).
- * - pointercancel: `gesture.cancel()` clears presence, `cleanup` clears the
- *   LocalScene claims, NO commit. The node snaps back automatically because the
- *   graph was never touched.
+ *   Exactly one labeled undo entry. The gesture terminal path releases presence
+ *   plus the complete owner-bound LocalScene projection.
+ * - pointercancel: `gesture.cancel()` releases both preview channels, NO commit.
+ *   The node snaps back automatically because the graph was never touched.
  *
  * Alt-drag note: the one-shot duplication at threshold-cross still writes the
  * graph directly (a real, independently-undoable node creation — NOT an
@@ -39,7 +38,13 @@
  * same overlay path as any node.
  */
 import { getParentWorldOffset, type Bounds, type Point } from '@repo/engine/geometry';
-import { findDropTargetContainer, findClickTarget, indexBetween, type SceneGraphLike } from '@repo/engine/scene';
+import {
+  findDropTargetContainer,
+  findClickTarget,
+  indexBetween,
+  type OwnedLocalScene,
+  type SceneGraphLike,
+} from '@repo/engine/scene';
 import { hitTestGrab } from '../../helpers/hitTestGrab';
 import { getAutoLayoutConfig, hasComponent } from '@repo/engine/nodes';
 import { maybeAbsorbAfterPlace, pruneEmptyAncestors } from '@repo/engine/operations';
@@ -47,7 +52,7 @@ import { resolveAutoLayout, type LayoutChildInput, type LayoutConfig } from '@re
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
 import type { NodeComponentOverride } from '../../../core/PresenceProvider';
 import type { CanvasInteraction } from '../../CanvasInteraction';
-import { LiveGesture } from '../../LiveGesture';
+import { NodeLiveEditSession } from '../../NodeLiveEditSession';
 import { FrameEnterDwell } from './FrameEnterDwell';
 import { DropHighlight } from './DropHighlight';
 import { AltDragDuplicator } from './AltDragDuplicator';
@@ -69,8 +74,9 @@ interface ReorderIntent {
 }
 
 interface MoveState {
-  /** The live-gesture primitive owns presence previews + the single atomic commit. */
-  gesture: LiveGesture;
+  /** The live-edit session owns presence previews and the single atomic commit. */
+  gesture: NodeLiveEditSession;
+  overlay: OwnedLocalScene;
   nodeId: string;
   nodeStartWorldX: number;
   nodeStartWorldY: number;
@@ -144,9 +150,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const graph = this.context.state.getGraph();
     const { isEscapeLocked } = this.context.state.getLocks();
     const nodeId = this.moveState?.nodeId;
-    return findDropTargetContainer(
-      graph, draggedBounds, excludeIds, DROP_OVERLAP_THRESHOLD, isEscapeLocked, nodeId,
-    );
+    return findDropTargetContainer(graph, draggedBounds, excludeIds, DROP_OVERLAP_THRESHOLD, isEscapeLocked, nodeId);
   }
 
   onPointerDown(e: PointerEvent, worldPoint: Point, _canvasRect: DOMRect): boolean {
@@ -260,7 +264,10 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     // The axis-locked pointer position — feeds snap + reorder so their deltas
     // honor the lock too (not the raw cursor).
-    const lockedCursor: Point = { x: cursorStartWorld.x + dx, y: cursorStartWorld.y + dy };
+    const lockedCursor: Point = {
+      x: cursorStartWorld.x + dx,
+      y: cursorStartWorld.y + dy,
+    };
 
     const state = this.context.state;
     const graph = state.getGraph();
@@ -270,7 +277,9 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Snap using combined bounds of all dragged nodes.
     if (!snapBypass) {
       const combinedBounds = this.multiSelect.computeCombinedBounds(
-        { x: nodeStartWorldX, y: nodeStartWorldY }, lockedCursor, graph,
+        { x: nodeStartWorldX, y: nodeStartWorldY },
+        lockedCursor,
+        graph,
       );
       const snapDelta = this.snap.computeSnap(combinedBounds, this.multiSelect.getAllDraggedIds(), graph);
       targetWorldX += snapDelta.dx;
@@ -283,7 +292,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     ms.lastTargetY = targetWorldY;
 
     // Auto-layout fast path: when the node's committed parent is an auto-layout
-    // frame, drag reorders siblings along the layout axis via `LocalScene.reorder`
+    // frame, drag reorders siblings along the layout axis via the owned overlay
     // instead of free-positioning + reparent. No graph mutation.
     const parentNode = node.parentId ? graph.getNode(node.parentId) : null;
     const parentLayout = parentNode?.components.children?.layout;
@@ -294,7 +303,12 @@ export class NodeDragInteraction implements CanvasInteraction {
     }
 
     const t = node.components.transform;
-    const draggedBounds: Bounds = { x: targetWorldX, y: targetWorldY, width: t.width, height: t.height };
+    const draggedBounds: Bounds = {
+      x: targetWorldX,
+      y: targetWorldY,
+      width: t.width,
+      height: t.height,
+    };
     const candidateParentId = this.findDropTarget(draggedBounds, excludeIds);
 
     // Dwell state machine — three cases, keyed on the relationship between the
@@ -425,10 +439,7 @@ export class NodeDragInteraction implements CanvasInteraction {
         // exactly the recorded sibling set — guards against a stale order).
         if (reorderIntent) {
           const live = new Set(graph.getChildIds(reorderIntent.parentId));
-          if (
-            live.size === reorderIntent.order.length &&
-            reorderIntent.order.every((id) => live.has(id))
-          ) {
+          if (live.size === reorderIntent.order.length && reorderIntent.order.every((id) => live.has(id))) {
             state.reorderChildren(reorderIntent.parentId, reorderIntent.order);
           }
         }
@@ -451,7 +462,7 @@ export class NodeDragInteraction implements CanvasInteraction {
   }
 
   /**
-   * Reorder the primary node within its auto-layout parent via `LocalScene.reorder`.
+   * Reorder the primary node within its auto-layout parent via the owned overlay.
    * Computes the insertion index by sibling midpoints (same as the legacy graph
    * path), then writes a fractional index between the neighbours at that slot so
    * the renderer's merged child sort places the node there. Records the intended
@@ -508,15 +519,14 @@ export class NodeDragInteraction implements CanvasInteraction {
     // in the renderer's merged child sort. Read the live committed indices of
     // the surrounding siblings.
     const entries = graph.getChildEntries(parentId);
-    const indexOf = (id: string): string | null =>
-      entries.find((entry) => entry.id === id)?.index ?? null;
+    const indexOf = (id: string): string | null => entries.find((entry) => entry.id === id)?.index ?? null;
     const prevId = insertAt > 0 ? newOrder[insertAt - 1]! : null;
     const nextId = insertAt + 1 < newOrder.length ? newOrder[insertAt + 1]! : null;
     const prevIndex = prevId ? indexOf(prevId) : null;
     const nextIndex = nextId ? indexOf(nextId) : null;
     const fractional = indexBetween(prevIndex, nextIndex);
 
-    this.context.localScene.reorder(nodeId, fractional);
+    this.moveState!.overlay.reorder(nodeId, fractional);
     this.moveState!.reorderIntent = { parentId, order: newOrder };
 
     // Recompute the live sibling reflow against the now-updated merged order so
@@ -539,19 +549,14 @@ export class NodeDragInteraction implements CanvasInteraction {
    * sibling shift, and resizing the frame would require a graph write the
    * read-only-core model forbids.
    */
-  private publishSiblingReflow(
-    draggedId: string,
-    parentId: string,
-    layout: LayoutConfig,
-    graph: SceneGraphLike,
-  ): void {
+  private publishSiblingReflow(draggedId: string, parentId: string, layout: LayoutConfig, graph: SceneGraphLike): void {
     const ms = this.moveState;
     if (!ms) return;
     const frame = graph.getNode(parentId);
     if (!frame || !hasComponent(frame, 'children')) return;
 
     // Build childInputs from the merged (reorder-aware) order, mirroring
-    // AutoLayoutSystem: skip children that don't participate in flow.
+    // Auto-layout projection: skip children that don't participate in flow.
     const mergedEntries = this.context.localScene.getEffectiveChildEntries(parentId);
     const childInputs: LayoutChildInput[] = [];
     for (const entry of mergedEntries) {
@@ -581,7 +586,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     if (parentId === ms.originalParentId) {
       // Back to the committed parent — drop any reparent claim so the renderer
       // falls back to the real parent.
-      this.context.localScene.releaseReparent(ms.nodeId);
+      ms.overlay.releaseReparent(ms.nodeId);
     } else {
       // Reparent claim to a frame OR to root (null) — both supported by
       // LocalScene. Preview-only; the real moveNode waits for commit.
@@ -593,8 +598,7 @@ export class NodeDragInteraction implements CanvasInteraction {
       // gated on `enabled`, so the body would render under the COMMITTED parent
       // with a preview-parent-local override → a constant frame-offset jump). As
       // the active gesture we own the overlay, so re-enable it for our claim.
-      this.context.localScene.setEnabled(true);
-      this.context.localScene.reparent(ms.nodeId, parentId);
+      ms.overlay.reparent(ms.nodeId, parentId);
     }
     ms.previewParentId = parentId;
   }
@@ -603,8 +607,8 @@ export class NodeDragInteraction implements CanvasInteraction {
     // Cancel the gesture FIRST — the primitive owns presence, so this nulls the
     // presence frame (and releases any of its own overrides). Idempotent after a
     // commit/cancel already ran on this gesture. The reparent + reorder claims
-    // are NodeDrag's OWN LocalScene overlay logic (the primitive doesn't own
-    // them), so `localScene.clear()` below still releases those.
+    // share the same owner capability, so the gesture terminal path also
+    // releases NodeDrag's reparent and reorder claims.
     this.moveState?.gesture.cancel();
     this.unsubKeyDown?.();
     this.unsubKeyUp?.();
@@ -615,7 +619,6 @@ export class NodeDragInteraction implements CanvasInteraction {
     this.multiSelect.clear();
     this.altDuplicate.clear();
     this.cursor.end();
-    this.context.localScene.clear();
     this.moveState = null;
   }
 
@@ -695,14 +698,15 @@ export class NodeDragInteraction implements CanvasInteraction {
 
     this.multiSelect.init(nodeId, worldPoint, this.context.state);
 
-    // Arm the live-gesture primitive. `overlay: 'presence'` forces the presence
+    // Arm the live-edit session. `overlay: 'presence'` forces the presence
     // backend (drag overrides carry WORLD coords the presence render path
     // converts) AND is what makes `begin(nodeIds)` seed the in-flight frame, so a
     // handle/label observer sees the gesture before the first pointermove.
-    const gesture = new LiveGesture({
+    const overlay = this.context.localScene.forOwner(Symbol('node-drag'));
+    const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
-      localScene: this.context.localScene,
+      localScene: overlay,
       overlay: 'presence',
       kind: 'drag',
     });
@@ -711,6 +715,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     const parentId = node?.parentId ?? null;
     this.moveState = {
       gesture,
+      overlay,
       nodeId,
       nodeStartWorldX: worldPos.x,
       nodeStartWorldY: worldPos.y,
@@ -737,13 +742,13 @@ export class NodeDragInteraction implements CanvasInteraction {
     // overrides on the original node) and drop any stale overlay claim before
     // re-arming a fresh gesture on the freshly duplicated copy.
     this.moveState?.gesture.cancel();
-    this.context.localScene.clear();
     this.beginDrag(newNodeId, worldPoint);
   }
 
   /** Resolve which node to drag and update selection. */
   private resolveDragTarget(
-    e: PointerEvent, rawHitId: string,
+    e: PointerEvent,
+    rawHitId: string,
     graph: ReturnType<SharedEngineContext['state']['getGraph']>,
     state: SharedEngineContext['state'],
   ): string | null {
@@ -753,9 +758,7 @@ export class NodeDragInteraction implements CanvasInteraction {
     // gives the user an obvious "drag the thing I just selected" affordance.
     // This also covers the case where a top-level frame is selected via its
     // label: the next pointerdown on its body grabs the frame for drag.
-    const nodeId: string | null = selectedIds.has(rawHitId)
-      ? rawHitId
-      : findClickTarget(graph, rawHitId, selectedIds);
+    const nodeId: string | null = selectedIds.has(rawHitId) ? rawHitId : findClickTarget(graph, rawHitId, selectedIds);
 
     if (!nodeId) return null;
 

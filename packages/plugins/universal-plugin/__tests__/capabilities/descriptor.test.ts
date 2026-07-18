@@ -8,7 +8,7 @@ import {
   type CapabilityDescriptor,
 } from '../../src/capabilities/descriptor';
 import { HOST_IDS } from '../../src/host';
-import { InvalidConfigFieldError, routeSetOp } from '../../src/ir/route';
+import { routeSetOp } from '../../src/ir/route';
 import { nodeId } from '../../src/ir/operation';
 
 describe('capability descriptor SSOT', () => {
@@ -16,8 +16,9 @@ describe('capability descriptor SSOT', () => {
     expect(() => assertRegistryTotal()).not.toThrow();
   });
 
-  it('preserves the prior facts: variables.set unavailable on penpot', () => {
-    expect(supportFor('variables.set', 'penpot')).toBe('unavailable');
+  it('maps the golden-probed variable creation slice on every host', () => {
+    expect(supportFor('variables.createSet', 'penpot')).toBe('map');
+    expect(supportFor('variables.set', 'penpot')).toBe('map');
   });
 
   it('maps config field "fills" to a descriptor with a set-fills op', () => {
@@ -43,6 +44,15 @@ describe('capability descriptor SSOT', () => {
     expect(supportFor('node.gradientFill', 'figma')).toBe('degrade');
     expect(supportFor('node.gradientFill', 'penpot')).toBe('map');
     expect(supportFor('node.gradientFill', 'glaze')).toBe('map');
+  });
+
+  it('routes image fills through whole-fill replacement with honest host support', () => {
+    const imageFill = CAPABILITIES.find((c) => c.method === 'node.imageFill');
+    const imageAdjust = CAPABILITIES.find((c) => c.method === 'node.imageAdjust');
+    expect(imageFill).toMatchObject({ route: 'operation', op: 'set-fills' });
+    expect(imageAdjust).toMatchObject({ route: 'operation', op: 'set-image-properties' });
+    expect(imageFill?.hosts).toEqual({ figma: 'map', glaze: 'map', penpot: 'unavailable' });
+    expect(imageAdjust?.hosts).toEqual({ figma: 'map', glaze: 'map', penpot: 'unavailable' });
   });
 
   it('node.constraints now maps on ALL hosts + carries a set-constraints op (glaze flip)', () => {
@@ -130,20 +140,18 @@ describe('capability descriptor SSOT', () => {
     }
   });
 
-  it('node.variantProps: glaze now native (map), figma native (map), penpot degrades to its library-level model', () => {
+  it('node.variantProps: glaze and figma map, penpot is unavailable without a per-instance setter', () => {
     // C1 gave glaze a real VARIANT-axis model (parse `Prop=Value` names → axes +
     // a total combo→variant resolver), so the glaze cell flips degrade → map.
     expect(supportFor('node.variantProps', 'glaze')).toBe('map');
     // figma: instance.variantProperties (read) + setProperties (write) map 1:1.
     expect(supportFor('node.variantProps', 'figma')).toBe('map');
-    // penpot v1.4.2 shipped a variant plugin API (Variants + LibraryVariantComponent.
-    // variantProps/setVariantProperty), so penpot#7518 is PARTIALLY addressed — but
-    // at the Variant/library granularity, not a per-instance setProperties on a
-    // Shape, so it's a lossy map → degrade (NOT the old `map`, NOT `unavailable`).
-    expect(supportFor('node.variantProps', 'penpot')).toBe('degrade');
+    // Penpot's variant API is library-granularity, while this neutral operation
+    // targets an instance. Its real adapter preflight always rejects the write.
+    expect(supportFor('node.variantProps', 'penpot')).toBe('unavailable');
     const d = CAPABILITIES.find((c) => c.method === 'node.variantProps');
     expect(d?.tier).toBe('host-specific');
-    expect(d?.op).toBeNull();
+    expect(d?.op).toBe('set-component-property');
   });
 
   it('node.componentProperties: typed props map on figma/glaze, unavailable on penpot (penpot#7518)', () => {
@@ -156,13 +164,14 @@ describe('capability descriptor SSOT', () => {
     expect(supportFor('node.componentProperties', 'penpot')).toBe('unavailable');
     const d = CAPABILITIES.find((c) => c.method === 'node.componentProperties');
     expect(d?.tier).toBe('host-specific');
-    expect(d?.op).toBeNull();
+    expect(d?.op).toBe('set-component-property');
   });
 
-  it('node.dropShadow OWNS the shared `effects` field + a set-effects op; innerShadow/layerBlur stay unrouted', () => {
+  it('node.dropShadow OWNS the shared `effects` field; innerShadow/layerBlur share its set-effects route', () => {
     // The effects-write flip: `node.dropShadow` is the representative row that owns
     // the `effects` create-config field (like solidFill owns `fills`). ONE field
-    // carries every effect kind, so innerShadow/layerBlur need no configField/op.
+    // carries every effect kind, so innerShadow/layerBlur need no configField but
+    // explicitly name the shared set-effects operation.
     const drop = CAPABILITIES.find((c) => c.method === 'node.dropShadow');
     expect(drop?.op).toBe('set-effects');
     expect(drop?.configField).toBe('effects');
@@ -170,7 +179,7 @@ describe('capability descriptor SSOT', () => {
 
     for (const method of ['node.innerShadow', 'node.layerBlur']) {
       const d = CAPABILITIES.find((c) => c.method === method);
-      expect(d?.op).toBeNull();
+      expect(d?.op).toBe('set-effects');
       expect(d?.configField).toBeNull();
       for (const h of HOST_IDS) expect(d?.hosts[h]).toBe('map');
     }
@@ -195,21 +204,34 @@ describe('capability descriptor SSOT', () => {
     expect(d?.tier).toBe('extended');
   });
 
-  it('text.characters is a READ-ONLY getter — has() true, but NO settable-scalar write (no descriptor lie)', () => {
-    // The descriptor must NOT advertise a write the adapters throw on. `characters`
-    // is a rich-read getter (every host exposes text content → hosts all `map`, so
-    // has() is honestly true), but no adapter implements a WRITE, so the row carries
-    // neither an `op` nor a `configField`.
+  it('node.perSideStroke: figma + glaze map, penpot degrades (no individual stroke widths) — mirrors node.strokeDash', () => {
+    // Per-side stroke width rides the shared set-strokes operation. figma exposes
+    // strokeTop/Right/Bottom/LeftWeight and glaze the native per-side StrokeWeight
+    // (both map); penpot has only one strokeWidth → a loud collapse-to-uniform degrade.
+    expect(supportFor('node.perSideStroke', 'figma')).toBe('map');
+    expect(supportFor('node.perSideStroke', 'glaze')).toBe('map');
+    expect(supportFor('node.perSideStroke', 'penpot')).toBe('degrade');
+    const d = CAPABILITIES.find((c) => c.method === 'node.perSideStroke');
+    expect(d?.tier).toBe('extended');
+    expect(d?.op).toBe('set-strokes');
+    expect(d?.configField).toBeNull();
+  });
+
+  it('keeps text.characters as the read route and exposes plain-text replacement separately', () => {
     const d = CAPABILITIES.find((c) => c.method === 'text.characters');
     expect(d?.op).toBeNull();
     expect(d?.configField).toBeNull();
     for (const h of HOST_IDS) expect(supportFor('text.characters', h)).toBe('map');
 
-    // Not a create-config field, and not routable to a write op — refused up front
-    // (never advertised as a settable scalar that would throw at commit).
-    expect(configFields().has('characters')).toBe(false);
-    expect(descriptorForConfigField('characters')).toBeUndefined();
-    expect(() => routeSetOp('characters', nodeId('n'), 'hi')).toThrow(InvalidConfigFieldError);
+    const write = CAPABILITIES.find((c) => c.method === 'text.setCharacters');
+    expect(write).toMatchObject({ route: 'operation', op: 'set-text', configField: 'characters' });
+    expect(configFields().has('characters')).toBe(true);
+    expect(descriptorForConfigField('characters')).toBe(write);
+    expect(routeSetOp('characters', nodeId('n'), 'hi')).toEqual({
+      kind: 'set-text',
+      ref: nodeId('n'),
+      characters: 'hi',
+    });
   });
 });
 
@@ -228,9 +250,10 @@ describe('compat facts (folded into the descriptor)', () => {
     }
   });
 
-  it('records the factual gap: variables are unavailable on penpot', () => {
-    expect(supportFor('variables.set', 'penpot')).toBe('unavailable');
+  it('records variable creation as an exact common route', () => {
+    expect(supportFor('variables.set', 'penpot')).toBe('map');
     expect(supportFor('variables.set', 'figma')).toBe('map');
+    expect(supportFor('variables.set', 'glaze')).toBe('map');
   });
 
   it('records the corner-radius Core row (per-corner)', () => {
@@ -238,28 +261,28 @@ describe('compat facts (folded into the descriptor)', () => {
     expect(e?.tier).toBe('core');
   });
 
-  it('degrade-catches boolean ops as host-specific on glaze', () => {
-    expect(supportFor('node.booleanOp', 'glaze')).toBe('degrade');
+  it('keeps deferred boolean ops unavailable on every host', () => {
+    for (const host of HOST_IDS) expect(supportFor('node.booleanOp', host)).toBe('unavailable');
   });
 
   it('rejects a Core entry that is not "map" on every host', () => {
     const bad: CapabilityDescriptor[] = [
-      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'degrade' } },
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'degrade' } },
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });
 
   it('rejects a duplicate method', () => {
     const bad: CapabilityDescriptor[] = [
-      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
-      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map', penpot: 'map' } },
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });
 
   it('rejects an entry missing a host key', () => {
     const bad = [
-      { method: 'node.create', tier: 'core', configField: null, op: 'create', async: false, hosts: { figma: 'map', glaze: 'map' } } as CapabilityDescriptor,
+      { method: 'node.create', route: 'operation', tier: 'core', configField: null, op: 'create', syntax: { calls: ['createRectangle'] }, async: false, hosts: { figma: 'map', glaze: 'map' } } as unknown as CapabilityDescriptor,
     ];
     expect(() => assertRegistryTotal(bad)).toThrow();
   });

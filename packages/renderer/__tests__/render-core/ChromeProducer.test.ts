@@ -3,7 +3,7 @@
  * — marquee rubber-band, snap guide lines, and the pen-creation preview — has no
  * PixiJS renderer to draw it (`getPlugin('marquee' | 'snap' | 'pen-preview')`
  * returns undefined under the fork). `ChromeProducer` must gather that chrome from
- * the live gesture state each frame so it flows to `set_chrome` instead.
+ * the live-edit state each frame so it flows to `set_chrome` instead.
  *
  * These tests drive `ChromeProducer.build()` with a render-agnostic context whose
  * `getPlugin` exposes the gesture state the way the fork's plugin set does:

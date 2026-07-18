@@ -1,7 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import type { RGBA } from '@repo/paint';
-import { applyColorModifierDirect, resolveVariableValue } from '../../../src/variables/resolution';
+import {
+  applyColorModifierDirect,
+  resolveVariableValue as resolveVariableValueResult,
+} from '../../../src/variables/resolution';
 import type { Variable, AnyVariableValue } from '../../../src/variables/types';
+import { resolvedValue } from './_resultTestUtils';
+
+const resolveVariableValue = (...args: Parameters<typeof resolveVariableValueResult>) =>
+  resolvedValue(resolveVariableValueResult(...args));
 
 const RED: RGBA = { r: 1, g: 0, b: 0, a: 1 };
 const BLUE: RGBA = { r: 0, g: 0, b: 1, a: 1 };
@@ -68,7 +75,6 @@ describe('applyColorModifierDirect', () => {
     expect(distance).toBeGreaterThan(0.01);
   });
 });
-
 describe('resolveVariableValue — color with modifier', () => {
   it('resolves a color token with alpha modifier (literal source)', () => {
     const token: AnyVariableValue = {

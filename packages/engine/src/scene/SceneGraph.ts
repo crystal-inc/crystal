@@ -31,16 +31,18 @@ import {
   VALUE_SOURCES,
   CHILDREN_CLIP,
   CHILDREN_LAYOUT,
-  CONSTRAINTS,
+  CONSTRAINTS_PRESENT,
   CONSTRAINTS_HORIZONTAL,
   CONSTRAINTS_VERTICAL,
   LAYOUT_CHILD,
-  LAYOUT_GRIDS,
+  LAYOUT_GRIDS_PRESENT,
   LAYOUT_GRID_ROW_PREFIX,
+  LAYOUT_GRID_ORDER_PREFIX,
   COMPONENT_IS_COMPONENT,
   COMPONENT_PROPERTIES,
-  COMPONENT_PROPERTY_DEFS,
+  COMPONENT_PROPERTY_DEFS_PRESENT,
   COMPONENT_PROPERTY_DEF_PREFIX,
+  COMPONENT_PROPERTY_DEF_ORDER_PREFIX,
   componentPropertyDefKey,
   COMPONENT_PROPERTY_REF_CHARACTERS,
   COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
@@ -49,8 +51,9 @@ import {
   CORNER_RADIUS,
   CORNER_SMOOTHING,
   EFFECTS,
-  EXPORT_SETTINGS,
+  EXPORT_SETTINGS_PRESENT,
   EXPORT_SETTING_ROW_PREFIX,
+  EXPORT_SETTING_ORDER_PREFIX,
   FILLS,
   IMAGE_ADJUSTMENTS,
   IMAGE_CROP,
@@ -62,6 +65,8 @@ import {
   MODE_OVERRIDES,
   PATH,
   POINTS,
+  RADIAL_SHAPE_INNER_RATIO,
+  RADIAL_SHAPE_POINT_COUNT,
   STROKES,
   SYS_ID,
   SYS_INDEX,
@@ -101,8 +106,12 @@ import type {
   ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
+import type { RadialShapeComponent } from '../nodes/components/RadialShape';
 import { compareIndices, indexAfter, indexBetween, sortedArrayEntriesBySysIndex } from '../crdt/FractionalIndex';
 import { IS_DEV } from '../utils/env';
+import { decodeCanonicalConstraints } from './constraintsSchema';
+import { decodeCanonicalRadialShape } from './radialShapeSchema';
+import { decodeStrokeWeight } from './strokeWeightSchema';
 import { assertNever } from '../utils/assert';
 import { deepClone } from '../utils/clone';
 import { shallowEqual } from '../utils/equality';
@@ -390,6 +399,20 @@ export class SceneGraph {
       if (IS_DEV) throw new Error(`SceneGraph.addNode: node id "${node.id}" already exists`);
       return;
     }
+    if (node.components.constraints) {
+      decodeCanonicalConstraints(
+        node.components.constraints.horizontal,
+        node.components.constraints.vertical,
+      );
+    }
+    if (node.components.radialShape) {
+      // Fail closed up-front (before any Yjs write) — a corrupt authoring node
+      // is rejected without leaving partial state, mirroring constraints.
+      decodeCanonicalRadialShape(
+        node.components.radialShape.pointCount,
+        node.components.radialShape.innerRatio,
+      );
+    }
     this.runNested(() => {
       transact(this.ydoc, this.origin, () => {
         const yNode = this.buildYMapShell(node, parentId ?? null, index);
@@ -545,6 +568,19 @@ export class SceneGraph {
     });
   }
 
+  replaceCollectionItems<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    items: readonly CollectionItem<K>[],
+  ): void {
+    this.assertNotNotifying('replaceCollectionItems');
+    transact(this.ydoc, this.origin, () => {
+      const yNode = this.yNodes.get(nodeId);
+      if (!yNode) return;
+      writeArrayCollection(yNode, COLLECTION_KEYS[collection], items);
+    });
+  }
+
   /**
    * Delete a single field from a collection item. Use this when an optional
    * field should physically disappear from the Y.Map (vs. `updateCollectionItem`
@@ -584,6 +620,33 @@ export class SceneGraph {
       if (sorted[i]![1].get('referenceId') === itemKey) return i;
     }
     return -1;
+  }
+
+  /**
+   * Decode ONE collection item (fill / stroke / effect) at its sort-order
+   * `index`, reading the live Y.Map CRDT directly instead of the POJO shadow —
+   * so it reflects writes already queued in the SAME Yjs transaction (where the
+   * shadow hasn't rebuilt yet). This is the read companion to
+   * `updateCollectionItem`: a caller that patches an item and then re-reads it
+   * within one `batchUpdate` sees its own write compose. Strokes decode their
+   * `weight` through the canonical `decodeStrokeWeight` — the SAME fail-closed
+   * gate the shadow rebuild runs — so a corrupt weight throws rather than
+   * leaking. Returns `undefined` when the collection or index is absent.
+   */
+  getCollectionItem<K extends CollectionKey>(
+    nodeId: string,
+    collection: K,
+    index: number,
+  ): CollectionItem<K> | undefined {
+    const ym = this.getCollectionItemAt(nodeId, collection, index);
+    if (!ym) return undefined;
+    const raw = ym.toJSON() as Record<string, unknown>;
+    delete raw[SYS_INDEX];
+    // Fail-closed weight decode, mirroring `readStrokes` in shadow.ts — the ONE
+    // canonical `decodeStrokeWeight` gate, so this live read and the shadow
+    // rebuild normalize a stroke identically.
+    if (collection === 'strokes') raw.weight = decodeStrokeWeight(raw.weight);
+    return raw as unknown as CollectionItem<K>;
   }
 
   insertCollectionItem<K extends CollectionKey>(
@@ -884,19 +947,35 @@ export class SceneGraph {
       yNode.set(LAYOUT_CHILD, deepClone(node.components.layoutChild));
     }
     if (node.components.constraints) {
-      yNode.set(CONSTRAINTS, null);
+      yNode.set(CONSTRAINTS_PRESENT, true);
       yNode.set(CONSTRAINTS_HORIZONTAL, node.components.constraints.horizontal);
       yNode.set(CONSTRAINTS_VERTICAL, node.components.constraints.vertical);
     }
     if (node.components.layoutGrids) {
-      writeInitialKeyedRows(yNode, LAYOUT_GRIDS, LAYOUT_GRID_ROW_PREFIX, node.components.layoutGrids.grids);
+      writeInitialKeyedRows(
+        yNode,
+        LAYOUT_GRIDS_PRESENT,
+        LAYOUT_GRID_ROW_PREFIX,
+        node.components.layoutGrids.grids,
+      );
     }
     if (node.components.image) writeImage(yNode, node.components.image);
     if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
     if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
     if (node.components.path) yNode.set(PATH, deepClone(node.components.path));
+    if (node.components.radialShape) {
+      yNode.set(RADIAL_SHAPE_POINT_COUNT, node.components.radialShape.pointCount);
+      if (node.components.radialShape.innerRatio !== undefined) {
+        yNode.set(RADIAL_SHAPE_INNER_RATIO, node.components.radialShape.innerRatio);
+      }
+    }
     if (node.components.exportSettings) {
-      writeInitialKeyedRows(yNode, EXPORT_SETTINGS, EXPORT_SETTING_ROW_PREFIX, node.components.exportSettings.settings);
+      writeInitialKeyedRows(
+        yNode,
+        EXPORT_SETTINGS_PRESENT,
+        EXPORT_SETTING_ROW_PREFIX,
+        node.components.exportSettings.settings,
+      );
     }
     if (node.components.component?.isComponent) yNode.set(COMPONENT_IS_COMPONENT, true);
     if (node.components.componentSet) {
@@ -1321,7 +1400,15 @@ function writeComponentPartial<K extends keyof NodeComponents>(
     }
     case 'layoutGrids': {
       const p = partial as Partial<LayoutGridComponent>;
-      if (p.grids !== undefined) writeKeyedRows(yNode, LAYOUT_GRIDS, LAYOUT_GRID_ROW_PREFIX, p.grids);
+      if (p.grids !== undefined) {
+        writeKeyedRows(
+          yNode,
+          LAYOUT_GRIDS_PRESENT,
+          LAYOUT_GRID_ROW_PREFIX,
+          LAYOUT_GRID_ORDER_PREFIX,
+          p.grids,
+        );
+      }
       return;
     }
     case 'text': {
@@ -1371,9 +1458,21 @@ function writeComponentPartial<K extends keyof NodeComponents>(
       yNode.set(PATH, deepClone({ ...cur, ...p }));
       return;
     }
+    case 'radialShape': {
+      writeRadialShape(yNode, partial as Partial<RadialShapeComponent>);
+      return;
+    }
     case 'exportSettings': {
       const p = partial as Partial<ExportSettingsComponent>;
-      if (p.settings !== undefined) writeKeyedRows(yNode, EXPORT_SETTINGS, EXPORT_SETTING_ROW_PREFIX, p.settings);
+      if (p.settings !== undefined) {
+        writeKeyedRows(
+          yNode,
+          EXPORT_SETTINGS_PRESENT,
+          EXPORT_SETTING_ROW_PREFIX,
+          EXPORT_SETTING_ORDER_PREFIX,
+          p.settings,
+        );
+      }
       return;
     }
     case 'component': {
@@ -1468,9 +1567,9 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'children':            yNode.delete(CHILDREN_CLIP); yNode.delete(CHILDREN_LAYOUT); return;
     case 'layoutChild':         yNode.delete(LAYOUT_CHILD); return;
     case 'constraints':
-      yNode.delete(CONSTRAINTS); yNode.delete(CONSTRAINTS_HORIZONTAL); yNode.delete(CONSTRAINTS_VERTICAL); return;
+      yNode.delete(CONSTRAINTS_PRESENT); yNode.delete(CONSTRAINTS_HORIZONTAL); yNode.delete(CONSTRAINTS_VERTICAL); return;
     case 'layoutGrids':
-      yNode.delete(LAYOUT_GRIDS); deletePrefixed(yNode, LAYOUT_GRID_ROW_PREFIX); deletePrefixed(yNode, `${LAYOUT_GRIDS}:order:`); return;
+      yNode.delete(LAYOUT_GRIDS_PRESENT); deletePrefixed(yNode, LAYOUT_GRID_ROW_PREFIX); deletePrefixed(yNode, LAYOUT_GRID_ORDER_PREFIX); return;
     case 'text':
       yNode.delete(TEXT_AUTO_RESIZE);
       yNode.delete(TEXT_VERTICAL_ALIGN);
@@ -1485,8 +1584,9 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
     case 'points':              yNode.delete(POINTS); return;
     case 'arrowheads':          yNode.delete(ARROWHEADS_START); yNode.delete(ARROWHEADS_END); return;
     case 'path':                yNode.delete(PATH); return;
+    case 'radialShape':         yNode.delete(RADIAL_SHAPE_POINT_COUNT); yNode.delete(RADIAL_SHAPE_INNER_RATIO); return;
     case 'exportSettings':
-      yNode.delete(EXPORT_SETTINGS); deletePrefixed(yNode, EXPORT_SETTING_ROW_PREFIX); deletePrefixed(yNode, `${EXPORT_SETTINGS}:order:`); return;
+      yNode.delete(EXPORT_SETTINGS_PRESENT); deletePrefixed(yNode, EXPORT_SETTING_ROW_PREFIX); deletePrefixed(yNode, EXPORT_SETTING_ORDER_PREFIX); return;
     case 'component':           yNode.delete(COMPONENT_IS_COMPONENT); return;
     case 'componentSet':        yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID); return;
     case 'instance':
@@ -1494,9 +1594,12 @@ function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void 
       yNode.delete(INSTANCE_ACTIVE_VARIANT_ID);
       return;
     case 'componentPropertyDefs':
-      yNode.delete(COMPONENT_PROPERTY_DEFS);
+      yNode.delete(COMPONENT_PROPERTY_DEFS_PRESENT);
       for (const field of yNode.keys()) {
-        if (field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) yNode.delete(field);
+        if (
+          field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)
+          || field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX)
+        ) yNode.delete(field);
       }
       return;
     case 'componentPropertyRefs':
@@ -1551,7 +1654,7 @@ function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): voi
   if (p.hangingPunctuation !== undefined) yNode.set(TEXT_HANGING_PUNCTUATION, p.hangingPunctuation);
   if (p.hangingList !== undefined) yNode.set(TEXT_HANGING_LIST, p.hangingList);
   // If `p.doc` is ever set (rare — would mean wholesale doc replacement, e.g.
-  // paste-as-text), perform the same round-trip migration:
+  // paste-as-text), perform the same detached-fragment replacement:
   if (p.doc !== undefined) {
     const json = textFragmentToPmJson(p.doc);
     const existing = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
@@ -1628,43 +1731,46 @@ function writeComponentPropertyRefs(yNode: Y.Map<unknown>, r: Partial<ComponentP
 }
 
 function writeConstraints(yNode: Y.Map<unknown>, c: Partial<ConstraintsComponent>): void {
+  const horizontal = c.horizontal ?? yNode.get(CONSTRAINTS_HORIZONTAL);
+  const vertical = c.vertical ?? yNode.get(CONSTRAINTS_VERTICAL);
+  decodeCanonicalConstraints(horizontal, vertical);
   if (c.horizontal !== undefined) yNode.set(CONSTRAINTS_HORIZONTAL, c.horizontal);
   if (c.vertical !== undefined) yNode.set(CONSTRAINTS_VERTICAL, c.vertical);
-  // A data-free marker distinguishes an explicitly present new component from
-  // absence. A legacy object remains an immutable migration baseline.
-  if (!yNode.has(CONSTRAINTS)) yNode.set(CONSTRAINTS, null);
+  yNode.set(CONSTRAINTS_PRESENT, true);
+}
+
+function writeRadialShape(yNode: Y.Map<unknown>, c: Partial<RadialShapeComponent>): void {
+  const pointCount = c.pointCount ?? yNode.get(RADIAL_SHAPE_POINT_COUNT);
+  // `innerRatio` is a distinct field: present-in-patch means set/clear, absent
+  // means leave the stored value untouched (mirrors the image optional fields).
+  const innerRatio = 'innerRatio' in c
+    ? c.innerRatio
+    : (yNode.has(RADIAL_SHAPE_INNER_RATIO) ? yNode.get(RADIAL_SHAPE_INNER_RATIO) : undefined);
+  // Validate the MERGED result against the persisted model — fail closed,
+  // never store corrupt geometry.
+  decodeCanonicalRadialShape(pointCount, innerRatio);
+  if (c.pointCount !== undefined) yNode.set(RADIAL_SHAPE_POINT_COUNT, c.pointCount);
+  if ('innerRatio' in c) {
+    if (c.innerRatio !== undefined) yNode.set(RADIAL_SHAPE_INNER_RATIO, c.innerRatio);
+    else yNode.delete(RADIAL_SHAPE_INNER_RATIO);
+  }
 }
 
 interface StoredKeyedRow<T> {
-  item?: T;
+  item: T;
   order: number;
-  deleted?: true;
-}
-
-function legacyRows<T extends object>(carrier: unknown): T[] {
-  if (Array.isArray(carrier)) return carrier as T[];
-  if (carrier && typeof carrier === 'object' && Array.isArray((carrier as { grids?: unknown }).grids)) {
-    return (carrier as { grids: T[] }).grids;
-  }
-  return [];
 }
 
 function keyedRowsForWrite<T extends object>(
-  yNode: Y.Map<unknown>, carrier: string, prefix: string,
+  yNode: Y.Map<unknown>, prefix: string, orderPrefix: string,
 ): Array<{ id: string; item: T; order: number }> {
   const byId = new Map<string, { id: string; item: T; order: number }>();
-  legacyRows<T>(yNode.get(carrier)).forEach((item, order) => {
-    const id = `legacy:${order}`;
-    byId.set(id, { id, item, order });
-  });
   for (const [field, value] of yNode) {
     if (!field.startsWith(prefix)) continue;
     const id = decodeURIComponent(field.slice(prefix.length));
     const rec = value as StoredKeyedRow<T> | undefined;
-    if (rec?.deleted) byId.delete(id);
-    else if (rec?.item) byId.set(id, { id, item: rec.item, order: rec.order });
+    if (rec) byId.set(id, { id, item: rec.item, order: rec.order });
   }
-  const orderPrefix = `${carrier}:order:`;
   for (const [field, value] of yNode) {
     if (!field.startsWith(orderPrefix) || typeof value !== 'number') continue;
     const id = decodeURIComponent(field.slice(orderPrefix.length));
@@ -1686,9 +1792,9 @@ function stableRowHash(value: unknown): string {
 
 /** Initial detached-shell writer: no reads from the unattached Y.Map. */
 function writeInitialKeyedRows<T extends object>(
-  yNode: Y.Map<unknown>, carrier: string, prefix: string, items: readonly T[],
+  yNode: Y.Map<unknown>, presenceKey: string, prefix: string, items: readonly T[],
 ): void {
-  yNode.set(carrier, null);
+  yNode.set(presenceKey, true);
   const occurrences = new Map<string, number>();
   items.forEach((item, order) => {
     const hash = stableRowHash(item);
@@ -1701,12 +1807,15 @@ function writeInitialKeyedRows<T extends object>(
   });
 }
 
-/** Diff a public array onto internal stable row ids. Legacy arrays stay as an
- * immutable baseline; only changed rows and deletion tombstones are stamped. */
+/** Diff a public array onto independently mergeable stable row ids. */
 function writeKeyedRows<T extends object>(
-  yNode: Y.Map<unknown>, carrier: string, prefix: string, desired: readonly T[],
+  yNode: Y.Map<unknown>,
+  presenceKey: string,
+  prefix: string,
+  orderPrefix: string,
+  desired: readonly T[],
 ): void {
-  const current = keyedRowsForWrite<T>(yNode, carrier, prefix);
+  const current = keyedRowsForWrite<T>(yNode, prefix, orderPrefix);
   const unused = new Set(current.map((entry) => entry.id));
   const assigned: Array<{ id: string; item: T; order: number; previous?: T }> = [];
 
@@ -1742,8 +1851,8 @@ function writeKeyedRows<T extends object>(
   });
 
   for (const id of unused) {
-    const old = current.find((entry) => entry.id === id)!;
-    yNode.set(`${prefix}${encodeURIComponent(id)}`, { order: old.order, deleted: true } satisfies StoredKeyedRow<T>);
+    yNode.delete(`${prefix}${encodeURIComponent(id)}`);
+    yNode.delete(`${orderPrefix}${encodeURIComponent(id)}`);
   }
   for (const entry of assigned) {
     if (entry.previous && JSON.stringify(entry.previous) === JSON.stringify(entry.item)) continue;
@@ -1755,10 +1864,9 @@ function writeKeyedRows<T extends object>(
   const desiredIds = assigned.map((entry) => entry.id);
   const orderChanged = JSON.stringify(currentSurvivors) !== JSON.stringify(desiredIds);
   if (orderChanged) {
-    const orderPrefix = `${carrier}:order:`;
     desiredIds.forEach((id, order) => yNode.set(`${orderPrefix}${encodeURIComponent(id)}`, order));
   }
-  if (!yNode.has(carrier)) yNode.set(carrier, null);
+  yNode.set(presenceKey, true);
 }
 
 function deletePrefixed(yNode: Y.Map<unknown>, prefix: string): void {
@@ -1766,23 +1874,15 @@ function deletePrefixed(yNode: Y.Map<unknown>, prefix: string): void {
 }
 
 interface StoredComponentPropertyDef {
-  definition?: ComponentPropertyDefsComponent['definitions'][number];
+  definition: ComponentPropertyDefsComponent['definitions'][number];
   order: number;
-  deleted?: true;
 }
 
 /**
- * Keyed component-definition carrier. Each definition is one independently
- * mergeable TOP-LEVEL Y.Map entry, so peers adding distinct ids concurrently
- * preserve both even when they are simultaneously migrating an old blob (two
- * peers must never race to install different nested maps under one shared key).
+ * Each definition is one independently mergeable top-level Y.Map entry, so
+ * peers adding or editing distinct ids concurrently preserve both changes.
  * The value is a JSON record because edits to one definition are an intentional
  * per-definition LWW unit; ordering metadata has a stable-id tie-break.
- *
- * Legacy documents may still contain the old JSON array. It remains an
- * immutable baseline; writes add only changed keyed overlays and deletion
- * tombstones. Leaving unchanged baseline definitions unstamped is what lets a
- * concurrent tombstone win without an unrelated first write resurrecting it.
  */
 function writeComponentPropertyDefs(
   yNode: Y.Map<unknown>,
@@ -1791,51 +1891,39 @@ function writeComponentPropertyDefs(
   if (!c.definitions) return;
   const current = componentPropertyDefsForWrite(yNode);
   const desiredIds = new Set(c.definitions.map((def) => def.id));
-  for (const [id, entry] of current) {
+  for (const id of current.keys()) {
     if (desiredIds.has(id)) continue;
-    const key = componentPropertyDefKey(id);
-    const tombstone: StoredComponentPropertyDef = { order: entry.order, deleted: true };
-    const stored = yNode.get(key);
-    if (JSON.stringify(stored) !== JSON.stringify(tombstone)) yNode.set(key, tombstone);
+    yNode.delete(componentPropertyDefKey(id));
+    yNode.delete(`${COMPONENT_PROPERTY_DEF_ORDER_PREFIX}${encodeURIComponent(id)}`);
   }
   c.definitions.forEach((definition, order) => {
     const next: StoredComponentPropertyDef = { definition: deepClone(definition), order };
     const key = componentPropertyDefKey(definition.id);
     const visible = current.get(definition.id);
-    // Leave an unchanged legacy baseline entry unstamped. That lets a
-    // concurrent deletion tombstone win instead of an unrelated migration
-    // manufacturing a fresh keyed value that resurrects it.
-    if (visible?.definition && JSON.stringify(visible.definition) === JSON.stringify(definition)) return;
     const stored = yNode.get(key);
-    if (JSON.stringify(stored) !== JSON.stringify(next)) yNode.set(key, next);
+    if (!visible || JSON.stringify(visible.definition) !== JSON.stringify(definition)) {
+      if (JSON.stringify(stored) !== JSON.stringify(next)) yNode.set(key, next);
+    }
+    if (visible?.order !== order) {
+      yNode.set(`${COMPONENT_PROPERTY_DEF_ORDER_PREFIX}${encodeURIComponent(definition.id)}`, order);
+    }
   });
-  // New documents keep a data-free presence marker under the former carrier
-  // key, distinguishing an explicitly empty collection from absence. A legacy
-  // array is deliberately left untouched as the immutable baseline described
-  // above; overlays and tombstones live in sibling keys.
-  if (!yNode.has(COMPONENT_PROPERTY_DEFS)) yNode.set(COMPONENT_PROPERTY_DEFS, null);
+  yNode.set(COMPONENT_PROPERTY_DEFS_PRESENT, true);
 }
 
 function componentPropertyDefsForWrite(yNode: Y.Map<unknown>): Map<string, StoredComponentPropertyDef> {
   const out = new Map<string, StoredComponentPropertyDef>();
-  const legacy = yNode.get(COMPONENT_PROPERTY_DEFS);
-  if (Array.isArray(legacy)) {
-    legacy.forEach((definition, order) => {
-      const def = definition as ComponentPropertyDefsComponent['definitions'][number];
-      out.set(def.id, { definition: def, order });
-    });
-  } else if (legacy instanceof Y.Map) {
-    legacy.forEach((value) => {
-      const rec = value as StoredComponentPropertyDef | undefined;
-      if (rec?.definition) out.set(rec.definition.id, rec);
-    });
-  }
   for (const [field, value] of yNode) {
     if (!field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)) continue;
     const id = decodeURIComponent(field.slice(COMPONENT_PROPERTY_DEF_PREFIX.length));
     const rec = value as StoredComponentPropertyDef | undefined;
-    if (rec?.deleted) out.delete(id);
-    else if (rec?.definition) out.set(rec.definition.id, rec);
+    if (rec) out.set(id, { definition: rec.definition, order: rec.order });
+  }
+  for (const [field, value] of yNode) {
+    if (!field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX) || typeof value !== 'number') continue;
+    const id = decodeURIComponent(field.slice(COMPONENT_PROPERTY_DEF_ORDER_PREFIX.length));
+    const entry = out.get(id);
+    if (entry) entry.order = value;
   }
   return out;
 }

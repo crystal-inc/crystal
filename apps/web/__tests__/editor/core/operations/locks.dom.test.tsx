@@ -5,7 +5,8 @@ import { setEscapeLock, setEnterLock, clearLocks } from '@/features/editor/core/
 import { useFrameLockStore } from '@/features/editor/core/stores/frameLock';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 
-vi.mock('@repo/engine/geometry', () => ({
+vi.mock('@repo/engine/geometry', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@repo/engine/geometry')>()),
   getNodeWorldBounds: vi.fn((_graph: unknown, nodeId: string) => {
     if (nodeId === 'inside-node') return { x: 50, y: 50, width: 100, height: 100 };
     if (nodeId === 'outside-node') return { x: 500, y: 500, width: 100, height: 100 };
@@ -16,7 +17,6 @@ vi.mock('@repo/engine/geometry', () => ({
     (
       itemBounds: { x: number; y: number; width: number; height: number },
       frameBounds: { x: number; y: number; width: number; height: number },
-      _threshold: number,
     ) => {
       const cx = itemBounds.x + itemBounds.width / 2;
       const cy = itemBounds.y + itemBounds.height / 2;

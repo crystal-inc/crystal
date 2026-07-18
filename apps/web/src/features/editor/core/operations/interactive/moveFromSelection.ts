@@ -5,7 +5,7 @@ import { moveSelection } from '@/features/editor/core/operations/moveSelection';
 /**
  * Interactive layer-drag reparent behavior — reads the current selection
  * from the store and delegates to the canonical moveSelection op. The
- * canonical op wraps itself in `doc.atomic` so the whole reparent collapses
+ * canonical op wraps itself in one labeled workspace action so the whole reparent collapses
  * to one undo step. No-op when nothing is selected.
  */
 export async function moveFromSelection(

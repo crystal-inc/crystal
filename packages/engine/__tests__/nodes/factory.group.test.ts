@@ -23,18 +23,17 @@ describe('createNode("group")', () => {
     expect(node.components.children!.layout).toBeNull();
   });
 
-  it('carries NO effects bag (no body to cast a shadow/blur from — effects forward to children)', () => {
+  it('owns an effects bag for subtree compositing', () => {
     const node = createNode('group');
-    expect(node.components.effects).toBeUndefined();
+    expect(node.components.effects).toEqual({ effects: [] });
   });
 
-  it('does NOT carry fills, strokes, cornerRadius, cornerSmoothing, effects', () => {
+  it('does NOT carry paint-box geometry', () => {
     const node = createNode('group');
     expect(node.components.fills).toBeUndefined();
     expect(node.components.strokes).toBeUndefined();
     expect(node.components.cornerRadius).toBeUndefined();
     expect(node.components.cornerSmoothing).toBeUndefined();
-    expect(node.components.effects).toBeUndefined();
   });
 });
 
@@ -111,7 +110,7 @@ describe('cloneNode("group")', () => {
     expect(clone.components.children).not.toBe(node.components.children);
     expect(clone.components.appearance).not.toBe(node.components.appearance);
     expect(clone.components.transform).not.toBe(node.components.transform);
-    // A group carries no effects component to clone (box-less, no body).
-    expect(clone.components.effects).toBeUndefined();
+    expect(clone.components.effects).toEqual(node.components.effects);
+    expect(clone.components.effects).not.toBe(node.components.effects);
   });
 });

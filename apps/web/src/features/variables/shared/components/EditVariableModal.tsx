@@ -2,7 +2,7 @@ import { useId, useMemo, useRef, type ReactNode } from 'react';
 import { X } from 'lucide-react';
 import { Glass } from '@repo/ui-kit/containers/Glass';
 import { FloatingFocusManager, FloatingPortal, useOverlay } from '@repo/ui-kit/overlays';
-import { GENERAL_TYPE_OPTIONS, type VariableType } from '@repo/engine/variables';
+import { GENERAL_TYPE_OPTIONS, type VariableId, type VariableType } from '@repo/engine/variables';
 import { cn } from '@repo/ui-kit/utils/cn';
 import { useVariableDraft } from '../hooks';
 import { SCOPES_BY_TYPE } from '../constants';
@@ -54,6 +54,8 @@ function Chip({ active, onClick, children }: { active: boolean; onClick: () => v
 
 interface EditVariableModalProps {
   setId: string;
+  editSetId: string | null;
+  editVariableId: VariableId | null;
   editPath: string | null;
   defaultType: VariableType | null;
   onClose: () => void;
@@ -62,7 +64,7 @@ interface EditVariableModalProps {
   anchor?: { x: number; y: number };
 }
 
-export function EditVariableModal({ setId, editPath, defaultType, onClose, anchor }: EditVariableModalProps) {
+export function EditVariableModal({ setId, editSetId, editVariableId, editPath, defaultType, onClose, anchor }: EditVariableModalProps) {
   // All create/edit form logic lives in the shared `useVariableDraft` hook so
   // the panel + the manager drive the SAME funnel/value/scope/validation/save
   // behavior. The modal owns only chrome: overlay positioning, the rendered
@@ -80,6 +82,8 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
     isEditMode,
     isDuplicate,
     validationError,
+    saveError,
+    resolutionError,
     canSave,
     showConsentRow,
     usageTotal,
@@ -92,7 +96,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
     toggleScope,
     setUpdateConsumers,
     save,
-  } = useVariableDraft(setId, { editPath, defaultType });
+  } = useVariableDraft(setId, { editSetId, editVariableId, editPath, defaultType });
 
   // Accessible name (header) + initial-focus target (the Name input) for the
   // dialog's focus manager — without an explicit initialFocus, the manager
@@ -108,7 +112,7 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
 
   async function handleSave() {
     const result = await save();
-    if (!result.conflict) onClose();
+    if (!result.conflict && !result.error) onClose();
   }
 
   // Position + size like the colour picker: Floating UI offset/flip/shift/size
@@ -168,6 +172,11 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
               className="flex flex-col gap-4 mx-3 my-3 rounded-xl p-3"
               style={{ background: 'var(--white)' }}
             >
+              {resolutionError && (
+                <div role="alert" className="text-caption text-red-400/80">
+                  {resolutionError}
+                </div>
+              )}
               {/* Type chooser — create flow only. Edit mode keeps the type fixed. */}
               {!isEditMode && (
                 <fieldset className="flex flex-col gap-1.5">
@@ -310,6 +319,9 @@ export function EditVariableModal({ setId, editPath, defaultType, onClose, ancho
             </div>
             {validationError && !isDuplicate && !isEmpty && (
               <div className="px-4 pb-3 text-caption text-red-400/80">{validationError}</div>
+            )}
+            {saveError && (
+              <div role="alert" className="px-4 pb-3 text-caption text-red-400/80">{saveError}</div>
             )}
           </div>
         </Glass>

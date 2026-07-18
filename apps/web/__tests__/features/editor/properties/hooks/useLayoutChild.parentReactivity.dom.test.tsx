@@ -79,4 +79,39 @@ describe('useLayoutChild — parent reactivity', () => {
     expect(result.current.isInsideAutoLayout).toBe(true);
     expect(result.current.parentLayout?.mode).toBe('horizontal');
   });
+
+  it('Ignore auto layout restores fixed sizing while preserving constraints', async () => {
+    const { doc, wrapper } = await setup();
+    const graph = doc.getPages()[0]!.sceneGraph;
+    graph.addNode({
+      ...createNode('frame', { children: { clipContent: true, layout: baseLayout } }),
+      id: 'parent',
+    });
+    graph.addNode({
+      ...createNode('group', {
+        layoutChild: {
+          sizingAlongPrimary: 'fill',
+          sizingAlongCross: 'fill',
+          isAbsolute: false,
+        },
+        constraints: { horizontal: 'max', vertical: 'center' },
+      }),
+      id: 'child',
+    }, 'parent');
+    const { result } = renderHook(() => useLayoutChild(['child']), { wrapper });
+
+    await act(async () => {
+      result.current.setIsAbsolute(true);
+    });
+
+    expect(graph.getNode('child')?.components.layoutChild).toMatchObject({
+      sizingAlongPrimary: 'fixed',
+      sizingAlongCross: 'fixed',
+      isAbsolute: true,
+    });
+    expect(graph.getNode('child')?.components.constraints).toEqual({
+      horizontal: 'max',
+      vertical: 'center',
+    });
+  });
 });

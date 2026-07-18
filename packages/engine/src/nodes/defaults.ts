@@ -1,13 +1,21 @@
 import * as Y from 'yjs';
+import { uniformStrokeWeight } from '@repo/paint';
 import type { NodeComponents, NodeType } from './types';
 import { DEFAULT_TEXT_PRESET } from './presets';
 import { createInitialTextDoc } from './text/createInitialTextDoc';
+import {
+  DEFAULT_POLYGON_POINT_COUNT,
+  DEFAULT_STAR_POINT_COUNT,
+} from './components/RadialShape';
+import { DEFAULT_STAR_INNER_RATIO } from '../geometry/radialShape';
 import { assertNever } from '../utils/assert';
 
 /** Human-readable default names shown in the layers panel + property header. */
 export const DEFAULT_NODE_NAMES: Record<NodeType, string> = {
   rect: 'Rectangle',
   ellipse: 'Ellipse',
+  polygon: 'Polygon',
+  star: 'Star',
   frame: 'Frame',
   group: 'Group',
   text: 'Text',
@@ -40,7 +48,7 @@ function makeFill(color: { r: number; g: number; b: number; a: number }) {
 function makeStrokeLine() {
   return {
     paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } },
-    width: 1,
+    weight: uniformStrokeWeight(1),
     opacity: 1,
     position: 'center' as const,
     visible: true,
@@ -70,6 +78,31 @@ export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
         strokes: { strokes: [] },
         effects: { effects: [] },
       };
+    case 'polygon':
+      // Parametric n-gon: same canonical leaf paint as rect, plus radialShape.
+      // No innerRatio ⇒ polygon. Contour is derived, never stored.
+      return {
+        fills: { fills: [makeFill({ r: 0.851, g: 0.851, b: 0.851, a: 1 })] },
+        strokes: { strokes: [] },
+        cornerRadius: DEFAULT_CORNER_RADIUS,
+        cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
+        effects: { effects: [] },
+        radialShape: { pointCount: DEFAULT_POLYGON_POINT_COUNT },
+      };
+    case 'star':
+      // Parametric star: radialShape carries innerRatio (⇒ star). Top-facing
+      // orientation is handled by the kernel; default ratio is 0.382.
+      return {
+        fills: { fills: [makeFill({ r: 0.851, g: 0.851, b: 0.851, a: 1 })] },
+        strokes: { strokes: [] },
+        cornerRadius: DEFAULT_CORNER_RADIUS,
+        cornerSmoothing: DEFAULT_CORNER_SMOOTHING,
+        effects: { effects: [] },
+        radialShape: {
+          pointCount: DEFAULT_STAR_POINT_COUNT,
+          innerRatio: DEFAULT_STAR_INNER_RATIO,
+        },
+      };
     case 'frame':
       return {
         fills: { fills: [makeFill({ r: 1, g: 1, b: 1, a: 1 })] },
@@ -82,13 +115,12 @@ export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
     case 'group':
       // Box-less container: the `children` bag is the container discriminator
       // (never clips — a group has no box). Deliberately NO fills / strokes /
-      // cornerRadius / effects — their absence is what makes downstream
-      // box-gates skip the group. A group has no body to cast a shadow / blur
-      // from, so it never carries its OWN effects; a Fill / Stroke / Effects
-      // edit against a selected group forwards to its paintable children (see
-      // `resolveStyleTargetIds`), which is where those styles actually render.
+      // cornerRadius — their absence is what makes downstream box gates skip
+      // the group. Effects are group-owned subtree compositing properties,
+      // alongside opacity and blend mode.
       return {
         children: { clipContent: false, layout: null },
+        effects: { effects: [] },
       };
     case 'text': {
       const preset = DEFAULT_TEXT_PRESET;
@@ -158,7 +190,7 @@ export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
         strokes: {
           strokes: [{
             paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
-            width: 1,
+            weight: uniformStrokeWeight(1),
             opacity: 0.1,
             position: 'inside',
             visible: true,

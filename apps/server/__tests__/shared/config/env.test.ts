@@ -36,11 +36,13 @@ describe('parseConfig', () => {
       ...base,
       ANTHROPIC_API_KEY: 'sk-ant',
       OPENAI_API_KEY: 'sk-openai',
+      PLUGIN_NETWORK_TOKEN_SECRET: 'a'.repeat(43),
     })
     expect(withSecrets.secrets.anthropicApiKey).toBe('sk-ant')
     expect(withSecrets.secrets.openaiApiKey).toBe('sk-openai')
     expect(withSecrets.secrets.googleApiKey).toBeUndefined()
     expect(withSecrets.secrets.moonshotApiKey).toBeUndefined()
+    expect(withSecrets.secrets.pluginNetworkTokenSecret).toBe('a'.repeat(43))
   })
 
   it('treats provider secrets as optional (nothing breaks when all absent)', () => {
@@ -50,6 +52,7 @@ describe('parseConfig', () => {
       openaiApiKey: undefined,
       googleApiKey: undefined,
       moonshotApiKey: undefined,
+      pluginNetworkTokenSecret: undefined,
     })
   })
 })

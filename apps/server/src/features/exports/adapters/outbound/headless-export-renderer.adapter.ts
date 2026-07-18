@@ -10,14 +10,17 @@ export interface HeadlessExportRendererDeps {
 }
 
 /**
- * Headless render-engine `ExportRendererPort`. Future impl: drive a headless browser (Playwright)
- * that loads the editor's render surface, then `page.screenshot()` for PNG/JPG, `page.pdf()` for PDF,
- * and serialize the live SVG for the vector path — chained PNG→PDF for multi-page documents. A native
- * server-canvas/rasterizer (resvg/skia/sharp) is a sibling adapter behind the same port. Placeholder
- * for the real wiring (no Playwright/canvas dependency added here — capture already owns Playwright;
- * exports would reuse a managed browser behind this port).
+ * Server-side (headless, no-display) `ExportRendererPort`. Future impl: a server
+ * export JOB renders each target through render-core's CANONICAL export channel —
+ * the same native render-core emitter the app uses (`export_node` for PNG/JPG,
+ * `export_node_pdf` for the vector PDF; SVG stays the pure-engine serializer). ONE
+ * render engine, ONE byte contract, top to bottom — not a rival renderer. render-core
+ * runs headless off the input thread here exactly as it does under the native desktop
+ * shell; a target's bytes are whatever that channel returns.
  *
- * SKELETON: throws `not implemented`.
+ * SKELETON: throws `not implemented` — a clean unimplemented seam for the unmounted
+ * scaffold. Wiring it (bind render-core native behind this port, emit one
+ * `RenderedArtifact` per target off the canonical channel) is a later task.
  */
 export function createHeadlessExportRendererAdapter(
   _deps: HeadlessExportRendererDeps,

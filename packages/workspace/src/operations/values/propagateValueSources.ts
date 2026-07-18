@@ -18,15 +18,20 @@
  * single narrow inside `writeResolvedValue`; composite path picks `subField`).
  */
 
-import type { SceneGraph } from '@repo/engine/scene';
+import type { SceneGraphLike } from '@repo/engine/scene';
 import {
   parseBindingTargetKey,
   resolveAndWriteSource,
   asPureReference,
-  type Variable,
+  type VariablePreviewOwner,
   type VariableStore,
 } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
+import type { WorkspaceMutationContext } from '../../mutations/WorkspaceMutationContext';
+
+export interface ValueSourcePropagationOptions {
+  readonly excludePreviewOwner?: VariablePreviewOwner;
+}
 
 /**
  * Re-resolve every node whose value sources reference one of `changedPaths`.
@@ -38,13 +43,16 @@ import type { WorkspaceDoc } from '../../doc/WorkspaceDoc';
  */
 export function propagateValueSources(
   doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
   changedPaths: Set<string>,
+  options: ValueSourcePropagationOptions = {},
 ): void {
   const { variableStore, valueSourceIndex } = doc;
+  const affectedPaths = variableStore.getAffectedVariablePaths(changedPaths);
 
   // Collect affected nodes per page.
   const nodesToUpdate = new Map<string, Set<string>>();
-  for (const path of changedPaths) {
+  for (const path of affectedPaths) {
     for (const ref of valueSourceIndex.getNodesForVariable(path)) {
       let set = nodesToUpdate.get(ref.pageId);
       if (!set) {
@@ -56,11 +64,11 @@ export function propagateValueSources(
   }
 
   for (const [pageId, nodeIds] of nodesToUpdate) {
-    const page = doc.getPage(pageId);
-    if (!page) continue;
-    page.sceneGraph.batchUpdate(() => {
+    if (!doc.getPage(pageId)) continue;
+    const graph = mutation.scene(pageId);
+    graph.batchUpdate(() => {
       for (const nodeId of nodeIds) {
-        resolveAndWriteNode(variableStore, page.sceneGraph, nodeId);
+        resolveAndWriteNode(variableStore, graph, nodeId, options);
       }
     });
   }
@@ -71,19 +79,24 @@ export function propagateValueSources(
  * any bound node may resolve differently even though no individual variable
  * path was edited.
  */
-export function propagateAllValueSources(doc: WorkspaceDoc): void {
+export function propagateAllValueSources(
+  doc: WorkspaceDoc,
+  mutation: WorkspaceMutationContext,
+  options: ValueSourcePropagationOptions = {},
+): void {
   const { variableStore } = doc;
   for (const page of doc.getPages()) {
+    const graph = mutation.scene(page.id);
     const boundNodeIds: string[] = [];
-    for (const [, node] of page.sceneGraph.getAllNodes()) {
+    for (const [, node] of graph.getAllNodes()) {
       if (node.components.valueSources) {
         boundNodeIds.push(node.id);
       }
     }
     if (boundNodeIds.length === 0) continue;
-    page.sceneGraph.batchUpdate(() => {
+    graph.batchUpdate(() => {
       for (const nodeId of boundNodeIds) {
-        resolveAndWriteNode(variableStore, page.sceneGraph, nodeId);
+        resolveAndWriteNode(variableStore, graph, nodeId, options);
       }
     });
   }
@@ -98,7 +111,10 @@ export function propagateAllValueSources(doc: WorkspaceDoc): void {
  * Ported verbatim from the apps/web propagation helper — the
  * `variableModeOverrides` component is unchanged.
  */
-function collectModeOverrides(graph: SceneGraph, nodeId: string): Record<string, string> | null {
+function collectModeOverrides(
+  graph: SceneGraphLike,
+  nodeId: string,
+): Record<string, string> | null {
   let merged: Record<string, string> | null = null;
   let currentId: string | null = nodeId;
   while (currentId) {
@@ -119,8 +135,9 @@ function collectModeOverrides(graph: SceneGraph, nodeId: string): Record<string,
 
 function resolveAndWriteNode(
   store: VariableStore,
-  graph: SceneGraph,
+  graph: SceneGraphLike,
   nodeId: string,
+  options: ValueSourcePropagationOptions,
 ): void {
   const node = graph.getNode(nodeId);
   if (!node || !node.components.valueSources) return;
@@ -129,16 +146,11 @@ function resolveAndWriteNode(
   // with a per-node context that layers those overrides over the global
   // active modes. Otherwise the cheap cached global context is fine.
   const overrides = collectModeOverrides(graph, nodeId);
-  let context: ReadonlyMap<string, Variable>;
-  let enabledPaths: ReadonlySet<string>;
-  if (overrides) {
-    const scoped = store.getContextWithOverrides(overrides);
-    context = scoped.flatContext;
-    enabledPaths = scoped.enabledPaths;
-  } else {
-    context = store.getFlatContext();
-    enabledPaths = store.getEnabledPaths();
-  }
+  const snapshot = store.getResolutionSnapshot({
+    ...options,
+    ...(overrides ? { modeOverrides: overrides } : {}),
+  });
+  const { flatContext: context, enabledPaths } = snapshot;
   const baseFontSize = store.getBaseFontSize();
 
   for (const [key, entry] of Object.entries(node.components.valueSources.sources)) {

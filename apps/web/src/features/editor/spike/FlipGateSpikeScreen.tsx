@@ -222,7 +222,7 @@ export function FlipGateSpikeScreen() {
       updateCollectionItem: () => {},
       insertCollectionItem: () => {},
       removeCollectionItem: () => {},
-      commit: (_label, fn) => Promise.resolve(fn()),
+      commit: (_label, fn) => Promise.resolve(fn(doc!.getPage(activePageId)!.sceneGraph)),
       commitEphemeral: (fn) => fn(),
       select: (ids) => {
         selectedIds.clear();
@@ -245,7 +245,6 @@ export function FlipGateSpikeScreen() {
       setActiveSubTool: () => {},
       setCursor: () => {},
       setActivePage: () => {},
-      setCanvasBackground: () => {},
       setLock: () => {},
       clearLock: () => {},
       tryReleaseLock: () => {},

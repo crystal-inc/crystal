@@ -39,6 +39,7 @@ export const EDIT_LABEL = {
   // Stroke
   stroke: field('Stroke'),
   strokeVisibility: field('Stroke visibility'),
+  strokeWeightMode: field('Stroke width mode'),
 
   // Effect
   effect: field('Effect'),
@@ -47,6 +48,10 @@ export const EDIT_LABEL = {
   cornerRadius: field('Corner radius'),
   cornerRadiusMode: field('Corner radius mode'),
   cornerSmoothing: field('Corner smoothing'),
+
+  // Radial shape (polygon / star)
+  pointCount: field('Point count'),
+  starRatio: field('Star ratio'),
 
   // Text
   fontFamily: field('Font family'),

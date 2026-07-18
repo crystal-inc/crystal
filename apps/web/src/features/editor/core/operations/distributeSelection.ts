@@ -2,6 +2,7 @@ import type { DistributeSelectionInput, OperationResult } from '@repo/workspace/
 import { distributeNodes } from '@repo/engine/operations';
 import { requireGraph, useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 const LABELS = { horizontal: 'Distribute horizontal', vertical: 'Distribute vertical' } as const;
 
@@ -29,5 +30,5 @@ export async function _distributeSelection(input: DistributeSelectionInput): Pro
 export async function distributeSelection(input: DistributeSelectionInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return doc.atomic(LABELS[input.axis], () => _distributeSelection(input));
+  return runWorkspaceAction(doc, LABELS[input.axis], () => _distributeSelection(input));
 }

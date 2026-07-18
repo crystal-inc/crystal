@@ -4,7 +4,9 @@ export async function run(u: any): Promise<void> {
     const card = tx.createRectangle();
     card.width = 240;
     card.fills = [{ type: 'gradient', stops: [] }]; // gradient → radial degrades on figma; native on penpot/glaze
+    const set = tx.createVariableSet('Core');
+    tx.createVariable(set, 'brand', { type: 'color', value: '#ff0000' });
+    tx.booleanOp([]); // intentionally deferred on every host
     return card.ref;
   });
-  await u.setVariable('brand', '#f00'); // variables.set → unavailable on penpot
 }

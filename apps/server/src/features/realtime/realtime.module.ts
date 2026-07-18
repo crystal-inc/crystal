@@ -23,6 +23,7 @@ import { createUpdatePresenceUseCase } from './application/update-presence.useca
  * Use-cases are SCOPED (built per connection/request, pick up the scoped logger). This matches the
  * spec's DI lifetime guidance (outbound resources singleton; use-cases scoped).
  */
+// TODO: Add remote sync and presence transport after the collaboration protocol is approved.
 export function registerRealtimeModule(container: AwilixContainer): void {
   container.register({
     // outbound adapters — process-lived resources → SINGLETON

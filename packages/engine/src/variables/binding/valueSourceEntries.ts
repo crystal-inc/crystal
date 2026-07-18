@@ -154,7 +154,7 @@ export function clearValueSourceEntries(
  * land on the item).
  */
 export function ensureCollectionReferenceId(
-  graph: SceneGraphLike,
+  graph: Pick<SceneGraphLike, 'getNode' | 'updateCollectionItem'>,
   nodeId: string,
   target: BindingTarget,
 ): void {

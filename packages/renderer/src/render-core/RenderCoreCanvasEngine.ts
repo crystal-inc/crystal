@@ -415,6 +415,7 @@ export class RenderCoreCanvasEngine {
     canvas.addEventListener('pointermove', this.onPointer);
     canvas.addEventListener('pointerup', this.onPointerUp);
     canvas.addEventListener('pointercancel', this.onPointerUp);
+    canvas.addEventListener('lostpointercapture', this.onPointerUp);
     canvas.addEventListener('pointerleave', this.onPointerLeave);
 
     // Wake sources — the JS shell PUSHES a change signal (7f.2) so the loop
@@ -660,13 +661,12 @@ export class RenderCoreCanvasEngine {
       setActiveTextLayoutSource(null);
       return;
     }
-    // Host-owned read-backs (Task F2-1): the seam interns the string node id and
-    // asks the HOST for extents / snapshot bytes — the transport (WASM
+    // Host-owned read-back: the seam interns the string node id and asks the
+    // host for snapshot bytes — the transport (WASM
     // in-process, or Tauri IPC answering from a warmed cache) is the host's
     // concern. The byte → `LayoutResult` PARSING stays engine-side
-    // (`decodeLayoutSnapshot`). Both host reads return `null` on a cache miss
-    // (unknown / not-yet-laid-out id), at which point the consumers fall back to
-    // in-thread layout THAT frame — so geometry is never missing.
+    // (`decodeLayoutSnapshot`). Intrinsic sizing is owned by
+    // SceneGeometryProjection and does not depend on renderer read-back.
     const source: TextLayoutSource = {
       getLayoutSnapshot: (nodeId) => {
         const interned = serializer.internedId(nodeId);
@@ -678,14 +678,6 @@ export class RenderCoreCanvasEngine {
         // bytes (host-agnostic — any byteOffset / over-large backing buffer is
         // normalized). A caret read, not a per-frame path, so the copy is cheap.
         return decodeLayoutSnapshot(bytes.slice().buffer);
-      },
-      getExtents: (nodeId) => {
-        // Synchronous extents read — the per-frame auto-resize system reads
-        // inline. `null` on an unknown / not-yet-laid-out id so the system falls
-        // back to an in-thread measurement (never collapsing the box to zero).
-        const interned = serializer.internedId(nodeId);
-        if (interned === undefined) return null;
-        return core.textExtents(interned);
       },
     };
     setActiveTextLayoutSource(source);
@@ -1290,6 +1282,7 @@ export class RenderCoreCanvasEngine {
       canvas.removeEventListener('pointermove', this.onPointer);
       canvas.removeEventListener('pointerup', this.onPointerUp);
       canvas.removeEventListener('pointercancel', this.onPointerUp);
+      canvas.removeEventListener('lostpointercapture', this.onPointerUp);
       canvas.removeEventListener('pointerleave', this.onPointerLeave);
     }
 

@@ -1,0 +1,14 @@
+{
+  "manifestVersion": 1,
+  "id": "golden.universal",
+  "name": "Golden universal plugin",
+  "version": "1.0.0",
+  "dialect": "universal",
+  "main": {
+    "path": "main.js"
+  },
+  "permissions": [
+    "document.write",
+    "variables.write"
+  ]
+}

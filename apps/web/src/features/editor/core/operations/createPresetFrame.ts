@@ -3,6 +3,7 @@ import type { NodeId } from '@repo/engine/nodes';
 import { createNode } from '@repo/engine/nodes';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * Internal logic for createPresetFrame — pure work, no atomic boundary.
@@ -50,5 +51,5 @@ export async function createPresetFrame(
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Create frame', () => _createPresetFrame(input));
+  return runWorkspaceAction(doc, 'Create frame', () => _createPresetFrame(input));
 }

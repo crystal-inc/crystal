@@ -1,0 +1,15 @@
+{
+  "name": "Golden universal plugin",
+  "id": "__FIGMA_PLUGIN_ID__",
+  "api": "1.0.0",
+  "editorType": [
+    "figma"
+  ],
+  "documentAccess": "dynamic-page",
+  "main": "code.js",
+  "networkAccess": {
+    "allowedDomains": [
+      "none"
+    ]
+  }
+}

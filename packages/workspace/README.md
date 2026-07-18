@@ -78,7 +78,6 @@ Barrel exports from `./src/index.ts`:
 | `atomicWithStackItemMeta(doc, label, patchMeta, fn)` | atomic + caller-controlled stack-item meta patch (see Undo §) |
 | `Persistence` | y-indexeddb wrapper |
 | `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
-| `CanvasBackground`, `CanvasBackgroundPattern` | shared canvas background state |
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
@@ -110,7 +109,6 @@ ydoc
 ├── collections        Y.Map<collectionId, Y.Map>
 ├── activeModes        Y.Map<collectionId, modeId>   — shared theme context
 ├── setStatuses        Y.Map<setId, 'enabled' | 'source' | 'disabled'>
-├── canvasBackground   Y.Map                   — { pattern, color }
 └── editingSessions    Y.Map<clientId, nodeId | null>  — per-client text-editing target
 ```
 

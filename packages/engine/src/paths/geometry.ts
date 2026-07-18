@@ -1,6 +1,7 @@
 import type { PathVertex, SubPath, BaseNode } from '../nodes/types';
 import { hasComponent } from '../nodes/guards';
 import { getGeometryConfig } from '../nodes/typeConfig';
+import { buildRadialContour } from '../geometry/radialShape';
 import { rectToSubPath, ellipseToSubPath, lineToSubPath } from './conversion';
 
 export interface PathBounds {
@@ -104,6 +105,28 @@ export function nodeToSubPaths(node: BaseNode): SubPath[] {
     case 'ellipse':  return [ellipseToSubPath(rect)];
     case 'polyline': return hasComponent(node, 'points') ? [lineToSubPath(node.components.points.points)] : [];
     case 'path':     return hasComponent(node, 'path') ? node.components.path.subPaths : [];
+    case 'radial':   return radialNodeToSubPaths(node, rect.width, rect.height);
     case 'none':     return [];
   }
+}
+
+/** Derive a polygon / star contour from the node's `radialShape` params via the
+ *  kernel. Radial nodes carry a SCALAR corner radius; a tuple (unexpected for
+ *  these types) is ignored. Returns `[]` when the params are absent/invalid. */
+function radialNodeToSubPaths(node: BaseNode, width: number, height: number): SubPath[] {
+  if (!hasComponent(node, 'radialShape')) return [];
+  const cr = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : 0;
+  const cornerRadius = typeof cr === 'number' ? cr : 0;
+  const cornerSmoothing = hasComponent(node, 'cornerSmoothing')
+    ? node.components.cornerSmoothing.cornerSmoothing
+    : 0;
+  const contour = buildRadialContour({
+    pointCount: node.components.radialShape.pointCount,
+    innerRatio: node.components.radialShape.innerRatio,
+    width,
+    height,
+    cornerRadius,
+    cornerSmoothing,
+  });
+  return contour ? [contour] : [];
 }

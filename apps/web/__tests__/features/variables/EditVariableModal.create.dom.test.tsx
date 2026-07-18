@@ -12,6 +12,7 @@ import { screen, cleanup } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import { EditVariableModal } from '@/features/variables/shared/components/EditVariableModal';
 import { renderWithDoc } from '../../_test-utils';
+import { getTestVariable } from '../../_variableTestUtils';
 
 type UserEvent = ReturnType<typeof userEvent.setup>;
 
@@ -19,7 +20,7 @@ const SET_ID = 'create-set';
 
 function openCreateModal() {
   return renderWithDoc(
-    <EditVariableModal setId={SET_ID} editPath={null} defaultType={null} onClose={() => {}} />,
+    <EditVariableModal setId={SET_ID} editSetId={null} editVariableId={null} editPath={null} defaultType={null} onClose={() => {}} />,
     {
       setup: (doc) => {
         doc.variableStore.addSet({ id: SET_ID, name: 'Tokens', variables: {} });
@@ -45,7 +46,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     await typeName(user, 'gap');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = doc.variableStore.getVariable(SET_ID, 'gap');
+    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
     expect(stored?.type).toBe('number');
   });
 
@@ -57,7 +58,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     await typeName(user, 'gap');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = doc.variableStore.getVariable(SET_ID, 'gap');
+    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
     expect(stored?.type).toBe('spacing');
   });
 
@@ -76,7 +77,7 @@ describe('EditVariableModal — create-flow type picker', () => {
 
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = doc.variableStore.getVariable(SET_ID, 'heading');
+    const stored = getTestVariable(doc.variableStore, SET_ID, 'heading');
     expect(stored?.type).toBe('typography');
   });
 
@@ -96,7 +97,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     // so Save must still persist the typed value — not the default.
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = doc.variableStore.getVariable(SET_ID, 'gap');
+    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
     expect(stored?.value).toMatchObject({ source: '16' });
   });
 
@@ -114,7 +115,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     // never persist an unresolvable empty source.
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = doc.variableStore.getVariable(SET_ID, 'gap');
+    const stored = getTestVariable(doc.variableStore, SET_ID, 'gap');
     expect(stored?.value).toMatchObject({ source: '0' });
   });
 
@@ -141,7 +142,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     await typeName(user, 'brand');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = doc.variableStore.getVariable(SET_ID, 'brand');
+    const stored = getTestVariable(doc.variableStore, SET_ID, 'brand');
     expect(stored?.scopes ?? []).not.toContain('STROKE_FLOAT');
   });
 
@@ -157,7 +158,7 @@ describe('EditVariableModal — create-flow type picker', () => {
     await typeName(user, 'brand');
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
-    const stored = doc.variableStore.getVariable(SET_ID, 'brand');
+    const stored = getTestVariable(doc.variableStore, SET_ID, 'brand');
     expect(stored?.type).toBe('color');
   });
 });

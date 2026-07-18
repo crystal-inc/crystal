@@ -36,14 +36,13 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     reorderChildren: vi.fn(), updateNode: vi.fn(), updateComponent: vi.fn(),
     updateCollectionItem: vi.fn(), insertCollectionItem: vi.fn(), removeCollectionItem: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
-    commit: (_label: string, fn: () => void) => Promise.resolve(fn()),
+    commit: async () => undefined,
     commitEphemeral: (fn: () => void) => fn(),
     select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
     clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
-    setCanvasBackground: vi.fn(),
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
     getEditingPathId: () => null,
     setEditingPathId: vi.fn(),
@@ -205,7 +204,7 @@ describe('DirtyTracker', () => {
     dt.poll();
     dt.flush();
 
-    // A docState gesture writes the override to the keyed slot (no doc commit).
+    // A canvas-preference gesture writes the override to the local keyed slot.
     presence.setLocalKey('gesture/canvasBackground', { pattern: 'dots', color: '#111111' });
     dt.poll();
     expect(dt.flush().background).toBe(true);

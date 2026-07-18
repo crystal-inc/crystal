@@ -25,7 +25,7 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import type { BaseNode } from '@repo/engine/nodes';
-import type { Fill, Stroke } from '@repo/paint';
+import { uniformStrokeWeight, type Fill, type Stroke } from '@repo/paint';
 
 // Mock pixi.js so we don't need a renderer for these tests. Mirrors the
 // existing msdfRunRenderer.test.ts approach.
@@ -352,7 +352,7 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
 
   it('node with 1 visible solid stroke → 1 BitmapText call per run + 1 Graphics stroke layer', () => {
     const strokes: Stroke[] = [
-      { paint: solid(0, 0, 0, 1), opacity: 1, width: 2, visible: true, position: 'center' },
+      { paint: solid(0, 0, 0, 1), opacity: 1, weight: uniformStrokeWeight(2), visible: true, position: 'center' },
     ];
     mount(makeNode({ strokes: { strokes } }));
     // 2 runs → 2 BitmapText calls. 1 stroke entry → 1 buildStrokeGraphics call.
@@ -373,7 +373,7 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
       { paint: solid(0, 1, 0, 1), opacity: 1, visible: true },
     ];
     const strokes: Stroke[] = [
-      { paint: solid(0, 0, 1, 1), opacity: 1, width: 1, visible: true, position: 'center' },
+      { paint: solid(0, 0, 1, 1), opacity: 1, weight: uniformStrokeWeight(1), visible: true, position: 'center' },
     ];
     mount(makeNode({ fills: { fills }, strokes: { strokes } }));
     expect(buildBitmapTextSpy).toHaveBeenCalledTimes(2);
@@ -393,9 +393,9 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
     // Z-order vs the fill is position-dependent (center behind, inside/outside
     // on top) — asserted visually, not here; this pins the dispatch contract.
     const strokes: Stroke[] = [
-      { paint: solid(1, 0, 0, 1), opacity: 1, width: 1, visible: true, position: 'center' },
-      { paint: solid(0, 1, 0, 1), opacity: 1, width: 3, visible: true, position: 'center' },
-      { paint: solid(0, 0, 1, 1), opacity: 1, width: 5, visible: true, position: 'center' },
+      { paint: solid(1, 0, 0, 1), opacity: 1, weight: uniformStrokeWeight(1), visible: true, position: 'center' },
+      { paint: solid(0, 1, 0, 1), opacity: 1, weight: uniformStrokeWeight(3), visible: true, position: 'center' },
+      { paint: solid(0, 0, 1, 1), opacity: 1, weight: uniformStrokeWeight(5), visible: true, position: 'center' },
     ];
     mount(makeNode({ strokes: { strokes } }));
     expect(buildStrokeGraphicsSpy).toHaveBeenCalledTimes(3);
@@ -408,10 +408,10 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
 
   it('drops the 4th stroke silently (per spec max=3)', () => {
     const strokes: Stroke[] = [
-      { paint: solid(1, 0, 0, 1), opacity: 1, width: 1, visible: true, position: 'center' },
-      { paint: solid(0, 1, 0, 1), opacity: 1, width: 2, visible: true, position: 'center' },
-      { paint: solid(0, 0, 1, 1), opacity: 1, width: 3, visible: true, position: 'center' },
-      { paint: solid(1, 1, 0, 1), opacity: 1, width: 4, visible: true, position: 'center' },
+      { paint: solid(1, 0, 0, 1), opacity: 1, weight: uniformStrokeWeight(1), visible: true, position: 'center' },
+      { paint: solid(0, 1, 0, 1), opacity: 1, weight: uniformStrokeWeight(2), visible: true, position: 'center' },
+      { paint: solid(0, 0, 1, 1), opacity: 1, weight: uniformStrokeWeight(3), visible: true, position: 'center' },
+      { paint: solid(1, 1, 0, 1), opacity: 1, weight: uniformStrokeWeight(4), visible: true, position: 'center' },
     ];
     mount(makeNode({ strokes: { strokes } }));
     expect(buildStrokeGraphicsSpy).toHaveBeenCalledTimes(3);
@@ -424,12 +424,12 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
           type: 'linear-gradient',
           angle: 0,
           stops: [
-            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
           ],
         },
         opacity: 1,
-        width: 2,
+        weight: uniformStrokeWeight(2),
         visible: true,
         position: 'center',
       },
@@ -440,7 +440,7 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
 
   it('zero-width stroke is skipped', () => {
     const strokes: Stroke[] = [
-      { paint: solid(0, 0, 0, 1), opacity: 1, width: 0, visible: true, position: 'center' },
+      { paint: solid(0, 0, 0, 1), opacity: 1, weight: uniformStrokeWeight(0), visible: true, position: 'center' },
     ];
     mount(makeNode({ strokes: { strokes } }));
     expect(buildStrokeGraphicsSpy).not.toHaveBeenCalled();
@@ -448,7 +448,7 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
 
   it('invisible stroke is skipped', () => {
     const strokes: Stroke[] = [
-      { paint: solid(0, 0, 0, 1), opacity: 1, width: 2, visible: false, position: 'center' },
+      { paint: solid(0, 0, 0, 1), opacity: 1, weight: uniformStrokeWeight(2), visible: false, position: 'center' },
     ];
     mount(makeNode({ strokes: { strokes } }));
     expect(buildStrokeGraphicsSpy).not.toHaveBeenCalled();
@@ -456,7 +456,7 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
 
   it('stroke positions pass through to buildStrokeGraphics', () => {
     const strokes: Stroke[] = [
-      { paint: solid(0, 0, 0, 1), opacity: 1, width: 2, visible: true, position: 'outside' },
+      { paint: solid(0, 0, 0, 1), opacity: 1, weight: uniformStrokeWeight(2), visible: true, position: 'outside' },
     ];
     mount(makeNode({ strokes: { strokes } }));
     const input = buildStrokeGraphicsSpy.mock.calls[0]![0] as {
@@ -485,8 +485,8 @@ describe('TextShape — node-level fill + stroke dispatch', () => {
           type: 'linear-gradient',
           angle: 0,
           stops: [
-            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+            { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
           ],
         },
         opacity: 1,

@@ -2,6 +2,7 @@ import type { DuplicateNodesInput, OperationResult } from '@repo/workspace/opera
 import { duplicateNodes as engineDuplicateNodes } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 
 export interface DuplicateNodesData {
@@ -41,5 +42,5 @@ export async function duplicateNodes(
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Duplicate', () => _duplicateNodes(input));
+  return runWorkspaceAction(doc, 'Duplicate', () => _duplicateNodes(input));
 }

@@ -376,6 +376,19 @@ impl RenderHost {
         })
     }
 
+    /// Emit a node subtree as a VECTOR PDF (the native twin of the wasm
+    /// `export_node_pdf` FFI). A read-back — the loop renders-until-`Full` first
+    /// when dirty, so an `apply_deltas` → `export_node_pdf` sequence exports the
+    /// fresh scene. Vector + resolution-independent, so no scale/format/quality;
+    /// an empty `Vec` = a hard `PdfExportError` (mirrors the wasm contract).
+    pub fn export_node_pdf(&self, id: u32, contents_only: bool) -> Result<Vec<u8>, HostDead> {
+        self.request(|reply| Msg::ExportNodePdf {
+            id,
+            contents_only,
+            reply,
+        })
+    }
+
     pub fn measure_label(&self, text: &str, font_size: f32) -> Result<f32, HostDead> {
         let text = text.to_string();
         self.request(|reply| Msg::MeasureLabel {
@@ -703,6 +716,20 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
             reply,
         } => {
             let _ = reply.send(state.export_node(id, scale, format, quality, contents_only));
+            false
+        }
+        Msg::ExportNodePdf {
+            id,
+            contents_only,
+            reply,
+        } => {
+            // Mirror the wasm FFI: a hard `PdfExportError` collapses to an EMPTY
+            // buffer (the report is dropped — bytes-or-empty, like the raster path).
+            let bytes = state
+                .export_node_pdf(id, contents_only)
+                .map(|(bytes, _report)| bytes)
+                .unwrap_or_default();
+            let _ = reply.send(bytes);
             false
         }
         // The loop intercepts Shutdown; it never reaches the handler.

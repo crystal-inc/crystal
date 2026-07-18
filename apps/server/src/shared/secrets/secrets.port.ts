@@ -7,6 +7,7 @@ export type SecretName =
   | 'OPENAI_API_KEY'
   | 'GOOGLE_API_KEY'
   | 'MOONSHOT_API_KEY'
+  | 'PLUGIN_NETWORK_TOKEN_SECRET'
   // Billing (Stripe) secrets — server-side only, OPTIONAL until the billing feature is wired.
   | 'STRIPE_API_KEY'
   | 'STRIPE_WEBHOOK_SECRET'

@@ -4,6 +4,7 @@ import { WorkspaceDoc } from '../../src/doc/WorkspaceDoc';
 import { createWorkspaceIndex } from '../../src/doc/WorkspaceIndex';
 import { createImportedWorkspace, claimImportHandoff } from '../../src/operations/createImportedWorkspace';
 import { insertNodeForest } from '../../src/operations/insertNodeForest';
+import { WorkspaceActionRunner } from '../../src/mutations/WorkspaceActionRunner';
 
 function makeRect(id: string, parentId: string | null = null): BaseNode {
   return {
@@ -29,7 +30,9 @@ describe('createImportedWorkspace', () => {
   it('holds the doc warm so the editor re-open sees the forest (no teardown gap)', async () => {
     const { workspaceId } = await createImportedWorkspace({ workspaceName: 'example.com' }, async (doc) => {
       const page = doc.getPages()[0]!;
-      await insertNodeForest(doc, page.id, [makeRect('r1')], { label: 'Import' });
+      await new WorkspaceActionRunner(doc).run('Import', (mutation) => {
+        insertNodeForest(mutation.scene(page.id), [makeRect('r1')]);
+      });
     });
 
     // Re-open exactly as the editor does after navigation: the pool coalesces

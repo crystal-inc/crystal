@@ -12,10 +12,14 @@ import {
 
 export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
   const {
-    perCorner, values, uniformValue, hasRadius, smoothing,
+    perCorner, supportsPerCorner, values, uniformValue, hasRadius, smoothing,
     toggleMode, setUniform, setCorner, setSmoothing,
   } = useCornerRadius(ids);
   const nodeId = ids.length === 1 ? ids[0] : undefined;
+  // Radial shapes (polygon/star) are uniform-radius-only — never show the
+  // per-corner grid or the link/unlink toggle for them (a tuple would silently
+  // drop all rounding in the kernel).
+  const showPerCorner = perCorner && supportsPerCorner;
 
   // The smoothing slider stays revealed once opened — independent of its value
   // — so dragging to 0 doesn't collapse it. A non-zero stored value also keeps
@@ -60,19 +64,21 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
                 <SmoothingIcon />
               </button>
             )}
-            <button
-              type="button"
-              onClick={toggleMode}
-              title={perCorner ? 'Uniform radius' : 'Per-corner radius'}
-              className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
-            >
-              {perCorner ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
-            </button>
+            {supportsPerCorner && (
+              <button
+                type="button"
+                onClick={toggleMode}
+                title={perCorner ? 'Uniform radius' : 'Per-corner radius'}
+                className="flex items-center justify-center w-5 h-5 rounded-md text-foreground-muted hover:text-foreground hover:bg-surface-hover transition-colors cursor-pointer shrink-0"
+              >
+                {perCorner ? <LinkCornersIcon /> : <UnlinkCornersIcon />}
+              </button>
+            )}
           </>
         }
       >
         <div className="flex flex-col gap-0.5">
-          {perCorner ? (
+          {showPerCorner ? (
             <Properties.Grid>
               {([
                 { corner: 'tl' as const, field: 'topLeft' as const, index: 0 },
@@ -96,6 +102,7 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
               nodeId={nodeId}
               target={{ kind: 'cornerRadius', field: 'all' }}
               label={<UniformRadiusIcon />}
+              ariaLabel="Corner radius"
               value={uniformValue}
               onChange={setUniform}
               min={0}

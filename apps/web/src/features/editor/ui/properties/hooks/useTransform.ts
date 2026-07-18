@@ -8,17 +8,17 @@ import {
   type TransformSnapshot,
 } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { GestureTarget } from '@repo/renderer';
+import type { NodeLiveEditIntent } from '@repo/renderer';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeReader';
 
 /**
  * Reactive transform bindings for a selection.
  *
  * Every write — single or multi, scrub or typed — produces per-id FULL-transform
- * component PATCHES and hands them to the live gesture (`useLiveGesture().write`):
+ * component PATCHES and hands them to the live-edit binding (`useLiveEditSession().write`):
  * a scrub-drag previews each patch on the presence overlay every frame and
  * collapses to ONE labeled undo entry on release (pause-proof); a typed edit
  * writes a single atomic. The hook never mutates the graph itself — the gesture's
@@ -42,7 +42,7 @@ import { useNodeReader } from '@/features/editor/ui/properties/hooks/useNodeRead
  * uniformly — there's no "flip the selection as a group" mode yet.
  */
 export function useTransform(ids: readonly string[]) {
-  const { write } = useLiveGesture();
+  const { write } = useLiveEditSession();
   const nodes = useSceneNodes(ids);
   const read = useNodeReader(ids, nodes);
 
@@ -58,7 +58,7 @@ export function useTransform(ids: readonly string[]) {
     graph: SceneGraphLike,
     id: string,
     localPartial: Partial<TransformSnapshot>,
-  ): GestureTarget | null => {
+  ): NodeLiveEditIntent | null => {
     const node = graph.getNode(id);
     const cur = node?.components.transform;
     if (!cur) return null;
@@ -74,11 +74,11 @@ export function useTransform(ids: readonly string[]) {
   /** Read the graph, build per-id targets, dispatch to the gesture (no-op if empty). */
   const emit = (
     label: string,
-    build: (graph: SceneGraphLike) => (GestureTarget | null)[],
+    build: (graph: SceneGraphLike) => (NodeLiveEditIntent | null)[],
   ) => {
     if (ids.length === 0) return;
     const graph = requireGraph();
-    const targets = build(graph).filter((t): t is GestureTarget => t !== null);
+    const targets = build(graph).filter((t): t is NodeLiveEditIntent => t !== null);
     if (targets.length === 0) return;
     write(label, targets);
   };

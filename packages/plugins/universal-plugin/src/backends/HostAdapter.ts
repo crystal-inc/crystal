@@ -8,6 +8,35 @@ import type { Effect } from '../effect';
 import type { Constraints } from '../constraints';
 import type { LayoutGrid } from '../layoutGrid';
 import type { DegradeDetail } from '../degrade';
+import type { ImageNodePropertiesPatch } from '../image';
+import type { FlexChildLayoutConfig, FlexLayoutConfig } from '../flexLayout';
+import type { NeutralVariableValue, VariableRef, VariableSetRef } from '../variable';
+
+export interface VariableHostAdapter<SetHandle, VariableHandle> {
+  createSet(name: string): SetHandle;
+  createVariable(set: SetHandle, name: string, value: NeutralVariableValue): VariableHandle;
+  removeSet(set: SetHandle): void;
+  assertSet(name: string): void;
+  assertVariable(name: string, value: NeutralVariableValue): void;
+}
+
+export interface PluginDataHostAdapter<Handle> {
+  setPrivate(handle: Handle, key: string, value: string): void;
+  setShared(handle: Handle, namespace: string, key: string, value: string): void;
+  assertPrivate(key: string, value: string): void;
+  assertShared(namespace: string, key: string, value: string): void;
+  checkpoint?(
+    handle: Handle,
+    op: Extract<Operation, { kind: 'set-private-plugin-data' | 'set-shared-plugin-data' }>,
+  ): unknown;
+  restore?(handle: Handle, checkpoint: unknown): void | Promise<void>;
+}
+
+export interface HostCommitContext<NodeHandle, SetHandle, VariableHandle> {
+  readonly nodes: ReadonlyMap<NodeId, NodeHandle>;
+  readonly variableSets: ReadonlyMap<VariableSetRef, SetHandle>;
+  readonly variables: ReadonlyMap<VariableRef, VariableHandle>;
+}
 
 /**
  * The ENTIRE host-specific backend surface. The shared engine (`engine.ts`) owns
@@ -26,12 +55,17 @@ import type { DegradeDetail } from '../degrade';
  * caught by pre-flight; a soft loss lands the write AND reports the nuance. A new
  * degrade producer is a converter returning a non-empty array — no engine change.
  */
-export interface HostAdapter<Handle> {
+export interface HostAdapter<Handle, SetHandle = unknown, VariableHandle = unknown> {
   readonly host: HostId;
+  readonly variables: VariableHostAdapter<SetHandle, VariableHandle>;
+  readonly pluginData: PluginDataHostAdapter<Handle>;
 
   // --- create + mutate (used by the engine's apply pass) ---
   /** Create AND parent the node into the host's page/root; return the live handle. */
   createNode(kind: NodeKind): Handle;
+  placeNode(handle: Handle, parent: Handle | null, index?: number): void;
+  groupNodes(handles: readonly Handle[], parent: Handle | null, index?: number): Handle;
+  ungroup(handle: Handle): void;
   setScalar(handle: Handle, prop: string, value: number | string | boolean): DegradeDetail[];
   setFills(handle: Handle, paints: Paint[]): DegradeDetail[];
   setStrokes(handle: Handle, strokes: Stroke[]): DegradeDetail[];
@@ -44,6 +78,10 @@ export interface HostAdapter<Handle> {
    * have no lossy-continue case, so this returns `[]` on every host that maps.
    */
   setEffects(handle: Handle, effects: Effect[]): DegradeDetail[];
+  setText(handle: Handle, characters: string): DegradeDetail[];
+  setImageProperties(handle: Handle, value: ImageNodePropertiesPatch): DegradeDetail[];
+  setFlexLayout(handle: Handle, value: FlexLayoutConfig): DegradeDetail[];
+  setFlexChild(handle: Handle, parent: Handle, value: FlexChildLayoutConfig): DegradeDetail[];
   setCorner(handle: Handle, value: CornerRadius): DegradeDetail[];
   /**
    * Set BOTH constraint axes on a handle (the neutral `{ horizontal, vertical }`).
@@ -72,6 +110,9 @@ export interface HostAdapter<Handle> {
 
   // --- pure validators (no handle; the engine's atomic pre-flight) ---
   assertNodeKind(kind: NodeKind): void;
+  assertPlacement(index?: number): void;
+  assertGroup(count: number, index?: number): void;
+  assertUngroup(): void;
   /**
    * Mirror {@link setScalar} — throw EXACTLY what its mutator would, WITHOUT a
    * handle. Validates BOTH the prop NAME (the adapter's scalar allowlist) AND the
@@ -89,6 +130,10 @@ export interface HostAdapter<Handle> {
    * so it runs in pre-flight before any node is materialized.
    */
   assertEffects(effects: Effect[]): void;
+  assertText(characters: string): void;
+  assertImageProperties(value: ImageNodePropertiesPatch): void;
+  assertFlexLayout(value: FlexLayoutConfig): void;
+  assertFlexChild(value: FlexChildLayoutConfig): void;
   assertCorner(value: CornerRadius): void;
   /** Mirror {@link setConstraints} — throw EXACTLY what its mutator would (nothing today: always mappable). */
   assertConstraints(value: Constraints): void;
@@ -119,9 +164,9 @@ export interface HostAdapter<Handle> {
    * apply and translate them to awaited host calls here, after the whole op
    * stream is applied. Immediate hosts (live-handle mutation) omit it.
    */
-  flush?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
+  flush?(ctx: HostCommitContext<Handle, SetHandle, VariableHandle>): Promise<void>;
   /** Compensate any writes performed by a failed flush. Called best-effort. */
-  rollback?(ctx: ReadonlyMap<NodeId, Handle>): Promise<void>;
+  rollback?(ctx: HostCommitContext<Handle, SetHandle, VariableHandle>): Promise<void>;
 
   // --- optional: RICH read port (R1) — only session / reading hosts implement it ---
   //

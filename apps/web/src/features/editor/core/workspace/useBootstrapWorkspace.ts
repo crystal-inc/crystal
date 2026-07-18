@@ -23,11 +23,7 @@
  */
 
 import { useState } from 'react';
-import {
-  WorkspaceDoc,
-  WorkspacePage,
-  createWorkspaceIndex,
-} from '@repo/workspace';
+import { WorkspaceDoc, WorkspacePage, createWorkspaceIndex } from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
 import { useMountEffect } from '@repo/shared/react';
 import { setCurrentDoc } from '../engine/currentDoc';
@@ -42,6 +38,7 @@ import { runExperiment } from '@repo/ai/runtime';
 // here finds the already-registered 'autocomplete' entry.
 import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
+import type { WorkspaceSurface } from '@repo/workspace/surface';
 import {
   bootstrapBundledFonts,
   loadDocumentFonts,
@@ -53,11 +50,12 @@ import { installDevDebug } from './devDebug';
 
 type BootState =
   | { state: 'loading'; doc: null }
-  | { state: 'ready'; doc: WorkspaceDoc }
+  | { state: 'ready'; doc: WorkspaceDoc; surface: WorkspaceSurface }
   | { state: 'error'; doc: null; error: string };
 
 interface BootContext {
   doc: WorkspaceDoc;
+  surface: WorkspaceSurface;
   /**
    * Tear down ONLY this bootstrap's own subscriptions + destroy its own doc.
    * Does NOT mutate shared module state (no `setActivePageId(null)`,
@@ -74,7 +72,10 @@ interface BootContext {
 }
 
 export function useBootstrapWorkspace(workspaceId: string): BootState {
-  const [result, setResult] = useState<BootState>({ state: 'loading', doc: null });
+  const [result, setResult] = useState<BootState>({
+    state: 'loading',
+    doc: null,
+  });
 
   useMountEffect(() => {
     let cancelled = false;
@@ -108,7 +109,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
           setCurrentDoc(null);
           boot.dispose();
         };
-        setResult({ state: 'ready', doc: boot.doc });
+        setResult({ state: 'ready', doc: boot.doc, surface: boot.surface });
       })
       .catch((err) => {
         console.error('[useBootstrapWorkspace] boot failed', err);
@@ -221,12 +222,12 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
       pruningSync();
       activePageGuard();
       docObserverHandle.dispose();
-      doc.destroy().catch((err) =>
-        console.warn('[useBootstrapWorkspace] doc destroy failed', err),
-      );
+      workspaceController.abort();
+      doc.destroy().catch((err) => console.warn('[useBootstrapWorkspace] doc destroy failed', err));
     };
     return {
       doc,
+      surface,
       disposeOwnedOnly,
       dispose: () => {
         disposeOwnedOnly();
@@ -258,10 +259,10 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 function installAiFromEnv(surface: Parameters<typeof installAi>[0]): void {
   if (env.MODE === 'production') return;
   const providers: AiProviders = {};
-  if (env.VITE_MOONSHOT_API_KEY)  providers.moonshot  = { apiKey: env.VITE_MOONSHOT_API_KEY };
+  if (env.VITE_MOONSHOT_API_KEY) providers.moonshot = { apiKey: env.VITE_MOONSHOT_API_KEY };
   if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
-  if (env.VITE_OPENAI_API_KEY)    providers.openai    = { apiKey: env.VITE_OPENAI_API_KEY };
-  if (env.VITE_GOOGLE_API_KEY)    providers.google    = { apiKey: env.VITE_GOOGLE_API_KEY };
+  if (env.VITE_OPENAI_API_KEY) providers.openai = { apiKey: env.VITE_OPENAI_API_KEY };
+  if (env.VITE_GOOGLE_API_KEY) providers.google = { apiKey: env.VITE_GOOGLE_API_KEY };
   installAi(surface, { providers });
 
   // Auto-start the autocomplete experiment. Local-only by design — relies on

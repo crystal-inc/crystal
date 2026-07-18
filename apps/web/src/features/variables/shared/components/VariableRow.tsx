@@ -15,6 +15,7 @@ import {
   canApplyVariable,
 } from '@/features/editor/core/operations/values';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useApplyVariable } from '../hooks';
 import { useResolvedValue } from '@/features/editor/core/values/hooks';
 import { variableValueToSourceText } from '@/features/editor/core/values/resolve/format';
@@ -133,7 +134,7 @@ export function VariableRow({
     const ids = Array.from(selectedIds);
     const graph = requireGraph();
     if (!graph) return;
-    doc.atomic(`Apply ${v.name} (multi)`, () => {
+    runWorkspaceAction(doc, `Apply ${v.name} (multi)`, () => {
       for (const target of targets) {
         for (const nodeId of ids) {
           if (!graph.getNode(nodeId)) continue;

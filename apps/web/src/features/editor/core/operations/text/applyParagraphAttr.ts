@@ -2,6 +2,7 @@ import type { ApplyParagraphAttrInput, OperationResult } from '@repo/workspace/o
 import { applyParagraphAttrToYFragment } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { editLabelFor } from '@/features/editor/core/constants/editLabels';
 
 /**
@@ -42,5 +43,5 @@ function _applyParagraphAttr(input: ApplyParagraphAttrInput): OperationResult {
 export async function applyParagraphAttr(input: ApplyParagraphAttrInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return doc.atomic(editLabelFor(input.attrName), () => _applyParagraphAttr(input));
+  return runWorkspaceAction(doc, editLabelFor(input.attrName), () => _applyParagraphAttr(input));
 }

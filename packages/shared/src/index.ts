@@ -1,4 +1,13 @@
 export { generateId, setIdGenerator } from './utils/id';
+export { deepFreeze } from './utils/deepFreeze';
+export {
+  EDGE_KEYS,
+  type Edge,
+  type EdgeValues,
+  uniformEdges,
+  mapEdges,
+  edgeValuesEqual,
+} from './utils/edgeValues';
 export { createRefCountedPool, type RefCountedPool } from './utils/refCountedPool';
 export { hasMod } from './utils/modifiers';
 export {

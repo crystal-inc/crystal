@@ -1,5 +1,6 @@
 import type { BaseNode, NodeComponents } from './types';
 import type { Paint } from '@repo/paint';
+import { cloneStrokeWeight } from '@repo/paint';
 import { cloneTextDocFragment } from './text/textDocFragment';
 
 export function clonePaint(paint: Paint): Paint {
@@ -7,9 +8,11 @@ export function clonePaint(paint: Paint): Paint {
     return { type: 'solid', color: { ...paint.color } };
   }
   if (paint.type === 'image') {
-    // Image paints are flat handles (imageHash + scaleMode) with no nested
-    // color data — a shallow copy is a full clone.
-    return { ...paint };
+    return {
+      ...paint,
+      ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
+      ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
+    };
   }
   return {
     ...paint,
@@ -37,6 +40,9 @@ export function cloneNode(node: BaseNode): BaseNode {
       strokes: c.strokes.strokes.map((s) => ({
         ...s,
         paint: clonePaint(s.paint),
+        // Deep-copy the weight — a shared per-side `values` reference would let a
+        // clone's edge edit leak into the source stroke (and vice versa).
+        weight: cloneStrokeWeight(s.weight),
         // Copy the dash array by value — a shared reference would let a clone's
         // edits leak into the source stroke (and vice versa).
         ...(s.dashPattern ? { dashPattern: [...s.dashPattern] } : {}),
@@ -90,6 +96,11 @@ export function cloneNode(node: BaseNode): BaseNode {
         offset: e.offset ? { ...e.offset } : undefined,
       })),
     };
+  }
+  if (c.radialShape) {
+    // Flat scalar bag ({ pointCount, innerRatio? }) — shallow copy is a full
+    // clone; the derived contour is never stored, so there's nothing deeper.
+    components.radialShape = { ...c.radialShape };
   }
   if (c.path) {
     components.path = {
