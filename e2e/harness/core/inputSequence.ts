@@ -1,5 +1,3 @@
-import { Key } from "webdriverio";
-
 export type PointerButton = "left" | "middle" | "right";
 export type HeldKey = "Shift" | "Alt" | "Meta" | "Control" | "Space";
 export type NamedKey =
@@ -197,20 +195,20 @@ function coordinateOrigin(point: Readonly<{ x: number; y: number }>): unknown {
 }
 
 const NAMED_KEYS: Readonly<Record<NamedKey, string>> = Object.freeze({
-  Alt: Key.Alt,
-  Control: Key.Control,
-  Meta: Key.Command,
-  Shift: Key.Shift,
-  Space: Key.Space,
-  Enter: Key.Enter,
-  Tab: Key.Tab,
-  Escape: Key.Escape,
-  Backspace: Key.Backspace,
-  Delete: Key.Delete,
-  ArrowLeft: Key.ArrowLeft,
-  ArrowRight: Key.ArrowRight,
-  ArrowUp: Key.ArrowUp,
-  ArrowDown: Key.ArrowDown,
+  Alt: "\uE00A",
+  Control: "\uE009",
+  Meta: "\uE03D",
+  Shift: "\uE008",
+  Space: "\uE00D",
+  Enter: "\uE007",
+  Tab: "\uE004",
+  Escape: "\uE00C",
+  Backspace: "\uE003",
+  Delete: "\uE017",
+  ArrowLeft: "\uE012",
+  ArrowRight: "\uE014",
+  ArrowUp: "\uE013",
+  ArrowDown: "\uE015",
 });
 
 export function encodeKey(key: string): string {

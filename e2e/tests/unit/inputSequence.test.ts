@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
-
-import { Key } from "webdriverio";
 
 import {
   compileInputSequence,
@@ -15,6 +14,32 @@ import {
   type PointerButton,
   wheelScroll,
 } from "../../harness/core/inputSequence.js";
+
+const W3C_KEY = Object.freeze({
+  Alt: "\uE00A",
+  Control: "\uE009",
+  Meta: "\uE03D",
+  Shift: "\uE008",
+  Space: "\uE00D",
+  Enter: "\uE007",
+  Tab: "\uE004",
+  Escape: "\uE00C",
+  Backspace: "\uE003",
+  Delete: "\uE017",
+  ArrowLeft: "\uE012",
+  ArrowRight: "\uE014",
+  ArrowUp: "\uE013",
+  ArrowDown: "\uE015",
+});
+
+test("keeps the pure sequence compiler independent of driver packages", () => {
+  const source = readFileSync(
+    new URL("../../harness/core/inputSequence.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.doesNotMatch(source, /from ["']webdriverio["']/);
+});
 
 test("encodes every supported named key and lowercases alphanumeric keys", () => {
   assert.deepEqual(
@@ -35,20 +60,20 @@ test("encodes every supported named key and lowercases alphanumeric keys", () =>
       "ArrowDown",
     ].map(encodeKey),
     [
-      Key.Alt,
-      Key.Control,
-      Key.Command,
-      Key.Shift,
-      Key.Space,
-      Key.Enter,
-      Key.Tab,
-      Key.Escape,
-      Key.Backspace,
-      Key.Delete,
-      Key.ArrowLeft,
-      Key.ArrowRight,
-      Key.ArrowUp,
-      Key.ArrowDown,
+      W3C_KEY.Alt,
+      W3C_KEY.Control,
+      W3C_KEY.Meta,
+      W3C_KEY.Shift,
+      W3C_KEY.Space,
+      W3C_KEY.Enter,
+      W3C_KEY.Tab,
+      W3C_KEY.Escape,
+      W3C_KEY.Backspace,
+      W3C_KEY.Delete,
+      W3C_KEY.ArrowLeft,
+      W3C_KEY.ArrowRight,
+      W3C_KEY.ArrowUp,
+      W3C_KEY.ArrowDown,
     ],
   );
   assert.equal(encodeKey("A"), "a");
@@ -81,11 +106,11 @@ test("compiles a synchronized Shift-drag with padded protocol sources", () => {
       type: "key",
       id: "glaze-keyboard",
       actions: [
-        { type: "keyDown", value: Key.Shift },
+        { type: "keyDown", value: W3C_KEY.Shift },
         { type: "pause", duration: 0 },
         { type: "pause", duration: 0 },
         { type: "pause", duration: 0 },
-        { type: "keyUp", value: Key.Shift },
+        { type: "keyUp", value: W3C_KEY.Shift },
       ],
     },
     {
