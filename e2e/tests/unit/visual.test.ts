@@ -22,8 +22,8 @@ import {
 } from "../../harness/core/artifacts.js";
 import {
   matchCanvasVisual,
-  nativeVisualArtifactPaths,
-  nativeVisualBaselinePath,
+  macOsVisualArtifactPaths,
+  macOsVisualBaselinePath,
 } from "../../harness/editor/visual.js";
 
 const root = { elementId: "canvas-root" } as WebdriverIO.Element;
@@ -120,7 +120,7 @@ function imagePng(channels: 1 | 2 | 3 | 4, data: readonly number[]): Buffer {
 /**
  * Run `run` against a throwaway native baselines root (an `mkdtemp` dir), so a
  * unit test never reads from or writes into the COMMITTED `baselines/` tree. The
- * injected root is threaded to `matchCanvasVisual` / `nativeVisualBaselinePath`
+ * injected root is threaded to `matchCanvasVisual` / `macOsVisualBaselinePath`
  * as their trailing `baselinesRoot` argument.
  */
 async function withTempBaselinesRoot(
@@ -141,7 +141,7 @@ async function withNativeBaseline(
   run: (baselinesRoot: string) => Promise<void>,
 ): Promise<void> {
   await withTempBaselinesRoot(async (baselinesRoot) => {
-    const path = nativeVisualBaselinePath(MACOS_TARGET, tag, baselinesRoot);
+    const path = macOsVisualBaselinePath(MACOS_TARGET, tag, baselinesRoot);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, png);
     await run(baselinesRoot);
@@ -195,7 +195,7 @@ test("macOS visual reports a missing renderer baseline and dimension mismatch", 
   );
 
   await withTempBaselinesRoot(async (baselinesRoot) => {
-    const missingPath = nativeVisualBaselinePath(
+    const missingPath = macOsVisualBaselinePath(
       MACOS_TARGET,
       "task9-native-missing",
       baselinesRoot,
@@ -232,7 +232,7 @@ test("macOS visual reports a missing renderer baseline and dimension mismatch", 
 
 test("macOS missing baseline preserves the renderer-keyed actual for review", async () => {
   const tag = "task10-native-missing-evidence";
-  const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+  const paths = macOsVisualArtifactPaths(MACOS_TARGET, tag);
   _setGlobal(
     "browser",
     {
@@ -276,7 +276,7 @@ test("macOS missing baseline preserves the renderer-keyed actual for review", as
 
 test("macOS missing-baseline write errors are registered without replacing the assertion", async () => {
   const tag = "task10-native-missing-write-error";
-  const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+  const paths = macOsVisualArtifactPaths(MACOS_TARGET, tag);
   await mkdir(paths.actual, { recursive: true });
   clearArtifactErrors();
   _setGlobal(
@@ -310,7 +310,7 @@ test("macOS visual failure writes renderer-keyed actual and diff diagnostics", a
   const tag = "task10-native-diagnostics";
   const red = imagePng(4, [255, 0, 0, 255]);
   const blue = imagePng(4, [0, 0, 255, 255]);
-  const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+  const paths = macOsVisualArtifactPaths(MACOS_TARGET, tag);
   _setGlobal(
     "browser",
     {
@@ -368,7 +368,7 @@ test("macOS visual preserves its primary mismatch while registering rejected dia
   const tag = "task10-native-diagnostic-write-error";
   const red = imagePng(4, [255, 0, 0, 255]);
   const blue = imagePng(4, [0, 0, 255, 255]);
-  const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+  const paths = macOsVisualArtifactPaths(MACOS_TARGET, tag);
   _setGlobal(
     "browser",
     {
@@ -490,7 +490,7 @@ test("macOS visual fails loud on PNG shapes a real screenshot cannot be", async 
 
   for (const [shape, actual] of unsupported) {
     const tag = `task-unsupported-${shape}`;
-    const paths = nativeVisualArtifactPaths(MACOS_TARGET, tag);
+    const paths = macOsVisualArtifactPaths(MACOS_TARGET, tag);
     _setGlobal(
       "browser",
       {
@@ -532,7 +532,7 @@ test("native baseline update validates the screenshot before writing it", async 
   process.argv.push("--update-visual-baseline");
   try {
     await withTempBaselinesRoot(async (baselinesRoot) => {
-      const path = nativeVisualBaselinePath(MACOS_TARGET, tag, baselinesRoot);
+      const path = macOsVisualBaselinePath(MACOS_TARGET, tag, baselinesRoot);
       await assert.rejects(
         matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
         /Actual Mac2 canvas screenshot is not a valid PNG/,
@@ -553,7 +553,7 @@ test("native baseline update validates the screenshot before writing it", async 
 
 test("visual baseline tags cannot escape the renderer folder", () => {
   assert.throws(
-    () => nativeVisualBaselinePath(MACOS_TARGET, "../shared"),
+    () => macOsVisualBaselinePath(MACOS_TARGET, "../shared"),
     /safe lowercase kebab-case/,
   );
 });

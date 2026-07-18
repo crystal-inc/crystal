@@ -15,11 +15,9 @@ import {
   resolveRemoteSession,
 } from "../../config/remoteProvider.js";
 import { clearActionTrace } from "../../harness/core/actionTrace.js";
-import { REGISTERED_LOCATOR_OS } from "../../harness/core/element.js";
 import { createInput } from "../../harness/core/input.js";
 import {
   ANDROID_TARGET,
-  E2E_OS_VALUES,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
@@ -149,22 +147,6 @@ test("every target has a distinct baseline key and the new ids are registered", 
   assert.equal(new Set(keys).size, 4);
   assert.equal(targetById("ios-simulator"), IOS_TARGET);
   assert.equal(targetById("android-emulator"), ANDROID_TARGET);
-});
-
-test("every os value has a registered locator strategy (a new os cannot skip one)", () => {
-  // The `Record<E2ETarget["os"], LocatorStrategy>` registry already forces this
-  // at compile time; this runtime check guards against a partial/ad-hoc registry
-  // and keeps the two source lists in lockstep.
-  assert.deepEqual(
-    [...REGISTERED_LOCATOR_OS].sort(),
-    [...E2E_OS_VALUES].sort(),
-  );
-  assert.deepEqual([...E2E_OS_VALUES].sort(), [
-    "android",
-    "ios",
-    "macos",
-    "web",
-  ]);
 });
 
 test("currentTarget resolves the new touch targets once configured", () => {

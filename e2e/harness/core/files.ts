@@ -4,12 +4,9 @@ import { fileURLToPath } from "node:url";
 
 import { browser } from "@wdio/globals";
 
+import { fileAdapterKey, type FileAdapterKey } from "./adapters.js";
 import { createMacOsShell } from "./macosShell.js";
-import {
-  CapabilityUnavailableError,
-  supportsCapability,
-  type E2ETarget,
-} from "./target.js";
+import type { E2ETarget } from "./target.js";
 
 /**
  * Typed file-fixture boundary for the file-import/export suites.
@@ -76,15 +73,13 @@ type FileImportAdapter = (
   absolutePath: string,
 ) => Promise<void>;
 
-const FILE_IMPORT_ADAPTERS: Partial<
-  Record<E2ETarget["id"], FileImportAdapter>
-> = {
-  ["web-chromium-wasm"]: async (_target, absolutePath) => {
+const FILE_IMPORT_ADAPTERS: Record<FileAdapterKey, FileImportAdapter> = {
+  "web-upload": async (_target, absolutePath) => {
     const remotePath = await browser.uploadFile(absolutePath);
     const input = await browser.$(WEB_FILE_INPUT_SELECTOR);
     await input.setValue(remotePath);
   },
-  ["macos-metal"]: async (target, absolutePath) => {
+  "macos-open-panel": async (target, absolutePath) => {
     await createMacOsShell(target).chooseFileInOpenDialog(absolutePath);
   },
 };
@@ -94,17 +89,7 @@ export function createFileTransport(
 ): FileTransport {
   return Object.freeze({
     async importDocument(id: InputDocumentId): Promise<void> {
-      if (!supportsCapability(target, "fileImport")) {
-        throw new CapabilityUnavailableError("fileImport", target.id);
-      }
-
-      const adapter = FILE_IMPORT_ADAPTERS[target.id];
-      if (adapter === undefined) {
-        throw new Error(
-          `No file-import adapter registered for target ${JSON.stringify(target.id)}`,
-        );
-      }
-
+      const adapter = FILE_IMPORT_ADAPTERS[fileAdapterKey(target)];
       const path = inputDocumentPath(id);
       await adapter(target, path);
     },

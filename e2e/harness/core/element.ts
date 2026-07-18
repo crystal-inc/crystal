@@ -1,5 +1,9 @@
 import { browser } from "@wdio/globals";
 
+import {
+  accessibilityAdapterKey,
+  type AccessibilityAdapterKey,
+} from "./adapters.js";
 import type { E2ETarget } from "./target.js";
 import {
   observedValue,
@@ -104,10 +108,10 @@ async function readUiAutomatorChecked(
 }
 
 /**
- * The per-os accessibility transport: how to build an accessible-name selector
+ * A focused accessibility transport: how to build an accessible-name selector
  * and how to read a checkbox's checked state on that platform. Adding a target
- * on a new os is a pure ADDITIVE registration — a new row in `LOCATOR_STRATEGIES`
- * below — never an edit to a branch here.
+ * on a new platform is additive: register its adapter key centrally and add the
+ * corresponding focused strategy here.
  */
 export interface LocatorStrategy {
   accessibleNameSelector(name: string): string;
@@ -116,10 +120,10 @@ export interface LocatorStrategy {
   isChecked(element: WebdriverIO.Element): Promise<boolean>;
 }
 
-const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
+const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   // Web (live, proven): WAI-ARIA accessible-name query + the DOM `checked`
   // property. Byte-identical to the pre-registry web behavior.
-  web: {
+  "web-aria": {
     accessibleNameSelector: (name) => `aria/${name}`,
     selectedMarkerSelector: (token) =>
       `[aria-description*="${token.replaceAll('"', '\\"')}"]`,
@@ -129,7 +133,7 @@ const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
   // macOS (live, proven): Appium Mac2 exposes the accessible name as the
   // XCUIElement `title` attribute and the checked state as a "0"/"1" `value`.
   // Byte-identical to the pre-registry macOS behavior.
-  macos: {
+  "macos-xctest": {
     accessibleNameSelector: (name) =>
       `-ios predicate string:title == '${escapeMac2PredicateString(name)}'`,
     selectedMarkerSelector: (token) =>
@@ -140,7 +144,7 @@ const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
   // iOS: XCUITest exposes the accessible name as `name`/`label` (NOT the Mac2
   // `title`) and a switch's state as a "0"/"1" `value` like Mac2. UNVERIFIED
   // without a device — no iOS run has exercised it yet.
-  ios: {
+  "ios-xctest": {
     accessibleNameSelector: (name) =>
       `-ios predicate string:name == '${escapeMac2PredicateString(name)}'`,
     selectedMarkerSelector: (token) =>
@@ -151,7 +155,7 @@ const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
   // Android: UiAutomator2 matches the accessibility content-description and
   // reports the checked state as a "true"/"false" `checked` attribute.
   // UNVERIFIED without a device.
-  android: {
+  "android-uiautomator": {
     accessibleNameSelector: (name) =>
       `android=new UiSelector().description("${escapeUiAutomatorString(name)}")`,
     selectedMarkerSelector: (token) =>
@@ -161,26 +165,8 @@ const LOCATOR_STRATEGIES: Record<E2ETarget["os"], LocatorStrategy> = {
   },
 };
 
-/**
- * The os values that have a registered locator strategy. Exported for a runtime
- * totality check against `E2E_OS_VALUES` — a new os must bring its strategy (the
- * `Record<E2ETarget["os"], …>` above already enforces this at compile time).
- */
-export const REGISTERED_LOCATOR_OS: readonly E2ETarget["os"][] = Object.freeze(
-  Object.keys(LOCATOR_STRATEGIES) as E2ETarget["os"][],
-);
-
 function locatorStrategyFor(target: Readonly<E2ETarget>): LocatorStrategy {
-  const strategy = LOCATOR_STRATEGIES[target.os];
-  if (strategy === undefined) {
-    // Defensive: unreachable for any in-union os (the Record is total), but a
-    // target whose os was cast outside the union must fail LOUD naming the os
-    // rather than silently falling back to the web selector.
-    throw new Error(
-      `No locator strategy registered for os ${JSON.stringify(target.os)}`,
-    );
-  }
-  return strategy;
+  return LOCATOR_STRATEGIES[accessibilityAdapterKey(target)];
 }
 
 export function selectorForAccessibleName(

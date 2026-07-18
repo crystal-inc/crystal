@@ -1,5 +1,6 @@
 import { browser } from "@wdio/globals";
 
+import { sessionAdapterKey, type SessionAdapterKey } from "./adapters.js";
 import { waitForUniqueByAccessibleName } from "./element.js";
 import type { PointerInput } from "./input.js";
 import type { E2ETarget } from "./target.js";
@@ -22,40 +23,74 @@ export interface Session {
   reset(): Promise<void>;
 }
 
-async function restartToPicker(target: Readonly<E2ETarget>): Promise<void> {
-  // Web navigates back to the picker route; native has no in-app URL, so a
-  // session relaunch is the equivalent fresh start.
-  if (target.host === "web") {
-    await browser.url("/");
-    return;
-  }
-  await browser.reloadSession();
+interface SessionLifecycleAdapter {
+  prepareFixturePicker(): Promise<void>;
+  launch(): Promise<void>;
+  reload(): Promise<void>;
+  close(): Promise<void>;
+  restartToPicker(): Promise<void>;
+}
+
+const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
+  "web-navigation": {
+    async prepareFixturePicker() {
+      await browser.url("/");
+    },
+    async launch() {
+      await browser.url("/");
+    },
+    async reload() {
+      await browser.refresh();
+    },
+    async close() {
+      await browser.deleteSession();
+    },
+    async restartToPicker() {
+      await browser.url("/");
+    },
+  },
+  "appium-relaunch": {
+    async prepareFixturePicker() {
+      // A native scenario is already launched at the picker by its session.
+    },
+    async launch() {
+      await browser.reloadSession();
+    },
+    async reload() {
+      await browser.reloadSession();
+    },
+    async close() {
+      await browser.deleteSession();
+    },
+    async restartToPicker() {
+      await browser.reloadSession();
+    },
+  },
+};
+
+export async function prepareFixturePicker(
+  target: Readonly<E2ETarget>,
+): Promise<void> {
+  await SESSION_ADAPTERS[sessionAdapterKey(target)].prepareFixturePicker();
 }
 
 export function createSession(
   target: Readonly<E2ETarget>,
   input: PointerInput,
 ): Session {
+  const adapter = SESSION_ADAPTERS[sessionAdapterKey(target)];
   return Object.freeze({
     async launch(): Promise<void> {
-      if (target.host === "web") {
-        await browser.url("/");
-        return;
-      }
-      await browser.reloadSession();
+      await adapter.launch();
     },
     async reload(): Promise<void> {
-      if (target.host === "web") {
-        await browser.refresh();
-        return;
-      }
-      await browser.reloadSession();
+      await adapter.reload();
     },
     async close(): Promise<void> {
-      await browser.deleteSession();
+      await adapter.close();
     },
     async reset(): Promise<void> {
-      await restartToPicker(target);
+      await adapter.restartToPicker();
       const launcher = await waitForUniqueByAccessibleName(
         target,
         RESET_FIXTURE_LAUNCHER_NAME,

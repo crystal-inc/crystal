@@ -15,6 +15,7 @@ import { browser } from "@wdio/globals";
 import type { Frameworks } from "@wdio/types";
 
 import { clearActionTrace, readActionTrace } from "./actionTrace.js";
+import { evidenceAdapterKey, type EvidenceAdapterKey } from "./adapters.js";
 import {
   buildFailureArtifactManifest,
   type FailureArtifactFile,
@@ -75,6 +76,50 @@ interface ArtifactDriver {
    */
   captureScreenRecording?(): Promise<string>;
 }
+
+interface EvidenceAdapterMetadata {
+  readonly rootMarkers: readonly string[];
+  readonly readsWebDpr: boolean;
+  readonly screenRecordingCommands: boolean;
+  readonly capturesFailureVideo: boolean;
+}
+
+const NATIVE_ROOT_MARKERS = Object.freeze([
+  'label="Canvas"',
+  "label='Canvas'",
+  'name="Canvas"',
+  "name='Canvas'",
+]);
+
+const EVIDENCE_ADAPTER_METADATA: Record<
+  EvidenceAdapterKey,
+  EvidenceAdapterMetadata
+> = {
+  "web-webdriver": {
+    rootMarkers: Object.freeze(['aria-label="Canvas"', "aria-label='Canvas'"]),
+    readsWebDpr: true,
+    screenRecordingCommands: false,
+    capturesFailureVideo: false,
+  },
+  "macos-appium": {
+    rootMarkers: NATIVE_ROOT_MARKERS,
+    readsWebDpr: false,
+    screenRecordingCommands: true,
+    capturesFailureVideo: true,
+  },
+  "ios-appium": {
+    rootMarkers: NATIVE_ROOT_MARKERS,
+    readsWebDpr: false,
+    screenRecordingCommands: false,
+    capturesFailureVideo: false,
+  },
+  "android-appium": {
+    rootMarkers: NATIVE_ROOT_MARKERS,
+    readsWebDpr: false,
+    screenRecordingCommands: false,
+    capturesFailureVideo: false,
+  },
+};
 
 interface FailureArtifactOptions {
   readonly artifactsRoot?: string;
@@ -169,19 +214,22 @@ export function failureArtifactDir(
 }
 
 function globalArtifactDriver(target: Readonly<E2ETarget>): ArtifactDriver {
+  const metadata = EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)];
   const base: ArtifactDriver = {
     capabilities: browser.capabilities,
     takeScreenshot: () => browser.takeScreenshot(),
     getPageSource: () => browser.getPageSource(),
     getWindowRect: () => browser.getWindowRect(),
-    readWebDpr: () => browser.execute(() => window.devicePixelRatio),
+    ...(metadata.readsWebDpr
+      ? { readWebDpr: () => browser.execute(() => window.devicePixelRatio) }
+      : {}),
   };
   // Screen recording is an Appium (native) command — a web BiDi/Chromedriver
   // session has no `startRecordingScreen`/`stopRecordingScreen`, so the
   // capture members are provided ONLY on native targets. `collectNativeVideo`
   // additionally gates on the opt-in flag, so a plain native run records
   // nothing.
-  if (target.host !== "native") return base;
+  if (!metadata.screenRecordingCommands) return base;
   return {
     ...base,
     beginScreenRecording: async () => {
@@ -199,10 +247,7 @@ function artifactError(error: unknown): string {
 
 function mirrorExcerpt(source: string, target: Readonly<E2ETarget>): string {
   if (source.length <= MIRROR_EXCERPT_LENGTH) return source;
-  const rootMarkers =
-    target.os === "web"
-      ? ['aria-label="Canvas"', "aria-label='Canvas'"]
-      : ['label="Canvas"', "label='Canvas'", 'name="Canvas"', "name='Canvas'"];
+  const { rootMarkers } = EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)];
   const marker =
     [...rootMarkers, "Canvas renderer:"]
       .map((candidate) => source.indexOf(candidate))
@@ -260,7 +305,11 @@ async function collectVisualEvidence(
       try {
         const info = await stat(absolutePath);
         if (!info.isFile()) continue;
-        referenced.push({ kind: `visual-${bucket}`, absolutePath, bytes: info.size });
+        referenced.push({
+          kind: `visual-${bucket}`,
+          absolutePath,
+          bytes: info.size,
+        });
       } catch {
         // A vanished/unreadable visual file is simply not referenced.
       }
@@ -433,7 +482,12 @@ async function collectFailureArtifacts(
 
   try {
     const screenshot = await driver.takeScreenshot();
-    await writeBinary("screenshot", "window.png", Buffer.from(screenshot, "base64"), true);
+    await writeBinary(
+      "screenshot",
+      "window.png",
+      Buffer.from(screenshot, "base64"),
+      true,
+    );
   } catch (error: unknown) {
     noteError("window.png", error);
   }
@@ -445,7 +499,12 @@ async function collectFailureArtifacts(
     noteError("ax-source.xml-or-html", error);
     source = `AX source unavailable: ${artifactError(error)}`;
   }
-  await writeText("ax-source", "ax-source.xml-or-html", source, PAGE_SOURCE_MAX_BYTES);
+  await writeText(
+    "ax-source",
+    "ax-source.xml-or-html",
+    source,
+    PAGE_SOURCE_MAX_BYTES,
+  );
   await writeText(
     "mirror-excerpt",
     "mirror-excerpt.xml-or-html",
@@ -469,7 +528,7 @@ async function collectFailureArtifacts(
   let dpr = capabilityDpr(driver.capabilities);
   if (
     dpr === undefined &&
-    target.os === "web" &&
+    EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)].readsWebDpr &&
     driver.readWebDpr !== undefined
   ) {
     try {
@@ -498,7 +557,12 @@ async function collectFailureArtifacts(
   // capability throws here and is caught by the top-level owner, never masking
   // the original product failure.
   const environmentJson = `${JSON.stringify(environment, null, 2)}\n`;
-  await writeText("environment", "environment.json", environmentJson, budget.remaining);
+  await writeText(
+    "environment",
+    "environment.json",
+    environmentJson,
+    budget.remaining,
+  );
 
   try {
     const targetArtifactRoot = resolve(artifactsRoot, target.id);
@@ -529,7 +593,13 @@ async function collectFailureArtifacts(
 
   await collectTargetEvidence(target, driver, writeText, noteError);
   await collectNativeVideo(target, driver, options, writeBinary, noteError);
-  await referenceVisualEvidence(artifactsRoot, target, directory, recordFile, budget);
+  await referenceVisualEvidence(
+    artifactsRoot,
+    target,
+    directory,
+    recordFile,
+    budget,
+  );
 
   // Flush accumulated errors before the manifest so it references them too.
   if (errors.length > 0) {
@@ -573,81 +643,109 @@ async function collectFailureArtifacts(
   }
 }
 
-/**
- * Target-shaped supplemental evidence. Web contributes browser console output
- * and the current URL; Mac2 contributes Appium/WDA logs and app state. The
- * BRANCHING is deterministic and unit-testable with a mocked driver; only the
- * live payloads are collected during a real session (human-gated).
- */
+type EvidenceWriter = (
+  kind: string,
+  filename: string,
+  contents: string | Uint8Array,
+  perFileCap: number,
+) => Promise<void>;
+
+type SupplementalEvidenceCollector = (
+  driver: ArtifactDriver,
+  writeText: EvidenceWriter,
+  noteError: (artifact: string, error: unknown) => void,
+) => Promise<void>;
+
+const collectWebSupplementalEvidence: SupplementalEvidenceCollector = async (
+  driver,
+  writeText,
+  noteError,
+) => {
+  if (driver.getBrowserLogs !== undefined) {
+    try {
+      const logs = await driver.getBrowserLogs();
+      await writeText(
+        "browser-console",
+        "browser-console.log",
+        evidenceText(logs),
+        TEXT_LOG_MAX_BYTES,
+      );
+    } catch (error: unknown) {
+      noteError("browser-console.log", error);
+    }
+  }
+  if (driver.getCurrentUrl !== undefined) {
+    try {
+      const url = await driver.getCurrentUrl();
+      await writeText(
+        "current-url",
+        "current-url.txt",
+        `${redactUrlCredentials(url)}\n`,
+        TEXT_LOG_MAX_BYTES,
+      );
+    } catch (error: unknown) {
+      noteError("current-url.txt", error);
+    }
+  }
+};
+
+const collectMacOsSupplementalEvidence: SupplementalEvidenceCollector = async (
+  driver,
+  writeText,
+  noteError,
+) => {
+  if (driver.getAppiumLogs !== undefined) {
+    try {
+      const logs = await driver.getAppiumLogs();
+      await writeText(
+        "appium-wda-log",
+        "appium-wda.log",
+        evidenceText(logs),
+        TEXT_LOG_MAX_BYTES,
+      );
+    } catch (error: unknown) {
+      noteError("appium-wda.log", error);
+    }
+  }
+  if (driver.getAppState !== undefined) {
+    try {
+      const state = await driver.getAppState();
+      await writeText(
+        "app-state",
+        "app-state.txt",
+        `${evidenceText(state)}\n`,
+        TEXT_LOG_MAX_BYTES,
+      );
+    } catch (error: unknown) {
+      noteError("app-state.txt", error);
+    }
+  }
+};
+
+const collectNoSupplementalEvidence: SupplementalEvidenceCollector = async () =>
+  undefined;
+
+const SUPPLEMENTAL_EVIDENCE_COLLECTORS: Record<
+  EvidenceAdapterKey,
+  SupplementalEvidenceCollector
+> = {
+  "web-webdriver": collectWebSupplementalEvidence,
+  "macos-appium": collectMacOsSupplementalEvidence,
+  "ios-appium": collectNoSupplementalEvidence,
+  "android-appium": collectNoSupplementalEvidence,
+};
+
 async function collectTargetEvidence(
   target: Readonly<E2ETarget>,
   driver: ArtifactDriver,
-  writeText: (
-    kind: string,
-    filename: string,
-    contents: string | Uint8Array,
-    perFileCap: number,
-  ) => Promise<void>,
+  writeText: EvidenceWriter,
   noteError: (artifact: string, error: unknown) => void,
 ): Promise<void> {
-  if (target.os === "web") {
-    if (driver.getBrowserLogs !== undefined) {
-      try {
-        const logs = await driver.getBrowserLogs();
-        await writeText(
-          "browser-console",
-          "browser-console.log",
-          evidenceText(logs),
-          TEXT_LOG_MAX_BYTES,
-        );
-      } catch (error: unknown) {
-        noteError("browser-console.log", error);
-      }
-    }
-    if (driver.getCurrentUrl !== undefined) {
-      try {
-        const url = await driver.getCurrentUrl();
-        await writeText(
-          "current-url",
-          "current-url.txt",
-          `${redactUrlCredentials(url)}\n`,
-          TEXT_LOG_MAX_BYTES,
-        );
-      } catch (error: unknown) {
-        noteError("current-url.txt", error);
-      }
-    }
-    return;
-  }
-
-  if (target.os === "macos") {
-    if (driver.getAppiumLogs !== undefined) {
-      try {
-        const logs = await driver.getAppiumLogs();
-        await writeText(
-          "appium-wda-log",
-          "appium-wda.log",
-          evidenceText(logs),
-          TEXT_LOG_MAX_BYTES,
-        );
-      } catch (error: unknown) {
-        noteError("appium-wda.log", error);
-      }
-    }
-    if (driver.getAppState !== undefined) {
-      try {
-        const state = await driver.getAppState();
-        await writeText(
-          "app-state",
-          "app-state.txt",
-          `${evidenceText(state)}\n`,
-          TEXT_LOG_MAX_BYTES,
-        );
-      } catch (error: unknown) {
-        noteError("app-state.txt", error);
-      }
-    }
-  }
+  await SUPPLEMENTAL_EVIDENCE_COLLECTORS[evidenceAdapterKey(target)](
+    driver,
+    writeText,
+    noteError,
+  );
 }
 
 /**
@@ -669,7 +767,8 @@ async function collectNativeVideo(
 ): Promise<void> {
   if (
     options.captureNativeVideo !== true ||
-    target.os !== "macos" ||
+    !EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)]
+      .capturesFailureVideo ||
     driver.captureScreenRecording === undefined
   ) {
     return;
@@ -741,8 +840,11 @@ export function createFailureArtifactHooks(
   target: Readonly<E2ETarget>,
   options: FailureArtifactOptions = {},
 ): FailureArtifactHooks {
+  const evidenceMetadata =
+    EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)];
   const wantsNativeVideo =
-    options.captureNativeVideo === true && target.host === "native";
+    options.captureNativeVideo === true &&
+    evidenceMetadata.capturesFailureVideo;
   return {
     beforeTest(): void {
       clearActionTrace();
@@ -759,9 +861,7 @@ export function createFailureArtifactHooks(
     async afterTest(_test, context, result): Promise<void> {
       if (result.passed) return;
       const attempt = result.retries.attempts + 1;
-      const durationMs = Number.isFinite(result.duration)
-        ? result.duration
-        : 0;
+      const durationMs = Number.isFinite(result.duration) ? result.duration : 0;
       let identity: FailureArtifactIdentity;
       try {
         identity = artifactIdentity(context);

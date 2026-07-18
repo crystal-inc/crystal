@@ -6,6 +6,7 @@ import { browser } from "@wdio/globals";
 import { decode, encode, type DecodedPng } from "fast-png";
 import pixelmatch from "pixelmatch";
 
+import { visualAdapterKey, type VisualAdapterKey } from "../core/adapters.js";
 import type { E2ETarget } from "../core/target.js";
 import { recordArtifactError } from "../core/artifacts.js";
 import { isVisualBaselineUpdate } from "../core/visualBaselineUpdate.js";
@@ -29,12 +30,12 @@ function assertVisualTag(tag: string): void {
   }
 }
 
-export function nativeVisualBaselinePath(
+export function macOsVisualBaselinePath(
   target: Readonly<E2ETarget>,
   tag: string,
   baselinesRoot: string = BASELINES_ROOT,
 ): string {
-  if (target.os !== "macos") {
+  if (visualAdapterKey(target) !== "macos-png") {
     throw new Error(
       `Native Mac2 baseline requires the macOS target; received ${target.id}`,
     );
@@ -43,17 +44,17 @@ export function nativeVisualBaselinePath(
   return resolve(baselinesRoot, target.baselineKey, `${tag}.png`);
 }
 
-export interface NativeVisualArtifactPaths {
+export interface MacOsVisualArtifactPaths {
   readonly actual: string;
   readonly expected: string;
   readonly diff: string;
 }
 
-export function nativeVisualArtifactPaths(
+export function macOsVisualArtifactPaths(
   target: Readonly<E2ETarget>,
   tag: string,
-): NativeVisualArtifactPaths {
-  if (target.os !== "macos") {
+): MacOsVisualArtifactPaths {
+  if (visualAdapterKey(target) !== "macos-png") {
     throw new Error(
       `Native Mac2 visual artifacts require the macOS target; received ${target.id}`,
     );
@@ -108,7 +109,9 @@ function rgba8(image: DecodedPng, label: string): Uint8Array {
   const { data } = image;
   const pixelCount = image.width * image.height;
   if (data.length !== pixelCount * channels) {
-    throw new Error(`${label} PNG payload length does not match its dimensions`);
+    throw new Error(
+      `${label} PNG payload length does not match its dimensions`,
+    );
   }
 
   const rgba = new Uint8Array(pixelCount * 4);
@@ -166,13 +169,13 @@ function assertMismatch(tag: string, mismatch: number): void {
   }
 }
 
-async function matchMac2CanvasVisual(
+async function matchMacOsCanvasVisual(
   target: Readonly<E2ETarget>,
   root: WebdriverIO.Element,
   tag: string,
   baselinesRoot: string,
 ): Promise<void> {
-  const baselinePath = nativeVisualBaselinePath(target, tag, baselinesRoot);
+  const baselinePath = macOsVisualBaselinePath(target, tag, baselinesRoot);
   const actualPng = Buffer.from(
     await browser.takeElementScreenshot(root.elementId),
     "base64",
@@ -193,7 +196,7 @@ async function matchMac2CanvasVisual(
     baselinePng = await readFile(baselinePath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      const { actual } = nativeVisualArtifactPaths(target, tag);
+      const { actual } = macOsVisualArtifactPaths(target, tag);
       await mkdir(dirname(actual), { recursive: true })
         .then(() => writeFile(actual, actualPng))
         .catch((writeError: unknown) => {
@@ -207,7 +210,7 @@ async function matchMac2CanvasVisual(
     throw error;
   }
 
-  const artifacts = nativeVisualArtifactPaths(target, tag);
+  const artifacts = macOsVisualArtifactPaths(target, tag);
   const writeDiagnostics = async (diffPng?: Uint8Array): Promise<void> => {
     const files = [
       [artifacts.actual, actualPng],
@@ -249,18 +252,32 @@ export async function matchCanvasVisual(
   baselinesRoot: string = BASELINES_ROOT,
 ): Promise<void> {
   assertVisualTag(tag);
-  if (target.id === "macos-metal") {
-    await matchMac2CanvasVisual(target, root, tag, baselinesRoot);
-    return;
-  }
-
-  const mismatch = await browser.checkElement(root, tag, {
-    ignoreAntialiasing: true,
-  });
-  if (typeof mismatch !== "number") {
-    throw new Error(
-      "Canvas visual comparison requires a single-browser numeric mismatch result",
-    );
-  }
-  assertMismatch(tag, mismatch);
+  await VISUAL_ADAPTERS[visualAdapterKey(target)](
+    target,
+    root,
+    tag,
+    baselinesRoot,
+  );
 }
+
+type VisualAdapter = (
+  target: Readonly<E2ETarget>,
+  root: WebdriverIO.Element,
+  tag: string,
+  baselinesRoot: string,
+) => Promise<void>;
+
+const VISUAL_ADAPTERS: Record<VisualAdapterKey, VisualAdapter> = {
+  "web-wdio-visual": async (_target, root, tag) => {
+    const mismatch = await browser.checkElement(root, tag, {
+      ignoreAntialiasing: true,
+    });
+    if (typeof mismatch !== "number") {
+      throw new Error(
+        "Canvas visual comparison requires a single-browser numeric mismatch result",
+      );
+    }
+    assertMismatch(tag, mismatch);
+  },
+  "macos-png": matchMacOsCanvasVisual,
+};
