@@ -53,7 +53,7 @@ export {
 export { setPlainTextOnYFragment, readPlainText, countTextBlocks } from './text/plainText';
 export { scanTextStyles, type TextStyleSample } from './text/scanTextStyles';
 export { scanDocFonts, type UsedFont } from './text/scanDocFonts';
-export { scanDocCodepoints, fontTupleKey, parseFontTupleKey } from './text/scanDocCodepoints';
+export { fontTupleKey } from './text/fontTupleKey';
 export {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_WEIGHT,
