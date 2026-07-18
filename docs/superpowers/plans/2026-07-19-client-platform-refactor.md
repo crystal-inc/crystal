@@ -18,7 +18,6 @@
 - Browser-only host implementations may exist only under `apps/web`.
 - A shared unsuffixed module is the default; add a suffixed variant only for a real platform difference.
 - Supported precedence is host+OS, OS, host, family, then unsuffixed fallback.
-- Do not create `data-client`, `testkit`, or other speculative packages during this refactor.
 - Keep package import names stable when moving folders (`@repo/ui-kit`, `@repo/eslint-config`, and `@repo/typescript-config`).
 
 ---

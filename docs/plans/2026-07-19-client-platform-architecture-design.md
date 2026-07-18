@@ -35,8 +35,6 @@ packages/
   client/
     product/
     ui-kit/
-    data-client/       # create only after a real boundary emerges
-    testkit/           # create only when shared by multiple clients
 
   server/
     api-contracts/
@@ -105,21 +103,6 @@ Tauri or browser-only libraries directly.
 
 Contains reusable visual primitives and components that are independent of a
 specific product flow. It is not the home for product feature composition.
-
-### Future client packages
-
-New packages are created only when they establish a meaningful dependency
-boundary. A candidate should normally satisfy several of these conditions:
-
-- it has consumers independent of the rest of `product`;
-- it has a materially different dependency set;
-- its dependency direction should be enforced;
-- it exposes a coherent public API;
-- it benefits from independent tests or type checking;
-- it can be used without importing the complete product.
-
-`data-client` and `testkit` are likely future boundaries, but are not created
-merely to make the directory tree symmetrical.
 
 ## Platform variation
 
@@ -190,9 +173,8 @@ aesthetics dictate architectural ownership. This option was rejected.
 
 ### Keeping client packages inline while grouping only server and plugins
 
-This remains viable for a small number of client packages, but the expected
-growth of product, UI, data-access, and testing boundaries makes
-`packages/client/*` the more stable long-term organization.
+This remains viable, but `product` and `ui-kit` already form a coherent
+client-owned subsystem. `packages/client/*` expresses that ownership directly.
 
 ## Consequences
 
