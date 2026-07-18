@@ -33,7 +33,7 @@
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { ImportWarning, SourceImportIR } from '@repo/engine/import';
 import { computeImageHash } from '@/features/plugin-host/core/ports/imageHash';
-import { decodeDataUrl } from '@/shared/utils/dataUrl';
+import { decodeDataUrl } from '@repo/shared';
 import { convertWebLayers } from './convertWebLayers';
 
 /** Fresh-import workspaces keep their seeded default page name. */

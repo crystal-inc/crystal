@@ -21,6 +21,8 @@
  * `clearAssetRegistry()` (or `vi.resetModules()`) between cases.
  */
 
+import { decodeDataUrl } from '@repo/shared';
+
 export interface RegisteredAsset {
   /** The image node's `src` string — the serializer's intern key (`assetIdFor`). */
   src: string;
@@ -121,31 +123,12 @@ export function clearAssetRegistry(): void {
 
 /** Decode a `data:` URL or fetch a remote/object URL into raw bytes. */
 async function loadBytes(src: string): Promise<Uint8Array | null> {
-  if (src.startsWith('data:')) return decodeDataUrl(src);
+  if (src.startsWith('data:')) {
+    const r = decodeDataUrl(src);
+    return r.ok ? r.bytes : null;
+  }
   const res = await fetch(src);
   if (!res.ok) return null;
   const buf = await res.arrayBuffer();
   return new Uint8Array(buf);
-}
-
-/**
- * Decode the body of a `data:image/...;base64,...` (or non-base64 percent-encoded)
- * URL into bytes. Returns null on a malformed URL.
- */
-function decodeDataUrl(src: string): Uint8Array | null {
-  const comma = src.indexOf(',');
-  if (comma === -1) return null;
-  const meta = src.slice(5, comma); // after "data:"
-  const body = src.slice(comma + 1);
-  if (meta.includes('base64')) {
-    const binary = atob(body);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    return bytes;
-  }
-  // Non-base64 data URL — percent-decoded text body (rare for images).
-  const decoded = decodeURIComponent(body);
-  const bytes = new Uint8Array(decoded.length);
-  for (let i = 0; i < decoded.length; i++) bytes[i] = decoded.charCodeAt(i);
-  return bytes;
 }

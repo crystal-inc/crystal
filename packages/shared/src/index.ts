@@ -1,5 +1,6 @@
 export { generateId, setIdGenerator } from './utils/id';
 export { deepFreeze } from './utils/deepFreeze';
+export { decodeDataUrl, type DataUrlDecodeResult } from './utils/dataUrl';
 export {
   EDGE_KEYS,
   type Edge,
