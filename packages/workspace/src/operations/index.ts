@@ -60,3 +60,4 @@ export {
   propagateAllValueSources,
   renameVariableWithConsumers,
 } from './values';
+export * from './candidate';

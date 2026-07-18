@@ -32,7 +32,7 @@ export const WorkspaceTesting = {
    * isolated.
    */
   open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
-    return WorkspaceDoc.__openInMemoryForTesting(opts);
+    return WorkspaceDoc.createEphemeral(opts);
   },
 
   /**

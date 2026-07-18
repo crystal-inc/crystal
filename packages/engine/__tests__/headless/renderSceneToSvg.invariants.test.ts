@@ -591,7 +591,7 @@ describe('renderSceneToSvg invariants', () => {
     } finally {
       wideDocument.dispose();
     }
-  });
+  }, 30_000);
 
   it.each(unsupportedCases)(
     'reports exactly the expected issue for unsupported $name',

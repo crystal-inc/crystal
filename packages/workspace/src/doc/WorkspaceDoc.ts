@@ -48,6 +48,7 @@ const CANVAS_BG_PATTERN = 'pattern';
 const CANVAS_BG_COLOR = 'color';
 const EDITING_SESSIONS = 'editingSessions';
 const IMAGES = 'images';
+const FONTS = 'fonts';
 const META_WORKSPACE_ID = 'workspaceId';
 const META_WORKSPACE_NAME = 'workspaceName';
 const META_UPDATED_AT = 'updatedAt';
@@ -202,6 +203,9 @@ export class WorkspaceDoc {
    * by design — no eviction / GC; the hash is computed by the caller.
    */
   private readonly yImages: Y.Map<Uint8Array>;
+  /** Exact font bytes owned by this workspace. Ephemeral native-snapshot
+   *  workspaces use this registry instead of consulting host/system fonts. */
+  private readonly yFonts: Y.Map<Uint8Array>;
   private readonly canvasBackgroundListeners = new Set<() => void>();
   private readonly canvasBackgroundObserver: () => void;
   /** Reference-stable snapshot of the canvas background; invalidated by the
@@ -209,6 +213,7 @@ export class WorkspaceDoc {
   private canvasBackgroundCache: CanvasBackground | null = null;
   private readonly workspaceId: string;
   private readonly workspaceName: string;
+  private readonly pooled: boolean;
   private persistence?: Persistence;
   private destroyed = false;
   private sortedPagesCache: readonly WorkspacePage[] | null = null;
@@ -230,10 +235,21 @@ export class WorkspaceDoc {
    */
   static open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
     return docPool.acquire(opts.workspaceId, async () => {
-      const doc = new WorkspaceDoc(opts);
+      const doc = new WorkspaceDoc(opts, true);
       await doc.attachPersistence(workspaceDbName(opts.workspaceId));
       return doc;
     });
+  }
+
+  /**
+   * Create an isolated production workspace without persistence or pool
+   * membership. The document is bootstrapped exactly once and its caller owns
+   * the lifecycle: `destroy()` must be called explicitly.
+   */
+  static async createEphemeral(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
+    const doc = new WorkspaceDoc(opts, false);
+    doc.bootstrapIfEmpty();
+    return doc;
   }
 
   /**
@@ -249,9 +265,7 @@ export class WorkspaceDoc {
    * imports and lintable.
    */
   static async __openInMemoryForTesting(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
-    const doc = new WorkspaceDoc(opts);
-    doc.bootstrapIfEmpty();
-    return doc;
+    return WorkspaceDoc.createEphemeral(opts);
   }
 
   /**
@@ -263,10 +277,11 @@ export class WorkspaceDoc {
    * before reading pages. This constructor remains exposed only for tests
    * that need to observe the pre-seed state.
    */
-  private constructor(opts: WorkspaceDocOptions) {
+  private constructor(opts: WorkspaceDocOptions, pooled: boolean) {
     this.ydoc = new Y.Doc();
     this.workspaceId = opts.workspaceId;
     this.workspaceName = opts.workspaceName ?? 'Untitled';
+    this.pooled = pooled;
 
     // Initialize top-level maps (cold docs).
     const yMeta = this.ydoc.getMap<unknown>(META);
@@ -282,11 +297,13 @@ export class WorkspaceDoc {
     const yCanvasBackground = this.ydoc.getMap<unknown>(CANVAS_BACKGROUND);
     const yEditingSessions = this.ydoc.getMap<string | null>(EDITING_SESSIONS);
     const yImages = this.ydoc.getMap<Uint8Array>(IMAGES);
+    const yFonts = this.ydoc.getMap<Uint8Array>(FONTS);
     this.yMeta = yMeta;
     this.yPages = yPages;
     this.yCanvasBackground = yCanvasBackground;
     this.yEditingSessions = yEditingSessions;
     this.yImages = yImages;
+    this.yFonts = yFonts;
 
     this.valueSourceIndex = new ValueSourceIndex();
     this.componentRegistry = new ComponentRegistry();
@@ -341,6 +358,8 @@ export class WorkspaceDoc {
       yMeta as Y.AbstractType<unknown>,
       yCanvasBackground as Y.AbstractType<unknown>,
       yEditingSessions as Y.AbstractType<unknown>,
+      yImages as Y.AbstractType<unknown>,
+      yFonts as Y.AbstractType<unknown>,
     ];
     this._undo = new Undo(scope, this);
 
@@ -667,20 +686,34 @@ export class WorkspaceDoc {
    */
   addImage(hash: string, bytes: Uint8Array): void {
     transact(this.ydoc, this, () => {
-      this.yImages.set(hash, bytes);
+      this.yImages.set(hash, bytes.slice());
     });
   }
 
   /** Read image bytes by content hash, or `null` if unregistered. */
   getImage(hash: string): Uint8Array | null {
-    return this.yImages.get(hash) ?? null;
+    return this.yImages.get(hash)?.slice() ?? null;
+  }
+
+  /** Register exact font bytes under the immutable resource id. */
+  addFont(id: string, bytes: Uint8Array): void {
+    transact(this.ydoc, this, () => {
+      this.yFonts.set(id, bytes.slice());
+    });
+  }
+
+  /** Read a defensive copy of exact font bytes, or `null` when absent. */
+  getFont(id: string): Uint8Array | null {
+    return this.yFonts.get(id)?.slice() ?? null;
   }
 
   // --- Teardown ---
 
   destroy(): Promise<void> {
     if (this.destroyed) return Promise.resolve();
-    return docPool.release(this.workspaceId, () => this.teardown());
+    return this.pooled
+      ? docPool.release(this.workspaceId, () => this.teardown())
+      : this.teardown();
   }
 
   private async teardown(): Promise<void> {

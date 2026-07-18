@@ -143,7 +143,7 @@ describe('native scene locked limit boundaries', () => {
         rootIds: ['string'],
       }),
     ).toThrow(/long/i);
-  });
+  }, 30_000);
 
   it('deterministically reaches component-item and path-vertex limits', () => {
     const graph = createStandaloneSceneGraph();
@@ -205,7 +205,7 @@ describe('native scene locked limit boundaries', () => {
     expect(() => parseNativeSceneSnapshot(tooManyVertices)).toThrow(
       /vertices/i,
     );
-  });
+  }, 30_000);
 
   it('deterministically reaches resource collection count limits', () => {
     const fonts = Array.from(

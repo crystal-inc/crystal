@@ -48,6 +48,8 @@ export {
 } from './doc/WorkspaceIndex';
 export { AtomicError } from './atomic/AtomicError';
 export { atomicWithStackItemMeta } from './atomic/atomicWithStackItemMeta';
+export * from './operations/candidate';
+export * from './snapshots';
 export {
   propagateValueSources,
   propagateAllValueSources,

@@ -37,7 +37,15 @@ src/
 │   ├── types.ts              — Operation discriminated union, OperationResult<T>, 16 *Input shapes (InsertNodeInput, MoveNodeInput, WrapInContainerInput, …)
 │   ├── applyOpToLocalScene.ts — preview interpreter (Operation → LocalScene ghosts), consumed by apps/web preview consumer
 │   ├── insertNodeForest.ts   — insertNodeForest(doc, pageId, nodes, { label, parentId? }): one doc.atomic → batchUpdate → parents-first addNode → maybeCleanupNode sweep = a forest of pre-built nodes inserted as ONE undo. The shared "bulk import" insert step; both importers (web-import + .fig) route through it (callers sort to parents-first first).
-│   └── createImportedWorkspace.ts — createImportedWorkspace({ workspaceName }, populate): the shared "import → NEW workspace" orchestration. Owns the parts every bulk importer repeats — id generation, the pooled WorkspaceDoc.open, and the handle LIFECYCLE — and takes a `populate(doc)` callback for the feature-specific insert (web: one page; .fig: many pages, one outer atomic). Returns just `{ workspaceId }`. After populate it RELEASES the import's pool handle fire-and-forget (`void doc.destroy()`), so the editor's navigation re-open coalesces onto the warm instance (or reloads from IDB) instead of the import pinning the doc + its IDB provider for the session — NOT awaited, since awaiting would block on the teardown-defer and tear the doc down before the re-open could coalesce.
+│   ├── createImportedWorkspace.ts — createImportedWorkspace({ workspaceName }, populate): the shared "import → NEW workspace" orchestration. Owns the parts every bulk importer repeats — id generation, the pooled WorkspaceDoc.open, and the handle LIFECYCLE — and takes a `populate(doc)` callback for the feature-specific insert (web: one page; .fig: many pages, one outer atomic). Returns just `{ workspaceId }`. After populate it RELEASES the import's pool handle fire-and-forget (`void doc.destroy()`), so the editor's navigation re-open coalesces onto the warm instance (or reloads from IDB) instead of the import pinning the doc + its IDB provider for the session — NOT awaited, since awaiting would block on the teardown-defer and tear the doc down before the re-open could coalesce.
+│   └── candidate/             — closed, strict CandidateOperation V1 parser, immutable-resource validator, isolated dry-run + one-atomic executor, and detached BaseNode forest converter
+│       ├── candidateOperation.ts
+│       ├── applyCandidateOperations.ts
+│       ├── createCandidateInstance.ts
+│       └── nodeForestToCandidateOperations.ts
+│
+├── snapshots/                — isolated native-scene hydration
+│   └── createWorkspaceFromNativeSnapshot.ts — engine-decoded/hash-validated snapshot + exact resources → one ephemeral workspace/page/dispose handle
 │
 ├── undo/Undo.ts              — Y.UndoManager wrapper with labeled stack items
 └── persistence/Persistence.ts — y-indexeddb wrapper with StrictMode safety
@@ -64,11 +72,19 @@ The sequencing guarantee is critical: **construct → attach → await sync → 
 
 A cold doc gets a default `Page 1` plus a default lowercase `global` variable set so the variable manager has somewhere to write tokens without forcing the user to create a set first. Each guard checks `size === 0` so the hot-start path (same `bootstrapIfEmpty` runs again post-sync) doesn't double-seed when state already exists.
 
+Production workloads that intentionally must not persist or share a pooled
+handle use `WorkspaceDoc.createEphemeral(...)`. It bootstraps one isolated
+in-memory document, attaches no IndexedDB provider, never enters the shared
+document pool, and requires an explicit `await doc.destroy()` from its owner.
+It is intended for bounded conversion/evaluation work such as native candidate
+snapshot materialization, not for user documents that must survive refresh.
+
 Barrel exports from `./src/index.ts`:
 
 | Export | Purpose |
 |--------|---------|
 | `WorkspaceDoc`, `WorkspaceDocOptions` | top-level composition |
+| `WorkspaceDoc.createEphemeral(options)` | unpooled, non-persistent production workspace with caller-owned lifecycle |
 | `workspaceDbName(id)` | canonical IDB database name — `designer-workspace-${id}` |
 | `WorkspacePage` | per-page wrapper |
 | `ValueSourceIndex`, `BoundNodeRef` | reverse index: referenced source path → nodes |
@@ -79,6 +95,12 @@ Barrel exports from `./src/index.ts`:
 | `Persistence` | y-indexeddb wrapper |
 | `createWorkspaceIndex`, `WorkspaceIndex`, `WorkspaceIndexEntry` | cross-workspace listing |
 | `CanvasBackground`, `CanvasBackgroundPattern` | shared canvas background state |
+| `CandidateOperation`, `CANDIDATE_OPERATION_KINDS`, `parseCandidateOperations` | closed strict candidate mutation vocabulary and trust-boundary parser |
+| `createCandidateImmutableResourceContext(input)` | parse, deep-freeze, and hash-bind the exact native scene/resource definitions authorized for a candidate batch |
+| `applyCandidateOperations(input)` | validate a complete candidate batch, execute it on a disposed isolated clone, then apply it in one labeled atomic action with mappings and typed diagnostics |
+| `createCandidateInstance(graph, prepared)` | named graph operation for inserting an instance from a validation-time immutable component definition |
+| `nodeForestToCandidateOperations(forest)` | deterministic parent-first conversion of detached `BaseNode[]`; live text Yjs fragments become pure closed text operations |
+| `createWorkspaceFromNativeSnapshot(snapshot, resources)` | engine-decoded/hash-validated isolated hydration; returns `{ workspace, page, dispose }` |
 
 `SceneGraph`, `VariableStore`, `transact`, `NodeLifecycleHooks`, and the subscription listener types come from `@repo/engine/scene` / `@repo/engine/variables` directly — consumers import them from there, not from this barrel. The barrel currently also re-exports `SceneGraph` + `transact` + listener types for transitional compatibility; new code should import from engine.
 
@@ -111,7 +133,9 @@ ydoc
 ├── activeModes        Y.Map<collectionId, modeId>   — shared theme context
 ├── setStatuses        Y.Map<setId, 'enabled' | 'source' | 'disabled'>
 ├── canvasBackground   Y.Map                   — { pattern, color }
-└── editingSessions    Y.Map<clientId, nodeId | null>  — per-client text-editing target
+├── editingSessions    Y.Map<clientId, nodeId | null>  — per-client text-editing target
+├── images             Y.Map<resourceId, Uint8Array>   — exact image bytes, defensively copied on write/read
+└── fonts              Y.Map<resourceId, Uint8Array>   — exact font bytes for isolated snapshot workspaces, defensively copied on write/read
 ```
 
 The per-client `editingSessions` slot is what gives entering/exiting text-editing mode an undo entry. Local writes go through `doc.atomic('Enter editing' / 'Exit editing', () => doc.setLocalEditingNodeId(...))`; the matching stack item's selection-sidecar meta is overridden with the PRE-write snapshot (via `atomicWithPreSelectionSnapshot` in `apps/web`) so undo lands back in "no editing" rather than restoring the post-write state. Multiplayer-ready: foreign client slots stay in the map, future awareness UI can read them.
@@ -235,6 +259,9 @@ The `WorkspaceDoc.open()` factory constructs `Persistence` and awaits `whenSynce
 - **Never attach `observeDeep` on an ancestor of `yNodes`** — use shallow `observe` + per-entity observers. (See the engine README's observer pipeline notes for why.)
 - **Hooks must not mutate synchronously**. Defer with `queueMicrotask()` if you must.
 - **Respect the constructor's privacy** — go through `WorkspaceDoc.open()` (production) or `WorkspaceTesting.open()` (tests).
+- **Use `WorkspaceDoc.createEphemeral()` only for bounded production work that must be isolated and non-persistent**, and always destroy it explicitly. Tests delegate to the same lifecycle through `WorkspaceTesting.open()`.
+- **Treat `CandidateOperation` as a trust boundary** — parse the whole batch, require mutation targets to be created earlier, and authorize every external node, font, image, and variable reference through the hash-bound immutable resource context. Execute a validated plan on an isolated clone before the one target atomic write; always dispose that clone. Do not add open-ended operation payloads or app/React/renderer dependencies.
+- **Hydrate native snapshots through engine serialization APIs** — hashes and canonical shapes are validated before the workspace is created; clone all byte/Yjs-backed state and return an explicit disposer.
 - **Shadow cache is reference-stable across unchanged slots** (managed by engine). When writing consumers, lean on `Object.is` comparisons.
 - **`Y.Array` entries inside fills/strokes/effects carry `sys:index`**. Use `sortedArrayEntriesBySysIndex` from `@repo/engine/scene` to read them in order.
 

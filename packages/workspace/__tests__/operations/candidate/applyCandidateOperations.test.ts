@@ -1,0 +1,791 @@
+import { createNode, textFragmentToPmJson } from "@repo/engine/nodes";
+import {
+  createNativeSceneResourceBundle,
+  encodeNativeSceneSnapshot,
+} from "@repo/engine/serialization";
+import * as Y from "yjs";
+import { describe, expect, it } from "vitest";
+import { WorkspaceTesting } from "../../../src/testing";
+import {
+  applyCandidateOperations,
+  createCandidateImmutableResourceContext,
+} from "../../../src/operations/candidate/applyCandidateOperations";
+import {
+  candidateNode,
+  EMPTY_CONTEXT,
+  EMPTY_RESOURCE_BUNDLE,
+} from "./_fixtures";
+
+describe("applyCandidateOperations", () => {
+  it("rejects a target that changes after dry-run instead of committing a stale plan", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-stale-plan",
+    });
+    const page = workspace.getPages()[0]!;
+
+    const result = await applyCandidateOperations(
+      {
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        operations: [
+          { kind: "insertNode", node: candidateNode("must-not-land") },
+        ],
+      },
+      {
+        beforeTargetCommit: () => workspace.removePage(page.id),
+      },
+    );
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "invalid-operation", operationIndex: null }],
+    });
+    expect(workspace.getPage(page.id)).toBeUndefined();
+    expect(page.sceneGraph.getNode("must-not-land")).toBeUndefined();
+    await workspace.destroy();
+  });
+
+  it("rejects a page owned by another workspace without mutating either document", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-owner-a",
+    });
+    const foreignWorkspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-owner-b",
+    });
+    const foreignPage = foreignWorkspace.getPages()[0]!;
+    const beforeWorkspace = Y.encodeStateAsUpdate(workspace.ydoc);
+    const beforeForeign = Y.encodeStateAsUpdate(foreignWorkspace.ydoc);
+    const beforeWorkspaceUndo = workspace.undo.undoStackLength;
+    const beforeForeignUndo = foreignWorkspace.undo.undoStackLength;
+
+    const result = await applyCandidateOperations({
+      workspace,
+      page: foreignPage,
+      resources: EMPTY_CONTEXT,
+      operations: [
+        { kind: "insertNode", node: candidateNode("must-not-land") },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "invalid-operation", operationIndex: null }],
+    });
+    expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(beforeWorkspace);
+    expect(Y.encodeStateAsUpdate(foreignWorkspace.ydoc)).toEqual(beforeForeign);
+    expect(workspace.undo.undoStackLength).toBe(beforeWorkspaceUndo);
+    expect(foreignWorkspace.undo.undoStackLength).toBe(beforeForeignUndo);
+
+    await workspace.destroy();
+    await foreignWorkspace.destroy();
+  });
+
+  it("validates then applies one parent-first batch in one atomic boundary", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-basic",
+    });
+    const page = workspace.getPages()[0]!;
+    const beforeUndo = workspace.undo.undoStackLength;
+
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: EMPTY_CONTEXT,
+      operations: [
+        { kind: "insertNode", node: candidateNode("root", "frame") },
+        { kind: "insertNode", node: candidateNode("child", "text", "root") },
+        {
+          kind: "updateComponent",
+          nodeId: "child",
+          patch: {
+            component: "text",
+            value: {
+              autoResize: "auto-height",
+              verticalAlign: "top",
+              textTruncation: "none",
+              maxLines: null,
+              leadingTrim: "none",
+              hangingPunctuation: false,
+              hangingList: false,
+            },
+          },
+        },
+        {
+          kind: "setTextContent",
+          nodeId: "child",
+          document: { paragraphs: [{ id: "p-1", text: "Hello" }] },
+        },
+        {
+          kind: "applyTextMark",
+          nodeId: "child",
+          range: { paragraphId: "p-1", from: 0, to: 5 },
+          mark: { type: "fontWeight", value: 700, variableRef: null },
+        },
+        {
+          kind: "applyParagraphAttr",
+          nodeId: "child",
+          paragraphId: "p-1",
+          attr: { type: "textAlign", value: "center" },
+        },
+      ],
+    });
+
+    expect(result.ok).toBe(true);
+    if (!result.ok) throw new Error(result.diagnostics[0]?.message);
+    expect(result.rootIds).toEqual(["root"]);
+    expect(result.operationNativeIds).toEqual([
+      ["root"],
+      ["child"],
+      ["child"],
+      ["child"],
+      ["child"],
+      ["child"],
+    ]);
+    expect(result.candidateToNativeId).toEqual({
+      root: "root",
+      child: "child",
+    });
+    expect(page.sceneGraph.getChildIds("root")).toEqual(["child"]);
+    const text = page.sceneGraph.getNode("child")!.components.text!;
+    expect(textFragmentToPmJson(text.doc)).toMatchObject({
+      type: "doc",
+      content: [
+        {
+          type: "paragraph",
+          attrs: { textAlign: "center" },
+          content: [
+            { type: "text", text: "Hello", marks: [{ type: "fontWeight" }] },
+          ],
+        },
+      ],
+    });
+    expect(workspace.undo.undoStackLength).toBe(beforeUndo + 1);
+    expect(workspace.undo.peekUndoLabel()).toBe("Apply candidate");
+    await workspace.destroy();
+  });
+
+  it("supports collections, variables, bindings, modes, and immutable component refs", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-rich",
+    });
+    const page = workspace.getPages()[0]!;
+    const set = createNode("frame");
+    set.id = "frozen-set";
+    set.components.component = { isComponent: true };
+    set.components.componentSet = { defaultVariantId: "frozen-variant" };
+    const variant = createNode("frame");
+    variant.id = "frozen-variant";
+    variant.parentId = set.id;
+    variant.components.component = { isComponent: true };
+    page.sceneGraph.addNode(set);
+    page.sceneGraph.addNode(variant, set.id);
+
+    const resources = createCandidateImmutableResourceContext({
+      snapshot: encodeNativeSceneSnapshot(page.sceneGraph, ["frozen-set"]),
+      resources: EMPTY_RESOURCE_BUNDLE,
+    });
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources,
+      operations: [
+        { kind: "insertNode", node: candidateNode("rect-1") },
+        {
+          kind: "insertCollectionItem",
+          nodeId: "rect-1",
+          item: {
+            id: "fill-1",
+            collection: "fills",
+            value: {
+              referenceId: "fill-1",
+              paint: { type: "solid", color: { r: 1, g: 0, b: 0, a: 1 } },
+              opacity: 1,
+              visible: true,
+            },
+          },
+        },
+        {
+          kind: "createVariableSet",
+          set: { id: "candidate-set", name: "candidate" },
+        },
+        {
+          kind: "setVariable",
+          variable: {
+            setId: "candidate-set",
+            path: "brand",
+            definition: {
+              name: "brand",
+              type: "color",
+              value: { type: "color", source: "#ff0000" },
+            },
+          },
+        },
+        {
+          kind: "applyVariable",
+          nodeId: "rect-1",
+          binding: {
+            setId: "candidate-set",
+            path: "brand",
+            target: { kind: "fill", fillKey: "fill-1", field: "paint" },
+          },
+        },
+        {
+          kind: "createVariableCollection",
+          collection: { id: "candidate-collection", name: "Theme" },
+        },
+        {
+          kind: "addVariableMode",
+          collectionId: "candidate-collection",
+          mode: {
+            id: "candidate-mode",
+            name: "Default",
+            group: "theme",
+            selectedSets: [{ setId: "candidate-set", status: "enabled" }],
+          },
+        },
+        {
+          kind: "setActiveVariableMode",
+          collectionId: "candidate-collection",
+          modeId: "candidate-mode",
+        },
+        {
+          kind: "createInstance",
+          nodeId: "instance-1",
+          componentId: "frozen-set",
+        },
+      ],
+    });
+
+    if (!result.ok) throw new Error(result.diagnostics[0]?.message);
+    expect(result.ok).toBe(true);
+    expect(
+      page.sceneGraph.getNode("rect-1")?.components.valueSources?.sources,
+    ).toMatchObject({
+      "fill:fill-1:paint": { source: "{brand}" },
+    });
+    expect(
+      workspace.variableStore.getVariable("candidate-set", "brand"),
+    ).toBeDefined();
+    expect(
+      workspace.variableStore.getVariableCollection("candidate-collection")
+        ?.modeIds,
+    ).toEqual(["candidate-mode"]);
+    expect(
+      workspace.variableStore
+        .getActiveVariableModes()
+        .get("candidate-collection"),
+    ).toBe("candidate-mode");
+    expect(page.sceneGraph.getNode("instance-1")?.components.instance).toEqual({
+      mainComponentId: "frozen-set",
+      activeVariantId: "frozen-variant",
+    });
+    await workspace.destroy();
+  });
+
+  it("rejects forward/cyclic refs and attempts to mutate frozen definitions before writing", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-reject",
+    });
+    const page = workspace.getPages()[0]!;
+    const frozen = createNode("rect");
+    frozen.id = "frozen-node";
+    page.sceneGraph.addNode(frozen);
+    const before = Y.encodeStateAsUpdate(workspace.ydoc);
+
+    const forward = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: createCandidateImmutableResourceContext({
+        snapshot: encodeNativeSceneSnapshot(page.sceneGraph, ["frozen-node"]),
+        resources: EMPTY_RESOURCE_BUNDLE,
+      }),
+      operations: [
+        {
+          kind: "insertNode",
+          node: candidateNode("child", "rect", "future-parent"),
+        },
+        { kind: "insertNode", node: candidateNode("future-parent", "frame") },
+      ],
+    });
+    expect(forward.ok).toBe(false);
+
+    const frozenMutation = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: createCandidateImmutableResourceContext({
+        snapshot: encodeNativeSceneSnapshot(page.sceneGraph, ["frozen-node"]),
+        resources: EMPTY_RESOURCE_BUNDLE,
+      }),
+      operations: [
+        {
+          kind: "updateComponent",
+          nodeId: "frozen-node",
+          patch: {
+            component: "transform",
+            value: { x: 0, y: 0, width: 1, height: 1, rotation: 0 },
+          },
+        },
+      ],
+    });
+    expect(frozenMutation.ok).toBe(false);
+
+    const cyclicVariable = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: EMPTY_CONTEXT,
+      operations: [
+        {
+          kind: "createVariableSet",
+          set: { id: "candidate-set", name: "candidate" },
+        },
+        {
+          kind: "setVariable",
+          variable: {
+            setId: "candidate-set",
+            path: "self",
+            definition: {
+              name: "self",
+              type: "color",
+              value: { type: "color", source: "{self}" },
+            },
+          },
+        },
+      ],
+    });
+    expect(cyclicVariable.ok).toBe(false);
+
+    const incompatibleBinding = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: EMPTY_CONTEXT,
+      operations: [
+        { kind: "insertNode", node: candidateNode("candidate-rect") },
+        {
+          kind: "insertCollectionItem",
+          nodeId: "candidate-rect",
+          item: {
+            id: "candidate-fill",
+            collection: "fills",
+            value: {
+              referenceId: "candidate-fill",
+              paint: { type: "solid", color: { r: 1, g: 0, b: 0, a: 1 } },
+              opacity: 1,
+              visible: true,
+            },
+          },
+        },
+        {
+          kind: "createVariableSet",
+          set: { id: "number-set", name: "numbers" },
+        },
+        {
+          kind: "setVariable",
+          variable: {
+            setId: "number-set",
+            path: "amount",
+            definition: {
+              name: "amount",
+              type: "number",
+              value: { type: "number", source: "1" },
+            },
+          },
+        },
+        {
+          kind: "applyVariable",
+          nodeId: "candidate-rect",
+          binding: {
+            setId: "number-set",
+            path: "amount",
+            target: { kind: "fill", fillKey: "candidate-fill", field: "paint" },
+          },
+        },
+      ],
+    });
+    expect(incompatibleBinding).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "incompatible-target", operationIndex: 4 }],
+    });
+
+    const outOfRangeBinding = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: EMPTY_CONTEXT,
+      operations: [
+        { kind: "insertNode", node: candidateNode("opacity-rect") },
+        {
+          kind: "createVariableSet",
+          set: { id: "opacity-set", name: "opacity" },
+        },
+        {
+          kind: "setVariable",
+          variable: {
+            setId: "opacity-set",
+            path: "opacity.invalid",
+            definition: {
+              name: "invalid",
+              type: "opacity",
+              value: { type: "opacity", source: "2" },
+            },
+          },
+        },
+        {
+          kind: "applyVariable",
+          nodeId: "opacity-rect",
+          binding: {
+            setId: "opacity-set",
+            path: "opacity.invalid",
+            target: { kind: "appearance", field: "opacity" },
+          },
+        },
+      ],
+    });
+    expect(outOfRangeBinding).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "invalid-operation", operationIndex: 3 }],
+    });
+    expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+    await workspace.destroy();
+  });
+
+  it("authorizes every external font, image, and variable mark through the frozen context", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-resource-authority",
+    });
+    const page = workspace.getPages()[0]!;
+    const resourceBundle = createNativeSceneResourceBundle({
+      schemaVersion: 1,
+      fonts: [
+        {
+          id: "font-inter",
+          family: "Inter",
+          weight: 400,
+          style: "normal",
+          bytes: [1, 2, 3],
+        },
+      ],
+      images: [
+        {
+          id: "a".repeat(40),
+          mimeType: "image/png",
+          width: 1,
+          height: 1,
+          bytes: [137, 80, 78, 71],
+        },
+      ],
+      variableSets: [
+        {
+          id: "frozen-vars",
+          name: "frozen",
+          variables: {
+            "type.family": {
+              name: "family",
+              type: "fontFamily",
+              value: { type: "fontFamily", source: "Inter" },
+            },
+          },
+        },
+      ],
+      variableModes: [],
+      variableCollections: [],
+      activeVariableModes: [],
+    });
+    workspace.addFont("font-inter", new Uint8Array([1, 2, 3]));
+    workspace.addImage("a".repeat(40), new Uint8Array([137, 80, 78, 71]));
+    workspace.variableStore.addSet({
+      id: "frozen-vars",
+      name: "frozen",
+      variables: {
+        "type.family": {
+          name: "family",
+          type: "fontFamily",
+          value: { type: "fontFamily", source: "Inter" },
+        },
+      },
+    });
+    const resources = createCandidateImmutableResourceContext({
+      snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+      resources: resourceBundle,
+    });
+
+    expect(Object.isFrozen(resources)).toBe(true);
+    expect(Object.isFrozen(resources.resources.fonts[0])).toBe(true);
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources,
+      operations: [
+        {
+          kind: "insertNode",
+          node: {
+            ...candidateNode("image-node", "image"),
+            components: {
+              ...candidateNode("image-node", "image").components,
+              image: { src: "a".repeat(40), fit: "fill" },
+              fills: {
+                fills: [
+                  {
+                    referenceId: "image-fill",
+                    opacity: 1,
+                    visible: true,
+                    paint: {
+                      type: "image",
+                      imageHash: "a".repeat(40),
+                      scaleMode: "fill",
+                    },
+                  },
+                ],
+              },
+            },
+          },
+        },
+        { kind: "insertNode", node: candidateNode("text-node", "text") },
+        {
+          kind: "setTextContent",
+          nodeId: "text-node",
+          document: { paragraphs: [{ id: "p-1", text: "Hello" }] },
+        },
+        {
+          kind: "applyTextMark",
+          nodeId: "text-node",
+          range: { paragraphId: "p-1", from: 0, to: 5 },
+          mark: {
+            type: "fontFamily",
+            value: "Inter",
+            variableRef: "type.family",
+          },
+        },
+      ],
+    });
+
+    if (!result.ok) throw new Error(result.diagnostics[0]?.message);
+    expect(result.ok).toBe(true);
+    await workspace.destroy();
+  });
+
+  it.each([
+    [
+      "font family",
+      {
+        kind: "applyTextMark",
+        nodeId: "text-node",
+        range: { paragraphId: "p-1", from: 0, to: 1 },
+        mark: { type: "fontFamily", value: "Unauthorized", variableRef: null },
+      },
+    ],
+    [
+      "text variable ref",
+      {
+        kind: "applyTextMark",
+        nodeId: "text-node",
+        range: { paragraphId: "p-1", from: 0, to: 1 },
+        mark: {
+          type: "fontFamily",
+          value: "Unauthorized",
+          variableRef: "missing.path",
+        },
+      },
+    ],
+  ] as const)(
+    "rejects an unauthorized %s before target writes",
+    async (_family, markOperation) => {
+      const workspace = await WorkspaceTesting.open({
+        workspaceId: `candidate-unauthorized-${_family}`,
+      });
+      const page = workspace.getPages()[0]!;
+      const before = Y.encodeStateAsUpdate(workspace.ydoc);
+      const result = await applyCandidateOperations({
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        operations: [
+          { kind: "insertNode", node: candidateNode("text-node", "text") },
+          {
+            kind: "setTextContent",
+            nodeId: "text-node",
+            document: { paragraphs: [{ id: "p-1", text: "x" }] },
+          },
+          markOperation,
+        ],
+      });
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: "invalid-reference" }],
+      });
+      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+      await workspace.destroy();
+    },
+  );
+
+  it("rejects node hyperlinks that do not resolve to an earlier or immutable node", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-missing-node-link",
+    });
+    const page = workspace.getPages()[0]!;
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources: EMPTY_CONTEXT,
+      operations: [
+        { kind: "insertNode", node: candidateNode("text-node", "text") },
+        {
+          kind: "setTextContent",
+          nodeId: "text-node",
+          document: { paragraphs: [{ id: "p-1", text: "Jump" }] },
+        },
+        {
+          kind: "applyTextMark",
+          nodeId: "text-node",
+          range: { paragraphId: "p-1", from: 0, to: 4 },
+          mark: {
+            type: "hyperlink",
+            value: { type: "node", value: "missing-node" },
+            variableRef: null,
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "invalid-reference", operationIndex: 2 }],
+    });
+    expect(page.sceneGraph.getNode("text-node")).toBeUndefined();
+    await workspace.destroy();
+  });
+
+  it("rejects a text mark variable whose type is incompatible with the mark", async () => {
+    const workspace = await WorkspaceTesting.open({
+      workspaceId: "candidate-incompatible-mark-variable",
+    });
+    const page = workspace.getPages()[0]!;
+    workspace.variableStore.addSet({
+      id: "frozen-vars",
+      name: "frozen",
+      variables: {
+        "type.family": {
+          name: "family",
+          type: "fontFamily",
+          value: { type: "fontFamily", source: "Inter" },
+        },
+      },
+    });
+    const resources = createCandidateImmutableResourceContext({
+      snapshot: { schemaVersion: 1, nodes: [], rootIds: [] },
+      resources: createNativeSceneResourceBundle({
+        schemaVersion: 1,
+        fonts: [],
+        images: [],
+        variableSets: [
+          {
+            id: "frozen-vars",
+            name: "frozen",
+            variables: {
+              "type.family": {
+                name: "family",
+                type: "fontFamily",
+                value: { type: "fontFamily", source: "Inter" },
+              },
+            },
+          },
+        ],
+        variableModes: [],
+        variableCollections: [],
+        activeVariableModes: [],
+      }),
+    });
+    const result = await applyCandidateOperations({
+      workspace,
+      page,
+      resources,
+      operations: [
+        { kind: "insertNode", node: candidateNode("text-node", "text") },
+        {
+          kind: "setTextContent",
+          nodeId: "text-node",
+          document: { paragraphs: [{ id: "p-1", text: "Size" }] },
+        },
+        {
+          kind: "applyTextMark",
+          nodeId: "text-node",
+          range: { paragraphId: "p-1", from: 0, to: 4 },
+          mark: {
+            type: "fontSize",
+            value: 16,
+            variableRef: "type.family",
+          },
+        },
+      ],
+    });
+
+    expect(result).toMatchObject({
+      ok: false,
+      diagnostics: [{ code: "incompatible-target", operationIndex: 2 }],
+    });
+    await workspace.destroy();
+  });
+
+  it.each([
+    [
+      "image component source",
+      {
+        kind: "insertNode",
+        node: {
+          ...candidateNode("unauthorized-image-node", "image"),
+          components: {
+            ...candidateNode("unauthorized-image-node", "image").components,
+            image: { src: "missing-image", fit: "fill" },
+          },
+        },
+      },
+    ],
+    [
+      "image paint hash",
+      {
+        kind: "insertNode",
+        node: {
+          ...candidateNode("unauthorized-image-paint"),
+          components: {
+            ...candidateNode("unauthorized-image-paint").components,
+            fills: {
+              fills: [
+                {
+                  referenceId: "image-fill",
+                  opacity: 1,
+                  visible: true,
+                  paint: {
+                    type: "image",
+                    imageHash: "b".repeat(40),
+                    scaleMode: "fill",
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    ],
+  ] as const)(
+    "rejects an unauthorized %s before target writes",
+    async (_family, operation) => {
+      const workspace = await WorkspaceTesting.open({
+        workspaceId: `candidate-unauthorized-${_family}`,
+      });
+      const page = workspace.getPages()[0]!;
+      const before = Y.encodeStateAsUpdate(workspace.ydoc);
+      const result = await applyCandidateOperations({
+        workspace,
+        page,
+        resources: EMPTY_CONTEXT,
+        operations: [operation],
+      });
+
+      expect(result).toMatchObject({
+        ok: false,
+        diagnostics: [{ code: "invalid-reference", operationIndex: 0 }],
+      });
+      expect(Y.encodeStateAsUpdate(workspace.ydoc)).toEqual(before);
+      await workspace.destroy();
+    },
+  );
+});

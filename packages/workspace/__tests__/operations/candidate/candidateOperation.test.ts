@@ -1,0 +1,694 @@
+import { describe, expect, it } from "vitest";
+import {
+  CANDIDATE_OPERATION_KINDS,
+  MAX_CANDIDATE_BATCH_BYTES,
+  parseCandidateOperations,
+  type CandidateOperation,
+} from "../../../src/operations/candidate/candidateOperation";
+import { candidateNode } from "./_fixtures";
+
+const variable = {
+  name: "brand",
+  type: "color" as const,
+  value: { type: "color" as const, source: "#ff0000" },
+};
+
+function validOperations(): CandidateOperation[] {
+  return [
+    { kind: "insertNode", node: candidateNode("node-1") },
+    {
+      kind: "updateComponent",
+      nodeId: "node-1",
+      patch: {
+        component: "transform",
+        value: { x: 1, y: 2, width: 30, height: 40, rotation: 5 },
+      },
+    },
+    {
+      kind: "insertCollectionItem",
+      nodeId: "node-1",
+      item: {
+        id: "fill-1",
+        collection: "fills",
+        value: {
+          referenceId: "fill-1",
+          paint: { type: "solid", color: { r: 1, g: 0, b: 0, a: 1 } },
+          opacity: 1,
+          visible: true,
+        },
+      },
+    },
+    {
+      kind: "updateCollectionItem",
+      nodeId: "node-1",
+      itemId: "fill-1",
+      patch: {
+        collection: "fills",
+        value: {
+          referenceId: "fill-1",
+          paint: { type: "solid", color: { r: 0, g: 1, b: 0, a: 1 } },
+          opacity: 0.5,
+          visible: true,
+        },
+      },
+    },
+    { kind: "removeCollectionItem", nodeId: "node-1", itemId: "fill-1" },
+    {
+      kind: "setTextContent",
+      nodeId: "node-1",
+      document: { paragraphs: [{ id: "p-1", text: "Hello" }] },
+    },
+    {
+      kind: "applyTextMark",
+      nodeId: "node-1",
+      range: { paragraphId: "p-1", from: 0, to: 5 },
+      mark: { type: "fontSize", value: 16, variableRef: null },
+    },
+    {
+      kind: "applyParagraphAttr",
+      nodeId: "node-1",
+      paragraphId: "p-1",
+      attr: { type: "textAlign", value: "center" },
+    },
+    {
+      kind: "applyListKind",
+      nodeId: "node-1",
+      paragraphIds: ["p-1"],
+      listKind: "bullet",
+    },
+    {
+      kind: "createInstance",
+      nodeId: "instance-1",
+      componentId: "component-1",
+    },
+    {
+      kind: "applyVariable",
+      nodeId: "node-1",
+      binding: {
+        setId: "set-1",
+        path: "brand",
+        target: { kind: "fill", fillKey: "fill-1", field: "paint" },
+      },
+    },
+    { kind: "createVariableSet", set: { id: "set-1", name: "theme" } },
+    {
+      kind: "setVariable",
+      variable: { setId: "set-1", path: "brand", definition: variable },
+    },
+    {
+      kind: "createVariableCollection",
+      collection: { id: "collection-1", name: "Theme" },
+    },
+    {
+      kind: "addVariableMode",
+      collectionId: "collection-1",
+      mode: {
+        id: "mode-1",
+        name: "Light",
+        group: "theme",
+        selectedSets: [{ setId: "set-1", status: "enabled" }],
+      },
+    },
+    {
+      kind: "setActiveVariableMode",
+      collectionId: "collection-1",
+      modeId: "mode-1",
+    },
+  ];
+}
+
+describe("CandidateOperation parser", () => {
+  it("rejects sparse, cyclic, accessor-backed, and non-plain input at the trust boundary", () => {
+    const sparse = new Array(1);
+    expect(() => parseCandidateOperations(sparse)).toThrow(/dense|sparse/i);
+
+    const cyclic: unknown[] = [];
+    cyclic.push(cyclic);
+    expect(() => parseCandidateOperations(cyclic)).toThrow(/cyclic/i);
+
+    const accessorBacked = {} as Record<string, unknown>;
+    Object.defineProperty(accessorBacked, "kind", {
+      enumerable: true,
+      get: () => "insertNode",
+    });
+    expect(() => parseCandidateOperations([accessorBacked])).toThrow(
+      /plain|accessor|data/i,
+    );
+
+    const nonPlain = Object.assign(
+      Object.create({ inherited: true }) as Record<string, unknown>,
+      validOperations()[0],
+    );
+    expect(() => parseCandidateOperations([nonPlain])).toThrow(/plain/i);
+  });
+
+  it("enforces one aggregate encoded-byte budget for the entire batch", () => {
+    const text = "x".repeat(1_000_000);
+    const operations = Array.from(
+      { length: Math.ceil(MAX_CANDIDATE_BATCH_BYTES / text.length) + 1 },
+      (_, index) => ({
+        kind: "setTextContent",
+        nodeId: `text-${index}`,
+        document: {
+          paragraphs: [{ id: "p-1", text }],
+        },
+      }),
+    );
+
+    expect(() => parseCandidateOperations(operations)).toThrow(
+      /batch.*byte|byte.*budget|too large/i,
+    );
+  });
+
+  it("accepts exactly the 16 V1 kinds and deeply freezes the parsed batch", () => {
+    const parsed = parseCandidateOperations(validOperations());
+
+    expect(parsed.map(({ kind }) => kind)).toEqual(CANDIDATE_OPERATION_KINDS);
+    expect(Object.isFrozen(parsed)).toBe(true);
+    expect(Object.isFrozen(parsed[0])).toBe(true);
+    expect(Object.isFrozen((parsed[0] as { node: object }).node)).toBe(true);
+    expect(
+      Object.isFrozen(
+        (parsed[0] as Extract<CandidateOperation, { kind: "insertNode" }>).node
+          .components.transform,
+      ),
+    ).toBe(true);
+    expect(
+      Object.isFrozen(
+        (parsed[12] as Extract<CandidateOperation, { kind: "setVariable" }>)
+          .variable.definition,
+      ),
+    ).toBe(true);
+    expect(() => {
+      (parsed[0] as { kind: string }).kind = "future";
+    }).toThrow();
+    expect(() => {
+      (
+        parsed[0] as Extract<CandidateOperation, { kind: "insertNode" }>
+      ).node.components.transform.width = 99;
+    }).toThrow();
+    expect(() => {
+      (
+        parsed[12] as Extract<CandidateOperation, { kind: "setVariable" }>
+      ).variable.definition.name = "mutated";
+    }).toThrow();
+  });
+
+  it.each(
+    validOperations().map((operation) => [operation.kind, operation] as const),
+  )(
+    "rejects unknown fields for %s and its nested objects",
+    (_kind, operation) => {
+      expect(() =>
+        parseCandidateOperations([{ ...operation, future: true }]),
+      ).toThrow(/unknown field/i);
+
+      if (operation.kind === "insertNode") {
+        expect(() =>
+          parseCandidateOperations([
+            {
+              ...operation,
+              node: { ...operation.node, future: true },
+            },
+          ]),
+        ).toThrow(/unknown field/i);
+      }
+    },
+  );
+
+  it.each([
+    [
+      "insertNode.components.transform",
+      () => {
+        const operation = validOperations()[0] as Extract<
+          CandidateOperation,
+          { kind: "insertNode" }
+        >;
+        return [
+          {
+            ...operation,
+            node: {
+              ...operation.node,
+              components: {
+                ...operation.node.components,
+                transform: {
+                  ...operation.node.components.transform,
+                  future: true,
+                },
+              },
+            },
+          },
+        ];
+      },
+    ],
+    [
+      "updateComponent.patch",
+      () => {
+        const operation = validOperations()[1] as Extract<
+          CandidateOperation,
+          { kind: "updateComponent" }
+        >;
+        return [{ ...operation, patch: { ...operation.patch, future: true } }];
+      },
+    ],
+    [
+      "insertCollectionItem.item",
+      () => {
+        const operation = validOperations()[2] as Extract<
+          CandidateOperation,
+          { kind: "insertCollectionItem" }
+        >;
+        return [{ ...operation, item: { ...operation.item, future: true } }];
+      },
+    ],
+    [
+      "updateCollectionItem.patch",
+      () => {
+        const operation = validOperations()[3] as Extract<
+          CandidateOperation,
+          { kind: "updateCollectionItem" }
+        >;
+        return [{ ...operation, patch: { ...operation.patch, future: true } }];
+      },
+    ],
+    [
+      "setTextContent.document.paragraphs",
+      () => {
+        const operation = validOperations()[5] as Extract<
+          CandidateOperation,
+          { kind: "setTextContent" }
+        >;
+        return [
+          {
+            ...operation,
+            document: {
+              paragraphs: [
+                { ...operation.document.paragraphs[0], future: true },
+              ],
+            },
+          },
+        ];
+      },
+    ],
+    [
+      "applyTextMark.mark",
+      () => {
+        const operation = validOperations()[6] as Extract<
+          CandidateOperation,
+          { kind: "applyTextMark" }
+        >;
+        return [{ ...operation, mark: { ...operation.mark, future: true } }];
+      },
+    ],
+    [
+      "applyParagraphAttr.attr",
+      () => {
+        const operation = validOperations()[7] as Extract<
+          CandidateOperation,
+          { kind: "applyParagraphAttr" }
+        >;
+        return [{ ...operation, attr: { ...operation.attr, future: true } }];
+      },
+    ],
+    [
+      "applyVariable.binding.target",
+      () => {
+        const operation = validOperations()[10] as Extract<
+          CandidateOperation,
+          { kind: "applyVariable" }
+        >;
+        return [
+          {
+            ...operation,
+            binding: {
+              ...operation.binding,
+              target: { ...operation.binding.target, future: true },
+            },
+          },
+        ];
+      },
+    ],
+    [
+      "createVariableSet.set",
+      () => {
+        const operation = validOperations()[11] as Extract<
+          CandidateOperation,
+          { kind: "createVariableSet" }
+        >;
+        return [{ ...operation, set: { ...operation.set, future: true } }];
+      },
+    ],
+    [
+      "setVariable.variable.definition",
+      () => {
+        const operation = validOperations()[12] as Extract<
+          CandidateOperation,
+          { kind: "setVariable" }
+        >;
+        return [
+          {
+            ...operation,
+            variable: {
+              ...operation.variable,
+              definition: { ...operation.variable.definition, future: true },
+            },
+          },
+        ];
+      },
+    ],
+    [
+      "createVariableCollection.collection",
+      () => {
+        const operation = validOperations()[13] as Extract<
+          CandidateOperation,
+          { kind: "createVariableCollection" }
+        >;
+        return [
+          {
+            ...operation,
+            collection: { ...operation.collection, future: true },
+          },
+        ];
+      },
+    ],
+    [
+      "addVariableMode.mode.selectedSets",
+      () => {
+        const operation = validOperations()[14] as Extract<
+          CandidateOperation,
+          { kind: "addVariableMode" }
+        >;
+        return [
+          {
+            ...operation,
+            mode: {
+              ...operation.mode,
+              selectedSets: [
+                { ...operation.mode.selectedSets[0], future: true },
+              ],
+            },
+          },
+        ];
+      },
+    ],
+  ] as const)("rejects unknown nested field at %s", (_label, makeInput) => {
+    expect(() => parseCandidateOperations(makeInput())).toThrow(
+      /unknown field/i,
+    );
+  });
+
+  it("rejects future kinds, live text fragments, non-finite and out-of-range values", () => {
+    expect(() => parseCandidateOperations([{ kind: "moveNode" }])).toThrow(
+      /unknown.*kind/i,
+    );
+    expect(() =>
+      parseCandidateOperations([
+        {
+          kind: "insertNode",
+          node: {
+            ...candidateNode("text-1", "text"),
+            components: {
+              ...candidateNode("text-1", "text").components,
+              text: { doc: {} },
+            },
+          },
+        },
+      ]),
+    ).toThrow(/text|unknown field/i);
+    expect(() =>
+      parseCandidateOperations([
+        {
+          kind: "insertNode",
+          node: {
+            ...candidateNode("node-1"),
+            components: {
+              ...candidateNode("node-1").components,
+              transform: {
+                ...candidateNode("node-1").components.transform,
+                width: Number.POSITIVE_INFINITY,
+              },
+            },
+          },
+        },
+      ]),
+    ).toThrow(/finite|number/i);
+    expect(() =>
+      parseCandidateOperations([
+        {
+          kind: "applyTextMark",
+          nodeId: "node-1",
+          range: { paragraphId: "p-1", from: -1, to: 1 },
+          mark: { type: "fontSize", value: 16, variableRef: null },
+        },
+      ]),
+    ).toThrow(/range|from/i);
+    expect(() =>
+      parseCandidateOperations([
+        {
+          kind: "insertNode",
+          node: {
+            ...candidateNode("node-1"),
+            components: {
+              ...candidateNode("node-1").components,
+              appearance: {
+                ...candidateNode("node-1").components.appearance,
+                opacity: 1.01,
+              },
+            },
+          },
+        },
+      ]),
+    ).toThrow(/opacity|range/i);
+    expect(() =>
+      parseCandidateOperations([
+        {
+          kind: "setTextContent",
+          nodeId: "text-1",
+          document: { paragraphs: [{ id: "arbitrary", text: "Hello" }] },
+        },
+      ]),
+    ).toThrow(/paragraph.*id|canonical/i);
+    expect(() =>
+      parseCandidateOperations([
+        {
+          kind: "addVariableMode",
+          collectionId: "collection-1",
+          mode: {
+            id: "mode-1",
+            name: "Light",
+            group: "theme",
+            selectedSets: [],
+            contentHash: "sha256:".padEnd(71, "0"),
+          },
+        },
+      ]),
+    ).toThrow(/unknown field/i);
+  });
+
+  it.each([
+    [
+      "layout",
+      {
+        kind: "updateComponent",
+        nodeId: "node-1",
+        patch: {
+          component: "children",
+          value: {
+            clipContent: false,
+            layout: {
+              mode: "horizontal",
+              primaryAxisAlign: "min",
+              crossAxisAlign: "min",
+              paddingTop: 0,
+              paddingRight: 0,
+              paddingBottom: 0,
+              paddingLeft: 0,
+              gap: 10_000_001,
+              itemReverseZIndex: false,
+              widthSizing: "fixed",
+              heightSizing: "fixed",
+            },
+          },
+        },
+      },
+    ],
+    [
+      "layout child",
+      {
+        kind: "updateComponent",
+        nodeId: "node-1",
+        patch: {
+          component: "layoutChild",
+          value: {
+            sizingAlongPrimary: "fill",
+            sizingAlongCross: "fixed",
+            isAbsolute: false,
+            primaryGrow: -1,
+          },
+        },
+      },
+    ],
+    [
+      "layout grid",
+      {
+        kind: "updateComponent",
+        nodeId: "node-1",
+        patch: {
+          component: "layoutGrids",
+          value: {
+            grids: [
+              {
+                pattern: "columns",
+                visible: true,
+                color: { r: 1, g: 0, b: 0, a: 1 },
+                count: 1,
+                size: 10,
+                gutter: 10_000_001,
+                margin: 0,
+                alignment: "min",
+              },
+            ],
+          },
+        },
+      },
+    ],
+    [
+      "path",
+      {
+        kind: "updateComponent",
+        nodeId: "node-1",
+        patch: {
+          component: "path",
+          value: {
+            fillRule: "nonzero",
+            subPaths: [
+              {
+                closed: true,
+                vertices: [
+                  {
+                    x: 10_000_001,
+                    y: 0,
+                    handleIn: null,
+                    handleOut: null,
+                    vertexType: "straight",
+                  },
+                ],
+              },
+            ],
+          },
+        },
+      },
+    ],
+    [
+      "points",
+      {
+        kind: "updateComponent",
+        nodeId: "node-1",
+        patch: {
+          component: "points",
+          value: { points: [[10_000_001, 0]] },
+        },
+      },
+    ],
+    [
+      "effect",
+      {
+        kind: "insertCollectionItem",
+        nodeId: "node-1",
+        item: {
+          id: "effect-1",
+          collection: "effects",
+          value: {
+            referenceId: "effect-1",
+            type: "dropShadow",
+            visible: true,
+            radius: 4,
+            spread: 10_000_001,
+          },
+        },
+      },
+    ],
+    [
+      "stroke",
+      {
+        kind: "insertCollectionItem",
+        nodeId: "node-1",
+        item: {
+          id: "stroke-1",
+          collection: "strokes",
+          value: {
+            referenceId: "stroke-1",
+            paint: { type: "solid", color: { r: 1, g: 0, b: 0, a: 1 } },
+            width: 1,
+            opacity: 1,
+            position: "center",
+            visible: true,
+            dashOffset: 10_000_001,
+          },
+        },
+      },
+    ],
+    [
+      "gradient",
+      {
+        kind: "insertCollectionItem",
+        nodeId: "node-1",
+        item: {
+          id: "fill-gradient",
+          collection: "fills",
+          value: {
+            referenceId: "fill-gradient",
+            opacity: 1,
+            visible: true,
+            paint: {
+              type: "linear-gradient",
+              angle: 10_000_001,
+              stops: [
+                { position: 0, color: { r: 0, g: 0, b: 0, a: 1 } },
+                { position: 1, color: { r: 1, g: 1, b: 1, a: 1 } },
+              ],
+            },
+          },
+        },
+      },
+    ],
+    [
+      "image transform",
+      {
+        kind: "updateComponent",
+        nodeId: "node-1",
+        patch: {
+          component: "image",
+          value: {
+            src: "image-1",
+            fit: "crop",
+            cropTransform: [1, 0, 10_000_001, 0, 1, 0],
+          },
+        },
+      },
+    ],
+    [
+      "text mark",
+      {
+        kind: "applyTextMark",
+        nodeId: "text-1",
+        range: { paragraphId: "p-1", from: 0, to: 0 },
+        mark: { type: "fontSize", value: -1, variableRef: null },
+      },
+    ],
+    [
+      "paragraph attr",
+      {
+        kind: "applyParagraphAttr",
+        nodeId: "text-1",
+        paragraphId: "p-1",
+        attr: { type: "paragraphSpacing", value: 10_000_001 },
+      },
+    ],
+  ] as const)(
+    "rejects out-of-range numeric values in the %s family",
+    (_family, operation) => {
+      expect(() => parseCandidateOperations([operation])).toThrow(/range/i);
+    },
+  );
+});

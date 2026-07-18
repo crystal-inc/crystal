@@ -1,0 +1,1675 @@
+import {
+  applyListKindToYFragment,
+  applyMarkToYFragment,
+  applyParagraphAttrToYFragment,
+  buildTextDocFragment,
+  createNode,
+  textFragmentToPmJson,
+  type BaseNode,
+} from "@repo/engine/nodes";
+import {
+  canBindVariable,
+  findReferences,
+  forEachSource,
+  resolveVariableValue,
+  resolvedValueToParsedLiteral,
+  writeResolvedValue,
+  writeValueSourceEntry,
+  type BindingTarget,
+  type ParsedLiteral,
+  type Variable,
+} from "@repo/engine/variables";
+import {
+  decodeNativeSceneResourceBundle,
+  decodeNativeSceneSnapshot,
+  encodeNativeSceneSnapshot,
+  hashNativeSceneResourceBundle,
+  hashNativeSceneResourceEntry,
+  hashNativeSceneSnapshot,
+  parseNativeSceneSnapshot,
+  type NativeSceneResourceBundleV1,
+  type NativeSceneSnapshotV1,
+} from "@repo/engine/serialization";
+import { AtomicError } from "../../atomic";
+import { validateNativeSnapshotResourceClosure } from "../../snapshots/createWorkspaceFromNativeSnapshot";
+import { WorkspaceDoc } from "../../doc/WorkspaceDoc";
+import type { WorkspacePage } from "../../doc/WorkspacePage";
+import {
+  parseCandidateOperations,
+  type CandidateCollectionItem,
+  type CandidateCollectionItemPatch,
+  type CandidateNodeInput,
+  type CandidateOperation,
+  type CandidateTextDocument,
+  type CandidateTextMark,
+  type CandidateTextRange,
+} from "./candidateOperation";
+import {
+  createCandidateInstance,
+  type PreparedCandidateInstance,
+} from "./createCandidateInstance";
+
+export interface CandidateImmutableResourceContext {
+  readonly snapshot: NativeSceneSnapshotV1;
+  readonly snapshotHash: string;
+  readonly resources: NativeSceneResourceBundleV1;
+  readonly resourceBundleHash: string;
+}
+
+export interface CreateCandidateImmutableResourceContextInput {
+  readonly snapshot: unknown;
+  readonly resources: unknown;
+}
+
+export function createCandidateImmutableResourceContext(
+  input: CreateCandidateImmutableResourceContextInput,
+): CandidateImmutableResourceContext {
+  const snapshot = parseNativeSceneSnapshot(input.snapshot);
+  const resources = decodeNativeSceneResourceBundle(input.resources);
+  const decodedGraph = decodeNativeSceneSnapshot(snapshot);
+  try {
+    validateNativeSnapshotResourceClosure(decodedGraph, resources);
+  } finally {
+    decodedGraph.destroy();
+  }
+  return Object.freeze({
+    snapshot,
+    snapshotHash: hashNativeSceneSnapshot(snapshot),
+    resources,
+    resourceBundleHash: hashNativeSceneResourceBundle(resources),
+  });
+}
+
+export interface ApplyCandidateOperationsInput {
+  readonly workspace: WorkspaceDoc;
+  readonly page: WorkspacePage;
+  readonly operations: unknown;
+  readonly resources: CandidateImmutableResourceContext;
+}
+
+export interface CandidateDiagnostic {
+  readonly code:
+    | "invalid-operation"
+    | "invalid-reference"
+    | "frozen-definition"
+    | "duplicate-id"
+    | "incompatible-target"
+    | "apply-failed";
+  readonly operationIndex: number | null;
+  readonly message: string;
+}
+
+export interface CandidateApplySuccess {
+  readonly ok: true;
+  readonly rootIds: readonly string[];
+  readonly operationNativeIds: readonly (readonly string[])[];
+  readonly candidateToNativeId: Readonly<Record<string, string>>;
+  readonly diagnostics: readonly CandidateDiagnostic[];
+}
+
+export interface CandidateApplyFailure {
+  readonly ok: false;
+  readonly rootIds: readonly string[];
+  readonly operationNativeIds: readonly (readonly string[])[];
+  readonly candidateToNativeId: Readonly<Record<string, string>>;
+  readonly diagnostics: readonly CandidateDiagnostic[];
+}
+
+export type CandidateApplyResult =
+  | CandidateApplySuccess
+  | CandidateApplyFailure;
+
+interface ValidationPlan {
+  readonly operations: readonly CandidateOperation[];
+  readonly rootIds: readonly string[];
+  readonly operationNativeIds: readonly (readonly string[])[];
+  readonly candidateToNativeId: Readonly<Record<string, string>>;
+  readonly finalCollectionModeIds: ReadonlyMap<string, readonly string[]>;
+  readonly preparedInstances: ReadonlyMap<number, PreparedCandidateInstance>;
+  readonly preparedBindings: ReadonlyMap<number, PreparedCandidateBinding>;
+}
+
+interface PreparedCandidateBinding {
+  readonly variable: Variable;
+  readonly literal: ParsedLiteral;
+}
+
+interface CandidateExecutionTestSeam {
+  readonly onDryRunWorkspaceCreated?: (workspace: WorkspaceDoc) => void;
+  readonly afterDryRunOperationApplied?: (operationIndex: number) => void;
+  readonly beforeTargetCommit?: () => void | Promise<void>;
+  readonly afterTargetOperationApplied?: (operationIndex: number) => void;
+}
+
+class CandidateSemanticError extends Error {
+  readonly code: CandidateDiagnostic["code"];
+  readonly operationIndex: number | null;
+
+  constructor(
+    code: CandidateDiagnostic["code"],
+    operationIndex: number | null,
+    message: string,
+  ) {
+    super(message);
+    this.name = "CandidateSemanticError";
+    this.code = code;
+    this.operationIndex = operationIndex;
+  }
+}
+
+export async function applyCandidateOperations(
+  input: ApplyCandidateOperationsInput,
+  testSeam?: CandidateExecutionTestSeam,
+): Promise<CandidateApplyResult> {
+  let plan: ValidationPlan;
+  try {
+    plan = validateBatch(input);
+  } catch (cause) {
+    return failureFrom(cause);
+  }
+
+  try {
+    await verifyPlanOnIsolatedClone(input, plan, testSeam);
+    await testSeam?.beforeTargetCommit?.();
+  } catch (cause) {
+    return failureFrom(
+      new CandidateSemanticError(
+        "apply-failed",
+        null,
+        cause instanceof Error ? cause.message : String(cause),
+      ),
+    );
+  }
+
+  try {
+    await input.workspace.atomic("Apply candidate", () => {
+      const currentPlan = validateBatch(input);
+      executePlan(
+        input.workspace,
+        input.page,
+        currentPlan,
+        testSeam?.afterTargetOperationApplied,
+      );
+      plan = currentPlan;
+    });
+  } catch (cause) {
+    const semanticCause =
+      cause instanceof AtomicError &&
+      cause.cause instanceof CandidateSemanticError
+        ? cause.cause
+        : cause instanceof CandidateSemanticError
+          ? cause
+          : null;
+    return failureFrom(
+      semanticCause
+        ? semanticCause
+        : new CandidateSemanticError(
+            "apply-failed",
+            null,
+            cause instanceof Error ? cause.message : String(cause),
+          ),
+    );
+  }
+
+  return Object.freeze({
+    ok: true,
+    rootIds: Object.freeze([...plan.rootIds]),
+    operationNativeIds: Object.freeze(
+      plan.operationNativeIds.map((ids) => Object.freeze([...ids])),
+    ),
+    candidateToNativeId: Object.freeze({ ...plan.candidateToNativeId }),
+    diagnostics: Object.freeze([]),
+  });
+}
+
+function validateBatch(input: ApplyCandidateOperationsInput): ValidationPlan {
+  if (input.workspace.getPage(input.page.id) !== input.page) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      `Page "${input.page.id}" is not owned by the supplied workspace`,
+    );
+  }
+  const operations = parseCandidateOperations(input.operations);
+  const resources = validateImmutableContext(input);
+  const graph = input.page.sceneGraph;
+  const store = input.workspace.variableStore;
+
+  const createdNodes = new Map<string, BaseNode["type"]>();
+  const createdNodeHasLayout = new Map<string, boolean>();
+  const createdSets = new Set<string>();
+  const createdPaths = new Set<string>();
+  const availablePaths = new Set(
+    resources.variablePaths.map(({ path }) => path),
+  );
+  const availableVariables = new Map<string, Variable>();
+  const createdVariables = new Map<string, Variable>();
+  for (const { setId, path } of resources.variablePaths) {
+    const variable = resources.variablesByKey.get(variableKey(setId, path))!;
+    if (availableVariables.has(path)) {
+      throw new CandidateSemanticError(
+        "duplicate-id",
+        null,
+        `Immutable variable path "${path}" is ambiguous across resource sets`,
+      );
+    }
+    availableVariables.set(path, variable);
+  }
+  const createdCollections = new Set<string>();
+  const createdModes = new Set<string>();
+  const collectionItems = new Map<
+    string,
+    Map<string, "fills" | "strokes" | "effects">
+  >();
+  const textDocuments = new Map<string, CandidateTextDocument>();
+  const rootIds: string[] = [];
+  const operationNativeIds: string[][] = [];
+  const candidateToNativeId: Record<string, string> = {};
+  const finalCollectionModeIds = new Map<string, string[]>();
+  const preparedInstances = new Map<number, PreparedCandidateInstance>();
+  const preparedBindings = new Map<number, PreparedCandidateBinding>();
+
+  const requireCreatedNode = (nodeId: string, index: number): void => {
+    if (!createdNodes.has(nodeId)) {
+      const code = resources.nodeIds.has(nodeId)
+        ? "frozen-definition"
+        : "invalid-reference";
+      throw new CandidateSemanticError(
+        code,
+        index,
+        resources.nodeIds.has(nodeId)
+          ? `Operation cannot mutate frozen node "${nodeId}"`
+          : `Mutation target "${nodeId}" must be created earlier in the batch`,
+      );
+    }
+  };
+
+  for (const [index, operation] of operations.entries()) {
+    switch (operation.kind) {
+      case "insertNode": {
+        const { id, parentId, type } = operation.node;
+        rejectDuplicateNode(id, index, graph, createdNodes);
+        if (parentId !== null && !createdNodes.has(parentId)) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Node parent "${parentId}" must be created earlier in the batch`,
+          );
+        }
+        createdNodes.set(id, type);
+        validateNodeResourceReferences(operation.node, resources, index);
+        createdNodeHasLayout.set(
+          id,
+          operation.node.components.children?.layout != null,
+        );
+        candidateToNativeId[id] = id;
+        if (parentId === null) rootIds.push(id);
+        for (const collection of ["fills", "strokes", "effects"] as const) {
+          const component = operation.node.components[collection] as
+            | {
+                readonly [key: string]: readonly {
+                  readonly referenceId?: string;
+                }[];
+              }
+            | undefined;
+          const entries = component?.[collection] ?? [];
+          const byId = getOrCreate(collectionItems, id, () => new Map());
+          for (const entry of entries) {
+            if (!entry.referenceId) continue;
+            if (byId.has(entry.referenceId)) {
+              throw new CandidateSemanticError(
+                "duplicate-id",
+                index,
+                `Duplicate collection item id "${entry.referenceId}" on node "${id}"`,
+              );
+            }
+            byId.set(entry.referenceId, collection);
+          }
+        }
+        operationNativeIds.push([id]);
+        break;
+      }
+      case "updateComponent":
+        requireCreatedNode(operation.nodeId, index);
+        if (
+          operation.patch.component === "text" &&
+          createdNodes.get(operation.nodeId) !== "text"
+        ) {
+          throw new CandidateSemanticError(
+            "incompatible-target",
+            index,
+            "Text settings require a text node",
+          );
+        }
+        if (operation.patch.component === "children") {
+          createdNodeHasLayout.set(
+            operation.nodeId,
+            operation.patch.value.layout != null,
+          );
+        }
+        if (operation.patch.component === "image") {
+          requireAuthorizedImage(operation.patch.value.src, resources, index);
+        }
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      case "insertCollectionItem": {
+        requireCreatedNode(operation.nodeId, index);
+        const byId = getOrCreate(
+          collectionItems,
+          operation.nodeId,
+          () => new Map(),
+        );
+        if (byId.has(operation.item.id)) {
+          throw new CandidateSemanticError(
+            "duplicate-id",
+            index,
+            `Duplicate collection item "${operation.item.id}"`,
+          );
+        }
+        byId.set(operation.item.id, operation.item.collection);
+        validateCollectionResourceReference(
+          operation.item.value,
+          resources,
+          index,
+        );
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      }
+      case "updateCollectionItem": {
+        requireCreatedNode(operation.nodeId, index);
+        const byId = collectionItems.get(operation.nodeId);
+        const collection = byId?.get(operation.itemId);
+        if (!collection || collection !== operation.patch.collection) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Unknown ${operation.patch.collection} item "${operation.itemId}"`,
+          );
+        }
+        if (operation.patch.value.referenceId !== operation.itemId) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            "Collection patch referenceId must equal itemId",
+          );
+        }
+        validateCollectionResourceReference(
+          operation.patch.value,
+          resources,
+          index,
+        );
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      }
+      case "removeCollectionItem": {
+        requireCreatedNode(operation.nodeId, index);
+        const byId = collectionItems.get(operation.nodeId);
+        if (!byId?.delete(operation.itemId)) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Unknown collection item "${operation.itemId}"`,
+          );
+        }
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      }
+      case "setTextContent":
+        requireTextNode(operation.nodeId, index, createdNodes);
+        textDocuments.set(operation.nodeId, operation.document);
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      case "applyTextMark": {
+        requireTextNode(operation.nodeId, index, createdNodes);
+        const paragraph = requireParagraph(
+          textDocuments,
+          operation.nodeId,
+          operation.range.paragraphId,
+          index,
+        );
+        if (operation.range.to > paragraph.text.length) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            "Text range exceeds paragraph length",
+          );
+        }
+        if (
+          operation.mark.type === "fontFamily" &&
+          !resources.fontFamilies.has(operation.mark.value)
+        ) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Font family "${operation.mark.value}" is not an authorized immutable resource`,
+          );
+        }
+        if (
+          operation.mark.type === "hyperlink" &&
+          operation.mark.value?.type === "node" &&
+          !createdNodes.has(operation.mark.value.value) &&
+          !resources.nodeIds.has(operation.mark.value.value)
+        ) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Hyperlink node "${operation.mark.value.value}" must be created earlier or authorized as immutable`,
+          );
+        }
+        if (operation.mark.variableRef !== null) {
+          const variable = availableVariables.get(operation.mark.variableRef);
+          if (!availablePaths.has(operation.mark.variableRef) || !variable) {
+            throw new CandidateSemanticError(
+              "invalid-reference",
+              index,
+              `Text mark variable "${operation.mark.variableRef}" is not authorized`,
+            );
+          }
+          if (!canBindVariableToTextMark(variable, operation.mark)) {
+            throw new CandidateSemanticError(
+              "incompatible-target",
+              index,
+              `Variable "${operation.mark.variableRef}" is incompatible with ${operation.mark.type}`,
+            );
+          }
+        }
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      }
+      case "applyParagraphAttr":
+        requireTextNode(operation.nodeId, index, createdNodes);
+        requireParagraph(
+          textDocuments,
+          operation.nodeId,
+          operation.paragraphId,
+          index,
+        );
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      case "applyListKind":
+        requireTextNode(operation.nodeId, index, createdNodes);
+        {
+          const document = textDocuments.get(operation.nodeId)!;
+          const ordinals = operation.paragraphIds.map((paragraphId) => {
+            requireParagraph(
+              textDocuments,
+              operation.nodeId,
+              paragraphId,
+              index,
+            );
+            return document.paragraphs.findIndex(
+              ({ id }) => id === paragraphId,
+            );
+          });
+          if (
+            ordinals.some(
+              (ordinal, position) => ordinal !== ordinals[0]! + position,
+            )
+          ) {
+            throw new CandidateSemanticError(
+              "invalid-operation",
+              index,
+              "List paragraphIds must be contiguous and in document order",
+            );
+          }
+        }
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      case "createInstance": {
+        rejectDuplicateNode(operation.nodeId, index, graph, createdNodes);
+        if (!resources.nodeIds.has(operation.componentId)) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Component "${operation.componentId}" is not an authorized immutable resource`,
+          );
+        }
+        const component = resources.nodesById.get(operation.componentId);
+        if (!component?.components.componentSet) {
+          throw new CandidateSemanticError(
+            "incompatible-target",
+            index,
+            `Immutable node "${operation.componentId}" is not a component set`,
+          );
+        }
+        const variant = resources.nodesById.get(
+          component.components.componentSet.defaultVariantId,
+        );
+        if (!variant || !resources.nodeIds.has(variant.id)) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            "Component default variant is not an authorized immutable resource",
+          );
+        }
+        createdNodes.set(operation.nodeId, "frame");
+        createdNodeHasLayout.set(operation.nodeId, false);
+        candidateToNativeId[operation.nodeId] = operation.nodeId;
+        preparedInstances.set(index, {
+          nodeId: operation.nodeId,
+          componentSetId: component.id,
+          componentSetName: component.name,
+          activeVariantId: variant.id,
+          width: variant.components.transform.width,
+          height: variant.components.transform.height,
+        });
+        rootIds.push(operation.nodeId);
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      }
+      case "applyVariable": {
+        requireCreatedNode(operation.nodeId, index);
+        const key = variableKey(
+          operation.binding.setId,
+          operation.binding.path,
+        );
+        if (!createdPaths.has(key) && !resources.variablePathKeys.has(key)) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Variable "${operation.binding.setId}/${operation.binding.path}" is not available`,
+          );
+        }
+        const variable =
+          createdVariables.get(key) ??
+          (resources.variablePathKeys.has(key)
+            ? resources.variablesByKey.get(key)
+            : undefined);
+        if (!variable) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Immutable variable "${operation.binding.setId}/${operation.binding.path}" does not exist`,
+          );
+        }
+        const resolved = resolveVariableValue(
+          variable.value,
+          variable.type,
+          availableVariables,
+        );
+        if (resolved === undefined) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Variable "${operation.binding.path}" cannot be resolved from authorized resources`,
+          );
+        }
+        if (!canBindVariable(variable, operation.binding.target)) {
+          throw new CandidateSemanticError(
+            "incompatible-target",
+            index,
+            `Variable "${operation.binding.path}" is incompatible with its binding target`,
+          );
+        }
+        validateBindingTarget(
+          operation.nodeId,
+          createdNodes.get(operation.nodeId)!,
+          operation.binding.target,
+          collectionItems.get(operation.nodeId),
+          createdNodeHasLayout.get(operation.nodeId) ?? false,
+          index,
+        );
+        validateResolvedBindingValue(operation.binding.target, resolved, index);
+        const literal = resolvedValueToParsedLiteral(resolved, variable.type);
+        if (!literal) {
+          throw new CandidateSemanticError(
+            "incompatible-target",
+            index,
+            `Variable "${operation.binding.path}" does not resolve to a writable scalar`,
+          );
+        }
+        preparedBindings.set(index, {
+          variable: structuredClone(variable),
+          literal: structuredClone(literal),
+        });
+        operationNativeIds.push([operation.nodeId]);
+        break;
+      }
+      case "createVariableSet":
+        if (
+          createdSets.has(operation.set.id) ||
+          store.getSet(operation.set.id)
+        ) {
+          throw new CandidateSemanticError(
+            "duplicate-id",
+            index,
+            `Duplicate variable set "${operation.set.id}"`,
+          );
+        }
+        createdSets.add(operation.set.id);
+        operationNativeIds.push([operation.set.id]);
+        break;
+      case "setVariable": {
+        const { setId, path, definition } = operation.variable;
+        if (!createdSets.has(setId)) {
+          const code = resources.variableSetIds.has(setId)
+            ? "frozen-definition"
+            : "invalid-reference";
+          throw new CandidateSemanticError(
+            code,
+            index,
+            `Variable set "${setId}" must be created earlier and cannot be frozen`,
+          );
+        }
+        const key = variableKey(setId, path);
+        if (
+          createdPaths.has(key) ||
+          availablePaths.has(path) ||
+          store.getFlatContext().has(path)
+        ) {
+          throw new CandidateSemanticError(
+            "duplicate-id",
+            index,
+            `Duplicate variable path "${path}"`,
+          );
+        }
+        forEachSource(definition.value, (source) => {
+          for (const reference of findReferences(source)) {
+            if (!availablePaths.has(reference)) {
+              throw new CandidateSemanticError(
+                "invalid-reference",
+                index,
+                `Variable "${path}" has forward or cyclic reference "${reference}"`,
+              );
+            }
+          }
+        });
+        if (
+          resolveVariableValue(
+            definition.value,
+            definition.type,
+            availableVariables,
+          ) === undefined
+        ) {
+          throw new CandidateSemanticError(
+            "invalid-operation",
+            index,
+            `Variable "${path}" cannot be resolved from earlier definitions`,
+          );
+        }
+        createdPaths.add(key);
+        availablePaths.add(path);
+        availableVariables.set(path, definition);
+        createdVariables.set(key, definition);
+        operationNativeIds.push([setId]);
+        break;
+      }
+      case "createVariableCollection":
+        if (
+          createdCollections.has(operation.collection.id) ||
+          store.getVariableCollection(operation.collection.id)
+        ) {
+          throw new CandidateSemanticError(
+            "duplicate-id",
+            index,
+            `Duplicate variable collection "${operation.collection.id}"`,
+          );
+        }
+        createdCollections.add(operation.collection.id);
+        finalCollectionModeIds.set(operation.collection.id, []);
+        operationNativeIds.push([operation.collection.id]);
+        break;
+      case "addVariableMode": {
+        if (!createdCollections.has(operation.collectionId)) {
+          const code = resources.variableCollectionIds.has(
+            operation.collectionId,
+          )
+            ? "frozen-definition"
+            : "invalid-reference";
+          throw new CandidateSemanticError(
+            code,
+            index,
+            `Variable collection "${operation.collectionId}" must be created earlier and cannot be frozen`,
+          );
+        }
+        if (
+          createdModes.has(operation.mode.id) ||
+          store.getVariableMode(operation.mode.id)
+        ) {
+          throw new CandidateSemanticError(
+            "duplicate-id",
+            index,
+            `Duplicate variable mode "${operation.mode.id}"`,
+          );
+        }
+        for (const selected of operation.mode.selectedSets) {
+          if (
+            !createdSets.has(selected.setId) &&
+            !resources.variableSetIds.has(selected.setId)
+          ) {
+            throw new CandidateSemanticError(
+              "invalid-reference",
+              index,
+              `Mode references unavailable set "${selected.setId}"`,
+            );
+          }
+        }
+        createdModes.add(operation.mode.id);
+        finalCollectionModeIds
+          .get(operation.collectionId)!
+          .push(operation.mode.id);
+        operationNativeIds.push([operation.mode.id]);
+        break;
+      }
+      case "setActiveVariableMode":
+        if (!createdCollections.has(operation.collectionId)) {
+          const code = resources.variableCollectionIds.has(
+            operation.collectionId,
+          )
+            ? "frozen-definition"
+            : "invalid-reference";
+          throw new CandidateSemanticError(
+            code,
+            index,
+            `Active-mode target collection "${operation.collectionId}" must be created earlier`,
+          );
+        }
+        if (
+          !createdModes.has(operation.modeId) &&
+          !resources.variableModeIds.has(operation.modeId)
+        ) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Active mode "${operation.modeId}" is unavailable`,
+          );
+        }
+        if (
+          !finalCollectionModeIds
+            .get(operation.collectionId)
+            ?.includes(operation.modeId)
+        ) {
+          throw new CandidateSemanticError(
+            "invalid-reference",
+            index,
+            `Mode "${operation.modeId}" is not in collection "${operation.collectionId}"`,
+          );
+        }
+        operationNativeIds.push([operation.collectionId]);
+        break;
+    }
+  }
+
+  return {
+    operations,
+    rootIds,
+    operationNativeIds,
+    candidateToNativeId,
+    finalCollectionModeIds,
+    preparedInstances,
+    preparedBindings,
+  };
+}
+
+function executePlan(
+  workspace: WorkspaceDoc,
+  page: WorkspacePage,
+  plan: ValidationPlan,
+  afterOperationApplied?: (operationIndex: number) => void,
+): void {
+  const graph = page.sceneGraph;
+  for (const [operationIndex, operation] of plan.operations.entries()) {
+    switch (operation.kind) {
+      case "insertNode": {
+        const defaults = createNode(operation.node.type);
+        const node: BaseNode = {
+          id: operation.node.id,
+          type: operation.node.type,
+          name: operation.node.name,
+          parentId: operation.node.parentId,
+          components: {
+            ...structuredClone(operation.node.components),
+            ...(operation.node.type === "text" && defaults.components.text
+              ? { text: defaults.components.text }
+              : {}),
+          },
+        };
+        graph.addNode(node, node.parentId);
+        break;
+      }
+      case "updateComponent": {
+        const { component, value } = operation.patch;
+        graph.updateComponent(operation.nodeId, component, value as never);
+        break;
+      }
+      case "insertCollectionItem":
+        graph.insertCollectionItem(
+          operation.nodeId,
+          operation.item.collection,
+          structuredClone(operation.item.value) as never,
+        );
+        break;
+      case "updateCollectionItem": {
+        const index = graph.findCollectionItemIndex(
+          operation.nodeId,
+          operation.patch.collection,
+          operation.itemId,
+        );
+        if (index < 0)
+          throw new Error(`Collection item "${operation.itemId}" disappeared`);
+        graph.updateCollectionItem(
+          operation.nodeId,
+          operation.patch.collection,
+          index,
+          structuredClone(operation.patch.value) as never,
+        );
+        break;
+      }
+      case "removeCollectionItem": {
+        const located = locateCollectionItem(
+          graph,
+          operation.nodeId,
+          operation.itemId,
+        );
+        if (!located)
+          throw new Error(`Collection item "${operation.itemId}" disappeared`);
+        graph.removeCollectionItem(
+          operation.nodeId,
+          located.collection,
+          located.index,
+        );
+        break;
+      }
+      case "setTextContent": {
+        const node = graph.getNode(operation.nodeId);
+        if (!node?.components.text) {
+          throw new Error(`Text node "${operation.nodeId}" disappeared`);
+        }
+        const fragment = buildTextDocFragment(
+          operation.document.paragraphs.map(({ text }) => ({
+            runs: text.length > 0 ? [{ text, marks: [] }] : [],
+          })),
+        );
+        graph.updateComponent(operation.nodeId, "text", { doc: fragment });
+        break;
+      }
+      case "applyTextMark": {
+        const fragment = graph.getNode(operation.nodeId)!.components.text!.doc;
+        applyMarkToYFragment(
+          fragment,
+          operation.mark.type,
+          operation.mark.value,
+          {
+            range: resolveTextRange(fragment, operation.range),
+            variableRef: operation.mark.variableRef,
+          },
+        );
+        break;
+      }
+      case "applyParagraphAttr": {
+        const fragment = graph.getNode(operation.nodeId)!.components.text!.doc;
+        applyParagraphAttrToYFragment(
+          fragment,
+          operation.attr.type,
+          operation.attr.value,
+          {
+            range: resolveParagraphRange(fragment, operation.paragraphId),
+          },
+        );
+        break;
+      }
+      case "applyListKind": {
+        const fragment = graph.getNode(operation.nodeId)!.components.text!.doc;
+        const ranges = operation.paragraphIds.map((id) =>
+          resolveParagraphRange(fragment, id),
+        );
+        const range = {
+          from: Math.min(...ranges.map(({ from }) => from)),
+          to: Math.max(...ranges.map(({ to }) => to)),
+        };
+        applyListKindToYFragment(fragment, operation.listKind, { range });
+        break;
+      }
+      case "createInstance": {
+        createCandidateInstance(
+          graph,
+          plan.preparedInstances.get(operationIndex)!,
+        );
+        break;
+      }
+      case "applyVariable": {
+        const prepared = plan.preparedBindings.get(operationIndex)!;
+        const variable = prepared.variable;
+        if (!canBindVariable(variable, operation.binding.target)) {
+          throw new Error(
+            `Variable "${operation.binding.path}" is incompatible with target`,
+          );
+        }
+        const source = `{${operation.binding.path}}`;
+        writeValueSourceEntry(graph, operation.nodeId, {
+          target: operation.binding.target,
+          source,
+        });
+        writeResolvedValue(
+          graph,
+          operation.nodeId,
+          operation.binding.target,
+          prepared.literal,
+          workspace.variableStore.getBaseFontSize(),
+          operation.binding.path,
+        );
+        break;
+      }
+      case "createVariableSet":
+        workspace.variableStore.addSet({ ...operation.set, variables: {} });
+        break;
+      case "setVariable":
+        workspace.variableStore.setVariable(
+          operation.variable.setId,
+          operation.variable.path,
+          structuredClone(operation.variable.definition),
+        );
+        break;
+      case "createVariableCollection":
+        workspace.variableStore.addVariableCollection({
+          ...operation.collection,
+          modeIds: [
+            ...(plan.finalCollectionModeIds.get(operation.collection.id) ?? []),
+          ],
+        });
+        break;
+      case "addVariableMode":
+        workspace.variableStore.addVariableMode(
+          structuredClone(operation.mode),
+        );
+        break;
+      case "setActiveVariableMode":
+        workspace.variableStore.setActiveVariableMode(
+          operation.collectionId,
+          operation.modeId,
+        );
+        break;
+    }
+    afterOperationApplied?.(operationIndex);
+  }
+}
+
+async function verifyPlanOnIsolatedClone(
+  input: ApplyCandidateOperationsInput,
+  plan: ValidationPlan,
+  testSeam: CandidateExecutionTestSeam | undefined,
+): Promise<void> {
+  const workspace = await WorkspaceDoc.createEphemeral({
+    workspaceId: `candidate-dry-run-${crypto.randomUUID()}`,
+    workspaceName: "Candidate dry run",
+  });
+  const page = workspace.getPages()[0]!;
+  try {
+    testSeam?.onDryRunWorkspaceCreated?.(workspace);
+    await workspace.ephemeral(() => {
+      cloneCandidateTarget(input.workspace, input.page, workspace, page);
+      executePlan(workspace, page, plan, testSeam?.afterDryRunOperationApplied);
+    });
+  } finally {
+    await workspace.destroy();
+  }
+}
+
+function cloneCandidateTarget(
+  sourceWorkspace: WorkspaceDoc,
+  sourcePage: WorkspacePage,
+  targetWorkspace: WorkspaceDoc,
+  targetPage: WorkspacePage,
+): void {
+  for (const setId of targetWorkspace.variableStore.getSets().keys()) {
+    targetWorkspace.variableStore.removeSet(setId);
+  }
+
+  const sourceGraph = sourcePage.sceneGraph;
+  const targetGraph = targetPage.sceneGraph;
+  const cloneSubtree = (nodeId: string): void => {
+    const node = sourceGraph.getNode(nodeId);
+    if (!node) throw new Error(`Dry-run source node "${nodeId}" disappeared`);
+    targetGraph.addNode(node, node.parentId);
+    for (const childId of sourceGraph.getChildIds(nodeId))
+      cloneSubtree(childId);
+  };
+  for (const rootId of sourceGraph.getRootIds()) cloneSubtree(rootId);
+
+  for (const set of sourceWorkspace.variableStore.getSets().values()) {
+    targetWorkspace.variableStore.addSet(structuredClone(set));
+  }
+  for (const mode of sourceWorkspace.variableStore
+    .getVariableModes()
+    .values()) {
+    targetWorkspace.variableStore.addVariableMode(structuredClone(mode));
+  }
+  for (const collection of sourceWorkspace.variableStore
+    .getVariableCollections()
+    .values()) {
+    targetWorkspace.variableStore.addVariableCollection(
+      structuredClone(collection),
+    );
+  }
+  for (const [
+    collectionId,
+    modeId,
+  ] of sourceWorkspace.variableStore.getActiveVariableModes()) {
+    targetWorkspace.variableStore.setActiveVariableMode(collectionId, modeId);
+  }
+  targetWorkspace.variableStore.setBaseFontSize(
+    sourceWorkspace.variableStore.getBaseFontSize(),
+  );
+}
+
+interface ValidatedImmutableContext {
+  readonly nodeIds: ReadonlySet<string>;
+  readonly nodesById: ReadonlyMap<
+    string,
+    NativeSceneSnapshotV1["nodes"][number]
+  >;
+  readonly variableSetIds: ReadonlySet<string>;
+  readonly variablePaths: readonly {
+    readonly setId: string;
+    readonly path: string;
+  }[];
+  readonly variablePathKeys: ReadonlySet<string>;
+  readonly variablesByKey: ReadonlyMap<string, Variable>;
+  readonly variableCollectionIds: ReadonlySet<string>;
+  readonly variableModeIds: ReadonlySet<string>;
+  readonly fontFamilies: ReadonlySet<string>;
+  readonly imageIds: ReadonlySet<string>;
+}
+
+function validateImmutableContext(
+  input: ApplyCandidateOperationsInput,
+): ValidatedImmutableContext {
+  if (
+    !input.resources ||
+    typeof input.resources !== "object" ||
+    Array.isArray(input.resources)
+  ) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      "resources must be an object",
+    );
+  }
+  const resourceKeys = Object.keys(input.resources);
+  const expectedResourceKeys = [
+    "snapshot",
+    "snapshotHash",
+    "resources",
+    "resourceBundleHash",
+  ];
+  if (
+    resourceKeys.length !== expectedResourceKeys.length ||
+    expectedResourceKeys.some((key) => !resourceKeys.includes(key))
+  ) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      "resources must contain exactly snapshot, snapshotHash, resources, and resourceBundleHash",
+    );
+  }
+  const graph = input.page.sceneGraph;
+  const store = input.workspace.variableStore;
+  let snapshot: NativeSceneSnapshotV1;
+  let resources: NativeSceneResourceBundleV1;
+  try {
+    snapshot = parseNativeSceneSnapshot(input.resources.snapshot);
+    resources = decodeNativeSceneResourceBundle(input.resources.resources);
+  } catch (cause) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      cause instanceof Error ? cause.message : String(cause),
+    );
+  }
+  if (input.resources.snapshotHash !== hashNativeSceneSnapshot(snapshot)) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      "Immutable snapshot hash mismatch",
+    );
+  }
+  if (
+    input.resources.resourceBundleHash !==
+    hashNativeSceneResourceBundle(resources)
+  ) {
+    throw new CandidateSemanticError(
+      "invalid-operation",
+      null,
+      "Immutable resource bundle hash mismatch",
+    );
+  }
+
+  const nodeIds = new Set(snapshot.nodes.map(({ id }) => id));
+  const nodesById = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  if (snapshot.rootIds.length > 0) {
+    let actual: NativeSceneSnapshotV1;
+    try {
+      actual = encodeNativeSceneSnapshot(graph, snapshot.rootIds);
+    } catch (cause) {
+      throw new CandidateSemanticError(
+        "invalid-reference",
+        null,
+        cause instanceof Error ? cause.message : String(cause),
+      );
+    }
+    if (hashNativeSceneSnapshot(actual) !== input.resources.snapshotHash) {
+      throw new CandidateSemanticError(
+        "frozen-definition",
+        null,
+        "Workspace component definitions do not match the immutable snapshot",
+      );
+    }
+  }
+
+  const variableSetIds = new Set(resources.variableSets.map(({ id }) => id));
+  const variableCollectionIds = new Set(
+    resources.variableCollections.map(({ id }) => id),
+  );
+  const variableModeIds = new Set(resources.variableModes.map(({ id }) => id));
+  const variablePaths: { setId: string; path: string }[] = [];
+  const variablePathKeys = new Set<string>();
+  const variablesByKey = new Map<string, Variable>();
+  for (const set of resources.variableSets) {
+    const actual = store.getSet(set.id);
+    if (!actual) {
+      throw new CandidateSemanticError(
+        "invalid-reference",
+        null,
+        `Immutable variable set "${set.id}" does not exist`,
+      );
+    }
+    if (
+      hashNativeSceneResourceEntry("variable-set", omitUndefined(actual)) !==
+      set.contentHash
+    ) {
+      throw new CandidateSemanticError(
+        "frozen-definition",
+        null,
+        `Immutable variable set "${set.id}" has changed`,
+      );
+    }
+    for (const [path, definition] of Object.entries(set.variables)) {
+      const key = variableKey(set.id, path);
+      variablePathKeys.add(key);
+      variablePaths.push({ setId: set.id, path });
+      variablesByKey.set(key, structuredClone(definition) as Variable);
+    }
+  }
+  for (const mode of resources.variableModes) {
+    const actual = store.getVariableMode(mode.id);
+    if (
+      !actual ||
+      hashNativeSceneResourceEntry("variable-mode", omitUndefined(actual)) !==
+        mode.contentHash
+    ) {
+      throw new CandidateSemanticError(
+        "frozen-definition",
+        null,
+        `Immutable variable mode "${mode.id}" is missing or changed`,
+      );
+    }
+  }
+  for (const collection of resources.variableCollections) {
+    const actual = store.getVariableCollection(collection.id);
+    if (
+      !actual ||
+      hashNativeSceneResourceEntry(
+        "variable-collection",
+        omitUndefined(actual),
+      ) !== collection.contentHash
+    ) {
+      throw new CandidateSemanticError(
+        "frozen-definition",
+        null,
+        `Immutable variable collection "${collection.id}" is missing or changed`,
+      );
+    }
+  }
+  for (const active of resources.activeVariableModes) {
+    if (
+      store.getActiveVariableModes().get(active.collectionId) !== active.modeId
+    ) {
+      throw new CandidateSemanticError(
+        "frozen-definition",
+        null,
+        `Immutable active mode for "${active.collectionId}" has changed`,
+      );
+    }
+  }
+  for (const font of resources.fonts) {
+    if (!bytesEqual(input.workspace.getFont(font.id), font.bytes)) {
+      throw new CandidateSemanticError(
+        "frozen-definition",
+        null,
+        `Immutable font "${font.id}" is missing or changed`,
+      );
+    }
+  }
+  for (const image of resources.images) {
+    if (!bytesEqual(input.workspace.getImage(image.id), image.bytes)) {
+      throw new CandidateSemanticError(
+        "frozen-definition",
+        null,
+        `Immutable image "${image.id}" is missing or changed`,
+      );
+    }
+  }
+  return {
+    nodeIds,
+    nodesById,
+    variableSetIds,
+    variablePaths,
+    variablePathKeys,
+    variablesByKey,
+    variableCollectionIds,
+    variableModeIds,
+    fontFamilies: new Set(resources.fonts.map(({ family }) => family)),
+    imageIds: new Set(resources.images.map(({ id }) => id)),
+  };
+}
+
+function validateNodeResourceReferences(
+  node: CandidateNodeInput,
+  resources: ValidatedImmutableContext,
+  operationIndex: number,
+): void {
+  if (node.components.image) {
+    requireAuthorizedImage(
+      node.components.image.src,
+      resources,
+      operationIndex,
+    );
+  }
+  for (const fill of node.components.fills?.fills ?? []) {
+    validateCollectionResourceReference(fill, resources, operationIndex);
+  }
+  for (const stroke of node.components.strokes?.strokes ?? []) {
+    validateCollectionResourceReference(stroke, resources, operationIndex);
+  }
+}
+
+function canBindVariableToTextMark(
+  variable: Variable,
+  mark: CandidateTextMark,
+): boolean {
+  switch (mark.type) {
+    case "fontSize":
+    case "fontFamily":
+    case "fontWeight":
+    case "lineHeight":
+    case "letterSpacing":
+    case "textCase":
+    case "textDecoration":
+      return canBindVariable(variable, { kind: "text", field: mark.type });
+    case "color":
+    case "textDecorationColor":
+      return variable.type === "color";
+    case "fontStyle":
+    case "textDecorationStyle":
+    case "hyperlink":
+      return variable.type === "string";
+    case "textDecorationOffset":
+    case "textDecorationThickness":
+      return variable.type === "number";
+    case "textDecorationSkipInk":
+      return variable.type === "boolean";
+  }
+}
+
+function validateCollectionResourceReference(
+  value:
+    | CandidateCollectionItem["value"]
+    | CandidateCollectionItemPatch["value"],
+  resources: ValidatedImmutableContext,
+  operationIndex: number,
+): void {
+  if ("paint" in value && value.paint.type === "image") {
+    requireAuthorizedImage(value.paint.imageHash, resources, operationIndex);
+  }
+}
+
+function requireAuthorizedImage(
+  id: string,
+  resources: ValidatedImmutableContext,
+  operationIndex: number,
+): void {
+  if (!resources.imageIds.has(id)) {
+    throw new CandidateSemanticError(
+      "invalid-reference",
+      operationIndex,
+      `Image "${id}" is not an authorized immutable resource`,
+    );
+  }
+}
+
+function bytesEqual(
+  actual: Uint8Array | null,
+  expected: readonly number[],
+): boolean {
+  return (
+    actual !== null &&
+    actual.length === expected.length &&
+    actual.every((value, index) => value === expected[index])
+  );
+}
+
+function omitUndefined<T extends object>(value: T): object;
+function omitUndefined(value: unknown): unknown;
+function omitUndefined(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(omitUndefined);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([, child]) => child !== undefined)
+      .map(([key, child]) => [key, omitUndefined(child)]),
+  );
+}
+
+function rejectDuplicateNode(
+  id: string,
+  index: number,
+  graph: WorkspacePage["sceneGraph"],
+  created: ReadonlyMap<string, BaseNode["type"]>,
+): void {
+  if (created.has(id) || graph.getNode(id)) {
+    throw new CandidateSemanticError(
+      "duplicate-id",
+      index,
+      `Duplicate node id "${id}"`,
+    );
+  }
+}
+
+function requireTextNode(
+  nodeId: string,
+  index: number,
+  created: ReadonlyMap<string, BaseNode["type"]>,
+): void {
+  if (created.get(nodeId) !== "text") {
+    throw new CandidateSemanticError(
+      "incompatible-target",
+      index,
+      `Text operation target "${nodeId}" must be a text node created earlier`,
+    );
+  }
+}
+
+function requireParagraph(
+  documents: ReadonlyMap<string, CandidateTextDocument>,
+  nodeId: string,
+  paragraphId: string,
+  index: number,
+) {
+  const paragraph = documents
+    .get(nodeId)
+    ?.paragraphs.find(({ id }) => id === paragraphId);
+  if (!paragraph)
+    throw new CandidateSemanticError(
+      "invalid-reference",
+      index,
+      `Unknown paragraph "${paragraphId}"`,
+    );
+  return paragraph;
+}
+
+function validateBindingTarget(
+  nodeId: string,
+  nodeType: BaseNode["type"],
+  target: BindingTarget,
+  collectionItems:
+    | ReadonlyMap<string, "fills" | "strokes" | "effects">
+    | undefined,
+  hasLayout: boolean,
+  index: number,
+): void {
+  const requireCollectionItem = (
+    itemId: string,
+    collection: "fills" | "strokes" | "effects",
+  ): void => {
+    if (collectionItems?.get(itemId) !== collection) {
+      throw new CandidateSemanticError(
+        "invalid-reference",
+        index,
+        `Binding target references unknown ${collection} item "${itemId}" on node "${nodeId}"`,
+      );
+    }
+  };
+
+  switch (target.kind) {
+    case "fill":
+      requireCollectionItem(target.fillKey, "fills");
+      return;
+    case "stroke":
+      requireCollectionItem(target.strokeKey, "strokes");
+      return;
+    case "effect":
+      requireCollectionItem(target.effectKey, "effects");
+      return;
+    case "text":
+      if (nodeType !== "text") {
+        throw new CandidateSemanticError(
+          "incompatible-target",
+          index,
+          `Text binding target requires a text node, received "${nodeType}"`,
+        );
+      }
+      if (target.field === "content") {
+        throw new CandidateSemanticError(
+          "incompatible-target",
+          index,
+          "Text-content variable bindings are not materialized by the current text model",
+        );
+      }
+      return;
+    case "layout":
+      if (!hasLayout) {
+        throw new CandidateSemanticError(
+          "incompatible-target",
+          index,
+          `Layout binding target requires auto layout on node "${nodeId}"`,
+        );
+      }
+      return;
+    case "transform":
+      if (
+        target.field === "minWidth" ||
+        target.field === "maxWidth" ||
+        target.field === "minHeight" ||
+        target.field === "maxHeight"
+      ) {
+        throw new CandidateSemanticError(
+          "incompatible-target",
+          index,
+          `Transform field "${target.field}" is not materialized by the current scene model`,
+        );
+      }
+      return;
+    case "borderSide":
+      throw new CandidateSemanticError(
+        "incompatible-target",
+        index,
+        "Per-side border bindings are not materialized by the current scene model",
+      );
+    default:
+      return;
+  }
+}
+
+function validateResolvedBindingValue(
+  target: BindingTarget,
+  resolved: unknown,
+  index: number,
+): void {
+  const requireBoundedNumber = (min: number, max: number): void => {
+    if (
+      typeof resolved !== "number" ||
+      !Number.isFinite(resolved) ||
+      resolved < min ||
+      resolved > max
+    ) {
+      throw new CandidateSemanticError(
+        "invalid-operation",
+        index,
+        `Resolved variable value for ${target.kind} target is out of range`,
+      );
+    }
+  };
+
+  switch (target.kind) {
+    case "appearance":
+      requireBoundedNumber(0, 1);
+      return;
+    case "fill":
+      if (target.field === "opacity") requireBoundedNumber(0, 1);
+      return;
+    case "stroke":
+      if (target.field === "opacity") requireBoundedNumber(0, 1);
+      else if (target.field === "width") requireBoundedNumber(0, 10_000_000);
+      return;
+    case "effect":
+      if (target.field === "radius") requireBoundedNumber(0, 10_000_000);
+      else if (target.field !== "color") {
+        requireBoundedNumber(-10_000_000, 10_000_000);
+      }
+      return;
+    case "cornerRadius":
+      requireBoundedNumber(0, 10_000_000);
+      return;
+    case "transform":
+      if (target.field === "width" || target.field === "height") {
+        requireBoundedNumber(0, 10_000_000);
+      } else {
+        requireBoundedNumber(-10_000_000, 10_000_000);
+      }
+      return;
+    case "layout":
+      requireBoundedNumber(0, 10_000_000);
+      return;
+    case "text":
+      if (
+        target.field === "fontSize" ||
+        target.field === "lineHeight" ||
+        target.field === "paragraphSpacing"
+      ) {
+        requireBoundedNumber(0, 1_000_000);
+      } else if (target.field === "fontWeight") {
+        requireBoundedNumber(1, 1_000);
+      }
+      return;
+    default:
+      return;
+  }
+}
+
+function locateCollectionItem(
+  graph: WorkspacePage["sceneGraph"],
+  nodeId: string,
+  itemId: string,
+): { collection: "fills" | "strokes" | "effects"; index: number } | null {
+  for (const collection of ["fills", "strokes", "effects"] as const) {
+    const index = graph.findCollectionItemIndex(nodeId, collection, itemId);
+    if (index >= 0) return { collection, index };
+  }
+  return null;
+}
+
+interface PmJsonNode {
+  readonly type: string;
+  readonly text?: string;
+  readonly content?: readonly PmJsonNode[];
+}
+
+function paragraphPositions(
+  fragment: NonNullable<BaseNode["components"]["text"]>["doc"],
+): readonly { id: string; from: number; to: number; textLength: number }[] {
+  const json = textFragmentToPmJson(fragment) as PmJsonNode;
+  const out: { id: string; from: number; to: number; textLength: number }[] =
+    [];
+  let paragraphIndex = 0;
+  const nodeSize = (node: PmJsonNode): number =>
+    node.type === "text"
+      ? (node.text?.length ?? 0)
+      : 2 +
+        (node.content ?? []).reduce((sum, child) => sum + nodeSize(child), 0);
+  const visit = (node: PmJsonNode, position: number): void => {
+    if (node.type === "paragraph") {
+      const textLength = (node.content ?? []).reduce(
+        (sum, child) => sum + (child.text?.length ?? 0),
+        0,
+      );
+      out.push({
+        id: `p-${paragraphIndex++}`,
+        from: position + 1,
+        to: position + 1 + textLength,
+        textLength,
+      });
+    }
+    let childPosition = node.type === "doc" ? position : position + 1;
+    for (const child of node.content ?? []) {
+      visit(child, childPosition);
+      childPosition += nodeSize(child);
+    }
+  };
+  visit(json, 0);
+  return out;
+}
+
+function resolveTextRange(
+  fragment: NonNullable<BaseNode["components"]["text"]>["doc"],
+  range: CandidateTextRange,
+): { from: number; to: number } {
+  const index = paragraphOrdinal(range.paragraphId);
+  const paragraph = paragraphPositions(fragment)[index];
+  if (!paragraph)
+    throw new Error(`Paragraph "${range.paragraphId}" disappeared`);
+  return { from: paragraph.from + range.from, to: paragraph.from + range.to };
+}
+
+function resolveParagraphRange(
+  fragment: NonNullable<BaseNode["components"]["text"]>["doc"],
+  paragraphId: string,
+): { from: number; to: number } {
+  const paragraph = paragraphPositions(fragment)[paragraphOrdinal(paragraphId)];
+  if (!paragraph) throw new Error(`Paragraph "${paragraphId}" disappeared`);
+  return { from: paragraph.from, to: paragraph.to };
+}
+
+function paragraphOrdinal(id: string): number {
+  const compact = /^p-(\d+)$/.exec(id);
+  if (compact) {
+    const ordinal = Number(compact[1]);
+    if (ordinal >= 1) return ordinal - 1;
+  }
+  const scoped = /:paragraph:(\d+)$/.exec(id);
+  if (scoped) return Number(scoped[1]);
+  throw new Error(`Paragraph id "${id}" is not canonical`);
+}
+
+function variableKey(setId: string, path: string): string {
+  return `${setId}\u0000${path}`;
+}
+
+function failureFrom(cause: unknown): CandidateApplyFailure {
+  const diagnostic: CandidateDiagnostic =
+    cause instanceof CandidateSemanticError
+      ? {
+          code: cause.code,
+          operationIndex: cause.operationIndex,
+          message: cause.message,
+        }
+      : {
+          code: "invalid-operation",
+          operationIndex: null,
+          message: cause instanceof Error ? cause.message : String(cause),
+        };
+  return Object.freeze({
+    ok: false,
+    rootIds: Object.freeze([]),
+    operationNativeIds: Object.freeze([]),
+    candidateToNativeId: Object.freeze({}),
+    diagnostics: Object.freeze([Object.freeze(diagnostic)]),
+  });
+}
+
+function getOrCreate<K, V>(map: Map<K, V>, key: K, create: () => V): V {
+  const current = map.get(key);
+  if (current !== undefined) return current;
+  const next = create();
+  map.set(key, next);
+  return next;
+}
