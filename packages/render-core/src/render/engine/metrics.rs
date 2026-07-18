@@ -136,8 +136,7 @@ impl RenderState {
     /// surface at device-pixel origin `(x, y)` as tightly-packed UNPREMULTIPLIED
     /// RGBA8888 (`w * h * 4` bytes, row-major, top-left first). The only
     /// renderer→TS pixel channel besides the text-layout snapshots — after the
-    /// flip the eyedropper picks a color from THIS, not the (no-longer-painting)
-    /// PixiJS canvas.
+    /// eyedropper reads from this rendered surface.
     ///
     /// TOP-LEFT SCREEN SPACE. `SkSurface::read_pixels` returns logical (top-left)
     /// pixels regardless of the backing surface origin — Skia internally flips for
@@ -272,7 +271,7 @@ impl RenderState {
             .sum();
 
         // TEXT-ATLAS RESIDUAL (diagnostic): whatever Skia holds beyond the known
-        // pools — text MSDF/SkParagraph atlases + Skia internals. Saturating sub
+        // pools — Skia text resources and internal buffers. Saturating sub
         // clamps at 0 when the known-pool estimate exceeds Skia's packed bytes.
         let text_atlas_residual = resource_bytes
             .saturating_sub(tile_est + instance_est + image_est + retained_est);

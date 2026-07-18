@@ -263,13 +263,13 @@ export interface WorkspaceControls {
    */
   snapshot?(nodeId: string, options?: SnapshotOptions): Promise<string | null>;
   /**
-   * Force-load and wait for every font the active page's text uses to be baked
-   * into the renderer's MSDF atlas, so text paints its REAL font immediately
-   * instead of racing the async load/bake (which can flash blank or fall back).
+   * Force-load and wait for every font used by the active page to be registered
+   * with the renderer, so text paints its intended face immediately instead of
+   * racing asynchronous font loading.
    * Resolves when all used fonts are ready OR `timeoutMs` elapses (whichever
    * first) — callers proceed regardless so a stuck/unavailable font never hangs
    * the flow. OPTIONAL — headless/test surfaces omit it. Used by the AI replay
-   * to prewarm fonts during the phase-1 pulse before revealing text.
+   * to prewarm fonts before revealing generated text.
    */
   awaitFontsReady?(options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<void>;
   /**

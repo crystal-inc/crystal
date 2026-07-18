@@ -96,7 +96,7 @@ export interface FontLoaderOptions {
 const fontsHttp = axios.create({
   // 30s ceiling — TTFs are ~150 KB on typical Latin; a 30s wait is a stuck
   // network, not a slow one, and we want to surface that as `'failed'`
-  // sooner rather than hanging the SDF prewarm queue.
+  // sooner rather than hanging document font prewarming.
   timeout: 30_000,
 });
 

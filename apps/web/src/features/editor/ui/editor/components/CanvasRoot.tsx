@@ -9,10 +9,9 @@ import { RendererFatalOverlay } from './RendererFatalOverlay';
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { isDraggingImage, handlers } = useImageDragDetection();
-  // Inter is registered with both harfbuzzjs (SDF) AND `document.fonts`
-  // (CSS @font-face / Canvas2D measurement) upstream in
+  // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
   // `bootstrapBundledFonts` — by the time this component mounts the
-  // canvas can paint Inter and the PM contenteditable can resolve the
+  // render-core can paint Inter and the PM contenteditable can resolve the
   // CSS face. No per-mount font-loading work belongs here.
 
   // Engine lifecycle + preview consumer + viewport-size tracking. All
