@@ -3,10 +3,24 @@ import { resolve } from "node:path";
 import type { StaticServerOptions } from "@wdio/static-server-service";
 
 import { configureTarget, WEB_TARGET } from "../harness/core/target.js";
+import { configureExecution } from "../harness/core/execution.js";
 import { createWdioConfig, repoRoot } from "./createWdioConfig.js";
+import {
+  createExecutionContext,
+  createTargetExecutionProfile,
+} from "./executionProfile.js";
 
 const target = configureTarget(WEB_TARGET);
-const baseConfig = createWdioConfig(target);
+export const execution = configureExecution(
+  createExecutionContext(
+    createTargetExecutionProfile(target, {
+      deviceName: process.env.GLAZE_WEB_DEVICE ?? "Chromium",
+      osVersion: process.env.GLAZE_WEB_VERSION ?? "managed",
+      execution: "local",
+    }),
+  ),
+);
+const baseConfig = createWdioConfig(target, execution);
 const staticServerOptions = {
   folders: [
     {

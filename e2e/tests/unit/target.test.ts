@@ -18,6 +18,7 @@ import {
   targetById,
   type E2ETarget,
 } from "../../harness/core/target.js";
+import { testExecution } from "./executionTestUtils.js";
 
 // This MUST stay the first test in the file: no target has been configured yet
 // (importing the modules above does not register one), so currentTarget() is
@@ -40,7 +41,6 @@ test("initial targets pin a coherent identity and semantic capabilities", () => 
     host: "web",
     os: "web",
     renderer: "wasm",
-    baselineKey: "web-chromium-wasm",
     supports: [
       "accessibility",
       "pointer",
@@ -70,7 +70,6 @@ test("the target union rejects contradictory platform identity at type-check tim
     host: "web",
     os: "android",
     renderer: "metal",
-    baselineKey: "macos-metal",
     supports: IOS_TARGET.supports,
   };
   assert.ok(impossible);
@@ -100,7 +99,8 @@ test("config and runtime share the same canonical frozen target", () => {
 });
 
 test("base WDIO config pins serial execution, artifacts, and renderer baselines", () => {
-  const config = createWdioConfig(WEB_TARGET);
+  const execution = testExecution(WEB_TARGET);
+  const config = createWdioConfig(WEB_TARGET, execution);
 
   assert.equal(config.runner, "local");
   assert.equal(config.framework, "mocha");
@@ -114,15 +114,25 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
   assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
   assert.equal(
     config.outputDir,
-    resolve(e2eRoot, "artifacts/web-chromium-wasm"),
+    resolve(e2eRoot, "artifacts", execution.profile.key, execution.runId),
   );
   assert.deepEqual(config.reporters, ["spec"]);
   assert.deepEqual(config.services, [
     [
       "visual",
       {
-        baselineFolder: resolve(e2eRoot, "baselines/web-chromium-wasm"),
-        screenshotPath: resolve(e2eRoot, "artifacts/web-chromium-wasm/visual"),
+        baselineFolder: resolve(
+          e2eRoot,
+          "baselines",
+          execution.profile.visualBaselineKey,
+        ),
+        screenshotPath: resolve(
+          e2eRoot,
+          "artifacts",
+          execution.profile.key,
+          execution.runId,
+          "visual",
+        ),
         formatImageName: "{tag}",
         autoSaveBaseline: false,
       },
@@ -133,15 +143,23 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
 test("web WDIO config enables baseline writes only for the explicit update flag", () => {
   process.argv.push("--update-visual-baseline");
   try {
-    const config = createWdioConfig(WEB_TARGET);
+    const execution = testExecution(WEB_TARGET);
+    const config = createWdioConfig(WEB_TARGET, execution);
     assert.deepEqual(config.services, [
       [
         "visual",
         {
-          baselineFolder: resolve(e2eRoot, "baselines/web-chromium-wasm"),
+          baselineFolder: resolve(
+            e2eRoot,
+            "baselines",
+            execution.profile.visualBaselineKey,
+          ),
           screenshotPath: resolve(
             e2eRoot,
-            "artifacts/web-chromium-wasm/visual",
+            "artifacts",
+            execution.profile.key,
+            execution.runId,
+            "visual",
           ),
           formatImageName: "{tag}",
           autoSaveBaseline: true,
@@ -157,7 +175,7 @@ test("web WDIO config enables baseline writes only for the explicit update flag"
 });
 
 test("native base WDIO config does not initialize the web visual service", () => {
-  const config = createWdioConfig(MACOS_TARGET);
+  const config = createWdioConfig(MACOS_TARGET, testExecution(MACOS_TARGET));
 
   assert.deepEqual(config.services, []);
 });
@@ -190,7 +208,7 @@ test("web WDIO config binds the built app to a fixed Chromium window", async () 
 });
 
 test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from the build output", async () => {
-  const { config } = await import("../../config/wdio.macos.js");
+  const { config, execution } = await import("../../config/wdio.macos.js");
 
   assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
   assert.deepEqual(config.services, [
@@ -198,7 +216,13 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
       "appium",
       {
         command: "appium",
-        logPath: resolve(e2eRoot, "artifacts/macos-metal/appium"),
+        logPath: resolve(
+          e2eRoot,
+          "artifacts",
+          execution.profile.key,
+          execution.runId,
+          "appium",
+        ),
       },
     ],
   ]);

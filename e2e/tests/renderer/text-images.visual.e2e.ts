@@ -9,7 +9,7 @@ import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 // to typecheck under `e2e:check-types`. The scene is always located through
 // ACCESSIBILITY (`editor.node(name)` / `editor.canvas`) — NEVER a pixel search.
 //
-// The baseline PNGs (`e2e/baselines/<baselineKey>/<tag>.png`) and the mismatch
+// The baseline PNGs (`e2e/baselines/<visualBaselineKey>/<tag>.png`) and the mismatch
 // tolerance are LIVE + human-reviewed; they are authored/updated by the gated
 // runs, not committed by this spec.
 

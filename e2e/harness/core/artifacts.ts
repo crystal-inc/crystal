@@ -14,6 +14,7 @@ import { fileURLToPath } from "node:url";
 import { browser } from "@wdio/globals";
 import type { Frameworks } from "@wdio/types";
 
+import type { ExecutionContext } from "../../config/executionProfile.js";
 import { clearActionTrace, readActionTrace } from "./actionTrace.js";
 import { evidenceAdapterKey, type EvidenceAdapterKey } from "./adapters.js";
 import {
@@ -183,7 +184,7 @@ function artifactIdentityComponent(identity: FailureArtifactIdentity): string {
 
 function failureArtifactDirAtRoot(
   artifactsRoot: string,
-  target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   identity: FailureArtifactIdentity,
   attempt: number,
 ): string {
@@ -194,20 +195,21 @@ function failureArtifactDirAtRoot(
   }
   return resolve(
     artifactsRoot,
-    target.id,
+    execution.profile.key,
+    execution.runId,
     artifactIdentityComponent(identity),
     `attempt-${attempt}`,
   );
 }
 
 export function failureArtifactDir(
-  target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   identity: FailureArtifactIdentity,
   attempt: number,
 ): string {
   return failureArtifactDirAtRoot(
     defaultArtifactsRoot,
-    target,
+    execution,
     identity,
     attempt,
   );
@@ -287,9 +289,14 @@ interface ReferencedArtifact {
  */
 async function collectVisualEvidence(
   artifactsRoot: string,
-  target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
 ): Promise<readonly ReferencedArtifact[]> {
-  const visualRoot = resolve(artifactsRoot, target.id, "visual");
+  const visualRoot = resolve(
+    artifactsRoot,
+    execution.profile.key,
+    execution.runId,
+    "visual",
+  );
   const referenced: ReferencedArtifact[] = [];
   for (const bucket of ["actual", "diff"] as const) {
     const bucketDir = resolve(visualRoot, bucket);
@@ -416,6 +423,7 @@ async function assertWorkerLogPath(
 
 async function collectFailureArtifacts(
   target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   identity: FailureArtifactIdentity,
   attempt: number,
   durationMs: number,
@@ -425,7 +433,7 @@ async function collectFailureArtifacts(
   const artifactsRoot = resolve(options.artifactsRoot ?? defaultArtifactsRoot);
   const directory = failureArtifactDirAtRoot(
     artifactsRoot,
-    target,
+    execution,
     identity,
     attempt,
   );
@@ -547,6 +555,8 @@ async function collectFailureArtifacts(
 
   const environment = {
     targetId: target.id,
+    profile: execution.profile,
+    runId: execution.runId,
     expectedRenderer: target.renderer,
     capabilities: redactCapabilities(driver.capabilities),
     windowRect,
@@ -565,7 +575,11 @@ async function collectFailureArtifacts(
   );
 
   try {
-    const targetArtifactRoot = resolve(artifactsRoot, target.id);
+    const targetArtifactRoot = resolve(
+      artifactsRoot,
+      execution.profile.key,
+      execution.runId,
+    );
     const configuredLogPath =
       options.webdriverLogPath ?? process.env.WDIO_LOG_PATH;
     if (configuredLogPath === undefined) {
@@ -595,7 +609,7 @@ async function collectFailureArtifacts(
   await collectNativeVideo(target, driver, options, writeBinary, noteError);
   await referenceVisualEvidence(
     artifactsRoot,
-    target,
+    execution,
     directory,
     recordFile,
     budget,
@@ -788,12 +802,12 @@ async function collectNativeVideo(
 
 async function referenceVisualEvidence(
   artifactsRoot: string,
-  target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   directory: string,
   recordFile: (kind: string, relativePath: string, bytes: number) => void,
   budget: DiagnosticBudget,
 ): Promise<void> {
-  const referenced = await collectVisualEvidence(artifactsRoot, target);
+  const referenced = await collectVisualEvidence(artifactsRoot, execution);
   for (const artifact of referenced) {
     const relativePath = relative(directory, artifact.absolutePath)
       .split(sep)
@@ -813,7 +827,7 @@ function evidenceText(value: unknown): string {
 }
 
 async function recordUnexpectedCollectionError(
-  target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   identity: FailureArtifactIdentity,
   attempt: number,
   options: FailureArtifactOptions,
@@ -822,7 +836,7 @@ async function recordUnexpectedCollectionError(
   try {
     const directory = failureArtifactDirAtRoot(
       resolve(options.artifactsRoot ?? defaultArtifactsRoot),
-      target,
+      execution,
       identity,
       attempt,
     );
@@ -838,8 +852,14 @@ async function recordUnexpectedCollectionError(
 
 export function createFailureArtifactHooks(
   target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   options: FailureArtifactOptions = {},
 ): FailureArtifactHooks {
+  if (execution.profile.targetId !== target.id) {
+    throw new Error(
+      `Execution profile ${JSON.stringify(execution.profile.key)} belongs to ${JSON.stringify(execution.profile.targetId)}, not ${JSON.stringify(target.id)}`,
+    );
+  }
   const evidenceMetadata =
     EVIDENCE_ADAPTER_METADATA[evidenceAdapterKey(target)];
   const wantsNativeVideo =
@@ -871,6 +891,7 @@ export function createFailureArtifactHooks(
       try {
         await collectFailureArtifacts(
           target,
+          execution,
           identity,
           attempt,
           durationMs,
@@ -878,7 +899,7 @@ export function createFailureArtifactHooks(
         );
       } catch (error: unknown) {
         await recordUnexpectedCollectionError(
-          target,
+          execution,
           identity,
           attempt,
           options,

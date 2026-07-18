@@ -6,6 +6,7 @@ import { _setGlobal } from "@wdio/globals";
 import { WEB_TARGET } from "../../harness/core/target.js";
 import { createEditor } from "../../harness/editor/editor.js";
 import { noopPointerInput } from "./_fakeInput.js";
+import { testExecution } from "./executionTestUtils.js";
 
 const unusedInput = noopPointerInput();
 
@@ -45,7 +46,11 @@ test("waitForPosition retries absent visible inputs until they materialize", asy
 
   // waitForPosition asserts the observed position and resolves void (Task 18 API).
   assert.equal(
-    await createEditor(WEB_TARGET, unusedInput).waitForPosition({
+    await createEditor(
+      WEB_TARGET,
+      unusedInput,
+      testExecution(WEB_TARGET),
+    ).waitForPosition({
       x: 320,
       y: 280,
     }),
@@ -84,7 +89,11 @@ test("non-finite visible position is terminal on the first WDIO callback", async
   );
 
   await assert.rejects(
-    createEditor(WEB_TARGET, unusedInput).waitForPosition({ x: 320, y: 280 }),
+    createEditor(
+      WEB_TARGET,
+      unusedInput,
+      testExecution(WEB_TARGET),
+    ).waitForPosition({ x: 320, y: 280 }),
     /Visible X position value must be finite/,
   );
   assert.equal(callbacks, 1);

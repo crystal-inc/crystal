@@ -104,7 +104,6 @@ test("ios/android targets pin coherent identities and independent input capabili
     host: "native",
     os: "ios",
     renderer: "metal",
-    baselineKey: "ios-simulator",
     supports: [
       "accessibility",
       "pointer",
@@ -120,7 +119,6 @@ test("ios/android targets pin coherent identities and independent input capabili
     host: "native",
     os: "android",
     renderer: "skia-gl",
-    baselineKey: "android-emulator",
     supports: [
       "accessibility",
       "pointer",
@@ -140,11 +138,7 @@ test("ios/android targets pin coherent identities and independent input capabili
   assert.equal(Object.isFrozen(ANDROID_TARGET), true);
 });
 
-test("every target has a distinct baseline key and the new ids are registered", () => {
-  const keys = [WEB_TARGET, MACOS_TARGET, IOS_TARGET, ANDROID_TARGET].map(
-    (target) => target.baselineKey,
-  );
-  assert.equal(new Set(keys).size, 4);
+test("the new target ids are registered", () => {
   assert.equal(targetById("ios-simulator"), IOS_TARGET);
   assert.equal(targetById("android-emulator"), ANDROID_TARGET);
 });
@@ -456,7 +450,6 @@ test("the existing web/macOS targets and their suite taxonomy are unaffected", (
     host: "web",
     os: "web",
     renderer: "wasm",
-    baselineKey: "web-chromium-wasm",
     supports: WEB_TARGET.supports,
   });
   assert.equal(supportsCapability(MACOS_TARGET, "keyboard"), true);

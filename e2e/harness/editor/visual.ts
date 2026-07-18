@@ -6,6 +6,7 @@ import { browser } from "@wdio/globals";
 import { decode, encode, type DecodedPng } from "fast-png";
 import pixelmatch from "pixelmatch";
 
+import type { ExecutionContext } from "../../config/executionProfile.js";
 import { visualAdapterKey, type VisualAdapterKey } from "../core/adapters.js";
 import type { E2ETarget } from "../core/target.js";
 import { recordArtifactError } from "../core/artifacts.js";
@@ -32,6 +33,7 @@ function assertVisualTag(tag: string): void {
 
 export function macOsVisualBaselinePath(
   target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   tag: string,
   baselinesRoot: string = BASELINES_ROOT,
 ): string {
@@ -40,8 +42,15 @@ export function macOsVisualBaselinePath(
       `Native Mac2 baseline requires the macOS target; received ${target.id}`,
     );
   }
+  if (execution.profile.targetId !== target.id) {
+    throw new Error("Visual execution profile does not belong to its target");
+  }
   assertVisualTag(tag);
-  return resolve(baselinesRoot, target.baselineKey, `${tag}.png`);
+  return resolve(
+    baselinesRoot,
+    execution.profile.visualBaselineKey,
+    `${tag}.png`,
+  );
 }
 
 export interface MacOsVisualArtifactPaths {
@@ -52,6 +61,7 @@ export interface MacOsVisualArtifactPaths {
 
 export function macOsVisualArtifactPaths(
   target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   tag: string,
 ): MacOsVisualArtifactPaths {
   if (visualAdapterKey(target) !== "macos-png") {
@@ -59,8 +69,17 @@ export function macOsVisualArtifactPaths(
       `Native Mac2 visual artifacts require the macOS target; received ${target.id}`,
     );
   }
+  if (execution.profile.targetId !== target.id) {
+    throw new Error("Visual execution profile does not belong to its target");
+  }
   assertVisualTag(tag);
-  const root = resolve(e2eRoot, "artifacts", target.id, "visual");
+  const root = resolve(
+    e2eRoot,
+    "artifacts",
+    execution.profile.key,
+    execution.runId,
+    "visual",
+  );
   return Object.freeze({
     actual: resolve(root, "actual", `${tag}.png`),
     expected: resolve(root, "expected", `${tag}.png`),
@@ -171,11 +190,17 @@ function assertMismatch(tag: string, mismatch: number): void {
 
 async function matchMacOsCanvasVisual(
   target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   root: WebdriverIO.Element,
   tag: string,
   baselinesRoot: string,
 ): Promise<void> {
-  const baselinePath = macOsVisualBaselinePath(target, tag, baselinesRoot);
+  const baselinePath = macOsVisualBaselinePath(
+    target,
+    execution,
+    tag,
+    baselinesRoot,
+  );
   const actualPng = Buffer.from(
     await browser.takeElementScreenshot(root.elementId),
     "base64",
@@ -196,21 +221,21 @@ async function matchMacOsCanvasVisual(
     baselinePng = await readFile(baselinePath);
   } catch (error: unknown) {
     if (error instanceof Error && "code" in error && error.code === "ENOENT") {
-      const { actual } = macOsVisualArtifactPaths(target, tag);
+      const { actual } = macOsVisualArtifactPaths(target, execution, tag);
       await mkdir(dirname(actual), { recursive: true })
         .then(() => writeFile(actual, actualPng))
         .catch((writeError: unknown) => {
           recordArtifactError(relative(e2eRoot, actual), writeError);
         });
       throw new Error(
-        `Missing ${target.baselineKey} visual baseline at ${baselinePath}`,
+        `Missing ${execution.profile.visualBaselineKey} visual baseline at ${baselinePath}`,
         { cause: error },
       );
     }
     throw error;
   }
 
-  const artifacts = macOsVisualArtifactPaths(target, tag);
+  const artifacts = macOsVisualArtifactPaths(target, execution, tag);
   const writeDiagnostics = async (diffPng?: Uint8Array): Promise<void> => {
     const files = [
       [artifacts.actual, actualPng],
@@ -247,6 +272,7 @@ async function matchMacOsCanvasVisual(
 
 export async function matchCanvasVisual(
   target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   root: WebdriverIO.Element,
   tag: string,
   baselinesRoot: string = BASELINES_ROOT,
@@ -254,6 +280,7 @@ export async function matchCanvasVisual(
   assertVisualTag(tag);
   await VISUAL_ADAPTERS[visualAdapterKey(target)](
     target,
+    execution,
     root,
     tag,
     baselinesRoot,
@@ -262,13 +289,14 @@ export async function matchCanvasVisual(
 
 type VisualAdapter = (
   target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   root: WebdriverIO.Element,
   tag: string,
   baselinesRoot: string,
 ) => Promise<void>;
 
 const VISUAL_ADAPTERS: Record<VisualAdapterKey, VisualAdapter> = {
-  "web-wdio-visual": async (_target, root, tag) => {
+  "web-wdio-visual": async (_target, _execution, root, tag) => {
     const mismatch = await browser.checkElement(root, tag, {
       ignoreAntialiasing: true,
     });
