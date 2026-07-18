@@ -424,7 +424,7 @@ Enforced inside `SceneGraph.addNode`, `SceneGraph.moveNode`, and `SceneGraph.res
 
 ### Adding new behavior
 
-- **New node type:** add the variant to `NodeType` in `nodes/types.ts`, add an entry to `NODE_TYPE_CONFIG` with only the fields that differ from defaults, and (renderer side) register a `Shape` in `ShapeFactory`.
+- **New node type:** add the variant to `NodeType` in `nodes/types.ts`, add an entry to `NODE_TYPE_CONFIG` with only the fields that differ from defaults, then extend the renderer delta/chrome projection and render-core decoding/paint paths that support the type.
 - **New per-type knob:** add the field to the relevant config group in `typeConfig/types.ts`, set its default in `defaults.ts`, override per type as needed. Callers read through the matching accessor.
 - **New component-anchored rule:** add a `validate` callback (or `inertContainer` / `acceptsChildren: 'none'` flag) on the component's `COMPONENT_CONFIG` entry. The precomputed indices pick it up automatically; no caller changes needed.
 
@@ -599,7 +599,7 @@ ProseMirror schema + headless commands shared by every editing surface — the i
 
 **`plainText.ts`.** Plain-text content access for a text node's `Y.XmlFragment`: `setPlainTextOnYFragment(fragment, text)` replaces the content with a single paragraph of plain text (an empty paragraph for `''`), `readPlainText(fragment)` reads it back, `countTextBlocks(fragment)` counts the block nodes. Same `prosemirrorJSONToYXmlFragment` write pattern as the rest of the subsystem.
 
-**Doc scanners (`scanDocFonts.ts` / `scanDocCodepoints.ts`).** Pure document-model walkers over any `{ getAllNodes() }` scene. Each parses every text node's `Y.XmlFragment` to PM JSON and resolves `fontFamily` / `fontWeight` / `fontStyle` marks (defaulting via `fontDefaults.ts`) to `(family, weight, italic)` tuples. `scanDocFonts(scene) → UsedFont[]` returns the deduplicated tuples used by the doc (drives font prewarming at workspace-open); `scanDocCodepoints(scene) → Map<tupleKey, Set<codepoint>>` returns the per-tuple codepoint subset (drives dynamic-SDF baking). `fontTupleKey(family, weight, italic)` is the shared tuple-key builder. Zero rendering deps — the renderer's SDF pipeline composes these with its harfbuzzjs cmap lookup. `scanTextStyles(scene) → TextStyleSample[]` is a sibling per-run scanner (same walk) that emits one `(family, weight, size, color, charCount)` sample PER run — NOT deduplicated — so consumers (AI style reuse) can weight by character count.
+**Document font scanners.** `scanDocFonts(scene) → UsedFont[]` walks text-node ProseMirror documents and returns the deduplicated `(family, weight, italic)` tuples used by the workspace, which drives font prewarming at open. `fontTupleKey(family, weight, italic)` is the shared tuple-key builder used by engine, renderer, and web font registries. `scanTextStyles(scene) → TextStyleSample[]` is a sibling per-run scanner that emits one `(family, weight, size, color, charCount)` sample per run rather than deduplicating, so consumers can weight typography reuse by character count. Both scanners are pure document-model readers with no rendering dependency.
 
 ## Writes (CRDT plumbing)
 
