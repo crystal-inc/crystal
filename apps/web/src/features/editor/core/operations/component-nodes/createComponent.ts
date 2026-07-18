@@ -2,6 +2,7 @@ import type { CreateComponentInput, OperationResult } from '@repo/workspace/oper
 import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { hasComponent, getComponentSystemConfig, DEFAULT_NODE_NAMES } from '@repo/engine/nodes';
 import { isInsideComponent, filterToTopLevel } from '@repo/engine/scene';
 import { wrapInContainer, convertNodeType } from '@repo/engine/operations';
@@ -117,5 +118,5 @@ export async function createComponent(
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Create component', () => _createComponent(input));
+  return runWorkspaceAction(doc, 'Create component', () => _createComponent(input));
 }

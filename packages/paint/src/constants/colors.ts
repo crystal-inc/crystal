@@ -9,8 +9,8 @@ export const WHITE: Readonly<RGBA> = Object.freeze({ r: 1, g: 1, b: 1, a: 1 });
  * The canonical flat colour an `ImagePaint` resolves to when image-fill
  * rendering is unavailable — at LOD, while the asset is unresolved, or on a
  * backend that doesn't paint image fills yet. The single source of truth for
- * this placeholder so every renderer (the PixiJS shell's `representativeSolidColor`
- * and the render-core wire encoder) flattens an image fill to the identical grey.
+ * this placeholder so every renderer flattens an unresolved image fill to the
+ * same grey.
  */
 export const IMAGE_PAINT_PLACEHOLDER: Readonly<RGBA> = Object.freeze({
   r: 0.91,

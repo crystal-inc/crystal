@@ -3,52 +3,23 @@
  * driven by `onPointerMove`. Three paths feed into hover state:
  *
  *   1. Wrong active tool → clear hover, return.
- *   2. ContainerLabelRenderer.hitTestLabel (screen-space) → label hover wins
+ *   2. Container-label hit testing (screen-space) → label hover wins
  *      over body and bypasses drill scope (top-level frames are reachable
  *      only via their label).
  *   3. Engine `hitTest` + `findClickTarget` (step-by-step drill through the
  *      scope of open containers).
  *
- * PixiJS is mocked because the gesture interactions (Transform/NodeDrag/
- * CornerRadius/PathEdit/Marquee) import it via Container/Graphics at module
- * eval time. The renderer plugin we depend on — ContainerLabelRenderer — is
- * faked at the `getPlugin('containerLabels')` boundary so the test never
- * builds the real label-layout/text pipeline.
+ * The container-label boundary is faked so the test never builds the real
+ * label-layout/text pipeline.
  */
 
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-vi.mock('pixi.js', () => {
-  class Container {
-    children: unknown[] = [];
-    addChild(c: unknown): void { this.children.push(c); }
-    destroy(): void {}
-  }
-  class Graphics {
-    clear(): this { return this; }
-    moveTo(): this { return this; }
-    lineTo(): this { return this; }
-    closePath(): this { return this; }
-    stroke(): this { return this; }
-    rect(): this { return this; }
-    fill(): this { return this; }
-    destroy(): void {}
-  }
-  class Text {
-    visible = true;
-    width = 0;
-    style: Record<string, unknown> = {};
-    position = { set: () => {} };
-    text = '';
-    destroy(): void {}
-  }
-  return { Container, Graphics, Text };
-});
-
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 
@@ -59,7 +30,7 @@ interface SelectionState {
 }
 
 interface TestHarness {
-  ctx: EngineContext;
+  ctx: SharedEngineContext;
   selection: SelectionState;
   setActiveTool: (tool: string) => void;
   setLabelHit: (id: string | null) => void;
@@ -75,7 +46,9 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
   let labelHit: string | null = null;
 
   const containerLabelsPlugin = {
-    hitTestLabel(_x: number, _y: number): string | null { return labelHit; },
+    hitTestLabel(_x: number, _y: number): string | null {
+      return labelHit;
+    },
   };
 
   // Real spatial index populated from the graph, matching production wiring —
@@ -84,6 +57,7 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
   reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
 
   const ctx = {
+    localScene: new LocalScene(graph),
     layers: {
       ui: { addChild: () => {} },
       content: { addChild: () => {} },
@@ -91,7 +65,10 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
     },
     state: {
       getGraph: () => graph,
-      getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
+      getScene: () => ({
+        nodes: graph.getAllNodes(),
+        rootIds: graph.getRootIds(),
+      }),
       getSelection: () => selection,
       getActiveTool: () => ({ activeTool, activeSubTool: '' }),
       getViewport: () => ({ x: 0, y: 0, scale: 1 }),
@@ -101,16 +78,21 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
         isEscapeLocked: () => false,
         isEnterLocked: () => false,
       }),
-      setHovered: vi.fn((id: string | null) => { selection.hoveredId = id; }),
+      setHovered: vi.fn((id: string | null) => {
+        selection.hoveredId = id;
+      }),
       select: vi.fn((ids: string[]) => {
         selection.selectedIds = new Set(ids);
       }),
       toggleSelect: vi.fn((id: string) => {
         const next = new Set(selection.selectedIds);
-        if (next.has(id)) next.delete(id); else next.add(id);
+        if (next.has(id)) next.delete(id);
+        else next.add(id);
         selection.selectedIds = next;
       }),
-      clearSelection: vi.fn(() => { selection.selectedIds = new Set(); }),
+      clearSelection: vi.fn(() => {
+        selection.selectedIds = new Set();
+      }),
       setEditingPathId: vi.fn(),
       setDropTargetFrame: vi.fn(),
     },
@@ -122,16 +104,20 @@ function makeHarness(graph: ReturnType<typeof createStandaloneSceneGraph>): Test
     worldTransformCache: new WorldTransformCache(),
     spatialIndex,
     textEditing: null,
-    getPlugin: <T,>(name: string): T | undefined =>
+    getPlugin: <T>(name: string): T | undefined =>
       name === 'containerLabels' ? (containerLabelsPlugin as unknown as T) : undefined,
     requestRender: () => {},
   };
 
   return {
-    ctx: ctx as unknown as EngineContext,
+    ctx: ctx as unknown as SharedEngineContext,
     selection,
-    setActiveTool: (t: string) => { activeTool = t; },
-    setLabelHit: (id: string | null) => { labelHit = id; },
+    setActiveTool: (t: string) => {
+      activeTool = t;
+    },
+    setLabelHit: (id: string | null) => {
+      labelHit = id;
+    },
   };
 }
 
@@ -164,7 +150,9 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   it('sets hoveredId to a rect when the cursor is over it', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 50, y: 50, width: 100, height: 80 } });
+    const rect = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80 },
+    });
     graph.addNode(rect);
 
     const h = makeHarness(graph);
@@ -178,7 +166,9 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   it('sets hoveredId to the frame when hovering an empty frame body', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
     graph.addNode(frame);
 
     const h = makeHarness(graph);
@@ -192,9 +182,13 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   it('keeps hoveredId null when hovering a frame-with-children body (avoiding children)', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400 },
+    });
     graph.addNode(frame);
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50 },
+    });
     graph.addNode(child, frame.id);
 
     const h = makeHarness(graph);
@@ -209,9 +203,13 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   it('sets hoveredId to the frame when hovering its name label (via hitTestLabel)', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400 },
+    });
     graph.addNode(frame);
-    const child = createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } });
+    const child = createNode('rect', {
+      transform: { x: 10, y: 10, width: 50, height: 50 },
+    });
     graph.addNode(child, frame.id);
 
     const h = makeHarness(graph);
@@ -230,7 +228,9 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   it('keeps hoveredId null when hovering an empty section body', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { transform: { x: 0, y: 0, width: 300, height: 300 } });
+    const section = createNode('section', {
+      transform: { x: 0, y: 0, width: 300, height: 300 },
+    });
     graph.addNode(section);
 
     const h = makeHarness(graph);
@@ -245,7 +245,9 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   it('sets hoveredId to the section when hovering its name label', () => {
     const graph = createStandaloneSceneGraph();
-    const section = createNode('section', { transform: { x: 0, y: 0, width: 300, height: 300 } });
+    const section = createNode('section', {
+      transform: { x: 0, y: 0, width: 300, height: 300 },
+    });
     graph.addNode(section);
 
     const h = makeHarness(graph);
@@ -262,9 +264,13 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
     // A group is an atomic selection unit — hover mirrors click, so hovering a
     // group's descendant highlights the group. Both routes share findClickTarget.
     const graph = createStandaloneSceneGraph();
-    const group = createNode('group', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
     graph.addNode(group);
-    const child = createNode('rect', { transform: { x: 50, y: 50, width: 100, height: 80 } });
+    const child = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80 },
+    });
     graph.addNode(child, group.id);
 
     const h = makeHarness(graph);
@@ -279,9 +285,13 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   it('hovers the child once the group is selected (you have entered the unit)', () => {
     const graph = createStandaloneSceneGraph();
-    const group = createNode('group', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const group = createNode('group', {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
     graph.addNode(group);
-    const child = createNode('rect', { transform: { x: 50, y: 50, width: 100, height: 80 } });
+    const child = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80 },
+    });
     graph.addNode(child, group.id);
 
     const h = makeHarness(graph);
@@ -296,7 +306,9 @@ describe('SelectionHandler.updateHover (onPointerMove)', () => {
 
   it('skips hover and clears any previous hoveredId when activeTool !== "move"', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 50, y: 50, width: 100, height: 80 } });
+    const rect = createNode('rect', {
+      transform: { x: 50, y: 50, width: 100, height: 80 },
+    });
     graph.addNode(rect);
 
     const h = makeHarness(graph);
@@ -335,9 +347,16 @@ describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
     // Top-level frame with a child. Body-click would normally drill to the
     // child or clear selection; the label-hit short-circuit must win.
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 400 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 400 },
+    });
     graph.addNode(frame);
-    graph.addNode(createNode('rect', { transform: { x: 10, y: 10, width: 50, height: 50 } }), frame.id);
+    graph.addNode(
+      createNode('rect', {
+        transform: { x: 10, y: 10, width: 50, height: 50 },
+      }),
+      frame.id,
+    );
 
     const h = makeHarness(graph);
     handler.init(h.ctx);
@@ -353,7 +372,9 @@ describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
 
   it('toggles the container when the label is shift-clicked + released without drag', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 200, height: 200 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
     graph.addNode(frame);
     graph.addNode(createNode('rect'), frame.id);
 
@@ -368,7 +389,14 @@ describe('SelectionHandler.onPointerDown — label-click short-circuit', () => {
     expect(h.selection.selectedIds.has(frame.id)).toBe(false);
 
     handler.onPointerUp(
-      new PointerEvent('pointerup', { clientX: 20, clientY: -10, shiftKey: true, pointerType: 'mouse', button: 0, pointerId: 1 }),
+      new PointerEvent('pointerup', {
+        clientX: 20,
+        clientY: -10,
+        shiftKey: true,
+        pointerType: 'mouse',
+        button: 0,
+        pointerId: 1,
+      }),
       canvas,
     );
 

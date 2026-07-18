@@ -15,8 +15,8 @@ import {
   parseFrameMetrics,
   FRAME_METRICS_BYTES,
   type FrameMetricsSnapshot,
-} from '@repo/renderer/render-core/FrameMetricsSnapshot';
-import { registerFont as pushFont } from '@repo/renderer/render-core/registerFont';
+} from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
+import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
 
 /** Minimal subset of the Emscripten module we touch. */
 export interface RenderCoreModule {
@@ -40,7 +40,7 @@ export interface RenderCoreModule {
   // Tiling renderer exports (Task D.6).
   /**
    * Returns the render-core-audit P0 #19 status code: `0` on success, `-1`..`-8`
-   * a rejected buffer (see `@repo/renderer/render-core/deltaApplyStatus`'s
+   * a rejected buffer (see `@repo/renderer/render-core/delta/deltaApplyStatus`'s
    * `DELTA_ERROR_CODE` for the mapping — mirrors Rust's `DeltaError::code()`),
    * `-9` if the core isn't initialized.
    */
@@ -157,6 +157,14 @@ export interface RenderCoreModule {
   // non-positive scale / over-cap size).
   _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
   _export_node_len: () => number;
+  // VECTOR PDF export (Task 5.6 — `export_node_pdf`). Emits node `id`'s subtree as
+  // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
+  // bytes in a static buffer, and returns its pointer; `_export_node_pdf_len`
+  // reports that buffer's length (call AFTER — same order contract as `_export_node`).
+  // A zero pointer / zero length signals a hard `PdfExportError` (unknown / hidden /
+  // degenerate root).
+  _export_node_pdf: (id: number, contentsOnly: number) => number;
+  _export_node_pdf_len: () => number;
 }
 
 export interface LoadedRenderCore {
@@ -275,7 +283,7 @@ export interface LoadedRenderCore {
   setChrome: (bytes: Uint8Array) => void;
   /**
    * Push the document's canvas background (9b.5): page color + dot/grid color
-   * (both 24-bit 0xRRGGBB, the engine's `cssToPixi` output) + pattern (0 = dots,
+   * (both 24-bit 0xRRGGBB, the engine's `cssToRgb24` output) + pattern (0 = dots,
    * 1 = plain). Stored only; repainted every frame BEHIND content.
    */
   setBackground: (bgColor: number, dotColor: number, pattern: number) => void;
@@ -291,8 +299,8 @@ export interface LoadedRenderCore {
    * surface — the only renderer→TS pixel channel besides the text snapshots.
    * Skia returns top-left-origin pixels (it flips the GL bottom-left framebuffer
    * internally), so `(x, y)` is the SAME screen space the content was painted in.
-   * Returns `null` on an out-of-bounds / failed read. Used by the eyedropper
-   * after the flip (color-picking from render-core, not the PixiJS canvas).
+   * Returns `null` on an out-of-bounds / failed read. Used by the eyedropper for
+   * color-picking from render-core.
    */
   samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
   /**
@@ -318,8 +326,8 @@ export interface LoadedRenderCore {
    * Reuses the SAME `sample_pixels` export `samplePixel` uses (its bounds-guard
    * allows `x + w == surface_w`, so a full-frame rect is valid). Returns a COPY
    * of the bytes (sliced off the live heap) + the dims, or `null` on a failed read
-   * (uninitialized / context lost). The shadow harness diffs this against the
-   * PixiJS canvas via SSIM. Never used in production — verification only.
+   * (uninitialized / context lost). The verification harness diffs this against
+   * an approved golden via SSIM. Never used in production.
    */
   sampleFrame: (
     width: number,

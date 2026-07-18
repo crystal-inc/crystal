@@ -11,6 +11,7 @@ import {
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { useSelectedIds } from '@/features/editor/core/hooks';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 export interface ApplyResult {
   applied: number;
@@ -80,7 +81,7 @@ export function useApplyVariable() {
     );
 
     const label = allBound ? `Unbind ${variable.name}` : `Apply ${variable.name}`;
-    doc.atomic(label, () => {
+    runWorkspaceAction(doc, label, () => {
       for (const { nodeId, targetOverride } of applicable) {
         if (allBound) removeVariable(nodeId, variable, { target: targetOverride });
         else applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target: targetOverride });

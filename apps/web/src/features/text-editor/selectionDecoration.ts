@@ -29,12 +29,12 @@ import { env } from '@/env';
  * overlays positioned by engine-computed text layout rather than the
  * browser's DOM `Range.getClientRects` / `view.coordsAtPos` pair.
  *
- * Why the rewrite: PM's DOM coords are CSS-driven — accurate only when the
- * editable's painted glyphs match the PixiJS-painted glyphs exactly. The
+ * PM's DOM coords are CSS-driven and accurate only when the editable's painted
+ * glyphs match the canvas-painted glyphs. The
  * mark `toDOM` in `packages/engine/src/nodes/text/schema.ts` does heroic
  * CSS-replication to keep these in sync, but they drift on letterSpacing
  * percent units, `small-caps`, viewport zoom, and anywhere the browser's
- * font-fallback chain diverges from PixiJS's. Reading the same layout the
+ * font-fallback chain diverges from render-core's. Reading the same layout the
  * canvas uses (`shapes/text/layout.ts`) makes the overlay pixel-perfect
  * with the painted glyphs by construction.
  *
@@ -87,13 +87,18 @@ export interface SelectionDecorationPluginContext {
    */
   getNodeId(): string | null;
   /**
-   * READ-BACK-FIRST layout source (9d.2). Under the forked render-core engine
-   * there is no PixiJS `TextShape`, so the caret/selection geometry must come
-   * from render-core's glyph-complete layout READ-BACK (`getLayoutSnapshot`,
-   * 9b.8). Returns the snapshot when render-core has laid the node out, or
+   * Invalidates geometry when the effective scene changes without a
+   * ProseMirror transaction, for example during an owner-scoped text-style
+   * preview. The callback returns the current node through {@link getNode};
+   * the plugin never caches a canonical snapshot.
+   */
+  subscribeNodeChanges(listener: () => void): () => void;
+  /**
+   * Read-back-first layout source. Caret and selection geometry comes from
+   * render-core's glyph-complete layout snapshot. Returns the snapshot when
+   * render-core has laid the node out, or
    * `null` on a cache MISS (the first edit frame / a just-invalidated node —
-   * render-core's render pre-pass hasn't run for it yet) AND under the PixiJS
-   * backend (no source registered). On `null` the plugin falls back to an
+   * render-core's render pre-pass hasn't run for it yet). On `null` the plugin falls back to an
    * in-thread `layoutTextDoc` THAT frame, so the caret is never missing.
    *
    * Optional — when absent (e.g. older callers / tests) the plugin always uses
@@ -414,6 +419,7 @@ class SelectionDecorationView {
    */
   private lastDoc: ProseMirrorNode | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private unsubscribeNodeChanges: (() => void) | null = null;
   /**
    * Active pointer drags. Populated by `pointerdown` in the plugin's DOM
    * handler and drained in `destroy()` so abandoning the edit session mid-
@@ -455,6 +461,7 @@ class SelectionDecorationView {
         ? new ResizeObserver(() => this.render(true))
         : null;
     this.resizeObserver?.observe(view.dom);
+    this.unsubscribeNodeChanges = ctx.subscribeNodeChanges(() => this.render(true));
 
     this.render(true);
   }
@@ -473,6 +480,8 @@ class SelectionDecorationView {
     this.activePointers.clear();
     VIEW_INSTANCES.delete(this.view);
     this.resizeObserver?.disconnect();
+    this.unsubscribeNodeChanges?.();
+    this.unsubscribeNodeChanges = null;
     this.overlay.remove();
   }
 

@@ -116,12 +116,18 @@ export function serializeVariableValue(value: AnyVariableValue, type: VariableTy
 
 function isNumericType(type: VariableType): boolean {
   return (
-    type === 'number' || type === 'opacity' ||
-    type === 'fontSize' || type === 'lineHeight' ||
-    type === 'letterSpacing' || type === 'paragraphSpacing' ||
-    type === 'paragraphIndent' || type === 'dimension' ||
-    type === 'sizing' || type === 'spacing' ||
-    type === 'borderRadius' || type === 'borderWidth'
+    type === 'number' ||
+    type === 'opacity' ||
+    type === 'fontSize' ||
+    type === 'lineHeight' ||
+    type === 'letterSpacing' ||
+    type === 'paragraphSpacing' ||
+    type === 'paragraphIndent' ||
+    type === 'dimension' ||
+    type === 'sizing' ||
+    type === 'spacing' ||
+    type === 'borderRadius' ||
+    type === 'borderWidth'
   );
 }
 
@@ -166,9 +172,12 @@ function serializeTypographyParts(parts: TypographyParts): Record<string, unknow
   if (parts.fontSize !== undefined) out.fontSize = serializeDimensionSource(parts.fontSize);
   if (parts.fontWeight !== undefined) out.fontWeight = serializeFontWeightSource(parts.fontWeight);
   if (parts.lineHeight !== undefined) out.lineHeight = serializeDimensionSource(parts.lineHeight);
-  if (parts.letterSpacing !== undefined) out.letterSpacing = serializeDimensionSource(parts.letterSpacing);
-  if (parts.paragraphSpacing !== undefined) out.paragraphSpacing = serializeDimensionSource(parts.paragraphSpacing);
-  if (parts.paragraphIndent !== undefined) out.paragraphIndent = serializeDimensionSource(parts.paragraphIndent);
+  if (parts.letterSpacing !== undefined)
+    out.letterSpacing = serializeDimensionSource(parts.letterSpacing);
+  if (parts.paragraphSpacing !== undefined)
+    out.paragraphSpacing = serializeDimensionSource(parts.paragraphSpacing);
+  if (parts.paragraphIndent !== undefined)
+    out.paragraphIndent = serializeDimensionSource(parts.paragraphIndent);
   if (parts.textCase !== undefined) out.textCase = parts.textCase;
   if (parts.textDecoration !== undefined) out.textDecoration = parts.textDecoration;
   return out;
@@ -228,7 +237,10 @@ function valueToSource(value: unknown, _type: VariableType): string {
   return '';
 }
 
-function parseCompositeVariableValue(value: unknown, type: CompositeVariableType): AnyVariableValue {
+function parseCompositeVariableValue(
+  value: unknown,
+  type: CompositeVariableType,
+): AnyVariableValue {
   // A string value means it's a reference to another composite variable value
   if (typeof value === 'string') {
     return { type, source: value } as AnyVariableValue;
@@ -255,23 +267,28 @@ function parseCompositeVariableValue(value: unknown, type: CompositeVariableType
 }
 
 function parseTypographyParts(obj: Record<string, unknown>): TypographyParts {
-  const parts: TypographyParts = {};
+  const parts: { -readonly [Key in keyof TypographyParts]: TypographyParts[Key] } = {};
   if (obj.fontFamily !== undefined) parts.fontFamily = valueToSource(obj.fontFamily, 'fontFamily');
   if (obj.fontSize !== undefined) parts.fontSize = valueToSource(obj.fontSize, 'fontSize');
   if (obj.fontWeight !== undefined) parts.fontWeight = valueToSource(obj.fontWeight, 'fontWeight');
   if (obj.lineHeight !== undefined) parts.lineHeight = valueToSource(obj.lineHeight, 'lineHeight');
-  if (obj.letterSpacing !== undefined) parts.letterSpacing = valueToSource(obj.letterSpacing, 'letterSpacing');
-  if (obj.paragraphSpacing !== undefined) parts.paragraphSpacing = valueToSource(obj.paragraphSpacing, 'paragraphSpacing');
-  if (obj.paragraphIndent !== undefined) parts.paragraphIndent = valueToSource(obj.paragraphIndent, 'paragraphIndent');
+  if (obj.letterSpacing !== undefined)
+    parts.letterSpacing = valueToSource(obj.letterSpacing, 'letterSpacing');
+  if (obj.paragraphSpacing !== undefined)
+    parts.paragraphSpacing = valueToSource(obj.paragraphSpacing, 'paragraphSpacing');
+  if (obj.paragraphIndent !== undefined)
+    parts.paragraphIndent = valueToSource(obj.paragraphIndent, 'paragraphIndent');
   if (obj.textCase !== undefined) parts.textCase = valueToSource(obj.textCase, 'textCase');
-  if (obj.textDecoration !== undefined) parts.textDecoration = valueToSource(obj.textDecoration, 'textDecoration');
+  if (obj.textDecoration !== undefined)
+    parts.textDecoration = valueToSource(obj.textDecoration, 'textDecoration');
   return parts;
 }
 
 function parseSingleBoxShadowPart(obj: Record<string, unknown>): BoxShadowPart {
-  const shadowType = typeof obj.type === 'string' && (obj.type === 'dropShadow' || obj.type === 'innerShadow')
-    ? obj.type as 'dropShadow' | 'innerShadow'
-    : 'dropShadow';
+  const shadowType =
+    typeof obj.type === 'string' && (obj.type === 'dropShadow' || obj.type === 'innerShadow')
+      ? (obj.type as 'dropShadow' | 'innerShadow')
+      : 'dropShadow';
   return {
     type: shadowType,
     color: valueToSource(obj.color, 'color'),
@@ -291,7 +308,7 @@ function parseBoxShadowParts(value: unknown): BoxShadowPart | BoxShadowPart[] {
 }
 
 function parseBorderParts(obj: Record<string, unknown>): BorderParts {
-  const parts: BorderParts = {};
+  const parts: { -readonly [Key in keyof BorderParts]: BorderParts[Key] } = {};
   if (obj.color !== undefined) parts.color = valueToSource(obj.color, 'color');
   if (obj.width !== undefined) parts.width = valueToSource(obj.width, 'borderWidth');
   if (obj.style !== undefined) parts.style = valueToSource(obj.style, 'string');
@@ -326,9 +343,9 @@ export const COLOR_MODIFY_EXTENSION_KEY = 'designer';
 /** Wire-format shape of the color modify extension (DTCG ecosystem). */
 interface ColorModifyExtension {
   type: 'lighten' | 'darken' | 'alpha' | 'mix';
-  value: unknown;       // amount — number, "0.2", "{ref}", or "{ref} + 1"
+  value: unknown; // amount — number, "0.2", "{ref}", or "{ref} + 1"
   space?: ColorSpace;
-  color?: unknown;      // mixWith (only for type: "mix")
+  color?: unknown; // mixWith (only for type: "mix")
 }
 
 export function extractModify(extensions: unknown): ColorModifyExtension | undefined {
@@ -343,9 +360,10 @@ export function extractModify(extensions: unknown): ColorModifyExtension | undef
   if (typeof m.type !== 'string' || !VALID_COLOR_OPERATION_TYPES.has(m.type)) return undefined;
   if (m.value === undefined) return undefined;
 
-  const space = typeof m.space === 'string' && VALID_COLOR_SPACES.has(m.space as ColorSpace)
-    ? (m.space as ColorSpace)
-    : 'srgb';
+  const space =
+    typeof m.space === 'string' && VALID_COLOR_SPACES.has(m.space as ColorSpace)
+      ? (m.space as ColorSpace)
+      : 'srgb';
 
   return {
     type: m.type as ColorModifyExtension['type'],
@@ -381,9 +399,12 @@ export function colorModifierToModify(mod: ColorModifier): ColorModifyExtension 
   // Emit the value as a number when it's a pure numeric string (e.g. "0.2" → 0.2)
   // so that round-trips through DTCG JSON preserve the original numeric type.
   // Reference strings (e.g. "{motion.hoverShift}") are kept as strings.
-  const valueOut: unknown = asPureReference(mod.value) !== null ? mod.value : (
-    Number.isFinite(Number(mod.value)) ? Number(mod.value) : mod.value
-  );
+  const valueOut: unknown =
+    asPureReference(mod.value) !== null
+      ? mod.value
+      : Number.isFinite(Number(mod.value))
+        ? Number(mod.value)
+        : mod.value;
   const base: ColorModifyExtension = {
     type: mod.type,
     value: valueOut,
@@ -404,20 +425,34 @@ interface DTCGEntry {
   $extensions?: Record<string, unknown>;
 }
 
-export function isDTCGEntry(obj: Record<string, unknown>): obj is Record<string, unknown> & DTCGEntry {
+export function isDTCGEntry(
+  obj: Record<string, unknown>,
+): obj is Record<string, unknown> & DTCGEntry {
   return '$value' in obj && '$type' in obj && typeof obj.$type === 'string';
 }
 
 // --- Composition migration ---
 
 const TYPOGRAPHY_KEYS = new Set([
-  'fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing',
-  'paragraphSpacing', 'textCase', 'textDecoration',
+  'fontFamily',
+  'fontSize',
+  'fontWeight',
+  'lineHeight',
+  'letterSpacing',
+  'paragraphSpacing',
+  'textCase',
+  'textDecoration',
 ]);
 const BORDER_KEYS = new Set(['color', 'width', 'style']);
 const BOX_SHADOW_KEYS = new Set(['x', 'y', 'blur', 'spread', 'color', 'type']);
 
-const TYPOGRAPHY_REQUIRED = ['fontFamily', 'fontSize', 'fontWeight', 'lineHeight', 'letterSpacing'] as const;
+const TYPOGRAPHY_REQUIRED = [
+  'fontFamily',
+  'fontSize',
+  'fontWeight',
+  'lineHeight',
+  'letterSpacing',
+] as const;
 const BORDER_REQUIRED = ['color', 'width'] as const;
 const BOX_SHADOW_REQUIRED = ['x', 'y', 'blur', 'spread', 'color'] as const;
 
@@ -435,7 +470,8 @@ export function detectCompositionMigration(value: unknown): CompositionMigration
 
   const allIn = (allowed: ReadonlySet<string>): boolean => keys.every((k) => allowed.has(k));
   const hasAll = (required: readonly string[]): boolean => required.every((k) => keys.includes(k));
-  const missing = (required: readonly string[]): string[] => required.filter((k) => !keys.includes(k));
+  const missing = (required: readonly string[]): string[] =>
+    required.filter((k) => !keys.includes(k));
 
   if (allIn(BOX_SHADOW_KEYS)) {
     if (hasAll(BOX_SHADOW_REQUIRED)) return { type: 'boxShadow' };

@@ -4,6 +4,7 @@ import { hasComponent } from '@repo/engine/nodes';
 import { filterToTopLevel } from '@repo/engine/scene';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { _applyAutoLayout } from './applyAutoLayout';
 import { _removeAutoLayout } from './removeAutoLayout';
 
@@ -62,5 +63,5 @@ export async function toggleAutoLayout(input: ToggleAutoLayoutInput): Promise<Op
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Toggle auto-layout', () => _toggleAutoLayout(input));
+  return runWorkspaceAction(doc, 'Toggle auto-layout', () => _toggleAutoLayout(input));
 }

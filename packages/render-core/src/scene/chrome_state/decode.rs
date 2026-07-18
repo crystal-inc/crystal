@@ -1,0 +1,374 @@
+use crate::delta::generated_layout_v2::{
+    CHROME_CORNER_HANDLE_OFFSET_H, CHROME_CORNER_HANDLE_OFFSET_R0, CHROME_CORNER_HANDLE_OFFSET_R1,
+    CHROME_CORNER_HANDLE_OFFSET_R2, CHROME_CORNER_HANDLE_OFFSET_R3,
+    CHROME_CORNER_HANDLE_OFFSET_ROTATION, CHROME_CORNER_HANDLE_OFFSET_W,
+    CHROME_CORNER_HANDLE_OFFSET_X, CHROME_CORNER_HANDLE_OFFSET_Y, CHROME_CORNER_HANDLE_RECORD_SIZE,
+    CHROME_CURSOR_OFFSET_COLOR, CHROME_CURSOR_OFFSET_NAMEBYTELEN, CHROME_CURSOR_OFFSET_X,
+    CHROME_CURSOR_OFFSET_Y, CHROME_CURSOR_RECORD_SIZE, CHROME_HEADER_FLAG_HAS_HOVER,
+    CHROME_HEADER_FLAG_HAS_MARQUEE, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT,
+    CHROME_HEADER_OFFSET_CURSORCOUNT, CHROME_HEADER_OFFSET_FLAGS,
+    CHROME_HEADER_OFFSET_LABELCOUNT, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT,
+    CHROME_HEADER_OFFSET_PENGUIDECOUNT, CHROME_HEADER_OFFSET_PRIMARYCOLOR,
+    CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT,
+    CHROME_HEADER_OFFSET_SELECTIONCOLOR, CHROME_HEADER_OFFSET_SELECTIONCOUNT,
+    CHROME_HEADER_OFFSET_SNAPLINECOUNT, CHROME_HEADER_OFFSET_THEME, CHROME_HEADER_SIZE,
+    CHROME_REMOTE_SELECTION_OFFSET_COLOR, CHROME_REMOTE_SELECTION_OFFSET_H,
+    CHROME_REMOTE_SELECTION_OFFSET_ROTATION, CHROME_REMOTE_SELECTION_OFFSET_W,
+    CHROME_REMOTE_SELECTION_OFFSET_X, CHROME_REMOTE_SELECTION_OFFSET_Y,
+    CHROME_REMOTE_SELECTION_RECORD_SIZE,
+    CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT, CHROME_LAYOUT_GRID_OFFSET_COLOR,
+    CHROME_LAYOUT_GRID_OFFSET_H, CHROME_LAYOUT_GRID_OFFSET_W, CHROME_LAYOUT_GRID_OFFSET_X,
+    CHROME_LAYOUT_GRID_OFFSET_Y, CHROME_LAYOUT_GRID_RECORD_SIZE,
+    CHROME_HOVER_OFFSET_H, CHROME_HOVER_OFFSET_ROTATION, CHROME_HOVER_OFFSET_W,
+    CHROME_HEADER_OFFSET_MEASURELINECOUNT, CHROME_MEASURE_LINE_FLAG_END_TICK,
+    CHROME_MEASURE_LINE_FLAG_EQUAL_MARK, CHROME_MEASURE_LINE_FLAG_START_TICK,
+    CHROME_MEASURE_LINE_OFFSET_FLAGS,
+    CHROME_MEASURE_LINE_OFFSET_X1, CHROME_MEASURE_LINE_OFFSET_X2, CHROME_MEASURE_LINE_OFFSET_Y1,
+    CHROME_MEASURE_LINE_OFFSET_Y2, CHROME_MEASURE_LINE_RECORD_SIZE,
+    CHROME_HOVER_OFFSET_X, CHROME_HOVER_OFFSET_Y, CHROME_HOVER_RECT_SIZE, CHROME_LABEL_FLAG_HOVERED,
+    CHROME_LABEL_FLAG_SELECTED, CHROME_LABEL_OFFSET_COLOR, CHROME_LABEL_OFFSET_FLAGS,
+    CHROME_LABEL_OFFSET_FONTSIZEPX, CHROME_LABEL_OFFSET_H, CHROME_LABEL_OFFSET_ROTATION,
+    CHROME_LABEL_OFFSET_TEXTBYTELEN, CHROME_LABEL_OFFSET_W, CHROME_LABEL_OFFSET_X,
+    CHROME_LABEL_OFFSET_Y, CHROME_LABEL_RECORD_SIZE, CHROME_MARQUEE_OFFSET_H,
+    CHROME_MARQUEE_OFFSET_W, CHROME_MARQUEE_OFFSET_X, CHROME_MARQUEE_OFFSET_Y,
+    CHROME_MARQUEE_RECT_SIZE, CHROME_PATH_VERTEX_FLAG_HAS_IN, CHROME_PATH_VERTEX_FLAG_HAS_OUT,
+    CHROME_PATH_VERTEX_OFFSET_AX, CHROME_PATH_VERTEX_OFFSET_AY, CHROME_PATH_VERTEX_OFFSET_FLAGS,
+    CHROME_PATH_VERTEX_OFFSET_INX, CHROME_PATH_VERTEX_OFFSET_INY, CHROME_PATH_VERTEX_OFFSET_OUTX,
+    CHROME_PATH_VERTEX_OFFSET_OUTY, CHROME_PATH_VERTEX_RECORD_SIZE,
+    CHROME_PEN_GUIDE_FLAG_IS_CONNECT, CHROME_PEN_GUIDE_FLAG_IS_HINT,
+    CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND, CHROME_PEN_GUIDE_OFFSET_FLAGS,
+    CHROME_PEN_GUIDE_OFFSET_X1, CHROME_PEN_GUIDE_OFFSET_X2, CHROME_PEN_GUIDE_OFFSET_Y1,
+    CHROME_PEN_GUIDE_OFFSET_Y2, CHROME_PEN_GUIDE_RECORD_SIZE, CHROME_SELECTION_FLAG_IS_COMPONENT,
+    CHROME_SELECTION_FLAG_IS_DROP_TARGET, CHROME_SELECTION_FLAG_IS_PRIMARY,
+    CHROME_SELECTION_FLAG_SHOW_HANDLES, CHROME_SELECTION_OFFSET_FLAGS,
+    CHROME_SELECTION_OFFSET_H, CHROME_SELECTION_OFFSET_HANDLEMASK, CHROME_SELECTION_OFFSET_ROTATION,
+    CHROME_SELECTION_OFFSET_W, CHROME_SELECTION_OFFSET_X, CHROME_SELECTION_OFFSET_Y,
+    CHROME_SELECTION_RECORD_SIZE, CHROME_SNAP_LINE_OFFSET_AXIS, CHROME_SNAP_LINE_OFFSET_VALUE,
+    CHROME_SNAP_LINE_RECORD_SIZE,
+};
+
+use super::super::apply_delta_v2::{Cursor, DeltaError};
+use super::types::*;
+
+/// Read a 5-field rotated box at fixed offsets relative to `base`. The offsets
+/// for x/y/w/h/rotation are identical across the selection / hover / label
+/// records (the first five f32s), so one helper covers them; pass the record's
+/// own offset consts so a future layout shuffle stays correct.
+fn read_box(
+    buf: &[u8],
+    base: usize,
+    off_x: usize,
+    off_y: usize,
+    off_w: usize,
+    off_h: usize,
+    off_rotation: usize,
+) -> ChromeBox {
+    ChromeBox {
+        x: f32_at(buf, base + off_x),
+        y: f32_at(buf, base + off_y),
+        // `.max(0.0)` (P0 #16): the ONE shared decode path every `ChromeBox`
+        // (selection / hover / label / corner-handles / remote-selection) goes
+        // through, so sanitizing `w`/`h` HERE closes the wire boundary for all
+        // of them at once, per the fix's own instruction ("one boundary, not
+        // inside the drawing code"). Without it, a corrupted/fuzzed negative
+        // (or NaN) `w`/`h` reaches `render/chrome.rs::draw_corner_handles`
+        // unchanged: `max_radius = w.min(h) * 0.5` goes negative (or NaN), and
+        // the very next line, `radii[i].clamp(0.0, max_radius)`, panics —
+        // `f32::clamp` unconditionally `assert!(min <= max)`, in every build
+        // profile including wasm (confirmed reproducible via the
+        // `corner_handle_with_negative_*`/`_with_nan_dimensions_does_not_
+        // panic` tests in `render/chrome.rs`'s own test module, which decode a
+        // hand-built wire buffer through this exact function). `f32::max`
+        // returns the OTHER operand when either side is NaN, so this handles
+        // NaN and negative magnitude in the SAME expression. A legitimate
+        // (already non-negative) box is untouched.
+        w: f32_at(buf, base + off_w).max(0.0),
+        h: f32_at(buf, base + off_h).max(0.0),
+        rotation: f32_at(buf, base + off_rotation),
+    }
+}
+
+/// Unaligned LE reads at a fixed offset within an already-bounds-checked slice.
+fn f32_at(buf: &[u8], off: usize) -> f32 {
+    f32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+}
+
+fn u32_at(buf: &[u8], off: usize) -> u32 {
+    u32::from_le_bytes([buf[off], buf[off + 1], buf[off + 2], buf[off + 3]])
+}
+
+fn u16_at(buf: &[u8], off: usize) -> u16 {
+    u16::from_le_bytes([buf[off], buf[off + 1]])
+}
+
+/// Decode a chrome channel buffer into a `ChromeState`. Reads the header, then
+/// every record in wire order, then walks the trailing UTF-8 blob assigning each
+/// label's text (by `textByteLen`) then each cursor's name (by `nameByteLen`) in
+/// record order. Fail-fast on any out-of-bounds read or invalid UTF-8.
+pub fn decode_chrome(buf: &[u8]) -> Result<ChromeState, DeltaError> {
+    if buf.len() < CHROME_HEADER_SIZE {
+        return Err(DeltaError::Truncated);
+    }
+
+    // -- header ------------------------------------------------------------
+    let selection_count = u16_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOUNT) as usize;
+    let snap_line_count = u16_at(buf, CHROME_HEADER_OFFSET_SNAPLINECOUNT) as usize;
+    let label_count = u16_at(buf, CHROME_HEADER_OFFSET_LABELCOUNT) as usize;
+    let cursor_count = u16_at(buf, CHROME_HEADER_OFFSET_CURSORCOUNT) as usize;
+    let corner_handle_count = u16_at(buf, CHROME_HEADER_OFFSET_CORNERHANDLECOUNT) as usize;
+    let path_vertex_count = u16_at(buf, CHROME_HEADER_OFFSET_PATHVERTEXCOUNT) as usize;
+    let measure_line_count = u16_at(buf, CHROME_HEADER_OFFSET_MEASURELINECOUNT) as usize;
+    let remote_selection_count = u16_at(buf, CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT) as usize;
+    let pen_guide_count = u16_at(buf, CHROME_HEADER_OFFSET_PENGUIDECOUNT) as usize;
+    let layout_grid_count = u16_at(buf, CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT) as usize;
+    let flags = u16_at(buf, CHROME_HEADER_OFFSET_FLAGS);
+    let theme = buf[CHROME_HEADER_OFFSET_THEME];
+    let selection_color = u32_at(buf, CHROME_HEADER_OFFSET_SELECTIONCOLOR);
+    let primary_color = u32_at(buf, CHROME_HEADER_OFFSET_PRIMARYCOLOR);
+    let has_marquee = flags & CHROME_HEADER_FLAG_HAS_MARQUEE != 0;
+    let has_hover = flags & CHROME_HEADER_FLAG_HAS_HOVER != 0;
+
+    let mut state = ChromeState {
+        selection_color,
+        primary_color,
+        theme,
+        ..ChromeState::default()
+    };
+
+    // A bounds-checked cursor over the fixed-record region (everything before the
+    // trailing blob). `take` returns the record slice or `Truncated`.
+    let mut c = Cursor::new(buf, CHROME_HEADER_SIZE, buf.len());
+
+    // Per-record byte lengths for the trailing blob, in wire order: labels first,
+    // then cursors. Filled as we read each record so the blob walk below stays a
+    // single linear pass.
+    let mut label_byte_lens: Vec<usize> = Vec::with_capacity(label_count);
+    let mut cursor_byte_lens: Vec<usize> = Vec::with_capacity(cursor_count);
+
+    // -- selection records -------------------------------------------------
+    state.selection.reserve(selection_count);
+    for _ in 0..selection_count {
+        let rec = c.take(CHROME_SELECTION_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_SELECTION_OFFSET_FLAGS];
+        state.selection.push(ChromeSelection {
+            bbox: read_box(
+                rec,
+                0,
+                CHROME_SELECTION_OFFSET_X,
+                CHROME_SELECTION_OFFSET_Y,
+                CHROME_SELECTION_OFFSET_W,
+                CHROME_SELECTION_OFFSET_H,
+                CHROME_SELECTION_OFFSET_ROTATION,
+            ),
+            is_component: rec_flags & CHROME_SELECTION_FLAG_IS_COMPONENT != 0,
+            is_primary: rec_flags & CHROME_SELECTION_FLAG_IS_PRIMARY != 0,
+            show_handles: rec_flags & CHROME_SELECTION_FLAG_SHOW_HANDLES != 0,
+            is_drop_target: rec_flags & CHROME_SELECTION_FLAG_IS_DROP_TARGET != 0,
+            handle_mask: rec[CHROME_SELECTION_OFFSET_HANDLEMASK],
+        });
+    }
+
+    // -- snap line records -------------------------------------------------
+    state.snap_lines.reserve(snap_line_count);
+    for _ in 0..snap_line_count {
+        let rec = c.take(CHROME_SNAP_LINE_RECORD_SIZE)?;
+        state.snap_lines.push(SnapLine {
+            axis: rec[CHROME_SNAP_LINE_OFFSET_AXIS],
+            value: f32_at(rec, CHROME_SNAP_LINE_OFFSET_VALUE),
+        });
+    }
+
+    // -- marquee rect (gated on flag) — axis-aligned, no rotation field ----
+    // The ONE `ChromeBox` NOT built via `read_box` (no rotation field to read)
+    // — `.max(0.0)` on w/h repeats that helper's P0 #16 guard by hand so the
+    // "one boundary" claim holds for every box kind, not five of six.
+    if has_marquee {
+        let rec = c.take(CHROME_MARQUEE_RECT_SIZE)?;
+        state.marquee = Some(ChromeBox {
+            x: f32_at(rec, CHROME_MARQUEE_OFFSET_X),
+            y: f32_at(rec, CHROME_MARQUEE_OFFSET_Y),
+            w: f32_at(rec, CHROME_MARQUEE_OFFSET_W).max(0.0),
+            h: f32_at(rec, CHROME_MARQUEE_OFFSET_H).max(0.0),
+            rotation: 0.0,
+        });
+    }
+
+    // -- hover rect (gated on flag) ----------------------------------------
+    if has_hover {
+        let rec = c.take(CHROME_HOVER_RECT_SIZE)?;
+        state.hover = Some(read_box(
+            rec,
+            0,
+            CHROME_HOVER_OFFSET_X,
+            CHROME_HOVER_OFFSET_Y,
+            CHROME_HOVER_OFFSET_W,
+            CHROME_HOVER_OFFSET_H,
+            CHROME_HOVER_OFFSET_ROTATION,
+        ));
+    }
+
+    // -- label records (text comes from the trailing blob) -----------------
+    state.labels.reserve(label_count);
+    for _ in 0..label_count {
+        let rec = c.take(CHROME_LABEL_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_LABEL_OFFSET_FLAGS];
+        let byte_len = u16_at(rec, CHROME_LABEL_OFFSET_TEXTBYTELEN) as usize;
+        label_byte_lens.push(byte_len);
+        state.labels.push(ChromeLabel {
+            bbox: read_box(
+                rec,
+                0,
+                CHROME_LABEL_OFFSET_X,
+                CHROME_LABEL_OFFSET_Y,
+                CHROME_LABEL_OFFSET_W,
+                CHROME_LABEL_OFFSET_H,
+                CHROME_LABEL_OFFSET_ROTATION,
+            ),
+            font_size: f32_at(rec, CHROME_LABEL_OFFSET_FONTSIZEPX),
+            color: u32_at(rec, CHROME_LABEL_OFFSET_COLOR),
+            selected: rec_flags & CHROME_LABEL_FLAG_SELECTED != 0,
+            hovered: rec_flags & CHROME_LABEL_FLAG_HOVERED != 0,
+            text: String::new(), // filled from the blob below
+        });
+    }
+
+    // -- cursor records (name comes from the trailing blob) ----------------
+    state.cursors.reserve(cursor_count);
+    for _ in 0..cursor_count {
+        let rec = c.take(CHROME_CURSOR_RECORD_SIZE)?;
+        let byte_len = u16_at(rec, CHROME_CURSOR_OFFSET_NAMEBYTELEN) as usize;
+        cursor_byte_lens.push(byte_len);
+        state.cursors.push(ChromeCursor {
+            x: f32_at(rec, CHROME_CURSOR_OFFSET_X),
+            y: f32_at(rec, CHROME_CURSOR_OFFSET_Y),
+            color: u32_at(rec, CHROME_CURSOR_OFFSET_COLOR),
+            name: String::new(), // filled from the blob below
+        });
+    }
+
+    // -- corner-handle records (no blob content; sit before the blob) ------
+    state.corner_handles.reserve(corner_handle_count);
+    for _ in 0..corner_handle_count {
+        let rec = c.take(CHROME_CORNER_HANDLE_RECORD_SIZE)?;
+        state.corner_handles.push(ChromeCornerHandles {
+            bbox: read_box(
+                rec,
+                0,
+                CHROME_CORNER_HANDLE_OFFSET_X,
+                CHROME_CORNER_HANDLE_OFFSET_Y,
+                CHROME_CORNER_HANDLE_OFFSET_W,
+                CHROME_CORNER_HANDLE_OFFSET_H,
+                CHROME_CORNER_HANDLE_OFFSET_ROTATION,
+            ),
+            radii: [
+                f32_at(rec, CHROME_CORNER_HANDLE_OFFSET_R0),
+                f32_at(rec, CHROME_CORNER_HANDLE_OFFSET_R1),
+                f32_at(rec, CHROME_CORNER_HANDLE_OFFSET_R2),
+                f32_at(rec, CHROME_CORNER_HANDLE_OFFSET_R3),
+            ],
+        });
+    }
+
+    // -- path-vertex records (no blob content; after corner handles, before blob)
+    state.path_vertices.reserve(path_vertex_count);
+    for _ in 0..path_vertex_count {
+        let rec = c.take(CHROME_PATH_VERTEX_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_PATH_VERTEX_OFFSET_FLAGS];
+        state.path_vertices.push(ChromePathVertex {
+            ax: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_AX),
+            ay: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_AY),
+            in_x: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_INX),
+            in_y: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_INY),
+            out_x: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_OUTX),
+            out_y: f32_at(rec, CHROME_PATH_VERTEX_OFFSET_OUTY),
+            has_in: rec_flags & CHROME_PATH_VERTEX_FLAG_HAS_IN != 0,
+            has_out: rec_flags & CHROME_PATH_VERTEX_FLAG_HAS_OUT != 0,
+        });
+    }
+
+    // -- measure-line records (no blob content; after path vertices, before blob)
+    state.measure_lines.reserve(measure_line_count);
+    for _ in 0..measure_line_count {
+        let rec = c.take(CHROME_MEASURE_LINE_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_MEASURE_LINE_OFFSET_FLAGS];
+        state.measure_lines.push(ChromeMeasureLine {
+            x1: f32_at(rec, CHROME_MEASURE_LINE_OFFSET_X1),
+            y1: f32_at(rec, CHROME_MEASURE_LINE_OFFSET_Y1),
+            x2: f32_at(rec, CHROME_MEASURE_LINE_OFFSET_X2),
+            y2: f32_at(rec, CHROME_MEASURE_LINE_OFFSET_Y2),
+            start_tick: rec_flags & CHROME_MEASURE_LINE_FLAG_START_TICK != 0,
+            end_tick: rec_flags & CHROME_MEASURE_LINE_FLAG_END_TICK != 0,
+            equal_mark: rec_flags & CHROME_MEASURE_LINE_FLAG_EQUAL_MARK != 0,
+        });
+    }
+
+    // -- remote-selection records (no blob content; after measure lines, before blob)
+    state.remote_selections.reserve(remote_selection_count);
+    for _ in 0..remote_selection_count {
+        let rec = c.take(CHROME_REMOTE_SELECTION_RECORD_SIZE)?;
+        state.remote_selections.push(ChromeRemoteSelection {
+            bbox: read_box(
+                rec,
+                0,
+                CHROME_REMOTE_SELECTION_OFFSET_X,
+                CHROME_REMOTE_SELECTION_OFFSET_Y,
+                CHROME_REMOTE_SELECTION_OFFSET_W,
+                CHROME_REMOTE_SELECTION_OFFSET_H,
+                CHROME_REMOTE_SELECTION_OFFSET_ROTATION,
+            ),
+            color: u32_at(rec, CHROME_REMOTE_SELECTION_OFFSET_COLOR),
+        });
+    }
+
+    // -- pen-guide records (no blob content; after remote selections, before blob)
+    state.pen_guides.reserve(pen_guide_count);
+    for _ in 0..pen_guide_count {
+        let rec = c.take(CHROME_PEN_GUIDE_RECORD_SIZE)?;
+        let rec_flags = rec[CHROME_PEN_GUIDE_OFFSET_FLAGS];
+        state.pen_guides.push(ChromePenGuide {
+            x1: f32_at(rec, CHROME_PEN_GUIDE_OFFSET_X1),
+            y1: f32_at(rec, CHROME_PEN_GUIDE_OFFSET_Y1),
+            x2: f32_at(rec, CHROME_PEN_GUIDE_OFFSET_X2),
+            y2: f32_at(rec, CHROME_PEN_GUIDE_OFFSET_Y2),
+            is_rubber_band: rec_flags & CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND != 0,
+            is_hint: rec_flags & CHROME_PEN_GUIDE_FLAG_IS_HINT != 0,
+            is_connect: rec_flags & CHROME_PEN_GUIDE_FLAG_IS_CONNECT != 0,
+        });
+    }
+
+    // -- layout-grid records (no blob content; APPENDED after pen guides, before
+    //    the blob — the last no-blob record group) --
+    state.layout_grids.reserve(layout_grid_count);
+    for _ in 0..layout_grid_count {
+        let rec = c.take(CHROME_LAYOUT_GRID_RECORD_SIZE)?;
+        state.layout_grids.push(ChromeLayoutGrid {
+            x: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_X),
+            y: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_Y),
+            // `.max(0.0)` mirrors `read_box`'s P0 #16 wire-boundary guard: a
+            // corrupted/fuzzed negative or NaN band dimension is sanitized HERE
+            // so the draw path (a plain rect fill) can never receive one.
+            w: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_W).max(0.0),
+            h: f32_at(rec, CHROME_LAYOUT_GRID_OFFSET_H).max(0.0),
+            color: u32_at(rec, CHROME_LAYOUT_GRID_OFFSET_COLOR),
+        });
+    }
+
+    // -- trailing UTF-8 blob: label texts then cursor names, in record order
+    for (label, len) in state.labels.iter_mut().zip(label_byte_lens) {
+        label.text = take_blob_str(&mut c, len)?;
+    }
+    for (cursor, len) in state.cursors.iter_mut().zip(cursor_byte_lens) {
+        cursor.name = take_blob_str(&mut c, len)?;
+    }
+
+    Ok(state)
+}
+
+/// Slice the next `len` bytes off the cursor as a `String`. Invalid UTF-8 in the
+/// blob is a malformed buffer → `Truncated` (fail-fast, never a panic).
+fn take_blob_str(c: &mut Cursor, len: usize) -> Result<String, DeltaError> {
+    let slice = c.take(len)?;
+    std::str::from_utf8(slice)
+        .map(str::to_owned)
+        .map_err(|_| DeltaError::Truncated)
+}

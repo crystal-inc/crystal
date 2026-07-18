@@ -1,3 +1,12 @@
+import {
+  isCanonicalImageAdjustments,
+  isImageCropTransform,
+  isImageScaleMode,
+  type ImageAdjustments,
+  type ImageCropTransform,
+  type ImageScaleMode,
+} from './image';
+
 export type Hex = string;
 export interface Point { x: number; y: number }
 
@@ -22,8 +31,46 @@ export interface Stop { color: Hex; position: number }
  */
 export type GradientTransform = [number, number, number, number, number, number];
 export interface LinearGradient { type: 'linear-gradient'; angle: number; stops: Stop[]; opacity?: number; transform?: GradientTransform }
-export interface RadialGradient { type: 'radial-gradient'; center?: Point; radius?: Point; stops: Stop[]; opacity?: number; transform?: GradientTransform }
-export type Paint = Solid | LinearGradient | RadialGradient;
+export interface RadialGradient { type: 'radial-gradient'; center: Point; radius: Point; stops: Stop[]; opacity?: number; transform?: GradientTransform }
+export interface ImagePaint {
+  type: 'image';
+  imageHash: string;
+  scaleMode: ImageScaleMode;
+  opacity?: number;
+  adjustments?: ImageAdjustments;
+  cropTransform?: ImageCropTransform;
+  tileScale?: number;
+}
+export type Paint = Solid | LinearGradient | RadialGradient | ImagePaint;
+
+export function assertValidImagePaint(paint: ImagePaint): void {
+  if (typeof paint.imageHash !== 'string' || paint.imageHash.length === 0) {
+    throw new InvalidPaintError('imageHash must not be empty');
+  }
+  if (!isImageScaleMode(paint.scaleMode)) {
+    throw new InvalidPaintError(`unknown image scale mode: ${JSON.stringify(paint.scaleMode)}`);
+  }
+  if (paint.opacity !== undefined && (!Number.isFinite(paint.opacity) || paint.opacity < 0 || paint.opacity > 1)) {
+    throw new InvalidPaintError('image opacity must be a finite number in [0,1]');
+  }
+  if (paint.adjustments) {
+    if (!isCanonicalImageAdjustments(paint.adjustments)) {
+      throw new InvalidPaintError('image adjustments must contain exactly the seven canonical fields in [-1,1]');
+    }
+  }
+  if (paint.cropTransform) {
+    if (paint.scaleMode !== 'crop') throw new InvalidPaintError('cropTransform requires scaleMode "crop"');
+    if (!isImageCropTransform(paint.cropTransform)) {
+      throw new InvalidPaintError('cropTransform must contain six finite numbers');
+    }
+  }
+  if (paint.tileScale !== undefined) {
+    if (paint.scaleMode !== 'tile') throw new InvalidPaintError('tileScale requires scaleMode "tile"');
+    if (!Number.isFinite(paint.tileScale) || paint.tileScale <= 0) {
+      throw new InvalidPaintError('tileScale must be a finite positive number');
+    }
+  }
+}
 
 const clampStops = (stops: Stop[]): Stop[] => {
   if (stops.length === 0) throw new InvalidPaintError('gradient requires at least one stop');
@@ -44,10 +91,34 @@ export function linearGradient(o: { angle: number; stops: Stop[]; opacity?: numb
   return g;
 }
 export function radialGradient(o: { center?: Point; radius?: Point; stops: Stop[]; opacity?: number; transform?: GradientTransform }): RadialGradient {
-  const g: RadialGradient = { type: 'radial-gradient', stops: clampStops(o.stops) };
-  if (o.center) g.center = o.center;
-  if (o.radius) g.radius = o.radius;
+  const g: RadialGradient = {
+    type: 'radial-gradient',
+    center: o.center ? { ...o.center } : { x: 0.5, y: 0.5 },
+    radius: o.radius ? { ...o.radius } : { x: 0.5, y: 0.5 },
+    stops: clampStops(o.stops),
+  };
   if (o.opacity !== undefined) g.opacity = o.opacity;
   if (o.transform) g.transform = [...o.transform];
   return g;
+}
+
+export function imageFill(o: {
+  imageHash: string;
+  scaleMode: ImageScaleMode;
+  opacity?: number;
+  adjustments?: ImageAdjustments;
+  cropTransform?: ImageCropTransform;
+  tileScale?: number;
+}): ImagePaint {
+  const paint: ImagePaint = {
+    type: 'image',
+    imageHash: o.imageHash,
+    scaleMode: o.scaleMode,
+    ...(o.opacity === undefined ? {} : { opacity: o.opacity }),
+    ...(o.adjustments ? { adjustments: { ...o.adjustments } } : {}),
+    ...(o.cropTransform ? { cropTransform: [...o.cropTransform] as ImageCropTransform } : {}),
+    ...(o.tileScale === undefined ? {} : { tileScale: o.tileScale }),
+  };
+  assertValidImagePaint(paint);
+  return paint;
 }

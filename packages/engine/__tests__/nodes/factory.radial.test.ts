@@ -1,0 +1,94 @@
+import { describe, it, expect, beforeEach } from 'vitest';
+import { createNode } from '../../src/nodes/factory';
+import { setIdGenerator } from '@repo/shared';
+import { hasComponent } from '../../src/nodes/guards';
+import { NODE_TYPE_CONFIG } from '../../src/nodes/typeConfig/typeRegistry';
+import { DEFAULT_STAR_INNER_RATIO } from '../../src/geometry/radialShape';
+import {
+  DEFAULT_POLYGON_POINT_COUNT,
+  DEFAULT_STAR_POINT_COUNT,
+} from '../../src/nodes/components/RadialShape';
+
+describe('createNode — polygon / star', () => {
+  let counter = 0;
+  beforeEach(() => {
+    counter = 0;
+    setIdGenerator(() => `test_${++counter}`);
+  });
+
+  it('polygon and star are distinct node types', () => {
+    expect(createNode('polygon').type).toBe('polygon');
+    expect(createNode('star').type).toBe('star');
+  });
+
+  it('polygon carries a radialShape with the default point count and NO innerRatio (⇒ polygon)', () => {
+    const node = createNode('polygon');
+    expect(hasComponent(node, 'radialShape')).toBe(true);
+    if (hasComponent(node, 'radialShape')) {
+      expect(node.components.radialShape.pointCount).toBe(DEFAULT_POLYGON_POINT_COUNT);
+      expect(node.components.radialShape.innerRatio).toBeUndefined();
+    }
+  });
+
+  it('star carries a radialShape with the default point count and innerRatio 0.382 (⇒ star)', () => {
+    const node = createNode('star');
+    expect(hasComponent(node, 'radialShape')).toBe(true);
+    if (hasComponent(node, 'radialShape')) {
+      expect(node.components.radialShape.pointCount).toBe(DEFAULT_STAR_POINT_COUNT);
+      expect(node.components.radialShape.innerRatio).toBe(DEFAULT_STAR_INNER_RATIO);
+      expect(node.components.radialShape.innerRatio).toBe(0.382);
+    }
+  });
+
+  it('both carry the canonical leaf components like rect (fills / strokes / effects / scalar cornerRadius / cornerSmoothing)', () => {
+    for (const type of ['polygon', 'star'] as const) {
+      const node = createNode(type);
+      expect(hasComponent(node, 'fills')).toBe(true);
+      expect(hasComponent(node, 'strokes')).toBe(true);
+      expect(hasComponent(node, 'effects')).toBe(true);
+      expect(hasComponent(node, 'cornerRadius')).toBe(true);
+      expect(hasComponent(node, 'cornerSmoothing')).toBe(true);
+      if (hasComponent(node, 'cornerRadius')) {
+        // scalar corner radius, defaulting to 0
+        expect(node.components.cornerRadius.cornerRadius).toBe(0);
+      }
+      // parametric leaf: never a container, never a path / text carrier
+      expect(hasComponent(node, 'children')).toBe(false);
+      expect(hasComponent(node, 'path')).toBe(false);
+      expect(hasComponent(node, 'text')).toBe(false);
+    }
+  });
+
+  it('polygon uses the neutral grey solid leaf fill (like rect / ellipse)', () => {
+    const node = createNode('polygon');
+    if (hasComponent(node, 'fills')) {
+      expect(node.components.fills.fills).toHaveLength(1);
+      expect(node.components.fills.fills[0]!.paint.type).toBe('solid');
+    }
+  });
+
+  it('accepts a radialShape override at construction', () => {
+    const node = createNode('polygon', { radialShape: { pointCount: 6 } });
+    if (hasComponent(node, 'radialShape')) {
+      expect(node.components.radialShape.pointCount).toBe(6);
+    }
+  });
+});
+
+describe('NODE_TYPE_CONFIG — polygon / star', () => {
+  it('use the radial geometry primitive', () => {
+    expect(NODE_TYPE_CONFIG.polygon.geometry.primitive).toBe('radial');
+    expect(NODE_TYPE_CONFIG.star.geometry.primitive).toBe('radial');
+  });
+
+  it('are drag-created, componentable, auto-layout participants, and NOT containers / root-only', () => {
+    for (const type of ['polygon', 'star'] as const) {
+      const cfg = NODE_TYPE_CONFIG[type];
+      expect(cfg.creation.mode).toBe('drag');
+      expect(cfg.componentSystem.componentable).toBe(true);
+      expect(cfg.autoLayout.participates).toBe(true);
+      expect(cfg.parenting.acceptsChildren).toBe(false);
+      expect(cfg.parenting.rootOnly).toBe(false);
+    }
+  });
+});

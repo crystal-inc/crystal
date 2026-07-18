@@ -4,15 +4,15 @@
  * These paths were previously UNTESTED — the presence-reading suites
  * (modifiers / groupScale / constraintReflow / snapBypass / forkHandleGrab)
  * never call `onPointerUp`, so they'd stay green even if the commit regressed.
- * The migration to the `LiveGesture` primitive routes commit through
+ * The migration to `NodeLiveEditSession` routes commit through
  * `gesture.commit(label, finalize)`, where the `finalize` REPLACES the default
  * `writeOverridesToGraph`. That distinction is load-bearing here:
  *
  *  - The gesture PREVIEWS constraint-frame children live (presence), but the
  *    committed set is `lastUpdates` — which EXCLUDES those children. Writing them
- *    on commit would let `ConstraintsSystem` reflow the already-reflowed child off
+ *    on commit would let `SceneGeometrySystem` reflow the already-reflowed child off
  *    a stale prev-size → double-apply (a `max` child would land at 260, not 160).
- *    The commit must therefore leave the children to `ConstraintsSystem`.
+ *    The commit must therefore coordinate with `SceneGeometrySystem`.
  *  - The commit carries two side effects the override map can't express: a
  *    resized auto-layout frame's `widthSizing`/`heightSizing` → `'fixed'`, and a
  *    resized text node's `autoResize` → `'fixed'`.
@@ -21,46 +21,52 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import { DEFAULT_LAYOUT_CONFIG } from '@repo/engine/layout';
 import type { CanvasStateProvider } from '../../src/types';
 import type { DirtyFlags } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
-import { ConstraintsSystem } from '../../src/systems/ConstraintsSystem';
+import { SceneGeometrySystem } from '../../src/systems/SceneGeometryProjection';
 
-function makeCtx(
-  graph: ReturnType<typeof createStandaloneSceneGraph>,
-  selectedIds: Set<string>,
-) {
+function makeCtx(graph: ReturnType<typeof createStandaloneSceneGraph>, selectedIds: Set<string>) {
   let lastPresence: unknown = null;
   const commits: string[] = [];
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
     // Runs the commit body synchronously against the real graph (mirrors
     // doc.atomic's one-batch semantics closely enough for these assertions) and
     // records the label so "one undo entry" is a length-1 check.
-    commit: async (label: string, fn: () => void): Promise<void> => {
+    commit: async (label: string, fn: (scene: typeof graph) => void): Promise<void> => {
       commits.push(label);
-      fn();
+      fn(graph);
     },
+    commitEphemeral: (write: () => void) => write(),
   } as unknown as CanvasStateProvider;
 
   const ctx = {
     state,
+    localScene: new LocalScene(graph),
     keyboard: { onKeydown: () => () => {}, onKeyup: () => () => {} },
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => lastPresence,
-      setLocalPresence: (p: unknown) => { lastPresence = p; },
+      setLocalPresence: (p: unknown) => {
+        lastPresence = p;
+      },
     },
     getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   return { ctx, getPresence: () => lastPresence, commits };
 }
@@ -79,7 +85,7 @@ function ptr(type: string, screenX: number, screenY: number): PointerEvent {
   } as unknown as PointerEvent;
 }
 
-/** Minimal DirtyFlags for driving ConstraintsSystem.update in a test. */
+/** Minimal DirtyFlags for driving SceneGeometrySystem.update in a test. */
 function emptyDirty(): DirtyFlags {
   return {
     isEmpty: true,
@@ -98,19 +104,35 @@ function emptyDirty(): DirtyFlags {
 describe('TransformInteraction commit — constraint children are NOT double-applied', () => {
   it('commits parent + constraint child atomically, then the system does not apply it twice', async () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'f' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 60, y: 10, width: 20, height: 20 } }), id: 'a' }, 'f');
-    graph.updateComponent('a', 'constraints', { horizontal: 'max', vertical: 'min' });
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100 },
+      }),
+      id: 'f',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 60, y: 10, width: 20, height: 20 },
+        }),
+        id: 'a',
+      },
+      'f',
+    );
+    graph.updateComponent('a', 'constraints', {
+      horizontal: 'max',
+      vertical: 'min',
+    });
 
     const { ctx, commits } = makeCtx(graph, new Set(['f']));
 
-    // ConstraintsSystem must first SEE the frame at 100 (seeds its lastSize), so a
+    // SceneGeometrySystem must first see the frame at 100 (seeds its last size), so a
     // later resize registers as a size delta rather than a first-sight seed.
-    const system = new ConstraintsSystem();
+    const system = new SceneGeometrySystem();
     system.init({
       state: {
         getGraph: () => graph,
-        updateComponent: (id: string, key: never, partial: never) => graph.updateComponent(id, key, partial),
+        commitEphemeral: (write: () => void) => write(),
       },
     } as never);
     system.update(emptyDirty()); // seed frame lastSize = 100×100
@@ -128,7 +150,7 @@ describe('TransformInteraction commit — constraint children are NOT double-app
     // The gesture writes the resolved child in the SAME atomic as the frame.
     expect(graph.getNode('a')!.components.transform.x).toBe(160);
 
-    // The coordination token advances ConstraintsSystem's baseline without a
+    // The coordination token advances SceneGeometrySystem's baseline without a
     // second reflow. A stale 100px baseline would incorrectly move x to 260.
     system.update(emptyDirty());
     expect(graph.getNode('a')!.components.transform.x).toBe(160);
@@ -138,7 +160,12 @@ describe('TransformInteraction commit — constraint children are NOT double-app
 describe('TransformInteraction commit — sizing-mode side effects', () => {
   it('resizing an auto-layout frame commits widthSizing/heightSizing = fixed', async () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'af' });
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 0, y: 0, width: 100, height: 100 },
+      }),
+      id: 'af',
+    });
     // DEFAULT_LAYOUT_CONFIG hugs on both axes — so the flip to 'fixed' is visible.
     graph.updateComponent('af', 'children', { layout: DEFAULT_LAYOUT_CONFIG });
 
@@ -157,7 +184,12 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
 
   it('resizing a text node commits autoResize = fixed', async () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('text', { transform: { x: 0, y: 0, width: 100, height: 40 } }), id: 't' });
+    graph.addNode({
+      ...createNode('text', {
+        transform: { x: 0, y: 0, width: 100, height: 40 },
+      }),
+      id: 't',
+    });
     // Start from a non-fixed autoResize so the flip is observable.
     graph.updateComponent('t', 'text', { autoResize: 'auto-both' });
 
@@ -176,7 +208,12 @@ describe('TransformInteraction commit — sizing-mode side effects', () => {
 describe('TransformInteraction commit — one entry per gesture, cancel discards', () => {
   it('a plain resize commits the moved node exactly once', async () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('rect', { transform: { x: 100, y: 50, width: 100, height: 80 } }), id: 'a' });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 100, y: 50, width: 100, height: 80 },
+      }),
+      id: 'a',
+    });
 
     const { ctx, commits, getPresence } = makeCtx(graph, new Set(['a']));
     const t = new TransformInteraction(ctx);
@@ -193,7 +230,12 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
 
   it('pointercancel discards — no commit, committed graph unchanged, presence cleared', async () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('rect', { transform: { x: 100, y: 50, width: 100, height: 80 } }), id: 'a' });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 100, y: 50, width: 100, height: 80 },
+      }),
+      id: 'a',
+    });
 
     const { ctx, commits, getPresence } = makeCtx(graph, new Set(['a']));
     const t = new TransformInteraction(ctx);
@@ -204,13 +246,23 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
 
     expect(commits).toEqual([]);
     // Node snaps back to its pre-gesture transform (never committed).
-    expect(graph.getNode('a')!.components.transform).toMatchObject({ x: 100, y: 50, width: 100, height: 80 });
+    expect(graph.getNode('a')!.components.transform).toMatchObject({
+      x: 100,
+      y: 50,
+      width: 100,
+      height: 80,
+    });
     expect(getPresence()).toBeNull();
   });
 
   it('a bare handle-click (down then up, no move) commits nothing', async () => {
     const graph = createStandaloneSceneGraph();
-    graph.addNode({ ...createNode('rect', { transform: { x: 100, y: 50, width: 100, height: 80 } }), id: 'a' });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 100, y: 50, width: 100, height: 80 },
+      }),
+      id: 'a',
+    });
 
     const { ctx, commits, getPresence } = makeCtx(graph, new Set(['a']));
     const t = new TransformInteraction(ctx);
@@ -220,6 +272,11 @@ describe('TransformInteraction commit — one entry per gesture, cancel discards
     // No preview → no atomic → no undo entry; the begin() seed is cleared.
     expect(commits).toEqual([]);
     expect(getPresence()).toBeNull();
-    expect(graph.getNode('a')!.components.transform).toMatchObject({ x: 100, y: 50, width: 100, height: 80 });
+    expect(graph.getNode('a')!.components.transform).toMatchObject({
+      x: 100,
+      y: 50,
+      width: 100,
+      height: 80,
+    });
   });
 });

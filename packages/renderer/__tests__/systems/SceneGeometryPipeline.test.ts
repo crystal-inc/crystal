@@ -1,0 +1,413 @@
+import { describe, expect, it, vi } from "vitest";
+import {
+  createNode,
+  textSchema,
+  type NodeComponents,
+} from "@repo/engine/nodes";
+import { DEFAULT_LAYOUT_CONFIG } from "@repo/engine/layout";
+import { createStandaloneSceneGraph } from "@repo/engine/testing";
+import type { SceneGraphLike } from "@repo/engine/scene";
+import { prosemirrorJSONToYXmlFragment } from "y-prosemirror";
+import {
+  SceneGeometryProjection,
+  SceneGeometrySystem,
+  type GeometryReadView,
+  type GeometryStage,
+  type SceneGeometryPlan,
+} from "../../src/systems/SceneGeometryProjection";
+import type { CanvasStateProvider, DirtyFlags } from "../../src/types";
+
+function readGraph(graph: SceneGraphLike): GeometryReadView {
+  return {
+    getNode: (id) => graph.getNode(id),
+    getChildIds: (id) => graph.getChildIds(id),
+    getRootIds: () => graph.getRootIds(),
+  };
+}
+
+function applyPlan(graph: SceneGraphLike, plan: SceneGeometryPlan): void {
+  for (const [id, patch] of plan) {
+    for (const [key, component] of Object.entries(patch)) {
+      graph.updateComponent(
+        id,
+        key as keyof NodeComponents,
+        component as never,
+      );
+    }
+  }
+}
+
+function serialize(plan: SceneGeometryPlan): unknown {
+  return [...plan.entries()]
+    .sort(([left], [right]) => left.localeCompare(right))
+    .map(([id, patch]) => [id, patch]);
+}
+
+function emptyDirty(ids: readonly string[]): DirtyFlags {
+  return {
+    isEmpty: ids.length === 0,
+    nodes: new Set(ids),
+    nodeTouches: new Map(),
+    viewport: false,
+    selection: false,
+    background: false,
+    cursor: false,
+    editing: false,
+    variables: false,
+    presence: false,
+  };
+}
+
+function writeText(graph: SceneGraphLike, id: string, value: string): void {
+  const node = graph.getNode(id);
+  if (!node?.components.text) throw new Error(`Expected text node ${id}`);
+  const fragment = node.components.text.doc;
+  while (fragment.length > 0) fragment.delete(0);
+  const doc = textSchema.nodes.doc!.create(null, [
+    textSchema.nodes.paragraph!.create(
+      null,
+      value ? [textSchema.text(value)] : [],
+    ),
+  ]);
+  prosemirrorJSONToYXmlFragment(textSchema, doc.toJSON(), fragment);
+}
+
+describe("SceneGeometryProjection pipeline", () => {
+  it("returns one immutable plan for constraints without mutating the source graph", () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 200, height: 100 },
+    });
+    const child = createNode("rect", {
+      transform: { x: 10, y: 10, width: 20, height: 20 },
+      constraints: { horizontal: "max", vertical: "min" },
+    });
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+
+    const result = new SceneGeometryProjection().project(readGraph(graph), {
+      invalidatedIds: [frame.id],
+      previousContainerSizes: new Map([
+        [frame.id, { width: 100, height: 100 }],
+      ]),
+    });
+
+    expect(graph.getNode(child.id)?.components.transform.x).toBe(10);
+    expect(result.patches.get(child.id)?.transform?.x).toBe(110);
+    expect(result.diagnostics).toEqual([]);
+
+    applyPlan(graph, result.patches);
+    const settled = new SceneGeometryProjection().project(readGraph(graph), {
+      invalidatedIds: [frame.id],
+      previousContainerSizes: new Map([
+        [frame.id, { width: 200, height: 100 }],
+      ]),
+    });
+    expect(settled.patches.size).toBe(0);
+  });
+
+  it("scales a fill group children and internal gaps by the same ratio before auto-fit", () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 300, height: 100 },
+      children: {
+        layout: {
+          ...DEFAULT_LAYOUT_CONFIG,
+          mode: "horizontal",
+          widthSizing: "fixed",
+          heightSizing: "fixed",
+          paddingTop: 0,
+          paddingRight: 0,
+          paddingBottom: 0,
+          paddingLeft: 0,
+          gap: 0,
+        },
+      },
+    });
+    const group = createNode("group", {
+      transform: { x: 0, y: 0, width: 100, height: 40 },
+      layoutChild: {
+        sizingAlongPrimary: "fill",
+        sizingAlongCross: "fixed",
+        isAbsolute: false,
+      },
+    });
+    const first = createNode("rect", {
+      transform: { x: 0, y: 0, width: 40, height: 40 },
+    });
+    const second = createNode("rect", {
+      transform: { x: 60, y: 0, width: 40, height: 40 },
+    });
+    graph.addNode(frame);
+    graph.addNode(group, frame.id);
+    graph.addNode(first, group.id);
+    graph.addNode(second, group.id);
+
+    const result = new SceneGeometryProjection().project(readGraph(graph), {
+      invalidatedIds: [frame.id],
+    });
+
+    expect(result.patches.get(group.id)?.transform?.width).toBe(300);
+    expect(result.patches.get(first.id)?.transform?.width).toBe(120);
+    expect(result.patches.get(second.id)?.transform).toMatchObject({
+      x: 180,
+      width: 120,
+    });
+  });
+
+  it("produces the same plan for every dirty-id permutation", () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 100, height: 40 },
+      children: {
+        layout: { ...DEFAULT_LAYOUT_CONFIG, mode: "horizontal", gap: 20 },
+      },
+    });
+    const first = createNode("rect", {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    const second = createNode("rect", {
+      transform: { x: 18, y: 0, width: 10, height: 10 },
+    });
+    graph.addNode(frame);
+    graph.addNode(first, frame.id);
+    graph.addNode(second, frame.id);
+    const projection = new SceneGeometryProjection();
+
+    const forward = projection.project(readGraph(graph), {
+      invalidatedIds: [frame.id, second.id, first.id],
+    });
+    const reverse = projection.project(readGraph(graph), {
+      invalidatedIds: [first.id, second.id, frame.id],
+    });
+
+    expect(serialize(forward.patches)).toEqual(serialize(reverse.patches));
+  });
+
+  it("projects auto-fit bounds and child compensation for groups and component sets", () => {
+    const graph = createStandaloneSceneGraph();
+    const group = createNode("group", {
+      transform: { x: 5, y: 6, width: 500, height: 500 },
+    });
+    const groupChild = createNode("rect", {
+      transform: { x: 30, y: 40, width: 100, height: 80 },
+    });
+    const componentSet = createNode("frame", {
+      transform: { x: 0, y: 0, width: 500, height: 500 },
+      componentSet: { defaultVariantId: "" },
+      component: { isComponent: true },
+    });
+    const variant = createNode("frame", {
+      transform: { x: 30, y: 40, width: 100, height: 80 },
+      component: { isComponent: true },
+    });
+    graph.addNode(group);
+    graph.addNode(groupChild, group.id);
+    graph.addNode(componentSet);
+    graph.addNode(variant, componentSet.id);
+
+    const result = new SceneGeometryProjection().project(readGraph(graph));
+
+    expect(result.patches.get(group.id)?.transform).toMatchObject({
+      x: 35,
+      y: 46,
+      width: 100,
+      height: 80,
+    });
+    expect(result.patches.get(groupChild.id)?.transform).toMatchObject({
+      x: 0,
+      y: 0,
+    });
+    expect(result.patches.get(componentSet.id)?.transform).toMatchObject({
+      x: 10,
+      y: 20,
+      width: 140,
+      height: 120,
+    });
+    expect(result.patches.get(variant.id)?.transform).toMatchObject({
+      x: 20,
+      y: 20,
+    });
+  });
+
+  it("projects every text auto-resize mode from one canonical measurement route", () => {
+    const graph = createStandaloneSceneGraph();
+    const both = createNode("text", {
+      transform: { x: 0, y: 0, width: 1, height: 1 },
+    });
+    const height = createNode("text", {
+      transform: { x: 0, y: 0, width: 80, height: 1 },
+    });
+    const width = createNode("text", {
+      transform: { x: 0, y: 0, width: 1, height: 1 },
+    });
+    const fixed = createNode("text", {
+      transform: { x: 0, y: 0, width: 200, height: 50 },
+    });
+    graph.addNode(both);
+    graph.addNode(height);
+    graph.addNode(width);
+    graph.addNode(fixed);
+    graph.updateComponent(both.id, "text", { autoResize: "auto-both" });
+    graph.updateComponent(height.id, "text", { autoResize: "auto-height" });
+    graph.updateComponent(width.id, "text", { autoResize: "auto-width" });
+    graph.updateComponent(fixed.id, "text", { autoResize: "fixed" });
+    writeText(graph, both.id, "Hello");
+    writeText(graph, height.id, "The quick brown fox jumps over the lazy dog");
+    writeText(graph, width.id, "Hello world");
+    writeText(graph, fixed.id, "Unchanged");
+
+    const result = new SceneGeometryProjection().project(readGraph(graph));
+
+    expect(result.patches.get(both.id)?.transform).toMatchObject({
+      width: expect.any(Number),
+      height: expect.any(Number),
+    });
+    expect(result.patches.get(both.id)!.transform!.width).toBeGreaterThan(1);
+    expect(result.patches.get(height.id)?.transform).toMatchObject({
+      width: 80,
+    });
+    expect(result.patches.get(height.id)!.transform!.height).toBeGreaterThan(1);
+    expect(result.patches.get(width.id)!.transform!.width).toBeGreaterThan(1);
+    expect(result.patches.get(width.id)?.transform?.height).toBeCloseTo(
+      19.2,
+      0,
+    );
+    expect(result.patches.has(fixed.id)).toBe(false);
+  });
+
+  it("keeps normal-frame Left/Top children fixed when their parent resizes", () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 200, height: 200 },
+    });
+    const child = createNode("rect", {
+      transform: { x: 10, y: 15, width: 20, height: 25 },
+    });
+    graph.addNode(frame);
+    graph.addNode(child, frame.id);
+
+    const result = new SceneGeometryProjection().project(readGraph(graph), {
+      invalidatedIds: [frame.id],
+      previousContainerSizes: new Map([
+        [frame.id, { width: 100, height: 100 }],
+      ]),
+    });
+
+    expect(result.patches.has(child.id)).toBe(false);
+  });
+
+  it("bounds a non-converging extension stage and reports the responsible stage", () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode("rect", {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    graph.addNode(node);
+    const oscillating: GeometryStage = {
+      name: "oscillating-test-stage",
+      project({ read }): SceneGeometryPlan {
+        const current = read.getNode(node.id)!.components.transform;
+        return new Map([
+          [
+            node.id,
+            {
+              transform: { ...current, width: current.width === 10 ? 20 : 10 },
+            },
+          ],
+        ]);
+      },
+    };
+
+    const result = new SceneGeometryProjection({
+      stages: [oscillating],
+      maxPasses: 3,
+    }).project(readGraph(graph), { invalidatedIds: [node.id] });
+
+    expect(result.passes).toBe(3);
+    expect(result.diagnostics).toEqual([
+      expect.objectContaining({
+        kind: "non-convergence",
+        stages: ["oscillating-test-stage"],
+      }),
+    ]);
+  });
+});
+
+describe("SceneGeometrySystem ownership", () => {
+  it("applies every derived patch in one ephemeral write and re-feeds changed ids", () => {
+    const graph = createStandaloneSceneGraph();
+    const frame = createNode("frame", {
+      transform: { x: 0, y: 0, width: 100, height: 40 },
+      children: {
+        layout: { ...DEFAULT_LAYOUT_CONFIG, mode: "horizontal", gap: 20 },
+      },
+    });
+    const first = createNode("rect", {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    const second = createNode("rect", {
+      transform: { x: 18, y: 0, width: 10, height: 10 },
+    });
+    graph.addNode(frame);
+    graph.addNode(first, frame.id);
+    graph.addNode(second, frame.id);
+    const commitEphemeral = vi.fn((write: () => void) => write());
+    const state = {
+      getGraph: () => graph,
+      getEditingState: () => ({ nodeId: null }),
+      commitEphemeral,
+      updateComponent: (id: string, key: keyof NodeComponents, patch: never) =>
+        graph.updateComponent(id, key, patch),
+    } as unknown as CanvasStateProvider;
+    const system = new SceneGeometrySystem();
+    system.init({ state } as never);
+    const dirty = emptyDirty([frame.id]);
+
+    system.update(dirty);
+
+    expect(commitEphemeral).toHaveBeenCalledTimes(1);
+    expect(graph.getNode(second.id)?.components.transform.x).toBe(30);
+    expect(dirty.nodes.has(second.id)).toBe(true);
+  });
+
+  it("refuses to write a non-converged plan", () => {
+    const graph = createStandaloneSceneGraph();
+    const node = createNode("rect", {
+      transform: { x: 0, y: 0, width: 10, height: 10 },
+    });
+    graph.addNode(node);
+    const oscillating: GeometryStage = {
+      name: "oscillating-test-stage",
+      project({ read }) {
+        const current = read.getNode(node.id)!.components.transform;
+        return new Map([
+          [
+            node.id,
+            {
+              transform: { ...current, width: current.width === 10 ? 20 : 10 },
+            },
+          ],
+        ]);
+      },
+    };
+    const projection = new SceneGeometryProjection({
+      stages: [oscillating],
+      maxPasses: 2,
+    });
+    const commitEphemeral = vi.fn((write: () => void) => write());
+    const state = {
+      getGraph: () => graph,
+      commitEphemeral,
+    } as unknown as CanvasStateProvider;
+    const system = new SceneGeometrySystem(projection);
+    system.init({ state } as never);
+
+    system.update(emptyDirty([node.id]));
+
+    expect(commitEphemeral).not.toHaveBeenCalled();
+    expect(graph.getNode(node.id)?.components.transform.width).toBe(10);
+    expect(system.getDiagnostics()).toEqual([
+      expect.objectContaining({ kind: "non-convergence" }),
+    ]);
+  });
+});

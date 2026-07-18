@@ -3,6 +3,7 @@ import { captureContract } from './capture/contract'
 export * from './web-import/layer-tree'
 export * from './capture/diagnostics'
 export * from './capture/contract'
+export * from './plugin-network/contract'
 
 /**
  * The namespaced registry of every backend feature's contract — the ONE shape the server mounts

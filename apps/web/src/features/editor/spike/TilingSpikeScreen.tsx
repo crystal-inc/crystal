@@ -1,8 +1,8 @@
 /**
  * Task D.6 — `/spike-tiling/:sceneId` tiling-renderer spike.
  *
- * Dev-only screen that drives the Rust/WASM TILING renderer (`@repo/render-core`)
- * on a bench scene so we can eyeball it vs the PixiJS baseline:
+ * Dev-only screen that drives the Rust/WASM tiling renderer (`@repo/render-core`)
+ * on a bench scene for visual inspection:
  *   - load wasm + JS-create the WebGL2 (stencil) context + `init_gl`,
  *   - bulk-load the scene through `DeltaSerializerV2.serializeBulk()` → `apply_deltas`,
  *   - a rAF render loop with an 8ms budget (re-arm on Partial frames),
@@ -19,8 +19,8 @@ import { useRef, useState } from 'react';
 import { useMountEffect } from '@repo/shared/react';
 import { WorkspaceDoc } from '@repo/workspace';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
-import type { FrameMetricsSnapshot } from '@repo/renderer/render-core/FrameMetricsSnapshot';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
+import type { FrameMetricsSnapshot } from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { FrameSampler, summarizeFrames, type BenchResult, type FrameSummary } from '../bench/metrics';
 import { BENCH_SCENES, buildBenchScene, type BenchSceneId } from '../bench/buildBenchScene';

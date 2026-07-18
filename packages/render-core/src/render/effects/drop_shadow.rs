@@ -9,7 +9,7 @@ use skia_safe::{
 };
 
 use crate::render::geometry::{clamp_radii, ellipse_path, rounded_rect_path, silhouette};
-use crate::render::paints::{skia_blend, unpack_color4f};
+use crate::render::paints::{apply_user_blend, unpack_color4f};
 use crate::render::strokes::silhouette_is_closed;
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::{EffectKind, StrokePosition};
@@ -106,7 +106,11 @@ fn shadow_geometry(shape: &Shape, eff: &EffectiveLocal, spread: f32) -> Option<S
             // fallback (the ONLY dilate route, see the module D3 note). Text
             // (phase 5) has no fill silhouette, so `silhouette` returns None and
             // this short-circuits to None — no fill shadow.
-            Kind::Path | Kind::Text => Some(ShadowGeometry::Morphology(silhouette(shape, eff)?, spread)),
+            // Polygon / star (task 4.3) have arbitrary bezier contours like a
+            // path — same morphology dilate route (no closed-form offset).
+            Kind::Path | Kind::Text | Kind::Polygon | Kind::Star => {
+                Some(ShadowGeometry::Morphology(silhouette(shape, eff)?, spread))
+            }
             Kind::Line | Kind::Arrow => unreachable!("fills suppressed on stroke-only kinds"),
         };
     }
@@ -168,9 +172,7 @@ fn stroke_fill_path(path: &Path, width: f32) -> Option<Path> {
 /// shadows and are handled elsewhere.
 ///
 /// Opacity chain: shadow alpha = effect color's packed alpha × the
-/// accumulated `world_opacity` — the same ancestor chain fills use (TS: the
-/// shadow container is a child of the node container, so PixiJS multiplies
-/// the node's alpha onto it).
+/// accumulated `world_opacity` — the same ancestor chain fills use.
 pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, world_opacity: f32) {
     for effect in &shape.effects {
         if !effect.visible || effect.kind != EffectKind::DropShadow {
@@ -188,7 +190,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
             ShadowGeometry::MaskRRect(rrect) => {
                 let mut paint = Paint::new(unpack_color4f(effect.rgba), None);
                 paint.set_anti_alias(true);
-                paint.set_blend_mode(skia_blend(effect.blend_mode));
+                apply_user_blend(&mut paint, effect.blend_mode);
                 paint.set_alpha_f(paint.alpha_f() * world_opacity);
                 if effect.radius > 0.0 {
                     let sigma = shadow_sigma(effect.radius);
@@ -219,7 +221,7 @@ pub fn draw_drop_shadows(canvas: &Canvas, shape: &Shape, eff: &EffectiveLocal, w
 
         let mut paint = Paint::new(unpack_color4f(effect.rgba), None);
         paint.set_anti_alias(true);
-        paint.set_blend_mode(skia_blend(effect.blend_mode));
+        apply_user_blend(&mut paint, effect.blend_mode);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
         // Morphology (path-kind spread) runs FIRST, then the Gaussian — the
         // CSS order (spread expands the silhouette the blur sees).

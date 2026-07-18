@@ -98,8 +98,8 @@ impl FontStore {
     /// time, so a single file covers regular/bold/italic/bold-italic.
     /// CJK / non-Inter families / emoji are NOT bundled (size — a full CJK Noto is
     /// ~5 MB each, would blow the D8 wasm budget); they load on demand via
-    /// `register_font` (A.4) with is_fallback/is_emoji flags, exactly as the
-    /// existing MSDF pipeline fetches per-subset from fontsource.
+    /// `register_font` with is_fallback/is_emoji flags; the web host fetches
+    /// non-bundled subsets from its font providers on demand.
     pub fn with_bundled() -> Self {
         let mut store = Self::new();
         let inter = include_bytes!("text_fonts/Inter-Regular.ttf");

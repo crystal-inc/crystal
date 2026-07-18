@@ -27,7 +27,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 
 import { buildBenchScene, BENCH_SCENES, type BenchSceneId } from '@/features/editor/bench/buildBenchScene';
 

@@ -1,42 +1,132 @@
 /**
  * The plugin-host postMessage bridge (R4) — the transport between PLUGIN MAIN
  * (the R3 session, scene access, no DOM) and PLUGIN UI (a sandboxed `<iframe>`,
- * DOM + network, no scene). Both Figma and Penpot use exactly this two-context
+ * DOM but no ambient network or scene authority). Both Figma and Penpot use this two-context
  * model; the bridge is the neutral pipe, and the SDK façades own their envelopes
  * ({@link https://www.figma.com/plugin-docs/ figma wraps `{ pluginMessage }`;
  * penpot passes through) — the bridge moves the RAW payload verbatim in both
  * directions.
  *
- * ## postMessage bridge: security model
+ * ## Security model
  *
- * The plugin UI runs in a `sandbox="allow-scripts"` iframe WITHOUT
- * `allow-same-origin`. Such an iframe has an **opaque origin serialized as the
- * string `"null"`** (see MDN `Window.postMessage` + the HTML sandbox spec), so an
- * inbound `MessageEvent.origin === "null"` for every message it posts — origin
- * string filtering is therefore useless here. The robust, spoof-resistant filter
- * is **source identity**: `event.source === iframe.contentWindow`. Only the window
- * object we ourselves mounted can be that exact reference; a message from any
- * other frame, extension, or the HMR channel fails the check and is dropped
- * silently (it was never meant for us — not an anomaly, so no warning).
- *
- * main→UI uses `iframe.contentWindow.postMessage(payload, '*')`. The `'*'`
- * targetOrigin is correct and safe here precisely BECAUSE the target is a
- * null-origin sandboxed window we control by reference: we can't name its opaque
- * origin, and we only ever hold our own iframe's `contentWindow`, so there is no
- * cross-origin leak. Figma and Penpot both target the iframe window with `'*'`
- * for the same reason.
- *
- * Never-silent (Rule 2): a message whose `source` DOES match our iframe but is
- * malformed (`data === undefined`) or oversized (> {@link MAX_PLUGIN_MESSAGE_BYTES})
- * is DROPPED and a dev `console.warn` is emitted — never delivered to the plugin,
- * never a silent no-op. The size cap is a denial-of-service guard: a compromised
- * or buggy UI cannot flood main with an unbounded structured-clone payload.
+ * `PluginIframe` is a host-owned opaque outer frame containing a second opaque
+ * plugin-content frame. The plugin's familiar `parent.postMessage` reaches only
+ * that outer relay. The application transfers a fresh `MessagePort` to the relay
+ * after an exact nonce handshake and thereafter receives no plugin payload on the
+ * global `window` channel. The bridge bounds message size and rate, closes on
+ * protocol confusion, and replaces the port atomically when the UI session changes.
  */
 
 import { env } from '@/env';
+import {
+  RequestLedger,
+  authorizeRpcRequest,
+  decodeRpcEnvelope,
+  encodeRpcEnvelope,
+  type InstalledPluginArtifact,
+  type JsonValue,
+  type PermissionName,
+  type RequestLedgerError,
+  type RpcCodecError,
+  type RpcTerminal,
+} from '@glaze/plugin-runtime';
+import { PluginRpcDispatchError } from './rpcDispatcher';
+
+export interface CreatePluginRpcBridgeOptions {
+  readonly sessionId: string;
+  readonly artifact: InstalledPluginArtifact;
+  readonly grantedPermissions: readonly PermissionName[];
+  readonly grantedNetworkOrigins?: readonly string[];
+  readonly dispatch: (method: string, params: JsonValue) => Promise<JsonValue>;
+  readonly send: (bytes: Uint8Array) => Promise<void>;
+}
+
+export type PluginRpcBridgeError =
+  | RpcCodecError
+  | RequestLedgerError
+  | { readonly kind: 'SessionMismatch' }
+  | { readonly kind: 'InvalidDirection' }
+  | { readonly kind: 'TransportFailure' };
+
+export type PluginRpcBridgeResult =
+  | { readonly ok: true; readonly effect: 'terminal-sent' }
+  | { readonly ok: false; readonly error: PluginRpcBridgeError };
+
+export interface PluginRpcBridge {
+  receive(bytes: Uint8Array): Promise<PluginRpcBridgeResult>;
+}
+
+function targetOrigin(params: JsonValue): string | undefined {
+  if (typeof params !== 'object' || params === null || !('origin' in params)) return undefined;
+  return typeof params.origin === 'string' ? params.origin : undefined;
+}
+
+export function createPluginRpcBridge(options: CreatePluginRpcBridgeOptions): PluginRpcBridge {
+  const ledger = new RequestLedger(options.sessionId);
+
+  const sendTerminal = async (result: ReturnType<RequestLedger['complete']>): Promise<PluginRpcBridgeResult> => {
+    if (!result.ok) return result;
+    const encoded = encodeRpcEnvelope(result.envelope);
+    if (!encoded.ok) return encoded;
+    try {
+      await options.send(encoded.bytes);
+      return { ok: true, effect: 'terminal-sent' };
+    } catch {
+      return { ok: false, error: { kind: 'TransportFailure' } };
+    }
+  };
+
+  return {
+    async receive(bytes) {
+      const decoded = decodeRpcEnvelope(bytes);
+      if (!decoded.ok) return decoded;
+      const envelope = decoded.envelope;
+      if (envelope.sessionId !== options.sessionId) {
+        return { ok: false, error: { kind: 'SessionMismatch' } };
+      }
+      if (envelope.kind === 'terminal') {
+        return { ok: false, error: { kind: 'InvalidDirection' } };
+      }
+      if (envelope.kind === 'cancel') {
+        return sendTerminal(ledger.cancel(envelope.requestId, envelope.reason));
+      }
+
+      const opened = ledger.begin(envelope.requestId);
+      if (!opened.ok) return opened;
+      const authorized = authorizeRpcRequest({
+        method: envelope.method,
+        params: envelope.params,
+        declaredPermissions: options.artifact.manifest.permissions,
+        grantedPermissions: options.grantedPermissions,
+        targetOrigin: targetOrigin(envelope.params),
+        declaredNetworkOrigins: options.artifact.manifest.network?.allowedOrigins,
+        grantedNetworkOrigins: options.grantedNetworkOrigins,
+      });
+      if (!authorized.ok) {
+        const terminal: RpcTerminal = { status: 'error', error: { kind: 'PermissionDenied' } };
+        return sendTerminal(ledger.complete(envelope.requestId, terminal));
+      }
+      try {
+        const value = await options.dispatch(envelope.method, envelope.params);
+        return sendTerminal(ledger.complete(envelope.requestId, { status: 'success', value }));
+      } catch (error) {
+        return sendTerminal(
+          ledger.complete(envelope.requestId, {
+            status: 'error',
+            error:
+              error instanceof PluginRpcDispatchError
+                ? { kind: error.kind, message: error.message }
+                : { kind: 'HostFailure' },
+          }),
+        );
+      }
+    },
+  };
+}
 
 /** ~1 MB structured-payload cap. A source-matching message above this is dropped + warned. */
 export const MAX_PLUGIN_MESSAGE_BYTES = 1024 * 1024;
+export const MAX_PLUGIN_MESSAGES_PER_SECOND = 128;
 
 /** The public bridge surface. R4c's `PluginIframe` calls `registerIframe`; `createUiHost` calls the rest. */
 export interface PluginBridge {
@@ -45,7 +135,7 @@ export interface PluginBridge {
    * pass `null` on unmount). Only ONE plugin UI at a time in v1 — a new
    * registration replaces the previous.
    */
-  registerIframe(win: Window | null): void;
+  registerIframe(win: Window | null, nonce?: string): void;
   /** main→UI: post the RAW payload to the registered iframe window (no-op if none registered). */
   postToUI(payload: unknown): void;
   /**
@@ -59,19 +149,23 @@ export interface PluginBridge {
   dispose(): void;
 }
 
-/** The structural slice of `Window` the bridge listens on (injectable for tests). */
-interface BridgeHostWindow {
-  addEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
-  removeEventListener(type: 'message', listener: (event: MessageEvent) => void): void;
+interface BridgePort {
+  onmessage: ((event: MessageEvent<unknown>) => void) | null;
+  onmessageerror: ((event: MessageEvent<unknown>) => void) | null;
+  postMessage(message: unknown): void;
+  start(): void;
+  close(): void;
+}
+
+interface BridgeMessageChannel {
+  readonly port1: BridgePort;
+  readonly port2: Transferable;
 }
 
 export interface CreatePluginBridgeOptions {
-  /** The window to listen on for UI→main messages. Defaults to the global `window`. */
-  hostWindow?: BridgeHostWindow;
+  readonly createChannel?: () => BridgeMessageChannel;
+  readonly now?: () => number;
 }
-
-const DEFAULT_HOST_WINDOW: BridgeHostWindow | undefined =
-  typeof window !== 'undefined' ? window : undefined;
 
 function devWarn(message: string, detail?: unknown): void {
   // A dropped SOURCE-MATCHING message is a genuine anomaly worth surfacing in dev;
@@ -96,24 +190,42 @@ function estimatePayloadBytes(payload: unknown): number {
 }
 
 /**
- * Create a plugin bridge. Installs exactly ONE `message` listener on the host
- * window immediately (torn down by {@link PluginBridge.dispose}). Prefer
- * {@link getPluginBridge} for the shared app-wide instance; this factory exists
- * for tests and dependency injection.
+ * Create a plugin bridge over a dedicated MessagePort. The global window never
+ * receives plugin payloads; it is used once only to transfer a fresh port to the
+ * nonce-bound outer iframe bootstrap.
  */
 export function createPluginBridge(options: CreatePluginBridgeOptions = {}): PluginBridge {
-  const hostWindow = options.hostWindow ?? DEFAULT_HOST_WINDOW;
+  const createChannel = options.createChannel ?? defaultMessageChannel;
+  const now = options.now ?? (() => performance.now());
   const callbacks = new Set<(payload: unknown) => void>();
-  let registeredWin: Window | null = null;
+  let activePort: BridgePort | null = null;
+  let activeNonce: string | null = null;
+  let ready = false;
+  let rateWindowStarted = 0;
+  let rateWindowMessages = 0;
   let disposed = false;
 
-  const handler = (event: MessageEvent): void => {
-    if (registeredWin === null) return; // no UI mounted → nothing is ours
-    // SOURCE-IDENTITY filter — the only reliable check for a null-origin sandboxed
-    // iframe. A foreign source is not our iframe → silent drop (expected noise).
-    if (event.source !== registeredWin) return;
-
-    const data: unknown = event.data;
+  const closePort = (): void => {
+    activePort?.close();
+    activePort = null;
+    activeNonce = null;
+    ready = false;
+  };
+  const receive = (data: unknown): void => {
+    if (!ready) {
+      if (
+        typeof data === 'object' &&
+        data !== null &&
+        (data as { kind?: unknown }).kind === 'glaze-plugin-ui-ready' &&
+        (data as { nonce?: unknown }).nonce === activeNonce
+      ) {
+        ready = true;
+      } else {
+        devWarn('closed a plugin UI channel after an invalid handshake');
+        closePort();
+      }
+      return;
+    }
     if (data === undefined) {
       devWarn('dropped a malformed message (undefined data) from the plugin iframe');
       return;
@@ -121,6 +233,17 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
     const size = estimatePayloadBytes(data);
     if (size > MAX_PLUGIN_MESSAGE_BYTES) {
       devWarn(`dropped an oversized message (${size} > ${MAX_PLUGIN_MESSAGE_BYTES} bytes) from the plugin iframe`);
+      return;
+    }
+    const timestamp = now();
+    if (timestamp - rateWindowStarted >= 1_000) {
+      rateWindowStarted = timestamp;
+      rateWindowMessages = 0;
+    }
+    rateWindowMessages += 1;
+    if (rateWindowMessages > MAX_PLUGIN_MESSAGES_PER_SECOND) {
+      devWarn('closed a plugin UI channel after its message rate exceeded the session policy');
+      closePort();
       return;
     }
 
@@ -133,15 +256,38 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
     }
   };
 
-  hostWindow?.addEventListener('message', handler);
-
   return {
-    registerIframe(win) {
+    registerIframe(win, nonce) {
       if (disposed) return;
-      registeredWin = win;
+      closePort();
+      if (win === null) return;
+      if (!nonce || !/^[A-Za-z0-9_-]{1,128}$/.test(nonce)) {
+        devWarn('refused to register a plugin UI without a valid session nonce');
+        return;
+      }
+      const channel = createChannel();
+      activePort = channel.port1;
+      activeNonce = nonce;
+      rateWindowStarted = now();
+      rateWindowMessages = 0;
+      channel.port1.onmessage = (event) => receive(event.data);
+      channel.port1.onmessageerror = () => closePort();
+      channel.port1.start();
+      win.postMessage({ kind: 'glaze-plugin-ui-handshake', nonce }, '*', [channel.port2]);
     },
     postToUI(payload) {
-      registeredWin?.postMessage(payload, '*');
+      if (!ready || !activePort) return;
+      const size = estimatePayloadBytes(payload);
+      if (size > MAX_PLUGIN_MESSAGE_BYTES) {
+        devWarn(`refused an oversized host message (${size} > ${MAX_PLUGIN_MESSAGE_BYTES} bytes)`);
+        return;
+      }
+      try {
+        activePort.postMessage(payload);
+      } catch (error) {
+        devWarn('plugin UI message could not be cloned', error);
+        closePort();
+      }
     },
     onMessage(cb) {
       if (disposed) return () => {};
@@ -153,11 +299,15 @@ export function createPluginBridge(options: CreatePluginBridgeOptions = {}): Plu
     dispose() {
       if (disposed) return;
       disposed = true;
-      hostWindow?.removeEventListener('message', handler);
       callbacks.clear();
-      registeredWin = null;
+      closePort();
     },
   };
+}
+
+function defaultMessageChannel(): BridgeMessageChannel {
+  const channel = new MessageChannel();
+  return { port1: channel.port1, port2: channel.port2 };
 }
 
 let singleton: PluginBridge | null = null;

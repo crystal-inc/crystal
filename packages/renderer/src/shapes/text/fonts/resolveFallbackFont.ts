@@ -2,16 +2,8 @@
  * resolveFallbackFont — pick the font that should render `codepoint` when the
  * primary `(family, weight, italic)` doesn't cover it.
  *
- * Single source of truth for cross-family fallback resolution, shared by:
- *   - the LAYOUT side (`layoutInternals/coverageSplit`) — decides which font a
- *     run's uncovered cluster renders with;
- *   - the BAKE side (`fonts/resolveRenderFonts`) — decides which font's MSDF
- *     atlas must be baked for that codepoint.
- *
- * Both MUST agree: if layout renders Greek with Inter but the bake-trigger
- * never asks Inter to bake Greek, the glyph paints blank (BUG D — "white space
- * instead of text"). Keeping the resolution in one place is what guarantees
- * lockstep.
+ * Single source of truth for cross-family fallback resolution used by
+ * `layoutInternals/coverageSplit` to choose the font for an uncovered cluster.
  *
  * Lives in `fonts/` rather than `layoutInternals/` so the dependency points the
  * right way: layout depends on font resolution, not the reverse.
@@ -22,7 +14,7 @@
  *      majority of non-CJK fallback needs resolve here.
  *   2. Inter Regular (400, upright) — registered at boot, so this branch
  *      always returns something when Inter is available (italic + bold-italic
- *      in cold-start before dynamic bake lands).
+ *      during cold start).
  *   3. null — pathological case (Inter Regular not yet registered, doc opened
  *      before bootstrap completed). Caller keeps the codepoint on the primary.
  */
@@ -34,10 +26,8 @@ export function resolveFallbackFont(
   primaryItalic: boolean,
 ): { family: string; weight: number; italic: boolean } | null {
   // Inter at exact weight + italic — preserves typographic intent for Bold
-  // and Italic content. Inter italic + bold-italic are dynamic MSDF so they
-  // might not be baked yet at cold start; the harfbuzzjs font handles are
-  // still registered at bootstrap, so this returns truthy and the FOUT
-  // mitigation handles the bake window.
+  // and Italic content. The harfbuzzjs font handles are registered at bootstrap,
+  // so this returns truthy and the FOUT mitigation handles the load window.
   if (getRegistered('Inter', primaryWeight, primaryItalic)) {
     return { family: 'Inter', weight: primaryWeight, italic: primaryItalic };
   }

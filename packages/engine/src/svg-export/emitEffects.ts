@@ -62,7 +62,7 @@ export function emitEffectsFilter(
         prims.push(innerShadowPrimitives(e, ctx.precision));
         break;
       case 'backgroundBlur':
-        ctx.report.add('backdrop-unsupported', 'backgroundBlur has no SVG equivalent');
+        ctx.addDegradation('backdrop-unsupported', 'backgroundBlur has no SVG equivalent');
         break;
     }
   }

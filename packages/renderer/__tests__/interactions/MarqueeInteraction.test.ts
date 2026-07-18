@@ -24,7 +24,7 @@ import {
 import { getHitTestConfig } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { MarqueeInteraction } from '../../src/interactions/gestures/MarqueeInteraction';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 
@@ -65,7 +65,7 @@ function setup() {
     state,
     spatialIndex,
     getPlugin: () => undefined,
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   const marquee = new MarqueeInteraction(ctx);
   const rect = {} as DOMRect;

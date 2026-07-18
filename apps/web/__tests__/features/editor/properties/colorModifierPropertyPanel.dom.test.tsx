@@ -22,7 +22,7 @@ import { screen, cleanup, fireEvent, waitFor, within } from '@testing-library/re
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
 import { rgbaToHex, type RGBA, type SolidPaint } from '@repo/paint';
-import type { ColorModifier } from '@repo/engine/variables';
+import { parseVariableId, type ColorModifier } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
@@ -32,6 +32,7 @@ import { renderWithDoc } from '../../../_test-utils';
 
 const SET_ID = 'colors';
 const VAR_PATH = 'brand';
+const VAR_ID = parseVariableId('var_brand');
 // A mid blue so darken/mix produce a clearly different RGBA.
 const BRAND_HEX = '#3366ccff';
 // A mid grey plain fill — darken visibly drops its luma.
@@ -52,7 +53,10 @@ async function setupBoundFill(): Promise<Seeded> {
         id: SET_ID,
         name: 'Colors',
         variables: {
-          [VAR_PATH]: {
+          [VAR_ID]: {
+            id: VAR_ID,
+            setId: SET_ID,
+            path: VAR_PATH,
             name: VAR_PATH,
             type: 'color',
             value: { type: 'color', source: BRAND_HEX },

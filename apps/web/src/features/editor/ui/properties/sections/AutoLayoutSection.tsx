@@ -94,11 +94,16 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
     layout,
     setPrimaryAxisAlign,
     setGap,
+    gapEdit,
     patchLayout,
     setPaddingTop,
+    paddingTopEdit,
     setPaddingRight,
+    paddingRightEdit,
     setPaddingBottom,
+    paddingBottomEdit,
     setPaddingLeft,
+    paddingLeftEdit,
   } = useAutoLayout(ids);
 
   const firstId = ids.length === 1 ? ids[0] : undefined;
@@ -121,7 +126,7 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
         />
         <div className='flex-1 flex flex-col gap-0.5'>
           <Properties.Field>
-            <PropertyInput label='Gap' value={layout!.gap} onChange={setGap} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'gap' }} />
+            <PropertyInput label='Gap' value={layout!.gap} onChange={setGap} editBinding={gapEdit} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'gap' }} />
           </Properties.Field>
           <Properties.Field>
             <Select
@@ -154,10 +159,10 @@ export function AutoLayoutDetails({ ids }: { ids: readonly string[] }) {
       {perSidePadding && (
         <Properties.Field>
           <Properties.Grid>
-            <PropertyInput label={<PaddingTopIcon />}    value={layout!.paddingTop}    onChange={setPaddingTop}    min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingTop' }} />
-            <PropertyInput label={<PaddingRightIcon />}  value={layout!.paddingRight}  onChange={setPaddingRight}  min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingRight' }} />
-            <PropertyInput label={<PaddingBottomIcon />} value={layout!.paddingBottom} onChange={setPaddingBottom} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingBottom' }} />
-            <PropertyInput label={<PaddingLeftIcon />}   value={layout!.paddingLeft}   onChange={setPaddingLeft}   min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingLeft' }} />
+            <PropertyInput label={<PaddingTopIcon />}    value={layout!.paddingTop}    onChange={setPaddingTop}    editBinding={paddingTopEdit}    min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingTop' }} />
+            <PropertyInput label={<PaddingRightIcon />}  value={layout!.paddingRight}  onChange={setPaddingRight}  editBinding={paddingRightEdit}  min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingRight' }} />
+            <PropertyInput label={<PaddingBottomIcon />} value={layout!.paddingBottom} onChange={setPaddingBottom} editBinding={paddingBottomEdit} min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingBottom' }} />
+            <PropertyInput label={<PaddingLeftIcon />}   value={layout!.paddingLeft}   onChange={setPaddingLeft}   editBinding={paddingLeftEdit}   min={0} nodeId={firstId} target={{ kind: 'layout', field: 'paddingLeft' }} />
           </Properties.Grid>
         </Properties.Field>
       )}

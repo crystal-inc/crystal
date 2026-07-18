@@ -50,7 +50,8 @@ always be green is not a product constraint.
 - The application is expected to evolve toward `host`, `web`, and `native` boundaries.
 - macOS production rendering uses Metal.
 - web production rendering uses the WASM renderer.
-- PixiJS is temporary and must not influence the permanent E2E architecture.
+- PixiJS has been removed; the E2E architecture must not reintroduce it or any
+  fallback-renderer assumptions.
 - Windows, iOS, and Android support is expected later.
 - Native-only product functionality may include notifications, permissions, system dialogs,
   filesystem access, menus, multiple windows, deep links, and other OS integrations.

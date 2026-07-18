@@ -1,8 +1,8 @@
-import { create } from "zustand";
+import { create } from 'zustand';
 import {
   editorStorage,
   EDITOR_STORAGE_KEYS,
-} from "@/features/editor/core/storage/editorStorage";
+} from '@/features/editor/core/storage/editorStorage';
 
 interface CanvasAccessibilityState {
   enabled: boolean;

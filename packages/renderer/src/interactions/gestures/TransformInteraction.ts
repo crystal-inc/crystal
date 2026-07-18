@@ -23,10 +23,10 @@ import {
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
-import { LiveGesture } from '../LiveGesture';
+import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
-import type { SnapRenderer } from '../../rendering/SnapRenderer';
+import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';
@@ -42,8 +42,8 @@ interface ConstraintFrameSnapshot {
 }
 
 interface TransformState {
-  /** The live-gesture primitive owns presence previews + the single atomic commit. */
-  gesture: LiveGesture;
+  /** The live-edit session owns presence previews and the single atomic commit. */
+  gesture: NodeLiveEditSession;
   mode: TransformMode;
   handle: HandlePosition | null;
   startWorldCursor: Point;
@@ -78,10 +78,7 @@ interface TransformState {
  * (no map entry → the cascade stops there). Data-driven — reads
  * `getParentingConfig`, never `node.type ===`.
  */
-function captureConstraintFrames(
-  graph: SceneGraphLike,
-  rootFrameId: string,
-): Map<string, ConstraintFrameSnapshot> {
+function captureConstraintFrames(graph: SceneGraphLike, rootFrameId: string): Map<string, ConstraintFrameSnapshot> {
   const frames = new Map<string, ConstraintFrameSnapshot>();
 
   const visit = (frameId: string): void => {
@@ -90,7 +87,7 @@ function captureConstraintFrames(
     const cfg = getParentingConfig(node);
     // Only a constraining, non-auto-layout container reflows children by
     // per-child constraints. A group (constrainsChildren === false) scales; an
-    // auto-layout frame's children are owned by AutoLayoutSystem.
+    // auto-layout frame's children are owned by the auto-layout projection stage.
     if (!cfg.acceptsChildren || !cfg.constrainsChildren || hasAutoLayout(node)) return;
 
     const children: ConstraintChildInput[] = [];
@@ -107,7 +104,10 @@ function captureConstraintFrames(
     }
 
     frames.set(frameId, {
-      oldSize: { width: node.components.transform.width, height: node.components.transform.height },
+      oldSize: {
+        width: node.components.transform.width,
+        height: node.components.transform.height,
+      },
       children,
     });
   };
@@ -156,19 +156,17 @@ export class TransformInteraction implements CanvasInteraction {
   };
 
   private readonly context: SharedEngineContext;
-  constructor(context: SharedEngineContext) { this.context = context; }
+  constructor(context: SharedEngineContext) {
+    this.context = context;
+  }
 
   /**
    * Render-AGNOSTIC handle hit-test: build the selection's screen-space handle +
    * rotate-corner geometry from the engine context (the SAME effective transforms
    * the chrome pass draws) and pick the handle / rotate arc under the screen point.
    *
-   * Replaces the old `getPlugin('selection').hitTestHandles(...)` path, which only
-   * worked under the PixiJS engine (where `SelectionRenderer` registered the
-   * `'selection'` plugin AND stored the handle geometry as a draw side effect).
-   * Under the forked render-core engine the `'selection'` plugin is the
-   * `SelectionHandler` (no `hitTestHandles`), so handle-grab silently never started.
-   * Sourcing the geometry here makes handle-grab work on BOTH backends.
+   * Geometry is sourced directly from scene and viewport state, keeping handle
+   * hit-testing independent from renderer-owned draw state.
    */
   private hitTestSelectionHandles(screenX: number, screenY: number): SelectionHit {
     const { selectedIds, hoveredId } = this.context.state.getSelection();
@@ -186,7 +184,10 @@ export class TransformInteraction implements CanvasInteraction {
   }
 
   private getCursorManager() {
-    return this.context.getPlugin<{ setTemporary(cursor: string): void; resetTemporary(): void }>('cursorManager');
+    return this.context.getPlugin<{
+      setTemporary(cursor: string): void;
+      resetTemporary(): void;
+    }>('cursorManager');
   }
 
   onPointerDown(e: PointerEvent, worldPoint: Point, canvasRect: DOMRect): boolean {
@@ -227,10 +228,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     if (hit.type === 'rotate') {
       mode = 'rotate';
-      startAngle = Math.atan2(
-        worldPoint.y - startCenter.y,
-        worldPoint.x - startCenter.x,
-      );
+      startAngle = Math.atan2(worldPoint.y - startCenter.y, worldPoint.x - startCenter.x);
     } else {
       mode = hasMod(e) ? 'scale' : 'resize';
       // A single constraint-less container (group) SCALES its contents on a
@@ -250,7 +248,7 @@ export class TransformInteraction implements CanvasInteraction {
     // A single constraining (frame/section), non-auto-layout container resizes
     // its OWN box but reflows its children by their per-child constraints.
     // Snapshot the subtree at gesture start so `applyTransform` previews that
-    // reflow LIVE in presence — the SAME pure resolver `ConstraintsSystem` runs
+    // reflow LIVE in presence — the same pure resolver the geometry projection runs
     // post-commit, so preview == commit. A group (forced to `scale` above) and
     // an auto-layout frame are both excluded.
     let constraintFrames: Map<string, ConstraintFrameSnapshot> | undefined;
@@ -283,10 +281,10 @@ export class TransformInteraction implements CanvasInteraction {
     // carry WORLD coords the presence render path converts). `begin(nodeIds)`
     // seeds the in-flight presence frame so a handle-grab is observable before
     // the first pointermove (matching the old hand-rolled seed).
-    const gesture = new LiveGesture({
+    const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
       state: this.context.state,
-      localScene: this.context.localScene,
+      localScene: this.context.localScene.forOwner(Symbol('transform')),
       overlay: 'presence',
       kind: mode,
     });
@@ -323,7 +321,8 @@ export class TransformInteraction implements CanvasInteraction {
   private applyTransform(e: { shiftKey: boolean; altKey: boolean; metaKey: boolean; ctrlKey: boolean }): void {
     if (!this.state) return;
 
-    const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } = this.state;
+    const { mode, handle, startWorldCursor, startNodes, startDescendants, startBounds, startCenter, startAngle } =
+      this.state;
     const worldPoint = this.lastWorldPoint;
     const shift = e.shiftKey;
     const alt = e.altKey;
@@ -346,7 +345,10 @@ export class TransformInteraction implements CanvasInteraction {
       if (mode === 'resize') {
         updates = isSingle
           ? new Map([[firstId!, computeResizeSingle(firstSnap!, handle, delta, { shift, alt })]])
-          : computeResize(startNodes, startBounds, handle, delta, { shift, alt });
+          : computeResize(startNodes, startBounds, handle, delta, {
+              shift,
+              alt,
+            });
       } else {
         updates = isSingle
           ? computeScaleSingle(firstId!, firstSnap!, handle, delta, { shift, alt }, startDescendants)
@@ -360,7 +362,7 @@ export class TransformInteraction implements CanvasInteraction {
 
     // --- Snap logic (resize mode only, unrotated, no shift, no mod bypass) ---
     if (mode === 'resize' && handle && !shift && !snapBypass) {
-      const snapRenderer = this.context.getPlugin<SnapRenderer>('snap');
+      const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
       const isSingle = startNodes.size === 1;
 
       if (isSingle) {
@@ -368,8 +370,19 @@ export class TransformInteraction implements CanvasInteraction {
         const update = updates.get(firstId!)!;
         const startSnap = startNodes.get(firstId!)!;
 
-        if (startSnap.rotation === 0 && update.x !== undefined && update.y !== undefined && update.width !== undefined && update.height !== undefined) {
-          const resizedBounds = { x: update.x, y: update.y, width: update.width, height: update.height };
+        if (
+          startSnap.rotation === 0 &&
+          update.x !== undefined &&
+          update.y !== undefined &&
+          update.width !== undefined &&
+          update.height !== undefined
+        ) {
+          const resizedBounds = {
+            x: update.x,
+            y: update.y,
+            width: update.width,
+            height: update.height,
+          };
           const freeEdges = getFreeEdges(handle, alt);
           const graph = this.context.state.getGraph();
           const targets = getSnapTargets(graph, [firstId!]);
@@ -384,74 +397,85 @@ export class TransformInteraction implements CanvasInteraction {
             width: snapResult.bounds.width,
             height: snapResult.bounds.height,
           });
-          snapRenderer?.setGuides(snapResult.guides);
+          snapGuideStore?.setGuides(snapResult.guides);
         } else {
-          snapRenderer?.clearGuides();
+          snapGuideStore?.clearGuides();
         }
       } else {
         // Skip snap if any selected node is rotated
         const hasRotated = [...startNodes.values()].some((s) => s.rotation !== 0);
         if (hasRotated) {
-          snapRenderer?.clearGuides();
+          snapGuideStore?.clearGuides();
         } else {
-        const graph = this.context.state.getGraph();
+          const graph = this.context.state.getGraph();
 
-        // Compute the AABB of the resized result
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        for (const [id, partial] of updates) {
-          if (!startNodes.has(id)) continue;
-          const x = partial.x ?? 0;
-          const y = partial.y ?? 0;
-          const w = partial.width ?? 0;
-          const h = partial.height ?? 0;
-          minX = Math.min(minX, x);
-          minY = Math.min(minY, y);
-          maxX = Math.max(maxX, x + w);
-          maxY = Math.max(maxY, y + h);
-        }
-        const resizedBounds = { x: minX, y: minY, width: maxX - minX, height: maxY - minY };
-
-        const freeEdges = getFreeEdges(handle, alt);
-        const selectedIds = [...startNodes.keys()];
-        const targets = getSnapTargets(graph, selectedIds);
-        const viewport = this.context.state.getViewport();
-        const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
-        const snapResult = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
-
-        // Recompute proportional positions if snap adjusted the AABB
-        if (snapResult.bounds.x !== resizedBounds.x || snapResult.bounds.y !== resizedBounds.y ||
-            snapResult.bounds.width !== resizedBounds.width || snapResult.bounds.height !== resizedBounds.height) {
-          const sx = resizedBounds.width > 0 ? snapResult.bounds.width / resizedBounds.width : 1;
-          const sy = resizedBounds.height > 0 ? snapResult.bounds.height / resizedBounds.height : 1;
-
+          // Compute the AABB of the resized result
+          let minX = Infinity,
+            minY = Infinity,
+            maxX = -Infinity,
+            maxY = -Infinity;
           for (const [id, partial] of updates) {
             if (!startNodes.has(id)) continue;
             const x = partial.x ?? 0;
             const y = partial.y ?? 0;
             const w = partial.width ?? 0;
             const h = partial.height ?? 0;
-            updates.set(id, {
-              ...partial,
-              x: snapResult.bounds.x + (x - resizedBounds.x) * sx,
-              y: snapResult.bounds.y + (y - resizedBounds.y) * sy,
-              width: w * sx,
-              height: h * sy,
-            });
+            minX = Math.min(minX, x);
+            minY = Math.min(minY, y);
+            maxX = Math.max(maxX, x + w);
+            maxY = Math.max(maxY, y + h);
           }
-        }
+          const resizedBounds = {
+            x: minX,
+            y: minY,
+            width: maxX - minX,
+            height: maxY - minY,
+          };
 
-        snapRenderer?.setGuides(snapResult.guides);
+          const freeEdges = getFreeEdges(handle, alt);
+          const selectedIds = [...startNodes.keys()];
+          const targets = getSnapTargets(graph, selectedIds);
+          const viewport = this.context.state.getViewport();
+          const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
+          const snapResult = computeResizeSnap(resizedBounds, freeEdges, targets, threshold);
+
+          // Recompute proportional positions if snap adjusted the AABB
+          if (
+            snapResult.bounds.x !== resizedBounds.x ||
+            snapResult.bounds.y !== resizedBounds.y ||
+            snapResult.bounds.width !== resizedBounds.width ||
+            snapResult.bounds.height !== resizedBounds.height
+          ) {
+            const sx = resizedBounds.width > 0 ? snapResult.bounds.width / resizedBounds.width : 1;
+            const sy = resizedBounds.height > 0 ? snapResult.bounds.height / resizedBounds.height : 1;
+
+            for (const [id, partial] of updates) {
+              if (!startNodes.has(id)) continue;
+              const x = partial.x ?? 0;
+              const y = partial.y ?? 0;
+              const w = partial.width ?? 0;
+              const h = partial.height ?? 0;
+              updates.set(id, {
+                ...partial,
+                x: snapResult.bounds.x + (x - resizedBounds.x) * sx,
+                y: snapResult.bounds.y + (y - resizedBounds.y) * sy,
+                width: w * sx,
+                height: h * sy,
+              });
+            }
+          }
+
+          snapGuideStore?.setGuides(snapResult.guides);
         }
       }
     } else if (mode === 'resize') {
-      // Shift held, no handle, or Ctrl/Cmd snap-bypass — clear guides (both the
-      // Pixi draw and, via getGuides(), the chrome feed).
-      this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
+      // Shift held, no handle, or Ctrl/Cmd snap-bypass — clear the chrome guide feed.
+      this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
     }
 
     // Auto-layout: strip resize on axes the parent's layout owns. Fill
     // sizing is driven by the layout engine, so a manual drag on those
-    // axes would be overwritten by the next AutoLayoutSystem tick.
+    // axes would be overwritten by the next auto-layout projection.
     const graph = this.context.state.getGraph();
     for (const [id, partial] of updates) {
       const node = graph.getNode(id);
@@ -484,7 +508,7 @@ export class TransformInteraction implements CanvasInteraction {
     // Resolve each constraining frame's children against its LIVE override size,
     // cascading into nested constraining frames. The LOCAL patches feed the
     // presence `overrides` map ONLY — never `lastUpdates` — so the commit path
-    // is untouched and `ConstraintsSystem` stays the single post-commit writer
+    // is untouched and `SceneGeometrySystem` stays the single post-commit writer
     // (same resolver, same inputs → preview == commit, one write, no double
     // application).
     const constraintPatches = new Map<string, ConstraintPatch>();
@@ -500,7 +524,7 @@ export class TransformInteraction implements CanvasInteraction {
         for (const [childId, patch] of patches) {
           constraintPatches.set(childId, patch);
           // A nested constraining frame whose SIZE changed reflows its own
-          // children off its new box (mirrors ConstraintsSystem's cascade).
+          // children off its new box (mirrors the constraint projection stage).
           const childSnap = frames.get(childId);
           if (childSnap && (patch.width !== undefined || patch.height !== undefined)) {
             cascade(childId, {
@@ -556,7 +580,7 @@ export class TransformInteraction implements CanvasInteraction {
       const node = graph.getNode(id);
       if (!node) continue;
 
-      // A constraint child commits through `ConstraintsSystem` →
+      // A constraint child commits through `SceneGeometrySystem` →
       // `SceneGraph.updateComponent('transform', …)`, which rounds x/y/width/height
       // with the engine's `roundTransform` before storing. Its raw
       // `resolveConstraints` patch must therefore go through the SAME rounding
@@ -568,9 +592,7 @@ export class TransformInteraction implements CanvasInteraction {
       const partial = constraintChildIds.has(id) ? roundTransform(rawPartial) : rawPartial;
 
       const liftToWorld = !startNodes.has(id);
-      const offset = liftToWorld
-        ? getParentWorldOffset(graph, node.parentId)
-        : { x: 0, y: 0 };
+      const offset = liftToWorld ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
 
       // Base: committed WORLD x/y (transform cache) + committed LOCAL
       // width/height/rotation/flipHorizontal (spread from the node). The gesture's
@@ -592,7 +614,7 @@ export class TransformInteraction implements CanvasInteraction {
       // Preview on the presence overlay (the gesture's `kind` stamps the frame).
       // The committed graph is NEVER touched mid-drag; constraint children ride
       // presence too but are excluded from the commit body (see onPointerUp), so
-      // ConstraintsSystem stays their sole post-commit writer — no double-apply.
+      // SceneGeometrySystem stays their sole post-commit writer — no double-apply.
       gesture.preview({ kind: 'node', id, patch: { transform } });
     }
   }
@@ -610,14 +632,7 @@ export class TransformInteraction implements CanvasInteraction {
       return;
     }
 
-    const {
-      gesture,
-      mode,
-      startNodes,
-      lastUpdates,
-      lastConstraintPatches,
-      lastConstraintSizes,
-    } = this.state;
+    const { gesture, mode, startNodes, lastUpdates, lastConstraintPatches, lastConstraintSizes } = this.state;
     const label = mode === 'resize' ? 'Resize' : mode === 'rotate' ? 'Rotate' : 'Scale';
 
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a failing
@@ -629,7 +644,7 @@ export class TransformInteraction implements CanvasInteraction {
       // The finalize REPLACES the primitive's default `writeOverridesToGraph`:
       // the committed set is `lastUpdates` (the resized nodes) — which EXCLUDES
       // the preview-only constraint children accumulated in presence. Writing
-      // only the frame box + group descendants keeps `ConstraintsSystem` the sole
+      // only the frame box + group descendants keeps `SceneGeometrySystem` the sole
       // post-commit writer of the children (it reflows them off the parent's new
       // box), so they can't double-apply. `gesture.commit` skips the atomic
       // entirely when nothing was previewed, so a bare click adds no undo entry.
@@ -638,9 +653,7 @@ export class TransformInteraction implements CanvasInteraction {
           const node = graph.getNode(id);
           if (!node) continue;
 
-          const offset = startNodes.has(id)
-            ? getParentWorldOffset(graph, node.parentId)
-            : { x: 0, y: 0 };
+          const offset = startNodes.has(id) ? getParentWorldOffset(graph, node.parentId) : { x: 0, y: 0 };
 
           // Round x/y AFTER the offset subtraction so the persisted local
           // coordinates match the preview overlay's `Math.round(partial.x -
@@ -650,15 +663,21 @@ export class TransformInteraction implements CanvasInteraction {
           // post-subtraction — without this second round the user sees
           // integer x/y during the drag but the commit lands fractional.
           graph.updateComponent(id, 'transform', {
-            ...(partial.x !== undefined && { x: Math.round(partial.x - offset.x) }),
-            ...(partial.y !== undefined && { y: Math.round(partial.y - offset.y) }),
+            ...(partial.x !== undefined && {
+              x: Math.round(partial.x - offset.x),
+            }),
+            ...(partial.y !== undefined && {
+              y: Math.round(partial.y - offset.y),
+            }),
             ...(partial.width !== undefined && { width: partial.width }),
             ...(partial.height !== undefined && { height: partial.height }),
-            ...(partial.rotation !== undefined && { rotation: partial.rotation }),
+            ...(partial.rotation !== undefined && {
+              rotation: partial.rotation,
+            }),
           });
 
           // Manual resize of an auto-layout frame switches the affected
-          // axes to 'fixed' — otherwise the next AutoLayoutSystem tick
+          // axes to 'fixed' — otherwise the next auto-layout projection
           // would hug the size back and ignore the user's drag.
           const layout = getNodeAutoLayout(node);
           if (layout) {
@@ -670,7 +689,9 @@ export class TransformInteraction implements CanvasInteraction {
               patch.heightSizing = 'fixed';
             }
             if (Object.keys(patch).length > 0) {
-              graph.updateComponent(id, 'children', { layout: { ...layout, ...patch } });
+              graph.updateComponent(id, 'children', {
+                layout: { ...layout, ...patch },
+              });
             }
           }
 
@@ -707,7 +728,7 @@ export class TransformInteraction implements CanvasInteraction {
 
   private cleanupListeners(): void {
     this.removeKeyListeners();
-    this.context.getPlugin<SnapRenderer>('snap')?.clearGuides();
+    this.context.getPlugin<SnapGuideStore>('snap')?.clearGuides();
     this.getCursorManager()?.resetTemporary();
     this.cursorSet = false;
   }
@@ -722,7 +743,10 @@ export class TransformInteraction implements CanvasInteraction {
     const { selectedIds } = this.context.state.getSelection();
     const cursorManager = this.getCursorManager();
     if (selectedIds.size === 0) {
-      if (this.cursorSet) { cursorManager?.resetTemporary(); this.cursorSet = false; }
+      if (this.cursorSet) {
+        cursorManager?.resetTemporary();
+        this.cursorSet = false;
+      }
       return;
     }
 

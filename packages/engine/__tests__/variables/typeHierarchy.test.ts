@@ -5,6 +5,7 @@ import {
   isGeneralAncestorOf,
 } from '../../src/variables/typeHierarchy';
 import { DIMENSION_SUBTYPES, getDefaultVariableValue } from '../../src/variables/helpers';
+import { PersistedVariableDecodeError } from '../../src/variables/persistedVariable';
 import type { VariableType } from '../../src/variables/types';
 
 // Every concrete VariableType — the runtime source of truth for "is this a
@@ -115,5 +116,13 @@ describe('GENERAL_TYPE_OPTIONS', () => {
     for (const option of GENERAL_TYPE_OPTIONS) {
       expect(option.children.some((c) => c.type === 'dimension')).toBe(false);
     }
+  });
+});
+
+describe('getDefaultVariableValue', () => {
+  it('rejects an invalid persisted type with the canonical named decode error', () => {
+    expect(() => getDefaultVariableValue('removed-type' as VariableType)).toThrow(
+      PersistedVariableDecodeError,
+    );
   });
 });

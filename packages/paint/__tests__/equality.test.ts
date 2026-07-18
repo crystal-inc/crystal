@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { equalFill, equalPaint, equalRGBA, equalStroke } from '../src/equality';
+import { uniformStrokeWeight, perSideStrokeWeight } from '../src/styles/strokeWeight';
 import type { Fill } from '../src/types/fill';
 import type { Stroke } from '../src/types/stroke';
 import type {
@@ -20,8 +21,8 @@ const solidRed2: SolidPaint = { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 }
 const solidBlue: SolidPaint = { type: 'solid', color: BLUE };
 
 const gradStops = [
-  { position: 0, color: RED },
-  { position: 1, color: BLUE },
+  { id: 'red', position: 0, color: RED },
+  { id: 'blue', position: 1, color: BLUE },
 ];
 const linearA: LinearGradientPaint = { type: 'linear-gradient', angle: 90, stops: gradStops };
 const linearB: LinearGradientPaint = { type: 'linear-gradient', angle: 90, stops: gradStops };
@@ -61,8 +62,8 @@ describe('equalPaint', () => {
       type: 'linear-gradient',
       angle: 90,
       stops: [
-        { position: 0, color: RED },
-        { position: 0.5, color: BLUE },
+        { id: 'red', position: 0, color: RED },
+        { id: 'blue', position: 0.5, color: BLUE },
       ],
     };
     expect(equalPaint(linearA, altered)).toBe(false);
@@ -72,8 +73,8 @@ describe('equalPaint', () => {
       type: 'linear-gradient',
       angle: 90,
       stops: [
-        { position: 0, color: RED },
-        { position: 1, color: RED },
+        { id: 'red', position: 0, color: RED },
+        { id: 'blue', position: 1, color: RED },
       ],
     };
     expect(equalPaint(linearA, altered)).toBe(false);
@@ -137,6 +138,19 @@ describe('equalPaint', () => {
     // Cross-kind: an image never equals a solid/gradient.
     expect(equalPaint(image, solidRed)).toBe(false);
   });
+
+  it('compares every image-paint rendering field', () => {
+    const image: ImagePaint = {
+      type: 'image',
+      imageHash: 'abc',
+      scaleMode: 'crop',
+      cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
+      adjustments: { exposure: 0.2, contrast: 0, saturation: 0, temperature: 0, tint: 0, highlights: 0, shadows: 0 },
+    };
+    expect(equalPaint(image, { ...image, adjustments: { ...image.adjustments! } })).toBe(true);
+    expect(equalPaint(image, { ...image, cropTransform: [0.5, 0, 0.2, 0, 0.5, 0.1] })).toBe(false);
+    expect(equalPaint(image, { ...image, adjustments: { ...image.adjustments!, exposure: 0.3 } })).toBe(false);
+  });
 });
 
 describe('equalFill', () => {
@@ -167,7 +181,7 @@ describe('equalFill', () => {
 describe('equalStroke', () => {
   const baseStroke: Stroke = {
     paint: solidRed,
-    width: 1,
+    weight: uniformStrokeWeight(1),
     opacity: 1,
     visible: true,
     position: 'center',
@@ -181,8 +195,18 @@ describe('equalStroke', () => {
       equalStroke({ ...baseStroke, referenceId: 'a' }, { ...baseStroke, referenceId: 'b' }),
     ).toBe(true);
   });
-  it('returns false when width differs', () => {
-    expect(equalStroke(baseStroke, { ...baseStroke, width: 2 })).toBe(false);
+  it('returns false when weight differs', () => {
+    expect(equalStroke(baseStroke, { ...baseStroke, weight: uniformStrokeWeight(2) })).toBe(false);
+  });
+  it('returns false when a per-side edge differs', () => {
+    const a: Stroke = { ...baseStroke, weight: perSideStrokeWeight({ top: 1, right: 1, bottom: 1, left: 1 }) };
+    const b: Stroke = { ...baseStroke, weight: perSideStrokeWeight({ top: 1, right: 2, bottom: 1, left: 1 }) };
+    expect(equalStroke(a, b)).toBe(false);
+  });
+  it('a uniform weight and an all-equal per-side weight are not equal', () => {
+    const a: Stroke = { ...baseStroke, weight: uniformStrokeWeight(1) };
+    const b: Stroke = { ...baseStroke, weight: perSideStrokeWeight({ top: 1, right: 1, bottom: 1, left: 1 }) };
+    expect(equalStroke(a, b)).toBe(false);
   });
   it('returns false when position differs', () => {
     expect(equalStroke(baseStroke, { ...baseStroke, position: 'inside' })).toBe(false);

@@ -7,22 +7,28 @@
  * Trophy-style: a real `WorkspaceDoc` via `renderWithDoc`, driven the way the
  * manager would, asserting on store state rather than callback spies.
  */
-import { describe, expect, it, afterEach } from 'vitest';
+import { describe, expect, it, afterEach, vi } from 'vitest';
 import React from 'react';
-import { screen, cleanup } from '@testing-library/react';
-import type { Variable } from '@repo/engine/variables';
-import type { WorkspaceDoc } from '@repo/workspace';
+import * as Y from 'yjs';
+import { screen, cleanup, waitFor } from '@testing-library/react';
+import { clearAllToasts, getToastsSnapshot } from '@repo/ui-kit/feedback/notify';
+import { parseVariableId, type Variable } from '@repo/engine/variables';
+import { WorkspaceActionRunner, type WorkspaceDoc } from '@repo/workspace';
 import { useVariableListActions } from '@/features/variables/shared/hooks';
+import { useVariableActions } from '@/features/editor/core/variables';
 import { renderWithDoc } from '../../_test-utils';
+import { addTestSet, getTestVariable, setTestVariable } from '../../_variableTestUtils';
 
 const SET_ID = 'palette';
+const BRAND_ID = parseVariableId('var-list-brand');
 
 function seedSet(doc: WorkspaceDoc) {
-  doc.variableStore.addSet({
+  addTestSet(doc.variableStore, {
     id: SET_ID,
     name: 'Palette',
     variables: {
       'color.brand': {
+        id: BRAND_ID,
         name: 'color.brand',
         type: 'color',
         value: { type: 'color', source: '#ff0000ff' },
@@ -39,6 +45,7 @@ function seedSet(doc: WorkspaceDoc) {
 function Harness({ activeSetId }: { activeSetId: string | null }) {
   const {
     editingPath,
+    editingSetId,
     creatingType,
     startEdit,
     startCreate,
@@ -49,10 +56,12 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
     handleDeleteGroup,
     confirmDialog,
   } = useVariableListActions(activeSetId);
+  const { bulkRenameVariables } = useVariableActions();
 
   return (
     <>
       <div>editingPath: {editingPath ?? 'null'}</div>
+      <div>editingSetId: {editingSetId ?? 'null'}</div>
       <div>creatingType: {creatingType ?? 'null'}</div>
       <button type="button" onClick={() => handleDeleteVariable('color.brand')}>
         Delete brand
@@ -66,7 +75,19 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
       <button type="button" onClick={() => handleDeleteGroup('color')}>
         Trigger delete group
       </button>
-      <button type="button" onClick={() => startEdit('color.brand')}>
+      <button type="button" onClick={() => bulkRenameVariables(SET_ID, [
+        { oldPath: 'color.brand', newPath: 'color.cta' },
+        { oldPath: 'color.cta', newPath: 'color.brand' },
+      ])}>
+        Swap variables
+      </button>
+      <button type="button" onClick={() => bulkRenameVariables(SET_ID, [
+        { oldPath: 'color.brand', newPath: 'next.brand' },
+        { oldPath: 'color.cta', newPath: 'palette.blocked' },
+      ])}>
+        Late conflict rename
+      </button>
+      <button type="button" onClick={() => startEdit(SET_ID, BRAND_ID, 'color.brand')}>
         Edit brand
       </button>
       <button type="button" onClick={() => startCreate('color')}>
@@ -81,7 +102,10 @@ function Harness({ activeSetId }: { activeSetId: string | null }) {
 }
 
 describe('useVariableListActions', () => {
-  afterEach(() => cleanup());
+  afterEach(() => {
+    cleanup();
+    clearAllToasts();
+  });
 
   it('deleting a variable asks for confirmation, then removes it on confirm', async () => {
     const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
@@ -92,14 +116,14 @@ describe('useVariableListActions', () => {
 
     // Confirmation dialog appears — nothing removed yet.
     expect(screen.getByText(/Delete variable "color.brand"/)).toBeTruthy();
-    expect(doc.variableStore.getSet(SET_ID)?.variables['color.brand']).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
 
     // Confirm — the destructive button is labelled "Delete".
     await user.click(screen.getByRole('button', { name: 'Delete', exact: true }));
 
-    expect(doc.variableStore.getSet(SET_ID)?.variables['color.brand']).toBeUndefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeUndefined();
     // Sibling untouched.
-    expect(doc.variableStore.getSet(SET_ID)?.variables['color.cta']).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.cta')).toBeDefined();
   });
 
   it('cancelling the delete confirmation leaves the variable in place', async () => {
@@ -110,7 +134,7 @@ describe('useVariableListActions', () => {
     await user.click(screen.getByRole('button', { name: 'Delete brand' }));
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
 
-    expect(doc.variableStore.getSet(SET_ID)?.variables['color.brand']).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
   });
 
   it('renaming a group calls through to the store', async () => {
@@ -120,10 +144,9 @@ describe('useVariableListActions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Rename group' }));
 
-    const vars = doc.variableStore.getSet(SET_ID)?.variables ?? {};
-    expect(vars['palette.brand']).toBeDefined();
-    expect(vars['palette.cta']).toBeDefined();
-    expect(vars['color.brand']).toBeUndefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'palette.brand')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'palette.cta')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeUndefined();
   });
 
   it('duplicating a group calls through to the store', async () => {
@@ -133,11 +156,63 @@ describe('useVariableListActions', () => {
 
     await user.click(screen.getByRole('button', { name: 'Duplicate group' }));
 
-    const vars = doc.variableStore.getSet(SET_ID)?.variables ?? {};
     // Originals stay; a `-copy` group lands alongside them.
-    expect(vars['color.brand']).toBeDefined();
-    expect(vars['color-copy.brand']).toBeDefined();
-    expect(vars['color-copy.cta']).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color-copy.brand')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color-copy.cta')).toBeDefined();
+  });
+
+  it('bulk group rename supports swaps through one complete batch plan', async () => {
+    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
+      setup: seedSet,
+    });
+    const brandBefore = getTestVariable(doc.variableStore, SET_ID, 'color.brand');
+    const ctaBefore = getTestVariable(doc.variableStore, SET_ID, 'color.cta');
+
+    await user.click(screen.getByRole('button', { name: 'Swap variables' }));
+
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')?.id).toBe(ctaBefore?.id);
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.cta')?.id).toBe(brandBefore?.id);
+  });
+
+  it('bulk group rename leaves every source untouched when a later destination conflicts', async () => {
+    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
+      setup: (workspace) => {
+        seedSet(workspace);
+        setTestVariable(workspace.variableStore, SET_ID, 'palette.blocked', {
+          name: 'palette.blocked',
+          type: 'color',
+          value: { type: 'color', source: '#000000ff' },
+        });
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Late conflict rename' }));
+
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.cta')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'next.brand')).toBeUndefined();
+  });
+
+  it('duplicate group persists zero copies when remote duplicate sources project to one destination', async () => {
+    const { user, doc } = await renderWithDoc(<Harness activeSetId={SET_ID} />, {
+      setup: seedSet,
+    });
+    const ySet = doc.ydoc.getMap<Y.Map<unknown>>('sets').get(SET_ID)!;
+    const yVariables = ySet.get('variables') as Y.Map<Y.Map<unknown>>;
+    const duplicate = new Y.Map<unknown>();
+    duplicate.set('path', 'color.brand');
+    duplicate.set('type', 'color');
+    duplicate.set('value', { type: 'color', source: '#ffffffff' });
+    yVariables.set(parseVariableId('var-list-brand-remote'), duplicate);
+
+    await user.click(screen.getByRole('button', { name: 'Duplicate group' }));
+
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color-copy.brand')).toBeUndefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color-copy.cta')).toBeUndefined();
+    await waitFor(() => expect(getToastsSnapshot()).toEqual([
+      expect.objectContaining({ error: true, message: expect.stringContaining('duplicate') }),
+    ]));
   });
 
   it('deleting a group asks for confirmation, then removes every member on confirm', async () => {
@@ -151,9 +226,8 @@ describe('useVariableListActions', () => {
     // The confirm dialog's destructive button is labelled "Delete group".
     await user.click(screen.getByRole('button', { name: 'Delete group', exact: true }));
 
-    const vars = doc.variableStore.getSet(SET_ID)?.variables ?? {};
-    expect(vars['color.brand']).toBeUndefined();
-    expect(vars['color.cta']).toBeUndefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeUndefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.cta')).toBeUndefined();
   });
 
   it('create / edit state toggles and closes', async () => {
@@ -162,13 +236,16 @@ describe('useVariableListActions', () => {
     });
 
     expect(screen.getByText('editingPath: null')).toBeTruthy();
+    expect(screen.getByText('editingSetId: null')).toBeTruthy();
     expect(screen.getByText('creatingType: null')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Edit brand' }));
     expect(screen.getByText('editingPath: color.brand')).toBeTruthy();
+    expect(screen.getByText(`editingSetId: ${SET_ID}`)).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Close edit' }));
     expect(screen.getByText('editingPath: null')).toBeTruthy();
+    expect(screen.getByText('editingSetId: null')).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: 'Create color' }));
     expect(screen.getByText('creatingType: color')).toBeTruthy();
@@ -185,6 +262,66 @@ describe('useVariableListActions', () => {
     await user.click(screen.getByRole('button', { name: 'Delete brand' }));
     // No confirmation dialog, no removal — the guard short-circuits.
     expect(screen.queryByText(/Delete variable/)).toBeNull();
-    expect(doc.variableStore.getSet(SET_ID)?.variables['color.brand']).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
+  });
+
+  it('awaits group action failures and surfaces the existing error toast channel', async () => {
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
+    vi.spyOn(WorkspaceActionRunner.prototype, 'run').mockResolvedValueOnce({
+      ok: false,
+      error: {
+        code: 'WorkspaceActionFailed',
+        message: 'rename failed',
+        cause: new Error('rename failed'),
+        rolledBack: false,
+      },
+    });
+
+    await user.click(screen.getByRole('button', { name: 'Rename group' }));
+
+    await waitFor(() => expect(getToastsSnapshot()).toEqual([
+      expect.objectContaining({ error: true, message: expect.stringContaining('rename') }),
+    ]));
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
+  });
+
+  it('rechecks actual store conflicts when a queued group rename executes and changes no member', async () => {
+    const { user, doc } = await renderWithDoc(
+      <Harness activeSetId={SET_ID} />,
+      {
+        setup: seedSet,
+      },
+    );
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const run = WorkspaceActionRunner.prototype.run;
+    vi.spyOn(WorkspaceActionRunner.prototype, 'run').mockImplementationOnce(
+      async function (label, action) {
+        await gate;
+        return run.call(this, label, action);
+      },
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Rename group' }));
+    setTestVariable(doc.variableStore, SET_ID, 'palette.cta', {
+      name: 'palette.cta',
+      type: 'color',
+      value: { type: 'color', source: '#000000ff' },
+    });
+    release();
+
+    await waitFor(() => expect(getToastsSnapshot()).toEqual([
+      expect.objectContaining({ error: true, message: expect.stringContaining('rename') }),
+    ]));
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.brand')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'color.cta')).toBeDefined();
+    expect(getTestVariable(doc.variableStore, SET_ID, 'palette.brand')).toBeUndefined();
   });
 });

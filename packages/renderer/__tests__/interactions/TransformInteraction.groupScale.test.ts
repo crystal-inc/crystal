@@ -13,10 +13,11 @@
  */
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { TransformInteraction } from '../../src/interactions/gestures/TransformInteraction';
 
 interface TransformOverride {
@@ -42,9 +43,17 @@ interface Presence {
  */
 function setup(containerType: 'group' | 'frame') {
   const graph = createStandaloneSceneGraph();
-  const container = { ...createNode(containerType, { transform: { x: 100, y: 50, width: 100, height: 80 } }), id: 'c' };
+  const container = {
+    ...createNode(containerType, {
+      transform: { x: 100, y: 50, width: 100, height: 80 },
+    }),
+    id: 'c',
+  };
   graph.addNode(container);
-  const child = { ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 40 } }), id: 'k' };
+  const child = {
+    ...createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 40 } }),
+    id: 'k',
+  };
   graph.addNode(child, 'c');
 
   const selectedIds = new Set<string>(['c']);
@@ -52,13 +61,18 @@ function setup(containerType: 'group' | 'frame') {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
   } as unknown as CanvasStateProvider;
 
   const ctx = {
     state,
+    localScene: new LocalScene(graph),
     keyboard: {
       onKeydown: () => () => {},
       onKeyup: () => () => {},
@@ -66,10 +80,12 @@ function setup(containerType: 'group' | 'frame') {
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => lastPresence,
-      setLocalPresence: (p: Presence | null) => { lastPresence = p; },
+      setLocalPresence: (p: Presence | null) => {
+        lastPresence = p;
+      },
     },
     getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   return { ctx, getPresence: () => lastPresence };
 }

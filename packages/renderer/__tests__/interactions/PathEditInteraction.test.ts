@@ -49,9 +49,9 @@ function setup(editingPathId: string | null = 'path_1') {
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     updateComponent: (id: string, key: string, patch: Record<string, unknown>) =>
       graph.updateComponent(id, key as never, patch as never),
-    commit: (label: string, fn: () => void) => {
+    commit: (label: string, fn: (scene: typeof graph) => void) => {
       commits.push(label);
-      fn();
+      fn(graph);
       return Promise.resolve();
     },
   } as unknown as CanvasStateProvider;
@@ -139,7 +139,7 @@ describe('PathEditInteraction — hit-testing', () => {
   });
 });
 
-describe('PathEditInteraction — LiveGesture migration (batch-on-release)', () => {
+describe('PathEditInteraction — live-edit session (batch-on-release)', () => {
   it('a vertex drag commits ONCE; graph pristine DURING the drag, overlay shows the preview', async () => {
     const { ctx, graph, localScene, commits } = setup();
     const interaction = new PathEditInteraction(ctx);

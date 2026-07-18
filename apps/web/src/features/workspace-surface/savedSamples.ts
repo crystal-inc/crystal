@@ -2,6 +2,7 @@ import type { WorkspaceDoc, WorkspacePage } from '@repo/workspace';
 import type { SavedSampleMeta, WorkspaceSavedSamples } from '@repo/workspace/surface';
 import { deepCloneSubtree, type SceneGraphLike } from '@repo/engine/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 export const SAMPLES_PAGE_NAME = '__samples__';
 
@@ -9,8 +10,8 @@ export const SAMPLES_PAGE_NAME = '__samples__';
  * Clone a subtree for a saved sample. `instance` markers are KEPT: an instance's
  * content is a snapshot of its active variant, which lives on the page (under its
  * ComponentSet) — `deepCloneSubtree` copies the `activeVariantId` verbatim, so a
- * cloned instance still resolves against that live variant and the renderer's
- * InstanceRenderer paints it. Stripping the instance marker (an earlier attempt to
+ * cloned instance still resolves against that live variant and renders it.
+ * Stripping the instance marker (an earlier attempt to
  * fix a replay freeze that turned out to be an unrelated viewport-animation bug)
  * turned instances into empty frames and DROPPED their visible content (e.g. the
  * images inside avatar/logo components). So we no longer strip it.
@@ -64,7 +65,7 @@ export function createSavedSamples(doc: WorkspaceDoc): WorkspaceSavedSamples {
       const clones = cloneForSample(src.sceneGraph, selectedId);
       if (clones.length === 0) return null;
       const rootId = clones[0]!.id;
-      await doc.atomic('Save sample', () => {
+      await runWorkspaceAction(doc, 'Save sample', () => {
         const dest = ensureSamplesPage(doc).sceneGraph;
         for (const c of clones) dest.addNode(c, c.parentId);
       });
@@ -81,7 +82,7 @@ export function createSavedSamples(doc: WorkspaceDoc): WorkspaceSavedSamples {
     async delete(id) {
       const page = samplesPage(doc);
       if (!page || !page.sceneGraph.getNode(id)) return;
-      await doc.atomic('Delete sample', () => page.sceneGraph.removeNode(id));
+      await runWorkspaceAction(doc, 'Delete sample', () => page.sceneGraph.removeNode(id));
     },
     async instantiate(id) {
       const page = samplesPage(doc);
@@ -93,7 +94,7 @@ export function createSavedSamples(doc: WorkspaceDoc): WorkspaceSavedSamples {
       const clones = cloneForSample(page.sceneGraph, id);
       if (clones.length === 0) return null;
       const newRootId = clones[0]!.id;
-      await doc.atomic('Replay sample', () => {
+      await runWorkspaceAction(doc, 'Replay sample', () => {
         for (const c of clones) dest.sceneGraph.addNode(c, c.parentId);
       });
       return newRootId;

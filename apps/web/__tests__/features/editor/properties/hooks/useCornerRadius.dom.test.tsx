@@ -9,7 +9,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useCornerRadius } from '@/features/editor/ui/properties/hooks/useCornerRadius';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
 
@@ -20,13 +20,14 @@ async function setup(): Promise<{
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
   return { doc, wrapper };
 }
 
-// The scrub tests drive the module-level live-gesture controller; reset the
+// The scrub tests drive the module-level live-edit controller; reset the
 // engine singletons after each so no gesture / doc / overlay leaks into the next.
 afterEach(() => {
   setCurrentDoc(null);
@@ -111,7 +112,7 @@ describe('useCornerRadius', () => {
     setCurrentLocalScene(localScene);
 
     const { result } = renderHook(
-      () => ({ cr: useCornerRadius(['a']), gesture: useLiveGesture() }),
+      () => ({ cr: useCornerRadius(['a']), gesture: useLiveEditSession() }),
       { wrapper },
     );
 
@@ -176,5 +177,22 @@ describe('useCornerRadius', () => {
       doc.undo.undo();
     });
     expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(6);
+  });
+
+  it('reports supportsPerCorner=false for radial shapes (polygon/star), true for rect', async () => {
+    // Regression: radial shapes are uniform-radius-only (the kernel reads a
+    // scalar and ignores a tuple), so the UI must NOT offer the per-corner
+    // toggle for them — a tuple would silently drop all rounding.
+    const { doc, wrapper } = await setup();
+    const page = doc.getPages()[0];
+    page.sceneGraph.addNode({ ...createNode('rect', { cornerRadius: { cornerRadius: 8 } }), id: 'r' });
+    page.sceneGraph.addNode({ ...createNode('star', { cornerRadius: { cornerRadius: 8 } }), id: 's' });
+    page.sceneGraph.addNode({ ...createNode('polygon', { cornerRadius: { cornerRadius: 8 } }), id: 'p' });
+
+    expect(renderHook(() => useCornerRadius(['r']), { wrapper }).result.current.supportsPerCorner).toBe(true);
+    expect(renderHook(() => useCornerRadius(['s']), { wrapper }).result.current.supportsPerCorner).toBe(false);
+    expect(renderHook(() => useCornerRadius(['p']), { wrapper }).result.current.supportsPerCorner).toBe(false);
+    // A mixed rect+star selection blocks per-corner (not EVERY node supports it).
+    expect(renderHook(() => useCornerRadius(['r', 's']), { wrapper }).result.current.supportsPerCorner).toBe(false);
   });
 });

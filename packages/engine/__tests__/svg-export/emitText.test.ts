@@ -38,8 +38,9 @@ describe('serializeNodeToSvg — text with a provider', () => {
     expect(svg).toContain('font-weight="700"');
     expect(svg).toContain('font-style="italic"');
     expect(svg).toContain('>lo</tspan>');
-    // positioned text is NOT lossy
-    expect(report.lossy.some((e) => e.kind === 'text-unpositioned')).toBe(false);
+    // positioned text is faithful vector — no omitted outcome
+    expect(report.outcomes.some((o) => o.kind === 'omitted')).toBe(false);
+    expect(report.outcomes).toContainEqual({ kind: 'vector', nodeId: textNode.id });
   });
 });
 
@@ -71,7 +72,9 @@ describe('serializeNodeToSvg — text without a provider (headless fallback)', (
     // representative style pulled from the first run's marks
     expect(svg).toContain('font-size="24"');
     expect(svg).toContain('fill="#ff0000"');
-    // never-silent
-    expect(report.lossy.some((e) => e.kind === 'text-unpositioned')).toBe(true);
+    // never-silent: the dropped positioning is an omitted outcome
+    expect(
+      report.outcomes.some((o) => o.kind === 'omitted' && o.reason.code === 'text-unpositioned'),
+    ).toBe(true);
   });
 });

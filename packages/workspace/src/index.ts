@@ -24,11 +24,18 @@ export type { UserId } from './types';
 
 export {
   WorkspaceDoc,
-  workspaceDbName,
   type WorkspaceDocOptions,
-  type CanvasBackground,
-  type CanvasBackgroundPattern,
 } from './doc/WorkspaceDoc';
+export {
+  workspaceDbName,
+  WorkspacePersistenceError,
+  type WorkspacePersistenceFactory,
+  type WorkspacePersistenceProvider,
+} from './persistence/types';
+export {
+  CURRENT_WORKSPACE_SCHEMA_VERSION,
+  WorkspaceSchemaVersionError,
+} from './doc/workspaceSchema';
 export { WorkspacePage } from './doc/WorkspacePage';
 export { ValueSourceIndex, type BoundNodeRef } from './indexes/ValueSourceIndex';
 export { ComponentRegistry } from './indexes/ComponentRegistry';
@@ -47,9 +54,28 @@ export {
   type WorkspaceIndexEntry,
 } from './doc/WorkspaceIndex';
 export { AtomicError } from './atomic/AtomicError';
+export {
+  WorkspaceActionRunner,
+  type WorkspaceActionCommitted,
+  type WorkspaceActionFailure,
+  type WorkspaceActionOrigin,
+  type WorkspaceActionRunnerOptions,
+  type WorkspaceActionSuccess,
+  type WorkspaceCommandResult,
+  type WorkspaceMutationContext,
+} from './mutations';
+export {
+  PluginDataStore,
+  PluginDataSchemaError,
+  CURRENT_PLUGIN_DATA_SCHEMA_VERSION,
+  type PluginDataWriteResult,
+} from './plugin-data/PluginDataStore';
 export { atomicWithStackItemMeta } from './atomic/atomicWithStackItemMeta';
 export {
   propagateValueSources,
   propagateAllValueSources,
   renameVariableWithConsumers,
+  renameVariablesWithConsumersBatch,
+  type VariableConsumersBatchRenameInput,
+  type VariableConsumersBatchRenameResult,
 } from './operations/values';

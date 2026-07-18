@@ -1,5 +1,6 @@
 import { useRef, useCallback } from 'react';
 import type { HSVA } from '@repo/paint';
+import { usePointerOwnership } from './usePointerOwnership';
 
 interface HueSliderProps {
   hsva: HSVA;
@@ -10,10 +11,10 @@ interface HueSliderProps {
   onInteractionStart?: () => void;
   /** Fired when the drag/click ends (pointer up / cancel). */
   onInteractionEnd?: () => void;
+  onInteractionCancel?: () => void;
 }
 
-export function HueSlider({ hsva, onChange, onInteractionStart, onInteractionEnd }: HueSliderProps) {
-  const dragging = useRef(false);
+export function HueSlider({ hsva, onChange, onInteractionStart, onInteractionEnd, onInteractionCancel }: HueSliderProps) {
   const barRef = useRef<HTMLDivElement>(null);
 
   const handlePointer = useCallback(
@@ -27,6 +28,13 @@ export function HueSlider({ hsva, onChange, onInteractionStart, onInteractionEnd
     [hsva, onChange],
   );
 
+  const pointer = usePointerOwnership({
+    onStart: onInteractionStart,
+    onUpdate: handlePointer,
+    onCommit: onInteractionEnd,
+    onCancel: onInteractionCancel,
+  });
+
   return (
     <div
       ref={barRef}
@@ -36,11 +44,8 @@ export function HueSlider({ hsva, onChange, onInteractionStart, onInteractionEnd
       aria-valuemax={360}
       aria-valuenow={Math.round(hsva.h)}
       className="relative h-3 w-full rounded-sm cursor-pointer"
-      style={{ background: 'linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)' }}
-      onPointerDown={(e) => { onInteractionStart?.(); dragging.current = true; (e.target as HTMLElement).setPointerCapture(e.pointerId); handlePointer(e); }}
-      onPointerMove={(e) => { if (dragging.current) handlePointer(e); }}
-      onPointerUp={() => { if (!dragging.current) return; dragging.current = false; onInteractionEnd?.(); }}
-      onPointerCancel={() => { if (!dragging.current) return; dragging.current = false; onInteractionEnd?.(); }}
+      style={{ background: 'linear-gradient(to right, #ff0000, #ffff00, #00ff00, #00ffff, #0000ff, #ff00ff, #ff0000)', touchAction: 'none' }}
+      {...pointer}
     >
       <div
         className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 w-3 h-3 border-2 border-foreground rounded-full shadow-sm pointer-events-none"

@@ -9,6 +9,7 @@ export type { SceneGraphLike, CollectionKey, CollectionItem } from './SceneGraph
 export type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 export { transact, type LocalOrigin, type LocalOriginKind } from '../crdt/transact';
 export { rebuildShadow } from './shadow';
+export { SceneSchemaError, type SceneSchemaIssue } from './errors';
 // Key constants + fractional-index helpers — re-exported so `@repo/workspace`
 // (VariableStore, WorkspaceIndex, WorkspaceDoc) can share the same Y.Map
 // conventions without reaching into engine internals via relative paths.
@@ -27,8 +28,49 @@ export { shallowEqual } from '../utils/equality';
 export { getOrCreateSet } from '../utils/collection';
 export { hitTest } from './traversal';
 export { findClickTarget } from './findClickTarget';
-export { findFrameAtPoint, findDropTargetContainer, resolveDropPoint, filterToTopLevel, resolveStyleTargetIds } from './hierarchy';
-export { resolveChildrenIds, isInsideComponent, isComponentSetVariant, deepCloneSubtree, resolveComponentHitTarget, findEnclosingComponentSet, applyComponentSetWrap, getVariantsOf } from './componentHelpers';
-export { parseVariantName, deriveVariantAxes, variantValuesFor, resolveVariantId, resolveComponentPropertyValue, isChildVisibleInInstance, resolveTextOverride, resolveInstanceSwapTarget } from './componentProperties';
+export {
+  findFrameAtPoint,
+  findDropTargetContainer,
+  resolveDropPoint,
+  filterToTopLevel,
+  resolveStyleTargetIds,
+} from './hierarchy';
+export {
+  getStyleTargetPolicy,
+  supportsPerSideStroke,
+  type StyleTargetGroupRoute,
+  type StyleTargetPolicy,
+  type StyleTargetProperty,
+} from './styleTargetPolicy';
+export {
+  resolveChildrenIds,
+  isInsideComponent,
+  isComponentSetVariant,
+  deepCloneSubtree,
+  resolveComponentHitTarget,
+  findEnclosingComponentSet,
+  applyComponentSetWrap,
+  getVariantsOf,
+} from './componentHelpers';
+export {
+  parseVariantName,
+  deriveVariantAxes,
+  variantValuesFor,
+  resolveVariantId,
+  resolveComponentPropertyValue,
+  isChildVisibleInInstance,
+  resolveTextOverride,
+  resolveInstanceSwapTarget,
+} from './componentProperties';
 export { getEditingNode, isTextEditingActive } from './editingState';
-export { LocalScene, type LocalSceneChildEntry, type LocalSceneComponentPatch, type LocalSceneSize, type NodeId } from './LocalScene';
+export { LocalScene, type NodeId } from './LocalScene';
+export type {
+  LocalSceneChange,
+  LocalSceneChildEntry,
+  LocalSceneChangeKind,
+  LocalSceneComponentPatch,
+  LocalSceneSize,
+  LocalSceneView,
+  OverlayOwner,
+  OwnedLocalScene,
+} from './LocalSceneView';

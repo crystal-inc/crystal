@@ -1,7 +1,7 @@
 /**
  * Y.Map keys for the `sets`, `modes`, `collections` top-level maps.
  *
- * Sets hold `sys:*` identity plus a nested `variables: Y.Map<dotPath, Y.Map>`.
+ * Sets hold `sys:*` identity plus a nested `variables: Y.Map<variableId, Y.Map>`.
  * Modes and collections are flat records with plain-JSON fields (status,
  * selectedSets, modeIds). Spec §3.7.
  */
@@ -15,8 +15,9 @@ export const SYS_INDEX = 'sys:index';
 
 export const SET_VARIABLES = 'variables';
 
-// --- Variable (inside a set's `variables` map, keyed by dot-path) ---
+// --- Variable (inside a set's `variables` map, keyed by stable VariableId) ---
 
+export const VAR_PATH = 'path';
 export const VAR_TYPE = 'type';
 export const VAR_DESCRIPTION = 'description';
 export const VAR_SCOPES = 'scopes';

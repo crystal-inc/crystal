@@ -272,10 +272,14 @@ describe('Property: component-system invariants hold after random op sequences',
     }),
   )
 
-  it('addVariant + createInstance + detachInstance preserves I-CS1..I-CS6 at every step', () => {
-    fc.assert(
-      fc.property(fc.array(arbCsOp, { minLength: 1, maxLength: 10 }), (ops) => {
-        const graph = installFreshGraph()
+  it('addVariant + createInstance + detachInstance preserves I-CS1..I-CS6 at every step', async () => {
+    // `addVariant` / `detachInstance` are async: each commits one labeled action
+    // through `WorkspaceActionRunner`, which serves exactly one action at a time
+    // (it rejects a second, overlapping one). So the sequence must AWAIT each op
+    // against a real workspace doc — an async property with `installFreshDoc`.
+    await fc.assert(
+      fc.asyncProperty(fc.array(arbCsOp, { minLength: 1, maxLength: 10 }), async (ops) => {
+        const { graph } = await installFreshDoc()
         resetSelection()
 
         // Seed — a single componentSet with one variant + rect child.
@@ -290,9 +294,7 @@ describe('Property: component-system invariants hold after random op sequences',
         for (const op of ops) {
           switch (op.kind) {
             case 'addVariant':
-              // addVariant is async but we're inside fc.property — use sync core
-              // (all mutations are synchronous store writes)
-              addVariant({ setId: 'set' as NodeId })
+              await addVariant({ setId: 'set' as NodeId })
               break
             case 'createInstance':
               createInstanceSync({ componentSetId: 'set', position: { x: op.x, y: op.y } })
@@ -301,7 +303,7 @@ describe('Property: component-system invariants hold after random op sequences',
               const instances = findInstances(graph)
               if (instances.length === 0) break
               const id = instances[op.instanceHint % instances.length]!
-              detachInstance({ instanceId: id as NodeId })
+              await detachInstance({ instanceId: id as NodeId })
               break
             }
           }

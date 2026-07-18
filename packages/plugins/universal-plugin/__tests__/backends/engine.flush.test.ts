@@ -43,7 +43,28 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
   const capabilities: Capabilities = { host: 'glaze', has: () => true, fidelity: () => 'native' };
   const adapter: HostAdapter<Buffer> = {
     host: 'glaze',
+    pluginData: {
+      setPrivate: () => {},
+      setShared: () => {},
+      assertPrivate: () => {},
+      assertShared: () => {},
+    },
+    variables: {
+      createSet: () => ({}),
+      createVariable: () => ({}),
+      removeSet: () => {},
+      assertSet: () => {},
+      assertVariable: () => {},
+    },
     createNode: (kind) => ({ kind, scalars: {}, fills: [] }), // buffer only — NOT stored anywhere yet
+    placeNode: (h, parent, index) => {
+      h.scalars.parent = parent === null ? 'page' : parent.kind;
+      if (index !== undefined) h.scalars.index = index;
+    },
+    groupNodes: (handles) => ({ kind: 'group', scalars: { childCount: handles.length }, fills: [] }),
+    ungroup: (h) => {
+      h.removed = true;
+    },
     setScalar: (h, prop, value) => {
       h.scalars[prop] = value;
       return [];
@@ -60,6 +81,16 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
       h.effects = effects;
       return [];
     },
+    setText: (h, characters) => {
+      h.scalars.characters = characters;
+      return [];
+    },
+    setImageProperties: (h, value) => {
+      h.scalars.imageProperties = JSON.stringify(value);
+      return [];
+    },
+    setFlexLayout: () => [],
+    setFlexChild: () => [],
     setCorner: (h, value) => {
       h.cornerRadius = value;
       return [];
@@ -80,12 +111,19 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
       h.removed = true;
     },
     assertNodeKind: () => {},
+    assertPlacement: () => {},
+    assertGroup: () => {},
+    assertUngroup: () => {},
     assertScalar: () => {},
     assertFills: () => {
       if (opts.failFills) throw new Unavailable('node.fill', 'glaze', 'fills unsupported in this fake');
     },
     assertStrokes: () => {},
     assertEffects: () => {},
+    assertText: () => {},
+    assertImageProperties: () => {},
+    assertFlexLayout: () => {},
+    assertFlexChild: () => {},
     assertCorner: () => {},
     assertConstraints: () => {},
     assertLayoutGrids: () => {},
@@ -98,7 +136,7 @@ function deferredAdapter(opts: { failFills?: boolean } = {}): {
     // Deferred hosts translate the buffered mutations into (here, immediate) host
     // commits AFTER the whole stream is applied — the engine's new post-apply hook.
     flush: async (ctx) => {
-      for (const buffer of ctx.values()) committed.push(buffer);
+      for (const buffer of ctx.nodes.values()) committed.push(buffer);
     },
   };
   return { adapter, committed };

@@ -3,6 +3,7 @@ import type { ComponentPropertyRefsComponent } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 const REF_FIELDS = ['visible', 'characters', 'mainComponent'] as const;
 
@@ -53,5 +54,5 @@ async function _setComponentPropertyRef(input: SetComponentPropertyRefInput): Pr
 export async function setComponentPropertyRef(input: SetComponentPropertyRefInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
-  return doc.atomic('Apply component property', () => _setComponentPropertyRef(input));
+  return runWorkspaceAction(doc, 'Apply component property', () => _setComponentPropertyRef(input));
 }

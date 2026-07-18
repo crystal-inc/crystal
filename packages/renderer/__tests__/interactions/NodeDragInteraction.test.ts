@@ -7,8 +7,8 @@
  * creation at threshold-cross). These tests pin every migrated behaviour:
  *
  *   - translation → presence override per move (single + multi-select)
- *   - reparent on dwell → LocalScene.reparent (no graph write)
- *   - reorder in auto-layout → LocalScene.reorder
+ *   - reparent on dwell → owned local projection (no graph write)
+ *   - reorder in auto-layout → owned local projection
  *   - alt-duplicate → real copies created once, then dragged via overlay
  *   - pointerup → exactly one labeled `commit`, applying transform + reparent
  *   - pointercancel → no commit, overlays cleared, graph untouched
@@ -21,7 +21,7 @@ import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
 import type { GesturePresence } from '../../src/core/PresenceProvider';
 import type { CanvasStateProvider } from '../../src/types';
-import type { EngineContext } from '../../src/core/EnginePlugin';
+import type { SharedEngineContext } from '../../src/core/EnginePlugin';
 import { NodeDragInteraction } from '../../src/interactions/gestures/NodeDragInteraction/_NodeDragInteraction';
 import { reconcileSpatialIndex } from '../../src/systems/SpatialIndexSystem';
 
@@ -30,16 +30,19 @@ interface Recording {
   commitEphemeralCount: number;
 }
 
-function makeProvider(
-  graph: SceneGraph,
-  selectedIds: Set<string>,
-  rec: Recording,
-): CanvasStateProvider {
+function makeProvider(graph: SceneGraph, selectedIds: Set<string>, rec: Recording): CanvasStateProvider {
   const noop = () => {};
   return {
-    getScene: () => ({ nodes: graph.getAllNodes(), rootIds: graph.getRootIds() }),
+    getScene: () => ({
+      nodes: graph.getAllNodes(),
+      rootIds: graph.getRootIds(),
+    }),
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
     getTheme: () => ({
@@ -54,7 +57,10 @@ function makeProvider(
     getEditingPathId: () => null,
     getPages: () => [{ id: 'page-1', name: 'Page 1' }],
     getActivePageId: () => 'page-1',
-    getLocks: () => ({ isEscapeLocked: () => false, isEnterLocked: () => false }),
+    getLocks: () => ({
+      isEscapeLocked: () => false,
+      isEnterLocked: () => false,
+    }),
     addNode: (n, p) => graph.addNode(n, p),
     removeNode: (id) => graph.removeNode(id),
     moveNode: (id, p, i) => graph.moveNode(id, p, i),
@@ -67,7 +73,7 @@ function makeProvider(
     toggleAutoLayoutOnSelection: vi.fn(),
     commit: (label, fn) => {
       rec.commits.push({ label });
-      fn();
+      fn(graph);
       return Promise.resolve();
     },
     commitEphemeral: (fn) => {
@@ -78,12 +84,16 @@ function makeProvider(
       selectedIds.clear();
       for (const id of ids) selectedIds.add(id);
     }),
-    deselect: vi.fn((id: string) => { selectedIds.delete(id); }),
+    deselect: vi.fn((id: string) => {
+      selectedIds.delete(id);
+    }),
     toggleSelect: vi.fn((id: string) => {
       if (selectedIds.has(id)) selectedIds.delete(id);
       else selectedIds.add(id);
     }),
-    clearSelection: vi.fn(() => { selectedIds.clear(); }),
+    clearSelection: vi.fn(() => {
+      selectedIds.clear();
+    }),
     setHovered: vi.fn(),
     setDropTargetFrame: vi.fn(),
     setViewport: vi.fn(),
@@ -91,7 +101,6 @@ function makeProvider(
     setActiveSubTool: vi.fn(),
     setCursor: vi.fn(),
     setActivePage: vi.fn(),
-    setCanvasBackground: vi.fn(),
     setLock: vi.fn(),
     clearLock: vi.fn(),
     tryReleaseLock: vi.fn(),
@@ -115,14 +124,14 @@ function makeProvider(
 interface PresenceRecorder {
   current: GesturePresence | null;
   setCalls: (GesturePresence | null)[];
-  provider: EngineContext['presence'];
+  provider: SharedEngineContext['presence'];
 }
 
 function makePresence(): PresenceRecorder {
   const rec: PresenceRecorder = {
     current: null,
     setCalls: [],
-    provider: undefined as unknown as EngineContext['presence'],
+    provider: undefined as unknown as SharedEngineContext['presence'],
   };
   rec.provider = {
     getLocalPresence: () => rec.current,
@@ -152,7 +161,14 @@ interface Setup {
 }
 
 const RECT: DOMRect = {
-  left: 0, top: 0, right: 800, bottom: 600, width: 800, height: 600, x: 0, y: 0,
+  left: 0,
+  top: 0,
+  right: 800,
+  bottom: 600,
+  width: 800,
+  height: 600,
+  x: 0,
+  y: 0,
   toJSON: () => ({}),
 } as DOMRect;
 
@@ -160,33 +176,85 @@ const RECT: DOMRect = {
  * Build a scene with a draggable rect `r1` at (10,10) 100×100 plus an optional
  * frame and second rect. Callers select the ids they want to drag.
  */
-function setup(opts: {
-  withFrame?: boolean;
-  second?: boolean;
-  autoLayout?: boolean;
-  select: string[];
-} = { select: ['r1'] }): Setup {
+function setup(
+  opts: {
+    withFrame?: boolean;
+    second?: boolean;
+    autoLayout?: boolean;
+    select: string[];
+  } = { select: ['r1'] },
+): Setup {
   const graph = createStandaloneSceneGraph();
 
   if (opts.autoLayout) {
     // Horizontal auto-layout frame with two children laid left→right.
-    const frame = createNode('frame', { transform: { x: 0, y: 0, width: 400, height: 200 } });
+    const frame = createNode('frame', {
+      transform: { x: 0, y: 0, width: 400, height: 200 },
+    });
     graph.addNode({ ...frame, id: 'al' });
     graph.updateComponent('al', 'children', {
       clipContent: false,
-      layout: { mode: 'horizontal', gap: 10, paddingTop: 0, paddingRight: 0, paddingBottom: 0, paddingLeft: 0, primaryAlign: 'start', crossAlign: 'start' },
+      layout: {
+        mode: 'horizontal',
+        gap: 10,
+        paddingTop: 0,
+        paddingRight: 0,
+        paddingBottom: 0,
+        paddingLeft: 0,
+        primaryAlign: 'start',
+        crossAlign: 'start',
+      },
     } as never);
-    graph.addNode({ ...createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100 } }), id: 'c1' }, 'al');
-    graph.addNode({ ...createNode('rect', { transform: { x: 110, y: 0, width: 100, height: 100 } }), id: 'c2' }, 'al');
-    graph.addNode({ ...createNode('rect', { transform: { x: 220, y: 0, width: 100, height: 100 } }), id: 'c3' }, 'al');
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 0, y: 0, width: 100, height: 100 },
+        }),
+        id: 'c1',
+      },
+      'al',
+    );
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 110, y: 0, width: 100, height: 100 },
+        }),
+        id: 'c2',
+      },
+      'al',
+    );
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 220, y: 0, width: 100, height: 100 },
+        }),
+        id: 'c3',
+      },
+      'al',
+    );
   } else {
-    graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 10, width: 100, height: 100 } }), id: 'r1' });
+    graph.addNode({
+      ...createNode('rect', {
+        transform: { x: 10, y: 10, width: 100, height: 100 },
+      }),
+      id: 'r1',
+    });
     if (opts.second) {
-      graph.addNode({ ...createNode('rect', { transform: { x: 200, y: 10, width: 100, height: 100 } }), id: 'r2' });
+      graph.addNode({
+        ...createNode('rect', {
+          transform: { x: 200, y: 10, width: 100, height: 100 },
+        }),
+        id: 'r2',
+      });
     }
     if (opts.withFrame) {
       // A frame well away from r1's start so dwell enters it deliberately.
-      graph.addNode({ ...createNode('frame', { transform: { x: 400, y: 0, width: 300, height: 300 } }), id: 'f1' });
+      graph.addNode({
+        ...createNode('frame', {
+          transform: { x: 400, y: 0, width: 300, height: 300 },
+        }),
+        id: 'f1',
+      });
     }
   }
 
@@ -203,10 +271,17 @@ function setup(opts: {
   const ctx = {
     app: {} as unknown,
     canvas: document.createElement('canvas'),
-    layers: { background: {}, content: {}, ui: { addChild: vi.fn() } } as unknown,
+    layers: {
+      background: {},
+      content: {},
+      ui: { addChild: vi.fn() },
+    } as unknown,
     state,
     presence: presence.provider,
-    keyboard: { onKeydown: vi.fn(() => () => {}), onKeyup: vi.fn(() => () => {}) } as unknown,
+    keyboard: {
+      onKeydown: vi.fn(() => () => {}),
+      onKeyup: vi.fn(() => () => {}),
+    } as unknown,
     dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
     getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
     requestRender: vi.fn(),
@@ -215,24 +290,51 @@ function setup(opts: {
     spatialIndex,
     localScene,
     lodFlags: {},
-  } as unknown as EngineContext;
+  } as unknown as SharedEngineContext;
 
   const drag = new NodeDragInteraction(ctx);
-  return { graph, localScene, drag, state, presence, selectedIds, rec, canvasRect: RECT };
+  return {
+    graph,
+    localScene,
+    drag,
+    state,
+    presence,
+    selectedIds,
+    rec,
+    canvasRect: RECT,
+  };
 }
 
 function pdown(x: number, y: number, opts: { altKey?: boolean; shiftKey?: boolean } = {}): PointerEvent {
-  return new PointerEvent('pointerdown', { clientX: x, clientY: y, button: 0, pointerId: 1, altKey: opts.altKey, shiftKey: opts.shiftKey });
+  return new PointerEvent('pointerdown', {
+    clientX: x,
+    clientY: y,
+    button: 0,
+    pointerId: 1,
+    altKey: opts.altKey,
+    shiftKey: opts.shiftKey,
+  });
 }
 function pmove(x: number, y: number, opts: { metaKey?: boolean } = {}): PointerEvent {
-  return new PointerEvent('pointermove', { clientX: x, clientY: y, pointerId: 1, metaKey: opts.metaKey });
+  return new PointerEvent('pointermove', {
+    clientX: x,
+    clientY: y,
+    pointerId: 1,
+    metaKey: opts.metaKey,
+  });
 }
-function pup(): PointerEvent { return new PointerEvent('pointerup', { pointerId: 1 }); }
-function pcancel(): PointerEvent { return new PointerEvent('pointercancel', { pointerId: 1 }); }
+function pup(): PointerEvent {
+  return new PointerEvent('pointerup', { pointerId: 1 });
+}
+function pcancel(): PointerEvent {
+  return new PointerEvent('pointercancel', { pointerId: 1 });
+}
 
 describe('NodeDragInteraction — translation via presence', () => {
   it('a single-node drag writes a local presence override, NOT the graph', () => {
-    const { drag, graph, presence, rec, canvasRect } = setup({ select: ['r1'] });
+    const { drag, graph, presence, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
 
     // Grab r1's interior (it's selected → grabbable from anywhere inside).
     expect(drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect)).toBe(true);
@@ -243,7 +345,10 @@ describe('NodeDragInteraction — translation via presence', () => {
     expect(presence.current).not.toBeNull();
     expect(presence.current!.kind).toBe('drag');
     // A drag override carries the FULL transform (committed w/h/rotation + WORLD x/y).
-    expect(presence.current!.overrides.get('r1')!.transform).toMatchObject({ x: 50, y: 40 });
+    expect(presence.current!.overrides.get('r1')!.transform).toMatchObject({
+      x: 50,
+      y: 40,
+    });
 
     // Graph transform is UNTOUCHED mid-drag.
     expect(graph.getNode('r1')!.components.transform.x).toBe(10);
@@ -253,7 +358,10 @@ describe('NodeDragInteraction — translation via presence', () => {
   });
 
   it('multi-select drag writes one override per node (each local to its parent)', () => {
-    const { drag, presence, graph, canvasRect } = setup({ second: true, select: ['r1', 'r2'] });
+    const { drag, presence, graph, canvasRect } = setup({
+      second: true,
+      select: ['r1', 'r2'],
+    });
 
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
     drag.onPointerMove(pmove(70, 70), { x: 70, y: 70 }, canvasRect);
@@ -272,7 +380,10 @@ describe('NodeDragInteraction — reparent on dwell via LocalScene', () => {
   afterEach(() => vi.useRealTimers());
 
   it('dwelling over a frame reparents via LocalScene (no graph moveNode)', () => {
-    const { drag, localScene, graph, presence, canvasRect } = setup({ withFrame: true, select: ['r1'] });
+    const { drag, localScene, graph, presence, canvasRect } = setup({
+      withFrame: true,
+      select: ['r1'],
+    });
 
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
     // Drag r1 well into the frame f1 (at 400..700, 0..300). Move r1's box so it
@@ -305,8 +416,21 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     const graph = createStandaloneSceneGraph();
     // Frame at (300,0) 300×300 with a child at frame-local (10,10) 80×80
     // (world (310,10)).
-    graph.addNode({ ...createNode('frame', { transform: { x: 300, y: 0, width: 300, height: 300 } }), id: 'fA' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 10, width: 80, height: 80 } }), id: 'child' }, 'fA');
+    graph.addNode({
+      ...createNode('frame', {
+        transform: { x: 300, y: 0, width: 300, height: 300 },
+      }),
+      id: 'fA',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 10, y: 10, width: 80, height: 80 },
+        }),
+        id: 'child',
+      },
+      'fA',
+    );
 
     const selectedIds = new Set<string>(['child']);
     const rec: Recording = { commits: [], commitEphemeralCount: 0 };
@@ -316,16 +440,31 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
     const presence = makePresence();
     const ctx = {
-      app: {}, canvas: document.createElement('canvas'),
+      app: {},
+      canvas: document.createElement('canvas'),
       layers: { background: {}, content: {}, ui: { addChild: vi.fn() } },
-      state, presence: presence.provider,
-      keyboard: { onKeydown: vi.fn(() => () => {}), onKeyup: vi.fn(() => () => {}) },
+      state,
+      presence: presence.provider,
+      keyboard: {
+        onKeydown: vi.fn(() => () => {}),
+        onKeyup: vi.fn(() => () => {}),
+      },
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
       getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
-      requestRender: vi.fn(), textEditing: null,
-      worldTransformCache: new WorldTransformCache(), spatialIndex, localScene, lodFlags: {},
-    } as unknown as EngineContext;
-    return { graph, localScene, presence, rec, drag: new NodeDragInteraction(ctx) };
+      requestRender: vi.fn(),
+      textEditing: null,
+      worldTransformCache: new WorldTransformCache(),
+      spatialIndex,
+      localScene,
+      lodFlags: {},
+    } as unknown as SharedEngineContext;
+    return {
+      graph,
+      localScene,
+      presence,
+      rec,
+      drag: new NodeDragInteraction(ctx),
+    };
   }
 
   it('previews a claim to root (null) — no graph write — and commits the moveNode on up', async () => {
@@ -354,8 +493,21 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     const graph = createStandaloneSceneGraph();
     // Group at (300,0) 300×300 holding a single child at group-local (10,10).
     // A group cannot exist empty, so dragging its only child out must remove it.
-    graph.addNode({ ...createNode('group', { transform: { x: 300, y: 0, width: 300, height: 300 } }), id: 'g1' });
-    graph.addNode({ ...createNode('rect', { transform: { x: 10, y: 10, width: 80, height: 80 } }), id: 'child' }, 'g1');
+    graph.addNode({
+      ...createNode('group', {
+        transform: { x: 300, y: 0, width: 300, height: 300 },
+      }),
+      id: 'g1',
+    });
+    graph.addNode(
+      {
+        ...createNode('rect', {
+          transform: { x: 10, y: 10, width: 80, height: 80 },
+        }),
+        id: 'child',
+      },
+      'g1',
+    );
 
     const selectedIds = new Set<string>(['child']);
     const rec: Recording = { commits: [], commitEphemeralCount: 0 };
@@ -365,16 +517,31 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
     reconcileSpatialIndex(graph, spatialIndex, new Set(['__all__']));
     const presence = makePresence();
     const ctx = {
-      app: {}, canvas: document.createElement('canvas'),
+      app: {},
+      canvas: document.createElement('canvas'),
       layers: { background: {}, content: {}, ui: { addChild: vi.fn() } },
-      state, presence: presence.provider,
-      keyboard: { onKeydown: vi.fn(() => () => {}), onKeyup: vi.fn(() => () => {}) },
+      state,
+      presence: presence.provider,
+      keyboard: {
+        onKeydown: vi.fn(() => () => {}),
+        onKeyup: vi.fn(() => () => {}),
+      },
       dirtyTracker: { flush: vi.fn(), markAll: vi.fn(), markNode: vi.fn() },
       getPlugin: (name: string) => (name === 'snap' ? { setGuides: vi.fn(), clearGuides: vi.fn() } : undefined),
-      requestRender: vi.fn(), textEditing: null,
-      worldTransformCache: new WorldTransformCache(), spatialIndex, localScene, lodFlags: {},
-    } as unknown as EngineContext;
-    return { graph, localScene, presence, rec, drag: new NodeDragInteraction(ctx) };
+      requestRender: vi.fn(),
+      textEditing: null,
+      worldTransformCache: new WorldTransformCache(),
+      spatialIndex,
+      localScene,
+      lodFlags: {},
+    } as unknown as SharedEngineContext;
+    return {
+      graph,
+      localScene,
+      presence,
+      rec,
+      drag: new NodeDragInteraction(ctx),
+    };
   }
 
   it('dragging a group’s only child out to root removes the now-empty group on commit', async () => {
@@ -393,8 +560,11 @@ describe('NodeDragInteraction — drag OUT of a frame to root', () => {
 });
 
 describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => {
-  it('dragging a child past a sibling midpoint writes LocalScene.reorder', () => {
-    const { drag, localScene, graph, canvasRect } = setup({ autoLayout: true, select: ['c1'] });
+  it('dragging a child past a sibling midpoint writes the owned local projection', () => {
+    const { drag, localScene, graph, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
 
     // c1 sits at local x 0..100; c2 at 110..210 (mid 160), c3 at 220..320.
     // Grab c1 at its center (world 50,50) and drag right past c2's midpoint.
@@ -412,7 +582,10 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
   });
 
   it('publishes presence overrides for DISPLACED siblings at their reflowed flow positions (live gap)', () => {
-    const { drag, presence, graph, canvasRect } = setup({ autoLayout: true, select: ['c1'] });
+    const { drag, presence, graph, canvasRect } = setup({
+      autoLayout: true,
+      select: ['c1'],
+    });
 
     // Grab c1 at its center (world 50,50), drag right so its parent-local target
     // (200) sits past c2's midpoint (160) but before c3's midpoint (270). The
@@ -449,7 +622,9 @@ describe('NodeDragInteraction — reorder in auto-layout via LocalScene', () => 
 
 describe('NodeDragInteraction — single commit + cancel semantics', () => {
   it('pointerup commits exactly one labeled atomic and clears overlays', async () => {
-    const { drag, graph, presence, localScene, rec, canvasRect } = setup({ select: ['r1'] });
+    const { drag, graph, presence, localScene, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
 
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
@@ -469,7 +644,9 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
   });
 
   it('pointercancel makes NO commit and leaves the graph untouched', async () => {
-    const { drag, graph, presence, localScene, rec, canvasRect } = setup({ select: ['r1'] });
+    const { drag, graph, presence, localScene, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
 
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
     drag.onPointerMove(pmove(90, 80), { x: 90, y: 80 }, canvasRect);
@@ -484,7 +661,9 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
   });
 
   it('a zero-distance click (pointerdown → up, NO move) does NOT commit or touch the graph', async () => {
-    const { drag, graph, presence, localScene, rec, canvasRect } = setup({ select: ['r1'] });
+    const { drag, graph, presence, localScene, rec, canvasRect } = setup({
+      select: ['r1'],
+    });
 
     // Grab r1 but never move — a pure select. `beginDrag` arms moveState on
     // pointerdown for any hit node, so this exercises the zero-distance guard.
@@ -505,7 +684,10 @@ describe('NodeDragInteraction — single commit + cancel semantics', () => {
   it('a reparent preview commits as a real moveNode on pointerup', async () => {
     vi.useFakeTimers();
     try {
-      const { drag, graph, canvasRect } = setup({ withFrame: true, select: ['r1'] });
+      const { drag, graph, canvasRect } = setup({
+        withFrame: true,
+        select: ['r1'],
+      });
       drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);
       drag.onPointerMove(pmove(500, 150), { x: 500, y: 150 }, canvasRect);
       vi.advanceTimersByTime(50);
@@ -546,7 +728,10 @@ describe('NodeDragInteraction — alt-duplicate', () => {
 
 describe('NodeDragInteraction — snap feeds presence', () => {
   it('a snapped drag adjusts the presence override (not the graph)', () => {
-    const { drag, graph, presence, canvasRect } = setup({ second: true, select: ['r1'] });
+    const { drag, graph, presence, canvasRect } = setup({
+      second: true,
+      select: ['r1'],
+    });
     // r2 sits at x=200. Drag r1 so its left edge lands at ~197 → within the 6px
     // threshold of r2's left edge (200) → snaps to 200.
     drag.onPointerDown(pdown(50, 50), { x: 50, y: 50 }, canvasRect);

@@ -1,0 +1,499 @@
+use super::*;
+use crate::delta::generated_layout_v2::*;
+use crate::scene::apply_delta_v2::DeltaError;
+
+/// Hand-build a chrome buffer with: 1 selection (component + primary +
+/// handles, handle_mask 0xFF), 1 snap line (axis 1), a marquee, 1 label
+/// "Frame 1" (selected), 1 cursor "Ann", then the trailing blob. This is the
+/// load-bearing decoder test — it pins the reader to the wire layout.
+fn build_chrome_buffer() -> Vec<u8> {
+    let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+
+    // Header counts + flags + theme + colors.
+    buf[CHROME_HEADER_OFFSET_SELECTIONCOUNT..CHROME_HEADER_OFFSET_SELECTIONCOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_SNAPLINECOUNT..CHROME_HEADER_OFFSET_SNAPLINECOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_LABELCOUNT..CHROME_HEADER_OFFSET_LABELCOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_CURSORCOUNT..CHROME_HEADER_OFFSET_CURSORCOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_CORNERHANDLECOUNT..CHROME_HEADER_OFFSET_CORNERHANDLECOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_PATHVERTEXCOUNT..CHROME_HEADER_OFFSET_PATHVERTEXCOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_MEASURELINECOUNT..CHROME_HEADER_OFFSET_MEASURELINECOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT..CHROME_HEADER_OFFSET_REMOTESELECTIONCOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_PENGUIDECOUNT..CHROME_HEADER_OFFSET_PENGUIDECOUNT + 2]
+        .copy_from_slice(&2u16.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT..CHROME_HEADER_OFFSET_LAYOUTGRIDCOUNT + 2]
+        .copy_from_slice(&2u16.to_le_bytes());
+    // hasMarquee set; hasHover clear.
+    buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
+        .copy_from_slice(&CHROME_HEADER_FLAG_HAS_MARQUEE.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_THEME] = 1; // dark
+    buf[CHROME_HEADER_OFFSET_SELECTIONCOLOR..CHROME_HEADER_OFFSET_SELECTIONCOLOR + 4]
+        .copy_from_slice(&0x0D99FFFFu32.to_le_bytes());
+    buf[CHROME_HEADER_OFFSET_PRIMARYCOLOR..CHROME_HEADER_OFFSET_PRIMARYCOLOR + 4]
+        .copy_from_slice(&0x7B61FFFFu32.to_le_bytes());
+
+    // Selection record.
+    let mut sel = vec![0u8; CHROME_SELECTION_RECORD_SIZE];
+    sel[CHROME_SELECTION_OFFSET_X..CHROME_SELECTION_OFFSET_X + 4]
+        .copy_from_slice(&10.0f32.to_le_bytes());
+    sel[CHROME_SELECTION_OFFSET_Y..CHROME_SELECTION_OFFSET_Y + 4]
+        .copy_from_slice(&20.0f32.to_le_bytes());
+    sel[CHROME_SELECTION_OFFSET_W..CHROME_SELECTION_OFFSET_W + 4]
+        .copy_from_slice(&100.0f32.to_le_bytes());
+    sel[CHROME_SELECTION_OFFSET_H..CHROME_SELECTION_OFFSET_H + 4]
+        .copy_from_slice(&50.0f32.to_le_bytes());
+    sel[CHROME_SELECTION_OFFSET_ROTATION..CHROME_SELECTION_OFFSET_ROTATION + 4]
+        .copy_from_slice(&0.5f32.to_le_bytes());
+    sel[CHROME_SELECTION_OFFSET_FLAGS] = CHROME_SELECTION_FLAG_IS_COMPONENT
+        | CHROME_SELECTION_FLAG_IS_PRIMARY
+        | CHROME_SELECTION_FLAG_SHOW_HANDLES;
+    sel[CHROME_SELECTION_OFFSET_HANDLEMASK] = 0xFF;
+    buf.extend_from_slice(&sel);
+
+    // Snap line record (axis 1 = horizontal, value 42.0).
+    let mut snap = vec![0u8; CHROME_SNAP_LINE_RECORD_SIZE];
+    snap[CHROME_SNAP_LINE_OFFSET_AXIS] = 1;
+    snap[CHROME_SNAP_LINE_OFFSET_VALUE..CHROME_SNAP_LINE_OFFSET_VALUE + 4]
+        .copy_from_slice(&42.0f32.to_le_bytes());
+    buf.extend_from_slice(&snap);
+
+    // Marquee rect.
+    let mut marquee = vec![0u8; CHROME_MARQUEE_RECT_SIZE];
+    marquee[CHROME_MARQUEE_OFFSET_X..CHROME_MARQUEE_OFFSET_X + 4]
+        .copy_from_slice(&5.0f32.to_le_bytes());
+    marquee[CHROME_MARQUEE_OFFSET_Y..CHROME_MARQUEE_OFFSET_Y + 4]
+        .copy_from_slice(&6.0f32.to_le_bytes());
+    marquee[CHROME_MARQUEE_OFFSET_W..CHROME_MARQUEE_OFFSET_W + 4]
+        .copy_from_slice(&7.0f32.to_le_bytes());
+    marquee[CHROME_MARQUEE_OFFSET_H..CHROME_MARQUEE_OFFSET_H + 4]
+        .copy_from_slice(&8.0f32.to_le_bytes());
+    buf.extend_from_slice(&marquee);
+
+    // (no hover — flag clear)
+
+    // Label record "Frame 1" (selected, not hovered).
+    let label_text = "Frame 1";
+    let mut label = vec![0u8; CHROME_LABEL_RECORD_SIZE];
+    label[CHROME_LABEL_OFFSET_X..CHROME_LABEL_OFFSET_X + 4]
+        .copy_from_slice(&1.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_Y..CHROME_LABEL_OFFSET_Y + 4]
+        .copy_from_slice(&2.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_W..CHROME_LABEL_OFFSET_W + 4]
+        .copy_from_slice(&3.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_H..CHROME_LABEL_OFFSET_H + 4]
+        .copy_from_slice(&4.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_ROTATION..CHROME_LABEL_OFFSET_ROTATION + 4]
+        .copy_from_slice(&0.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_FONTSIZEPX..CHROME_LABEL_OFFSET_FONTSIZEPX + 4]
+        .copy_from_slice(&11.0f32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_COLOR..CHROME_LABEL_OFFSET_COLOR + 4]
+        .copy_from_slice(&0xFFFFFFFFu32.to_le_bytes());
+    label[CHROME_LABEL_OFFSET_FLAGS] = CHROME_LABEL_FLAG_SELECTED;
+    label[CHROME_LABEL_OFFSET_TEXTBYTELEN..CHROME_LABEL_OFFSET_TEXTBYTELEN + 2]
+        .copy_from_slice(&(label_text.len() as u16).to_le_bytes());
+    buf.extend_from_slice(&label);
+
+    // Cursor record "Ann".
+    let cursor_name = "Ann";
+    let mut cursor = vec![0u8; CHROME_CURSOR_RECORD_SIZE];
+    cursor[CHROME_CURSOR_OFFSET_X..CHROME_CURSOR_OFFSET_X + 4]
+        .copy_from_slice(&30.0f32.to_le_bytes());
+    cursor[CHROME_CURSOR_OFFSET_Y..CHROME_CURSOR_OFFSET_Y + 4]
+        .copy_from_slice(&40.0f32.to_le_bytes());
+    cursor[CHROME_CURSOR_OFFSET_COLOR..CHROME_CURSOR_OFFSET_COLOR + 4]
+        .copy_from_slice(&0xFF00FFFFu32.to_le_bytes());
+    cursor[CHROME_CURSOR_OFFSET_NAMEBYTELEN..CHROME_CURSOR_OFFSET_NAMEBYTELEN + 2]
+        .copy_from_slice(&(cursor_name.len() as u16).to_le_bytes());
+    buf.extend_from_slice(&cursor);
+
+    // Corner-handle record (box 10,20 100×50 rot 0.5; radii 4/8/12/16). Sits
+    // after the cursors, before the trailing blob.
+    let mut corner = vec![0u8; CHROME_CORNER_HANDLE_RECORD_SIZE];
+    corner[CHROME_CORNER_HANDLE_OFFSET_X..CHROME_CORNER_HANDLE_OFFSET_X + 4]
+        .copy_from_slice(&10.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_Y..CHROME_CORNER_HANDLE_OFFSET_Y + 4]
+        .copy_from_slice(&20.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_W..CHROME_CORNER_HANDLE_OFFSET_W + 4]
+        .copy_from_slice(&100.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_H..CHROME_CORNER_HANDLE_OFFSET_H + 4]
+        .copy_from_slice(&50.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_ROTATION..CHROME_CORNER_HANDLE_OFFSET_ROTATION + 4]
+        .copy_from_slice(&0.5f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_R0..CHROME_CORNER_HANDLE_OFFSET_R0 + 4]
+        .copy_from_slice(&4.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_R1..CHROME_CORNER_HANDLE_OFFSET_R1 + 4]
+        .copy_from_slice(&8.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_R2..CHROME_CORNER_HANDLE_OFFSET_R2 + 4]
+        .copy_from_slice(&12.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_R3..CHROME_CORNER_HANDLE_OFFSET_R3 + 4]
+        .copy_from_slice(&16.0f32.to_le_bytes());
+    buf.extend_from_slice(&corner);
+
+    // Path-vertex record (anchor 200,210; in-handle 190,205 present; out-handle
+    // absent). Sits after the corner handle, before the trailing blob.
+    let mut pv = vec![0u8; CHROME_PATH_VERTEX_RECORD_SIZE];
+    pv[CHROME_PATH_VERTEX_OFFSET_AX..CHROME_PATH_VERTEX_OFFSET_AX + 4]
+        .copy_from_slice(&200.0f32.to_le_bytes());
+    pv[CHROME_PATH_VERTEX_OFFSET_AY..CHROME_PATH_VERTEX_OFFSET_AY + 4]
+        .copy_from_slice(&210.0f32.to_le_bytes());
+    pv[CHROME_PATH_VERTEX_OFFSET_INX..CHROME_PATH_VERTEX_OFFSET_INX + 4]
+        .copy_from_slice(&190.0f32.to_le_bytes());
+    pv[CHROME_PATH_VERTEX_OFFSET_INY..CHROME_PATH_VERTEX_OFFSET_INY + 4]
+        .copy_from_slice(&205.0f32.to_le_bytes());
+    pv[CHROME_PATH_VERTEX_OFFSET_FLAGS] = CHROME_PATH_VERTEX_FLAG_HAS_IN;
+    buf.extend_from_slice(&pv);
+
+    // Measure-line record (segment 50,60 → 150,60; both end-ticks). Sits after
+    // the path vertex, before the trailing blob.
+    let mut ml = vec![0u8; CHROME_MEASURE_LINE_RECORD_SIZE];
+    ml[CHROME_MEASURE_LINE_OFFSET_X1..CHROME_MEASURE_LINE_OFFSET_X1 + 4]
+        .copy_from_slice(&50.0f32.to_le_bytes());
+    ml[CHROME_MEASURE_LINE_OFFSET_Y1..CHROME_MEASURE_LINE_OFFSET_Y1 + 4]
+        .copy_from_slice(&60.0f32.to_le_bytes());
+    ml[CHROME_MEASURE_LINE_OFFSET_X2..CHROME_MEASURE_LINE_OFFSET_X2 + 4]
+        .copy_from_slice(&150.0f32.to_le_bytes());
+    ml[CHROME_MEASURE_LINE_OFFSET_Y2..CHROME_MEASURE_LINE_OFFSET_Y2 + 4]
+        .copy_from_slice(&60.0f32.to_le_bytes());
+    ml[CHROME_MEASURE_LINE_OFFSET_FLAGS] =
+        CHROME_MEASURE_LINE_FLAG_START_TICK | CHROME_MEASURE_LINE_FLAG_END_TICK;
+    buf.extend_from_slice(&ml);
+
+    // Remote-selection record (box 70,80 60×40 rot 0.3; color 0x33CC88FF). Sits
+    // after the measure line, before the trailing blob.
+    let mut remote = vec![0u8; CHROME_REMOTE_SELECTION_RECORD_SIZE];
+    remote[CHROME_REMOTE_SELECTION_OFFSET_X..CHROME_REMOTE_SELECTION_OFFSET_X + 4]
+        .copy_from_slice(&70.0f32.to_le_bytes());
+    remote[CHROME_REMOTE_SELECTION_OFFSET_Y..CHROME_REMOTE_SELECTION_OFFSET_Y + 4]
+        .copy_from_slice(&80.0f32.to_le_bytes());
+    remote[CHROME_REMOTE_SELECTION_OFFSET_W..CHROME_REMOTE_SELECTION_OFFSET_W + 4]
+        .copy_from_slice(&60.0f32.to_le_bytes());
+    remote[CHROME_REMOTE_SELECTION_OFFSET_H..CHROME_REMOTE_SELECTION_OFFSET_H + 4]
+        .copy_from_slice(&40.0f32.to_le_bytes());
+    remote[CHROME_REMOTE_SELECTION_OFFSET_ROTATION..CHROME_REMOTE_SELECTION_OFFSET_ROTATION + 4]
+        .copy_from_slice(&0.3f32.to_le_bytes());
+    remote[CHROME_REMOTE_SELECTION_OFFSET_COLOR..CHROME_REMOTE_SELECTION_OFFSET_COLOR + 4]
+        .copy_from_slice(&0x33CC88FFu32.to_le_bytes());
+    buf.extend_from_slice(&remote);
+
+    // Pen-guide records (2): a rubber-band segment (300,310 → 330,340) and a
+    // hint+connect affordance at (300,310). Sit after the remote selection,
+    // before the trailing blob.
+    let mut pen_rb = vec![0u8; CHROME_PEN_GUIDE_RECORD_SIZE];
+    pen_rb[CHROME_PEN_GUIDE_OFFSET_X1..CHROME_PEN_GUIDE_OFFSET_X1 + 4]
+        .copy_from_slice(&300.0f32.to_le_bytes());
+    pen_rb[CHROME_PEN_GUIDE_OFFSET_Y1..CHROME_PEN_GUIDE_OFFSET_Y1 + 4]
+        .copy_from_slice(&310.0f32.to_le_bytes());
+    pen_rb[CHROME_PEN_GUIDE_OFFSET_X2..CHROME_PEN_GUIDE_OFFSET_X2 + 4]
+        .copy_from_slice(&330.0f32.to_le_bytes());
+    pen_rb[CHROME_PEN_GUIDE_OFFSET_Y2..CHROME_PEN_GUIDE_OFFSET_Y2 + 4]
+        .copy_from_slice(&340.0f32.to_le_bytes());
+    pen_rb[CHROME_PEN_GUIDE_OFFSET_FLAGS] = CHROME_PEN_GUIDE_FLAG_IS_RUBBER_BAND;
+    buf.extend_from_slice(&pen_rb);
+
+    let mut pen_hint = vec![0u8; CHROME_PEN_GUIDE_RECORD_SIZE];
+    pen_hint[CHROME_PEN_GUIDE_OFFSET_X1..CHROME_PEN_GUIDE_OFFSET_X1 + 4]
+        .copy_from_slice(&300.0f32.to_le_bytes());
+    pen_hint[CHROME_PEN_GUIDE_OFFSET_Y1..CHROME_PEN_GUIDE_OFFSET_Y1 + 4]
+        .copy_from_slice(&310.0f32.to_le_bytes());
+    pen_hint[CHROME_PEN_GUIDE_OFFSET_FLAGS] =
+        CHROME_PEN_GUIDE_FLAG_IS_HINT | CHROME_PEN_GUIDE_FLAG_IS_CONNECT;
+    buf.extend_from_slice(&pen_hint);
+
+    // Layout-grid records (2): a column band (400,410 20×200) and a row band
+    // (400,410 300×16), each in a low-alpha red. Sit after the pen guides,
+    // before the trailing blob (the last no-blob record group).
+    for (bx, by, bw, bh, color) in [
+        (400.0f32, 410.0f32, 20.0f32, 200.0f32, 0xFF000033u32),
+        (400.0f32, 410.0f32, 300.0f32, 16.0f32, 0xFF000033u32),
+    ] {
+        let mut grid = vec![0u8; CHROME_LAYOUT_GRID_RECORD_SIZE];
+        grid[CHROME_LAYOUT_GRID_OFFSET_X..CHROME_LAYOUT_GRID_OFFSET_X + 4]
+            .copy_from_slice(&bx.to_le_bytes());
+        grid[CHROME_LAYOUT_GRID_OFFSET_Y..CHROME_LAYOUT_GRID_OFFSET_Y + 4]
+            .copy_from_slice(&by.to_le_bytes());
+        grid[CHROME_LAYOUT_GRID_OFFSET_W..CHROME_LAYOUT_GRID_OFFSET_W + 4]
+            .copy_from_slice(&bw.to_le_bytes());
+        grid[CHROME_LAYOUT_GRID_OFFSET_H..CHROME_LAYOUT_GRID_OFFSET_H + 4]
+            .copy_from_slice(&bh.to_le_bytes());
+        grid[CHROME_LAYOUT_GRID_OFFSET_COLOR..CHROME_LAYOUT_GRID_OFFSET_COLOR + 4]
+            .copy_from_slice(&color.to_le_bytes());
+        buf.extend_from_slice(&grid);
+    }
+
+    // Trailing blob: label texts then cursor names, in record order.
+    buf.extend_from_slice(label_text.as_bytes());
+    buf.extend_from_slice(cursor_name.as_bytes());
+
+    buf
+}
+
+#[test]
+fn decodes_full_chrome_buffer() {
+    let buf = build_chrome_buffer();
+    let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+
+    // Header.
+    assert_eq!(chrome.theme, 1);
+    assert_eq!(chrome.selection_color, 0x0D99FFFF);
+    assert_eq!(chrome.primary_color, 0x7B61FFFF);
+
+    // Selection.
+    assert_eq!(chrome.selection.len(), 1);
+    let sel = &chrome.selection[0];
+    assert_eq!(
+        sel.bbox,
+        ChromeBox {
+            x: 10.0,
+            y: 20.0,
+            w: 100.0,
+            h: 50.0,
+            rotation: 0.5,
+        }
+    );
+    assert!(sel.is_component);
+    assert!(sel.is_primary);
+    assert!(sel.show_handles);
+    assert!(!sel.is_drop_target);
+    assert_eq!(sel.handle_mask, 0xFF);
+
+    // Snap line.
+    assert_eq!(chrome.snap_lines.len(), 1);
+    assert_eq!(chrome.snap_lines[0], SnapLine { axis: 1, value: 42.0 });
+
+    // Marquee present (rotation forced to 0), hover absent.
+    assert_eq!(
+        chrome.marquee,
+        Some(ChromeBox {
+            x: 5.0,
+            y: 6.0,
+            w: 7.0,
+            h: 8.0,
+            rotation: 0.0,
+        })
+    );
+    assert_eq!(chrome.hover, None);
+
+    // Label text + flags from the blob.
+    assert_eq!(chrome.labels.len(), 1);
+    let label = &chrome.labels[0];
+    assert_eq!(label.text, "Frame 1");
+    assert_eq!(label.font_size, 11.0);
+    assert_eq!(label.color, 0xFFFFFFFF);
+    assert!(label.selected);
+    assert!(!label.hovered);
+
+    // Cursor name from the blob.
+    assert_eq!(chrome.cursors.len(), 1);
+    let cursor = &chrome.cursors[0];
+    assert_eq!(cursor.name, "Ann");
+    assert_eq!((cursor.x, cursor.y), (30.0, 40.0));
+    assert_eq!(cursor.color, 0xFF00FFFF);
+
+    // Corner handles: world box + the four effective radii (TL/TR/BR/BL).
+    assert_eq!(chrome.corner_handles.len(), 1);
+    let ch = &chrome.corner_handles[0];
+    assert_eq!(
+        ch.bbox,
+        ChromeBox {
+            x: 10.0,
+            y: 20.0,
+            w: 100.0,
+            h: 50.0,
+            rotation: 0.5,
+        }
+    );
+    assert_eq!(ch.radii, [4.0, 8.0, 12.0, 16.0]);
+
+    // Path vertex: anchor + in-handle present, out-handle absent.
+    assert_eq!(chrome.path_vertices.len(), 1);
+    let pv = &chrome.path_vertices[0];
+    assert_eq!((pv.ax, pv.ay), (200.0, 210.0));
+    assert_eq!((pv.in_x, pv.in_y), (190.0, 205.0));
+    assert!(pv.has_in);
+    assert!(!pv.has_out);
+
+    // Measure line: world segment + both end-ticks.
+    assert_eq!(chrome.measure_lines.len(), 1);
+    assert_eq!(
+        chrome.measure_lines[0],
+        ChromeMeasureLine {
+            x1: 50.0,
+            y1: 60.0,
+            x2: 150.0,
+            y2: 60.0,
+            start_tick: true,
+            end_tick: true,
+            equal_mark: false,
+        }
+    );
+
+    // Remote selection: a colored world box in the peer's color.
+    assert_eq!(chrome.remote_selections.len(), 1);
+    assert_eq!(
+        chrome.remote_selections[0],
+        ChromeRemoteSelection {
+            bbox: ChromeBox {
+                x: 70.0,
+                y: 80.0,
+                w: 60.0,
+                h: 40.0,
+                rotation: 0.3,
+            },
+            color: 0x33CC88FF,
+        }
+    );
+
+    // Pen guides: a rubber-band segment + a hint+connect affordance.
+    assert_eq!(chrome.pen_guides.len(), 2);
+    assert_eq!(
+        chrome.pen_guides[0],
+        ChromePenGuide {
+            x1: 300.0,
+            y1: 310.0,
+            x2: 330.0,
+            y2: 340.0,
+            is_rubber_band: true,
+            is_hint: false,
+            is_connect: false,
+        }
+    );
+    assert_eq!(
+        chrome.pen_guides[1],
+        ChromePenGuide {
+            x1: 300.0,
+            y1: 310.0,
+            x2: 0.0,
+            y2: 0.0,
+            is_rubber_band: false,
+            is_hint: true,
+            is_connect: true,
+        }
+    );
+
+    // Layout-grid overlay bands: a column band + a row band, each a world rect
+    // with the grid's fill color. Proves the APPENDED record group decodes at
+    // the right buffer position (after the pen guides, before the blob).
+    assert_eq!(chrome.layout_grids.len(), 2);
+    assert_eq!(
+        chrome.layout_grids[0],
+        ChromeLayoutGrid { x: 400.0, y: 410.0, w: 20.0, h: 200.0, color: 0xFF000033 }
+    );
+    assert_eq!(
+        chrome.layout_grids[1],
+        ChromeLayoutGrid { x: 400.0, y: 410.0, w: 300.0, h: 16.0, color: 0xFF000033 }
+    );
+}
+
+#[test]
+fn empty_buffer_is_truncated() {
+    assert_eq!(decode_chrome(&[]), Err(DeltaError::Truncated));
+    // A buffer shorter than the header fails too.
+    assert_eq!(
+        decode_chrome(&[0u8; CHROME_HEADER_SIZE - 1]),
+        Err(DeltaError::Truncated)
+    );
+}
+
+#[test]
+fn header_only_buffer_decodes_to_empty_chrome() {
+    // A bare header with all counts 0 and no flags = valid empty chrome.
+    let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+    buf[CHROME_HEADER_OFFSET_THEME] = 0;
+    let chrome = decode_chrome(&buf).expect("header-only buffer is valid");
+    assert!(chrome.selection.is_empty());
+    assert!(chrome.snap_lines.is_empty());
+    assert!(chrome.labels.is_empty());
+    assert!(chrome.cursors.is_empty());
+    assert!(chrome.corner_handles.is_empty());
+    assert!(chrome.path_vertices.is_empty());
+    assert!(chrome.measure_lines.is_empty());
+    assert!(chrome.remote_selections.is_empty());
+    assert!(chrome.pen_guides.is_empty());
+    assert!(chrome.layout_grids.is_empty());
+    assert_eq!(chrome.marquee, None);
+    assert_eq!(chrome.hover, None);
+}
+
+#[test]
+fn truncated_trailing_blob_is_truncated() {
+    // Chop the last blob byte → the cursor name slice runs past the end.
+    let mut buf = build_chrome_buffer();
+    buf.truncate(buf.len() - 1);
+    assert_eq!(decode_chrome(&buf), Err(DeltaError::Truncated));
+}
+
+// ── P0 #16: negative/NaN box dimensions are sanitized at decode ────────
+
+/// A minimal buffer with exactly ONE corner-handle record (box 10,20,
+/// `w`×`h`, rotation 0), no other records, no trailing blob.
+fn build_corner_handle_only_buffer(w: f32, h: f32) -> Vec<u8> {
+    let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+    buf[CHROME_HEADER_OFFSET_CORNERHANDLECOUNT..CHROME_HEADER_OFFSET_CORNERHANDLECOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+
+    let mut corner = vec![0u8; CHROME_CORNER_HANDLE_RECORD_SIZE];
+    corner[CHROME_CORNER_HANDLE_OFFSET_X..CHROME_CORNER_HANDLE_OFFSET_X + 4]
+        .copy_from_slice(&10.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_Y..CHROME_CORNER_HANDLE_OFFSET_Y + 4]
+        .copy_from_slice(&20.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_W..CHROME_CORNER_HANDLE_OFFSET_W + 4]
+        .copy_from_slice(&w.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_H..CHROME_CORNER_HANDLE_OFFSET_H + 4]
+        .copy_from_slice(&h.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_R0..CHROME_CORNER_HANDLE_OFFSET_R0 + 4]
+        .copy_from_slice(&4.0f32.to_le_bytes());
+    buf.extend_from_slice(&corner);
+    buf
+}
+
+#[test]
+fn decode_clamps_negative_corner_handle_dimensions_to_zero() {
+    let buf = build_corner_handle_only_buffer(-100.0, -50.0);
+    let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+    let bbox = &chrome.corner_handles[0].bbox;
+    assert_eq!(bbox.w, 0.0, "negative w must clamp to 0.0, not pass through raw");
+    assert_eq!(bbox.h, 0.0, "negative h must clamp to 0.0, not pass through raw");
+}
+
+#[test]
+fn decode_clamps_nan_corner_handle_dimensions_to_a_finite_value() {
+    let buf = build_corner_handle_only_buffer(f32::NAN, f32::NAN);
+    let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+    let bbox = &chrome.corner_handles[0].bbox;
+    assert!(bbox.w.is_finite(), "NaN w must not pass through raw, got {}", bbox.w);
+    assert!(bbox.h.is_finite(), "NaN h must not pass through raw, got {}", bbox.h);
+}
+
+#[test]
+fn decode_leaves_ordinary_corner_handle_dimensions_untouched() {
+    let buf = build_corner_handle_only_buffer(100.0, 50.0);
+    let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+    let bbox = &chrome.corner_handles[0].bbox;
+    assert_eq!((bbox.w, bbox.h), (100.0, 50.0));
+}
+
+#[test]
+fn decode_clamps_negative_marquee_dimensions_to_zero() {
+    // The marquee box is NOT built via `read_box` (no rotation field) — a
+    // separate call site the fix must also cover.
+    let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+    buf[CHROME_HEADER_OFFSET_FLAGS..CHROME_HEADER_OFFSET_FLAGS + 2]
+        .copy_from_slice(&CHROME_HEADER_FLAG_HAS_MARQUEE.to_le_bytes());
+    let mut marquee = vec![0u8; CHROME_MARQUEE_RECT_SIZE];
+    marquee[CHROME_MARQUEE_OFFSET_W..CHROME_MARQUEE_OFFSET_W + 4]
+        .copy_from_slice(&(-30.0f32).to_le_bytes());
+    marquee[CHROME_MARQUEE_OFFSET_H..CHROME_MARQUEE_OFFSET_H + 4]
+        .copy_from_slice(&(-20.0f32).to_le_bytes());
+    buf.extend_from_slice(&marquee);
+
+    let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+    let m = chrome.marquee.expect("marquee present");
+    assert_eq!((m.w, m.h), (0.0, 0.0));
+}

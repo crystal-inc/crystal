@@ -1,6 +1,6 @@
 import { lookup } from 'node:dns/promises'
 import { CaptureFailedError, UnsafeUrlError } from './capture.errors'
-import { isPrivateIp } from './url-policy'
+import { isPrivateIp } from '../../../shared/security/networkAddress'
 
 export interface ResolvedAddress {
   address: string

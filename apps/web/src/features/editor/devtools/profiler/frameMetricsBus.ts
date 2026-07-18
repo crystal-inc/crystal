@@ -7,15 +7,15 @@
  * and nothing publishes when the overlay never subscribes — so this is dev-tooling
  * plumbing only.
  *
- * The bus also tracks which backend is live (`render-core` vs `pixi` vs
- * `loading`) so the overlay degrades gracefully under the PixiJS kill-switch
- * (no render-core metrics → show "render-core not active").
+ * The bus also tracks whether the render-core backend has come up yet
+ * (`render-core` vs `loading`) so the overlay shows "render-core not active"
+ * before the engine's first metrics frame.
  */
 
 import type { ProfilerFrame } from './profilerReducers';
 
 /** Which renderer backend is currently driving the canvas. */
-export type ProfilerBackend = 'loading' | 'render-core' | 'pixi';
+export type ProfilerBackend = 'loading' | 'render-core';
 
 type FrameListener = (frame: ProfilerFrame) => void;
 type BackendListener = (backend: ProfilerBackend) => void;

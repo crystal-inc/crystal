@@ -1,7 +1,9 @@
 import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
+import type { EdgeValues } from '@repo/shared';
 import { getWorldTransform } from './worldTransform';
 import { getRotatedCornersWorld, boundsFromPoints } from './transform';
+import { strokeOutwardExtents } from './borderGeometry';
 import { hasComponent, type BaseNode } from '../nodes';
 
 /**
@@ -67,29 +69,39 @@ export function getNodeWorldBounds(graph: SceneGraphLike, id: string): Bounds {
 }
 
 /**
- * The maximum number of world-units a node's strokes extend OUTSIDE its
- * transform bounding box. Use to compute visual hit-test bounds:
- * { x: x - outset, y: y - outset, width: width + 2*outset, height: height + 2*outset }
- *
- * For each stroke:
- *   - 'inside'   → 0
- *   - 'center'   → width / 2
- *   - 'outside'  → width
- * Returns the max across all visible strokes. 0 if no strokes.
+ * How far a node's strokes extend OUTSIDE its transform box, PER SIDE (world
+ * units). For each visible stroke the outward reach is `inside → 0`,
+ * `center → w/2`, `outside → w` on each edge (`strokeOutwardExtents`, the SAME
+ * outward inset the rendered border contour uses); the result is the max per
+ * side across all visible strokes. A per-side stroke keeps its asymmetric reach
+ * (top ≠ right ≠ …) so selection bounds match the painted border rather than
+ * over-extending by the widest side. 0 on every side when there are no strokes.
  */
-export function getNodeStrokeOutset(node: BaseNode): number {
-  if (!hasComponent(node, 'strokes')) return 0;
-  let max = 0;
+export function getNodeStrokeOutsetPerSide(node: BaseNode): EdgeValues<number> {
+  const acc = { top: 0, right: 0, bottom: 0, left: 0 };
+  if (!hasComponent(node, 'strokes')) return acc;
   for (const stroke of node.components.strokes.strokes) {
     if (!stroke.visible) continue;
-    const w = stroke.width ?? 0;
-    let outset = 0;
-    if (stroke.position === 'outside') outset = w;
-    else if (stroke.position === 'center') outset = w / 2;
-    else outset = 0; // 'inside' or other
-    if (outset > max) max = outset;
+    const ext = strokeOutwardExtents(stroke.weight, stroke.position);
+    acc.top = Math.max(acc.top, ext.top);
+    acc.right = Math.max(acc.right, ext.right);
+    acc.bottom = Math.max(acc.bottom, ext.bottom);
+    acc.left = Math.max(acc.left, ext.left);
   }
-  return max;
+  return acc;
+}
+
+/**
+ * The maximum number of world-units a node's strokes extend OUTSIDE its
+ * transform bounding box — the scalar reduction of {@link getNodeStrokeOutsetPerSide}
+ * (the widest side). Consumers that inflate a box uniformly (spatial index,
+ * snapping) read this; hit-test / selection bounds read the per-side version so a
+ * per-side border isn't over-extended. Returns the max across all visible
+ * strokes. 0 if no strokes.
+ */
+export function getNodeStrokeOutset(node: BaseNode): number {
+  const e = getNodeStrokeOutsetPerSide(node);
+  return Math.max(e.top, e.right, e.bottom, e.left);
 }
 
 /**
@@ -102,12 +114,12 @@ export function getNodeVisualBounds(graph: SceneGraphLike, id: string): Bounds {
   if (!node) return { x: 0, y: 0, width: 0, height: 0 };
   const t = node.components.transform;
   const { x, y } = getWorldTransform(graph, id);
-  const outset = getNodeStrokeOutset(node);
+  const o = getNodeStrokeOutsetPerSide(node);
   return {
-    x: x - outset,
-    y: y - outset,
-    width: t.width + outset * 2,
-    height: t.height + outset * 2,
+    x: x - o.left,
+    y: y - o.top,
+    width: t.width + o.left + o.right,
+    height: t.height + o.top + o.bottom,
   };
 }
 

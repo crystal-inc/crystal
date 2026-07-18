@@ -94,7 +94,7 @@ export function truncateToWidth(
  * family (frame / section / componentSet keep the default true), so this stays
  * data-driven with no `node.type ===` branch. The flag is a pure DISPLAY
  * concern — decoupled from whether the node scales its children
- * (`parenting.constrainsChildren`), which it formerly piggy-backed on.
+ * (`parenting.constrainsChildren`).
  */
 export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
   if (!getParentingConfig(node).acceptsChildren) return false;
@@ -110,17 +110,15 @@ export function eligibleForLabel(node: BaseNode, graph: GraphShim): boolean {
 /**
  * Measured screen-space extent of a rendered label. The width drives ellipsis
  * truncation + collision; the height is the second axis of the collision AABB.
- * The two consumers supply different measurers — the live PixiJS renderer reads
- * its `Text` instance's `width`/`height`; the engine-drawn chrome collect helper
- * uses an offscreen canvas `measureText` (matching the legacy behaviour) — but
- * both feed THIS one layout pass so they can't drift.
+ * The consumer supplies an offscreen-canvas `measureText` implementation; this
+ * single layout pass owns truncation and collision decisions.
  */
 export interface LabelMeasure {
   width: number;
   height: number;
 }
 
-/** The theme-driven colors a label can take (PixiJS 24-bit fills). */
+/** The theme-driven colors a label can take (24-bit `0xRRGGBB` fills). */
 export interface ContainerLabelColors {
   /** The idle gray (theme-default) label color. */
   default: number;
@@ -145,7 +143,7 @@ export interface LaidOutContainerLabel {
   world: { x: number; y: number; width: number; height: number; rotationDeg: number };
   /** Font size in CSS px (per the node's `getDisplayConfig`). */
   fontSize: number;
-  /** Resolved PixiJS 24-bit fill color. */
+  /** Resolved 24-bit `0xRRGGBB` fill color. */
   color: number;
   selected: boolean;
   hovered: boolean;
@@ -164,8 +162,7 @@ export interface LayoutContainerLabelsInputs {
 }
 
 /**
- * The single container-label layout pass shared by the live PixiJS
- * `ContainerLabelRenderer` and the engine-drawn `collectContainerLabelsChrome`.
+ * The single container-label layout pass used by `collectContainerLabelsChrome`.
  * Walks every eligible node, computes its screen anchor (presence-aware world
  * transform → screen), resolves its color, truncates the name to fit the box
  * width with an ellipsis (hiding labels narrower than the min), then places the
@@ -173,9 +170,8 @@ export interface LayoutContainerLabelsInputs {
  * already-placed one. Returns the ordered surviving labels (largest first).
  *
  * Pure: no engine/renderer state beyond the injected inputs. The `measure`
- * callback is the only side-channel — both consumers feed it their own text
- * metrics (Pixi `Text` vs canvas `measureText`), so the ellipsis decision is
- * theirs but the eligibility/anchor/collision logic lives here once.
+ * callback is the only side-channel; it supplies text metrics while the
+ * eligibility, anchor, ellipsis, and collision logic lives here once.
  */
 export function layoutContainerLabels(
   inputs: LayoutContainerLabelsInputs,

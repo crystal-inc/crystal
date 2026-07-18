@@ -440,6 +440,26 @@ pub async fn export_node(
     Ok(Response::new(bytes))
 }
 
+/// `export_node_pdf` — `{ id, contents_only }` → VECTOR PDF bytes. Emits the node
+/// subtree as a resolution-independent PDF (a read-back: renders-until-`Full`
+/// first) via the krilla emitter. The native twin of the wasm `export_node_pdf`
+/// FFI. An empty response = a hard `PdfExportError` (unknown / hidden / degenerate).
+#[tauri::command]
+pub async fn export_node_pdf(
+    state: State<'_, AppState>,
+    id: u32,
+    contents_only: bool,
+) -> Result<Response, String> {
+    log_first_command("export_node_pdf");
+    let host = state.host.clone();
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        with_host_arc(&host, |rh| rh.export_node_pdf(id, contents_only))
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
+    Ok(Response::new(bytes))
+}
+
 // ── canvas geometry (layer frame only; main-thread hop) ──────────────────────
 
 /// `set_canvas_rect` — align the `CAMetalLayer` under the webview canvas.
@@ -480,7 +500,7 @@ pub fn set_canvas_rect(
             let state = handle.state::<AppState>();
             let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(layer) = guard.as_ref() {
-                crate::layer::set_layer_frame(&layer.0, x, y, w, h, viewport_h);
+                crate::platform::apple::layer::set_layer_frame(&layer.0, x, y, w, h, viewport_h);
             }
         }
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]

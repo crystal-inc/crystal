@@ -1,4 +1,5 @@
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
+import { getGeometryConfig } from '@repo/engine/nodes';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
@@ -26,11 +27,11 @@ function radiusEq(a: RadiusValue, b: RadiusValue): boolean {
  * - **SCRUB / drag** (`setUniform`, `setCorner`, `setShorthand`, `setSmoothing`
  *   — the radius and smoothing numeric fields are draggable) → `useEditSelection`,
  *   which emits a FULL `cornerRadius` / `cornerSmoothing` component patch per node
- *   through the live gesture. During a gesture the patch PREVIEWS on the
+ *   through the live-edit session. During an interaction the patch PREVIEWS on the
  *   `LocalScene` overlay (committed graph pristine, no version bump) and the whole
  *   drag lands as ONE undo entry on release; a typed one-shot with no active
  *   gesture is a single discrete atomic. (`cornerRadius` auto-routes to LocalScene
- *   — it carries no world coordinate — see `LiveGesture.backendFor`.)
+ *   — it carries no world coordinate — see `NodeLiveEditSession` routing.)
  * - **DISCRETE** (`toggleMode` — the uniform↔per-corner toggle button) →
  *   `useImperativeEdit`, the discrete fan-out.
  */
@@ -65,6 +66,14 @@ export function useCornerRadius(ids: readonly string[]) {
     return cr as RadiusValue;
   })();
 
+  // Per-corner (tuple) radius is only meaningful for rectilinear corners.
+  // Radial shapes (polygon/star) apply ONE radius to every vertex — the kernel
+  // reads a scalar and ignores a tuple — so the per-corner toggle must be hidden
+  // for them (a tuple would silently drop all rounding). Gate on the geometry
+  // primitive, never on `node.type`.
+  const supportsPerCorner =
+    nodes.length > 0 && nodes.every((n) => getGeometryConfig(n).primitive !== 'radial');
+
   const perCorner = Array.isArray(concreteCr);
   const values: [number, number, number, number] = perCorner
     ? (concreteCr as [number, number, number, number])
@@ -77,6 +86,9 @@ export function useCornerRadius(ids: readonly string[]) {
     /** Raw multi-selection read of cornerSmoothing — may be `MIXED`. */
     cornerSmoothing: cs,
     perCorner,
+    /** Whether the selection supports per-corner (tuple) radius. `false` for
+     *  radial shapes (polygon/star) — uniform-radius-only. */
+    supportsPerCorner,
     values,
     uniformValue: typeof concreteCr === 'number' ? concreteCr : values[0],
     hasRadius,

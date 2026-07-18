@@ -1,4 +1,5 @@
 import type { VariableType, CompositeVariableType, AnyVariableValue } from './types';
+import { PersistedVariableDecodeError } from './persistedVariable';
 
 // --- Defaults ---
 
@@ -49,9 +50,7 @@ export function getDefaultVariableValue(type: VariableType): AnyVariableValue {
         parts: { color: '#000000ff', width: '1', style: 'solid' },
       };
     default:
-      // Defensive fallback — legacy workspaces may have stored variables
-      // with a type field no longer carried. Return a benign empty string value.
-      return { type: 'string', source: '' } as AnyVariableValue;
+      throw new PersistedVariableDecodeError(`unknown variable type: ${String(type)}`);
   }
 }
 

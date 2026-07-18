@@ -15,6 +15,7 @@ export {
   getIntersectionArea,
   getNodeWorldBounds,
   getNodeStrokeOutset,
+  getNodeStrokeOutsetPerSide,
   getNodeVisualBounds,
   getEffectPadding,
   getNodeRotatedVisualBounds,
@@ -57,3 +58,20 @@ export {
   type PathEditVertexWorld,
   type PathEditWorldFrame,
 } from './pathEditGeometry';
+export {
+  roundedRectContour,
+  borderRegion,
+  strokeOutwardExtents,
+  type PerCornerEllipse,
+  type CornerRadii,
+  type RectCornerRadii,
+} from './borderGeometry';
+export {
+  radialShapePoints,
+  buildRadialContour,
+  RADIAL_MIN_POINT_COUNT,
+  RADIAL_MAX_POINT_COUNT,
+  DEFAULT_STAR_INNER_RATIO,
+  type RadialShapeSpec,
+  type RadialContourSpec,
+} from './radialShape';

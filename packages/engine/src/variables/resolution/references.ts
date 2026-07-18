@@ -1,4 +1,4 @@
-import type { Variable, VariableType, AnyVariableValue, ResolvedValue, ColorModifier } from '../types';
+import type { VariableType, AnyVariableValue, ResolvedValue, ColorModifier } from '../types';
 import { isCompositeType } from '../helpers';
 import { parseSource } from '../source/parseSource';
 import { evalSource, type EvalContext } from '../source/evalSource';
@@ -8,14 +8,18 @@ import { resolveCompositeVariableValue } from './composite';
 import { applyColorModifier } from './modifier';
 import { makeEvalContext } from './context';
 import { narrowDimension } from '../narrowing';
+import { asVariableResolutionContext } from './context';
+import {
+  freezeResolutionResult,
+  type ResolutionResult,
+  type VariableResolutionContextInput,
+} from './types';
 
 /**
  * Result of resolving a token — either a concrete ParsedLiteral (for
  * primitive tokens) or a composite resolved value.
  */
-type VariableValueResolveResult =
-  | { ok: true; literal: ParsedLiteral }
-  | { ok: false; error: string };
+type VariableValueResolveResult = ResolutionResult<ParsedLiteral>;
 
 /**
  * Resolve a primitive token's source string to a concrete ParsedLiteral.
@@ -30,8 +34,7 @@ export function resolveTokenSource(
 ): VariableValueResolveResult {
   const ast = parseSource(source, type);
   const result = evalSource(ast, type, ctx);
-  if (!result.ok) return { ok: false, error: result.error };
-  return { ok: true, literal: result.value };
+  return result;
 }
 
 /**
@@ -41,21 +44,26 @@ export function resolveTokenSource(
  * `parts`, delegates to `resolveCompositeVariableValue`. For composite tokens with
  * a `source`, resolves the source first then delegates.
  *
- * Returns undefined on cycle, missing path, or resolution failure.
+ * Returns one closed tag for success, missing data, conflicts, cycles, or invalid input.
  */
 export function resolveFromContext(
   path: string,
-  context: ReadonlyMap<string, Variable>,
+  context: VariableResolutionContextInput,
   visited?: Set<string>,
-): ResolvedValue | undefined {
-  if (visited?.has(path)) return undefined; // genuine cycle detected
+): ResolutionResult<ResolvedValue> {
+  if (visited?.has(path)) {
+    return freezeResolutionResult({ kind: 'Cycle', path, cycle: [...visited, path] });
+  }
   const branch = new Set(visited);
   branch.add(path);
 
-  const variable = context.get(path);
-  if (!variable) return undefined;
+  const lookup = asVariableResolutionContext(context).lookup(path);
+  if (lookup.kind !== 'Found') return freezeResolutionResult(lookup);
 
-  return resolveVariableValue(variable.value, variable.type, context, branch);
+  const result = resolveVariableValue(lookup.variable.value, lookup.variable.type, context, branch);
+  return freezeResolutionResult(
+    result.kind === 'Invalid' && result.path === undefined ? { ...result, path } : result,
+  );
 }
 
 /**
@@ -67,9 +75,9 @@ export function resolveFromContext(
 export function resolveVariableValue(
   value: AnyVariableValue,
   type: VariableType,
-  context: ReadonlyMap<string, Variable>,
+  context: VariableResolutionContextInput,
   visited?: Set<string>,
-): ResolvedValue | undefined {
+): ResolutionResult<ResolvedValue> {
   const branch = visited ?? new Set<string>();
 
   if (isCompositeType(type)) {
@@ -81,30 +89,30 @@ export function resolveVariableValue(
 
   const evalCtx = makeEvalContext(context, branch);
   const result = resolveTokenSource(primitiveToken.source, type, evalCtx);
-  if (!result.ok) return undefined;
+  if (result.kind !== 'Resolved') return freezeResolutionResult(result);
 
-  const literal = result.literal;
+  const literal = result.value;
 
   // Apply color modifier if present
   if (primitiveToken.modifier && type === 'color' && literal.type === 'color') {
     const colorMod = primitiveToken.modifier as ColorModifier;
     const modCtx = makeEvalContext(context, branch);
     const modified = applyColorModifier(literal.rgba, colorMod, modCtx);
-    return modified;
+    return freezeResolutionResult(
+      modified === undefined
+        ? { kind: 'Invalid', reason: 'Color modifier could not be resolved' }
+        : { kind: 'Resolved', value: modified },
+    );
   }
 
   // Convert ParsedLiteral to ResolvedValue
-  return literalToResolvedValue(literal);
+  return freezeResolutionResult({ kind: 'Resolved', value: literalToResolvedValue(literal) });
 }
 
 /**
- * Convert a ParsedLiteral to a ResolvedValue (the old output type).
- * Used as the bridge between the new source-string world and
- * any consumer still working with ResolvedValue.
+ * Convert a ParsedLiteral to the canonical resolved value representation.
  */
-export function literalToResolvedValue(
-  literal: ParsedLiteral,
-): ResolvedValue {
+export function literalToResolvedValue(literal: ParsedLiteral): ResolvedValue {
   switch (literal.type) {
     case 'dimension':
       // rem/em → multiply by baseFontSize, % → divide by 100, px/null → as-is.
@@ -135,5 +143,3 @@ export function resolvedValueToParsedLiteral(value: ResolvedValue): ParsedLitera
   if (typeof value === 'string') return { type: 'string', value };
   return null; // composite / string[] — not writable as a single literal
 }
-
-

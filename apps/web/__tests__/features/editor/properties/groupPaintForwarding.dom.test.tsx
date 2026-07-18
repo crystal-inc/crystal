@@ -1,13 +1,12 @@
 /**
- * Integration test — a GROUP is a STYLE proxy over its children.
+ * Integration test — each GROUP style property follows its explicit policy.
  *
- * A group is box-less (it owns no paint box, and no body to cast a shadow /
- * blur from). Selecting it and editing Fill / Stroke / Effects must forward the
- * edit DOWN to the group's paintable children, while transform / appearance
- * stay REAL group properties. This renders the actual `PrimaryPropertiesPanel`
- * for a single-group selection — exercising the real `resolveStyleTargetIds`
- * wiring in `SelectionInspector`, not a duplicate — and asserts against
- * `doc.scene` (the children's fills / effects), never callback spies.
+ * A group is box-less, so Fill / Stroke / Corner Radius target compatible
+ * descendants. Effects, transform, opacity, and blend are real group
+ * properties. This renders the actual `PrimaryPropertiesPanel` for a
+ * single-group selection — exercising the real `resolveStyleTargetIds` wiring
+ * in `SelectionInspector`, not a duplicate — and asserts against `doc.scene`,
+ * never callback spies.
  */
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
@@ -61,12 +60,7 @@ async function setupGroupSelection(
       attachSceneGraph(page.sceneGraph);
       useSelectionStore.getState().setSelection([group.id]);
 
-      // Close the seed's capture window so the edit each test performs is a
-      // fresh discrete action — the >500ms gap a real user leaves between
-      // creating nodes and editing them. The paint fan-out is now a plain
-      // synchronous, undo-tracked `graph.batchUpdate` (matching the single-id
-      // path), so without this boundary the edit would coalesce into the seed
-      // writes and the "one undo entry" assertions would read one step short.
+      // Close the seed's capture window so each edit is a fresh discrete action.
       doc.undo.stopCapturing();
     },
   });
@@ -109,7 +103,7 @@ describe('group paint forwarding — property panel', () => {
     expect(page.sceneGraph.getNode('rect-b')?.components.fills?.fills).toHaveLength(1);
   });
 
-  it('adding an effect fans out to BOTH children in one undo entry, group untouched', async () => {
+  it('adding an effect targets the group itself in one undo entry', async () => {
     const { doc, user } = await setupGroupSelection();
     const page = doc.getPages()[0]!;
 
@@ -118,18 +112,35 @@ describe('group paint forwarding — property panel', () => {
     await user.click(screen.getByRole('button', { name: 'Add effect' }));
     await user.click(screen.getByRole('button', { name: 'Drop Shadow' }));
 
-    // Both paintable descendants gained the effect (a group has no body to cast
-    // it from, so the edit lands where it renders — the children)…
-    expect(page.sceneGraph.getNode('rect-a')?.components.effects?.effects).toHaveLength(1);
-    expect(page.sceneGraph.getNode('rect-b')?.components.effects?.effects).toHaveLength(1);
-    // …the box-less group itself never carries its OWN effects (no component)…
-    expect(page.sceneGraph.getNode('group-1')?.components.effects).toBeUndefined();
-    // …and the fan-out is a single undo step.
+    expect(page.sceneGraph.getNode('group-1')?.components.effects?.effects).toHaveLength(1);
+    expect(page.sceneGraph.getNode('rect-a')?.components.effects?.effects).toHaveLength(0);
+    expect(page.sceneGraph.getNode('rect-b')?.components.effects?.effects).toHaveLength(0);
     expect(doc.undo.undoStackLength).toBe(before + 1);
 
     doc.undo.undo();
+    expect(page.sceneGraph.getNode('group-1')?.components.effects?.effects).toHaveLength(0);
     expect(page.sceneGraph.getNode('rect-a')?.components.effects?.effects).toHaveLength(0);
     expect(page.sceneGraph.getNode('rect-b')?.components.effects?.effects).toHaveLength(0);
+  });
+
+  it('editing corner radius targets compatible descendants and survives ungrouping', async () => {
+    const { doc, user } = await setupGroupSelection();
+    const page = doc.getPages()[0]!;
+    await user.click(screen.getByRole('textbox', { name: 'Corner radius' }));
+    const input = screen.getByRole('textbox', { name: 'Corner radius' }) as HTMLInputElement;
+
+    await user.clear(input);
+    await user.type(input, '12{Enter}');
+
+    expect(page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius).toBe(12);
+    expect(page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius).toBe(12);
+    expect(page.sceneGraph.getNode('group-1')?.components.cornerRadius).toBeUndefined();
+
+    page.sceneGraph.moveNode('rect-a', null);
+    page.sceneGraph.moveNode('rect-b', null);
+    page.sceneGraph.removeNode('group-1');
+    expect(page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius).toBe(12);
+    expect(page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius).toBe(12);
   });
 });
 

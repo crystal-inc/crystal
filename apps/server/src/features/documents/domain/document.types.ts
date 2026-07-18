@@ -9,7 +9,7 @@
  *   document-model     — neutral node model + DocumentCommand/query types (NO Yjs)
  *   document-runtime    — runtime PORT: applyCommand / applyUpdate / createSnapshot (NO Yjs in sigs)
  *   document-yjs        — the ONLY Yjs-aware adapter, implementing document-runtime on Yjs
- *   document-protocol   — persisted/sync FORMATS, schema versions, migrations
+ *   document-protocol   — persisted/sync formats, versions, and deterministic migrations
  *
  * Today these live as a single feature + ports; the four-package split is the target. Crucially, NO
  * Yjs type appears in any type/port here — a Yjs update or state vector is an opaque
@@ -35,9 +35,18 @@ export type BinaryUpdate = Uint8Array
 /** Monotonic server-assigned ordinal per document; the op-log is ordered by this. */
 export type ServerSeq = number
 
+/** Current format components. No earlier format is supported until a migration is registered. */
+export const CURRENT_DOCUMENT_SCHEMA_VERSION = 1 as const
+export const CURRENT_DOCUMENT_PROTOCOL_VERSION = 1 as const
+
+export interface DocumentFormatVersion {
+  readonly documentSchemaVersion: number
+  readonly protocolVersion: number
+}
+
 /**
  * A versioned snapshot of a document's full state. The `state` is an opaque encoded blob (Yjs full
- * state today); the version metadata is what `document-protocol` migrations key off.
+ * state today); the version metadata is owned by the document-protocol boundary.
  */
 export interface DocumentSnapshot {
   documentId: DocumentId
@@ -50,17 +59,13 @@ export interface DocumentSnapshot {
 }
 
 /**
- * Per-snapshot version metadata (spec §8.6). Every persisted snapshot carries these so a document
- * created years ago can be migrated forward deterministically on load.
+ * Per-snapshot metadata. The two format versions evolve independently: schema migrations transform
+ * the document model, while protocol migrations transform its persisted/sync envelope.
  */
-export interface DocumentVersion {
-  /** The document data-model schema version (drives node-shape migrations). */
-  documentSchemaVersion: number
-  /** The sync/persistence protocol version (drives format migrations). */
-  protocolVersion: number
-  /** App build / source that produced this state (audit + migration heuristics). */
+export interface DocumentVersion extends DocumentFormatVersion {
+  /** App build that produced this state (audit + migration diagnostics). */
   appVersion: string
-  /** Where the state came from: a normal edit, an import, a migration, or a server/agent action. */
+  /** Where the state came from, including a deterministic protocol migration. */
   updateSource: UpdateSource
 }
 

@@ -1,224 +1,169 @@
 # @repo/render-core
 
-Rust render core for **renderer-v2** — Skia (via `skia-safe` / Ganesh) compiled to
-**WASM** (web, through Emscripten + WebGL) and **native** (Metal). It is the read-only
-drawing engine behind the existing `@repo/renderer` TS shell; the shell owns the
-`CanvasStateProvider` boundary, render-core never sees Zustand, React, or the document
-layer.
+The Rust/Skia rasterization engine for the Glaze canvas. It consumes a binary, read-only scene mirror and renders the same drawing model through WASM/WebGL in browsers and Metal in the native Apple host.
 
-> Status: **full drawing surface** (toolchain spikes ✅ GO, delta boundary ✅, tiling spike
-> ✅ gate PASS, drawing parity ✅ gate PASS — the SSIM corpus gate runs with an EMPTY
-> known-divergence baseline). The crate holds the delta reader + scene mirror, the tile
-> grid / scheduler / texture pool / timesliced frame loop, and every drawing domain:
-> every node kind, solid + gradient paints, multi-fill ordering, stroke alignments +
-> dashing, bezier paths with even-odd holes, drop / inner shadows + layer blur baked
-> INTO tiles (bake-together — no per-element effect snapshot pool), rounded / squircle
-> frame clipping, group-opacity flatten, image assets (fit / mask / mipmaps), instance
-> snapshots, and **text** (glyph runs from the TS layout over the wire; layout / lists /
-> textcase / decoration paint + snapshot/extents read-backs in `render/text/`). The
-> tile-local paint walk, the scale-invariant tile index (a settled zoom is a `bake_scale`
-> bump, not a grid reindex), and stale-texture content invalidation landed in C.8;
-> per-frame budgets with progress guarantees (tile bakes, text layouts, decode) landed
-> with the audit blocks. The **native driver** landed too: `platform::metal` (the sole
-> Metal creation path) + a `native_api::RenderHost` running the same `RenderState` on a
-> dedicated render thread behind a channel that mirrors the wasm exports 1:1 — the
-> off-thread Metal render the D0c spike voted GO.
-> Design: `docs/superpowers/specs/2026-06-09-skia-renderer-architecture-design.md`.
+`@repo/renderer` owns TypeScript interactions, projections, scheduling inputs, and protocol serialization. Render-core owns scene decoding, tile scheduling, rasterization, readbacks, and platform surfaces. It does not import or mutate the workspace document.
 
-## Architecture (the rules that govern this crate)
+## Runtime boundary
 
-- **Read-only over the scene.** render-core NEVER mutates the scene graph. The TS source
-  of truth (`@repo/engine`) lives in TS; this crate receives a one-directional stream of
-  **binary deltas** (a compact, fixed-layout buffer), rebuilds an in-memory **mirror**,
-  and draws. All writes (interactions, gestures, hit-test, commit) stay in TS.
-- **Flat scene mirror, not retained per-node objects.** The mirror is a pool of flat
-  `Shape` structs (`Vec<Shape>` + `id -> idx`), parent-link + a `byParent` index (matching
-  the engine's model — no denormalized child list). No display-object-per-node.
-- **Immediate paint into cached tiles.** Walk the mirror, paint dirty tiles, cache the tile
-  texture. The retained layer is the **tile cache**, not thousands of persistent objects.
-  Tiling + LRU cache + culling is the perf strategy (the project's core hypothesis).
-- **Platform-agnostic core.** One identical `SkCanvas` code path on every target. Only the
-  `Surface` trait (context + native surface creation) differs per platform — and macOS/iPad
-  share Metal. Web = Ganesh/WebGL via `wasm32-unknown-emscripten`; native = Ganesh/Metal.
-- **Read-backs are the only renderer→TS channel** (text layout snapshot, text extents,
-  label width, variant bounds) — on-demand, never per-frame; everything else is TS→render
-  deltas.
-
-## Design rules (carry to every new target)
-
-The spec's load-bearing decisions — apply them when adding a target (Tauri / iOS / RN) or a feature:
-
-- **Platform code lives only in `Surface`/context creation.** A new target adds a `Surface`, never a renderer; `#[cfg(emscripten)]` must not leak past `wasm_api.rs`.
-- **Inject time / IO / randomness — never read ambient.** `Clock` is injected (`emscripten_get_now` vs `Instant`); a monotonic clock is a documented caller obligation. Image decode and fonts cross the same way.
-- **Capabilities cross as injected traits with `Empty*` defaults** (`ImageProvider` / `InstanceProvider` / `TextLayoutProvider`). The paint walk stays pure — it never reaches a concrete store.
-- **Bytes travel on their own channel, not in the scene delta** (`register_font` / `register_asset`). GPU pools are ephemeral → re-push fonts + assets on context loss.
-- **One source of truth; pin unavoidable cross-language twins with an equivalence test.** `geometry::silhouette` (one outline builder), `painted_outset_per_side` (one painted reach — per-side `[l,t,r,b]`, scalar `painted_outset` = its max); `paint::local_matrix ≡ shapes_pool::local_affine` is held by `transform_equivalence.rs`.
-- **Chrome in device-px screen-space, content in world-units.** Handles/strokes scale `×dpr`, never `×scale`; unit conversions (deg→rad) happen at one wire boundary.
-- **Budget every unbounded pass + keep a continuation cursor.** One shared per-frame deadline, per-frame caps, `Full`/`Partial` resume. The only per-platform perf knob is the VRAM cap (`budget.rs`).
-- **O(changed), not O(scene).** Per-kind id buckets; a scale-invariant tile index so zoom never reindexes the scene.
-- **Risky changes ship behind a measurable gate + kill-switch + automatic fallback** (SSIM parity harness, flip-gate, one-way `fallbackToPixi`).
-- **De-risk the load-bearing assumption with a throwaway spike + explicit GO/NO-GO before building on it** (e.g. "render off the input thread"). Spikes are marked throwaway — never reused.
-- **Document accepted limitations as explicitly as solutions** (see Known v1 limitations below).
-
-## Layout
-
+```text
+@repo/engine SceneGraph
+          │ dirty pull
+          ▼
+@repo/renderer DeltaSerializerV2 + ChromeProducer
+          │ binary protocol / registered bytes
+          ▼
+render-core RenderState
+  ├─ flat scene mirror
+  ├─ tile grid + scheduled work
+  ├─ Skia paint pipeline
+  ├─ text, image, instance, and effect resources
+  └─ readback and export
+          │
+          ├─ browser: Emscripten WASM + WebGL
+          └─ native: RenderHost thread + Metal
 ```
+
+The scene channel is one-way. Renderer-to-TypeScript results are explicit readbacks: text layout/extents, frame metrics, pixel samples, raster exports, and PDF exports.
+
+## Architectural invariants
+
+- **One paint model.** Both hosts execute the same `RenderState` and Skia drawing code. Platform-specific code is limited to context and surface creation.
+- **Flat scene mirror.** Shapes live in pooled vectors and indexes rather than per-node retained display objects.
+- **Cached tiles.** Dirty tiles are scheduled, painted, and retained under a byte-budgeted LRU. Scene traversal is culled to relevant tiles.
+- **Render on demand.** A clean renderer sleeps. Work budgets return `Full` or `Partial`; partial work resumes from continuation state.
+- **Incremental updates.** Ordinary deltas process changed nodes and authoritative reorders. Bulk deltas seed or recover the complete mirror.
+- **Explicit resources.** Font and image bytes travel on registration channels rather than inside scene records and must be re-registered after context recreation.
+- **Screen-space chrome.** Selection, handles, labels, guides, marquee, and other editor chrome use device-pixel coordinates; document content uses world coordinates.
+- **Injected capabilities.** Time, images, instances, and text layout enter through explicit providers with inert defaults.
+- **Bounded work and memory.** Tile baking, text layout, decoding, snapshots, and cache eviction have explicit budgets or caps.
+
+## Source layout
+
+```text
 src/
-├── lib.rs            — library entry (raster_smoke + the modules below)
-├── main.rs           — empty bin; declares the emscripten wasm_api module (so its
-│                        #[no_mangle] exports are not stripped from the .wasm)
-├── wasm_api.rs       — #[cfg(emscripten)] WASM API exported to JS: init_gl, apply_deltas,
-│                        set_viewport, render(now, budget) → 0 Full / 1 Partial / -1 uninit,
-│                        set_modifier, clean_modifiers (+ legacy draw_frame smoke).
-│                        Holds RenderState: grid reindex (incremental per touched subtree;
-│                        full on BULK), stale-scale blit, debounced re-tiling (a settled
-│                        zoom is a bake_scale bump, not a reindex).
-├── platform/         — per-platform context/surface creation (the ONLY platform code)
-│   └── metal.rs      — MetalContext/make_context, offscreen_surface/offscreen_pair,
-│                        wrap_drawable/present_drawable, SendLayer + LayerTarget
-│                        (on-screen: nextDrawable → swap_screen → present) (feature "metal")
-├── native_api/       — native twin of wasm_api: RenderHost owns RenderState on a render
-│   │                    thread; channel Msgs mirror the wasm exports 1:1 (void =
-│   │                    fire-and-forget, value-returning = request-reply; same metrics
-│   │                    layout via the shared pack_frame_metrics). Render-on-demand loop
-│   │                    (idle = park on recv, zero frames); dead thread = HostDead.
-│   ├── mod.rs        — RenderHost (spawn/builder, export twins, shutdown+Drop join) + run loop
-│   └── frame_target.rs — FrameTarget seam: OffscreenTarget (flush) vs LayerTarget (swap+present)
-├── delta/            — generated_layout_v2.rs (codegen from schema/delta-v2.json — do not edit)
-├── scene/            — shape.rs, shapes_pool.rs (flat mirror + by_parent + world_xy),
-│                        apply_delta_v2.rs (validating reader → AppliedDelta touched/removed ids),
-│                        paint_data.rs (decoded fills/strokes/effects/points/paths/images),
-│                        modifiers.rs (drag translation overlays), dump.rs (canonical v2 dump)
-├── tiles/            — grid.rs (bidirectional tile↔shape + dirty), pending.rs (spiral +
-│                        4 priority classes), pool.rs (byte-budget LRU, farthest-first evict)
-├── render/           — frame.rs (timesliced run_frame, injectable Clock), bleed.rs
-│   │                    (blur-only bleed scratch: bucket ladder {0, 64, 128}px — geometric
-│   │                    shadows need no margin and paint direct-to-tile),
-│   ├── paint/         — walk.rs (paint_tile: tile-local DFS over `ids_in(tile) ∪
-│   │                    ancestors`, world transforms, rotation, clip, modifiers),
-│   │                    entry.rs, cull.rs (incl. gradient near-dot flatten), fills.rs,
-│   │                    group.rs (opacity/blend isolate), slice.rs, telemetry.rs
-│   ├── effects/       — drop_shadow.rs / inner_shadow.rs / blur.rs (filter chains),
-│   │                    backdrop.rs (screen-space backgroundBlur pass), reach.rs
-│   │                    (painted_outset_per_side — per-side painted reach)
-│   ├── text/          — glyph-run paint from the wire layout + lists/textcase/decoration,
-│   │                    snapshot.rs + readback.rs (layout snapshot / extents read-backs)
-│   ├── engine/        — compose.rs (tile schedule + bleed dispatch + backdrop blit),
-│   │                    frame.rs (retained-prev drain), tiles.rs / tile_space.rs,
-│   │                    text_nodes.rs (budgeted layouts), snapshot_variants.rs (variant
-│   │                    promotion, K=3 scene-wide), staleness.rs (content epochs),
-│   │                    assets.rs / fonts.rs / evict.rs / metrics.rs / providers.rs
-│   ├── images.rs      — asset fit/mask/mipmaps via ImageProvider
-│   ├── instances.rs   — variant snapshot draw via InstanceProvider
-│   └── chrome.rs      — device-px screen-space chrome (selection plan, container labels)
-└── testing.rs        — pub helpers: assert_image_close, golden_update_requested,
-                         draw_reference_frame (shared by the metal example + golden test)
-examples/metal_window.rs — native Metal window, driven by RenderHost on-screen (feature "metal")
-tests/                — golden_metal.rs (offscreen Metal golden), fixtures_roundtrip.rs
-                         (cross-language fixtures from @repo/renderer's generator test),
-                         render_host_metal.rs (native-driver guard: lifecycle, export-parity
-                         smoke, error-code contract, dead-host)
-golden/               — committed golden PNGs (regenerate with UPDATE_GOLDEN=1)
-schema/delta-v2.json  — single source of truth for the delta layout (pnpm gen:delta)
-scripts/build-wasm.sh — emscripten build → dist/render_core.{js,wasm} (+ gzip size for the G5 gate)
+├── lib.rs                 crate modules and raster smoke surface
+├── main.rs                Emscripten link entry for exported WASM symbols
+├── wasm_api.rs            browser host exports and WebGL RenderState lifecycle
+├── budget.rs              GPU and tile-cache byte budgets
+├── metrics.rs             frame work counters and packed metrics
+├── delta/                 generated binary-layout constants
+├── scene/                 flat shape pool, delta reader, paint data, modifiers
+├── tiles/                 tile index, pending scheduler, texture pool
+├── render/
+│   ├── engine/            RenderState orchestration, frames, resources, exports
+│   ├── chrome/            screen-space editor chrome drawing
+│   ├── effects/           shadows, blur, backdrop effects, painted reach
+│   ├── geometry/          boxes, paths, squircles, geometry caches
+│   ├── images/            image adjustment, crop, tile, and placeholders
+│   ├── paint/             tile-local paint walk, culling, fills, groups
+│   ├── paints/            colors, gradients, blend, and shader helpers
+│   ├── text/              text layout, painting, styles, lists, readbacks
+│   └── frame/background/transform/strokes/instances…
+├── text/                  font registry and text document/provider model
+├── export/pdf/            vector PDF emission helpers
+├── platform/metal.rs      Apple Metal context, surfaces, and layer target
+├── native_api/            threaded native RenderHost and message protocol
+└── testing.rs             golden-image and rendering test helpers
+
+schema/delta-v2.json       cross-language delta schema
+scripts/build-wasm.sh      Emscripten build into dist/
+examples/                  native Metal window and benchmark harnesses
+tests/                     protocol, golden, parity, budget, host, and export tests
+golden/                    approved reference images
 ```
 
-The WebGL context is created and registered **JS-side** (`Module.GL.registerContext`);
-Rust only wraps the already-current context into a Ganesh `Surface`.
+## Delta protocol
 
-## Boundary (delta schema)
+`schema/delta-v2.json` is the source of truth for the fixed binary layout shared by the TypeScript writer and Rust reader. Generated constants live in:
 
-TS serializes scene dirty-pull + presence into a compact binary buffer; render-core applies
-it to the mirror. The buffer layout is generated from a single JSON schema (TS writer ↔ Rust
-reader) so the two sides can't drift — see the delta codegen in `@repo/renderer`'s
-`render-core/` folder and this crate's `src/delta/`. Versioned with a magic + version byte;
-mismatch fails fast.
+- `@repo/renderer`: `src/render-core/generated/deltaLayoutV2.ts`;
+- render-core: `src/delta/generated_layout_v2.rs`.
 
-## Native driver (`native_api` + `platform::metal`)
+Records contain a fixed core plus optional component sections. The reader validates magic, protocol version, bounds, IDs, and section lengths before mutating the mirror. A bulk snapshot resets interned IDs and establishes parent-before-child state; incremental records upsert, remove, or reorder changed parts.
 
-On web the render runs on the main thread (the D0c verdict); native Metal runs it OFF the
-input thread. `native_api::RenderHost` owns the same `RenderState` on a dedicated
-`render-core` thread and callers talk to it over `mpsc`. **Spawn/builder model:**
-`RenderHost::spawn(build, config)` runs the `build` closure (the only `Send + 'static`
-thing that crosses) ON the render thread, because `DirectContext` / `Surface` / the
-`FrameTarget` are `!Send` — the closure hands back a `BuiltTarget`, and a `sync_channel`
-rendezvous blocks the caller until the thread reports build success (`SpawnError` on
-failure). The export twins split by return: void exports (`set_viewport`,
-`register_font`, `set_modifier`, …) are fire-and-forget `send`; value-returning ones
-(`apply_deltas`, `resize_surface`, `sample_pixels`, the text read-backs, `read_frame_metrics`)
-are blocking request-reply over a one-shot `sync_channel(1)`. A read-back that arrives
-while the scene is dirty renders-until-`Full` FIRST, so `apply_deltas` then `sample_pixels`
-reads the fresh frame with no `wait_idle` API. The loop is render-on-demand: it parks on
-`recv` when clean (zero idle frames) and paints one frame per turn while dirty.
+Change the JSON schema first, regenerate both sides with `pnpm gen:delta`, and keep byte fixtures and cross-language round-trip tests in the same change.
 
-**`FrameTarget`** is the only per-frame platform seam — `begin_frame` before
-`RenderState::render`, `end_frame` after. `OffscreenTarget` renders into the persistent
-screen surface and just flushes (tests + bench); `LayerTarget` (`platform::metal`) pulls a
-fresh `CAMetalLayer` drawable each `begin_frame`, wraps it, `swap_screen`s it in as the
-screen surface, and presents it in `end_frame` — each frame in its own `autoreleasepool`.
-`swap_screen` is a same-size surface swap (Metal drawable rotation, no invalidation). The
-`SendLayer` newtype crosses the main→render boundary (the layer is created main-thread but
-only DRAWN render-thread).
+## Rendering pipeline
 
-**Liveness:** any channel error (thread panicked / receiver dropped) surfaces as
-`Err(HostDead)` from every method — there is no `-9` "no state" path inside a LIVE host
-(that wasm code only fired before `init_gl`; here the state is built before the handle
-exists). `shutdown(&mut self)` is idempotent (a second call is a no-op) and `Drop` joins
-the thread, so a dropped host never leaks it. The shell maps `HostDead` to the
-wasm-fallback path.
+Each frame runs under a shared deadline:
 
-**Parity guard:** `tests/render_host_metal.rs` pins the twin contract — host lifecycle,
-an export-parity smoke over the mirrored surface, the error-code contract (`-5` / `-1` /
-`-2` + BULK recovery), and dead-host behavior. The 308-byte frame-metrics layout is
-single-sourced through the shared `pack_frame_metrics` (wasm_api delegates to it), so the
-native `read_frame_metrics` can't drift from the wasm export.
+1. Apply pending scene and resource work.
+2. Update dirty-space indexes and tile priorities.
+3. Layout budgeted text and prepare assets/instance snapshots.
+4. Paint dirty tiles with required bleed for effects.
+5. Compose retained tiles, background/backdrop passes, and screen-space chrome.
+6. Present the surface and publish frame metrics.
 
-## Commands
+The tile index is stable across ordinary zoom movement. A settled zoom changes the bake scale and refreshes texture content without rebuilding scene ownership for every tile.
+
+## Drawing domains
+
+The core handles all engine node kinds and the shared paint model, including:
+
+- solid and gradient fills, per-side strokes, dashes, blend modes, and group opacity;
+- Bézier paths, even-odd holes, arrows, rounded corners, and squircles;
+- clipping containers, slices, layout/grid chrome, selections, labels, and guides;
+- drop/inner shadows, layer blur, and background blur;
+- image fit/crop/tile/adjustment behavior and mipmapped assets;
+- component instance snapshots;
+- glyph-run text, wrapping, lists, case, decoration, selection geometry, and layout readbacks;
+- raster node export and vector PDF export.
+
+## Browser host
+
+`scripts/build-wasm.sh` builds `render_core.js` and `render_core.wasm` for `wasm32-unknown-emscripten`. JavaScript creates and registers the WebGL context; Rust wraps the active context in a Ganesh surface.
+
+The exported API initializes the surface, applies deltas, updates viewport/background/chrome/modifiers, registers resources, renders budgeted frames, performs readbacks, and exports output. The loader and concrete `RenderCoreHost` adapter live in `apps/web`.
+
+## Native host
+
+With the `metal` feature, `native_api::RenderHost` owns `RenderState` on a dedicated thread. Callers pass a build closure so non-`Send` Skia/Metal objects are created and retained on that thread.
+
+State-only messages are fire-and-forget. Calls that return values use request/reply channels. If a readback arrives while content is dirty, the host drains rendering to `Full` before reading the surface. An idle host blocks on its message channel and issues no frames.
+
+`FrameTarget` is the per-frame surface seam:
+
+- `OffscreenTarget` retains and flushes an offscreen surface for tests and benchmarks;
+- `LayerTarget` acquires a `CAMetalLayer` drawable, swaps it into the screen surface, and presents it.
+
+`shutdown()` is idempotent and `Drop` joins the render thread. Channel failure is reported as `HostDead` to the application host.
+
+## Verification
+
+From the repository root:
 
 ```bash
-cargo test                                  # native raster smoke + unit tests
-cargo test --features metal                 # + Metal goldens + the native-driver guard (render_host_metal)
-cargo check                                 # type/borrow check (mapped to `check-types`)
-cargo clippy -- -D warnings                 # lint
-bash scripts/build-wasm.sh                  # emscripten WASM build → dist/ (needs active emsdk)
-pnpm --filter @repo/render-core <script>    # via turbo/pnpm (test / check-types / lint / build:wasm)
+pnpm --filter @repo/render-core test
+pnpm --filter @repo/render-core check-types
+pnpm --filter @repo/render-core lint
+pnpm --filter @repo/render-core build:wasm  # requires the pinned emsdk
 ```
 
-Requires the pinned toolchain (Rust + Emscripten); setup + version pins live in
-`docs/renderer-v2-toolchain.md`. Native + wasm builds use skia-safe **prebuilt** Skia
-binaries (no from-source build).
+Direct Cargo equivalents:
 
-## Known v1 limitations (accepted for v1; revisit later)
+```bash
+cargo test
+cargo test --features metal
+cargo check
+cargo clippy -- -D warnings
+```
 
-- **Nested instances aren't recursed.** A settled zoom re-bakes each referenced variant
-  at the settled `bake_scale` (the same anchor tiles bake at, floored at 1×, capped at
-  `MAX_SNAPSHOT_RESOLUTION` 4× and the 4096² texture cap), so a settled instance is
-  exactly as sharp as the tiles around it — mid-sweep frames blit the previous snapshot
-  stretched (transient softness, same as tiles). Variants referenced by fewer than
-  `VARIANT_SNAPSHOT_MIN_INSTANCES` (3, counted scene-wide so the decision is
-  camera-independent) skip snapshotting and paint inline. An instance whose variant
-  itself contains instances is not recursively expanded.
-- **The encoded image-decode fallback decodes on the render thread.** The web path
-  decodes assets OFF the render thread (`createImageBitmap` → `register_asset_rgba`, raw
-  RGBA — `decodeUs` ≈ 0 in the core). Only the encoded `register_asset` fallback (an
-  older handle / a test stub / the native Metal example, which has no `createImageBitmap`)
-  still decodes in the `render()` pre-pass at first paint. Texture eviction is the LRU
-  pool's byte-budget policy — there is no separate asset-cache eviction.
-- **A backdrop node isn't clipped by a clipping ancestor.** The backdrop pass
-  (`render/effects/backdrop.rs` + `blit_backdrop` in `engine/compose.rs`) paints
-  `backgroundBlur` as a separate screen-space pass over the flat backdrop-node bucket
-  (design: `docs/renderer-v2-backdrop-pass-design.md`) and cascades ancestor `visible`,
-  but not ancestor `clip_content` — a backdrop node inside a clipping ancestor frame is
-  not clipped by it yet.
-- **Container `Normal` isolate-without-blend is unreachable.** A container with an
-  explicit `Normal` blend should isolate its subtree into a plain layer (no blend), but
-  the wire maps a "normal" container to `pass-through` (`coreBlendMode`), so the paint
-  walk never sees `Normal` on a container — the force-normal-isolation case is correct in
-  the dispatch but currently unreachable. Surfacing it needs a wire model change (a
-  separate "isolate" flag); deferred.
+Metal tests cover native-host parity, surface resizing, effects, text budgets, images, cache eviction, sampling, exports, and committed goldens. Cross-language fixtures pin the TypeScript writer against the Rust reader. Set `UPDATE_GOLDEN=1` only when intentionally approving new reference images.
 
-## Dependencies
+## Known limitations
 
-`skia-safe` (Skia / Ganesh; features `gl` + `metal`/`textlayout` behind the `metal`
-feature). Consumed by `@repo/renderer` (the TS shell) as a built artifact, not imported
-as TS.
+- Nested component instances are not recursively expanded inside an instance snapshot.
+- Encoded-image registration may decode on the render thread; the web host normally avoids this by registering decoded RGBA bytes.
+- Background blur is a separate screen-space pass and does not yet inherit clipping from an ancestor container.
+- The wire representation does not currently distinguish a normal-blend container that explicitly requests isolation from pass-through behavior.
+
+## Development rules
+
+- Keep platform conditionals inside platform/context/host boundaries.
+- Keep render-core read-only over the document model.
+- Keep protocol inputs validated before changing mirror state.
+- Preserve render-on-demand scheduling and continuation state for new asynchronous work.
+- Add resource bytes through registration channels, not scene records.
+- Reuse one geometry/paint calculation per concept and pin unavoidable TypeScript/Rust twins with equivalence tests.
+- Document memory, quality, and correctness limits explicitly when adding a drawing domain.

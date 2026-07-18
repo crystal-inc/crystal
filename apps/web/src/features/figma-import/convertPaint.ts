@@ -1,6 +1,8 @@
 import type { FigmaPaint, FigmaMatrix } from './parseFigFile';
 import {
+  createColorStop,
   solidFill,
+  uniformStrokeWeight,
   type Fill,
   type Stroke,
   type StrokeCap,
@@ -35,7 +37,7 @@ function convertColor(color: { r: number; g: number; b: number; a: number }): RG
 }
 
 function convertStops(stops: Array<{ color: { r: number; g: number; b: number; a: number }; position: number }>): ColorStop[] {
-  return stops.map((s) => ({
+  return stops.map((s) => createColorStop({
     position: s.position,
     color: convertColor(s.color),
   }));
@@ -187,7 +189,7 @@ export function convertStrokes(
 
     strokes.push({
       paint,
-      width: strokeWeight ?? 1,
+      weight: uniformStrokeWeight(strokeWeight ?? 1),
       opacity: p.opacity ?? 1,
       position: positionMap[strokeAlign ?? 'CENTER'] ?? 'center',
       visible: p.visible !== false,

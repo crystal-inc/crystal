@@ -6,6 +6,7 @@ import { PrimaryPropertiesPanel } from './PropertiesPanel';
 import { PrimaryToolbar } from './Toolbar';
 import { useBootstrapWorkspace } from '@/features/editor/core/workspace/useBootstrapWorkspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { WorkspaceSurfaceProvider } from '@/features/editor/core/workspace/WorkspaceSurfaceProvider';
 import { useDisableBrowserZoom, useZoomKeyboard, useInspectorVisible } from '@/features/editor/core/hooks';
 import { EDITOR_STORAGE_KEYS } from '@/features/editor/core/storage/editorStorage';
 import { useNavigation } from '@/app/router';
@@ -59,7 +60,9 @@ export function PrimaryLayout({ workspaceId }: PrimaryLayoutProps) {
 
   return (
     <WorkspaceDocProvider value={boot.doc}>
-      <PrimaryEditor />
+      <WorkspaceSurfaceProvider value={boot.surface}>
+        <PrimaryEditor />
+      </WorkspaceSurfaceProvider>
     </WorkspaceDocProvider>
   );
 }

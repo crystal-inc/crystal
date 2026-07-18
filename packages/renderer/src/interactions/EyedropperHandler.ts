@@ -1,7 +1,5 @@
 import type { RGBA } from '@repo/paint';
-import { Rectangle } from 'pixi.js';
 import { BaseInputHandler } from './InteractionLayer';
-import type { EngineContext } from '../core/EnginePlugin';
 import type { InteractionMode } from '../types';
 import { isKey } from '../shortcuts/matching';
 
@@ -23,18 +21,17 @@ export class EyedropperHandler extends BaseInputHandler {
   readonly priority = 200;
 
   private onPick: ((color: RGBA) => void) | null = null;
-  private onCancel: (() => void) | null = null;
+  private cancelCallback: (() => void) | null = null;
   private escapeHandler: ((e: KeyboardEvent) => void) | null = null;
 
   /**
-   * When set, render-core is the active painter — color-picking reads from this
-   * (the GL/Skia surface) instead of the PixiJS canvas. `null` keeps the PixiJS
-   * `extract` path. The flip (9b.9) supplies render-core's `samplePixel`; until
-   * then the Pixi path is preserved so nothing breaks before the cutover.
+   * The active painter's pixel sampler — color-picking reads a device pixel off
+   * render-core's GL/Skia surface through it. Injected by the host
+   * (`core.samplePixel`).
    */
-  private readonly samplePixel: PixelSampler | null;
+  private readonly samplePixel: PixelSampler;
 
-  constructor(samplePixel: PixelSampler | null = null) {
+  constructor(samplePixel: PixelSampler) {
     super();
     this.samplePixel = samplePixel;
   }
@@ -53,7 +50,7 @@ export class EyedropperHandler extends BaseInputHandler {
   ): void {
     this.deactivate();
     this.onPick = onPick;
-    this.onCancel = onCancel;
+    this.cancelCallback = onCancel;
 
     this.escapeHandler = (e: KeyboardEvent) => {
       if (isKey(e, 'escape')) this.cancel();
@@ -85,48 +82,24 @@ export class EyedropperHandler extends BaseInputHandler {
     // handled in onPointerDown
   }
 
+  onCancel(): void {
+    this.cancel();
+  }
+
   private async pickColor(clientX: number, clientY: number): Promise<RGBA | null> {
     const canvas = this.context.canvas;
     const rect = canvas.getBoundingClientRect();
     // CSS → DEVICE pixel. The same mapping for both painters: render-core paints
     // the GL/Skia surface at the canvas's device dimensions (the viewport `dpr`
     // it was pushed with), so `canvas.width / rect.width` folds in DPR for the
-    // render-core read exactly as it does for the PixiJS canvas read.
+    // render-core read exactly as it does for any canvas readback.
     const x = Math.round((clientX - rect.left) * (canvas.width / rect.width));
     const y = Math.round((clientY - rect.top) * (canvas.height / rect.height));
 
-    // RENDER-CORE PAINTER (the flip): read the pixel off the Skia surface. Its
-    // `samplePixel` returns top-left-origin screen pixels (Skia handles the GL
-    // bottom-left flip), so `(x, y)` is the same screen space as the Pixi path.
-    if (this.samplePixel) {
-      // `await` a sync result passes straight through; an async host's Promise
-      // resolves here before the caller applies the color.
-      return await this.samplePixel(x, y);
-    }
-
-    // PIXIJS PAINTER (pre-flip): extract the pixel from the Pixi stage. Only the
-    // PixiJS `CanvasEngine` passes a context carrying `app`; the fork always
-    // supplies `samplePixel` above, so this branch never runs under render-core.
-    const app = (this.context as Partial<EngineContext>).app;
-    if (!app) return null;
-    try {
-      const pixels = app.renderer.extract.pixels({
-        target: app.stage,
-        frame: new Rectangle(x, y, 1, 1),
-      });
-      const data = pixels.pixels;
-      if (data && data.length >= 4) {
-        return {
-          r: data[0]! / 255,
-          g: data[1]! / 255,
-          b: data[2]! / 255,
-          a: data[3]! / 255,
-        };
-      }
-    } catch {
-      // extraction failed
-    }
-    return null;
+    // Read the pixel off the Skia surface. `samplePixel` returns top-left-origin
+    // screen pixels (Skia handles the GL bottom-left flip). An IPC host may
+    // answer with a Promise; `await` a sync result passes straight through.
+    return await this.samplePixel(x, y);
   }
 
   private deactivate(): void {
@@ -135,12 +108,12 @@ export class EyedropperHandler extends BaseInputHandler {
       this.escapeHandler = null;
     }
     this.onPick = null;
-    this.onCancel = null;
+    this.cancelCallback = null;
     this.context.state.setCursor('default');
   }
 
   cancel(): void {
-    if (this.onCancel) this.onCancel();
+    if (this.cancelCallback) this.cancelCallback();
     this.deactivate();
   }
 

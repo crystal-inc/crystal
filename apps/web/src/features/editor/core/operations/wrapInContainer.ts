@@ -2,6 +2,7 @@ import type { WrapInContainerInput, OperationResult } from '@repo/workspace/oper
 import type { NodeId } from '@repo/engine/nodes';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { wrapInContainer as engineWrapInContainer, maybeAbsorbAfterPlace } from '@repo/engine/operations';
 
 /**
@@ -41,5 +42,5 @@ export async function wrapInContainer(input: WrapInContainerInput): Promise<Oper
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Wrap in container', () => _wrapInContainer(input));
+  return runWorkspaceAction(doc, 'Wrap in container', () => _wrapInContainer(input));
 }

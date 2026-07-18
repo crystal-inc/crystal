@@ -158,7 +158,7 @@ describe('textSchema marks', () => {
 
   // -------------------------------------------------------------------------
   // buildMarkStyle — pure CSS encoder so PM's metric-affecting marks paint
-  // an invisible DOM whose getBoundingClientRect matches the PixiJS canvas.
+  // an invisible DOM whose getBoundingClientRect matches the rendered canvas.
   // The shape of these strings is consumed by `extractRuns` (canvas side)
   // for the values themselves, not for parsing; the unit tests here lock
   // down the CSS encoding so the editable and the canvas can't drift.

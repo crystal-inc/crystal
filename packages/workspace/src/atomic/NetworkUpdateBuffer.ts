@@ -1,5 +1,5 @@
 import * as Y from 'yjs';
-import type { BufferLifecycle, OutboundUpdateBroadcaster } from './types';
+import type { OutboundUpdateBroadcaster } from './types';
 
 /**
  * Buffers outbound Y.Doc updates during an atomic context. On open, subscribes
@@ -13,7 +13,7 @@ import type { BufferLifecycle, OutboundUpdateBroadcaster } from './types';
  * a no-op — we still buffer to keep `discard` honest for the rollback path
  * (no half-flushed bytes after a failed atomic).
  */
-export class NetworkUpdateBuffer implements BufferLifecycle {
+export class NetworkUpdateBuffer {
   private readonly ydoc: Y.Doc;
   private readonly broadcaster: OutboundUpdateBroadcaster | null;
   /** Reference object identifying "our" origin. Updates whose origin

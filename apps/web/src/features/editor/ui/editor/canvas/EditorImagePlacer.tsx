@@ -5,7 +5,7 @@ import { isSvgFile } from '@repo/shared';
 import { useKeyDown } from '@repo/shared/react';
 import { usePendingDrop, useSelectionActions, useViewport } from '@/features/editor/core/hooks';
 import { registerImagePickerInput } from '@/features/editor/core/utils/imagePicker';
-import { readFileAsDataURL, getImageDimensions } from '@/shared/utils/image';
+import { readFileAsDataURL, getImageDimensions } from '@repo/shared';
 import { toWorldPoint, buildImageNode } from './imageNode';
 import { insertNodeAtPoint } from '@/features/editor/core/operations/insertNodeAtPoint';
 
@@ -21,6 +21,15 @@ export function EditorImagePlacer() {
     try {
       if (isSvgFile(file)) {
         const svgText = await file.text();
+        // TODO(5.8c-svg): standalone SVG import (drag-drop / clipboard) is a
+        // click-to-place of ONE transient `_children` tree via
+        // `insertNodeAtPoint`, not a page-level bulk import — it does not fit the
+        // `SourceImportIR` → `finalizeSourceImport` path (which allocates pages
+        // and inserts a validated forest into a fresh/target workspace). Wiring
+        // `parseSvg`'s transient-tree output through the IR, with SVG-as-image
+        // data-URLs staged as content-addressed assets, is a separate effort
+        // across this multi-consumer surface (deferred from 5.8c; figma + web
+        // are already staged through the IR).
         const { tree } = await parseSvg(svgText);
         setPendingDrop({ kind: 'svg', payload: { tree } });
       } else {

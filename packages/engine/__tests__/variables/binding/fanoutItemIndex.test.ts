@@ -3,14 +3,14 @@ import { defaultTargetsForVariable } from '../../../src/variables/apply';
 import { writeValueSourceEntries } from '../../../src/variables/binding/valueSourceEntries';
 import { createStandaloneSceneGraph } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
-import type { Stroke, RGBA } from '@repo/paint';
+import { uniformStrokeWeight, type Stroke, type RGBA } from '@repo/paint';
 
 const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 
 /** An UNSTAMPED stroke (no `referenceId`) — the mis-target scenario. */
 const stroke = (width: number): Stroke => ({
   paint: { type: 'solid', color: BLACK },
-  width,
+  weight: uniformStrokeWeight(width),
   opacity: 1,
   position: 'center',
   visible: true,

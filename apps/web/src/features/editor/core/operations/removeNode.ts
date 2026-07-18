@@ -2,6 +2,7 @@ import type { RemoveNodeInput, OperationResult } from '@repo/workspace/operation
 import { pruneEmptyAncestors } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * Internal logic for removeNode — pure work, no atomic boundary.
@@ -49,5 +50,5 @@ export async function removeNode(input: RemoveNodeInput): Promise<OperationResul
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Delete', () => _removeNode(input));
+  return runWorkspaceAction(doc, 'Delete', () => _removeNode(input));
 }

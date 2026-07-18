@@ -1,19 +1,16 @@
 /**
  * Shared path-edit-overlay geometry — the SINGLE source of truth for mapping a
- * path node's LOCAL vertices + bezier handles into WORLD space. Both the live
- * PixiJS `PathEditRenderer` (which then projects world → screen for its draw)
- * and the engine-drawn chrome pass (`collectPathEditChrome` → world-space wire
- * records) compute from this helper so the two renderers can never drift.
+ * path node's LOCAL vertices + bezier handles into WORLD space. The chrome pass
+ * (`collectPathEditChrome` → world-space wire records) computes from this helper.
  *
- * THE BUG THIS FIXES: the old `PathEditRenderer` placed vertices at
- * `(v.x + node.transform.x) * scale + viewport.x`, using the node's PLAIN local
- * transform — so it ignored (a) the node's ROTATION, (b) any ANCESTOR world
+ * Vertices cannot be placed from the node's plain local transform because that
+ * would ignore (a) the node's ROTATION, (b) any ANCESTOR world
  * offset (a path nested in a frame was mispositioned), and (c) PRESENCE overrides
  * (a live drag of the path node didn't move the overlay). The fix routes through
  * the node's EFFECTIVE world transform (presence-aware world origin + rotation;
  * ancestor offset is already folded into `getEffectiveWorldTransform`) and
- * rotates each local point about the node's world center — matching exactly how
- * `SelectionRenderer` / the chrome selection box place a rotated node's corners.
+ * rotates each local point about the node's world center, matching how the chrome
+ * selection box places a rotated node's corners.
  *
  * `handleIn` / `handleOut` are OFFSETS relative to their vertex (the engine
  * model); this helper resolves them to ABSOLUTE world endpoints so downstream

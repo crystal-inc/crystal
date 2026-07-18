@@ -8,6 +8,31 @@
 
 **Tech Stack:** TypeScript 5.9, Vitest 3, React 19, Zustand 5, WebdriverIO 9.29.1, `@wdio/visual-service` 10.0.1, WebDriver BiDi, Appium 3.5.2, Appium Mac2 4.0.1, W3C WebDriver Actions, Tauri 2, Rust/Metal render-core.
 
+## Current Integration Status (2026-07-18)
+
+The implementation is integrated with `main` at `e04306aa`. This status overrides historical
+renderer-specific instructions in completed tasks below:
+
+- render-core is now the only renderer; Pixi and the fallback ladder were removed and must not be
+  reintroduced by the E2E system;
+- canvas accessibility attaches beside the sole renderer lifecycle in `useCanvasEngine` and uses
+  the same production state provider;
+- renderer readiness comes from the production `rendererStatus` store through
+  `useRendererStatus`; the former E2E-owned `canvasBackendStatus` listener/store was deleted;
+- the E2E diagnostic derives WASM versus Metal from the production backend resolver only after the
+  production renderer status is ready;
+- the accessibility corpus and deterministic fixtures include the new polygon/star node types and
+  use the current gradient-stop and per-side stroke contracts;
+- current verification is green for 211 E2E harness unit tests, 150 focused web integration/browser
+  tests, all 2,577 engine tests, and all 1,269 renderer tests (one renderer test is intentionally
+  skipped). E2E, engine, and renderer typechecks are green;
+- the full web typecheck is blocked by four pre-existing errors in the exact `glaze-ai` submodule
+  commit recorded by `main`: it still writes legacy `Stroke.width` while the root engine requires
+  `Stroke.weight`. No superproject compatibility shim or local-only submodule commit was added.
+
+Historical `mountPixi`, Pixi diagnostic, fallback, and `canvasBackendStatus` snippets below document
+the execution path at the time those completed tasks were written; they are not valid future work.
+
 ## Global Constraints
 
 - Initial runnable targets are exactly `web-chromium-wasm` and `macos-metal`; Windows, iOS, Android, device farms, and hosted CI are absent from this milestone.
@@ -82,8 +107,9 @@ apps/web/src/features/editor/core/accessibility/*
 apps/web/src/features/e2e-fixtures/*
   Build-gated deterministic setup UI only; absent from normal production bundles.
 
-apps/web/src/features/editor/core/engine/canvasBackendStatus.ts
-  Read-only mounted-backend diagnostic used by product devtools and E2E status UI.
+apps/web/src/features/editor/core/stores/rendererStatus.ts
+apps/web/src/features/editor/core/hooks/useRendererStatus.ts
+  Production-owned readiness/fatal state consumed by product UI and the E2E diagnostic.
 
 e2e/config/*
   Runnable target/session configuration only.
@@ -2765,7 +2791,7 @@ Windows application does not stop Tasks 1-25.
 > config uses the same local/remote composition; local is credential-free, while remote replaces the
 > local package with `GLAZE_REMOTE_APP_REFERENCE` and skips local Appium/artifact checks. Mac2 requires
 > that reference to be a path visible on the remote Appium host; iOS/Android may use a URL/provider
-> artifact id. Unit/type gates are green at 212 tests. Still pending and not claimed: packaged iPad
+> artifact id. Unit/type gates are green at 211 tests. Still pending and not claimed: packaged iPad
 > Appium/AX proof, real Android host/proof, Windows transport, full device matrix, and the final tracked
 > operating README. `e2e/README.md` and generated rule copies remain USER-OWNED here.
 

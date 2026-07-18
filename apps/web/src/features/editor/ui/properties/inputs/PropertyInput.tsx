@@ -2,11 +2,12 @@ import { useId, type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import { asPureReference, type BindingTarget } from '@repo/engine/variables';
-import { useOwnedLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useOwnedLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { useVariablePicker } from '@/features/editor/core/values/hooks';
 import { VariableBindingPill } from '@/features/editor/ui/values/binding/VariableBindingPill';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { VariablePicker } from '@/features/variables/picker/components/VariablePicker';
+import type { NumberEditBinding } from './NumberEditBinding';
 
 interface PropertyInputProps {
   label?: ReactNode;
@@ -32,17 +33,20 @@ interface PropertyInputProps {
    * query via `getByLabelText`. (Camel-cased to match idiomatic React prop
    * APIs — `aria-*` on the wire, `ariaLabel` on the boundary.) */
   ariaLabel?: string;
+  /** Domain-owned lifecycle for fields whose preview is not a node patch. */
+  editBinding?: NumberEditBinding;
 }
 
 export function PropertyInput({
   label, value, onChange, suffix, min, max, step, precision,
   readOnly, variant, className, nodeId, target, mixed, mixedDetails,
   ariaLabel,
+  editBinding,
 }: PropertyInputProps) {
   const inputId = useId();
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
     useVariablePicker(nodeId, target);
-  const { begin, end, cancel } = useOwnedLiveGesture();
+  const { begin, end, cancel } = useOwnedLiveEditSession();
   const stringLabel = typeof label === 'string' ? label : undefined;
   const inputAriaLabel = ariaLabel !== undefined && ariaLabel !== stringLabel
     ? ariaLabel
@@ -108,6 +112,7 @@ export function PropertyInput({
           inputId={inputId}
           ariaLabel={inputAriaLabel}
           affordance={affordance}
+          editBinding={editBinding}
         />
         {picker}
       </>
@@ -121,10 +126,10 @@ export function PropertyInput({
     <>
       <Input.Provider
         value={value}
-        onChange={onChange}
-        onScrubStart={begin}
-        onScrubEnd={end}
-        onScrubCancel={cancel}
+        onChange={editBinding?.write ?? onChange}
+        onScrubStart={editBinding?.begin ?? begin}
+        onScrubEnd={editBinding?.end ?? end}
+        onScrubCancel={editBinding?.cancel ?? cancel}
         min={min}
         max={max}
         step={step}

@@ -1,7 +1,7 @@
 import type { Export, Fill } from '@penpot/plugin-types';
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
-import { type CornerRadius, type NodeId, type ReadableNodeKind } from '../../../ir/operation';
+import { type CornerRadius, type NodeId, type ReadableNodeKind, nodeId } from '../../../ir/operation';
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
@@ -44,6 +44,10 @@ const PENPOT_TYPE: Record<ReadableNodeKind, string | null> = {
   arrow: null,
   slice: null,
   section: null,
+  // Penpot has no polygon/star primitive. The explicit static-path degradation
+  // + report is Phase-4 Task 4.5; unavailable (null) until then, never silent.
+  polygon: null,
+  star: null,
 };
 
 function penpotType(kind: ReadableNodeKind): string {
@@ -124,6 +128,9 @@ export interface PenpotShape {
   set constraintsVertical(v: PenpotConstraintVertical);
   get fills(): readonly NeutralPaint[];
   set fills(fills: readonly Fill[]);
+  remove(): void;
+  appendChild(child: PenpotShape): void;
+  insertChild(index: number, child: PenpotShape): void;
   resize(w: number, h: number): void;
 
   /**
@@ -149,6 +156,8 @@ export interface PenpotShape {
   get componentProperties(): Record<string, ComponentPropertyValue>;
   /** Figma-style bulk typed setter — UNAVAILABLE on penpot; always throws `Unavailable`. */
   setProperties(values: Record<string, string | boolean>): void;
+  setPluginData(key: string, value: string): void;
+  setSharedPluginData(namespace: string, key: string, value: string): void;
 
   // --- RICH read getters (present only on a rich run; read-only). Penpot names:
   // its effect vocabulary is `shadows` (drop / inner), its rendered box `bounds`. ---
@@ -159,6 +168,7 @@ export interface PenpotShape {
   get parent(): PenpotShape | null;
   get bounds(): RenderedBounds | null;
   get characters(): string;
+  set characters(value: string);
   /** Penpot `variantProps` — a variant's current axis values (rich run only). */
   get variantProps(): Record<string, string>;
 }
@@ -249,9 +259,24 @@ export function penpotShapeProxy(
     set fills(fills: readonly Fill[]) {
       staged.fills = fills.map((f) => penpotConverter.paintToNeutral(f));
     },
+    remove(): void {
+      staged.remove();
+    },
+    appendChild(child: PenpotShape): void {
+      staged.appendChild({ ref: nodeId(child.id) });
+    },
+    insertChild(index: number, child: PenpotShape): void {
+      staged.insertChild(index, { ref: nodeId(child.id) });
+    },
     resize(w: number, h: number): void {
       staged.width = w;
       staged.height = h;
+    },
+    setPluginData(key: string, value: string): void {
+      staged.setPrivatePluginData(key, value);
+    },
+    setSharedPluginData(namespace: string, key: string, value: string): void {
+      staged.setSharedPluginData(namespace, key, value);
     },
     // VARIANT axis set maps (penpot's variant model); the neutral op is per-property.
     setVariantProperty(property: string, value: string): void {
@@ -279,6 +304,19 @@ export function penpotShapeProxy(
     Object.defineProperty(impl, 'type', { get: () => penpotType(kind), enumerable: true });
   }
 
+  if (staged.kind === 'text') {
+    Object.defineProperty(impl, 'characters', {
+      get: () => {
+        if (staged.isStaged('characters') || richCtx?.rich.characters === undefined) return staged.characters ?? '';
+        return richCtx.rich.characters;
+      },
+      set: (value: string) => {
+        staged.characters = value;
+      },
+      enumerable: true,
+    });
+  }
+
   // On a rich run, expose penpot's read-only rich getters. Without a rich ctx they
   // stay ABSENT, so `makeStrictProxy` keeps throwing `Unimplemented` for the
   // recorder path. `shadows` = the shadow-typed effects (penpot has no `effects`
@@ -300,9 +338,6 @@ export function penpotShapeProxy(
       enumerable: true,
     });
     Object.defineProperty(impl, 'bounds', { get: () => rich.renderedBounds ?? null, enumerable: true });
-    if (rich.characters !== undefined) {
-      Object.defineProperty(impl, 'characters', { get: () => rich.characters, enumerable: true });
-    }
     // VARIANT axes READ maps on penpot (its variant model). Present only on a
     // variant/instance node → a plain node reaching for `variantProps` throws
     // `Unimplemented`. (Typed `componentProperties` above is UNAVAILABLE regardless.)

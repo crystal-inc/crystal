@@ -1,0 +1,682 @@
+/**
+ * Node WRITE path — the write-mirror of `shadow.ts`'s read path. Pure functions
+ * that serialize a `BaseNode` / component partial into its Y.Map keys.
+ *
+ * `buildNodeYMap` (detached shell, primitive fields only) and
+ * `populateNestedYTypes` (nested Y types with diff-style read-before-write) are
+ * a PAIR — Yjs construction correctness depends on their ordering: the shell is
+ * built and attached to the doc via `yNodes.set(...)` FIRST, then the nested
+ * types are populated so their `Y.XmlFragment` / `Y.Map` reads happen on an
+ * integrated node (a read on a detached Y type warns "Invalid access").
+ */
+
+import * as Y from 'yjs';
+import type {
+  ArrowheadComponent,
+  BaseNode,
+  ChildrenComponent,
+  ComponentPropertiesComponent,
+  ComponentPropertyDefsComponent,
+  ComponentPropertyRefsComponent,
+  ConstraintsComponent,
+  ExportSettingsComponent,
+  ImageComponent,
+  LayoutGridComponent,
+  NodeComponents,
+  OptionalComponentKey,
+  PathComponent,
+  PointsComponent,
+  TextComponent,
+  ValueSourcesComponent,
+  VariableModeOverridesComponent,
+} from '../nodes/types';
+import type { RadialShapeComponent } from '../nodes/components/RadialShape';
+import { roundTransform } from '../nodes/roundTransform';
+import { hydrateTextFragment, textFragmentToPmJson } from '../nodes/text/textDocFragment';
+import { deepClone } from '../utils/clone';
+import { shallowEqual } from '../utils/equality';
+import { indexAfter } from '../crdt/FractionalIndex';
+import { decodeCanonicalConstraints } from './constraintsSchema';
+import { decodeCanonicalRadialShape } from './radialShapeSchema';
+import { IS_DEV } from '../utils/env';
+import {
+  writeInitialKeyedRows,
+  writeKeyedRows,
+  writeComponentPropertyDefs,
+  deletePrefixed,
+} from './keyedRows';
+import {
+  APPEARANCE_BLEND_MODE,
+  APPEARANCE_LOCKED,
+  APPEARANCE_OPACITY,
+  APPEARANCE_VISIBLE,
+  ARROWHEADS_END,
+  ARROWHEADS_START,
+  CHILDREN_CLIP,
+  CHILDREN_LAYOUT,
+  COMPONENT_IS_COMPONENT,
+  COMPONENT_PROPERTIES,
+  COMPONENT_PROPERTY_DEFS_PRESENT,
+  COMPONENT_PROPERTY_DEF_ORDER_PREFIX,
+  COMPONENT_PROPERTY_DEF_PREFIX,
+  COMPONENT_PROPERTY_REF_CHARACTERS,
+  COMPONENT_PROPERTY_REF_MAIN_COMPONENT,
+  COMPONENT_PROPERTY_REF_VISIBLE,
+  COMPONENT_SET_DEFAULT_VARIANT_ID,
+  CONSTRAINTS_HORIZONTAL,
+  CONSTRAINTS_PRESENT,
+  CONSTRAINTS_VERTICAL,
+  CORNER_RADIUS,
+  CORNER_SMOOTHING,
+  EFFECTS,
+  EXPORT_SETTINGS_PRESENT,
+  EXPORT_SETTING_ORDER_PREFIX,
+  EXPORT_SETTING_ROW_PREFIX,
+  FILLS,
+  IMAGE_ADJUSTMENTS,
+  IMAGE_CROP,
+  IMAGE_FIT,
+  IMAGE_SRC,
+  IMAGE_TILE_SCALE,
+  INSTANCE_ACTIVE_VARIANT_ID,
+  INSTANCE_MAIN_COMPONENT_ID,
+  LAYOUT_CHILD,
+  LAYOUT_GRIDS_PRESENT,
+  LAYOUT_GRID_ORDER_PREFIX,
+  LAYOUT_GRID_ROW_PREFIX,
+  MODE_OVERRIDES,
+  PATH,
+  POINTS,
+  RADIAL_SHAPE_INNER_RATIO,
+  RADIAL_SHAPE_POINT_COUNT,
+  STROKES,
+  SYS_ID,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_PARENT_ID,
+  SYS_TYPE,
+  SYS_VERSION,
+  TEXT_AUTO_RESIZE,
+  TEXT_DOC,
+  TEXT_HANGING_LIST,
+  TEXT_HANGING_PUNCTUATION,
+  TEXT_LEADING_TRIM,
+  TEXT_MAX_LINES,
+  TEXT_TRUNCATION,
+  TEXT_VERTICAL_ALIGN,
+  TRANSFORM_FLIP_HORIZONTAL,
+  TRANSFORM_HEIGHT,
+  TRANSFORM_ROTATION,
+  TRANSFORM_WIDTH,
+  TRANSFORM_X,
+  TRANSFORM_Y,
+  VALUE_SOURCES,
+} from './keys';
+
+/**
+ * Phase 1: build the Y.Map shell with all primitive fields. `sysIndex` is the
+ * fractional index the caller already allocated (via the batch-sibling
+ * allocator) — it's passed in rather than computed here so this stays a pure
+ * function of its inputs. Does NOT call any diff-style read-before-write
+ * helpers — those require the yNode to be attached to a Y.Doc first to avoid
+ * Yjs "Invalid access" warnings. Returns the detached Y.Map ready to be
+ * inserted into yNodes.
+ */
+export function buildNodeYMap(
+  node: BaseNode,
+  parentId: string | null,
+  sysIndex: string,
+): Y.Map<unknown> {
+  const yNode = new Y.Map<unknown>();
+  yNode.set(SYS_ID, node.id);
+  yNode.set(SYS_TYPE, node.type);
+  yNode.set(SYS_NAME, node.name);
+  yNode.set(SYS_PARENT_ID, parentId);
+  yNode.set(SYS_INDEX, sysIndex);
+  yNode.set(SYS_VERSION, 1);
+  writeTransform(yNode, node.components.transform);
+  writeAppearance(yNode, node.components.appearance);
+  if (node.components.cornerRadius) {
+    yNode.set(CORNER_RADIUS, node.components.cornerRadius.cornerRadius);
+  }
+  if (node.components.cornerSmoothing) {
+    yNode.set(CORNER_SMOOTHING, node.components.cornerSmoothing.cornerSmoothing);
+  }
+  if (node.components.children) {
+    yNode.set(CHILDREN_CLIP, node.components.children.clipContent ?? false);
+    if (node.components.children.layout) {
+      yNode.set(CHILDREN_LAYOUT, deepClone(node.components.children.layout));
+    }
+  }
+  if (node.components.layoutChild) {
+    yNode.set(LAYOUT_CHILD, deepClone(node.components.layoutChild));
+  }
+  if (node.components.constraints) {
+    yNode.set(CONSTRAINTS_PRESENT, true);
+    yNode.set(CONSTRAINTS_HORIZONTAL, node.components.constraints.horizontal);
+    yNode.set(CONSTRAINTS_VERTICAL, node.components.constraints.vertical);
+  }
+  if (node.components.layoutGrids) {
+    writeInitialKeyedRows(
+      yNode,
+      LAYOUT_GRIDS_PRESENT,
+      LAYOUT_GRID_ROW_PREFIX,
+      node.components.layoutGrids.grids,
+    );
+  }
+  if (node.components.image) writeImage(yNode, node.components.image);
+  if (node.components.points) yNode.set(POINTS, deepClone(node.components.points.points));
+  if (node.components.arrowheads) writeArrowheads(yNode, node.components.arrowheads);
+  if (node.components.path) yNode.set(PATH, deepClone(node.components.path));
+  if (node.components.radialShape) {
+    yNode.set(RADIAL_SHAPE_POINT_COUNT, node.components.radialShape.pointCount);
+    if (node.components.radialShape.innerRatio !== undefined) {
+      yNode.set(RADIAL_SHAPE_INNER_RATIO, node.components.radialShape.innerRatio);
+    }
+  }
+  if (node.components.exportSettings) {
+    writeInitialKeyedRows(
+      yNode,
+      EXPORT_SETTINGS_PRESENT,
+      EXPORT_SETTING_ROW_PREFIX,
+      node.components.exportSettings.settings,
+    );
+  }
+  if (node.components.component?.isComponent) yNode.set(COMPONENT_IS_COMPONENT, true);
+  if (node.components.componentSet) {
+    yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, node.components.componentSet.defaultVariantId);
+  }
+  if (node.components.instance) {
+    yNode.set(INSTANCE_MAIN_COMPONENT_ID, node.components.instance.mainComponentId);
+    yNode.set(INSTANCE_ACTIVE_VARIANT_ID, node.components.instance.activeVariantId);
+  }
+  if (node.components.componentPropertyRefs) {
+    writeComponentPropertyRefs(yNode, node.components.componentPropertyRefs);
+  }
+  // writeArrayCollection pushes into a fresh Y.Array without reading — safe
+  // to call on a detached yNode, but kept here with the other collection
+  // writers for consistency.
+  if (node.components.fills) writeArrayCollection(yNode, FILLS, node.components.fills.fills);
+  if (node.components.strokes) writeArrayCollection(yNode, STROKES, node.components.strokes.strokes);
+  if (node.components.effects) writeArrayCollection(yNode, EFFECTS, node.components.effects.effects);
+  return yNode;
+}
+
+/**
+ * Phase 2: write nested Y types that use diff-style read-before-write logic.
+ * Must be called AFTER yNode has been attached via `yNodes.set(id, yNode)`
+ * so that the nested Y.XmlFragment / Y.Map types are integrated into the
+ * document before any read (toArray / keys / get) occurs.
+ */
+export function populateNestedYTypes(yNode: Y.Map<unknown>, node: BaseNode): void {
+  if (node.components.text) writeText(yNode, node.components.text);
+  if (node.components.valueSources) writeValueSources(yNode, node.components.valueSources);
+  if (node.components.variableModeOverrides) writeModeOverrides(yNode, node.components.variableModeOverrides);
+  if (node.components.componentPropertyDefs) {
+    writeComponentPropertyDefs(yNode, node.components.componentPropertyDefs);
+  }
+  if (node.components.componentProperties) writeComponentProperties(yNode, node.components.componentProperties);
+}
+
+function writeTransform(
+  yNode: Y.Map<unknown>,
+  t: NodeComponents['transform'],
+): void {
+  const r = roundTransform(t);
+  yNode.set(TRANSFORM_X, r.x);
+  yNode.set(TRANSFORM_Y, r.y);
+  yNode.set(TRANSFORM_WIDTH, r.width);
+  yNode.set(TRANSFORM_HEIGHT, r.height);
+  yNode.set(TRANSFORM_ROTATION, r.rotation);
+  yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal ?? false);
+}
+
+function writeAppearance(
+  yNode: Y.Map<unknown>,
+  a: NodeComponents['appearance'],
+): void {
+  yNode.set(APPEARANCE_OPACITY, a.opacity);
+  yNode.set(APPEARANCE_VISIBLE, a.visible);
+  yNode.set(APPEARANCE_LOCKED, a.locked);
+  yNode.set(APPEARANCE_BLEND_MODE, a.blendMode);
+}
+
+export function writeComponentPartial<K extends keyof NodeComponents>(
+  yNode: Y.Map<unknown>,
+  key: K,
+  partial: Partial<NonNullable<NodeComponents[K]>>,
+): void {
+  switch (key) {
+    case 'transform':
+      writeTransformPartial(yNode, partial as Partial<NodeComponents['transform']>);
+      return;
+    case 'appearance':
+      writeAppearancePartial(yNode, partial as Partial<NodeComponents['appearance']>);
+      return;
+    case 'cornerRadius': {
+      const p = partial as Partial<NonNullable<NodeComponents['cornerRadius']>>;
+      if (p.cornerRadius !== undefined) yNode.set(CORNER_RADIUS, p.cornerRadius);
+      return;
+    }
+    case 'cornerSmoothing': {
+      const p = partial as Partial<NonNullable<NodeComponents['cornerSmoothing']>>;
+      if (p.cornerSmoothing !== undefined) yNode.set(CORNER_SMOOTHING, p.cornerSmoothing);
+      return;
+    }
+    case 'children': {
+      const p = partial as Partial<ChildrenComponent>;
+      if (p.clipContent !== undefined) yNode.set(CHILDREN_CLIP, p.clipContent);
+      if (p.layout !== undefined) {
+        if (p.layout === null) yNode.delete(CHILDREN_LAYOUT);
+        else yNode.set(CHILDREN_LAYOUT, deepClone(p.layout));
+      }
+      return;
+    }
+    case 'layoutChild': {
+      yNode.set(LAYOUT_CHILD, deepClone(partial));
+      return;
+    }
+    case 'constraints': {
+      writeConstraints(yNode, partial as Partial<ConstraintsComponent>);
+      return;
+    }
+    case 'layoutGrids': {
+      const p = partial as Partial<LayoutGridComponent>;
+      if (p.grids !== undefined) {
+        writeKeyedRows(
+          yNode,
+          LAYOUT_GRIDS_PRESENT,
+          LAYOUT_GRID_ROW_PREFIX,
+          LAYOUT_GRID_ORDER_PREFIX,
+          p.grids,
+        );
+      }
+      return;
+    }
+    case 'text': {
+      writeTextPartial(yNode, partial as Partial<TextComponent>);
+      return;
+    }
+    case 'image': {
+      const p = partial as Partial<ImageComponent>;
+      if (p.src !== undefined) yNode.set(IMAGE_SRC, p.src);
+      if (p.fit !== undefined) yNode.set(IMAGE_FIT, p.fit);
+      // Optional tone / crop / tile fields: keyed on PRESENCE, not value —
+      // a present-but-`undefined` field CLEARS (mirrors `writeImage`'s
+      // delete-when-absent), while a field ABSENT from the partial is left
+      // untouched. A single-field update like `{ fit }` therefore must never
+      // wipe the sibling sub-fields, yet `{ adjustments: undefined }` can unset.
+      if ('adjustments' in p) {
+        if (p.adjustments !== undefined) yNode.set(IMAGE_ADJUSTMENTS, deepClone(p.adjustments));
+        else yNode.delete(IMAGE_ADJUSTMENTS);
+      }
+      if ('cropTransform' in p) {
+        if (p.cropTransform !== undefined) yNode.set(IMAGE_CROP, [...p.cropTransform]);
+        else yNode.delete(IMAGE_CROP);
+      }
+      if ('tileScale' in p) {
+        if (p.tileScale !== undefined) yNode.set(IMAGE_TILE_SCALE, p.tileScale);
+        else yNode.delete(IMAGE_TILE_SCALE);
+      }
+      return;
+    }
+    case 'points': {
+      const p = partial as Partial<PointsComponent>;
+      if (p.points !== undefined) yNode.set(POINTS, deepClone(p.points));
+      return;
+    }
+    case 'arrowheads': {
+      const p = partial as Partial<ArrowheadComponent>;
+      if (p.startArrowhead !== undefined) yNode.set(ARROWHEADS_START, p.startArrowhead);
+      if (p.endArrowhead !== undefined) yNode.set(ARROWHEADS_END, p.endArrowhead);
+      return;
+    }
+    case 'path': {
+      const p = partial as Partial<PathComponent>;
+      // Path is stored as a single JSON blob; merge partial into current value.
+      const cur = (yNode.get(PATH) as PathComponent | undefined) ?? {
+        subPaths: [], fillRule: 'nonzero' as const,
+      };
+      yNode.set(PATH, deepClone({ ...cur, ...p }));
+      return;
+    }
+    case 'radialShape': {
+      writeRadialShape(yNode, partial as Partial<RadialShapeComponent>);
+      return;
+    }
+    case 'exportSettings': {
+      const p = partial as Partial<ExportSettingsComponent>;
+      if (p.settings !== undefined) {
+        writeKeyedRows(
+          yNode,
+          EXPORT_SETTINGS_PRESENT,
+          EXPORT_SETTING_ROW_PREFIX,
+          EXPORT_SETTING_ORDER_PREFIX,
+          p.settings,
+        );
+      }
+      return;
+    }
+    case 'component': {
+      const p = partial as Partial<NonNullable<NodeComponents['component']>>;
+      if (p.isComponent !== undefined) yNode.set(COMPONENT_IS_COMPONENT, p.isComponent);
+      return;
+    }
+    case 'componentSet': {
+      const p = partial as Partial<NonNullable<NodeComponents['componentSet']>>;
+      if (p.defaultVariantId !== undefined) yNode.set(COMPONENT_SET_DEFAULT_VARIANT_ID, p.defaultVariantId);
+      return;
+    }
+    case 'instance': {
+      const p = partial as Partial<NonNullable<NodeComponents['instance']>>;
+      if (p.mainComponentId !== undefined) yNode.set(INSTANCE_MAIN_COMPONENT_ID, p.mainComponentId);
+      if (p.activeVariantId !== undefined) yNode.set(INSTANCE_ACTIVE_VARIANT_ID, p.activeVariantId);
+      return;
+    }
+    case 'componentPropertyDefs': {
+      writeComponentPropertyDefs(yNode, partial as Partial<ComponentPropertyDefsComponent>);
+      return;
+    }
+    case 'componentPropertyRefs': {
+      // Per-scalar set (like `arrowheads`) — each field is an individual key.
+      writeComponentPropertyRefs(yNode, partial as Partial<ComponentPropertyRefsComponent>);
+      return;
+    }
+    case 'componentProperties':
+      writeComponentProperties(yNode, partial as Partial<ComponentPropertiesComponent>);
+      return;
+    case 'fills':
+    case 'strokes':
+    case 'effects':
+      // Array collections cannot be patch-updated via generic
+      // `updateComponent` — Y.Array needs individual element edits to
+      // preserve CRDT semantics (concurrent peer edits must not be
+      // clobbered by wipe-and-refill). Callers MUST use the dedicated
+      // methods `updateCollectionItem` / `insertCollectionItem` /
+      // `removeCollectionItem` instead. We log a dev-only warning here
+      // so accidental calls surface loudly.
+      if (IS_DEV) {
+        console.warn(
+          `[SceneGraph] updateComponent('${key}', ...) is a no-op. Use updateCollectionItem/insertCollectionItem/removeCollectionItem.`,
+        );
+      }
+      return;
+    case 'valueSources':
+      writeValueSources(yNode, partial as Partial<ValueSourcesComponent>);
+      return;
+    case 'variableModeOverrides':
+      writeModeOverrides(yNode, partial as Partial<VariableModeOverridesComponent>);
+      return;
+    default: {
+      // Exhaustive via the `never` type of `key`; the custom message carries
+      // the node id so production logs point at the offending write target.
+      const _exhaustive: never = key;
+      const nodeId = yNode.get(SYS_ID);
+      throw new Error(
+        `writeComponentPartial: unhandled component key '${String(_exhaustive)}' on node '${String(nodeId)}'`,
+      );
+    }
+  }
+}
+
+function writeTransformPartial(
+  yNode: Y.Map<unknown>,
+  p: Partial<NodeComponents['transform']>,
+): void {
+  const r = roundTransform(p);
+  if (r.x !== undefined) yNode.set(TRANSFORM_X, r.x);
+  if (r.y !== undefined) yNode.set(TRANSFORM_Y, r.y);
+  if (r.width !== undefined) yNode.set(TRANSFORM_WIDTH, r.width);
+  if (r.height !== undefined) yNode.set(TRANSFORM_HEIGHT, r.height);
+  if (r.rotation !== undefined) yNode.set(TRANSFORM_ROTATION, r.rotation);
+  if (r.flipHorizontal !== undefined) yNode.set(TRANSFORM_FLIP_HORIZONTAL, r.flipHorizontal);
+}
+
+function writeAppearancePartial(
+  yNode: Y.Map<unknown>,
+  p: Partial<NodeComponents['appearance']>,
+): void {
+  if (p.opacity !== undefined) yNode.set(APPEARANCE_OPACITY, p.opacity);
+  if (p.visible !== undefined) yNode.set(APPEARANCE_VISIBLE, p.visible);
+  if (p.locked !== undefined) yNode.set(APPEARANCE_LOCKED, p.locked);
+  if (p.blendMode !== undefined) yNode.set(APPEARANCE_BLEND_MODE, p.blendMode);
+}
+
+export function clearComponent(yNode: Y.Map<unknown>, key: OptionalComponentKey): void {
+  switch (key) {
+    case 'cornerRadius':        yNode.delete(CORNER_RADIUS); return;
+    case 'cornerSmoothing':     yNode.delete(CORNER_SMOOTHING); return;
+    case 'children':            yNode.delete(CHILDREN_CLIP); yNode.delete(CHILDREN_LAYOUT); return;
+    case 'layoutChild':         yNode.delete(LAYOUT_CHILD); return;
+    case 'constraints':
+      yNode.delete(CONSTRAINTS_PRESENT); yNode.delete(CONSTRAINTS_HORIZONTAL); yNode.delete(CONSTRAINTS_VERTICAL); return;
+    case 'layoutGrids':
+      yNode.delete(LAYOUT_GRIDS_PRESENT); deletePrefixed(yNode, LAYOUT_GRID_ROW_PREFIX); deletePrefixed(yNode, LAYOUT_GRID_ORDER_PREFIX); return;
+    case 'text':
+      yNode.delete(TEXT_AUTO_RESIZE);
+      yNode.delete(TEXT_VERTICAL_ALIGN);
+      yNode.delete(TEXT_TRUNCATION);
+      yNode.delete(TEXT_MAX_LINES);
+      yNode.delete(TEXT_LEADING_TRIM);
+      yNode.delete(TEXT_HANGING_PUNCTUATION);
+      yNode.delete(TEXT_HANGING_LIST);
+      yNode.delete(TEXT_DOC);
+      return;
+    case 'image':               yNode.delete(IMAGE_SRC); yNode.delete(IMAGE_FIT); yNode.delete(IMAGE_ADJUSTMENTS); yNode.delete(IMAGE_CROP); yNode.delete(IMAGE_TILE_SCALE); return;
+    case 'points':              yNode.delete(POINTS); return;
+    case 'arrowheads':          yNode.delete(ARROWHEADS_START); yNode.delete(ARROWHEADS_END); return;
+    case 'path':                yNode.delete(PATH); return;
+    case 'radialShape':         yNode.delete(RADIAL_SHAPE_POINT_COUNT); yNode.delete(RADIAL_SHAPE_INNER_RATIO); return;
+    case 'exportSettings':
+      yNode.delete(EXPORT_SETTINGS_PRESENT); deletePrefixed(yNode, EXPORT_SETTING_ROW_PREFIX); deletePrefixed(yNode, EXPORT_SETTING_ORDER_PREFIX); return;
+    case 'component':           yNode.delete(COMPONENT_IS_COMPONENT); return;
+    case 'componentSet':        yNode.delete(COMPONENT_SET_DEFAULT_VARIANT_ID); return;
+    case 'instance':
+      yNode.delete(INSTANCE_MAIN_COMPONENT_ID);
+      yNode.delete(INSTANCE_ACTIVE_VARIANT_ID);
+      return;
+    case 'componentPropertyDefs':
+      yNode.delete(COMPONENT_PROPERTY_DEFS_PRESENT);
+      for (const field of yNode.keys()) {
+        if (
+          field.startsWith(COMPONENT_PROPERTY_DEF_PREFIX)
+          || field.startsWith(COMPONENT_PROPERTY_DEF_ORDER_PREFIX)
+        ) yNode.delete(field);
+      }
+      return;
+    case 'componentPropertyRefs':
+      yNode.delete(COMPONENT_PROPERTY_REF_VISIBLE);
+      yNode.delete(COMPONENT_PROPERTY_REF_CHARACTERS);
+      yNode.delete(COMPONENT_PROPERTY_REF_MAIN_COMPONENT);
+      return;
+    case 'componentProperties': yNode.delete(COMPONENT_PROPERTIES); return;
+    case 'fills':               yNode.delete(FILLS); return;
+    case 'strokes':             yNode.delete(STROKES); return;
+    case 'effects':             yNode.delete(EFFECTS); return;
+    case 'valueSources':        yNode.delete(VALUE_SOURCES); return;
+    case 'variableModeOverrides': yNode.delete(MODE_OVERRIDES); return;
+    default: {
+      const _exhaustive: never = key;
+      const nodeId = yNode.get(SYS_ID);
+      throw new Error(
+        `clearComponent: unhandled component key '${String(_exhaustive)}' on node '${String(nodeId)}'`,
+      );
+    }
+  }
+}
+
+function writeText(yNode: Y.Map<unknown>, t: TextComponent): void {
+  yNode.set(TEXT_AUTO_RESIZE, t.autoResize);
+  yNode.set(TEXT_VERTICAL_ALIGN, t.verticalAlign);
+  yNode.set(TEXT_TRUNCATION, t.textTruncation);
+  yNode.set(TEXT_MAX_LINES, t.maxLines);
+  yNode.set(TEXT_LEADING_TRIM, t.leadingTrim);
+  yNode.set(TEXT_HANGING_PUNCTUATION, t.hangingPunctuation);
+  yNode.set(TEXT_HANGING_LIST, t.hangingList);
+
+  // The incoming `t.doc` is a Y.XmlFragment in a temp Y.Doc (factory created it
+  // there). To attach it to *this* node's Y.Doc, round-trip via PM JSON: read
+  // JSON from the temp fragment → create a fresh Y.XmlFragment under yNode →
+  // hydrate it. After this, the new fragment is the canonical doc; the temp
+  // Y.Doc can be garbage-collected by the caller.
+  const fragment = new Y.XmlFragment();
+  yNode.set(TEXT_DOC, fragment);
+  hydrateTextFragment(fragment, textFragmentToPmJson(t.doc));
+}
+
+function writeTextPartial(yNode: Y.Map<unknown>, p: Partial<TextComponent>): void {
+  // Container-level fields support partial update — the editor-side mutates
+  // the doc via PM transactions, not via writeTextPartial, so `doc` is not
+  // partial-updated here.
+  if (p.autoResize !== undefined) yNode.set(TEXT_AUTO_RESIZE, p.autoResize);
+  if (p.verticalAlign !== undefined) yNode.set(TEXT_VERTICAL_ALIGN, p.verticalAlign);
+  if (p.textTruncation !== undefined) yNode.set(TEXT_TRUNCATION, p.textTruncation);
+  if (p.maxLines !== undefined) yNode.set(TEXT_MAX_LINES, p.maxLines);
+  if (p.leadingTrim !== undefined) yNode.set(TEXT_LEADING_TRIM, p.leadingTrim);
+  if (p.hangingPunctuation !== undefined) yNode.set(TEXT_HANGING_PUNCTUATION, p.hangingPunctuation);
+  if (p.hangingList !== undefined) yNode.set(TEXT_HANGING_LIST, p.hangingList);
+  // If `p.doc` is ever set (rare — would mean wholesale doc replacement, e.g.
+  // paste-as-text), perform the same detached-fragment replacement:
+  if (p.doc !== undefined) {
+    const json = textFragmentToPmJson(p.doc);
+    const existing = yNode.get(TEXT_DOC) as Y.XmlFragment | undefined;
+    if (existing) {
+      // Replace content in place — observers on `existing` keep firing.
+      while (existing.length > 0) existing.delete(0, 1);
+      hydrateTextFragment(existing, json);
+    } else {
+      const fragment = new Y.XmlFragment();
+      yNode.set(TEXT_DOC, fragment);
+      hydrateTextFragment(fragment, json);
+    }
+  }
+}
+
+function writeImage(yNode: Y.Map<unknown>, i: ImageComponent): void {
+  yNode.set(IMAGE_SRC, i.src);
+  yNode.set(IMAGE_FIT, i.fit);
+  // Optional tone / crop / tile fields — stored only when present so a plain
+  // image keeps a minimal Y.Map (and the shadow rebuild leaves them undefined).
+  if (i.adjustments !== undefined) yNode.set(IMAGE_ADJUSTMENTS, deepClone(i.adjustments));
+  else yNode.delete(IMAGE_ADJUSTMENTS);
+  if (i.cropTransform !== undefined) yNode.set(IMAGE_CROP, [...i.cropTransform]);
+  else yNode.delete(IMAGE_CROP);
+  if (i.tileScale !== undefined) yNode.set(IMAGE_TILE_SCALE, i.tileScale);
+  else yNode.delete(IMAGE_TILE_SCALE);
+}
+
+function writeArrowheads(yNode: Y.Map<unknown>, a: ArrowheadComponent): void {
+  yNode.set(ARROWHEADS_START, a.startArrowhead);
+  yNode.set(ARROWHEADS_END, a.endArrowhead);
+}
+
+function writeValueSources(yNode: Y.Map<unknown>, b: Partial<ValueSourcesComponent>): void {
+  if (!b.sources) return;
+  let yMap = yNode.get(VALUE_SOURCES) as Y.Map<unknown> | undefined;
+  if (!yMap) {
+    yMap = new Y.Map<unknown>();
+    yNode.set(VALUE_SOURCES, yMap);
+  }
+  // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
+  const nextKeys = new Set(Object.keys(b.sources));
+  for (const k of [...yMap.keys()]) {
+    if (!nextKeys.has(k)) yMap.delete(k);
+  }
+  for (const [k, v] of Object.entries(b.sources)) {
+    const cur = yMap.get(k);
+    if (!shallowEqual(cur, v)) yMap.set(k, v);
+  }
+}
+
+function writeModeOverrides(yNode: Y.Map<unknown>, m: Partial<VariableModeOverridesComponent>): void {
+  if (!m.overrides) return;
+  let yMap = yNode.get(MODE_OVERRIDES) as Y.Map<string> | undefined;
+  if (!yMap) {
+    yMap = new Y.Map<string>();
+    yNode.set(MODE_OVERRIDES, yMap);
+  }
+  // Diff-based update — wipe-and-refill loses concurrent edits in yjs.
+  const nextKeys = new Set(Object.keys(m.overrides));
+  for (const k of [...yMap.keys()]) {
+    if (!nextKeys.has(k)) yMap.delete(k);
+  }
+  for (const [k, v] of Object.entries(m.overrides)) {
+    if (yMap.get(k) !== v) yMap.set(k, v);
+  }
+}
+
+/** 3 prefixed scalars (like `writeArrowheads`) — set only the fields present. */
+function writeComponentPropertyRefs(yNode: Y.Map<unknown>, r: Partial<ComponentPropertyRefsComponent>): void {
+  if (r.visible !== undefined) yNode.set(COMPONENT_PROPERTY_REF_VISIBLE, r.visible);
+  if (r.characters !== undefined) yNode.set(COMPONENT_PROPERTY_REF_CHARACTERS, r.characters);
+  if (r.mainComponent !== undefined) yNode.set(COMPONENT_PROPERTY_REF_MAIN_COMPONENT, r.mainComponent);
+}
+
+function writeConstraints(yNode: Y.Map<unknown>, c: Partial<ConstraintsComponent>): void {
+  const horizontal = c.horizontal ?? yNode.get(CONSTRAINTS_HORIZONTAL);
+  const vertical = c.vertical ?? yNode.get(CONSTRAINTS_VERTICAL);
+  decodeCanonicalConstraints(horizontal, vertical);
+  if (c.horizontal !== undefined) yNode.set(CONSTRAINTS_HORIZONTAL, c.horizontal);
+  if (c.vertical !== undefined) yNode.set(CONSTRAINTS_VERTICAL, c.vertical);
+  yNode.set(CONSTRAINTS_PRESENT, true);
+}
+
+function writeRadialShape(yNode: Y.Map<unknown>, c: Partial<RadialShapeComponent>): void {
+  const pointCount = c.pointCount ?? yNode.get(RADIAL_SHAPE_POINT_COUNT);
+  // `innerRatio` is a distinct field: present-in-patch means set/clear, absent
+  // means leave the stored value untouched (mirrors the image optional fields).
+  const innerRatio = 'innerRatio' in c
+    ? c.innerRatio
+    : (yNode.has(RADIAL_SHAPE_INNER_RATIO) ? yNode.get(RADIAL_SHAPE_INNER_RATIO) : undefined);
+  // Validate the MERGED result against the persisted model — fail closed,
+  // never store corrupt geometry.
+  decodeCanonicalRadialShape(pointCount, innerRatio);
+  if (c.pointCount !== undefined) yNode.set(RADIAL_SHAPE_POINT_COUNT, c.pointCount);
+  if ('innerRatio' in c) {
+    if (c.innerRatio !== undefined) yNode.set(RADIAL_SHAPE_INNER_RATIO, c.innerRatio);
+    else yNode.delete(RADIAL_SHAPE_INNER_RATIO);
+  }
+}
+
+/**
+ * Nested `Y.Map<defId, value>` — mirrors `writeModeOverrides`'s CRDT-friendly
+ * per-key write, but is ADDITIVE: unlike modeOverrides (which treats the
+ * partial as the full desired set and deletes absent keys), this NEVER deletes
+ * keys absent from the incoming partial. Each `setInstanceProperty` writes ONE
+ * defId, so a second write on a different defId must not clobber the first —
+ * that per-property merge is the whole reason this carrier is a Y.Map, not a
+ * blob. Only writes changed keys to keep CRDT churn minimal. Individual
+ * removal uses `removeComponentPropertyValue`, which
+ * deletes from this same nested map in place.
+ */
+function writeComponentProperties(yNode: Y.Map<unknown>, c: Partial<ComponentPropertiesComponent>): void {
+  if (!c.values) return;
+  let yMap = yNode.get(COMPONENT_PROPERTIES) as Y.Map<string | boolean> | undefined;
+  if (!yMap) {
+    yMap = new Y.Map<string | boolean>();
+    yNode.set(COMPONENT_PROPERTIES, yMap);
+  }
+  for (const [k, v] of Object.entries(c.values)) {
+    if (yMap.get(k) !== v) yMap.set(k, v);
+  }
+}
+
+export function writeArrayCollection<T extends object>(
+  yNode: Y.Map<unknown>,
+  key: string,
+  items: ReadonlyArray<T>,
+): void {
+  const arr = new Y.Array<Y.Map<unknown>>();
+  yNode.set(key, arr);
+  const yMaps: Y.Map<unknown>[] = [];
+  let prev: string | null = null;
+  for (const item of items) {
+    const ym = new Y.Map<unknown>();
+    for (const [k, v] of Object.entries(item)) ym.set(k, deepClone(v));
+    const idx = indexAfter(prev);
+    ym.set(SYS_INDEX, idx);
+    prev = idx;
+    yMaps.push(ym);
+  }
+  if (yMaps.length) arr.push(yMaps);
+}

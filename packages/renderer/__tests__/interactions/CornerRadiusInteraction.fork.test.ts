@@ -1,15 +1,16 @@
 /**
- * BUG#1: under the forked render-core engine there is NO PixiJS
- * `CornerRadiusRenderer` plugin — `getPlugin('cornerRadius')` resolves to
- * undefined. `CornerRadiusInteraction` must STILL start (and commit) a
+ * Corner-handle gestures operate from projected chrome geometry; there is no
+ * dedicated corner-radius painter — `getPlugin('cornerRadius')` resolves to
+ * undefined. `CornerRadiusInteraction` must still start (and commit) a
  * corner-radius gesture on a handle grab, by sourcing the handle geometry from
- * the engine context (render-agnostic) instead of the plugin.
+ * the engine context instead of a painter plugin.
  *
  * BUG#4: dragging a flipped node's corner handle must write the radius to the
  * STORED corner whose rounding paints at the grabbed VISUAL corner.
  */
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { LocalScene } from '@repo/engine/scene';
 import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
@@ -23,7 +24,9 @@ function setup(flipHorizontal = false) {
   const graph = createStandaloneSceneGraph();
   // A 200×200 rect at world (0,0) — well above CORNER_RADIUS_MIN_SIZE at scale 1.
   graph.addNode({
-    ...createNode('rect', { transform: { x: 0, y: 0, width: 200, height: 200, flipHorizontal } }),
+    ...createNode('rect', {
+      transform: { x: 0, y: 0, width: 200, height: 200, flipHorizontal },
+    }),
     id: 'a',
   });
   const selectedIds = new Set<string>(['a']);
@@ -32,12 +35,16 @@ function setup(flipHorizontal = false) {
 
   const state = {
     getGraph: () => graph,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getViewport: () => ({ x: 0, y: 0, scale: 1 }),
     getEditingState: () => ({ nodeId: null }),
-    commit: (label: string, fn: () => void) => {
+    commit: (label: string, fn: (scene: typeof graph) => void) => {
       commits.push({ label });
-      fn();
+      fn(graph);
       return Promise.resolve();
     },
     updateComponent: (id: string, key: string, patch: Record<string, unknown>) =>
@@ -46,6 +53,7 @@ function setup(flipHorizontal = false) {
 
   const ctx = {
     state,
+    localScene: new LocalScene(graph),
     worldTransformCache: new WorldTransformCache(),
     presence: {
       getLocalPresence: () => localPresence,
@@ -57,7 +65,12 @@ function setup(flipHorizontal = false) {
     getPlugin: () => undefined,
   } as unknown as SharedEngineContext;
 
-  return { ctx, graph: graph as unknown as SceneGraph, getPresence: () => localPresence, commits };
+  return {
+    ctx,
+    graph: graph as unknown as SceneGraph,
+    getPresence: () => localPresence,
+    commits,
+  };
 }
 
 const RECT = { left: 0, top: 0 } as DOMRect;
@@ -75,7 +88,7 @@ function pe(type: string, screenX: number, screenY: number): PointerEvent {
 }
 
 describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
-  it('starts a gesture on a corner handle grab with NO PixiJS renderer present', () => {
+  it('starts a gesture from projected corner-handle geometry', () => {
     const { ctx } = setup();
     const handles = buildCornerRadiusHitHandles({
       selectedIds: new Set(['a']),
@@ -91,7 +104,7 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     expect(started).toBe(true);
     expect(interaction.isActive).toBe(true);
     // The live preview carries the 'corner-radius' kind — written on the first
-    // pointermove, when the LiveGesture primitive pushes the override to presence
+    // pointermove, when the node live-edit projection pushes the override to presence
     // (the render-core bridge dispatches set_modifier_corner off this kind).
     interaction.onPointerMove(pe('pointermove', 40, 40), { x: 40, y: 40 }, RECT);
     expect(ctx.presence.getLocalPresence()?.kind).toBe('corner-radius');

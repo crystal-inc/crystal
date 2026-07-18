@@ -3,6 +3,7 @@ import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngin
 import { CanvasContext, type CanvasContextValue } from '../canvas/CanvasContext';
 import { useImageDragDetection } from '../hooks/useImageDragDetection';
 import { RenderProfilerOverlay } from '@/features/editor/devtools/profiler/RenderProfilerOverlay';
+import { RendererFatalOverlay } from './RendererFatalOverlay';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
@@ -11,14 +12,13 @@ const CanvasBackendDiagnostic = import.meta.env.VITE_E2E === '1'
       .then((module) => ({ default: module.CanvasBackendDiagnostic })))
   : null;
 
-/** PixiJS canvas container — engine lifecycle, drag detection, provides CanvasContext. */
+/** render-core canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { isDraggingImage, handlers } = useImageDragDetection();
-  // Inter is registered with both harfbuzzjs (SDF) AND `document.fonts`
-  // (CSS @font-face / Canvas2D measurement) upstream in
+  // Inter is registered with both harfbuzzjs and `document.fonts` upstream in
   // `bootstrapBundledFonts` — by the time this component mounts the
-  // canvas can paint Inter and the PM contenteditable can resolve the
+  // render-core can paint Inter and the PM contenteditable can resolve the
   // CSS face. No per-mount font-loading work belongs here.
 
   // Engine lifecycle + preview consumer + viewport-size tracking. All
@@ -46,6 +46,8 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
         onDrop={handlers.onDrop}
       >
         {children}
+        {/* Visible typed fatal state when render-core can't run (no fallback rung). */}
+        <RendererFatalOverlay />
         {/* DEV-only render-core perf overlay (Cmd/Ctrl+Shift+P). Stripped from
             production by the build's import.meta.env.DEV dead-code elimination. */}
         {import.meta.env.DEV && <RenderProfilerOverlay />}

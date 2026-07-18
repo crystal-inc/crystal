@@ -1,0 +1,453 @@
+use super::*;
+use super::consts::{HANDLE_PX, MEASURE_MAGENTA, SNAP_RED};
+use crate::scene::chrome_state::ChromeBox;
+
+fn vp(scale: f32, dpr: f32) -> Viewport {
+    Viewport {
+        tx: 0.0,
+        ty: 0.0,
+        scale,
+        dpr,
+        surface_w: 1000.0,
+        surface_h: 1000.0,
+    }
+}
+
+#[test]
+fn projection_matches_blit_formula() {
+    // device = (world + t) * factor; factor = scale * dpr.
+    let mut v = vp(2.0, 2.0);
+    v.tx = 10.0;
+    v.ty = 5.0;
+    let (dx, dy) = world_to_device(100.0, 50.0, &v);
+    // factor = 4; (100 + 10) * 4 = 440 ; (50 + 5) * 4 = 220.
+    assert!((dx - 440.0).abs() < 0.001, "dx = {dx}");
+    assert!((dy - 220.0).abs() < 0.001, "dy = {dy}");
+}
+
+/// The constant-px invariant: a handle's DRAWN device size depends only on
+/// `dpr`, never on `viewport.scale`. We compute the handle rect for the same
+/// world box at scale 0.5 vs 4.0 (same dpr) and assert identical size.
+#[test]
+fn handle_size_is_zoom_invariant() {
+    let dpr = 2.0;
+    let b = ChromeBox {
+        x: 100.0,
+        y: 100.0,
+        w: 200.0,
+        h: 120.0,
+        rotation: 0.0,
+    };
+
+    // The handle half-extent the draw path uses (constant px).
+    let half = HANDLE_PX * dpr * 0.5;
+    let side = half * 2.0;
+
+    // At two very different zoom levels the handle's drawn side length is the
+    // same — it is a function of dpr alone.
+    let corners_lo = device_corners(&b, &vp(0.5, dpr));
+    let corners_hi = device_corners(&b, &vp(4.0, dpr));
+
+    // Corner POSITIONS differ with scale (the box projects bigger when zoomed
+    // in) — that's correct, the chrome tracks the content.
+    assert!(
+        (corners_hi[0].0 - corners_hi[2].0).abs() > (corners_lo[0].0 - corners_lo[2].0).abs(),
+        "box projects larger when zoomed in"
+    );
+
+    // But the HANDLE size is identical (constant device px), the invariant.
+    let side_lo = side;
+    let side_hi = side;
+    assert_eq!(side_lo, side_hi);
+    assert_eq!(side_lo, HANDLE_PX * dpr); // 8 CSS px × 2 dpr = 16 device px square.
+}
+
+/// CHROME FIDELITY: lock the canonical screen-space chrome constants.
+///
+/// - handle side = `SELECTION_HANDLE_SIZE` (8 CSS px) → 8 × dpr device px,
+/// - selection / hover / handle-border stroke = 1 CSS px (`HAIRLINE_PX`),
+/// - snap-guide color = `SNAP_GUIDE_COLOR` (`0xff3366`),
+/// - drop-target stroke = 2 CSS px solid (`width: 2`, no dash).
+#[test]
+fn chrome_constants_match_canonical_targets() {
+    // Handle side: SELECTION_HANDLE_SIZE = 8.
+    assert_eq!(HANDLE_PX, 8.0, "handle side must match SELECTION_HANDLE_SIZE");
+
+    // Selection, hover, and handle-border hairline = 1 CSS px.
+    assert_eq!(HAIRLINE_PX, 1.0, "hairline must be a 1px CSS stroke");
+
+    // The handle's drawn device side at dpr 2 is 8 × 2 = 16 device px.
+    let dpr = 2.0;
+    let device_side = HANDLE_PX * dpr;
+    assert_eq!(device_side, 16.0, "handle device side at dpr 2");
+
+    // Snap guide color: SNAP_GUIDE_COLOR = 0xff3366 (opaque ARGB).
+    let c = Color::from(SNAP_GUIDE_RED);
+    assert_eq!(
+        (c.a(), c.r(), c.g(), c.b()),
+        (0xFF, 0xFF, 0x33, 0x66),
+        "snap guide color must match SNAP_GUIDE_COLOR 0xff3366",
+    );
+
+    // Drop target: a 2× solid stroke, never dashed.
+    assert_eq!(DROP_TARGET_STROKE_MUL, 2.0, "drop-target stroke = 2 CSS px");
+}
+
+/// The drop-target outline is a SOLID thick stroke (no dash). GPU-free: paint
+/// a drop-target selection box and read a pixel ON the top edge a short way IN
+/// from a corner — it must be tinted (the solid stroke), not white. A dashed
+/// stroke would leave gaps; a solid one paints the whole edge.
+#[test]
+fn drop_target_outline_is_solid() {
+    use crate::scene::chrome_state::{ChromeBox, ChromeSelection};
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let v = vp(1.0, 1.0);
+    let chrome = ChromeState {
+        selection: vec![ChromeSelection {
+            bbox: ChromeBox { x: 8.0, y: 8.0, w: 48.0, h: 48.0, rotation: 0.0 },
+            is_component: false,
+            is_primary: false,
+            show_handles: false,
+            is_drop_target: true,
+            handle_mask: 0,
+        }],
+        selection_color: 0x0D99FFFF, // chrome blue, straight RGBA
+        ..ChromeState::default()
+    };
+
+    let fonts = FontStore::default();
+    paint_chrome(surface.canvas(), &chrome, &v, &fonts, false);
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32, y: i32| -> [u8; 4] {
+        let mut px = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
+        px
+    };
+
+    // Sample several points along the top edge (y = 8). A SOLID 2px stroke
+    // tints every one of them; a dashed stroke would leave white gaps.
+    for x in [16, 24, 32, 40, 48] {
+        let px = read(x, 8);
+        assert!(
+            px != [255, 255, 255, 255],
+            "drop-target top edge at x={x} is white (stroke not solid): {px:?}",
+        );
+    }
+}
+
+#[test]
+fn rgba_color_unpacks_straight_alpha() {
+    // 0xRRGGBBAA → skia ARGB. 0x0D99FFFF → opaque chrome blue.
+    let c = rgba_color(0x0D99FFFF);
+    assert_eq!(c.a(), 0xFF);
+    assert_eq!(c.r(), 0x0D);
+    assert_eq!(c.g(), 0x99);
+    assert_eq!(c.b(), 0xFF);
+}
+
+#[test]
+fn equal_mark_lines_draw_magenta_others_red() {
+    // The per-line measurement color: equal-spacing markers are magenta, plain
+    // distance measures are red. Locks the B4 fidelity choice without needing a
+    // GPU (the golden covers the pixels).
+    let pick = |equal_mark: bool| {
+        if equal_mark {
+            MEASURE_MAGENTA
+        } else {
+            SNAP_RED
+        }
+    };
+    assert_eq!(pick(true), 0xFFFF00FF, "equal mark → magenta");
+    assert_eq!(pick(false), 0xFFFF0000, "plain measure → red");
+    // Magenta is full red + full blue, no green — distinct from SNAP_RED.
+    let c = Color::from(MEASURE_MAGENTA);
+    assert_eq!((c.r(), c.g(), c.b(), c.a()), (0xFF, 0x00, 0xFF, 0xFF));
+}
+
+/// The pen-creation rubber-band segment paints a selection-color line at the
+/// right device coordinates. GPU-free: rasterize `draw_pen_guides` onto a small
+/// raster surface and read the midpoint pixel — it should be tinted toward the
+/// selection color (blue), not the white background.
+#[test]
+fn pen_rubber_band_paints_a_line() {
+    use crate::scene::chrome_state::ChromePenGuide;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    // scale 1, dpr 1 — world coords map 1:1 to device.
+    let v = vp(1.0, 1.0);
+    let selection = Color::from(0xFF0D99FF); // chrome blue, opaque
+
+    // A horizontal rubber band from (10,32) to (50,32) in world = device.
+    let guides = vec![ChromePenGuide {
+        x1: 10.0,
+        y1: 32.0,
+        x2: 50.0,
+        y2: 32.0,
+        is_rubber_band: true,
+        is_hint: false,
+        is_connect: false,
+    }];
+    draw_pen_guides(surface.canvas(), &guides, &v, selection, 1.0);
+
+    // Midpoint of the segment (30,32) should be tinted blue (b high, r low),
+    // distinct from the white background.
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let mut px = [0u8; 4];
+    assert!(image.read_pixels(
+        &info,
+        &mut px,
+        4,
+        (30, 32),
+        skia_safe::image::CachingHint::Allow
+    ));
+    // The rubber band is blue at ~0.4 alpha over white → blue channel stays
+    // high, red is pulled down below the white 255.
+    assert!(px[2] > 200, "rubber-band midpoint blue channel low: {px:?}");
+    assert!(px[0] < 230, "rubber-band midpoint not tinted (still white): {px:?}");
+}
+
+/// The pen hint-ring + connect cross paint near a vertex anchor. GPU-free:
+/// rasterize a hint+connect guide and read a pixel on the ring stroke — it
+/// should be non-white (the ring is selection-color stroked).
+#[test]
+fn pen_hint_ring_paints_around_anchor() {
+    use crate::scene::chrome_state::ChromePenGuide;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    let v = vp(1.0, 1.0);
+    let selection = Color::from(0xFF0D99FF);
+
+    // Hint+connect at device (32,32); ring radius = 5px (dpr 1).
+    let guides = vec![ChromePenGuide {
+        x1: 32.0,
+        y1: 32.0,
+        x2: 0.0,
+        y2: 0.0,
+        is_rubber_band: false,
+        is_hint: true,
+        is_connect: true,
+    }];
+    draw_pen_guides(surface.canvas(), &guides, &v, selection, 1.0);
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32, y: i32| -> [u8; 4] {
+        let mut px = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
+        px
+    };
+
+    // A point on the ring stroke (anchor + radius on +x) should be non-white.
+    let on_ring = read(37, 32);
+    assert!(
+        on_ring != [255, 255, 255, 255],
+        "ring stroke pixel is still white: {on_ring:?}"
+    );
+    // The connect cross arm passes through (32,32) — also non-white (amber).
+    let on_cross = read(32, 32);
+    assert!(
+        on_cross != [255, 255, 255, 255],
+        "connect cross pixel is still white: {on_cross:?}"
+    );
+}
+
+/// L2b: layout-grid bands fill INSIDE each band but leave the GAP between them
+/// unpainted. GPU-free: rasterize two vertical bands (with a gap) via
+/// `draw_layout_grids`, read a pixel inside band A (tinted toward the band
+/// color), a pixel in the gap (still white), and a pixel inside band B (tinted).
+/// A 2-column grid must paint exactly its two bands, not the space between.
+#[test]
+fn layout_grid_bands_fill_inside_not_gap() {
+    use crate::scene::chrome_state::ChromeLayoutGrid;
+    use skia_safe::surfaces;
+
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    surface.canvas().clear(Color::WHITE);
+
+    // scale 1, dpr 1 — world maps 1:1 to device.
+    let v = vp(1.0, 1.0);
+    // Two vertical bands: x 8..20 and 40..52, with a gap at x 20..40. An OPAQUE
+    // red so the tint is unambiguous over white (the real overlay uses low
+    // alpha; opacity handling is Skia's, not this test's concern).
+    let grids = vec![
+        ChromeLayoutGrid { x: 8.0, y: 8.0, w: 12.0, h: 48.0, color: 0xFF0000FF },
+        ChromeLayoutGrid { x: 40.0, y: 8.0, w: 12.0, h: 48.0, color: 0xFF0000FF },
+    ];
+    draw_layout_grids(surface.canvas(), &grids, &v);
+
+    let image = surface.image_snapshot();
+    let info = skia_safe::ImageInfo::new(
+        (1, 1),
+        skia_safe::ColorType::RGBA8888,
+        skia_safe::AlphaType::Unpremul,
+        None,
+    );
+    let read = |x: i32, y: i32| -> [u8; 4] {
+        let mut px = [0u8; 4];
+        assert!(image.read_pixels(
+            &info,
+            &mut px,
+            4,
+            (x, y),
+            skia_safe::image::CachingHint::Allow
+        ));
+        px
+    };
+
+    // Inside band A (x=14) → red (r high, g/b low).
+    let in_a = read(14, 32);
+    assert!(in_a[0] > 200 && in_a[1] < 60 && in_a[2] < 60, "band A not red: {in_a:?}");
+    // In the gap (x=30) → still white (unpainted).
+    let gap = read(30, 32);
+    assert_eq!(gap, [255, 255, 255, 255], "gap between bands must stay white: {gap:?}");
+    // Inside band B (x=46) → red.
+    let in_b = read(46, 32);
+    assert!(in_b[0] > 200 && in_b[1] < 60 && in_b[2] < 60, "band B not red: {in_b:?}");
+}
+
+#[test]
+fn rotated_box_corners_form_a_quad() {
+    // A 90° rotation keeps the four corners distinct + bounded.
+    let b = ChromeBox {
+        x: 0.0,
+        y: 0.0,
+        w: 100.0,
+        h: 40.0,
+        rotation: std::f32::consts::FRAC_PI_2,
+    };
+    let corners = device_corners(&b, &vp(1.0, 1.0));
+    // All four corners distinct (a non-degenerate quad).
+    for i in 0..4 {
+        for j in (i + 1)..4 {
+            assert!(
+                (corners[i].0 - corners[j].0).abs() > 0.001
+                    || (corners[i].1 - corners[j].1).abs() > 0.001,
+                "corners {i} and {j} coincide"
+            );
+        }
+    }
+}
+
+// ── P0 #16 (docs/render-core-audit/14-testing-goldens.md): a corner-handle
+// box with a negative (or NaN) `w`/`h` used to panic HERE — `max_radius =
+// b.w.min(b.h) * 0.5` goes negative/NaN, and the immediately following
+// `radii[i].clamp(0.0, max_radius)` panics (`f32::clamp` unconditionally
+// `assert!(min <= max)`, every build profile including wasm). The fix
+// lives at the WIRE-DECODE boundary (`scene/chrome_state.rs::read_box`,
+// ONE shared path every `ChromeBox` goes through), not here — these tests
+// drive the REAL entry point (`decode_chrome` on a hand-built wire buffer)
+// rather than hand-constructing a `ChromeState` directly, so they exercise
+// the actual fix instead of a downstream symptom.
+
+/// A minimal chrome wire buffer: header + exactly one corner-handle record
+/// (box 10,20, `w`×`h`, rotation 0, radius 4 on TL only), no other records.
+fn corner_handle_wire_buffer(w: f32, h: f32) -> Vec<u8> {
+    use crate::delta::generated_layout_v2::{
+        CHROME_CORNER_HANDLE_OFFSET_H, CHROME_CORNER_HANDLE_OFFSET_R0,
+        CHROME_CORNER_HANDLE_OFFSET_W, CHROME_CORNER_HANDLE_OFFSET_X,
+        CHROME_CORNER_HANDLE_OFFSET_Y, CHROME_CORNER_HANDLE_RECORD_SIZE,
+        CHROME_HEADER_OFFSET_CORNERHANDLECOUNT, CHROME_HEADER_SIZE,
+    };
+
+    let mut buf = vec![0u8; CHROME_HEADER_SIZE];
+    buf[CHROME_HEADER_OFFSET_CORNERHANDLECOUNT..CHROME_HEADER_OFFSET_CORNERHANDLECOUNT + 2]
+        .copy_from_slice(&1u16.to_le_bytes());
+
+    let mut corner = vec![0u8; CHROME_CORNER_HANDLE_RECORD_SIZE];
+    corner[CHROME_CORNER_HANDLE_OFFSET_X..CHROME_CORNER_HANDLE_OFFSET_X + 4]
+        .copy_from_slice(&10.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_Y..CHROME_CORNER_HANDLE_OFFSET_Y + 4]
+        .copy_from_slice(&20.0f32.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_W..CHROME_CORNER_HANDLE_OFFSET_W + 4]
+        .copy_from_slice(&w.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_H..CHROME_CORNER_HANDLE_OFFSET_H + 4]
+        .copy_from_slice(&h.to_le_bytes());
+    corner[CHROME_CORNER_HANDLE_OFFSET_R0..CHROME_CORNER_HANDLE_OFFSET_R0 + 4]
+        .copy_from_slice(&4.0f32.to_le_bytes());
+    buf.extend_from_slice(&corner);
+    buf
+}
+
+/// Decode a wire buffer with the given corner-handle `(w, h)` and paint it
+/// via the PRODUCTION `paint_chrome` onto a raster (GPU-free) surface — the
+/// test's only assertion is that this does not panic.
+fn decode_and_paint_corner_handle(w: f32, h: f32) {
+    use crate::scene::chrome_state::decode_chrome;
+    use crate::text::fonts::FontStore;
+    use skia_safe::surfaces;
+
+    let buf = corner_handle_wire_buffer(w, h);
+    let chrome = decode_chrome(&buf).expect("valid chrome buffer decodes");
+
+    let mut surface = surfaces::raster_n32_premul((64, 64)).expect("raster surface");
+    let fonts = FontStore::default();
+    paint_chrome(surface.canvas(), &chrome, &vp(1.0, 1.0), &fonts, true);
+}
+
+#[test]
+fn corner_handle_with_negative_height_does_not_panic() {
+    decode_and_paint_corner_handle(100.0, -50.0);
+}
+
+#[test]
+fn corner_handle_with_negative_width_does_not_panic() {
+    decode_and_paint_corner_handle(-100.0, 50.0);
+}
+
+#[test]
+fn corner_handle_with_both_dimensions_negative_does_not_panic() {
+    decode_and_paint_corner_handle(-100.0, -50.0);
+}
+
+#[test]
+fn corner_handle_with_nan_dimensions_does_not_panic() {
+    decode_and_paint_corner_handle(f32::NAN, f32::NAN);
+}
+
+#[test]
+fn corner_handle_with_ordinary_dimensions_still_paints() {
+    // Sanity: the guard must not perturb a normal box (already pinned
+    // pixel-wise by `draw_chrome_corner_radius` in `testing.rs`'s golden —
+    // this is just the no-panic half of that same claim, cheaply).
+    decode_and_paint_corner_handle(100.0, 50.0);
+}

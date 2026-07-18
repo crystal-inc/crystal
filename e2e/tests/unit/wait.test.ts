@@ -121,7 +121,7 @@ test("retryable absence is retried and reported when no value was observed", asy
 });
 
 for (const failure of [
-  new Error("Canvas renderer Pixi is forbidden"),
+  new Error("Expected renderer diagnostic is duplicated"),
   new Error("Expected one accessible name, found 2"),
   new Error("Visible X position must be finite"),
 ] as const) {

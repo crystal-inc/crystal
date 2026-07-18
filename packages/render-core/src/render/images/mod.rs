@@ -191,8 +191,8 @@ pub fn draw_image(
 
     let mut paint = Paint::default();
     paint.set_anti_alias(true);
-    // World opacity multiplies the image (PixiJS sprite inherits container
-    // alpha — the same accumulated chain fills/strokes use).
+    // World opacity multiplies the image through the same accumulated chain
+    // used by fills and strokes.
     paint.set_alpha_f(world_opacity);
     // Tone adjustments (P2): a colour filter on the paint, so it applies whether
     // the image is drawn as a rect (fill/contain/cover/crop) OR a repeat shader

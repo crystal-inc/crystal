@@ -73,4 +73,197 @@ describe('analyzeSource', () => {
     expect(methods.has('node.create')).toBe(false);
     expect(unknown.has('createPath')).toBe(true);
   });
+
+  it('recognizes receiver calls and bare calls destructured from an injected facade binding', () => {
+    const { methods, unknown } = analyzeSource(`
+      tx.createRectangle();
+      const { createRectangle, createAnotherWeirdThing } = tx;
+      createRectangle();
+      tx.createWeirdThing();
+      createAnotherWeirdThing();
+    `);
+
+    expect(methods).toContain('node.create');
+    expect(unknown).toEqual(new Set(['createWeirdThing', 'createAnotherWeirdThing']));
+  });
+
+  it('does not classify ambient bare globals as plugin API calls or unknown capabilities', () => {
+    const { methods, unknown } = analyzeSource(`
+      setTimeout(() => {}, 0);
+      open('https://example.test');
+    `);
+
+    expect(methods).not.toContain('runtime.ui');
+    expect(unknown).toEqual(new Set());
+  });
+
+  it('matches Penpot fonts.all only through its qualified facade path', () => {
+    expect(analyzeSource(`penpot.fonts.all();`).methods).toContain('runtime.fonts');
+    expect(analyzeSource(`Promise.all([]);`).methods).not.toContain('runtime.fonts');
+  });
+
+  it('counts a mapped property write but not a same-named property read', () => {
+    const write = analyzeSource('node.opacity = 0.5;');
+    const read = analyzeSource('const opacity = node.opacity;');
+
+    expect(write.methods).toContain('node.opacity');
+    expect(read.methods).not.toContain('node.opacity');
+  });
+
+  it('maps Penpot facade property writes to neutral capabilities without treating reads as writes', () => {
+    const writes = analyzeSource(`
+      shape.hidden = true;
+      shape.blocked = true;
+      shape.borderRadius = 8;
+      shape.constraintsHorizontal = 'left';
+      shape.constraintsVertical = 'top';
+    `);
+    const reads = analyzeSource(`
+      void shape.hidden;
+      void shape.blocked;
+      void shape.borderRadius;
+      void shape.constraintsHorizontal;
+      void shape.constraintsVertical;
+    `);
+
+    expect(writes.methods).toEqual(new Set([
+      'node.visible',
+      'node.locked',
+      'node.cornerRadius',
+      'node.constraints',
+    ]));
+    expect(reads.methods).not.toContain('node.visible');
+    expect(reads.methods).not.toContain('node.locked');
+    expect(reads.methods).not.toContain('node.cornerRadius');
+    expect(reads.methods).not.toContain('node.constraints');
+  });
+
+  it('reports deferred and newly routed write syntax without silently dropping either', () => {
+    const { methods } = analyzeSource(`
+      node.setPluginData('key', 'value');
+      figma.group(nodes, parent);
+      figma.ungroup(groupNode);
+      const { booleanOp, createVariableSet, createVariable } = figma;
+      booleanOp(nodes);
+      const set = createVariableSet('Core');
+      createVariable(set, 'space.base', value);
+    `);
+
+    expect(methods).toEqual(new Set([
+      'pluginData.set',
+      'node.group',
+      'node.ungroup',
+      'node.booleanOp',
+      'variables.createSet',
+      'variables.set',
+    ]));
+  });
+
+  it('selects exactly one export capability from statically known host format options', () => {
+    expect(analyzeSource(`node.exportAsync({ format: 'PNG' });`).methods).toEqual(new Set(['node.export.png']));
+    expect(analyzeSource(`node.exportAsync({ format: 'PDF' });`).methods).toEqual(new Set(['node.export.pdf']));
+    expect(analyzeSource(`shape.export({ type: 'jpeg' });`).methods).toEqual(new Set(['node.export.jpg']));
+    expect(analyzeSource(`shape.export({ type: 'svg' });`).methods).toEqual(new Set(['node.export.svg']));
+    expect(analyzeSource(`node.exportAsync();`).methods).toEqual(new Set(['node.export.png']));
+  });
+
+  it('conservatively reports every export format when the format cannot be resolved statically', () => {
+    const dynamic = analyzeSource(`node.exportAsync(settings);`).methods;
+    const unknownLiteral = analyzeSource(`node.exportAsync({ format: 'WEBP' });`).methods;
+    const conservative = new Set([
+      'node.export.png',
+      'node.export.jpg',
+      'node.export.svg',
+      'node.export.pdf',
+    ]);
+    expect(dynamic).toEqual(conservative);
+    expect(unknownLiteral).toEqual(conservative);
+  });
+
+  it('preserves API provenance and source spelling through a destructuring alias', () => {
+    const { methods, unknown } = analyzeSource(`
+      const { export: save } = penpot;
+      save({ type: 'png' });
+    `);
+
+    expect(methods).toEqual(new Set(['node.export.png']));
+    expect(unknown).toEqual(new Set());
+  });
+
+  it('resolves nested same-name facade aliases by their lexical declaration', () => {
+    const { methods, unknown } = analyzeSource(`
+      const { export: run } = penpot;
+      {
+        const { notify: run } = figma;
+        run('inside');
+      }
+      run({ type: 'pdf' });
+    `);
+
+    expect(methods).toEqual(new Set(['runtime.notify', 'node.export.pdf']));
+    expect(unknown).toEqual(new Set());
+  });
+
+  it('does not inherit facade provenance through a parameter that shadows an alias', () => {
+    const { methods, unknown } = analyzeSource(`
+      const { notify: run } = figma;
+      function invoke(run: (message: string) => void) {
+        run('local callback');
+      }
+      invoke(() => {});
+    `);
+
+    expect(methods).toEqual(new Set());
+    expect(unknown).toEqual(new Set());
+  });
+
+  it('does not inherit facade provenance through a block-local non-facade shadow', () => {
+    const { methods, unknown } = analyzeSource(`
+      const { notify: run } = figma;
+      {
+        const run = () => {};
+        run();
+      }
+    `);
+
+    expect(methods).toEqual(new Set());
+    expect(unknown).toEqual(new Set());
+  });
+
+  it('does not treat locally declared, imported, or parameter facade names as injected roots', () => {
+    const local = analyzeSource(`
+      const figma = {} as any;
+      const { notify } = figma;
+      notify('local');
+    `);
+    const imported = analyzeSource(`
+      import { penpot } from './fixture';
+      const { export: save } = penpot;
+      save({ type: 'pdf' });
+    `);
+    const parameter = analyzeSource(`
+      function saveWith(penpot: any) {
+        const { export: save } = penpot;
+        save({ type: 'pdf' });
+      }
+    `);
+
+    expect(local.methods).toEqual(new Set());
+    expect(imported.methods).toEqual(new Set());
+    expect(parameter.methods).toEqual(new Set());
+  });
+
+  it('does not assign facade provenance to let/var destructuring or reassigned bindings', () => {
+    const { methods, unknown } = analyzeSource(`
+      let { notify: mutableNotify } = figma;
+      mutableNotify = () => {};
+      mutableNotify('local');
+
+      var { export: mutableExport } = penpot;
+      mutableExport({ type: 'pdf' });
+    `);
+
+    expect(methods).toEqual(new Set());
+    expect(unknown).toEqual(new Set());
+  });
 });

@@ -1,0 +1,1001 @@
+//! PDF PARITY ORACLE (Phase-5 Task 5.3b) — TEST-ONLY, never shipped.
+//!
+//! The `export::pdf` emitter (Task 5.3) produces VECTOR PDFs. The emitter's own
+//! unit tests prove the output is STRUCTURALLY valid (right media box, a shading
+//! object for a gradient, a `W` clip operator, an image XObject, …). This file
+//! adds the missing VISUAL check: an INDEPENDENT, pure-Rust PDF renderer (`hayro`
+//! — krilla's author's sibling project, CPU-only, `#![forbid(unsafe_code)]`)
+//! rasterizes the emitted PDF, and we pixel-compare it against render-core's OWN
+//! Skia raster of the SAME scene (the `paint_export_subtree` CPU path the offscreen
+//! export runs). That catches a whole class of bug the structural tests miss — a
+//! transform/position/color/clip error that keeps the PDF well-formed but paints
+//! the wrong pixels.
+//!
+//! Comparison metric: mean **SSIM** over 8×8 luma blocks (standard C1/C2). SSIM is
+//! robust to the small, unavoidable anti-aliasing + gradient-interpolation
+//! differences between two independent rasterizers (Skia's AA vs vello_cpu's), yet
+//! collapses immediately for a real structural error (wrong position, wrong color,
+//! a missing clip). The `oracle_has_teeth_*` tests are NEGATIVE controls: they feed
+//! the comparator a deliberately WRONG reference and assert SSIM drops far below the
+//! parity threshold — proving the oracle can actually fail.
+//!
+//! Why `hayro` is a `[dev-dependency]` and NOT in the shipping binary: dev-deps
+//! compile only for tests/benches/examples, never for `cargo build`/`cargo check`
+//! of the library/bin. The emscripten wasm build (`cargo check --release --target
+//! wasm32-unknown-emscripten`) therefore never sees it. Verified in the task's
+//! Cargo.toml note.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use hayro::hayro_interpret::hayro_syntax::Pdf;
+use hayro::hayro_interpret::InterpreterSettings;
+use hayro::vello_cpu::color::{AlphaColor, Srgb};
+use hayro::{render, RenderCache, RenderSettings};
+
+use skia_safe::{
+    surfaces, AlphaType, Color, ColorType, Data, EncodedImageFormat, Image, ImageInfo, Matrix,
+};
+
+use render_core::export::pdf::{
+    effect_island_geometry, emit_pdf, DegradationCode, ExportReport, NoEffects, NoImages,
+    PdfEffectRasterizer, PdfExportError, PdfImageResolver, RasterIsland, SkiaTypefaceEmbedder,
+};
+use render_core::render::effects::painted_outset_per_side;
+use render_core::render::images::{EmptyImageProvider, ImageProvider};
+use render_core::render::instances::EmptyInstanceProvider;
+use render_core::render::paint::paint_export_subtree;
+use render_core::render::text::EmptyTextLayoutProvider;
+use render_core::scene::modifiers::Modifiers;
+use render_core::scene::paint_data::{
+    BlendMode, Effect, EffectKind, Fill, GradientStop, ImageFit, ImageRef, Paint as ScenePaint,
+    Stroke, StrokeCap, StrokePosition,
+};
+use render_core::scene::shape::{Kind, Shape};
+use render_core::scene::shapes_pool::{ShapesPool, ROOT_PARENT};
+use render_core::text::fonts::FontStore;
+
+// ─── palette ────────────────────────────────────────────────────────────────
+const RED: u32 = 0xFF0000FF;
+const GREEN: u32 = 0x00CC00FF;
+const BLUE: u32 = 0x0000FFFF;
+
+/// The parity bound. Two INDEPENDENT rasterizers (Skia vs vello_cpu) never produce
+/// bit-identical edges — anti-aliasing coverage and gradient interpolation differ
+/// sub-pixel — so a correct render lands a hair below 1.0, dominated by thin AA
+/// seams around shape edges. 0.90 is the justified floor: every correct golden
+/// scene here clears it with margin, while the negative-control scenes (wrong
+/// position / wrong color) fall FAR below it (< 0.75). Gradient scenes carry the
+/// widest cross-rasterizer spread (whole-area interpolation, not just edges) and
+/// still clear it; if a future emitter change regresses geometry/color, SSIM
+/// collapses well under 0.90 and the test fails loudly.
+const PARITY_SSIM: f64 = 0.90;
+
+// ─── scene builders (all export roots at the WORLD ORIGIN, so the world→page /
+//     world→surface base is a pure scale — no origin offset to thread) ─────────
+
+fn base_shape(id: u32, kind: Kind, x: f32, y: f32, w: f32, h: f32) -> Shape {
+    Shape {
+        id,
+        parent: ROOT_PARENT,
+        kind,
+        x,
+        y,
+        w,
+        h,
+        ..Shape::default()
+    }
+}
+
+fn solid_fill(rgba: u32) -> Fill {
+    Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 1.0,
+        paint: ScenePaint::Solid { rgba },
+    }
+}
+
+fn centered_stroke(rgba: u32, width: f32) -> Stroke {
+    Stroke {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        position: StrokePosition::Center,
+        cap: StrokeCap::Butt,
+        opacity: 1.0,
+        width,
+        dash: vec![],
+        dash_phase: 0.0,
+        paint: ScenePaint::Solid { rgba },
+        border_contour: None,
+    }
+}
+
+/// A single-node scene + its export root id and page size (== the node box, since
+/// the root sits at the origin).
+struct Scene {
+    pool: ShapesPool,
+    root: u32,
+    page_w: f32,
+    page_h: f32,
+}
+
+fn scene_filled_rect() -> Scene {
+    let mut pool = ShapesPool::new();
+    let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 120.0, 90.0);
+    rect.fills = vec![solid_fill(RED)];
+    pool.upsert(rect);
+    Scene { pool, root: 1, page_w: 120.0, page_h: 90.0 }
+}
+
+fn scene_rounded_rect_stroke() -> Scene {
+    let mut pool = ShapesPool::new();
+    let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 120.0, 90.0);
+    rect.corner_radius = [20.0, 20.0, 20.0, 20.0];
+    rect.fills = vec![solid_fill(RED)];
+    rect.strokes = vec![centered_stroke(BLUE, 6.0)];
+    pool.upsert(rect);
+    Scene { pool, root: 1, page_w: 120.0, page_h: 90.0 }
+}
+
+fn scene_linear_gradient() -> Scene {
+    let mut pool = ShapesPool::new();
+    let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 120.0, 90.0);
+    rect.fills = vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 1.0,
+        paint: ScenePaint::Linear {
+            stops: vec![
+                GradientStop { position: 0.0, rgba: RED },
+                GradientStop { position: 1.0, rgba: BLUE },
+            ],
+            angle: 0.0,
+            transform: None,
+        },
+    }];
+    pool.upsert(rect);
+    Scene { pool, root: 1, page_w: 120.0, page_h: 90.0 }
+}
+
+fn scene_radial_gradient() -> Scene {
+    let mut pool = ShapesPool::new();
+    let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 100.0, 100.0);
+    rect.fills = vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 1.0,
+        paint: ScenePaint::Radial {
+            stops: vec![
+                GradientStop { position: 0.0, rgba: RED },
+                GradientStop { position: 1.0, rgba: BLUE },
+            ],
+            center: (0.5, 0.5),
+            radius: (0.5, 0.5),
+            transform: None,
+        },
+    }];
+    pool.upsert(rect);
+    Scene { pool, root: 1, page_w: 100.0, page_h: 100.0 }
+}
+
+/// A clipping frame (red) with a child (blue) that overflows it bottom-right. The
+/// clip must keep only the in-frame quarter of the child.
+fn scene_clipped_subtree() -> Scene {
+    let mut pool = ShapesPool::new();
+    let mut frame = base_shape(1, Kind::Frame, 0.0, 0.0, 80.0, 80.0);
+    frame.clip_content = true;
+    frame.fills = vec![solid_fill(RED)];
+    pool.upsert(frame);
+    let mut child = base_shape(2, Kind::Rect, 40.0, 40.0, 80.0, 80.0);
+    child.parent = 1;
+    child.fills = vec![solid_fill(BLUE)];
+    pool.upsert(child);
+    Scene { pool, root: 1, page_w: 80.0, page_h: 80.0 }
+}
+
+/// A non-clipping frame with three differently-shaped children at distinct
+/// positions — exercises multi-node placement, an ellipse, and a rounded rect on
+/// one page (white gaps between them are page background in both renders).
+fn scene_multi_shape() -> Scene {
+    let mut pool = ShapesPool::new();
+    let frame = base_shape(1, Kind::Frame, 0.0, 0.0, 200.0, 150.0);
+    pool.upsert(frame);
+    let mut r = base_shape(2, Kind::Rect, 10.0, 10.0, 60.0, 40.0);
+    r.parent = 1;
+    r.fills = vec![solid_fill(RED)];
+    pool.upsert(r);
+    let mut e = base_shape(3, Kind::Ellipse, 100.0, 20.0, 70.0, 50.0);
+    e.parent = 1;
+    e.fills = vec![solid_fill(GREEN)];
+    pool.upsert(e);
+    let mut rr = base_shape(4, Kind::Rect, 30.0, 90.0, 140.0, 40.0);
+    rr.parent = 1;
+    rr.corner_radius = [12.0, 12.0, 12.0, 12.0];
+    rr.fills = vec![solid_fill(BLUE)];
+    pool.upsert(rr);
+    Scene { pool, root: 1, page_w: 200.0, page_h: 150.0 }
+}
+
+/// An image node whose asset is a uniform GREEN 2×2 (uniform → no interpolation
+/// artifacts to confound the compare; still exercises the image-XObject emit +
+/// resolver path, distinct from a solid fill).
+fn scene_image() -> Scene {
+    let mut pool = ShapesPool::new();
+    let mut img = base_shape(1, Kind::Image, 0.0, 0.0, 60.0, 60.0);
+    img.image = Some(ImageRef { asset_id: 7, fit: ImageFit::Fill, ..Default::default() });
+    pool.upsert(img);
+    Scene { pool, root: 1, page_w: 60.0, page_h: 60.0 }
+}
+
+/// A degraded-gradient scene: `angular`/`diamond` fills the emitter FLATTENS to a
+/// representative solid (the first stop). Paired with `scene_solid_of` below to
+/// prove the PDF shows the DEGRADED intent (a solid), not the original sweep.
+fn scene_gradient_of(paint: ScenePaint) -> Scene {
+    let mut pool = ShapesPool::new();
+    let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 100.0, 100.0);
+    rect.fills = vec![Fill {
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        opacity: 1.0,
+        paint,
+    }];
+    pool.upsert(rect);
+    Scene { pool, root: 1, page_w: 100.0, page_h: 100.0 }
+}
+
+fn scene_solid_of(rgba: u32) -> Scene {
+    let mut pool = ShapesPool::new();
+    let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 100.0, 100.0);
+    rect.fills = vec![solid_fill(rgba)];
+    pool.upsert(rect);
+    Scene { pool, root: 1, page_w: 100.0, page_h: 100.0 }
+}
+
+// ─── PDF emit → hayro raster → PNG ────────────────────────────────────────────
+
+/// Emit `scene` to a vector PDF (root at origin ⇒ world→page base is identity),
+/// rasterize it with hayro at `scale`×, and return `(png_bytes, pixmap_w,
+/// pixmap_h, report)`. `images` resolves any image-node asset for the emit.
+fn pdf_raster(
+    scene: &Scene,
+    scale: f32,
+    images: &dyn PdfImageResolver,
+) -> (Vec<u8>, u32, u32, ExportReport) {
+    pdf_raster_fx(scene, scale, images, &NoEffects)
+}
+
+/// `pdf_raster` with an explicit effect rasterizer (Task 5.5) — the effect-isolation
+/// scenes pass a `RasterizeEffects` that bakes each island through
+/// `paint_export_subtree`; every other scene keeps `&NoEffects`.
+fn pdf_raster_fx(
+    scene: &Scene,
+    scale: f32,
+    images: &dyn PdfImageResolver,
+    effects: &dyn PdfEffectRasterizer,
+) -> (Vec<u8>, u32, u32, ExportReport) {
+    let modifiers = Modifiers::new();
+    let (bytes, report) = emit_pdf(
+        &scene.pool,
+        &modifiers,
+        scene.root,
+        scene.page_w,
+        scene.page_h,
+        &Matrix::translate((0.0, 0.0)), // origin at 0 ⇒ world→page identity
+        images,
+        effects,
+        &mut HashMap::new(), // no text nodes in these scenes
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit_pdf");
+
+    // Independent PDF interpreter/renderer, white paper background (matches the
+    // reference raster's WHITE clear). No embedded fonts are used (the parity
+    // scenes are text-free), so the default interpreter settings never invoke a
+    // font resolver.
+    let pdf = Pdf::new(Arc::new(bytes.clone())).expect("hayro parses the emitted PDF");
+    let pages = pdf.pages();
+    assert_eq!(pages.len(), 1, "the emitter always writes a single page");
+    let cache = RenderCache::new();
+    let isettings = InterpreterSettings::default();
+    let rsettings = RenderSettings {
+        x_scale: scale,
+        y_scale: scale,
+        width: None,
+        height: None,
+        bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+    };
+    let pixmap = render(&pages[0], &cache, &isettings, &rsettings);
+    let (pw, ph) = (pixmap.width() as u32, pixmap.height() as u32);
+    let png = pixmap.into_png().expect("hayro pixmap → png");
+    (png, pw, ph, report)
+}
+
+// ─── render-core's OWN Skia raster of the same scene → PNG ────────────────────
+
+/// Raster `scene` through the SAME `paint_export_subtree` CPU path the offscreen
+/// export runs, at EXACTLY `(dw, dh)` device pixels (matched to hayro's pixmap so
+/// the two grids align), and encode PNG. `images` is the live image provider. The
+/// WHITE clear mirrors hayro's white-paper `bg_color`.
+fn skia_reference_raster(scene: &Scene, dw: u32, dh: u32, images: &dyn ImageProvider) -> Vec<u8> {
+    let modifiers = Modifiers::new();
+    let mut surface = surfaces::raster_n32_premul((dw as i32, dh as i32)).expect("raster surface");
+    // Root at origin ⇒ world→surface base is a pure per-axis scale. Deriving it
+    // from the device size / page size (not a nominal `scale`) guarantees the
+    // reference grid lands pixel-for-pixel on hayro's, regardless of either
+    // rasterizer's device-size rounding.
+    let sx = dw as f32 / scene.page_w;
+    let sy = dh as f32 / scene.page_h;
+    let base = Matrix::scale((sx, sy));
+    paint_export_subtree(
+        surface.canvas(),
+        &scene.pool,
+        &modifiers,
+        images,
+        &EmptyInstanceProvider,
+        &FontStore::new(),
+        &EmptyTextLayoutProvider,
+        scene.root,
+        &base,
+        sx,
+        Color::WHITE,
+    );
+    let image = surface.image_snapshot();
+    let data = image
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("encode reference png");
+    data.as_bytes().to_vec()
+}
+
+// ─── SSIM comparator (decode PNG → luma → mean SSIM over 8×8 blocks) ───────────
+
+/// Decode a PNG to `(w, h, rgba8)` via Skia (the crate's one decode site pattern).
+fn decode(png: &[u8]) -> (u32, u32, Vec<u8>) {
+    let img = Image::from_encoded(Data::new_copy(png)).expect("decode png");
+    let (w, h) = (img.width(), img.height());
+    let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+    let mut buf = vec![0u8; (w * h * 4) as usize];
+    assert!(
+        img.read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0), skia_safe::image::CachingHint::Allow),
+        "read_pixels"
+    );
+    (w as u32, h as u32, buf)
+}
+
+/// Rec.601 luma of an RGBA8 buffer.
+fn luma(rgba: &[u8], w: u32, h: u32) -> Vec<f64> {
+    let mut out = vec![0.0; (w * h) as usize];
+    for (i, px) in rgba.chunks_exact(4).enumerate() {
+        out[i] = 0.299 * px[0] as f64 + 0.587 * px[1] as f64 + 0.114 * px[2] as f64;
+    }
+    out
+}
+
+/// Mean SSIM over non-overlapping 8×8 luma blocks with the standard 8-bit
+/// constants (C1 = (0.01·255)², C2 = (0.03·255)²). Returns 1.0 for identical
+/// images; drops toward 0 as structure/luminance/contrast diverge. A partial edge
+/// block (image not a multiple of 8) is included at its clipped size.
+fn ssim(a_png: &[u8], b_png: &[u8]) -> f64 {
+    let (aw, ah, a_rgba) = decode(a_png);
+    let (bw, bh, b_rgba) = decode(b_png);
+    assert_eq!((aw, ah), (bw, bh), "compared images must share dimensions");
+    let (w, h) = (aw, ah);
+    let a = luma(&a_rgba, w, h);
+    let b = luma(&b_rgba, w, h);
+
+    const C1: f64 = (0.01 * 255.0) * (0.01 * 255.0);
+    const C2: f64 = (0.03 * 255.0) * (0.03 * 255.0);
+    const WIN: u32 = 8;
+
+    let mut total = 0.0;
+    let mut blocks = 0.0;
+    let mut by = 0;
+    while by < h {
+        let mut bx = 0;
+        while bx < w {
+            let bw_ = WIN.min(w - bx);
+            let bh_ = WIN.min(h - by);
+            let n = (bw_ * bh_) as f64;
+            let (mut sa, mut sb) = (0.0, 0.0);
+            for yy in 0..bh_ {
+                for xx in 0..bw_ {
+                    let idx = ((by + yy) * w + (bx + xx)) as usize;
+                    sa += a[idx];
+                    sb += b[idx];
+                }
+            }
+            let (ma, mb) = (sa / n, sb / n);
+            let (mut va, mut vb, mut cov) = (0.0, 0.0, 0.0);
+            for yy in 0..bh_ {
+                for xx in 0..bw_ {
+                    let idx = ((by + yy) * w + (bx + xx)) as usize;
+                    let (da, db) = (a[idx] - ma, b[idx] - mb);
+                    va += da * da;
+                    vb += db * db;
+                    cov += da * db;
+                }
+            }
+            va /= n;
+            vb /= n;
+            cov /= n;
+            let s = ((2.0 * ma * mb + C1) * (2.0 * cov + C2))
+                / ((ma * ma + mb * mb + C1) * (va + vb + C2));
+            total += s;
+            blocks += 1.0;
+            bx += WIN;
+        }
+        by += WIN;
+    }
+    total / blocks
+}
+
+/// The full parity measurement for a NON-image scene: emit → hayro raster →
+/// render-core raster (matched dims) → SSIM. Returns `(ssim, report)`.
+fn parity(scene: &Scene, scale: f32) -> (f64, ExportReport) {
+    let (pdf_png, pw, ph, report) = pdf_raster(scene, scale, &NoImages);
+    let ref_png = skia_reference_raster(scene, pw, ph, &EmptyImageProvider);
+    (ssim(&pdf_png, &ref_png), report)
+}
+
+// ─── golden-scene parity tests ────────────────────────────────────────────────
+
+fn assert_parity(name: &str, s: f64) {
+    eprintln!("[pdf-parity] {name}: SSIM = {s:.4}");
+    assert!(
+        s >= PARITY_SSIM,
+        "{name}: PDF↔raster SSIM {s:.4} below parity floor {PARITY_SSIM:.2} — the emitted \
+         PDF renders to different pixels than render-core's own raster"
+    );
+}
+
+#[test]
+fn filled_rect_pdf_matches_raster() {
+    let (s, report) = parity(&scene_filled_rect(), 3.0);
+    assert!(report.degradations.is_empty(), "solid rect is lossless");
+    assert_parity("filled_rect", s);
+}
+
+#[test]
+fn rounded_rect_with_stroke_pdf_matches_raster() {
+    // A CENTER stroke needs no alignment approximation — a lossless degrade report.
+    let (s, report) = parity(&scene_rounded_rect_stroke(), 3.0);
+    assert!(report.degradations.is_empty(), "center stroke + rounded rect is lossless");
+    assert_parity("rounded_rect_stroke", s);
+}
+
+#[test]
+fn linear_gradient_pdf_matches_raster() {
+    let (s, report) = parity(&scene_linear_gradient(), 3.0);
+    assert!(report.degradations.is_empty(), "linear gradient is lossless");
+    assert_parity("linear_gradient", s);
+}
+
+#[test]
+fn radial_gradient_pdf_matches_raster() {
+    let (s, report) = parity(&scene_radial_gradient(), 3.0);
+    assert!(report.degradations.is_empty(), "radial gradient is lossless");
+    assert_parity("radial_gradient", s);
+}
+
+#[test]
+fn clipped_subtree_pdf_matches_raster() {
+    let (s, report) = parity(&scene_clipped_subtree(), 3.0);
+    assert!(report.degradations.is_empty(), "clip is lossless");
+    assert_parity("clipped_subtree", s);
+}
+
+#[test]
+fn multi_shape_composition_pdf_matches_raster() {
+    let (s, report) = parity(&scene_multi_shape(), 3.0);
+    assert!(report.degradations.is_empty(), "multi-shape solids are lossless");
+    assert_parity("multi_shape", s);
+}
+
+/// A uniform-green image node. Reference side holds a matching 2×2 green Skia
+/// raster; the emit side resolves the same bytes into a PDF image XObject.
+#[test]
+fn image_node_pdf_matches_raster() {
+    let scene = scene_image();
+    let (pdf_png, pw, ph, report) = pdf_raster(&scene, 3.0, &GreenImage);
+    assert!(report.degradations.is_empty(), "resolved image is lossless");
+    let ref_png = skia_reference_raster(&scene, pw, ph, &GreenImageProvider::new());
+    let s = ssim(&pdf_png, &ref_png);
+    assert_parity("image_node", s);
+}
+
+// ─── degraded-gradient parity (parity with the FLATTENED intent, honestly) ────
+
+/// An angular gradient the emitter flattens to its first stop (red). The PDF must
+/// render as that SOLID red — so it matches a solid-red REFERENCE scene, NOT the
+/// original sweep — and the flatten must be RECORDED (never silent).
+#[test]
+fn angular_gradient_pdf_matches_the_flattened_solid_intent() {
+    let angular = ScenePaint::Angular {
+        stops: vec![
+            GradientStop { position: 0.0, rgba: RED },
+            GradientStop { position: 1.0, rgba: BLUE },
+        ],
+        center: (0.5, 0.5),
+        angle: 0.0,
+        transform: None,
+    };
+    let scene = scene_gradient_of(angular);
+    let (pdf_png, pw, ph, report) = pdf_raster(&scene, 3.0, &NoImages);
+    assert!(
+        report.has(render_core::export::pdf::DegradationCode::AngularGradientFlattened),
+        "angular flatten must be recorded"
+    );
+    // Reference = a SOLID first-stop-red rect (the degraded intent), not the sweep.
+    let ref_png = skia_reference_raster(&scene_solid_of(RED), pw, ph, &EmptyImageProvider);
+    let s = ssim(&pdf_png, &ref_png);
+    assert_parity("angular_flattened", s);
+}
+
+#[test]
+fn diamond_gradient_pdf_matches_the_flattened_solid_intent() {
+    let diamond = ScenePaint::Diamond {
+        stops: vec![
+            GradientStop { position: 0.0, rgba: RED },
+            GradientStop { position: 1.0, rgba: BLUE },
+        ],
+        center: (0.5, 0.5),
+        radius: (0.5, 0.5),
+        transform: None,
+    };
+    let scene = scene_gradient_of(diamond);
+    let (pdf_png, pw, ph, report) = pdf_raster(&scene, 3.0, &NoImages);
+    assert!(
+        report.has(render_core::export::pdf::DegradationCode::DiamondGradientFlattened),
+        "diamond flatten must be recorded"
+    );
+    let ref_png = skia_reference_raster(&scene_solid_of(RED), pw, ph, &EmptyImageProvider);
+    let s = ssim(&pdf_png, &ref_png);
+    assert_parity("diamond_flattened", s);
+}
+
+// ─── effect isolation (Task 5.5): a rasterized effect subtree matches the raster ─
+//
+// A node carrying a non-vector effect (drop/inner shadow, layer blur) is
+// raster-isolated: the emitter embeds the effect subtree as an image at its place.
+// The island is baked through the SAME `paint_export_subtree` the reference raster
+// runs, so the emitted PDF's shadow/blur must SSIM-match render-core's own raster
+// (the effect appears, correctly placed) — proving the isolation + placement, and
+// that the effect is REPORTED (`effect-rasterized`), never dropped.
+
+/// A page-sized frame (no fill) holding a child rect that carries `effect`, inset so
+/// the effect's painted reach fits inside the page. Exporting the frame walks it as
+/// vector, then raster-isolates the child.
+fn scene_effect(effect: Effect) -> Scene {
+    let mut pool = ShapesPool::new();
+    let frame = base_shape(1, Kind::Frame, 0.0, 0.0, 200.0, 200.0);
+    pool.upsert(frame);
+    let mut rect = base_shape(2, Kind::Rect, 70.0, 70.0, 60.0, 60.0);
+    rect.parent = 1;
+    rect.fills = vec![solid_fill(RED)];
+    rect.effects = vec![effect];
+    pool.upsert(rect);
+    Scene { pool, root: 1, page_w: 200.0, page_h: 200.0 }
+}
+
+fn drop_shadow_effect() -> Effect {
+    Effect {
+        kind: EffectKind::DropShadow,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0x0000_00aa,
+        offset: (6.0, 6.0),
+        radius: 16.0,
+        spread: 4.0,
+    }
+}
+
+fn inner_shadow_effect() -> Effect {
+    Effect {
+        kind: EffectKind::InnerShadow,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0x0000_00cc,
+        offset: (4.0, 4.0),
+        radius: 12.0,
+        spread: 0.0,
+    }
+}
+
+fn layer_blur_effect() -> Effect {
+    Effect {
+        kind: EffectKind::Blur,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0,
+        offset: (0.0, 0.0),
+        radius: 6.0,
+        spread: 0.0,
+    }
+}
+
+/// The Task 5.5 effect rasterizer: bakes a node's subtree (fill + effect) into an
+/// island through `paint_export_subtree` (the same effects math the reference runs),
+/// canceling the node's own local matrix so the island is axis-aligned. Parity scenes
+/// are non-rotated, so the node's local matrix is a pure translate (no need for the
+/// crate-internal `local_matrix`).
+struct RasterizeEffects<'a> {
+    pool: &'a ShapesPool,
+    scale: f32,
+}
+
+impl PdfEffectRasterizer for RasterizeEffects<'_> {
+    fn rasterize(&self, id: u32) -> Option<RasterIsland> {
+        let shape = self.pool.get(id)?;
+        let local = Matrix::translate((shape.x, shape.y));
+        let reach = painted_outset_per_side(shape);
+        let geo = effect_island_geometry(shape.w, shape.h, reach, &local, self.scale)?;
+        let modifiers = Modifiers::new();
+        let mut surface = surfaces::raster_n32_premul((geo.dev_w, geo.dev_h))?;
+        paint_export_subtree(
+            surface.canvas(),
+            self.pool,
+            &modifiers,
+            &EmptyImageProvider,
+            &EmptyInstanceProvider,
+            &FontStore::new(),
+            &EmptyTextLayoutProvider,
+            id,
+            &geo.base,
+            self.scale,
+            Color::TRANSPARENT,
+        );
+        let image = surface.image_snapshot();
+        let (w, h) = (image.width(), image.height());
+        let info = ImageInfo::new((w, h), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let mut buf = vec![0u8; (w * h * 4) as usize];
+        image
+            .read_pixels(&info, &mut buf, (w * 4) as usize, (0, 0), skia_safe::image::CachingHint::Allow)
+            .then_some(())?;
+        Some(RasterIsland {
+            rgba: buf,
+            px_w: w as u32,
+            px_h: h as u32,
+            local_rect: geo.local_rect,
+        })
+    }
+}
+
+/// Emit an effect scene (islands baked at `scale`, displayed 1:1 by hayro) and SSIM
+/// it against render-core's own native raster of the same scene.
+fn effect_parity(scene: &Scene, scale: f32) -> (f64, ExportReport) {
+    let raster = RasterizeEffects { pool: &scene.pool, scale };
+    let (pdf_png, pw, ph, report) = pdf_raster_fx(scene, scale, &NoImages, &raster);
+    let ref_png = skia_reference_raster(scene, pw, ph, &EmptyImageProvider);
+    (ssim(&pdf_png, &ref_png), report)
+}
+
+#[test]
+fn drop_shadow_effect_pdf_rasterizes_and_matches_raster() {
+    let (s, report) = effect_parity(&scene_effect(drop_shadow_effect()), 3.0);
+    assert!(
+        report.has(DegradationCode::EffectRasterized),
+        "the drop-shadow subtree must be raster-isolated + recorded"
+    );
+    assert_parity("drop_shadow_effect", s);
+}
+
+#[test]
+fn inner_shadow_effect_pdf_rasterizes_and_matches_raster() {
+    let (s, report) = effect_parity(&scene_effect(inner_shadow_effect()), 3.0);
+    assert!(report.has(DegradationCode::EffectRasterized), "inner shadow is raster-isolated");
+    assert_parity("inner_shadow_effect", s);
+}
+
+#[test]
+fn layer_blur_effect_pdf_rasterizes_and_matches_raster() {
+    let (s, report) = effect_parity(&scene_effect(layer_blur_effect()), 3.0);
+    assert!(report.has(DegradationCode::EffectRasterized), "layer blur is raster-isolated");
+    assert_parity("layer_blur_effect", s);
+}
+
+/// A `backgroundBlur` node is honestly OMITTED (`backdrop-unsupported`), never faked:
+/// the emit records the degradation and does not vector-emit the frost body.
+#[test]
+fn background_blur_node_reports_backdrop_unsupported() {
+    let effect = Effect {
+        kind: EffectKind::BackgroundBlur,
+        visible: true,
+        blend_mode: BlendMode::Normal,
+        rgba: 0,
+        offset: (0.0, 0.0),
+        radius: 12.0,
+        spread: 0.0,
+    };
+    let scene = scene_effect(effect);
+    let (_pdf_png, _pw, _ph, report) = pdf_raster(&scene, 3.0, &NoImages);
+    assert!(
+        report.has(DegradationCode::BackdropUnsupported),
+        "backgroundBlur must be reported backdrop-unsupported (omitted), never silently dropped"
+    );
+    assert!(
+        !report.has(DegradationCode::EffectRasterized),
+        "a backdrop is omitted, not rasterized"
+    );
+}
+
+// ─── NEGATIVE CONTROLS — prove the oracle can fail ────────────────────────────
+
+/// A POSITION bug: the PDF fills the LEFT half of the page; the reference fills the
+/// RIGHT half. The two rects share no pixels, so SSIM must fall FAR below the parity
+/// floor — if it didn't, the oracle would rubber-stamp a wrong-transform emit.
+#[test]
+fn oracle_has_teeth_against_a_position_error() {
+    let mut a = ShapesPool::new();
+    let mut ra = base_shape(1, Kind::Rect, 0.0, 0.0, 50.0, 100.0); // left half
+    ra.fills = vec![solid_fill(RED)];
+    a.upsert(ra);
+    let scene_a = Scene { pool: a, root: 1, page_w: 100.0, page_h: 100.0 };
+
+    let mut b = ShapesPool::new();
+    let mut rb = base_shape(1, Kind::Rect, 50.0, 0.0, 50.0, 100.0); // right half
+    rb.fills = vec![solid_fill(RED)];
+    b.upsert(rb);
+    let scene_b = Scene { pool: b, root: 1, page_w: 100.0, page_h: 100.0 };
+
+    let (pdf_png, pw, ph, _) = pdf_raster(&scene_a, 3.0, &NoImages);
+    let wrong_ref = skia_reference_raster(&scene_b, pw, ph, &EmptyImageProvider);
+    let s = ssim(&pdf_png, &wrong_ref);
+    eprintln!("[pdf-parity] NEGATIVE position: SSIM = {s:.4}");
+    assert!(
+        s < 0.80,
+        "a half-page position error must tank SSIM ({s:.4}) far below the parity floor \
+         {PARITY_SSIM:.2} — else the oracle has no teeth"
+    );
+}
+
+/// A COLOR bug: identical geometry, red PDF vs blue reference. SSIM must fall well
+/// below the parity floor.
+#[test]
+fn oracle_has_teeth_against_a_color_error() {
+    let (pdf_png, pw, ph, _) = pdf_raster(&scene_solid_of(RED), 3.0, &NoImages);
+    let wrong_ref = skia_reference_raster(&scene_solid_of(BLUE), pw, ph, &EmptyImageProvider);
+    let s = ssim(&pdf_png, &wrong_ref);
+    eprintln!("[pdf-parity] NEGATIVE color: SSIM = {s:.4}");
+    assert!(
+        s < PARITY_SSIM,
+        "a full-field color error must drop SSIM ({s:.4}) below the parity floor \
+         {PARITY_SSIM:.2} — else the oracle can't see color"
+    );
+}
+
+// ─── image providers (reference side: a 2×2 green Skia raster) ────────────────
+
+/// PDF-side resolver: a uniform-green 2×2 RGBA asset.
+struct GreenImage;
+impl PdfImageResolver for GreenImage {
+    fn resolve(&self, _asset_id: u32) -> Option<(Vec<u8>, u32, u32)> {
+        Some(([0, 204, 0, 255].repeat(4), 2, 2))
+    }
+}
+
+/// Reference-side provider: the same green wrapped as a raster Skia `Image`
+/// (mirrors the crate's `raster_from_rgba` recipe — unpremultiplied RGBA8888).
+struct GreenImageProvider {
+    image: Image,
+}
+impl GreenImageProvider {
+    fn new() -> Self {
+        let rgba = [0u8, 204, 0, 255].repeat(4);
+        let info = ImageInfo::new((2, 2), ColorType::RGBA8888, AlphaType::Unpremul, None);
+        let image = skia_safe::images::raster_from_data(&info, Data::new_copy(&rgba), 2 * 4)
+            .expect("wrap green rgba into a raster image");
+        Self { image }
+    }
+}
+impl ImageProvider for GreenImageProvider {
+    fn image(&self, _asset_id: u32) -> Option<(&Image, bool, (u32, u32))> {
+        Some((&self.image, false, (2, 2)))
+    }
+}
+
+/// Guards the emitter's hard-error contract still holds under the parity harness's
+/// call shape (a hidden root is a typed error, not a blank page).
+#[test]
+fn hidden_root_is_still_a_typed_error() {
+    let mut pool = ShapesPool::new();
+    let mut rect = base_shape(1, Kind::Rect, 0.0, 0.0, 40.0, 30.0);
+    rect.visible = false;
+    rect.fills = vec![solid_fill(RED)];
+    pool.upsert(rect);
+    let m = Modifiers::new();
+    let got = emit_pdf(
+        &pool,
+        &m,
+        1,
+        40.0,
+        30.0,
+        &Matrix::translate((0.0, 0.0)),
+        &NoImages,
+        &NoEffects,
+        &mut HashMap::new(),
+        &mut SkiaTypefaceEmbedder::new(),
+    );
+    assert_eq!(got, Err(PdfExportError::HiddenRoot));
+}
+
+// ─── TEXT parity (Task 5.4): the SUBSET-EMBEDDED text renders correctly ───────
+//
+// The emitter now draws text as embedded-font glyphs (not filled outlines). This
+// test proves the visual result still matches render-core's OWN Skia raster of the
+// same text: hayro reads the font PROGRAM out of the emitted PDF, rasterizes the
+// glyphs, and we SSIM-compare against the bundled-Inter Skia raster. A structural
+// bug (wrong glyph, wrong position, un-embedded font) collapses the SSIM.
+
+/// A `TextLayoutProvider` over a fixed node→layout map, for the reference raster.
+struct MapTextLayout(HashMap<u32, render_core::render::text::CachedText>);
+impl render_core::render::text::TextLayoutProvider for MapTextLayout {
+    fn layout(&self, node_id: u32) -> Option<&render_core::render::text::CachedText> {
+        self.0.get(&node_id)
+    }
+}
+
+/// A single-span Latin text node + a freshly laid-out `CachedText` (bundled Inter).
+fn text_scene_and_layout(s: &str, w: f32, h: f32) -> (Scene, HashMap<u32, render_core::render::text::CachedText>) {
+    use render_core::text::doc::{TextData, TextParagraph, TextSpan};
+    let span = TextSpan {
+        font_id: 0,
+        font_alias: "inter-400-normal".to_string(),
+        pm_start: 0,
+        text: s.to_string(),
+        font_size: 40.0,
+        font_weight: 400,
+        color: 0x0000_00ff,
+        letter_spacing: 0.0,
+        letter_spacing_unit: Default::default(),
+        line_height: 0.0,
+        line_height_unit: Default::default(),
+        italic: false,
+        text_case: Default::default(),
+        decoration: Default::default(),
+        decoration_style: 0,
+        decoration_color: 0,
+        decoration_thickness: 0.0,
+        decoration_offset: 0.0,
+    };
+    let text = TextData {
+        paragraphs: vec![TextParagraph {
+            align: Default::default(),
+            list_style: Default::default(),
+            paragraph_spacing: 0.0,
+            paragraph_indent: 0.0,
+            list_level: 0,
+            spans: vec![span],
+        }],
+        ..Default::default()
+    };
+    let mut shape = base_shape(1, Kind::Text, 0.0, 0.0, w, h);
+    shape.text = Some(text.clone());
+    let cached = render_core::render::text::layout_text(
+        &FontStore::with_bundled(),
+        &text,
+        w,
+        h,
+        1,
+        None,
+    );
+    let mut layout = HashMap::new();
+    layout.insert(1, cached);
+    let mut pool = ShapesPool::new();
+    pool.upsert(shape);
+    (Scene { pool, root: 1, page_w: w, page_h: h }, layout)
+}
+
+/// hayro raster of the embedded-font text PDF at `scale`× → PNG (+ dims).
+fn text_pdf_raster(
+    scene: &Scene,
+    layout: &mut HashMap<u32, render_core::render::text::CachedText>,
+    scale: f32,
+) -> (Vec<u8>, u32, u32) {
+    let modifiers = Modifiers::new();
+    let (bytes, _report) = emit_pdf(
+        &scene.pool,
+        &modifiers,
+        scene.root,
+        scene.page_w,
+        scene.page_h,
+        &Matrix::translate((0.0, 0.0)),
+        &NoImages,
+        &NoEffects,
+        layout,
+        &mut SkiaTypefaceEmbedder::new(),
+    )
+    .expect("emit_pdf");
+    let pdf = Pdf::new(Arc::new(bytes)).expect("hayro parses the embedded-font PDF");
+    let pages = pdf.pages();
+    assert_eq!(pages.len(), 1);
+    let cache = RenderCache::new();
+    let isettings = InterpreterSettings::default();
+    let rsettings = RenderSettings {
+        x_scale: scale,
+        y_scale: scale,
+        width: None,
+        height: None,
+        bg_color: AlphaColor::<Srgb>::new([1.0, 1.0, 1.0, 1.0]),
+    };
+    let pixmap = render(&pages[0], &cache, &isettings, &rsettings);
+    let (pw, ph) = (pixmap.width() as u32, pixmap.height() as u32);
+    (pixmap.into_png().expect("hayro pixmap → png"), pw, ph)
+}
+
+/// render-core's OWN Skia raster of the text (bundled Inter + the layout provider),
+/// at `(dw, dh)` device px (matched to hayro's grid).
+fn text_reference_raster(
+    scene: &Scene,
+    layout: HashMap<u32, render_core::render::text::CachedText>,
+    dw: u32,
+    dh: u32,
+) -> Vec<u8> {
+    let modifiers = Modifiers::new();
+    let mut surface = surfaces::raster_n32_premul((dw as i32, dh as i32)).expect("raster surface");
+    let sx = dw as f32 / scene.page_w;
+    let sy = dh as f32 / scene.page_h;
+    let base = Matrix::scale((sx, sy));
+    let provider = MapTextLayout(layout);
+    paint_export_subtree(
+        surface.canvas(),
+        &scene.pool,
+        &modifiers,
+        &EmptyImageProvider,
+        &EmptyInstanceProvider,
+        &FontStore::with_bundled(),
+        &provider,
+        scene.root,
+        &base,
+        sx,
+        Color::WHITE,
+    );
+    let image = surface.image_snapshot();
+    image
+        .encode(None, EncodedImageFormat::PNG, Some(100))
+        .expect("encode reference png")
+        .as_bytes()
+        .to_vec()
+}
+
+/// The fraction of pixels that are non-white (ink) — a sanity gate that text was
+/// actually drawn (an un-embedded / dropped font would leave a blank page).
+fn ink_fraction(png: &[u8]) -> f64 {
+    let (w, h, rgba) = decode(png);
+    let mut dark = 0usize;
+    for px in rgba.chunks_exact(4) {
+        if px[0] < 200 || px[1] < 200 || px[2] < 200 {
+            dark += 1;
+        }
+    }
+    dark as f64 / (w * h) as f64
+}
+
+#[test]
+fn embedded_text_pdf_matches_raster() {
+    let (scene, mut layout_emit) = text_scene_and_layout("Hello World", 300.0, 60.0);
+    // A second identical layout for the reference (emit consumes its map via visit).
+    let (_scene2, layout_ref) = text_scene_and_layout("Hello World", 300.0, 60.0);
+
+    let (pdf_png, pw, ph) = text_pdf_raster(&scene, &mut layout_emit, 3.0);
+    let ref_png = text_reference_raster(&scene, layout_ref, pw, ph);
+
+    // Both rasters must actually contain text ink (not a blank page).
+    let pdf_ink = ink_fraction(&pdf_png);
+    let ref_ink = ink_fraction(&ref_png);
+    eprintln!("[pdf-text-parity] pdf_ink={pdf_ink:.4} ref_ink={ref_ink:.4}");
+    assert!(pdf_ink > 0.01, "the embedded-font PDF must render visible text");
+    assert!(ref_ink > 0.01, "the reference raster must render visible text");
+
+    // The embedded glyphs render to the SAME shapes/positions as render-core's own
+    // text raster. Two independent text rasterizers (Skia hinting/AA vs vello_cpu)
+    // diverge more on thin glyph edges than on solid fills, so the text floor is a
+    // notch below the geometry floor — still far above the negative-control regime.
+    let s = ssim(&pdf_png, &ref_png);
+    eprintln!("[pdf-text-parity] SSIM = {s:.4}");
+    const TEXT_PARITY_SSIM: f64 = 0.80;
+    assert!(
+        s >= TEXT_PARITY_SSIM,
+        "embedded text↔raster SSIM {s:.4} below text floor {TEXT_PARITY_SSIM:.2} — the \
+         embedded font renders to different pixels than render-core's own text raster"
+    );
+}

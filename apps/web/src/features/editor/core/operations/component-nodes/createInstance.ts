@@ -2,6 +2,7 @@ import type { CreateInstanceInput, OperationResult } from '@repo/workspace/opera
 import type { NodeId } from '@repo/engine/nodes';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createNode, hasComponent } from '@repo/engine/nodes';
 import { isInsideComponent } from '@repo/engine/scene';
@@ -87,5 +88,5 @@ export async function createInstance(
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Create instance', () => createInstanceSync(input));
+  return runWorkspaceAction(doc, 'Create instance', () => createInstanceSync(input));
 }

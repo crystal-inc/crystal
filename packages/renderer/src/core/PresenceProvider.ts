@@ -26,9 +26,8 @@ export type GestureKind =
  *
  * SPECIAL CASE — a `transform` override's `x`/`y` are WORLD-space (NOT
  * parent-local), the single source of truth for "where the node is during the
- * gesture": chrome reads it verbatim, and each backend body renderer converts it
- * to its own local frame (render-core: a translation delta off the committed
- * parent; PixiJS: local within the reparented container). World-space keeps the
+ * gesture": chrome reads it verbatim, and the body projection converts it to a
+ * translation delta off the committed parent. World-space keeps the
  * override unambiguous across a `drag`'s preview-reparent (the body lives under
  * the preview parent while the graph still says the committed one) AND
  * multiplayer-ready (a remote peer renders the ghost from the world position
@@ -112,31 +111,14 @@ export interface KeyedPresence {
   [key: string]: unknown;
 }
 
-// ── Gesture docState keyed slots ───────────────────────────────────────────
-// A `LiveGesture` docState/variable preview lands on a keyed presence slot
-// prefixed `gesture/` (see LiveGesture.preview). These constants are the single
-// source of truth for the canvas-background slot, shared by the writer
-// (LiveGesture), the readers (DirtyTracker → dirty flag, BackgroundRenderer →
-// live preview) and the commit write-back (writeDocStateOverrides), so the slot
-// string can never drift between them.
-
-/** Prefix every LiveGesture docState/variable keyed preview lands under. */
-export const GESTURE_KEYED_PREFIX = 'gesture/';
-
-/** The docState KEY a canvas-background gesture previews under — the un-prefixed
- *  key a caller passes to `preview({ kind: 'docState', key })`. */
-export const CANVAS_BACKGROUND_DOC_STATE_KEY = 'canvasBackground';
-
-/** The keyed-presence SLOT a canvas-background docState preview occupies
- *  (`gesture/canvasBackground`). Read each frame by BackgroundRenderer +
- *  DirtyTracker; written back to the doc by writeDocStateOverrides on commit. */
-export const CANVAS_BACKGROUND_GESTURE_SLOT = `${GESTURE_KEYED_PREFIX}${CANVAS_BACKGROUND_DOC_STATE_KEY}`;
+/** Local keyed-presence slot used by the canvas-preference live preview. */
+export const CANVAS_BACKGROUND_GESTURE_SLOT = 'gesture/canvasBackground';
 
 /**
  * Read the value stored under `slot` across all users' keyed presences, or
  * `undefined` if unset. Single local user today, so the first match is exact;
  * when multiplayer lands this is where "whose slot wins" gets refined. Takes the
- * minimal `getKeyedPresences` slice so callers (DirtyTracker, BackgroundRenderer)
+ * minimal `getKeyedPresences` slice so callers (including `DirtyTracker`)
  * don't need the whole provider.
  */
 export function readKeyedPresenceSlot(

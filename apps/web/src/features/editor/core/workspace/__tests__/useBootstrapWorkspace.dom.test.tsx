@@ -53,9 +53,6 @@ class FakeDoc {
   async atomic<T>(_label: string, fn: () => T | Promise<T>): Promise<T> {
     return fn();
   }
-  getCanvasBackground() {
-    return { pattern: 'dots' as const, color: '#fff' };
-  }
 }
 
 vi.mock('@repo/workspace', () => ({
@@ -111,8 +108,8 @@ vi.mock('@/env', () => ({
   env: { MODE: 'test' },
 }));
 
-// The real bootstrap awaits `bootstrapBundledFonts` (which loads the
-// static Inter MSDF atlases + registers the TTFs with harfbuzzjs). None
+// The real bootstrap awaits `bootstrapBundledFonts` (which loads and registers
+// the bundled Inter faces with harfbuzzjs). None
 // of that matters for the StrictMode-race tests that live here — stub
 // it to a resolved no-op so the bootstrap completes synchronously.
 // `loadDocumentFonts` also has to resolve (the bootstrap fires it

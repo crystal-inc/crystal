@@ -19,10 +19,12 @@ export type {
   RemoveNodeInput,
   ReorderChildrenInput,
   UpdateComponentInput,
+  UpdateNodeInput,
   CollectionKind,
   InsertCollectionItemInput,
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,
+  ReplaceCollectionItemsInput,
   SetTextContentInput,
   MoveSelectionInput,
   RenameSelectionInput,
@@ -48,7 +50,13 @@ export type {
   SetActiveVariableModeInput,
 } from './types';
 export { applyOpToLocalScene } from './applyOpToLocalScene';
-export { insertNodeForest, type InsertNodeForestOptions } from './insertNodeForest';
+export { insertNodeForest } from './insertNodeForest';
+export {
+  finalizeSourceImport,
+  SourceImportValidationError,
+  type FinalizeSourceImportOptions,
+  type FinalizeSourceImportResult,
+} from '../import';
 export {
   createImportedWorkspace,
   claimImportHandoff,

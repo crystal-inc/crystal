@@ -13,6 +13,7 @@
 import * as Y from 'yjs';
 import { SceneGraph } from '@repo/engine/scene';
 import { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
+import type { WorkspacePersistenceFactory } from './persistence/types';
 
 /**
  * Testing factory for `WorkspaceDoc`. Namespace sibling to
@@ -33,6 +34,23 @@ export const WorkspaceTesting = {
    */
   open(opts: WorkspaceDocOptions): Promise<WorkspaceDoc> {
     return WorkspaceDoc.__openInMemoryForTesting(opts);
+  },
+
+  /** Apply a persistence-shaped Yjs update after construction, then run the real schema gate. */
+  openFromUpdate(opts: WorkspaceDocOptions, update: Uint8Array): Promise<WorkspaceDoc> {
+    return WorkspaceDoc.__openFromUpdateForTesting(opts, update);
+  },
+
+  /** Inspect attachment state around a deliberately failing hydration gate. */
+  inspectUpdateGate(opts: WorkspaceDocOptions, update: Uint8Array) {
+    return WorkspaceDoc.__inspectUpdateGateForTesting(opts, update);
+  },
+
+  inspectPersistentOpenFailure(
+    opts: WorkspaceDocOptions,
+    factory: WorkspacePersistenceFactory,
+  ) {
+    return WorkspaceDoc.__inspectPersistentOpenFailureForTesting(opts, factory);
   },
 
   /**

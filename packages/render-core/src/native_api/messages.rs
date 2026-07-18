@@ -154,6 +154,11 @@ pub(crate) enum Msg {
         contents_only: bool,
         reply: Reply<Vec<u8>>,
     },
+    ExportNodePdf {
+        id: u32,
+        contents_only: bool,
+        reply: Reply<Vec<u8>>,
+    },
 
     // ── lifecycle ────────────────────────────────────────────────────────────
     Shutdown,
@@ -183,6 +188,7 @@ impl Msg {
                 | Msg::SamplePixels { .. }
                 | Msg::MeasureLabel { .. }
                 | Msg::ExportNode { .. }
+                | Msg::ExportNodePdf { .. }
         )
     }
 }

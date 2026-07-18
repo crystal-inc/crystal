@@ -37,6 +37,8 @@ fn kind_str(kind: &Kind) -> &'static str {
         Kind::Instance => "instance",
         Kind::Text => "text",
         Kind::Group => "group",
+        Kind::Polygon => "polygon",
+        Kind::Star => "star",
     }
 }
 

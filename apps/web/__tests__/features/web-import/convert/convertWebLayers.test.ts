@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { BaseNode } from '@repo/engine/nodes';
+import { uniformStrokeWeight } from '@repo/paint';
 import { convertWebLayers } from '@/features/web-import/convert/convertWebLayers';
 import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from './fixtures/sampleTree';
 
@@ -122,7 +123,7 @@ describe('convertWebLayers', () => {
     const { nodes, rootIds, warnings } = await convertWebLayers(svgTree);
     const root = nodes.find((n) => n.id === rootIds[0]);
     expect(root?.type).toBe('path');
-    expect(warnings).toContain('SVG content empty for "Empty"');
+    expect(warnings.map((w) => w.reason)).toContain('SVG content empty for "Empty"');
   });
 
   it('decodes an <img src="*.svg"> element into vectors instead of a (broken) image node', async () => {
@@ -140,7 +141,7 @@ describe('convertWebLayers', () => {
     };
     const { nodes, rootIds } = await convertWebLayers(tree);
     const root = nodes.find((n) => n.id === rootIds[0]);
-    // SVG can't be a PixiJS texture — it imports as a vector frame, NOT an image.
+    // SVG imports as editable vector content rather than a raster image node.
     expect(root?.type).toBe('frame');
     expect(root?.components.image).toBeUndefined();
     const child = nodes.find((n) => n.parentId === root?.id);
@@ -184,7 +185,7 @@ describe('convertWebLayers', () => {
     const root = nodes.find((n) => n.id === rootIds[0]);
     expect(root?.components.strokes?.strokes[0]).toMatchObject({
       paint: { type: 'solid', color: { r: 0, g: 0.6, b: 0, a: 1 } },
-      width: 3,
+      weight: uniformStrokeWeight(3),
       position: 'inside',
     });
     expect(root?.components.effects?.effects[0]).toMatchObject({ type: 'dropShadow', radius: 12, offset: { x: 0, y: 4 } });
@@ -312,7 +313,7 @@ describe('convertWebLayers', () => {
       assets: [{ id: SAMPLE_ASSET_ID, dataUrl: SAMPLE_ASSET_DATA_URL }],
     };
     const { warnings } = await convertWebLayers(tree);
-    expect(warnings).toContain('Background image not imported for "Hero section"');
+    expect(warnings.map((w) => w.reason)).toContain('Background image not imported for "Hero section"');
   });
 
   it('keeps a text node with a background image as text (never a malformed image+text node)', async () => {
@@ -336,7 +337,7 @@ describe('convertWebLayers', () => {
     expect(root?.components.text).toBeDefined();
     expect(root?.components.image).toBeUndefined();
     // The dropped background image is surfaced, not silent.
-    expect(warnings).toContain('Background image not imported for "Hero heading"');
+    expect(warnings.map((w) => w.reason)).toContain('Background image not imported for "Hero heading"');
   });
 
   it('flattens an ellipse with a background image to a rectangular image node and warns about the lost shape', async () => {
@@ -355,7 +356,7 @@ describe('convertWebLayers', () => {
     const root = nodes.find((n) => n.id === rootIds[0]);
     expect(root?.type).toBe('image');
     expect(root?.components.image?.src).toBe(SAMPLE_ASSET_DATA_URL);
-    expect(warnings).toContain('Ellipse background image imported as a rectangle for "Avatar"');
+    expect(warnings.map((w) => w.reason)).toContain('Ellipse background image imported as a rectangle for "Avatar"');
   });
 
   it('warns and skips the src when an image node references a missing asset', async () => {
@@ -375,7 +376,7 @@ describe('convertWebLayers', () => {
     const root = nodes.find((n) => n.id === rootIds[0]);
     expect(root?.type).toBe('image');
     expect(root?.components.image?.src).toBeFalsy();
-    expect(warnings).toContain('Image asset missing for "Broken photo"');
+    expect(warnings.map((w) => w.reason)).toContain('Image asset missing for "Broken photo"');
   });
 
   it('warns and skips the src when an image-fill node references a missing asset', async () => {
@@ -393,7 +394,77 @@ describe('convertWebLayers', () => {
     const { nodes, rootIds, warnings } = await convertWebLayers(tree);
     const root = nodes.find((n) => n.id === rootIds[0]);
     expect(root?.components.image?.src).toBeFalsy();
-    expect(warnings).toContain('Image asset missing for "Broken background"');
+    expect(warnings.map((w) => w.reason)).toContain('Image asset missing for "Broken background"');
+  });
+
+  it('reports a truncated inline <svg> child as a typed warning and keeps its siblings', async () => {
+    // A cut-mid-attribute SVG (the capture-truncation case) makes the engine's
+    // parseSvg reject cleanly. The import must NOT abort: the SVG is reported with
+    // a truncation-naming reason and every sibling still converts.
+    const truncatedSvg = '<svg width="24" height="24" viewBox="0 0 24 24"><path d="M0 0 L2';
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'frame',
+        name: 'Root',
+        rect: { x: 0, y: 0, width: 200, height: 200 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        children: [
+          {
+            kind: 'svg',
+            name: 'Broken logo',
+            rect: { x: 0, y: 0, width: 24, height: 24 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+            svg: truncatedSvg,
+          },
+          {
+            kind: 'rect',
+            name: 'Sibling',
+            rect: { x: 0, y: 40, width: 50, height: 20 },
+            opacity: 1,
+            fills: [],
+            cornerRadius: 0,
+          },
+        ],
+      },
+      assets: [],
+    };
+
+    const { nodes, warnings } = await convertWebLayers(tree);
+
+    // The good sibling survived; no crash.
+    expect(nodes.find((n) => n.name === 'Sibling')).toBeDefined();
+    // A typed diagnostic names the truncation and the offending layer.
+    expect(
+      warnings.some(
+        (w) => w.feature === 'asset' && /truncated/i.test(w.reason) && w.reason.includes('Broken logo'),
+      ),
+    ).toBe(true);
+  });
+
+  it('reports a truncated inline <svg> at the ROOT without crashing the import', async () => {
+    const truncatedSvg = '<svg width="48" height="48" viewBox="0 0 48 48"><path d="M0 0 L4';
+    const tree: WebImportLayerTree = {
+      root: {
+        kind: 'svg',
+        name: 'Root logo',
+        rect: { x: 0, y: 0, width: 48, height: 48 },
+        opacity: 1,
+        fills: [],
+        cornerRadius: 0,
+        svg: truncatedSvg,
+      },
+      assets: [],
+    };
+
+    // The whole import previously threw here (no try/catch around the root SVG).
+    const { warnings } = await convertWebLayers(tree);
+    expect(
+      warnings.some((w) => w.feature === 'asset' && /truncated/i.test(w.reason)),
+    ).toBe(true);
   });
 
   it('skips a single child that fails to convert and keeps its siblings (per-node resilience)', async () => {
@@ -438,6 +509,6 @@ describe('convertWebLayers', () => {
     // The good sibling survived; the bad child was dropped — not silently, not fatally.
     expect(nodes.find((n) => n.name === 'Good')).toBeDefined();
     expect(nodes.find((n) => n.name === 'Bad')).toBeUndefined();
-    expect(warnings.some((w) => w.startsWith('Skipped "Bad"'))).toBe(true);
+    expect(warnings.some((w) => w.reason.startsWith('Skipped "Bad"'))).toBe(true);
   });
 });

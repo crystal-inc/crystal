@@ -1,6 +1,6 @@
 // packages/renderer/__tests__/core/renderLoopDecision.test.ts
 //
-// CanvasEngine's tick() combines two pure, individually-tested pieces to decide
+// RenderCoreCanvasEngine.tick() combines two pure, individually-tested pieces to decide
 // whether to run/paint a frame and whether to re-arm rAF or sleep:
 //
 //   renderFrame():  poll() → dirty = flush();
@@ -18,7 +18,7 @@
 // re-arm/sleep decision (which is what the mirror below can faithfully model —
 // the mock provider intentionally churns, so the diff here is never "empty").
 //
-// A full CanvasEngine test needs a real PixiJS Application (WebGL context),
+// A full frame test needs a live render-core GPU host,
 // which isn't available under jsdom. Instead this exercises the exact
 // RenderScheduler + DirtyTracker interplay the loop relies on, proving the
 // re-arm/sleep decision is correct for the critical scenarios from the perf
@@ -45,12 +45,12 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
     reorderChildren: vi.fn(), updateNode: vi.fn(), updateComponent: vi.fn(),
     updateCollectionItem: vi.fn(), insertCollectionItem: vi.fn(), removeCollectionItem: vi.fn(),
     toggleAutoLayoutOnSelection: vi.fn(),
-    commit: (_l: string, fn: () => void) => Promise.resolve(fn()),
+    commit: async () => undefined,
     commitEphemeral: (fn: () => void) => fn(),
     select: vi.fn(), deselect: vi.fn(), toggleSelect: vi.fn(),
     clearSelection: vi.fn(), setHovered: vi.fn(), setDropTargetFrame: vi.fn(),
     setViewport: vi.fn(), setActiveTool: vi.fn(), setActiveSubTool: vi.fn(),
-    setCursor: vi.fn(), setActivePage: vi.fn(), setCanvasBackground: vi.fn(),
+    setCursor: vi.fn(), setActivePage: vi.fn(),
     setLock: vi.fn(), clearLock: vi.fn(), tryReleaseLock: vi.fn(),
     getEditingPathId: () => null, setEditingPathId: vi.fn(),
     getEditingState: () => ({ nodeId: null, cursorPos: 0, selectionStart: null, selectionEnd: null }),
@@ -63,8 +63,8 @@ function mockProvider(overrides: Partial<CanvasStateProvider> = {}): CanvasState
 }
 
 /**
- * Mirror of CanvasEngine.renderFrame's scheduler/tracker bookkeeping, minus the
- * Pixi render calls. Captures shouldRun BEFORE consume (exactly as renderFrame
+ * Mirror of RenderCoreCanvasEngine.renderFrame's scheduler/tracker bookkeeping, minus the
+ * renderer calls. Captures shouldRun BEFORE consume (exactly as renderFrame
  * does — needsRender still set), then returns whether the loop should re-arm.
  */
 function runFrame(scheduler: RenderScheduler, tracker: DirtyTracker, opts: { throwsInRender?: boolean } = {}): boolean {

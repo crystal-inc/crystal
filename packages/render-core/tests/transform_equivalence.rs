@@ -216,6 +216,7 @@ fn to_stroke(spec: &StrokeSpec) -> Stroke {
         dash: Vec::new(),
         dash_phase: 0.0,
         paint: PaintData::Solid { rgba: 0x000000FF },
+        border_contour: None,
     }
 }
 

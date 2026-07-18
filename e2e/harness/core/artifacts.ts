@@ -264,7 +264,7 @@ function mirrorExcerpt(source: string, target: Readonly<E2ETarget>): string {
 
 /**
  * The live renderer label the product exposed, read from the accessibility
- * source we already fetched (`Canvas renderer: WASM|Metal|Pixi|Loading`). No
+ * source we already fetched (`Canvas renderer: WASM|Metal|Loading`). No
  * extra driver round-trip; falls back to `unknown` when the diagnostic is
  * absent from the captured source.
  */

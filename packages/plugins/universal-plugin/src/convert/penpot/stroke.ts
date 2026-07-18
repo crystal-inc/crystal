@@ -83,10 +83,15 @@ function penpotCapToNeutral(cap: PenpotStrokeCap): StrokeCap {
 export function convertStrokeToPenpot(s: Stroke): ConversionResult<PenpotHostStroke> {
   const { fillColor, fillOpacity } = neutralHexToPenpot(s.color);
   const dash = neutralDashToPenpotStyle(s.dashPattern, s.width);
+  // Penpot has ONE `strokeWidth` — a genuinely per-side stroke collapses to the max
+  // side (matching glaze's `strokeScalarWidth` reduction), reported as a loud degrade.
+  const perSide = s.perSideWidth;
+  const perSideLoss = perSide !== undefined && !sidesAllEqual(perSide);
+  const strokeWidth = perSide !== undefined ? maxSide(perSide) : s.width;
   const out: PenpotHostStroke = {
     strokeColor: fillColor,
     strokeOpacity: fillOpacity * (s.opacity ?? 1),
-    strokeWidth: s.width,
+    strokeWidth,
     strokeAlignment: neutralAlignToPenpot(s.align ?? 'center'),
     strokeStyle: dash.style,
   };
@@ -98,20 +103,36 @@ export function convertStrokeToPenpot(s: Stroke): ConversionResult<PenpotHostStr
       out.strokeCapEnd = cap;
     }
   }
+  const degrades: DegradeDetail[] = [];
   // Penpot's strokeStyle enum carries no dash PHASE — a non-zero one is a reported loss.
   const phaseLost = s.dashPhase !== undefined && s.dashPhase !== 0;
-  const degrades: DegradeDetail[] =
-    dash.exact && !phaseLost
-      ? []
-      : [
-          {
-            field: 'strokeDash',
-            from: { dashPattern: s.dashPattern, dashPhase: s.dashPhase },
-            to: out.strokeStyle,
-            reason: "penpot dash is a 'strokeStyle' preset; the exact interval/phase was not preserved",
-          },
-        ];
+  if (!dash.exact || phaseLost) {
+    degrades.push({
+      field: 'strokeDash',
+      from: { dashPattern: s.dashPattern, dashPhase: s.dashPhase },
+      to: out.strokeStyle,
+      reason: "penpot dash is a 'strokeStyle' preset; the exact interval/phase was not preserved",
+    });
+  }
+  if (perSideLoss) {
+    degrades.push({
+      field: 'perSideStrokeWidth',
+      from: { ...perSide },
+      to: strokeWidth,
+      reason: 'per-side stroke width collapsed to uniform — penpot has no individual stroke widths',
+    });
+  }
   return { value: out, degrades };
+}
+
+/** The widest painted side — the uniform scalar a per-side stroke collapses to (glaze's `strokeScalarWidth`). */
+function maxSide(w: { top: number; right: number; bottom: number; left: number }): number {
+  return Math.max(w.top, w.right, w.bottom, w.left);
+}
+
+/** True when all four sides carry the same width (an effectively-uniform per-side weight — no loss). */
+function sidesAllEqual(w: { top: number; right: number; bottom: number; left: number }): boolean {
+  return w.top === w.right && w.right === w.bottom && w.bottom === w.left;
 }
 
 /** Resolve a single neutral dash cap from penpot's separate start/end caps. */

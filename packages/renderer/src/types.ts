@@ -13,14 +13,9 @@ export interface EditingState {
 }
 
 /**
- * Structural mirror of the document's canvas-background state. The renderer
- * NEVER imports `@repo/workspace`, so the shape crosses the provider boundary
- * structurally — the SAME fields already cross via `getTheme()`
- * (`backgroundPattern` + `canvasColor`). apps/web's provider widens its own
- * `@repo/workspace` `CanvasBackground` (structurally identical) into this on the
- * way in. Kept separate from the theme read because a WRITE takes both fields at
- * once (`setCanvasBackground`), whereas `getTheme()` splits them across
- * pre-derived pixi/CSS forms.
+ * Renderer-owned structural view of the local canvas-background preference.
+ * The web host stores it per user and projects it through `getTheme()` plus the
+ * local gesture-preview slot.
  */
 export interface CanvasBackgroundState {
   pattern: 'dots' | 'plain';
@@ -110,7 +105,7 @@ export interface CanvasStateProvider {
    * one entry in the undo stack with the given label. Used by gestures on
    * pointerup to commit the accumulated drag/resize state atomically.
    */
-  commit(label: string, fn: () => void): Promise<void>;
+  commit(label: string, fn: (scene: SceneGraphLike) => void | Promise<void>): Promise<void>;
 
   /**
    * Run `fn` as an ephemeral (non-undoable) write batch. Used by gestures
@@ -136,14 +131,6 @@ export interface CanvasStateProvider {
   setCursor(cursor: string | null): void;
   // Page mutations
   setActivePage(pageId: string): void;
-
-  /**
-   * Write the document's shared canvas background (grid pattern + fill color).
-   * Routed through the consumer's committed-doc write path. Called only from a
-   * gesture's `commit(...)` (docState write-back), so it always runs INSIDE the
-   * consumer's single labeled `commit(...)` atomic — one undo entry per drag.
-   */
-  setCanvasBackground(bg: CanvasBackgroundState): void;
 
   setLock(nodeId: string, frameId: string, kind: 'escape' | 'enter'): void;
   clearLock(nodeId: string): void;
@@ -175,7 +162,7 @@ export interface CanvasStateProvider {
      * loop to wake on variable edits (mode switch, token value change) — the
      * DirtyTracker only POLLS the store version, so without a push the canvas
      * would stay asleep through a variable change. Optional so test mocks can
-     * omit it; CanvasEngine guards on its presence.
+     * omit it; the engine guards on its presence.
      */
     subscribe?(cb: () => void): () => void;
   } | null;

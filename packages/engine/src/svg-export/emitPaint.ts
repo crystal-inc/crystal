@@ -1,6 +1,6 @@
 import {
   rgbaToHex,
-  sampleGradient,
+  strokeScalarWidth,
   type Fill,
   type Stroke,
   type Paint,
@@ -8,7 +8,12 @@ import {
   type LinearGradientPaint,
   type RadialGradientPaint,
 } from '@repo/paint';
+import type { BaseNode } from '../nodes/types';
+import { hasComponent } from '../nodes/guards';
+import { getGeometryConfig } from '../nodes/typeConfig';
+import { borderRegion, type RectCornerRadii } from '../geometry';
 import { fmt } from './format';
+import { subPathsToPathD } from './emitPath';
 import type { SerializeContext } from './context';
 
 /** A resolved paint reference (a hex color or a `url(#id)` gradient) plus the
@@ -57,10 +62,12 @@ function radialGradientDef(id: string, paint: RadialGradientPaint, precision: nu
 }
 
 /**
- * Resolve a `Paint` to a paint-reference. Gradients register a `<defs>` entry
- * and return a `url(#id)` ref. Angular / diamond gradients have no SVG
- * equivalent → flattened to the mid-stop solid + a `gradient-unsupported` note.
- * An image paint used as a fill isn't modeled in v1 (image NODES emit `<image>`
+ * Resolve a `Paint` to a paint-reference. Solid + linear/radial gradients are
+ * FAITHFUL vector (a hex color or a `<defs>` `url(#id)` ref). Angular / diamond
+ * gradients have no SVG vector equivalent and the pure engine can't bake them, so
+ * the paint is DROPPED (`null` — the layer is omitted) + a per-node degradation
+ * recorded (never-silent; not silently flattened to a representative solid). An
+ * image paint used as a fill isn't modeled in v1 (image NODES emit `<image>`
  * separately) → `null` (the layer is omitted).
  */
 function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
@@ -78,11 +85,11 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
       return { value: `url(#${id})`, alpha: 1 };
     }
     case 'angular-gradient':
-    case 'diamond-gradient': {
-      ctx.report.add('gradient-unsupported', `${paint.type} flattened to a solid`);
-      const mid = sampleGradient(paint.stops, 0.5);
-      return { value: rgbaToHex(mid), alpha: mid.a };
-    }
+      ctx.addDegradation('angular-gradient-flattened', 'angular gradient dropped — no SVG vector equivalent');
+      return null;
+    case 'diamond-gradient':
+      ctx.addDegradation('diamond-gradient-flattened', 'diamond gradient dropped — no SVG vector equivalent');
+      return null;
     case 'image':
       return null;
   }
@@ -93,7 +100,7 @@ function resolvePaint(paint: Paint, ctx: SerializeContext): PaintRef | null {
 export function fillToAttrs(fill: Fill, ctx: SerializeContext): string | null {
   if (!fill.visible) return null;
   if (fill.blendMode && fill.blendMode !== 'normal') {
-    ctx.report.add('blend-mode-unsupported', `fill blend mode "${fill.blendMode}" not applied`);
+    ctx.addDegradation('blend-mode-unsupported', `fill blend mode "${fill.blendMode}" not applied`);
   }
   const ref = resolvePaint(fill.paint, ctx);
   if (!ref) return null;
@@ -104,23 +111,31 @@ export function fillToAttrs(fill: Fill, ctx: SerializeContext): string | null {
 }
 
 /** Stroke → `stroke="…" stroke-width="…" stroke-opacity="…"` attribute string,
- *  or `null` when hidden / zero-width. SVG strokes are center-aligned, so
- *  inside/outside alignment is approximated + reported. */
+ *  or `null` when hidden / zero-width. SVG strokes are center-aligned; an
+ *  inside/outside stroke is drawn centered (the geometry is present, just offset)
+ *  — a still-drawn approximation. Never-silent: the alignment loss is REPORTED as
+ *  an `approximated` outcome (the element is DRAWN, but not exact), distinct from a
+ *  faithful `vector`. */
 export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | null {
-  if (!stroke.visible || stroke.width <= 0) return null;
-  if (stroke.blendMode && stroke.blendMode !== 'normal') {
-    ctx.report.add('blend-mode-unsupported', `stroke blend mode "${stroke.blendMode}" not applied`);
-  }
+  // Per-side strokes never reach here — `emitShapeBody` routes them to
+  // `strokeBorderPathMarkup` (a filled even-odd border path). A uniform weight
+  // reduces to its single value.
+  const width = strokeScalarWidth(stroke.weight);
+  if (!stroke.visible || width <= 0) return null;
   if (stroke.position !== 'center') {
-    ctx.report.add(
+    ctx.addDegradation(
       'stroke-alignment-approximated',
       `${stroke.position} stroke approximated as SVG center stroke`,
+      'approximated',
     );
+  }
+  if (stroke.blendMode && stroke.blendMode !== 'normal') {
+    ctx.addDegradation('blend-mode-unsupported', `stroke blend mode "${stroke.blendMode}" not applied`);
   }
   const ref = resolvePaint(stroke.paint, ctx);
   if (!ref) return null;
   const alpha = ref.alpha * stroke.opacity;
-  const parts = [`stroke="${ref.value}"`, `stroke-width="${fmt(stroke.width, ctx.precision)}"`];
+  const parts = [`stroke="${ref.value}"`, `stroke-width="${fmt(width, ctx.precision)}"`];
   if (alpha < 1) parts.push(`stroke-opacity="${fmt(alpha, ctx.precision)}"`);
   if (stroke.dashPattern && stroke.dashPattern.length > 0) {
     parts.push(
@@ -132,4 +147,55 @@ export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | n
     }
   }
   return parts.join(' ');
+}
+
+/** The rect's own per-corner radii (scalar or `[tl, tr, br, bl]`) as `RectCornerRadii`. */
+function rectCornerRadii(node: BaseNode): RectCornerRadii {
+  const r = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : 0;
+  if (Array.isArray(r)) {
+    const [tl, tr, br, bl] = r;
+    return { tl, tr, br, bl };
+  }
+  return { tl: r, tr: r, br: r, bl: r };
+}
+
+/**
+ * A PER-SIDE stroke's border as a self-contained filled even-odd `<path>` — the
+ * SAME `borderRegion` `[outer, inner]` contour render-core fills, so the SVG
+ * export matches the render instead of collapsing a per-side border to one
+ * scalar `stroke-width`. Returns `null` for a uniform stroke, a hidden /
+ * empty-weight stroke, or a non-rect node (per-side stroke is rect-only). The
+ * stroke's dash pattern is not applied to the filled border (deferred to the
+ * per-side format work); alignment lives in the contour itself, so no
+ * approximation report is needed.
+ */
+export function strokeBorderPathMarkup(
+  node: BaseNode,
+  stroke: Stroke,
+  ctx: SerializeContext,
+): string | null {
+  if (stroke.weight.kind !== 'per-side') return null;
+  if (!stroke.visible) return null;
+  if (getGeometryConfig(node).primitive !== 'rect') return null;
+
+  const t = node.components.transform;
+  const contour = borderRegion(
+    { width: t.width, height: t.height },
+    rectCornerRadii(node),
+    stroke.weight,
+    stroke.position,
+  );
+  if (contour.length === 0) return null;
+
+  const ref = resolvePaint(stroke.paint, ctx);
+  if (!ref) return null;
+  if (stroke.blendMode && stroke.blendMode !== 'normal') {
+    ctx.addDegradation('blend-mode-unsupported', `stroke blend mode "${stroke.blendMode}" not applied`);
+  }
+
+  const d = subPathsToPathD(contour, ctx.precision);
+  const alpha = ref.alpha * stroke.opacity;
+  const parts = [`<path d="${d}" fill="${ref.value}" fill-rule="evenodd"`];
+  if (alpha < 1) parts.push(`fill-opacity="${fmt(alpha, ctx.precision)}"`);
+  return `${parts.join(' ')}/>`;
 }

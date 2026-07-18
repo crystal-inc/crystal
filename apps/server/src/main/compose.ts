@@ -52,5 +52,7 @@ export function composeContainer(
   //   - exports    → registerExportsModule    (features/exports/exports.module.ts)
   //   - comments   → registerCommentsModule   (features/comments/comments.module.ts)
   //   - billing    → registerBillingModule    (features/billing/billing.module.ts)
+  // TODO: Mount plugin-network after authenticated server-side installation grants can issue and
+  // validate digest-bound broker tokens; never trust browser-persisted grants at this boundary.
   return container
 }

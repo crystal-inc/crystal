@@ -34,9 +34,11 @@ import type {
   RemoveNodeInput,
   ReorderChildrenInput,
   UpdateComponentInput,
+  UpdateNodeInput,
   InsertCollectionItemInput,
   UpdateCollectionItemInput,
   RemoveCollectionItemInput,
+  ReplaceCollectionItemsInput,
   SetTextContentInput,
   MoveSelectionInput,
   RenameSelectionInput,
@@ -61,6 +63,7 @@ import type {
   SetActiveVariableModeInput,
 } from '../operations';
 import type { UserId } from '@repo/workspace';
+import type { VariableId } from '@repo/engine/variables';
 
 // ── Subscriptions ───────────────────────────────────────────────
 export interface SubscriptionOptions { signal?: AbortSignal }
@@ -99,7 +102,7 @@ export interface SceneSnapshot {
   nodes: ReadonlyMap<NodeId, BaseNode>;
   rootIds: readonly NodeId[];
 }
-export interface VariableView { setId: string; path: string; name: string; type: string; value: unknown }
+export interface VariableView { variableId: VariableId; setId: string; path: string; name: string; type: string; value: unknown }
 export interface ModeView { id: string; collectionId: string; name: string }
 export interface PageMeta { id: string; name: string }
 export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
@@ -204,9 +207,11 @@ export interface WorkspaceActions {
   removeNode(input: RemoveNodeInput): Promise<OperationResult>;
   reorderChildren(input: ReorderChildrenInput): Promise<OperationResult>;
   updateComponent(input: UpdateComponentInput): Promise<OperationResult>;
+  updateNode(input: UpdateNodeInput): Promise<OperationResult>;
   insertCollectionItem(input: InsertCollectionItemInput): Promise<OperationResult>;
   updateCollectionItem(input: UpdateCollectionItemInput): Promise<OperationResult>;
   removeCollectionItem(input: RemoveCollectionItemInput): Promise<OperationResult>;
+  replaceCollectionItems(input: ReplaceCollectionItemsInput): Promise<OperationResult>;
   setTextContent(input: SetTextContentInput): Promise<OperationResult>;
   moveSelection(input: MoveSelectionInput): Promise<OperationResult>;
   renameSelection(input: RenameSelectionInput): Promise<OperationResult>;
@@ -258,13 +263,13 @@ export interface WorkspaceControls {
    */
   snapshot?(nodeId: string, options?: SnapshotOptions): Promise<string | null>;
   /**
-   * Force-load and wait for every font the active page's text uses to be baked
-   * into the renderer's MSDF atlas, so text paints its REAL font immediately
-   * instead of racing the async load/bake (which can flash blank or fall back).
+   * Force-load and wait for every font used by the active page to be registered
+   * with the renderer, so text paints its intended face immediately instead of
+   * racing asynchronous font loading.
    * Resolves when all used fonts are ready OR `timeoutMs` elapses (whichever
    * first) — callers proceed regardless so a stuck/unavailable font never hangs
    * the flow. OPTIONAL — headless/test surfaces omit it. Used by the AI replay
-   * to prewarm fonts during the phase-1 pulse before revealing text.
+   * to prewarm fonts before revealing generated text.
    */
   awaitFontsReady?(options?: { timeoutMs?: number; signal?: AbortSignal }): Promise<void>;
   /**

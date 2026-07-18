@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { ImportWarning } from '@repo/engine/import';
 import type { BaseNode } from '@repo/engine/nodes';
 import {
   appendSvgVectorNodes,
@@ -51,7 +52,7 @@ describe('decodeSvgDataUrl', () => {
 describe('appendSvgVectorNodes', () => {
   it('appends the vector subtree (parents first) sized to the placement rect', async () => {
     const nodes: BaseNode[] = [];
-    const warnings: string[] = [];
+    const warnings: ImportWarning[] = [];
     const rootId = await appendSvgVectorNodes(
       MARKUP,
       { rect: { x: 10, y: 20, width: 48, height: 48 }, name: 'Logo', opacity: 0.4 },
@@ -77,10 +78,13 @@ describe('appendSvgVectorNodes', () => {
   });
 
   it('reports skipped SVG features as warnings (never silent)', async () => {
+    // `<text textLength>` imports the run but drops the unrepresentable text
+    // feature — the engine's SVG importer records it in the skip report, which
+    // must surface as a typed warning.
     const withText =
-      '<svg width="24" height="24" viewBox="0 0 24 24"><text x="0" y="10">hi</text></svg>';
+      '<svg width="24" height="24" viewBox="0 0 24 24"><text x="0" y="10" textLength="20">hi</text></svg>';
     const nodes: BaseNode[] = [];
-    const warnings: string[] = [];
+    const warnings: ImportWarning[] = [];
     await appendSvgVectorNodes(
       withText,
       { rect: { x: 0, y: 0, width: 24, height: 24 }, name: 'Label', opacity: 1 },
@@ -88,6 +92,6 @@ describe('appendSvgVectorNodes', () => {
       nodes,
       warnings,
     );
-    expect(warnings.some((w) => w.includes('Label') && w.includes('text'))).toBe(true);
+    expect(warnings.some((w) => w.reason.includes('Label') && w.reason.includes('text'))).toBe(true);
   });
 });

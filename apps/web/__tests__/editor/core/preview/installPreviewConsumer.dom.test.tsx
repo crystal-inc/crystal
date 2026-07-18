@@ -139,20 +139,19 @@ describe('installPreviewConsumer', () => {
     expect(localScene.size().ghosts).toBe(1);
   });
 
-  it('soft-dismisses overlay when the user changes selection (state preserved, enabled flipped)', () => {
-    const { subscribers, localScene } = setup();
+  it('releases this consumer owner when the user changes selection', () => {
+    const { subscribers, localScene, onPreviewActiveChange } = setup();
     const cb = subscribers.get('ai/preview/*')!;
     cb('local', 'ai/preview/run-1', {
       experimentId: 't',
       ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
     });
-    expect(localScene.isEnabled()).toBe(true);
     expect(localScene.size().ghosts).toBe(1);
 
-    // User selects something — overlay should hide but keep state.
+    // User selects something — only this consumer's owner is released.
     useSelectionStore.getState().setSelection(['pframe']);
-    expect(localScene.isEnabled()).toBe(false);
-    expect(localScene.size().ghosts).toBe(1);
+    expect(localScene.size().ghosts).toBe(0);
+    expect(onPreviewActiveChange).toHaveBeenLastCalledWith(false);
   });
 
   it('signals onPreviewActiveChange(true) when a payload produces ghost content', () => {
@@ -200,10 +199,10 @@ describe('installPreviewConsumer', () => {
       experimentId: 't',
       ops: [{ kind: 'insertNode', input: { parentId: 'pframe', node: { type: 'rect' } } }],
     });
-    // Use LocalScene directly to add an override on pframe (preview interpreter
-    // doesn't currently write overrides, but the cleanup cascade must clear them
-    // either way — handleRealNodeRemoved owns the contract).
-    localScene.override('pframe', { appearance: { opacity: 0.5 } });
+    // A second producer owns an override on pframe. The root removal cascade
+    // must clear affected state regardless of which owner wrote it.
+    const projection = localScene.forOwner(Symbol('test-preview-owner'));
+    projection.overrideNode('pframe', { appearance: { opacity: 0.5 } });
     expect(localScene.isOverridden('pframe')).toBe(true);
 
     fireStructure(['pframe']);

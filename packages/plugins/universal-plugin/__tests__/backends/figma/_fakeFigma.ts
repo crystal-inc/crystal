@@ -36,6 +36,14 @@ export interface FakeNode {
   dashPattern?: number[];
   /** `MinimalStrokesMixin.strokeCap` — node-level dash end cap, present only when dashed. */
   strokeCap?: StrokeCap;
+  /** `IndividualStrokesMixin.strokeTopWeight` — per-side weight on rect/frame-like nodes. */
+  strokeTopWeight: number;
+  /** `IndividualStrokesMixin.strokeRightWeight` — per-side weight on rect/frame-like nodes. */
+  strokeRightWeight: number;
+  /** `IndividualStrokesMixin.strokeBottomWeight` — per-side weight on rect/frame-like nodes. */
+  strokeBottomWeight: number;
+  /** `IndividualStrokesMixin.strokeLeftWeight` — per-side weight on rect/frame-like nodes. */
+  strokeLeftWeight: number;
   cornerRadius: number;
   topLeftRadius: number;
   topRightRadius: number;
@@ -48,14 +56,46 @@ export interface FakeNode {
   /** `BaseFrameMixin.clipsContent` — ONLY frames carry it (present for FRAME nodes). */
   clipsContent?: boolean;
   removed: boolean;
+  parent: FakeNode | FakePage | null;
+  children?: FakeNode[];
+  characters?: string;
+  fontName?: FontName;
+  layoutMode?: 'NONE' | 'HORIZONTAL' | 'VERTICAL';
+  primaryAxisAlignItems?: 'MIN' | 'CENTER' | 'MAX' | 'SPACE_BETWEEN';
+  counterAxisAlignItems?: 'MIN' | 'CENTER' | 'MAX' | 'BASELINE';
+  paddingTop?: number;
+  paddingRight?: number;
+  paddingBottom?: number;
+  paddingLeft?: number;
+  itemSpacing?: number;
+  itemReverseZIndex?: boolean;
+  layoutSizingHorizontal: 'FIXED' | 'HUG' | 'FILL';
+  layoutSizingVertical: 'FIXED' | 'HUG' | 'FILL';
+  layoutPositioning: 'AUTO' | 'ABSOLUTE';
+  layoutGrow: number;
+  layoutAlign: 'INHERIT' | 'STRETCH';
+  minWidth: number | null;
+  maxWidth: number | null;
+  minHeight: number | null;
+  maxHeight: number | null;
+  getRangeAllFontNames?(start: number, end: number): FontName[];
+  appendChild?(node: FakeNode): void;
+  insertChild?(index: number, node: FakeNode): void;
   resize(width: number, height: number): void;
   remove(): void;
+  getPluginData?(key: string): string;
+  setPluginData?(key: string, value: string): void;
+  getSharedPluginData?(namespace: string, key: string): string;
+  setSharedPluginData?(namespace: string, key: string, value: string): void;
 }
 
 export interface FakePage {
+  id: string;
+  type: 'PAGE';
   children: FakeNode[];
   selection: FakeNode[];
   appendChild(node: FakeNode): void;
+  insertChild(index: number, node: FakeNode): void;
 }
 
 export interface FakeFigma {
@@ -63,6 +103,27 @@ export interface FakeFigma {
   page: FakePage;
   /** Materialize a registered, un-parented node of `type` (for seeding selection). */
   makeNode(type: string): FakeNode;
+  variableCollections: FakeVariableCollection[];
+  variables: FakeVariable[];
+}
+
+export interface FakeVariableCollection {
+  id: string;
+  name: string;
+  defaultModeId: string;
+  modes: Array<{ modeId: string; name: string }>;
+  removed: boolean;
+  remove(): void;
+}
+
+export interface FakeVariable {
+  id: string;
+  name: string;
+  resolvedType: 'FLOAT' | 'COLOR';
+  collection: FakeVariableCollection;
+  valuesByMode: Record<string, number | RGBA>;
+  setValueForMode(modeId: string, value: number | RGBA): void;
+  remove(): void;
 }
 
 const NAME_BY_TYPE: Record<string, string> = {
@@ -77,8 +138,28 @@ export function createFakeFigma(): FakeFigma {
   const byId = new Map<string, FakeNode>();
   const children: FakeNode[] = [];
   let idCounter = 0;
+  const variableCollections: FakeVariableCollection[] = [];
+  const variables: FakeVariable[] = [];
+
+  const detach = (node: FakeNode): void => {
+    const siblings = node.parent?.children;
+    if (siblings) {
+      const index = siblings.indexOf(node);
+      if (index >= 0) siblings.splice(index, 1);
+    }
+    node.parent = null;
+  };
+
+  const place = (parent: FakeNode | FakePage, node: FakeNode, index?: number): void => {
+    detach(node);
+    const target = parent.children ?? [];
+    target.splice(index === undefined ? target.length : Math.min(index, target.length), 0, node);
+    node.parent = parent;
+  };
 
   const make = (type: string, name: string, width: number, height: number): FakeNode => {
+    const privatePluginData = new Map<string, string>();
+    const sharedPluginData = new Map<string, string>();
     const node: FakeNode = {
       id: `fake-${++idCounter}`,
       type,
@@ -96,12 +177,25 @@ export function createFakeFigma(): FakeFigma {
       strokes: [],
       strokeWeight: 1,
       strokeAlign: 'CENTER',
+      strokeTopWeight: 1,
+      strokeRightWeight: 1,
+      strokeBottomWeight: 1,
+      strokeLeftWeight: 1,
       cornerRadius: 0,
       topLeftRadius: 0,
       topRightRadius: 0,
       bottomRightRadius: 0,
       bottomLeftRadius: 0,
       effects: [],
+      layoutSizingHorizontal: 'FIXED',
+      layoutSizingVertical: 'FIXED',
+      layoutPositioning: 'AUTO',
+      layoutGrow: 0,
+      layoutAlign: 'INHERIT',
+      minWidth: null,
+      maxWidth: null,
+      minHeight: null,
+      maxHeight: null,
       ...(type === 'INSTANCE'
         ? {
             componentProperties: { Label: { type: 'TEXT', value: 'Old' } },
@@ -116,44 +210,151 @@ export function createFakeFigma(): FakeFigma {
       // Only a frame carries `clipsContent` (BaseFrameMixin) — a rect/ellipse must
       // NOT have the key, so `'clipsContent' in node` is false and the adapter's
       // container guard rejects a clipContent write on it.
-      ...(type === 'FRAME' ? { clipsContent: false } : {}),
+      ...(type === 'FRAME' ? {
+        clipsContent: false,
+        primaryAxisAlignItems: 'MIN' as const,
+        counterAxisAlignItems: 'MIN' as const,
+        paddingTop: 0,
+        paddingRight: 0,
+        paddingBottom: 0,
+        paddingLeft: 0,
+        itemSpacing: 0,
+        itemReverseZIndex: false,
+      } : {}),
+      ...(type === 'FRAME' || type === 'GROUP' ? { children: [] } : {}),
+      ...(type === 'TEXT'
+        ? {
+            characters: '',
+            fontName: { family: 'Inter', style: 'Regular' },
+            getRangeAllFontNames: () => [{ family: 'Inter', style: 'Regular' }],
+          }
+        : {}),
       removed: false,
+      parent: null,
+      ...(type === 'FRAME' || type === 'GROUP'
+        ? {
+            appendChild: (child: FakeNode) => place(node, child),
+            insertChild: (index: number, child: FakeNode) => place(node, child, index),
+          }
+        : {}),
       resize: (w, h) => {
         node.width = w;
         node.height = h;
       },
       remove: () => {
         node.removed = true;
-        const i = children.indexOf(node);
-        if (i >= 0) children.splice(i, 1);
+        detach(node);
         byId.delete(node.id);
       },
+      getPluginData: (key) => privatePluginData.get(key) ?? '',
+      setPluginData: (key, value) => {
+        if (value === '') privatePluginData.delete(key);
+        else privatePluginData.set(key, value);
+      },
+      getSharedPluginData: (namespace, key) => sharedPluginData.get(`${namespace}\0${key}`) ?? '',
+      setSharedPluginData: (namespace, key, value) => {
+        const composite = `${namespace}\0${key}`;
+    if (value === '') sharedPluginData.delete(composite);
+        else sharedPluginData.set(composite, value);
+      },
     };
+    if (type === 'FRAME') {
+      let layoutMode: 'NONE' | 'HORIZONTAL' | 'VERTICAL' = 'NONE';
+      Object.defineProperty(node, 'layoutMode', {
+        enumerable: true,
+        configurable: true,
+        get: () => layoutMode,
+        set: (next: 'NONE' | 'HORIZONTAL' | 'VERTICAL') => {
+          const enablesLayout = layoutMode === 'NONE' && next !== 'NONE';
+          layoutMode = next;
+          // Real Figma may reflow descendants as soon as auto layout is enabled.
+          // Model one indirect mutation so rollback tests cannot accidentally pass
+          // with a checkpoint that captures only the operation target.
+          if (enablesLayout) for (const child of node.children ?? []) child.resize(child.width + 7, child.height);
+        },
+      });
+    }
     byId.set(node.id, node);
     return node;
   };
 
   const page: FakePage = {
+    id: 'page',
+    type: 'PAGE',
     children,
     selection: [],
-    appendChild: (node) => {
-      children.push(node);
-    },
+    appendChild: (node) => place(page, node),
+    insertChild: (index, node) => place(page, node, index),
   };
 
   const figma = {
+    pluginId: 'plugin.test',
     createRectangle: () => make('RECTANGLE', 'Rectangle', 100, 100),
     createEllipse: () => make('ELLIPSE', 'Ellipse', 100, 100),
     createFrame: () => make('FRAME', 'Frame', 100, 100),
     createText: () => make('TEXT', 'Text', 100, 20),
     createLine: () => make('LINE', 'Line', 100, 0),
+    group: (nodes: FakeNode[], parent: FakeNode | FakePage, index?: number) => {
+      const group = make('GROUP', 'Group', 100, 100);
+      place(parent, group, index);
+      for (const node of nodes) place(group, node);
+      return group;
+    },
+    ungroup: (group: FakeNode) => {
+      const parent = group.parent ?? page;
+      const index = parent.children?.indexOf(group) ?? 0;
+      const grouped = [...(group.children ?? [])];
+      detach(group);
+      byId.delete(group.id);
+      grouped.forEach((node, offset) => place(parent, node, index + offset));
+    },
+    mixed: Symbol('mixed'),
+    loadFontAsync: async () => {},
     currentPage: page,
     getNodeByIdAsync: async (id: string) => byId.get(id) ?? null,
+    variables: {
+      createVariableCollection: (name: string) => {
+        const id = `collection-${++idCounter}`;
+        const collection: FakeVariableCollection = {
+          id,
+          name,
+          defaultModeId: `${id}:mode-1`,
+          modes: [{ modeId: `${id}:mode-1`, name: 'Mode 1' }],
+          removed: false,
+          remove: () => {
+            collection.removed = true;
+            const index = variableCollections.indexOf(collection);
+            if (index >= 0) variableCollections.splice(index, 1);
+            for (const variable of [...variables]) if (variable.collection === collection) variable.remove();
+          },
+        };
+        variableCollections.push(collection);
+        return collection;
+      },
+      createVariable: (name: string, collection: FakeVariableCollection, resolvedType: 'FLOAT' | 'COLOR') => {
+        const variable: FakeVariable = {
+          id: `variable-${++idCounter}`,
+          name,
+          resolvedType,
+          collection,
+          valuesByMode: {},
+          setValueForMode: (modeId, value) => { variable.valuesByMode[modeId] = value; },
+          remove: () => {
+            const index = variables.indexOf(variable);
+            if (index >= 0) variables.splice(index, 1);
+          },
+        };
+        variables.push(variable);
+        return variable;
+      },
+    },
   };
 
   return {
     figma: figma as unknown as PluginAPI,
     page,
     makeNode: (type) => make(type, NAME_BY_TYPE[type] ?? type, 100, 100),
+    variableCollections,
+    variables,
   };
 }

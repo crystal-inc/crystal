@@ -13,6 +13,7 @@
     "export:openapi": "tsx scripts/export-openapi.ts"
   },
   "dependencies": {
+    "@glaze/plugin-runtime": "workspace:*",
     "@repo/api-contracts": "workspace:*",
     "@orpc/contract": "catalog:orpc",
     "@orpc/server": "catalog:orpc",

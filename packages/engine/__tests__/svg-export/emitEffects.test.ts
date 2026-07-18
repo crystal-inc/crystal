@@ -33,7 +33,7 @@ describe('emitEffectsFilter', () => {
     const ctx = makeCtx();
     const ref = emitEffectsFilter([{ type: 'backgroundBlur', visible: true, radius: 8 }], ctx);
     expect(ref).toBeNull();
-    expect(ctx.report.build().lossy.some((e) => e.kind === 'backdrop-unsupported')).toBe(true);
+    expect(ctx.degradations.some((d) => d.code === 'backdrop-unsupported')).toBe(true);
   });
 
   it('skips hidden effects', () => {

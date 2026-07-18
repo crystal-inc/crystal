@@ -5,7 +5,7 @@ import { getGeometryConfig } from '../nodes/typeConfig';
 import { nodeToSubPaths } from '../paths';
 import { fmt } from './format';
 import { escapeXmlAttr } from './escapeXml';
-import { fillToAttrs, strokeToAttrs } from './emitPaint';
+import { fillToAttrs, strokeToAttrs, strokeBorderPathMarkup } from './emitPaint';
 import { subPathsToPathD, roundedRectPathD } from './emitPath';
 import { emitTextBody } from './emitText';
 import type { SerializeContext } from './context';
@@ -28,18 +28,18 @@ function emitImageBody(node: BaseNode, ctx: SerializeContext): string {
 
   // The SVG `<image>` carries only `src` + the node box; every other image
   // attribute is dropped (the output stretches to the box regardless). Rule 2
-  // (never-silent): record each dropped attribute.
+  // (never-silent): record each dropped attribute as its own degradation.
   if (img.fit !== 'fill') {
-    ctx.report.add('image-attributes-dropped', `image fit "${img.fit}" approximated as stretch`);
+    ctx.addDegradation('image-attributes-dropped', `image fit "${img.fit}" approximated as stretch`);
   }
   if (!imageAdjustmentsAreNeutral(img.adjustments)) {
-    ctx.report.add('image-attributes-dropped', 'image tone adjustments dropped');
+    ctx.addDegradation('image-attributes-dropped', 'image tone adjustments dropped');
   }
   if (img.cropTransform !== undefined && !cropTransformIsIdentity(img.cropTransform)) {
-    ctx.report.add('image-attributes-dropped', 'image crop dropped');
+    ctx.addDegradation('image-attributes-dropped', 'image crop dropped');
   }
   if (img.tileScale !== undefined && img.tileScale !== 1) {
-    ctx.report.add('image-attributes-dropped', `image tile scale ${img.tileScale} dropped`);
+    ctx.addDegradation('image-attributes-dropped', `image tile scale ${img.tileScale} dropped`);
   }
 
   // preserveAspectRatio="none" mirrors the default 'fill' fit (stretch to box).
@@ -74,6 +74,11 @@ function geometry(node: BaseNode, ctx: SerializeContext): Geometry | null {
       const rule = hasComponent(node, 'path') ? node.components.path.fillRule : 'nonzero';
       return { tag: 'path', attrs: `d="${d}"`, fillRule: rule === 'evenodd' ? 'evenodd' : undefined };
     }
+    case 'radial': {
+      // Polygon / star: emit the derived contour as a nonzero-fill path.
+      const d = subPathsToPathD(nodeToSubPaths(node), p);
+      return d ? { tag: 'path', attrs: `d="${d}"` } : null;
+    }
     case 'none':
       return null;
   }
@@ -84,8 +89,11 @@ function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
   const p = ctx.precision;
   const box = `x="0" y="0" width="${fmt(t.width, p)}" height="${fmt(t.height, p)}"`;
 
+  // Corner smoothing (squircle) is drawn as a plain rounded corner — a still-drawn
+  // approximation the pure engine can't bake. Never-silent: the loss is REPORTED as
+  // an `approximated` outcome (the rounded geometry is DRAWN, but not the squircle).
   if (hasComponent(node, 'cornerSmoothing') && node.components.cornerSmoothing.cornerSmoothing > 0) {
-    ctx.report.add('squircle-approximated', 'corner smoothing approximated as rounded corners');
+    ctx.addDegradation('squircle-approximated', 'corner smoothing approximated as rounded corners', 'approximated');
   }
 
   const radius = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : 0;
@@ -108,29 +116,39 @@ function emitGeometryBody(node: BaseNode, ctx: SerializeContext): string {
   if (hasComponent(node, 'arrowheads')) {
     const a = node.components.arrowheads;
     if (a.startArrowhead !== 'none' || a.endArrowhead !== 'none') {
-      ctx.report.add('arrowhead-unsupported', 'line/arrow arrowheads not emitted as geometry');
+      ctx.addDegradation('arrowhead-unsupported', 'line/arrow arrowheads not emitted as geometry');
     }
   }
 
+  const strokes = hasComponent(node, 'strokes') ? node.components.strokes.strokes : [];
   const fillAttrs = (hasComponent(node, 'fills') ? node.components.fills.fills : [])
     .map((f) => fillToAttrs(f, ctx))
     .filter((x): x is string => x !== null);
-  const strokeAttrs = (hasComponent(node, 'strokes') ? node.components.strokes.strokes : [])
+  // Uniform strokes fold onto the geometry element; a PER-SIDE stroke is its own
+  // filled even-odd border contour path (matches the render), so it's split out.
+  const strokeAttrs = strokes
+    .filter((s) => s.weight.kind !== 'per-side')
     .map((s) => strokeToAttrs(s, ctx))
+    .filter((x): x is string => x !== null);
+  const borderPaths = strokes
+    .map((s) => strokeBorderPathMarkup(node, s, ctx))
     .filter((x): x is string => x !== null);
 
   const rule = geom.fillRule ? ` fill-rule="${geom.fillRule}"` : '';
 
-  // Common case — at most one fill and one stroke fold into a single element.
-  if (fillAttrs.length <= 1 && strokeAttrs.length <= 1) {
+  // Common case — no per-side borders, at most one fill and one stroke fold into
+  // a single element.
+  if (borderPaths.length === 0 && fillAttrs.length <= 1 && strokeAttrs.length <= 1) {
     const fill = fillAttrs[0] ?? 'fill="none"';
     const stroke = strokeAttrs[0] ? ` ${strokeAttrs[0]}` : '';
     return `<${geom.tag} ${geom.attrs} ${fill}${stroke}${rule}/>`;
   }
 
-  // Multiple fills/strokes stack as separate coincident elements (bottom→top).
+  // Multiple fills/strokes stack as separate coincident elements (bottom→top),
+  // with per-side border contour paths painted on top.
   const layers: string[] = [];
   for (const fill of fillAttrs) layers.push(`<${geom.tag} ${geom.attrs} ${fill} stroke="none"${rule}/>`);
   for (const stroke of strokeAttrs) layers.push(`<${geom.tag} ${geom.attrs} fill="none" ${stroke}${rule}/>`);
+  layers.push(...borderPaths);
   return layers.join('');
 }
