@@ -34,6 +34,7 @@ export function artifactPath(
 export function createWdioConfig(
   target: Readonly<E2ETarget>,
 ): Options.Testrunner {
+  const targetSuites = wdioSuitesForTarget(target);
   const artifactHooks = createFailureArtifactHooks(target, {
     webdriverLogPath: process.env.WDIO_LOG_PATH,
     // Opt-in native screen recording for retried/failing macOS attempts; the
@@ -54,11 +55,10 @@ export function createWdioConfig(
     // The default (no `--suite`) run stays the cheap editor gate. Every other
     // suite is reachable through `suites` below — WDIO's `--suite` REPLACES this
     // glob, so suites need not be listed here to be discoverable. See suites.ts.
-    specs: [resolve(e2eRoot, "tests/editor/**/*.e2e.ts")],
+    specs: targetSuites.editor ?? [],
     // The explicit suite taxonomy (smoke / app / editor / renderer / performance
-    // / native / full / future / quarantine), scoped to this target — the web
-    // target omits native-only suites, macOS includes them.
-    suites: wdioSuitesForTarget(target),
+    // / macos-shell / full / future / quarantine), capability-scoped to target.
+    suites: targetSuites,
     waitforTimeout: 10_000,
     // Per-test timeout floor. WDIO's Mocha default is 10s — SHORTER than the
     // harness's own longest single waits (performance.ts `READINESS_TIMEOUT_MS`

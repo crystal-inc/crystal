@@ -1,7 +1,11 @@
 import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
-import type { E2ETarget } from "../harness/core/target.js";
+import {
+  supportsCapability,
+  type E2ETarget,
+  type HarnessCapability,
+} from "../harness/core/target.js";
 
 /**
  * The e2e SUITE TAXONOMY — a single, explicit registry of which spec files each
@@ -17,13 +21,13 @@ import type { E2ETarget } from "../harness/core/target.js";
  *
  *   PRIMARY suites   — own a directory of specs (`tests/<name>/**`). Exactly one
  *                      per product area: editor, app, renderer, performance,
- *                      native, future.
+ *                      macOS shell, future.
  *   COMPOSED suites  — curated selections over the primaries:
  *                        smoke      — a tiny, fast gate (one editor + one input
  *                                     spec) run on every change.
  *                        full       — every CURRENT-PRODUCT primary, EXCLUDING
- *                                     `future` (which is expected-red). Native
- *                                     is folded in only on the macOS target.
+ *                                     `future` (which is expected-red). Target
+ *                                     eligibility is capability-driven.
  *                        quarantine — known-flaky specs, kept OUT of the gating
  *                                     smoke/full suites and only run explicitly.
  *
@@ -39,7 +43,7 @@ import type { E2ETarget } from "../harness/core/target.js";
  *                          `smoke`, web `editor`.
  *   OPT-IN / EXPENSIVE — run deliberately (heavier, slower, or host-gated):
  *                          `renderer` (visual diffing), `performance`,
- *                          `native` (macOS + Appium), `full`.
+ *                          `macos-shell` (Mac2), `full`.
  *   EXPECTED-RED       — `future`: oracle specs for not-yet-built behavior; run
  *                          on purpose to watch for a feature landing, never in a
  *                          gating run.
@@ -62,7 +66,7 @@ export type PrimarySuiteName =
   | "app"
   | "renderer"
   | "performance"
-  | "native"
+  | "macos-shell"
   | "future";
 
 export type ComposedSuiteName = "smoke" | "full" | "quarantine";
@@ -75,8 +79,10 @@ export type SuiteCost = "cheap" | "expensive";
 interface PrimarySuiteDef {
   /** e2e-root-relative directory this suite owns (all its `*.e2e.ts` specs). */
   readonly dir: string;
-  /** Runnable only on the macOS target (native OS-shell coverage). */
-  readonly nativeOnly: boolean;
+  /** Platforms on which this product area exists. Omitted means every platform. */
+  readonly platforms?: readonly E2ETarget["os"][];
+  /** Semantic harness capabilities required by every spec in the suite. */
+  readonly requires?: readonly HarnessCapability[];
   /** Cadence hint — cheap suites run frequently, expensive ones are opt-in. */
   readonly cost: SuiteCost;
   /** Oracle specs for unbuilt behavior — expected to fail today. */
@@ -91,37 +97,35 @@ interface PrimarySuiteDef {
 export const PRIMARY_SUITES = {
   editor: {
     dir: "tests/editor",
-    nativeOnly: false,
     cost: "cheap",
     expectedRed: false,
   },
   app: {
     dir: "tests/app",
-    nativeOnly: false,
     cost: "cheap",
     expectedRed: false,
   },
   renderer: {
     dir: "tests/renderer",
-    nativeOnly: false,
+    requires: ["visualComparison"],
     cost: "expensive",
     expectedRed: false,
   },
   performance: {
     dir: "tests/performance",
-    nativeOnly: false,
+    requires: ["webPageExecution"],
     cost: "expensive",
     expectedRed: false,
   },
-  native: {
+  "macos-shell": {
     dir: "tests/native",
-    nativeOnly: true,
+    platforms: ["macos"],
+    requires: ["macosShell"],
     cost: "expensive",
     expectedRed: false,
   },
   future: {
     dir: "tests/future",
-    nativeOnly: false,
     cost: "expensive",
     expectedRed: true,
   },
@@ -133,22 +137,46 @@ export const PRIMARY_SUITE_NAMES = [
   "app",
   "renderer",
   "performance",
-  "native",
+  "macos-shell",
   "future",
 ] as const satisfies readonly PrimarySuiteName[];
 
 /**
  * The `full` suite's members: every current-product primary, EXCLUDING the
- * expected-red `future` suite. Native is included here but the per-target WDIO
- * builder drops it on the web target.
+ * expected-red `future` suite. The builder drops any member whose platform or
+ * capability requirements are unavailable on the selected target.
  */
 export const FULL_SUITE_MEMBERS = [
   "editor",
   "app",
   "renderer",
   "performance",
-  "native",
+  "macos-shell",
 ] as const satisfies readonly PrimarySuiteName[];
+
+export interface SpecEligibility {
+  /** Platforms on which this specific behavior is meaningful. */
+  readonly platforms?: readonly E2ETarget["os"][];
+  /** Capabilities required in addition to its owning primary suite. */
+  readonly requires?: readonly HarnessCapability[];
+}
+
+/**
+ * Narrow exceptions inside otherwise shared product-area suites. Specs absent
+ * from this registry inherit only their primary suite's eligibility. This is
+ * explicit data, not runtime filename inference.
+ */
+export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> =
+  Object.freeze({
+    "tests/app/import-export.e2e.ts": { requires: ["fileImport"] },
+    "tests/app/keyboard-clipboard.e2e.ts": { requires: ["keyboard"] },
+    "tests/editor/create-delete-undo.e2e.ts": { requires: ["keyboard"] },
+    "tests/editor/hierarchy.e2e.ts": { requires: ["keyboard"] },
+    "tests/editor/selection.e2e.ts": { requires: ["keyboard"] },
+    "tests/editor/text-editing.e2e.ts": { requires: ["keyboard"] },
+    "tests/editor/transforms.e2e.ts": { requires: ["keyboard"] },
+    "tests/editor/viewport.e2e.ts": { requires: ["scrollWheel"] },
+  } satisfies Readonly<Record<string, SpecEligibility>>);
 
 /**
  * The `smoke` suite: a minimal, fast gate. One editor spec + one input spec —
@@ -177,9 +205,17 @@ function primarySuiteGlob(name: PrimarySuiteName): string {
   return e2eSpec(`${PRIMARY_SUITES[name].dir}/${SPEC_GLOB_SUFFIX}`);
 }
 
-/** Whether a primary suite is runnable only on the macOS target. */
-export function isNativeOnly(name: PrimarySuiteName): boolean {
-  return PRIMARY_SUITES[name].nativeOnly;
+function eligibilityAllows(
+  target: Readonly<E2ETarget>,
+  eligibility: SpecEligibility,
+): boolean {
+  return (
+    (eligibility.platforms === undefined ||
+      eligibility.platforms.includes(target.os)) &&
+    (eligibility.requires ?? []).every((capability) =>
+      supportsCapability(target, capability),
+    )
+  );
 }
 
 /**
@@ -195,40 +231,63 @@ export function primarySuitesForSpec(spec: string): PrimarySuiteName[] {
   });
 }
 
+/** Whether one concrete spec is runnable on `target`. */
+export function isSpecEligible(
+  target: Readonly<E2ETarget>,
+  spec: string,
+): boolean {
+  const primaries = primarySuitesForSpec(spec);
+  if (primaries.length !== 1) return false;
+  const primary = primaries[0];
+  if (primary === undefined) return false;
+  return (
+    eligibilityAllows(target, PRIMARY_SUITES[primary] as PrimarySuiteDef) &&
+    eligibilityAllows(target, SPEC_ELIGIBILITY[spec] ?? {})
+  );
+}
+
+function primarySuitePatterns(
+  name: PrimarySuiteName,
+  target: Readonly<E2ETarget>,
+): string[] | undefined {
+  if (!eligibilityAllows(target, PRIMARY_SUITES[name] as PrimarySuiteDef)) {
+    return undefined;
+  }
+  const dir = PRIMARY_SUITES[name].dir;
+  const exclusions = Object.keys(SPEC_ELIGIBILITY)
+    .filter(
+      (spec) => spec.startsWith(`${dir}/`) && !isSpecEligible(target, spec),
+    )
+    .map((spec) => `!${e2eSpec(spec)}`);
+  return [primarySuiteGlob(name), ...exclusions];
+}
+
 /**
- * Build the WDIO `suites` map for a target. The web target OMITS native-only
- * suites (so `--suite native` on web fails loudly rather than running native
- * specs headless); the macOS target includes them. `full` folds native in only
- * on macOS. `quarantine` may be empty — WDIO reports an empty requested suite
- * loudly, which is the intended signal when nothing is quarantined.
- *
- * Touch/mobile targets (`ios-simulator`, `android-emulator`) run the SAME
- * cross-platform suites (editor / app / renderer / performance / smoke / full)
- * through the touch binding — no per-target scenario rewrite. They deliberately
- * do NOT pick up the `native` suite: that suite is macOS OS-SHELL coverage
- * (window / menu / clipboard via `macos:` commands), which is macOS-specific.
- * The gate below is therefore `os === 'macos'`, not `host === 'native'` — a
- * native host is not automatically macOS-shell-capable. Mobile-native OS
- * behaviors get their own `.ios.e2e.ts` / `.android.e2e.ts` specs when they are
- * authored; until then a mobile target's `full` is every current-product
- * primary minus `native`.
+ * Build the WDIO `suites` map for a target. A primary suite is omitted when its
+ * requirements are unavailable. Narrowly incompatible specs are excluded from
+ * an otherwise shared suite with explicit negative patterns. `quarantine` may
+ * be empty — WDIO reports an empty requested suite loudly, which is the intended
+ * signal when nothing is quarantined.
  */
 export function wdioSuitesForTarget(
   target: Readonly<E2ETarget>,
 ): Record<string, string[]> {
-  const includeNative = target.os === "macos";
   const suites: Record<string, string[]> = {};
 
   for (const name of PRIMARY_SUITE_NAMES) {
-    if (PRIMARY_SUITES[name].nativeOnly && !includeNative) continue;
-    suites[name] = [primarySuiteGlob(name)];
+    const patterns = primarySuitePatterns(name, target);
+    if (patterns !== undefined) suites[name] = patterns;
   }
 
-  suites.smoke = SMOKE_SPECS.map((relative) => e2eSpec(relative));
-  suites.full = FULL_SUITE_MEMBERS.filter(
-    (name) => includeNative || !PRIMARY_SUITES[name].nativeOnly,
-  ).map((name) => primarySuiteGlob(name));
-  suites.quarantine = QUARANTINE.map((relative) => e2eSpec(relative));
+  suites.smoke = SMOKE_SPECS.filter((spec) => isSpecEligible(target, spec)).map(
+    (relative) => e2eSpec(relative),
+  );
+  suites.full = FULL_SUITE_MEMBERS.flatMap(
+    (name) => primarySuitePatterns(name, target) ?? [],
+  );
+  suites.quarantine = QUARANTINE.filter((spec) =>
+    isSpecEligible(target, spec),
+  ).map((relative) => e2eSpec(relative));
 
   return suites;
 }
