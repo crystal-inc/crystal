@@ -2672,7 +2672,7 @@ git commit -m "perf(accessibility): scale the complete active-page mirror"
 ### Task 25: Add suite taxonomy, repeatability gates, and cheap local commands
 
 > **STATUS (2026-07-16, autonomous).** Steps 1–4 + 6 DONE — verified: `suites.ts` explicit taxonomy
-> (primaries editor/app/renderer/performance/native[macOS-only]/future + composed smoke/full[excl.
+> (primaries editor/app/renderer/performance/macos-shell/future + composed smoke/full[excl.
 > future]/quarantine), WDIO `--suite` wiring, 9+ local commands, repeatability via a quarantine-list +
 > `--repeat` (NOT silent retries), cost cadence as data/comments (not `e2e/README.md`). `e2e:test:unit`
 > 152 (+9 taxonomy: no-orphan / no-phantom / registry≡disk both ways / full-excludes-future /
@@ -2754,18 +2754,20 @@ Windows application does not stop Tasks 1-25.
 
 ### Task 26: Add future targets without rewriting scenarios
 
-> **STATUS (2026-07-16, autonomous).** Steps 1 + 3 + 5 DONE — verified: `ios-simulator` +
-> `android-emulator` targets (host native, input touch, fail-fast on missing `GLAZE_IOS_APP` /
-> `GLAZE_ANDROID_APP`), `touch.ts` (the SAME gesture API replayed as `pointerType:'touch'` W3C sequences;
-> pinch = 2 synchronized fingers; `createInput` selects it by `input:'touch'` so shared specs don't
-> branch), `remoteProvider.ts` (session-config-only, NO provider SDK; null/free without creds) + iOS/Android
-> wdio scaffolds + suite mapping. `e2e:test:unit` 166 (+14 `futureTargets.test.ts`), `e2e:check-types`
-> clean; commit `f827cb15`. Every shared scenario + `editor.node(name)` UNCHANGED. Necessary type-ripple
-> (`input.ts`/`app.ts`/`artifactManifest.ts`/`visualProfile.ts`, all in e2e/, from the target-union
-> widening). NOTES: Android renderer key `'skia-gl'` is a documented PLACEHOLDER (no Android product
-> backend). Steps 2 (Appium driver doctor), 4 (real-WebView AX proof + hide the `element.ts` os-branch),
-> 7 (end-state gate) are LIVE human-gated; Step 6 (Windows) DEFERRED (no product artifact); `e2e/README.md`
-> left USER-OWNED.
+> **STATUS (2026-07-18, extensibility audit).** Steps 1 + 3 + 5 are implemented at contract level.
+> Target identity is derived from one canonical registry; semantic capabilities independently select
+> suites and resolve accessibility, input, file, visual, session, and evidence adapters. There is no
+> `input` discriminator, implicit web/macOS fallback, or copied/generated platform scenario. iOS uses
+> Appium XCUITest touch bindings and defaults to the repo's real `iPad Pro 11-inch (M5)` simulator; its
+> 834x1210@2x visual profile was measured locally. Android remains a predefined target whose renderer
+> and package output are explicit placeholders because no Android product host exists. Execution
+> profiles isolate device/OS/viewport/DPR/locale/theme/local-vs-remote baselines and runs. Every WDIO
+> config uses the same local/remote composition; local is credential-free, while remote replaces the
+> local package with `GLAZE_REMOTE_APP_REFERENCE` and skips local Appium/artifact checks. Mac2 requires
+> that reference to be a path visible on the remote Appium host; iOS/Android may use a URL/provider
+> artifact id. Unit/type gates are green at 212 tests. Still pending and not claimed: packaged iPad
+> Appium/AX proof, real Android host/proof, Windows transport, full device matrix, and the final tracked
+> operating README. `e2e/README.md` and generated rule copies remain USER-OWNED here.
 
 **Files:**
 - Create: `e2e/config/wdio.ios.ts`
@@ -2779,15 +2781,15 @@ Windows application does not stop Tasks 1-25.
 - Expand: `e2e/README.md`
 
 **Interfaces:**
-- Consumes: `GLAZE_IOS_APP`, `GLAZE_ANDROID_APP`, local simulator/emulator identity, Appium XCUITest/UiAutomator2, and optional remote-provider credentials.
+- Consumes: deterministic local build outputs, local simulator/emulator identity, Appium XCUITest/UiAutomator2, execution profiles, and optional remote-provider credentials/application reference.
 - Produces: future target/session/input bindings while preserving every shared scenario and `editor.node(name)`.
 
 - [x] **Step 1: Extend target types and fail fast on missing artifacts**
 
-Add `ios-simulator` and `android-emulator` with `host: 'native'`, `input: 'touch'`, renderer keys
-matching the product backend, and independent baseline keys. Config reads exact app paths from
-`GLAZE_IOS_APP`/`GLAZE_ANDROID_APP` and throws a startup error naming the missing variable before
-starting Appium.
+Add `ios-simulator` and `android-emulator` to the canonical registry with independent semantic
+capabilities, renderer identities, and execution-profile keys. Derive package paths from verified
+build outputs; local `onPrepare` throws naming the missing artifact and build command before Appium.
+Do not accept machine-local app paths through environment variables.
 
 - [ ] **Step 2: Add pinned local Appium drivers when each product artifact exists**
 
@@ -2811,9 +2813,10 @@ acceptable on 1k/10k fixtures. If a platform exposes a different locator transpo
 
 - [x] **Step 5: Add remote farms as session configuration only**
 
-`remoteProvider.ts` maps environment credentials, remote capabilities, tunnel settings, and
-artifact URLs. Local and farm targets reference the same suites/harness/specs. No provider SDK may
-enter editor tests, and absence of credentials leaves all local commands unchanged and free.
+`remoteProvider.ts` maps environment credentials, remote capabilities, tunnel settings, and a
+server-visible application reference. Every target config composes it through the same boundary.
+Local and farm targets reference the same suites/harness/specs. No provider SDK may enter editor
+tests, and absence of credentials leaves all local commands unchanged and free.
 
 - [ ] **Step 6: Evaluate Windows only when the product host exists**
 

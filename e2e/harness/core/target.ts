@@ -255,10 +255,11 @@ export type BuildMode = "debug" | "release";
  * - `macos-metal`: the Tauri bundle. VERIFIED against apps-native +
  *   `e2e:build:macos` (`cargo tauri build --debug` →
  *   `target/debug/bundle/macos/glaze.app`).
- * - `ios-simulator` / `android-emulator`: best-effort, **UNVERIFIED**. No
- *   product host is built for either yet (see `E2ETarget.renderer`), so these
- *   are the EXPECTED Tauri `gen/{apple,android}` output locations — confirm and
- *   correct them the moment a mobile product host actually ships.
+ * - `ios-simulator`: the iPadOS product host and generated Xcode project exist,
+ *   but the packaged `.app` output path remains **UNVERIFIED** until the first
+ *   Appium build proof.
+ * - `android-emulator`: best-effort, **UNVERIFIED**. No Android product host is
+ *   generated yet, so this is the expected Tauri Gradle output location.
  *
  * INTENTIONALLY `Partial` (unlike a compile-total `Record<E2ETarget["id"], …>`):
  * a non-native os (web) has NO packaged application bundle — it is served as
@@ -289,8 +290,8 @@ const PACKAGED_NATIVE_TARGET_IDS = Object.keys(
 /**
  * The e2e build script that produces each packaged-native target's bundle —
  * named in the fail-fast error so an absent artifact tells you exactly what to
- * run. iOS/android scripts don't exist yet (no product host); named for when
- * they do (see the UNVERIFIED note on `PACKAGED_APP_BUILD_OUTPUT`).
+ * run. iOS/Android E2E build scripts do not exist yet; these names describe the
+ * commands the live platform proof must add after verifying real outputs.
  */
 const PACKAGED_APP_BUILD_SCRIPT: Record<PackagedNativeTargetId, string> = {
   "macos-metal": "pnpm e2e:build:macos",

@@ -10,6 +10,7 @@ import type { Harness } from "../../harness/index.js";
 import { parseVisiblePositionValue } from "../../harness/editor/editor.js";
 
 const harnessRoot = fileURLToPath(new URL("../../harness/", import.meta.url));
+const configRoot = fileURLToPath(new URL("../../config/", import.meta.url));
 const sharedSpec = fileURLToPath(
   new URL("../editor/move-node.e2e.ts", import.meta.url),
 );
@@ -57,6 +58,26 @@ test("core source cannot depend on editor harness code", async () => {
 
   for (const [name, source] of sources) {
     assert.doesNotMatch(source, /(?:\/harness\/editor\/|\.\.\/editor)/, name);
+  }
+});
+
+test("general platform configuration cannot depend on editor harness code", async () => {
+  const names = (await readdir(configRoot)).filter((name) =>
+    name.endsWith(".ts"),
+  );
+  const sources = await Promise.all(
+    names.map(
+      async (name) =>
+        [name, await readFile(`${configRoot}${name}`, "utf8")] as const,
+    ),
+  );
+
+  for (const [name, source] of sources) {
+    assert.doesNotMatch(
+      source,
+      /(?:\/harness\/editor\/|\.\.\/harness\/editor)/,
+      name,
+    );
   }
 });
 

@@ -43,7 +43,7 @@ interface XcuitestCapabilities extends WebdriverIO.Capabilities {
 
 const target = configureTarget(IOS_TARGET);
 const remote = resolveRemoteSession();
-const deviceName = process.env.GLAZE_IOS_DEVICE ?? "iPhone 15";
+const deviceName = process.env.GLAZE_IOS_DEVICE ?? "iPad Pro 11-inch (M5)";
 const osVersion = process.env.GLAZE_IOS_VERSION ?? "managed";
 export const execution = configureExecution(
   createExecutionContext(
