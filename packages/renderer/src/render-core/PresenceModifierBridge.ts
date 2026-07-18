@@ -4,9 +4,8 @@
  *
  * The transform/corner-radius gestures express a live preview as a per-frame
  * `GesturePresence` — `{ kind, nodeIds, overrides: Map<id, NodeComponentOverride> }`
- * — NOT as a scene-graph write (the graph commits once on pointerup). The live
- * PixiJS renderer reads that overlay and merges it (`effectiveTransform.ts`).
- * render-core, being read-only over the scene, needs the SAME preview through
+ * — NOT as a scene-graph write (the graph commits once on pointerup). render-core,
+ * being read-only over the scene, receives the preview through
  * its modifier overlay (`set_modifier` / `set_modifier_box` / `set_modifier_corner`).
  * This bridge is the one translator: presence snapshot → modifier calls. The
  * gestures stay render-core-agnostic — they only ever write presence.

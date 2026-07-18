@@ -305,10 +305,7 @@ export function useRenderProfiler(): RenderProfilerState {
           : { dtMs: 0, wasmRenderMs: 0, tsEngineMs: 0, browserGapMs: 0 },
         budgetAvg: computeAvgBudgetSplit(avgFrames),
         summary: last ? computeCurrentFrameSummary(last) : null,
-        lanes: [
-          laneReadout('image-decode', instr.imageDecode),
-          laneReadout('font-bake', instr.fontWorker),
-        ],
+        lanes: [laneReadout('image-decode', instr.imageDecode)],
         gpuSubmitMs: flushSubmitMs,
         loaf: loafStats(loafRef.current),
         recentLoaf: [...loafRef.current],

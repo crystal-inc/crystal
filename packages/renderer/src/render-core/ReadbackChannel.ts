@@ -13,10 +13,10 @@
  *   - `text_extents(id)` → 2×f32 `[content_width, total_height]`.
  *   - `measure_label(ptr, len, font_size)` → an f32 advance width.
  *
- * {@link createRenderCoreReadbackChannel} is the real implementation; the editor
- * consumer that drives it (caret/selection mapping off `getLayoutSnapshot`) is
- * wired at the renderer-v2 flip — this channel + its decoder land now so the
- * boundary is typed and unit-tested ahead of that.
+ * {@link createRenderCoreReadbackChannel} is the production implementation used
+ * by editor consumers such as caret/selection mapping through
+ * `getLayoutSnapshot`. The channel and decoder keep the boundary typed and
+ * independently testable.
  */
 import type { RGBA } from '@repo/paint';
 import type {
@@ -63,9 +63,8 @@ export interface ReadbackChannel {
   /**
    * EYEDROPPER PIXEL READ-BACK (9b.7). The RGBA of a single DEVICE pixel at
    * top-left screen-space `(x, y)` on the painted GL/Skia surface — the ONLY
-   * renderer→TS pixel channel besides the text snapshots. After the flip the
-   * eyedropper picks a color from THIS, not the (no-longer-painting) PixiJS
-   * canvas. Synchronous: a pointer-up reads it inline. `x` / `y` are DEVICE
+   * renderer→TS pixel channel besides the text snapshots. The eyedropper reads
+   * color from this channel. Synchronous: a pointer-up reads it inline. `x` / `y` are DEVICE
    * pixels (the caller multiplies CSS coords by `canvas.width / rect.width`,
    * matching what render-core painted). Returns `null` when the read is
    * out-of-bounds / fails / no module is attached.

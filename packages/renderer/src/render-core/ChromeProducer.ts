@@ -29,7 +29,7 @@ interface MarqueeSource {
   readonly marquee: MarqueeState | null;
 }
 
-/** The snap-guides getter the `'snap'` plugin (SnapGuideStore / SnapRenderer) exposes. */
+/** The snap-guides getter exposed by the `'snap'` plugin (`SnapGuideStore`). */
 interface SnapGuideSource {
   getGuides(): readonly SnapLine[];
 }
@@ -107,11 +107,8 @@ function nodeChangeAffectsGrids(dirty: DirtyFlags): boolean {
 
 /**
  * Gathers the per-frame chrome from a render-AGNOSTIC engine context and encodes
- * it for the render-core chrome channel (`set_chrome`). This is the production
- * chrome PRODUCER the forked `RenderCoreCanvasEngine` drives each frame — the
- * counterpart to the PixiJS engine's `rendering/` chrome plugins (Selection /
- * Hover / ContainerLabel / CornerRadius / PathEdit renderers), which the fork
- * omits.
+ * it for the render-core chrome channel (`set_chrome`). `RenderCoreCanvasEngine`
+ * drives this production chrome producer each frame.
  *
  * The CONTEXT-DERIVABLE chrome lives here: selection boxes + size badge, the
  * hover outline, container labels, corner-radius handles, and the path-edit
@@ -119,13 +116,10 @@ function nodeChangeAffectsGrids(dirty: DirtyFlags): boolean {
  * worldTransformCache, viewport, theme, lodFlags)`.
  *
  * GESTURE-TRANSIENT chrome — the marquee rubber-band, snap guide lines, and the
- * pen creation preview — is ALSO gathered here (9b.13). Under the PixiJS engine
- * the gesture pushed these into a dedicated renderer (`getPlugin('marquee')`, …);
- * the fork has no such renderer, so the producer sources the SAME live gesture
- * state through the backend-neutral plugins it already shares with both engines:
+ * pen creation preview — is ALSO gathered here. The producer reads live gesture
+ * state through the engine plugins:
  *   - marquee → the `'selection'` plugin's `marquee` getter (SelectionHandler),
- *   - snap guides → the `'snap'` plugin's `getGuides()` (SnapGuideStore under the
- *     fork; SnapRenderer under PixiJS — both expose the same surface),
+ *   - snap guides → the `'snap'` plugin's `getGuides()` (`SnapGuideStore`),
  *   - pen creation → the `'pen-creation'` handler's `getPenPreviewState()`, fed
  *     through `collectPenCreationChrome`.
  *
@@ -151,7 +145,7 @@ export class ChromeProducer {
   private readonly context: SharedEngineContext;
   private readonly measure: (text: string, fontSize: number) => LabelMeasure;
   /**
-   * Cached output of the ONLY O(scene) collector (`collectContainerLabelsChrome`).
+   * Cached output of the first O(scene) collector (`collectContainerLabelsChrome`).
    * Recomputed only when a label-relevant input changed (see `build`); reused by
    * reference otherwise, so a drain / pure-pan frame pays O(1) for it instead of a
    * full `getAllNodes()` walk + per-label `measureText`.
@@ -200,7 +194,7 @@ export class ChromeProducer {
     // FOUT: the DOM `Inter` webfont changes canvas `measureText` advance widths when
     // it loads → ellipsis drifts. Drop BOTH the measure cache and the label cache on
     // a font load (Excalidraw's `loadingdone`-clears-charWidth pattern). This is the
-    // DOM FontFaceSet, distinct from render-core's harfbuzz/SDF `onFontRegistered`.
+    // DOM FontFaceSet, distinct from render-core's `onFontRegistered` callback.
     if (typeof document !== 'undefined' && document.fonts) {
       const onFontLoad = () => {
         measureCache.clear();

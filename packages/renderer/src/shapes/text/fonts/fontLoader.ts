@@ -62,10 +62,8 @@ export interface FontLoader {
   /** Read the current load state for telemetry / UI / tests. */
   getLoadState(family: string, weight: number, italic: boolean): FontLoadState;
   /**
-   * Subscribe to "a new (family, weight, italic) just finished loading".
-   * The SDF prewarm uses this to kick the bake pipeline once the font
-   * binary arrives; the engine re-renders when the resulting BitmapFont
-   * lands via `onMsdfRegistered`.
+   * Subscribe to "a new (family, weight, italic) just finished loading" so
+   * registration and scene-dirty consumers can react to the available binary.
    */
   onFontLoaded(listener: (family: string, weight: number, italic: boolean) => void): () => void;
   /** Detach all listeners; in-flight fetches keep running but are orphaned. */
@@ -397,8 +395,8 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
    * family. Covers ~99% of European users (Latin scripts) plus Russian /
    * Ukrainian / Bulgarian / Serbian (Cyrillic) + Modern Greek + Vietnamese.
    * Each subset is small (~10-30KB woff2). Total per font: ~70-100KB.
-   * Excluded: Arabic / Hebrew / Thai / Devanagari / CJK — lazy via the
-   * existing subsetLoadObserver path. Display fonts often missing Greek;
+   * Excluded: Arabic / Hebrew / Thai / Devanagari / CJK — loaded lazily on
+   * demand. Display fonts often missing Greek;
    * `subsets.filter` against fontsource's reported `meta.subsets` handles
    * that naturally — no 404 storm.
    */
@@ -920,9 +918,8 @@ export function createFontLoader(opts: FontLoaderOptions): FontLoader {
       if (destroyed) return;
       if (weight !== targetWeight) setState(family, weight, italic, 'loaded');
       notify(family, targetWeight, italic);
-      // Notify on the requested slot too when it differs from target —
-      // SDF prewarm + msdf-registered listeners are keyed by what the
-      // caller originally asked for, not the snapped slot. Without this,
+      // Notify on the requested slot too when it differs from target — listeners
+      // are keyed by what the caller originally asked for, not the snapped slot. Without this,
       // a subscriber that requested `Lato 200` never wakes up even
       // though Lato 100 (or 300) is now in the registry.
       if (weight !== targetWeight) notify(family, weight, italic);

@@ -62,8 +62,8 @@ export interface RegisteredFont {
    */
   unicodeRanges?: readonly (readonly [number, number])[];
   /**
-   * Default variation-axis values applied at SDF worker bake time. Used
-   * when ONE variable-font buffer is registered under MULTIPLE
+   * Default variation-axis values applied when the font face is materialized.
+   * Used when one variable-font buffer is registered under multiple
    * (weight, italic) slots — e.g. bundled `InterVariable-Italic.ttf`
    * registered at both (Inter, 400, italic) AND (Inter, 700, italic) so
    * we can lazy-bake italic + bold-italic from one binary. Each slot
@@ -104,8 +104,8 @@ export interface RegisterFontOptions {
    */
   unicodeRange?: string;
   /**
-   * Variation-axis values stamped on the registered entry. Threaded into
-   * the SDF worker so a single variable-font buffer can serve multiple
+   * Variation-axis values stamped on the registered entry so a single
+   * variable-font buffer can serve multiple
    * (weight, italic) slots at the correct weights. See
    * `RegisteredFont.defaultAxes`.
    */
@@ -488,13 +488,10 @@ export function isCodepointCovered(
  * Cmap-truth coverage for a (family, weight, italic) slot: does ANY registered
  * face (canonical + every subset) actually have a real glyph for `codepoint`?
  *
- * This is the SAME predicate the layout's `coverageSplit` uses
- * (`getRegisteredAllSubsets` + the `isCodepointCoveredByFont` cmap probe). The
- * SDF bake-trigger (`resolveRenderFonts`) routes codepoints through it so the
- * bake set matches the render set EXACTLY — closing the BUG-D blank-glyph gap
- * where layout (cmap probe) and bake (declared `unicode-range` metadata via
- * `isCodepointCovered`) could disagree for a font whose declared range differs
- * from its real cmap.
+ * This is the same predicate the layout's `coverageSplit` uses
+ * (`getRegisteredAllSubsets` + the `isCodepointCoveredByFont` cmap probe), so
+ * fallback decisions follow the real cmap rather than declared `unicode-range`
+ * metadata.
  *
  * Returns `null` when no face is registered yet OR HarfBuzz hasn't loaded —
  * coverage is unknown. Callers mirror `coverageSplit`'s cold-start rule: treat

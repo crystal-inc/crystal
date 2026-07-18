@@ -29,8 +29,8 @@ export class DragSnapHelper {
     const threshold = screenDistanceToWorld(SNAP_THRESHOLD, viewport);
     const snapResult = computeSnap(movingBounds, siblings, threshold);
 
-    const snapRenderer = this.context.getPlugin<SnapGuideStore>('snap');
-    snapRenderer?.setGuides(snapResult.guides);
+    const snapGuideStore = this.context.getPlugin<SnapGuideStore>('snap');
+    snapGuideStore?.setGuides(snapResult.guides);
 
     return {
       dx: snapResult.x - movingBounds.x,

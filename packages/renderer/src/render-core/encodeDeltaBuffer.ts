@@ -119,7 +119,7 @@ function writeCore(
   ctx: EncodeContext,
 ): void {
   const { registry, graph, coreBlendMode } = ctx;
-  // C.7 — instance kind override (parity: InstanceRenderer.ts). An instance is
+  // C.7 — instance kind override. An instance is
   // a `frame`-typed node carrying the `instance` component; on the wire it is
   // its OWN kind (11), so the Rust mirror snapshots its variant subtree to an
   // offscreen surface instead of painting the bare frame body. `activeVariantId`

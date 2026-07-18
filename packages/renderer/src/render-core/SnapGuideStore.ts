@@ -3,21 +3,15 @@ import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { EngineSystem } from '../systems/SystemLayer';
 
 /**
- * Backend-neutral holder for the live snap guides, registered under the `'snap'`
- * plugin name in the forked render-core engine. It exposes the SAME surface the
+ * Holder for the live snap guides, registered under the `'snap'` plugin name. It
+ * exposes the same surface the
  * gestures already call — `setGuides` / `clearGuides` / `getGuides` — so the snap
  * math (`DragSnapHelper`, `TransformInteraction`) keeps pushing guides through
  * `getPlugin('snap')?.setGuides(...)` verbatim, and `ChromeProducer` reads them
  * back via `getGuides()` to feed the chrome channel.
  *
- * Under the PixiJS engine the `'snap'` plugin is `SnapRenderer`, which both DRAWS
- * the guides and exposes `getGuides()`. The fork has no PixiJS rendering layer, so
- * without this store `getPlugin('snap')` resolves to `undefined` and every snap
- * guide is silently dropped (the snap LOGIC still runs — only the visual lines
- * are absent). This is the render-agnostic counterpart: pure state, no draw.
- *
- * It triggers `requestRender()` on each mutation so the chrome re-encodes the same
- * frame the guide changes — matching `SnapRenderer`'s own `setGuides` behavior.
+ * This store is pure state with no draw responsibility. It triggers
+ * `requestRender()` on each mutation so chrome re-encodes in the same frame.
  */
 export class SnapGuideStore implements EngineSystem {
   readonly name = 'snap';

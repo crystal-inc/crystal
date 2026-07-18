@@ -26,9 +26,8 @@ export type GestureKind =
  *
  * SPECIAL CASE — a `transform` override's `x`/`y` are WORLD-space (NOT
  * parent-local), the single source of truth for "where the node is during the
- * gesture": chrome reads it verbatim, and each backend body renderer converts it
- * to its own local frame (render-core: a translation delta off the committed
- * parent; PixiJS: local within the reparented container). World-space keeps the
+ * gesture": chrome reads it verbatim, and the body projection converts it to a
+ * translation delta off the committed parent. World-space keeps the
  * override unambiguous across a `drag`'s preview-reparent (the body lives under
  * the preview parent while the graph still says the committed one) AND
  * multiplayer-ready (a remote peer renders the ghost from the world position
@@ -119,7 +118,7 @@ export const CANVAS_BACKGROUND_GESTURE_SLOT = 'gesture/canvasBackground';
  * Read the value stored under `slot` across all users' keyed presences, or
  * `undefined` if unset. Single local user today, so the first match is exact;
  * when multiplayer lands this is where "whose slot wins" gets refined. Takes the
- * minimal `getKeyedPresences` slice so callers (DirtyTracker, BackgroundRenderer)
+ * minimal `getKeyedPresences` slice so callers (including `DirtyTracker`)
  * don't need the whole provider.
  */
 export function readKeyedPresenceSlot(

@@ -2,20 +2,14 @@
  * fontLoadObserver — closes the "new font family arrived after workspace
  * bootstrap" gap.
  *
- * `bootstrapDocumentFonts` scans the doc ONCE on workspace open and warms
- * every (family, weight, italic) tuple it finds. After that initial pass
- * the runtime observers handle per-codepoint loads (`subsetLoadObserver`)
- * and per-codepoint re-bakes (`sdfReBakeObserver`) — but NOTHING detects
- * a brand-new family showing up post-bootstrap. Three real scenarios hit
- * that gap:
+ * `bootstrapDocumentFonts` scans the doc once on workspace open and loads every
+ * (family, weight, italic) tuple it finds. This observer detects a brand-new
+ * family showing up after bootstrap. Three real scenarios hit that gap:
  *
  *   1. **Multiplayer.** Peer A picks "Pacifico", types into a text node,
- *      and the CRDT change syncs to Peer B. Peer B's TextShape re-renders
- *      → `getRegistered('Pacifico', ...)` returns nothing → text invisible
- *      until Peer B refreshes the tab. With this observer: the CRDT batch
- *      fires `subscribeAll`, we detect the new tuple, fire
- *      `loader.ensureFontLoaded('Pacifico', ...)`, the subsequent
- *      `onFontRegistered` triggers prewarm → SDF bake → text renders.
+ *      and the CRDT change syncs to Peer B. The CRDT batch fires `subscribeAll`,
+ *      this observer detects the new tuple, and
+ *      `loader.ensureFontLoaded('Pacifico', ...)` registers it for layout.
  *
  *   2. **Paste / AI agent / programmatic insertion.** A non-picker code
  *      path commits text using a family the local session hasn't yet
@@ -65,8 +59,7 @@ export function attachFontLoadObserver(
 ): () => void {
   const { scene, loader } = opts;
 
-  // Per-tuple attempt dedup. Same pattern as `subsetLoadObserver`'s
-  // `attempted` Set — a settled rejection leaves the slot retryable in the
+  // Per-tuple attempt dedup. A settled rejection leaves the slot retryable in the
   // loader, but we don't want to retry-storm. Lives for the observer's
   // lifetime (= per-page); page switch attaches a fresh observer + fresh
   // dedup.
@@ -89,9 +82,8 @@ export function attachFontLoadObserver(
       }
       if (attempted.has(key)) continue;
       attempted.add(key);
-      // Fire-and-forget — the loader's onFontRegistered hookup drives the
-      // rest of the pipeline (harfbuzzjs Font registration + prewarm +
-      // BitmapFont install). Errors are non-fatal; log + move on so a
+      // Fire-and-forget — registration wakes the layout/render pipeline. Errors
+      // are non-fatal; log + move on so a
       // single bad family doesn't break the observer for all others.
       loader.ensureFontLoaded(font.family, font.weight, font.italic).catch((err) => {
         console.warn(

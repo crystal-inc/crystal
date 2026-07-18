@@ -1,17 +1,16 @@
 /**
  * coverageCheck — per-font codepoint coverage queries with memoization.
  *
- * The dynamic SDF prewarm already uses `shapeCodepointsToGlyphs` to do the
- * exact same cmap lookup async. This module provides a SYNC variant for
- * the layout pipeline (which can't be async without cascading rewrites
- * through wrap.ts and a dozen other consumers), backed by a per-font
+ * This module provides a synchronous cmap lookup for the layout pipeline
+ * (which can't be async without cascading rewrites through wrap.ts and its
+ * consumers), backed by a per-font
  * memo cache so repeat lookups for the same codepoint are O(1).
  *
  * Behaviour when HarfBuzz hasn't loaded yet:
  *   Returns `null` (= "unknown"). The layout-time coverage split treats
  *   `null` as "don't split, render with primary font" — the existing FOUT
- *   mitigation in TextShape handles the cold-start case. Once hb loads,
- *   the next `onMsdfRegistered` or scene-dirty triggers a recompute and
+ *   mitigation handles the cold-start case. Once hb loads, the next
+ *   font-registration or scene-dirty signal triggers a recompute and
  *   the split fires properly.
  *
  * Cache strategy: process-lifetime `WeakMap<hb.Font, Map<codepoint, bool>>`.

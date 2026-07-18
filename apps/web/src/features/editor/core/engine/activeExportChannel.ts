@@ -12,8 +12,8 @@
  * channel on init (bound to its private `mod` + `serializer.internedId`), and the
  * export op resolves it here.
  *
- * When no render-core engine has registered (the PixiJS fallback is mounted, or the
- * engine isn't up yet), `getActiveExportChannel()` returns `null` and the export
+ * Before the render-core engine registers, `getActiveExportChannel()` returns
+ * `null` and the export
  * flow reports "export unavailable" rather than downloading an empty/broken file
  * (Rule 2: never-silent). SVG export (X1) is a separate pure-engine path that does
  * NOT go through this seam and works today.
@@ -63,7 +63,7 @@ let activeChannel: RasterExportChannel | null = null;
 /**
  * Register the active raster-export channel (the render-core engine does this on
  * init, bound to its wasm module + interned-id resolver). Pass `null` to clear it
- * (engine destroy / PixiJS backend / before render-core attaches). Idempotent.
+ * on engine destroy or before a replacement attaches. Idempotent.
  */
 export function setActiveExportChannel(channel: RasterExportChannel | null): void {
   activeChannel = channel;

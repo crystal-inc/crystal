@@ -6,14 +6,9 @@
  * the effective (presence-aware) world transforms + the shared `handleMaskForNode`
  * / `shouldHideSelectionHandles` gates.
  *
- * Why it exists: under the PixiJS engine, `SelectionRenderer` computed this
- * geometry as a side effect of drawing (storing `this.handles` / `this.corners`)
- * and `TransformInteraction` reached for it via `getPlugin('selection')`. Under
- * the forked render-core engine there is no `SelectionRenderer` (render-core
- * paints the chrome), so the handle-grab gesture had nothing to hit-test against.
- * Sourcing the geometry from this pure builder makes handle-grab work on BOTH
- * backends — the Pixi `SelectionRenderer` delegates to it too, so the two paths
- * can never drift.
+ * Geometry is built independently from drawing so `TransformInteraction` can
+ * hit-test handles without reading renderer-owned state. Both the chrome producer
+ * and gesture path use the same pure inputs, preventing geometry drift.
  */
 import {
   computeCombinedBounds,
@@ -84,8 +79,7 @@ function cornersFrom(
 }
 
 /**
- * Compute the selection's screen-space handle + rotate-corner geometry. Mirrors
- * `SelectionRenderer.drawSingleSelection` / `drawMultiSelection` exactly:
+ * Compute the selection's screen-space handle + rotate-corner geometry:
  *
  * - single selection: per-node handle mask + zero-size skip + `shouldHideSelectionHandles`
  *   gate (resize handles only — rotate corners are ALWAYS computed, matching the
@@ -230,20 +224,14 @@ export interface BuildCornerRadiusHitHandlesInputs {
 
 /**
  * Build the four corner-radius handles' screen positions for the current
- * selection — render-AGNOSTICALLY, mirroring `CornerRadiusRenderer.draw`'s gates:
+ * selection using the same gates as the chrome producer:
  *
  * - single selection only (corner radius is a single-node gesture),
  * - the node must carry a `cornerRadius` component,
  * - the on-screen box must be at least `CORNER_RADIUS_MIN_SIZE` in both dims.
  *
- * Why it exists: under the PixiJS engine, `CornerRadiusRenderer` computed the
- * handle positions as a side effect of drawing (storing `this.handles`) and
- * `CornerRadiusInteraction` hit-tested them via `getPlugin('cornerRadius')`. Under
- * the forked render-core engine there is no `CornerRadiusRenderer` (render-core
- * paints the chrome), so `getPlugin('cornerRadius')` returns undefined and the
- * corner-radius gesture never started. Sourcing the geometry from this pure builder
- * makes the corner-radius drag work on BOTH backends — it consumes the exact same
- * `cornerHandleScreenPositions` formula the renderer's draw path uses.
+ * Geometry is built independently from drawing so `CornerRadiusInteraction`
+ * consumes the exact same `cornerHandleScreenPositions` formula as the chrome path.
  */
 export function buildCornerRadiusHitHandles(
   inputs: BuildCornerRadiusHitHandlesInputs,

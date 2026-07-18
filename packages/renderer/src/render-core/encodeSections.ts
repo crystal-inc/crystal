@@ -198,9 +198,8 @@ function writePaint(view: DataView, off: number, paint: Paint): number {
       view.setUint32(off + 1, packRgbaStraight(paint.color), true);
       return off + 5;
     case 'image':
-      // Image fills flatten to the shared placeholder solid (image-fill rendering
-      // isn't in the delta protocol yet) — identical to the PixiJS shell, so both
-      // backends paint the same grey instead of dropping the fill.
+      // Image fills flatten to the shared placeholder solid because image-fill
+      // rendering is not in the delta protocol yet.
       view.setUint8(off, PAINT_TYPES.solid);
       view.setUint32(off + 1, packRgbaStraight(IMAGE_PAINT_PLACEHOLDER), true);
       return off + 5;

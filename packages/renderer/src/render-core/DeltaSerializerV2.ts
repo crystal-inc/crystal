@@ -14,7 +14,7 @@ import {
 } from './serializeOverlayDelta';
 
 /**
- * The TS WRITER of the renderer-v2 delta boundary (full serializer).
+ * The TypeScript writer for the render-core v2 delta boundary.
  *
  * Reads the MERGED scene — the committed {@link SceneGraph} with the
  * {@link LocalScene} overlay applied (ghosts, hides, overrides, reparents,
@@ -230,8 +230,8 @@ export class DeltaSerializerV2 {
    *
    * SHARED-DRAIN CONTRACT (`changedIds` arg): `getRecentChangedNodeIds()` is a
    * DRAIN-ONCE accumulator — the FIRST consumer to call it clears it. When the
-   * serializer runs behind the renderer's `DirtyTracker` (the forked
-   * `RenderCoreCanvasEngine`), the tracker's `poll()` ALREADY drained the graph
+   * serializer runs behind `RenderCoreCanvasEngine`, the tracker's `poll()`
+   * ALREADY drained the graph
    * before this serialize, so a second pull here would come back EMPTY and the
    * delta would silently drop every committed edit (the text-edit-no-repaint
    * bug). Callers that own the drain pass the tracker's already-flushed node-id

@@ -48,11 +48,8 @@ export class CornerRadiusInteraction implements CanvasInteraction {
    * screen positions from the engine context (the SAME world transforms + radii the
    * chrome pass draws) and pick the handle under the screen point.
    *
-   * Replaces the old `getPlugin('cornerRadius').hitTest(...)` path, which only
-   * worked under the PixiJS engine (where `CornerRadiusRenderer` registered the
-   * `'cornerRadius'` plugin AND stored the handle geometry as a draw side effect).
-   * Under the forked render-core engine that plugin doesn't exist, so the gesture
-   * silently never started. Sourcing the geometry here makes it work on BOTH backends.
+   * Geometry is sourced directly from scene and viewport state, keeping the
+   * gesture independent from renderer-owned draw state.
    */
   private hitTestCorner(screenX: number, screenY: number): CornerRadiusHit | null {
     const { selectedIds } = this.context.state.getSelection();

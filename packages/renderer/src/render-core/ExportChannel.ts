@@ -410,7 +410,7 @@ export function createAsyncRenderCoreExportChannel(
 
 /**
  * Stub {@link ExportChannel} for callers that don't have a render-core module yet
- * (e.g. the PixiJS fallback, or before the engine is attached). Every export
+ * (for example before the engine is attached). Every export
  * fails with a typed `failed` error so a consumer degrades to "export
  * unavailable" (never-silent) rather than silently downloading nothing.
  */

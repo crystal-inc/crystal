@@ -2,9 +2,7 @@
  * Map the engine's pure `Measurement[]` (live-drag dimension gaps) into the
  * WORLD-space chrome the engine-drawn chrome pass consumes: a `FlatMeasureLine`
  * per gap (the red segment + end-ticks) plus a red distance-number `FlatChromeLabel`
- * anchored at each segment's midpoint. There is NO live PixiJS measurement
- * renderer to mirror — live dimension measurement is net-new in the chrome pass,
- * so this collector is the single producer.
+ * anchored at each segment's midpoint. This collector is the single producer.
  *
  * COMPUTE stays in the engine (`computeMeasurements`, fully unit-tested, pure);
  * this collector is the thin transport-shaping step. The distance numbers ride the

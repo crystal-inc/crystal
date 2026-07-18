@@ -160,8 +160,8 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
     // publishing from the winning path.
 
     // Block the "Loading..." → "ready" transition until the bundled fonts
-    // (Inter + variants) are renderable on the canvas: harfbuzzjs ready,
-    // msdfgen WASM loaded, MSDF atlases baked. Naturally adaptive —
+    // (Inter + variants) are renderable on the canvas and registered with
+    // harfbuzzjs. Naturally adaptive —
     // resolves in <50ms on warm cache, ~100-300ms on cold start. See
     // `bootstrapBundledFonts` header for the trade-off rationale and the
     // one-line switch to progressive-load if we ever flip it.

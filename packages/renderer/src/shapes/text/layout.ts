@@ -22,7 +22,7 @@ export type { LayoutOptions, LayoutResult, LayoutLine, LayoutRun } from './types
 /**
  * Walk a PM doc tree, group text-runs into lines respecting paragraph attrs,
  * list nesting, and the autoResize mode's wrapping rules. Returns measured
- * lines with absolute y positions ready for PIXI emission.
+ * lines with absolute y positions ready for rendering.
  */
 export function layoutTextDoc(fragment: Y.XmlFragment, options: LayoutOptions): LayoutResult {
   const json = yXmlFragmentToProsemirrorJSON(fragment) as Block;

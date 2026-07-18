@@ -5,8 +5,8 @@ import type { RenderCoreExportExports, RenderCoreAsyncExport } from './ExportCha
 
 /**
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
- * backend. It is the structural subset of the concrete backend the fork
- * (`RenderCoreCanvasEngine`) drives, declared HERE so the renderer package stays
+ * backend. It is the structural subset of the concrete backend
+ * `RenderCoreCanvasEngine` drives, declared HERE so the renderer package stays
  * free of the wasm import + the `@repo/render-core` dependency — apps/web loads
  * the module and injects a handle that satisfies this shape.
  *

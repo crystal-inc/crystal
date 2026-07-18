@@ -1,8 +1,8 @@
 /**
  * Task 9c.1 — divergence ATTRIBUTION + parity classification (self-review I3).
  *
- * SSIM tells us WHERE two frames differ; this pass tells us WHY they differ and
- * whether that difference is a render-core BUG or an EXPECTED Skia improvement.
+ * SSIM tells us where a render-core frame differs from its approved golden; this
+ * pass explains why and whether the difference is a parity bug or a re-baseline.
  *
  * The mechanism: each low-SSIM window is intersected against the scene's node
  * AABBs (projected from world space to the captured device-pixel screen space),
@@ -10,8 +10,8 @@
  * labeled region is then classified:
  *
  *   - PARITY-class — geometry / solid fills / strokes / frame clip / corner
- *     radius / selection chrome. render-core MUST match PixiJS pixel-for-pixel
- *     (modulo AA). A low-SSIM region here is a FAILURE to fix.
+ *     radius / selection chrome. render-core must match the golden modulo AA.
+ *     A low-SSIM region here is a failure to fix.
  *   - RE-BASELINE-class — text / blur / drop+inner shadow / gradient. Skia is the
  *     authority and is EXPECTED to look different (better). A divergence here is
  *     NOT a failure; it is flagged for one-time human sign-off, not blocked.
@@ -82,7 +82,7 @@ export interface DivergentRegion {
    * not a content/geometry bug. Set when the region is sub-floor (a 1–2px AA sliver)
    * OR when none of its divergent windows survive an INTERIOR-ERODE test against the
    * parity-class boxes under it (the fill interior matches; only the perimeter band
-   * diverges, which is Skia-vs-PixiJS rasterizer AA — re-baseline, not parity).
+   * diverges, which is rasterizer AA — re-baseline, not parity).
    */
   aaEdge: boolean;
 }
@@ -341,7 +341,7 @@ function buildRegion(
   //   (a) it's a sub-floor sliver (a 1-window sub-pixel seam, anywhere), OR
   //   (b) it overlaps at least one parity box AND none of its divergent windows
   //       survive the interior-erode (the fill interior matches; only perimeters
-  //       diverge → Skia-vs-PixiJS AA), OR
+  //       diverge → rasterizer AA), OR
   //   (c) it's an off-box fringe hugging a re-baseline node's edge band (above).
   // A genuine interior block (shifted / missing / wrong-fill) keeps
   // `interiorDivergence` true → stays parity. A divergence NOT attributable to any

@@ -112,9 +112,8 @@ async function processNode(
     }
 
     // An SVG used AS an image (`<img src="*.svg">` / CSS `background:url(*.svg)`):
-    // the resolved asset is itself SVG markup. Decode it to editable vectors —
-    // PixiJS can't texture an SVG (it would render as a broken image), and
-    // vectors stay crisp + editable. Reuses the same engine importer as inline
+    // the resolved asset is itself SVG markup. Decode it to editable vectors so
+    // it stays crisp and editable. Reuses the same engine importer as inline
     // `<svg>` above.
     if (imageSrc && isSvgDataUrl(imageSrc)) {
       const markup = decodeSvgDataUrl(imageSrc);

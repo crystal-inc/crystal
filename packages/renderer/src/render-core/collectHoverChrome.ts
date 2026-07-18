@@ -1,11 +1,9 @@
 /**
  * Walk the current hover state + presence overrides into the WORLD-space hover
- * box the engine-drawn chrome pass consumes (`FlatChromeBox | null`). This is the
- * world-space sibling of the live PixiJS `HoverRenderer`, which computes the same
- * effective box in SCREEN space for its own 1px outline draw. Both read effective
- * (presence-aware) transforms, so the two renderers paint the same outline.
+ * box the chrome pass consumes (`FlatChromeBox | null`). It reads effective
+ * (presence-aware) transforms and emits world geometry for a 1px outline.
  *
- * Gating mirrors `HoverRenderer.update` EXACTLY — a hover box is emitted ONLY
+ * A hover box is emitted only
  * when the move tool is active, something is hovered, the hovered node is NOT in
  * the selection (the selection box already outlines it), and the node exists.
  * Null in every other case.
@@ -32,7 +30,7 @@ export interface CollectHoverChromeInputs {
 
 /**
  * Build the hover outline's world box, or null when the hover outline should not
- * be drawn. Gating is identical to `HoverRenderer.update`.
+ * be drawn.
  */
 export function collectHoverChrome(inputs: CollectHoverChromeInputs): FlatChromeBox | null {
   const { hoveredId, selectedIds, tool, graph, presence, worldTransformCache } = inputs;

@@ -1,11 +1,9 @@
 /**
- * Task 9c.1 — windowed SSIM for the SHADOW dual-render parity harness.
+ * Windowed SSIM for render-core golden-image verification.
  *
- * The flip's parity backbone renders render-core (Skia/Rust) OFFSCREEN alongside
- * the visible PixiJS, both fed the SAME scene at the SAME viewport, and diffs the
- * two framebuffers. A RAW per-pixel diff is useless here: PixiJS and Skia are
- * different rasterizers, so AA edges, sub-pixel coverage, and font hinting differ
- * by a pixel or two EVERYWHERE even when the drawing is "the same". A structural
+ * The parity harness compares a render-core (Skia/Rust) frame with its approved
+ * golden at the same viewport. A raw per-pixel diff is too sensitive to AA edges,
+ * sub-pixel coverage, and font hinting. A structural
  * similarity index (SSIM) over small windows tolerates that substrate drift while
  * still catching real divergence (a missing fill, a wrong stroke alignment, a
  * clipped corner) — exactly the false-positive/true-positive split the parity gate
@@ -76,8 +74,8 @@ function lumaAt(data: Uint8ClampedArray | Uint8Array, o: number): number {
 /**
  * Project an RGBA frame to a flat luma array (one f64 per pixel, row-major).
  * Alpha is folded onto an opaque-black background so a transparent region of one
- * frame is comparable to an opaque region of the other (render-core paints the
- * background; a captured PixiJS canvas with alpha:false is already opaque).
+ * frame is comparable to an opaque region of the other (render-core paints an
+ * opaque background).
  */
 function toLuma(frame: RgbaFrame): Float64Array {
   const { data, width, height } = frame;

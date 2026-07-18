@@ -1,11 +1,9 @@
 /**
  * Walk the current selection + presence overrides into the WORLD-space
- * corner-radius drag handles the engine-drawn chrome pass consumes
- * (`FlatCornerHandles | null`). This is the world-space sibling of the live
- * PixiJS `CornerRadiusRenderer`, which computes the same per-corner inset
- * geometry in SCREEN space for its own draw.
+ * corner-radius drag handles the chrome pass consumes
+ * (`FlatCornerHandles | null`).
  *
- * Gating mirrors `CornerRadiusRenderer.draw` EXACTLY — handles are emitted ONLY
+ * Handles are emitted only
  * when:
  *   - no transform gesture is active (the renderer hides them mid-resize/rotate),
  *   - exactly ONE node is selected,
@@ -42,7 +40,7 @@ export interface CollectCornerHandlesChromeInputs {
 
 /**
  * Build the corner-radius handles' world record, or null when no handles should
- * show. Gating is identical to `CornerRadiusRenderer.draw`.
+ * show.
  */
 export function collectCornerHandlesChrome(
   inputs: CollectCornerHandlesChromeInputs,
