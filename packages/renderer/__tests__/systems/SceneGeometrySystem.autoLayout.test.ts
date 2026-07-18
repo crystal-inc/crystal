@@ -7,7 +7,7 @@ import type { DirtyFlags } from "../../src/types";
 import {
   setActiveTextLayoutSource,
   type TextLayoutSource,
-} from "../../src/render-core/activeTextLayoutSource";
+} from "../../src/render-core/readback/activeTextLayoutSource";
 import type { LayoutResult } from "../../src/shapes/text/types";
 
 function makeContext(g: ReturnType<typeof createStandaloneSceneGraph>) {

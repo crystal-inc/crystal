@@ -15,8 +15,8 @@ import {
   parseFrameMetrics,
   FRAME_METRICS_BYTES,
   type FrameMetricsSnapshot,
-} from '@repo/renderer/render-core/FrameMetricsSnapshot';
-import { registerFont as pushFont } from '@repo/renderer/render-core/registerFont';
+} from '@repo/renderer/render-core/readback/FrameMetricsSnapshot';
+import { registerFont as pushFont } from '@repo/renderer/render-core/channels/registerFont';
 
 /** Minimal subset of the Emscripten module we touch. */
 export interface RenderCoreModule {
@@ -40,7 +40,7 @@ export interface RenderCoreModule {
   // Tiling renderer exports (Task D.6).
   /**
    * Returns the render-core-audit P0 #19 status code: `0` on success, `-1`..`-8`
-   * a rejected buffer (see `@repo/renderer/render-core/deltaApplyStatus`'s
+   * a rejected buffer (see `@repo/renderer/render-core/delta/deltaApplyStatus`'s
    * `DELTA_ERROR_CODE` for the mapping — mirrors Rust's `DeltaError::code()`),
    * `-9` if the core isn't initialized.
    */

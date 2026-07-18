@@ -10,27 +10,27 @@ import { RenderScheduler } from '../core/RenderScheduler';
 import { SystemLayer } from '../systems/SystemLayer';
 import { InteractionLayer } from '../interactions/InteractionLayer';
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { DeltaSerializerV2 } from './DeltaSerializerV2';
-import { createPresenceModifierBridge, type PresenceModifierBridge } from './PresenceModifierBridge';
-import { effectiveBodyParentOffset } from './effectiveBodyParentOffset';
-import { ChromeProducer } from './ChromeProducer';
+import { DeltaSerializerV2 } from './delta/DeltaSerializerV2';
+import { createPresenceModifierBridge, type PresenceModifierBridge } from './preview/PresenceModifierBridge';
+import { effectiveBodyParentOffset } from './preview/effectiveBodyParentOffset';
+import { ChromeProducer } from './chrome/ChromeProducer';
 import {
   createRenderCoreExportChannel,
   createAsyncRenderCoreExportChannel,
   type ExportChannel,
-} from './ExportChannel';
-import { setActiveTextLayoutSource } from './activeTextLayoutSource';
+} from './readback/ExportChannel';
+import { setActiveTextLayoutSource } from './readback/activeTextLayoutSource';
 import type { RenderCoreHost } from './RenderCoreHost';
-import { DELTA_APPLY_OK } from './deltaApplyStatus';
+import { DELTA_APPLY_OK } from './delta/deltaApplyStatus';
 import {
   ZERO_TS_ENGINE_TIMING,
   type TsEngineTiming,
   type FrameMetricsSink,
-} from './renderCoreFrameMetrics';
-import { createFontPushChannel, type FontPushChannel } from './fontPushChannel';
-import { createAssetPushChannel, type AssetPushChannel } from './assetPushChannel';
-import { applyDeltaWithRecovery, type DeltaRecoveryHost } from './deltaApplyRecovery';
-import { installTextLayoutSource } from './installTextLayoutSource';
+} from './readback/renderCoreFrameMetrics';
+import { createFontPushChannel, type FontPushChannel } from './channels/fontPushChannel';
+import { createAssetPushChannel, type AssetPushChannel } from './channels/assetPushChannel';
+import { applyDeltaWithRecovery, type DeltaRecoveryHost } from './delta/deltaApplyRecovery';
+import { installTextLayoutSource } from './readback/installTextLayoutSource';
 import { installCanvasDensityWatcher, type CanvasDensityWatcher } from './canvasDensityWatcher';
 import { buildEngineContext } from './buildEngineContext';
 import { wireInputAndWakeSources } from './wireInputAndWakeSources';
@@ -41,7 +41,7 @@ export type {
   TsEngineTiming,
   FrameMetricsSample,
   FrameMetricsSink,
-} from './renderCoreFrameMetrics';
+} from './readback/renderCoreFrameMetrics';
 
 /**
  * @deprecated Renamed to {@link RenderCoreHost} (promoted to its own module,

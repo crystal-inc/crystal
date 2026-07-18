@@ -27,7 +27,7 @@
  * (with the edit in the delta) closes the latency window. rAF deltas + a LoAF
  * `PerformanceObserver` feed the pacing reducer.
  *
- * The pure reducers (`@repo/renderer/render-core/flipGateMetrics`) turn the raw
+ * The pure reducers (`@repo/renderer/render-core/instrumentation/flipGateMetrics`) turn the raw
  * samples into the scorecard on `window.__FLIP_GATE__`, mirroring 9c's
  * `window.__SHADOW_SSIM__`. ZERO user risk — dev-only verification route.
  *
@@ -76,7 +76,7 @@ import {
   type LoafEntry,
   type ImePathResult,
   type FlipGateScorecard,
-} from '@repo/renderer/render-core/flipGateMetrics';
+} from '@repo/renderer/render-core/instrumentation/flipGateMetrics';
 import { createRenderCoreEngine } from '../core/engine/setupEngine';
 import { presenceProvider } from '../core/engine/presenceProvider';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';

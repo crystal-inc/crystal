@@ -7,7 +7,7 @@
  * and the serializer are held privately inside `RenderCoreCanvasEngine`
  * (packages/renderer) — the engine instance never escapes its mount closure. So,
  * exactly like the text-layout read-back
- * (`@repo/renderer/render-core/activeTextLayoutSource`), apps/web reads the export
+ * (`@repo/renderer/render-core/readback/activeTextLayoutSource`), apps/web reads the export
  * channel through a module-level seam: the render-core engine registers a real
  * channel on init (bound to its private `mod` + `serializer.internedId`), and the
  * export op resolves it here.
@@ -23,7 +23,7 @@ import type { ExportResourceLimits, ExportResult } from '@repo/engine/export';
 
 /** The render-core export formats: png/jpg (X2 raster) + pdf (Task 5.6 vector).
  *  SVG is X1 (a string, separate path). Kept structurally identical to
- *  render-core's `ExportFormat` (`@repo/renderer/render-core/ExportChannel`) so the
+ *  render-core's `ExportFormat` (`@repo/renderer/render-core/readback/ExportChannel`) so the
  *  engine-registered channel drops in without an adapter. */
 export type RasterExportFormat = 'png' | 'jpg' | 'pdf';
 

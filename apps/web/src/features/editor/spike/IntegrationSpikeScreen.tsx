@@ -31,14 +31,14 @@ import { createNode, hasComponent, type TransformComponent } from '@repo/engine/
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { solidFill } from '@repo/paint';
 import type { GesturePresence, NodeComponentOverride } from '@repo/renderer/core/PresenceProvider';
-import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   createPresenceModifierBridge,
   type BaseLocalBox,
   type PresenceModifierBridge,
-} from '@repo/renderer/render-core/PresenceModifierBridge';
-import { buildChromeState } from '@repo/renderer/render-core/ChromeStateBuilder';
-import { serializeChrome } from '@repo/renderer/render-core/encodeChrome';
+} from '@repo/renderer/render-core/preview/PresenceModifierBridge';
+import { buildChromeState } from '@repo/renderer/render-core/chrome/ChromeStateBuilder';
+import { serializeChrome } from '@repo/renderer/render-core/chrome/encodeChrome';
 import { buildBenchScene } from '../bench/buildBenchScene';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { installRenderCoreFontPush } from './installRenderCoreFontPush';

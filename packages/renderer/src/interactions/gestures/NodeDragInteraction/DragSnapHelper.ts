@@ -2,7 +2,7 @@ import { computeSnap, getSnapTargets, SNAP_THRESHOLD } from '@repo/engine/snappi
 import { screenDistanceToWorld } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { SharedEngineContext } from '../../../core/EnginePlugin';
-import type { SnapGuideStore } from '../../../render-core/SnapGuideStore';
+import type { SnapGuideStore } from '../../../render-core/chrome/SnapGuideStore';
 
 /**
  * Computes snap for dragged nodes (single or multi-selection).

@@ -26,7 +26,7 @@ import type { CanvasInteraction } from '../CanvasInteraction';
 import { NodeLiveEditSession } from '../NodeLiveEditSession';
 import { hitTestHandles, type SelectionHit } from '../helpers/chromeHitTest';
 import { buildSelectionHitGeometry } from '../helpers/selectionHitGeometry';
-import type { SnapGuideStore } from '../../render-core/SnapGuideStore';
+import type { SnapGuideStore } from '../../render-core/chrome/SnapGuideStore';
 import { hasMod } from '@repo/shared';
 import { isModifierKeyEvent } from '../../shortcuts/matching';
 import { markConstraintSizesCommitted } from '../constraintCommitCoordinator';

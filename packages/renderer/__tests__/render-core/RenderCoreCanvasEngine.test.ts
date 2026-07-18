@@ -11,23 +11,23 @@ import {
   type FrameMetricsSample,
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
-import type { FrameMetricsSnapshot } from '../../src/render-core/FrameMetricsSnapshot';
+import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
 import {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type RenderCoreExportExports,
-} from '../../src/render-core/ExportChannel';
+} from '../../src/render-core/readback/ExportChannel';
 import {
   registerAsset,
   clearAssetRegistry,
-} from '../../src/render-core/assetRegistry';
+} from '../../src/render-core/channels/assetRegistry';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
-import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
+import { DecodedPoolV2, applyDeltaV2ToPool } from './delta/_deltaDecodeV2';
 
 /**
  * A recording {@link RenderCoreHandle}: every wasm-bound call is logged so the
