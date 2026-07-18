@@ -5,6 +5,7 @@ import { _setGlobal } from "@wdio/globals";
 
 import { createApp } from "../../harness/core/app.js";
 import { selectorForAccessibleName } from "../../harness/core/element.js";
+import { configureExecution } from "../../harness/core/execution.js";
 import { createInput } from "../../harness/core/input.js";
 import {
   MACOS_TARGET,
@@ -13,6 +14,7 @@ import {
   type E2ETarget,
 } from "../../harness/core/target.js";
 import { createHarness } from "../../harness/index.js";
+import { testExecution } from "./executionTestUtils.js";
 
 interface FakeElement {
   readonly name: string;
@@ -293,6 +295,7 @@ test("fixture setup fails immediately on Pixi instead of accepting a fallback re
 
 test("one canonical target survives active-target mutation across app, editor, locator, and visual", async () => {
   setActiveTarget(WEB_TARGET);
+  configureExecution(testExecution(WEB_TARGET));
   const recording = installFixtureBrowser(WEB_TARGET);
   const harness = createHarness();
   // Mutating the active target AFTER createHarness() must not retarget the
@@ -323,4 +326,16 @@ test("one canonical target survives active-target mutation across app, editor, l
     recording.selectors.every((selector) => selector.startsWith("aria/")),
     true,
   );
+});
+
+test("harness construction rejects an execution profile for another target", () => {
+  setActiveTarget(WEB_TARGET);
+  configureExecution(testExecution(MACOS_TARGET));
+
+  assert.throws(
+    () => createHarness(),
+    /execution profile.*macos-metal.*not active target.*web-chromium-wasm/i,
+  );
+
+  configureExecution(testExecution(WEB_TARGET));
 });

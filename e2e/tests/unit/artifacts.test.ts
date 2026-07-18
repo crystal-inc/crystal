@@ -23,14 +23,30 @@ import {
 } from "../../harness/core/actionTrace.js";
 import {
   clearArtifactErrors,
-  createFailureArtifactHooks,
-  failureArtifactDir,
+  createFailureArtifactHooks as createFailureArtifactHooksCore,
+  failureArtifactDir as failureArtifactDirCore,
   readArtifactErrors,
   recordArtifactError,
   type FailureArtifactIdentity,
 } from "../../harness/core/artifacts.js";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 import { createWdioConfig, e2eRoot } from "../../config/createWdioConfig.js";
+import { testExecution } from "./executionTestUtils.js";
+
+function createFailureArtifactHooks(
+  target: typeof WEB_TARGET | typeof MACOS_TARGET,
+  options: Parameters<typeof createFailureArtifactHooksCore>[2] = {},
+) {
+  return createFailureArtifactHooksCore(target, testExecution(target), options);
+}
+
+function failureArtifactDir(
+  target: typeof WEB_TARGET | typeof MACOS_TARGET,
+  identity: FailureArtifactIdentity,
+  attempt: number,
+): string {
+  return failureArtifactDirCore(testExecution(target), identity, attempt);
+}
 
 const TEST: Frameworks.Test = {
   type: "test",
@@ -61,9 +77,11 @@ function artifactDirectory(
   identity: FailureArtifactIdentity = IDENTITY,
   attempt = 1,
 ): string {
+  const execution = testExecution(target);
   return join(
     root,
-    target.id,
+    execution.profile.key,
+    execution.runId,
     basename(dirname(failureArtifactDir(target, identity, attempt))),
     `attempt-${attempt}`,
   );
@@ -123,8 +141,16 @@ async function withTempArtifacts(
   }) => Promise<void>,
 ): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "glaze-artifacts-"));
-  const workerLog = (targetId: string) =>
-    join(root, targetId, "move-node.e2e-0-0.log");
+  const workerLog = (targetId: string) => {
+    const target = targetId === WEB_TARGET.id ? WEB_TARGET : MACOS_TARGET;
+    const execution = testExecution(target);
+    return join(
+      root,
+      execution.profile.key,
+      execution.runId,
+      "move-node.e2e-0-0.log",
+    );
+  };
   await Promise.all(
     [WEB_TARGET.id, MACOS_TARGET.id].map(async (targetId) => {
       const path = workerLog(targetId);
@@ -139,11 +165,11 @@ async function withTempArtifacts(
   }
 }
 
-test("artifact directory is target/test/attempt stable and filesystem safe", () => {
+test("artifact directory is profile/run/test/attempt stable and filesystem safe", () => {
   const directory = failureArtifactDir(WEB_TARGET, IDENTITY, 1);
   assert.match(
     directory,
-    /e2e\/artifacts\/web-chromium-wasm\/canvas-accessibility-input-selects-moves-[a-f0-9]{16}\/attempt-1$/,
+    /e2e\/artifacts\/web-chromium-wasm-[a-f0-9]{16}\/unit-run\/canvas-accessibility-input-selects-moves-[a-f0-9]{16}\/attempt-1$/,
   );
   const traversal = failureArtifactDir(
     WEB_TARGET,
@@ -155,7 +181,7 @@ test("artifact directory is target/test/attempt stable and filesystem safe", () 
   );
   assert.match(
     traversal,
-    /web-chromium-wasm\/outside-nested-canvas-[a-f0-9]{16}\/attempt-2$/,
+    /web-chromium-wasm-[a-f0-9]{16}\/unit-run\/outside-nested-canvas-[a-f0-9]{16}\/attempt-2$/,
   );
   assert.throws(() => failureArtifactDir(WEB_TARGET, IDENTITY, 0), /attempt/i);
   assert.throws(
@@ -279,6 +305,8 @@ test("failed attempt writes the exact six diagnostic files with a complete immut
       JSON.parse(await readFile(join(directory, "environment.json"), "utf8")),
       {
         targetId: "web-chromium-wasm",
+        profile: testExecution(WEB_TARGET).profile,
+        runId: "unit-run",
         expectedRenderer: "wasm",
         capabilities: {
           browserName: "chrome",
@@ -405,8 +433,8 @@ test("beforeTest clears trace and passing tests do not create artifacts", async 
     assert.deepEqual(readActionTrace(), []);
     await hooks.afterTest(TEST, MOCHA_CONTEXT, result(true));
     assert.deepEqual((await readdir(root)).sort(), [
-      MACOS_TARGET.id,
-      WEB_TARGET.id,
+      testExecution(MACOS_TARGET).profile.key,
+      testExecution(WEB_TARGET).profile.key,
     ]);
   });
 });
@@ -591,7 +619,13 @@ test("environment artifacts redact capability credentials in key and URL forms",
 test("webdriver log cannot escape the target artifact root through a symlink", async () => {
   await withTempArtifacts(async ({ root }) => {
     const outside = join(root, "outside-worker.log");
-    const link = join(root, WEB_TARGET.id, "linked-worker.log");
+    const webExecution = testExecution(WEB_TARGET);
+    const link = join(
+      root,
+      webExecution.profile.key,
+      webExecution.runId,
+      "linked-worker.log",
+    );
     await writeFile(outside, "credential-bearing external log");
     await symlink(outside, link);
     const hooks = createFailureArtifactHooks(WEB_TARGET, {
@@ -619,7 +653,12 @@ test("WDIO config captures the per-spec worker log before WDIO overwrites its en
     specFile: "tests/editor/worker-log-capture.e2e.ts",
     fullTitle: "worker log lifecycle capture",
   };
-  const targetRoot = resolve(e2eRoot, "artifacts", WEB_TARGET.id);
+  const targetRoot = resolve(
+    e2eRoot,
+    "artifacts",
+    testExecution(WEB_TARGET).profile.key,
+    testExecution(WEB_TARGET).runId,
+  );
   const workerLog = join(targetRoot, "worker-log-capture.e2e-0-0.log");
   const launcherLog = join(targetRoot, "wdio.log");
   const directory = failureArtifactDir(WEB_TARGET, identity, 1);
@@ -628,7 +667,7 @@ test("WDIO config captures the per-spec worker log before WDIO overwrites its en
   await writeFile(workerLog, "per-spec worker output\n");
   await writeFile(launcherLog, "launcher output\n");
   process.env.WDIO_LOG_PATH = workerLog;
-  const config = createWdioConfig(WEB_TARGET);
+  const config = createWdioConfig(WEB_TARGET, testExecution(WEB_TARGET));
   process.env.WDIO_LOG_PATH = launcherLog;
   _setGlobal("browser", driver(), false);
 

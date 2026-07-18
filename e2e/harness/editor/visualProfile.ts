@@ -1,5 +1,6 @@
 import { browser } from "@wdio/globals";
 
+import { visualAdapterKey, type VisualAdapterKey } from "../core/adapters.js";
 import type { E2ETarget } from "../core/target.js";
 
 /**
@@ -119,6 +120,23 @@ export function visualProfileFor(target: Readonly<E2ETarget>): VisualProfile {
   return VISUAL_PROFILES[target.id];
 }
 
+type VisualProfileApplier = (profile: VisualProfile) => Promise<void>;
+
+const VISUAL_PROFILE_APPLIERS = Object.freeze({
+  "web-wdio-visual": async (profile) => {
+    await browser.setWindowSize(profile.window.width, profile.window.height);
+    await browser.setViewport({
+      width: profile.viewport.width,
+      height: profile.viewport.height,
+      devicePixelRatio: profile.devicePixelRatio,
+    });
+    await browser.emulate("colorScheme", profile.theme);
+  },
+  // Native capture conditions are build/session invariants. Pretending to set
+  // them through a browser API would make the recorded baseline dishonest.
+  "macos-png": async () => {},
+} satisfies Readonly<Record<VisualAdapterKey, VisualProfileApplier>>);
+
 /**
  * Pin the runtime-actionable capture conditions for `target` and return the full
  * profile (so a caller can assert against the reviewed invariants if it wants).
@@ -132,14 +150,6 @@ export async function applyVisualProfile(
   target: Readonly<E2ETarget>,
 ): Promise<VisualProfile> {
   const profile = visualProfileFor(target);
-  if (target.host === "web") {
-    await browser.setWindowSize(profile.window.width, profile.window.height);
-    await browser.setViewport({
-      width: profile.viewport.width,
-      height: profile.viewport.height,
-      devicePixelRatio: profile.devicePixelRatio,
-    });
-    await browser.emulate("colorScheme", profile.theme);
-  }
+  await VISUAL_PROFILE_APPLIERS[visualAdapterKey(target)](profile);
   return profile;
 }

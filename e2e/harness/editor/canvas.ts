@@ -1,5 +1,6 @@
 import { browser } from "@wdio/globals";
 
+import type { ExecutionContext } from "../../config/executionProfile.js";
 import { findUniqueByAccessibleName } from "../core/element.js";
 import type { PointerInput } from "../core/input.js";
 import type { E2ETarget } from "../core/target.js";
@@ -35,12 +36,18 @@ export interface CanvasHarness extends CanvasViewport {
 export function createEditorCanvas(
   target: Readonly<E2ETarget>,
   input: PointerInput,
+  execution: ExecutionContext,
 ): CanvasHarness {
   const viewport = createCanvasViewport(input, () => resolveCanvasRoot(target));
   return Object.freeze({
     ...viewport,
     async matchVisual(tag: string): Promise<void> {
-      await matchCanvasVisual(target, await resolveCanvasRoot(target), tag);
+      await matchCanvasVisual(
+        target,
+        execution,
+        await resolveCanvasRoot(target),
+        tag,
+      );
     },
   });
 }

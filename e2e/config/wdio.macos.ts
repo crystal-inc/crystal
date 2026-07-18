@@ -7,7 +7,12 @@ import {
   requirePackagedApp,
   type BuildMode,
 } from "../harness/core/target.js";
+import { configureExecution } from "../harness/core/execution.js";
 import { artifactPath, createWdioConfig } from "./createWdioConfig.js";
+import {
+  createExecutionContext,
+  createTargetExecutionProfile,
+} from "./executionProfile.js";
 
 interface Mac2Capabilities extends WebdriverIO.Capabilities {
   "appium:appPath": string;
@@ -18,14 +23,23 @@ interface Mac2Capabilities extends WebdriverIO.Capabilities {
 }
 
 const target = configureTarget(MACOS_TARGET);
+export const execution = configureExecution(
+  createExecutionContext(
+    createTargetExecutionProfile(target, {
+      deviceName: process.env.GLAZE_MACOS_DEVICE ?? "Local Mac",
+      osVersion: process.env.GLAZE_MACOS_VERSION ?? "managed",
+      execution: "local",
+    }),
+  ),
+);
 // This config drives the DEBUG Tauri bundle (`e2e:build:macos` runs
 // `cargo tauri build --debug`). A release variant is a new script that passes
 // `mode: "release"` here — the app path derives from it, no env involved.
 const APP_BUILD_MODE: BuildMode = "debug";
-const baseConfig = createWdioConfig(target);
+const baseConfig = createWdioConfig(target, execution);
 const appiumServiceConfig = {
   command: "appium",
-  logPath: artifactPath(target, "appium"),
+  logPath: artifactPath(execution, "appium"),
 } satisfies AppiumServiceConfig;
 const capabilities = {
   platformName: "Mac",

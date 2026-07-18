@@ -25,8 +25,8 @@ import {
 } from "../../harness/core/artifactManifest.js";
 import {
   clearArtifactErrors,
-  createFailureArtifactHooks,
-  failureArtifactDir,
+  createFailureArtifactHooks as createFailureArtifactHooksCore,
+  failureArtifactDir as failureArtifactDirCore,
   type FailureArtifactIdentity,
 } from "../../harness/core/artifacts.js";
 import type { Rect } from "../../harness/core/input.js";
@@ -39,6 +39,22 @@ import {
 } from "../../harness/core/logs.js";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 import { e2eRoot } from "../../config/createWdioConfig.js";
+import { testExecution } from "./executionTestUtils.js";
+
+function createFailureArtifactHooks(
+  target: typeof WEB_TARGET | typeof MACOS_TARGET,
+  options: Parameters<typeof createFailureArtifactHooksCore>[2] = {},
+) {
+  return createFailureArtifactHooksCore(target, testExecution(target), options);
+}
+
+function failureArtifactDir(
+  target: typeof WEB_TARGET | typeof MACOS_TARGET,
+  identity: FailureArtifactIdentity,
+  attempt: number,
+): string {
+  return failureArtifactDirCore(testExecution(target), identity, attempt);
+}
 
 const TEST: Frameworks.Test = {
   type: "test",
@@ -137,8 +153,16 @@ async function withTempArtifacts(
   }) => Promise<void>,
 ): Promise<void> {
   const root = await mkdtemp(join(tmpdir(), "glaze-manifest-"));
-  const workerLog = (targetId: string) =>
-    join(root, targetId, "move-node.e2e-0-0.log");
+  const workerLog = (targetId: string) => {
+    const target = targetId === WEB_TARGET.id ? WEB_TARGET : MACOS_TARGET;
+    const execution = testExecution(target);
+    return join(
+      root,
+      execution.profile.key,
+      execution.runId,
+      "move-node.e2e-0-0.log",
+    );
+  };
   await Promise.all(
     [WEB_TARGET.id, MACOS_TARGET.id].map(async (targetId) => {
       const path = workerLog(targetId);
@@ -161,15 +185,19 @@ function attemptDirectory(
   identity: FailureArtifactIdentity = IDENTITY,
   attempt = 1,
 ): string {
+  const execution = testExecution(target);
   return join(
     root,
-    target.id,
+    execution.profile.key,
+    execution.runId,
     basename(dirname(failureArtifactDir(target, identity, attempt))),
     `attempt-${attempt}`,
   );
 }
 
-async function readManifest(directory: string): Promise<FailureArtifactManifestV1> {
+async function readManifest(
+  directory: string,
+): Promise<FailureArtifactManifestV1> {
   return JSON.parse(
     await readFile(join(directory, "manifest.json"), "utf8"),
   ) as FailureArtifactManifestV1;
@@ -312,7 +340,11 @@ test("a failed attempt writes a manifest referencing every diagnostic with accur
       driver: webDriver(),
     });
 
-    await hooks.afterTest(TEST, MOCHA_CONTEXT, result(false, 0, new Error("x")));
+    await hooks.afterTest(
+      TEST,
+      MOCHA_CONTEXT,
+      result(false, 0, new Error("x")),
+    );
 
     const directory = attemptDirectory(root, WEB_TARGET);
     const manifest = await readManifest(directory);
@@ -350,7 +382,9 @@ test("a failed attempt writes a manifest referencing every diagnostic with accur
       assert.equal(info.size, file.bytes);
     }
     // The manifest indexes the OTHER files; it does not list itself.
-    assert.ok(!manifest.files.some((file) => file.relativePath === "manifest.json"));
+    assert.ok(
+      !manifest.files.some((file) => file.relativePath === "manifest.json"),
+    );
   });
 });
 
@@ -419,7 +453,13 @@ test("Mac2 attempts add Appium/WDA logs and app state, not web evidence", async 
 
 test("visual actual/diff PNGs are referenced by the manifest; the dead expected bucket is ignored", async () => {
   await withTempArtifacts(async ({ root, workerLog }) => {
-    const visualRoot = join(root, WEB_TARGET.id, "visual");
+    const execution = testExecution(WEB_TARGET);
+    const visualRoot = join(
+      root,
+      execution.profile.key,
+      execution.runId,
+      "visual",
+    );
     // Seed all three buckets — including a stray `expected` — to prove the scan
     // references only `actual`/`diff` (@wdio/visual-service writes the baseline
     // to `baselineFolder`, never `screenshotPath/expected`, so it is never real).
@@ -442,10 +482,10 @@ test("visual actual/diff PNGs are referenced by the manifest; the dead expected 
     const visual = manifest.files.filter((file) =>
       file.kind.startsWith("visual-"),
     );
-    assert.deepEqual(
-      visual.map((file) => file.kind).sort(),
-      ["visual-actual", "visual-diff"],
-    );
+    assert.deepEqual(visual.map((file) => file.kind).sort(), [
+      "visual-actual",
+      "visual-diff",
+    ]);
     for (const file of visual) {
       assert.match(file.relativePath, /^\.\.\/\.\.\/visual\//);
       const info = await stat(resolve(directory, file.relativePath));
@@ -517,9 +557,7 @@ test("a screenshot collector failure still writes the manifest and preserves the
       /window\.png.*screenshot transport failed/,
     );
     // The manifest references the flushed error file too.
-    assert.ok(
-      manifest.files.some((file) => file.kind === "artifact-errors"),
-    );
+    assert.ok(manifest.files.some((file) => file.kind === "artifact-errors"));
   });
 });
 
@@ -635,8 +673,6 @@ test("native video is skipped when the opt-in flag is absent even if the driver 
     const directory = attemptDirectory(root, MACOS_TARGET);
     const manifest = await readManifest(directory);
     assert.equal(captured, 0);
-    assert.ok(
-      !manifest.files.some((file) => file.kind === "screen-recording"),
-    );
+    assert.ok(!manifest.files.some((file) => file.kind === "screen-recording"));
   });
 });

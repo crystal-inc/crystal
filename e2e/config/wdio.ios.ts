@@ -7,7 +7,12 @@ import {
   requirePackagedApp,
   type BuildMode,
 } from "../harness/core/target.js";
+import { configureExecution } from "../harness/core/execution.js";
 import { artifactPath, createWdioConfig } from "./createWdioConfig.js";
+import {
+  createExecutionContext,
+  createTargetExecutionProfile,
+} from "./executionProfile.js";
 
 /**
  * iOS simulator target — Appium XCUITest driver over the packaged glaze app.
@@ -33,12 +38,23 @@ interface XcuitestCapabilities extends WebdriverIO.Capabilities {
 }
 
 const target = configureTarget(IOS_TARGET);
+const deviceName = process.env.GLAZE_IOS_DEVICE ?? "iPhone 15";
+const osVersion = process.env.GLAZE_IOS_VERSION ?? "managed";
+export const execution = configureExecution(
+  createExecutionContext(
+    createTargetExecutionProfile(target, {
+      deviceName,
+      osVersion,
+      execution: "local",
+    }),
+  ),
+);
 const APP_BUILD_MODE: BuildMode = "debug";
 const appPath = packagedAppPath(target, { mode: APP_BUILD_MODE });
-const baseConfig = createWdioConfig(target);
+const baseConfig = createWdioConfig(target, execution);
 const appiumServiceConfig = {
   command: "appium",
-  logPath: artifactPath(target, "appium"),
+  logPath: artifactPath(execution, "appium"),
 } satisfies AppiumServiceConfig;
 
 const capabilities = {
@@ -47,10 +63,10 @@ const capabilities = {
   "appium:app": appPath,
   // Device + OS image profile — recorded here (defaults) and overridable per
   // machine. Boot the exact simulator first so the name resolves unambiguously.
-  "appium:deviceName": process.env.GLAZE_IOS_DEVICE ?? "iPhone 15",
+  "appium:deviceName": deviceName,
   ...(process.env.GLAZE_IOS_VERSION === undefined
     ? {}
-    : { "appium:platformVersion": process.env.GLAZE_IOS_VERSION }),
+    : { "appium:platformVersion": osVersion }),
   "appium:autoAcceptAlerts": true,
   "appium:noReset": false,
   "appium:showXcodeLog": true,

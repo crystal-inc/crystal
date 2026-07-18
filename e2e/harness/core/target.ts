@@ -35,7 +35,6 @@ interface TargetDefinition {
    * Android product host today; see `packagedAppPath`).
    */
   renderer: "wasm" | "metal" | "skia-gl";
-  baselineKey: string;
   readonly supports: readonly HarnessCapability[];
 }
 
@@ -58,7 +57,6 @@ export const WEB_TARGET = defineTarget({
   host: "web",
   os: "web",
   renderer: "wasm",
-  baselineKey: "web-chromium-wasm",
   supports: [
     "accessibility",
     "pointer",
@@ -78,7 +76,6 @@ export const MACOS_TARGET = defineTarget({
   host: "native",
   os: "macos",
   renderer: "metal",
-  baselineKey: "macos-metal",
   supports: [
     "accessibility",
     "pointer",
@@ -104,7 +101,6 @@ export const IOS_TARGET = defineTarget({
   host: "native",
   os: "ios",
   renderer: "metal",
-  baselineKey: "ios-simulator",
   supports: [
     "accessibility",
     "pointer",
@@ -121,7 +117,6 @@ export const ANDROID_TARGET = defineTarget({
   host: "native",
   os: "android",
   renderer: "skia-gl",
-  baselineKey: "android-emulator",
   supports: [
     "accessibility",
     "pointer",
@@ -281,7 +276,9 @@ const PACKAGED_APP_BUILD_OUTPUT = {
   // UNVERIFIED — expected Gradle APK output for a Tauri Android build.
   "android-emulator": (mode: BuildMode) =>
     `apps/native/src-tauri/gen/android/app/build/outputs/apk/universal/${mode}/app-universal-${mode}.apk`,
-} as const satisfies Partial<Record<E2ETarget["id"], (mode: BuildMode) => string>>;
+} as const satisfies Partial<
+  Record<E2ETarget["id"], (mode: BuildMode) => string>
+>;
 
 export type PackagedNativeTargetId = keyof typeof PACKAGED_APP_BUILD_OUTPUT;
 

@@ -7,7 +7,12 @@ import {
   requirePackagedApp,
   type BuildMode,
 } from "../harness/core/target.js";
+import { configureExecution } from "../harness/core/execution.js";
 import { artifactPath, createWdioConfig } from "./createWdioConfig.js";
+import {
+  createExecutionContext,
+  createTargetExecutionProfile,
+} from "./executionProfile.js";
 
 /**
  * Android emulator target — Appium UiAutomator2 driver over the packaged glaze
@@ -35,26 +40,37 @@ interface UiAutomator2Capabilities extends WebdriverIO.Capabilities {
 }
 
 const target = configureTarget(ANDROID_TARGET);
+const deviceName = process.env.GLAZE_ANDROID_DEVICE ?? "Android Emulator";
+const osVersion = process.env.GLAZE_ANDROID_VERSION ?? "managed";
+export const execution = configureExecution(
+  createExecutionContext(
+    createTargetExecutionProfile(target, {
+      deviceName,
+      osVersion,
+      execution: "local",
+    }),
+  ),
+);
 const APP_BUILD_MODE: BuildMode = "debug";
 const appPath = packagedAppPath(target, { mode: APP_BUILD_MODE });
-const baseConfig = createWdioConfig(target);
+const baseConfig = createWdioConfig(target, execution);
 const appiumServiceConfig = {
   command: "appium",
-  logPath: artifactPath(target, "appium"),
+  logPath: artifactPath(execution, "appium"),
 } satisfies AppiumServiceConfig;
 
 const capabilities = {
   platformName: "Android",
   "appium:automationName": "UiAutomator2",
   "appium:app": appPath,
-  "appium:deviceName": process.env.GLAZE_ANDROID_DEVICE ?? "Android Emulator",
+  "appium:deviceName": deviceName,
   // Named AVD to boot/attach — recorded here, overridable per machine.
   ...(process.env.GLAZE_ANDROID_AVD === undefined
     ? {}
     : { "appium:avd": process.env.GLAZE_ANDROID_AVD }),
   ...(process.env.GLAZE_ANDROID_VERSION === undefined
     ? {}
-    : { "appium:platformVersion": process.env.GLAZE_ANDROID_VERSION }),
+    : { "appium:platformVersion": osVersion }),
   "appium:autoGrantPermissions": true,
   "appium:noReset": false,
 } satisfies UiAutomator2Capabilities;

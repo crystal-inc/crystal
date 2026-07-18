@@ -5,6 +5,10 @@ import type { Options } from "@wdio/types";
 import type { VisualServiceOptions } from "@wdio/visual-service";
 
 import {
+  executionArtifactRoot,
+  type ExecutionContext,
+} from "./executionProfile.js";
+import {
   visualAdapterKey,
   type VisualAdapterKey,
 } from "../harness/core/adapters.js";
@@ -29,25 +33,35 @@ function isNativeVideoCapture(): boolean {
 }
 
 export function artifactPath(
-  target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
   ...segments: string[]
 ): string {
-  return resolve(e2eRoot, "artifacts", target.id, ...segments);
+  return resolve(executionArtifactRoot(e2eRoot, execution), ...segments);
 }
 
 export function createWdioConfig(
   target: Readonly<E2ETarget>,
+  execution: ExecutionContext,
 ): Options.Testrunner {
+  if (execution.profile.targetId !== target.id) {
+    throw new Error(
+      `Execution profile ${JSON.stringify(execution.profile.key)} does not belong to target ${JSON.stringify(target.id)}`,
+    );
+  }
   const targetSuites = wdioSuitesForTarget(target);
-  const artifactHooks = createFailureArtifactHooks(target, {
+  const artifactHooks = createFailureArtifactHooks(target, execution, {
     webdriverLogPath: process.env.WDIO_LOG_PATH,
     // Opt-in native screen recording for retried/failing macOS attempts; the
     // per-attempt manifest is written unconditionally by the collector.
     captureNativeVideo: isNativeVideoCapture(),
   });
   const visualServiceOptions = {
-    baselineFolder: resolve(e2eRoot, "baselines", target.baselineKey),
-    screenshotPath: artifactPath(target, "visual"),
+    baselineFolder: resolve(
+      e2eRoot,
+      "baselines",
+      execution.profile.visualBaselineKey,
+    ),
+    screenshotPath: artifactPath(execution, "visual"),
     formatImageName: "{tag}",
     autoSaveBaseline: isVisualBaselineUpdate(),
   } satisfies VisualServiceOptions;
@@ -79,7 +93,7 @@ export function createWdioConfig(
     // their own higher floor (macOS 60s, iOS/Android 120s for device latency).
     mochaOpts: { timeout: 60_000 },
     reporters: ["spec"],
-    outputDir: resolve(e2eRoot, "artifacts", target.id),
+    outputDir: executionArtifactRoot(e2eRoot, execution),
     services: supportsCapability(target, "visualComparison")
       ? visualServices[visualAdapterKey(target)]
       : [],

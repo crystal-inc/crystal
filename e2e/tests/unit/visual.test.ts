@@ -21,10 +21,43 @@ import {
   readArtifactErrors,
 } from "../../harness/core/artifacts.js";
 import {
-  matchCanvasVisual,
-  macOsVisualArtifactPaths,
-  macOsVisualBaselinePath,
+  matchCanvasVisual as matchCanvasVisualCore,
+  macOsVisualArtifactPaths as macOsVisualArtifactPathsCore,
+  macOsVisualBaselinePath as macOsVisualBaselinePathCore,
 } from "../../harness/editor/visual.js";
+import { testExecution } from "./executionTestUtils.js";
+
+function matchCanvasVisual(
+  target: typeof WEB_TARGET | typeof MACOS_TARGET,
+  element: WebdriverIO.Element,
+  tag: string,
+  baselinesRoot?: string,
+) {
+  return matchCanvasVisualCore(
+    target,
+    testExecution(target),
+    element,
+    tag,
+    baselinesRoot,
+  );
+}
+
+function macOsVisualArtifactPaths(target: typeof MACOS_TARGET, tag: string) {
+  return macOsVisualArtifactPathsCore(target, testExecution(target), tag);
+}
+
+function macOsVisualBaselinePath(
+  target: typeof MACOS_TARGET,
+  tag: string,
+  baselinesRoot?: string,
+) {
+  return macOsVisualBaselinePathCore(
+    target,
+    testExecution(target),
+    tag,
+    baselinesRoot,
+  );
+}
 
 const root = { elementId: "canvas-root" } as WebdriverIO.Element;
 
@@ -208,7 +241,7 @@ test("macOS visual reports a missing renderer baseline and dimension mismatch", 
         baselinesRoot,
       ),
       new RegExp(
-        `Missing macos-metal visual baseline.*${missingPath.replaceAll("/", "\\/")}`,
+        `Missing ${testExecution(MACOS_TARGET).profile.visualBaselineKey} visual baseline.*${missingPath.replaceAll("/", "\\/")}`,
       ),
     );
   });
@@ -247,7 +280,7 @@ test("macOS missing baseline preserves the renderer-keyed actual for review", as
     await withTempBaselinesRoot(async (baselinesRoot) => {
       await assert.rejects(
         matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
-        /Missing macos-metal visual baseline/,
+        /Missing macos-metal-[a-f0-9]{16} visual baseline/,
       );
     });
     assert.deepEqual(await readFile(paths.actual), RED_PIXEL_PNG);
@@ -293,7 +326,7 @@ test("macOS missing-baseline write errors are registered without replacing the a
     await withTempBaselinesRoot(async (baselinesRoot) => {
       await assert.rejects(
         matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
-        /Missing macos-metal visual baseline/,
+        /Missing macos-metal-[a-f0-9]{16} visual baseline/,
       );
     });
     assert.match(
@@ -330,9 +363,18 @@ test("macOS visual failure writes renderer-keyed actual and diff diagnostics", a
       assert.deepEqual(await readFile(paths.actual), blue);
       assert.deepEqual(await readFile(paths.expected), red);
       assert.ok((await readFile(paths.diff)).length > 0);
-      assert.match(paths.actual, /artifacts\/macos-metal\/visual\/actual/);
-      assert.match(paths.expected, /artifacts\/macos-metal\/visual\/expected/);
-      assert.match(paths.diff, /artifacts\/macos-metal\/visual\/diff/);
+      assert.match(
+        paths.actual,
+        /artifacts\/macos-metal-[a-f0-9]{16}\/unit-run\/visual\/actual/,
+      );
+      assert.match(
+        paths.expected,
+        /artifacts\/macos-metal-[a-f0-9]{16}\/unit-run\/visual\/expected/,
+      );
+      assert.match(
+        paths.diff,
+        /artifacts\/macos-metal-[a-f0-9]{16}\/unit-run\/visual\/diff/,
+      );
     });
   } finally {
     for (const path of [paths.actual, paths.expected, paths.diff]) {

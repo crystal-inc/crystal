@@ -9,7 +9,7 @@ import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 // ACCESSIBILITY (`editor.node(name)` resolves a canvas-scoped accessible name,
 // `editor.canvas` the AX canvas root) — NEVER a pixel search.
 //
-// The baseline PNGs (`e2e/baselines/<baselineKey>/<tag>.png`) and the mismatch
+// The baseline PNGs (`e2e/baselines/<visualBaselineKey>/<tag>.png`) and the mismatch
 // tolerance are LIVE + human-reviewed; they are authored/updated by the gated
 // runs, not committed by this spec.
 

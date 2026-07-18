@@ -1,5 +1,6 @@
 import { browser } from "@wdio/globals";
 
+import type { ExecutionContext } from "../../config/executionProfile.js";
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
@@ -102,8 +103,9 @@ async function readPosition(target: Readonly<E2ETarget>): Promise<Point> {
 export function createEditor(
   target: Readonly<E2ETarget>,
   input: PointerInput,
+  execution: ExecutionContext,
 ): EditorHarness {
-  const canvas = createEditorCanvas(target, input);
+  const canvas = createEditorCanvas(target, input, execution);
   return Object.freeze({
     canvas,
     node: (name: string) => createEditorNode(target, input, name),
