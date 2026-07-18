@@ -3,7 +3,7 @@ import type { CanvasStateProvider } from '../types';
 import type { SharedEngineContext, EnginePlugin, TextEditingShim } from '../core/EnginePlugin';
 import type { PresenceProvider } from '../core/PresenceProvider';
 import { readCanvasBackgroundGesture } from '../core/canvasBackgroundGesture';
-import { cssToPixi } from '@repo/paint';
+import { cssToRgb24 } from '@repo/paint';
 import { DirtyTracker, ALL_SENTINEL as ALL_NODES_SENTINEL } from '../core/DirtyTracker';
 import type { DirtyFlags } from '../types';
 import { RenderScheduler } from '../core/RenderScheduler';
@@ -89,27 +89,21 @@ const RENDER_BUDGET_MS = 16;
 const SETTLE_MAX_FRAMES = 240;
 
 /**
- * FORKED render-on-demand engine that drives `@repo/render-core` (Skia/Rust/WASM)
- * as the live renderer instead of PixiJS. It is a SIBLING of `CanvasEngine`, NOT
- * a plugin swap: `CanvasEngine` itself IS PixiJS (it owns the `Application` + the
- * `app.renderer.render(stage)` loop), so render-core needs its own shell.
+ * Render-on-demand engine shell that drives `@repo/render-core` (Skia/Rust/WASM)
+ * as the live renderer.
  *
- * What it SHARES with the PixiJS engine, verbatim:
- *   - the `systems` + `interactions` registries (the host registers the SAME set
- *     via the flip seam — see `setupEngine`),
- *   - the render-agnostic interaction HANDLERS (they hit-test via the engine
- *     `SpatialIndex`, never Pixi picking) and SYSTEMS,
+ * It coordinates:
+ *   - the `systems` + `interactions` registries registered by `setupEngine`,
+ *   - interaction handlers that hit-test through the engine `SpatialIndex`,
  *   - the `DirtyTracker` poll/flush, the `RenderScheduler` state machine, and the
  *     render-on-demand wake discipline (sleep when idle, re-arm on pending work).
  *
- * What it REPLACES:
- *   - the PixiJS `Application` + frame loop → the render-core drive loop (delta →
- *     viewport → chrome → presence → background → `core.render`),
- *   - the `rendering/` PixiJS display-object plugins → render-core paints from the
- *     delta + the `ChromeProducer` + the `PresenceModifierBridge`.
+ * The drive loop pushes delta → viewport → chrome → presence → background before
+ * calling `core.render`. Scene and overlay paint data comes from the delta,
+ * `ChromeProducer`, and `PresenceModifierBridge`.
  *
- * The host supplies the loaded render-core handle + the GL canvas (render-core
- * owns the WebGL surface — this engine never creates a PixiJS `Application`).
+ * The host supplies the loaded render-core handle and GL canvas; render-core owns
+ * the WebGL surface.
  */
 export class RenderCoreCanvasEngine {
   private context: SharedEngineContext | null = null;
@@ -315,8 +309,8 @@ export class RenderCoreCanvasEngine {
     this.bindGraph(stateProvider.getGraph() as unknown as SceneGraph);
     this.chromeProducer = new ChromeProducer(ctx);
 
-    // The fork omits the PixiJS `rendering/` layer — render-core paints from the
-    // delta + chrome + presence. Only systems + interactions run.
+    // render-core paints from delta + chrome + presence. Systems and interactions
+    // supply state and input behavior around that paint path.
     this.systems.initAll(this.context);
     this.interactions.initAll(this.context);
 
@@ -328,9 +322,8 @@ export class RenderCoreCanvasEngine {
 
     // Container-label click-to-select: `SelectionHandler` resolves
     // `getPlugin('containerLabels').hitTestLabel` to select a frame/section by
-    // clicking its NAME label. Under PixiJS that provider was the
-    // `ContainerLabelRenderer`; the fork paints labels from render-core, so the
-    // label-layout owner (`ChromeProducer`) answers the hit test. Registered as
+    // clicking its name label. The label-layout owner (`ChromeProducer`) answers
+    // the hit test. Registered as
     // the same-named provider so the shared handler needs no engine-specific branch.
     const labelHitProvider: EnginePlugin & {
       hitTestLabel(x: number, y: number): string | null;
@@ -690,7 +683,7 @@ export class RenderCoreCanvasEngine {
     // previews use, so the background previews live and commits once on release.
     const theme = this.context.state.getTheme();
     const bgOverride = readCanvasBackgroundGesture(this.context.presence);
-    const background = bgOverride ? cssToPixi(bgOverride.color) : theme.background;
+    const background = bgOverride ? cssToRgb24(bgOverride.color) : theme.background;
     const backgroundPattern = bgOverride ? bgOverride.pattern : theme.backgroundPattern;
     core.setBackground(background, theme.dotColor, backgroundPattern === 'plain' ? 1 : 0);
     const t5 = mark();
@@ -783,8 +776,8 @@ export class RenderCoreCanvasEngine {
 
   /**
    * The render-core viewport SINK for `ViewportManager`. The host registers
-   * `new ViewportManager(engine.viewportSink)` so the SAME system that mutates a
-   * Pixi container transform under the PixiJS engine pushes `set_viewport` here.
+   * `new ViewportManager(engine.viewportSink)` so viewport changes push
+   * `set_viewport` here.
    * Closes over the canvas size + dpr; the system supplies the camera triple.
    */
   get viewportSink(): (x: number, y: number, scale: number) => void {
@@ -794,14 +787,13 @@ export class RenderCoreCanvasEngine {
   /**
    * Push a camera triple to render-core, converting the viewport's SCREEN-CSS pan
    * into render-core's WORLD-space pan. The `ViewportState.x/y` the provider holds
-   * is a SCREEN-pixel translation — the PixiJS engine applies it verbatim as the
-   * content container's `position.set(x, y)` (device pan `x·dpr` under the dpr
-   * resolution). render-core's `set_viewport` instead takes pan in WORLD units
+   * is a SCREEN-pixel translation (device pan `x·dpr` under the dpr resolution).
+   * render-core's `set_viewport` takes pan in WORLD units
    * (`Viewport.tx/ty`), and composes the on-screen translation as `tx·scale·dpr`
    * at blit time. So to land the same device translation the screen pan must be
    * divided by `scale`: `tx = x / scale` ⇒ `tx·scale·dpr = x·dpr`. Without this
-   * the two renderers' content diverges by a factor of `scale` on every pan — the
-   * exact misalignment the 9c.1 shadow-SSIM harness surfaced. A non-positive
+   * the rendered content would diverge from the requested pan by a factor of
+   * `scale`. A non-positive
    * scale guards to a 0 pan (degenerate; the camera is unusable anyway).
    */
   private pushCamera(x: number, y: number, scale: number): void {
@@ -831,7 +823,7 @@ export class RenderCoreCanvasEngine {
    * {@link createRenderCoreExportChannel} verbatim — no re-implementation.
    *
    * Returns `null` when the handle didn't inject the export exports (an older
-   * build / a test stub / the PixiJS fallback), so the export op degrades to
+   * build, a test stub, or before attachment), so the export op degrades to
    * "raster export unavailable" (never-silent) instead of throwing.
    */
   public getExportChannel(): ExportChannel | null {

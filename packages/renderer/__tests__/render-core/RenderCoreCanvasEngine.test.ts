@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { cssToPixi } from '@repo/paint';
+import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
   RenderCoreCanvasEngine,
@@ -379,7 +379,7 @@ describe('RenderCoreCanvasEngine', () => {
       | { kind: 'setBackground'; bg: number; dot: number; pattern: number }
       | undefined;
     expect(bg).toBeDefined();
-    expect(bg!.bg).toBe(cssToPixi('#ff0000')); // the override, NOT committed 0xf5f5f5
+    expect(bg!.bg).toBe(cssToRgb24('#ff0000')); // the override, NOT committed 0xf5f5f5
     expect(bg!.pattern).toBe(1); // 'plain'
     expect(bg!.dot).toBe(0xcccccc); // dot colour stays from the committed theme
 
