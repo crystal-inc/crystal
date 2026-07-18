@@ -4,7 +4,11 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { PRIMARY_SUITES, e2eSpec, wdioSuitesForTarget } from "../../config/suites.js";
+import {
+  PRIMARY_SUITES,
+  e2eSpec,
+  wdioSuitesForTarget,
+} from "../../config/suites.js";
 import { repoRoot } from "../../config/createWdioConfig.js";
 import {
   remoteRunRequested,
@@ -265,7 +269,10 @@ test("createInput binds a touch target to touch pointer taps mirroring the mouse
     { type: "pointer", options: { parameters: { pointerType: "touch" } } },
   ]);
   assert.deepEqual(recorders[0]?.steps, [
-    { kind: "move", parameters: { origin: "viewport", x: 140, y: 220, duration: 2 } },
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+    },
     { kind: "down", parameters: { button: 0 } },
     { kind: "up", parameters: { button: 0 } },
     { kind: "perform" },
@@ -283,9 +290,15 @@ test("createInput touch drag emits a touch pointer drag mirroring the mouse trac
     { type: "pointer", options: { parameters: { pointerType: "touch" } } },
   ]);
   assert.deepEqual(recorders[0]?.steps, [
-    { kind: "move", parameters: { origin: "viewport", x: 140, y: 220, duration: 2 } },
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+    },
     { kind: "down", parameters: { button: 0 } },
-    { kind: "move", parameters: { origin: "viewport", x: 260, y: 300, duration: 300 } },
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 260, y: 300, duration: 300 },
+    },
     { kind: "up", parameters: { button: 0 } },
     { kind: "perform" },
   ]);
@@ -311,42 +324,59 @@ test("createInput touch pinch drives two synchronized touch fingers", async () =
   assert.equal(multiActions.length, 1);
   assert.equal(multiActions[0]?.length, 2);
   assert.deepEqual(recorders[0]?.steps, [
-    { kind: "move", parameters: { origin: "viewport", x: 60, y: 220, duration: 2 } },
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 60, y: 220, duration: 2 },
+    },
     { kind: "down", parameters: { button: 0 } },
-    { kind: "move", parameters: { origin: "viewport", x: 100, y: 220, duration: 300 } },
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 100, y: 220, duration: 300 },
+    },
     { kind: "up", parameters: { button: 0 } },
   ]);
   assert.deepEqual(recorders[1]?.steps, [
-    { kind: "move", parameters: { origin: "viewport", x: 220, y: 220, duration: 2 } },
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 220, y: 220, duration: 2 },
+    },
     { kind: "down", parameters: { button: 0 } },
-    { kind: "move", parameters: { origin: "viewport", x: 180, y: 220, duration: 300 } },
+    {
+      kind: "move",
+      parameters: { origin: "viewport", x: 180, y: 220, duration: 300 },
+    },
     { kind: "up", parameters: { button: 0 } },
   ]);
 });
 
 // ── Config scaffold: touch targets resolve the shared suites ─────────────────
 
-test("a touch target resolves the shared suites and skips the macOS-only native suite", () => {
+test("a touch target resolves only shared specs whose capabilities it supports", () => {
   const suites = wdioSuitesForTarget(IOS_TARGET);
 
   assert.ok(Array.isArray(suites.editor) && suites.editor.length > 0);
   assert.ok(Array.isArray(suites.smoke) && suites.smoke.length > 0);
   assert.ok(Array.isArray(suites.full) && suites.full.length > 0);
+  assert.equal(suites.renderer, undefined);
+  assert.equal(suites.performance, undefined);
   assert.equal(
-    Object.prototype.hasOwnProperty.call(suites, "native"),
+    Object.prototype.hasOwnProperty.call(suites, "macos-shell"),
     false,
-    "a mobile target must not pick up the macOS OS-shell native suite",
+    "a mobile target must not pick up the macOS shell suite",
   );
 
-  const nativeGlob = e2eSpec(`${PRIMARY_SUITES.native.dir}/**/*.e2e.ts`);
+  const shellGlob = e2eSpec(`${PRIMARY_SUITES["macos-shell"].dir}/**/*.e2e.ts`);
   assert.ok(
-    !(suites.full ?? []).includes(nativeGlob),
-    "a mobile target's full must not include the native glob",
+    !(suites.full ?? []).includes(shellGlob),
+    "a mobile target's full must not include the macOS shell glob",
   );
 
   // Android resolves the same way.
   assert.equal(
-    Object.prototype.hasOwnProperty.call(wdioSuitesForTarget(ANDROID_TARGET), "native"),
+    Object.prototype.hasOwnProperty.call(
+      wdioSuitesForTarget(ANDROID_TARGET),
+      "macos-shell",
+    ),
     false,
   );
 });
@@ -359,7 +389,10 @@ test("no remote provider means local: resolveRemoteSession is null and free", ()
 });
 
 test("a requested remote run fails naming the exact missing credential", () => {
-  assert.equal(remoteRunRequested({ GLAZE_REMOTE_PROVIDER: "browserstack" }), true);
+  assert.equal(
+    remoteRunRequested({ GLAZE_REMOTE_PROVIDER: "browserstack" }),
+    true,
+  );
   assert.throws(
     () => resolveRemoteSession({ GLAZE_REMOTE_PROVIDER: "browserstack" }),
     /GLAZE_REMOTE_USER/,
@@ -409,7 +442,9 @@ test("remote capabilities JSON is merged, and malformed JSON fails naming the va
     GLAZE_REMOTE_HOST: "ondemand.saucelabs.com",
     GLAZE_REMOTE_PORT: "80",
     GLAZE_REMOTE_PROTOCOL: "http",
-    GLAZE_REMOTE_CAPABILITIES: JSON.stringify({ "sauce:options": { region: "eu" } }),
+    GLAZE_REMOTE_CAPABILITIES: JSON.stringify({
+      "sauce:options": { region: "eu" },
+    }),
   });
   assert.ok(session);
   assert.equal(session.connection.protocol, "http");
@@ -448,6 +483,8 @@ test("the existing web/macOS targets and their suite taxonomy are unaffected", (
 
   const web = wdioSuitesForTarget(WEB_TARGET);
   const macos = wdioSuitesForTarget(MACOS_TARGET);
-  assert.equal(Object.prototype.hasOwnProperty.call(web, "native"), false);
-  assert.ok(Array.isArray(macos.native) && macos.native.length > 0);
+  assert.equal(Object.prototype.hasOwnProperty.call(web, "macos-shell"), false);
+  assert.ok(
+    Array.isArray(macos["macos-shell"]) && macos["macos-shell"].length > 0,
+  );
 });

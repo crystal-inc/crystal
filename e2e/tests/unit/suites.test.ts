@@ -3,16 +3,24 @@ import { existsSync, readdirSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import test from "node:test";
 
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+import {
+  ANDROID_TARGET,
+  E2E_TARGETS,
+  IOS_TARGET,
+  MACOS_TARGET,
+  WEB_TARGET,
+  supportsCapability,
+} from "../../harness/core/target.js";
 import {
   E2E_TESTS_DIR,
   FULL_SUITE_MEMBERS,
   PRIMARY_SUITES,
   PRIMARY_SUITE_NAMES,
   QUARANTINE,
+  SPEC_ELIGIBILITY,
   SMOKE_SPECS,
   e2eSpec,
-  isNativeOnly,
+  isSpecEligible,
   primarySuitesForSpec,
   wdioSuitesForTarget,
 } from "../../config/suites.js";
@@ -114,7 +122,9 @@ test("the full suite is every current-product primary, excluding future", () => 
     "full must exclude the expected-red future suite",
   );
 
-  const currentProduct = PRIMARY_SUITE_NAMES.filter((name) => name !== "future");
+  const currentProduct = PRIMARY_SUITE_NAMES.filter(
+    (name) => name !== "future",
+  );
   assert.deepEqual(
     [...FULL_SUITE_MEMBERS].sort(),
     [...currentProduct].sort(),
@@ -122,41 +132,86 @@ test("the full suite is every current-product primary, excluding future", () => 
   );
 });
 
-test("native is the only native-only primary suite", () => {
-  assert.equal(isNativeOnly("native"), true);
-  for (const name of PRIMARY_SUITE_NAMES) {
-    if (name === "native") continue;
-    assert.equal(
-      isNativeOnly(name),
-      false,
-      `primary suite "${name}" should not be native-only`,
-    );
-  }
+test("macos-shell declares its platform and capability explicitly", () => {
+  assert.deepEqual(PRIMARY_SUITES["macos-shell"].platforms, ["macos"]);
+  assert.deepEqual(PRIMARY_SUITES["macos-shell"].requires, ["macosShell"]);
 });
 
-test("the web target omits native suites; the macOS target includes them", () => {
+test("the web target omits macOS shell suites; the macOS target includes them", () => {
   const web = wdioSuitesForTarget(WEB_TARGET);
   const macos = wdioSuitesForTarget(MACOS_TARGET);
 
   assert.equal(
-    Object.prototype.hasOwnProperty.call(web, "native"),
+    Object.prototype.hasOwnProperty.call(web, "macos-shell"),
     false,
-    "web target must not expose the native suite",
+    "web target must not expose the macOS shell suite",
   );
   assert.ok(
-    Array.isArray(macos.native) && macos.native.length > 0,
-    "macOS target must expose the native suite",
+    Array.isArray(macos["macos-shell"]) && macos["macos-shell"].length > 0,
+    "macOS target must expose the macOS shell suite",
   );
 
-  const nativeGlob = e2eSpec(`${PRIMARY_SUITES.native.dir}/**/*.e2e.ts`);
+  const shellGlob = e2eSpec(`${PRIMARY_SUITES["macos-shell"].dir}/**/*.e2e.ts`);
   assert.ok(
-    !(web.full ?? []).includes(nativeGlob),
-    "web full must not include the native glob",
+    !(web.full ?? []).includes(shellGlob),
+    "web full must not include the macOS shell glob",
   );
   assert.ok(
-    (macos.full ?? []).includes(nativeGlob),
-    "macOS full must include the native glob",
+    (macos.full ?? []).includes(shellGlob),
+    "macOS full must include the macOS shell glob",
   );
+});
+
+test("mobile targets exclude unsupported primary suites and individual specs", () => {
+  for (const target of [IOS_TARGET, ANDROID_TARGET]) {
+    const suites = wdioSuitesForTarget(target);
+    assert.equal(suites.performance, undefined);
+    assert.equal(suites.renderer, undefined);
+    assert.equal(suites["macos-shell"], undefined);
+    assert.ok(
+      suites.editor?.includes(`!${e2eSpec("tests/editor/viewport.e2e.ts")}`),
+    );
+    assert.ok(
+      suites.app?.includes(`!${e2eSpec("tests/app/import-export.e2e.ts")}`),
+    );
+    assert.ok(
+      suites.app?.includes(
+        `!${e2eSpec("tests/app/keyboard-clipboard.e2e.ts")}`,
+      ),
+    );
+  }
+});
+
+test("every selected spec requirement is declared by its target", () => {
+  for (const target of Object.values(E2E_TARGETS)) {
+    for (const [spec, eligibility] of Object.entries(SPEC_ELIGIBILITY)) {
+      const expected =
+        (eligibility.platforms === undefined ||
+          eligibility.platforms.includes(target.os)) &&
+        (eligibility.requires ?? []).every((capability) =>
+          supportsCapability(target, capability),
+        );
+      assert.equal(
+        isSpecEligible(target, spec),
+        expected,
+        `${target.id}: ${spec}`,
+      );
+    }
+  }
+});
+
+test("platform-specific scenarios never duplicate a shared semantic spec", () => {
+  const specs = new Set(discoverSpecFiles());
+  const suffix = /\.(web|macos|ios|android|windows)\.e2e\.ts$/;
+  for (const spec of specs) {
+    if (!suffix.test(spec)) continue;
+    const sharedPath = spec.replace(suffix, ".e2e.ts");
+    assert.equal(
+      specs.has(sharedPath),
+      false,
+      `platform-specific spec duplicates shared scenario: ${spec} and ${sharedPath}`,
+    );
+  }
 });
 
 test("every non-empty suite entry resolves to real spec files on disk", () => {
@@ -171,7 +226,7 @@ test("every non-empty suite entry resolves to real spec files on disk", () => {
     return withoutGlob;
   };
 
-  for (const target of [WEB_TARGET, MACOS_TARGET]) {
+  for (const target of Object.values(E2E_TARGETS)) {
     const suites = wdioSuitesForTarget(target);
     for (const [name, patterns] of Object.entries(suites)) {
       if (patterns.length === 0) continue; // empty quarantine is allowed
