@@ -8,9 +8,9 @@ afterEach(cleanup);
 
 /** Three custom stops, distinct colors + positions, so drift is obvious. */
 const THREE_STOPS = [
-  { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-  { position: 0.4, color: { r: 0, g: 1, b: 0, a: 1 } },
-  { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+  { id: 'red', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+  { id: 'green', position: 0.4, color: { r: 0, g: 1, b: 0, a: 1 } },
+  { id: 'blue', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
 ];
 
 const noop = () => {};

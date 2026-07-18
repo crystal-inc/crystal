@@ -39,11 +39,8 @@ export interface FrameConfig extends BaseConfig {
   clipContent?: boolean;
 }
 export interface TextConfig extends BaseConfig {
-  // NO `characters` here: no host adapter implements a text-content WRITE on
-  // create (or set) — a set-scalar "characters" throws Unavailable on figma /
-  // glaze / penpot alike. `text.characters` is a READ-ONLY getter capability
-  // (rich read), so it is deliberately NOT a create-config field; advertising it
-  // would be a write path that always throws. Created text nodes start empty.
+  /** Full plain-text replacement; structured ranges are reported as a typed degrade. */
+  characters?: string;
   fills?: Paint[];
 }
 export interface LineConfig extends BaseConfig {

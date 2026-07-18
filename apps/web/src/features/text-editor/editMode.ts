@@ -55,7 +55,7 @@ export const useTextEditMode = create<TextEditModeState>((set, get) => ({
     if (pendingFocusRaf !== null) cancelAnimationFrame(pendingFocusRaf);
 
     // Defer focus by TWO animation frames so:
-    // 1. React commits any pending re-renders triggered by TextAutoResizeSystem
+    // 1. React commits any pending re-renders triggered by the text geometry stage
     //    writing back the initial measured size to the node's transform.
     // 2. The host div's style attributes stabilize before the contenteditable
     //    inside gains focus. Browsers can lose focus on a contenteditable when

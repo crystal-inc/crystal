@@ -1,13 +1,17 @@
 import type * as Y from 'yjs';
 import type { Fill, Stroke, Effect, BlendMode, RGBA, ImageAdjustments } from '@repo/paint';
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
+import type { ExportResourceLimits } from '../export/ExportPlan';
 import type { ColorModifier } from '../variables/types';
+import type { RadialShapeComponent } from './components/RadialShape';
 
 export type NodeType =
   | 'frame'
   | 'group'
   | 'rect'
   | 'ellipse'
+  | 'polygon'
+  | 'star'
   | 'text'
   | 'line'
   | 'arrow'
@@ -114,6 +118,7 @@ export interface LayoutGridComponent {
 }
 
 export interface TextComponent {
+  // TODO: Add a canonical text-on-path capability only when path layout enters scope.
   // Container-level — applies to the whole bounding box, never per-range.
   //
   // autoResize:
@@ -270,6 +275,12 @@ export interface ExportSetting {
   suffix: string;
   /** When true, export only the node's contents (exclude the node's own frame). */
   contentsOnly?: boolean;
+  /**
+   * Optional per-export resource ceilings (pixels / bytes / time). Absent → the
+   * exporter applies its DEFAULT policy. Present → this overrides the default for
+   * this instruction, so an export panel can raise/lower the ceilings per node.
+   */
+  limits?: ExportResourceLimits;
 }
 
 export interface ExportSettingsComponent {
@@ -385,6 +396,9 @@ export interface NodeComponents {
   arrowheads?: ArrowheadComponent;
   image?: ImageComponent;
   path?: PathComponent;
+  /** Parametric params for `polygon` / `star` — the contour is DERIVED via the
+   *  radial-shape kernel, never stored. See `components/RadialShape`. */
+  radialShape?: RadialShapeComponent;
 
   // ── Export ────────────────────────────
   exportSettings?: ExportSettingsComponent;

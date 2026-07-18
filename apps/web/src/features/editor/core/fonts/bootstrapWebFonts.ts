@@ -25,28 +25,25 @@ import {
   getSdfPrewarm,
   getCurrentSdfDocExtractor,
 } from './sdfPrewarmHost';
-import { resolveCanvasBackend } from '../engine/engineFlip';
 
 /**
- * TODO(retire-pixi): the MSDF / SDF glyph-atlas pipeline is a PixiJS-only concern
- * — render-core (the default backend) renders text natively through Skia and
- * needs no atlas. This predicate gates every MSDF-only step (the msdfgen prewarm
- * worker, the per-doc re-bake observer, the subset-load fetches, the bake
- * strategy) so the render-core happy path NEVER spins up the worker, bakes an
- * atlas, or fetches a font subset — that was redundant work on every non-Inter
- * font apply. Font REGISTRATION (harfbuzzjs byte bus) + the font-load observer +
- * `setCurrentDocFontCount` stay ungated: render-core needs the bytes + the LRU
- * sizing too. When the PixiJS backend is retired, delete this predicate, its
- * gated blocks, and the whole `sdfPrewarmHost` + MSDF atlas subsystem together.
+ * Whether the live canvas backend paints text from an MSDF/SDF glyph atlas.
  *
- * Known limitation: a mid-session render-core→PixiJS AUTO-fallback (render-core
- * init failure) leaves this `false`, so dynamically-baked (non-Inter) fonts FOUT
- * on that rare degraded path — bundled Inter still paints from its static atlas.
- * The `?renderer=pixi` kill-switch resolves to `'pixi'` here, so an intentional
- * PixiJS session is fully baked.
+ * render-core — the sole production renderer — paints text natively through Skia
+ * and needs no atlas, so this is `false`. It gates every MSDF-only step (the
+ * msdfgen prewarm worker, the per-doc re-bake observer, the subset-load fetches,
+ * the bake strategy) so the render-core path NEVER spins up the worker, bakes an
+ * atlas, or fetches a font subset. Font REGISTRATION (harfbuzzjs byte bus) + the
+ * font-load observer + `setCurrentDocFontCount` stay ungated: render-core needs
+ * the bytes + the LRU sizing too.
+ *
+ * The MSDF/SDF glyph-atlas subsystem it gates (`sdfPrewarmHost` + the renderer's
+ * `shapes/text/{msdf,sdf}` modules) is retained but inert — its full removal is a
+ * dedicated follow-up (it is deeply entangled with the harfbuzz font-registration
+ * boot the render-core path depends on). See task-3.12 report.
  */
-function pixiMsdfEnabled(): boolean {
-  return resolveCanvasBackend() === 'pixi';
+function msdfAtlasTextEnabled(): boolean {
+  return false;
 }
 
 let bootstrapped: Promise<void> | null = null;
@@ -99,7 +96,7 @@ export function bootstrapBundledFonts(): Promise<void> {
     // prewarm here means no msdfgen worker + no WASM fetch on the render-core
     // happy path. The per-doc glyph extractor is installed separately by
     // `createDocObserverHandle`; the prewarm bridge no-ops until one lands.
-    if (pixiMsdfEnabled()) initSdfPrewarmHost();
+    if (msdfAtlasTextEnabled()) initSdfPrewarmHost();
     try {
       // Register Inter (all 4 weight/italic slots) from static MSDF
       // atlases + bundled TTFs. The MSDF entries are placed under the
@@ -212,7 +209,7 @@ export function createDocObserverHandle(
   loader: FontLoader = getSharedFontLoader(),
 ): DocObserverHandle {
   // TODO(retire-pixi): MSDF prewarm is PixiJS-only — render-core never bakes.
-  if (pixiMsdfEnabled()) initSdfPrewarmHost();
+  if (msdfAtlasTextEnabled()) initSdfPrewarmHost();
 
   let reBakeUnsub: (() => void) | null = null;
   let subsetUnsub: (() => void) | null = null;
@@ -250,7 +247,7 @@ export function createDocObserverHandle(
     if (prewarm) {
       reBakeUnsub = attachSdfReBakeObserver({ scene, prewarm });
     }
-    if (pixiMsdfEnabled()) {
+    if (msdfAtlasTextEnabled()) {
       subsetUnsub = attachSubsetLoadObserver({ scene, loader });
     }
     fontLoadUnsub = attachFontLoadObserver({ scene, loader });
@@ -352,7 +349,7 @@ export async function loadDocumentFonts(
     setCurrentDocFontCount(fontCount);
     // TODO(retire-pixi): the bake strategy drives the msdfgen prewarm (PixiJS-
     // only); render-core never bakes, so skip the write on its happy path.
-    if (pixiMsdfEnabled()) setSdfDocStrategy({ strategy, topNFamilies });
+    if (msdfAtlasTextEnabled()) setSdfDocStrategy({ strategy, topNFamilies });
   }
 
   if (scanned.length === 0) return { scanned, failed: [] };
@@ -366,10 +363,10 @@ export async function loadDocumentFonts(
   const cachedByTuple = new Map<string, CachedFontEntry>();
   // Two-pass deterministic preference, independent of IDB enumeration order:
   //   pass 1 — accept ONLY canonical multi-subset entries (`subsetTag === 'latin'`).
-  //   pass 2 — fill in legacy single-binary entries (`subsetTag === undefined`)
+  //   pass 2 — fill in current single-binary entries (`subsetTag === undefined`)
   //            for tuples not already covered by pass 1.
   // The previous one-pass loop with `Map.set` was last-write-wins, so on a
-  // tuple that had BOTH a 'latin' AND a legacy undefined entry the result
+  // tuple that has BOTH a 'latin' AND a single-binary undefined entry the result
   // depended on IDB's `getAll()` ordering. With the two-pass approach,
   // 'latin' always wins when present — single source of truth for the
   // warm-cache canonical pick.

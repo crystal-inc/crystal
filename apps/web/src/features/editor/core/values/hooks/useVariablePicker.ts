@@ -2,6 +2,7 @@ import { useCallback, useState, type MouseEvent } from 'react';
 import type { BindingTarget, VariableType } from '@repo/engine/variables';
 import { applyVariable, clearBindingAt } from '@/features/editor/core/operations/values';
 import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { useNodeValueSources } from './useNodeValueSources';
 import { getBindingForTarget } from '@/features/editor/core/values/sources/valueSources';
 
@@ -36,7 +37,7 @@ export function useVariablePicker(
   const bind = useCallback(
     (variable: { name: string; type: VariableType }) => {
       if (nodeId && target) {
-        doc.atomic('Bind variable', () => {
+        runWorkspaceAction(doc, 'Bind variable', () => {
           applyVariable(nodeId, variable, { variableStore: doc.variableStore }, { target });
         }).catch((e) => console.error('Bind variable failed:', e));
       }
@@ -47,7 +48,7 @@ export function useVariablePicker(
 
   const detach = useCallback(() => {
     if (nodeId && target) {
-      doc.atomic('Unbind variable', () => {
+      runWorkspaceAction(doc, 'Unbind variable', () => {
         clearBindingAt(nodeId, target);
       }).catch((e) => console.error('Unbind variable failed:', e));
     }

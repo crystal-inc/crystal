@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
-import { solidFill } from '@repo/paint';
+import { perSideStrokeWeight, solidFill, uniformStrokeWeight } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../src/render-core/DeltaSerializerV2';
 import { serializeChrome, type FlatChromeState } from '../../src/render-core/encodeChrome';
@@ -136,8 +136,8 @@ function buildMixedKinds(): Fixture {
             center: { x: 0.5, y: 0.5 },
             angle: 90,
             stops: [
-              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
             ],
           },
           opacity: 1,
@@ -159,8 +159,8 @@ function buildMixedKinds(): Fixture {
             type: 'linear-gradient',
             angle: 45,
             stops: [
-              { position: 0, color: { r: 0, g: 0, b: 1, a: 1 } },
-              { position: 1, color: { r: 0, g: 0, b: 1, a: 0 } }, // transparent stop
+              { id: 'stop-0', position: 0, color: { r: 0, g: 0, b: 1, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 0 } }, // transparent stop
             ],
           },
           opacity: 0.75,
@@ -173,7 +173,7 @@ function buildMixedKinds(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          width: 2.5,
+          weight: uniformStrokeWeight(2.5),
           opacity: 0.8,
           position: 'inside',
           visible: true,
@@ -207,9 +207,9 @@ function buildMixedKinds(): Fixture {
             center: { x: 0.5, y: 0.5 },
             radius: { x: 0.5, y: 0.6 },
             stops: [
-              { position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
-              { position: 0.5, color: { r: 1, g: 0, b: 1, a: 0.5 } },
-              { position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 1, a: 1 } },
+              { id: 'stop-0.5', position: 0.5, color: { r: 1, g: 0, b: 1, a: 0.5 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 0, a: 1 } },
             ],
             // A non-identity 2×3 transform (rotation + shear) — exercises the
             // present-transform wire path cross-language (TS write → Rust read).
@@ -224,7 +224,7 @@ function buildMixedKinds(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 1, g: 0.5, b: 0, a: 1 } },
-          width: 3,
+          weight: uniformStrokeWeight(3),
           opacity: 1,
           position: 'outside',
           visible: true,
@@ -275,8 +275,8 @@ function buildMixedKinds(): Fixture {
             center: { x: 0.5, y: 0.5 },
             radius: { x: 0.5, y: 0.5 },
             stops: [
-              { position: 0, color: { r: 1, g: 1, b: 0, a: 1 } },
-              { position: 1, color: { r: 0, g: 1, b: 1, a: 1 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 1, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 0, g: 1, b: 1, a: 1 } },
             ],
           },
           opacity: 1,
@@ -416,8 +416,8 @@ function buildRemoveCascadeWithSections(): Fixture {
             type: 'linear-gradient',
             angle: 90,
             stops: [
-              { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-              { position: 1, color: { r: 1, g: 1, b: 0, a: 0 } },
+              { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+              { id: 'stop-1', position: 1, color: { r: 1, g: 1, b: 0, a: 0 } },
             ],
           },
           opacity: 1,
@@ -609,7 +609,7 @@ function buildAdvancedSections(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          width: 2,
+          weight: uniformStrokeWeight(2),
           opacity: 1,
           position: 'center',
           visible: true,
@@ -690,6 +690,97 @@ function buildAdvancedSections(): Fixture {
   const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
   return {
     bins: [{ file: 'v2-advanced-sections.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
+  };
+}
+
+/**
+ * `v2-radial-shapes` (task 4.3) — a parametric polygon + star whose contours are
+ * DERIVED by the engine (`buildRadialContour`) and transported through the
+ * EXISTING path section, tagged with their own wire kinds (polygon 13 / star 14):
+ *
+ *   polygon — a sharp 5-gon with a solid red fill (path section = the closed
+ *     5-vertex contour, nonzero fill rule);
+ *   star — a 6-point star (innerRatio 0.45) with a ROUNDED corner radius +
+ *     smoothing (so the transported contour carries bezier handles) + a solid
+ *     blue fill + an inside stroke.
+ *
+ * The cross-language dump pins that the Rust reader decodes kind=polygon/star
+ * (not "path"), decodes the transported contour byte-for-byte, and that the
+ * engine's canonical contour is what crosses the wire — proving render-core
+ * consumes the ONE kernel's output without re-deriving polygon/star geometry.
+ */
+function buildRadialShapes(): Fixture {
+  const g = createStandaloneSceneGraph();
+
+  const polygon = createNode('polygon', {
+    transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
+    radialShape: { pointCount: 5 },
+    fills: { fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 1 })] },
+  });
+  g.addNode(polygon, null);
+
+  const star = createNode('star', {
+    transform: { x: 160, y: 0, width: 120, height: 120, rotation: 0 },
+    radialShape: { pointCount: 6, innerRatio: 0.45 },
+    cornerRadius: { cornerRadius: 8 },
+    cornerSmoothing: { cornerSmoothing: 0.5 },
+    fills: { fills: [solidFill({ r: 0, g: 0.4, b: 1, a: 1 }, { opacity: 1 })] },
+    strokes: {
+      strokes: [
+        {
+          paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
+          weight: uniformStrokeWeight(2),
+          opacity: 1,
+          position: 'inside',
+          visible: true,
+        },
+      ],
+    },
+  });
+  g.addNode(star, null);
+
+  const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
+  return {
+    bins: [{ file: 'v2-radial-shapes.bin', buf }],
+    expectedJson: dumpBuffersJsonV2([buf]),
+  };
+}
+
+/**
+ * `v2-perside-stroke` (task 4.7) — a rounded rect with a PER-SIDE stroke
+ * (top 12 / right 4 / bottom 8 / left 6, inside-aligned, corner radius 16). The
+ * serializer derives the stroke's `[outer, inner]` even-odd border contour via
+ * the engine `borderRegion` and transports it through the PATH section AFTER the
+ * paint (per-side flag @18 = 1). render-core decodes it into
+ * `Stroke::border_contour` and FILLS it. The cross-language dump pins that the
+ * TS writer and the Rust reader agree on the per-side wire (flag + trailing
+ * contour block) — the `fixtures_roundtrip` test additionally asserts the
+ * decoded contour is two closed sub-paths.
+ */
+function buildPerSideStroke(): Fixture {
+  const g = createStandaloneSceneGraph();
+
+  const rect = createNode('rect', {
+    transform: { x: 0, y: 0, width: 120, height: 80 },
+    cornerRadius: { cornerRadius: 16 },
+    strokes: {
+      strokes: [
+        {
+          paint: { type: 'solid', color: { r: 0.1, g: 0.4, b: 0.9, a: 1 } },
+          weight: perSideStrokeWeight({ top: 12, right: 4, bottom: 8, left: 6 }),
+          opacity: 1,
+          position: 'inside',
+          visible: true,
+        },
+      ],
+    },
+  });
+  g.addNode(rect, null);
+
+  const buf = new DeltaSerializerV2(g, new LocalScene(g)).serializeBulk();
+  return {
+    bins: [{ file: 'v2-perside-stroke.bin', buf }],
     expectedJson: dumpBuffersJsonV2([buf]),
   };
 }
@@ -795,6 +886,8 @@ describe('cross-language v2 delta fixtures (generator + drift guard)', () => {
     'v2-instance-snapshot': buildInstanceSnapshot,
     'v2-text': buildText,
     'v2-advanced-sections': buildAdvancedSections,
+    'v2-radial-shapes': buildRadialShapes,
+    'v2-perside-stroke': buildPerSideStroke,
   };
 
   for (const [name, build] of Object.entries(fixtures)) {

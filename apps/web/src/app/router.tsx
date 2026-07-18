@@ -11,7 +11,6 @@ type Route =
   | { screen: 'spike-tiling'; sceneId: string }
   | { screen: 'spike-integration' }
   | { screen: 'spike-rendercore-engine' }
-  | { screen: 'spike-shadow-ssim' }
   | { screen: 'spike-flip-gate' };
 
 interface RoutePattern {
@@ -31,13 +30,6 @@ const routePatterns: RoutePattern[] = [
       path === '/spike-rendercore-engine' ? { screen: 'spike-rendercore-engine' } : null,
     toPath: (route) =>
       route.screen === 'spike-rendercore-engine' ? '/spike-rendercore-engine' : null,
-  },
-  // Dev-only phase-9 9c.1 shadow render + SSIM dual-render parity harness.
-  {
-    match: (path) =>
-      path === '/spike-shadow-ssim' ? { screen: 'spike-shadow-ssim' } : null,
-    toPath: (route) =>
-      route.screen === 'spike-shadow-ssim' ? '/spike-shadow-ssim' : null,
   },
   // Dev-only phase-9 9d.1 flip gate harness (latency / pacing / IME).
   {

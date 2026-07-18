@@ -4,6 +4,7 @@ export type SectionType =
   | 'transform'
   | 'constraints'
   | 'layoutGrid'
+  | 'radialShape'
   | 'fill'
   | 'stroke'
   | 'cornerRadius'
@@ -53,18 +54,15 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'appearance' },
     { type: 'export' },
   ],
-  // Group is box-less: it owns no paint box of its own (no corner radius). But
-  // it is transparent for visual STYLE — a Fill / Stroke / Effects edit made
-  // against a selected group is forwarded down to its paintable children (see
-  // `resolveStyleTargetIds`), because a group has no body to paint or cast a
-  // shadow from; the styles must land where they render. So `effects` stays in
-  // the group's section list (it renders — now forwarded), NOT as a real group
-  // property. Only opacity/blend (appearance) stay real group properties.
+  // Group is box-less: Fill / Stroke / Corner Radius edit compatible
+  // descendants. Effects and Appearance are real subtree-composited group
+  // properties. `resolveStyleTargetIds` is the policy source of truth.
   group: [
     { type: 'transform' },
     { type: 'constraints' },
     { type: 'fill' },
     { type: 'stroke' },
+    { type: 'cornerRadius' },
     { type: 'effects' },
     { type: 'appearance' },
     { type: 'export' },
@@ -122,6 +120,31 @@ export const ELEMENT_SECTIONS: Record<NodeType, SectionConfig[]> = {
     { type: 'appearance' },
     { type: 'export' },
   ],
+  // Polygon and star are parametric radial shapes with the same paintable
+  // surface as rect (fill / stroke / scalar corner radius / effects), plus the
+  // `radialShape` params section (point count, and star inner ratio).
+  polygon: [
+    { type: 'transform' },
+    { type: 'constraints' },
+    { type: 'radialShape' },
+    { type: 'fill' },
+    { type: 'stroke' },
+    { type: 'cornerRadius' },
+    { type: 'effects' },
+    { type: 'appearance' },
+    { type: 'export' },
+  ],
+  star: [
+    { type: 'transform' },
+    { type: 'constraints' },
+    { type: 'radialShape' },
+    { type: 'fill' },
+    { type: 'stroke' },
+    { type: 'cornerRadius' },
+    { type: 'effects' },
+    { type: 'appearance' },
+    { type: 'export' },
+  ],
 };
 
 function hasSection(node: BaseNode, section: SectionType): boolean {
@@ -155,4 +178,3 @@ export function hasArrowheads(node: BaseNode): boolean {
 export function hasImage(node: BaseNode): boolean {
   return hasSection(node, 'image');
 }
-

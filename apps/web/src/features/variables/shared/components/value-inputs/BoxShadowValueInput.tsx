@@ -46,7 +46,10 @@ function ShadowEntry({
 }) {
   const [expanded, setExpanded] = useState(true);
 
-  function updateField(field: keyof BoxShadowPart, value: PrimitiveVariableValue<PrimitiveVariableType>) {
+  function updateField(
+    field: keyof BoxShadowPart,
+    value: PrimitiveVariableValue<PrimitiveVariableType>,
+  ) {
     onChange({ ...shadow, [field]: (value as AnyVariableValue & { source: string }).source });
   }
 
@@ -60,7 +63,9 @@ function ShadowEntry({
         >
           {expanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         </button>
-        <span className="text-caption text-[var(--foreground-muted)] flex-1">Shadow {index + 1}</span>
+        <span className="text-caption text-[var(--foreground-muted)] flex-1">
+          Shadow {index + 1}
+        </span>
         {canRemove && (
           <button
             type="button"
@@ -78,18 +83,52 @@ function ShadowEntry({
             <VariableSelect
               className="flex-1 min-w-0"
               value={shadow.type}
-              onChange={(e) => onChange({ ...shadow, type: e.target.value as BoxShadowPart['type'] })}
+              onChange={(e) =>
+                onChange({ ...shadow, type: e.target.value as BoxShadowPart['type'] })
+              }
             >
               {SHADOW_TYPES.map((t) => (
-                <option key={t} value={t}>{t}</option>
+                <option key={t} value={t}>
+                  {t}
+                </option>
               ))}
             </VariableSelect>
           </div>
-          <TypedField label="X" labelWidth="w-16" value={{ type: 'dimension', source: shadow.x }} expectedType="dimension" onChange={(t) => updateField('x', t)} />
-          <TypedField label="Y" labelWidth="w-16" value={{ type: 'dimension', source: shadow.y }} expectedType="dimension" onChange={(t) => updateField('y', t)} />
-          <TypedField label="Blur" labelWidth="w-16" value={{ type: 'dimension', source: shadow.blur }} expectedType="dimension" onChange={(t) => updateField('blur', t)} />
-          <TypedField label="Spread" labelWidth="w-16" value={{ type: 'dimension', source: shadow.spread }} expectedType="dimension" onChange={(t) => updateField('spread', t)} />
-          <TypedField label="Color" labelWidth="w-16" value={{ type: 'color', source: shadow.color }} expectedType="color" onChange={(t) => updateField('color', t)} />
+          <TypedField
+            label="X"
+            labelWidth="w-16"
+            value={{ type: 'dimension', source: shadow.x }}
+            expectedType="dimension"
+            onChange={(t) => updateField('x', t)}
+          />
+          <TypedField
+            label="Y"
+            labelWidth="w-16"
+            value={{ type: 'dimension', source: shadow.y }}
+            expectedType="dimension"
+            onChange={(t) => updateField('y', t)}
+          />
+          <TypedField
+            label="Blur"
+            labelWidth="w-16"
+            value={{ type: 'dimension', source: shadow.blur }}
+            expectedType="dimension"
+            onChange={(t) => updateField('blur', t)}
+          />
+          <TypedField
+            label="Spread"
+            labelWidth="w-16"
+            value={{ type: 'dimension', source: shadow.spread }}
+            expectedType="dimension"
+            onChange={(t) => updateField('spread', t)}
+          />
+          <TypedField
+            label="Color"
+            labelWidth="w-16"
+            value={{ type: 'color', source: shadow.color }}
+            expectedType="color"
+            onChange={(t) => updateField('color', t)}
+          />
         </div>
       )}
     </div>
@@ -112,9 +151,11 @@ export function BoxShadowValueInput({ value, onChange }: Props) {
   // Normalize parts to array
   const rawParts = hasParts(value) ? value.parts : null;
   const shadows: BoxShadowPart[] =
-    rawParts === null ? [createDefaultShadow()] :
-    isMultiShadow(rawParts) ? rawParts :
-    [rawParts];
+    rawParts === null
+      ? [createDefaultShadow()]
+      : isMultiShadow(rawParts)
+        ? [...rawParts]
+        : [rawParts];
 
   function updateShadows(next: BoxShadowPart[]) {
     const parts = next.length === 1 ? next[0]! : next;

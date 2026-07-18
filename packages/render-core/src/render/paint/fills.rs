@@ -5,7 +5,7 @@
 use skia_safe::Canvas;
 
 use crate::render::geometry::silhouette_lod;
-use crate::render::paints::{skia_blend, skia_paint};
+use crate::render::paints::{apply_user_blend, skia_paint};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::shape::{Kind, Shape};
 
@@ -77,7 +77,7 @@ pub(super) fn draw_shape_fills(
     for fill in s.fills.iter().filter(|f| f.visible) {
         let mut paint =
             skia_paint(&fill.paint, fill.opacity, eff.w, eff.h, flatten_gradients, anti_alias);
-        paint.set_blend_mode(skia_blend(fill.blend_mode));
+        apply_user_blend(&mut paint, fill.blend_mode);
         paint.set_alpha_f(paint.alpha_f() * world_opacity);
         if let Some(sigma) = body_mask_blur_sigma {
             paint.set_mask_filter(skia_safe::MaskFilter::blur(
@@ -102,6 +102,95 @@ pub(super) fn draw_shape_fills(
                 p.solid_fills = p.solid_fills.saturating_add(1);
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::render::blend::{linear_burn_ref, premul, premul_bytes, quantize8};
+    use crate::scene::paint_data::{BlendMode, Fill, Paint as PaintData};
+    use skia_safe::{
+        surfaces, AlphaType, Color4f, ColorType, ImageInfo, Paint, Rect, Surface,
+    };
+
+    const W: i32 = 8;
+
+    /// A `w×h` solid-fill rect at local (0,0) with the given blend mode.
+    fn linear_burn_rect(rgba: u32) -> Shape {
+        Shape {
+            id: 1,
+            kind: Kind::Rect,
+            x: 0.0,
+            y: 0.0,
+            w: W as f32,
+            h: W as f32,
+            fills: vec![Fill {
+                visible: true,
+                blend_mode: BlendMode::LinearBurn,
+                opacity: 1.0,
+                paint: PaintData::Solid { rgba },
+            }],
+            ..Shape::default()
+        }
+    }
+
+    /// Pack a STRAIGHT unpremultiplied [0,1] RGBA into `0xRRGGBBAA`.
+    fn pack(c: [f32; 4]) -> u32 {
+        let b = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u32;
+        (b(c[0]) << 24) | (b(c[1]) << 16) | (b(c[2]) << 8) | b(c[3])
+    }
+
+    /// Read one PREMULTIPLIED RGBA pixel (see blend.rs's note — premul→premul
+    /// keeps the tolerance tight at low alpha).
+    fn read_premul(surface: &mut Surface, x: i32, y: i32) -> [u8; 4] {
+        let image = surface.image_snapshot();
+        let info = ImageInfo::new((1, 1), ColorType::RGBA8888, AlphaType::Premul, None);
+        let mut px = [0u8; 4];
+        assert!(image.read_pixels(&info, &mut px, 4, (x, y), skia_safe::image::CachingHint::Allow));
+        px
+    }
+
+    fn assert_close(got: [u8; 4], want: [u8; 4], ctx: &str) {
+        for (i, (&g, &w)) in got.iter().zip(want.iter()).enumerate() {
+            let d = (g as i16 - w as i16).abs();
+            assert!(d <= 2, "{ctx}: channel {i} differs by {d} (got {got:?}, want {want:?})");
+        }
+    }
+
+    /// Draw an OPAQUE `dst` backdrop, then a linear-burn `src` FILL over it
+    /// through the real fill pass, and compare the center pixel to the shared
+    /// separable-composite reference (`render::blend`).
+    fn check_fill_case(name: &str, src_u: [f32; 4], dst_u: [f32; 4]) {
+        let mut surface = surfaces::raster_n32_premul((W, W)).expect("raster surface");
+        let rect = Rect::from_wh(W as f32, W as f32);
+        let mut bg = Paint::default();
+        bg.set_anti_alias(false);
+        bg.set_color4f(Color4f::new(dst_u[0], dst_u[1], dst_u[2], dst_u[3]), None);
+        surface.canvas().draw_rect(rect, &bg);
+
+        let shape = linear_burn_rect(pack(src_u));
+        let eff = EffectiveLocal::from_shape(&shape);
+        // world_opacity 1, no LOD flatten, AA off (clean center pixel), no
+        // path-simplify, no fused mask blur.
+        draw_shape_fills(surface.canvas(), &shape, &eff, 1.0, false, false, 0.0, None);
+
+        // The blender reads dst from the 8-bit framebuffer → quantize it.
+        let want = premul_bytes(linear_burn_ref(premul(src_u), quantize8(premul(dst_u))));
+        let got = read_premul(&mut surface, W / 2, W / 2);
+        assert_close(got, want, name);
+    }
+
+    #[test]
+    fn fill_linear_burn_composites_through_the_fill_pass() {
+        // (1) SIGNATURE: mid-grey fill over mid-grey backdrop → pure black
+        //     (0.5 + 0.5 − 1 = 0 per channel). Proves the fill pass routes the
+        //     blend through `apply_user_blend` → the custom blender.
+        check_fill_case("mid-grey-over-mid-grey-black", [0.5, 0.5, 0.5, 1.0], [0.5, 0.5, 0.5, 1.0]);
+
+        // (2) opaque-over-opaque with a channel that clamps to 0 (G) and one
+        //     that survives (B): the per-channel `max(0, a + b − 1)` darkening.
+        check_fill_case("opaque-over-opaque", [0.5, 0.5, 0.9, 1.0], [0.75, 0.5, 0.25, 1.0]);
     }
 }
 

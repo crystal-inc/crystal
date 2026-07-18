@@ -8,6 +8,7 @@ export {
   getIntersectionArea,
   getNodeWorldBounds,
   getNodeStrokeOutset,
+  getNodeStrokeOutsetPerSide,
   getNodeVisualBounds,
   getEffectPadding,
   getNodeRotatedVisualBounds,
@@ -44,3 +45,20 @@ export {
   zoomViewportToPoint,
 } from './zoom';
 export { SpatialIndex } from './SpatialIndex';
+export {
+  roundedRectContour,
+  borderRegion,
+  strokeOutwardExtents,
+  type PerCornerEllipse,
+  type CornerRadii,
+  type RectCornerRadii,
+} from './borderGeometry';
+export {
+  radialShapePoints,
+  buildRadialContour,
+  RADIAL_MIN_POINT_COUNT,
+  RADIAL_MAX_POINT_COUNT,
+  DEFAULT_STAR_INNER_RATIO,
+  type RadialShapeSpec,
+  type RadialContourSpec,
+} from './radialShape';

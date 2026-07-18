@@ -1,10 +1,13 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
 import type { CanvasStateProvider } from '../../src/types';
+import { LocalScene } from '@repo/engine/scene';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
 
 function createMockContext() {
+  const graph = createStandaloneSceneGraph();
   const addedNodes: any[] = [];
   const updatedComponents: any[] = [];
   return {
@@ -12,7 +15,7 @@ function createMockContext() {
       getActiveTool: vi.fn(() => ({ activeTool: 'pen', activeSubTool: 'pen' } satisfies ActiveTool)),
       getViewport: vi.fn(() => ({ x: 0, y: 0, scale: 1 })),
       getScene: vi.fn(() => ({ nodes: new Map(), rootIds: [] })),
-      getGraph: vi.fn(() => ({ getAllNodes: () => new Map(), getRootIds: () => [] })),
+      getGraph: vi.fn(() => graph),
       getSelection: vi.fn(() => ({ selectedIds: new Set(), hoveredId: null, dropTargetFrameId: null })),
       addNode: vi.fn((node: any) => addedNodes.push(node)),
       updateComponent: vi.fn((...args: any[]) => updatedComponents.push(args)),
@@ -24,6 +27,7 @@ function createMockContext() {
     keyboard: {
       onKeydown: vi.fn(() => vi.fn()),
     },
+    localScene: new LocalScene(graph),
     getPlugin: vi.fn(() => ({ setPreview: vi.fn() })),
     addedNodes,
     updatedComponents,

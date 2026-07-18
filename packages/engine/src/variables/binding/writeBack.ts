@@ -1,6 +1,7 @@
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
+import { uniformStrokeWeight, withStrokeWeightEdge } from '@repo/paint';
 import { hasComponent } from '../../nodes/guards';
 import {
   narrowNumber,
@@ -22,6 +23,15 @@ import { asPureReference } from '../source/references';
 import { expectedTypeForTarget } from './scoping';
 import { ensureCollectionReferenceId } from './valueSourceEntries';
 import type { Variable, VariableType, ColorModifier, ResolvedValue } from '../types';
+
+export type ValueSourceWritePort = Pick<
+  SceneGraphLike,
+  | 'getNode'
+  | 'updateComponent'
+  | 'findCollectionItemIndex'
+  | 'getCollectionItem'
+  | 'updateCollectionItem'
+>;
 
 /**
  * Convert a parsed literal into the tagged-union shape the text-mark schema
@@ -70,7 +80,6 @@ function narrowToTaggedDimension(
   // sensible default); otherwise zero px (letterSpacing's default).
   return units.includes('auto') ? { unit: 'auto' } : { unit: 'px', value: 0 };
 }
-
 /**
  * Write a resolved variable value into the node property addressed by
  * `target`.
@@ -92,7 +101,7 @@ function narrowToTaggedDimension(
  * literals. Defaults to 16 (the CSS browser default).
  */
 export function writeResolvedValue(
-  graph: SceneGraphLike,
+  graph: ValueSourceWritePort,
   nodeId: string,
   target: BindingTarget,
   literal: ParsedLiteral,
@@ -143,7 +152,12 @@ export function writeResolvedValue(
       if (target.field === 'paint') {
         graph.updateCollectionItem(nodeId, 'strokes', idx, { paint: narrowPaint(literal) });
       } else if (target.field === 'width') {
-        graph.updateCollectionItem(nodeId, 'strokes', idx, { width: narrowNumber(literal, baseFontSize) });
+        // A stroke/width binding sets the UNIFORM weight — byte-identical to the
+        // pre-per-side behaviour. Per-side edges bind through the `borderSide`
+        // target below.
+        graph.updateCollectionItem(nodeId, 'strokes', idx, {
+          weight: uniformStrokeWeight(narrowNumber(literal, baseFontSize)),
+        });
       } else {
         graph.updateCollectionItem(nodeId, 'strokes', idx, { opacity: narrowNumber(literal, baseFontSize) });
       }
@@ -273,12 +287,25 @@ export function writeResolvedValue(
       break;
     }
 
-    case 'borderSide':
-      // TODO: scene model has flat Stroke[] without per-side semantics. When
-      // per-side stroke support lands (T/R/B/L colors and widths), wire here.
-      // Until then this is a typed contract no-op so the contract exists for
-      // future implementation without crashing existing flows.
+    case 'borderSide': {
+      // Per-side WIDTH writes the addressed edge of the FIRST stroke's weight
+      // (the "border"), preserving the other sides — a uniform weight expands to
+      // per-side first. The current weight is read LIVE from the CRDT (via
+      // `getCollectionItem`), NOT the entry-time shadow, so multiple edge writes
+      // in ONE transaction compose: a second edge sees the first edge's write
+      // (the shadow hasn't rebuilt mid-batch) instead of re-expanding the
+      // original weight and clobbering it. Per-side COLOR is out of the width
+      // model (a stroke has one paint), so `aspect: 'color'` stays a typed no-op.
+      // TODO: Add per-side stroke COLOUR to the model after the per-side border
+      // geometry contract is approved.
+      if (target.aspect !== 'width') break;
+      if (!hasComponent(node, 'strokes')) break;
+      const first = graph.getCollectionItem(nodeId, 'strokes', 0);
+      if (!first) break;
+      const next = withStrokeWeightEdge(first.weight, target.side, narrowNumber(literal, baseFontSize));
+      graph.updateCollectionItem(nodeId, 'strokes', 0, { weight: next });
       break;
+    }
   }
 }
 
@@ -298,7 +325,7 @@ export function writeResolvedValue(
  * Returns false (writes nothing) when the source can't be resolved.
  */
 export function resolveAndWriteSource(
-  graph: SceneGraphLike,
+  graph: ValueSourceWritePort,
   nodeId: string,
   target: BindingTarget,
   source: string,
@@ -311,8 +338,12 @@ export function resolveAndWriteSource(
     const path = asPureReference(source);
     if (!path) return false;
     const resolved = resolveFromContext(path, context);
-    if (!resolved || typeof resolved !== 'object' || Array.isArray(resolved)) return false;
-    const part = (resolved as unknown as Record<string, unknown>)[subField];
+    if (
+      resolved.kind !== 'Resolved' ||
+      typeof resolved.value !== 'object' ||
+      Array.isArray(resolved.value)
+    ) return false;
+    const part = (resolved.value as unknown as Record<string, unknown>)[subField];
     if (part === undefined) return false;
     const literal = resolvedValueToParsedLiteral(part as ResolvedValue);
     if (!literal) return false;
@@ -323,9 +354,9 @@ export function resolveAndWriteSource(
   const type = expectedTypeForTarget(target) as VariableType;
   const ctx = makeEvalContext(context, new Set());
   const res = resolveTokenSource(source, type, ctx);
-  if (!res.ok) return false;
+  if (res.kind !== 'Resolved') return false;
 
-  let literal = res.literal;
+  let literal = res.value;
   if (modifier && literal.type === 'color') {
     const modified = applyColorModifier(literal.rgba, modifier, ctx);
     if (!modified) return false;

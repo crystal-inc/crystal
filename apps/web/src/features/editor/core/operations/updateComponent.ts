@@ -1,6 +1,7 @@
 import type { UpdateComponentInput, OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * Internal logic for updateComponent — pure work, no atomic boundary.
@@ -36,5 +37,5 @@ export async function updateComponent(input: UpdateComponentInput): Promise<Oper
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Update component', () => _updateComponent(input));
+  return runWorkspaceAction(doc, 'Update component', () => _updateComponent(input));
 }

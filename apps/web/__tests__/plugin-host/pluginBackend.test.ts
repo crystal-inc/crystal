@@ -10,10 +10,24 @@ import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { createSceneReads } from '@/features/workspace-surface/reads/scene';
 import { createSelectionReads } from '@/features/workspace-surface/reads/selection';
 import * as actions from '@/features/editor/core/operations';
-import { openPlugin } from '@/features/plugin-host/core/openPlugin';
 import { createPluginBackend } from '@/features/plugin-host/core/pluginBackend';
-import type { FigmaSessionLike } from '@glaze/universal-plugin/session';
-import { nodeId } from '@glaze/universal-plugin';
+import {
+  openPluginSession,
+  type FigmaSessionLike,
+  type OpenPluginSessionOptions,
+  type PluginModule,
+} from '@glaze/universal-plugin/session';
+import { colorVariable, nodeId, variableRef, variableSetRef, type HostId } from '@glaze/universal-plugin';
+
+function openPlugin(
+  module: PluginModule,
+  host: HostId,
+  surface: WorkspaceSurface,
+  opts: OpenPluginSessionOptions & { pluginId?: string; doc?: WorkspaceDoc } = {},
+) {
+  const { pluginId, doc, ...sessionOptions } = opts;
+  return openPluginSession(createPluginBackend(surface, { pluginId, doc, signal: sessionOptions.signal }), host, module, sessionOptions);
+}
 
 /** A push-driven AsyncIterable per event stream (only selectionChanged is exercised). */
 function pushable<T>() {
@@ -142,6 +156,97 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     // and one undo reverts exactly the last action (the second rect).
     doc.undo.undo();
     expect([...graph.getAllNodes().values()].filter((n) => n.type === 'rect')).toHaveLength(1);
+  });
+
+  it('creates internal gradient-stop identities without exposing them to plugin code', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    let observedStop: unknown;
+
+    await openPlugin({
+      main(api) {
+        const figma = api as FigmaSessionLike;
+        const rect = figma.createRectangle();
+        rect.fills = [{
+          type: 'GRADIENT_LINEAR',
+          gradientTransform: [[1, 0, 0], [0, 1, 0]],
+          gradientStops: [
+            { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+            { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+          ],
+        }];
+      },
+    }, 'figma', surface);
+
+    const rect = [...graph.getAllNodes().values()].find((node) => node.type === 'rect')!;
+    const paint = rect.components.fills?.fills[0]?.paint;
+    expect(paint?.type).toBe('linear-gradient');
+    if (paint?.type !== 'linear-gradient') throw new Error('expected internal gradient');
+    expect(paint.stops.map((stop) => stop.id)).toEqual([
+      expect.any(String),
+      expect.any(String),
+    ]);
+    expect(new Set(paint.stops.map((stop) => stop.id)).size).toBe(2);
+
+    const pluginNode = (await createPluginBackend(surface).findAll()).find((node) => node.id === rect.id)!;
+    observedStop = (pluginNode.fills[0] as { stops: unknown[] }).stops[0];
+    expect(observedStop).not.toHaveProperty('id');
+  });
+
+  it('creates plugin variables with workspace-owned identities inside one undoable action', async () => {
+    const baseUndo = doc.undo.undoStackLength;
+    const baseSetIds = [...doc.variableStore.getSets().keys()];
+    const backend = createPluginBackend(surface);
+
+    await backend.commit('plugin: variables', [
+      { kind: 'create-variable-set', ref: variableSetRef('set'), name: 'Core' },
+      {
+        kind: 'create-variable',
+        ref: variableRef('variable'),
+        set: variableSetRef('set'),
+        name: 'color.brand',
+        value: colorVariable('#ff008080'),
+      },
+    ]);
+
+    const sets = [...doc.variableStore.getSets().values()];
+    expect(sets).toHaveLength(baseSetIds.length + 1);
+    const createdSet = sets.find((set) => set.name === 'Core');
+    const variable = [...createdSet!.variables.values()][0];
+    expect(variable).toMatchObject({ name: 'color.brand', type: 'color', value: { type: 'color', source: '#ff008080' } });
+    expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
+
+    doc.undo.undo();
+    expect([...doc.variableStore.getSets().keys()]).toEqual(baseSetIds);
+  });
+
+  it('scopes private plugin data to the installed identity and keeps shared data separately undoable', async () => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const node = createNode('rect');
+    graph.addNode(node);
+    useSelectionStore.setState({ selectedIds: [node.id], hoveredId: null });
+    const baseUndo = doc.undo.undoStackLength;
+
+    await openPlugin(
+      {
+        main(api) {
+          const selected = (api as FigmaSessionLike).currentPage.selection[0]!;
+          selected.setPluginData('state', 'private');
+          selected.setSharedPluginData('com.example', 'state', 'shared');
+        },
+      },
+      'figma',
+      surface,
+      { pluginId: 'plugin.test', doc },
+    );
+
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.test', 'state')).toBe('private');
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.other', 'state')).toBe('');
+    expect(doc.pluginData.readShared(node.id, 'com.example', 'state')).toBe('shared');
+    expect(doc.undo.undoStackLength).toBe(baseUndo + 1);
+
+    doc.undo.undo();
+    expect(doc.pluginData.readPrivate(node.id, 'plugin.test', 'state')).toBe('');
+    expect(doc.pluginData.readShared(node.id, 'com.example', 'state')).toBe('');
   });
 
   it('without a pluginId, figma.clientStorage.getAsync throws Unimplemented (no identity → no scoped storage)', async () => {

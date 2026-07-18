@@ -6,7 +6,7 @@ import { useVariableSets } from '@/features/editor/core/variables';
 interface CreateSetDialogProps {
   open: boolean;
   onCancel: () => void;
-  onCreate: (name: string) => void;
+  onCreate: (name: string) => Promise<boolean>;
 }
 
 /**
@@ -35,10 +35,9 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
     onCancel();
   }
 
-  function handleSubmit() {
+  async function handleSubmit() {
     if (!canCreate) return;
-    onCreate(trimmed);
-    setName('');
+    if (await onCreate(trimmed)) setName('');
   }
 
   if (!open) return null;
@@ -67,7 +66,7 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
             value={name}
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === 'Enter') handleSubmit();
+              if (e.key === 'Enter') void handleSubmit();
               if (e.key === 'Escape') handleClose();
             }}
             placeholder="e.g. colors/light"
@@ -98,7 +97,7 @@ export function CreateSetDialog({ open, onCancel, onCreate }: CreateSetDialogPro
         <button
           type="button"
           className="h-7 px-3 rounded-md text-label bg-[var(--foreground)] text-[var(--panel-bg)] font-medium disabled:opacity-40 transition-colors"
-          onClick={handleSubmit}
+          onClick={() => void handleSubmit()}
           disabled={!canCreate}
         >
           Create

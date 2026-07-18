@@ -4,9 +4,7 @@ import type { AnyVariableValue, BoxShadowPart } from './types';
  * True when the value carries a `source` string. Primitives always do;
  * composites do when expressed as a whole-composite reference.
  */
-export function hasSource<T extends AnyVariableValue>(
-  value: T,
-): value is T & { source: string } {
+export function hasSource<T extends AnyVariableValue>(value: T): value is T & { source: string } {
   return 'source' in value && typeof (value as { source?: unknown }).source === 'string';
 }
 
@@ -25,7 +23,7 @@ export function hasParts<T extends AnyVariableValue>(
  * narrows the array case so the single-vs-many branches stay readable.
  */
 export function isMultiShadow(
-  parts: BoxShadowPart | BoxShadowPart[],
-): parts is BoxShadowPart[] {
+  parts: BoxShadowPart | readonly BoxShadowPart[],
+): parts is readonly BoxShadowPart[] {
   return Array.isArray(parts);
 }

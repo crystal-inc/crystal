@@ -9,7 +9,7 @@ import { toggleAutoLayout } from '@/features/editor/core/operations/toggleAutoLa
  *
  * For programmatic use (AI bridge, tests), call `toggleAutoLayout({ nodeIds })`
  * directly — or `applyAutoLayout` / `removeAutoLayout` for pure intent without
- * toggling. The canonical op wraps itself in `doc.atomic` so the resulting
+ * toggling. The canonical op wraps itself in one labeled workspace action so the resulting
  * mutation lands as a single undo entry.
  */
 export async function toggleAutoLayoutFromSelection(): Promise<void> {

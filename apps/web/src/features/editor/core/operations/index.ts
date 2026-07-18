@@ -33,9 +33,11 @@ import { convertNodeType } from './convertNodeType';
 import { removeNode } from './removeNode';
 import { reorderChildren } from './reorderChildren';
 import { updateComponent } from './updateComponent';
+import { updateNode } from './updateNode';
 import { setConstraints } from './setConstraints';
 import { setLayoutGrids } from './setLayoutGrids';
 import { insertCollectionItem, updateCollectionItem, removeCollectionItem } from './collectionItems';
+import { replaceCollectionItems } from './replaceCollectionItems';
 import { duplicateNodes } from './duplicateNodes';
 import { moveSelection } from './moveSelection';
 import { renameSelection } from './renameSelection';
@@ -85,9 +87,11 @@ async function dispatch(op: Operation): Promise<OperationResult> {
     case 'removeNode': return removeNode(op.input);
     case 'reorderChildren': return reorderChildren(op.input);
     case 'updateComponent': return updateComponent(op.input);
+    case 'updateNode': return updateNode(op.input);
     case 'insertCollectionItem': return insertCollectionItem(op.input);
     case 'updateCollectionItem': return updateCollectionItem(op.input);
     case 'removeCollectionItem': return removeCollectionItem(op.input);
+    case 'replaceCollectionItems': return replaceCollectionItems(op.input);
     case 'setTextContent': return setTextContent(op.input);
     case 'moveSelection': return moveSelection(op.input);
     case 'renameSelection': return renameSelection(op.input);
@@ -140,11 +144,13 @@ export {
   removeNode,
   reorderChildren,
   updateComponent,
+  updateNode,
   setConstraints,
   setLayoutGrids,
   insertCollectionItem,
   updateCollectionItem,
   removeCollectionItem,
+  replaceCollectionItems,
   duplicateNodes,
   moveSelection,
   renameSelection,

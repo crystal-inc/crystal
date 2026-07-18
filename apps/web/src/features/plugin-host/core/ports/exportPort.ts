@@ -40,14 +40,19 @@ export function createExportPort(doc: WorkspaceDoc, overrides: Partial<ExportPor
 
       const channel = deps.getRasterChannel();
       if (!channel) throw new Error(`plugin export: ${opts.format} renderer is unavailable`);
-      const bytes = await channel.exportNode(id, {
+      const result = await channel.exportNode(id, {
         format: opts.format,
         scale: opts.scale ?? 1,
         ...(opts.quality !== undefined ? { quality: Math.round(Math.max(0, Math.min(1, opts.quality)) * 100) } : {}),
         contentsOnly: opts.contentsOnly ?? true,
       });
-      if (!bytes) throw new Error(`plugin export: ${opts.format} produced no image`);
-      return bytes;
+      if (!result.ok) {
+        // Never-silent: the bounded channel names WHY (unavailable / cancelled /
+        // resource-limit / failed) — surface it on the thrown plugin error.
+        const reason = result.error.kind === 'resource-limit' ? `resource-limit (${result.error.limit})` : result.error.kind;
+        throw new Error(`plugin export: ${opts.format} failed — ${reason}`);
+      }
+      return result.bytes;
     },
   };
 }

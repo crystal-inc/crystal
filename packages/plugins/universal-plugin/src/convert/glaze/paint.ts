@@ -1,4 +1,4 @@
-import { type Paint as NeutralPaint, linearGradient, radialGradient, solid } from '../../paint';
+import { type Paint as NeutralPaint, imageFill, linearGradient, radialGradient, solid } from '../../paint';
 import type { GlazePaint } from '../../backends/glaze/surface';
 import { Unavailable } from '../../errors';
 import { glazeRGBAToHex, hexToGlazeRGBA } from './color';
@@ -30,10 +30,19 @@ export function convertPaintToGlaze(paint: NeutralPaint): GlazePaint {
     case 'radial-gradient':
       return {
         type: 'radial-gradient',
+        center: { ...paint.center },
+        radius: { ...paint.radius },
         stops: paint.stops.map((s) => ({ position: s.position, color: hexToGlazeRGBA(s.color) })),
-        ...(paint.center ? { center: paint.center } : {}),
-        ...(paint.radius ? { radius: paint.radius } : {}),
         ...(paint.transform ? { transform: [...paint.transform] } : {}),
+      };
+    case 'image':
+      return {
+        type: 'image',
+        imageHash: paint.imageHash,
+        scaleMode: paint.scaleMode,
+        ...(paint.adjustments ? { adjustments: { ...paint.adjustments } } : {}),
+        ...(paint.cropTransform ? { cropTransform: [...paint.cropTransform] } : {}),
+        ...(paint.tileScale === undefined ? {} : { tileScale: paint.tileScale }),
       };
     default: {
       const _never: never = paint;
@@ -44,13 +53,14 @@ export function convertPaintToGlaze(paint: NeutralPaint): GlazePaint {
 
 /**
  * Inverse of {@link convertPaintToGlaze}: a {@link GlazePaint} back to neutral.
- * Reads the three paint types the neutral SDK models — solid, linear (angle
- * straight through), and radial (carrying `center` / `radius` when present); no
- * outbound-only asymmetry, glaze round-trips those three in both directions.
+ * Reads the four paint types the neutral SDK models — solid, linear (angle
+ * straight through), radial (carrying `center` / `radius` when present), and
+ * image; no outbound-only asymmetry, glaze round-trips all four in both
+ * directions.
  *
  * The glaze-native union ALSO carries `angular-gradient` / `diamond-gradient` /
- * `image` (mirroring `@repo/paint`), which the neutral SDK (`../../paint`:
- * solid / linear / radial only) has NO shape for. Reading one degrades HONESTLY
+ * `image` (mirroring `@repo/paint`). Angular and diamond have no neutral shape.
+ * Reading either degrades HONESTLY
  * with a typed {@link Unavailable} — the never-silent read degrade — rather than
  * dropping the fill or fabricating a wrong neutral paint.
  */
@@ -66,9 +76,9 @@ export function convertPaintToNeutral(gp: GlazePaint): NeutralPaint {
       });
     case 'radial-gradient':
       return radialGradient({
+        center: { ...gp.center },
+        radius: { ...gp.radius },
         stops: gp.stops.map((s) => ({ color: glazeRGBAToHex(s.color), position: s.position })),
-        ...(gp.center ? { center: gp.center } : {}),
-        ...(gp.radius ? { radius: gp.radius } : {}),
         ...(gp.transform ? { transform: [...gp.transform] } : {}),
       });
     case 'angular-gradient':
@@ -76,14 +86,16 @@ export function convertPaintToNeutral(gp: GlazePaint): NeutralPaint {
       throw new Unavailable(
         'paint.toNeutral',
         'glaze',
-        `neutral paint has no ${gp.type} representation (solid / linear / radial only)`,
+        `neutral paint has no ${gp.type} representation`,
       );
     case 'image':
-      throw new Unavailable(
-        'paint.toNeutral',
-        'glaze',
-        'neutral paint cannot represent an image fill (solid / linear / radial only)',
-      );
+      return imageFill({
+        imageHash: gp.imageHash,
+        scaleMode: gp.scaleMode,
+        ...(gp.adjustments ? { adjustments: { ...gp.adjustments } } : {}),
+        ...(gp.cropTransform ? { cropTransform: [...gp.cropTransform] } : {}),
+        ...(gp.tileScale === undefined ? {} : { tileScale: gp.tileScale }),
+      });
     default: {
       const _never: never = gp;
       throw new Unavailable('paint.toNeutral', 'glaze', `cannot read glaze paint type: ${JSON.stringify(_never)}`);

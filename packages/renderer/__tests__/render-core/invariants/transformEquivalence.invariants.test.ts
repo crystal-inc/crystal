@@ -53,7 +53,7 @@ import { fileURLToPath } from 'node:url';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import type { Stroke, Effect } from '@repo/paint';
-import { BLACK } from '@repo/paint';
+import { BLACK, uniformStrokeWeight } from '@repo/paint';
 import {
   getRotatedCornersWorld,
   boundsFromPoints,
@@ -246,7 +246,7 @@ const caseInputs = (): fc.Arbitrary<CaseInputs> =>
 function toStroke(spec: StrokeSpec): Stroke {
   return {
     paint: { type: 'solid', color: BLACK },
-    width: spec.width,
+    weight: uniformStrokeWeight(spec.width),
     opacity: 1,
     position: spec.position,
     visible: spec.visible,

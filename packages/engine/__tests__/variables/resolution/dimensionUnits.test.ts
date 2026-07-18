@@ -5,12 +5,16 @@
  * UI integration) tests the same matrix.
  */
 import { describe, expect, it } from 'vitest';
-import { resolveVariableValue } from '../../../src/variables/resolution';
+import { resolveVariableValue as resolveVariableValueResult } from '../../../src/variables/resolution';
 import { validateVariableValue } from '../../../src/variables/validation';
 import { parseSource } from '../../../src/variables/source/parseSource';
 import { parseLiteral } from '../../../src/variables/source/literalParsers';
 import type { AnyVariableValue, Variable } from '../../../src/variables/types';
 import { DIMENSION_CASES, DIMENSION_FAMILY } from '../_dimensionCases';
+import { resolvedValue } from './_resultTestUtils';
+
+const resolveVariableValue = (...args: Parameters<typeof resolveVariableValueResult>) =>
+  resolvedValue(resolveVariableValueResult(...args));
 
 describe('dimension-family resolution → px number', () => {
   for (const type of DIMENSION_FAMILY) {
@@ -24,7 +28,6 @@ describe('dimension-family resolution → px number', () => {
     });
   }
 });
-
 describe('dimension-family parse + validation round-trip', () => {
   for (const { source } of DIMENSION_CASES) {
     it(`"${source}" parses as a dimension literal`, () => {

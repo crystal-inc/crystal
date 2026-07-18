@@ -32,7 +32,7 @@ export function applyColorModifier(
   // 50 and silently saturate alpha or overshoot lighten/darken.
   const amountAst = parseSource(mod.value, 'number');
   const amountResult = evalSource(amountAst, 'number', ctx);
-  if (!amountResult.ok) return undefined;
+  if (amountResult.kind !== 'Resolved') return undefined;
   const amountLiteral = amountResult.value;
   if (amountLiteral.type !== 'dimension') return undefined;
   const amount = narrowDimension(amountLiteral);
@@ -45,7 +45,7 @@ export function applyColorModifier(
     // Resolve the mix color
     const mixAst = parseSource(mod.color, 'color');
     const mixResult = evalSource(mixAst, 'color', ctx);
-    if (!mixResult.ok) return undefined;
+    if (mixResult.kind !== 'Resolved') return undefined;
     const mixLiteral = mixResult.value;
     if (mixLiteral.type !== 'color') return undefined;
     return mixColorsInSpace(base, mixLiteral.rgba, amount, mod.space);

@@ -1,138 +1,330 @@
-/* eslint-disable react-refresh/only-export-components --
- * Compound context module: the guarded `usePluginPanel` hook is co-located with
- * its `PluginPanelProvider` (same shape as the editor's other compound context
- * files, e.g. canvas-context-menu). Fast Refresh can't isolate the two, which is
- * fine — this pair is the compound's single context source of truth. */
-/**
- * The Plugins-panel compound context (R4, layer E). Holds the `{ state, actions,
- * meta }` the panel's presentational children read — zero domain logic in the
- * components themselves.
- *
- * The Provider is where the plugin-host meets the workspace: it builds a
- * {@link WorkspaceSurface} off the active `WorkspaceDoc` (the same
- * `createWorkspaceSurface` the AI bridge is wired with at bootstrap — there is no
- * shared surface accessor, so each running plugin gets its own surface scoped to
- * its session `AbortController`) and drives {@link openPlugin}. Running plugin UI
- * STATE lives in `pluginHostStore` (read via `usePluginHost`); the live
- * `PluginSession` handle is imperative and kept in a ref (never in React state).
- */
-
-import {
-  createContext,
-  use,
-  useCallback,
-  useMemo,
-  useRef,
-  type ReactNode,
-} from 'react';
+/* eslint-disable react-refresh/only-export-components */
+import { createContext, use, useCallback, useMemo, useRef, type ReactNode } from 'react';
 import { useMountEffect } from '@repo/shared/react';
-import type { PluginSession } from '@glaze/universal-plugin/session';
-import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { createWorkspaceSurface } from '@/features/workspace-surface';
-import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { QuickJsWorkerVm, type PluginInstallConfirmation, type PluginVm } from '@glaze/plugin-runtime';
 import { openPlugin } from '../../core/openPlugin';
+import { createPluginBackend } from '../../core/pluginBackend';
+import { createPluginRpcDispatcher } from '../../core/rpcDispatcher';
 import { usePluginHost } from '../../core/hooks/usePluginHost';
-import type { PluginHostUi } from '../../core/pluginHostStore';
-import { AVAILABLE_PLUGINS, type PluginEntry } from '../../plugins/registry';
+import { useWorkspaceDoc } from '@/features/editor/core/workspace/WorkspaceDocContext';
+import { useWorkspaceSurface } from '@/features/editor/core/workspace/useWorkspaceSurface';
+import type { PluginHostIssue } from '../../core/pluginHostStore';
+import {
+  PluginRegistry,
+  type InstalledPluginEntry,
+  type PluginRegistryError,
+  type PluginRegistryResult,
+} from '../../plugins/registry';
 
 interface State {
-  /** The plugins available to run (v1: the bundled list). */
-  plugins: readonly PluginEntry[];
-  /** Id of the running plugin, or `null` when none runs. */
-  openPluginId: string | null;
-  /** The UI the running plugin is currently showing, or `null`. */
-  ui: PluginHostUi | null;
+  readonly catalogStatus: 'loading' | 'ready' | 'error';
+  readonly plugins: readonly InstalledPluginEntry[];
+  readonly runtime: ReturnType<typeof usePluginHost>['runtime'];
+  readonly pendingInstall: PluginInstallConfirmation | null;
+  readonly issue: PluginHostIssue | null;
+  readonly ui: ReturnType<typeof usePluginHost>['ui'];
 }
 
 interface Actions {
-  /** Run a plugin — tears down any current session first (one plugin at a time). */
-  run: (entry: PluginEntry) => void;
-  /** Close the running plugin: end its session, clear its UI. */
-  close: () => void;
+  readonly run: (entry: InstalledPluginEntry) => void;
+  readonly close: () => void;
+  readonly remove: (entry: InstalledPluginEntry) => void;
+  readonly revokeAll: (entry: InstalledPluginEntry) => void;
+  readonly installLocal: (file: File) => void;
+  readonly installHttps: (sourceUrl: string) => void;
+  readonly answerInstallConfirmation: (accepted: boolean) => void;
+  readonly clearIssue: () => void;
 }
 
 interface Meta {
-  /** Whether `id` is the currently-running plugin. */
-  isRunning: (id: string) => boolean;
+  readonly isRunning: (id: string) => boolean;
 }
 
 interface PluginPanelValue {
-  state: State;
-  actions: Actions;
-  meta: Meta;
+  readonly state: State;
+  readonly actions: Actions;
+  readonly meta: Meta;
 }
 
 const PluginPanelContext = createContext<PluginPanelValue | null>(null);
 
-/** Read the Plugins-panel context. Throws outside `<PluginPanel.Provider>`. */
 export function usePluginPanel(): PluginPanelValue {
-  const ctx = use(PluginPanelContext);
-  if (!ctx) throw new Error('PluginPanel.* components must be used within <PluginPanel.Provider>');
-  return ctx;
+  const context = use(PluginPanelContext);
+  if (!context) throw new Error('PluginPanel.* components must be used within <PluginPanel.Provider>');
+  return context;
 }
 
-export function PluginPanelProvider({ children }: { children: ReactNode }) {
+function registryIssue(kind: PluginHostIssue['kind'], error: PluginRegistryError): PluginHostIssue {
+  return { kind, message: `Plugin ${kind} failed (${error.kind}).` };
+}
+
+export function PluginPanelProvider({
+  children,
+  registry: providedRegistry,
+  vm: providedVm,
+}: {
+  readonly children: ReactNode;
+  readonly registry?: PluginRegistry;
+  readonly vm?: PluginVm;
+}) {
+  const registryRef = useRef<PluginRegistry | null>(null);
+  registryRef.current ??= providedRegistry ?? new PluginRegistry();
+  const registry = registryRef.current;
   const doc = useWorkspaceDoc();
-  const { ui, openPluginId, setOpenPlugin, clearUi } = usePluginHost();
+  const surface = useWorkspaceSurface();
+  const vmRef = useRef<PluginVm | null>(null);
+  vmRef.current ??= providedVm ?? new QuickJsWorkerVm();
+  const vm = vmRef.current;
+  const runtimeHandleRef = useRef<{ close: () => Promise<void> } | null>(null);
+  const pendingLaunchRef = useRef<Promise<void> | null>(null);
+  const activeLaunchRef = useRef<symbol | null>(null);
+  const confirmationRef = useRef<((accepted: boolean) => void) | null>(null);
+  const {
+    catalogStatus,
+    installedPlugins,
+    runtime,
+    pendingInstall,
+    issue,
+    ui,
+    setCatalog,
+    setCatalogError,
+    setRuntime,
+    setPendingInstall,
+    setIssue,
+    clearUi,
+  } = usePluginHost();
 
-  // Imperative session handles — deliberately refs, not React state (a live
-  // `PluginSession` / `AbortController` must never drive a re-render).
-  const sessionRef = useRef<PluginSession | null>(null);
-  const abortRef = useRef<AbortController | null>(null);
+  const refresh = useCallback(async (): Promise<void> => {
+    const result = await registry.list();
+    if (result.ok) setCatalog(result.value);
+    else setCatalogError(registryIssue('catalog', result.error));
+  }, [registry, setCatalog, setCatalogError]);
 
-  const teardown = useCallback(() => {
-    sessionRef.current?.close();
-    sessionRef.current = null;
-    abortRef.current?.abort();
-    abortRef.current = null;
-  }, []);
-
-  const run = useCallback(
-    (entry: PluginEntry) => {
-      // One plugin at a time — end any current session before starting the next.
-      teardown();
-      clearUi();
-      const ac = new AbortController();
-      abortRef.current = ac;
-      setOpenPlugin(entry.id);
-      const surface = createWorkspaceSurface(doc, presenceProvider, ac.signal);
-      openPlugin(entry.module, entry.host, surface, { signal: ac.signal, pluginId: entry.id, doc })
-        .then((session) => {
-          // A close/replace that raced the async open wins — drop this session.
-          if (ac.signal.aborted) {
-            session.close();
-            return;
-          }
-          sessionRef.current = session;
-        })
-        .catch((err: unknown) => {
-          console.error('[plugin-host] failed to run plugin', err);
-          if (abortRef.current === ac) {
-            teardown();
-            setOpenPlugin(null);
-            clearUi();
-          }
-        });
-    },
-    [doc, teardown, setOpenPlugin, clearUi],
+  const confirm = useCallback(
+    (request: PluginInstallConfirmation): Promise<boolean> =>
+      new Promise((resolve) => {
+        confirmationRef.current?.(false);
+        confirmationRef.current = resolve;
+        setPendingInstall(request);
+      }),
+    [setPendingInstall],
   );
 
-  const close = useCallback(() => {
-    teardown();
-    setOpenPlugin(null);
-    clearUi();
-  }, [teardown, setOpenPlugin, clearUi]);
+  const answerInstallConfirmation = useCallback(
+    (accepted: boolean): void => {
+      const resolve = confirmationRef.current;
+      confirmationRef.current = null;
+      setPendingInstall(null);
+      resolve?.(accepted);
+    },
+    [setPendingInstall],
+  );
 
-  // Tear the session down if the panel unmounts while a plugin is running.
-  useMountEffect(() => teardown);
+  const finishMutation = useCallback(
+    async (kind: 'install' | 'remove' | 'permissions', result: PluginRegistryResult<unknown>): Promise<void> => {
+      if (!result.ok) {
+        setIssue(registryIssue(kind, result.error));
+        return;
+      }
+      setIssue(null);
+      await refresh();
+    },
+    [refresh, setIssue],
+  );
+
+  const installLocal = useCallback(
+    (file: File): void => {
+      setIssue(null);
+      void file
+        .arrayBuffer()
+        .then((buffer) => registry.installLocal(file.name, new Uint8Array(buffer), confirm))
+        .then((result) => finishMutation('install', result))
+        .catch(() =>
+          setIssue({
+            kind: 'install',
+            message: 'Plugin install failed (FileReadFailed).',
+          }),
+        );
+    },
+    [confirm, finishMutation, registry, setIssue],
+  );
+
+  const installHttps = useCallback(
+    (sourceUrl: string): void => {
+      setIssue(null);
+      void registry.installHttps(sourceUrl, confirm).then((result) => finishMutation('install', result));
+    },
+    [confirm, finishMutation, registry, setIssue],
+  );
+
+  const remove = useCallback(
+    (entry: InstalledPluginEntry): void => {
+      setIssue(null);
+      void registry.remove(entry).then((result) => finishMutation('remove', result));
+    },
+    [finishMutation, registry, setIssue],
+  );
+
+  const stopRuntime = useCallback(async (): Promise<void> => {
+    const handle = runtimeHandleRef.current;
+    const pendingLaunch = pendingLaunchRef.current;
+    runtimeHandleRef.current = null;
+    if (handle) {
+      const closeToken = Symbol('plugin-close');
+      activeLaunchRef.current = closeToken;
+      setRuntime(runtime ? { pluginId: runtime.pluginId, state: 'stopping' } : null);
+      await handle.close().finally(() => {
+        if (activeLaunchRef.current === closeToken) {
+          activeLaunchRef.current = null;
+          setRuntime(null);
+        }
+      });
+    } else {
+      activeLaunchRef.current = null;
+      setRuntime(null);
+    }
+    await pendingLaunch;
+    clearUi();
+  }, [clearUi, runtime, setRuntime]);
+
+  const close = useCallback((): void => {
+    void stopRuntime().catch(() => {
+      setIssue({ kind: 'runtime', message: 'Plugin runtime could not be stopped safely.' });
+    });
+  }, [setIssue, stopRuntime]);
+
+  const revokeAll = useCallback(
+    (entry: InstalledPluginEntry): void => {
+      setIssue(null);
+      void stopRuntime()
+        .then(() => registry.updateGrants(entry, { permissions: [], networkOrigins: [] }))
+        .then((result) => finishMutation('permissions', result))
+        .catch(() => {
+          setIssue({ kind: 'runtime', message: 'Plugin access was not revoked because its runtime did not stop.' });
+        });
+    },
+    [finishMutation, registry, setIssue, stopRuntime],
+  );
+
+  const run = useCallback(
+    (entry: InstalledPluginEntry): void => {
+      const launch = Symbol(entry.id);
+      const stopped = stopRuntime();
+      activeLaunchRef.current = launch;
+      setIssue(null);
+      void stopped.then(() => {
+        if (activeLaunchRef.current !== launch) return;
+        setRuntime({ pluginId: entry.id, state: 'starting' });
+        const pendingLaunch = openPlugin(entry.id, registry, {
+          vm,
+          createDispatch: (artifact, signal) =>
+            createPluginRpcDispatcher({
+              backend: createPluginBackend(surface, {
+                pluginId: artifact.pluginId,
+                doc,
+                signal,
+              }),
+              artifact,
+              signal,
+            }),
+        }).then(async (result) => {
+          if (activeLaunchRef.current !== launch) {
+            if (result.ok) await result.close();
+            return;
+          }
+          if (result.ok) {
+            runtimeHandleRef.current = result;
+            setRuntime({ pluginId: entry.id, state: 'running' });
+            void result.closed.then((exit) => {
+              if (activeLaunchRef.current !== launch || runtimeHandleRef.current !== result) return;
+              runtimeHandleRef.current = null;
+              activeLaunchRef.current = null;
+              if (exit.kind === 'crashed') {
+                setRuntime({ pluginId: entry.id, state: 'crashed' });
+                setIssue({
+                  kind: 'runtime',
+                  message: 'Plugin runtime crashed inside the sandbox.',
+                });
+              } else {
+                setRuntime(null);
+              }
+            });
+            return;
+          }
+          setRuntime({ pluginId: entry.id, state: 'failed' });
+          setIssue({
+            kind: 'runtime',
+            message:
+              result.error.kind === 'RuntimeUnavailable'
+                ? 'Plugin runtime is unavailable in this environment.'
+                : `Plugin runtime failed (${result.error.kind}).`,
+          });
+        }).finally(() => {
+          if (pendingLaunchRef.current === pendingLaunch) pendingLaunchRef.current = null;
+        });
+        pendingLaunchRef.current = pendingLaunch;
+      }).catch(() => {
+        if (activeLaunchRef.current !== launch) return;
+        activeLaunchRef.current = null;
+        setRuntime({ pluginId: entry.id, state: 'failed' });
+        setIssue({ kind: 'runtime', message: 'Plugin runtime could not be replaced safely.' });
+      });
+    },
+    [doc, registry, setIssue, setRuntime, stopRuntime, surface, vm],
+  );
+
+  useMountEffect(() => {
+    void refresh();
+    return () => {
+      runtimeHandleRef.current?.close();
+      runtimeHandleRef.current = null;
+      pendingLaunchRef.current = null;
+      activeLaunchRef.current = null;
+      confirmationRef.current?.(false);
+      confirmationRef.current = null;
+    };
+  });
 
   const value = useMemo<PluginPanelValue>(
     () => ({
-      state: { plugins: AVAILABLE_PLUGINS, openPluginId, ui },
-      actions: { run, close },
-      meta: { isRunning: (id: string) => openPluginId === id },
+      state: {
+        catalogStatus,
+        plugins: installedPlugins,
+        runtime,
+        pendingInstall,
+        issue,
+        ui,
+      },
+      actions: {
+        run,
+        close,
+        remove,
+        revokeAll,
+        installLocal,
+        installHttps,
+        answerInstallConfirmation,
+        clearIssue: () => setIssue(null),
+      },
+      meta: {
+        isRunning: (id) => runtime?.pluginId === id && ['starting', 'running', 'stopping'].includes(runtime.state),
+      },
     }),
-    [openPluginId, ui, run, close],
+    [
+      answerInstallConfirmation,
+      catalogStatus,
+      close,
+      installHttps,
+      installLocal,
+      installedPlugins,
+      issue,
+      pendingInstall,
+      remove,
+      revokeAll,
+      run,
+      runtime,
+      setIssue,
+      ui,
+    ],
   );
 
   return <PluginPanelContext value={value}>{children}</PluginPanelContext>;

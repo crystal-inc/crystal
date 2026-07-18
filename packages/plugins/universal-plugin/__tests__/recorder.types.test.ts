@@ -1,5 +1,6 @@
 import { expectTypeOf, test } from 'vitest';
 import type { Staged } from '../src/frontends/universal/recorder';
+import type { ImageNodePropertiesPatch } from '../src/index';
 
 test('Staged<"rect"> exposes fills / strokes / cornerRadius', () => {
   expectTypeOf<Staged<'rect'>>().toHaveProperty('fills');
@@ -23,4 +24,9 @@ test('the wide default Staged exposes every writable property', () => {
   expectTypeOf<Staged>().toHaveProperty('strokes');
   expectTypeOf<Staged>().toHaveProperty('cornerRadius');
   expectTypeOf<Staged>().toHaveProperty('ref');
+});
+
+test('the public barrel exposes the neutral image-node patch contract', () => {
+  expectTypeOf<ImageNodePropertiesPatch>().toHaveProperty('fit');
+  expectTypeOf<ImageNodePropertiesPatch>().toHaveProperty('adjustments');
 });

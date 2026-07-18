@@ -3,6 +3,7 @@ import type { ConstraintsComponent } from '@repo/engine/nodes';
 import { getNodeConstraints } from '@repo/engine/layout';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 export interface SetConstraintsInput {
   nodeIds: readonly string[];
@@ -31,12 +32,12 @@ export function _setConstraints(input: SetConstraintsInput): OperationResult {
  * Canonical constraints write — sets/merges the per-axis pin/scale behaviour on
  * every listed node. A component write (not a `@repo/workspace/operations`
  * `Operation` union member); follows the `updateComponent`-family pattern.
- * Wrapped in one `doc.atomic` so a multi-node write is a single undo entry.
+ * Wrapped in one labeled workspace action so a multi-node write is a single undo entry.
  */
 export async function setConstraints(input: SetConstraintsInput): Promise<OperationResult> {
   const doc = getCurrentDoc();
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Set constraints', () => _setConstraints(input));
+  return runWorkspaceAction(doc, 'Set constraints', () => _setConstraints(input));
 }

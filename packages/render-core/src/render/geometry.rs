@@ -433,7 +433,10 @@ pub fn silhouette_lod(shape: &Shape, eff: &EffectiveLocal, path_area_threshold: 
         }
         Kind::Ellipse => Some(ellipse_path(eff.w, eff.h)),
         Kind::Line | Kind::Arrow => shape.points.as_ref().map(polyline_path),
-        Kind::Path => shape
+        // Polygon / star (task 4.3) carry their DERIVED radial contour in the
+        // SAME path section a `path` node uses — one path tessellation, no
+        // re-derivation of vertices/radii/smoothing in render-core.
+        Kind::Path | Kind::Polygon | Kind::Star => shape
             .path
             .as_ref()
             .map(|p| bezier_path(p, path_area_threshold)),
@@ -930,6 +933,51 @@ mod tests {
         let path = bezier_path(&data, 0.0);
         assert!(path.is_last_contour_closed());
         assert!(path.contains((50.0, 50.0)));
+    }
+
+    // ── (f') polygon / star reuse the path silhouette (task 4.3) ─────────
+    #[test]
+    fn polygon_and_star_reuse_the_path_silhouette() {
+        // A closed triangle contour — the transported radial contour. Polygon
+        // and star carry it in the SAME path section a `path` node uses, so
+        // their silhouette must be byte-identical to a `path` node's over the
+        // same data: render-core never re-derives radial geometry.
+        let contour = PathData {
+            fill_rule: FillRule::NonZero,
+            sub_paths: vec![SubPath::new(
+                true,
+                vec![
+                    straight(50.0, 0.0),
+                    straight(100.0, 100.0),
+                    straight(0.0, 100.0),
+                ],
+            )],
+        };
+        let mk = |kind: Kind| Shape {
+            id: 1,
+            kind,
+            w: 100.0,
+            h: 100.0,
+            path: Some(contour.clone()),
+            ..Shape::default()
+        };
+        let path_shape = mk(Kind::Path);
+        let poly_shape = mk(Kind::Polygon);
+        let star_shape = mk(Kind::Star);
+        let sil_path =
+            silhouette(&path_shape, &EffectiveLocal::from_shape(&path_shape)).expect("path silhouette");
+        let sil_poly =
+            silhouette(&poly_shape, &EffectiveLocal::from_shape(&poly_shape)).expect("polygon silhouette");
+        let sil_star =
+            silhouette(&star_shape, &EffectiveLocal::from_shape(&star_shape)).expect("star silhouette");
+        // Same verbs AND control points as the path kind — no re-derivation.
+        assert_eq!(path_verbs(&sil_poly), path_verbs(&sil_path));
+        assert_eq!(path_verbs(&sil_star), path_verbs(&sil_path));
+        assert_eq!(path_points(&sil_poly), path_points(&sil_path));
+        assert_eq!(path_points(&sil_star), path_points(&sil_path));
+        // And it is a real filled region (inside the triangle vs. a bare corner).
+        assert!(sil_poly.contains((50.0, 66.0)));
+        assert!(!sil_poly.contains((2.0, 2.0)));
     }
 
     #[test]

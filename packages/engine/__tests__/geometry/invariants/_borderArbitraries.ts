@@ -1,0 +1,168 @@
+/**
+ * Support code for the `borderRegion` property tests — arbitraries plus a
+ * bezier-flattening self-intersection probe.
+ *
+ * The probe intentionally does NOT reuse the radial suite's anchor-only
+ * `hasProperSelfIntersection`: a rounded border's corners are cubic arcs, and an
+ * anchor-only polyline is blind to an arc that bulges across another edge (the
+ * Task-4.6 review's I-R8 note). Each cubic segment is flattened to a dense
+ * polyline first, then the crossing test runs over that.
+ */
+import { fc } from '@fast-check/vitest';
+import type { EdgeValues } from '@repo/shared';
+import type { Point } from '../../../src/geometry/types';
+import type { PathVertex, SubPath } from '../../../src/nodes/types';
+
+// -- arbitraries -------------------------------------------------------------
+
+export type BorderPosition = 'inside' | 'center' | 'outside';
+
+export interface BorderCase {
+  width: number;
+  height: number;
+  widths: EdgeValues<number>;
+  /** Each corner's radius as a fraction [0,1] of `min(width,height)/2`. */
+  radiusFractions: { tl: number; tr: number; br: number; bl: number };
+  position: BorderPosition;
+}
+
+const arbDim = fc.double({ min: 1, max: 4000, noNaN: true, noDefaultInfinity: true });
+const arbWidth = fc.double({ min: 0, max: 200, noNaN: true, noDefaultInfinity: true });
+const arbFraction = fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: true });
+const arbPosition = fc.constantFrom<BorderPosition>('inside', 'center', 'outside');
+
+/** A stroke width per edge, top/right/bottom/left ∈ [0,200]. */
+export const arbEdgeWidths = fc.record<EdgeValues<number>>({
+  top: arbWidth,
+  right: arbWidth,
+  bottom: arbWidth,
+  left: arbWidth,
+});
+
+export const arbStrokeWidth = arbWidth;
+
+export const arbBorderCase = fc.record<BorderCase>({
+  width: arbDim,
+  height: arbDim,
+  widths: arbEdgeWidths,
+  radiusFractions: fc.record({
+    tl: arbFraction,
+    tr: arbFraction,
+    br: arbFraction,
+    bl: arbFraction,
+  }),
+  position: arbPosition,
+});
+
+/** Resolve a case's radius fractions to absolute scalar per-corner radii ∈ [0, min/2]. */
+export function radiiFromCase(c: BorderCase): { tl: number; tr: number; br: number; bl: number } {
+  const maxR = Math.min(c.width, c.height) / 2;
+  return {
+    tl: c.radiusFractions.tl * maxR,
+    tr: c.radiusFractions.tr * maxR,
+    br: c.radiusFractions.br * maxR,
+    bl: c.radiusFractions.bl * maxR,
+  };
+}
+
+export function allWidthsZero(w: EdgeValues<number>): boolean {
+  return w.top === 0 && w.right === 0 && w.bottom === 0 && w.left === 0;
+}
+
+// -- bezier flattening -------------------------------------------------------
+
+const FLATTEN_STEPS = 16;
+
+function cubicAt(p0: Point, p1: Point, p2: Point, p3: Point, t: number): Point {
+  const u = 1 - t;
+  const a = u * u * u;
+  const b = 3 * u * u * t;
+  const c = 3 * u * t * t;
+  const d = t * t * t;
+  return {
+    x: a * p0.x + b * p1.x + c * p2.x + d * p3.x,
+    y: a * p0.y + b * p1.y + c * p2.y + d * p3.y,
+  };
+}
+
+/**
+ * Flatten a closed contour to a dense polyline. Handles are RELATIVE offsets
+ * (control point = anchor + handle), matching `roundedRectContour` /
+ * `paths/conversion.ts`. A segment with both handles null is a straight edge
+ * (the cubic collapses to linear interpolation, so it flattens the same way).
+ * Each segment contributes `FLATTEN_STEPS` points on `[0,1)`; the next segment's
+ * start point is the shared anchor, so there are no duplicate anchors.
+ */
+export function flattenContour(sub: SubPath): Point[] {
+  const v = sub.vertices;
+  const n = v.length;
+  const pts: Point[] = [];
+  for (let i = 0; i < n; i++) {
+    const a = v[i]!;
+    const b = v[(i + 1) % n]!;
+    const p0: Point = { x: a.x, y: a.y };
+    const p3: Point = { x: b.x, y: b.y };
+    const p1: Point = a.handleOut ? { x: a.x + a.handleOut.x, y: a.y + a.handleOut.y } : p0;
+    const p2: Point = b.handleIn ? { x: b.x + b.handleIn.x, y: b.y + b.handleIn.y } : p3;
+    for (let k = 0; k < FLATTEN_STEPS; k++) {
+      pts.push(cubicAt(p0, p1, p2, p3, k / FLATTEN_STEPS));
+    }
+  }
+  return pts;
+}
+
+// -- geometry probes ---------------------------------------------------------
+
+const EPS = 1e-6;
+
+function orient(a: Point, b: Point, c: Point): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+/**
+ * Proper segment intersection: the two open segments cross transversally.
+ * Shared endpoints and collinear touching do NOT count — so a densely flattened
+ * SIMPLE curve (whose neighbouring samples merely touch at shared points) is not
+ * flagged, only a genuine self-crossing is.
+ */
+function properlyIntersect(p1: Point, p2: Point, p3: Point, p4: Point): boolean {
+  const d1 = orient(p3, p4, p1);
+  const d2 = orient(p3, p4, p2);
+  const d3 = orient(p1, p2, p3);
+  const d4 = orient(p1, p2, p4);
+  return (
+    ((d1 > EPS && d2 < -EPS) || (d1 < -EPS && d2 > EPS)) &&
+    ((d3 > EPS && d4 < -EPS) || (d3 < -EPS && d4 > EPS))
+  );
+}
+
+/** True when the closed polyline `pts` has any proper self-crossing. */
+export function hasProperSelfIntersection(pts: readonly Point[]): boolean {
+  const n = pts.length;
+  for (let i = 0; i < n; i++) {
+    const a1 = pts[i]!;
+    const a2 = pts[(i + 1) % n]!;
+    for (let j = i + 1; j < n; j++) {
+      // Skip adjacent edges (shared endpoint) and the closing wrap pair.
+      if (j === (i + 1) % n || (j + 1) % n === i) continue;
+      const b1 = pts[j]!;
+      const b2 = pts[(j + 1) % n]!;
+      if (properlyIntersect(a1, a2, b1, b2)) return true;
+    }
+  }
+  return false;
+}
+
+export function pointsFinite(pts: readonly Point[]): boolean {
+  return pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y));
+}
+
+export function handlesFinite(vertices: readonly PathVertex[]): boolean {
+  return vertices.every(
+    (v) =>
+      Number.isFinite(v.x) &&
+      Number.isFinite(v.y) &&
+      (v.handleIn === null || (Number.isFinite(v.handleIn.x) && Number.isFinite(v.handleIn.y))) &&
+      (v.handleOut === null || (Number.isFinite(v.handleOut.x) && Number.isFinite(v.handleOut.y))),
+  );
+}

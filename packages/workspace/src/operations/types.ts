@@ -12,7 +12,7 @@
  */
 import type { BaseNode, NodeComponents, NodeId, ListKind, ComponentPropertyType } from '@repo/engine/nodes';
 import type { AlignAxis, AlignAnchor } from '@repo/engine/operations';
-import type { Variable, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
+import type { Variable, VariableId, VariableSet, VariableMode, VariableCollection } from '@repo/engine/variables';
 
 /**
  * Standard envelope returned from every operation invocation. Pairs the
@@ -21,7 +21,7 @@ import type { Variable, VariableSet, VariableMode, VariableCollection } from '@r
 export interface OperationResult<T = unknown> {
   ok: boolean;
   data?: T;
-  error?: { code: string; message: string };
+  error?: { code: string; message: string; cause?: unknown };
 }
 
 // ── Per-kind input shapes ──────────────────────────────────────
@@ -84,6 +84,11 @@ export interface UpdateComponentInput {
   patch: Record<string, unknown>;
 }
 
+export interface UpdateNodeInput {
+  nodeId: NodeId;
+  patch: Partial<Pick<BaseNode, 'name' | 'type'>>;
+}
+
 /** Collection components that hold an ordered array of items. */
 export type CollectionKind = 'fills' | 'strokes' | 'effects';
 
@@ -106,6 +111,15 @@ export interface RemoveCollectionItemInput {
   collection: CollectionKind;
   index: number;
 }
+
+type FillItem = NonNullable<NodeComponents['fills']>['fills'][number];
+type StrokeItem = NonNullable<NodeComponents['strokes']>['strokes'][number];
+type EffectItem = NonNullable<NodeComponents['effects']>['effects'][number];
+
+export type ReplaceCollectionItemsInput =
+  | { nodeId: NodeId; collection: 'fills'; items: readonly FillItem[] }
+  | { nodeId: NodeId; collection: 'strokes'; items: readonly StrokeItem[] }
+  | { nodeId: NodeId; collection: 'effects'; items: readonly EffectItem[] };
 
 export interface SetTextContentInput {
   nodeId: NodeId;
@@ -289,17 +303,17 @@ export interface CreateVariableSetInput {
 
 export interface SetVariableInput {
   setId: string;
+  variableId: VariableId;
   path: string;
   variable: Variable;
 }
 
 export interface RemoveVariableInput {
-  setId: string;
-  path: string;
+  variableId: VariableId;
 }
 
 export interface RenameVariableInput {
-  setId: string;
+  variableId: VariableId;
   oldPath: string;
   newPath: string;
 }
@@ -341,9 +355,11 @@ export type Operation =
   | { kind: 'removeNode'; input: RemoveNodeInput }
   | { kind: 'reorderChildren'; input: ReorderChildrenInput }
   | { kind: 'updateComponent'; input: UpdateComponentInput }
+  | { kind: 'updateNode'; input: UpdateNodeInput }
   | { kind: 'insertCollectionItem'; input: InsertCollectionItemInput }
   | { kind: 'updateCollectionItem'; input: UpdateCollectionItemInput }
   | { kind: 'removeCollectionItem'; input: RemoveCollectionItemInput }
+  | { kind: 'replaceCollectionItems'; input: ReplaceCollectionItemsInput }
   | { kind: 'setTextContent'; input: SetTextContentInput }
   | { kind: 'moveSelection'; input: MoveSelectionInput }
   | { kind: 'renameSelection'; input: RenameSelectionInput }

@@ -1,7 +1,7 @@
 /// <reference types="@figma/plugin-typings" />
 import type { Paint as NeutralPaint } from '../../../paint';
 import type { Stroke as NeutralStroke } from '../../../stroke';
-import { type CornerRadius, type NodeId, type ReadableNodeKind } from '../../../ir/operation';
+import { type CornerRadius, type NodeId, type ReadableNodeKind, nodeId } from '../../../ir/operation';
 import type { ComponentPropertyValue, Effect, RenderedBounds, RichNodeSnapshot } from '../../../ir/read';
 import type { ExportNodeOptions, PluginExport } from '../../session/types';
 import type { StagedAll } from '../../universal/recorder';
@@ -57,6 +57,8 @@ const FIGMA_TYPE: Record<ReadableNodeKind, string | null> = {
   section: 'SECTION',
   arrow: null,
   image: null,
+  polygon: 'POLYGON',
+  star: 'STAR',
 };
 
 function figmaType(kind: ReadableNodeKind): string {
@@ -115,6 +117,9 @@ export interface FigmaNode {
   set constraints(v: Constraints);
   get fills(): readonly NeutralPaint[];
   set fills(paints: readonly Paint[]);
+  remove(): void;
+  appendChild(child: FigmaNode): void;
+  insertChild(index: number, child: FigmaNode): void;
   resize(w: number, h: number): void;
 
   /**
@@ -135,6 +140,8 @@ export interface FigmaNode {
    * `Unavailable` at commit — never a silent no-op at the host.
    */
   setProperties(values: Record<string, string | boolean>): void;
+  setPluginData(key: string, value: string): void;
+  setSharedPluginData(namespace: string, key: string, value: string): void;
 
   // --- RICH read getters (present only on a rich run; read-only) ---
   get strokes(): readonly NeutralStroke[];
@@ -143,6 +150,7 @@ export interface FigmaNode {
   get parent(): FigmaNode | null;
   get absoluteBoundingBox(): RenderedBounds | null;
   get characters(): string;
+  set characters(value: string);
   /** figma `instance.variantProperties` — a variant/instance's current axis values. */
   get variantProperties(): Record<string, string>;
   /** figma `instance.componentProperties` — the instance's typed `{ type, value }` props. */
@@ -234,6 +242,15 @@ export function figmaNodeProxy(
     set fills(paints: readonly Paint[]) {
       staged.fills = paints.map((p) => figmaConverter.paintToNeutral(p));
     },
+    remove(): void {
+      staged.remove();
+    },
+    appendChild(child: FigmaNode): void {
+      staged.appendChild({ ref: nodeId(child.id) });
+    },
+    insertChild(index: number, child: FigmaNode): void {
+      staged.insertChild(index, { ref: nodeId(child.id) });
+    },
     resize(w: number, h: number): void {
       staged.width = w;
       staged.height = h;
@@ -243,10 +260,29 @@ export function figmaNodeProxy(
       // so fan the record out into one `set-component-property` op per entry.
       for (const [defId, value] of Object.entries(values)) staged.setComponentProperty(defId, value);
     },
+    setPluginData(key: string, value: string): void {
+      staged.setPrivatePluginData(key, value);
+    },
+    setSharedPluginData(namespace: string, key: string, value: string): void {
+      staged.setSharedPluginData(namespace, key, value);
+    },
   };
 
   if (kind !== undefined) {
     Object.defineProperty(impl, 'type', { get: () => figmaType(kind), enumerable: true });
+  }
+
+  if (staged.kind === 'text') {
+    Object.defineProperty(impl, 'characters', {
+      get: () => {
+        if (staged.isStaged('characters') || richCtx?.rich.characters === undefined) return staged.characters ?? '';
+        return richCtx.rich.characters;
+      },
+      set: (value: string) => {
+        staged.characters = value;
+      },
+      enumerable: true,
+    });
   }
 
   // On a rich run, expose the read-only rich getters. Without a rich ctx they stay
@@ -265,11 +301,6 @@ export function figmaNodeProxy(
       enumerable: true,
     });
     Object.defineProperty(impl, 'absoluteBoundingBox', { get: () => rich.renderedBounds ?? null, enumerable: true });
-    // `characters` exists ONLY on a text node — a non-text node reaching for it
-    // throws `Unimplemented`, matching figma (a rectangle has no `.characters`).
-    if (rich.characters !== undefined) {
-      Object.defineProperty(impl, 'characters', { get: () => rich.characters, enumerable: true });
-    }
     // `variantProperties` / `componentProperties` exist ONLY on a variant / instance
     // node — a plain node reaching for either throws `Unimplemented`, matching figma
     // (a rectangle has no `.componentProperties`). Absent → the strict proxy throws.

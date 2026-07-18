@@ -3,9 +3,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # Auto-locate emsdk so `pnpm web:dev` / `desktop:dev` (which build this via turbo) work WITHOUT the
-# caller pre-sourcing emsdk. If emcc still isn't on PATH after trying $EMSDK and ~/emsdk, warn and
-# exit 0 (NON-FATAL) so a frontend-only dev without emsdk is never blocked — the editor then falls
-# back to PixiJS (?renderer=pixi) since render-core (the default) has no wasm to load.
+# caller pre-sourcing emsdk. render-core is the SOLE renderer — there is no fallback backend — so a
+# missing/failed wasm build must FAIL HARD, never stub-succeed: a build that "succeeds" without a
+# render_core.wasm would leave the editor with no canvas at all.
 if ! command -v emcc >/dev/null 2>&1; then
   for env_sh in "${EMSDK:+$EMSDK/emsdk_env.sh}" "$HOME/emsdk/emsdk_env.sh"; do
     [ -n "$env_sh" ] && [ -f "$env_sh" ] || continue
@@ -15,10 +15,9 @@ if ! command -v emcc >/dev/null 2>&1; then
   done
 fi
 if ! command -v emcc >/dev/null 2>&1; then
-  echo "⚠️  render-core: emcc not found (emsdk not installed/active) — skipping the wasm build." >&2
-  echo "    The editor will use the PixiJS fallback. Install emsdk + 'source ~/emsdk/emsdk_env.sh'" >&2
-  echo "    (or set \$EMSDK) to build the render-core wasm. See docs/renderer-v2-toolchain.md." >&2
-  exit 0
+  echo "❌ render-core: emcc not found (emsdk not installed/active) — cannot build the wasm renderer." >&2
+  echo "   Install emsdk + 'source ~/emsdk/emsdk_env.sh' (or set \$EMSDK). See docs/renderer-v2-toolchain.md." >&2
+  exit 1
 fi
 # Requires an active emsdk (source emsdk_env.sh) — see docs/renderer-v2-toolchain.md.
 # ERROR_ON_UNDEFINED_SYMBOLS=0 — required rust-skia workaround (their README + CI); without it the link fails.
@@ -43,7 +42,7 @@ fi
 export EMCC_CFLAGS="-sERROR_ON_UNDEFINED_SYMBOLS=0 -sDISABLE_EXCEPTION_CATCHING=0 -sSUPPORT_LONGJMP=emscripten \
  -sMODULARIZE=1 -sEXPORT_ES6=1 -sENVIRONMENT=web -sALLOW_MEMORY_GROWTH=1 \
  -sMAX_WEBGL_VERSION=2 -sMIN_WEBGL_VERSION=2 \
- -sEXPORTED_FUNCTIONS=_main,_init_gl,_reinit_gl,_apply_deltas,_set_viewport,_resize_surface,_set_fast_mode,_clear_fast_mode,_set_debug_tiles,_set_phantom_check,_render,_set_modifier,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_saved_layer_count,_read_frame_metrics,_register_asset,_register_asset_rgba,_unregister_asset,_set_chrome,_set_background,_register_font,_unregister_font,_caret_rect_for,_selection_rects_for,_selection_rects_len,_pm_pos_at_point,_text_layout_snapshot,_text_layout_snapshot_len,_text_extents,_measure_label,_sample_pixels,_sample_pixels_len,_export_node,_export_node_len,_malloc,_free \
+ -sEXPORTED_FUNCTIONS=_main,_init_gl,_reinit_gl,_apply_deltas,_set_viewport,_resize_surface,_set_fast_mode,_clear_fast_mode,_set_debug_tiles,_set_phantom_check,_render,_set_modifier,_set_modifier_box,_set_modifier_corner,_clean_modifiers,_saved_layer_count,_read_frame_metrics,_register_asset,_register_asset_rgba,_unregister_asset,_set_chrome,_set_background,_register_font,_unregister_font,_caret_rect_for,_selection_rects_for,_selection_rects_len,_pm_pos_at_point,_text_layout_snapshot,_text_layout_snapshot_len,_text_extents,_measure_label,_sample_pixels,_sample_pixels_len,_export_node,_export_node_len,_export_node_pdf,_export_node_pdf_len,_malloc,_free \
  -sEXPORTED_RUNTIME_METHODS=GL,ccall,cwrap,HEAPU8,HEAPF32"
 
 # Opt rustc's emscripten target OUT of native wasm-EH so the rebuilt std matches skia's prebuilt EH.

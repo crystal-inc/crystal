@@ -29,6 +29,8 @@ export const KINDS_V2 = {
   text: 10,
   instance: 11,
   group: 12,
+  polygon: 13,
+  star: 14,
 } as const;
 
 export const PAINT_TYPES = {
@@ -65,6 +67,7 @@ export const BLEND_MODES = {
   color: 15,
   luminosity: 16,
   'linear-dodge': 17,
+  'linear-burn': 18,
 } as const;
 
 // UPSERT v2 sectionMask bits — which variable sections follow the CORE block.

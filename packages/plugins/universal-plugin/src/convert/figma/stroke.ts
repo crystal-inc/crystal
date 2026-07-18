@@ -30,6 +30,18 @@ export interface FigmaStroke {
   dashPattern?: number[];
   /** figma `strokeCap` — the dash end cap; present only when dashed. */
   cap?: StrokeCap;
+  /**
+   * figma's individual per-side weights (`strokeTopWeight` / `strokeRightWeight` /
+   * `strokeBottomWeight` / `strokeLeftWeight` — `IndividualStrokesMixin` on rect /
+   * frame-like nodes). Present only when the neutral stroke is genuinely per-side;
+   * `weight` remains the uniform baseline (figma's `strokeWeight`).
+   */
+  perSideWeight?: { top: number; right: number; bottom: number; left: number };
+}
+
+/** True when all four sides carry the same width (an effectively-uniform per-side weight). */
+function sidesAllEqual(w: { top: number; right: number; bottom: number; left: number }): boolean {
+  return w.top === w.right && w.right === w.bottom && w.bottom === w.left;
 }
 
 /** Neutral align → figma `strokeAlign`. Total 1:1 (uppercased). */
@@ -81,6 +93,8 @@ export function convertStrokeToFigma(s: Stroke): FigmaStroke {
     out.dashPattern = [...s.dashPattern];
     if (s.dashCap !== undefined) out.cap = neutralCapToFigma(s.dashCap);
   }
+  // Per-side widths land on figma's individual weights; `weight` stays the baseline.
+  if (s.perSideWidth !== undefined) out.perSideWeight = { ...s.perSideWidth };
   return out;
 }
 
@@ -102,11 +116,16 @@ export function convertStrokeToNeutral(fs: FigmaStroke): Stroke {
     );
   }
   const dashed = fs.dashPattern !== undefined && fs.dashPattern.length > 0;
+  // Individual weights read back as per-side ONLY when they genuinely differ;
+  // an all-equal set collapses to the scalar `width` (mirrors collapseStrokeWeight),
+  // so a uniform stroke round-trips byte-stable without a spurious per-side field.
+  const perSide = fs.perSideWeight !== undefined && !sidesAllEqual(fs.perSideWeight) ? fs.perSideWeight : undefined;
   return stroke({
     color: figmaRGBToHex(fs.paint.color, fs.paint.opacity ?? 1),
     width: fs.weight,
     align: figmaAlignToNeutral(fs.align),
     ...(dashed ? { dashPattern: [...fs.dashPattern!] } : {}),
     ...(dashed && fs.cap !== undefined ? { dashCap: figmaCapToNeutral(fs.cap) } : {}),
+    ...(perSide !== undefined ? { perSideWidth: { ...perSide } } : {}),
   });
 }

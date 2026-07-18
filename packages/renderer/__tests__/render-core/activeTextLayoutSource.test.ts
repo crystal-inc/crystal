@@ -4,7 +4,6 @@ import {
   setActiveTextLayoutSource,
   getActiveTextLayoutSource,
   resolveLayoutSnapshotFromSource,
-  resolveExtentsFromSource,
   type TextLayoutSource,
 } from '../../src/render-core/activeTextLayoutSource';
 
@@ -25,13 +24,11 @@ describe('activeTextLayoutSource — registration', () => {
   it('starts with no source (PixiJS backend)', () => {
     expect(getActiveTextLayoutSource()).toBeNull();
     expect(resolveLayoutSnapshotFromSource('n1')).toBeNull();
-    expect(resolveExtentsFromSource('n1')).toBeNull();
   });
 
   it('registers and clears a source', () => {
     const source: TextLayoutSource = {
       getLayoutSnapshot: () => EMPTY_LAYOUT,
-      getExtents: () => ({ width: 42, height: 19 }),
     };
     setActiveTextLayoutSource(source);
     expect(getActiveTextLayoutSource()).toBe(source);
@@ -49,7 +46,6 @@ describe('resolveLayoutSnapshotFromSource — read-back-first', () => {
   it('returns the source snapshot when the source hits', () => {
     setActiveTextLayoutSource({
       getLayoutSnapshot: (id) => (id === 'n1' ? EMPTY_LAYOUT : null),
-      getExtents: () => null,
     });
     expect(resolveLayoutSnapshotFromSource('n1')).toBe(EMPTY_LAYOUT);
   });
@@ -60,30 +56,7 @@ describe('resolveLayoutSnapshotFromSource — read-back-first', () => {
     // must fall back to in-thread layout.
     setActiveTextLayoutSource({
       getLayoutSnapshot: () => null,
-      getExtents: () => null,
     });
     expect(resolveLayoutSnapshotFromSource('n1')).toBeNull();
-  });
-});
-
-describe('resolveExtentsFromSource — read-back-first', () => {
-  it('returns null when no source is registered', () => {
-    expect(resolveExtentsFromSource('n1')).toBeNull();
-  });
-
-  it('returns the source extents when the source hits', () => {
-    setActiveTextLayoutSource({
-      getLayoutSnapshot: () => null,
-      getExtents: (id) => (id === 'n1' ? { width: 80, height: 24 } : null),
-    });
-    expect(resolveExtentsFromSource('n1')).toEqual({ width: 80, height: 24 });
-  });
-
-  it('returns null when the source MISSES (race)', () => {
-    setActiveTextLayoutSource({
-      getLayoutSnapshot: () => null,
-      getExtents: () => null,
-    });
-    expect(resolveExtentsFromSource('n1')).toBeNull();
   });
 });

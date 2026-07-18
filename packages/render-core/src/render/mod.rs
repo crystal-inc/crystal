@@ -11,6 +11,10 @@ pub mod background;
 // Margin-bleed scratch geometry (stage A1, infra): the per-side bleed margin +
 // the reused 768² scratch-surface dimension that node effects will bake through.
 pub mod bleed;
+// Custom SkSL blenders for blend modes Skia has no native `SkBlendMode` for
+// (linear burn — the darkening twin of `Plus`/LINEAR_DODGE). Isolated parity
+// spike (Task 4.9a); not yet wired into `skia_blend`.
+pub mod blend;
 // PRODUCTION phase-7 screen-space chrome pass (7a.3): selection + handles, snap
 // lines, marquee, hover, container labels, remote cursors from `ChromeState`.
 pub mod chrome;
@@ -63,7 +67,7 @@ pub use instances::{
     draw_instance, snapshot_base_matrix, snapshot_factor, EmptyInstanceProvider, InstanceProvider,
 };
 pub use paint::{paint_tile, snapshot_variant, OverrideContext};
-pub use paints::{skia_blend, skia_paint};
+pub use paints::{apply_user_blend, skia_blend, skia_paint};
 pub use strokes::{draw_shape_strokes, draw_shape_strokes_dashed, DashPattern};
 pub use text::{
     layout_text, paint_text, CachedText, EmptyTextLayoutProvider, TextLayoutProvider,

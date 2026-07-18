@@ -1,21 +1,43 @@
+import { parse, generate, walk, type CssNode } from 'css-tree';
+
+/**
+ * Extract a flat `prop → value` map from an already-parsed css-tree node
+ * (a `DeclarationList` from an inline `style="..."`, or a rule's `Block`).
+ *
+ * Walks the `Declaration` nodes and serialises each value with
+ * `generate`. Declarations with an empty property or value are dropped —
+ * css-tree's error recovery already discards a bare `prop` with no colon,
+ * and `fill: ;` serialises to an empty value we skip here.
+ */
+export function extractDeclarations(node: CssNode): Record<string, string> {
+  const out: Record<string, string> = {};
+  walk(node, {
+    visit: 'Declaration',
+    enter(decl) {
+      const property = decl.property.trim();
+      const value = generate(decl.value).trim();
+      if (property && value) out[property] = value;
+    },
+  });
+  return out;
+}
+
 /**
  * Parse a CSS declaration block (the right-hand side of a `style="..."`
- * attribute or the body of a CSS rule) into a flat `prop → value` map.
+ * attribute) into a flat `prop → value` map.
  *
- * Quotes and parentheses aren't tracked — every SVG declaration we see in
- * the wild is a simple `prop: value;` list with no quoted semicolons and
- * no nested `;` inside `url(...)` / `calc(...)`. If that ever changes we
- * can swap in a real tokenizer here.
+ * Parsing is delegated to css-tree, a spec-compliant tokeniser, so quoted
+ * values, `url(...)` carrying its own `;` (`data:image/png;base64,…`), and
+ * functions with internal commas round-trip intact — none of which the old
+ * `raw.split(';')` splitter handled. css-tree normalises inter-token
+ * whitespace (`rgba(0, 0, 0, .5)` → `rgba(0,0,0,.5)`); the value stays a
+ * valid CSS string the resolver's colour/number parsers accept.
  */
 export function parseDeclarations(raw: string | undefined): Record<string, string> {
   if (!raw) return {};
-  const out: Record<string, string> = {};
-  for (const pair of raw.split(';')) {
-    const idx = pair.indexOf(':');
-    if (idx < 0) continue;
-    const k = pair.slice(0, idx).trim();
-    const v = pair.slice(idx + 1).trim();
-    if (k && v) out[k] = v;
+  try {
+    return extractDeclarations(parse(raw, { context: 'declarationList' }));
+  } catch {
+    return {};
   }
-  return out;
 }

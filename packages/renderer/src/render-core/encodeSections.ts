@@ -4,11 +4,13 @@ import {
   type ImageComponent,
   type PathComponent,
   type PointsComponent,
+  type SubPath,
 } from '@repo/engine/nodes';
 import {
   IMAGE_ADJUSTMENT_ORDER,
   IMAGE_PAINT_PLACEHOLDER,
   imageAdjustmentsAreNeutral,
+  strokeScalarWidth,
 } from '@repo/paint';
 import type { ColorStop, Effect, Fill, GradientTransform, Paint, RGBA, Stroke } from '@repo/paint';
 import {
@@ -252,31 +254,65 @@ export function encodeFill(view: DataView, off: number, fill: Fill): number {
 // STROKE
 // ---------------------------------------------------------------------------
 
-export function measureStroke(stroke: Stroke): number {
-  const dashLen = stroke.dashPattern?.length ?? 0;
-  return STROKE_HEADER_SIZE + dashLen * 4 + measurePaint(stroke.paint);
+/**
+ * One stroke to serialize. A UNIFORM stroke rides the wire exactly as before
+ * (scalar `width` @8, per-side flag @18 = 0, no trailing block → byte-identical).
+ * A PER-SIDE stroke additionally carries its `[outer, inner]` border contour —
+ * the engine's `borderRegion` output — after the paint (flag @18 = 1), so
+ * render-core FILLS that even-odd contour instead of Skia-stroking a silhouette.
+ * The contour is DERIVED by the serializer (which owns the node box + radii), not
+ * stored on the `Stroke`, so per-side geometry stays single-sourced in the engine.
+ */
+export interface StrokeWireItem {
+  stroke: Stroke;
+  borderContour?: SubPath[];
 }
 
-export function encodeStroke(view: DataView, off: number, stroke: Stroke): number {
+/** Byte offset (within the stroke header) of the per-side flag — the former _pad. */
+const STROKE_PER_SIDE_FLAG_OFFSET = 18;
+
+export function measureStroke(item: StrokeWireItem): number {
+  const { stroke, borderContour } = item;
+  const dashLen = stroke.dashPattern?.length ?? 0;
+  let size = STROKE_HEADER_SIZE + dashLen * 4 + measurePaint(stroke.paint);
+  if (borderContour !== undefined) {
+    size += measurePath({ fillRule: 'evenodd', subPaths: borderContour });
+  }
+  return size;
+}
+
+export function encodeStroke(view: DataView, off: number, item: StrokeWireItem): number {
+  const { stroke, borderContour } = item;
   view.setUint8(off, stroke.visible ? 1 : 0);
   view.setUint8(off + 1, paintBlendByte(stroke.blendMode));
   view.setUint8(off + 2, STROKE_POSITIONS[stroke.position]);
   // cap @3 (reuses the old _pad byte). Absent → butt.
   view.setUint8(off + 3, STROKE_CAPS[stroke.dashCap ?? 'butt']);
   view.setFloat32(off + 4, stroke.opacity, true);
-  view.setFloat32(off + 8, stroke.width, true);
-  // Dash: phase f32 @12, dashCount u16 @16, _pad u16 @18, then dashCount×f32
-  // intervals. An absent/empty pattern writes dashCount 0 (solid on the reader).
+  // Scalar width @8 — the effective single width for ANY scalar consumer (a
+  // per-side stroke reduces to its max reach). A per-side stroke ADDITIONALLY
+  // carries its border contour after the paint (gated by the flag @18).
+  view.setFloat32(off + 8, strokeScalarWidth(stroke.weight), true);
+  // Dash: phase f32 @12, dashCount u16 @16, then dashCount×f32 intervals. An
+  // absent/empty pattern writes dashCount 0 (solid on the reader).
   view.setFloat32(off + 12, stroke.dashOffset ?? 0, true);
   const dash = stroke.dashPattern ?? [];
   view.setUint16(off + 16, assertU16Count(dash.length, 'dash interval'), true);
-  // _pad u16 @18 stays zero.
+  // Per-side flag @18 (the former _pad byte → a uniform stroke stays
+  // byte-identical); _pad u8 @19 stays zero.
+  view.setUint8(off + STROKE_PER_SIDE_FLAG_OFFSET, borderContour !== undefined ? 1 : 0);
   let intervalOff = off + STROKE_HEADER_SIZE;
   for (const iv of dash) {
     view.setFloat32(intervalOff, iv, true);
     intervalOff += 4;
   }
-  return writePaint(view, intervalOff, stroke.paint);
+  let next = writePaint(view, intervalOff, stroke.paint);
+  if (borderContour !== undefined) {
+    // Reuse the PATH section's exact vertex layout so the Rust reader tessellates
+    // the same even-odd contour render-core fills (the fill happens in sub-task 4).
+    next = encodePath(view, next, { fillRule: 'evenodd', subPaths: borderContour });
+  }
+  return next;
 }
 
 // ---------------------------------------------------------------------------

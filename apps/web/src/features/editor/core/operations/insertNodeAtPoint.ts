@@ -4,6 +4,7 @@ import { createNode } from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 
 /**
  * Internal logic for insertNodeAtPoint — pure work, no atomic boundary.
@@ -43,5 +44,5 @@ export async function insertNodeAtPoint(input: InsertNodeAtPointInput): Promise<
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Insert node', () => _insertNodeAtPoint(input));
+  return runWorkspaceAction(doc, 'Insert node', () => _insertNodeAtPoint(input));
 }

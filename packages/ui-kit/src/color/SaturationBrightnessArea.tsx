@@ -1,5 +1,6 @@
 import { useRef, useEffect, useCallback } from 'react';
 import { hsvaToRgba, rgbaToCss, type HSVA } from '@repo/paint';
+import { usePointerOwnership } from './usePointerOwnership';
 
 interface SaturationBrightnessAreaProps {
   hsva: HSVA;
@@ -10,6 +11,7 @@ interface SaturationBrightnessAreaProps {
   onInteractionStart?: () => void;
   /** Fired when the drag/click ends (pointer up / cancel). */
   onInteractionEnd?: () => void;
+  onInteractionCancel?: () => void;
 }
 
 export function SaturationBrightnessArea({
@@ -17,9 +19,9 @@ export function SaturationBrightnessArea({
   onChange,
   onInteractionStart,
   onInteractionEnd,
+  onInteractionCancel,
 }: SaturationBrightnessAreaProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
-  const dragging = useRef(false);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -47,7 +49,7 @@ export function SaturationBrightnessArea({
   }, [hsva.h]);
 
   const handlePointer = useCallback(
-    (e: React.PointerEvent | PointerEvent) => {
+    (e: React.PointerEvent<HTMLElement>) => {
       const canvas = canvasRef.current;
       if (!canvas) return;
       const rect = canvas.getBoundingClientRect();
@@ -58,33 +60,20 @@ export function SaturationBrightnessArea({
     [hsva, onChange],
   );
 
-  const onPointerDown = useCallback(
-    (e: React.PointerEvent) => {
-      onInteractionStart?.();
-      dragging.current = true;
-      (e.target as HTMLElement).setPointerCapture(e.pointerId);
-      handlePointer(e);
-    },
-    [handlePointer, onInteractionStart],
-  );
-
-  const onPointerMove = useCallback(
-    (e: React.PointerEvent) => { if (dragging.current) handlePointer(e); },
-    [handlePointer],
-  );
-
-  const onPointerUp = useCallback(() => {
-    if (!dragging.current) return;
-    dragging.current = false;
-    onInteractionEnd?.();
-  }, [onInteractionEnd]);
+  const pointer = usePointerOwnership({
+    onStart: onInteractionStart,
+    onUpdate: handlePointer,
+    onCommit: onInteractionEnd,
+    onCancel: onInteractionCancel,
+  });
 
   return (
     <div className="relative w-full aspect-square" role="application" aria-label="Color saturation and brightness">
       <canvas
         ref={canvasRef} width={256} height={256}
         className="w-full h-full rounded-sm cursor-crosshair"
-        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
+        style={{ touchAction: 'none' }}
+        {...pointer}
       />
       <div
         className="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 border-2 border-foreground rounded-full shadow-sm pointer-events-none"

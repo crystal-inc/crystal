@@ -9,7 +9,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useEffects } from '@/features/editor/ui/properties/hooks/useEffects';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { createNode } from '@repo/engine/nodes';
 import { BLACK, type Effect } from '@repo/paint';
 
@@ -20,6 +20,7 @@ async function setup(): Promise<{
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
@@ -127,7 +128,7 @@ const radiusOf = (doc: WorkspaceDoc, id: string) =>
 
 const useEffectsHarness = (ids: readonly string[]) => ({
   effects: useEffects(ids),
-  gesture: useLiveGesture(),
+  gesture: useLiveEditSession(),
 });
 
 describe('useEffects — scrub (gesture preview batches on release)', () => {

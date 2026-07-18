@@ -5,6 +5,8 @@ export { SliceTool } from './SliceTool';
 export { SectionTool } from './SectionTool';
 export { RectangleTool } from './RectangleTool';
 export { EllipseTool } from './EllipseTool';
+export { PolygonTool } from './PolygonTool';
+export { StarTool } from './StarTool';
 export { LineTool } from './LineTool';
 export { ArrowTool } from './ArrowTool';
 export { ImageTool } from './ImageTool';

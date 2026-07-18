@@ -4,7 +4,7 @@ import {
   hasSource,
   type AnyVariableValue,
   type VariableType,
-  type Variable,
+  type VariableResolutionContextInput,
 } from '@repo/engine/variables';
 import { formatResolved, hasRefOrExpression } from './format';
 
@@ -26,26 +26,26 @@ function valueNeedsResolution(value: AnyVariableValue): boolean {
 /** Resolve an AnyVariableValue for display. Returns formatted text + error flag, or null if no resolution needed. */
 export function resolveToDisplay(
   value: AnyVariableValue,
-  context: ReadonlyMap<string, Variable>,
+  context: VariableResolutionContextInput,
 ): ResolveResult | null {
   if (!valueNeedsResolution(value)) return null;
   const result = resolveVariableValue(value, value.type, context);
-  if (result === undefined) return { text: 'unresolved', error: true };
-  return { text: formatResolved(result), error: false };
+  if (result.kind !== 'Resolved') return { text: 'unresolved', error: true };
+  return { text: formatResolved(result.value), error: false };
 }
 
 /** Resolve raw text (with potential {refs}) for preview hints. Returns null if no resolution needed. */
 export function resolveRawTextToDisplay(
   text: string,
   variableType: VariableType,
-  context: ReadonlyMap<string, Variable>,
+  context: VariableResolutionContextInput,
 ): ResolveResult | null {
   if (!hasRefOrExpression(text)) return null;
 
   // Build a synthetic value for the text and attempt resolution
   const syntheticValue = { type: variableType, source: text } as AnyVariableValue;
   const result = resolveVariableValue(syntheticValue, variableType, context);
-  if (result === undefined) return { text: 'unresolved', error: true };
+  if (result.kind !== 'Resolved') return { text: 'unresolved', error: true };
 
-  return { text: formatResolved(result), error: false };
+  return { text: formatResolved(result.value), error: false };
 }

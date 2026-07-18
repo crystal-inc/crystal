@@ -9,7 +9,7 @@ import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { useTransform } from '@/features/editor/ui/properties/hooks/useTransform';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
 
@@ -128,7 +128,7 @@ describe('useTransform', () => {
     const version = page.sceneGraph.getVersion();
 
     const { result } = renderHook(
-      () => ({ t: useTransform(['a']), g: useLiveGesture() }),
+      () => ({ t: useTransform(['a']), g: useLiveEditSession() }),
       { wrapper },
     );
 
@@ -170,7 +170,7 @@ describe('useTransform', () => {
     const baseline = doc.undo.undoStackLength;
 
     const { result } = renderHook(
-      () => ({ t: useTransform(['a', 'b']), g: useLiveGesture() }),
+      () => ({ t: useTransform(['a', 'b']), g: useLiveEditSession() }),
       { wrapper },
     );
 

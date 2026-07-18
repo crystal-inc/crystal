@@ -44,15 +44,23 @@ describe('parseStyleSheet', () => {
     expect(rules).toHaveLength(0);
   });
 
-  it('@-rules with nested blocks leak their inner rules (known limitation)', () => {
-    // Regex matches innermost `{…}` blocks only — for `@media (…) { .a { … } }`
-    // the outer block isn't captured (its body contains nested braces), but
-    // the inner `.a { … }` is matched as a standalone rule. The media query
-    // is silently lost. Documented in parseStyleSheet's docstring; proper
-    // @-block skipping would need a real CSS tokeniser, out of scope.
-    const rules = parseStyleSheet('@media (min-width: 0) { .a { fill: red; } } .b { fill: blue; }');
-    expect(rules.map((r) => r.declarations)).toContainEqual({ fill: 'red' });
-    expect(rules.map((r) => r.declarations)).toContainEqual({ fill: 'blue' });
+  it('does NOT leak rules nested in an @media block (only top-level rules apply)', () => {
+    // css-tree keeps a rule nested in `@media (…) { .a { … } }` inside the
+    // Atrule's block, so it never reaches the top-level walk — the media gate
+    // the old regex tokeniser leaked is now honoured. The top-level `.a` wins
+    // (`fill: red`) and the @media-nested `.a { fill: blue }` is dropped.
+    const rules = parseStyleSheet(
+      '.a { fill: red; } @media (min-width: 100px) { .a { fill: blue; } }',
+    );
+    const merged = matchDeclarations(rules, { name: 'path', classes: ['a'] });
+    expect(merged.fill).toBe('red');
+    expect(rules.map((r) => r.declarations)).not.toContainEqual({ fill: 'blue' });
+  });
+
+  it('skips bare @-rules (@import) without emitting a rule', () => {
+    const rules = parseStyleSheet('@import url(theme.css); .a { fill: red; }');
+    expect(rules).toHaveLength(1);
+    expect(rules[0]!.selectors).toEqual([{ type: 'class', name: 'a' }]);
   });
 
   it('drops rules with empty declaration body', () => {

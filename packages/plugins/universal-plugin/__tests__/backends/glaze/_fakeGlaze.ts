@@ -28,6 +28,7 @@ export interface RecordedNode {
   type: string;
   name?: string;
   components: Record<string, unknown>;
+  parentId: string | null;
 }
 
 /** One recorded `updateComponent` call — lets a test prove a fresh create used NO per-component write. */
@@ -53,6 +54,15 @@ export interface FakeGlaze {
   /** Every `setInstanceProperty` (DESIGN component-property write) the adapter sent. */
   setInstancePropertyCalls: SetInstancePropertyCall[];
   removeNodeCalls: string[][];
+  moveNodeCalls: Parameters<GlazeSurface['moveNode']>[0][];
+  updateNodeCalls: Parameters<GlazeSurface['updateNode']>[0][];
+  replaceCollectionItemsCalls: Parameters<GlazeSurface['replaceCollectionItems']>[0][];
+  setTextContentCalls: Parameters<GlazeSurface['setTextContent']>[0][];
+  variableSets: Array<{ id: string; name: string }>;
+  variables: Array<{ id: string; setId: string; name: string; value: Parameters<GlazeSurface['createVariable']>[0]['value'];
+  }>;
+  privatePluginData: Array<Parameters<GlazeSurface['setPrivatePluginData']>[0]>;
+  sharedPluginData: Array<Parameters<GlazeSurface['setSharedPluginData']>[0]>;
   /** Register a pre-existing node so `getNodeSnapshot(id)` resolves it (hydrate / resolveExisting). */
   seed(node: SeedNode): void;
   /** Set what `getSelection()` returns. */
@@ -68,6 +78,15 @@ export function createFakeGlaze(): FakeGlaze {
   const updateComponentCalls: UpdateComponentCall[] = [];
   const setInstancePropertyCalls: SetInstancePropertyCall[] = [];
   const removeNodeCalls: string[][] = [];
+  const moveNodeCalls: Parameters<GlazeSurface['moveNode']>[0][] = [];
+  const updateNodeCalls: Parameters<GlazeSurface['updateNode']>[0][] = [];
+  const replaceCollectionItemsCalls: Parameters<GlazeSurface['replaceCollectionItems']>[0][] = [];
+  const setTextContentCalls: Parameters<GlazeSurface['setTextContent']>[0][] = [];
+  const variableSets: Array<{ id: string; name: string }> = [];
+  const variables: Array<{ id: string; setId: string; name: string; value: Parameters<GlazeSurface['createVariable']>[0]['value'];
+  }> = [];
+  const privatePluginData: Array<Parameters<GlazeSurface['setPrivatePluginData']>[0]> = [];
+  const sharedPluginData: Array<Parameters<GlazeSurface['setSharedPluginData']>[0]> = [];
   const snapshots = new Map<string, GlazeSnapshot>();
   const richNodes = new Map<string, GlazeRichNode>();
   let selection: readonly string[] = [];
@@ -77,6 +96,25 @@ export function createFakeGlaze(): FakeGlaze {
   const findById = (id: string): RecordedNode | undefined => nodes.find((r) => r.id === id);
 
   const surface: GlazeSurface = {
+    pluginId: 'plugin.test',
+    setPrivatePluginData: async (input) => {
+      privatePluginData.push(input);
+      return { ok: true };
+    },
+    setSharedPluginData: async (input) => {
+      sharedPluginData.push(input);
+      return { ok: true };
+    },
+    createVariableSet: async ({ name }) => {
+      const id = `set-${++n}`;
+      variableSets.push({ id, name });
+      return { ok: true, data: { setId: id } };
+    },
+    createVariable: async (input) => {
+      const id = `variable-${++n}`;
+      variables.push({ id, ...input });
+      return { ok: true, data: { variableId: id } };
+    },
     insertNode: async (input) => {
       const id = `glz-${++n}`;
       nodes.push({
@@ -84,8 +122,33 @@ export function createFakeGlaze(): FakeGlaze {
         type: input.node.type,
         name: input.node.name,
         components: input.node.components ?? {},
+        parentId: input.parentId,
       });
       return { ok: true, data: { nodeId: id } };
+    },
+    moveNode: async (input) => {
+      moveNodeCalls.push(input);
+      const node = findById(input.nodeId);
+      if (node) node.parentId = input.newParentId;
+      return { ok: true };
+    },
+    updateNode: async (input) => {
+      updateNodeCalls.push(input);
+      const node = findById(input.nodeId);
+      if (node && input.patch.name !== undefined) node.name = input.patch.name;
+      return { ok: true };
+    },
+    groupNodes: async (input) => {
+      const id = `glz-${++n}`;
+      nodes.push({ id, type: 'group', components: {}, parentId: input.parentId });
+      return { ok: true, data: { nodeId: id } };
+    },
+    ungroupNodes: async ({ nodeIds }) => {
+      for (const id of nodeIds) {
+        const index = nodes.findIndex((node) => node.id === id);
+        if (index >= 0) nodes.splice(index, 1);
+      }
+      return { ok: true, data: { childIds: [] } };
     },
     updateComponent: async ({ nodeId, key, patch }) => {
       updateComponentCalls.push({ nodeId, key, patch });
@@ -97,13 +160,14 @@ export function createFakeGlaze(): FakeGlaze {
       }
       return { ok: true };
     },
-    insertCollectionItem: async ({ nodeId, collection, item }) => {
-      const rec = findById(nodeId);
-      if (rec) {
-        const arr = (rec.components[collection] as unknown[] | undefined) ?? [];
-        arr.push(item);
-        rec.components[collection] = arr;
-      }
+    replaceCollectionItems: async (input) => {
+      replaceCollectionItemsCalls.push(input);
+      const node = findById(input.nodeId);
+      if (node) node.components[input.collection] = [...input.items];
+      return { ok: true };
+    },
+    setTextContent: async (input) => {
+      setTextContentCalls.push(input);
       return { ok: true };
     },
     setInstanceProperty: async ({ nodeId, defId, value }) => {
@@ -145,6 +209,14 @@ export function createFakeGlaze(): FakeGlaze {
     updateComponentCalls,
     setInstancePropertyCalls,
     removeNodeCalls,
+    moveNodeCalls,
+    updateNodeCalls,
+    replaceCollectionItemsCalls,
+    setTextContentCalls,
+    variableSets,
+    variables,
+    privatePluginData,
+    sharedPluginData,
     seed: ({ id, ...snap }) => {
       snapshots.set(id, snap);
     },

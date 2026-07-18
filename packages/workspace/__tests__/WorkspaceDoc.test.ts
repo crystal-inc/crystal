@@ -1,6 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
+import * as Y from 'yjs';
 import type { BaseNode } from '@repo/engine/nodes';
-import { WorkspaceDoc } from '../src/doc/WorkspaceDoc';
+import {
+  WorkspaceDoc,
+  WorkspacePersistenceError,
+} from '../src/doc/WorkspaceDoc';
+import { WorkspaceSchemaVersionError } from '../src/doc/workspaceSchema';
 import { WorkspaceTesting } from '../src/testing';
 
 function makeRect(id: string, parentId: string | null = null, name = 'Rect'): BaseNode {
@@ -31,6 +36,125 @@ function makeFrame(id: string, parentId: string | null = null): BaseNode {
 }
 
 describe('WorkspaceDoc', () => {
+  it('writes exactly schema version 1 for a fresh workspace', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'fresh-schema-version' });
+
+    expect(doc.ydoc.getMap<unknown>('meta').get('storeVersion')).toBe(1);
+    await doc.destroy();
+  });
+
+  it.each([
+    ['missing', undefined],
+    ['different', 99],
+  ] as const)('rejects a %s schema version without changing persisted state', async (_label, version) => {
+    const source = new Y.Doc();
+    const meta = source.getMap<unknown>('meta');
+    meta.set('workspaceId', 'schema-failure');
+    if (version !== undefined) meta.set('storeVersion', version);
+    const diagnostic = await WorkspaceTesting.inspectUpdateGate(
+      { workspaceId: `schema-${String(version)}` },
+      Y.encodeStateAsUpdate(source),
+    );
+
+    expect(diagnostic.error).toBeInstanceOf(WorkspaceSchemaVersionError);
+    expect((diagnostic.error as WorkspaceSchemaVersionError).version).toBe(version);
+    expect(diagnostic.stateChanged).toBe(false);
+    expect(diagnostic.stateVectorChanged).toBe(false);
+    expect(diagnostic.afterFailure).toEqual(diagnostic.beforeGate);
+  });
+
+  it('fails closed when the requested persistence provider constructor throws', async () => {
+    const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
+      { workspaceId: 'persistence-constructor-failure' },
+      () => { throw new Error('constructor failed'); },
+    );
+
+    expect(diagnostic.error).toBeInstanceOf(WorkspacePersistenceError);
+    expect(diagnostic.hasPersistence).toBe(false);
+    expect(diagnostic.attachments).toEqual({
+      pageObserverAttached: false,
+      editingObserverAttached: false,
+      undoInitialized: false,
+      variableStoreInitialized: false,
+    });
+    expect(Y.decodeStateVector(diagnostic.stateVector).size).toBe(0);
+  });
+
+  it.each([false, true])(
+    'destroys a provider exactly once and does not bootstrap when sync rejects (partial=%s)',
+    async (partial) => {
+      const destroy = vi.fn(async () => undefined);
+      const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
+        { workspaceId: `persistence-sync-failure-${String(partial)}` },
+        (_dbName, ydoc) => ({
+          whenSynced: async () => {
+            if (partial) {
+              const source = new Y.Doc();
+              source.getMap<unknown>('meta').set('storeVersion', 1);
+              source.getMap<unknown>('partial').set('arrived', true);
+              Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(source));
+            }
+            throw new Error('sync failed');
+          },
+          destroy,
+        }),
+      );
+
+      expect(diagnostic.error).toBeInstanceOf(WorkspacePersistenceError);
+      expect(diagnostic.hasPersistence).toBe(false);
+      expect(diagnostic.attachments.variableStoreInitialized).toBe(false);
+      expect(destroy).toHaveBeenCalledOnce();
+      const hydrated = new Y.Doc();
+      Y.applyUpdate(hydrated, diagnostic.update);
+      expect(hydrated.getMap<unknown>('meta').get('storeVersion')).toBe(
+        partial ? 1 : undefined,
+      );
+      expect(hydrated.getMap<unknown>('pages').size).toBe(0);
+    },
+  );
+
+  it('preserves a schema error after successful persistence sync and destroys once', async () => {
+    const destroy = vi.fn(async () => undefined);
+    const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
+      { workspaceId: 'persistence-schema-failure' },
+      (_dbName, ydoc) => ({
+        whenSynced: async () => {
+          const source = new Y.Doc();
+          source.getMap<unknown>('meta').set('storeVersion', 99);
+          Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(source));
+        },
+        destroy,
+      }),
+    );
+
+    expect(diagnostic.error).toBeInstanceOf(Error);
+    expect(diagnostic.error).not.toBeInstanceOf(WorkspacePersistenceError);
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(diagnostic.attachments.variableStoreInitialized).toBe(false);
+  });
+
+  it('preserves the primary schema error while completing teardown when provider destroy rejects', async () => {
+    const cleanupFailure = new Error('provider cleanup failed');
+    const destroy = vi.fn(async () => { throw cleanupFailure; });
+    const diagnostic = await WorkspaceTesting.inspectPersistentOpenFailure(
+      { workspaceId: 'persistence-schema-and-cleanup-failure' },
+      (_dbName, ydoc) => ({
+        whenSynced: async () => {
+          const source = new Y.Doc();
+          source.getMap<unknown>('meta').set('storeVersion', 99);
+          Y.applyUpdate(ydoc, Y.encodeStateAsUpdate(source));
+        },
+        destroy,
+      }),
+    );
+
+    expect(diagnostic.error).toBeInstanceOf(WorkspaceSchemaVersionError);
+    expect(destroy).toHaveBeenCalledOnce();
+    expect(diagnostic.ydocDestroyed).toBe(true);
+    expect((diagnostic.error as Error & { cleanupErrors?: unknown[] }).cleanupErrors)
+      .toContain(cleanupFailure);
+  });
+
   it('open() creates a doc with a seeded default page and a default global variable set', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
     expect(doc.getPages()).toHaveLength(1);
@@ -227,23 +351,9 @@ describe('WorkspaceDoc', () => {
     await doc.destroy();
   });
 
-  it('canvas background: defaults + setCanvasBackground + subscribe + undo', async () => {
+  it('does not put per-user canvas preferences in the document schema', async () => {
     const doc = await WorkspaceTesting.open({ workspaceId: 'w1' });
-    expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
-
-    let notified = 0;
-    const unsub = doc.subscribeCanvasBackground(() => { notified++; });
-
-    await doc.atomic('Canvas background', () => {
-      doc.setCanvasBackground({ pattern: 'plain', color: '#000000' });
-    });
-    expect(doc.getCanvasBackground()).toEqual({ pattern: 'plain', color: '#000000' });
-    expect(notified).toBeGreaterThan(0);
-
-    doc.undo.undo();
-    expect(doc.getCanvasBackground()).toEqual({ pattern: 'dots', color: '#f6f7f8' });
-
-    unsub();
+    expect(doc.ydoc.share.has('canvasBackground')).toBe(false);
     await doc.destroy();
   });
 

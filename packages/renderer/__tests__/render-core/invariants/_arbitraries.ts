@@ -21,6 +21,7 @@ import type {
 import { createNode } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import { uniformStrokeWeight } from '@repo/paint';
 import type { BlendMode, Effect, Fill, ImageScaleMode, Paint, RGBA, Stroke } from '@repo/paint';
 
 /** A finite, f32-representable float so the round-trip is exact in both langs. */
@@ -76,7 +77,7 @@ const blendModeArb: fc.Arbitrary<BlendMode> = fc.constantFrom(
   'luminosity',
 );
 
-const stopsArb = fc.array(fc.record({ position: unit01, color: rgbaArb }), { maxLength: 3 });
+const stopsArb = fc.array(fc.record({ id: fc.uuid(), position: unit01, color: rgbaArb }), { maxLength: 3 });
 
 /** Optional 2×3 gradient transform — `undefined` (axis-aligned) or 6 finite
  *  floats — so the round-trip exercises BOTH the flag=0 and flag=1 wire paths. */
@@ -136,7 +137,9 @@ const fillArb: fc.Arbitrary<Fill> = fc.record(
 const strokeArb: fc.Arbitrary<Stroke> = fc.record(
   {
     paint: paintArb,
-    width: dimension,
+    // Per-side stroke is rect-only; the wire carries one scalar width, so the
+    // round-trip corpus exercises uniform weights.
+    weight: dimension.map(uniformStrokeWeight),
     opacity: unit01,
     position: fc.constantFrom('center' as const, 'inside' as const, 'outside' as const),
     visible: fc.boolean(),
@@ -147,7 +150,7 @@ const strokeArb: fc.Arbitrary<Stroke> = fc.record(
     dashCap: fc.constantFrom('butt' as const, 'round' as const, 'square' as const),
     dashOffset: finiteCoord,
   },
-  { requiredKeys: ['paint', 'width', 'opacity', 'position', 'visible'] },
+  { requiredKeys: ['paint', 'weight', 'opacity', 'position', 'visible'] },
 );
 
 const effectArb: fc.Arbitrary<Effect> = fc.record(

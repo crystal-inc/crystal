@@ -7,11 +7,11 @@ describe('buildReports', () => {
     expect(reports.map((r) => r.host)).toEqual(['figma', 'glaze', 'penpot']);
   });
 
-  it('resolves support from the registry (variables unavailable on penpot)', () => {
+  it('resolves routed variable support from the registry', () => {
     const [figma, , penpot] = buildReports(new Set(['variables.set']));
     expect(figma!.entries[0]!.support).toBe('map');
-    expect(penpot!.entries[0]!.support).toBe('unavailable');
-    expect(penpot!.unavailable).toContain('variables.set');
+    expect(penpot!.entries[0]!.support).toBe('map');
+    expect(penpot!.unavailable).not.toContain('variables.set');
   });
 
   it('marks a used method missing from the registry as "missing", never dropped', () => {
@@ -36,16 +36,17 @@ describe('buildReports', () => {
   });
 
   it('formatReports mentions each host and a convert/unavailable line', () => {
-    const out = formatReports(buildReports(new Set(['node.gradientFill', 'variables.set'])));
+    const out = formatReports(buildReports(new Set(['node.gradientFill', 'node.booleanOp'])));
     expect(out).toContain('figma');
     expect(out).toContain('penpot');
     expect(out.toLowerCase()).toContain('unavailable');
   });
 
-  it('reports currently unroutable remove and reparent APIs unavailable on every host', () => {
+  it('reports remove and reparent as mapped on every host', () => {
     const reports = buildReports(new Set(['node.remove', 'node.reparent']));
     for (const report of reports) {
-      expect(report.unavailable).toEqual(['node.remove', 'node.reparent']);
+      expect(report.unavailable).toEqual([]);
+      expect(report.entries.map((entry) => entry.support)).toEqual(['map', 'map']);
     }
   });
 

@@ -21,12 +21,13 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import userEvent from '@testing-library/user-event';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
+import { parseVariableId } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
 import { attachSceneGraph, requireGraph, useSceneNode } from '@/features/editor/core/stores/scene';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
-import { useLiveGesture } from '@/features/editor/core/workspace/useLiveGesture';
+import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { renderWithDoc } from '../../../../_test-utils';
 
@@ -41,7 +42,7 @@ function seedRect(doc: WorkspaceDoc, width = 100) {
   setCurrentDoc(doc);
   const page = doc.getPages()[0]!;
   attachSceneGraph(page.sceneGraph);
-  // Publish a LocalScene so a scrub's `begin()` builds a live gesture whose
+  // Publish a LocalScene so a scrub's `begin()` builds a live-edit session whose
   // previews land here (the same handle production publishes at engine boot).
   setCurrentLocalScene(new LocalScene(page.sceneGraph));
   const rect = createNode('rect', { transform: { x: 0, y: 0, width, height: 70 } });
@@ -286,13 +287,21 @@ describe('SourceablePropertyInput', () => {
   });
 
   it('quiet `=` glyph is absent for a pure-reference source (handled by the binding pill)', async () => {
+    const variableId = parseVariableId('var_base');
     const { doc } = await renderWithDoc(<div />, {
       setup: (doc) => {
         doc.variableStore.addSet({
           id: 's',
           name: 'Sizing',
           variables: {
-            base: { name: 'base', type: 'sizing', value: { type: 'sizing', source: '40px' } },
+            [variableId]: {
+              id: variableId,
+              setId: 's',
+              path: 'base',
+              name: 'base',
+              type: 'sizing',
+              value: { type: 'sizing', source: '40px' },
+            },
           },
         });
       },
@@ -311,7 +320,7 @@ describe('SourceablePropertyInput', () => {
   // jsdom lacks the Pointer Lock API `useScrub` relies on, so stub it and drive
   // the real pointerdown → mousemove → (mouseup | Escape) sequence through the
   // actual DragLabel scrub wiring. The `onChange` mirrors `useTransform`: it
-  // builds a full-transform patch and routes it through the live gesture's
+  // builds a full-transform patch and routes it through the live-edit session's
   // `write`, so the drag PREVIEWS on the overlay (committed graph untouched) and
   // lands as ONE atomic on release — the source-entry detach riding the same
   // gesture. This exercises the end-to-end batch-on-release collapse path.
@@ -326,12 +335,12 @@ describe('SourceablePropertyInput', () => {
     });
   }
 
-  /** A harness whose `onChange` routes the dragged px through the live gesture
+  /** A harness whose `onChange` routes the dragged px through the live-edit session
    *  (full-transform patch), exactly as `useTransform().setWidth` does. */
   function ScrubInner({ nodeId }: { nodeId: string }) {
     const node = useSceneNode(nodeId);
     const width = node?.components.transform.width ?? 0;
-    const { write } = useLiveGesture();
+    const { write } = useLiveEditSession();
     return (
       <SourceablePropertyInput
         nodeId={nodeId}

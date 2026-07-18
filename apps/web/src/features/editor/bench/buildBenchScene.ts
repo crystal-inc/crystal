@@ -6,7 +6,7 @@ import {
 } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { LayoutConfig } from '@repo/engine/layout';
-import { solidFill, type Effect, type Stroke } from '@repo/paint';
+import { solidFill, uniformStrokeWeight, type Effect, type Fill, type GradientPaint, type Stroke } from '@repo/paint';
 
 /**
  * Deterministic benchmark scenes (S1–S5) for the renderer perf baseline.
@@ -83,7 +83,7 @@ function straightVertex(x: number, y: number): PathVertex {
 }
 
 function solidStroke(color: { r: number; g: number; b: number; a: number }, width: number): Stroke {
-  return { paint: { type: 'solid', color }, width, opacity: 1, position: 'center', visible: true };
+  return { paint: { type: 'solid', color }, weight: uniformStrokeWeight(width), opacity: 1, position: 'center', visible: true };
 }
 
 /**
@@ -108,8 +108,8 @@ function appendKindShowcaseRow(graph: SceneGraph, count: number): void {
               type: 'linear-gradient',
               angle: 0,
               stops: [
-                { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-                { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+                { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
               ],
             },
             opacity: 1,
@@ -217,8 +217,8 @@ function buildMixed(graph: SceneGraph, count: number, seed = 1): void {
                     type: 'linear-gradient',
                     angle: 45,
                     stops: [
-                      { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-                      { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+                      { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+                      { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
                     ],
                   },
                   opacity: 1,
@@ -265,8 +265,8 @@ function buildGradients(graph: SceneGraph, count: number, seed = 7): void {
   graph.batchUpdate(() => {
     for (let i = 0; i < count; i++) {
       const stops = [
-        { position: 0, color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } },
-        { position: 1, color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } },
+        { id: 'stop-0', position: 0, color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } },
+        { id: 'stop-1', position: 1, color: { r: rnd(), g: rnd(), b: rnd(), a: 1 } },
       ];
       const kind = i % 4;
       const paint =
@@ -599,8 +599,8 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
     type: 'linear-gradient' as const,
     angle: 45,
     stops: [
-      { position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
-      { position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
+      { id: 'stop-0', position: 0, color: { r: 1, g: 0, b: 0, a: 1 } },
+      { id: 'stop-1', position: 1, color: { r: 0, g: 0, b: 1, a: 1 } },
     ],
   };
 
@@ -679,21 +679,16 @@ function buildHeavyMixed(graph: SceneGraph, count = 6000, seed = 11): void {
  * pattern (dashing is renderer chrome on slice / component-set outlines only), so a
  * dashed stroke is not representable as a scene node here.
  */
-function gradientFill(
-  paint:
-    | { type: 'radial-gradient'; center: { x: number; y: number }; radius: { x: number; y: number }; stops: { position: number; color: { r: number; g: number; b: number; a: number } }[] }
-    | { type: 'angular-gradient'; center: { x: number; y: number }; angle: number; stops: { position: number; color: { r: number; g: number; b: number; a: number } }[] }
-    | { type: 'diamond-gradient'; center: { x: number; y: number }; radius: { x: number; y: number }; stops: { position: number; color: { r: number; g: number; b: number; a: number } }[] },
-) {
-  return { paint, opacity: 1, visible: true } as const;
+function gradientFill(paint: Exclude<GradientPaint, { type: 'linear-gradient' }>): Fill {
+  return { paint, opacity: 1, visible: true };
 }
 
 function buildParitySurface(graph: SceneGraph, seed = 9): void {
   const rnd = lcg(seed);
   const Y = 0;
   const STOPS = [
-    { position: 0, color: { r: 1, g: 0.2, b: 0.1, a: 1 } },
-    { position: 1, color: { r: 0.1, g: 0.3, b: 1, a: 1 } },
+    { id: 'stop-0', position: 0, color: { r: 1, g: 0.2, b: 0.1, a: 1 } },
+    { id: 'stop-1', position: 1, color: { r: 0.1, g: 0.3, b: 1, a: 1 } },
   ];
   graph.batchUpdate(() => {
     // Radial gradient ellipse.
@@ -756,7 +751,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
         transform: { x: 420, y: Y, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
         strokes: {
-          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, width: 12, opacity: 1, position: 'inside', visible: true }],
+          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformStrokeWeight(12), opacity: 1, position: 'inside', visible: true }],
         },
       }),
       null,
@@ -768,7 +763,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
         transform: { x: 560, y: Y, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.9, g: 0.9, b: 0.9, a: 1 })] },
         strokes: {
-          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, width: 12, opacity: 1, position: 'outside', visible: true }],
+          strokes: [{ paint: { type: 'solid', color: { r: 0.1, g: 0.1, b: 0.1, a: 1 } }, weight: uniformStrokeWeight(12), opacity: 1, position: 'outside', visible: true }],
         },
       }),
       null,

@@ -42,19 +42,26 @@ export function figmaFiltersToNeutral(f: ImageFilters | undefined): ImageAdjustm
   };
 }
 
-/** Neutral scale mode → Figma `ImagePaint['scaleMode']` (1:1; `contain` = Figma FIT). */
+/** Neutral image-paint scale mode → Figma `ImagePaint['scaleMode']` (1:1). */
 export function neutralScaleModeToFigma(mode: ImageScaleMode): ImagePaint['scaleMode'] {
   switch (mode) {
     case 'fill':
       return 'FILL';
-    case 'contain':
+    case 'fit':
       return 'FIT';
-    case 'cover':
-      return 'CROP'; // Figma "cover"/fill-crop is expressed as CROP with a full transform
     case 'crop':
       return 'CROP';
     case 'tile':
       return 'TILE';
+  }
+}
+
+export function figmaScaleModeToNeutral(mode: ImagePaint['scaleMode']): ImageScaleMode {
+  switch (mode) {
+    case 'FILL': return 'fill';
+    case 'FIT': return 'fit';
+    case 'CROP': return 'crop';
+    case 'TILE': return 'tile';
   }
 }
 
@@ -64,4 +71,8 @@ export function cropToFigmaTransform(t: ImageCropTransform): Transform {
     [t[0], t[1], t[2]],
     [t[3], t[4], t[5]],
   ];
+}
+
+export function figmaTransformToCrop(t: Transform): ImageCropTransform {
+  return [t[0][0], t[0][1], t[0][2], t[1][0], t[1][1], t[1][2]];
 }

@@ -8,7 +8,7 @@ use skia_safe::{
 };
 
 use crate::render::geometry::silhouette;
-use crate::render::paints::{skia_blend, unpack_color4f};
+use crate::render::paints::{apply_user_blend, unpack_color4f};
 use crate::scene::modifiers::EffectiveLocal;
 use crate::scene::paint_data::EffectKind;
 use crate::scene::shape::{Kind, Shape};
@@ -99,7 +99,7 @@ pub fn draw_inner_shadows(
         };
         let mut paint = Paint::new(Color4f::new(1.0, 1.0, 1.0, 1.0), None);
         paint.set_anti_alias(true);
-        paint.set_blend_mode(skia_blend(effect.blend_mode));
+        apply_user_blend(&mut paint, effect.blend_mode);
         paint.set_image_filter(filter);
         canvas.draw_path(&path, &paint);
         // PAINT BREAKDOWN: one inner-shadow filter pass drawn.

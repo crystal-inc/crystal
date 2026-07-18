@@ -1,6 +1,19 @@
 import { describe, it, expect } from 'vitest';
-import { resolveVariableValue, resolveFromContext, resolveCompositeVariableValue } from '../../../src/variables/resolution';
+import {
+  resolveVariableValue as resolveVariableValueResult,
+  resolveFromContext as resolveFromContextResult,
+  resolveCompositeVariableValue as resolveCompositeVariableValueResult,
+} from '../../../src/variables/resolution';
 import type { Variable, TypographyParts, BoxShadowPart, BorderParts, VariableType, AnyVariableValue, CompositeVariableType } from '../../../src/variables/types';
+import { resolvedValue } from './_resultTestUtils';
+
+const resolveVariableValue = (...args: Parameters<typeof resolveVariableValueResult>) =>
+  resolvedValue(resolveVariableValueResult(...args));
+const resolveFromContext = (...args: Parameters<typeof resolveFromContextResult>) =>
+  resolvedValue(resolveFromContextResult(...args));
+const resolveCompositeVariableValue = (
+  ...args: Parameters<typeof resolveCompositeVariableValueResult>
+) => resolvedValue(resolveCompositeVariableValueResult(...args));
 
 function makeContext(vars: Record<string, Variable>): Map<string, Variable> {
   return new Map(Object.entries(vars));
@@ -49,7 +62,6 @@ describe('resolveVariableValue', () => {
     expect(result).toBe('Inter');
   });
 });
-
 describe('resolveFromContext', () => {
   it('resolves direct value', () => {
     const ctx = makeContext({ 'a': dimVar('a', 42) });

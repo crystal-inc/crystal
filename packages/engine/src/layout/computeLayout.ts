@@ -14,7 +14,7 @@ export interface LayoutChildInput {
   layoutChild?: LayoutChildConfig;
   /**
    * Distance from the child's box top to its FIRST text baseline (px). Supplied
-   * by the renderer's `AutoLayoutSystem` for text children when the parent frame
+   * by the renderer's auto-layout geometry stage for text children when the parent frame
    * uses `crossAxisAlign: 'baseline'`. `undefined` ⇒ the child bottom-aligns
    * (a non-text child, or a text child whose layout isn't measured yet — the
    * FOUT window; the next layout pass re-feeds the real offset and re-aligns).

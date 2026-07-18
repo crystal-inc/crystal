@@ -8,7 +8,7 @@ import { convertNodeType } from '@/features/editor/core/operations/convertNodeTy
  * eligibility per-node via the engine's `canConvertNodeType` upstream.
  *
  * Used by both "Convert to frame" and "Convert to section" menu items —
- * each passes its own target type. The canonical op wraps itself in `doc.atomic`
+ * each passes its own target type. The canonical op wraps itself in one labeled workspace action
  * so the resulting mutation lands as a single undo entry.
  */
 export async function convertNodeTypeFromSelection(targetType: BaseNode['type']): Promise<void> {

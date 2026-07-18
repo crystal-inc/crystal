@@ -252,7 +252,7 @@ describe('PresenceModifierBridge', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
-    // First a live gesture, then end it.
+    // First a live edit, then end it.
     bridge.apply(presence('resize', [['a', boxOverride(0, 0, 10, 10, 0)]]));
     calls.length = 0;
     bridge.apply(null);

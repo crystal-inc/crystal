@@ -5,13 +5,12 @@ import type { CanvasBackgroundState } from '../types';
 /**
  * Read the live canvas-background gesture override from the keyed awareness slot
  * (`gesture/canvasBackground`, written by the property-panel background scrub via
- * `LiveGesture` `preview({kind:'docState'})`), validated.
+ * local canvas-preference live-edit preview), validated.
  *
- * `null` when unset or malformed → the caller falls through to the committed
+ * `null` when unset or malformed → the caller falls through to the stored
  * background rather than a half-applied preview. Shared by every renderer backend
  * so the "which background wins during a drag" rule lives in ONE place: on
- * release the gesture commits the value to the doc + clears the slot, and the
- * renderer reverts to the (now-updated) committed background.
+ * release commits the local preference and clears the slot.
  */
 export function readCanvasBackgroundGesture(
   presence: Pick<PresenceProvider, 'getKeyedPresences'>,

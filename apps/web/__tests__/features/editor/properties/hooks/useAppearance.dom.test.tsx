@@ -5,6 +5,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useAppearance } from '@/features/editor/ui/properties/hooks/useAppearance';
 import { MIXED } from '@/features/editor/core/utils/mixed';
 import { createNode } from '@repo/engine/nodes';
@@ -16,6 +17,7 @@ async function setup(): Promise<{
   const doc = await WorkspaceTesting.open({ workspaceId: `t-${crypto.randomUUID()}` });
   const page = doc.getPages()[0];
   attachSceneGraph(page.sceneGraph);
+  setCurrentDoc(doc);
   const wrapper = ({ children }: { children: ReactNode }) => (
     <WorkspaceDocProvider value={doc}>{children}</WorkspaceDocProvider>
   );
@@ -56,7 +58,7 @@ describe('useAppearance', () => {
     expect(result.current.opacity).toBe(MIXED);
   });
 
-  it('single-id setter writes directly (no atomic)', async () => {
+  it('single-id setter writes one workspace action', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'a' });
@@ -75,15 +77,12 @@ describe('useAppearance', () => {
     page.sceneGraph.addNode({ ...createNode('rect', { appearance: { opacity: 1 } }), id: 'b' });
 
     // Close the seed's capture window so the edit below is a fresh discrete
-    // action (the >500ms gap a real user leaves). The fan-out is now a plain
-    // synchronous, undo-tracked `graph.batchUpdate` (matching the single-id
-    // path); without this boundary it would coalesce into the seed writes.
+    // action (the >500ms gap a real user leaves).
     doc.undo.stopCapturing();
 
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useAppearance(['a', 'b']), { wrapper });
-    // The fan-out is synchronous — no async atomic to drain.
-    act(() => {
+    await act(async () => {
       result.current.setOpacity(0.3);
     });
 

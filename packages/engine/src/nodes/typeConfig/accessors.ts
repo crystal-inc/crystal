@@ -178,7 +178,7 @@ export function isAutoFittingContainer(node: BaseNode): boolean {
  *    marker).
  *
  * Yields 20 for a componentSet-flagged frame (max of frame's 0 + componentSet's
- * 20) and 0 for a group. The renderer's BoundsFitSystem reads this instead of
+ * 20) and 0 for a group. The scene geometry auto-fit stage reads this instead of
  * the former `hasComponent(node,'componentSet') ? COMPONENT_SET_PADDING : 0`
  * hardcode. Only meaningful for auto-fitting nodes (the caller gates on
  * `isAutoFittingContainer` first).

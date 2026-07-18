@@ -3,6 +3,7 @@ import { hasComponent, type NodeId } from '@repo/engine/nodes';
 import { wrapInContainer } from '@repo/engine/operations';
 import { useSceneStore, requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { applyComponentSetWrapFlags } from '@/features/editor/core/operations/component-nodes/wrapVariantInComponentSet';
 
 /**
@@ -61,5 +62,5 @@ export async function wrapVariantInComponentSet(
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Wrap in component set', () => _wrapVariantInComponentSet(input));
+  return runWorkspaceAction(doc, 'Wrap in component set', () => _wrapVariantInComponentSet(input));
 }

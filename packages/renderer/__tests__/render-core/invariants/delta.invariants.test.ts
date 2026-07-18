@@ -24,6 +24,7 @@ import {
   IMAGE_ADJUSTMENT_ORDER,
   IMAGE_PAINT_PLACEHOLDER,
   imageAdjustmentsAreNeutral,
+  strokeScalarWidth,
 } from '@repo/paint';
 import type { Effect, Fill, Paint, RGBA, Stroke } from '@repo/paint';
 
@@ -129,10 +130,13 @@ function strokeToDecoded(stroke: Stroke) {
     position: STROKE_POSITIONS[stroke.position],
     cap: STROKE_CAPS[stroke.dashCap ?? 'butt'],
     opacity: stroke.opacity,
-    width: stroke.width,
+    width: strokeScalarWidth(stroke.weight),
     dash: stroke.dashPattern ?? [],
     dashPhase: stroke.dashOffset ?? 0,
     paint: paintToDecoded(stroke.paint),
+    // The forest arbitrary only generates UNIFORM stroke weights, so no per-side
+    // border contour ever rides the wire here (the dump omits it either way).
+    border: null,
   };
 }
 

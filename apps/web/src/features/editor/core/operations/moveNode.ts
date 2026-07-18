@@ -1,6 +1,7 @@
 import type { MoveNodeInput, OperationResult } from '@repo/workspace/operations';
 import { requireGraph } from '@/features/editor/core/stores/scene';
 import { getCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { runWorkspaceAction } from '@/features/editor/core/workspace/workspaceActions';
 import { moveNodePreservingWorldPosition, pruneEmptyAncestors } from '@repo/engine/operations';
 
 /**
@@ -40,5 +41,5 @@ export async function moveNode(input: MoveNodeInput): Promise<OperationResult> {
   if (!doc) {
     return { ok: false, error: { code: 'no-doc', message: 'No active workspace document' } };
   }
-  return doc.atomic('Move node', () => _moveNode(input));
+  return runWorkspaceAction(doc, 'Move node', () => _moveNode(input));
 }

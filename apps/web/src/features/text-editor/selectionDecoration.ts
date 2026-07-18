@@ -87,6 +87,13 @@ export interface SelectionDecorationPluginContext {
    */
   getNodeId(): string | null;
   /**
+   * Invalidates geometry when the effective scene changes without a
+   * ProseMirror transaction, for example during an owner-scoped text-style
+   * preview. The callback returns the current node through {@link getNode};
+   * the plugin never caches a canonical snapshot.
+   */
+  subscribeNodeChanges(listener: () => void): () => void;
+  /**
    * READ-BACK-FIRST layout source (9d.2). Under the forked render-core engine
    * there is no PixiJS `TextShape`, so the caret/selection geometry must come
    * from render-core's glyph-complete layout READ-BACK (`getLayoutSnapshot`,
@@ -414,6 +421,7 @@ class SelectionDecorationView {
    */
   private lastDoc: ProseMirrorNode | null = null;
   private resizeObserver: ResizeObserver | null = null;
+  private unsubscribeNodeChanges: (() => void) | null = null;
   /**
    * Active pointer drags. Populated by `pointerdown` in the plugin's DOM
    * handler and drained in `destroy()` so abandoning the edit session mid-
@@ -455,6 +463,7 @@ class SelectionDecorationView {
         ? new ResizeObserver(() => this.render(true))
         : null;
     this.resizeObserver?.observe(view.dom);
+    this.unsubscribeNodeChanges = ctx.subscribeNodeChanges(() => this.render(true));
 
     this.render(true);
   }
@@ -473,6 +482,8 @@ class SelectionDecorationView {
     this.activePointers.clear();
     VIEW_INSTANCES.delete(this.view);
     this.resizeObserver?.disconnect();
+    this.unsubscribeNodeChanges?.();
+    this.unsubscribeNodeChanges = null;
     this.overlay.remove();
   }
 

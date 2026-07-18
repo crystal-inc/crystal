@@ -39,10 +39,10 @@ export const UNDO_STACK_LIMIT = 100;
 /**
  * The COALESCE window: tracked writes landing within this of each other fold
  * into ONE undo entry — UNLESS `stopCapturing()` closes the group first. Since
- * `atomic` always stopCaptures (isolate) and EVERY live gesture — property /
+ * `atomic` always stopCaptures (isolate) and every live-edit session — property /
  * color scrubs, path editing, shape creation, and the canvas transform gestures
  * — now previews on an ephemeral overlay and commits a single `atomic` on
- * release (the batch-on-release `LiveGesture` primitive; no reliance on time),
+ * release (the batch-on-release `LiveEditSession` primitive; no reliance on time),
  * the ONLY writer that RELIES on this window is per-keystroke text typing (the
  * `ySyncPlugin` tracked origin — see `currentDoc.ts`): it merges a keystroke
  * burst into one undo. So this is effectively the text lane's group delay
@@ -70,6 +70,16 @@ interface ManagerInternals {
   currStackItem: UndoStackItem | null;
 }
 
+type NativeUndoStackItem = Y.UndoManager['redoStack'][number];
+
+/** @internal Redo history detached for one atomic action. */
+export interface AtomicRedoScope {
+  readonly stackItems: NativeUndoStackItem[];
+  settled: boolean;
+}
+
+type HistoryActionScheduler = (action: () => void) => Promise<void>;
+
 export class Undo {
   /**
    * Direct handle to the wrapped Y.UndoManager. Exposed so per-surface
@@ -86,8 +96,12 @@ export class Undo {
    * the upstream plugin.
    */
   readonly manager: Y.UndoManager;
+  private scheduleHistoryAction: HistoryActionScheduler = (action) => {
+    action();
+    return Promise.resolve();
+  };
 
-  constructor(scope: Y.AbstractType<unknown> | Y.AbstractType<unknown>[], trackedOrigin: object) {
+  constructor(scope: Y.AbstractType<any> | Y.AbstractType<any>[], trackedOrigin: object) {
     this.manager = new Y.UndoManager(scope, {
       trackedOrigins: new Set([trackedOrigin]),
       captureTimeout: CAPTURE_TIMEOUT,
@@ -130,20 +144,72 @@ export class Undo {
   }
 
   /** Add a scope member after construction (e.g. new page added). */
-  addToScope(scope: Y.AbstractType<unknown>): void {
+  addToScope(scope: Y.AbstractType<any>): void {
     this.manager.addToScope(scope);
   }
 
+  /** @internal Bind user history commands to the document action queue. */
+  setHistoryActionScheduler(scheduler: HistoryActionScheduler): void {
+    this.scheduleHistoryAction = scheduler;
+  }
+
   undo(): void {
-    this.manager.undo();
+    void this.undoAsync();
   }
 
   redo(): void {
-    this.manager.redo();
+    void this.redoAsync();
   }
 
-  /** Drop all redo entries. Used by atomic rollback after the undo loop
-   *  to prevent the inverse operations from being redoable. */
+  /** Awaitable form for callers that need to observe queue contention. */
+  undoAsync(): Promise<void> {
+    return this.scheduleHistoryAction(() => this.manager.undo());
+  }
+
+  /** Awaitable form for callers that need to observe queue contention. */
+  redoAsync(): Promise<void> {
+    return this.scheduleHistoryAction(() => this.manager.redo());
+  }
+
+  /** @internal Rollback already owns the action queue and must never re-enqueue. */
+  undoImmediately(): void {
+    this.manager.undo();
+  }
+
+  /**
+   * Detach pre-existing redo entries before an atomic action. Yjs normally
+   * clears redo on the first tracked write; detaching preserves unrelated
+   * history until the action outcome is known.
+   */
+  beginAtomicRedoScope(): AtomicRedoScope {
+    return {
+      stackItems: this.manager.redoStack.splice(0),
+      settled: false,
+    };
+  }
+
+  /** @internal A successful new action invalidates the detached redo branch. */
+  commitAtomicRedoScope(scope: AtomicRedoScope): void {
+    this.assertOpenRedoScope(scope);
+    this.clearRedo();
+    this.manager.redoStack.push(...scope.stackItems);
+    this.clearRedo();
+    scope.settled = true;
+  }
+
+  /** @internal A failed action discards only its inverse items and restores prior redo. */
+  rollbackAtomicRedoScope(scope: AtomicRedoScope): void {
+    this.assertOpenRedoScope(scope);
+    this.clearRedo();
+    this.manager.redoStack.push(...scope.stackItems);
+    scope.settled = true;
+  }
+
+  private assertOpenRedoScope(scope: AtomicRedoScope): void {
+    if (scope.settled) throw new Error('Atomic redo scope is already settled');
+  }
+
+  /** Drop all redo entries without touching undo history. */
   clearRedo(): void {
     // Yjs UndoManager.clear(clearUndoStack=true, clearRedoStack=true).
     // We want to clear ONLY redo — explicitly pass false for undo.

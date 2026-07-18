@@ -94,7 +94,7 @@ Every shape is a `BaseNode` with a `components` bag. Two components are always p
 ```ts
 interface BaseNode {
   id: string;
-  type: NodeType;         // 'frame' | 'rect' | 'ellipse' | 'text' | 'line' | 'arrow' | 'image' | 'path' | 'slice' | 'section'
+  type: NodeType; // 'frame' | 'rect' | 'ellipse' | 'text' | 'line' | 'arrow' | 'image' | 'path' | 'slice' | 'section'
   name: string;
   parentId: string | null;
   components: NodeComponents;
@@ -102,44 +102,44 @@ interface BaseNode {
 
 interface NodeComponents {
   // required
-  transform: TransformComponent;       // x, y, width, height, rotation
-  appearance: AppearanceComponent;     // opacity, visible, locked, blendMode
+  transform: TransformComponent; // x, y, width, height, rotation
+  appearance: AppearanceComponent; // opacity, visible, locked, blendMode
 
   // optional — attached per shape type
   fills?: FillComponent;
   strokes?: StrokeComponent;
   cornerRadius?: CornerRadiusComponent;
   cornerSmoothing?: CornerSmoothingComponent;
-  children?: ChildrenComponent;              // frames and sections — { clipContent, layout }; sections always have clipContent: false
+  children?: ChildrenComponent; // frames and sections — { clipContent, layout }; sections always have clipContent: false
   text?: TextComponent;
-  points?: PointsComponent;                  // lines, arrows
+  points?: PointsComponent; // lines, arrows
   arrowheads?: ArrowheadComponent;
   image?: ImageComponent;
   effects?: EffectsComponent;
   path?: PathComponent;
 
   // component-system markers (flags on frames, not separate types)
-  component?: ComponentComponent;             // marks a variant
-  componentSet?: ComponentSetComponent;       // marks a set
-  instance?: InstanceComponent;               // read-only instance of a component
+  component?: ComponentComponent; // marks a variant
+  componentSet?: ComponentSetComponent; // marks a set
+  instance?: InstanceComponent; // read-only instance of a component
 
   // variables
-  valueSources?: ValueSourcesComponent;        // { source, subField?, modifier? } per target — a binding is a source that is a pure reference
+  valueSources?: ValueSourcesComponent; // { source, subField?, modifier? } per target — a binding is a source that is a pure reference
   variableModeOverrides?: VariableModeOverridesComponent;
 
   // auto-layout
-  layoutChild?: LayoutChildComponent;         // per-child overrides when the parent has layout
+  layoutChild?: LayoutChildComponent; // per-child overrides when the parent has layout
 }
 ```
 
 Detection via `hasComponent`:
 
 ```ts
-hasComponent(node, 'fills')          // type-narrows to node with fills
-hasComponent(node, 'componentSet')   // node is a component set
-hasComponent(node, 'component') && !hasComponent(node, 'componentSet')
-                                     // node is a variant (inside a set)
-hasComponent(node, 'instance')       // read-only instance of a component
+hasComponent(node, "fills"); // type-narrows to node with fills
+hasComponent(node, "componentSet"); // node is a component set
+hasComponent(node, "component") && !hasComponent(node, "componentSet");
+// node is a variant (inside a set)
+hasComponent(node, "instance"); // read-only instance of a component
 ```
 
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
@@ -215,26 +215,26 @@ Re-entrance is asserted in dev — hooks must not synchronously mutate the graph
 
 ## LocalScene (overlay primitive)
 
-`LocalScene` is a pure-TS overlay that sits alongside the canonical `SceneGraph` and lets consumers draw preview content over the committed scene **without ever mutating it**. Anything that wants to show "what would this look like" (drag previews, AI suggestions, color hovers, "wrap this selection in a frame" overlays) writes to a `LocalScene`; the renderer merges it with the real scene on read.
+`LocalScene` is a pure-TS projection that sits alongside the canonical `SceneGraph` and lets consumers draw preview content over the committed scene **without ever mutating it**. Each producer first acquires an owner-bound capability with `forOwner(owner)`; the root remains a read model and lifecycle owner. The renderer merges all active projections with the real scene on read.
 
 Five orthogonal mechanics — each works on real ids, ghost ids, or both:
 
-| Mechanic | Real source | Ghost source |
-|---|---|---|
-| `addNode(ghost, parentId, index?)` | n/a | creates an overlay-only node |
-| `removeNode(id)` | release state | cascade-delete ghost + its descendants |
-| `reparent(id, ghostParentId, index?)` | claim recorded → renderer's merged view places the real under the ghost parent | ghost's stored `parentId` rewritten in place |
-| `override(id, patch)` | patch lands in overrides map (rendered as merged with the real components) | patch deep-merged into ghost's stored components |
-| `hide(realId)` | skipped by renderer | **REAL-only by design** (hiding a ghost is semantically `removeNode`) |
-| `reorder(id, index)` | own index map (won't clobber a concurrent reparent) | ghost's index entry updated |
+| Mechanic                              | Real source                                                                            | Ghost source                                                      |
+| ------------------------------------- | -------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `addGhost(ghost, parentId, index?)`   | n/a                                                                                    | creates an owner-bound projection-only node                       |
+| `remove(id)`                          | release owner state                                                                    | cascade-delete ghost + its descendants                            |
+| `reparent(id, ghostParentId, index?)` | claim recorded → renderer's merged view places the real under the ghost parent         | ghost's stored `parentId` rewritten in place                      |
+| `overrideNode(id, patch)`             | patch lands in the owner's overrides map (rendered as merged with the real components) | patch deep-merged into the owner's ghost components               |
+| `setHidden(realId, true)`             | skipped by renderer                                                                    | **REAL-only by design** (hiding a ghost is semantically `remove`) |
+| `reorder(id, index)`                  | own index map (won't clobber a concurrent reparent)                                    | ghost's index entry updated                                       |
 
 Plus:
 
-- `setEnabled(false)` — soft-dismiss (state preserved; renderer ignores LocalScene until re-enabled).
-- `clear()` — release all overlay state.
-- `subscribe(cb)` — notify on any mutation; renderer drives its dirty pull off this.
+- `OwnedLocalScene.clear()` — release only that owner's projection and invalidate the released capability.
+- `LocalScene.releaseOwner(owner)` — root lifecycle teardown for one known owner.
+- `subscribe(cb)` — emit revisioned owner/kind/affected-id changes; projectors can ignore their own output and invalidate narrowly.
 - `handleRealNodeRemoved(realId)` — cleanup cascade when a real node disappears from `SceneGraph` (drops any claim/override/hide/reorder on it; cascade-removes ghosts parented under it).
-- Predicates + iterators (`hasGhost`, `isReparented`, `ghostIds`, `reparentedIds`, …) for caller introspection.
+- Root predicates + iterators (`hasGhost`, `isReparented`, `ghostIds`, `reparentedIds`, …) expose the merged projection for renderer introspection.
 
 **Invariant**: `mainScene` is **never mutated** by LocalScene. Enforced by a property-based test in `__tests__/scene/invariants/local-scene.invariants.test.ts`.
 
@@ -246,29 +246,31 @@ CRDT-backed variable store in `variables/VariableStore.ts`. Mirrors the `SceneGr
 
 ```ts
 // Tests:
-import { createStandaloneVariableStore } from '@repo/engine/testing';
+import { createStandaloneVariableStore } from "@repo/engine/testing";
 const store = createStandaloneVariableStore();
 
 // Sets CRUD
-store.addSet(set) / updateSet(id, partial) / removeSet(id)
-store.getSet(id) / getSets() / getSetOrder() / reorderSets(newOrder)
-store.getSetStatus(id) / setSetStatus(id, status)
+store.addSet(set) / updateSet(id, partial) / removeSet(id);
+store.getSet(id) / getSets() / getSetOrder() / reorderSets(newOrder);
+store.getSetStatus(id) / setSetStatus(id, status);
 
 // Variables inside a set
-store.setVariable(setId, path, variable)
-store.removeVariable(setId, path)
-store.getVariable(setId, path)
-store.renameVariable(setId, oldPath, newPath)   // returns { conflict }
+store.setVariable(setId, path, variable);
+store.removeVariable(setId, path);
+store.getVariable(setId, path);
+store.renameVariable(setId, oldPath, newPath); // returns { conflict }
 
 // Modes + collections + active modes
-store.addVariableMode(m) / updateVariableMode(id, p) / removeVariableMode(id)
-store.addVariableCollection(c) / updateVariableCollection(id, p) / removeVariableCollection(id)
-store.setActiveVariableMode(collectionId, modeId)
+store.addVariableMode(m) / updateVariableMode(id, p) / removeVariableMode(id);
+store.addVariableCollection(c) /
+  updateVariableCollection(id, p) /
+  removeVariableCollection(id);
+store.setActiveVariableMode(collectionId, modeId);
 
 // Resolution
-store.getFlatContext()                              // cached — global context
-store.getContextWithOverrides({ [collectionId]: modeId })  // per-node scope
-store.resolve(path)                                 // convenience
+store.getFlatContext(); // cached — global context
+store.getContextWithOverrides({ [collectionId]: modeId }); // per-node scope
+store.resolve(path); // convenience
 ```
 
 Renaming a variable across consumers (other variables' refs + node bindings) isn't on the store — it's a caller-coordinated operation (see `apps/web/.../renameConsumers.ts`) that uses the pure helpers `rewriteRefsInVariableValue`, `rewriteExpression` and the `RemapReport` type from `variables/rename.ts`.
@@ -285,7 +287,7 @@ Three paths, all land in `variables/resolution/`:
 
 1. `variableStore.getFlatContext()` — path → Variable map, built from active modes across non-disabled sets. Cached; invalidated on each observer tick.
 2. `variableStore.getContextWithOverrides(overrides)` — a node with a `variableModeOverrides` component resolves in a different scope. Not cached.
-3. `resolveVariableValue(value, type, context)` — the pure resolver. Dispatches on `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeVariableValue` which recursively resolves each part's source string.
+3. `resolveVariableValue(value, type, context)` — the pure, total resolver. It returns exactly one immutable `Resolved | Missing | Conflict | Cycle | Invalid` result, dispatches through `parseSource()`, applies `narrowDimension` for unit conversion (`rem/em` → `× baseFontSize`, `%` → `÷ 100`, `px`/unitless → as-is), then applies `modifier` (color ops) for `'color'` types. Composite types fan out to `resolveCompositeVariableValue`, preserving the same tagged failures while recursively resolving each part.
 
 ### DTCG import
 
@@ -320,23 +322,23 @@ Per-node-type and per-component behavior is declarative — two registries plus 
 
 **`NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig>`** (`typeRegistry.ts`) — keyed by `NodeType`. Eight groups:
 
-| Group | Field | Meaning |
-|-------|-------|---------|
-| `hitTest`    | `outlineOnly`                 | Interior is click-through; only the outline is hittable (slice). |
-| `parenting`  | `acceptsChildren`             | Data-model capability to hold children (frame, section). |
-| `parenting`  | `rootOnly`                    | Must live at the document root (slice). |
-| `parenting`  | `allowedParentTypes`          | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root. |
-| `parenting`  | `scalesDescendants`           | When this container resizes, do descendants scale? Frame: true. Section: false. |
-| `parenting`  | `absorbsSiblingsOnPlace`      | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
-| `parenting`  | `unwrappable`                 | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true. |
-| `geometry`   | `primitive`                   | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths. |
-| `autoLayout` | `participates`                | Counts in flex-style auto-layout flow when nested in a flow frame. |
-| `creation`   | `mode`                        | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it. |
-| `creation`   | `clearsFillsWhenUsedAsWrapper`| When this type is created via `wrapInContainer`, clear its default fills so it's transparent around content. Frame: true (white fill would obscure wrapped children). Section: false (keeps its subtle background). |
-| `editing`    | `textEditable`                | Double-click enters text editing. |
-| `componentSystem` | `componentable`          | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error. |
-| `display`    | `containerLabelFontSizePx`    | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers). |
-| `display`    | `hidesChildContainerLabels`   | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels). |
+| Group             | Field                          | Meaning                                                                                                                                                                                                                                                                                                                                                       |
+| ----------------- | ------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `hitTest`         | `outlineOnly`                  | Interior is click-through; only the outline is hittable (slice).                                                                                                                                                                                                                                                                                              |
+| `parenting`       | `acceptsChildren`              | Data-model capability to hold children (frame, section).                                                                                                                                                                                                                                                                                                      |
+| `parenting`       | `rootOnly`                     | Must live at the document root (slice).                                                                                                                                                                                                                                                                                                                       |
+| `parenting`       | `allowedParentTypes`           | `NodeType[] \| null` — child whitelists parent types it may live under (root always allowed regardless). `null` = no restriction. Section restricts to `['section']` — sections may only be nested inside other sections or at root.                                                                                                                          |
+| `parenting`       | `scalesDescendants`            | When this container resizes, do descendants scale? Frame: true. Section: false.                                                                                                                                                                                                                                                                               |
+| `parenting`       | `absorbsSiblingsOnPlace`       | On any placement — creation (draw, paste, duplicate, programmatic insert) or move (canvas drag-end, layer-panel reparent) — the engine sweeps siblings and absorbs those that pass the `overlapsFrame` threshold check AND fit inside the container in both dimensions (a section dropped onto a larger rectangle leaves the rectangle alone). Section: true. |
+| `parenting`       | `unwrappable`                  | "Ungroup" UX gesture (Cmd+Backspace) is offered: removes the node and promotes children to grandparent with positions preserved. Frame: true. Section: true.                                                                                                                                                                                                  |
+| `geometry`        | `primitive`                    | `'rect' \| 'ellipse' \| 'polyline' \| 'path' \| 'none'` — drives shadow shape, snapping, sub-paths.                                                                                                                                                                                                                                                           |
+| `autoLayout`      | `participates`                 | Counts in flex-style auto-layout flow when nested in a flow frame.                                                                                                                                                                                                                                                                                            |
+| `creation`        | `mode`                         | `'drag' \| 'point-to-point' \| 'click'` — how `CreationHandler` builds it.                                                                                                                                                                                                                                                                                    |
+| `creation`        | `clearsFillsWhenUsedAsWrapper` | When this type is created via `wrapInContainer`, clear its default fills so it's transparent around content. Frame: true (white fill would obscure wrapped children). Section: false (keeps its subtle background).                                                                                                                                           |
+| `editing`         | `textEditable`                 | Double-click enters text editing.                                                                                                                                                                                                                                                                                                                             |
+| `componentSystem` | `componentable`                | Can this type be turned into a component via `createComponent`? Default: true. Section: false — the componentSet wrapper is always a frame, and section's `allowedParentTypes: ['section']` rejects frame parents, so the engine would fail mid-wrap anyway; this flag lets the surface op reject upfront with a clear error.                                 |
+| `display`         | `containerLabelFontSizePx`     | Screen-pixel font size used by the renderer's container-label plugin (above frames/sections). Default: 11. Section: 12 (larger to emphasize sections as top-level grouping containers).                                                                                                                                                                       |
+| `display`         | `hidesChildContainerLabels`    | When this type is a parent, its eligible children skip the container label. Standard nesting convention: a frame inside another frame doesn't get its own label (the outer frame's bounds already convey the container). Frame: true. Section: false (sections are organizational, like folders — their children still get labels).                           |
 
 Defaults live in `defaults.ts` (`DEFAULT_NODE_TYPE_CONFIG`). Each entry uses `defineNodeType({ … })` which deep-merges overrides onto the default, so registry entries only spell out what differs:
 
@@ -381,27 +383,33 @@ Always read through the accessors in `accessors.ts`. Never branch on `node.type`
 
 ```ts
 import {
-  getHitTestConfig, getParentingConfig, getParentingConfigByType,
-  getGeometryConfig, getAutoLayoutConfig,
-  getCreationConfigByType, getEditingConfig,
-  getComponentSystemConfig, getDisplayConfig,
-  isInertContainer, canAcceptChild,
-} from '@repo/engine/nodes';
+  getHitTestConfig,
+  getParentingConfig,
+  getParentingConfigByType,
+  getGeometryConfig,
+  getAutoLayoutConfig,
+  getCreationConfigByType,
+  getEditingConfig,
+  getComponentSystemConfig,
+  getDisplayConfig,
+  isInertContainer,
+  canAcceptChild,
+} from "@repo/engine/nodes";
 
-getHitTestConfig(node).outlineOnly                  // slice
-getParentingConfig(node).acceptsChildren            // frame, section
-getParentingConfig(node).absorbsSiblingsOnPlace     // section
-getParentingConfig(node).unwrappable                // frame, section
-getParentingConfigByType(type).scalesDescendants    // by-type variant (no node needed)
-getGeometryConfig(node).primitive                   // dispatch shape rendering
-getAutoLayoutConfig(node).participates              // auto-layout skip
-getCreationConfigByType(type).mode                  // CreationHandler dispatch
-getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper
-getEditingConfig(node).textEditable                 // double-click → edit
-getComponentSystemConfig(node).componentable        // createComponent gate (section: false)
-getDisplayConfig(node).containerLabelFontSizePx     // renderer label font size (section: 12)
-getDisplayConfig(node).hidesChildContainerLabels    // children skip label (frame: true; section: false)
-isInertContainer(node)                              // any inertContainer flag set
+getHitTestConfig(node).outlineOnly; // slice
+getParentingConfig(node).acceptsChildren; // frame, section
+getParentingConfig(node).absorbsSiblingsOnPlace; // section
+getParentingConfig(node).unwrappable; // frame, section
+getParentingConfigByType(type).scalesDescendants; // by-type variant (no node needed)
+getGeometryConfig(node).primitive; // dispatch shape rendering
+getAutoLayoutConfig(node).participates; // auto-layout skip
+getCreationConfigByType(type).mode; // CreationHandler dispatch
+getCreationConfigByType(type).clearsFillsWhenUsedAsWrapper;
+getEditingConfig(node).textEditable; // double-click → edit
+getComponentSystemConfig(node).componentable; // createComponent gate (section: false)
+getDisplayConfig(node).containerLabelFontSizePx; // renderer label font size (section: 12)
+getDisplayConfig(node).hidesChildContainerLabels; // children skip label (frame: true; section: false)
+isInertContainer(node); // any inertContainer flag set
 ```
 
 ### `canAcceptChild` — three-layer evaluation
@@ -434,23 +442,23 @@ Rule of thumb: if you can ask "could another type want this?" and answer "plausi
 Screen ↔ world coordinates, world transforms through nested frames, world-space AABB for rotated nodes, combined bounds for multi-selection, resize/rotate/scale with multi-node and modifier-key behavior (shift = proportional, alt = symmetric).
 
 ```ts
-screenToWorld(clientX, clientY, viewport)
-worldToScreen(worldPoint, viewport)
-getWorldTransform(graph, nodeId)              // accumulated through frames
-getNodeWorldBounds(graph, nodeId)             // world-space AABB (geometry bounds only)
-getNodeStrokeOutset(node)                     // max world-units strokes extend outside transform box
-                                              //   inside→0, center→width/2, outside→width
-getEffectPadding(node)                        // max world-units visible effects extend outside box
-                                              //   per effect: radius + spread + max(|offset.x|, |offset.y|)
-getNodeVisualBounds(graph, id)               // world bounds expanded by stroke outset; use for hit-test / selection
-getNodeRotatedVisualBounds(graph, id)        // rotation-aware world AABB + stroke outset + effect padding
-computeCombinedBounds(graph, ids)             // AABB of a selection
+screenToWorld(clientX, clientY, viewport);
+worldToScreen(worldPoint, viewport);
+getWorldTransform(graph, nodeId); // accumulated through frames
+getNodeWorldBounds(graph, nodeId); // world-space AABB (geometry bounds only)
+getNodeStrokeOutset(node); // max world-units strokes extend outside transform box
+//   inside→0, center→width/2, outside→width
+getEffectPadding(node); // max world-units visible effects extend outside box
+//   per effect: radius + spread + max(|offset.x|, |offset.y|)
+getNodeVisualBounds(graph, id); // world bounds expanded by stroke outset; use for hit-test / selection
+getNodeRotatedVisualBounds(graph, id); // rotation-aware world AABB + stroke outset + effect padding
+computeCombinedBounds(graph, ids); // AABB of a selection
 
-computeResize(startNodes, startBounds, handle, delta, modifiers)
-computeRotate(startNodes, center, startAngle, cursor, shift)
-computeScale(startNodes, center, handle, delta, bounds, descendants)
+computeResize(startNodes, startBounds, handle, delta, modifiers);
+computeRotate(startNodes, center, startAngle, cursor, shift);
+computeScale(startNodes, center, handle, delta, bounds, descendants);
 
-overlapsFrame(item, frame, threshold)         // drop-target helper
+overlapsFrame(item, frame, threshold); // drop-target helper
 ```
 
 `WorldTransformCache` memoizes world transforms per graph version — reset by the renderer between frames.
@@ -563,8 +571,8 @@ Bezier paths with boolean operations (union, difference, intersect, exclude), cu
 Pre-computed snap targets (frame edges, guide lines, other nodes) and a matcher that returns the closest snap for a moving bounding box.
 
 ```ts
-getSnapTargets(graph, excludeIds)    // returns cached targets; skips inert containers
-computeSnap(movingBounds, targets, threshold, modifiers)
+getSnapTargets(graph, excludeIds); // returns cached targets; skips inert containers
+computeSnap(movingBounds, targets, threshold, modifiers);
 ```
 
 ## Text (`@repo/engine/nodes` — text subsystem)

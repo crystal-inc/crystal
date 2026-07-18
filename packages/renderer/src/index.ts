@@ -9,14 +9,11 @@ export type {
   NodeComponentOverride,
   KeyedPresence,
 } from './core/PresenceProvider';
-// Gesture docState keyed-slot constants (single source of truth for the
-// `gesture/…` slots a LiveGesture docState preview lands on).
+// Local canvas-preference preview slot.
 export {
-  GESTURE_KEYED_PREFIX,
-  CANVAS_BACKGROUND_DOC_STATE_KEY,
   CANVAS_BACKGROUND_GESTURE_SLOT,
 } from './core/PresenceProvider';
-export type { InputHandler } from './interactions/InteractionLayer';
+export type { InputHandler, InteractionCancelReason } from './interactions/InteractionLayer';
 export type { EngineSystem } from './systems/SystemLayer';
 
 // Core
@@ -31,11 +28,9 @@ export {
   type LodFlags,
 } from './core/lod';
 
-// Engine
-export { CanvasEngine } from './CanvasEngine';
-
-// Forked render-core engine (drives @repo/render-core instead of PixiJS, behind
-// the flip flag — default OFF). The host injects the loaded render-core handle.
+// Render-core engine — the SOLE production renderer (drives @repo/render-core:
+// WASM/WebGL in a browser, native Metal over IPC in Tauri). The host injects the
+// loaded render-core handle.
 export {
   RenderCoreCanvasEngine,
   type RenderCoreHandle,
@@ -75,31 +70,26 @@ export type { ViewportSink } from './systems/ViewportManager';
 // Layers
 export { SystemLayer } from './systems/SystemLayer';
 export { InteractionLayer, BaseInputHandler } from './interactions/InteractionLayer';
-export { RenderingLayer, BaseRenderer } from './rendering/RenderingLayer';
 
 // Systems
 export { ViewportManager } from './systems/ViewportManager';
 export { CursorManager } from './systems/CursorManager';
-export { BoundsFitSystem } from './systems/BoundsFitSystem';
-export { AutoLayoutSystem } from './systems/AutoLayoutSystem';
-export { ConstraintsSystem } from './systems/ConstraintsSystem';
-export { TextAutoResizeSystem } from './systems/TextAutoResizeSystem';
+export {
+  SceneGeometryProjection,
+  SceneGeometrySystem,
+  LayoutLiveEditSession,
+  type GeometryProjectionDiagnostic,
+  type GeometryProjectionOptions,
+  type GeometryProjectionResult,
+  type GeometryReadView,
+  type GeometrySize,
+  type GeometryStage,
+  type GeometryStageContext,
+  type LayoutLiveEditUpdate,
+  type SceneGeometryPlan,
+} from './systems/SceneGeometryProjection';
 export { SpatialIndexSystem, reconcileSpatialIndex } from './systems/SpatialIndexSystem';
 export { LodSystem } from './systems/LodSystem';
-
-// Renderers
-export { BackgroundRenderer } from './rendering/BackgroundRenderer';
-export { NodeSyncRenderer } from './rendering/NodeSyncRenderer';
-export { SelectionRenderer } from './rendering/SelectionRenderer';
-export { HoverRenderer } from './rendering/HoverRenderer';
-export { ContainerLabelRenderer } from './rendering/ContainerLabelRenderer';
-export { MarqueeRenderer } from './rendering/MarqueeRenderer';
-export { CornerRadiusRenderer } from './rendering/CornerRadiusRenderer';
-export { PathEditRenderer } from './rendering/PathEditRenderer';
-export { PenPreviewRenderer } from './rendering/PenPreviewRenderer';
-export { PencilPreviewRenderer } from './rendering/PencilPreviewRenderer';
-export { SnapRenderer } from './rendering/SnapRenderer';
-export { InstanceRenderer } from './rendering/InstanceRenderer';
 
 // Handlers
 export { NavigationHandler } from './interactions/handlers/NavigationHandler';
@@ -111,23 +101,26 @@ export { EyedropperHandler } from './interactions/EyedropperHandler';
 export { PenCreationHandler } from './interactions/handlers/PenCreationHandler';
 export { PencilCreationHandler } from './interactions/handlers/PencilCreationHandler';
 
-// Live-gesture primitive (begin / preview / commit / cancel) — shared by canvas
-// gestures AND the property panel's live-edit binding (apps/web `useLiveGesture`).
-export { LiveGesture } from './interactions/LiveGesture';
-export type { GestureTarget, OverlayBackend } from './interactions/LiveGesture';
+export {
+  LiveEditSession,
+  LiveEditCommitTargetChangedError,
+  type LiveEditCancelReason,
+  type LiveEditProjection,
+  type LiveEditSessionOptions,
+} from './interactions/LiveEditSession';
+export { NodeLiveEditSession } from './interactions/NodeLiveEditSession';
+export { StagedPathCreation, type StagedPathCreationOptions } from './interactions/StagedPathCreation';
+export type {
+  NodeLiveEditFinalize,
+  NodeLiveEditIntent,
+  OverlayBackend,
+} from './interactions/NodeLiveEditSession';
 // The gesture's commit write path — a WORLD-space override map → committed graph
 // (transform x/y world→local, collections item-wise). Reused by apps/web's
-// `useLiveGesture` for the discrete typed-edit path so preview and typed edits
+// `useLiveEditSession` for the discrete typed-edit path so preview and typed edits
 // share ONE write model.
-export { writeOverridesToGraph, writeDocStateOverrides } from './interactions/writeOverrides';
+export { writeOverridesToGraph } from './interactions/writeOverrides';
 
-// Shapes
-export { ShapeFactory } from './shapes/ShapeFactory';
-export { BaseShape, clearPatternCache } from './shapes/BaseShape';
-export { RectShape } from './shapes/RectShape';
-export { EllipseShape } from './shapes/EllipseShape';
-export { FrameShape } from './shapes/FrameShape';
-export { TextShape } from './shapes/text/render/textShape';
 // MSDF font registry. The SDF worker bakes each (family, weight, italic)
 // tuple via msdfgen-wasm (see ./sdf/*) and registers the resulting
 // BitmapFont here so `TextShape.buildSprites` can dispatch per-run to
@@ -223,9 +216,3 @@ export { createDocSdfExtractor } from './shapes/text/sdf/createDocSdfExtractor';
  * inside the first `registerFont`, serializing the two steps.
  */
 export { loadHarfBuzz, getHarfBuzz } from './shapes/text/harfbuzzjs/loader';
-export { LineShape } from './shapes/LineShape';
-export { ArrowShape } from './shapes/ArrowShape';
-export { ImageShape } from './shapes/ImageShape';
-export { PathShape } from './shapes/PathShape';
-export { SliceShape } from './shapes/SliceShape';
-export { SectionShape } from './shapes/SectionShape';

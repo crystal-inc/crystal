@@ -10,12 +10,13 @@
  */
 import { describe, expect, it, afterEach, vi } from 'vitest';
 import React from 'react';
-import { screen, cleanup } from '@testing-library/react';
+import { screen, cleanup, act } from '@testing-library/react';
 import type userEvent from '@testing-library/user-event';
 import type { Variable } from '@repo/engine/variables';
 import type { WorkspaceDoc } from '@repo/workspace';
 import { VariablesView } from '@/features/variables/panel';
 import { renderWithDoc } from '../../_test-utils';
+import { getTestVariable, setTestVariable } from '../../_variableTestUtils';
 
 /**
  * The active set the view picks is the FIRST set in the store — the seeded
@@ -27,7 +28,7 @@ let activeSetId = '';
 
 function seedSet(doc: WorkspaceDoc) {
   activeSetId = doc.variableStore.getSets().keys().next().value ?? '';
-  doc.variableStore.setVariable(activeSetId, 'color.brand', {
+  setTestVariable(doc.variableStore, activeSetId, 'color.brand', {
     name: 'color.brand',
     type: 'color',
     value: { type: 'color', source: '#ff0000ff' },
@@ -50,6 +51,12 @@ function renderView() {
  */
 async function openEditForBrand(user: ReturnType<typeof userEvent.setup>) {
   const row = screen.getByRole('button', { name: /^brand/ });
+  await user.pointer({ keys: '[MouseRight]', target: row });
+  await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
+}
+
+async function openEditForRenamed(user: ReturnType<typeof userEvent.setup>) {
+  const row = await screen.findByRole('button', { name: /^renamed/ });
   await user.pointer({ keys: '[MouseRight]', target: row });
   await user.click(await screen.findByRole('menuitem', { name: /^Edit/ }));
 }
@@ -98,7 +105,7 @@ describe('VariablesView — in-sidebar card + beside-panel edit popup', () => {
     await user.click(screen.getByRole('button', { name: 'Save' }));
 
     // Trophy-style: assert the store, not a spy.
-    const stored = doc.variableStore.getVariable(activeSetId, 'space.gap');
+    const stored = getTestVariable(doc.variableStore, activeSetId, 'space.gap');
     expect(stored?.type).toBe('spacing');
 
     // The dialog closed on save and the new row lists in the card.
@@ -117,7 +124,32 @@ describe('VariablesView — in-sidebar card + beside-panel edit popup', () => {
     // the leaf — `brand` for path `color.brand`).
     expect(await screen.findByText('Edit Variable')).toBeTruthy();
     const nameInput = (await screen.findByLabelText('Name')) as HTMLInputElement;
-    expect(nameInput.value).toBe('brand');
+    expect(nameInput.value).toBe('color.brand');
+  });
+
+  it('remounts a stale draft when the same variable is edited again at its remotely moved path', async () => {
+    const { user, doc } = await renderView();
+    await openEditForBrand(user);
+    await user.type(screen.getByLabelText('Description'), 'stale local draft');
+
+    const variableId = getTestVariable(doc.variableStore, activeSetId, 'color.brand')?.id;
+    if (!variableId) throw new Error('Seeded variable is missing its ID');
+    act(() => {
+      const moved = doc.variableStore.moveVariable({
+        variableId,
+        expectedSource: { setId: activeSetId, path: 'color.brand' },
+        destination: { setId: activeSetId, path: 'color.renamed' },
+      });
+      expect(moved.ok).toBe(true);
+    });
+
+    expect(screen.getByRole('alert').textContent).toMatch(/moved|changed/i);
+    await openEditForRenamed(user);
+
+    expect(screen.queryByRole('alert')).toBeNull();
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('color.renamed');
+    expect((screen.getByLabelText('Description') as HTMLInputElement).value).toBe('');
+    expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
   });
 
   it('disables "New variable" when the workspace has no variable set (avoids a silent no-op)', async () => {

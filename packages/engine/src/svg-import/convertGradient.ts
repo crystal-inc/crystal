@@ -1,5 +1,5 @@
 import type { INode } from 'svgson';
-import { cssToRgba } from '@repo/paint';
+import { createColorStop, cssToRgba } from '@repo/paint';
 import type { LinearGradientPaint, RadialGradientPaint, ColorStop } from '@repo/paint';
 import svgpath from 'svgpath';
 import { parseDeclarations } from './cssDeclarations';
@@ -46,10 +46,10 @@ function parseStops(node: INode, elementOpacity: number): ColorStop[] {
     const stopOpacity = parseFloat(readStopAttr(child, 'stop-opacity', '1'));
     const rgba = cssToRgba(colorStr);
     if (!rgba) continue;
-    stops.push({
+    stops.push(createColorStop({
       position: Math.max(0, Math.min(1, offset)),
       color: { ...rgba, a: rgba.a * (Number.isFinite(stopOpacity) ? stopOpacity : 1) * elementOpacity },
-    });
+    }));
   }
   return stops;
 }
