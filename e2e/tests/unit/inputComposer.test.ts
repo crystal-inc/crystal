@@ -1,0 +1,146 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+
+import { createInputComposer } from "../../harness/core/inputComposer.js";
+import { viewportPoint } from "../../harness/core/inputSequence.js";
+import type { BoundsTarget } from "../../harness/core/pointerGeometry.js";
+
+const W3C_SHIFT = "\uE008";
+
+test("composer resolves each referenced target once and executes one compiled sequence", async () => {
+  let boundsCalls = 0;
+  const target: BoundsTarget = {
+    async bounds() {
+      boundsCalls += 1;
+      return { x: 100, y: 200, width: 80, height: 40 };
+    },
+  };
+  const sequences: unknown[] = [];
+  const composer = createInputComposer(async (sequence) => {
+    sequences.push(sequence);
+  });
+
+  await composer
+    .movePointerTo(target, { x: 0.25, y: 0.75 })
+    .keyDown("Shift")
+    .pointerDown()
+    .movePointerTo(target, { x: 1, y: 1 })
+    .pause(37)
+    .pointerUp()
+    .keyUp("Shift")
+    .perform();
+
+  assert.equal(boundsCalls, 1);
+  assert.equal(sequences.length, 1);
+  assert.deepEqual(sequences, [
+    {
+      id: "composed-input",
+      requiredCapabilities: ["pointer", "keyboard"],
+      sources: [
+        {
+          type: "key",
+          id: "glaze-keyboard",
+          actions: [
+            { type: "pause", duration: 0 },
+            { type: "keyDown", value: W3C_SHIFT },
+            { type: "pause", duration: 0 },
+            { type: "pause", duration: 0 },
+            { type: "pause", duration: 37 },
+            { type: "pause", duration: 0 },
+            { type: "keyUp", value: W3C_SHIFT },
+          ],
+        },
+        {
+          type: "pointer",
+          id: "glaze-mouse",
+          parameters: { pointerType: "mouse" },
+          actions: [
+            { type: "pointerMove", origin: "viewport", x: 120, y: 230, duration: 0 },
+            { type: "pause", duration: 0 },
+            { type: "pointerDown", button: 0 },
+            { type: "pointerMove", origin: "viewport", x: 180, y: 240, duration: 0 },
+            { type: "pause", duration: 37 },
+            { type: "pointerUp", button: 0 },
+            { type: "pause", duration: 0 },
+          ],
+        },
+      ],
+    },
+  ]);
+});
+
+test("composer supports viewport moves, named buttons, physical keys, and wheel input", async () => {
+  const sequences: any[] = [];
+  await createInputComposer(async (sequence) => {
+    sequences.push(sequence);
+  })
+    .movePointerToViewport(viewportPoint(17, 23))
+    .pointerDown("middle")
+    .pointerUp("middle")
+    .keyDown("Alt")
+    .wheel({ deltaX: 8, deltaY: -13 })
+    .keyUp("Alt")
+    .perform();
+
+  assert.equal(sequences.length, 1);
+  assert.deepEqual(sequences[0].requiredCapabilities, [
+    "pointer",
+    "keyboard",
+    "scrollWheel",
+  ]);
+  assert.deepEqual(sequences[0].sources[2].actions[4], {
+    type: "scroll",
+    origin: "viewport",
+    x: 17,
+    y: 23,
+    deltaX: 8,
+    deltaY: -13,
+    duration: 100,
+  });
+});
+
+test("composer is single-use before driver input", async () => {
+  let executions = 0;
+  const composer = createInputComposer(async () => {
+    executions += 1;
+  }).movePointerToViewport(viewportPoint(1, 2));
+
+  await composer.perform();
+  await assert.rejects(composer.perform(), /already performed/i);
+  assert.throws(() => composer.pointerDown(), /already performed/i);
+  assert.throws(() => composer.pause(1), /already performed/i);
+  assert.equal(executions, 1);
+});
+
+test("composer becomes single-use even when validation or execution fails", async () => {
+  const invalid = createInputComposer(async () => {
+    assert.fail("invalid input must fail before execution");
+  }).pointerUp();
+  await assert.rejects(invalid.perform(), /pointer button is not down/i);
+  await assert.rejects(invalid.perform(), /already performed/i);
+
+  const driverError = new Error("driver failed");
+  const rejected = createInputComposer(async () => {
+    throw driverError;
+  }).movePointerToViewport(viewportPoint(3, 5));
+  await assert.rejects(rejected.perform(), (error: unknown) => error === driverError);
+  await assert.rejects(rejected.perform(), /already performed/i);
+});
+
+test("composer validates exact pauses and viewport points before driver input", async () => {
+  let executions = 0;
+  for (const duration of [-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    const composer = createInputComposer(async () => {
+      executions += 1;
+    });
+    assert.throws(() => composer.pause(duration), /non-negative safe integer/i);
+  }
+  const composer = createInputComposer(async () => {
+    executions += 1;
+  });
+  assert.throws(
+    () => composer.movePointerToViewport({ x: 1, y: 2 } as never),
+    /viewport coordinate space/i,
+  );
+  assert.equal(executions, 0);
+});

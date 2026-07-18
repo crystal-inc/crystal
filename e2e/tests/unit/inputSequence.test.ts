@@ -7,6 +7,7 @@ import {
   encodeKey,
   keyDown,
   keyUp,
+  pause,
   pointerDown,
   pointerMove,
   pointerUp,
@@ -199,6 +200,33 @@ test("compiles a synchronized Shift-drag with padded protocol sources", () => {
       ],
     },
   ]);
+});
+
+test("compiles an exact protocol pause across every participating source", () => {
+  const sequence = compileInputSequence("exact-pause", [
+    tick(keyDown("Shift"), pointerMove(viewportPoint(10, 20))),
+    tick(pause(37)),
+    tick(keyUp("Shift")),
+  ]);
+
+  assert.deepEqual(sequence.sources[0]?.actions[1], {
+    type: "pause",
+    duration: 37,
+  });
+  assert.deepEqual(sequence.sources[1]?.actions[1], {
+    type: "pause",
+    duration: 37,
+  });
+  assert.throws(
+    () => compileInputSequence("pause-only", [tick(pause(1))]),
+    /input source/i,
+  );
+  for (const duration of [-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(
+      () => compileInputSequence("invalid-pause", [tick(pause(duration))]),
+      /non-negative safe integer/i,
+    );
+  }
 });
 
 test("maps physical pointer button names only in compiled protocol output", () => {

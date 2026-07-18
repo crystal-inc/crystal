@@ -248,7 +248,7 @@ test("createInput binds a touch target to touch pointer taps mirroring the mouse
   assert.deepEqual(recorders[0]?.steps, [
     {
       kind: "move",
-      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 120 },
     },
     { kind: "down", parameters: { button: 0 } },
     { kind: "up", parameters: { button: 0 } },
@@ -269,12 +269,12 @@ test("createInput touch drag emits a touch pointer drag mirroring the mouse trac
   assert.deepEqual(recorders[0]?.steps, [
     {
       kind: "move",
-      parameters: { origin: "viewport", x: 140, y: 220, duration: 2 },
+      parameters: { origin: "viewport", x: 140, y: 220, duration: 120 },
     },
     { kind: "down", parameters: { button: 0 } },
     {
       kind: "move",
-      parameters: { origin: "viewport", x: 260, y: 300, duration: 300 },
+      parameters: { origin: "viewport", x: 260, y: 300, duration: 288 },
     },
     { kind: "up", parameters: { button: 0 } },
     { kind: "perform" },

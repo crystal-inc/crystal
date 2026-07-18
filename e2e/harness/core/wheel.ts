@@ -1,9 +1,8 @@
 import type { Point } from "./actionTrace.js";
 import type { WheelInputSource } from "./inputBinding.js";
+import { WHEEL_SCROLL_DURATION_MS } from "./motionProfile.js";
 
 const WHEEL_ID = "glaze-wheel";
-/** Duration the scroll is spread over — a protocol field, not an ambient wait. */
-export const WHEEL_SCROLL_DURATION_MS = 100;
 
 /**
  * Build a single W3C wheel `scroll` source anchored at a viewport origin. The

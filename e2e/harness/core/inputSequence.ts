@@ -137,12 +137,19 @@ export interface WheelInputAction {
   readonly duration: number;
 }
 
+export interface PauseInputAction {
+  readonly device: "pause";
+  readonly type: "pause";
+  readonly duration: number;
+}
+
 export type InputAction =
   | PhysicalKeyInputAction
   | TypedCharacterInputAction
   | PointerMoveInputAction
   | PointerButtonInputAction
-  | WheelInputAction;
+  | WheelInputAction
+  | PauseInputAction;
 
 export interface InputTick {
   readonly actions: readonly InputAction[];
@@ -218,6 +225,10 @@ export function wheelScroll(
     deltaY,
     duration,
   };
+}
+
+export function pause(duration: number): PauseInputAction {
+  return { device: "pause", type: "pause", duration };
 }
 
 export function tick(...actions: readonly InputAction[]): InputTick {
@@ -327,6 +338,12 @@ function validateInputSequence(id: string, ticks: readonly InputTick[]): void {
   let actionCount = 0;
 
   for (const [tickIndex, inputTick] of ticks.entries()) {
+    const pauseAction = inputTick.actions.find(
+      (action) => action.device === "pause",
+    );
+    if (pauseAction !== undefined && inputTick.actions.length !== 1) {
+      throw new Error(`Tick ${tickIndex} pause must be its only action`);
+    }
     const devices = new Set<InputAction["device"]>();
     for (const action of inputTick.actions) {
       actionCount += 1;
@@ -336,6 +353,15 @@ function validateInputSequence(id: string, ticks: readonly InputTick[]): void {
         );
       }
       devices.add(action.device);
+
+      if (action.device === "pause") {
+        if (!Number.isSafeInteger(action.duration) || action.duration < 0) {
+          throw new Error(
+            "Input pause duration must be a non-negative safe integer",
+          );
+        }
+        continue;
+      }
 
       if (action.device === "key") {
         const value = keyActionValue(action);
@@ -397,6 +423,13 @@ function validateInputSequence(id: string, ticks: readonly InputTick[]): void {
   if (actionCount === 0) {
     throw new Error("Empty sequence: it must contain an action");
   }
+  if (
+    !ticks.some((inputTick) =>
+      inputTick.actions.some((action) => action.device !== "pause"),
+    )
+  ) {
+    throw new Error("Input sequence requires at least one input source");
+  }
   const heldKey = pressedKeys.values().next().value?.label;
   if (heldKey !== undefined) {
     throw new Error(`Key still down at sequence end: ${heldKey}`);
@@ -420,6 +453,13 @@ export function compileInputSequence(
   let hasWheel = false;
 
   for (const inputTick of ticks) {
+    const exactPause = inputTick.actions.find(
+      (action): action is PauseInputAction => action.device === "pause",
+    );
+    const tickPause: SequencePause =
+      exactPause === undefined
+        ? PAUSE
+        : { type: "pause", duration: exactPause.duration };
     const keyAction = inputTick.actions.find((action) => action.device === "key");
     const pointerAction = inputTick.actions.find(
       (action) => action.device === "pointer",
@@ -434,7 +474,7 @@ export function compileInputSequence(
     if (keyAction?.type === "keyDown" || keyAction?.type === "keyUp") {
       keyActions.push({ type: keyAction.type, value: keyActionValue(keyAction) });
     } else {
-      keyActions.push(PAUSE);
+      keyActions.push(tickPause);
     }
 
     if (pointerAction?.type === "pointerMove") {
@@ -454,7 +494,7 @@ export function compileInputSequence(
         button: pointerButton(pointerAction.button),
       });
     } else {
-      pointerActions.push(PAUSE);
+      pointerActions.push(tickPause);
     }
 
     if (wheelAction?.type === "scroll") {
@@ -468,7 +508,7 @@ export function compileInputSequence(
         duration: wheelAction.duration,
       });
     } else {
-      wheelActions.push(PAUSE);
+      wheelActions.push(tickPause);
     }
   }
 

@@ -1,7 +1,5 @@
-export interface Point {
-  readonly x: number;
-  readonly y: number;
-}
+import type { Point } from "./pointerGeometry.js";
+export type { Point } from "./pointerGeometry.js";
 
 export type PointerTransition = "move" | "down" | "up";
 
