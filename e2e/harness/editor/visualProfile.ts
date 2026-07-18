@@ -1,7 +1,14 @@
 import { browser } from "@wdio/globals";
 
+import { executionDefaultsFor } from "../../config/executionProfile.js";
 import { visualAdapterKey, type VisualAdapterKey } from "../core/adapters.js";
-import type { E2ETarget } from "../core/target.js";
+import {
+  ANDROID_TARGET,
+  IOS_TARGET,
+  MACOS_TARGET,
+  WEB_TARGET,
+  type E2ETarget,
+} from "../core/target.js";
 
 /**
  * Deterministic capture profile for the renderer-canonical visual suite.
@@ -54,57 +61,43 @@ export interface VisualProfile {
   readonly animationsDisabled: boolean;
 }
 
-const WEB_VISUAL_PROFILE: VisualProfile = Object.freeze({
+function defineVisualProfile(
+  target: Readonly<E2ETarget>,
+  window: VisualPixelSize,
+): VisualProfile {
+  const execution = executionDefaultsFor(target);
+  return Object.freeze({
+    window: Object.freeze({ ...window }),
+    viewport: execution.viewport,
+    canvas: execution.viewport,
+    devicePixelRatio: execution.devicePixelRatio,
+    theme: execution.theme,
+    locale: execution.locale,
+    bundledFontsOnly: true,
+    animationsDisabled: true,
+  });
+}
+
+// Window ownership is editor-visual-specific. Viewport/DPR/locale/theme come
+// from the general execution profile, so config never depends on this module.
+const WEB_VISUAL_PROFILE = defineVisualProfile(WEB_TARGET, {
   // Matches the `--window-size=1200,800` Chromium arg in `config/wdio.web.ts`.
-  window: Object.freeze({ width: 1200, height: 800 }),
-  viewport: Object.freeze({ width: 1200, height: 720 }),
-  canvas: Object.freeze({ width: 1200, height: 720 }),
-  devicePixelRatio: 1,
-  theme: "light",
-  locale: "en-US",
-  bundledFontsOnly: true,
-  animationsDisabled: true,
+  width: 1200,
+  height: 800,
 });
-
-const MACOS_VISUAL_PROFILE: VisualProfile = Object.freeze({
-  // Owned by the built Tauri shell + Appium capabilities — nominal values the
-  // human baseline pass confirms; `applyVisualProfile` does NOT resize the
-  // native window.
-  window: Object.freeze({ width: 1280, height: 832 }),
-  viewport: Object.freeze({ width: 1280, height: 832 }),
-  canvas: Object.freeze({ width: 1280, height: 832 }),
-  devicePixelRatio: 2,
-  theme: "light",
-  locale: "en-US",
-  bundledFontsOnly: true,
-  animationsDisabled: true,
+const MACOS_VISUAL_PROFILE = defineVisualProfile(MACOS_TARGET, {
+  // Owned by the built Tauri shell; Appium does not fake a native resize.
+  width: 1280,
+  height: 832,
 });
-
-// PLACEHOLDER nominal profiles for the future mobile targets. Mobile visual
-// baselines are recorded ON-DEVICE (human-gated), so — exactly like the macOS
-// profile's "nominal values the human baseline pass confirms" — these are the
-// reviewer's starting invariants, not runtime-applied capture settings. Revise
-// with the real captured dimensions when mobile visual baselines land.
-const IOS_VISUAL_PROFILE: VisualProfile = Object.freeze({
-  window: Object.freeze({ width: 393, height: 852 }), // iPhone-class logical pt
-  viewport: Object.freeze({ width: 393, height: 852 }),
-  canvas: Object.freeze({ width: 393, height: 852 }),
-  devicePixelRatio: 3,
-  theme: "light",
-  locale: "en-US",
-  bundledFontsOnly: true,
-  animationsDisabled: true,
+const IOS_VISUAL_PROFILE = defineVisualProfile(IOS_TARGET, {
+  width: 834,
+  height: 1210,
 });
-
-const ANDROID_VISUAL_PROFILE: VisualProfile = Object.freeze({
-  window: Object.freeze({ width: 412, height: 915 }), // Pixel-class logical px
-  viewport: Object.freeze({ width: 412, height: 915 }),
-  canvas: Object.freeze({ width: 412, height: 915 }),
-  devicePixelRatio: 2.625,
-  theme: "light",
-  locale: "en-US",
-  bundledFontsOnly: true,
-  animationsDisabled: true,
+const ANDROID_VISUAL_PROFILE = defineVisualProfile(ANDROID_TARGET, {
+  // Placeholder until the Android product host/emulator exists.
+  width: 412,
+  height: 915,
 });
 
 export const VISUAL_PROFILES: Readonly<Record<E2ETarget["id"], VisualProfile>> =

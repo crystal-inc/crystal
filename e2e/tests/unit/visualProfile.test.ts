@@ -3,7 +3,12 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+import {
+  ANDROID_TARGET,
+  IOS_TARGET,
+  MACOS_TARGET,
+  WEB_TARGET,
+} from "../../harness/core/target.js";
 import {
   applyVisualProfile,
   visualProfileFor,
@@ -45,7 +50,12 @@ function installRecordingBrowser(): {
   return { calls, windowSizes, viewports, colorSchemes };
 }
 
-for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
+for (const target of [
+  WEB_TARGET,
+  MACOS_TARGET,
+  IOS_TARGET,
+  ANDROID_TARGET,
+] as const) {
   test(`visual profile for ${target.id} is internally consistent`, () => {
     const profile = visualProfileFor(target);
 
@@ -65,6 +75,14 @@ for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
     assert.ok(profile.theme === "light" || profile.theme === "dark");
   });
 }
+
+test("iOS profile matches the configured iPad Pro 11-inch simulator", () => {
+  const profile = visualProfileFor(IOS_TARGET);
+
+  assert.deepEqual(profile.window, { width: 834, height: 1210 });
+  assert.deepEqual(profile.viewport, { width: 834, height: 1210 });
+  assert.equal(profile.devicePixelRatio, 2);
+});
 
 test("applyVisualProfile pins window, viewport, dpr, and theme on the web target", async () => {
   const recording = installRecordingBrowser();

@@ -2,11 +2,57 @@ import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
 import type { E2ETarget } from "../harness/core/target.js";
-import { visualProfileFor } from "../harness/editor/visualProfile.js";
 
 export interface ExecutionViewport {
   readonly width: number;
   readonly height: number;
+}
+
+export interface TargetExecutionDefaults {
+  readonly viewport: ExecutionViewport;
+  readonly devicePixelRatio: number;
+  readonly locale: string;
+  readonly theme: "light" | "dark";
+}
+
+/**
+ * Platform/session defaults shared by every E2E domain. These describe the
+ * target environment, not editor or canvas behavior; editor visual profiles
+ * consume them rather than making general configuration depend on the editor.
+ */
+export const TARGET_EXECUTION_DEFAULTS = Object.freeze({
+  "web-chromium-wasm": Object.freeze({
+    viewport: Object.freeze({ width: 1200, height: 720 }),
+    devicePixelRatio: 1,
+    locale: "en-US",
+    theme: "light",
+  }),
+  "macos-metal": Object.freeze({
+    viewport: Object.freeze({ width: 1280, height: 832 }),
+    devicePixelRatio: 2,
+    locale: "en-US",
+    theme: "light",
+  }),
+  "ios-simulator": Object.freeze({
+    // Verified from iPad Pro 11-inch (M5): 1668x2420 physical at 2x.
+    viewport: Object.freeze({ width: 834, height: 1210 }),
+    devicePixelRatio: 2,
+    locale: "en-US",
+    theme: "light",
+  }),
+  "android-emulator": Object.freeze({
+    // Placeholder until the Android product host and emulator are selected.
+    viewport: Object.freeze({ width: 412, height: 915 }),
+    devicePixelRatio: 2.625,
+    locale: "en-US",
+    theme: "light",
+  }),
+} satisfies Readonly<Record<E2ETarget["id"], TargetExecutionDefaults>>);
+
+export function executionDefaultsFor(
+  target: Readonly<E2ETarget>,
+): TargetExecutionDefaults {
+  return TARGET_EXECUTION_DEFAULTS[target.id];
 }
 
 export interface ExecutionProfileInput {
@@ -106,15 +152,15 @@ export function createTargetExecutionProfile(
   target: Readonly<E2ETarget>,
   options: TargetExecutionProfileOptions,
 ): ExecutionProfile {
-  const visual = visualProfileFor(target);
+  const defaults = executionDefaultsFor(target);
   return createExecutionProfile({
     target,
     deviceName: options.deviceName,
     osVersion: options.osVersion,
-    viewport: visual.viewport,
-    devicePixelRatio: visual.devicePixelRatio,
-    locale: visual.locale,
-    theme: visual.theme,
+    viewport: defaults.viewport,
+    devicePixelRatio: defaults.devicePixelRatio,
+    locale: defaults.locale,
+    theme: defaults.theme,
     execution: options.execution,
   });
 }

@@ -260,4 +260,12 @@ test("every target config defaults to a credential-free local session", async ()
     assert.equal(Reflect.get(module.config, "key"), undefined);
     assert.equal(Reflect.get(module.config, "hostname"), undefined);
   }
+
+  const iosModule = modules[2];
+  assert.ok(iosModule);
+  const iosCapability = iosModule.config.capabilities?.[0];
+  assert.equal(
+    Reflect.get(iosCapability ?? {}, "appium:deviceName"),
+    "iPad Pro 11-inch (M5)",
+  );
 });

@@ -489,7 +489,7 @@ test("remote session replaces the local app, drops local Appium, and bypasses th
     capabilities: {
       platformName: "iOS",
       "appium:app": "/local/glaze.app",
-      "appium:deviceName": "iPhone 15",
+      "appium:deviceName": "iPad Pro 11-inch (M5)",
     },
     localServices: [["appium", { command: "appium" }]],
     localOnPrepare: () => {
@@ -504,7 +504,7 @@ test("remote session replaces the local app, drops local Appium, and bypasses th
     {
       platformName: "iOS",
       "appium:app": "bs://uploaded-app",
-      "appium:deviceName": "iPhone 15",
+      "appium:deviceName": "iPad Pro 11-inch (M5)",
       "bstack:options": { projectName: "glaze" },
     },
   ]);
