@@ -3,7 +3,15 @@ import { createImageNode } from '@repo/engine/nodes';
 import type { BaseNode } from '@repo/engine/nodes';
 import { insertAtWorldPoint } from '@repo/engine/operations';
 import { parseSvg } from '@repo/engine/svg-import';
-import { SVG_MIME, isSvgFile, isImageFile, isImageMime, looksLikeSvgMarkup } from '@repo/shared';
+import {
+  SVG_MIME,
+  isSvgFile,
+  isImageFile,
+  isImageMime,
+  looksLikeSvgMarkup,
+  readFileAsDataURL,
+  getImageDimensions,
+} from '@repo/shared';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { InteractionMode } from '../../types';
 import { BaseInputHandler } from '../InteractionLayer';
@@ -24,23 +32,6 @@ const COMMIT_LABEL: Record<Payload['kind'], string> = {
   'svg-file': 'Add SVG',
   'image-file': 'Add image',
 };
-
-function readFileAsDataURL(file: File): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = (e) => resolve(e.target!.result as string);
-    reader.onerror = reject;
-    reader.readAsDataURL(file);
-  });
-}
-
-function getImageDimensions(file: File): Promise<{ width: number; height: number }> {
-  return createImageBitmap(file).then((bitmap) => {
-    const { width, height } = bitmap;
-    bitmap.close();
-    return { width, height };
-  });
-}
 
 /**
  * Detect a payload from the OS clipboard items. Order:
