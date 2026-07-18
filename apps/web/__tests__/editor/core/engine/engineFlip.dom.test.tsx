@@ -3,7 +3,7 @@ import { resolveCanvasBackend } from '@/features/editor/core/engine/engineFlip';
 
 /**
  * The backend resolver is a single fact: native Metal fork inside a Tauri shell,
- * WASM fork in a browser. There is NO override, no kill-switch, no `'pixi'` rung —
+ * WASM fork in a browser. There is no override, kill-switch, or third backend rung —
  * render-core is the only renderer. These tests pin exactly those two outcomes.
  */
 describe('resolveCanvasBackend', () => {

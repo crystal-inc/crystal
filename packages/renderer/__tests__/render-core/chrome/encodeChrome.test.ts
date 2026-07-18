@@ -1,0 +1,327 @@
+import { describe, it, expect } from 'vitest';
+import {
+  encodeChrome,
+  measureChrome,
+  serializeChrome,
+  type FlatChromeState,
+} from '../../../src/render-core/chrome/encodeChrome';
+import {
+  CHROME_CORNER_HANDLE_OFFSETS,
+  CHROME_CORNER_HANDLE_RECORD_SIZE,
+  CHROME_CURSOR_OFFSETS,
+  CHROME_CURSOR_RECORD_SIZE,
+  CHROME_HEADER_FLAGS,
+  CHROME_HEADER_OFFSETS,
+  CHROME_HEADER_SIZE,
+  CHROME_HOVER_RECT_SIZE,
+  CHROME_LABEL_FLAGS,
+  CHROME_LABEL_OFFSETS,
+  CHROME_LABEL_RECORD_SIZE,
+  CHROME_LAYOUT_GRID_OFFSETS,
+  CHROME_LAYOUT_GRID_RECORD_SIZE,
+  CHROME_MARQUEE_RECT_SIZE,
+  CHROME_MEASURE_LINE_FLAGS,
+  CHROME_MEASURE_LINE_OFFSETS,
+  CHROME_MEASURE_LINE_RECORD_SIZE,
+  CHROME_PATH_VERTEX_FLAGS,
+  CHROME_PATH_VERTEX_OFFSETS,
+  CHROME_PATH_VERTEX_RECORD_SIZE,
+  CHROME_PEN_GUIDE_FLAGS,
+  CHROME_PEN_GUIDE_OFFSETS,
+  CHROME_PEN_GUIDE_RECORD_SIZE,
+  CHROME_REMOTE_SELECTION_OFFSETS,
+  CHROME_REMOTE_SELECTION_RECORD_SIZE,
+  CHROME_SELECTION_FLAGS,
+  CHROME_SELECTION_OFFSETS,
+  CHROME_SELECTION_RECORD_SIZE,
+  CHROME_SNAP_LINE_OFFSETS,
+  CHROME_SNAP_LINE_RECORD_SIZE,
+} from '../../../src/render-core/generated/deltaLayoutV2';
+
+/** A chrome state exercising every record kind + the trailing blob. */
+function fullState(): FlatChromeState {
+  return {
+    selection: [
+      {
+        bbox: { x: 10, y: 20, w: 100, h: 50, rotation: 0.5 },
+        isComponent: true,
+        isPrimary: true,
+        showHandles: true,
+        isDropTarget: false,
+        handleMask: 0xff,
+      },
+    ],
+    snapLines: [
+      { axis: 0, value: 12.5 },
+      { axis: 1, value: 42 },
+    ],
+    marquee: { x: 5, y: 6, w: 7, h: 8 },
+    hover: { x: 1, y: 2, w: 3, h: 4, rotation: 0.25 },
+    labels: [
+      {
+        x: 1,
+        y: 2,
+        w: 3,
+        h: 4,
+        rotation: 0,
+        fontSize: 11,
+        color: 0xffffffff,
+        selected: true,
+        hovered: false,
+        text: 'Frame 1',
+      },
+      {
+        x: 5,
+        y: 6,
+        w: 7,
+        h: 8,
+        rotation: 0,
+        fontSize: 12,
+        color: 0x0d99ffff,
+        selected: false,
+        hovered: true,
+        text: 'Sékcja ₂', // multi-byte UTF-8 (é, ₂)
+      },
+    ],
+    cursors: [{ x: 30, y: 40, color: 0xff00ffff, name: 'Ann' }],
+    cornerHandles: [
+      { x: 10, y: 20, w: 100, h: 50, rotation: 0.5, radii: [4, 8, 12, 16] },
+    ],
+    pathVertices: [
+      { ax: 200, ay: 210, inX: 190, inY: 205, outX: 215, outY: 218, hasIn: true, hasOut: true },
+      { ax: 250, ay: 260, inX: 0, inY: 0, outX: 0, outY: 0, hasIn: false, hasOut: false },
+    ],
+    measureLines: [
+      { x1: 50, y1: 60, x2: 150, y2: 60, startTick: true, endTick: false },
+      { x1: 70, y1: 10, x2: 70, y2: 80, startTick: false, endTick: true },
+    ],
+    remoteSelections: [
+      { x: 10, y: 20, w: 64, h: 40, rotation: 0, color: 0xff6b00ff },
+      // 0.5 is exact in f32 so the wire-walk assertions can use strict `toBe`.
+      { x: 90, y: 100, w: 50, h: 30, rotation: 0.5, color: 0x0d99ffff },
+    ],
+    penGuides: [
+      { x1: 300, y1: 310, x2: 330, y2: 340, isRubberBand: true, isHint: false, isConnect: false },
+      { x1: 300, y1: 310, x2: 0, y2: 0, isRubberBand: false, isHint: true, isConnect: true },
+    ],
+    layoutGrids: [
+      { x: 400, y: 410, w: 20, h: 200, color: 0xff000033 },
+      { x: 440, y: 410, w: 20, h: 200, color: 0xff000033 },
+    ],
+    selectionColor: 0x0d99ffff,
+    primaryColor: 0x7b61ffff,
+    theme: 'dark',
+  };
+}
+
+const utf8 = new TextEncoder();
+
+describe('encodeChrome', () => {
+  it('writes exactly the measured size', () => {
+    const state = fullState();
+    const buf = new ArrayBuffer(measureChrome(state));
+    const view = new DataView(buf);
+    const end = encodeChrome(view, 0, state);
+    expect(end).toBe(measureChrome(state));
+  });
+
+  it('header carries counts, flags, theme, and colors', () => {
+    const state = fullState();
+    const bytes = serializeChrome(state);
+    const view = new DataView(bytes.buffer);
+
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.selectionCount, true)).toBe(1);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.snapLineCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.labelCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.cursorCount, true)).toBe(1);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.cornerHandleCount, true)).toBe(1);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.pathVertexCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.measureLineCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.remoteSelectionCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.penGuideCount, true)).toBe(2);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.layoutGridCount, true)).toBe(2);
+
+    const flags = view.getUint16(CHROME_HEADER_OFFSETS.flags, true);
+    expect(flags & CHROME_HEADER_FLAGS.HAS_MARQUEE).toBeTruthy();
+    expect(flags & CHROME_HEADER_FLAGS.HAS_HOVER).toBeTruthy();
+
+    expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(1); // dark
+    expect(view.getUint32(CHROME_HEADER_OFFSETS.selectionColor, true)).toBe(0x0d99ffff);
+    expect(view.getUint32(CHROME_HEADER_OFFSETS.primaryColor, true)).toBe(0x7b61ffff);
+  });
+
+  it('records appear in wire order and the trailing blob holds label texts then cursor names', () => {
+    const state = fullState();
+    const bytes = serializeChrome(state);
+    const view = new DataView(bytes.buffer);
+
+    // Walk the buffer the way the Rust decoder does.
+    let off = CHROME_HEADER_SIZE;
+
+    // Selection record.
+    const sel = state.selection[0]!;
+    expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.x, true)).toBe(sel.bbox.x);
+    expect(view.getFloat32(off + CHROME_SELECTION_OFFSETS.rotation, true)).toBe(sel.bbox.rotation);
+    const selFlags = view.getUint8(off + CHROME_SELECTION_OFFSETS.flags);
+    expect(selFlags & CHROME_SELECTION_FLAGS.IS_COMPONENT).toBeTruthy();
+    expect(selFlags & CHROME_SELECTION_FLAGS.IS_PRIMARY).toBeTruthy();
+    expect(selFlags & CHROME_SELECTION_FLAGS.SHOW_HANDLES).toBeTruthy();
+    expect(selFlags & CHROME_SELECTION_FLAGS.IS_DROP_TARGET).toBeFalsy();
+    expect(view.getUint8(off + CHROME_SELECTION_OFFSETS.handleMask)).toBe(0xff);
+    off += CHROME_SELECTION_RECORD_SIZE;
+
+    // Snap line records.
+    for (const line of state.snapLines) {
+      expect(view.getUint8(off + CHROME_SNAP_LINE_OFFSETS.axis)).toBe(line.axis);
+      expect(view.getFloat32(off + CHROME_SNAP_LINE_OFFSETS.value, true)).toBe(line.value);
+      off += CHROME_SNAP_LINE_RECORD_SIZE;
+    }
+
+    // Marquee then hover (both flagged).
+    off += CHROME_MARQUEE_RECT_SIZE;
+    off += CHROME_HOVER_RECT_SIZE;
+
+    // Label records — capture byteLens for the blob walk.
+    const labelByteLens: number[] = [];
+    for (const label of state.labels) {
+      const byteLen = view.getUint16(off + CHROME_LABEL_OFFSETS.textByteLen, true);
+      expect(byteLen).toBe(utf8.encode(label.text).length);
+      labelByteLens.push(byteLen);
+      const recFlags = view.getUint8(off + CHROME_LABEL_OFFSETS.flags);
+      expect(Boolean(recFlags & CHROME_LABEL_FLAGS.SELECTED)).toBe(label.selected);
+      expect(Boolean(recFlags & CHROME_LABEL_FLAGS.HOVERED)).toBe(label.hovered);
+      off += CHROME_LABEL_RECORD_SIZE;
+    }
+
+    // Cursor records.
+    const cursorByteLens: number[] = [];
+    for (const cursor of state.cursors) {
+      const byteLen = view.getUint16(off + CHROME_CURSOR_OFFSETS.nameByteLen, true);
+      expect(byteLen).toBe(utf8.encode(cursor.name).length);
+      expect(view.getUint32(off + CHROME_CURSOR_OFFSETS.color, true)).toBe(cursor.color);
+      cursorByteLens.push(byteLen);
+      off += CHROME_CURSOR_RECORD_SIZE;
+    }
+
+    // Corner-handle records (after cursors, before the blob; no blob content).
+    for (const ch of state.cornerHandles) {
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.x, true)).toBe(ch.x);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.y, true)).toBe(ch.y);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.w, true)).toBe(ch.w);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.h, true)).toBe(ch.h);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.rotation, true)).toBe(ch.rotation);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r0, true)).toBe(ch.radii[0]);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r1, true)).toBe(ch.radii[1]);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r2, true)).toBe(ch.radii[2]);
+      expect(view.getFloat32(off + CHROME_CORNER_HANDLE_OFFSETS.r3, true)).toBe(ch.radii[3]);
+      off += CHROME_CORNER_HANDLE_RECORD_SIZE;
+    }
+
+    // Path-vertex records (after corner handles, before the blob; no blob content).
+    for (const pv of state.pathVertices) {
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.ax, true)).toBe(pv.ax);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.ay, true)).toBe(pv.ay);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.inX, true)).toBe(pv.inX);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.inY, true)).toBe(pv.inY);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.outX, true)).toBe(pv.outX);
+      expect(view.getFloat32(off + CHROME_PATH_VERTEX_OFFSETS.outY, true)).toBe(pv.outY);
+      const pvFlags = view.getUint8(off + CHROME_PATH_VERTEX_OFFSETS.flags);
+      expect(Boolean(pvFlags & CHROME_PATH_VERTEX_FLAGS.HAS_IN)).toBe(pv.hasIn);
+      expect(Boolean(pvFlags & CHROME_PATH_VERTEX_FLAGS.HAS_OUT)).toBe(pv.hasOut);
+      off += CHROME_PATH_VERTEX_RECORD_SIZE;
+    }
+
+    // Measure-line records (after path vertices, before the blob; no blob content).
+    for (const ml of state.measureLines) {
+      expect(view.getFloat32(off + CHROME_MEASURE_LINE_OFFSETS.x1, true)).toBe(ml.x1);
+      expect(view.getFloat32(off + CHROME_MEASURE_LINE_OFFSETS.y1, true)).toBe(ml.y1);
+      expect(view.getFloat32(off + CHROME_MEASURE_LINE_OFFSETS.x2, true)).toBe(ml.x2);
+      expect(view.getFloat32(off + CHROME_MEASURE_LINE_OFFSETS.y2, true)).toBe(ml.y2);
+      const mlFlags = view.getUint8(off + CHROME_MEASURE_LINE_OFFSETS.flags);
+      expect(Boolean(mlFlags & CHROME_MEASURE_LINE_FLAGS.START_TICK)).toBe(ml.startTick);
+      expect(Boolean(mlFlags & CHROME_MEASURE_LINE_FLAGS.END_TICK)).toBe(ml.endTick);
+      off += CHROME_MEASURE_LINE_RECORD_SIZE;
+    }
+
+    // Remote-selection records (after measure lines, before the blob; no blob content).
+    for (const remote of state.remoteSelections) {
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.x, true)).toBe(remote.x);
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.y, true)).toBe(remote.y);
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.w, true)).toBe(remote.w);
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.h, true)).toBe(remote.h);
+      expect(view.getFloat32(off + CHROME_REMOTE_SELECTION_OFFSETS.rotation, true)).toBe(
+        remote.rotation,
+      );
+      expect(view.getUint32(off + CHROME_REMOTE_SELECTION_OFFSETS.color, true)).toBe(remote.color);
+      off += CHROME_REMOTE_SELECTION_RECORD_SIZE;
+    }
+
+    // Pen-guide records (after remote selections, before the blob; no blob content).
+    for (const pen of state.penGuides) {
+      expect(view.getFloat32(off + CHROME_PEN_GUIDE_OFFSETS.x1, true)).toBe(pen.x1);
+      expect(view.getFloat32(off + CHROME_PEN_GUIDE_OFFSETS.y1, true)).toBe(pen.y1);
+      expect(view.getFloat32(off + CHROME_PEN_GUIDE_OFFSETS.x2, true)).toBe(pen.x2);
+      expect(view.getFloat32(off + CHROME_PEN_GUIDE_OFFSETS.y2, true)).toBe(pen.y2);
+      const penFlags = view.getUint8(off + CHROME_PEN_GUIDE_OFFSETS.flags);
+      expect(Boolean(penFlags & CHROME_PEN_GUIDE_FLAGS.IS_RUBBER_BAND)).toBe(pen.isRubberBand);
+      expect(Boolean(penFlags & CHROME_PEN_GUIDE_FLAGS.IS_HINT)).toBe(pen.isHint);
+      expect(Boolean(penFlags & CHROME_PEN_GUIDE_FLAGS.IS_CONNECT)).toBe(pen.isConnect);
+      off += CHROME_PEN_GUIDE_RECORD_SIZE;
+    }
+
+    // Layout-grid records (APPENDED after pen guides, before the blob; no blob
+    // content). This walk proves the appended record group sits at exactly the
+    // position the Rust decoder reads it from.
+    for (const grid of state.layoutGrids) {
+      expect(view.getFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.x, true)).toBe(grid.x);
+      expect(view.getFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.y, true)).toBe(grid.y);
+      expect(view.getFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.w, true)).toBe(grid.w);
+      expect(view.getFloat32(off + CHROME_LAYOUT_GRID_OFFSETS.h, true)).toBe(grid.h);
+      expect(view.getUint32(off + CHROME_LAYOUT_GRID_OFFSETS.color, true)).toBe(grid.color);
+      off += CHROME_LAYOUT_GRID_RECORD_SIZE;
+    }
+
+    // Trailing blob: label texts then cursor names, in record order.
+    const decode = new TextDecoder();
+    for (let i = 0; i < state.labels.length; i++) {
+      const len = labelByteLens[i]!;
+      const slice = bytes.subarray(off, off + len);
+      expect(decode.decode(slice)).toBe(state.labels[i]!.text);
+      off += len;
+    }
+    for (let i = 0; i < state.cursors.length; i++) {
+      const len = cursorByteLens[i]!;
+      const slice = bytes.subarray(off, off + len);
+      expect(decode.decode(slice)).toBe(state.cursors[i]!.name);
+      off += len;
+    }
+
+    // The walk consumed the whole buffer.
+    expect(off).toBe(bytes.length);
+  });
+
+  it('clears both flags when marquee and hover are absent', () => {
+    const state: FlatChromeState = {
+      selection: [],
+      snapLines: [],
+      marquee: null,
+      hover: null,
+      labels: [],
+      cursors: [],
+      cornerHandles: [],
+      pathVertices: [],
+      measureLines: [],
+      remoteSelections: [],
+      penGuides: [],
+      layoutGrids: [],
+      selectionColor: 0,
+      primaryColor: 0,
+      theme: 'light',
+    };
+    const bytes = serializeChrome(state);
+    expect(bytes.length).toBe(CHROME_HEADER_SIZE);
+    const view = new DataView(bytes.buffer);
+    expect(view.getUint16(CHROME_HEADER_OFFSETS.flags, true)).toBe(0);
+    expect(view.getUint8(CHROME_HEADER_OFFSETS.theme)).toBe(0); // light
+  });
+});

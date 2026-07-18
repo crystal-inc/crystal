@@ -134,7 +134,7 @@ describe('substituteReferences', () => {
   });
 
   it('substitutes mixed forms in one pass', () => {
-    const out = substituteReferences('{x} + $y', (path) => 'V');
+    const out = substituteReferences('{x} + $y', () => 'V');
     expect(out).toBe('V + V');
   });
 
@@ -155,4 +155,3 @@ describe('substituteReferences', () => {
     expect(seen).toEqual(['x.y']);
   });
 });
-

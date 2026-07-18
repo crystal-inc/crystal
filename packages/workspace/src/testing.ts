@@ -12,11 +12,8 @@
 
 import * as Y from 'yjs';
 import { SceneGraph } from '@repo/engine/scene';
-import {
-  WorkspaceDoc,
-  type WorkspaceDocOptions,
-  type WorkspacePersistenceFactory,
-} from './doc/WorkspaceDoc';
+import { WorkspaceDoc, type WorkspaceDocOptions } from './doc/WorkspaceDoc';
+import type { WorkspacePersistenceFactory } from './persistence/types';
 
 /**
  * Testing factory for `WorkspaceDoc`. Namespace sibling to

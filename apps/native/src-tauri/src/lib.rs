@@ -10,13 +10,9 @@
 //! scene behind the transparent canvas hole.
 
 mod commands;
-mod host;
-#[cfg(any(target_os = "macos", target_os = "ios"))]
-mod layer;
+mod platform;
+mod plugin_artifact_store;
 mod plugin_network;
-#[cfg(target_os = "macos")]
-mod plugin_sandbox;
-mod plugin_store;
 
 use std::sync::{Arc, Mutex};
 
@@ -80,13 +76,20 @@ pub fn run() {
             main_layer: Mutex::new(None),
         })
         .setup(|app| {
-            let plugin_store_root = app.path().app_data_dir()?.join("plugins");
-            let plugin_store = plugin_store::PluginStore::open_or_create(plugin_store_root)
+            let plugin_artifact_store_root = app.path().app_data_dir()?.join("plugins");
+            let plugin_artifact_store =
+                plugin_artifact_store::FileSystemPluginArtifactStore::open_or_create(
+                    plugin_artifact_store_root,
+                )
                 .map_err(|error| std::io::Error::other(error.to_string()))?;
-            app.manage(plugin_store::PluginStoreState::new(plugin_store));
+            app.manage(plugin_artifact_store::PluginArtifactStoreState::new(
+                plugin_artifact_store,
+            ));
 
             #[cfg(target_os = "macos")]
-            app.manage(plugin_sandbox::PlatformSandboxState::new(&app.path().resource_dir()?));
+            app.manage(platform::macos::sandbox::PlatformSandboxState::new(
+                &app.path().resource_dir()?,
+            ));
 
             #[cfg(any(target_os = "macos", target_os = "ios"))]
             {
@@ -99,7 +102,7 @@ pub fn run() {
                 let dev_h = size.height as f64;
 
                 let (render_layer, main_layer) =
-                    layer::install_canvas_layer(&window, (dev_w, dev_h));
+                    platform::apple::layer::install_canvas_layer(&window, (dev_w, dev_h));
 
                 let viewport = Viewport {
                     scale: 1.0,
@@ -109,7 +112,8 @@ pub fn run() {
                     ..Default::default()
                 };
 
-                match host::spawn_render_host(render_layer, (dev_w, dev_h), viewport) {
+                match platform::apple::host::spawn_render_host(render_layer, (dev_w, dev_h), viewport)
+                {
                     Ok(host) => {
                         // Seed the pre-delta background, then a viewport push to
                         // trigger the first render — the bg colour + dot grid paint
@@ -176,13 +180,13 @@ pub fn run() {
             commands::export_node,
             commands::export_node_pdf,
             commands::set_canvas_rect,
-            plugin_store::plugin_store_list,
-            plugin_store::plugin_store_read,
-            plugin_store::plugin_store_activate,
-            plugin_store::plugin_store_update_grants,
-            plugin_store::plugin_store_remove,
+            plugin_artifact_store::plugin_artifact_store_list,
+            plugin_artifact_store::plugin_artifact_store_read,
+            plugin_artifact_store::plugin_artifact_store_activate,
+            plugin_artifact_store::plugin_artifact_store_update_grants,
+            plugin_artifact_store::plugin_artifact_store_remove,
             #[cfg(target_os = "macos")]
-            plugin_sandbox::plugin_sandbox_execute,
+            platform::macos::sandbox::plugin_sandbox_execute,
             plugin_network::plugin_network_request,
         ])
         .build(tauri::generate_context!())

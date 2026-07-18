@@ -4,7 +4,7 @@ import {
   resolveFromContext as resolveFromContextResult,
   resolveCompositeVariableValue as resolveCompositeVariableValueResult,
 } from '../../../src/variables/resolution';
-import type { Variable, TypographyParts, BoxShadowPart, BorderParts, VariableType, AnyVariableValue, CompositeVariableType } from '../../../src/variables/types';
+import type { Variable, TypographyParts, BoxShadowPart, BorderParts, VariableType, AnyVariableValue } from '../../../src/variables/types';
 import { resolvedValue } from './_resultTestUtils';
 
 const resolveVariableValue = (...args: Parameters<typeof resolveVariableValueResult>) =>

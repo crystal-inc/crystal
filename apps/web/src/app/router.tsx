@@ -24,7 +24,7 @@ const routePatterns: RoutePattern[] = [
     match: (path) => (path === '/spike-integration' ? { screen: 'spike-integration' } : null),
     toPath: (route) => (route.screen === 'spike-integration' ? '/spike-integration' : null),
   },
-  // Dev-only phase-9 9b.9 forked-engine validation (the capstone proof).
+  // Dev-only render-core engine validation harness.
   {
     match: (path) =>
       path === '/spike-rendercore-engine' ? { screen: 'spike-rendercore-engine' } : null,

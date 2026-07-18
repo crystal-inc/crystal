@@ -15,7 +15,7 @@ Shell layout for the entire editor viewport.
 | `Editor.TopBar` | Horizontal bar slot at top |
 | `Editor.LeftBar` | Vertical bar slot at left |
 | `Editor.Content` | Main area — flex row for panels + canvas |
-| `Editor.Canvas` | PixiJS canvas mount point |
+| `Editor.Canvas` | Render-core canvas mount point |
 
 ### Toolbar (`ui/toolbar/`)
 

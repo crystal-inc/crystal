@@ -1,7 +1,7 @@
 import { hasComponent, type BaseNode } from '@repo/engine/nodes';
 import { layoutTextDoc } from '../shapes/text/layout';
 import { firstLineBaselineOffset } from '../shapes/text/baseline';
-import { getActiveTextLayoutSource } from '../render-core/activeTextLayoutSource';
+import { getActiveTextLayoutSource } from '../render-core/readback/activeTextLayoutSource';
 import type { LayoutResult } from '../shapes/text/types';
 
 /** Shared baseline oracle for committed and projected auto-layout passes. */

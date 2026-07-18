@@ -1,10 +1,8 @@
 /**
  * Task 9a.1 — END-TO-END LIVE-DOC INTEGRATION SPIKE (GATE-ZERO for the flip).
  *
- * THROWAWAY measurement harness. render-core (Skia/Rust/WASM) was built behind
- * PixiJS across phases 0-8 but has NEVER been wired into the live editor
- * end-to-end. This screen is the FIRST time the delta + presence + chrome path
- * runs against a REAL `SceneGraph` + `LocalScene` + presence over a realistic
+ * Throwaway measurement harness for the delta + presence + chrome path running
+ * end-to-end against a real `SceneGraph` + `LocalScene` + presence over a realistic
  * doc (`real-file`, ~10k mixed nodes) in the browser.
  *
  * The deliverable is the MEASUREMENT + the blocker verdict, NOT production code.
@@ -33,14 +31,14 @@ import { createNode, hasComponent, type TransformComponent } from '@repo/engine/
 import { getNodeWorldBounds } from '@repo/engine/geometry';
 import { solidFill } from '@repo/paint';
 import type { GesturePresence, NodeComponentOverride } from '@repo/renderer/core/PresenceProvider';
-import { DeltaSerializerV2 } from '@repo/renderer/render-core/DeltaSerializerV2';
+import { DeltaSerializerV2 } from '@repo/renderer/render-core/delta/DeltaSerializerV2';
 import {
   createPresenceModifierBridge,
   type BaseLocalBox,
   type PresenceModifierBridge,
-} from '@repo/renderer/render-core/PresenceModifierBridge';
-import { buildChromeState } from '@repo/renderer/render-core/ChromeStateBuilder';
-import { serializeChrome } from '@repo/renderer/render-core/encodeChrome';
+} from '@repo/renderer/render-core/preview/PresenceModifierBridge';
+import { buildChromeState } from '@repo/renderer/render-core/chrome/ChromeStateBuilder';
+import { serializeChrome } from '@repo/renderer/render-core/chrome/encodeChrome';
 import { buildBenchScene } from '../bench/buildBenchScene';
 import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
 import { installRenderCoreFontPush } from './installRenderCoreFontPush';

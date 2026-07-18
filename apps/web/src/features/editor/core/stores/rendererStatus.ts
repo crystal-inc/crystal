@@ -3,10 +3,10 @@ import { create } from 'zustand';
 /**
  * Session-local status of the single canvas render-core backend.
  *
- * render-core is the ONLY renderer — there is no PixiJS fallback rung. When the
+ * render-core is the only renderer. When the
  * canonical backend can't load/init, loses a WebGL context it can't restore, or
- * (native) latches its IPC host dead mid-session, there is nowhere to descend to.
- * Rather than leave a black canvas silently, `useCanvasEngine` writes a `fatal`
+ * native host latches its IPC connection dead mid-session, `useCanvasEngine`
+ * writes a `fatal`
  * status here and `RendererFatalOverlay` (mounted in `CanvasRoot`) renders a
  * visible, typed message. The document is never touched, so the failure is a
  * rendering outage, not data loss.

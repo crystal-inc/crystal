@@ -22,9 +22,8 @@
  *
  * Keep-awake contract: `isAnimating()` is true while ANY user is still easing.
  * The engine's render loop reads it to `addAnimation` / `removeAnimation` a
- * `RenderScheduler` token — 7f.3 is the FIRST animation-token consumer. The live
- * wiring is on the v2/spike path (multiplayer isn't live in the PixiJS editor yet,
- * so the live path stays dormant — no remote presences).
+ * `RenderScheduler` token. The path stays dormant until remote presences are
+ * available.
  *
  * Input source: a `Map<userId, RemoteCursorTarget>` handed to `setTargets` on each
  * remote presence tick. `PresenceProvider.getRemotePresences()` does NOT yet carry

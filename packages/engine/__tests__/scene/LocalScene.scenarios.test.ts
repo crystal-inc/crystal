@@ -14,7 +14,7 @@ import { describe, it, expect, vi } from 'vitest';
 import { LocalScene } from '../../src/scene/LocalScene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '../../src/nodes/factory';
-import { indexAfter, indexBefore, indexBetween } from '../../src/crdt/FractionalIndex';
+import { indexAfter, indexBefore } from '../../src/crdt/FractionalIndex';
 
 /** Deep-clone snapshot of every node currently in the graph, sorted by id, so
  *  we can prove that no LocalScene mutation reaches into the SceneGraph. */

@@ -2,8 +2,8 @@
 
 /**
  * Pure decision state machine for the render-on-demand rAF loop. Holds no
- * Pixi, no rAF, no DOM — just the booleans the loop reads to decide whether
- * to run a frame and whether to re-arm for the next one. CanvasEngine owns the
+ * renderer, rAF, or DOM state — just the booleans the loop reads to decide whether
+ * to run a frame and whether to re-arm for the next one. The engine owns the
  * actual `requestAnimationFrame` plumbing and consults this on every frame.
  *
  * Two sources keep the loop awake:

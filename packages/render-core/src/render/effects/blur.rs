@@ -57,8 +57,8 @@ pub fn fused_leaf_blur_sigma(shape: &Shape, is_container: bool, sigma_cap: f32) 
 }
 
 /// Push one `save_layer` per visible layer-blur effect of `shape` (σ =
-/// radius/2 each, array order = nested order — PixiJS applies its filter list
-/// sequentially), returning how many layers were pushed so the caller can
+/// radius/2 each, array order = nested order), returning how many layers were
+/// pushed so the caller can
 /// `restore()` them after painting the node's WHOLE scope (shadows, body,
 /// children — see the blur-children note in `paint.rs`). BackgroundBlur is
 /// NOT a per-node tile effect (it reads the composited backdrop beneath the

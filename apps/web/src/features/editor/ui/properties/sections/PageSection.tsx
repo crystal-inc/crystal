@@ -4,9 +4,9 @@ import { rgbaToHex, hexToRgba, type Paint } from '@repo/paint';
 import { ColorSwatch, ColorPickerPopover } from '@repo/ui-kit/color';
 import { SegmentedControl } from '@repo/ui-kit/inputs/SegmentedControl';
 import {
-  useCanvasPreferencesStore,
+  useCanvasPreferences,
   type CanvasBackgroundPattern,
-} from '@/features/editor/core/stores/canvasPreferences';
+} from '@/features/editor/core/hooks/useCanvasPreferences';
 import { useOwnedCanvasBackgroundLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { Properties } from '../index';
 
@@ -15,8 +15,7 @@ import { Properties } from '../index';
  *  full-width chip rows on `--panel-input-bg`) so the two states feel like
  *  one panel, not two. */
 export function PageSection() {
-  const canvasBg = useCanvasPreferencesStore((state) => state.background);
-  const setBackground = useCanvasPreferencesStore((state) => state.setBackground);
+  const { background: canvasBg, setBackground } = useCanvasPreferences();
   const [anchorRect, setAnchorRect] = useState<DOMRect | null>(null);
   // A color-picker DRAG fires onChange every frame; route it through the
   // batch-on-release gesture so the whole drag previews live on the canvas

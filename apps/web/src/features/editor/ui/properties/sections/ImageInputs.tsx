@@ -3,7 +3,7 @@ import { useImage } from '../hooks/useImage';
 import { Properties } from '../index';
 import { PropertyInput } from '../inputs';
 import { Select } from '@repo/ui-kit/inputs/Select';
-import { readFileAsDataURL } from '@/shared/utils/image';
+import { readFileAsDataURL } from '@repo/shared';
 import { isMixed, valueOrFallback } from '@/features/editor/core/utils/mixed';
 import { IMAGE_ADJUSTMENT_ORDER, type ImageAdjustments } from '@repo/paint';
 import type { ImageFit } from '@repo/engine/nodes';

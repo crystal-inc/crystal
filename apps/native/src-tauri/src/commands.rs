@@ -500,7 +500,7 @@ pub fn set_canvas_rect(
             let state = handle.state::<AppState>();
             let guard = state.main_layer.lock().unwrap_or_else(|e| e.into_inner());
             if let Some(layer) = guard.as_ref() {
-                crate::layer::set_layer_frame(&layer.0, x, y, w, h, viewport_h);
+                crate::platform::apple::layer::set_layer_frame(&layer.0, x, y, w, h, viewport_h);
             }
         }
         #[cfg(not(any(target_os = "macos", target_os = "ios")))]

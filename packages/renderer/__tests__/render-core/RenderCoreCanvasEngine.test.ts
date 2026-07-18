@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
 import type { SceneGraph } from '@repo/engine/scene';
-import { cssToPixi } from '@repo/paint';
+import { cssToRgb24 } from '@repo/paint';
 import { CANVAS_BACKGROUND_GESTURE_SLOT } from '../../src/core/PresenceProvider';
 import {
   RenderCoreCanvasEngine,
@@ -11,23 +11,23 @@ import {
   type FrameMetricsSample,
   type ReloadRequiredInfo,
 } from '../../src/render-core/RenderCoreCanvasEngine';
-import type { FrameMetricsSnapshot } from '../../src/render-core/FrameMetricsSnapshot';
+import type { FrameMetricsSnapshot } from '../../src/render-core/readback/FrameMetricsSnapshot';
 import {
   EXPORT_FORMAT_CODE,
   DEFAULT_JPEG_QUALITY,
   type RenderCoreExportExports,
-} from '../../src/render-core/ExportChannel';
+} from '../../src/render-core/readback/ExportChannel';
 import {
   registerAsset,
   clearAssetRegistry,
-} from '../../src/render-core/assetRegistry';
+} from '../../src/render-core/channels/assetRegistry';
 import { DirtyTracker } from '../../src/core/DirtyTracker';
 import { ViewportManager } from '../../src/systems/ViewportManager';
 import { SpatialIndexSystem } from '../../src/systems/SpatialIndexSystem';
 import { SelectionHandler } from '../../src/interactions/handlers/SelectionHandler';
 import type { CanvasStateProvider } from '../../src/types';
 import type { GesturePresence, PresenceProvider } from '../../src/core/PresenceProvider';
-import { DecodedPoolV2, applyDeltaV2ToPool } from './_deltaDecodeV2';
+import { DecodedPoolV2, applyDeltaV2ToPool } from './delta/_deltaDecodeV2';
 
 /**
  * A recording {@link RenderCoreHandle}: every wasm-bound call is logged so the
@@ -379,7 +379,7 @@ describe('RenderCoreCanvasEngine', () => {
       | { kind: 'setBackground'; bg: number; dot: number; pattern: number }
       | undefined;
     expect(bg).toBeDefined();
-    expect(bg!.bg).toBe(cssToPixi('#ff0000')); // the override, NOT committed 0xf5f5f5
+    expect(bg!.bg).toBe(cssToRgb24('#ff0000')); // the override, NOT committed 0xf5f5f5
     expect(bg!.pattern).toBe(1); // 'plain'
     expect(bg!.dot).toBe(0xcccccc); // dot colour stays from the committed theme
 
@@ -437,7 +437,7 @@ describe('RenderCoreCanvasEngine', () => {
     engine.destroy();
   });
 
-  it('ViewportManager under render-core calls set_viewport (not a Pixi container mutate)', () => {
+  it('ViewportManager forwards viewport state to render-core', () => {
     const { core, calls } = recordingCore();
     const graph = seedGraph();
     const sp = makeStateProvider(graph);
@@ -453,7 +453,7 @@ describe('RenderCoreCanvasEngine', () => {
     // Pan/zoom the viewport + wake → ViewportManager pushes set_viewport. The
     // viewport's SCREEN-CSS pan (x: -150, y: 75) is converted to render-core's
     // WORLD-space pan by dividing by the scale (÷2 → -75, 37.5), so the on-screen
-    // device translation (tx·scale·dpr) matches the PixiJS content-container pan.
+    // device translation is tx·scale·dpr in render-core screen space.
     sp.provider.setViewport({ x: -150, y: 75, scale: 2 });
     engine.markDirty();
     flushFrames(1);
@@ -1444,8 +1444,8 @@ describe('RenderCoreCanvasEngine', () => {
     });
 
     it('returns null when the handle did not inject the export exports (graceful degrade)', () => {
-      // The shared recordingCore has NO rasterExport (an older build / PixiJS
-      // fallback / a test stub) → no channel → apps/web reports "unavailable".
+      // The shared recordingCore has no rasterExport (an older build or a test
+      // stub) → no channel → apps/web reports "unavailable".
       const { core } = recordingCore();
       const { engine } = initExportEngine(core);
       expect(engine.getExportChannel()).toBeNull();

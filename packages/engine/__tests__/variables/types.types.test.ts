@@ -44,7 +44,7 @@ expectTypeOf({} as CompositeVariableValue<'typography'>).toMatchTypeOf<
 
 // Mutual exclusion: source and parts cannot coexist
 // @ts-expect-error both source and parts must not coexist
-const bothSourceAndParts: CompositeVariableValue<'typography'> = {
+const _bothSourceAndParts: CompositeVariableValue<'typography'> = {
   type: 'typography',
   source: 'x',
   parts: { fontSize: '16px' },
@@ -53,11 +53,11 @@ const bothSourceAndParts: CompositeVariableValue<'typography'> = {
 // composite parts are FLAT STRINGS (not nested Tokens)
 expectTypeOf({} as TypographyParts['fontSize']).toEqualTypeOf<string | undefined>();
 
-const dim: AnyVariableValue = { type: 'dimension', source: '16px' };
-const colour: AnyVariableValue = {
+const _dim: AnyVariableValue = { type: 'dimension', source: '16px' };
+const _colour: AnyVariableValue = {
   type: 'color',
   source: '#fff',
   modifier: { type: 'darken', value: '0.1', space: 'lch' },
 };
-const typo: AnyVariableValue = { type: 'typography', parts: { fontSize: '16px' } };
-const typoRef: AnyVariableValue = { type: 'typography', source: '{some.typo}' };
+const _typo: AnyVariableValue = { type: 'typography', parts: { fontSize: '16px' } };
+const _typoRef: AnyVariableValue = { type: 'typography', source: '{some.typo}' };

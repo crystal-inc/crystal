@@ -5,7 +5,7 @@
 // GROUND TRUTH. The single VRAM number is Skia's
 // `DirectContext::resource_cache_usage().resource_bytes` — it already counts
 // EVERY GPU texture this context allocated (tile surfaces, instance snapshots,
-// decoded images, text MSDF/SkParagraph atlases, Skia internals). The 8a bench
+// decoded images, Skia text resources, and internal buffers). The benchmark
 // proved tiles are inside it (the `text_residual` identity only holds with
 // tiles counted), so the budget caps `resource_bytes` DIRECTLY — never
 // `resource_bytes + tile_pool_bytes` (that double-counts the tiles).
@@ -77,7 +77,7 @@ pub const SKIA_LIMIT_HEADROOM: f32 = 0.12;
 pub const SOFT_TARGET_FRACTION: f32 = 0.8;
 
 /// The MOST of the global cap the tile pool may claim: 50%. Tiles are the
-/// largest single pool but must leave room for text atlases + decoded images +
+/// largest single pool but must leave room for text resources + decoded images +
 /// instance snapshots, so they never take more than half the ceiling. The
 /// derived sub-budget is `min(global × 0.5, TILE_POOL_BYTES, per-target cap)`.
 pub const TILE_POOL_GLOBAL_FRACTION: f32 = 0.5;

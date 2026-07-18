@@ -210,7 +210,8 @@ Apps/web's `atomicWithPreSelectionSnapshot` is a thin specialization of this —
 Kept in sync via per-page `NodeLifecycleHooks` (hook contract defined in `@repo/engine/scene`):
 
 - **`ValueSourceIndex`** — `referenced source path → BoundNodeRef[]`. A node's `valueSources` entries each hold a source string; the index keys off every path the source references (`findReferences`), so an expression like `{a} * {b}` registers under both. Used by `propagateValueSources` and rename-with-consumers. Maintains a reverse index `pageId:nodeId → Set<path>` so `onNodeRemoved` is O(k) instead of O(all paths).
-- **`ComponentRegistry`** — `pageId → Set<componentSetId>`. Used by the renderer's `ComponentSetResizer` system.
+- **`ComponentRegistry`** — `pageId → Set<componentSetId>`. Used by renderer
+  scene-geometry projection and component operations.
 
 Both are wired in `WorkspaceDoc.bootstrapPage`: each page gets merged hooks from both indexes, attached via `SceneGraph.setHooks`. On page removal, both indexes drop the page's entries.
 

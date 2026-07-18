@@ -1,0 +1,196 @@
+/// A rotated world-space box (x/y top-left, w/h size, rotation in radians).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChromeBox {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    pub rotation: f32,
+}
+
+/// One selected node's chrome: its bounding box plus the decorations the chrome
+/// pass should draw for it (handles, drop-target highlight, component tint).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeSelection {
+    pub bbox: ChromeBox,
+    pub is_component: bool,
+    pub is_primary: bool,
+    pub show_handles: bool,
+    pub is_drop_target: bool,
+    /// Which of the 8 transform handles are active (bitmask, encoder-defined).
+    pub handle_mask: u8,
+}
+
+/// A snap guide line. `axis` 0 = vertical line at world x = `value`; 1 =
+/// horizontal line at world y = `value`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SnapLine {
+    pub axis: u8,
+    pub value: f32,
+}
+
+/// A container label (frame/section/component-set name) above a node's box.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeLabel {
+    pub bbox: ChromeBox,
+    pub font_size: f32,
+    pub color: u32,
+    pub selected: bool,
+    pub hovered: bool,
+    pub text: String,
+}
+
+/// A remote collaborator's cursor (world position + their color + name).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeCursor {
+    pub x: f32,
+    pub y: f32,
+    pub color: u32,
+    pub name: String,
+}
+
+/// The corner-radius drag handles for the single eligible selected node: its
+/// world box (x/y top-left, w/h, rotation in radians) plus the four effective
+/// corner radii (TL/TR/BR/BL). PURE WORLD — the chrome pass applies the screen-px
+/// 16px inset floor + the 3.5px circle + the 1px stroke render-side (constant-px).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeCornerHandles {
+    pub bbox: ChromeBox,
+    /// Effective corner radii in world units, TL/TR/BR/BL order.
+    pub radii: [f32; 4],
+}
+
+/// One path-edit overlay vertex: the anchor + the two optional bezier control-
+/// handle ENDPOINTS, all in PURE WORLD space. TS applies the local→world affine
+/// (the bug-fix locus) so the handles ride the wire as absolute world points, NOT
+/// offsets — the chrome pass just projects. A FLAT list across all subpaths (the
+/// overlay draws independent per-vertex squares + handle stubs; no inter-vertex or
+/// curve lines, so subpath boundaries don't matter for the overlay).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromePathVertex {
+    /// Anchor world point.
+    pub ax: f32,
+    pub ay: f32,
+    /// In-handle world endpoint (only meaningful when `has_in`).
+    pub in_x: f32,
+    pub in_y: f32,
+    /// Out-handle world endpoint (only meaningful when `has_out`).
+    pub out_x: f32,
+    pub out_y: f32,
+    pub has_in: bool,
+    pub has_out: bool,
+}
+
+/// One live-measurement dimension line (7c.2): a world segment between the
+/// dragged box's edge and its nearest neighbor / parent edge, with short
+/// perpendicular end-ticks. PURE WORLD endpoints — the chrome pass projects with
+/// the SAME `world_to_device` as everything else, then strokes red + draws the
+/// constant-px ticks where `start_tick` / `end_tick` are set. The distance NUMBER
+/// rides the existing label path (red label anchored at the segment midpoint), not
+/// this record.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeMeasureLine {
+    pub x1: f32,
+    pub y1: f32,
+    pub x2: f32,
+    pub y2: f32,
+    pub start_tick: bool,
+    pub end_tick: bool,
+    /// Equal-spacing affordance (7c.3): when set, the chrome pass draws a small
+    /// `=` marker at the segment midpoint (the "distribute evenly" cue).
+    pub equal_mark: bool,
+}
+
+/// One remote collaborator's selection box (7f.3): a rotated world box drawn in
+/// THAT user's color. Distinct from the local `ChromeSelection` (which derives its
+/// color from flags + theme and carries handles) — a remote peer's selection is a
+/// plain colored outline with no handles, so it rides its own per-record-color
+/// wire path and never disturbs the local-selection draw.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeRemoteSelection {
+    pub bbox: ChromeBox,
+    /// The remote user's color (RGBA straight-alpha, `0xRRGGBBAA`).
+    pub color: u32,
+}
+
+/// One pen-creation affordance (9b.12), all coords PURE WORLD, drawn in the
+/// selection color by the chrome pass. THREE shapes ride this one record,
+/// discriminated by flags:
+/// - `is_rubber_band` — a line from the last placed vertex `(x1,y1)` to the live
+///   cursor `(x2,y2)` (the transient rubber-band segment).
+/// - `is_hint` — a ring at `(x1,y1)` (the cursor-proximity "vertex here" hint);
+///   `x2`/`y2` unused.
+/// - `is_hint` + `is_connect` — additionally an amber `×` close-path cross at
+///   `(x1,y1)`.
+///
+/// The pen's vertex squares + bezier handles are NOT pen guides — they ride the
+/// `path_vertices` records (same shapes as path-edit), so this record covers only
+/// the rubber-band + hint/connect affordances.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromePenGuide {
+    pub x1: f32,
+    pub y1: f32,
+    pub x2: f32,
+    pub y2: f32,
+    pub is_rubber_band: bool,
+    pub is_hint: bool,
+    pub is_connect: bool,
+}
+
+/// One layout-grid overlay band (L2b): an axis-aligned WORLD-space band rect
+/// (x/y top-left, w/h) filled with the grid's own color. The TS producer
+/// (`collectLayoutGridsChrome`) projected the engine's frame-local
+/// `computeGridLines` bands to world by the frame's world offset (rotation NOT
+/// applied — bands are axis-aligned, the v1 limitation), so the chrome pass just
+/// fills each rect at `world_to_device` (zoom-crisp, scales with content). No
+/// blob content — the record group is APPENDED last (after pen guides), so every
+/// earlier record's byte position is unchanged. `w`/`h` are sanitized to `>= 0`
+/// at decode (the same wire-boundary guard the boxes get).
+#[derive(Clone, Debug, PartialEq)]
+pub struct ChromeLayoutGrid {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+    /// The grid's fill color (RGBA straight-alpha, `0xRRGGBBAA` — usually low alpha).
+    pub color: u32,
+}
+
+/// The full decoded chrome snapshot for one frame. `Default` is empty chrome
+/// (nothing to draw) — the cleared state when an empty/zero-len push arrives.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ChromeState {
+    pub selection: Vec<ChromeSelection>,
+    pub snap_lines: Vec<SnapLine>,
+    /// Marquee selection rectangle (axis-aligned, rotation 0). `None` = no marquee.
+    pub marquee: Option<ChromeBox>,
+    /// Hover outline box. `None` = nothing hovered.
+    pub hover: Option<ChromeBox>,
+    pub labels: Vec<ChromeLabel>,
+    pub cursors: Vec<ChromeCursor>,
+    /// Corner-radius drag handles for the single eligible node. Empty when no
+    /// single node with a `cornerRadius` component is selected (the TS gating).
+    pub corner_handles: Vec<ChromeCornerHandles>,
+    /// Path-edit overlay vertices for the single node being path-edited. Empty
+    /// when nothing is being edited (the TS `getEditingPathId()` gating).
+    pub path_vertices: Vec<ChromePathVertex>,
+    /// Live-measurement dimension lines (7c.2). Empty when not dragging / no
+    /// neighbor within reach (the TS `computeMeasurements` gating).
+    pub measure_lines: Vec<ChromeMeasureLine>,
+    /// Remote collaborators' selection boxes (7f.3), each in that user's color.
+    /// Empty until multiplayer is live (no remote presences).
+    pub remote_selections: Vec<ChromeRemoteSelection>,
+    /// Pen-creation affordances (9b.12) — the rubber-band segment + vertex hint
+    /// ring / connect cross for the active pen gesture. Empty when not drawing.
+    pub pen_guides: Vec<ChromePenGuide>,
+    /// Layout-grid overlay bands (L2b) — the column/row/grid overlay rects for
+    /// EVERY frame carrying a visible layout grid (not just the selection —
+    /// mainstream-tool parity). Empty when no frame has a grid.
+    pub layout_grids: Vec<ChromeLayoutGrid>,
+    /// Theme selection accent color (RGBA), straight from the header.
+    pub selection_color: u32,
+    /// Theme primary accent color (RGBA) — e.g. component / primary-selection tint.
+    pub primary_color: u32,
+    /// Active theme byte (`CHROME_THEME_LIGHT` / `CHROME_THEME_DARK`).
+    pub theme: u8,
+}

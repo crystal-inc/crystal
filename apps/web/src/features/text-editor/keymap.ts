@@ -93,7 +93,7 @@ function buildLayoutForNode(node: EditingNodeSnapshot) {
  * Vertical-arrow + Home/End navigation that reads the same engine layout
  * that paints the caret. PM's `baseKeymap` ArrowDown navigates via
  * `Range.getClientRects` against the contenteditable's DOM lines — those
- * lines can drift from PixiJS's painted lines on proportional fonts, percent
+ * lines can drift from canvas-painted lines on proportional fonts, percent
  * line-height, or any font-fallback divergence. Mounting this keymap with
  * HIGHER priority than `baseKeymap` makes vertical navigation match the
  * caret's visible path by construction.

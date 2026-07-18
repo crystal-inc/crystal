@@ -1,4 +1,4 @@
-import type { EngineContext } from '../core/EnginePlugin';
+import type { SharedEngineContext } from '../core/EnginePlugin';
 import type { ModifierKey } from './matching';
 import { handleDelete, handleBooleanOp, handleFlatten, handleEnterEditing } from './actions';
 
@@ -7,7 +7,7 @@ export interface KeyboardShortcut {
   modifiers?: ModifierKey[];
   /** Whether the keyboard handler auto-calls `e.preventDefault()` before invoking the action. Default `true`. */
   preventDefault?: boolean;
-  action: (context: EngineContext, key: string) => void;
+  action: (context: SharedEngineContext, key: string) => void;
 }
 
 // Copy / paste are deliberately absent — they're handled by ClipboardHandler

@@ -2,6 +2,14 @@
 // (svg / figma / web) normalizes into, plus its off-document validator.
 export * from './source-ir';
 
+// The shared asset-staging pass both bulk importers run to lower each image
+// node's inline data-URL into a content-addressed asset store.
+export {
+  stageImageNodeAssets,
+  type StageImageFailure,
+  type StageImageResult,
+} from './stageImageNodeAssets';
+
 // The SVG round-trip fidelity matrix — the (feature × stage) evidence table the
 // Phase-5 gate records.
 export {

@@ -7,13 +7,13 @@
  * and the serializer are held privately inside `RenderCoreCanvasEngine`
  * (packages/renderer) — the engine instance never escapes its mount closure. So,
  * exactly like the text-layout read-back
- * (`@repo/renderer/render-core/activeTextLayoutSource`), apps/web reads the export
+ * (`@repo/renderer/render-core/readback/activeTextLayoutSource`), apps/web reads the export
  * channel through a module-level seam: the render-core engine registers a real
  * channel on init (bound to its private `mod` + `serializer.internedId`), and the
  * export op resolves it here.
  *
- * When no render-core engine has registered (the PixiJS fallback is mounted, or the
- * engine isn't up yet), `getActiveExportChannel()` returns `null` and the export
+ * Before the render-core engine registers, `getActiveExportChannel()` returns
+ * `null` and the export
  * flow reports "export unavailable" rather than downloading an empty/broken file
  * (Rule 2: never-silent). SVG export (X1) is a separate pure-engine path that does
  * NOT go through this seam and works today.
@@ -23,7 +23,7 @@ import type { ExportResourceLimits, ExportResult } from '@repo/engine/export';
 
 /** The render-core export formats: png/jpg (X2 raster) + pdf (Task 5.6 vector).
  *  SVG is X1 (a string, separate path). Kept structurally identical to
- *  render-core's `ExportFormat` (`@repo/renderer/render-core/ExportChannel`) so the
+ *  render-core's `ExportFormat` (`@repo/renderer/render-core/readback/ExportChannel`) so the
  *  engine-registered channel drops in without an adapter. */
 export type RasterExportFormat = 'png' | 'jpg' | 'pdf';
 
@@ -63,7 +63,7 @@ let activeChannel: RasterExportChannel | null = null;
 /**
  * Register the active raster-export channel (the render-core engine does this on
  * init, bound to its wasm module + interned-id resolver). Pass `null` to clear it
- * (engine destroy / PixiJS backend / before render-core attaches). Idempotent.
+ * on engine destroy or before a replacement attaches. Idempotent.
  */
 export function setActiveExportChannel(channel: RasterExportChannel | null): void {
   activeChannel = channel;

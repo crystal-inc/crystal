@@ -41,8 +41,7 @@ fn draw_placeholder_icon(canvas: &Canvas, w: f32, h: f32, world_opacity: f32) {
     stroke_paint.set_alpha_f(stroke_paint.alpha_f() * world_opacity);
     canvas.draw_rect(frame, &stroke_paint);
 
-    // Mountain polygon — fill `#CCCCCC` (ImageLoader.ts:46-52). The TS path is
-    // an open polyline that PixiJS implicitly closes on fill; we close it.
+    // Mountain polygon — fill `#CCCCCC`. Close the source polyline explicitly.
     let mut pb = PathBuilder::new();
     pb.move_to((cx - icon_size * 0.6, cy + icon_size * 0.4));
     pb.line_to((cx - icon_size * 0.1, cy - icon_size * 0.1));

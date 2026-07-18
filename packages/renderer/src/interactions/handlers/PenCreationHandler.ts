@@ -3,11 +3,7 @@ import { createNode, type BaseNode, type PathVertex } from '@repo/engine/nodes';
 import { computeVertexBounds, normalizeVertices } from '@repo/engine/paths';
 import { findFrameAtPoint } from '@repo/engine/scene';
 import type { InteractionMode } from '../../types';
-import {
-  CONNECT_DIST,
-  type PenPreviewRenderer,
-  type PenPreviewState,
-} from '../../rendering/PenPreviewRenderer';
+import { CONNECT_DIST, type PenPreviewState } from '../../render-core/chrome/penChromeTypes';
 import { isKey } from '../../shortcuts/matching';
 import { BaseInputHandler, type InteractionCancelReason } from '../InteractionLayer';
 import { StagedPathCreation } from '../StagedPathCreation';
@@ -37,10 +33,6 @@ export class PenCreationHandler extends BaseInputHandler {
   private cursorWorld: { x: number; y: number } | null = null;
   private unsubscribeKeys?: () => void;
 
-  private getPreview(): PenPreviewRenderer | undefined {
-    return this.context.getPlugin<PenPreviewRenderer>('pen-preview');
-  }
-
   getPenPreviewState(): PenPreviewState | null {
     if (!this.drawing) return null;
     return {
@@ -49,10 +41,6 @@ export class PenCreationHandler extends BaseInputHandler {
       cursorWorld: this.cursorWorld,
       parentOffset: this.parentOffset,
     };
-  }
-
-  private updateChrome(): void {
-    this.getPreview()?.setPreview(this.getPenPreviewState());
   }
 
   isActiveInMode(mode: InteractionMode): boolean {
@@ -89,7 +77,6 @@ export class PenCreationHandler extends BaseInputHandler {
 
     this.currentVertices.push(straightVertex(localX, localY));
     this.projectPath();
-    this.updateChrome();
   }
 
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void {
@@ -98,7 +85,6 @@ export class PenCreationHandler extends BaseInputHandler {
     this.cursorWorld = worldPoint;
 
     if (!this.dragStartPoint) {
-      this.updateChrome();
       return;
     }
 
@@ -106,7 +92,6 @@ export class PenCreationHandler extends BaseInputHandler {
     const dy = worldPoint.y - this.dragStartPoint.y;
     if (Math.hypot(dx, dy) > 2) this.isDragging = true;
     if (!this.isDragging) {
-      this.updateChrome();
       return;
     }
 
@@ -130,7 +115,6 @@ export class PenCreationHandler extends BaseInputHandler {
       last.vertexType = 'mirrored';
     }
     this.projectPath();
-    this.updateChrome();
   }
 
   onPointerUp(_event: PointerEvent, _canvas: HTMLCanvasElement): void {
@@ -191,7 +175,6 @@ export class PenCreationHandler extends BaseInputHandler {
       return;
     }
     this.projectPath();
-    this.updateChrome();
   }
 
   private projectPath(): void {
@@ -264,7 +247,6 @@ export class PenCreationHandler extends BaseInputHandler {
     this.dragStartPoint = null;
     this.isDragging = false;
     this.cursorWorld = null;
-    this.updateChrome();
   }
 
   private toWorld(event: PointerEvent, canvas: HTMLCanvasElement) {

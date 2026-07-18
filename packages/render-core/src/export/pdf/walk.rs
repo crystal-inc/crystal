@@ -1,0 +1,189 @@
+//! The recursive scene-mirror walk (`emit_node` DFS): pushes each node's local
+//! transform (+ opacity / clip), draws its body (`emit_body`), recurses under the
+//! clip, and unwinds LIFO — exactly as the raster `paint_subtree` composes onto the
+//! canvas CTM. Non-vector effects raster-isolate the smallest safe subtree
+//! (`emit_effect_island`); a backdrop is omitted honestly.
+
+use krilla::geom::{Size, Transform as KTransform};
+use krilla::image::Image as KImage;
+use krilla::surface::Surface;
+
+use crate::render::geometry::silhouette;
+use crate::render::transform::local_matrix;
+use crate::scene::shape::{Kind, Shape};
+
+use super::convert::{matrix_to_krilla, norm, path_to_krilla};
+use super::effects::{effect_disposition, EffectDisposition};
+use super::paint::{build_fill, build_stroke, shape_fill_rule};
+use super::report::DegradationCode;
+use super::text::emit_text;
+use super::EmitCtx;
+
+/// Emit one node + its subtree. Pushes the node's local transform (+ opacity /
+/// clip), draws its body (image / fills / strokes / text), recurses into
+/// children UNDER the clip, then unwinds the pushes LIFO. A hidden node (and its
+/// subtree) is skipped, matching the raster walk's `visible` gate.
+pub(super) fn emit_node(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
+    let shape = match ctx.pool.get(id) {
+        Some(s) if s.visible => s.clone(),
+        _ => return,
+    };
+    let eff = ctx.modifiers.effective_local(&shape);
+    let local = local_matrix(&eff, shape.flip_horizontal);
+
+    surface.push_transform(&matrix_to_krilla(&local));
+
+    // EFFECT ISOLATION (Task 5.5). A node carrying a non-vector-representable effect
+    // is not vector-walked: a drop/inner shadow or layer blur raster-isolates the
+    // SMALLEST safe subtree (the node + descendants + effect reach) as ONE embedded
+    // image — its descendants are NOT also vector-emitted (no double-paint); a
+    // backdrop (`backgroundBlur`) is omitted honestly (its frost samples the
+    // composited backdrop beneath, which a minimal subtree bake can't capture).
+    let mut skip_body = false;
+    match effect_disposition(&shape) {
+        EffectDisposition::Rasterize => {
+            emit_effect_island(surface, ctx, id);
+            surface.pop(); // local
+            return; // the island IS the whole subtree — no vector body/children
+        }
+        EffectDisposition::BackdropOmitted => {
+            ctx.report.note(DegradationCode::BackdropUnsupported, id);
+            // The frost body is skipped (matching the raster walk's `is_backdrop`
+            // body skip); the clip + children still emit as normal content.
+            skip_body = true;
+        }
+        EffectDisposition::Plain => {}
+    }
+
+    let opacity_pushed = shape.opacity < 1.0;
+    if opacity_pushed {
+        surface.push_opacity(norm(shape.opacity));
+    }
+
+    // `clip_content` clips this node's body AND all descendants — pushed before
+    // the body and popped after the children.
+    let clip_pushed = if shape.clip_content {
+        silhouette(&shape, &eff)
+            .as_ref()
+            .and_then(path_to_krilla)
+            .map(|clip| {
+                surface.push_clip_path(&clip, &shape_fill_rule(&shape));
+                true
+            })
+            .unwrap_or(false)
+    } else {
+        false
+    };
+
+    if !skip_body {
+        emit_body(surface, ctx, &shape, &eff, id);
+    }
+
+    for &child in ctx.pool.children_of(id) {
+        if ctx.hard_error.is_some() {
+            break;
+        }
+        emit_node(surface, ctx, child);
+    }
+
+    if clip_pushed {
+        surface.pop();
+    }
+    if opacity_pushed {
+        surface.pop();
+    }
+    surface.pop();
+}
+
+/// Draw a node's raster-isolated effect island under its already-pushed `local`
+/// matrix, then record `effect-rasterized`. The island's `local_rect` places + sizes
+/// the image in the node's own frame, so the surface CTM (which carries `local`, incl.
+/// rotation, plus every ancestor's opacity/clip) lands it exactly where the canvas
+/// paints. Never-silent: the degradation is recorded whether or not the island
+/// materialized (an over-cap / absent island still records — the subtree just paints
+/// no pixels, mirroring the raster export's over-cap→empty policy).
+fn emit_effect_island(surface: &mut Surface<'_>, ctx: &mut EmitCtx<'_>, id: u32) {
+    if let Some(island) = ctx.effects.rasterize(id) {
+        let (lx, ly, lw, lh) = island.local_rect;
+        if island.px_w > 0 && island.px_h > 0 {
+            if let Some(size) = Size::from_wh(lw, lh) {
+                let kimage = KImage::from_rgba8(island.rgba, island.px_w, island.px_h);
+                surface.push_transform(&KTransform::from_translate(lx, ly));
+                surface.draw_image(kimage, size);
+                surface.pop();
+            }
+        }
+    }
+    ctx.report.note(DegradationCode::EffectRasterized, id);
+}
+
+/// The node's own painted content, in the raster order: image, then fills
+/// (bottom-to-top), then strokes. Text/instance are recorded as deferred
+/// degradations for this task.
+fn emit_body(
+    surface: &mut Surface<'_>,
+    ctx: &mut EmitCtx<'_>,
+    shape: &Shape,
+    eff: &crate::scene::modifiers::EffectiveLocal,
+    id: u32,
+) {
+    if ctx.hard_error.is_some() {
+        return;
+    }
+    match shape.kind {
+        Kind::Text => {
+            emit_text(surface, ctx, shape, eff, id);
+            return;
+        }
+        Kind::Instance => {
+            // Instance/variant vectorization is a follow-up; the raster path bakes
+            // a snapshot, which has no vector analog here yet.
+            ctx.report.note(DegradationCode::InstanceNotVectorized, id);
+            return;
+        }
+        _ => {}
+    }
+
+    // Image body — resolve the asset to RGBA and draw it into the node's local
+    // box (0,0,w,h); the current CTM already places the box in page space.
+    if let Some(image) = shape.image.as_ref() {
+        match ctx.images.resolve(image.asset_id) {
+            Some((rgba, w, h)) if w > 0 && h > 0 => {
+                let kimage = KImage::from_rgba8(rgba, w, h);
+                if let Some(box_size) = Size::from_wh(eff.w, eff.h) {
+                    surface.draw_image(kimage, box_size);
+                }
+            }
+            _ => ctx.report.note(DegradationCode::ImageAssetMissing, id),
+        }
+    }
+
+    // Silhouette in LOCAL space (0,0,w,h) — the same contour the raster fill /
+    // stroke / clip passes derive.
+    let Some(kpath) = silhouette(shape, eff).as_ref().and_then(path_to_krilla) else {
+        return;
+    };
+    let rule = shape_fill_rule(shape);
+
+    for fill in &shape.fills {
+        if !fill.visible {
+            continue;
+        }
+        if let Some(kfill) = build_fill(fill, eff.w, eff.h, rule, ctx.report, id) {
+            surface.set_fill(Some(kfill));
+            surface.set_stroke(None);
+            surface.draw_path(&kpath);
+        }
+    }
+
+    for stroke in &shape.strokes {
+        if !stroke.visible {
+            continue;
+        }
+        if let Some(kstroke) = build_stroke(stroke, ctx.report, id) {
+            surface.set_stroke(Some(kstroke));
+            surface.set_fill(None);
+            surface.draw_path(&kpath);
+        }
+    }
+}

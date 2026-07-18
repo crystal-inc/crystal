@@ -1,0 +1,185 @@
+//! Raster (PNG/JPEG) export entry: `RenderState::export_node` + `encode_export`.
+//! Shares the bounds/size/matrix helpers in the parent `export` module.
+
+use skia_safe::{gpu, Color, Image, Matrix};
+
+use super::{
+    export_bounds, export_device_size, export_encoded_format, parent_world_matrix,
+    EXPORT_FORMAT_JPEG,
+};
+use crate::render::engine::providers::{ExportAssets, ExportTextLayouts, RenderedInstances};
+use crate::render::engine::raster::ensure_cpu_source;
+use crate::render::engine::text_nodes::text_layout_job;
+use crate::render::engine::{alloc_render_target, RenderState};
+use crate::render::paint::paint_export_subtree;
+use crate::render::text::{layout_text, CachedText};
+
+/// Encode a rendered surface `image` to `format` bytes (PNG or JPEG @ `quality`,
+/// clamped to a sane 1..=100). `ctx` is the GPU context (`Some` for a GPU image
+/// read-back, `None` for a CPU raster image — the test path). `None` on an
+/// unknown format code or an encode failure (never-silent).
+pub(super) fn encode_export(
+    image: &Image,
+    ctx: Option<&mut gpu::DirectContext>,
+    format: u32,
+    quality: u32,
+) -> Option<Vec<u8>> {
+    let fmt = export_encoded_format(format)?;
+    let q = quality.clamp(1, 100);
+    let data = image.encode(ctx, fmt, Some(q))?;
+    Some(data.as_bytes().to_vec())
+}
+
+impl RenderState {
+    /// Render node `id`'s subtree to an OFFSCREEN Skia surface at `scale`× its
+    /// world visual bounds, encode it (`format`: 0 = PNG, 1 = JPEG @ `quality`),
+    /// and return the encoded bytes. The bake REUSES `paint_export_subtree` (the
+    /// same `paint_subtree` walk the tile raster runs), with the LIVE image /
+    /// instance / text providers so images, component instances, and text paint —
+    /// so the export is pixel-identical to the canvas.
+    ///
+    /// Returns an EMPTY Vec (never a truncated/placeholder image) on: a
+    /// non-positive `scale`, an unknown `format` code, an unknown id / degenerate
+    /// box, an over-cap device size (`> 4096` px in either axis), or a GPU
+    /// surface-alloc failure — the TS caller decodes empty as "no export" and
+    /// reports it.
+    ///
+    /// JPEG (no alpha) flattens onto a WHITE background (the mainstream tools'
+    /// JPG convention); PNG clears to transparent.
+    pub fn export_node(
+        &mut self,
+        id: u32,
+        scale: f32,
+        format: u32,
+        quality: u32,
+        contents_only: bool,
+    ) -> Vec<u8> {
+        if scale <= 0.0 || export_encoded_format(format).is_none() {
+            return Vec::new();
+        }
+        let Some((origin_x, origin_y, w, h)) =
+            export_bounds(&self.pool, &self.modifiers, id, contents_only)
+        else {
+            return Vec::new();
+        };
+        let Some((dw, dh)) = export_device_size(w, h, scale) else {
+            return Vec::new();
+        };
+        let parent_world = parent_world_matrix(&self.pool, &self.modifiers, id);
+
+        // Deliberately provide no viewport-step snapshots: export paints every
+        // instance inline at requested scale so output cannot depend on canvas
+        // zoom/cache residency. Inline painting reads each instance's component
+        // override lens directly; props hashes are only snapshot lookup keys.
+        let instance_images = std::collections::HashMap::new();
+        let instance_hashes = std::collections::HashMap::new();
+
+        // TEXT LAYOUT FOR THE EXPORT SUBTREE — laid out regardless of viewport
+        // visibility. The render pre-pass (`layout_text_nodes`) lays out + caches
+        // ONLY the text whose tiles are on-screen and EVICTS the rest, so exporting
+        // a node whose text is scrolled off-screen would find NO cached layout and
+        // paint the shape with no glyphs. Walk `id` + descendants and lay out every
+        // text node into a LOCAL map, reusing a FRESH hot-cache entry when one exists
+        // (an on-screen export then pays nothing here). Built BEFORE the disjoint-
+        // field borrow split — it only reads `pool`/`fonts`/`modifiers`/`text_layout`
+        // and owns its `CachedText`, so it outlives the paint with no borrow clash.
+        let mut subtree_text: std::collections::HashMap<u32, CachedText> =
+            std::collections::HashMap::new();
+        let mut stack = vec![id];
+        let mut export_asset_ids = std::collections::HashSet::new();
+        let mut hops = 0usize;
+        while let Some(nid) = stack.pop() {
+            hops += 1;
+            if hops > 100_000 {
+                break; // malformed parent-cycle guard (mirrors the crate's other walks)
+            }
+            stack.extend(self.pool.children_of(nid).iter().copied());
+            if let Some(shape) = self.pool.get(nid) {
+                if let Some(image) = shape.image.as_ref() {
+                    export_asset_ids.insert(image.asset_id);
+                }
+                if let Some(variant) = shape.instance_variant {
+                    stack.push(variant);
+                }
+            }
+            let Some((version, box_w, box_h, stroke)) =
+                text_layout_job(&self.pool, &self.modifiers, nid)
+            else {
+                continue; // not a text node
+            };
+            // Reuse a hot, same-box frame-cache entry — the common on-screen export
+            // pays nothing (the provider falls back to `text_layout` for these).
+            if let Some(cached) = self.text_layout.get(&nid) {
+                if cached.version == version && cached.box_w == box_w && cached.box_h == box_h {
+                    continue;
+                }
+            }
+            let Some(text) = self.pool.get(nid).and_then(|s| s.text.as_ref()) else {
+                continue;
+            };
+            subtree_text.insert(
+                nid,
+                layout_text(&self.fonts, text, box_w, box_h, version, stroke),
+            );
+        }
+
+        // Materialize only assets reachable from the export/instance subtrees.
+        // No viewport gate and no screen-sized GPU upload: ExportAssets below
+        // samples these retained native rasters directly.
+        for asset_id in export_asset_ids {
+            if let Some(entry) = self.assets.get_mut(&asset_id) {
+                ensure_cpu_source(entry);
+            }
+        }
+
+        // Split disjoint field borrows so `alloc_render_target` / `encode` can hold
+        // `&mut ctx` while the paint holds `&pool`/`&assets`/… (mirrors the borrow
+        // split in `snapshot_referenced_variants` itself).
+        let RenderState {
+            ctx,
+            pool,
+            modifiers,
+            assets,
+            fonts,
+            text_layout,
+            text_override_layout,
+            ..
+        } = self;
+
+        let Some(mut surface) = alloc_render_target(ctx, dw, dh) else {
+            return Vec::new();
+        };
+        let clear = if format == EXPORT_FORMAT_JPEG {
+            Color::WHITE
+        } else {
+            Color::TRANSPARENT
+        };
+        let images = ExportAssets(assets);
+        let instances = RenderedInstances(&instance_images, &instance_hashes);
+        // Local-first text provider: the export subtree's freshly-laid-out text
+        // (`subtree_text`), falling back to the frame cache for any still-hot
+        // on-screen node; overrides delegate to the frame override cache.
+        let text = ExportTextLayouts(&subtree_text, text_layout, text_override_layout);
+        // world → surface CTM: S(scale) · T(-origin) · parent_world. A world point
+        // p maps to (p - origin) · scale; `paint_subtree` concats `id`'s own local
+        // matrix on top of `parent_world`, landing the node at its world placement.
+        let base = Matrix::scale((scale, scale))
+            * Matrix::translate((-origin_x, -origin_y))
+            * parent_world;
+        paint_export_subtree(
+            surface.canvas(),
+            pool,
+            modifiers,
+            &images,
+            &instances,
+            fonts,
+            &text,
+            id,
+            &base,
+            scale,
+            clear,
+        );
+        let image = surface.image_snapshot();
+        encode_export(&image, Some(ctx), format, quality).unwrap_or_default()
+    }
+}
