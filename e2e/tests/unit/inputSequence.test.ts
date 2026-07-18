@@ -12,6 +12,10 @@ import {
   pointerUp,
   tick,
   type PointerButton,
+  typedCharacterDown,
+  typedCharacterUp,
+  type ViewportPoint,
+  viewportPoint,
   wheelScroll,
 } from "../../harness/core/inputSequence.js";
 
@@ -32,13 +36,13 @@ const W3C_KEY = Object.freeze({
   ArrowDown: "\uE015",
 });
 
-test("keeps the pure sequence compiler independent of driver packages", () => {
+test("keeps the pure sequence compiler free of static and dynamic imports", () => {
   const source = readFileSync(
     new URL("../../harness/core/inputSequence.ts", import.meta.url),
     "utf8",
   );
 
-  assert.doesNotMatch(source, /from ["']webdriverio["']/);
+  assert.doesNotMatch(source, /^\s*import(?:\s|\{|\*|["'])|\bimport\s*\(/m);
 });
 
 test("encodes every supported named key and lowercases alphanumeric keys", () => {
@@ -82,11 +86,68 @@ test("encodes every supported named key and lowercases alphanumeric keys", () =>
   assert.throws(() => encodeKey("ab"), /unsupported key/i);
 });
 
+test("preserves literal typed Unicode characters separately from physical keys", () => {
+  const sequence = compileInputSequence("literal-characters", [
+    tick(typedCharacterDown("A")),
+    tick(typedCharacterUp("A")),
+    tick(typedCharacterDown(" ")),
+    tick(typedCharacterUp(" ")),
+    tick(typedCharacterDown("/")),
+    tick(typedCharacterUp("/")),
+    tick(typedCharacterDown("😀")),
+    tick(typedCharacterUp("😀")),
+  ]);
+
+  assert.deepEqual(sequence.sources, [
+    {
+      type: "key",
+      id: "glaze-keyboard",
+      actions: [
+        { type: "keyDown", value: "A" },
+        { type: "keyUp", value: "A" },
+        { type: "keyDown", value: " " },
+        { type: "keyUp", value: " " },
+        { type: "keyDown", value: "/" },
+        { type: "keyUp", value: "/" },
+        { type: "keyDown", value: "😀" },
+        { type: "keyUp", value: "😀" },
+      ],
+    },
+  ]);
+  assert.equal(encodeKey("A"), "a", "physical A remains normalized");
+});
+
+test("rejects invalid literal character payloads and cross-kind releases", () => {
+  for (const [label, character] of [
+    ["empty", ""],
+    ["multiple", "ab"],
+    ["combining-sequence", "e\u0301"],
+    ["lone-high-surrogate", "\uD800"],
+    ["lone-low-surrogate", "\uDC00"],
+  ] as const) {
+    assert.throws(
+      () =>
+        compileInputSequence(label, [tick(typedCharacterDown(character))]),
+      /one Unicode code point/i,
+      label,
+    );
+  }
+
+  assert.throws(
+    () =>
+      compileInputSequence("cross-kind-release", [
+        tick(keyDown("A")),
+        tick(typedCharacterUp("a")),
+      ]),
+    /different key kind/i,
+  );
+});
+
 test("compiles a synchronized Shift-drag with padded protocol sources", () => {
   const sequence = compileInputSequence("shift-drag", [
-    tick(keyDown("Shift"), pointerMove({ x: 100, y: 100 }, 120)),
+    tick(keyDown("Shift"), pointerMove(viewportPoint(100, 100), 120)),
     tick(pointerDown("left")),
-    tick(pointerMove({ x: 300, y: 220 }, 400)),
+    tick(pointerMove(viewportPoint(300, 220), 400)),
     tick(pointerUp("left")),
     tick(keyUp("Shift")),
   ]);
@@ -164,8 +225,8 @@ test("emits key, pointer, and wheel sources in stable order with derived capabil
   const sequence = compileInputSequence("all-devices", [
     tick(
       keyDown("A"),
-      pointerMove({ x: 8, y: 13 }),
-      wheelScroll({ x: 21, y: 34 }, 5, -8, 90),
+      pointerMove(viewportPoint(8, 13)),
+      wheelScroll(viewportPoint(21, 34), 5, -8, 90),
     ),
     tick(keyUp("A")),
   ]);
@@ -199,7 +260,7 @@ test("emits key, pointer, and wheel sources in stable order with derived capabil
 
 test("deeply freezes the compiled sequence snapshot", () => {
   const sequence = compileInputSequence("frozen", [
-    tick(pointerMove({ x: 1, y: 2 })),
+    tick(pointerMove(viewportPoint(1, 2))),
   ]);
   const pointer = sequence.sources[0];
 
@@ -246,8 +307,8 @@ test("rejects two actions from the same logical device in one tick", () => {
     () =>
       compileInputSequence("duplicate-wheel-device", [
         tick(
-          wheelScroll({ x: 1, y: 2 }, 0, 1),
-          wheelScroll({ x: 1, y: 2 }, 0, 2),
+          wheelScroll(viewportPoint(1, 2), 0, 1),
+          wheelScroll(viewportPoint(1, 2), 0, 2),
         ),
       ]),
     /two actions.*wheel/i,
@@ -306,66 +367,152 @@ test("rejects invalid pointer-button pressed-state transitions", () => {
   );
 });
 
-test("rejects invalid viewport coordinates and durations", () => {
+test("requires explicitly tagged viewport points in types and at runtime", () => {
+  assert.deepEqual(viewportPoint(12, 34), {
+    coordinateSpace: "viewport",
+    x: 12,
+    y: 34,
+  });
+
+  const relativePoint = { x: 0.5, y: 0.5 };
+  if (false) {
+    // @ts-expect-error RelativePoint lacks the required viewport discriminant.
+    pointerMove(relativePoint);
+    // @ts-expect-error RelativePoint lacks the required viewport discriminant.
+    wheelScroll(relativePoint, 0, 1);
+  }
+
+  const invalidPoint = {
+    coordinateSpace: "relative",
+    x: 1,
+    y: 1,
+  } as unknown as ViewportPoint;
+  assert.throws(
+    () =>
+      compileInputSequence("relative-pointer", [
+        tick(pointerMove(invalidPoint)),
+      ]),
+    /viewport coordinate space/i,
+  );
+  assert.throws(
+    () =>
+      compileInputSequence("relative-wheel", [
+        tick(wheelScroll(invalidPoint, 0, 1)),
+      ]),
+    /viewport coordinate space/i,
+  );
+});
+
+test("accepts safe-integer boundaries for protocol numeric fields", () => {
+  const sequence = compileInputSequence("numeric-boundaries", [
+    tick(
+      pointerMove(
+        viewportPoint(0, Number.MAX_SAFE_INTEGER),
+        Number.MAX_SAFE_INTEGER,
+      ),
+    ),
+    tick(
+      wheelScroll(
+        viewportPoint(Number.MAX_SAFE_INTEGER, 0),
+        Number.MIN_SAFE_INTEGER,
+        Number.MAX_SAFE_INTEGER,
+        Number.MAX_SAFE_INTEGER,
+      ),
+    ),
+  ]);
+
+  assert.deepEqual(sequence.sources[0]?.actions[0], {
+    type: "pointerMove",
+    origin: "viewport",
+    x: 0,
+    y: Number.MAX_SAFE_INTEGER,
+    duration: Number.MAX_SAFE_INTEGER,
+  });
+  assert.deepEqual(sequence.sources[1]?.actions[1], {
+    type: "scroll",
+    origin: "viewport",
+    x: Number.MAX_SAFE_INTEGER,
+    y: 0,
+    deltaX: Number.MIN_SAFE_INTEGER,
+    deltaY: Number.MAX_SAFE_INTEGER,
+    duration: Number.MAX_SAFE_INTEGER,
+  });
+});
+
+test("rejects coordinates and durations that are not non-negative safe integers", () => {
   for (const [label, action] of [
-    ["negative-x", pointerMove({ x: -1, y: 2 })],
-    ["negative-y", pointerMove({ x: 1, y: -2 })],
-    ["infinite-x", pointerMove({ x: Number.POSITIVE_INFINITY, y: 2 })],
-    ["nan-y", pointerMove({ x: 1, y: Number.NaN })],
-    ["negative-duration", pointerMove({ x: 1, y: 2 }, -1)],
-    ["infinite-duration", pointerMove({ x: 1, y: 2 }, Number.POSITIVE_INFINITY)],
-    ["wheel-negative-x", wheelScroll({ x: -1, y: 2 }, 0, 1)],
-    ["wheel-negative-y", wheelScroll({ x: 1, y: -2 }, 0, 1)],
-    ["wheel-nan-x", wheelScroll({ x: Number.NaN, y: 2 }, 0, 1)],
-    ["wheel-negative-duration", wheelScroll({ x: 1, y: 2 }, 0, 1, -1)],
+    ["negative-x", pointerMove(viewportPoint(-1, 2))],
+    ["negative-y", pointerMove(viewportPoint(1, -2))],
+    ["fractional-x", pointerMove(viewportPoint(1.5, 2))],
+    ["fractional-y", pointerMove(viewportPoint(1, 2.5))],
+    ["infinite-x", pointerMove(viewportPoint(Number.POSITIVE_INFINITY, 2))],
+    ["nan-y", pointerMove(viewportPoint(1, Number.NaN))],
+    [
+      "unsafe-x",
+      pointerMove(viewportPoint(Number.MAX_SAFE_INTEGER + 1, 2)),
+    ],
+    ["negative-duration", pointerMove(viewportPoint(1, 2), -1)],
+    ["fractional-duration", pointerMove(viewportPoint(1, 2), 1.5)],
+    [
+      "infinite-duration",
+      pointerMove(viewportPoint(1, 2), Number.POSITIVE_INFINITY),
+    ],
+    [
+      "unsafe-duration",
+      pointerMove(viewportPoint(1, 2), Number.MAX_SAFE_INTEGER + 1),
+    ],
+    ["wheel-negative-x", wheelScroll(viewportPoint(-1, 2), 0, 1)],
+    ["wheel-fractional-y", wheelScroll(viewportPoint(1, 2.5), 0, 1)],
+    ["wheel-nan-x", wheelScroll(viewportPoint(Number.NaN, 2), 0, 1)],
+    [
+      "wheel-unsafe-x",
+      wheelScroll(viewportPoint(Number.MAX_SAFE_INTEGER + 1, 2), 0, 1),
+    ],
+    [
+      "wheel-fractional-duration",
+      wheelScroll(viewportPoint(1, 2), 0, 1, 1.5),
+    ],
+    [
+      "wheel-unsafe-duration",
+      wheelScroll(
+        viewportPoint(1, 2),
+        0,
+        1,
+        Number.MAX_SAFE_INTEGER + 1,
+      ),
+    ],
   ] as const) {
     assert.throws(
       () => compileInputSequence(label, [tick(action)]),
-      /coordinate|duration/i,
+      /non-negative safe integer/i,
       label,
     );
   }
 });
 
-test("rejects relative coordinates before protocol output", () => {
-  const relativePoint = { x: 0.5, y: 0.5, origin: "relative" } as const;
-
-  assert.throws(
-    () =>
-      compileInputSequence("relative-pointer", [
-        tick(pointerMove(relativePoint)),
-      ]),
-    /relative coordinates/i,
-  );
-  assert.throws(
-    () =>
-      compileInputSequence("relative-wheel", [
-        tick(wheelScroll(relativePoint, 0, 1)),
-      ]),
-    /relative coordinates/i,
-  );
-});
-
-test("rejects invalid wheel deltas", () => {
+test("rejects wheel deltas that are not signed safe integers or are both zero", () => {
   assert.throws(
     () =>
       compileInputSequence("zero-wheel", [
-        tick(wheelScroll({ x: 1, y: 2 }, 0, 0)),
+        tick(wheelScroll(viewportPoint(1, 2), 0, 0)),
       ]),
     /wheel deltas.*zero/i,
   );
-  assert.throws(
-    () =>
-      compileInputSequence("nan-wheel", [
-        tick(wheelScroll({ x: 1, y: 2 }, Number.NaN, 1)),
-      ]),
-    /wheel delta.*finite/i,
-  );
-  assert.throws(
-    () =>
-      compileInputSequence("infinite-wheel", [
-        tick(wheelScroll({ x: 1, y: 2 }, 1, Number.POSITIVE_INFINITY)),
-      ]),
-    /wheel delta.*finite/i,
-  );
+  for (const [label, deltaX, deltaY] of [
+    ["fractional-x", 0.5, 1],
+    ["fractional-y", 1, -0.5],
+    ["nan-x", Number.NaN, 1],
+    ["infinite-y", 1, Number.POSITIVE_INFINITY],
+    ["unsafe-x", Number.MAX_SAFE_INTEGER + 1, 1],
+    ["unsafe-y", 1, Number.MIN_SAFE_INTEGER - 1],
+  ] as const) {
+    assert.throws(
+      () =>
+        compileInputSequence(label, [
+          tick(wheelScroll(viewportPoint(1, 2), deltaX, deltaY)),
+        ]),
+      /wheel deltas.*signed safe integers/i,
+      label,
+    );
+  }
 });

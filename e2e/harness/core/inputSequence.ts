@@ -91,16 +91,30 @@ export interface InputSequence {
   readonly sources: readonly SequenceInputSource[];
 }
 
-export interface KeyInputAction {
+export interface ViewportPoint {
+  readonly coordinateSpace: "viewport";
+  readonly x: number;
+  readonly y: number;
+}
+
+export interface PhysicalKeyInputAction {
   readonly device: "key";
+  readonly kind: "physicalKey";
   readonly type: "keyDown" | "keyUp";
   readonly key: string;
+}
+
+export interface TypedCharacterInputAction {
+  readonly device: "key";
+  readonly kind: "typedCharacter";
+  readonly type: "keyDown" | "keyUp";
+  readonly character: string;
 }
 
 export interface PointerMoveInputAction {
   readonly device: "pointer";
   readonly type: "pointerMove";
-  readonly origin: unknown;
+  readonly coordinateSpace: "viewport";
   readonly x: number;
   readonly y: number;
   readonly duration: number;
@@ -115,7 +129,7 @@ export interface PointerButtonInputAction {
 export interface WheelInputAction {
   readonly device: "wheel";
   readonly type: "scroll";
-  readonly origin: unknown;
+  readonly coordinateSpace: "viewport";
   readonly x: number;
   readonly y: number;
   readonly deltaX: number;
@@ -124,7 +138,8 @@ export interface WheelInputAction {
 }
 
 export type InputAction =
-  | KeyInputAction
+  | PhysicalKeyInputAction
+  | TypedCharacterInputAction
   | PointerMoveInputAction
   | PointerButtonInputAction
   | WheelInputAction;
@@ -133,22 +148,46 @@ export interface InputTick {
   readonly actions: readonly InputAction[];
 }
 
-export function keyDown(key: string): KeyInputAction {
-  return { device: "key", type: "keyDown", key };
+export function keyDown(key: string): PhysicalKeyInputAction {
+  return { device: "key", kind: "physicalKey", type: "keyDown", key };
 }
 
-export function keyUp(key: string): KeyInputAction {
-  return { device: "key", type: "keyUp", key };
+export function keyUp(key: string): PhysicalKeyInputAction {
+  return { device: "key", kind: "physicalKey", type: "keyUp", key };
+}
+
+export function typedCharacterDown(
+  character: string,
+): TypedCharacterInputAction {
+  return {
+    device: "key",
+    kind: "typedCharacter",
+    type: "keyDown",
+    character,
+  };
+}
+
+export function typedCharacterUp(character: string): TypedCharacterInputAction {
+  return {
+    device: "key",
+    kind: "typedCharacter",
+    type: "keyUp",
+    character,
+  };
+}
+
+export function viewportPoint(x: number, y: number): ViewportPoint {
+  return Object.freeze({ coordinateSpace: "viewport", x, y });
 }
 
 export function pointerMove(
-  point: Readonly<{ x: number; y: number }>,
+  point: ViewportPoint,
   duration = 0,
 ): PointerMoveInputAction {
   return {
     device: "pointer",
     type: "pointerMove",
-    origin: coordinateOrigin(point),
+    coordinateSpace: point.coordinateSpace,
     x: point.x,
     y: point.y,
     duration,
@@ -164,7 +203,7 @@ export function pointerUp(button: PointerButton): PointerButtonInputAction {
 }
 
 export function wheelScroll(
-  point: Readonly<{ x: number; y: number }>,
+  point: ViewportPoint,
   deltaX: number,
   deltaY: number,
   duration = 0,
@@ -172,7 +211,7 @@ export function wheelScroll(
   return {
     device: "wheel",
     type: "scroll",
-    origin: coordinateOrigin(point),
+    coordinateSpace: point.coordinateSpace,
     x: point.x,
     y: point.y,
     deltaX,
@@ -183,15 +222,6 @@ export function wheelScroll(
 
 export function tick(...actions: readonly InputAction[]): InputTick {
   return { actions };
-}
-
-function coordinateOrigin(point: Readonly<{ x: number; y: number }>): unknown {
-  const coordinate = point as Readonly<{
-    origin?: unknown;
-    relative?: unknown;
-  }>;
-  if (coordinate.origin !== undefined) return coordinate.origin;
-  return "relative" in coordinate ? "relative" : "viewport";
 }
 
 const NAMED_KEYS: Readonly<Record<NamedKey, string>> = Object.freeze({
@@ -236,31 +266,49 @@ function deepFreeze<T>(value: T): T {
 
 function validateViewportAction(
   action: Readonly<{
-    origin: unknown;
+    coordinateSpace: unknown;
     x: number;
     y: number;
     duration: number;
   }>,
 ): void {
-  if (action.origin !== "viewport") {
-    if (action.origin === "relative") {
-      throw new Error("Relative coordinates cannot enter the protocol compiler");
-    }
-    throw new Error(
-      `Unsupported coordinate origin ${JSON.stringify(action.origin)}`,
-    );
+  if (action.coordinateSpace !== "viewport") {
+    throw new Error("Input action requires viewport coordinate space");
   }
   if (
-    !Number.isFinite(action.x) ||
-    !Number.isFinite(action.y) ||
+    !Number.isSafeInteger(action.x) ||
+    !Number.isSafeInteger(action.y) ||
     action.x < 0 ||
     action.y < 0
   ) {
-    throw new Error("Viewport coordinates must be finite and non-negative");
+    throw new Error(
+      "Viewport coordinates must be non-negative safe integers",
+    );
   }
-  if (!Number.isFinite(action.duration) || action.duration < 0) {
-    throw new Error("Input action duration must be finite and non-negative");
+  if (!Number.isSafeInteger(action.duration) || action.duration < 0) {
+    throw new Error("Input action duration must be a non-negative safe integer");
   }
+}
+
+type KeyInputAction = PhysicalKeyInputAction | TypedCharacterInputAction;
+
+function keyActionValue(action: KeyInputAction): string {
+  if (action.kind === "physicalKey") return encodeKey(action.key);
+
+  const codePoints = [...action.character];
+  const codePoint = action.character.codePointAt(0);
+  if (
+    codePoints.length !== 1 ||
+    codePoint === undefined ||
+    (codePoint >= 0xd800 && codePoint <= 0xdfff)
+  ) {
+    throw new Error("Typed character must contain exactly one Unicode code point");
+  }
+  return action.character;
+}
+
+function keyActionLabel(action: KeyInputAction): string {
+  return action.kind === "physicalKey" ? action.key : action.character;
 }
 
 function validateInputSequence(id: string, ticks: readonly InputTick[]): void {
@@ -271,7 +319,10 @@ function validateInputSequence(id: string, ticks: readonly InputTick[]): void {
     throw new Error("Empty sequence: it must contain an action");
   }
 
-  const pressedKeys = new Map<string, string>();
+  const pressedKeys = new Map<
+    string,
+    Readonly<{ kind: KeyInputAction["kind"]; label: string }>
+  >();
   const pressedButtons = new Set<PointerButton>();
   let actionCount = 0;
 
@@ -287,15 +338,22 @@ function validateInputSequence(id: string, ticks: readonly InputTick[]): void {
       devices.add(action.device);
 
       if (action.device === "key") {
-        const value = encodeKey(action.key);
+        const value = keyActionValue(action);
+        const label = keyActionLabel(action);
         if (action.type === "keyDown") {
           if (pressedKeys.has(value)) {
-            throw new Error(`Key already down: ${action.key}`);
+            throw new Error(`Key already down: ${label}`);
           }
-          pressedKeys.set(value, action.key);
+          pressedKeys.set(value, { kind: action.kind, label });
         } else {
-          if (!pressedKeys.has(value)) {
-            throw new Error(`Key is not down: ${action.key}`);
+          const pressedKey = pressedKeys.get(value);
+          if (pressedKey === undefined) {
+            throw new Error(`Key is not down: ${label}`);
+          }
+          if (pressedKey.kind !== action.kind) {
+            throw new Error(
+              `Cannot release ${JSON.stringify(label)} with a different key kind`,
+            );
           }
           pressedKeys.delete(value);
         }
@@ -324,8 +382,11 @@ function validateInputSequence(id: string, ticks: readonly InputTick[]): void {
       }
 
       validateViewportAction(action);
-      if (!Number.isFinite(action.deltaX) || !Number.isFinite(action.deltaY)) {
-        throw new Error("Wheel deltas must be finite");
+      if (
+        !Number.isSafeInteger(action.deltaX) ||
+        !Number.isSafeInteger(action.deltaY)
+      ) {
+        throw new Error("Wheel deltas must be signed safe integers");
       }
       if (action.deltaX === 0 && action.deltaY === 0) {
         throw new Error("Wheel deltas cannot both be zero");
@@ -336,7 +397,7 @@ function validateInputSequence(id: string, ticks: readonly InputTick[]): void {
   if (actionCount === 0) {
     throw new Error("Empty sequence: it must contain an action");
   }
-  const heldKey = pressedKeys.values().next().value;
+  const heldKey = pressedKeys.values().next().value?.label;
   if (heldKey !== undefined) {
     throw new Error(`Key still down at sequence end: ${heldKey}`);
   }
@@ -371,7 +432,7 @@ export function compileInputSequence(
     hasWheel ||= wheelAction !== undefined;
 
     if (keyAction?.type === "keyDown" || keyAction?.type === "keyUp") {
-      keyActions.push({ type: keyAction.type, value: encodeKey(keyAction.key) });
+      keyActions.push({ type: keyAction.type, value: keyActionValue(keyAction) });
     } else {
       keyActions.push(PAUSE);
     }
