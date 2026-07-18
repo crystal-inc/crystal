@@ -216,10 +216,10 @@ importers:
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
-        version: link:../../packages/eslint-config
+        version: link:../../packages/tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../../packages/typescript-config
+        version: link:../../packages/tooling/typescript-config
       '@types/node':
         specifier: ^24.12.0
         version: 24.12.0
@@ -276,7 +276,7 @@ importers:
         version: link:../../packages/shared
       '@repo/ui-kit':
         specifier: workspace:*
-        version: link:../../packages/ui-kit
+        version: link:../../packages/client/ui-kit
       '@repo/workspace':
         specifier: workspace:*
         version: link:../../packages/workspace
@@ -524,10 +524,10 @@ importers:
         version: 0.3.0(vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.0)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3))
       '@repo/eslint-config':
         specifier: workspace:*
-        version: link:../eslint-config
+        version: link:../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../tooling/typescript-config
       '@testing-library/dom':
         specifier: catalog:testing
         version: 10.4.1
@@ -621,10 +621,10 @@ importers:
         version: 0.3.0(vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3))
       '@repo/eslint-config':
         specifier: workspace:*
-        version: link:../eslint-config
+        version: link:../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../tooling/typescript-config
       '@types/css-tree':
         specifier: 2.3.11
         version: 2.3.11
@@ -644,7 +644,7 @@ importers:
         specifier: catalog:testing
         version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
 
-  packages/eslint-config:
+  packages/tooling/eslint-config:
     devDependencies:
       '@eslint/js':
         specifier: catalog:eslint-9
@@ -697,7 +697,7 @@ importers:
     devDependencies:
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../tooling/typescript-config
       '@types/culori':
         specifier: ^4.0.1
         version: 4.0.1
@@ -719,10 +719,10 @@ importers:
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
-        version: link:../../eslint-config
+        version: link:../../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../../typescript-config
+        version: link:../../tooling/typescript-config
       eslint:
         specifier: catalog:eslint-9
         version: 9.39.4(jiti@2.6.1)
@@ -756,10 +756,10 @@ importers:
         version: 1.4.2
       '@repo/eslint-config':
         specifier: workspace:*
-        version: link:../../eslint-config
+        version: link:../../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../../typescript-config
+        version: link:../../tooling/typescript-config
       eslint:
         specifier: catalog:eslint-9
         version: 9.39.4(jiti@2.6.1)
@@ -807,10 +807,10 @@ importers:
         version: 0.3.0(vitest@3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3))
       '@repo/eslint-config':
         specifier: workspace:*
-        version: link:../eslint-config
+        version: link:../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../tooling/typescript-config
       eslint:
         specifier: catalog:eslint-9
         version: 9.39.4(jiti@2.6.1)
@@ -841,10 +841,10 @@ importers:
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
-        version: link:../../eslint-config
+        version: link:../../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../../typescript-config
+        version: link:../../tooling/typescript-config
       typescript:
         specifier: catalog:typescript-5
         version: 5.9.3
@@ -856,7 +856,7 @@ importers:
     devDependencies:
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../tooling/typescript-config
       '@testing-library/dom':
         specifier: catalog:testing
         version: 10.4.1
@@ -876,19 +876,19 @@ importers:
         specifier: catalog:testing
         version: 3.2.4(@types/debug@4.1.12)(@types/node@24.12.4)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3)
 
-  packages/typescript-config: {}
+  packages/tooling/typescript-config: {}
 
-  packages/ui-kit:
+  packages/client/ui-kit:
     dependencies:
       '@floating-ui/react':
         specifier: ^0.27.19
         version: 0.27.19(react-dom@19.2.4(react@19.2.4))(react@19.2.4)
       '@repo/paint':
         specifier: workspace:*
-        version: link:../paint
+        version: link:../../paint
       '@repo/shared':
         specifier: workspace:*
-        version: link:../shared
+        version: link:../../shared
       clsx:
         specifier: ^2.1.1
         version: 2.1.1
@@ -910,10 +910,10 @@ importers:
         version: 0.3.0(vitest@3.2.4(@types/debug@4.1.12)(@types/node@22.19.15)(happy-dom@20.9.0)(jiti@2.6.1)(jsdom@29.0.1)(lightningcss@1.32.0)(tsx@4.22.3))
       '@repo/eslint-config':
         specifier: workspace:*
-        version: link:../eslint-config
+        version: link:../../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../../tooling/typescript-config
       '@testing-library/dom':
         specifier: catalog:testing
         version: 10.4.1
@@ -968,10 +968,10 @@ importers:
     devDependencies:
       '@repo/eslint-config':
         specifier: workspace:*
-        version: link:../eslint-config
+        version: link:../tooling/eslint-config
       '@repo/typescript-config':
         specifier: workspace:*
-        version: link:../typescript-config
+        version: link:../tooling/typescript-config
       fake-indexeddb:
         specifier: ^6.0.0
         version: 6.2.5
