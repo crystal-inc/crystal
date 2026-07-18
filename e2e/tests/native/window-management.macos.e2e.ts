@@ -1,6 +1,6 @@
 import { expect } from "@wdio/globals";
 
-import { createNative } from "../../harness/core/native.js";
+import { createMacOsShell } from "../../harness/core/macosShell.js";
 import { currentTarget } from "../../harness/core/target.js";
 
 // macOS-ONLY native window coverage. Behavioral runs are HUMAN-GATED and run
@@ -15,13 +15,13 @@ import { currentTarget } from "../../harness/core/target.js";
 
 describe("macOS window management", () => {
   it("reports the front window title", async () => {
-    const native = createNative(currentTarget());
+    const native = createMacOsShell(currentTarget());
     const title = await native.windowTitle();
     expect(typeof title).toBe("string");
   });
 
   it("reports a positive front window size", async () => {
-    const native = createNative(currentTarget());
+    const native = createMacOsShell(currentTarget());
     const size = await native.windowSize();
     expect(size.width).toBeGreaterThan(0);
     expect(size.height).toBeGreaterThan(0);
@@ -31,7 +31,7 @@ describe("macOS window management", () => {
   // reopen affordance (no window menu / dock re-open contract), so a
   // close→reopen round trip cannot yet be asserted end to end.
   it.skip("closes and reopens the window (no product reopen affordance)", async () => {
-    const native = createNative(currentTarget());
+    const native = createMacOsShell(currentTarget());
     await native.closeWindow();
     await native.reopenWindow();
     const title = await native.windowTitle();
@@ -41,7 +41,7 @@ describe("macOS window management", () => {
   // Window title/size persist across an app restart. Pending: the product does
   // not persist its window frame, so there is no persisted geometry to assert.
   it.skip("persists window title and size across a restart (no frame persistence)", async () => {
-    const native = createNative(currentTarget());
+    const native = createMacOsShell(currentTarget());
     const before = await native.windowSize();
     expect(before.width).toBeGreaterThan(0);
   });
@@ -50,7 +50,7 @@ describe("macOS window management", () => {
   // the product ships no native application menu with observable items yet, so
   // there is no menu action to assert.
   it.skip("triggers a native menu item via its key equivalent (no product menu)", async () => {
-    const native = createNative(currentTarget());
+    const native = createMacOsShell(currentTarget());
     await native.pressMenuShortcut("Meta+n");
   });
 });

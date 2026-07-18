@@ -51,7 +51,7 @@ export interface WindowSize {
   readonly height: number;
 }
 
-export interface NativeShell {
+export interface MacOsShell {
   /** Close the application's front window (⌘W). */
   closeWindow(): Promise<void>;
   /** Bring the application (and its window) back to the foreground. */
@@ -76,7 +76,7 @@ export interface NativeShell {
   dismissPermissionPrompt(): Promise<void>;
 }
 
-function requireNative(
+function requireMacOsCapability(
   target: Readonly<E2ETarget>,
   capability: HarnessCapability,
 ): void {
@@ -91,7 +91,7 @@ async function clickElement(selector: string): Promise<void> {
   await browser.execute("macos: click", { elementId });
 }
 
-export function createNative(target: Readonly<E2ETarget>): NativeShell {
+export function createMacOsShell(target: Readonly<E2ETarget>): MacOsShell {
   // The native key binding is the same one `createInput` uses for the native
   // target, so menu key equivalents and dialog typing go through the exact W3C
   // action path the rest of the harness does — no parallel keystroke logic.
@@ -99,15 +99,17 @@ export function createNative(target: Readonly<E2ETarget>): NativeShell {
 
   return Object.freeze({
     async closeWindow(): Promise<void> {
-      requireNative(target, "nativeWindow");
+      requireMacOsCapability(target, "nativeWindow");
       await keyboard.press("Meta+W");
     },
     async reopenWindow(): Promise<void> {
-      requireNative(target, "nativeWindow");
-      await browser.execute("macos: activateApp", { bundleId: MACOS_BUNDLE_ID });
+      requireMacOsCapability(target, "nativeWindow");
+      await browser.execute("macos: activateApp", {
+        bundleId: MACOS_BUNDLE_ID,
+      });
     },
     async windowTitle(): Promise<string> {
-      requireNative(target, "nativeWindow");
+      requireMacOsCapability(target, "nativeWindow");
       const win = await browser.$(FRONT_WINDOW_SELECTOR);
       const title = await win.getAttribute("title");
       if (title === null) {
@@ -116,29 +118,29 @@ export function createNative(target: Readonly<E2ETarget>): NativeShell {
       return title;
     },
     async windowSize(): Promise<WindowSize> {
-      requireNative(target, "nativeWindow");
+      requireMacOsCapability(target, "nativeWindow");
       const win = await browser.$(FRONT_WINDOW_SELECTOR);
       const rect = await browser.getElementRect(await win.elementId);
       return Object.freeze({ width: rect.width, height: rect.height });
     },
     async pressMenuShortcut(chord: string): Promise<void> {
-      requireNative(target, "nativeMenu");
+      requireMacOsCapability(target, "nativeMenu");
       await keyboard.press(chord);
     },
     async readClipboard(): Promise<string> {
-      requireNative(target, "nativeClipboard");
+      requireMacOsCapability(target, "nativeClipboard");
       const encoded = await browser.getClipboard("plaintext");
       return Buffer.from(encoded, "base64").toString("utf8");
     },
     async writeClipboard(text: string): Promise<void> {
-      requireNative(target, "nativeClipboard");
+      requireMacOsCapability(target, "nativeClipboard");
       await browser.setClipboard(
         Buffer.from(text, "utf8").toString("base64"),
         "plaintext",
       );
     },
     async chooseFileInOpenDialog(absolutePath: string): Promise<void> {
-      requireNative(target, "nativeDialog");
+      requireMacOsCapability(target, "nativeDialog");
       // Reveal the panel's "Go to folder" sheet, type the absolute path, then
       // confirm the sheet and the open.
       await keyboard.press("Meta+Shift+G");
@@ -147,18 +149,18 @@ export function createNative(target: Readonly<E2ETarget>): NativeShell {
       await keyboard.press("Enter");
     },
     async openDeepLink(url: string): Promise<void> {
-      requireNative(target, "deepLink");
+      requireMacOsCapability(target, "deepLink");
       await browser.execute("macos: deepLink", {
         url,
         bundleId: MACOS_BUNDLE_ID,
       });
     },
     async acceptPermissionPrompt(): Promise<void> {
-      requireNative(target, "permissionPrompt");
+      requireMacOsCapability(target, "permissionPrompt");
       await clickElement(PERMISSION_ACCEPT_SELECTOR);
     },
     async dismissPermissionPrompt(): Promise<void> {
-      requireNative(target, "permissionPrompt");
+      requireMacOsCapability(target, "permissionPrompt");
       await clickElement(PERMISSION_DISMISS_SELECTOR);
     },
   });
