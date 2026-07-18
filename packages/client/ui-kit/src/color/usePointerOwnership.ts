@@ -1,4 +1,4 @@
-import { useCallback, useRef } from 'react';
+import { useCallback, useEffect, useRef } from 'react';
 import { useMountEffect, useWindowEvent } from '@repo/shared/react';
 
 export interface PointerOwnershipOptions {
@@ -12,7 +12,9 @@ export interface PointerOwnershipOptions {
 /** One-pointer lifecycle shared by every draggable color surface. */
 export function usePointerOwnership(options: PointerOwnershipOptions) {
   const optionsRef = useRef(options);
-  optionsRef.current = options;
+  useEffect(() => {
+    optionsRef.current = options;
+  });
   const pointerId = useRef<number | null>(null);
   const captureTarget = useRef<HTMLElement | null>(null);
 
