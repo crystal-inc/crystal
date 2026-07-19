@@ -45,9 +45,18 @@ function resetIds(): void {
 function serializeNode(node: BaseNode): unknown {
   const components: Record<string, unknown> = { ...node.components };
   if (hasComponent(node, 'text')) {
-    components.text = { ...node.components.text, doc: textFragmentToPmJson(node.components.text.doc) };
+    components.text = {
+      ...node.components.text,
+      doc: textFragmentToPmJson(node.components.text.doc),
+    };
   }
-  return { id: node.id, type: node.type, name: node.name, parentId: node.parentId, components };
+  return {
+    id: node.id,
+    type: node.type,
+    name: node.name,
+    parentId: node.parentId,
+    components,
+  };
 }
 
 /** Serialize a graph's nodes, sorted by id, to a byte-comparable string. */
@@ -139,7 +148,9 @@ describe('fixtureCatalog', () => {
         parentId: null,
         components: {
           transform: { x: 200, y: 200, width: 100, height: 100 },
-          fills: { fills: [{ paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } }] },
+          fills: {
+            fills: [{ paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } } }],
+          },
         },
       });
     });
@@ -151,11 +162,42 @@ describe('fixtureCatalog', () => {
       const graph = createStandaloneSceneGraph();
       FIXTURE_CATALOG['all-node-types'].build(graph);
 
-      const present = new Set<NodeType>(
-        [...graph.getAllNodes().values()].map((node) => node.type),
-      );
+      const present = new Set<NodeType>([...graph.getAllNodes().values()].map((node) => node.type));
       const allTypes = Object.keys(DEFAULT_NODE_NAMES) as NodeType[];
       for (const type of allTypes) expect(present).toContain(type);
+    });
+
+    it('keeps the grouped child in parent-local coordinates', () => {
+      resetIds();
+      const graph = createStandaloneSceneGraph();
+      FIXTURE_CATALOG['all-node-types'].build(graph);
+
+      const group = [...graph.getAllNodes().values()].find((node) => node.name === 'All types group');
+      const child = [...graph.getAllNodes().values()].find((node) => node.name === 'All types group child');
+
+      expect(group?.components.transform).toMatchObject({
+        x: 140,
+        y: 0,
+        width: 100,
+        height: 100,
+      });
+      expect(child).toMatchObject({
+        parentId: group?.id,
+        components: { transform: { x: 10, y: 10, width: 70, height: 70 } },
+      });
+    });
+
+    it('uses a horizontally asymmetric path so flip visuals are distinguishable', () => {
+      resetIds();
+      const graph = createStandaloneSceneGraph();
+      FIXTURE_CATALOG['all-node-types'].build(graph);
+      const path = [...graph.getAllNodes().values()].find((node) => node.name === 'All types path');
+      expect(path).toBeDefined();
+      if (!path || !hasComponent(path, 'path')) throw new Error('fixture path is missing');
+
+      const points = new Set(path.components.path.subPaths[0]?.vertices.map(({ x, y }) => `${x},${y}`));
+      const mirrored = new Set(path.components.path.subPaths[0]?.vertices.map(({ x, y }) => `${100 - x},${y}`));
+      expect(mirrored).not.toEqual(points);
     });
   });
 });

@@ -15,6 +15,11 @@ interface BoundsReader {
   bounds(): Promise<Rect>;
 }
 
+interface ScreenSpan {
+  readonly width: number;
+  readonly height: number;
+}
+
 const BOUNDS_TOLERANCE_PX = 1;
 
 function shiftedFrom(current: Rect, reference: Rect): boolean {
@@ -43,6 +48,26 @@ async function waitForBounds(
     matches,
     { description: `node AX bounds ${expectation}` },
   );
+}
+
+async function spanBetween(
+  topLeft: BoundsReader,
+  bottomRight: BoundsReader,
+): Promise<ScreenSpan> {
+  const [topLeftBounds, bottomRightBounds] = await Promise.all([
+    topLeft.bounds(),
+    bottomRight.bounds(),
+  ]);
+  return {
+    width:
+      bottomRightBounds.x +
+      bottomRightBounds.width / 2 -
+      (topLeftBounds.x + topLeftBounds.width / 2),
+    height:
+      bottomRightBounds.y +
+      bottomRightBounds.height / 2 -
+      (topLeftBounds.y + topLeftBounds.height / 2),
+  };
 }
 
 describe("editor viewport", () => {
@@ -138,23 +163,31 @@ describe("editor viewport", () => {
     const rectangle = await editor.node("Movable rectangle");
     await rectangle.click();
     await editor.waitForPosition({ x: 200, y: 200 });
-    const screenBefore = await rectangle.bounds();
+    const topLeft = await editor.handle(
+      "Movable rectangle — top left resize handle",
+    );
+    const bottomRight = await editor.handle(
+      "Movable rectangle — bottom right resize handle",
+    );
+    const screenBefore = await spanBetween(topLeft, bottomRight);
 
     await editor.canvas.wheel({
       deltaY: -120,
       whileHolding: ["Meta"],
     });
 
-    const screenAfter = await waitForBounds(
-      rectangle,
+    const screenAfter = await waitUntilValue(
+      async () => observedValue(await spanBetween(topLeft, bottomRight)),
       (current) =>
         current.width > screenBefore.width + BOUNDS_TOLERANCE_PX &&
         current.height > screenBefore.height + BOUNDS_TOLERANCE_PX,
-      `to grow by more than ${BOUNDS_TOLERANCE_PX}px in both dimensions from ${JSON.stringify(screenBefore)}`,
+      {
+        description: `resize-handle span to grow by more than ${BOUNDS_TOLERANCE_PX}px in both dimensions from ${JSON.stringify(screenBefore)}`,
+      },
     );
 
     // Zoom changes only the view: world X/Y stay fixed while the selected
-    // node's public AX box grows on screen.
+    // node's public screen-space handle span grows.
     expect(screenAfter.width).toBeGreaterThan(screenBefore.width);
     expect(screenAfter.height).toBeGreaterThan(screenBefore.height);
     await editor.waitForPosition({ x: 200, y: 200 });

@@ -9,8 +9,8 @@ import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 // passes.
 //
 // Selection's only accessible oracle is `editor.selectedNames()` (the canvas
-// mirror's `Selected` accessible-description token) plus each node's AX bounds —
-// there is no Layers-panel-scoped or `aria-selected` signal.
+// mirror's standard selected state) plus each node's AX bounds — there is no
+// Layers-panel-scoped selection signal.
 
 describe("editor selection", () => {
   it("selects a single node by accessible name", async () => {
@@ -33,10 +33,11 @@ describe("editor selection", () => {
     ).click({ at: { x: 0.25, y: 0.25 } });
     expect(await editor.selectedNames()).toEqual(["Bottom overlap rect"]);
 
-    // A click on empty canvas near the top-left corner (the fixture content is
-    // centered, so this corner is background) clears the selection.
+    // The AX mirror spans the full window, including app chrome. This pinned
+    // canvas-relative point is inside the physical editor surface and outside
+    // both fixture rectangles on web and macOS.
     await input.clickBounds(await editor.canvas.bounds(), {
-      at: { x: 0.02, y: 0.02 },
+      at: { x: 0.4, y: 0.8 },
     });
     expect(await editor.selectedNames()).toEqual([]);
   });
