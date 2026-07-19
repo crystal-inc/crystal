@@ -5,7 +5,10 @@ import { _setGlobal } from "@wdio/globals";
 
 import { clearActionTrace } from "../../harness/core/actionTrace.js";
 import { createInput } from "../../harness/core/input.js";
-import { createSession } from "../../harness/core/session.js";
+import {
+  createSession,
+  prepareFixturePicker,
+} from "../../harness/core/session.js";
 import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
 
 const LAUNCHER = { elementId: "reset-launcher" } as const;
@@ -85,6 +88,15 @@ test("native session launch/reload relaunch the app and close ends the session",
   await session.close();
 
   assert.deepEqual(log, ["reloadSession", "reloadSession", "deleteSession"]);
+});
+
+test("fixture preparation navigates web and relaunches native at the picker", async () => {
+  const { log } = installSessionBrowser();
+
+  await prepareFixturePicker(WEB_TARGET);
+  await prepareFixturePicker(MACOS_TARGET);
+
+  assert.deepEqual(log, ["url:/", "reloadSession"]);
 });
 
 test("web reset restarts to the picker then clears the fixture via its visible BiDi launcher", async () => {

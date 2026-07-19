@@ -37,6 +37,7 @@ function installFixtureBrowser(
   let accessibilityEnabled = options.initialAccessibilityEnabled ?? false;
   let pointerX = -1;
   const urls: string[] = [];
+  const relaunches: string[] = [];
   const clicked: string[] = [];
   const selectors: string[] = [];
   const visualCalls: string[] = [];
@@ -170,6 +171,11 @@ function installFixtureBrowser(
       async url(value: string) {
         urls.push(value);
       },
+      async reloadSession() {
+        relaunches.push("reloadSession");
+        screen = "picker";
+        preferencesOpen = false;
+      },
       async browsingContextGetTree() {
         return { contexts: [{ context: "fixture-context" }] };
       },
@@ -237,7 +243,7 @@ function installFixtureBrowser(
     false,
   );
 
-  return { urls, clicked, selectors, visualCalls };
+  return { urls, relaunches, clicked, selectors, visualCalls };
 }
 
 for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
@@ -249,6 +255,10 @@ for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
     );
 
     assert.deepEqual(recording.urls, target.host === "web" ? ["/"] : []);
+    assert.deepEqual(
+      recording.relaunches,
+      target.host === "native" ? ["reloadSession"] : [],
+    );
     assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
   });
 
