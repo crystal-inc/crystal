@@ -145,6 +145,15 @@ test('keeps template expression depth intact across keyword-prefixed regex liter
   ]);
 });
 
+test('keeps template expression depth intact across condition-following regex literals', () => {
+  const result = runFixture('template-control-regex');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/template.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
 test('masks regex literals after supported expression-prefix keywords', () => {
   const result = runFixture('regex-keywords');
 
