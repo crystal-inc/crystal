@@ -172,7 +172,9 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> =
     "tests/app/keyboard-clipboard.e2e.ts": { requires: ["keyboard"] },
     "tests/editor/create-delete-undo.e2e.ts": { requires: ["keyboard"] },
     "tests/editor/hierarchy.e2e.ts": { requires: ["keyboard"] },
-    "tests/editor/selection.e2e.ts": { requires: ["keyboard"] },
+    "tests/editor/selection.e2e.ts": {
+      requires: ["keyboard", "visualComparison"],
+    },
     "tests/editor/text-editing.e2e.ts": { requires: ["keyboard"] },
     "tests/editor/transforms.e2e.ts": { requires: ["keyboard"] },
     "tests/editor/viewport.e2e.ts": { requires: ["scrollWheel"] },

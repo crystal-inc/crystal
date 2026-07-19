@@ -26,6 +26,46 @@ describe("editor transforms", () => {
     await editor.waitForPosition({ x: 290, y: 260 });
   });
 
+  it("cancels an in-flight drag with Escape", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("single-rectangle");
+
+    const rectangle = await editor.node("Movable rectangle");
+    await rectangle.click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+
+    await rectangle.dragAndCancel({ by: { x: 90, y: 60 } });
+    await editor.waitForPosition({ x: 200, y: 200 });
+  });
+
+  it("moves a node through a multi-segment drag path", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("single-rectangle");
+
+    const rectangle = await editor.node("Movable rectangle");
+    await rectangle.click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+
+    await rectangle.dragThrough([
+      { x: 0.5, y: 0.5 },
+      { x: 0.8, y: 0.6 },
+      { x: 0.9, y: 0.8 },
+    ]);
+    await editor.waitForPosition({ x: 240, y: 230 });
+  });
+
+  it("locks a node drag to the dominant axis while Shift is held", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("single-rectangle");
+
+    const rectangle = await editor.node("Movable rectangle");
+    await rectangle.click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+
+    await rectangle.dragBy({ x: 90, y: 60 }, { whileHolding: ["Shift"] });
+    await editor.waitForPosition({ x: 290, y: 200 });
+  });
+
   it("edits the X and Y position fields by keyboard", async () => {
     const { app, editor, input, target } = createHarness();
     await app.openFixture("single-rectangle");
@@ -127,6 +167,24 @@ describe("editor transforms", () => {
     );
   });
 
+  it("resizes from the center while Alt-dragging an edge handle", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("selection-and-handles");
+
+    await (await editor.node("Primary handle rect")).click();
+    await editor.waitForPosition({ x: 220, y: 180 });
+    const width = await editor.property("W");
+    expect(Number(await width.value())).toBe(220);
+
+    await (
+      await editor.handle("Primary handle rect — right resize handle")
+    ).dragBy({ x: 40, y: 0 }, { whileHolding: ["Alt"] });
+
+    // Both horizontal edges move by 40 px, preserving the original center.
+    await editor.waitForPosition({ x: 180, y: 180 });
+    expect(Number(await width.value())).toBe(300);
+  });
+
   it("rotates a node from its rotation handle", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -190,16 +248,6 @@ describe("editor transforms", () => {
 
     await app.keyboard.press("Meta+Shift+z");
     await editor.waitForPosition({ x: 300, y: 200 });
-  });
-
-  // Escape cancels an in-flight transform gesture. Pending: `dragBy` performs a
-  // single atomic down-move-up gesture, so there is no mid-gesture point at
-  // which to inject Escape.
-  it.skip("cancels a drag with Escape (no mid-gesture injection)", async () => {
-    const { app, editor } = createHarness();
-    await app.openFixture("single-rectangle");
-    await (await editor.node("Movable rectangle")).click();
-    await app.keyboard.press("Escape");
   });
 
   // Dragging near an aligned edge snaps to it. Pending: the snapped position

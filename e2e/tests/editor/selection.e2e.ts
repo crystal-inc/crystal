@@ -1,6 +1,7 @@
 import { expect } from "@wdio/globals";
 
 import { createHarness } from "../../harness/index.js";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 
 // Behavioral runs are HUMAN-GATED (live web-BiDi / macOS-Mac2). This file only
 // has to typecheck under `e2e:check-types`; the assertions below describe the
@@ -74,24 +75,92 @@ describe("editor selection", () => {
     expect(await editor.selectedNames()).toEqual(["All types group child"]);
   });
 
-  // The physical input API can express this as a click with Shift held.
-  // Deferred to the Task 7 live product-behavior pass on web and macOS.
-  it.skip("adds to the selection with Shift+click (deferred live product behavior)", async () => {
-    const { app, editor, input } = createHarness();
+  it("adds to the selection with Shift+click", async () => {
+    const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
+
     await (await editor.node("Primary handle rect")).click();
-    // Would need: hold Shift, click "Secondary handle ellipse", release Shift.
-    await input.clickBounds(await editor.canvas.bounds());
-    expect(await editor.selectedNames()).toHaveLength(2);
+    await (
+      await editor.node("Secondary handle ellipse")
+    ).click({ whileHolding: ["Shift"] });
+
+    expect(await editor.selectedNames()).toEqual([
+      "Primary handle rect",
+      "Secondary handle ellipse",
+    ]);
   });
 
-  // The physical input API can express a bounds-relative marquee origin and
-  // destination. Deferred to the Task 7 live product-behavior pass.
-  it.skip("marquee-selects intersected nodes (deferred live product behavior)", async () => {
-    const { app, editor, input } = createHarness();
+  it("bypasses group drill navigation with Alt+click", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("all-node-types");
+
+    // This rect is nested inside "All types group". A plain click selects the
+    // group (proved above); Alt targets the physical raw hit instead.
+    await (
+      await editor.node("All types group child")
+    ).click({ whileHolding: ["Alt"] });
+    expect(await editor.selectedNames()).toEqual(["All types group child"]);
+  });
+
+  it("marquee-selects both fixture nodes from empty canvas space", async () => {
+    const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
-    await input.dragBoundsBy(await editor.canvas.bounds(), { x: 300, y: 200 });
-    expect(await editor.selectedNames()).toHaveLength(2);
+
+    const canvas = await editor.canvas.bounds();
+    const primary = await (await editor.node("Primary handle rect")).bounds();
+    const secondary = await (
+      await editor.node("Secondary handle ellipse")
+    ).bounds();
+    const margin = 32;
+
+    // The fixture contains only these two non-overlapping objects. Starting
+    // above and left of both AX bounds is verified empty fixture space; ending
+    // below and right draws a physical canvas marquee across both objects.
+    await editor.canvas.drag({
+      from: {
+        x:
+          (Math.min(primary.x, secondary.x) - canvas.x - margin) / canvas.width,
+        y:
+          (Math.min(primary.y, secondary.y) - canvas.y - margin) /
+          canvas.height,
+      },
+      to: {
+        x:
+          (Math.max(primary.x + primary.width, secondary.x + secondary.width) -
+            canvas.x +
+            margin) /
+          canvas.width,
+        y:
+          (Math.max(
+            primary.y + primary.height,
+            secondary.y + secondary.height,
+          ) -
+            canvas.y +
+            margin) /
+          canvas.height,
+      },
+    });
+
+    expect(await editor.selectedNames()).toEqual([
+      "Primary handle rect",
+      "Secondary handle ellipse",
+    ]);
+  });
+
+  it("shows named-node hover without changing selection", async () => {
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
+    await app.openFixture("selection-and-handles");
+
+    await (await editor.node("Primary handle rect")).click();
+    expect(await editor.selectedNames()).toEqual(["Primary handle rect"]);
+
+    await (await editor.node("Secondary handle ellipse")).movePointerTo();
+    expect(await editor.selectedNames()).toEqual(["Primary handle rect"]);
+
+    // Task 8 generates and reviews this renderer-keyed baseline from the live
+    // web and macOS targets; Task 7 deliberately does not fabricate an image.
+    await editor.canvas.matchVisual("secondary-handle-ellipse-hovered");
   });
 
   // A locked node resists selection/drag. Pending: no catalog fixture ships a
