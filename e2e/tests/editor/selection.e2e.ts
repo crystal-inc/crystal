@@ -90,16 +90,27 @@ describe("editor selection", () => {
     ]);
   });
 
-  it("bypasses group drill navigation with Alt+click", async () => {
+  it("bypasses nested-container drill navigation with Alt+click", async () => {
     const { app, editor } = createHarness();
-    await app.openFixture("all-node-types");
+    await app.openFixture("nested-rotated-clipped");
 
-    // This rect is nested inside "All types group". A plain click selects the
-    // group (proved above); Alt targets the physical raw hit instead.
-    await (
-      await editor.node("All types group child")
-    ).click({ whileHolding: ["Alt"] });
-    expect(await editor.selectedNames()).toEqual(["All types group child"]);
+    // The deep child is the last-painted fixture object and its center is
+    // inside both clipping ancestors. A plain raw hit drills only to the
+    // nested "Rotated inner frame"; Alt bypasses that navigation target and
+    // selects the physical raw hit itself.
+    const child = await editor.node("Deep child square");
+    const childCenter = { x: 0.5, y: 0.5 } as const;
+    await child.click({ at: childCenter });
+    expect(await editor.selectedNames()).toEqual(["Rotated inner frame"]);
+
+    await app.keyboard.press("Escape");
+    expect(await editor.selectedNames()).toEqual([]);
+
+    await child.click({
+      at: childCenter,
+      whileHolding: ["Alt"],
+    });
+    expect(await editor.selectedNames()).toEqual(["Deep child square"]);
   });
 
   it("marquee-selects both fixture nodes from empty canvas space", async () => {
