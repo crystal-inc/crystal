@@ -3,7 +3,10 @@ import test from "node:test";
 
 import { createInputComposer } from "../../harness/core/inputComposer.js";
 import { viewportPoint } from "../../harness/core/inputSequence.js";
-import type { BoundsTarget } from "../../harness/core/pointerGeometry.js";
+import type {
+  BoundsTarget,
+  RelativePoint,
+} from "../../harness/core/pointerGeometry.js";
 
 const W3C_SHIFT = "\uE008";
 
@@ -142,5 +145,31 @@ test("composer validates exact pauses and viewport points before driver input", 
     () => composer.movePointerToViewport({ x: 1, y: 2 } as never),
     /viewport coordinate space/i,
   );
+  assert.equal(executions, 0);
+});
+
+test("composer does not launder a forged viewport point into a relative point", async () => {
+  let boundsCalls = 0;
+  let executions = 0;
+  const target: BoundsTarget = {
+    async bounds() {
+      boundsCalls += 1;
+      return { x: 10, y: 20, width: 100, height: 80 };
+    },
+  };
+  const composer = createInputComposer(async () => {
+    executions += 1;
+  });
+
+  composer.movePointerTo(
+    target,
+    viewportPoint(1, 1) as unknown as RelativePoint,
+  );
+
+  await assert.rejects(
+    composer.perform(),
+    /relative pointer point.*coordinate space/i,
+  );
+  assert.equal(boundsCalls, 1);
   assert.equal(executions, 0);
 });

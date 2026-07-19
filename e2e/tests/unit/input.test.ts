@@ -193,6 +193,11 @@ test("relative point defaults to center and rounds fractional viewport coordinat
     const relative: RelativePoint = { x: 0.5, y: 0.5 };
     // @ts-expect-error Relative points are not protocol viewport points.
     const _viewport: ReturnType<typeof viewportPoint> = relative;
+    const viewport = viewportPoint(1, 1);
+    // @ts-expect-error Viewport points are not relative points.
+    const _relative: RelativePoint = viewport;
+    // @ts-expect-error pointInBounds requires an untagged relative point.
+    pointInBounds({ x: 0, y: 0, width: 10, height: 10 }, viewport);
   }
 });
 
@@ -238,6 +243,14 @@ test("pointInBounds rejects non-finite, empty, outside, and off-viewport coordin
   assert.throws(
     () => pointInBounds({ x: -20, y: 0, width: 10, height: 10 }),
     /viewport coordinates/,
+  );
+  assert.throws(
+    () =>
+      pointInBounds(
+        { x: 0, y: 0, width: 10, height: 10 },
+        viewportPoint(1, 1) as unknown as RelativePoint,
+      ),
+    /relative pointer point.*coordinate space/i,
   );
 });
 

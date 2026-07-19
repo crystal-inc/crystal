@@ -14,6 +14,7 @@ import {
   movePointerGesture,
   rightClickGesture,
   wheelGesture,
+  type ClickOptions,
 } from "../../harness/core/gesture.js";
 import { createInput } from "../../harness/core/input.js";
 import { viewportPoint } from "../../harness/core/inputSequence.js";
@@ -271,6 +272,8 @@ test("named gesture options do not expose timing overrides", () => {
     clickGesture(START, { durationMs: 1 });
     // @ts-expect-error Named drag timing is owned by motionProfile.ts.
     dragGesture(START, END, { durationMs: 1 });
+    // @ts-expect-error Viewport points cannot enter relative gesture options.
+    const _options: ClickOptions = { at: START };
   }
 });
 
