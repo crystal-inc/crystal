@@ -8,6 +8,7 @@ import {
   findUniqueByAccessibleName,
   isCheckboxChecked,
   selectorForAccessibleName,
+  selectorForSelectedMarker,
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
   type AccessibleNameSearchRoot,
@@ -66,6 +67,17 @@ test("accessible-name transport is ARIA on web and an escaped title predicate on
       "Folder \\ O'Brien\nnext\trow\rcarriage\bback\fpage",
     ),
     "-ios predicate string:title == 'Folder \\\\ O\\'Brien\\nnext\\trow\\rcarriage\\bback\\fpage'",
+  );
+});
+
+test("selection transport uses the standard selected state supported by web and Mac2", () => {
+  assert.equal(
+    selectorForSelectedMarker(WEB_TARGET),
+    '[role="treeitem"][aria-selected="true"]',
+  );
+  assert.equal(
+    selectorForSelectedMarker(MACOS_TARGET),
+    "-ios predicate string:selected == 1",
   );
 });
 

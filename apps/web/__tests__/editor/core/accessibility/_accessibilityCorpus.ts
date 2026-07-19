@@ -17,16 +17,15 @@ import type { ViewportState } from '@repo/engine/geometry';
  * also excluded by every project glob (browser matches `*.browser.test.ts`,
  * unit/dom exclude it). Mirrors the engine's `_nodeTypeCorpus.ts`.
  *
- * Every accessible NAME within a case is unique, so the browser's
- * `getByRole(role, { name })` resolves to exactly one element without a
- * `within()` scope.
+ * Every accessible NAME within a case is unique, so the browser's treeitem
+ * role+name query resolves to exactly one element without a `within()` scope.
  */
 
 /** A node the browser spec queries by role + accessible name and geometry-checks. */
 export interface SpatialTarget {
   /** The node id — used to look the element up in the mirror and to compute its world AABB. */
   id: string;
-  /** The ARIA role the mirror projects (rect/line/etc. → `img`, containers → `group`). */
+  /** Original scene semantic preserved through `aria-roledescription`. */
   role: AccessibleSceneRole;
   /** The unique accessible name the mirror exposes (from the node's `name`). */
   name: string;
@@ -188,13 +187,7 @@ export const SPATIAL_ACCESSIBILITY_CASES = [
         width: 150,
         height: 150,
       });
-      const child = addNode(
-        graph,
-        'rect',
-        'Fully clipped child',
-        { x: 20, y: 20, width: 50, height: 50 },
-        frame,
-      );
+      const child = addNode(graph, 'rect', 'Fully clipped child', { x: 20, y: 20, width: 50, height: 50 }, frame);
       return {
         viewport: { x: 0, y: 0, scale: 1 },
         targets: [{ id: child, role: 'img', name: 'Fully clipped child' }],

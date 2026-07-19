@@ -12,13 +12,9 @@ import {
 import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { CORNER_RADIUS_MIN_SIZE } from '../config';
-import { cornerHandleScreenPositions } from '../interactions/helpers/chromeHitTest';
+import { cornerHandleScreenPositions, rotationControlScreenPoint } from '../interactions/helpers/chromeHitTest';
 import { toVisualCornerOrder } from '../interactions/helpers/selectionHitGeometry';
-import {
-  ALL_HANDLES_MASK,
-  HANDLE_BIT,
-  handleMaskForNode,
-} from '../rendering/helpers/selectionGeometry';
+import { ALL_HANDLES_MASK, HANDLE_BIT, handleMaskForNode } from '../rendering/helpers/selectionGeometry';
 import type { AccessibleContextualControl, ContextualControlKind } from './types';
 
 /**
@@ -45,8 +41,20 @@ interface CornerSpec {
 const CORNERS: readonly CornerSpec[] = [
   { slug: 'top-left', label: 'top left', sx: -1, sy: -1, bit: HANDLE_BIT.nw },
   { slug: 'top-right', label: 'top right', sx: 1, sy: -1, bit: HANDLE_BIT.ne },
-  { slug: 'bottom-right', label: 'bottom right', sx: 1, sy: 1, bit: HANDLE_BIT.se },
-  { slug: 'bottom-left', label: 'bottom left', sx: -1, sy: 1, bit: HANDLE_BIT.sw },
+  {
+    slug: 'bottom-right',
+    label: 'bottom right',
+    sx: 1,
+    sy: 1,
+    bit: HANDLE_BIT.se,
+  },
+  {
+    slug: 'bottom-left',
+    label: 'bottom left',
+    sx: -1,
+    sy: 1,
+    bit: HANDLE_BIT.sw,
+  },
 ];
 
 interface EdgeSpec {
@@ -169,19 +177,23 @@ function emitBoxHandleControls(
   // gesture zone at each corner: render-core draws NO rotation glyph (like connector
   // endpoints), so they are emitted UNCONDITIONALLY, independent of `handleMask`.
   // Do NOT gate them — masking would hide a reachable rotation affordance that the
-  // canvas still accepts. Each shares its corner's screen point with the resize
-  // handle there; the two carry distinct name/role/kind, so consumers target them by
-  // name, never by hit-point.
+  // canvas still accepts. Their AX centers sit at the radial midpoint of the real
+  // off-corner rotate band, distinct from the resize handles at the corners.
+  const screenCorners = corners.map((corner) => worldToScreen(corner, viewport));
+  const center = midpoint(screenCorners[0]!, screenCorners[2]!);
   for (let i = 0; i < CORNERS.length; i++) {
     const spec = CORNERS[i]!;
+    const corner = screenCorners[i]!;
+    const dx = corner.x - center.x;
+    const dy = corner.y - center.y;
+    const length = Math.hypot(dx, dy) || 1;
     controls.push(
-      centeredControl(
+      centeredControlScreen(
         ownerId,
         `${ownerId}:rotation:${spec.slug}`,
         'rotation-handle',
         `${ownerName} — ${spec.label} rotation`,
-        corners[i]!,
-        viewport,
+        rotationControlScreenPoint({ pos: corner, outX: dx / length, outY: dy / length }, handleSize),
         handleSize,
       ),
     );
@@ -213,14 +225,7 @@ export function projectSelectionHandleControls(
   const world = getWorldTransform(graph, nodeId);
   const corners = getRotatedCornersWorld(world.x, world.y, width, height, world.rotation);
   // Faithful to render-core: emit only the resize handles this node's type shows.
-  return emitBoxHandleControls(
-    nodeId,
-    node.name,
-    corners,
-    viewport,
-    handleSize,
-    handleMaskForNode(node),
-  );
+  return emitBoxHandleControls(nodeId, node.name, corners, viewport, handleSize, handleMaskForNode(node));
 }
 
 /**

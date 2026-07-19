@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createNode } from '@repo/engine/nodes';
 import type { PathVertex, TransformComponent } from '@repo/engine/nodes';
-import { computeCombinedBounds, getWorldTransform, worldToScreen } from '@repo/engine/geometry';
+import { computeCombinedBounds, getWorldTransform, WorldTransformCache, worldToScreen } from '@repo/engine/geometry';
 import type { Point, ViewportState } from '@repo/engine/geometry';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import {
@@ -15,21 +15,23 @@ import {
 import type { AccessibleContextualControl } from '../../src/accessibility';
 import { CORNER_RADIUS_MIN_SIZE } from '../../src/config';
 import { cornerHandleScreenPositions } from '../../src/interactions/helpers/chromeHitTest';
+import { hitTestHandles } from '../../src/interactions/helpers/chromeHitTest';
+import { buildSelectionHitGeometry } from '../../src/interactions/helpers/selectionHitGeometry';
+import type { PresenceProvider } from '../../src/core/PresenceProvider';
 import { toVisualCornerOrder } from '../../src/interactions/helpers/selectionHitGeometry';
-import {
-  ALL_HANDLES_MASK,
-  HANDLE_BIT,
-  handleMaskForNode,
-} from '../../src/rendering/helpers/selectionGeometry';
+import { ALL_HANDLES_MASK, HANDLE_BIT, handleMaskForNode } from '../../src/rendering/helpers/selectionGeometry';
 
 const HANDLE = 8;
 
+const NO_PRESENCE = {
+  getLocalPresence: () => null,
+  getRemotePresences: () => new Map(),
+  setLocalPresence: () => {},
+  subscribe: () => () => {},
+} as unknown as PresenceProvider;
+
 /** A world-space box corner offset from its own center, rotated in world space. */
-function rotatedCorner(
-  transform: TransformComponent,
-  offsetX: number,
-  offsetY: number,
-): Point {
+function rotatedCorner(transform: TransformComponent, offsetX: number, offsetY: number): Point {
   const cx = transform.x + transform.width / 2;
   const cy = transform.y + transform.height / 2;
   const rad = (transform.rotation * Math.PI) / 180;
@@ -46,11 +48,7 @@ function midpoint(a: Point, b: Point): Point {
 }
 
 /** Independent expectation: a `HANDLE`×`HANDLE` box centered on the projected world point. */
-function expectCenteredOn(
-  control: AccessibleContextualControl,
-  worldPoint: Point,
-  viewport: ViewportState,
-): void {
+function expectCenteredOn(control: AccessibleContextualControl, worldPoint: Point, viewport: ViewportState): void {
   const screen = worldToScreen(worldPoint, viewport);
   expect(control.screenBounds.width).toBe(HANDLE);
   expect(control.screenBounds.height).toBe(HANDLE);
@@ -76,10 +74,7 @@ describe('projectSelectionHandleControls', () => {
   const viewport: ViewportState = { x: 40, y: -20, scale: 2 };
 
   it('projects 8 resize handles + 4 rotation handles with unique keys and names', () => {
-    const { graph, id } = addRect(
-      { x: 100, y: 200, width: 120, height: 80, rotation: 0 },
-      'Card',
-    );
+    const { graph, id } = addRect({ x: 100, y: 200, width: 120, height: 80, rotation: 0 }, 'Card');
 
     const controls = projectSelectionHandleControls(graph, id, viewport, HANDLE);
 
@@ -138,7 +133,7 @@ describe('projectSelectionHandleControls', () => {
     expectCenteredOn(byKey.get(`${id}:resize:left`)!, midpoint(sw, nw), viewport);
   });
 
-  it('folds rotation into the corner positions (rotation handles share the resize corners)', () => {
+  it('centers each rotation control on its real rotate hit zone, distinct from resize', () => {
     const transform: TransformComponent = {
       x: 100,
       y: 200,
@@ -150,19 +145,26 @@ describe('projectSelectionHandleControls', () => {
     const controls = projectSelectionHandleControls(graph, id, viewport, HANDLE);
     const byKey = new Map(controls.map((c) => [c.key, c] as const));
 
-    const hw = transform.width / 2;
-    const hh = transform.height / 2;
-    const corners: Record<string, Point> = {
-      'top-left': rotatedCorner(transform, -hw, -hh),
-      'top-right': rotatedCorner(transform, hw, -hh),
-      'bottom-right': rotatedCorner(transform, hw, hh),
-      'bottom-left': rotatedCorner(transform, -hw, hh),
-    };
+    const geometry = buildSelectionHitGeometry({
+      selectedIds: new Set([id]),
+      graph,
+      presence: NO_PRESENCE,
+      worldTransformCache: new WorldTransformCache(),
+      viewport,
+      editingNodeId: null,
+      hoveredId: null,
+    });
 
-    for (const [slug, corner] of Object.entries(corners)) {
-      expectCenteredOn(byKey.get(`${id}:resize:${slug}`)!, corner, viewport);
-      // The rotation handle at the same corner shares the projected position.
-      expectCenteredOn(byKey.get(`${id}:rotation:${slug}`)!, corner, viewport);
+    for (const slug of ['top-left', 'top-right', 'bottom-right', 'bottom-left']) {
+      const resize = byKey.get(`${id}:resize:${slug}`)!;
+      const rotation = byKey.get(`${id}:rotation:${slug}`)!;
+      const centerX = rotation.screenBounds.x + rotation.screenBounds.width / 2;
+      const centerY = rotation.screenBounds.y + rotation.screenBounds.height / 2;
+
+      expect(hitTestHandles(centerX, centerY, geometry)).toEqual({
+        type: 'rotate',
+      });
+      expect(rotation.screenBounds).not.toEqual(resize.screenBounds);
     }
   });
 
@@ -193,9 +195,7 @@ describe('projectSelectionHandleControls', () => {
 
     // Exactly the resize handles whose bit is set — derived from the mask, not
     // hardcoded, so a retune of `handleMaskForNode` can't silently drift this test.
-    const enabledResizeKeys = new Set(
-      controls.filter((c) => c.kind === 'resize-handle').map((c) => c.key),
-    );
+    const enabledResizeKeys = new Set(controls.filter((c) => c.kind === 'resize-handle').map((c) => c.key));
     const expected = new Set<string>();
     const want = (bit: number, slug: string) => {
       if (mask & bit) expected.add(`${text.id}:resize:${slug}`);
@@ -222,7 +222,12 @@ describe('projectConnectorEndpointControls', () => {
     const graph = createStandaloneSceneGraph();
     const line = createNode('line', {
       transform: { x: 50, y: 60, width: 100, height: 0 },
-      points: { points: [[0, 0], [100, 0]] },
+      points: {
+        points: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
     });
     line.name = 'Connector';
     graph.addNode(line);
@@ -231,14 +236,8 @@ describe('projectConnectorEndpointControls', () => {
 
     expect(controls).toHaveLength(2);
     expect(controls.map((c) => c.kind)).toEqual(['connector-endpoint', 'connector-endpoint']);
-    expect(controls.map((c) => c.name)).toEqual([
-      'Connector — start point',
-      'Connector — end point',
-    ]);
-    expect(controls.map((c) => c.key)).toEqual([
-      `${line.id}:point:0`,
-      `${line.id}:point:1`,
-    ]);
+    expect(controls.map((c) => c.name)).toEqual(['Connector — start point', 'Connector — end point']);
+    expect(controls.map((c) => c.key)).toEqual([`${line.id}:point:0`, `${line.id}:point:1`]);
     for (const control of controls) {
       expect(control.role).toBe('button');
       expect(control.ownerId).toBe(line.id);
@@ -253,7 +252,14 @@ describe('projectConnectorEndpointControls', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
       transform: { x: 0, y: 0, width: 100, height: 100 },
-      points: { points: [[0, 0], [40, 20], [70, 60], [100, 100]] },
+      points: {
+        points: [
+          [0, 0],
+          [40, 20],
+          [70, 60],
+          [100, 100],
+        ],
+      },
     });
     arrow.name = 'Path';
     graph.addNode(arrow);
@@ -271,11 +277,18 @@ describe('projectConnectorEndpointControls', () => {
 
   it('maps points through the node world affine (parent offset + node offset)', () => {
     const graph = createStandaloneSceneGraph();
-    const frame = createNode('frame', { transform: { x: 200, y: 100, width: 400, height: 400 } });
+    const frame = createNode('frame', {
+      transform: { x: 200, y: 100, width: 400, height: 400 },
+    });
     graph.addNode(frame);
     const line = createNode('line', {
       transform: { x: 10, y: 20, width: 100, height: 0 },
-      points: { points: [[0, 0], [100, 0]] },
+      points: {
+        points: [
+          [0, 0],
+          [100, 0],
+        ],
+      },
     });
     line.name = 'Nested connector';
     graph.addNode(line, frame.id);
@@ -304,12 +317,7 @@ function straightVertex(x: number, y: number): PathVertex {
 }
 
 /** A curved path vertex — handle offsets are LOCAL, relative to the vertex. */
-function curvedVertex(
-  x: number,
-  y: number,
-  handleIn: Point | null,
-  handleOut: Point | null,
-): PathVertex {
+function curvedVertex(x: number, y: number, handleIn: Point | null, handleOut: Point | null): PathVertex {
   return { x, y, handleIn, handleOut, vertexType: 'mirrored' };
 }
 
@@ -336,12 +344,21 @@ describe('projectPathVertexControls', () => {
 
   it('projects one button per anchor with unique 1-indexed names + keys', () => {
     const graph = createStandaloneSceneGraph();
-    const transform: TransformComponent = { x: 100, y: 200, width: 120, height: 80, rotation: 0 };
+    const transform: TransformComponent = {
+      x: 100,
+      y: 200,
+      width: 120,
+      height: 80,
+      rotation: 0,
+    };
     const path = createNode('path', {
       transform,
       path: {
         subPaths: [
-          { vertices: [straightVertex(0, 0), straightVertex(60, 40)], closed: false },
+          {
+            vertices: [straightVertex(0, 0), straightVertex(60, 40)],
+            closed: false,
+          },
           { vertices: [straightVertex(120, 80)], closed: false },
         ],
         fillRule: 'nonzero',
@@ -355,16 +372,8 @@ describe('projectPathVertexControls', () => {
     // One control per vertex ANCHOR (bezier handle-in/out points are a future slice).
     expect(controls).toHaveLength(3);
     expect(controls.map((c) => c.kind)).toEqual(['path-vertex', 'path-vertex', 'path-vertex']);
-    expect(controls.map((c) => c.name)).toEqual([
-      'Curve — vertex 1',
-      'Curve — vertex 2',
-      'Curve — vertex 3',
-    ]);
-    expect(controls.map((c) => c.key)).toEqual([
-      `${path.id}:vertex:0`,
-      `${path.id}:vertex:1`,
-      `${path.id}:vertex:2`,
-    ]);
+    expect(controls.map((c) => c.name)).toEqual(['Curve — vertex 1', 'Curve — vertex 2', 'Curve — vertex 3']);
+    expect(controls.map((c) => c.key)).toEqual([`${path.id}:vertex:0`, `${path.id}:vertex:1`, `${path.id}:vertex:2`]);
     expect(new Set(controls.map((c) => c.name)).size).toBe(3);
     for (const control of controls) {
       expect(control.role).toBe('button');
@@ -382,11 +391,22 @@ describe('projectPathVertexControls', () => {
 
   it('rotates anchors about the box center via the committed world transform', () => {
     const graph = createStandaloneSceneGraph();
-    const transform: TransformComponent = { x: 100, y: 200, width: 120, height: 80, rotation: 30 };
+    const transform: TransformComponent = {
+      x: 100,
+      y: 200,
+      width: 120,
+      height: 80,
+      rotation: 30,
+    };
     const path = createNode('path', {
       transform,
       path: {
-        subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(120, 80)], closed: false }],
+        subPaths: [
+          {
+            vertices: [straightVertex(0, 0), straightVertex(120, 80)],
+            closed: false,
+          },
+        ],
         fillRule: 'nonzero',
       },
     });
@@ -402,7 +422,13 @@ describe('projectPathVertexControls', () => {
 
   it('emits a path-handle control per present bezier handle-in / handle-out', () => {
     const graph = createStandaloneSceneGraph();
-    const transform: TransformComponent = { x: 100, y: 200, width: 120, height: 80, rotation: 0 };
+    const transform: TransformComponent = {
+      x: 100,
+      y: 200,
+      width: 120,
+      height: 80,
+      rotation: 0,
+    };
     const path = createNode('path', {
       transform,
       path: {
@@ -474,7 +500,12 @@ describe('projectPathVertexControls', () => {
     const path = createNode('path', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       path: {
-        subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(50, 50)], closed: false }],
+        subPaths: [
+          {
+            vertices: [straightVertex(0, 0), straightVertex(50, 50)],
+            closed: false,
+          },
+        ],
         fillRule: 'nonzero',
       },
     });
@@ -555,7 +586,10 @@ function cornerRadiusHandleWorld(
   const sin = Math.sin(rad);
   const cx = x + width / 2;
   const cy = y + height / 2;
-  return { x: cx + localX * cos - localY * sin, y: cy + localX * sin + localY * cos };
+  return {
+    x: cx + localX * cos - localY * sin,
+    y: cy + localX * sin + localY * cos,
+  };
 }
 
 /**
@@ -587,11 +621,7 @@ function cornerRadiusPositions(
 }
 
 /** Assert a control is a `HANDLE`×`HANDLE` box centered on a SCREEN point. */
-function expectCenteredOnScreen(
-  control: AccessibleContextualControl,
-  screenX: number,
-  screenY: number,
-): void {
+function expectCenteredOnScreen(control: AccessibleContextualControl, screenX: number, screenY: number): void {
   expect(control.screenBounds.width).toBe(HANDLE);
   expect(control.screenBounds.height).toBe(HANDLE);
   expect(control.screenBounds.x + HANDLE / 2).toBeCloseTo(screenX, 9);
@@ -694,7 +724,14 @@ describe('projectCornerRadiusControls', () => {
     // Per-corner radii [TL, TR, BR, BL]; a horizontal flip mirrors WHICH stored
     // index paints at each visual corner → visual TL shows stored TR (40), etc.
     const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0, flipHorizontal: true },
+      transform: {
+        x: 0,
+        y: 0,
+        width: 200,
+        height: 200,
+        rotation: 0,
+        flipHorizontal: true,
+      },
       cornerRadius: { cornerRadius: [10, 40, 20, 30] },
     });
     rect.name = 'Flipped';
@@ -726,7 +763,9 @@ describe('projectCornerRadiusControls', () => {
 
   it('returns no controls for a node without a cornerRadius component', () => {
     const graph = createStandaloneSceneGraph();
-    const ellipse = createNode('ellipse', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+    const ellipse = createNode('ellipse', {
+      transform: { x: 0, y: 0, width: 100, height: 100 },
+    });
     ellipse.name = 'Ellipse';
     graph.addNode(ellipse);
     expect(projectCornerRadiusControls(graph, ellipse.id, viewport, HANDLE)).toEqual([]);
@@ -734,7 +773,9 @@ describe('projectCornerRadiusControls', () => {
 
   it('returns no controls for a degenerate (zero-size) node', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 0, y: 0, width: 0, height: 80 } });
+    const rect = createNode('rect', {
+      transform: { x: 0, y: 0, width: 0, height: 80 },
+    });
     graph.addNode(rect);
     expect(projectCornerRadiusControls(graph, rect.id, viewport, HANDLE)).toEqual([]);
   });
@@ -750,7 +791,13 @@ describe('projectCornerRadiusControls', () => {
     // (height stays comfortably above the threshold).
     const belowWorldWidth = CORNER_RADIUS_MIN_SIZE / viewport.scale - 1;
     const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: belowWorldWidth, height: 200, rotation: 0 },
+      transform: {
+        x: 0,
+        y: 0,
+        width: belowWorldWidth,
+        height: 200,
+        rotation: 0,
+      },
       cornerRadius: { cornerRadius: 8 },
     });
     rect.name = 'Tiny';
@@ -764,23 +811,34 @@ describe('projectCornerRadiusControls', () => {
     const graph = createStandaloneSceneGraph();
     const atWorldSize = CORNER_RADIUS_MIN_SIZE / viewport.scale;
     const rect = createNode('rect', {
-      transform: { x: 0, y: 0, width: atWorldSize, height: atWorldSize, rotation: 0 },
+      transform: {
+        x: 0,
+        y: 0,
+        width: atWorldSize,
+        height: atWorldSize,
+        rotation: 0,
+      },
       cornerRadius: { cornerRadius: 4 },
     });
     rect.name = 'At threshold';
     graph.addNode(rect);
 
     expect(rect.components.transform.width * viewport.scale).toBe(CORNER_RADIUS_MIN_SIZE);
-    expect(projectCornerRadiusControls(graph, rect.id, viewport, HANDLE)).toHaveLength(
-      CORNER_SLUGS.length,
-    );
+    expect(projectCornerRadiusControls(graph, rect.id, viewport, HANDLE)).toHaveLength(CORNER_SLUGS.length);
   });
 
   it('places each handle on cornerHandleScreenPositions[i] (the shared inset formula)', () => {
     const graph = createStandaloneSceneGraph();
     // Rotated + per-corner + flipped: exercises every input the shared formula reads.
     const rect = createNode('rect', {
-      transform: { x: 100, y: 200, width: 120, height: 80, rotation: 20, flipHorizontal: true },
+      transform: {
+        x: 100,
+        y: 200,
+        width: 120,
+        height: 80,
+        rotation: 20,
+        flipHorizontal: true,
+      },
       cornerRadius: { cornerRadius: [10, 40, 20, 30] },
     });
     rect.name = 'Shared';
@@ -806,19 +864,18 @@ describe('projectCombinedSelectionHandleControls', () => {
 
   it('projects 8 resize + 4 rotation handles on the union AABB, owned by "Selection"', () => {
     const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 } });
+    const a = createNode('rect', {
+      transform: { x: 100, y: 100, width: 100, height: 100, rotation: 0 },
+    });
     a.name = 'A';
-    const b = createNode('rect', { transform: { x: 300, y: 250, width: 100, height: 50, rotation: 0 } });
+    const b = createNode('rect', {
+      transform: { x: 300, y: 250, width: 100, height: 50, rotation: 0 },
+    });
     b.name = 'B';
     graph.addNode(a);
     graph.addNode(b);
 
-    const controls = projectCombinedSelectionHandleControls(
-      graph,
-      new Set([a.id, b.id]),
-      viewport,
-      HANDLE,
-    );
+    const controls = projectCombinedSelectionHandleControls(graph, new Set([a.id, b.id]), viewport, HANDLE);
 
     expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
     expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
@@ -851,18 +908,39 @@ describe('projectCombinedSelectionHandleControls', () => {
     expectCenteredOn(byKey.get('selection:resize:right')!, midpoint(ne, se), viewport);
     expectCenteredOn(byKey.get('selection:resize:bottom')!, midpoint(se, sw), viewport);
     expectCenteredOn(byKey.get('selection:resize:left')!, midpoint(sw, nw), viewport);
-    // Rotation handles share the four corners.
-    expectCenteredOn(byKey.get('selection:rotation:top-left')!, nw, viewport);
-    expectCenteredOn(byKey.get('selection:rotation:bottom-right')!, se, viewport);
+    // Rotation controls target the combined selection's real off-corner bands.
+    const geometry = buildSelectionHitGeometry({
+      selectedIds: new Set([a.id, b.id]),
+      graph,
+      presence: NO_PRESENCE,
+      worldTransformCache: new WorldTransformCache(),
+      viewport,
+      editingNodeId: null,
+      hoveredId: null,
+    });
+    for (const slug of ['top-left', 'bottom-right']) {
+      const rotation = byKey.get(`selection:rotation:${slug}`)!;
+      const resize = byKey.get(`selection:resize:${slug}`)!;
+      const centerX = rotation.screenBounds.x + rotation.screenBounds.width / 2;
+      const centerY = rotation.screenBounds.y + rotation.screenBounds.height / 2;
+      expect(hitTestHandles(centerX, centerY, geometry)).toEqual({
+        type: 'rotate',
+      });
+      expect(rotation.screenBounds).not.toEqual(resize.screenBounds);
+    }
   });
 
   it('expands the union AABB to bound a rotated member', () => {
     const graph = createStandaloneSceneGraph();
     // A 100×100 square rotated 45° about its center has an AABB wider than 100.
-    const a = createNode('rect', { transform: { x: 0, y: 0, width: 100, height: 100, rotation: 45 } });
+    const a = createNode('rect', {
+      transform: { x: 0, y: 0, width: 100, height: 100, rotation: 45 },
+    });
     a.name = 'Rotated';
     graph.addNode(a);
-    const b = createNode('rect', { transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 } });
+    const b = createNode('rect', {
+      transform: { x: 0, y: 0, width: 10, height: 10, rotation: 0 },
+    });
     b.name = 'Tiny';
     graph.addNode(b);
 
@@ -874,7 +952,10 @@ describe('projectCombinedSelectionHandleControls', () => {
     // corners independently and match the handle anchors.
     const bounds = computeCombinedBounds(graph, ids);
     const nw: Point = { x: bounds.x, y: bounds.y };
-    const se: Point = { x: bounds.x + bounds.width, y: bounds.y + bounds.height };
+    const se: Point = {
+      x: bounds.x + bounds.width,
+      y: bounds.y + bounds.height,
+    };
     const byKey = new Map(controls.map((c) => [c.key, c] as const));
     expectCenteredOn(byKey.get('selection:resize:top-left')!, nw, viewport);
     expectCenteredOn(byKey.get('selection:resize:bottom-right')!, se, viewport);
@@ -892,12 +973,7 @@ describe('projectCombinedSelectionHandleControls', () => {
     expect(Number.isFinite(bounds.x)).toBe(true);
     expect(Number.isFinite(bounds.y)).toBe(true);
 
-    const controls = projectCombinedSelectionHandleControls(
-      graph,
-      new Set(['x', 'y']),
-      viewport,
-      HANDLE,
-    );
+    const controls = projectCombinedSelectionHandleControls(graph, new Set(['x', 'y']), viewport, HANDLE);
     expect(controls.filter((c) => c.kind === 'resize-handle')).toHaveLength(8);
     expect(controls.filter((c) => c.kind === 'rotation-handle')).toHaveLength(4);
     expect(controls).toHaveLength(12);
@@ -911,9 +987,13 @@ describe('projectCombinedSelectionHandleControls', () => {
     // Two zero-width members at the same x → union is finite-origin but zero-area
     // on the width axis ({x, y, 0, h}). render-core's `collectSelectionChrome`
     // guards finite-origin ONLY (ALL_HANDLES_MASK), so the mirror must too.
-    const a = createNode('rect', { transform: { x: 10, y: 0, width: 0, height: 50 } });
+    const a = createNode('rect', {
+      transform: { x: 10, y: 0, width: 0, height: 50 },
+    });
     graph.addNode(a);
-    const b = createNode('rect', { transform: { x: 10, y: 100, width: 0, height: 50 } });
+    const b = createNode('rect', {
+      transform: { x: 10, y: 100, width: 0, height: 50 },
+    });
     graph.addNode(b);
 
     const ids = new Set([a.id, b.id]);

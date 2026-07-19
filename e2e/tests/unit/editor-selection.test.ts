@@ -52,7 +52,7 @@ function labelled(attribute: string, name: string): SelectedElement {
   };
 }
 
-test("web selection reads aria-description markers and returns sorted aria-labels", async () => {
+test("web selection reads aria-selected treeitems and returns sorted aria-labels", async () => {
   const { canvasSelectors, markerSelectors } = installBrowser([
     labelled("aria-label", "Beta"),
     labelled("aria-label", "Alpha"),
@@ -60,7 +60,9 @@ test("web selection reads aria-description markers and returns sorted aria-label
 
   assert.deepEqual(await readSelectedNames(WEB_TARGET), ["Alpha", "Beta"]);
   assert.deepEqual(canvasSelectors, ["aria/Canvas"]);
-  assert.deepEqual(markerSelectors, ['[aria-description*="Selected"]']);
+  assert.deepEqual(markerSelectors, [
+    '[role="treeitem"][aria-selected="true"]',
+  ]);
 });
 
 test("an empty selection resolves to an empty name list", async () => {
@@ -68,32 +70,28 @@ test("an empty selection resolves to an empty name list", async () => {
   assert.deepEqual(await readSelectedNames(WEB_TARGET), []);
 });
 
-test("macOS selection queries the AX help predicate and reads the title attribute", async () => {
+test("macOS selection queries the supported AX selected state and reads the title attribute", async () => {
   const { markerSelectors } = installBrowser([labelled("title", "Gamma")]);
 
   assert.deepEqual(await readSelectedNames(MACOS_TARGET), ["Gamma"]);
-  assert.deepEqual(markerSelectors, [
-    "-ios predicate string:help CONTAINS 'Selected'",
-  ]);
+  assert.deepEqual(markerSelectors, ["-ios predicate string:selected == 1"]);
 });
 
-test("iOS selection queries the XCUITest value and reads the accessible name", async () => {
+test("iOS selection queries the XCUITest selected state and reads the accessible name", async () => {
   const { markerSelectors } = installBrowser([labelled("name", "Delta")]);
 
   assert.deepEqual(await readSelectedNames(IOS_TARGET), ["Delta"]);
-  assert.deepEqual(markerSelectors, [
-    "-ios predicate string:value CONTAINS 'Selected'",
-  ]);
+  assert.deepEqual(markerSelectors, ["-ios predicate string:selected == 1"]);
 });
 
-test("Android selection queries content description and reads it as the accessible name", async () => {
+test("Android selection queries native selected state and reads the accessible name", async () => {
   const { markerSelectors } = installBrowser([
     labelled("content-desc", "Epsilon"),
   ]);
 
   assert.deepEqual(await readSelectedNames(ANDROID_TARGET), ["Epsilon"]);
   assert.deepEqual(markerSelectors, [
-    'android=new UiSelector().descriptionContains("Selected")',
+    "android=new UiSelector().selected(true)",
   ]);
 });
 

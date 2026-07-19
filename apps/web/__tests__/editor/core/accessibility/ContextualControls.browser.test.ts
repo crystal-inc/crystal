@@ -3,7 +3,7 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { getRotatedCornersWorld, getWorldTransform, worldToScreen } from '@repo/engine/geometry';
 import type { Point, ViewportState } from '@repo/engine/geometry';
-import { SELECTION_HANDLE_SIZE } from '@repo/renderer/config';
+import { SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE } from '@repo/renderer/config';
 import { page } from '@vitest/browser/context';
 import { afterEach, describe, expect, it } from 'vitest';
 import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
@@ -35,7 +35,11 @@ function makeProvider(graph: SceneGraph): MutableProvider {
   const provider: AccessibilityStateProvider = {
     getGraph: () => graph,
     getViewport: () => viewport,
-    getSelection: () => ({ selectedIds, hoveredId: null, dropTargetFrameId: null }),
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
     getEditingState: () => ({
       nodeId: null,
       cursorPos: 0,
@@ -68,7 +72,13 @@ function makeProvider(graph: SceneGraph): MutableProvider {
 
 /** A straight path vertex at a local point (no bezier handles). */
 function straightVertex(x: number, y: number) {
-  return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' as const };
+  return {
+    x,
+    y,
+    handleIn: null,
+    handleOut: null,
+    vertexType: 'straight' as const,
+  };
 }
 
 let host: HTMLElement | undefined;
@@ -83,7 +93,11 @@ afterEach(() => {
 
 function mountHost(): HTMLElement {
   const element = document.createElement('div');
-  Object.assign(element.style, { position: 'relative', width: '900px', height: '700px' });
+  Object.assign(element.style, {
+    position: 'relative',
+    width: '900px',
+    height: '700px',
+  });
   document.body.append(element);
   return element;
 }
@@ -94,6 +108,20 @@ function nodeCorners(graph: SceneGraph, id: string): Point[] {
   const world = getWorldTransform(graph, id);
   const { width, height } = node.components.transform;
   return getRotatedCornersWorld(world.x, world.y, width, height, world.rotation);
+}
+
+/** Physical center of the off-corner rotation band, away from the box center. */
+function rotationAnchor(corner: Point, center: Point): Point {
+  const dx = corner.x - center.x;
+  const dy = corner.y - center.y;
+  const length = Math.hypot(dx, dy) || 1;
+  const resizeRadius = SELECTION_HANDLE_SIZE / 2 + 2;
+  const rotateRadius = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE;
+  const radius = (resizeRadius + rotateRadius) / 2;
+  return {
+    x: corner.x + (dx / length) * radius,
+    y: corner.y + (dy / length) * radius,
+  };
 }
 
 /** Assert a named button sits (centered) on `worldPoint` projected through `viewport`. */
@@ -111,9 +139,11 @@ function expectButtonAt(name: string, worldPoint: Point, viewport: ViewportState
 }
 
 describe('contextual control accessibility layer', () => {
-  it('exposes a selected node\'s 8 resize + 4 rotation controls at their projected corners', () => {
+  it("exposes a selected node's 8 resize + 4 rotation controls at their projected corners", () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 120, y: 90, width: 200, height: 140 } });
+    const rect = createNode('rect', {
+      transform: { x: 120, y: 90, width: 200, height: 140 },
+    });
     rect.name = 'Card';
     graph.addNode(rect);
     host = mountHost();
@@ -137,16 +167,23 @@ describe('contextual control accessibility layer', () => {
     expectButtonAt('Card — right resize handle', { x: (ne.x + se.x) / 2, y: (ne.y + se.y) / 2 }, viewport);
     expectButtonAt('Card — bottom resize handle', { x: (se.x + sw.x) / 2, y: (se.y + sw.y) / 2 }, viewport);
     expectButtonAt('Card — left resize handle', { x: (sw.x + nw.x) / 2, y: (sw.y + nw.y) / 2 }, viewport);
-    // Rotation controls share the four corner positions.
-    expectButtonAt('Card — top left rotation', nw, viewport);
-    expectButtonAt('Card — bottom right rotation', se, viewport);
+    // Rotation controls sit at the physical midpoint of the off-corner hit band,
+    // distinct from resize handles centered on the corners themselves.
+    const center = { x: (nw.x + se.x) / 2, y: (nw.y + se.y) / 2 };
+    expectButtonAt('Card — top left rotation', rotationAnchor(nw, center), viewport);
+    expectButtonAt('Card — bottom right rotation', rotationAnchor(se, center), viewport);
   });
 
   it('exposes start/end point controls for a selected arrow at its endpoints', () => {
     const graph = createStandaloneSceneGraph();
     const arrow = createNode('arrow', {
       transform: { x: 200, y: 150, width: 160, height: 80 },
-      points: { points: [[0, 0], [160, 80]] },
+      points: {
+        points: [
+          [0, 0],
+          [160, 80],
+        ],
+      },
     });
     arrow.name = 'Arrow';
     graph.addNode(arrow);
@@ -166,7 +203,9 @@ describe('contextual control accessibility layer', () => {
 
   it('removes every contextual control from the AX tree on deselect', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 } });
+    const rect = createNode('rect', {
+      transform: { x: 100, y: 100, width: 120, height: 80 },
+    });
     rect.name = 'Card';
     graph.addNode(rect);
     host = mountHost();
@@ -182,8 +221,7 @@ describe('contextual control accessibility layer', () => {
     state.setSelection([]);
     state.notify();
     expect(page.getByRole('button').elements()).toHaveLength(0);
-    expect(page.getByRole('button', { name: 'Card — top left resize handle' }).elements())
-      .toHaveLength(0);
+    expect(page.getByRole('button', { name: 'Card — top left resize handle' }).elements()).toHaveLength(0);
   });
 
   it('exposes path-vertex controls for a node in path-edit mode and clears them on exit', () => {
@@ -191,7 +229,12 @@ describe('contextual control accessibility layer', () => {
     const path = createNode('path', {
       transform: { x: 140, y: 120, width: 160, height: 100 },
       path: {
-        subPaths: [{ vertices: [straightVertex(0, 0), straightVertex(160, 100)], closed: false }],
+        subPaths: [
+          {
+            vertices: [straightVertex(0, 0), straightVertex(160, 100)],
+            closed: false,
+          },
+        ],
         fillRule: 'nonzero',
       },
     });
@@ -236,11 +279,13 @@ describe('contextual control accessibility layer', () => {
     state.notify();
 
     // Each of the four corner-radius handles is reachable by its accessible name.
+    expect(page.getByRole('button', { name: 'Card — top left corner radius handle' }).elements()).toHaveLength(1);
     expect(
-      page.getByRole('button', { name: 'Card — top left corner radius handle' }).elements(),
-    ).toHaveLength(1);
-    expect(
-      page.getByRole('button', { name: 'Card — bottom right corner radius handle' }).elements(),
+      page
+        .getByRole('button', {
+          name: 'Card — bottom right corner radius handle',
+        })
+        .elements(),
     ).toHaveLength(1);
     // 12 selection handles + 4 corner-radius handles.
     expect(page.getByRole('button').elements()).toHaveLength(16);
@@ -248,9 +293,13 @@ describe('contextual control accessibility layer', () => {
 
   it('exposes ONE combined-bounds handle set named "Selection" for a multi-selection', () => {
     const graph = createStandaloneSceneGraph();
-    const a = createNode('rect', { transform: { x: 100, y: 100, width: 100, height: 100 } });
+    const a = createNode('rect', {
+      transform: { x: 100, y: 100, width: 100, height: 100 },
+    });
     a.name = 'A';
-    const b = createNode('rect', { transform: { x: 300, y: 250, width: 100, height: 50 } });
+    const b = createNode('rect', {
+      transform: { x: 300, y: 250, width: 100, height: 50 },
+    });
     b.name = 'B';
     graph.addNode(a);
     graph.addNode(b);
@@ -267,8 +316,7 @@ describe('contextual control accessibility layer', () => {
     expectButtonAt('Selection — top left resize handle', { x: 100, y: 100 }, viewport);
     expectButtonAt('Selection — bottom right resize handle', { x: 400, y: 300 }, viewport);
     // No per-node resize handles remain in a multi-selection.
-    expect(page.getByRole('button', { name: 'A — top left resize handle' }).elements())
-      .toHaveLength(0);
+    expect(page.getByRole('button', { name: 'A — top left resize handle' }).elements()).toHaveLength(0);
     // 12 combined handles only — corner-radius handles are single-selection (the
     // collector's `selectedIds.size === 1` gate), so neither rect contributes one.
     expect(page.getByRole('button').elements()).toHaveLength(12);
@@ -276,7 +324,9 @@ describe('contextual control accessibility layer', () => {
 
   it('re-anchors contextual controls on pan and zoom', () => {
     const graph = createStandaloneSceneGraph();
-    const rect = createNode('rect', { transform: { x: 100, y: 100, width: 120, height: 80 } });
+    const rect = createNode('rect', {
+      transform: { x: 100, y: 100, width: 120, height: 80 },
+    });
     rect.name = 'Card';
     graph.addNode(rect);
     host = mountHost();
