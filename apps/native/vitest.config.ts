@@ -10,6 +10,7 @@ export default defineConfig(({ mode }) => {
     alias: { '@': resolve(__dirname, '../../packages/client/product/src') },
     extensions: viteExtensions(target),
   };
+  const expectedPlatformProbe = target.os === 'ios' ? 'tauri-ios' : 'tauri';
   return {
     resolve: resolution,
     plugins: [react()],
@@ -20,6 +21,7 @@ export default defineConfig(({ mode }) => {
           test: {
             name: 'unit',
             environment: 'node',
+            env: { NATIVE_PLATFORM_PROBE: expectedPlatformProbe },
             include: ['__tests__/**/*.test.ts'],
           },
         },
