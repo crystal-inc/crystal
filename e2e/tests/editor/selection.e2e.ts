@@ -103,7 +103,12 @@ describe("editor selection", () => {
     await child.click({ at: childCenter });
     expect(await editor.selectedNames()).toEqual(["Rotated inner frame"]);
 
-    await app.keyboard.press("Escape");
+    // The complete rotated fixture stays within screen x≈521..919 and
+    // y≈96..464. This canvas-relative point is (480,576) on web and
+    // (512,666) on macOS: empty on both pinned profiles. Clicking there clears
+    // selection and moves the pointer away, so the later child click starts an
+    // independent physical click sequence rather than completing a double-click.
+    await editor.canvas.click({ at: { x: 0.4, y: 0.8 } });
     expect(await editor.selectedNames()).toEqual([]);
 
     await child.click({
