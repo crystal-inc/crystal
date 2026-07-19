@@ -164,7 +164,6 @@ export function createTauriRenderCoreHost(
 
   let dead = false;
   let disposed = false;
-  let generation = 0;
   const hostClosed = Symbol('host closed');
 
   // Tauri dispatches async commands independently; Rust blocking-pool scheduling
@@ -175,7 +174,6 @@ export function createTauriRenderCoreHost(
   type PendingInvoke = {
     cmd: string;
     args: unknown;
-    generation: number;
     resolve: (value: unknown) => void;
     reject: (reason: unknown) => void;
   };
@@ -184,7 +182,7 @@ export function createTauriRenderCoreHost(
   function drainInvokes(): void {
     if (invokeRunning) return;
     let next = pendingInvokes.shift();
-    while (next && (dead || next.generation !== generation)) {
+    while (next && dead) {
       next.reject(hostClosed);
       next = pendingInvokes.shift();
     }
@@ -199,7 +197,7 @@ export function createTauriRenderCoreHost(
   function orderedInvoke(cmd: string, args?: unknown): Promise<unknown> {
     if (dead) return Promise.reject(hostClosed);
     return new Promise((resolve, reject) => {
-      pendingInvokes.push({ cmd, args, generation, resolve, reject });
+      pendingInvokes.push({ cmd, args, resolve, reject });
       drainInvokes();
     });
   }
@@ -208,15 +206,14 @@ export function createTauriRenderCoreHost(
     for (const pending of pendingInvokes.splice(0)) pending.reject(hostClosed);
   }
 
-  function isCurrent(startGeneration: number): boolean {
-    return !dead && startGeneration === generation;
+  function isHostAlive(): boolean {
+    return !dead;
   }
 
   /** Latch dead + fire `onHostDead` exactly once (the fatal-IPC path). */
   function latchDead(reason: string): void {
     if (dead) return;
     dead = true;
-    generation++;
     cancelPendingInvokes();
     onHostDead?.(reason);
   }
@@ -249,8 +246,7 @@ export function createTauriRenderCoreHost(
     if (dead || inflight.has(key)) return;
     inflight.add(key);
     const startEpoch = epoch;
-    const startGeneration = generation;
-    void run(() => isCurrent(startGeneration) && startEpoch === epoch)
+    void run(() => isHostAlive() && startEpoch === epoch)
       .catch(() => {
         /* a read failure is non-fatal — the next frame re-polls */
       })
@@ -265,9 +261,8 @@ export function createTauriRenderCoreHost(
       // every frame. The scene stops updating; onHostDead surfaces the failure.
       if (dead) return 0;
       invalidateCaches();
-      const startGeneration = generation;
       return orderedInvoke('apply_deltas', new Uint8Array(buf)).then(
-        (r) => (isCurrent(startGeneration) ? Number(r) : 0),
+        (r) => (isHostAlive() ? Number(r) : 0),
         (err) => {
           if (err === hostClosed) return 0;
           latchDead(`apply_deltas: ${errMessage(err)}`);
@@ -365,10 +360,9 @@ export function createTauriRenderCoreHost(
       // Eyedropper read — async, returned directly. A failure is non-fatal (it
       // does NOT latch dead: a bad pixel read shouldn't kill the whole host).
       if (dead) return null;
-      const startGeneration = generation;
       return orderedInvoke('sample_pixels', { x: Math.round(x), y: Math.round(y), w: 1, h: 1 }).then(
         (r) => {
-          if (!isCurrent(startGeneration)) return null;
+          if (!isHostAlive()) return null;
           const bytes = toBytes(r);
           if (!bytes || bytes.length < 4) return null;
           return { r: bytes[0]! / 255, g: bytes[1]! / 255, b: bytes[2]! / 255, a: bytes[3]! / 255 };
@@ -386,10 +380,9 @@ export function createTauriRenderCoreHost(
     asyncRasterExport: {
       exportNode(id, scale, format, quality, contentsOnly): Promise<Uint8Array | null> {
         if (dead) return Promise.resolve(null);
-        const startGeneration = generation;
         return orderedInvoke('export_node', { id, scale, format, quality, contentsOnly }).then(
           (r) => {
-            if (!isCurrent(startGeneration)) return null;
+            if (!isHostAlive()) return null;
             const bytes = toBytes(r);
             return bytes && bytes.length > 0 ? bytes : null;
           },
@@ -401,10 +394,9 @@ export function createTauriRenderCoreHost(
       // failure model as `exportNode` (null, never a dead-latch).
       exportNodePdf(id, contentsOnly): Promise<Uint8Array | null> {
         if (dead) return Promise.resolve(null);
-        const startGeneration = generation;
         return orderedInvoke('export_node_pdf', { id, contentsOnly }).then(
           (r) => {
-            if (!isCurrent(startGeneration)) return null;
+            if (!isHostAlive()) return null;
             const bytes = toBytes(r);
             return bytes && bytes.length > 0 ? bytes : null;
           },
@@ -436,7 +428,6 @@ export function createTauriRenderCoreHost(
       if (disposed) return;
       disposed = true;
       dead = true;
-      generation++;
       cancelPendingInvokes();
       extentsCache.clear();
       snapshotCache.clear();

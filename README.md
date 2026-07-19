@@ -24,7 +24,7 @@ The client resolver has two host-specific suffixes:
 | web | `.web` → shared |
 | Tauri (macOS and iOS) | `.tauri` → shared |
 
-Other filenames are ordinary source files. The composition root chooses the host; there is no platform environment variable or runtime guess. The native JavaScript frontend is identical for macOS and iOS, while the Tauri CLI and Rust target choose the operating system. See the [architecture decision](docs/plans/2026-07-19-client-platform-architecture-design.md).
+Other filenames are ordinary source files. The composition root chooses the host; there is no platform environment variable or runtime guess. The native JavaScript frontend is identical for macOS and iOS, while the Tauri CLI and Rust target choose the operating system.
 
 ## Applications
 
