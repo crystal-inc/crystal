@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { KVPort } from '@glaze/universal-plugin/session';
 import { createClientStoragePort } from '@/features/plugin-host/core/ports/clientStoragePort';
 
-// IndexedDB is provided by `fake-indexeddb/auto` (apps/web unit setup).
+// IndexedDB is provided by `fake-indexeddb/auto` (product unit setup).
 
 describe('clientStoragePort — per-plugin IndexedDB KV', () => {
   it('round-trips get / set / keys / delete', async () => {

@@ -7,7 +7,7 @@ import {
 import type { KVPort } from '@glaze/universal-plugin/session';
 
 /**
- * The apps/web CLIENT-STORAGE port (R5b): a NEW per-plugin IndexedDB key/value
+ * The product client-storage port: a per-plugin IndexedDB key/value
  * store keyed by `pluginId`, driving the SDK's neutral `createClientStorage`
  * capability (`figma.clientStorage.getAsync` / `setAsync` / `keysAsync` /
  * `deleteAsync`). Penpot has no clientStorage — its façade never constructs the

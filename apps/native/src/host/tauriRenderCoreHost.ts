@@ -9,10 +9,10 @@
  *   - VOID methods are FIRE-AND-FORGET — `invoke` is issued synchronously and the
  *     returned promise is NOT awaited. The FIRST rejection LATCHES the host DEAD:
  *     `onHostDead(reason)` fires ONCE and every later call is a no-op. The mount
- *     mount (`useCanvasEngine`) uses `onHostDead` to surface a fatal renderer state.
+ *     (`useCanvasEngine`) uses `onHostDead` to surface a fatal renderer state.
  *   - `applyDeltas` returns the invoke promise mapped to render-core's i32 status:
  *     resolve → `Number(result)`, reject → latch dead + `-100`. CRUCIAL bounded
- *     contract (review carry-forward): once DEAD, `applyDeltas` returns a resolved
+ *     contract: once DEAD, `applyDeltas` returns a resolved
  *     `0` (no-op success) — NOT a rejection or a negative code — so the engine's
  *     `recoverFromLateDeltaError` does NOT re-arm a BULK every frame against a
  *     permanently-failing transport; it idles while `onHostDead` surfaces the
@@ -21,13 +21,13 @@
  *     SYNC-OR-CACHED: a miss returns null (or a zero snapshot for metrics) AND
  *     fires ONE background `invoke` (in-flight-deduped per key) that warms the
  *     cache for the NEXT frame. The TEXT caches are invalidated on every
- *     `applyDeltas` (coarse v1 — per-node precision is a Phase-3 tune; consumers
+ *     `applyDeltas` (coarse invalidation; consumers
  *     tolerate a null via their cached readback + per-frame re-poll). An epoch
  *     guard drops a text refresh that resolves after an intervening invalidation.
  *     `readFrameMetrics` is the EXCEPTION: metrics change per RENDER not per
- *     delta, so its cache SURVIVES invalidation and self-refreshes on every call
- *     (unconditional write, no epoch guard) at the HUD's poll cadence — otherwise
- *     a per-delta clear would leave the HUD reading the zero-singleton always.
+ *     delta, so its last completed cache value SURVIVES invalidation and it
+ *     self-refreshes on every call at the HUD's poll cadence. A refresh that
+ *     straddles invalidation or teardown is discarded.
  *   - `samplePixel` returns the invoke promise directly (async eyedropper read).
  *   - `setCanvasRect` is EXEMPT from the dead-latch no-op: it touches only the
  *     injected `CAMetalLayer` on the main thread (never the RenderHost), so it
@@ -37,7 +37,7 @@
  *     `isContextLost` is always false (no GL context to lose on the TS side).
  *
  * ═══════════════════════════════════════════════════════════════════════════
- * COMMAND PROTOCOL (Phase 3's Rust side implements the SAME names + layouts)
+ * COMMAND PROTOCOL (the Rust side implements the same names and layouts)
  * ═══════════════════════════════════════════════════════════════════════════
  * Command names are the wasm export names WITHOUT the leading underscore
  * (snake_case). Binary payloads travel as the raw invoke BODY (a `Uint8Array` —
@@ -88,7 +88,7 @@
  *   readFrameMetrics    | read_frame_metrics  | (none) → 308-byte metrics buffer
  *   samplePixel         | sample_pixels       | { x, y, w:1, h:1 } → 4 RGBA bytes
  *                       |                     |   x,y = DEVICE px, top-left origin
- *   setCanvasRect       | set_canvas_rect     | { x, y, w, h, dpr, viewportH } (Phase-3 extra;
+ *   setCanvasRect       | set_canvas_rect     | { x, y, w, h, dpr, viewportH }
  *                       |                     |   viewportH = window.innerHeight CSS px — the
  *                       |                     |   native FLIP anchors to the WEBVIEW bottom, not
  *                       |                     |   the window content view, which is taller by the
@@ -109,8 +109,7 @@ export type TauriInvoke = (cmd: string, args?: unknown) => Promise<unknown>;
 
 export interface TauriHostOptions {
   invoke: TauriInvoke;
-  /** Called once when the host latches dead (IPC hard-failed) — the mount chain
-   *  uses it to fall back to the WASM backend mid-session. */
+  /** Called once when IPC hard-fails so the product can surface a fatal renderer state. */
   onHostDead?: (reason: string) => void;
 }
 
@@ -164,18 +163,31 @@ export function createTauriRenderCoreHost(
   const { invoke, onHostDead } = opts;
 
   let dead = false;
+  let disposed = false;
+  let generation = 0;
+  const hostClosed = Symbol('host closed');
 
   // Tauri dispatches async commands independently; Rust blocking-pool scheduling
   // and mutex acquisition therefore cannot preserve the order TS issued them.
   // This single FIFO is the protocol sequencer for every RenderHost-bound call.
   // Starting the first item synchronously preserves fire-and-forget latency;
   // later items start only after its request/reply has settled.
-  type PendingInvoke = { cmd: string; args: unknown; resolve: (value: unknown) => void; reject: (reason: unknown) => void };
+  type PendingInvoke = {
+    cmd: string;
+    args: unknown;
+    generation: number;
+    resolve: (value: unknown) => void;
+    reject: (reason: unknown) => void;
+  };
   const pendingInvokes: PendingInvoke[] = [];
   let invokeRunning = false;
   function drainInvokes(): void {
     if (invokeRunning) return;
-    const next = pendingInvokes.shift();
+    let next = pendingInvokes.shift();
+    while (next && (dead || next.generation !== generation)) {
+      next.reject(hostClosed);
+      next = pendingInvokes.shift();
+    }
     if (!next) return;
     invokeRunning = true;
     const request = next.args === undefined ? invoke(next.cmd) : invoke(next.cmd, next.args);
@@ -185,16 +197,27 @@ export function createTauriRenderCoreHost(
     });
   }
   function orderedInvoke(cmd: string, args?: unknown): Promise<unknown> {
+    if (dead) return Promise.reject(hostClosed);
     return new Promise((resolve, reject) => {
-      pendingInvokes.push({ cmd, args, resolve, reject });
+      pendingInvokes.push({ cmd, args, generation, resolve, reject });
       drainInvokes();
     });
+  }
+
+  function cancelPendingInvokes(): void {
+    for (const pending of pendingInvokes.splice(0)) pending.reject(hostClosed);
+  }
+
+  function isCurrent(startGeneration: number): boolean {
+    return !dead && startGeneration === generation;
   }
 
   /** Latch dead + fire `onHostDead` exactly once (the fatal-IPC path). */
   function latchDead(reason: string): void {
     if (dead) return;
     dead = true;
+    generation++;
+    cancelPendingInvokes();
     onHostDead?.(reason);
   }
 
@@ -222,11 +245,12 @@ export function createTauriRenderCoreHost(
   }
 
   /** Background refresh for a read key, deduped in-flight and epoch-guarded. */
-  function refresh(key: string, run: (isCurrent: () => boolean) => Promise<void>): void {
+  function refresh(key: string, run: (isRefreshCurrent: () => boolean) => Promise<void>): void {
     if (dead || inflight.has(key)) return;
     inflight.add(key);
     const startEpoch = epoch;
-    void run(() => startEpoch === epoch)
+    const startGeneration = generation;
+    void run(() => isCurrent(startGeneration) && startEpoch === epoch)
       .catch(() => {
         /* a read failure is non-fatal — the next frame re-polls */
       })
@@ -241,9 +265,11 @@ export function createTauriRenderCoreHost(
       // every frame. The scene stops updating; onHostDead surfaces the failure.
       if (dead) return 0;
       invalidateCaches();
+      const startGeneration = generation;
       return orderedInvoke('apply_deltas', new Uint8Array(buf)).then(
-        (r) => Number(r),
+        (r) => (isCurrent(startGeneration) ? Number(r) : 0),
         (err) => {
+          if (err === hostClosed) return 0;
           latchDead(`apply_deltas: ${errMessage(err)}`);
           return -100;
         },
@@ -324,12 +350,14 @@ export function createTauriRenderCoreHost(
       // Return the cached snapshot AND re-fire a refresh on EVERY call: metrics
       // live outside the per-delta epoch (they change per render), so the cache
       // survives `invalidateCaches()` and self-updates at the HUD's poll cadence.
-      // The write is unconditional (no epoch guard) — dedup keeps it to one
-      // in-flight invoke at a time.
-      refresh('frame_metrics', async () => {
+      // Dedup keeps it to one in-flight invoke at a time; the refresh guard
+      // prevents a late completion from writing across invalidation or teardown.
+      refresh('frame_metrics', async (isRefreshCurrent) => {
         const r = await orderedInvoke('read_frame_metrics');
         const bytes = toBytes(r);
-        if (bytes) frameMetricsCache = parseFrameMetrics(toArrayBuffer(bytes));
+        if (bytes && isRefreshCurrent()) {
+          frameMetricsCache = parseFrameMetrics(toArrayBuffer(bytes));
+        }
       });
       return frameMetricsCache ?? ZERO_FRAME_METRICS;
     },
@@ -337,8 +365,10 @@ export function createTauriRenderCoreHost(
       // Eyedropper read — async, returned directly. A failure is non-fatal (it
       // does NOT latch dead: a bad pixel read shouldn't kill the whole host).
       if (dead) return null;
+      const startGeneration = generation;
       return orderedInvoke('sample_pixels', { x: Math.round(x), y: Math.round(y), w: 1, h: 1 }).then(
         (r) => {
+          if (!isCurrent(startGeneration)) return null;
           const bytes = toBytes(r);
           if (!bytes || bytes.length < 4) return null;
           return { r: bytes[0]! / 255, g: bytes[1]! / 255, b: bytes[2]! / 255, a: bytes[3]! / 255 };
@@ -356,21 +386,25 @@ export function createTauriRenderCoreHost(
     asyncRasterExport: {
       exportNode(id, scale, format, quality, contentsOnly): Promise<Uint8Array | null> {
         if (dead) return Promise.resolve(null);
+        const startGeneration = generation;
         return orderedInvoke('export_node', { id, scale, format, quality, contentsOnly }).then(
           (r) => {
+            if (!isCurrent(startGeneration)) return null;
             const bytes = toBytes(r);
             return bytes && bytes.length > 0 ? bytes : null;
           },
           () => null,
         );
       },
-      // Vector PDF (Task 5.6) — the native twin of the wasm `_export_node_pdf`
+      // Vector PDF uses the native counterpart of the wasm `_export_node_pdf`
       // FFI. Resolution-independent, so no scale/format/quality. Same non-fatal
       // failure model as `exportNode` (null, never a dead-latch).
       exportNodePdf(id, contentsOnly): Promise<Uint8Array | null> {
         if (dead) return Promise.resolve(null);
+        const startGeneration = generation;
         return orderedInvoke('export_node_pdf', { id, contentsOnly }).then(
           (r) => {
+            if (!isCurrent(startGeneration)) return null;
             const bytes = toBytes(r);
             return bytes && bytes.length > 0 ? bytes : null;
           },
@@ -379,8 +413,9 @@ export function createTauriRenderCoreHost(
       },
     },
 
-    // ── Phase-3 geometry extra ───────────────────────────────────────────────
+    // ── native layer geometry ────────────────────────────────────────────────
     setCanvasRect(x, y, w, h, dpr, viewportH): void {
+      if (disposed) return;
       // EXEMPT from the dead-latch no-op (unlike every other void method):
       // `set_canvas_rect` touches ONLY the injected `CAMetalLayer` on the main
       // thread — it never reaches the RenderHost — so it stays VALID after
@@ -398,7 +433,11 @@ export function createTauriRenderCoreHost(
     teardown(): void {
       // Latch dead WITHOUT firing onHostDead — this is a deliberate shutdown,
       // not a fault, so it must not trigger the mount chain's fatal handler.
+      if (disposed) return;
+      disposed = true;
       dead = true;
+      generation++;
+      cancelPendingInvokes();
       extentsCache.clear();
       snapshotCache.clear();
       frameMetricsCache = null;

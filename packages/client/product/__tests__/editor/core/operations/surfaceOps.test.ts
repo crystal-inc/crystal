@@ -13,9 +13,9 @@ import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes
 import { unwrapContainer } from '@/features/editor/core/operations/unwrapContainer';
 
 /**
- * First-principles integration tests for the apps/web SURFACE operations
+ * First-principles integration tests for the product surface operations
  * (align / distribute / convert / duplicate / unwrap). The engine covers the
- * pure primitives (alignNodes, convertNodeType, …). These lock the apps/web
+ * pure primitives (alignNodes, convertNodeType, …). These lock the product
  * ORCHESTRATION each op adds on top: the `doc.atomic` boundary (exactly ONE
  * undo entry), never-silent-on-degenerate-input, all-or-nothing atomicity,
  * and the selection side-effect. Each test boots a real in-memory

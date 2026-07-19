@@ -235,7 +235,7 @@ describe('runExport', () => {
   it('a registered engine channel is readable through the seam, then cleared on teardown', async () => {
     await setup();
     // The render-core engine registers its channel on init (the wiring this task
-    // closes); apps/web reads it through the module-level seam.
+    // closes); the product reads it through the module-level seam.
     const bytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 7]);
     const channel = { exportNode: vi.fn(() => okResult(bytes)) };
     setActiveExportChannel(channel);

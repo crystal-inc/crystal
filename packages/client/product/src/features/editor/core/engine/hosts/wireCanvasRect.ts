@@ -19,8 +19,8 @@ import type { NativeRenderCoreHost } from '@/platform';
  * change (the query string encodes the CURRENT dpr, so each change needs a fresh
  * query).
  *
- * Returns a dispose fn that disconnects the observer + tears down the dpr watch;
- * `mountNative` calls it on teardown / fallback.
+ * Returns a dispose function that disconnects the observer and tears down the
+ * density watch when the native renderer unmounts.
  */
 export function wireCanvasRect(
   host: NativeRenderCoreHost,

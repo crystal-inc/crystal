@@ -1,5 +1,5 @@
 /**
- * `createUiHost` — the apps/web implementation of the neutral `@glaze/universal-plugin`
+ * `createUiHost` — the product implementation of the neutral `@glaze/universal-plugin`
  * `PluginUI` contract (R4). It is the `ui` capability injected into the R3
  * `SessionBackend`: `pluginBackend.ts` injects this implementation for the
  * active plugin session, while headless/no-document hosts retain the SDK's

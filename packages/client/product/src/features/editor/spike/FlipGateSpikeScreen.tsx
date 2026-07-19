@@ -1,5 +1,5 @@
 /**
- * Task 9d.1 — THE FLIP GATE HARNESS (latency / frame-pacing / IME).
+ * Render-core latency, frame-pacing, and IME diagnostic harness.
  *
  * THROWAWAY measurement harness. The flip's go/no-go scorecard has four axes;
  * axis 1 (SSIM parity) is the 9c shadow harness. THIS screen measures the OTHER
@@ -654,7 +654,7 @@ export function FlipGateSpikeScreen() {
         // FAITHFUL WAKE WIRING — the missing link the 9d.1 harness lacked.
         // Production's `stateProvider.subscribe` covers the scene because
         // `attachSceneGraph` bumps `useSceneStore` on every `subscribeAll`
-        // batch (see apps/web stateProvider.ts). The minimal provider above
+        // batch (see the product stateProvider). The minimal provider above
         // only `fire()`s on select / viewport pokes — so a `setText`
         // (`ephemeralLive` → `hydrateTextFragment`) writes the
         // `Y.XmlFragment` and accumulates the dirty node in the SceneGraph,

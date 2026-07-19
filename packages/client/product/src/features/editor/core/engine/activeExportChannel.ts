@@ -1,13 +1,13 @@
 /**
- * THE RENDER-CORE EXPORT CHANNEL SEAM (Phase-7 export, layer E).
+ * The render-core export channel seam.
  *
- * PNG/JPG export (X2, raster) AND PDF export (Task 5.6, vector) both render a
+ * PNG/JPG raster export and vector PDF export both render a
  * node's subtree via render-core's `export_node` / `export_node_pdf` FFI. Those
  * FFIs take the LIVE delta serializer's INTERNED node id, and both the wasm module
  * and the serializer are held privately inside `RenderCoreCanvasEngine`
  * (packages/renderer) — the engine instance never escapes its mount closure. So,
  * exactly like the text-layout read-back
- * (`@repo/renderer/render-core/readback/activeTextLayoutSource`), apps/web reads the export
+ * (`@repo/renderer/render-core/readback/activeTextLayoutSource`), the product reads the export
  * channel through a module-level seam: the render-core engine registers a real
  * channel on init (bound to its private `mod` + `serializer.internedId`), and the
  * export op resolves it here.
@@ -21,7 +21,7 @@
 
 import type { ExportResourceLimits, ExportResult } from '@repo/engine/export';
 
-/** The render-core export formats: png/jpg (X2 raster) + pdf (Task 5.6 vector).
+/** The render-core export formats: PNG/JPG raster and vector PDF.
  *  SVG is X1 (a string, separate path). Kept structurally identical to
  *  render-core's `ExportFormat` (`@repo/renderer/render-core/readback/ExportChannel`) so the
  *  engine-registered channel drops in without an adapter. */

@@ -308,6 +308,84 @@ describe('createTauriRenderCoreHost — teardown', () => {
     expect(invoke).not.toHaveBeenCalled();
     expect(await host.applyDeltas(new Uint8Array().buffer)).toBe(0);
   });
+
+  it('does not dispatch queued commands after teardown and settles queued reads', async () => {
+    let releaseFirst!: (value: unknown) => void;
+    const first = new Promise((resolve) => {
+      releaseFirst = resolve;
+    });
+    const invoke = vi.fn<TauriInvoke>((command) =>
+      command === 'apply_deltas' ? first : Promise.resolve(new Uint8Array([255, 0, 0, 255])),
+    );
+    const host = make(invoke);
+
+    const delta = host.applyDeltas(new Uint8Array([1]).buffer);
+    const pixel = host.samplePixel(3, 4);
+    host.setViewport(1, 2, 3, 4, 5, 6);
+
+    expect(invoke).toHaveBeenCalledOnce();
+    host.teardown();
+    releaseFirst(0);
+
+    expect(await delta).toBe(0);
+    await expect(pixel).resolves.toBeNull();
+    await flush();
+    expect(invoke).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    {
+      name: 'text extents',
+      start: (host: ReturnType<typeof make>) => host.textExtents(1),
+      result: [120, 40],
+      read: (host: ReturnType<typeof make>) => host.textExtents(1),
+      empty: null,
+    },
+    {
+      name: 'layout snapshots',
+      start: (host: ReturnType<typeof make>) => host.layoutSnapshot(1),
+      result: new Uint8Array([1, 2, 3]),
+      read: (host: ReturnType<typeof make>) => host.layoutSnapshot(1),
+      empty: null,
+    },
+    {
+      name: 'frame metrics',
+      start: (host: ReturnType<typeof make>) => host.readFrameMetrics!(),
+      result: (() => {
+        const bytes = new ArrayBuffer(308);
+        new DataView(bytes).setUint32(4, 9, true);
+        return bytes;
+      })(),
+      read: (host: ReturnType<typeof make>) => host.readFrameMetrics!().tilesPainted,
+      empty: 0,
+    },
+  ])('ignores late $name results after teardown', async ({ start, result, read, empty }) => {
+    let resolveRead!: (value: unknown) => void;
+    const invoke = vi.fn<TauriInvoke>(() =>
+      new Promise((resolve) => {
+        resolveRead = resolve;
+      }),
+    );
+    const host = make(invoke);
+
+    start(host);
+    host.teardown();
+    resolveRead(result);
+    await flush();
+
+    expect(read(host)).toEqual(empty);
+    expect(invoke).toHaveBeenCalledOnce();
+  });
+
+  it('does not update native layer geometry after explicit teardown', () => {
+    const invoke = vi.fn<TauriInvoke>().mockResolvedValue(undefined);
+    const host = make(invoke);
+
+    host.teardown();
+    host.setCanvasRect(0, 0, 0, 0, 2, 900);
+
+    expect(invoke).not.toHaveBeenCalled();
+  });
 });
 
 describe('createTauriRenderCoreHost — geometry extra', () => {
@@ -338,7 +416,7 @@ describe('createTauriRenderCoreHost — geometry extra', () => {
     invoke.mockClear();
     // A regular void is a no-op once dead; setCanvasRect is EXEMPT (it only
     // touches the main-thread layer, still valid) — the dispose zero-rect must
-    // reach native or a stale Metal frame lingers behind the wasm fallback.
+    // reach native or a stale Metal frame remains visible after renderer death.
     host.setViewport(1, 2, 3, 4, 5, 6);
     expect(invoke).not.toHaveBeenCalled();
     host.setCanvasRect(0, 0, 0, 0, 2, 900);

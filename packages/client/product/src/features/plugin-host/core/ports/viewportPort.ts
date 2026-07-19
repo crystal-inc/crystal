@@ -5,7 +5,7 @@ import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 
 /**
- * The apps/web VIEWPORT port (R5b): the SDK's neutral `createViewport` capability
+ * The product viewport port: the SDK's neutral `createViewport` capability
  * drives this over the viewport store + `WorkspaceControls.focusBounds` +
  * `reads.getRenderedBounds`. `figma.viewport.center` / `.zoom` /
  * `.scrollAndZoomIntoView(nodes)` land here.

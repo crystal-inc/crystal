@@ -1,5 +1,5 @@
 /**
- * Shared test harness for DOM tests in apps/web.
+ * Shared test harness for product DOM tests.
  *
  * `renderWithDoc(ui)` opens an in-memory `WorkspaceDoc`, wraps `ui` in
  * `WorkspaceDocProvider`, and returns the standard RTL handles plus a

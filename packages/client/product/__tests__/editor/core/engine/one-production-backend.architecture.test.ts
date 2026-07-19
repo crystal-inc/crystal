@@ -134,7 +134,7 @@ const DELETED_SOURCE_FILES = [
   'packages/renderer/src/rendering/SnapRenderer.ts',
   'packages/renderer/src/rendering/PenPreviewRenderer.ts',
   'packages/renderer/src/rendering/GradientPatternCache.ts',
-  // The retired MSDF/SDF text-atlas subsystem + its apps/web boot.
+  // The retired MSDF/SDF text-atlas subsystem and its product boot path.
   'packages/renderer/src/shapes/text/keys.ts',
   'packages/renderer/src/shapes/text/fonts/subsetLoadObserver.ts',
   'packages/client/product/src/features/editor/core/fonts/sdfPrewarmHost.ts',
@@ -201,7 +201,7 @@ describe('one production render-core backend (Pixi retired)', () => {
     });
 
     it('has no descending fallback ladder to pixi', () => {
-      // The one-way `render-core-native → render-core → pixi` descent is gone.
+      // The former renderer descent chain is gone.
       expect(/fallbackFrom/.test(code)).toBe(false);
     });
 

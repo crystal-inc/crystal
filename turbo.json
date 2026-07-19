@@ -16,6 +16,11 @@
       "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "scripts/build-wasm.sh"],
       "outputs": ["dist/**"]
     },
+    "ensure:wasm": {
+      "dependsOn": ["//#ensure:links"],
+      "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "scripts/build-wasm.sh", "scripts/ensure-wasm.sh"],
+      "outputs": ["dist/**"]
+    },
     "lint": {
       "dependsOn": ["^lint", "//#ensure:links"]
     },
@@ -38,12 +43,22 @@
     "dev:macos": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links"]
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"]
     },
     "dev:ios": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links"]
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"]
+    },
+    "build:macos": {
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
+    },
+    "build:ios": {
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
     },
     "dev:ios:tauri": {
       "cache": false,

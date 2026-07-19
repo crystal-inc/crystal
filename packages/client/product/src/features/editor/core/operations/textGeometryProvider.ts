@@ -1,5 +1,5 @@
 /**
- * apps/web's implementation of the engine SVG serializer's `TextGeometryProvider`
+ * The product implementation of the engine SVG serializer's `TextGeometryProvider`
  * (X1). The pure `@repo/engine/svg-export` module owns geometry-free serialization;
  * text wrap/line-break geometry is NOT stored on the node, so the serializer takes
  * an injected provider for positioned lines. This is that provider.

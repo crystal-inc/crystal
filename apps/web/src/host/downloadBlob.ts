@@ -5,15 +5,19 @@ export function downloadBlob(
 ): void {
   const blob = data instanceof Blob ? data : new Blob([data as BlobPart], { type: mimeType });
   const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = filename;
-  anchor.hidden = true;
-  document.body.appendChild(anchor);
+  let anchor: HTMLAnchorElement | null = null;
   try {
+    anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.hidden = true;
+    document.body.appendChild(anchor);
     anchor.click();
   } finally {
-    anchor.remove();
-    URL.revokeObjectURL(url);
+    try {
+      anchor?.remove();
+    } finally {
+      URL.revokeObjectURL(url);
+    }
   }
 }

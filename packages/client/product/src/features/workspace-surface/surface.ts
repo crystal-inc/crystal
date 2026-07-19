@@ -10,7 +10,7 @@ import { createSavedSamples } from './savedSamples';
 
 /**
  * Build the WorkspaceSurface for plugins. The surface exposes:
- *   - events / reads / awareness — wired to apps/web stores + doc + presence
+ *   - events / reads / awareness — wired to product stores, document, and presence
  *   - actions — direct re-exports of canonical core/operations (SSOT)
  *   - controls — session-state mutators (viewport focus, etc.)
  *   - transact — runs plugin batches through the canonical workspace action boundary

@@ -1,12 +1,12 @@
 //! glaze native shell — the Tauri entry point.
 //!
-//! This crate is deliberately THIN: it opens a transparent webview loading the
-//! `apps/web` editor and injects a `CAMetalLayer` behind it that a render-core
+//! This crate is deliberately THIN: it opens the native product frontend in a
+//! transparent webview and injects a `CAMetalLayer` behind it that a render-core
 //! `RenderHost` paints natively (Metal). All 19 render-core protocol commands
 //! plus the `set_canvas_rect` layer-geometry extra (see `commands.rs` and the
 //! TS-side table in `tauriRenderCoreHost.ts`) are wired
-//! into the invoke handler, so the web app selects the `render-core-native`
-//! backend and streams deltas/chrome/viewport here; the Metal layer paints the
+//! into the invoke handler. The native `ClientHost` selects this renderer and
+//! streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
 
 mod commands;
@@ -25,7 +25,7 @@ use render_core::render::Viewport;
 /// Default canvas background pushed before any scene delta arrives — mirrors what
 /// the web state provider sends pre-first-delta (light theme). Sources:
 /// - `bg` = `WorkspaceDoc` `DEFAULT_CANVAS_BACKGROUND.color` `#f6f7f8` (`packages/workspace/src/doc/WorkspaceDoc.ts:65-68`)
-/// - `dot` = apps/web light-theme `--canvas-dot: #d3d3d3` (`apps/web/src/app/index.css:96`)
+/// - `dot` = product light-theme `--canvas-dot: #d3d3d3` (`packages/client/product/src/styles/index.css`)
 /// - `pattern` 0 = dots (the web path sends `pattern === 'plain' ? 1 : 0`; the default `DEFAULT_CANVAS_BACKGROUND.pattern` is `'dots'`)
 const DEFAULT_BG_COLOR: u32 = 0x00F6_F7F8;
 const DEFAULT_DOT_COLOR: u32 = 0x00D3_D3D3;
@@ -67,8 +67,7 @@ pub(crate) struct AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // Native file export (save dialog + fs write) — the web `<a download>`
-        // idiom is a no-op in WKWebView, so `saveFile` (apps/web) goes through these.
+        // Native file export (save dialog + fs write) for the native ClientHost.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(AppState {
@@ -146,12 +145,12 @@ pub fn run() {
                     }
                     Err(_) => {
                         eprintln!(
-                            "[glaze-native] render host spawn failed (no Metal GPU / GUI session); scene falls back to WASM"
+                            "[glaze-native] render host spawn failed (no Metal GPU / GUI session); native renderer unavailable"
                         );
                         // The render thread never started, so the injected
                         // zero-size layer would be orphaned in the view. Remove it
                         // (main-thread-safe here — setup runs on the main thread) so
-                        // nothing lingers behind the wasm-fallback canvas.
+                        // nothing remains visible behind the product canvas.
                         main_layer.0.removeFromSuperlayer();
                     }
                 }
