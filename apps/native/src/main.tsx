@@ -6,7 +6,7 @@ import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
 import { nanoid } from 'nanoid';
 import { createNativeHost } from './host/createNativeHost';
-import { nativeOs } from './target';
+import { nativeOs } from '@native-target';
 
 setIdGenerator(() => nanoid());
 const cleanupHost = installClientHost(createNativeHost({ os: nativeOs }));

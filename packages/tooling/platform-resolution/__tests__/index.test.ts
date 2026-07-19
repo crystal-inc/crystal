@@ -6,21 +6,13 @@ describe('moduleSuffixes', () => {
     expect(moduleSuffixes({ host: 'web' })).toEqual(['.web', '']);
   });
 
-  it('prefers Tauri iOS, iOS, Tauri, native, then shared', () => {
-    expect(moduleSuffixes({ host: 'tauri', os: 'ios' })).toEqual([
-      '.tauri.ios', '.ios', '.tauri', '.native', '',
-    ]);
-  });
-
-  it('keeps React Native distinct while sharing OS variants', () => {
-    expect(moduleSuffixes({ host: 'react-native', os: 'ios' })).toEqual([
-      '.react-native.ios', '.ios', '.react-native', '.native', '',
-    ]);
+  it('uses Tauri then shared fallback', () => {
+    expect(moduleSuffixes({ host: 'tauri' })).toEqual(['.tauri', '']);
   });
 
   it('expands suffixes across source extensions in precedence order', () => {
-    expect(viteExtensions({ host: 'tauri', os: 'macos' }).slice(0, 4)).toEqual([
-      '.tauri.macos.tsx', '.tauri.macos.ts', '.tauri.macos.jsx', '.tauri.macos.js',
+    expect(viteExtensions({ host: 'tauri' }).slice(0, 4)).toEqual([
+      '.tauri.tsx', '.tauri.ts', '.tauri.jsx', '.tauri.js',
     ]);
   });
 });
