@@ -5,7 +5,8 @@ import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 
 // Behavioral runs are HUMAN-GATED (live web-BiDi / macOS-Mac2). This file only
 // has to typecheck under `e2e:check-types`; the assertions below describe the
-// intended black-box behavior verified during the manual web/macOS passes.
+// intended black-box behavior to be verified during the Task 8 live web/macOS
+// passes.
 //
 // Selection's only accessible oracle is `editor.selectedNames()` (the canvas
 // mirror's `Selected` accessible-description token) plus each node's AX bounds —
@@ -17,7 +18,9 @@ describe("editor selection", () => {
     await app.openFixture("overlapping-shapes");
 
     expect(await editor.selectedNames()).toEqual([]);
-    await (await editor.node("Bottom overlap rect")).click();
+    await (
+      await editor.node("Bottom overlap rect")
+    ).click({ at: { x: 0.25, y: 0.25 } });
     expect(await editor.selectedNames()).toEqual(["Bottom overlap rect"]);
   });
 
@@ -25,7 +28,9 @@ describe("editor selection", () => {
     const { app, editor, input } = createHarness();
     await app.openFixture("overlapping-shapes");
 
-    await (await editor.node("Bottom overlap rect")).click();
+    await (
+      await editor.node("Bottom overlap rect")
+    ).click({ at: { x: 0.25, y: 0.25 } });
     expect(await editor.selectedNames()).toEqual(["Bottom overlap rect"]);
 
     // A click on empty canvas near the top-left corner (the fixture content is
