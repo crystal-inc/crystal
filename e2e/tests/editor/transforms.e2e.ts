@@ -223,7 +223,9 @@ describe("editor transforms", () => {
     await applyVisualProfile(target);
     await app.openFixture("nested-rotated-clipped");
 
-    await (await editor.node("Deep child square")).click();
+    await (
+      await editor.node("Deep child square")
+    ).click({ at: { x: 0.5, y: 0.5 }, whileHolding: ["Alt"] });
     expect(await editor.selectedNames()).toEqual(["Deep child square"]);
 
     // The contextual handle projects through a non-commuting grandparent →

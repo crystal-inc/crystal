@@ -177,7 +177,9 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> =
     },
     "tests/editor/text-editing.e2e.ts": { requires: ["keyboard"] },
     "tests/editor/transforms.e2e.ts": { requires: ["keyboard"] },
-    "tests/editor/viewport.e2e.ts": { requires: ["scrollWheel"] },
+    "tests/editor/viewport.e2e.ts": {
+      requires: ["scrollWheel", "keyboard"],
+    },
   } satisfies Readonly<Record<string, SpecEligibility>>);
 
 /**
