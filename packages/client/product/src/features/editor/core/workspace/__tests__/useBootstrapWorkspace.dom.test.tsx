@@ -74,8 +74,9 @@ vi.mock('@/features/workspace-surface', () => ({
   createWorkspaceSurface: vi.fn(() => ({})),
 }));
 
-vi.mock('@repo/ai', () => ({
-  installAi: vi.fn(),
+vi.mock('@/dev/DevAi', () => ({
+  startDevAi: vi.fn(() => Promise.resolve()),
+  DevAi: () => null,
 }));
 
 vi.mock('../../engine/presenceProvider', () => ({
@@ -102,10 +103,6 @@ vi.mock('../../stores/activePage', () => ({
 
 vi.mock('../selectionPruning', () => ({
   attachSelectionPruning: vi.fn(() => () => {}),
-}));
-
-vi.mock('@/env', () => ({
-  env: { MODE: 'test' },
 }));
 
 // The real bootstrap awaits `bootstrapBundledFonts` (which loads and registers

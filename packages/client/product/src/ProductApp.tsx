@@ -1,5 +1,3 @@
-import '@repo/ai/experiments';
-
 import { lazy, Suspense } from 'react';
 import { RouterProvider, useNavigation } from './navigation/RouterProvider';
 import { PrimaryLayout } from '@/features/editor/templates/primary';
@@ -31,17 +29,17 @@ const FlipGateSpikeScreen = lazy(() =>
     default: m.FlipGateSpikeScreen,
   })),
 );
-import { AiDevPanel } from '@repo/ai/devPanel';
-import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
-import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
-import { commandRegistry } from '@repo/ai/runtime';
-import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { useMountEffect } from '@repo/shared/react';
 import { maybeStartMetricsStream } from '@/features/editor/devtools/profiler/metricsStream';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import { getClientHost } from '@/platform';
 
-const defaultAutocompletePrefs = WorkspacePrefsSchema.parse({});
+// Keep the complete development-AI dependency graph out of production. Vite
+// statically replaces DEV; Rollup removes this branch and its dynamic import in
+// web builds and in every custom `tauri-*` production mode.
+const DevAi = import.meta.env.DEV
+  ? lazy(() => import('@/dev/DevAi').then((module) => ({ default: module.DevAi })))
+  : null;
 
 function AppRoutes() {
   const { route } = useNavigation();
@@ -88,23 +86,6 @@ function AppRoutes() {
   }
 }
 
-function AutocompleteMount() {
-  // ghostVisible mirrors the AI preview consumer's overlay state — true while
-  // a non-null payload is applied to LocalScene, false on dismiss / teardown.
-  const ghostVisible = useAiPreviewStore((s) => s.ghostVisible);
-  return (
-    <AutocompleteExperiment
-      prefs={defaultAutocompletePrefs}
-      onPrefsChange={() => {}}
-      workspaceId="demo"
-      ghostVisible={ghostVisible}
-      canvasFocused
-      onAccept={() => commandRegistry.emit('accept', undefined, { experimentName: 'autocomplete' })}
-      onDismiss={() => commandRegistry.emit('dismiss', undefined, { experimentName: 'autocomplete' })}
-    />
-  );
-}
-
 export function ProductApp() {
   // DEV-only: when the page URL carries `?stream[=port]`, forward each frame's
   // profiler snapshot to a local collector so it can be watched live. No-op
@@ -119,19 +100,10 @@ export function ProductApp() {
     <ApiProvider>
       <RouterProvider>
         <AppRoutes />
-        {import.meta.env.DEV && (
-          <>
-            <AiDevPanel />
-          {/*
-            * v0.1 demo wiring: prefs is a no-op. Accept / dismiss route Tab
-            * and Esc into the autocomplete flow via the runtime command
-            * registry; the flow's accept handler commits the pending
-            * suggestion through `bridge.transact`. `ghostVisible` is sourced
-            * from the AI preview store so the key-hint chip only appears
-            * while a ghost suggestion is on screen.
-            */}
-            <AutocompleteMount />
-          </>
+        {DevAi && (
+          <Suspense fallback={null}>
+            <DevAi />
+          </Suspense>
         )}
       </RouterProvider>
     </ApiProvider>

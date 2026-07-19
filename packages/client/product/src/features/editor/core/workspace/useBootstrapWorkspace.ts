@@ -31,12 +31,6 @@ import { presenceProvider } from '../engine/presenceProvider';
 import { attachSceneGraph } from '../stores/scene';
 import { useActivePageStore } from '../stores/activePage';
 import { attachSelectionPruning } from './selectionPruning';
-import { installAi, type AiProviders } from '@repo/ai';
-import { runExperiment } from '@repo/ai/runtime';
-// Side-effect import is handled by App.tsx, which mounts the dev panel and
-// loads `@repo/ai/experiments` once at module load. Calling `runExperiment`
-// here finds the already-registered 'autocomplete' entry.
-import { env } from '@/env';
 import { createWorkspaceSurface } from '@/features/workspace-surface';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
 import {
@@ -80,8 +74,9 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
   useMountEffect(() => {
     let cancelled = false;
     let dispose: (() => void) | null = null;
+    const bootstrapController = new AbortController();
 
-    bootstrapWorkspace(workspaceId)
+    bootstrapWorkspace(workspaceId, bootstrapController.signal)
       .then((boot) => {
         if (cancelled) {
           // Loser: tear down OWNED resources only. Do NOT touch shared
@@ -110,6 +105,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         setResult({ state: 'ready', doc: boot.doc, surface: boot.surface });
       })
       .catch((err) => {
+        if (bootstrapController.signal.aborted) return;
         console.error('[useBootstrapWorkspace] boot failed', err);
         if (!cancelled) {
           setResult({
@@ -122,6 +118,7 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
 
     return () => {
       cancelled = true;
+      bootstrapController.abort();
       dispose?.();
     };
   });
@@ -135,13 +132,20 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
  * after `WorkspaceDoc.open()` fails, the doc is destroyed before re-throwing
  * so we don't leak a half-bootstrapped workspace.
  */
-async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
+async function bootstrapWorkspace(
+  workspaceId: string,
+  signal: AbortSignal,
+): Promise<BootContext> {
   const doc = await WorkspaceDoc.open({ workspaceId });
 
   try {
-    const workspaceController = new AbortController();
-    const surface = createWorkspaceSurface(doc, presenceProvider, workspaceController.signal);
-    installAiFromEnv(surface);
+    signal.throwIfAborted();
+    const surface = createWorkspaceSurface(doc, presenceProvider, signal);
+    if (import.meta.env.DEV) {
+      const { startDevAi } = await import('@/dev/DevAi');
+      signal.throwIfAborted();
+      await startDevAi(surface, signal);
+    }
 
     // Best-effort — the editor is still fully functional if this fails.
     await stampWorkspaceIndex(workspaceId);
@@ -215,7 +219,6 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
       pruningSync();
       activePageGuard();
       docObserverHandle.dispose();
-      workspaceController.abort();
       doc.destroy().catch((err) => console.warn('[useBootstrapWorkspace] doc destroy failed', err));
     };
     return {
@@ -239,33 +242,6 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 }
 
 /**
- * Wire AI providers from the product's validated client environment. The AI
- * library doesn't know how variables are sourced; this boundary maps
- * `VITE_*_API_KEY` values to its `AiProviders` shape. Vite's static production
- * boolean lets the entire development-only block tree-shake out.
- *
- * The bridge surface is installed UNCONDITIONALLY (in dev) so local-only
- * experiments (e.g. the autocomplete numeric detector) can connect and read
- * the workspace without requiring any LLM provider keys. The numeric path
- * is the pattern-recognition detector and runs entirely client-side.
- */
-function installAiFromEnv(surface: Parameters<typeof installAi>[0]): void {
-  if (import.meta.env.PROD) return;
-  const providers: AiProviders = {};
-  if (env.VITE_MOONSHOT_API_KEY) providers.moonshot = { apiKey: env.VITE_MOONSHOT_API_KEY };
-  if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };
-  if (env.VITE_OPENAI_API_KEY) providers.openai = { apiKey: env.VITE_OPENAI_API_KEY };
-  if (env.VITE_GOOGLE_API_KEY) providers.google = { apiKey: env.VITE_GOOGLE_API_KEY };
-  installAi(surface, { providers });
-
-  // Auto-start the autocomplete experiment. Local-only by design — relies on
-  // the numeric detector (pure pattern recognition over scene snapshots).
-  // The experiment runs until the workspace surface signal fires.
-  runExperiment('autocomplete').catch((err) => {
-    console.error('[autocomplete] failed to start:', err);
-  });
-}
-
 /** Stamp the workspace index entry (created if missing). Best-effort. */
 async function stampWorkspaceIndex(workspaceId: string): Promise<void> {
   try {
