@@ -421,31 +421,30 @@ test("non-extensible and hostile-cause Errors remain primary with safe cleanup e
   }
 });
 
-test("non-Error perform failures with cleanup failures are normalized with both values", async () => {
-  for (const primary of ["primitive perform", { code: "plain-object" }]) {
-    const release = new Error("release failed");
-    const attempt = createInputReleaseFailureAttempt();
-    await assert.rejects(
-      performAndReleaseInputActions(
-        async () => {
-          throw primary;
-        },
-        async () => {
-          throw release;
-        },
-        attempt,
-      ),
-      (error: unknown) => {
-        assert.ok(error instanceof InputPerformAndReleaseError);
-        assert.equal(error.cause, primary);
-        assert.deepEqual(attempt.consume(error), {
-          performFailure: primary,
-          releaseFailure: release,
-        });
-        return true;
+test("primitive perform failures with cleanup failures are normalized with both values", async () => {
+  const primary = "primitive perform";
+  const release = new Error("release failed");
+  const attempt = createInputReleaseFailureAttempt();
+  await assert.rejects(
+    performAndReleaseInputActions(
+      async () => {
+        throw primary;
       },
-    );
-  }
+      async () => {
+        throw release;
+      },
+      attempt,
+    ),
+    (error: unknown) => {
+      assert.ok(error instanceof InputPerformAndReleaseError);
+      assert.equal(error.cause, primary);
+      assert.deepEqual(attempt.consume(error), {
+        performFailure: primary,
+        releaseFailure: release,
+      });
+      return true;
+    },
+  );
 });
 
 test("a non-Error perform failure is rethrown exactly when cleanup succeeds", async () => {

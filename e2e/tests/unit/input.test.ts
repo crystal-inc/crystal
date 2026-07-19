@@ -27,6 +27,10 @@ import type { InputSequence } from "../../harness/core/inputSequence.js";
 import { viewportPoint } from "../../harness/core/inputSequence.js";
 import { performInputSequence } from "../../harness/core/inputTransport.js";
 import {
+  performAndReleaseInputActions,
+  type InputReleaseFailureAttempt,
+} from "../../harness/core/inputTransportLifecycle.js";
+import {
   CapabilityUnavailableError,
   IOS_TARGET,
   MACOS_TARGET,
@@ -814,6 +818,64 @@ test("hostile non-Error coercion cannot replace the primary input failure", asyn
     name: "UnknownError",
     message: "[unavailable]",
   });
+});
+
+test("hostile prototype inspection preserves the primary failure and cleanup trace", async () => {
+  clearActionTrace();
+  const prototypeTrap = new Error("hostile prototype inspection");
+  const primary = new Proxy(
+    {},
+    {
+      getPrototypeOf() {
+        throw prototypeTrap;
+      },
+    },
+  );
+  const cleanup = new Error("cleanup failed");
+  const transport = {
+    key: "macos-w3c" as const,
+    async perform(
+      _sequence: InputSequence,
+      attempt?: InputReleaseFailureAttempt,
+    ): Promise<void> {
+      await performAndReleaseInputActions(
+        async () => {
+          throw primary;
+        },
+        async () => {
+          throw cleanup;
+        },
+        attempt,
+      );
+    },
+  };
+
+  let thrown: unknown;
+  try {
+    await performInputSequence(transport, clickGesture(viewportPoint(20, 30)));
+  } catch (error: unknown) {
+    thrown = error;
+  }
+
+  const entries = readActionTrace();
+  const [entry] = entries;
+  assert.deepEqual(
+    {
+      primaryPreserved: thrown === primary,
+      traceCount: entries.length,
+      error: entry?.error,
+      cleanupError:
+        entry !== undefined && "sources" in entry
+          ? entry.cleanupError
+          : undefined,
+    },
+    {
+      primaryPreserved: true,
+      traceCount: 1,
+      error: { name: "UnknownError", message: "[object Object]" },
+      cleanupError: { name: "Error", message: "cleanup failed" },
+    },
+  );
 });
 
 test("single-pointer fallback rejects a multi-source chord without replaying any source", async () => {
