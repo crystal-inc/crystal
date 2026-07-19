@@ -20,6 +20,7 @@ import {
   clearActionTrace,
   readActionTrace,
   recordAction,
+  type InputActionTraceEntry,
 } from "../../harness/core/actionTrace.js";
 import {
   clearArtifactErrors,
@@ -62,6 +63,44 @@ const TEST: Frameworks.Test = {
 const IDENTITY: FailureArtifactIdentity = {
   specFile: "tests/editor/move-node.e2e.ts",
   fullTitle: "canvas accessibility input / selects + moves",
+};
+
+const INPUT_ACTION: InputActionTraceEntry = {
+  id: "drag-through",
+  gesture: "drag",
+  transport: "web-bidi",
+  sources: [
+    {
+      type: "pointer",
+      id: "glaze-mouse",
+      parameters: { pointerType: "mouse" },
+      actions: [
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: 10,
+          y: 20,
+          duration: 120,
+        },
+        { type: "pointerDown", button: 0 },
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: 130,
+          y: 100,
+          duration: 288,
+        },
+        { type: "pointerUp", button: 0 },
+      ],
+    },
+  ],
+  geometry: [
+    { x: 10, y: 20 },
+    { x: 130, y: 100 },
+  ],
+  durationMs: 408,
+  heldKeys: [],
+  outcome: "succeeded",
 };
 
 const MOCHA_CONTEXT = {
@@ -222,16 +261,10 @@ test("artifact identity is collision-resistant, bounded, stable, and retry-aware
   }
 });
 
-test("failed attempt writes the exact six diagnostic files with a complete immutable trace", async () => {
+test("failed attempt writes input-actions.json with a complete immutable trace", async () => {
   await withTempArtifacts(async ({ root, workerLog }) => {
     clearActionTrace();
-    recordAction({
-      kind: "drag",
-      start: { x: 10, y: 20 },
-      end: { x: 130, y: 100 },
-      transitions: ["move", "down", "move", "up"],
-      outcome: "succeeded",
-    });
+    recordAction(INPUT_ACTION);
     const previousLogPath = process.env.WDIO_LOG_PATH;
     process.env.WDIO_LOG_PATH = workerLog(WEB_TARGET.id);
     try {
@@ -246,12 +279,7 @@ test("failed attempt writes the exact six diagnostic files with a complete immut
         MOCHA_CONTEXT,
         result(false, 1, new Error("original")),
       );
-      recordAction({
-        kind: "click",
-        point: { x: 999, y: 999 },
-        transitions: ["move", "down", "up"],
-        outcome: "succeeded",
-      });
+      recordAction({ ...INPUT_ACTION, id: "late-action" });
       await capture;
     } finally {
       if (previousLogPath === undefined) delete process.env.WDIO_LOG_PATH;
@@ -262,9 +290,9 @@ test("failed attempt writes the exact six diagnostic files with a complete immut
     assert.deepEqual((await readdir(directory)).sort(), [
       "ax-source.xml-or-html",
       "environment.json",
+      "input-actions.json",
       "manifest.json",
       "mirror-excerpt.xml-or-html",
-      "pointer-actions.json",
       "webdriver.log",
       "window.png",
     ]);
@@ -288,18 +316,8 @@ test("failed attempt writes the exact six diagnostic files with a complete immut
     assert.match(excerpt, /Canvas/);
     assert.ok(source.length > excerpt.length);
     assert.deepEqual(
-      JSON.parse(
-        await readFile(join(directory, "pointer-actions.json"), "utf8"),
-      ),
-      [
-        {
-          kind: "drag",
-          start: { x: 10, y: 20 },
-          end: { x: 130, y: 100 },
-          transitions: ["move", "down", "move", "up"],
-          outcome: "succeeded",
-        },
-      ],
+      JSON.parse(await readFile(join(directory, "input-actions.json"), "utf8")),
+      [INPUT_ACTION],
     );
     assert.deepEqual(
       JSON.parse(await readFile(join(directory, "environment.json"), "utf8")),
@@ -417,12 +435,7 @@ test("mirror excerpt targets the Mac2 accessibility root and falls back to rende
 
 test("beforeTest clears trace and passing tests do not create artifacts", async () => {
   await withTempArtifacts(async ({ root, workerLog }) => {
-    recordAction({
-      kind: "click",
-      point: { x: 1, y: 2 },
-      transitions: ["move", "down", "up"],
-      outcome: "succeeded",
-    });
+    recordAction(INPUT_ACTION);
     const hooks = createFailureArtifactHooks(WEB_TARGET, {
       artifactsRoot: root,
       webdriverLogPath: workerLog(WEB_TARGET.id),
@@ -501,7 +514,7 @@ test("artifact command failures are isolated and never replace the original test
         .windowRect,
       null,
     );
-    assert.ok((await readdir(directory)).includes("pointer-actions.json"));
+    assert.ok((await readdir(directory)).includes("input-actions.json"));
   });
 });
 
@@ -785,9 +798,9 @@ test("real WDIO Mocha context derives identity from spec path and complete neste
     assert.deepEqual((await readdir(directory)).sort(), [
       "ax-source.xml-or-html",
       "environment.json",
+      "input-actions.json",
       "manifest.json",
       "mirror-excerpt.xml-or-html",
-      "pointer-actions.json",
       "webdriver.log",
       "window.png",
     ]);

@@ -7,6 +7,7 @@ import { _setGlobal } from "@wdio/globals";
 import {
   clearActionTrace,
   readActionTrace,
+  type InputActionTraceEntry,
 } from "../../harness/core/actionTrace.js";
 import { createControlActivation } from "../../harness/core/controlActivation.js";
 import { clickGesture } from "../../harness/core/gesture.js";
@@ -99,6 +100,7 @@ interface MacRecording {
 
 function installMacBrowser(options?: {
   readonly performError?: Error;
+  readonly releaseError?: Error;
 }): MacRecording {
   const performCalls: MacRecording["performCalls"] = [];
   const releaseCalls: number[] = [];
@@ -117,6 +119,7 @@ function installMacBrowser(options?: {
       },
       async releaseActions() {
         releaseCalls.push(releaseCalls.length + 1);
+        if (options?.releaseError !== undefined) throw options.releaseError;
       },
       async execute(
         command: string,
@@ -611,33 +614,112 @@ test("appium-touch rejects composer, keyboard, and wheel before partial replay",
 });
 
 test("pinch remains delegated to the existing synchronized multiTouch binding", async () => {
+  clearActionTrace();
   const recording = installTouchBrowser();
 
   await createInput(IOS_TARGET).pinch(BOUNDS, 2);
 
   assert.deepEqual(recording.multiActions, [2]);
   assert.equal(recording.performCalls.length, 0);
+  assert.deepEqual(readActionTrace(), [
+    {
+      kind: "pinch",
+      center: { coordinateSpace: "viewport", x: 140, y: 220 },
+      scale: 2,
+      outcome: "succeeded",
+    },
+  ]);
 });
 
-test("ordinary actions preserve success and failure tracing", async () => {
+test("sequence tracing snapshots the exact synchronized multi-source request", async () => {
   clearActionTrace();
-  installWebBrowser();
-  await createInput(WEB_TARGET).clickBounds(BOUNDS);
-  assert.equal(readActionTrace()[0]?.outcome, "succeeded");
+  const recording = installWebBrowser();
 
-  clearActionTrace();
-  const failure = new Error("sequence failed");
-  installMacBrowser({ performError: failure });
-  await assert.rejects(
-    createInput(MACOS_TARGET).clickBounds(BOUNDS),
-    (error: unknown) => error === failure,
-  );
+  await createInput(WEB_TARGET)
+    .sequence()
+    .keyDown("Shift")
+    .movePointerTo(TARGET)
+    .pointerDown()
+    .movePointerTo(TARGET, { x: 0.9, y: 0.9 })
+    .pointerUp()
+    .keyUp("Shift")
+    .perform();
+
+  const sentSources = recording.performCalls[0]?.actions;
+  assert.ok(sentSources !== undefined);
   const [entry] = readActionTrace();
-  assert.equal(entry?.outcome, "failed");
-  assert.equal(
-    entry?.outcome === "failed" && entry.error.message,
-    failure.message,
+  assert.deepEqual(entry, {
+    id: "composed-input",
+    gesture: "sequence",
+    transport: "web-bidi",
+    sources: sentSources,
+    geometry: [
+      { x: 140, y: 220 },
+      { x: 172, y: 236 },
+    ],
+    durationMs: 0,
+    heldKeys: ["\uE008"],
+    outcome: "succeeded",
+  } satisfies InputActionTraceEntry);
+  assert.notEqual(
+    entry !== undefined && "sources" in entry ? entry.sources : undefined,
+    sentSources,
   );
+  assert.equal(Object.isFrozen(entry), true);
+  if (entry !== undefined && "sources" in entry) {
+    assert.equal(Object.isFrozen(entry.sources), true);
+    assert.equal(Object.isFrozen(entry.sources[0]), true);
+    assert.equal(Object.isFrozen(entry.sources[0]?.actions), true);
+    assert.equal(Object.isFrozen(entry.sources[0]?.actions[0]), true);
+    assert.equal(Object.isFrozen(entry.geometry), true);
+    assert.equal(Object.isFrozen(entry.geometry[0]), true);
+    assert.equal(Object.isFrozen(entry.heldKeys), true);
+    assert.throws(() => {
+      (entry.sources[0]?.actions as unknown[]).push({
+        type: "pause",
+        duration: 1,
+      });
+    }, TypeError);
+    assert.throws(() => {
+      (entry.geometry[0] as { x: number }).x = 999;
+    }, TypeError);
+    assert.throws(() => {
+      (entry.heldKeys as string[]).push("Alt");
+    }, TypeError);
+  }
+});
+
+test("sequence tracing preserves the primary perform error and separate cleanup evidence", async () => {
+  clearActionTrace();
+  const performFailure = new Error("sequence failed");
+  const cleanupFailure = new Error("release failed");
+  const recording = installMacBrowser({
+    performError: performFailure,
+    releaseError: cleanupFailure,
+  });
+
+  await assert.rejects(
+    createInput(MACOS_TARGET).clickBounds(BOUNDS, {
+      whileHolding: ["Shift"],
+    }),
+    (error: unknown) => error === performFailure,
+  );
+
+  const sentSources = recording.performCalls[0];
+  assert.ok(sentSources !== undefined);
+  const [entry] = readActionTrace();
+  assert.deepEqual(entry, {
+    id: "click",
+    gesture: "click",
+    transport: "macos-w3c",
+    sources: sentSources,
+    geometry: [{ x: 140, y: 220 }],
+    durationMs: 120,
+    heldKeys: ["\uE008"],
+    outcome: "failed",
+    error: { name: "Error", message: "sequence failed" },
+    cleanupError: { name: "Error", message: "release failed" },
+  } satisfies InputActionTraceEntry);
 });
 
 test("single-pointer fallback rejects a multi-source chord without replaying any source", async () => {

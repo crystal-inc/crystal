@@ -520,8 +520,8 @@ async function collectFailureArtifacts(
     PAGE_SOURCE_MAX_BYTES,
   );
   await writeText(
-    "pointer-actions",
-    "pointer-actions.json",
+    "input-actions",
+    "input-actions.json",
     `${JSON.stringify(trace, null, 2)}\n`,
     budget.remaining,
   );
@@ -637,7 +637,7 @@ async function collectFailureArtifacts(
       durationMs,
       observedRendererLabel: observedRendererLabel(source),
       files,
-      pointerActions: trace,
+      inputActions: trace,
       window: windowRect,
       dpr: dpr ?? null,
     });

@@ -460,7 +460,8 @@ export function compileInputSequence(
 ): InputSequence {
   validateInputSequence(id, ticks);
   const keyActions: KeySequenceInputSource["actions"][number][] = [];
-  const pointerActions: PointerSequenceInputSource["actions"][number][] = [];
+  const pointerSourceActions: PointerSequenceInputSource["actions"][number][] =
+    [];
   const wheelActions: WheelSequenceInputSource["actions"][number][] = [];
   let hasKey = false;
   let hasPointer = false;
@@ -497,7 +498,7 @@ export function compileInputSequence(
     }
 
     if (pointerAction?.type === "pointerMove") {
-      pointerActions.push({
+      pointerSourceActions.push({
         type: "pointerMove",
         origin: "viewport",
         x: pointerAction.x,
@@ -508,12 +509,12 @@ export function compileInputSequence(
       pointerAction?.type === "pointerDown" ||
       pointerAction?.type === "pointerUp"
     ) {
-      pointerActions.push({
+      pointerSourceActions.push({
         type: pointerAction.type,
         button: pointerButton(pointerAction.button),
       });
     } else {
-      pointerActions.push(tickPause);
+      pointerSourceActions.push(tickPause);
     }
 
     if (wheelAction?.type === "scroll") {
@@ -540,7 +541,7 @@ export function compileInputSequence(
       type: "pointer",
       id: "glaze-mouse",
       parameters: { pointerType: "mouse" },
-      actions: pointerActions,
+      actions: pointerSourceActions,
     });
   }
   if (hasWheel) {
