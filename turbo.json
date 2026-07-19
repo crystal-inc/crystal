@@ -35,6 +35,21 @@
       "persistent": true,
       "dependsOn": ["//#ensure:links"]
     },
+    "dev:macos": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": ["//#ensure:links"]
+    },
+    "dev:ios": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": ["//#ensure:links"]
+    },
+    "dev:ios:tauri": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": ["//#ensure:links"]
+    },
     "web#dev": {
       "cache": false,
       "persistent": true,

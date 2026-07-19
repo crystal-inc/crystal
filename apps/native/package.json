@@ -1,7 +1,55 @@
 {
   "name": "native",
   "private": true,
+  "version": "0.0.0",
+  "type": "module",
   "scripts": {
-    "dev:native": "cd src-tauri && cargo tauri dev"
+    "dev": "pnpm dev:macos",
+    "dev:macos": "vite --mode tauri-macos --host 127.0.0.1 --port 5174",
+    "dev:ios": "vite --mode tauri-ios --host 127.0.0.1 --port 5174",
+    "dev:native": "cd src-tauri && cargo tauri dev",
+    "dev:ios:tauri": "cd src-tauri && cargo tauri ios dev 'iPad Pro 11-inch (M5)'",
+    "build": "pnpm build:macos",
+    "build:macos": "tsc -p tsconfig.macos.json && vite build --mode tauri-macos",
+    "build:ios": "tsc -p tsconfig.ios.json && vite build --mode tauri-ios",
+    "lint": "eslint .",
+    "test": "pnpm test:macos",
+    "test:macos": "vitest run --mode tauri-macos",
+    "test:ios": "vitest run --mode tauri-ios",
+    "check-types": "pnpm check-types:macos",
+    "check-types:macos": "tsc -p tsconfig.macos.json --noEmit",
+    "check-types:ios": "tsc -p tsconfig.ios.json --noEmit"
+  },
+  "dependencies": {
+    "@repo/paint": "workspace:*",
+    "@repo/product": "workspace:*",
+    "@repo/renderer": "workspace:*",
+    "@repo/shared": "workspace:*",
+    "@tauri-apps/api": "^2.11.1",
+    "@tauri-apps/plugin-dialog": "^2.7.1",
+    "@tauri-apps/plugin-fs": "^2.5.1",
+    "nanoid": "^5.1.7",
+    "react": "catalog:react-19",
+    "react-dom": "catalog:react-19"
+  },
+  "devDependencies": {
+    "@babel/core": "^7.29.0",
+    "@repo/ai": "workspace:*",
+    "@repo/eslint-config": "workspace:*",
+    "@repo/platform-resolution": "workspace:*",
+    "@rolldown/plugin-babel": "^0.2.0",
+    "@tailwindcss/vite": "catalog:tailwind-4",
+    "@types/babel__core": "^7.20.5",
+    "@types/node": "^24.12.0",
+    "@types/react": "catalog:react-19",
+    "@types/react-dom": "catalog:react-19",
+    "@vitejs/plugin-react": "catalog:vite-8",
+    "babel-plugin-react-compiler": "catalog:react-19",
+    "eslint": "catalog:eslint-9",
+    "jsdom": "catalog:testing",
+    "tailwindcss": "catalog:tailwind-4",
+    "typescript": "catalog:typescript-5",
+    "vite": "catalog:vite-8",
+    "vitest": "catalog:testing"
   }
 }

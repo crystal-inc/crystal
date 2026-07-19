@@ -4,11 +4,10 @@
   "version": "0.1.0",
   "identifier": "com.glaze.editor",
   "build": {
-    "frontendDist": "../../web/dist",
-    "devUrl": "http://127.0.0.1:5173"
+    "frontendDist": "../dist",
+    "devUrl": "http://127.0.0.1:5174"
   },
   "app": {
-    "withGlobalTauri": true,
     "macOSPrivateApi": true,
     "windows": [
       {
