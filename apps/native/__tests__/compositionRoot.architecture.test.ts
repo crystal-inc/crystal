@@ -3,6 +3,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const source = readFileSync(join(process.cwd(), 'src/main.tsx'), 'utf8');
+const productCompositionSource = readFileSync(
+  join(process.cwd(), 'src/productComposition.ts'),
+  'utf8',
+);
 const renderHostSource = readFileSync(
   join(process.cwd(), 'src/host/tauriRenderCoreHost.ts'),
   'utf8',
@@ -45,7 +49,14 @@ describe('native composition root', () => {
     expect(source.indexOf('installClientHost(createNativeHost())')).toBeLessThan(
       source.indexOf('createRoot('),
     );
+    expect(source).toContain('composition={nativeProductComposition}');
     expect(source).not.toContain('@native-target');
+  });
+
+  it('owns a typed product composition even before Tauri-only screens exist', () => {
+    expect(productCompositionSource).toContain("import type { ProductComposition }");
+    expect(productCompositionSource).toContain('satisfies ProductComposition');
+    expect(productCompositionSource).toMatch(/screens:\s*\{\s*\}/);
   });
 
   it('uses one TypeScript project for every Tauri operating system', () => {

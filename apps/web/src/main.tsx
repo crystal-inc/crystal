@@ -6,6 +6,7 @@ import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
 import { nanoid } from 'nanoid';
 import { createWebHost } from './host/createWebHost';
+import { webProductComposition } from './productComposition';
 
 setIdGenerator(() => nanoid());
 const cleanupHost = installClientHost(createWebHost());
@@ -13,6 +14,6 @@ import.meta.hot?.dispose(cleanupHost);
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
-    <ProductApp />
+    <ProductApp composition={webProductComposition} />
   </StrictMode>,
 );

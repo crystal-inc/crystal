@@ -33,6 +33,7 @@ import { useMountEffect } from '@repo/shared/react';
 import { maybeStartMetricsStream } from '@/features/editor/devtools/profiler/metricsStream';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import { getClientHost } from '@/platform';
+import type { ProductComposition, ProductScreens } from './composition';
 
 // Keep the complete development-AI dependency graph out of production. Vite
 // statically replaces DEV; Rollup removes this branch and its dynamic import in
@@ -41,8 +42,10 @@ const DevAi = import.meta.env.DEV
   ? lazy(() => import('@/dev/DevAi').then((module) => ({ default: module.DevAi })))
   : null;
 
-function AppRoutes() {
+function AppRoutes({ screens }: { screens: ProductScreens }) {
   const { route } = useNavigation();
+  const EditorScreen = screens.editor ?? PrimaryLayout;
+  const WorkspacePickerScreen = screens.workspacePicker ?? WorkspacePicker;
 
   switch (route.screen) {
     case 'editor':
@@ -50,7 +53,7 @@ function AppRoutes() {
       // different workspace — `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
       // choreography.
-      return <PrimaryLayout key={route.workspaceId} workspaceId={route.workspaceId} />;
+      return <EditorScreen key={route.workspaceId} workspaceId={route.workspaceId} />;
     case 'bench':
       return (
         <Suspense fallback={null}>
@@ -82,11 +85,15 @@ function AppRoutes() {
         </Suspense>
       );
     case 'picker':
-      return <WorkspacePicker />;
+      return <WorkspacePickerScreen />;
   }
 }
 
-export function ProductApp() {
+interface ProductAppProps {
+  composition: ProductComposition;
+}
+
+export function ProductApp({ composition }: ProductAppProps) {
   // DEV-only: when the page URL carries `?stream[=port]`, forward each frame's
   // profiler snapshot to a local collector so it can be watched live. No-op
   // otherwise (and in production).
@@ -99,7 +106,7 @@ export function ProductApp() {
   return (
     <ApiProvider>
       <RouterProvider>
-        <AppRoutes />
+        <AppRoutes screens={composition.screens} />
         {DevAi && (
           <Suspense fallback={null}>
             <DevAi />
