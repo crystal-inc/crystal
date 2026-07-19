@@ -12,7 +12,17 @@ const rootPackageJson = JSON.parse(
 const turboJson = JSON.parse(
   readFileSync(join(process.cwd(), '../../turbo.json'), 'utf8'),
 ) as {
-  tasks: Record<string, { cache?: boolean; dependsOn?: string[]; env?: string[] }>;
+  tasks: Record<
+    string,
+    {
+      cache?: boolean;
+      dependsOn?: string[];
+      env?: string[];
+      inputs?: string[];
+      outputs?: string[];
+      persistent?: boolean;
+    }
+  >;
 };
 
 describe('native composition root', () => {
@@ -54,6 +64,33 @@ describe('native composition root', () => {
     expect(turboJson.tasks['ensure:wasm']?.env).toContain('RUSTFLAGS');
     expect(turboJson.tasks['build:macos']?.cache).toBe(false);
     expect(turboJson.tasks['build:ios']?.cache).toBe(false);
+  });
+
+  it.each(['dev:macos', 'dev:ios', 'build:macos', 'build:ios'])(
+    'Turbo preserves caller RUSTFLAGS for native %s',
+    (task) => {
+      expect(turboJson.tasks[task]?.env).toEqual(['RUSTFLAGS']);
+    },
+  );
+
+  it('makes the generic native build run uncacheable WASM validation', () => {
+    expect(turboJson.tasks['native#build']).toMatchObject({
+      cache: false,
+      dependsOn: ['^build', '//#ensure:links', '@repo/render-core#ensure:wasm'],
+      env: ['RUSTFLAGS'],
+      inputs: ['$TURBO_DEFAULT$', '.env*'],
+      outputs: ['dist/**'],
+    });
+  });
+
+  it('preserves WASM validation inputs through the generic native dev delegate', () => {
+    expect(packageJson.scripts.dev).toBe('pnpm dev:macos');
+    expect(turboJson.tasks['native#dev']).toMatchObject({
+      cache: false,
+      persistent: true,
+      dependsOn: ['//#ensure:links', '@repo/render-core#ensure:wasm'],
+      env: ['RUSTFLAGS'],
+    });
   });
 
   it('uses fingerprint validation instead of an unconditional WASM build for web dev', () => {
