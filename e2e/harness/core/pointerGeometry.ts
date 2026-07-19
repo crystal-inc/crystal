@@ -16,6 +16,7 @@ export interface Rect {
 }
 
 export interface RelativePoint {
+  readonly coordinateSpace?: never;
   readonly x: number;
   readonly y: number;
 }
@@ -28,6 +29,20 @@ export const CENTER: Readonly<RelativePoint> = Object.freeze({ x: 0.5, y: 0.5 })
 
 function allFinite(values: readonly number[]): boolean {
   return values.every(Number.isFinite);
+}
+
+function assertRelativePoint(relative: RelativePoint): void {
+  if ("coordinateSpace" in relative) {
+    throw new Error(
+      "Relative pointer point must not carry a coordinate space tag",
+    );
+  }
+  if (!allFinite([relative.x, relative.y])) {
+    throw new Error("Relative pointer point must be finite");
+  }
+  if (relative.x < 0 || relative.x > 1 || relative.y < 0 || relative.y > 1) {
+    throw new Error("Relative pointer coordinates must be between 0 and 1");
+  }
 }
 
 export function assertViewportPoint(point: ViewportPoint): void {
@@ -56,12 +71,7 @@ export function pointInBounds(
   if (bounds.width <= 0 || bounds.height <= 0) {
     throw new Error("Pointer target requires positive width and height");
   }
-  if (!allFinite([relative.x, relative.y])) {
-    throw new Error("Relative pointer point must be finite");
-  }
-  if (relative.x < 0 || relative.x > 1 || relative.y < 0 || relative.y > 1) {
-    throw new Error("Relative pointer coordinates must be between 0 and 1");
-  }
+  assertRelativePoint(relative);
 
   const point = viewportPoint(
     Math.round(bounds.x + bounds.width * relative.x),

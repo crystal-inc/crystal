@@ -70,7 +70,7 @@ class ComposedInput implements InputComposer {
     return this.#append({
       type: "moveToTarget",
       target,
-      ...(at === undefined ? {} : { at: { x: at.x, y: at.y } }),
+      ...(at === undefined ? {} : { at: Object.freeze({ ...at }) }),
     });
   }
 
@@ -106,7 +106,7 @@ class ComposedInput implements InputComposer {
         ...(options.deltaY === undefined ? {} : { deltaY: options.deltaY }),
         ...(options.at === undefined
           ? {}
-          : { at: { x: options.at.x, y: options.at.y } }),
+          : { at: Object.freeze({ ...options.at }) }),
         ...(options.whileHolding === undefined
           ? {}
           : { whileHolding: [...options.whileHolding] }),
