@@ -218,14 +218,12 @@ test("public pointer input exposes only the approved physical day-zero surface",
   }
 });
 
-test("web named gestures each submit exactly one complete compiled sequence", async () => {
-  const recording = installWebBrowser();
-  const input = createInput(WEB_TARGET);
-  const operations: Array<{
-    readonly name: string;
-    readonly perform: () => Promise<void>;
-    readonly sourceTypes: readonly string[];
-  }> = [
+function namedGestureOperations(input: ReturnType<typeof createInput>): Array<{
+  readonly name: string;
+  readonly perform: () => Promise<void>;
+  readonly sourceTypes: readonly string[];
+}> {
+  return [
     {
       name: "Shift click",
       perform: () => input.clickBounds(BOUNDS, { whileHolding: ["Shift"] }),
@@ -276,19 +274,62 @@ test("web named gestures each submit exactly one complete compiled sequence", as
       sourceTypes: ["key", "pointer"],
     },
   ];
+}
+
+function assertCompleteSources(
+  sources: InputSequence["sources"] | undefined,
+  sourceTypes: readonly string[],
+  message: string,
+): void {
+  assert.ok(sources !== undefined && sources.length > 0, message);
+  assert.deepEqual(
+    sources.map((source) => source.type),
+    sourceTypes,
+    message,
+  );
+  const [tickCount] = sources.map((source) => source.actions.length);
+  assert.ok(
+    tickCount !== undefined &&
+      tickCount > 0 &&
+      sources.every((source) => source.actions.length === tickCount),
+    `${message}: every source must carry the complete aligned tick sequence`,
+  );
+}
+
+test("web named gestures each submit exactly one complete compiled sequence", async () => {
+  const recording = installWebBrowser();
+  const operations = namedGestureOperations(createInput(WEB_TARGET));
 
   for (const [index, operation] of operations.entries()) {
     await operation.perform();
     assert.equal(recording.performCalls.length, index + 1, operation.name);
     assert.equal(recording.releaseCalls.length, index + 1, operation.name);
-    assert.deepEqual(
-      recording.performCalls[index]?.actions.map((source) => source.type),
+    assertCompleteSources(
+      recording.performCalls[index]?.actions,
       operation.sourceTypes,
       operation.name,
     );
   }
   assert.deepEqual(recording.classicCalls, []);
   assert.deepEqual(recording.executeCalls, []);
+});
+
+test("macOS named gestures each submit one raw complete sequence without splitting or macos: click", async () => {
+  const recording = installMacBrowser();
+  const operations = namedGestureOperations(createInput(MACOS_TARGET));
+
+  for (const [index, operation] of operations.entries()) {
+    await operation.perform();
+    assert.equal(recording.performCalls.length, index + 1, operation.name);
+    assert.equal(recording.releaseCalls.length, index + 1, operation.name);
+    assertCompleteSources(
+      recording.performCalls[index],
+      operation.sourceTypes,
+      operation.name,
+    );
+  }
+  assert.deepEqual(recording.executeCalls, []);
+  assert.deepEqual(recording.classicCalls, []);
 });
 
 test("macOS ordinary pointer input is one raw W3C sequence and never macos: click", async () => {
