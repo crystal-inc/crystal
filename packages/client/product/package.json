@@ -5,6 +5,7 @@
   "type": "module",
   "exports": {
     "./ProductApp": "./src/ProductApp.tsx",
+    "./composition": "./src/composition.ts",
     "./platform": "./src/platform/index.ts",
     "./styles.css": "./src/styles/index.css"
   },
