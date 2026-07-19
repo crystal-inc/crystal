@@ -21,7 +21,7 @@
   "dependencies": {
     "@repo/product": "workspace:*",
     "@repo/shared": "workspace:*",
-    "nanoid": "^5.1.7",
+    "nanoid": "catalog:",
     "react": "catalog:react-19",
     "react-dom": "catalog:react-19"
   },
