@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.app.json",
+  "compilerOptions": {
+    "tsBuildInfoFile": "./node_modules/.tmp/tsconfig.macos.tsbuildinfo",
+    "moduleSuffixes": [".tauri.macos", ".macos", ".tauri", ".native", ""]
+  }
+}

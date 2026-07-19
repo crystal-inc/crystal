@@ -1,0 +1,384 @@
+/**
+ * Initializes the live canvas engine inside the given container ref and wires:
+ *  - the preview consumer (subscribes to bridge preview payloads, applies
+ *    them as LocalScene ghosts, re-installs on page switch)
+ *  - canvas viewport-size tracking (ResizeObserver → useCanvasViewportSizeStore)
+ *  - font-ready re-renders (CSS `loadingdone` + font registration)
+ *
+ * ONE render-core backend selected by the installed client host: the WASM-backed
+ * `RenderCoreCanvasEngine` in a browser, the native (Tauri Metal) host over an IPC
+ * host inside Tauri. Both receive the SAME production `stateProvider` /
+ * `presenceProvider`, so committing gestures mutate the real document.
+ *
+ * There is no fallback ladder. If render-core fails
+ * to load/init, loses a WebGL context it can't restore, or (native) latches its
+ * IPC host dead mid-session, the hook writes a VISIBLE typed fatal status
+ * (`rendererStatus`) — `RendererFatalOverlay` renders it. The document is never
+ * touched (render-core is read-only over the scene), so a failure is a rendering
+ * outage the user can recover from by reloading, not data loss. Legitimate
+ * render-core SELF-recovery (WebGL context-restore reapply) still runs — that is
+ * render-core resilience, not a fallback.
+ *
+ * Returns nothing — the engine takes over the DOM container on mount and
+ * cleans up (engine, GL canvas, WASM, observer, subscriptions) on unmount.
+ *
+ * Mount ONCE at the editor's canvas root.
+ */
+
+import type { RefObject } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import { type RenderCoreCanvasEngine } from '@repo/renderer';
+import { createRenderCoreEngine } from '@/features/editor/core/engine/setupEngine';
+import { createStateProvider } from '@/features/editor/core/engine/stateProvider';
+import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
+import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocalScene';
+import { setActiveExportChannel } from '@/features/editor/core/engine/activeExportChannel';
+import { wireCanvasRect } from '@/features/editor/core/engine/hosts/wireCanvasRect';
+import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/engine/renderCore/loadRenderCore';
+import { useSceneStore } from '@/features/editor/core/stores/scene';
+import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
+import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
+import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
+import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
+import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
+import {
+  publishFrameMetrics,
+  setProfilerBackend,
+  registerDebugTilesHandler,
+  registerPhantomCheckHandler,
+} from '@/features/editor/devtools/profiler/frameMetricsBus';
+import { getClientHost, type NativeRenderCoreHost } from '@/platform';
+
+/**
+ * The minimal engine surface the ancillary wiring (font re-render listeners +
+ * the preview consumer) depends on.
+ */
+interface LiveEngine {
+  markDirty(): void;
+  getLocalScene(): ReturnType<RenderCoreCanvasEngine['getLocalScene']>;
+  destroy(): void;
+}
+
+export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>): void {
+  useMountEffect(() => {
+    const container = containerRef.current;
+    if (!container) return;
+    const renderer = getClientHost().renderer;
+
+    let cancelled = false;
+
+    // Reset any prior fatal state (StrictMode remount / navigation) before we
+    // attempt to bring the backend up.
+    useRendererStatusStore.getState().setRendererStatus({ kind: 'pending' });
+
+    /** Surface a VISIBLE typed fatal state — there is no fallback backend. */
+    function fatal(reason: string, err?: unknown): void {
+      if (cancelled) return;
+      console.error(`[useCanvasEngine] render-core unavailable: ${reason}`, err);
+      teardownCurrentEngine();
+      useRendererStatusStore.getState().setRendererStatus({ kind: 'fatal', reason });
+    }
+
+    // Production state/presence — the SAME instances the backend receives, so
+    // committing gestures (drag/resize/create/…) route through `doc.atomic`.
+    const provider = createStateProvider();
+
+    // Track CSS size of the canvas mount for viewport-focus math.
+    useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
+    const resizeObserver = new ResizeObserver(([entry]) => {
+      if (!entry) return;
+      const { width, height } = entry.contentRect;
+      useCanvasViewportSizeStore.getState().setSize(width, height);
+    });
+    resizeObserver.observe(container);
+
+    // The mounted engine + its post-init ancillary teardown.
+    let engine: LiveEngine | null = null;
+    let ancillaryTeardown: (() => void) | null = null;
+    // Render-core's loaded handle (GL context + WASM) — torn down on unmount /
+    // fatal. Null on the native path.
+    let renderCore: LoadedRenderCore | null = null;
+    // The native (Tauri IPC) render-core host — torn down on unmount / fatal.
+    // Null on the WASM path.
+    let nativeHost: NativeRenderCoreHost | null = null;
+    // Disconnects the native canvas-rect ResizeObserver (set_canvas_rect wiring).
+    // Null on the WASM path.
+    let nativeCanvasRectDispose: (() => void) | null = null;
+    // The canvas render-core uses (the WASM path owns a WebGL surface on it; the
+    // native path uses it only for input sizing / geometry — no GL). Removed on
+    // unmount / fatal.
+    let glCanvas: HTMLCanvasElement | null = null;
+
+    /**
+     * Wire the post-init ancillary: font-ready re-renders + the preview consumer
+     * (re-installed on page switch). Returns its teardown.
+     */
+    function wireAncillary(live: LiveEngine): () => void {
+      // Publish the engine's LocalScene so non-canvas code (the property panel's
+      // `useLiveEditSession` scrub previews) can mirror onto the SAME overlay the
+      // renderer merges. Cleared on teardown below.
+      setCurrentLocalScene(live.getLocalScene());
+
+      // Google fonts (e.g. from a .fig import) load asynchronously; text
+      // measured before the face arrives renders in a fallback. Re-sync the
+      // whole scene whenever any font finishes loading so glyphs reflow into the
+      // real typeface.
+      const onFontsLoaded = (): void => live.markDirty();
+      document.fonts?.addEventListener?.('loadingdone', onFontsLoaded);
+
+      // Wire the preview consumer for the active page; re-install on page switch.
+      let previewCtrl: AbortController | null = null;
+      let installedGraph: unknown = null;
+
+      function reconcile(): void {
+        // Fast-return when the graph identity hasn't changed — the scene store
+        // fires for any field change (selection version, page id, …), not just
+        // graph swaps. Without this guard we'd tear down + reinstall the consumer
+        // on every unrelated store update.
+        const sceneGraph = useSceneStore.getState().graph;
+        if (sceneGraph === installedGraph && previewCtrl && sceneGraph !== null) return;
+        previewCtrl?.abort();
+        previewCtrl = null;
+        installedGraph = null;
+        if (!sceneGraph) return;
+
+        const localScene = live.getLocalScene();
+        if (!localScene) return;
+
+        previewCtrl = new AbortController();
+        installedGraph = sceneGraph;
+        installPreviewConsumer({
+          presence: presenceProvider,
+          sceneGraph,
+          localScene,
+          signal: previewCtrl.signal,
+          // Bridge-specific key pattern lives in the caller, not the generic
+          // consumer. Currently the only producer is @repo/ai/bridge, which
+          // writes payloads under 'ai/preview/<runId>'.
+          keyPattern: 'ai/preview/*',
+          // Mirror preview-active state into a session-local store so the host UI
+          // (e.g. AutocompleteExperiment's key-hint chip) can show / hide in
+          // lockstep with the overlay.
+          onPreviewActiveChange: useAiPreviewStore.getState().setGhostVisible,
+        });
+
+        // LocalScene mutations are visible to the renderer only via dirty pull.
+        const offLocalScene = localScene.subscribe(() => live.markDirty());
+        previewCtrl.signal.addEventListener('abort', offLocalScene, { once: true });
+      }
+
+      reconcile();
+      const unsubScene = useSceneStore.subscribe(reconcile);
+
+      return () => {
+        // The published LocalScene is this engine's — drop it so a scrub after
+        // teardown can't mirror onto a dead overlay.
+        setCurrentLocalScene(null);
+        document.fonts?.removeEventListener?.('loadingdone', onFontsLoaded);
+        unsubScene();
+        previewCtrl?.abort();
+        previewCtrl = null;
+        installedGraph = null;
+        // Dev-only: the render-core profiler handlers close over the engine, so
+        // clear them on teardown — otherwise toggling a profiler checkbox after
+        // the engine is gone would call into a destroyed engine. (Whole block is
+        // tree-shaken from production.)
+        if (import.meta.env.DEV) {
+          registerDebugTilesHandler(null);
+          registerPhantomCheckHandler(null);
+        }
+      };
+    }
+
+    /**
+     * Tear down whatever engine + backend resources are currently mounted — the
+     * WASM GL handle, the native IPC host, the render-core canvas, the engine,
+     * and the shared ancillary. Shared by the unmount cleanup and the fatal path.
+     * Each `?.` is a no-op for the backend that doesn't own that resource.
+     */
+    function teardownCurrentEngine(): void {
+      ancillaryTeardown?.();
+      ancillaryTeardown = null;
+      // Clear the raster-export channel so PNG/JPG export reports never-silent
+      // ("unavailable") instead of calling a torn-down engine.
+      setActiveExportChannel(null);
+      if (import.meta.env.DEV) setDevSamplePixel(null);
+      engine?.destroy();
+      engine = null;
+      renderCore?.teardown();
+      renderCore = null;
+      nativeCanvasRectDispose?.();
+      nativeCanvasRectDispose = null;
+      nativeHost?.teardown();
+      nativeHost = null;
+      glCanvas?.remove();
+      glCanvas = null;
+    }
+
+    /** Mark render-core ready (clears the pending status). */
+    function markReady(): void {
+      if (cancelled) return;
+      useRendererStatusStore.getState().setRendererStatus({ kind: 'ready' });
+    }
+
+    /**
+     * Build the render-core engine: create the GL canvas (device-pixel sized),
+     * load the WASM + init_gl, construct the engine over the real provider, init.
+     * On any failure during the async load it surfaces the typed fatal state.
+     */
+    function mountRenderCore(): void {
+      const dpr = window.devicePixelRatio || 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(container!.clientWidth * dpr);
+      canvas.height = Math.round(container!.clientHeight * dpr);
+      canvas.style.position = 'absolute';
+      canvas.style.inset = '0';
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      canvas.style.touchAction = 'none';
+      container!.appendChild(canvas);
+      glCanvas = canvas;
+
+      loadRenderCore(canvas, {
+        onContextRestored: (reinitOk) => {
+          if (cancelled) return;
+          if (reinitOk) {
+            // Legitimate render-core self-recovery — reapply the scene onto the
+            // re-acquired context. This is resilience, not a fallback.
+            (engine as RenderCoreCanvasEngine | null)?.reapplyAfterRestore?.();
+          } else {
+            // The re-acquired context couldn't be wrapped — render-core can't
+            // paint and there is no fallback backend.
+            fatal('WebGL context restore failed');
+          }
+        },
+      }).then((loaded) => {
+        if (cancelled) {
+          loaded.teardown();
+          canvas.remove();
+          if (glCanvas === canvas) glCanvas = null;
+          return;
+        }
+        renderCore = loaded;
+        try {
+          const renderEngine = createRenderCoreEngine(loaded, canvas);
+          engine = renderEngine;
+          // Initialization is synchronous; it pushes fonts/background/text-layout
+          // source internally (see RenderCoreCanvasEngine.init).
+          renderEngine.init(container!, provider, presenceProvider);
+          ancillaryTeardown = wireAncillary(renderEngine);
+          // Register the render-core RASTER-EXPORT channel into apps/web's export
+          // seam so runExport's PNG/JPG path reaches a real channel. `null` when
+          // the wasm build lacks the export exports → runExport stays never-silent
+          // ("raster export unavailable").
+          setActiveExportChannel(renderEngine.getExportChannel());
+          if (import.meta.env.DEV) {
+            // Dev-only: expose the render-core device-pixel sampler + a settle
+            // drive so the e2e image-paint gate can force a fresh frame then
+            // assert a node painted a real bitmap.
+            setDevSamplePixel(
+              (x, y) => loaded.samplePixel(x, y),
+              () => renderEngine.settleToFull(),
+            );
+            setProfilerBackend('render-core');
+            renderEngine.setFrameMetricsSink((sample) =>
+              publishFrameMetrics({
+                snapshot: sample.snapshot,
+                timestampMs: sample.timestampMs,
+                deltaMs: sample.deltaMs,
+                tsEngine: sample.tsEngine,
+              }),
+            );
+            registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
+            registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));
+          }
+          markReady();
+        } catch (err) {
+          fatal('render-core engine init threw', err);
+        }
+      }).catch((err) => {
+        // loadRenderCore rejected (WASM fetch, GL acquire, or init_gl non-zero).
+        fatal('render-core failed to load', err);
+      });
+    }
+
+    /**
+     * Build the native render-core engine over the Tauri IPC host. There is NO GL
+     * canvas here — the native Metal layer paints BENEATH the webview — but
+     * `createRenderCoreEngine` still needs a DOM canvas for input sizing +
+     * ResizeObserver geometry. So we create the SAME element the WASM path does,
+     * MINUS `loadRenderCore`'s GL acquisition; it stays visually transparent, and
+     * the native layer geometry is wired through the host's `setCanvasRect`.
+     * If the Tauri host can't be constructed (IPC absent), its init throws, or the
+     * host dies mid-session (`onHostDead`), we surface the typed fatal state —
+     * there is no fallback rung to descend to.
+     */
+    function mountNative(): void {
+      if (cancelled) return;
+      if (renderer.kind !== 'native') return;
+      const dpr = window.devicePixelRatio || 1;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(container!.clientWidth * dpr);
+      canvas.height = Math.round(container!.clientHeight * dpr);
+      canvas.style.position = 'absolute';
+      canvas.style.inset = '0';
+      canvas.style.width = '100%';
+      canvas.style.height = '100%';
+      canvas.style.touchAction = 'none';
+      container!.appendChild(canvas);
+      glCanvas = canvas;
+
+      try {
+        const host = renderer.createHost({
+          // Mid-session native death (IPC hard-failure) is fatal — there is no
+          // lower rung. Surfaces the typed fatal state.
+          onHostDead: (reason) => fatal(`native render host died (${reason})`),
+        });
+        nativeHost = host;
+        const renderEngine = createRenderCoreEngine(host, canvas);
+        engine = renderEngine;
+        // Initialization is synchronous; it pushes fonts/background/text-layout
+        // source internally (see RenderCoreCanvasEngine.init).
+        renderEngine.init(container!, provider, presenceProvider);
+        ancillaryTeardown = wireAncillary(renderEngine);
+        // The native engine's getExportChannel() returns an
+        // async ExportChannel over the Tauri `export_node` IPC, so PNG/JPG export
+        // works on native too.
+        setActiveExportChannel(renderEngine.getExportChannel());
+        // Align the native Metal layer to the webview canvas: push its CSS rect +
+        // dpr once now and on every layout change (set_canvas_rect).
+        nativeCanvasRectDispose = wireCanvasRect(host, canvas);
+        if (import.meta.env.DEV) {
+          // No `setDevSamplePixel` on native: the eyedropper read-back is async
+          // (IPC), while the dev sampler hook is synchronous.
+          setProfilerBackend('render-core');
+          renderEngine.setFrameMetricsSink((sample) =>
+            publishFrameMetrics({
+              snapshot: sample.snapshot,
+              timestampMs: sample.timestampMs,
+              deltaMs: sample.deltaMs,
+              tsEngine: sample.tsEngine,
+            }),
+          );
+          registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
+          registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));
+        }
+        markReady();
+      } catch (err) {
+        fatal('native render host init threw', err);
+      }
+    }
+
+    if (renderer.kind === 'native') {
+      mountNative();
+    } else {
+      mountRenderCore();
+    }
+
+    return () => {
+      cancelled = true;
+      resizeObserver.disconnect();
+      teardownCurrentEngine();
+    };
+  });
+}
