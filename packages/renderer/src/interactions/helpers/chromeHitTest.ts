@@ -9,12 +9,7 @@
  */
 import type { Point, HandlePosition, ViewportState } from '@repo/engine/geometry';
 import { screenDistanceToWorld } from '@repo/engine/geometry';
-import {
-  GRAB_HIT_PADDING,
-  CORNER_RADIUS_HANDLE_HIT,
-  SELECTION_HANDLE_SIZE,
-  SELECTION_ROTATE_ZONE,
-} from '../../config';
+import { GRAB_HIT_PADDING, CORNER_RADIUS_HANDLE_HIT, SELECTION_HANDLE_SIZE, SELECTION_ROTATE_ZONE } from '../../config';
 
 export interface HandleHit {
   type: 'handle';
@@ -47,18 +42,31 @@ export interface SelectionHitGeometry {
   corners: CornerHitInfo[];
 }
 
+function resizeHitRadius(handleSize: number): number {
+  return handleSize / 2 + 2;
+}
+
+function rotateHitRadius(handleSize: number): number {
+  return handleSize / 2 + SELECTION_ROTATE_ZONE;
+}
+
+/** A guaranteed physical target at the radial midpoint of a corner's rotate band. */
+export function rotationControlScreenPoint(corner: CornerHitInfo, handleSize: number = SELECTION_HANDLE_SIZE): Point {
+  const radius = (resizeHitRadius(handleSize) + rotateHitRadius(handleSize)) / 2;
+  return {
+    x: corner.pos.x + corner.outX * radius,
+    y: corner.pos.y + corner.outY * radius,
+  };
+}
+
 /**
  * Pick the resize handle or rotation arc under the screen point, or null. A
  * handle hit always wins over the rotate arc (handles sit inside the arc). The
  * rotate arc is the band just OUTSIDE each corner, gated on the point lying in
  * the corner's outward cone (dot-product > 0.3) so the inner box stays free.
  */
-export function hitTestHandles(
-  screenX: number,
-  screenY: number,
-  geometry: SelectionHitGeometry,
-): SelectionHit {
-  const hitRadius = SELECTION_HANDLE_SIZE / 2 + 2;
+export function hitTestHandles(screenX: number, screenY: number, geometry: SelectionHitGeometry): SelectionHit {
+  const hitRadius = resizeHitRadius(SELECTION_HANDLE_SIZE);
 
   for (const handle of geometry.handles) {
     const dx = screenX - handle.screenX;
@@ -68,7 +76,7 @@ export function hitTestHandles(
     }
   }
 
-  const rotateRadius = SELECTION_HANDLE_SIZE / 2 + SELECTION_ROTATE_ZONE;
+  const rotateRadius = rotateHitRadius(SELECTION_HANDLE_SIZE);
   for (const corner of geometry.corners) {
     const dx = screenX - corner.pos.x;
     const dy = screenY - corner.pos.y;
@@ -155,9 +163,7 @@ const MIN_HANDLE_OFFSET = 16;
  * the single owner of the offset formula — the renderer's draw + the hit-test
  * below both call it, so they can never drift.
  */
-export function cornerHandleScreenPositions(
-  input: CornerHandleGeometryInput,
-): CornerHandleScreenInfo[] {
+export function cornerHandleScreenPositions(input: CornerHandleGeometryInput): CornerHandleScreenInfo[] {
   const { x, y, width, height, rotation, radii, viewport } = input;
   const cx = (x + width / 2) * viewport.scale + viewport.x;
   const cy = (y + height / 2) * viewport.scale + viewport.y;
@@ -236,11 +242,7 @@ export interface LabelHitInfo {
  * in order and returns the first hit — the caller orders them front-to-back
  * (reverse paint order) so the topmost label wins.
  */
-export function hitTestLabel(
-  screenX: number,
-  screenY: number,
-  labels: readonly LabelHitInfo[],
-): string | null {
+export function hitTestLabel(screenX: number, screenY: number, labels: readonly LabelHitInfo[]): string | null {
   const pad = GRAB_HIT_PADDING;
   for (const label of labels) {
     const left = label.anchorX - pad;

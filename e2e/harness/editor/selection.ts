@@ -16,12 +16,11 @@ import { resolveCanvasRoot } from "./canvas.js";
  * How the product's accessibility mirror marks a selected scene node.
  *
  * The mirror never renders `aria-selected` on `role="img"`/`role="group"` scene
- * elements (and the Layers/property panels expose selection only visually, with no
- * accessible attribute). Its ONE black-box-observable selection signal is an
- * accessible DESCRIPTION whose first token is `Selected` (or `Selected, Editing`).
+ * elements. The spatial mirror exposes its scene as a standards-valid
+ * multiselectable tree, so the ONE black-box selection signal is the treeitem's
+ * native `aria-selected` state (mapped to `XCUIElement.selected` by WebKit).
  * This is real accessible state — never the diagnostic-only `data-node-id`.
  */
-const SELECTED_TOKEN = "Selected";
 
 interface WdioQuery {
   getElements(): PromiseLike<{
@@ -67,10 +66,7 @@ async function observeSelectedNames(
   let marked: readonly WebdriverIO.Element[];
   try {
     root = await resolveCanvasRoot(target);
-    marked = await queryAll(
-      root,
-      selectorForSelectedMarker(target, SELECTED_TOKEN),
-    );
+    marked = await queryAll(root, selectorForSelectedMarker(target));
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
       return retryableObservation(error);

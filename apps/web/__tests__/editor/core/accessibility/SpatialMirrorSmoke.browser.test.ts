@@ -58,8 +58,9 @@ it('mounts a real-browser spatial mirror reachable by role+name with real layout
 
   // (a) Accessibility-name reachability — resolved by the real browser, not a
   // jsdom shim. `.element()` throws unless exactly one match exists.
-  const byRole = page.getByRole('img', { name: 'Smoke rectangle' }).element();
+  const byRole = page.getByRole('treeitem', { name: 'Smoke rectangle' }).element();
   expect(byRole).toBe(mirror.getElement(smokeRectangle.id));
+  expect(byRole.getAttribute('aria-roledescription')).toBe('image');
 
   // (b) Real layout — jsdom would report an all-zero rect here.
   const element = mirror.getElement(smokeRectangle.id);

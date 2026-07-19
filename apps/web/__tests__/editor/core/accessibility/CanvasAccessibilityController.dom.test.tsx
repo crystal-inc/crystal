@@ -9,12 +9,7 @@ import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMi
 
 type Provider = Pick<
   CanvasStateProvider,
-  | 'getViewport'
-  | 'getSelection'
-  | 'getEditingState'
-  | 'getActiveTool'
-  | 'getEditingPathId'
-  | 'subscribe'
+  'getViewport' | 'getSelection' | 'getEditingState' | 'getActiveTool' | 'getEditingPathId' | 'subscribe'
 > & {
   // The controller needs an OBSERVABLE graph (`subscribeAll`); the standalone
   // `SceneGraph` the harness builds is one, so type it concretely rather than the
@@ -30,7 +25,12 @@ function sceneNode(
   return {
     ...createNode(type, {
       appearance: { visible: options.visible ?? true },
-      transform: { x: options.x ?? 0, y: options.y ?? 0, width: 100, height: 80 },
+      transform: {
+        x: options.x ?? 0,
+        y: options.y ?? 0,
+        width: 100,
+        height: 80,
+      },
     }),
     id,
     name: options.name ?? id,
@@ -96,7 +96,9 @@ function makeProvider(initialGraph: SceneGraph) {
 function childOrder(host: ParentNode, parentId: string): string[] {
   const parent = host.querySelector<HTMLElement>(`[data-node-id="${parentId}"]`);
   expect(parent).not.toBeNull();
-  return [...parent!.children].map((child) => (child as HTMLElement).dataset.nodeId!);
+  const group = parent!.querySelector<HTMLElement>(':scope > [role="group"]');
+  expect(group).not.toBeNull();
+  return [...group!.children].map((child) => (child as HTMLElement).dataset.nodeId!);
 }
 
 function rootOrder(host: ParentNode): string[] {
@@ -112,14 +114,20 @@ describe('CanvasAccessibilityController', () => {
   beforeEach(() => {
     frameCallbacks = new Map();
     nextFrameId = 1;
-    vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
-      const id = nextFrameId++;
-      frameCallbacks.set(id, callback);
-      return id;
-    }));
-    vi.stubGlobal('cancelAnimationFrame', vi.fn((id: number) => {
-      frameCallbacks.delete(id);
-    }));
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn((callback: FrameRequestCallback) => {
+        const id = nextFrameId++;
+        frameCallbacks.set(id, callback);
+        return id;
+      }),
+    );
+    vi.stubGlobal(
+      'cancelAnimationFrame',
+      vi.fn((id: number) => {
+        frameCallbacks.delete(id);
+      }),
+    );
   });
 
   afterEach(() => {
@@ -208,8 +216,7 @@ describe('CanvasAccessibilityController', () => {
 
     const frame = host.querySelector<HTMLElement>('[data-node-id="frame"]');
     expect(frame).not.toBeNull();
-    expect([...frame!.children].map((child) => (child as HTMLElement).dataset.nodeId))
-      .toEqual(['first', 'second']);
+    expect(childOrder(host, 'frame')).toEqual(['first', 'second']);
     expect(host.querySelector('[data-node-id="hidden-frame"]')).toBeNull();
     expect(host.querySelector('[data-node-id="hidden-child"]')).toBeNull();
   });
@@ -268,20 +275,22 @@ describe('CanvasAccessibilityController', () => {
     flushFrame();
     expect(host.querySelector('[data-node-id="moving"]')).toBe(moving);
     expect(host.querySelector('[data-node-id="grandchild"]')).toBe(grandchild);
-    expect(moving?.parentElement).toBe(host.querySelector('[data-node-id="right"]'));
+    expect(moving?.parentElement?.parentElement).toBe(host.querySelector('[data-node-id="right"]'));
 
     graph.batchUpdate(() => {
       graph.addNode(sceneNode('added', 'frame'), 'right');
       graph.addNode(sceneNode('added-child'), 'added');
     });
     flushFrame();
-    expect(host.querySelector('[data-node-id="added-child"]')?.parentElement)
-      .toBe(host.querySelector('[data-node-id="added"]'));
+    expect(host.querySelector('[data-node-id="added-child"]')?.parentElement?.parentElement).toBe(
+      host.querySelector('[data-node-id="added"]'),
+    );
 
     graph.updateComponent('hidden', 'appearance', { visible: true });
     flushFrame();
-    expect(host.querySelector('[data-node-id="suppressed"]')?.parentElement)
-      .toBe(host.querySelector('[data-node-id="hidden"]'));
+    expect(host.querySelector('[data-node-id="suppressed"]')?.parentElement?.parentElement).toBe(
+      host.querySelector('[data-node-id="hidden"]'),
+    );
 
     graph.removeNode('moving');
     flushFrame();
@@ -391,12 +400,7 @@ describe('CanvasAccessibilityController', () => {
     });
     flushFrame();
 
-    expect(childOrder(host, 'target')).toEqual([
-      'first',
-      'moving-one',
-      'moving-two',
-      'last',
-    ]);
+    expect(childOrder(host, 'target')).toEqual(['first', 'moving-one', 'moving-two', 'last']);
     expect(childOrder(host, 'source')).toEqual(['remaining']);
   });
 
@@ -487,8 +491,9 @@ describe('CanvasAccessibilityController', () => {
     state.setViewport({ x: 10, y: 20, scale: 2 });
     state.notify();
 
-    expect(host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]')?.style.transform)
-      .toBe('translate(10px, 20px) scale(2)');
+    expect(host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]')?.style.transform).toBe(
+      'translate(10px, 20px) scale(2)',
+    );
     expect(child.style.transform).toBe(transform);
     expect(upsert).not.toHaveBeenCalled();
     expect(requestAnimationFrame).not.toHaveBeenCalled();
@@ -510,34 +515,45 @@ describe('CanvasAccessibilityController', () => {
     flushFrame();
 
     expect(upsert).toHaveBeenCalledTimes(2);
-    expect(upsert.mock.calls.map(([descriptor]) => descriptor)).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: 'selected', selected: true, editing: false }),
-      expect.objectContaining({ id: 'editing', selected: false, editing: true }),
-    ]));
+    expect(upsert.mock.calls.map(([descriptor]) => descriptor)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'selected',
+          selected: true,
+          editing: false,
+        }),
+        expect.objectContaining({
+          id: 'editing',
+          selected: false,
+          editing: true,
+        }),
+      ]),
+    );
     expect(upsert.mock.calls.some(([descriptor]) => descriptor.id === 'unaffected')).toBe(false);
   });
 
-  it('carries live selection state to aria-description across the reconcile path', () => {
+  it('carries live selection state to aria-selected across the reconcile path', () => {
     const graph = createStandaloneSceneGraph();
     graph.addNode(sceneNode('rect', 'rect', { name: 'Rectangle' }));
     const host = document.createElement('div');
     const state = makeProvider(graph);
     new CanvasAccessibilityController(host, state.provider).start();
     const node = host.querySelector<HTMLElement>('[data-node-id="rect"]')!;
-    expect(node.hasAttribute('aria-description')).toBe(false);
+    expect(node.getAttribute('aria-selected')).toBe('false');
 
     state.setSelection(new Set(['rect']));
     state.notify();
     flushFrame();
 
     expect(host.querySelector<HTMLElement>('[data-node-id="rect"]')).toBe(node);
-    expect(node.getAttribute('aria-description')).toBe('Selected');
+    expect(node.getAttribute('aria-selected')).toBe('true');
+    expect(node.hasAttribute('aria-description')).toBe(false);
 
     state.setSelection(new Set());
     state.notify();
     flushFrame();
 
-    expect(node.hasAttribute('aria-description')).toBe(false);
+    expect(node.getAttribute('aria-selected')).toBe('false');
   });
 
   it('unsubscribes and rebuilds parent-first when the graph identity changes', () => {
@@ -566,8 +582,9 @@ describe('CanvasAccessibilityController', () => {
     expect(firstSubscribe).toHaveBeenCalledTimes(1);
     expect(secondSubscribe).toHaveBeenCalledTimes(1);
     expect(host.querySelector('[data-node-id="old"]')).toBeNull();
-    expect(host.querySelector('[data-node-id="new-child"]')?.parentElement)
-      .toBe(host.querySelector('[data-node-id="new-parent"]'));
+    expect(host.querySelector('[data-node-id="new-child"]')?.parentElement?.parentElement).toBe(
+      host.querySelector('[data-node-id="new-parent"]'),
+    );
 
     first.updateNode('old', { name: 'Stale callback' });
     expect(requestAnimationFrame).not.toHaveBeenCalled();
@@ -713,8 +730,7 @@ describe('CanvasAccessibilityController', () => {
     flushAllFrames();
 
     expect(host.querySelectorAll('[data-node-id="child-4"]')).toHaveLength(1);
-    expect(host.querySelector('[aria-label="Renamed child"]')?.getAttribute('data-node-id'))
-      .toBe('child-4');
+    expect(host.querySelector('[aria-label="Renamed child"]')?.getAttribute('data-node-id')).toBe('child-4');
     expect(canvasRoot(host).hasAttribute('aria-busy')).toBe(false);
     expectMirrorMatchesGraph(host, graph);
   });
@@ -740,8 +756,9 @@ describe('CanvasAccessibilityController', () => {
     flushAllFrames();
 
     expect(host.querySelector('[data-node-id="doomed"]')).toBeNull();
-    expect(host.querySelector('[data-node-id="moving"]')?.parentElement)
-      .toBe(host.querySelector('[data-node-id="right"]'));
+    expect(host.querySelector('[data-node-id="moving"]')?.parentElement?.parentElement).toBe(
+      host.querySelector('[data-node-id="right"]'),
+    );
     expect(host.querySelector('[data-node-id="hidden"]')).not.toBeNull();
     expectMirrorMatchesGraph(host, graph);
   });
@@ -790,7 +807,8 @@ describe('CanvasAccessibilityController', () => {
     state.notify();
     expect(upsert).not.toHaveBeenCalled();
     expect(child.style.transform).toBe(settledTransform);
-    expect(host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]')?.style.transform)
-      .toBe('translate(10px, 20px) scale(2)');
+    expect(host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]')?.style.transform).toBe(
+      'translate(10px, 20px) scale(2)',
+    );
   });
 });

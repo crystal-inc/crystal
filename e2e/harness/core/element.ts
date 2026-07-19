@@ -115,7 +115,7 @@ async function readUiAutomatorChecked(
  */
 export interface LocatorStrategy {
   accessibleNameSelector(name: string): string;
-  selectedMarkerSelector(token: string): string;
+  selectedMarkerSelector(): string;
   readonly accessibleNameAttribute: string;
   isChecked(element: WebdriverIO.Element): Promise<boolean>;
 }
@@ -125,19 +125,17 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   // property. Byte-identical to the pre-registry web behavior.
   "web-aria": {
     accessibleNameSelector: (name) => `aria/${name}`,
-    selectedMarkerSelector: (token) =>
-      `[aria-description*="${token.replaceAll('"', '\\"')}"]`,
+    selectedMarkerSelector: () => '[role="treeitem"][aria-selected="true"]',
     accessibleNameAttribute: "aria-label",
     isChecked: readWebCheckboxChecked,
   },
   // macOS (live, proven): Appium Mac2 exposes the accessible name as the
-  // XCUIElement `title` attribute and the checked state as a "0"/"1" `value`.
-  // Byte-identical to the pre-registry macOS behavior.
+  // XCUIElement `title`, WAI-ARIA selection as the supported native `selected`
+  // state, and checkbox state as a "0"/"1" `value`.
   "macos-xctest": {
     accessibleNameSelector: (name) =>
       `-ios predicate string:title == '${escapeMac2PredicateString(name)}'`,
-    selectedMarkerSelector: (token) =>
-      `-ios predicate string:help CONTAINS '${escapeMac2PredicateString(token)}'`,
+    selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "title",
     isChecked: readXcTestCheckboxValue,
   },
@@ -147,8 +145,7 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   "ios-xctest": {
     accessibleNameSelector: (name) =>
       `-ios predicate string:name == '${escapeMac2PredicateString(name)}'`,
-    selectedMarkerSelector: (token) =>
-      `-ios predicate string:value CONTAINS '${escapeMac2PredicateString(token)}'`,
+    selectedMarkerSelector: () => "-ios predicate string:selected == 1",
     accessibleNameAttribute: "name",
     isChecked: readXcTestCheckboxValue,
   },
@@ -158,8 +155,7 @@ const LOCATOR_STRATEGIES: Record<AccessibilityAdapterKey, LocatorStrategy> = {
   "android-uiautomator": {
     accessibleNameSelector: (name) =>
       `android=new UiSelector().description("${escapeUiAutomatorString(name)}")`,
-    selectedMarkerSelector: (token) =>
-      `android=new UiSelector().descriptionContains("${escapeUiAutomatorString(token)}")`,
+    selectedMarkerSelector: () => "android=new UiSelector().selected(true)",
     accessibleNameAttribute: "content-desc",
     isChecked: readUiAutomatorChecked,
   },
@@ -176,11 +172,8 @@ export function selectorForAccessibleName(
   return locatorStrategyFor(target).accessibleNameSelector(name);
 }
 
-export function selectorForSelectedMarker(
-  target: Readonly<E2ETarget>,
-  token: string,
-): string {
-  return locatorStrategyFor(target).selectedMarkerSelector(token);
+export function selectorForSelectedMarker(target: Readonly<E2ETarget>): string {
+  return locatorStrategyFor(target).selectedMarkerSelector();
 }
 
 export async function readAccessibleName(

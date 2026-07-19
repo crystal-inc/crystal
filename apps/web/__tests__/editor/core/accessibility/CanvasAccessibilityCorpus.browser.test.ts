@@ -6,11 +6,7 @@ import type { SceneGraph } from '@repo/engine/scene';
 import { page } from '@vitest/browser/context';
 import { afterEach, describe, expect, it } from 'vitest';
 import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
-import {
-  buildHiddenNodeFixture,
-  SPATIAL_ACCESSIBILITY_CASES,
-  type SpatialTarget,
-} from './_accessibilityCorpus';
+import { buildHiddenNodeFixture, SPATIAL_ACCESSIBILITY_CASES, type SpatialTarget } from './_accessibilityCorpus';
 
 /**
  * Real-browser SPATIAL corpus — drives every {@link SPATIAL_ACCESSIBILITY_CASES}
@@ -94,10 +90,9 @@ function nodeWorldAabb(graph: SceneGraph, id: string): Bounds {
 /** Assert `actual` is within `BOUNDS_TOLERANCE_PX` of `expected` (and finite). */
 function expectClose(actual: number, expected: number, label: string): void {
   expect(Number.isFinite(actual), `${label} is finite`).toBe(true);
-  expect(
-    Math.abs(actual - expected),
-    `${label}: expected ~${expected}, got ${actual}`,
-  ).toBeLessThanOrEqual(BOUNDS_TOLERANCE_PX);
+  expect(Math.abs(actual - expected), `${label}: expected ~${expected}, got ${actual}`).toBeLessThanOrEqual(
+    BOUNDS_TOLERANCE_PX,
+  );
 }
 
 /** DFS pre-order (parent before children) upsert of every node's descriptor. */
@@ -114,8 +109,9 @@ function upsertSceneParentFirst(target: SpatialMirrorDom, graph: SceneGraph): vo
 }
 
 /**
- * Assert a target is reachable by role+name, is the mirror's own element, and is
- * positioned where its projected world AABB says it should be.
+ * Assert a target is reachable as a named treeitem with its original semantic
+ * role description, is the mirror's own element, and is positioned where its
+ * projected world AABB says it should be.
  */
 function assertTarget(
   target: SpatialTarget,
@@ -126,10 +122,11 @@ function assertTarget(
 ): void {
   // (1) Accessible-name reachability, resolved by the real browser. `.element()`
   // throws unless EXACTLY one element matches, so this also pins uniqueness.
-  const resolved = page.getByRole(target.role, { name: target.name }).element();
+  const resolved = page.getByRole('treeitem', { name: target.name }).element();
   const owned = activeMirror.getElement(target.id);
   expect(owned, `mirror owns an element for ${target.name}`).toBeDefined();
   expect(resolved).toBe(owned);
+  expect(resolved.getAttribute('aria-roledescription')).toBe(target.role === 'img' ? 'image' : 'group');
 
   // (2) Real layout equals the world AABB projected through the viewport.
   const aabb = nodeWorldAabb(graph, target.id);
@@ -204,10 +201,14 @@ describe('canvas accessibility spatial corpus', () => {
     upsertSceneParentFirst(mirror, graph);
 
     // The visible companion is present and reachable...
-    assertTarget(fixture.visible, graph, mirror, host, { x: 0, y: 0, scale: 1 });
+    assertTarget(fixture.visible, graph, mirror, host, {
+      x: 0,
+      y: 0,
+      scale: 1,
+    });
 
     // ...while the hidden node is genuinely ABSENT from the accessibility tree —
     // no element carries its name, not merely a styled-away one.
-    expect(page.getByRole('img', { name: fixture.hiddenName }).elements()).toHaveLength(0);
+    expect(page.getByRole('treeitem', { name: fixture.hiddenName }).elements()).toHaveLength(0);
   });
 });
