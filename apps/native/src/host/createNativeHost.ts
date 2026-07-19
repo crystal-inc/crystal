@@ -1,15 +1,9 @@
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
-import type {
-  ClientHost,
-  ClientOs,
-  NavigationHost,
-} from '@repo/product/platform';
+import type { ClientHost, NavigationHost } from '@repo/product/platform';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { configureTauriViewport } from './tauriViewportLock';
-
-type NativeOs = Exclude<ClientOs, 'browser'>;
 
 function createWebviewNavigation(): NavigationHost {
   return {
@@ -30,10 +24,8 @@ async function toBytes(data: Blob | Uint8Array | string): Promise<Uint8Array> {
   return data;
 }
 
-export function createNativeHost({ os }: { os: NativeOs }): ClientHost {
+export function createNativeHost(): ClientHost {
   return {
-    runtime: 'tauri',
-    os,
     navigation: createWebviewNavigation(),
     files: {
       async save(data, filename) {

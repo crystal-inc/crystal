@@ -16,8 +16,6 @@ function createBrowserNavigation(): NavigationHost {
 
 export function createWebHost(): ClientHost {
   return {
-    runtime: 'web',
-    os: 'browser',
     navigation: createBrowserNavigation(),
     files: {
       async save(data, filename, mimeType) {

@@ -5,10 +5,8 @@ import {
   type ClientHost,
 } from '@repo/product/platform';
 
-function fakeHost(runtime: ClientHost['runtime'] = 'web'): ClientHost {
+function fakeHost(): ClientHost {
   return {
-    runtime,
-    os: runtime === 'web' ? 'browser' : 'macos',
     navigation: {
       currentPath: () => '/',
       push: () => {},
@@ -37,7 +35,7 @@ describe('client host registry', () => {
     cleanup = installClientHost(host);
 
     expect(getClientHost()).toBe(host);
-    expect(() => installClientHost(fakeHost('tauri'))).toThrow(
+    expect(() => installClientHost(fakeHost())).toThrow(
       'Client host has already been installed',
     );
   });
@@ -45,10 +43,11 @@ describe('client host registry', () => {
   it('cleanup removes only the host installed by that call', () => {
     const firstCleanup = installClientHost(fakeHost());
     firstCleanup();
-    cleanup = installClientHost(fakeHost('tauri'));
+    const secondHost = fakeHost();
+    cleanup = installClientHost(secondHost);
 
     firstCleanup();
 
-    expect(getClientHost().runtime).toBe('tauri');
+    expect(getClientHost()).toBe(secondHost);
   });
 });

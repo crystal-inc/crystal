@@ -10,11 +10,11 @@ describe('createWebHost', () => {
     vi.restoreAllMocks();
   });
 
-  it('provides the explicit browser runtime, renderer, and viewport policy', () => {
+  it('provides browser capabilities without exposing target identity', () => {
     const host = createWebHost();
 
-    expect(host.runtime).toBe('web');
-    expect(host.os).toBe('browser');
+    expect(host).not.toHaveProperty('runtime');
+    expect(host).not.toHaveProperty('os');
     expect(host.renderer).toEqual({ kind: 'wasm' });
     expect(host.configureViewport(document)).toBeTypeOf('function');
   });
