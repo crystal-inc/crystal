@@ -31,7 +31,9 @@ describe("editor selection", () => {
 
     // A click on empty canvas near the top-left corner (the fixture content is
     // centered, so this corner is background) clears the selection.
-    await input.clickBounds(await editor.canvas.bounds(), { x: 0.02, y: 0.02 });
+    await input.clickBounds(await editor.canvas.bounds(), {
+      at: { x: 0.02, y: 0.02 },
+    });
     expect(await editor.selectedNames()).toEqual([]);
   });
 

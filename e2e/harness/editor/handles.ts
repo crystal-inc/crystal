@@ -43,7 +43,10 @@ export async function createEditorHandle(
   return Object.freeze({
     bounds: () => handleBounds(target, name),
     async click(point?: RelativePoint): Promise<void> {
-      await input.clickBounds(await handleBounds(target, name), point);
+      await input.clickBounds(
+        await handleBounds(target, name),
+        point === undefined ? undefined : { at: point },
+      );
     },
     async dragBy(delta: Point): Promise<void> {
       await input.dragBoundsBy(await handleBounds(target, name), delta);

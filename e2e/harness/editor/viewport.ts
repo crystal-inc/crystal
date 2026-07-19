@@ -41,7 +41,10 @@ export function createCanvasViewport(
     },
     async pan(delta: Point): Promise<void> {
       // Deltas are validated for finiteness by `input.wheel` itself.
-      await input.wheel(await bounds(), delta.x, delta.y);
+      await input.wheel(await bounds(), {
+        deltaX: delta.x,
+        deltaY: delta.y,
+      });
     },
   });
 }

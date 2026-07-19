@@ -1,251 +1,101 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { _setGlobal } from "@wdio/globals";
-import { Key } from "webdriverio";
+import { createKeyboard } from "../../harness/core/keyboard.js";
+import type { InputSequence } from "../../harness/core/inputSequence.js";
 
-import { createInput } from "../../harness/core/input.js";
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+const W3C_KEY = Object.freeze({
+  Meta: "\uE03D",
+  Shift: "\uE008",
+  Space: "\uE00D",
+});
 
-class RecordingKeyAction {
-  readonly steps: Array<{
-    readonly kind: "down" | "up" | "perform";
-    readonly value?: string;
-  }> = [];
-
-  down(value: string): this {
-    this.steps.push({ kind: "down", value });
-    return this;
-  }
-
-  up(value: string): this {
-    this.steps.push({ kind: "up", value });
-    return this;
-  }
-
-  async perform(): Promise<void> {
-    this.steps.push({ kind: "perform" });
-  }
+function recordingKeyboard(): {
+  readonly keyboard: ReturnType<typeof createKeyboard>;
+  readonly sequences: InputSequence[];
+} {
+  const sequences: InputSequence[] = [];
+  return {
+    keyboard: createKeyboard(async (sequence: InputSequence) => {
+      sequences.push(sequence);
+    }),
+    sequences,
+  };
 }
 
-test("web keyboard uses BiDi key actions and never classic browser.action", async () => {
-  const classicCalls: string[] = [];
-  const performCalls: unknown[] = [];
-  const releaseCalls: unknown[] = [];
-  _setGlobal(
-    "browser",
-    {
-      isBidi: true,
-      action() {
-        classicCalls.push("action");
-        throw new Error("classic action must not be used on web");
-      },
-      async browsingContextGetTree() {
-        return { contexts: [{ context: "keyboard-context" }] };
-      },
-      async inputPerformActions(parameters: unknown) {
-        performCalls.push(parameters);
-      },
-      async inputReleaseActions(parameters: unknown) {
-        releaseCalls.push(parameters);
-      },
-    },
-    false,
+test("keyboard delegates chord parsing to the pure physical-key compiler", async () => {
+  const source = readFileSync(
+    new URL("../../harness/core/keyboard.ts", import.meta.url),
+    "utf8",
   );
 
-  await createInput(WEB_TARGET).keyboard.press("Meta+Z");
+  assert.match(source, /\bencodeKey\b|\bkeyDown\b/);
+  assert.doesNotMatch(source, /from ["']webdriverio["']/);
+  assert.doesNotMatch(source, /\bNAMED_KEYS\b/);
 
-  assert.deepEqual(performCalls, [
-    {
-      context: "keyboard-context",
-      actions: [
-        {
-          type: "key",
-          id: "glaze-keyboard",
-          actions: [
-            { type: "keyDown", value: Key.Command },
-            { type: "keyDown", value: "z" },
-            { type: "keyUp", value: "z" },
-            { type: "keyUp", value: Key.Command },
-          ],
-        },
-      ],
-    },
-  ]);
-  assert.deepEqual(releaseCalls, [{ context: "keyboard-context" }]);
-  assert.deepEqual(classicCalls, []);
+  const { keyboard, sequences } = recordingKeyboard();
+  await keyboard.press("Meta+Shift+Z");
+
+  assert.equal(sequences.length, 1);
+  assert.deepEqual(sequences[0], {
+    id: "keyboard-chord",
+    requiredCapabilities: ["keyboard"],
+    sources: [
+      {
+        type: "key",
+        id: "glaze-keyboard",
+        actions: [
+          { type: "keyDown", value: W3C_KEY.Meta },
+          { type: "keyDown", value: W3C_KEY.Shift },
+          { type: "keyDown", value: "z" },
+          { type: "keyUp", value: "z" },
+          { type: "keyUp", value: W3C_KEY.Shift },
+          { type: "keyUp", value: W3C_KEY.Meta },
+        ],
+      },
+    ],
+  });
 });
 
-test("native keyboard uses one classic W3C key source and never BiDi", async () => {
-  const action = new RecordingKeyAction();
-  const bidiCalls: string[] = [];
-  _setGlobal(
-    "browser",
-    {
-      action(type: string) {
-        assert.equal(type, "key");
-        return action;
-      },
-      async inputPerformActions() {
-        bidiCalls.push("perform");
-      },
-      async inputReleaseActions() {
-        bidiCalls.push("release");
-      },
-    },
-    false,
-  );
+test("keyboard type preserves Unicode code points and executes one whole sequence", async () => {
+  const { keyboard, sequences } = recordingKeyboard();
 
-  await createInput(MACOS_TARGET).keyboard.press("Meta+Z");
+  await keyboard.type("Hi /tmp/😀");
 
-  assert.deepEqual(action.steps, [
-    { kind: "down", value: Key.Command },
-    { kind: "down", value: "z" },
-    { kind: "up", value: "z" },
-    { kind: "up", value: Key.Command },
-    { kind: "perform" },
-  ]);
-  assert.deepEqual(bidiCalls, []);
+  assert.equal(sequences.length, 1);
+  const characters = [..."Hi /tmp/😀"];
+  assert.deepEqual(sequences[0], {
+    id: "keyboard-type",
+    requiredCapabilities: ["keyboard"],
+    sources: [
+      {
+        type: "key",
+        id: "glaze-keyboard",
+        actions: characters.flatMap((value) => [
+          { type: "keyDown", value },
+          { type: "keyUp", value },
+        ]),
+      },
+    ],
+  });
 });
 
-test("keyboard rejects malformed chords before creating any input source", async () => {
-  let actionCalls = 0;
-  _setGlobal(
-    "browser",
-    {
-      action() {
-        actionCalls += 1;
-        return new RecordingKeyAction();
-      },
-    },
-    false,
+test("keyboard type rejects empty and WebDriver-reserved text before execution", async () => {
+  const { keyboard, sequences } = recordingKeyboard();
+
+  await assert.rejects(keyboard.type(""), /non-empty text/i);
+  await assert.rejects(
+    keyboard.type(`literal${W3C_KEY.Space}text`),
+    /reserved WebDriver.*typed character/i,
   );
-  const keyboard = createInput(MACOS_TARGET).keyboard;
+  assert.deepEqual(sequences, []);
+});
+
+test("keyboard rejects malformed chords before execution", async () => {
+  const { keyboard, sequences } = recordingKeyboard();
 
   await assert.rejects(keyboard.press("Meta++Z"), /empty key/i);
   await assert.rejects(keyboard.press("Hyper+Z"), /unsupported key/i);
-  assert.equal(actionCalls, 0);
-});
-
-test("web keyboard resolves named keys like Space through the BiDi key source", async () => {
-  const performCalls: unknown[] = [];
-  _setGlobal(
-    "browser",
-    {
-      isBidi: true,
-      async browsingContextGetTree() {
-        return { contexts: [{ context: "keyboard-context" }] };
-      },
-      async inputPerformActions(parameters: unknown) {
-        performCalls.push(parameters);
-      },
-      async inputReleaseActions() {},
-    },
-    false,
-  );
-
-  await createInput(WEB_TARGET).keyboard.press("Space");
-
-  assert.deepEqual(performCalls, [
-    {
-      context: "keyboard-context",
-      actions: [
-        {
-          type: "key",
-          id: "glaze-keyboard",
-          actions: [
-            { type: "keyDown", value: Key.Space },
-            { type: "keyUp", value: Key.Space },
-          ],
-        },
-      ],
-    },
-  ]);
-});
-
-test("web keyboard types each character as its own keyDown/keyUp pair in order", async () => {
-  const performCalls: unknown[] = [];
-  _setGlobal(
-    "browser",
-    {
-      isBidi: true,
-      async browsingContextGetTree() {
-        return { contexts: [{ context: "keyboard-context" }] };
-      },
-      async inputPerformActions(parameters: unknown) {
-        performCalls.push(parameters);
-      },
-      async inputReleaseActions() {},
-    },
-    false,
-  );
-
-  await createInput(WEB_TARGET).keyboard.type("Hi");
-
-  assert.deepEqual(performCalls, [
-    {
-      context: "keyboard-context",
-      actions: [
-        {
-          type: "key",
-          id: "glaze-keyboard",
-          actions: [
-            { type: "keyDown", value: "H" },
-            { type: "keyUp", value: "H" },
-            { type: "keyDown", value: "i" },
-            { type: "keyUp", value: "i" },
-          ],
-        },
-      ],
-    },
-  ]);
-});
-
-test("native keyboard types via one classic key source and never BiDi", async () => {
-  const action = new RecordingKeyAction();
-  const bidiCalls: string[] = [];
-  _setGlobal(
-    "browser",
-    {
-      action(type: string) {
-        assert.equal(type, "key");
-        return action;
-      },
-      async inputPerformActions() {
-        bidiCalls.push("perform");
-      },
-    },
-    false,
-  );
-
-  await createInput(MACOS_TARGET).keyboard.type("ab");
-
-  assert.deepEqual(action.steps, [
-    { kind: "down", value: "a" },
-    { kind: "up", value: "a" },
-    { kind: "down", value: "b" },
-    { kind: "up", value: "b" },
-    { kind: "perform" },
-  ]);
-  assert.deepEqual(bidiCalls, []);
-});
-
-test("keyboard type rejects empty text before creating any input source", async () => {
-  let actionCalls = 0;
-  _setGlobal(
-    "browser",
-    {
-      action() {
-        actionCalls += 1;
-        return new RecordingKeyAction();
-      },
-    },
-    false,
-  );
-
-  await assert.rejects(
-    createInput(MACOS_TARGET).keyboard.type(""),
-    /non-empty text/i,
-  );
-  assert.equal(actionCalls, 0);
+  assert.deepEqual(sequences, []);
 });

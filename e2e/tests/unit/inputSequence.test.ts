@@ -127,8 +127,7 @@ test("rejects invalid literal character payloads and cross-kind releases", () =>
     ["lone-low-surrogate", "\uDC00"],
   ] as const) {
     assert.throws(
-      () =>
-        compileInputSequence(label, [tick(typedCharacterDown(character))]),
+      () => compileInputSequence(label, [tick(typedCharacterDown(character))]),
       /one Unicode code point/i,
       label,
     );
@@ -141,6 +140,30 @@ test("rejects invalid literal character payloads and cross-kind releases", () =>
         tick(typedCharacterUp("a")),
       ]),
     /different key kind/i,
+  );
+});
+
+test("rejects WebDriver-reserved private-use key values as typed characters", () => {
+  for (const character of ["\uE000", "\uE003", "\uE017", "\uE03D", "\uE05D"]) {
+    assert.throws(
+      () =>
+        compileInputSequence("reserved-webdriver-key", [
+          tick(typedCharacterDown(character)),
+          tick(typedCharacterUp(character)),
+        ]),
+      /reserved WebDriver.*typed character/i,
+    );
+  }
+
+  assert.deepEqual(
+    compileInputSequence("literal-after-webdriver-range", [
+      tick(typedCharacterDown("\uE05E")),
+      tick(typedCharacterUp("\uE05E")),
+    ]).sources[0]?.actions,
+    [
+      { type: "keyDown", value: "\uE05E" },
+      { type: "keyUp", value: "\uE05E" },
+    ],
   );
 });
 
@@ -305,10 +328,7 @@ test("deeply freezes the compiled sequence snapshot", () => {
 
 test("rejects an empty id or sequence", () => {
   assert.throws(() => compileInputSequence("", [tick(keyDown("A"))]), /id/i);
-  assert.throws(
-    () => compileInputSequence("   ", [tick(keyDown("A"))]),
-    /id/i,
-  );
+  assert.throws(() => compileInputSequence("   ", [tick(keyDown("A"))]), /id/i);
   assert.throws(() => compileInputSequence("empty", []), /empty sequence/i);
   assert.throws(
     () => compileInputSequence("empty-tick", [tick()]),
@@ -475,10 +495,7 @@ test("rejects coordinates and durations that are not non-negative safe integers"
     ["fractional-y", pointerMove(viewportPoint(1, 2.5))],
     ["infinite-x", pointerMove(viewportPoint(Number.POSITIVE_INFINITY, 2))],
     ["nan-y", pointerMove(viewportPoint(1, Number.NaN))],
-    [
-      "unsafe-x",
-      pointerMove(viewportPoint(Number.MAX_SAFE_INTEGER + 1, 2)),
-    ],
+    ["unsafe-x", pointerMove(viewportPoint(Number.MAX_SAFE_INTEGER + 1, 2))],
     ["negative-duration", pointerMove(viewportPoint(1, 2), -1)],
     ["fractional-duration", pointerMove(viewportPoint(1, 2), 1.5)],
     [
@@ -496,18 +513,10 @@ test("rejects coordinates and durations that are not non-negative safe integers"
       "wheel-unsafe-x",
       wheelScroll(viewportPoint(Number.MAX_SAFE_INTEGER + 1, 2), 0, 1),
     ],
-    [
-      "wheel-fractional-duration",
-      wheelScroll(viewportPoint(1, 2), 0, 1, 1.5),
-    ],
+    ["wheel-fractional-duration", wheelScroll(viewportPoint(1, 2), 0, 1, 1.5)],
     [
       "wheel-unsafe-duration",
-      wheelScroll(
-        viewportPoint(1, 2),
-        0,
-        1,
-        Number.MAX_SAFE_INTEGER + 1,
-      ),
+      wheelScroll(viewportPoint(1, 2), 0, 1, Number.MAX_SAFE_INTEGER + 1),
     ],
   ] as const) {
     assert.throws(

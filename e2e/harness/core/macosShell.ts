@@ -1,7 +1,10 @@
 import { browser } from "@wdio/globals";
 
+import { inputAdapterKey } from "./adapters.js";
+import { createControlActivation } from "./controlActivation.js";
+import type { InputSequenceExecutor } from "./inputComposer.js";
+import { createInputSequenceTransport } from "./inputTransport.js";
 import { createKeyboard, type Keyboard } from "./keyboard.js";
-import { createMacOsInputBinding } from "./macosInputBinding.js";
 import {
   CapabilityUnavailableError,
   supportsCapability,
@@ -85,17 +88,27 @@ function requireMacOsCapability(
   }
 }
 
-async function clickElement(selector: string): Promise<void> {
-  const element = await browser.$(selector);
-  const elementId = await element.elementId;
-  await browser.execute("macos: click", { elementId });
-}
-
 export function createMacOsShell(target: Readonly<E2ETarget>): MacOsShell {
   // The macOS key binding is the same one `createInput` uses for the macOS
   // target, so menu key equivalents and dialog typing go through the exact W3C
   // action path the rest of the harness does — no parallel keystroke logic.
-  const keyboard: Keyboard = createKeyboard(createMacOsInputBinding(browser));
+  const executeSequence: InputSequenceExecutor = async (sequence) => {
+    await createInputSequenceTransport(target, sequence, browser).perform(
+      sequence,
+    );
+  };
+  const keyboard: Keyboard = createKeyboard(executeSequence);
+  const controlActivation = createControlActivation(
+    inputAdapterKey(target, "pointer"),
+    { driver: browser, executeSequence },
+  );
+  const clickElement = async (selector: string): Promise<void> => {
+    const candidate = browser.$(selector);
+    const activation = await controlActivation.prepare({
+      elementId: await candidate.elementId,
+    } as WebdriverIO.Element);
+    await activation.activate();
+  };
 
   return Object.freeze({
     async closeWindow(): Promise<void> {
