@@ -111,6 +111,24 @@ test('detects platform detectors in template expressions but not template text',
   ]);
 });
 
+test('detects tokens after nested braces in template expressions', () => {
+  const result = runFixture('template-braces');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/template.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
+test('keeps detector offsets correct after astral Unicode in masked strings', () => {
+  const result = runFixture('unicode-detector');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/unicode.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
 test('decodes escaped module specifiers before enforcing boundaries', () => {
   const result = runFixture('escaped-specifiers');
 
