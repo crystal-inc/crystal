@@ -1,4 +1,8 @@
 import type {
+  BoundsDragOptions,
+  ClickOptions,
+  DragDestination,
+  GestureOptions,
   InputComposer,
   Point,
   PointerInput,
@@ -6,6 +10,7 @@ import type {
   RelativePoint,
   WheelOptions,
 } from "../../harness/core/input.js";
+import type { PointerTargetActions } from "../../harness/editor/pointerTarget.js";
 
 function noopComposer(): InputComposer {
   const composer: InputComposer = {
@@ -38,17 +43,7 @@ function noopComposer(): InputComposer {
   return composer;
 }
 
-/**
- * Shared `PointerInput` fakes for the editor unit tests. Underscore-prefixed so
- * vitest/node test discovery skips it (support code, not a spec).
- *
- * - `noopPointerInput()` — every pointer method is an inert async no-op; used by
- *   tests that construct an editor harness but never assert on pointer calls.
- * - `recordingPointerInput()` — records `clickBounds`/`dragBoundsBy` (into
- *   `calls`, method-tagged) and `wheel` (into `wheels`); used by the handle and
- *   viewport tests that assert on the exact gesture the harness dispatched.
- */
-
+/** Shared `PointerInput` test doubles for bounds-backed editor delegation. */
 export function noopPointerInput(): PointerInput {
   return {
     async clickControl() {},
@@ -67,57 +62,213 @@ export function noopPointerInput(): PointerInput {
   };
 }
 
-export interface RecordedPointerCall {
-  readonly method: "clickBounds" | "dragBoundsBy";
-  readonly bounds: Rect;
-  readonly point?: RelativePoint;
-  readonly delta?: Point;
-}
-
-export interface RecordedWheelCall {
-  readonly bounds: Rect;
-  readonly deltaX: number;
-  readonly deltaY: number;
-  readonly relative?: RelativePoint;
-}
+export type RecordedPointerCall =
+  | Readonly<{
+      method: "movePointerTo";
+      bounds: Rect;
+      at: RelativePoint | undefined;
+    }>
+  | Readonly<{
+      method: "clickBounds" | "doubleClick" | "rightClick" | "longPress";
+      bounds: Rect;
+      options: ClickOptions | undefined;
+    }>
+  | Readonly<{
+      method: "dragBounds";
+      bounds: Rect;
+      options: Omit<BoundsDragOptions, "bounds">;
+    }>
+  | Readonly<{
+      method: "dragBoundsBy";
+      bounds: Rect;
+      delta: Point;
+      options: GestureOptions | undefined;
+    }>
+  | Readonly<{
+      method: "dragBoundsThrough";
+      bounds: Rect;
+      points: readonly RelativePoint[];
+      options: GestureOptions | undefined;
+    }>
+  | Readonly<{
+      method: "dragBoundsAndCancel";
+      bounds: Rect;
+      destination: DragDestination;
+      options: GestureOptions | undefined;
+    }>
+  | Readonly<{
+      method: "wheel";
+      bounds: Rect;
+      options: WheelOptions;
+    }>;
 
 export interface RecordingPointerInput {
   readonly calls: RecordedPointerCall[];
-  readonly wheels: RecordedWheelCall[];
   readonly input: PointerInput;
 }
 
 export function recordingPointerInput(): RecordingPointerInput {
   const calls: RecordedPointerCall[] = [];
-  const wheels: RecordedWheelCall[] = [];
   return {
     calls,
-    wheels,
     input: {
       async clickControl() {},
-      async movePointerTo() {},
-      async clickBounds(bounds: Rect, options) {
-        calls.push({ method: "clickBounds", bounds, point: options?.at });
+      async movePointerTo(bounds, at) {
+        calls.push({ method: "movePointerTo", bounds, at });
       },
-      async doubleClick() {},
-      async rightClick() {},
-      async longPress() {},
-      async dragBounds() {},
-      async dragBoundsBy(bounds: Rect, delta: Point) {
-        calls.push({ method: "dragBoundsBy", bounds, delta });
+      async clickBounds(bounds, options) {
+        calls.push({ method: "clickBounds", bounds, options });
       },
-      async dragBoundsThrough() {},
-      async dragBoundsAndCancel() {},
-      async wheel(bounds: Rect, options: WheelOptions) {
-        wheels.push({
+      async doubleClick(bounds, options) {
+        calls.push({ method: "doubleClick", bounds, options });
+      },
+      async rightClick(bounds, options) {
+        calls.push({ method: "rightClick", bounds, options });
+      },
+      async longPress(bounds, options) {
+        calls.push({ method: "longPress", bounds, options });
+      },
+      async dragBounds({ bounds, ...options }) {
+        calls.push({ method: "dragBounds", bounds, options });
+      },
+      async dragBoundsBy(bounds, delta, options) {
+        calls.push({ method: "dragBoundsBy", bounds, delta, options });
+      },
+      async dragBoundsThrough(bounds, points, options) {
+        calls.push({
+          method: "dragBoundsThrough",
           bounds,
-          deltaX: options.deltaX ?? 0,
-          deltaY: options.deltaY ?? 0,
-          relative: options.at,
+          points,
+          options,
         });
+      },
+      async dragBoundsAndCancel(bounds, destination, options) {
+        calls.push({
+          method: "dragBoundsAndCancel",
+          bounds,
+          destination,
+          options,
+        });
+      },
+      async wheel(bounds, options) {
+        calls.push({ method: "wheel", bounds, options });
       },
       async pinch() {},
       sequence: noopComposer,
     },
   };
+}
+
+export const POINTER_TARGET_ACTION_COUNT = 10;
+
+export async function exercisePointerTarget(
+  target: PointerTargetActions,
+): Promise<void> {
+  await target.movePointerTo({ x: 0.1, y: 0.2 });
+  await target.click({ at: { x: 0.2, y: 0.3 }, whileHolding: ["Shift"] });
+  await target.doubleClick({ at: { x: 0.3, y: 0.4 } });
+  await target.rightClick({ whileHolding: ["Alt"] });
+  await target.longPress({ at: { x: 0.4, y: 0.5 } });
+  await target.drag({
+    from: { x: 0.1, y: 0.2 },
+    to: { x: 0.8, y: 0.9 },
+    button: "middle",
+  });
+  await target.dragBy({ x: 12, y: -4 }, { whileHolding: ["Meta"] });
+  await target.dragThrough(
+    [
+      { x: 0.1, y: 0.1 },
+      { x: 0.5, y: 0.6 },
+      { x: 0.9, y: 0.8 },
+    ],
+    { button: "right" },
+  );
+  await target.dragAndCancel(
+    { to: { x: 0.75, y: 0.25 } },
+    { whileHolding: ["Control"] },
+  );
+  await target.wheel({
+    deltaX: 20,
+    deltaY: -30,
+    at: { x: 0.6, y: 0.7 },
+    whileHolding: ["Space"],
+  });
+}
+
+export function expectedPointerTargetCalls(
+  bounds: readonly Rect[],
+): readonly RecordedPointerCall[] {
+  if (bounds.length !== POINTER_TARGET_ACTION_COUNT) {
+    throw new Error(
+      `Expected ${POINTER_TARGET_ACTION_COUNT} bounds, received ${bounds.length}`,
+    );
+  }
+  return [
+    {
+      method: "movePointerTo",
+      bounds: bounds[0] as Rect,
+      at: { x: 0.1, y: 0.2 },
+    },
+    {
+      method: "clickBounds",
+      bounds: bounds[1] as Rect,
+      options: { at: { x: 0.2, y: 0.3 }, whileHolding: ["Shift"] },
+    },
+    {
+      method: "doubleClick",
+      bounds: bounds[2] as Rect,
+      options: { at: { x: 0.3, y: 0.4 } },
+    },
+    {
+      method: "rightClick",
+      bounds: bounds[3] as Rect,
+      options: { whileHolding: ["Alt"] },
+    },
+    {
+      method: "longPress",
+      bounds: bounds[4] as Rect,
+      options: { at: { x: 0.4, y: 0.5 } },
+    },
+    {
+      method: "dragBounds",
+      bounds: bounds[5] as Rect,
+      options: {
+        from: { x: 0.1, y: 0.2 },
+        to: { x: 0.8, y: 0.9 },
+        button: "middle",
+      },
+    },
+    {
+      method: "dragBoundsBy",
+      bounds: bounds[6] as Rect,
+      delta: { x: 12, y: -4 },
+      options: { whileHolding: ["Meta"] },
+    },
+    {
+      method: "dragBoundsThrough",
+      bounds: bounds[7] as Rect,
+      points: [
+        { x: 0.1, y: 0.1 },
+        { x: 0.5, y: 0.6 },
+        { x: 0.9, y: 0.8 },
+      ],
+      options: { button: "right" },
+    },
+    {
+      method: "dragBoundsAndCancel",
+      bounds: bounds[8] as Rect,
+      destination: { to: { x: 0.75, y: 0.25 } },
+      options: { whileHolding: ["Control"] },
+    },
+    {
+      method: "wheel",
+      bounds: bounds[9] as Rect,
+      options: {
+        deltaX: 20,
+        deltaY: -30,
+        at: { x: 0.6, y: 0.7 },
+        whileHolding: ["Space"],
+      },
+    },
+  ];
 }

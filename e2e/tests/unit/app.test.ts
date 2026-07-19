@@ -287,6 +287,7 @@ test("one canonical target survives active-target mutation across app, editor, l
   setActiveTarget(MACOS_TARGET);
 
   assert.equal(harness.target, WEB_TARGET);
+  assert.equal(harness.app.keyboard, harness.input.keyboard);
   await harness.app.openFixture("single-rectangle");
   const rectangle = await harness.editor.node("Movable rectangle");
   assert.deepEqual(await rectangle.bounds(), {

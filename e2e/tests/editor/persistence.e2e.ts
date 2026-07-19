@@ -1,6 +1,5 @@
 import { expect } from "@wdio/globals";
 
-import { createInput } from "../../harness/core/input.js";
 import { createSession } from "../../harness/core/session.js";
 import { createHarness } from "../../harness/index.js";
 
@@ -17,8 +16,7 @@ import { createHarness } from "../../harness/index.js";
 
 describe("editor persistence", () => {
   it("preserves a moved node across a reload", async () => {
-    const { app, editor, target } = createHarness();
-    const input = createInput(target);
+    const { app, editor, input, target } = createHarness();
     const session = createSession(target, input);
     await app.openFixture("persistence-and-export");
 
@@ -36,8 +34,7 @@ describe("editor persistence", () => {
   });
 
   it("preserves the whole scene across a reload", async () => {
-    const { app, editor, target } = createHarness();
-    const input = createInput(target);
+    const { app, editor, input, target } = createHarness();
     const session = createSession(target, input);
     await app.openFixture("persistence-and-export");
 
@@ -61,8 +58,7 @@ describe("editor persistence", () => {
   // so a re-open deterministically discards prior edits (by design). Reload is
   // the sole persistence path the harness models today.
   it.skip("reopens the same workspace with edits after a restart (launcher rebuilds)", async () => {
-    const { app, editor, target } = createHarness();
-    const input = createInput(target);
+    const { app, editor, input, target } = createHarness();
     const session = createSession(target, input);
     await app.openFixture("persistence-and-export");
     await (await editor.node("Persisted rectangle")).click();

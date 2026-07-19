@@ -4,6 +4,10 @@ import type { ExecutionContext } from "../../config/executionProfile.js";
 import { findUniqueByAccessibleName } from "../core/element.js";
 import type { PointerInput } from "../core/input.js";
 import type { E2ETarget } from "../core/target.js";
+import {
+  createPointerTarget,
+  type PointerTargetActions,
+} from "./pointerTarget.js";
 import { createCanvasViewport, type CanvasViewport } from "./viewport.js";
 import { matchCanvasVisual } from "./visual.js";
 
@@ -29,7 +33,7 @@ export async function resolveCanvasNamed(
   return findUniqueByAccessibleName(target, name, root);
 }
 
-export interface CanvasHarness extends CanvasViewport {
+export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
   matchVisual(tag: string): Promise<void>;
 }
 
@@ -38,9 +42,10 @@ export function createEditorCanvas(
   input: PointerInput,
   execution: ExecutionContext,
 ): CanvasHarness {
-  const viewport = createCanvasViewport(input, () => resolveCanvasRoot(target));
+  const viewport = createCanvasViewport(() => resolveCanvasRoot(target));
   return Object.freeze({
     ...viewport,
+    ...createPointerTarget(viewport.bounds, input),
     async matchVisual(tag: string): Promise<void> {
       await matchCanvasVisual(
         target,

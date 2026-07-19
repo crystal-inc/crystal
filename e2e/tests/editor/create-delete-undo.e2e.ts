@@ -1,6 +1,5 @@
 import { expect } from "@wdio/globals";
 
-import { createInput } from "../../harness/core/input.js";
 import { createHarness } from "../../harness/index.js";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
@@ -31,8 +30,7 @@ const DRAG_CREATED_TOOLS: readonly DragCreatedTool[] = [
 describe("editor create / delete / undo", () => {
   for (const tool of DRAG_CREATED_TOOLS) {
     it(`creates a ${tool.label} with a real toolbar shortcut and pointer drag`, async () => {
-      const { app, editor, target } = createHarness();
-      const input = createInput(target);
+      const { app, editor, input } = createHarness();
       await app.openFixture("single-rectangle");
 
       await app.keyboard.press(tool.shortcut);
@@ -45,8 +43,7 @@ describe("editor create / delete / undo", () => {
   }
 
   it("creates a text node and commits it", async () => {
-    const { app, editor, target } = createHarness();
-    const input = createInput(target);
+    const { app, editor, input } = createHarness();
     await app.openFixture("single-rectangle");
 
     await app.keyboard.press("t");

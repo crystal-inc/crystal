@@ -1,12 +1,11 @@
 import { elementBounds } from "../core/element.js";
-import {
-  type PointerInput,
-  type Point,
-  type Rect,
-  type RelativePoint,
-} from "../core/input.js";
+import { type PointerInput, type Rect } from "../core/input.js";
 import type { E2ETarget } from "../core/target.js";
 import { resolveCanvasNamed } from "./canvas.js";
+import {
+  createPointerTarget,
+  type PointerTargetActions,
+} from "./pointerTarget.js";
 
 /**
  * An on-canvas contextual control (a resize/rotation handle, connector endpoint,
@@ -17,10 +16,8 @@ import { resolveCanvasNamed } from "./canvas.js";
  * element is `pointer-events: none`, so the pointer lands on the underlying
  * renderer control at those coordinates.
  */
-export interface EditorHandle {
+export interface EditorHandle extends PointerTargetActions {
   bounds(): Promise<Rect>;
-  click(point?: RelativePoint): Promise<void>;
-  dragBy(delta: Point): Promise<void>;
 }
 
 async function handleBounds(
@@ -39,17 +36,10 @@ export async function createEditorHandle(
     throw new Error("Canvas control accessible name cannot be empty");
   }
   await resolveCanvasNamed(target, name);
+  const bounds = () => handleBounds(target, name);
 
   return Object.freeze({
-    bounds: () => handleBounds(target, name),
-    async click(point?: RelativePoint): Promise<void> {
-      await input.clickBounds(
-        await handleBounds(target, name),
-        point === undefined ? undefined : { at: point },
-      );
-    },
-    async dragBy(delta: Point): Promise<void> {
-      await input.dragBoundsBy(await handleBounds(target, name), delta);
-    },
+    bounds,
+    ...createPointerTarget(bounds, input),
   });
 }

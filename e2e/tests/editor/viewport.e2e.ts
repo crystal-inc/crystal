@@ -19,7 +19,7 @@ describe("editor viewport", () => {
     await editor.waitForPosition({ x: 200, y: 200 });
     const screenBefore = await rectangle.bounds();
 
-    await editor.canvas.pan({ x: 140, y: 90 });
+    await editor.canvas.wheel({ deltaX: 140, deltaY: 90 });
 
     // World position is unchanged: the object did not move, the camera did.
     await editor.waitForPosition({ x: 200, y: 200 });
@@ -39,17 +39,15 @@ describe("editor viewport", () => {
     await (await editor.node("Movable rectangle")).click();
     await editor.waitForPosition({ x: 200, y: 200 });
 
-    await editor.canvas.pan({ x: 120, y: 0 });
-    await editor.canvas.pan({ x: -120, y: 0 });
+    await editor.canvas.wheel({ deltaX: 120, deltaY: 0 });
+    await editor.canvas.wheel({ deltaX: -120, deltaY: 0 });
 
     await editor.waitForPosition({ x: 200, y: 200 });
   });
 
-  // Zooming the canvas. Pending: the harness `CanvasViewport` exposes pan only;
-  // pinch-zoom requires the `multiTouch` capability, which the mouse-keyboard
-  // targets do not provide, and there is no modifier-wheel (Ctrl/Cmd+wheel)
-  // primitive. A zoom gesture is the documented follow-up.
-  it.skip("zooms the canvas (no zoom gesture in the harness yet)", async () => {
+  // The physical modifier-wheel primitive is available; Task 7 owns the live
+  // cross-target product behavior and oracle for zoom.
+  it.skip("zooms the canvas (deferred live product behavior)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
     await (await editor.node("Movable rectangle")).click();

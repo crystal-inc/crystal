@@ -5,7 +5,6 @@ import {
   findUniqueByAccessibleName,
   isCheckboxChecked,
 } from "../../harness/core/element.js";
-import { createInput } from "../../harness/core/input.js";
 import { waitUntil } from "../../harness/core/wait.js";
 import { createHarness } from "../../harness/index.js";
 
@@ -17,8 +16,7 @@ const CANVAS_NAME = "Canvas";
 // session, never headlessly.
 describe("cross-platform input primitives", () => {
   it("toggles the accessibility control with mouse, keyboard, and wheel", async () => {
-    const { app, target } = createHarness();
-    const input = createInput(target);
+    const { app, input, target } = createHarness();
 
     await app.openFixture("single-rectangle");
 
