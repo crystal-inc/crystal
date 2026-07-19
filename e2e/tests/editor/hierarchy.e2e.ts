@@ -36,12 +36,20 @@ describe("editor hierarchy", () => {
     await app.openFixture("overlapping-shapes");
 
     // The top rect wins the overlap hit initially.
-    await (await editor.node("Top overlap rect")).click({ x: 0.05, y: 0.05 });
+    await (
+      await editor.node("Top overlap rect")
+    ).click({
+      at: { x: 0.05, y: 0.05 },
+    });
     expect(await editor.selectedNames()).toEqual(["Top overlap rect"]);
 
     // Send it to the back; the bottom rect now wins the same overlap point.
     await app.keyboard.press("Meta+Shift+[");
-    await (await editor.node("Top overlap rect")).click({ x: 0.05, y: 0.05 });
+    await (
+      await editor.node("Top overlap rect")
+    ).click({
+      at: { x: 0.05, y: 0.05 },
+    });
     expect(await editor.selectedNames()).toEqual(["Bottom overlap rect"]);
   });
 

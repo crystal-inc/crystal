@@ -24,7 +24,7 @@ type Exact<Actual, Expected> =
     : false;
 
 type AuthorSurface = AssertTrue<
-  Exact<keyof Harness, "app" | "editor" | "execution" | "target">
+  Exact<keyof Harness, "app" | "editor" | "execution" | "input" | "target">
 >;
 type TargetSurface = AssertTrue<Exact<Harness["target"], Readonly<E2ETarget>>>;
 type ExecutionSurface = AssertTrue<

@@ -2,12 +2,13 @@ import type { ExecutionContext } from "../config/executionProfile.js";
 import { createApp, type AppHarness } from "./core/app.js";
 import { currentExecution } from "./core/execution.js";
 import { currentTarget, type E2ETarget } from "./core/target.js";
-import { createInput } from "./core/input.js";
+import { createInput, type Input } from "./core/input.js";
 import { createEditor, type EditorHarness } from "./editor/editor.js";
 
 export interface Harness {
   readonly app: AppHarness;
   readonly editor: EditorHarness;
+  readonly input: Input;
   readonly target: Readonly<E2ETarget>;
   readonly execution: ExecutionContext;
 }
@@ -24,6 +25,7 @@ export function createHarness(): Harness {
   return Object.freeze({
     app: createApp(target, input),
     editor: createEditor(target, input, execution),
+    input,
     target,
     execution,
   });

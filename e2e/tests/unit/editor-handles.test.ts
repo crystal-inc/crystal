@@ -6,7 +6,12 @@ import { _setGlobal } from "@wdio/globals";
 import type { Rect } from "../../harness/core/input.js";
 import { WEB_TARGET } from "../../harness/core/target.js";
 import { createEditorHandle } from "../../harness/editor/handles.js";
-import { recordingPointerInput } from "./_fakeInput.js";
+import {
+  exercisePointerTarget,
+  expectedPointerTargetCalls,
+  POINTER_TARGET_ACTION_COUNT,
+  recordingPointerInput,
+} from "./_fakeInput.js";
 
 const HANDLE_NAME = "Movable rectangle — bottom right resize handle";
 const HANDLE_BOUNDS: Rect = { x: 300, y: 260, width: 8, height: 8 };
@@ -45,9 +50,55 @@ test("a handle targets its reported canvas-scoped bounds for click and drag", as
   await handle.dragBy({ x: 12, y: -4 });
 
   assert.deepEqual(calls, [
-    { method: "clickBounds", bounds: HANDLE_BOUNDS, point: undefined },
-    { method: "dragBoundsBy", bounds: HANDLE_BOUNDS, delta: { x: 12, y: -4 } },
+    { method: "clickBounds", bounds: HANDLE_BOUNDS, options: undefined },
+    {
+      method: "dragBoundsBy",
+      bounds: HANDLE_BOUNDS,
+      delta: { x: 12, y: -4 },
+      options: undefined,
+    },
   ]);
+});
+
+test("a handle re-resolves bounds once for every shared physical action", async () => {
+  let namedResolutions = 0;
+  const expectedBounds = Array.from(
+    { length: POINTER_TARGET_ACTION_COUNT },
+    (_, index) => ({
+      x: 300 + index * 5,
+      y: 260 + index * 5,
+      width: 8,
+      height: 8,
+    }),
+  );
+  const canvasRoot = {
+    async $$(selector: string) {
+      assert.equal(selector, `aria/${HANDLE_NAME}`);
+      const resolution = namedResolutions++;
+      return [{ elementId: `handle-${resolution}` }];
+    },
+  };
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        assert.equal(selector, "aria/Canvas");
+        return [canvasRoot];
+      },
+      async getElementRect(elementId: string) {
+        const index = Number(elementId.replace("handle-", "")) - 1;
+        return expectedBounds[index];
+      },
+    },
+    false,
+  );
+  const { calls, input } = recordingPointerInput();
+
+  const handle = await createEditorHandle(WEB_TARGET, input, HANDLE_NAME);
+  await exercisePointerTarget(handle);
+
+  assert.equal(namedResolutions, POINTER_TARGET_ACTION_COUNT + 1);
+  assert.deepEqual(calls, expectedPointerTargetCalls(expectedBounds));
 });
 
 test("a handle rejects an ambiguous accessible name inside the canvas", async () => {

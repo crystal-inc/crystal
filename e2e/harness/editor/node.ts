@@ -1,19 +1,14 @@
 import { elementBounds } from "../core/element.js";
-import {
-  type PointerInput,
-  type Point,
-  type Rect,
-  type RelativePoint,
-} from "../core/input.js";
+import { type PointerInput, type Rect } from "../core/input.js";
 import type { E2ETarget } from "../core/target.js";
 import { resolveCanvasNamed } from "./canvas.js";
+import {
+  createPointerTarget,
+  type PointerTargetActions,
+} from "./pointerTarget.js";
 
-export interface EditorNode {
+export interface EditorNode extends PointerTargetActions {
   bounds(): Promise<Rect>;
-  click(point?: RelativePoint): Promise<void>;
-  doubleClick(point?: RelativePoint): Promise<void>;
-  rightClick(point?: RelativePoint): Promise<void>;
-  dragBy(delta: Point): Promise<void>;
 }
 
 async function nodeBounds(
@@ -32,29 +27,10 @@ export async function createEditorNode(
     throw new Error("Canvas accessible name cannot be empty");
   }
   await resolveCanvasNamed(target, name);
+  const bounds = () => nodeBounds(target, name);
 
   return Object.freeze({
-    bounds: () => nodeBounds(target, name),
-    async click(point?: RelativePoint): Promise<void> {
-      await input.clickBounds(
-        await nodeBounds(target, name),
-        point === undefined ? undefined : { at: point },
-      );
-    },
-    async doubleClick(point?: RelativePoint): Promise<void> {
-      await input.doubleClick(
-        await nodeBounds(target, name),
-        point === undefined ? undefined : { at: point },
-      );
-    },
-    async rightClick(point?: RelativePoint): Promise<void> {
-      await input.rightClick(
-        await nodeBounds(target, name),
-        point === undefined ? undefined : { at: point },
-      );
-    },
-    async dragBy(delta: Point): Promise<void> {
-      await input.dragBoundsBy(await nodeBounds(target, name), delta);
-    },
+    bounds,
+    ...createPointerTarget(bounds, input),
   });
 }

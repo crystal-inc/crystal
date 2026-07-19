@@ -1,7 +1,6 @@
 import { browser, expect } from "@wdio/globals";
 
 import { findUniqueByAccessibleName } from "../../harness/core/element.js";
-import { createInput } from "../../harness/core/input.js";
 import { createHarness } from "../../harness/index.js";
 import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
 
@@ -28,20 +27,23 @@ describe("editor transforms", () => {
   });
 
   it("edits the X and Y position fields by keyboard", async () => {
-    const { app, editor, target } = createHarness();
-    const input = createInput(target);
+    const { app, editor, input, target } = createHarness();
     await app.openFixture("single-rectangle");
 
     await (await editor.node("Movable rectangle")).click();
     await editor.waitForPosition({ x: 200, y: 200 });
 
     // Focus the X field, replace its value, and commit with Enter.
-    await input.clickControl(await findUniqueByAccessibleName(target, "X", browser));
+    await input.clickControl(
+      await findUniqueByAccessibleName(target, "X", browser),
+    );
     await app.keyboard.press("Meta+a");
     await app.keyboard.type("400");
     await app.keyboard.press("Enter");
 
-    await input.clickControl(await findUniqueByAccessibleName(target, "Y", browser));
+    await input.clickControl(
+      await findUniqueByAccessibleName(target, "Y", browser),
+    );
     await app.keyboard.press("Meta+a");
     await app.keyboard.type("120");
     await app.keyboard.press("Enter");
@@ -100,7 +102,9 @@ describe("editor transforms", () => {
     ).dragBy({ x: 48, y: 0 });
 
     expect(Number(await width.value())).toBeGreaterThan(beforeW);
-    expect(Math.abs(Number(await height.value()) - beforeH)).toBeLessThanOrEqual(1);
+    expect(
+      Math.abs(Number(await height.value()) - beforeH),
+    ).toBeLessThanOrEqual(1);
   });
 
   it("resizes from the bottom edge handle (height only)", async () => {
@@ -118,7 +122,9 @@ describe("editor transforms", () => {
     ).dragBy({ x: 0, y: 48 });
 
     expect(Number(await height.value())).toBeGreaterThan(beforeH);
-    expect(Math.abs(Number(await width.value()) - beforeW)).toBeLessThanOrEqual(1);
+    expect(Math.abs(Number(await width.value()) - beforeW)).toBeLessThanOrEqual(
+      1,
+    );
   });
 
   it("rotates a node from its rotation handle", async () => {
@@ -136,8 +142,7 @@ describe("editor transforms", () => {
   });
 
   it("flips an asymmetric node horizontally", async () => {
-    const { app, editor, target } = createHarness();
-    const input = createInput(target);
+    const { app, editor, input, target } = createHarness();
     await applyVisualProfile(target);
     await app.openFixture("all-node-types");
 

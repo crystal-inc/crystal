@@ -2,15 +2,23 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import type {
+  BoundsDragOptions,
+  ClickOptions,
+  DragDestination,
+  GestureOptions,
+  Input,
   Point,
   Rect,
   RelativePoint,
+  WheelOptions,
 } from "../../harness/core/input.js";
 import type { CanvasHarness } from "../../harness/editor/canvas.js";
 import type { EditorHarness } from "../../harness/editor/editor.js";
 import type { EditorHandle } from "../../harness/editor/handles.js";
 import type { EditorNode } from "../../harness/editor/node.js";
+import type { PointerTargetActions } from "../../harness/editor/pointerTarget.js";
 import type { PropertyControl } from "../../harness/editor/properties.js";
+import type { Harness } from "../../harness/index.js";
 
 type AssertTrue<Value extends true> = Value;
 type Exact<Actual, Expected> =
@@ -20,7 +28,104 @@ type Exact<Actual, Expected> =
     ? true
     : false;
 
-// The public editor surface is EXACTLY these composable primitives — no more.
+type CommonKeys = AssertTrue<
+  Exact<
+    keyof PointerTargetActions,
+    | "movePointerTo"
+    | "click"
+    | "doubleClick"
+    | "rightClick"
+    | "longPress"
+    | "drag"
+    | "dragBy"
+    | "dragThrough"
+    | "dragAndCancel"
+    | "wheel"
+  >
+>;
+type CommonMove = AssertTrue<
+  Exact<
+    PointerTargetActions["movePointerTo"],
+    (at?: RelativePoint) => Promise<void>
+  >
+>;
+type CommonClick = AssertTrue<
+  Exact<
+    PointerTargetActions["click"],
+    (options?: ClickOptions) => Promise<void>
+  >
+>;
+type CommonDoubleClick = AssertTrue<
+  Exact<
+    PointerTargetActions["doubleClick"],
+    (options?: ClickOptions) => Promise<void>
+  >
+>;
+type CommonRightClick = AssertTrue<
+  Exact<
+    PointerTargetActions["rightClick"],
+    (options?: ClickOptions) => Promise<void>
+  >
+>;
+type CommonLongPress = AssertTrue<
+  Exact<
+    PointerTargetActions["longPress"],
+    (options?: ClickOptions) => Promise<void>
+  >
+>;
+type CommonDrag = AssertTrue<
+  Exact<
+    PointerTargetActions["drag"],
+    (options: Omit<BoundsDragOptions, "bounds">) => Promise<void>
+  >
+>;
+type CommonDragBy = AssertTrue<
+  Exact<
+    PointerTargetActions["dragBy"],
+    (delta: Point, options?: GestureOptions) => Promise<void>
+  >
+>;
+type CommonDragThrough = AssertTrue<
+  Exact<
+    PointerTargetActions["dragThrough"],
+    (
+      points: readonly RelativePoint[],
+      options?: GestureOptions,
+    ) => Promise<void>
+  >
+>;
+type CommonDragAndCancel = AssertTrue<
+  Exact<
+    PointerTargetActions["dragAndCancel"],
+    (destination: DragDestination, options?: GestureOptions) => Promise<void>
+  >
+>;
+type CommonWheel = AssertTrue<
+  Exact<PointerTargetActions["wheel"], (options: WheelOptions) => Promise<void>>
+>;
+
+type HarnessKeys = AssertTrue<
+  Exact<keyof Harness, "app" | "editor" | "input" | "target" | "execution">
+>;
+type HarnessInput = AssertTrue<Exact<Harness["input"], Input>>;
+// Reconstruct these names so the day-zero source audit can require that no
+// literal legacy alias survives while the type contract still rejects each key.
+type ForbiddenSemanticName =
+  | `marquee${"Select"}`
+  | `pan${"Canvas"}`
+  | `toggleIn${"Selection"}`;
+type ForbiddenSemanticKeys = AssertTrue<
+  Exact<
+    Extract<
+      | keyof EditorHarness
+      | keyof EditorNode
+      | keyof EditorHandle
+      | keyof CanvasHarness,
+      ForbiddenSemanticName
+    >,
+    never
+  >
+>;
 type EditorKeys = AssertTrue<
   Exact<
     keyof EditorHarness,
@@ -53,30 +158,59 @@ type WaitReturn = AssertTrue<
   Exact<ReturnType<EditorHarness["waitForPosition"]>, Promise<void>>
 >;
 
-// The named node exposes exactly the four black-box pointer verbs + bounds.
 type NodeKeys = AssertTrue<
+  Exact<keyof EditorNode, "bounds" | keyof PointerTargetActions>
+>;
+type HandleKeys = AssertTrue<
+  Exact<keyof EditorHandle, "bounds" | keyof PointerTargetActions>
+>;
+type CanvasKeys = AssertTrue<
   Exact<
-    keyof EditorNode,
-    "bounds" | "click" | "doubleClick" | "rightClick" | "dragBy"
+    keyof CanvasHarness,
+    "bounds" | "point" | "matchVisual" | keyof PointerTargetActions
   >
 >;
-type NodeBounds = AssertTrue<
-  Exact<EditorNode["bounds"], () => Promise<Rect>>
+type NodeBounds = AssertTrue<Exact<EditorNode["bounds"], () => Promise<Rect>>>;
+type HandleBounds = AssertTrue<
+  Exact<EditorHandle["bounds"], () => Promise<Rect>>
 >;
-type NodeClick = AssertTrue<
-  Exact<EditorNode["click"], (point?: RelativePoint) => Promise<void>>
+type CanvasBounds = AssertTrue<
+  Exact<CanvasHarness["bounds"], () => Promise<Rect>>
 >;
-type NodeDoubleClick = AssertTrue<
-  Exact<EditorNode["doubleClick"], (point?: RelativePoint) => Promise<void>>
+type NodeActions = AssertTrue<
+  Exact<Pick<EditorNode, keyof PointerTargetActions>, PointerTargetActions>
 >;
-type NodeRightClick = AssertTrue<
-  Exact<EditorNode["rightClick"], (point?: RelativePoint) => Promise<void>>
+type HandleActions = AssertTrue<
+  Exact<Pick<EditorHandle, keyof PointerTargetActions>, PointerTargetActions>
 >;
-type NodeDrag = AssertTrue<
-  Exact<EditorNode["dragBy"], (delta: Point) => Promise<void>>
+type CanvasActions = AssertTrue<
+  Exact<Pick<CanvasHarness, keyof PointerTargetActions>, PointerTargetActions>
+>;
+type CanvasPoint = AssertTrue<
+  Exact<CanvasHarness["point"], (relative?: RelativePoint) => Promise<Point>>
+>;
+type CanvasVisual = AssertTrue<
+  Exact<CanvasHarness["matchVisual"], (tag: string) => Promise<void>>
+>;
+type RemovedCanvasPan = AssertTrue<
+  Exact<Extract<keyof CanvasHarness, "pan">, never>
 >;
 
 const PUBLIC_SURFACE_PROOF: readonly [
+  CommonKeys,
+  CommonMove,
+  CommonClick,
+  CommonDoubleClick,
+  CommonRightClick,
+  CommonLongPress,
+  CommonDrag,
+  CommonDragBy,
+  CommonDragThrough,
+  CommonDragAndCancel,
+  CommonWheel,
+  HarnessKeys,
+  HarnessInput,
+  ForbiddenSemanticKeys,
   EditorKeys,
   CanvasSurface,
   NodeReturn,
@@ -86,68 +220,55 @@ const PUBLIC_SURFACE_PROOF: readonly [
   PositionReturn,
   WaitReturn,
   NodeKeys,
+  HandleKeys,
+  CanvasKeys,
   NodeBounds,
-  NodeClick,
-  NodeDoubleClick,
-  NodeRightClick,
-  NodeDrag,
-] = [
-  true,
-  true,
-  true,
-  true,
-  true,
-  true,
-  true,
-  true,
-  true,
-  true,
-  true,
-  true,
-  true,
-  true,
-];
+  HandleBounds,
+  CanvasBounds,
+  NodeActions,
+  HandleActions,
+  CanvasActions,
+  CanvasPoint,
+  CanvasVisual,
+  RemovedCanvasPan,
+] = Array.from({ length: 34 }, () => true) as never;
 
-/**
- * Every access below MUST be a compile error swallowed by `@ts-expect-error`. If
- * any product-command escape hatch or coordinate-first/id-first locator is ever
- * added to the public surface, its error disappears, the directive becomes unused,
- * and `pnpm e2e:check-types` FAILS. The function is never invoked (its body is
- * type-checked, never run), so `tsx --test` executes nothing here.
- */
-function _rejectsBackdoors(editor: EditorHarness): void {
-  // @ts-expect-error moveNode is a product command, never a black-box primitive
+/** Compile-only guards against semantic commands and compatibility signatures. */
+function _rejectsBackdoors(
+  editor: EditorHarness,
+  node: EditorNode,
+  handle: EditorHandle,
+  canvas: CanvasHarness,
+): void {
+  // @ts-expect-error product command
   editor.moveNode;
-  // @ts-expect-error selectNode is a product command, never a black-box primitive
+  // @ts-expect-error product command
   editor.selectNode;
-  // @ts-expect-error nodeById is an internal-id locator, forbidden
-  editor.nodeById;
-  // @ts-expect-error within is a scoped-locator escape hatch, forbidden
-  editor.within;
-  // @ts-expect-error findByCoordinates is a coordinate-first locator, forbidden
-  editor.findByCoordinates;
-  // @ts-expect-error command is a generic product-command adapter, forbidden
-  editor.command;
-  // @ts-expect-error dispatch is a generic product-command adapter, forbidden
+  // @ts-expect-error generic product-command adapter
   editor.dispatch;
+  // @ts-expect-error generic product-command adapter
+  editor.command;
+
+  // @ts-expect-error old relative-point click signature is not accepted
+  node.click({ x: 0.5, y: 0.5 });
+  // @ts-expect-error drag requires both explicit relative endpoints
+  node.drag({ from: { x: 0.1, y: 0.1 } });
+  handle.drag({
+    // @ts-expect-error bounds are resolved by the editor object
+    bounds: { x: 0, y: 0, width: 1, height: 1 },
+    from: { x: 0, y: 0 },
+    to: { x: 1, y: 1 },
+  });
+  // @ts-expect-error old numeric wheel compatibility signature is forbidden
+  canvas.wheel(10, 20);
+  // @ts-expect-error generic backdoor is forbidden on bounds targets too
+  node.dispatch;
+  // @ts-expect-error generic backdoor is forbidden on bounds targets too
+  handle.command;
 }
 
-test("public editor API exposes only composable primitives and rejects backdoors", () => {
-  assert.deepEqual(PUBLIC_SURFACE_PROOF, [
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-    true,
-  ]);
+test("public editor API exposes one exact physical surface and rejects backdoors", () => {
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 34);
+  assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
   assert.equal(typeof _rejectsBackdoors, "function");
 });

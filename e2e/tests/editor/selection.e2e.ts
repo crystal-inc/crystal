@@ -1,6 +1,5 @@
 import { expect } from "@wdio/globals";
 
-import { createInput } from "../../harness/core/input.js";
 import { createHarness } from "../../harness/index.js";
 
 // Behavioral runs are HUMAN-GATED (live web-BiDi / macOS-Mac2). This file only
@@ -22,8 +21,7 @@ describe("editor selection", () => {
   });
 
   it("deselects everything on a background click", async () => {
-    const { app, editor, target } = createHarness();
-    const input = createInput(target);
+    const { app, editor, input } = createHarness();
     await app.openFixture("overlapping-shapes");
 
     await (await editor.node("Bottom overlap rect")).click();
@@ -43,7 +41,11 @@ describe("editor selection", () => {
 
     // The top rect paints over the bottom one; a click in the shared overlap
     // region (the top rect's top-left quadrant) resolves to the topmost node.
-    await (await editor.node("Top overlap rect")).click({ x: 0.05, y: 0.05 });
+    await (
+      await editor.node("Top overlap rect")
+    ).click({
+      at: { x: 0.05, y: 0.05 },
+    });
     expect(await editor.selectedNames()).toEqual(["Top overlap rect"]);
   });
 
@@ -75,8 +77,7 @@ describe("editor selection", () => {
   // The physical input API can express this as a click with Shift held.
   // Deferred to the Task 7 live product-behavior pass on web and macOS.
   it.skip("adds to the selection with Shift+click (deferred live product behavior)", async () => {
-    const { app, editor, target } = createHarness();
-    const input = createInput(target);
+    const { app, editor, input } = createHarness();
     await app.openFixture("selection-and-handles");
     await (await editor.node("Primary handle rect")).click();
     // Would need: hold Shift, click "Secondary handle ellipse", release Shift.
@@ -87,8 +88,7 @@ describe("editor selection", () => {
   // The physical input API can express a bounds-relative marquee origin and
   // destination. Deferred to the Task 7 live product-behavior pass.
   it.skip("marquee-selects intersected nodes (deferred live product behavior)", async () => {
-    const { app, editor, target } = createHarness();
-    const input = createInput(target);
+    const { app, editor, input } = createHarness();
     await app.openFixture("selection-and-handles");
     await input.dragBoundsBy(await editor.canvas.bounds(), { x: 300, y: 200 });
     expect(await editor.selectedNames()).toHaveLength(2);

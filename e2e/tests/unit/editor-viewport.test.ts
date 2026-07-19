@@ -4,8 +4,16 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import type { Rect } from "../../harness/core/input.js";
+import { WEB_TARGET } from "../../harness/core/target.js";
+import { createEditorCanvas } from "../../harness/editor/canvas.js";
 import { createCanvasViewport } from "../../harness/editor/viewport.js";
-import { recordingPointerInput } from "./_fakeInput.js";
+import {
+  exercisePointerTarget,
+  expectedPointerTargetCalls,
+  POINTER_TARGET_ACTION_COUNT,
+  recordingPointerInput,
+} from "./_fakeInput.js";
+import { testExecution } from "./executionTestUtils.js";
 
 const CANVAS_BOUNDS: Rect = { x: 0, y: 0, width: 1000, height: 800 };
 
@@ -24,10 +32,12 @@ function installBrowser(): void {
 
 test("viewport bounds and canvas-relative point derive from the AX-detected root", async () => {
   installBrowser();
-  const { input } = recordingPointerInput();
-  const viewport = createCanvasViewport(input, async () => ({
-    elementId: "canvas-root",
-  }) as WebdriverIO.Element);
+  const viewport = createCanvasViewport(
+    async () =>
+      ({
+        elementId: "canvas-root",
+      }) as WebdriverIO.Element,
+  );
 
   assert.deepEqual(await viewport.bounds(), CANVAS_BOUNDS);
   assert.deepEqual(await viewport.point(), {
@@ -42,16 +52,40 @@ test("viewport bounds and canvas-relative point derive from the AX-detected root
   });
 });
 
-test("pan composes a core wheel gesture over the canvas bounds", async () => {
-  installBrowser();
-  const { wheels, input } = recordingPointerInput();
-  const viewport = createCanvasViewport(input, async () => ({
-    elementId: "canvas-root",
-  }) as WebdriverIO.Element);
+test("canvas re-resolves bounds once for every shared physical action", async () => {
+  let rootResolutions = 0;
+  const expectedBounds = Array.from(
+    { length: POINTER_TARGET_ACTION_COUNT },
+    (_, index) => ({
+      x: index * 10,
+      y: index * 20,
+      width: 1000,
+      height: 800,
+    }),
+  );
+  _setGlobal(
+    "browser",
+    {
+      async $$(selector: string) {
+        assert.equal(selector, "aria/Canvas");
+        return [{ elementId: `canvas-${rootResolutions++}` }];
+      },
+      async getElementRect(elementId: string) {
+        const index = Number(elementId.replace("canvas-", ""));
+        return expectedBounds[index];
+      },
+    },
+    false,
+  );
+  const { calls, input } = recordingPointerInput();
+  const canvas = createEditorCanvas(
+    WEB_TARGET,
+    input,
+    testExecution(WEB_TARGET),
+  );
 
-  await viewport.pan({ x: 0, y: 240 });
+  await exercisePointerTarget(canvas);
 
-  assert.deepEqual(wheels, [
-    { bounds: CANVAS_BOUNDS, deltaX: 0, deltaY: 240, relative: undefined },
-  ]);
+  assert.equal(rootResolutions, POINTER_TARGET_ACTION_COUNT);
+  assert.deepEqual(calls, expectedPointerTargetCalls(expectedBounds));
 });
