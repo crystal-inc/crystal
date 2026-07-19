@@ -43,6 +43,7 @@ const REGEX_PREFIX_KEYWORDS = new Set([
   'await', 'case', 'delete', 'do', 'else', 'in', 'instanceof', 'new', 'of',
   'return', 'throw', 'typeof', 'void', 'yield',
 ]);
+const CONTROL_FLOW_CONDITION_KEYWORDS = new Set(['if', 'while', 'for', 'with', 'switch', 'catch']);
 
 function toPosix(path) {
   return path.split(sep).join('/');
@@ -160,10 +161,30 @@ function maskNonCode(content) {
     let cursor = index - 1;
     while (cursor >= 0 && /\s/.test(content[cursor])) cursor -= 1;
     if (cursor < 0 || /[([{:;,=!?&|+\-*%^~<>]/.test(content[cursor])) return true;
+    if (content[cursor] === ')' && isControlFlowConditionClose(cursor)) return true;
 
     const end = cursor + 1;
     while (cursor >= 0 && /[A-Za-z_$0-9]/.test(content[cursor])) cursor -= 1;
     return REGEX_PREFIX_KEYWORDS.has(content.slice(cursor + 1, end));
+  }
+
+  function isControlFlowConditionClose(index) {
+    let depth = 1;
+    for (let cursor = index - 1; cursor >= 0; cursor -= 1) {
+      if (content[cursor] === ')') {
+        depth += 1;
+      } else if (content[cursor] === '(') {
+        depth -= 1;
+        if (depth === 0) {
+          let keywordEnd = cursor;
+          while (keywordEnd > 0 && /\s/.test(content[keywordEnd - 1])) keywordEnd -= 1;
+          let keywordStart = keywordEnd;
+          while (keywordStart > 0 && /[A-Za-z_$]/.test(content[keywordStart - 1])) keywordStart -= 1;
+          return CONTROL_FLOW_CONDITION_KEYWORDS.has(content.slice(keywordStart, keywordEnd));
+        }
+      }
+    }
+    return false;
   }
 
   function maskRegex(index) {
