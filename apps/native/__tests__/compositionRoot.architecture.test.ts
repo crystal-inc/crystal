@@ -3,6 +3,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const source = readFileSync(join(process.cwd(), 'src/main.tsx'), 'utf8');
+const renderHostSource = readFileSync(
+  join(process.cwd(), 'src/host/tauriRenderCoreHost.ts'),
+  'utf8',
+);
 const tsconfig = JSON.parse(
   readFileSync(join(process.cwd(), 'tsconfig.json'), 'utf8'),
 ) as { references: Array<{ path: string }> };
@@ -63,6 +67,10 @@ describe('native composition root', () => {
     for (const os of ['android', 'ios', 'linux', 'macos', 'windows']) {
       expect(existsSync(join(process.cwd(), `src/target.${os}.ts`))).toBe(false);
     }
+  });
+
+  it('models host shutdown as a terminal state without a generation counter', () => {
+    expect(renderHostSource).not.toMatch(/\bgeneration\b/);
   });
 
   it.each(['dev:macos', 'dev:ios', 'build:macos', 'build:ios'])(
