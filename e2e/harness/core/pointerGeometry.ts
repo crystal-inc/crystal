@@ -45,6 +45,25 @@ function assertRelativePoint(relative: RelativePoint): void {
   }
 }
 
+function assertBounds(bounds: Rect): void {
+  if (!allFinite([bounds.x, bounds.y, bounds.width, bounds.height])) {
+    throw new Error("Pointer target requires finite bounds");
+  }
+  if (bounds.width <= 0 || bounds.height <= 0) {
+    throw new Error("Pointer target requires positive width and height");
+  }
+}
+
+export function snapshotBounds(bounds: Rect): Readonly<Rect> {
+  assertBounds(bounds);
+  return Object.freeze({
+    x: bounds.x,
+    y: bounds.y,
+    width: bounds.width,
+    height: bounds.height,
+  });
+}
+
 export function assertViewportPoint(point: ViewportPoint): void {
   if (point.coordinateSpace !== "viewport") {
     throw new Error("Pointer point requires viewport coordinate space");
@@ -65,12 +84,7 @@ export function pointInBounds(
   bounds: Rect,
   relative: RelativePoint = CENTER,
 ): ViewportPoint {
-  if (!allFinite([bounds.x, bounds.y, bounds.width, bounds.height])) {
-    throw new Error("Pointer target requires finite bounds");
-  }
-  if (bounds.width <= 0 || bounds.height <= 0) {
-    throw new Error("Pointer target requires positive width and height");
-  }
+  assertBounds(bounds);
   assertRelativePoint(relative);
 
   const point = viewportPoint(

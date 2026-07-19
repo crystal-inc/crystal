@@ -2,7 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 
 import { createInputComposer } from "../../harness/core/inputComposer.js";
-import { viewportPoint } from "../../harness/core/inputSequence.js";
+import {
+  viewportPoint,
+  type InputSequence,
+} from "../../harness/core/inputSequence.js";
 import type {
   BoundsTarget,
   RelativePoint,
@@ -68,6 +71,67 @@ test("composer resolves each referenced target once and executes one compiled se
           ],
         },
       ],
+    },
+  ]);
+});
+
+test("composer caches an immutable bounds snapshot across repeated target uses", async () => {
+  const mutableBounds = { x: 10, y: 20, width: 100, height: 80 };
+  let targetBoundsCalls = 0;
+  let mutatorBoundsCalls = 0;
+  const target: BoundsTarget = {
+    async bounds() {
+      targetBoundsCalls += 1;
+      return mutableBounds;
+    },
+  };
+  const mutator: BoundsTarget = {
+    async bounds() {
+      mutatorBoundsCalls += 1;
+      mutableBounds.x = 1_000;
+      mutableBounds.y = 2_000;
+      mutableBounds.width = 10;
+      mutableBounds.height = 10;
+      return { x: 200, y: 300, width: 20, height: 40 };
+    },
+  };
+  const executed: InputSequence[] = [];
+
+  await createInputComposer(async (sequence) => {
+    executed.push(sequence);
+  })
+    .movePointerTo(target)
+    .movePointerTo(mutator)
+    .movePointerTo(target)
+    .perform();
+
+  assert.equal(targetBoundsCalls, 1);
+  assert.equal(mutatorBoundsCalls, 1);
+  assert.equal(executed.length, 1);
+  const pointer = executed[0]?.sources.find(
+    (candidate) => candidate.type === "pointer",
+  );
+  assert.deepEqual(pointer?.actions, [
+    {
+      type: "pointerMove",
+      origin: "viewport",
+      x: 60,
+      y: 60,
+      duration: 0,
+    },
+    {
+      type: "pointerMove",
+      origin: "viewport",
+      x: 210,
+      y: 320,
+      duration: 0,
+    },
+    {
+      type: "pointerMove",
+      origin: "viewport",
+      x: 60,
+      y: 60,
+      duration: 0,
     },
   ]);
 });
