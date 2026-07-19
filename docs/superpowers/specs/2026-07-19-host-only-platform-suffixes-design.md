@@ -16,17 +16,17 @@ The resolver gives no special meaning to `.native`, operating-system-like names 
 
 ## Boundaries
 
-macOS and iOS remain explicit Tauri build targets and may select native configuration, Rust code, entitlements, or host behavior. They do not participate in TypeScript/Vite module-name resolution. A real operating-system-specific module suffix may be designed later if an actual product requirement appears.
+macOS and iOS remain explicit Tauri/Rust build targets and may select native Rust code, entitlements, or packaging. They share one JavaScript frontend configuration and do not participate in TypeScript/Vite module-name resolution. A real operating-system-specific module suffix may be designed later if an actual product requirement appears.
 
 The repository boundary checker does not classify or reject filenames that resemble platform suffixes. Resolution behavior is defined entirely by the resolver. Shared unsuffixed files remain the default.
 
 ## Implementation impact
 
 - simplify `@repo/platform-resolution` to web and Tauri hosts without an OS field;
-- use `.tauri` then shared in both native TypeScript configurations and Vite/Vitest;
+- use `.tauri` then shared in the native TypeScript and Vite/Vitest configurations;
 - replace suffix proof fixtures with host-only precedence proofs;
 - remove suffix-name policing from the boundary checker and update all architecture/README references;
-- keep `tauri-macos` and `tauri-ios` CLI modes because they select build targets, not module suffixes.
+- keep macOS and iOS as Tauri CLI/Rust targets without exposing that identity to the JavaScript frontend.
 
 ## Verification
 

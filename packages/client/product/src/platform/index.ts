@@ -1,7 +1,5 @@
 export type {
   ClientHost,
-  ClientOs,
-  ClientRuntime,
   FileHost,
   NativeRenderCoreHost,
   NavigationHost,

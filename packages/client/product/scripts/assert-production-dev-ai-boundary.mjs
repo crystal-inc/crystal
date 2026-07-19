@@ -6,9 +6,8 @@ import { fileURLToPath } from 'node:url';
 
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
 const targets = [
-  { name: 'web', root: 'apps/web', mode: 'production' },
-  { name: 'native macOS', root: 'apps/native', mode: 'tauri-macos' },
-  { name: 'native iOS', root: 'apps/native', mode: 'tauri-ios' },
+  { name: 'web', root: 'apps/web' },
+  { name: 'native', root: 'apps/native' },
 ];
 const forbiddenMarkers = [
   'GLAZE_DEV_AI_EXPERIMENTS',
@@ -20,7 +19,7 @@ const forbiddenMarkers = [
 for (const target of targets) {
   const outDir = await mkdtemp(join(tmpdir(), 'glaze-production-bundle-'));
   try {
-    await runViteBuild(resolve(repoRoot, target.root), target.mode, outDir);
+    await runViteBuild(resolve(repoRoot, target.root), outDir);
     const emittedJavaScript = (
       await Promise.all(
         (await listJavaScript(outDir)).map((path) => readFile(path, 'utf8')),
@@ -38,11 +37,11 @@ for (const target of targets) {
   }
 }
 
-function runViteBuild(cwd, mode, outDir) {
+function runViteBuild(cwd, outDir) {
   return new Promise((resolvePromise, reject) => {
     const child = spawn(
       'pnpm',
-      ['exec', 'vite', 'build', '--mode', mode, '--outDir', outDir, '--emptyOutDir'],
+      ['exec', 'vite', 'build', '--outDir', outDir, '--emptyOutDir'],
       { cwd, stdio: ['ignore', 'ignore', 'pipe'] },
     );
     let stderr = '';

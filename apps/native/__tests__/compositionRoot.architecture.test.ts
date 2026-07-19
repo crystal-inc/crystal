@@ -1,8 +1,17 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 const source = readFileSync(join(process.cwd(), 'src/main.tsx'), 'utf8');
+const tsconfig = JSON.parse(
+  readFileSync(join(process.cwd(), 'tsconfig.json'), 'utf8'),
+) as { references: Array<{ path: string }> };
+const appTsconfig = JSON.parse(
+  readFileSync(join(process.cwd(), 'tsconfig.app.json'), 'utf8'),
+) as { compilerOptions: { moduleSuffixes?: string[]; paths?: Record<string, string[]> } };
+const nodeTsconfig = JSON.parse(
+  readFileSync(join(process.cwd(), 'tsconfig.node.json'), 'utf8'),
+) as { compilerOptions: { tsBuildInfoFile?: string } };
 const packageJson = JSON.parse(
   readFileSync(join(process.cwd(), 'package.json'), 'utf8'),
 ) as { scripts: Record<string, string> };
@@ -28,10 +37,32 @@ const turboJson = JSON.parse(
 describe('native composition root', () => {
   it('imports the product and installs the native host before rendering', () => {
     expect(source).toContain("from '@repo/product/ProductApp'");
-    expect(source).toContain('installClientHost(createNativeHost({ os: nativeOs }))');
-    expect(
-      source.indexOf('installClientHost(createNativeHost({ os: nativeOs }))'),
-    ).toBeLessThan(source.indexOf('createRoot('));
+    expect(source).toContain('installClientHost(createNativeHost())');
+    expect(source.indexOf('installClientHost(createNativeHost())')).toBeLessThan(
+      source.indexOf('createRoot('),
+    );
+    expect(source).not.toContain('@native-target');
+  });
+
+  it('uses one TypeScript project for every Tauri operating system', () => {
+    expect(tsconfig.references).toEqual([
+      { path: './tsconfig.app.json' },
+      { path: './tsconfig.node.json' },
+    ]);
+    expect(appTsconfig.compilerOptions.moduleSuffixes).toEqual(['.tauri', '']);
+    expect(appTsconfig.compilerOptions.paths).not.toHaveProperty('@native-target');
+    expect(nodeTsconfig.compilerOptions.tsBuildInfoFile).toBe(
+      './node_modules/.tmp/tsconfig.node.tsbuildinfo',
+    );
+    expect(existsSync(join(process.cwd(), 'tsconfig.node.tsbuildinfo'))).toBe(false);
+    expect(existsSync(join(process.cwd(), 'tsconfig.macos.json'))).toBe(false);
+    expect(existsSync(join(process.cwd(), 'tsconfig.ios.json'))).toBe(false);
+  });
+
+  it('does not maintain JavaScript target identity files', () => {
+    for (const os of ['android', 'ios', 'linux', 'macos', 'windows']) {
+      expect(existsSync(join(process.cwd(), `src/target.${os}.ts`))).toBe(false);
+    }
   });
 
   it.each(['dev:macos', 'dev:ios', 'build:macos', 'build:ios'])(
@@ -91,6 +122,17 @@ describe('native composition root', () => {
       dependsOn: ['//#ensure:links', '@repo/render-core#ensure:wasm'],
       env: ['RUSTFLAGS'],
     });
+  });
+
+  it('uses the same frontend config for macOS and iOS commands', () => {
+    expect(packageJson.scripts['dev:macos']).toBe(packageJson.scripts['dev:ios']);
+    expect(packageJson.scripts['build:macos']).toBe(packageJson.scripts['build:ios']);
+    expect(packageJson.scripts['build:macos']).toContain('tsc -b');
+    expect(packageJson.scripts['test:macos']).toBe(packageJson.scripts['test:ios']);
+    expect(packageJson.scripts['check-types:macos']).toBe(
+      packageJson.scripts['check-types:ios'],
+    );
+    expect(packageJson.scripts['check-types:macos']).toBe('tsc -b --noEmit');
   });
 
   it('uses fingerprint validation instead of an unconditional WASM build for web dev', () => {

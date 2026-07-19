@@ -15,7 +15,7 @@ The independent Tauri composition root for Glaze on macOS and iOS. It installs t
 
 `src-tauri/` is the native Rust application. It owns Tauri commands, native renderer integration, plugin services, and Apple-specific integration. It is built and run by the Tauri CLI; it is not a shared package.
 
-## Resolver and build modes
+## Resolver and native targets
 
 The Tauri resolver uses `.tauri` before the shared implementation for both macOS and iOS:
 
@@ -23,14 +23,9 @@ The Tauri resolver uses `.tauri` before the shared implementation for both macOS
 feature.tauri.tsx → feature.tsx
 ```
 
-The explicit CLI build modes are:
+The JavaScript frontend has one Vite config and one application TypeScript config. macOS and iOS use the same Tauri frontend; the Tauri CLI and Rust target select the operating system. JavaScript does not carry an OS identity, platform environment variable, or runtime detector.
 
-```text
-tauri-macos
-tauri-ios
-```
-
-There is no platform environment variable and no runtime detection. For the same product capability, keep the product shared and inject the platform adapter through `ClientHost`.
+For the same product capability, keep the product shared and inject the platform adapter through `ClientHost`. If host behavior or presentation differs, use `.web` and `.tauri`. OS-specific native integration belongs under `src-tauri/`.
 
 ## Commands
 

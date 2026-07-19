@@ -22,7 +22,7 @@ There are two host-specific module forms:
 
 Use an unsuffixed module for shared behavior. Use `.web` or `.tauri` when the implementation or presentation differs by host. Other filenames are ordinary source files.
 
-The native CLI build modes are `tauri-macos` and `tauri-ios`; they select the same Tauri resolver behavior. Client selection is explicit through CLI mode, never an environment variable or runtime guess.
+The native composition root always selects the Tauri resolver behavior. macOS and iOS share one JavaScript frontend configuration; the Tauri CLI and Rust target select the operating system without an environment variable or runtime guess in product code.
 
 ## Verification
 

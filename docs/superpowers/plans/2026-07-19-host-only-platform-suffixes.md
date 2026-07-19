@@ -4,7 +4,7 @@
 
 **Goal:** Reduce client module resolution to the current hosts only: `.web` then shared for web and `.tauri` then shared for every Tauri target.
 
-**Architecture:** Keep operating-system selection in explicit Tauri CLI modes and native host configuration, but remove it from the module resolver. The platform resolver accepts only a host and TypeScript/Vite use identical host-only precedence. Other suffix-like filenames have no platform semantics and are not policed by repository checks.
+**Architecture:** Give the native composition root one fixed Tauri target and keep operating-system selection in the Tauri CLI and Rust compilation target. The platform resolver accepts only a host and TypeScript/Vite use identical host-only precedence. Other suffix-like filenames have no platform semantics and are not policed by repository checks.
 
 **Tech Stack:** TypeScript 5.9, Vite 8, Vitest 3, Node test runner, pnpm 9.
 
@@ -13,8 +13,8 @@
 ## File map
 
 - `packages/tooling/platform-resolution/src/index.ts`: canonical host-only resolver.
-- `apps/native/vite.config.ts`, `apps/native/vitest.config.ts`: validate Tauri CLI modes while resolving the same Tauri suffix order.
-- `apps/native/tsconfig.{macos,ios}.json`: identical TypeScript suffix order for both builds.
+- `apps/native/vite.config.ts`, `apps/native/vitest.config.ts`: resolve the fixed Tauri suffix order.
+- `apps/native/tsconfig.app.json`: the single native frontend TypeScript configuration.
 - `packages/client/product/src/platform/probe*`, `apps/{web,native}/__tests__/platform-resolution.test.ts`: end-to-end precedence proof.
 - `scripts/check-platform-boundaries.mjs` and fixtures: dependency/runtime boundaries without filename policing.
 - `README.md`, `apps/native/README.md`, architecture docs: contributor contract.
@@ -26,8 +26,9 @@
 - Modify: `packages/tooling/platform-resolution/src/index.ts`
 - Modify: `apps/native/vite.config.ts`
 - Modify: `apps/native/vitest.config.ts`
-- Modify: `apps/native/tsconfig.macos.json`
-- Modify: `apps/native/tsconfig.ios.json`
+- Modify: `apps/native/tsconfig.app.json`
+- Delete: `apps/native/tsconfig.macos.json`
+- Delete: `apps/native/tsconfig.ios.json`
 - Modify: `apps/native/__tests__/platform-resolution.test.ts`
 - Delete: `packages/client/product/src/platform/probe.tauri.ios.ts`
 
@@ -65,15 +66,15 @@ export function moduleSuffixes(target: PlatformTarget): string[] {
 
 Keep `viteExtensions` as the source-extension expansion over `moduleSuffixes`.
 
-- [ ] **Step 4: Decouple build mode validation from suffix resolution**
+- [ ] **Step 4: Use one native frontend configuration**
 
-In native Vite config, validate `tauri-(macos|ios|windows|linux|android)` modes but return `{ host: 'tauri' }` for module resolution. Both native TypeScript configs must use:
+In native Vite and Vitest config, use a fixed `{ host: 'tauri' }` target. The native application TypeScript config must use:
 
 ```json
 "moduleSuffixes": [".tauri", ""]
 ```
 
-In Vitest, expect `tauri` for both macOS and iOS modes. Delete the iOS-only probe so both modes resolve `probe.tauri.ts`.
+In Vitest, expect `tauri`. Delete the iOS-only probe so every native run resolves `probe.tauri.ts`. Delete the per-OS TypeScript configs because the Tauri/Rust target—not JavaScript module resolution—selects macOS or iOS.
 
 - [ ] **Step 5: Verify both Tauri targets and web**
 
@@ -83,10 +84,8 @@ Run:
 pnpm --filter @repo/platform-resolution test
 pnpm --filter web test -- platform-resolution
 pnpm --filter native test:macos -- platform-resolution
-pnpm --filter native test:ios -- platform-resolution
 pnpm --filter web check-types
 pnpm --filter native check-types:macos
-pnpm --filter native check-types:ios
 ```
 
 Expected: all focused commands exit 0 and both native probes resolve `tauri`.
@@ -95,8 +94,9 @@ Expected: all focused commands exit 0 and both native probes resolve `tauri`.
 
 ```bash
 git add packages/tooling/platform-resolution/src/index.ts packages/tooling/platform-resolution/__tests__/index.test.ts \
-  apps/native/vite.config.ts apps/native/vitest.config.ts apps/native/tsconfig.macos.json \
-  apps/native/tsconfig.ios.json apps/native/__tests__/platform-resolution.test.ts \
+  apps/native/vite.config.ts apps/native/vitest.config.ts apps/native/tsconfig.app.json \
+  apps/native/tsconfig.macos.json apps/native/tsconfig.ios.json \
+  apps/native/__tests__/platform-resolution.test.ts \
   packages/client/product/src/platform/probe.tauri.ios.ts
 git diff --cached -- .private/glaze-ai
 git commit -m "refactor(client): use host-only platform suffixes"
@@ -137,7 +137,7 @@ Document only:
 | Web | `.web` → shared |
 | Tauri macOS and iOS | `.tauri` → shared |
 
-Document `.web` and `.tauri` as the only names with resolution semantics. Do not describe other names as removed, legacy, invalid, or forbidden; they are ordinary filenames. Retain `tauri-macos` and `tauri-ios` only as explicit build-mode names.
+Document `.web` and `.tauri` as the only names with resolution semantics. Do not describe other names as removed, legacy, invalid, or forbidden; they are ordinary filenames. Document macOS and iOS as Tauri CLI/Rust targets sharing one JavaScript frontend configuration.
 
 - [ ] **Step 5: Run final focused verification**
 

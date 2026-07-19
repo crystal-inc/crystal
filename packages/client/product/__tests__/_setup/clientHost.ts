@@ -1,8 +1,6 @@
 import { installClientHost } from '@/platform';
 
 const cleanupHost = installClientHost({
-  runtime: 'web',
-  os: 'browser',
   navigation: {
     currentPath: () => window.location.pathname,
     push: (path) => window.history.pushState(null, '', path),

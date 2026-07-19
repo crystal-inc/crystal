@@ -78,7 +78,7 @@ navigation.web.tsx
 navigation.tauri.tsx
 ```
 
-The endpoint command selects the host through an explicit CLI mode: web has the fixed web target, while native build modes are `tauri-macos` and `tauri-ios`. The resolver does not depend on a platform environment variable or runtime detection. Other filenames are ordinary source files.
+The application composition root selects the host: `apps/web` has the fixed web target and `apps/native` has the fixed Tauri target. The resolver does not depend on a platform environment variable or runtime detection. The native JavaScript frontend is shared by macOS and iOS; the Tauri CLI and Rust compilation target select the operating system. Other filenames are ordinary source files.
 
 ## Endpoint commands
 

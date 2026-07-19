@@ -18,8 +18,6 @@ describe('saveFile', () => {
     const save = vi.fn<ClientHost['files']['save']>().mockResolvedValue('cancelled');
     cleanup.push(
       installClientHost({
-        runtime: 'web',
-        os: 'browser',
         navigation: {
           currentPath: () => '/',
           push: () => {},
@@ -66,8 +64,6 @@ describe('saveFile', () => {
 
 function hostWithSave(save: ClientHost['files']['save']): ClientHost {
   return {
-    runtime: 'web',
-    os: 'browser',
     navigation: {
       currentPath: () => '/',
       push: () => {},

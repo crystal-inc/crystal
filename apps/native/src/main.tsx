@@ -6,10 +6,9 @@ import '@repo/product/styles.css';
 import { setIdGenerator } from '@repo/shared';
 import { nanoid } from 'nanoid';
 import { createNativeHost } from './host/createNativeHost';
-import { nativeOs } from '@native-target';
 
 setIdGenerator(() => nanoid());
-const cleanupHost = installClientHost(createNativeHost({ os: nativeOs }));
+const cleanupHost = installClientHost(createNativeHost());
 import.meta.hot?.dispose(cleanupHost);
 
 createRoot(document.getElementById('root')!).render(

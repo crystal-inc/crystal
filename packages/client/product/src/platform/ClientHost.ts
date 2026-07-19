@@ -1,7 +1,5 @@
 import type { RenderCoreHost } from '@repo/renderer';
 
-export type ClientRuntime = 'web' | 'tauri';
-export type ClientOs = 'browser' | 'macos' | 'ios' | 'windows' | 'linux' | 'android';
 export type SaveResult = 'saved' | 'cancelled' | 'failed';
 
 export interface NavigationHost {
@@ -38,8 +36,6 @@ export type RendererHost =
     };
 
 export interface ClientHost {
-  runtime: ClientRuntime;
-  os: ClientOs;
   navigation: NavigationHost;
   files: FileHost;
   renderer: RendererHost;
