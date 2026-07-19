@@ -51,7 +51,7 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
   },
   "appium-relaunch": {
     async prepareFixturePicker() {
-      // A native scenario is already launched at the picker by its session.
+      await browser.reloadSession();
     },
     async launch() {
       await browser.reloadSession();
