@@ -87,15 +87,11 @@ function compileGesture(
   const modifiers = normalizeHeldKeys(options);
   if (modifiers.length === 0) return compileInputSequence(id, body);
 
-  const [first, ...rest] = body;
-  if (first === undefined) throw new Error("Gesture requires an input action");
-  const leadingModifiers = modifiers.slice(0, -1);
-  const finalModifier = modifiers.at(-1) as HeldKey;
-  const ticks: InputTick[] = leadingModifiers.map((modifier) =>
+  if (body.length === 0) throw new Error("Gesture requires an input action");
+  const ticks: InputTick[] = modifiers.map((modifier) =>
     tick(keyDown(modifier)),
   );
-  ticks.push(tick(keyDown(finalModifier), ...first.actions));
-  ticks.push(...rest);
+  ticks.push(...body);
   for (const modifier of modifiers.toReversed()) ticks.push(tick(keyUp(modifier)));
   return compileInputSequence(id, ticks);
 }

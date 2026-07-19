@@ -21,6 +21,7 @@ import { WHEEL_SCROLL_DURATION_MS } from "./motionProfile.js";
 import {
   assertViewportPoint,
   pointInBounds,
+  snapshotBounds,
   type BoundsTarget,
   type Rect,
   type RelativePoint,
@@ -129,7 +130,7 @@ class ComposedInput implements InputComposer {
     const boundsFor = async (target: BoundsTarget): Promise<Rect> => {
       const existing = resolvedBounds.get(target);
       if (existing !== undefined) return existing;
-      const bounds = await target.bounds();
+      const bounds = snapshotBounds(await target.bounds());
       resolvedBounds.set(target, bounds);
       return bounds;
     };

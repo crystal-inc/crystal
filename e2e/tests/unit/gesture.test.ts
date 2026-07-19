@@ -157,6 +157,66 @@ for (const heldKey of ["Shift", "Alt", "Meta", "Control", "Space"] as const) {
   });
 }
 
+test("modifier wheel presses the key in a complete tick before scrolling", () => {
+  const sequence = wheelGesture(START, {
+    deltaY: -120,
+    whileHolding: ["Meta"],
+  });
+
+  assert.deepEqual(source(sequence, "key").actions, [
+    { type: "keyDown", value: W3C_KEY.Meta },
+    { type: "pause", duration: 0 },
+    { type: "keyUp", value: W3C_KEY.Meta },
+  ]);
+  assert.deepEqual(source(sequence, "wheel").actions, [
+    { type: "pause", duration: 0 },
+    {
+      type: "scroll",
+      origin: "viewport",
+      x: 140,
+      y: 220,
+      deltaX: 0,
+      deltaY: -120,
+      duration: 100,
+    },
+    { type: "pause", duration: 0 },
+  ]);
+});
+
+test("multiple modifiers fully precede wheel and hover and release in reverse", () => {
+  for (const [sequence, semanticSource] of [
+    [
+      wheelGesture(START, {
+        deltaY: -120,
+        whileHolding: ["Shift", "Alt"],
+      }),
+      "wheel",
+    ],
+    [
+      movePointerGesture(START, { whileHolding: ["Shift", "Alt"] }),
+      "pointer",
+    ],
+  ] as const) {
+    assert.deepEqual(source(sequence, "key").actions, [
+      { type: "keyDown", value: W3C_KEY.Shift },
+      { type: "keyDown", value: W3C_KEY.Alt },
+      { type: "pause", duration: 0 },
+      { type: "keyUp", value: W3C_KEY.Alt },
+      { type: "keyUp", value: W3C_KEY.Shift },
+    ]);
+    const semantic = source(sequence, semanticSource);
+    assert.equal(semantic.actions.length, 5);
+    assert.equal(semantic.actions[0]?.type, "pause");
+    assert.equal(semantic.actions[1]?.type, "pause");
+    assert.equal(
+      semantic.actions[2]?.type,
+      semanticSource === "wheel" ? "scroll" : "pointerMove",
+    );
+    assert.equal(semantic.actions[3]?.type, "pause");
+    assert.equal(semantic.actions[4]?.type, "pause");
+  }
+});
+
 test("whileHolding removes repeated keys and rejects unsupported keys before compilation", () => {
   const sequence = clickGesture(START, {
     whileHolding: ["Shift", "Shift", "Alt"],
@@ -229,12 +289,14 @@ test("dragAndCancel presses and releases Escape before pointer up", () => {
     { type: "keyDown", value: W3C_KEY.Shift },
     { type: "pause", duration: 0 },
     { type: "pause", duration: 0 },
+    { type: "pause", duration: 0 },
     { type: "keyDown", value: W3C_KEY.Escape },
     { type: "keyUp", value: W3C_KEY.Escape },
     { type: "pause", duration: 0 },
     { type: "keyUp", value: W3C_KEY.Shift },
   ]);
   assert.deepEqual(source(sequence, "pointer").actions, [
+    { type: "pause", duration: 0 },
     { type: "pointerMove", origin: "viewport", x: 140, y: 220, duration: 120 },
     { type: "pointerDown", button: 0 },
     { type: "pointerMove", origin: "viewport", x: 260, y: 300, duration: 288 },
@@ -253,6 +315,7 @@ test("modifier-wheel zoom compiles one synchronized key and wheel sequence", () 
 
   assert.deepEqual(sequence.requiredCapabilities, ["keyboard", "scrollWheel"]);
   assert.deepEqual(source(sequence, "wheel").actions, [
+    { type: "pause", duration: 0 },
     {
       type: "scroll",
       origin: "viewport",
