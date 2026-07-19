@@ -11,6 +11,15 @@ export {
   mapEdges,
   edgeValuesEqual,
 } from './utils/edgeValues';
+export { type CornerValues } from './utils/cornerValues';
+export {
+  type UniformValue,
+  type PerSideValue,
+  type PerCornerValue,
+  uniformValue,
+  perSideValue,
+  perCornerValue,
+} from './utils/distributedValue';
 export { createRefCountedPool, type RefCountedPool } from './utils/refCountedPool';
 export { hasMod } from './utils/modifiers';
 export {
