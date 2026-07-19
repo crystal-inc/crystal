@@ -47,22 +47,26 @@
     "dev:macos": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"]
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"]
     },
     "dev:ios": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"]
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"]
     },
     "build:macos": {
       "cache": false,
       "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
     },
     "build:ios": {
       "cache": false,
       "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
     },
@@ -70,6 +74,19 @@
       "cache": false,
       "persistent": true,
       "dependsOn": ["//#ensure:links"]
+    },
+    "native#build": {
+      "cache": false,
+      "dependsOn": ["^build", "//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"],
+      "inputs": ["$TURBO_DEFAULT$", ".env*"],
+      "outputs": ["dist/**"]
+    },
+    "native#dev": {
+      "cache": false,
+      "persistent": true,
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
+      "env": ["RUSTFLAGS"]
     },
     "web#dev": {
       "cache": false,
