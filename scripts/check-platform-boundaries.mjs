@@ -39,6 +39,10 @@ const PLATFORM_SUFFIX_STARTS = new Set([
   ...UNDOCUMENTED_PLATFORM_TOKENS,
 ]);
 const PLATFORM_DETECTORS = ['isTauri', '__TAURI__', '__TAURI_INTERNALS__'];
+const REGEX_PREFIX_KEYWORDS = new Set([
+  'await', 'case', 'delete', 'do', 'else', 'in', 'instanceof', 'new', 'of',
+  'return', 'throw', 'typeof', 'void', 'yield',
+]);
 
 function toPosix(path) {
   return path.split(sep).join('/');
@@ -155,7 +159,11 @@ function maskNonCode(content) {
   function isRegexStart(index) {
     let cursor = index - 1;
     while (cursor >= 0 && /\s/.test(content[cursor])) cursor -= 1;
-    return cursor < 0 || /[([{:;,=!?&|+\-*%^~<>]/.test(content[cursor]);
+    if (cursor < 0 || /[([{:;,=!?&|+\-*%^~<>]/.test(content[cursor])) return true;
+
+    const end = cursor + 1;
+    while (cursor >= 0 && /[A-Za-z_$0-9]/.test(content[cursor])) cursor -= 1;
+    return REGEX_PREFIX_KEYWORDS.has(content.slice(cursor + 1, end));
   }
 
   function maskRegex(index) {

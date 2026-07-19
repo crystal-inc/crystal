@@ -129,6 +129,38 @@ test('keeps detector offsets correct after astral Unicode in masked strings', ()
   ]);
 });
 
+test('does not treat regex literals after control-flow keywords as executable detector tokens', () => {
+  const result = runFixture('regex-context');
+
+  assert.equal(result.status, 0);
+  assert.equal(result.output, '');
+});
+
+test('keeps template expression depth intact across keyword-prefixed regex literals', () => {
+  const result = runFixture('template-regex-context');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/template.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
+test('masks regex literals after supported expression-prefix keywords', () => {
+  const result = runFixture('regex-keywords');
+
+  assert.equal(result.status, 0);
+  assert.equal(result.output, '');
+});
+
+test('keeps identifier-before-slash expressions as division', () => {
+  const result = runFixture('division-context');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/division.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
 test('decodes escaped module specifiers before enforcing boundaries', () => {
   const result = runFixture('escaped-specifiers');
 
