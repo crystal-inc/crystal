@@ -58,9 +58,27 @@ function trianglePath() {
       {
         closed: true,
         vertices: [
-          { x: 0, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' as const },
-          { x: 100, y: 0, handleIn: null, handleOut: null, vertexType: 'straight' as const },
-          { x: 50, y: 90, handleIn: null, handleOut: null, vertexType: 'straight' as const },
+          {
+            x: 0,
+            y: 0,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight' as const,
+          },
+          {
+            x: 100,
+            y: 0,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight' as const,
+          },
+          {
+            x: 30,
+            y: 90,
+            handleIn: null,
+            handleOut: null,
+            vertexType: 'straight' as const,
+          },
         ],
       },
     ],
@@ -116,15 +134,19 @@ export function buildSingleRectangle(graph: SceneGraph): void {
 
 /** `all-node-types` — one of every `NodeType`, each with a distinct name. */
 export function buildAllNodeTypes(graph: SceneGraph): void {
-  const frame = createNode('frame', { transform: { x: 0, y: 0, width: 100, height: 100 } });
+  const frame = createNode('frame', {
+    transform: { x: 0, y: 0, width: 100, height: 100 },
+  });
   frame.name = 'All types frame';
   graph.addNode(frame, null);
 
-  const group = createNode('group', { transform: { x: 140, y: 0, width: 100, height: 100 } });
+  const group = createNode('group', {
+    transform: { x: 140, y: 0, width: 100, height: 100 },
+  });
   group.name = 'All types group';
   graph.addNode(group, null);
   const groupChild = createNode('rect', {
-    transform: { x: 150, y: 10, width: 70, height: 70 },
+    transform: { x: 10, y: 10, width: 70, height: 70 },
     fills: { fills: [solidFill(SLATE)] },
   });
   groupChild.name = 'All types group child';
@@ -161,11 +183,15 @@ export function buildAllNodeTypes(graph: SceneGraph): void {
   const text = makeText('All types text', { x: 0, y: 140, width: 120, height: 40 }, 'Type sampler');
   graph.addNode(text, null);
 
-  const line = createNode('line', { transform: { x: 140, y: 140, width: 100, height: 0 } });
+  const line = createNode('line', {
+    transform: { x: 140, y: 140, width: 100, height: 0 },
+  });
   line.name = 'All types line';
   graph.addNode(line, null);
 
-  const arrow = createNode('arrow', { transform: { x: 280, y: 140, width: 100, height: 0 } });
+  const arrow = createNode('arrow', {
+    transform: { x: 280, y: 140, width: 100, height: 0 },
+  });
   arrow.name = 'All types arrow';
   graph.addNode(arrow, null);
 
@@ -184,11 +210,15 @@ export function buildAllNodeTypes(graph: SceneGraph): void {
   path.name = 'All types path';
   graph.addNode(path, null);
 
-  const slice = createNode('slice', { transform: { x: 140, y: 280, width: 100, height: 90 } });
+  const slice = createNode('slice', {
+    transform: { x: 140, y: 280, width: 100, height: 90 },
+  });
   slice.name = 'All types slice';
   graph.addNode(slice, null);
 
-  const section = createNode('section', { transform: { x: 280, y: 280, width: 200, height: 140 } });
+  const section = createNode('section', {
+    transform: { x: 280, y: 280, width: 200, height: 140 },
+  });
   section.name = 'All types section';
   graph.addNode(section, null);
 }
@@ -241,11 +271,7 @@ export function buildOverlappingShapes(graph: SceneGraph): void {
 
 /** `text-editing` — a heading + body text node for edit-entry / multiline cases. */
 export function buildTextEditing(graph: SceneGraph): void {
-  const heading = makeText(
-    'Editable headline',
-    { x: 200, y: 180, width: 360, height: 60 },
-    'Edit this headline',
-  );
+  const heading = makeText('Editable headline', { x: 200, y: 180, width: 360, height: 60 }, 'Edit this headline');
   graph.addNode(heading, null);
 
   const body = makeText(
