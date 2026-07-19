@@ -31,6 +31,6 @@ The repository boundary checker accepts only `.web` and `.tauri` platform varian
 ## Verification
 
 - resolver unit tests prove `.web`/`.tauri` precedence;
-- web, macOS Tauri, and iOS Tauri probe builds resolve their host-specific or shared file;
+- web probe builds resolve `.web` then shared, while both macOS and iOS Tauri probe builds resolve the same `.tauri` then shared order;
 - repository boundary tests reject removed suffixes;
 - lint and focused platform tests pass.
