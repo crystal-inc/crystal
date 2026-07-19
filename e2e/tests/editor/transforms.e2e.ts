@@ -35,6 +35,11 @@ describe("editor transforms", () => {
     await editor.waitForPosition({ x: 200, y: 200 });
 
     await rectangle.dragAndCancel({ by: { x: 90, y: 60 } });
+
+    // Escape clears selection, so the public X/Y controls disappear. Re-click
+    // the named node at its current AX bounds: if the drag wrongly committed,
+    // this still selects the moved node and the exact position check fails.
+    await rectangle.click();
     await editor.waitForPosition({ x: 200, y: 200 });
   });
 
