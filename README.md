@@ -17,22 +17,22 @@ apps/native ───── Tauri-only ClientHost ──────────
 
 `ClientHost` is the platform-neutral boundary for navigation, file saves, renderer transport, and viewport policy. `apps/web` supplies browser adapters; `apps/native` supplies Tauri adapters. This keeps Tauri JavaScript dependencies and imports in `apps/native`, while product code stays free of runtime platform detection such as `isTauri` or `__TAURI__`.
 
-Platform-specific behavior can live beside its shared implementation. Resolver precedence is explicit:
+The client resolver has two host-specific suffixes:
 
-| Target | Resolution order |
+| Host | Resolution order |
 | --- | --- |
 | web | `.web` → shared |
-| Tauri macOS | `.tauri.macos` → `.macos` → `.tauri` → `.native` → shared |
-| Tauri iOS | `.tauri.ios` → `.ios` → `.tauri` → `.native` → shared |
+| Tauri macOS | `.tauri` → shared |
+| Tauri iOS | `.tauri` → shared |
 
-The suffix applies to client-side packages, not just the product package. The target is chosen by an explicit Vite CLI mode, never by a platform environment variable or runtime guess. See the [architecture decision](docs/plans/2026-07-19-client-platform-architecture-design.md).
+Other filenames are ordinary source files. The host is chosen by an explicit CLI mode, never by a platform environment variable or runtime guess. See the [architecture decision](docs/plans/2026-07-19-client-platform-architecture-design.md).
 
 ## Applications
 
 | Application | Responsibility |
 | --- | --- |
 | [apps/web](apps/web/README.md) | Browser composition root and browser-only host adapters. |
-| [apps/native](apps/native/README.md) | Tauri composition root for macOS, iOS, and future Tauri targets. |
+| [apps/native](apps/native/README.md) | Tauri composition root for macOS and iOS. |
 | [apps/server](apps/server/README.md) | Independently deployed Fastify/oRPC server. |
 
 ## Development
@@ -69,5 +69,5 @@ Focused endpoint commands are available through their own manifests; for example
 
 - Applications compose packages; packages do not import an application.
 - Platform-only dependencies belong to their endpoint application.
-- Use `ClientHost` for equivalent capabilities; use a suffix for genuinely different platform behavior or presentation.
+- Use `ClientHost` for equivalent capabilities; use `.web` or `.tauri` only when host-specific behavior or presentation is required.
 - Keep Rust specific to the Tauri app under `apps/native/src-tauri`.
