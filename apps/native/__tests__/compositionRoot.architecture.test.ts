@@ -11,7 +11,9 @@ const rootPackageJson = JSON.parse(
 ) as { scripts: Record<string, string> };
 const turboJson = JSON.parse(
   readFileSync(join(process.cwd(), '../../turbo.json'), 'utf8'),
-) as { tasks: Record<string, { dependsOn?: string[] }> };
+) as {
+  tasks: Record<string, { cache?: boolean; dependsOn?: string[]; env?: string[] }>;
+};
 
 describe('native composition root', () => {
   it('imports the product and installs the native host before rendering', () => {
@@ -43,5 +45,20 @@ describe('native composition root', () => {
     expect(rootPackageJson.scripts[`native:build:${os}`]).toBe(
       `turbo run native#build:${os}`,
     );
+  });
+
+  it('does not cache runtime WASM validation or native build consumers', () => {
+    expect(turboJson.tasks['build:wasm']?.cache).toBe(false);
+    expect(turboJson.tasks['ensure:wasm']?.cache).toBe(false);
+    expect(turboJson.tasks['build:wasm']?.env).toContain('RUSTFLAGS');
+    expect(turboJson.tasks['ensure:wasm']?.env).toContain('RUSTFLAGS');
+    expect(turboJson.tasks['build:macos']?.cache).toBe(false);
+    expect(turboJson.tasks['build:ios']?.cache).toBe(false);
+  });
+
+  it('uses fingerprint validation instead of an unconditional WASM build for web dev', () => {
+    const dependencies = turboJson.tasks['web#dev']?.dependsOn ?? [];
+    expect(dependencies).toContain('@repo/render-core#ensure:wasm');
+    expect(dependencies).not.toContain('@repo/render-core#build:wasm');
   });
 });

@@ -127,6 +127,8 @@ vi.mock('../../fonts/bootstrapWebFonts', () => ({
 
 import { useBootstrapWorkspace } from '../useBootstrapWorkspace';
 import { getCurrentDoc, setCurrentDoc } from '../../engine/currentDoc';
+import { startDevAi } from '@/dev/DevAi';
+import { bootstrapBundledFonts } from '../../fonts/bootstrapWebFonts';
 
 function flushMicrotasks(): Promise<void> {
   return new Promise((res) => setTimeout(res, 0));
@@ -142,6 +144,7 @@ beforeEach(() => {
 afterEach(() => {
   cleanup();
   setCurrentDoc(null);
+  vi.restoreAllMocks();
 });
 
 describe('useBootstrapWorkspace', () => {
@@ -305,5 +308,33 @@ describe('useBootstrapWorkspace', () => {
     // bootstrapWorkspace which the winner immediately overwrote with 'B/page1'.)
     const nullWrites = setActivePageIdMock.mock.calls.filter(([id]) => id === null);
     expect(nullWrites).toEqual([]);
+  });
+
+  it('aborts Dev AI before exposing a later bootstrap failure', async () => {
+    const failure = new Error('font bootstrap failed');
+    let devAiSignal: AbortSignal | undefined;
+    vi.mocked(startDevAi).mockImplementationOnce(async (_surface, signal) => {
+      devAiSignal = signal;
+    });
+    vi.mocked(bootstrapBundledFonts).mockRejectedValueOnce(failure);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useBootstrapWorkspace('ws-post-ai-failure'));
+
+    await act(async () => {
+      openCalls[0]!.resolve({
+        workspaceId: 'ws-post-ai-failure',
+        doc: new FakeDoc('failure'),
+      });
+      await flushMicrotasks();
+      await flushMicrotasks();
+    });
+
+    expect(result.current).toMatchObject({
+      state: 'error',
+      error: 'font bootstrap failed',
+    });
+    expect(devAiSignal?.aborted).toBe(true);
+    expect(consoleError).toHaveBeenCalledWith('[useBootstrapWorkspace] boot failed', failure);
+    consoleError.mockRestore();
   });
 });

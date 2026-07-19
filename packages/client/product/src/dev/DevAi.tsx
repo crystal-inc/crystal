@@ -5,7 +5,12 @@ import { AiDevPanel } from '@repo/ai/devPanel';
 import { installAi, type AiProviders, type WorkspaceSurface } from '@repo/ai';
 import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/AutocompleteExperiment';
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
-import { commandRegistry, runExperiment, stopExperiment } from '@repo/ai/runtime';
+import {
+  commandRegistry,
+  listActiveRuns,
+  runExperiment,
+  stopExperiment,
+} from '@repo/ai/runtime';
 import { useMountEffect } from '@repo/shared/react';
 import { env } from '@/env';
 import { subscribePreviewActive } from '@/features/editor/core/preview/previewActiveChannel';
@@ -30,6 +35,9 @@ const useDevAiPreviewStore = create<DevAiPreviewState>((set) => ({
 }));
 
 let activeSessionCleanup: (() => void) | null = null;
+const AUTOCOMPLETE_EXPERIMENT_ID = 'autocomplete';
+const REPLACEMENT_POLL_MS = 10;
+const REPLACEMENT_TIMEOUT_MS = 5_000;
 
 export async function startDevAi(
   surface: WorkspaceSurface,
@@ -39,18 +47,22 @@ export async function startDevAi(
 
   activeSessionCleanup?.();
 
-  const installHandle = installAi(surface, { providers: providersFromEnv() });
+  const supersessionController = new AbortController();
+  let installHandle: ReturnType<typeof installAi> | null = null;
   let runId: string | null = null;
+  let runRequested = false;
   let disposed = false;
   const cleanup = (): void => {
     if (disposed) return;
     disposed = true;
     if (activeSessionCleanup === cleanup) activeSessionCleanup = null;
+    supersessionController.abort();
+    signal.removeEventListener('abort', cleanup);
     // `runExperiment` installs its active entry before its promise resolves.
     // Stopping by experiment id therefore also closes the narrow abort window
     // before `runId` has been assigned locally.
-    stopExperiment(runId ?? 'autocomplete');
-    installHandle.dispose();
+    if (runRequested) stopExperiment(runId ?? AUTOCOMPLETE_EXPERIMENT_ID);
+    installHandle?.dispose();
   };
   activeSessionCleanup = cleanup;
   signal.addEventListener('abort', cleanup, { once: true });
@@ -60,13 +72,97 @@ export async function startDevAi(
   }
 
   try {
-    runId = await runExperiment('autocomplete');
+    await waitForExperimentInactive(
+      AUTOCOMPLETE_EXPERIMENT_ID,
+      signal,
+      supersessionController.signal,
+    );
+    if (disposed || signal.aborted || supersessionController.signal.aborted) {
+      cleanup();
+      return;
+    }
+
+    installHandle = installAi(surface, { providers: providersFromEnv() });
+    if (disposed || signal.aborted || supersessionController.signal.aborted) {
+      cleanup();
+      return;
+    }
+
+    runRequested = true;
+    runId = await runExperiment(AUTOCOMPLETE_EXPERIMENT_ID);
     if (signal.aborted) cleanup();
   } catch (error) {
+    const cancelled = signal.aborted || supersessionController.signal.aborted;
     cleanup();
-    if (!signal.aborted) {
+    if (!cancelled) {
       console.error('[autocomplete] failed to start:', error);
     }
+  }
+}
+
+async function waitForExperimentInactive(
+  experimentId: string,
+  callerSignal: AbortSignal,
+  supersessionSignal: AbortSignal,
+): Promise<void> {
+  const deadline = Date.now() + REPLACEMENT_TIMEOUT_MS;
+  throwIfCancelled(callerSignal, supersessionSignal);
+
+  while (listActiveRuns().some((run) => run.experimentId === experimentId)) {
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) {
+      throw new Error(
+        `[autocomplete] replacement timed out after ${REPLACEMENT_TIMEOUT_MS}ms`,
+      );
+    }
+    await abortableDelay(
+      Math.min(REPLACEMENT_POLL_MS, remainingMs),
+      callerSignal,
+      supersessionSignal,
+    );
+  }
+
+  throwIfCancelled(callerSignal, supersessionSignal);
+}
+
+function abortableDelay(
+  delayMs: number,
+  callerSignal: AbortSignal,
+  supersessionSignal: AbortSignal,
+): Promise<void> {
+  return new Promise((resolve, reject) => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const cleanup = (): void => {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      callerSignal.removeEventListener('abort', onAbort);
+      supersessionSignal.removeEventListener('abort', onAbort);
+    };
+    const onAbort = (): void => {
+      cleanup();
+      reject(new DOMException('Dev AI session cancelled', 'AbortError'));
+    };
+    const onElapsed = (): void => {
+      cleanup();
+      resolve();
+    };
+
+    if (callerSignal.aborted || supersessionSignal.aborted) {
+      onAbort();
+      return;
+    }
+    callerSignal.addEventListener('abort', onAbort, { once: true });
+    supersessionSignal.addEventListener('abort', onAbort, { once: true });
+    timer = setTimeout(onElapsed, delayMs);
+  });
+}
+
+function throwIfCancelled(
+  callerSignal: AbortSignal,
+  supersessionSignal: AbortSignal,
+): void {
+  if (callerSignal.aborted || supersessionSignal.aborted) {
+    throw new DOMException('Dev AI session cancelled', 'AbortError');
   }
 }
 
