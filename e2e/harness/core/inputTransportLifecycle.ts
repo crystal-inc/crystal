@@ -35,7 +35,7 @@ function releaseFailureEvidence(
 }
 
 /**
- * Deterministic normalization for a non-Error perform throw when release also
+ * Deterministic normalization for a primitive perform throw when release also
  * fails. Both original thrown values remain separately inspectable.
  */
 export class InputPerformAndReleaseError extends Error {
@@ -72,6 +72,12 @@ function recordReleaseFailure(
   }
 }
 
+function hasReferenceIdentity(value: unknown): boolean {
+  return (
+    (typeof value === "object" && value !== null) || typeof value === "function"
+  );
+}
+
 /** Run one protocol perform attempt and release exactly when it began. */
 export async function performAndReleaseInputActions(
   perform: () => Promise<void>,
@@ -93,7 +99,7 @@ export async function performAndReleaseInputActions(
   } catch (releaseFailure: unknown) {
     if (!performFailed) throw releaseFailure;
 
-    if (performFailure instanceof Error) {
+    if (hasReferenceIdentity(performFailure)) {
       recordReleaseFailure(
         attempt,
         performFailure,
