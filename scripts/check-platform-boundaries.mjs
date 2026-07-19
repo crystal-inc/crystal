@@ -95,7 +95,7 @@ function isNativePath(relativePath) {
 }
 
 function maskNonCode(content) {
-  const masked = [...content];
+  const masked = content.split('');
   const blank = (index) => {
     if (index < content.length && content[index] !== '\n') masked[index] = ' ';
   };
@@ -152,16 +152,55 @@ function maskNonCode(content) {
     return content.length;
   }
 
+  function isRegexStart(index) {
+    let cursor = index - 1;
+    while (cursor >= 0 && /\s/.test(content[cursor])) cursor -= 1;
+    return cursor < 0 || /[([{:;,=!?&|+\-*%^~<>]/.test(content[cursor]);
+  }
+
+  function maskRegex(index) {
+    blank(index);
+    let inCharacterClass = false;
+    for (let cursor = index + 1; cursor < content.length; cursor += 1) {
+      blank(cursor);
+      if (content[cursor] === '\\') {
+        blank(cursor + 1);
+        cursor += 1;
+      } else if (content[cursor] === '[') {
+        inCharacterClass = true;
+      } else if (content[cursor] === ']') {
+        inCharacterClass = false;
+      } else if (content[cursor] === '/' && !inCharacterClass) {
+        let flags = cursor + 1;
+        while (flags < content.length && /[A-Za-z]/.test(content[flags])) {
+          blank(flags);
+          flags += 1;
+        }
+        return flags;
+      }
+    }
+    return content.length;
+  }
+
   function maskCode(index, stopsAtClosingBrace) {
     let cursor = index;
+    let braceDepth = stopsAtClosingBrace ? 1 : 0;
     while (cursor < content.length) {
-      if (stopsAtClosingBrace && content[cursor] === '}') return cursor + 1;
       if (content[cursor] === '/' && (content[cursor + 1] === '/' || content[cursor + 1] === '*')) {
         cursor = maskComment(cursor);
       } else if (content[cursor] === "'" || content[cursor] === '"') {
         cursor = maskQuoted(cursor, content[cursor]);
       } else if (content[cursor] === '`') {
         cursor = maskTemplate(cursor);
+      } else if (content[cursor] === '/' && isRegexStart(cursor)) {
+        cursor = maskRegex(cursor);
+      } else if (stopsAtClosingBrace && content[cursor] === '{') {
+        braceDepth += 1;
+        cursor += 1;
+      } else if (stopsAtClosingBrace && content[cursor] === '}') {
+        braceDepth -= 1;
+        cursor += 1;
+        if (braceDepth === 0) return cursor;
       } else {
         cursor += 1;
       }
