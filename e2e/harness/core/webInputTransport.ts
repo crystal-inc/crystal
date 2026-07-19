@@ -1,7 +1,7 @@
 import {
   performAndReleaseInputActions,
   type InputSequenceTransport,
-} from "./inputTransport.js";
+} from "./inputTransportLifecycle.js";
 import type { InputSequence } from "./inputSequence.js";
 
 function bidiActionsPayload(sequence: InputSequence) {

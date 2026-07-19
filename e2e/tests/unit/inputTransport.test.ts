@@ -1,12 +1,16 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
-  SEQUENCE_TRANSPORTS,
   createInputSequenceTransport,
-  type InputSequenceTransportFactory,
-  type SequenceInputAdapterKey,
 } from "../../harness/core/inputTransport.js";
+import {
+  InputPerformAndReleaseError,
+  inputReleaseFailureEvidence,
+  performAndReleaseInputActions,
+  type InputSequenceTransport,
+} from "../../harness/core/inputTransportLifecycle.js";
 import {
   compileInputSequence,
   keyDown,
@@ -63,22 +67,30 @@ function inaccessibleDriver(): {
   };
 }
 
-test("sequence transport registry is total only for eligible adapter keys", () => {
-  const total: Readonly<
-    Record<SequenceInputAdapterKey, InputSequenceTransportFactory>
-  > = SEQUENCE_TRANSPORTS;
-
-  assert.deepEqual(Object.keys(total).sort(), ["macos-w3c", "web-bidi"]);
-  assert.equal(total["web-bidi"], createWebInputTransport);
-  assert.equal(total["macos-w3c"], createMacosInputTransport);
-  assert.equal(Reflect.get(total, "appium-touch"), undefined);
-
-  if (false) {
-    // @ts-expect-error appium-touch has no whole-sequence transport.
-    const _unsupportedKey: SequenceInputAdapterKey = "appium-touch";
-    // @ts-expect-error the registry must not provide an appium fallback.
-    total["appium-touch"];
+test("last-mile transports depend on a neutral lifecycle leaf, not the resolver", () => {
+  const resolver = readFileSync(
+    new URL("../../harness/core/inputTransport.ts", import.meta.url),
+    "utf8",
+  );
+  for (const file of ["webInputTransport.ts", "macosInputTransport.ts"]) {
+    const source = readFileSync(
+      new URL(`../../harness/core/${file}`, import.meta.url),
+      "utf8",
+    );
+    assert.doesNotMatch(source, /from\s+["']\.\/inputTransport\.js["']/);
+    assert.match(
+      source,
+      /from\s+["']\.\/inputTransportLifecycle\.js["']/,
+    );
   }
+  assert.match(
+    resolver,
+    /from\s+["']\.\/inputTransportLifecycle\.js["']/,
+  );
+  assert.doesNotMatch(
+    resolver,
+    /export\s+(?:const|type)\s+(?:SEQUENCE_TRANSPORTS|InputSequenceTransportFactory)/,
+  );
 });
 
 test("resolves every web sequence capability once and selects one transport", async () => {
@@ -190,11 +202,26 @@ test("rejects mixed adapter keys without splitting or accessing the driver", () 
   assert.deepEqual(recording.accesses, []);
 });
 
+test("rejects a sequence with no required capabilities before driver access", () => {
+  const recording = inaccessibleDriver();
+  const sequence: InputSequence = Object.freeze({
+    id: "no-capabilities",
+    requiredCapabilities: Object.freeze([]),
+    sources: Object.freeze([]),
+  });
+
+  assert.throws(
+    () => createInputSequenceTransport(WEB_TARGET, sequence, recording.driver),
+    /declares no capabilities/i,
+  );
+  assert.deepEqual(recording.accesses, []);
+});
+
 interface TransportFixture {
   readonly label: string;
-  readonly key: SequenceInputAdapterKey;
+  readonly key: InputSequenceTransport["key"];
   readonly calls: unknown[];
-  readonly transport: ReturnType<typeof createWebInputTransport>;
+  readonly transport: InputSequenceTransport;
   readonly performError?: Error;
   readonly releaseError?: Error;
 }
@@ -313,7 +340,7 @@ for (const createFixture of [webFixture, macosFixture]) {
     );
   });
 
-  test(`${createFixture().label} keeps perform failure primary and attaches release failure`, async () => {
+  test(`${createFixture().label} keeps Error perform failure primary with queryable release evidence`, async () => {
     const primary = new Error("perform failed");
     const release = new Error("release failed");
     const fixture = createFixture({
@@ -323,13 +350,115 @@ for (const createFixture of [webFixture, macosFixture]) {
 
     await assert.rejects(
       fixture.transport.perform(allSourceSequence()),
-      (error: unknown) =>
-        error === primary &&
-        error instanceof Error &&
-        error.cause === release,
+      (error: unknown) => {
+        assert.equal(error, primary);
+        assert.deepEqual(inputReleaseFailureEvidence(error), {
+          performFailure: primary,
+          releaseFailure: release,
+        });
+        return true;
+      },
     );
   });
 }
+
+test("cleanup evidence preserves an Error's pre-existing cause", async () => {
+  const originalCause = new Error("existing cause");
+  const primary = new Error("perform failed", { cause: originalCause });
+  const release = new Error("release failed");
+
+  await assert.rejects(
+    performAndReleaseInputActions(
+      async () => {
+        throw primary;
+      },
+      async () => {
+        throw release;
+      },
+    ),
+    (error: unknown) => {
+      assert.equal(error, primary);
+      assert.equal(primary.cause, originalCause);
+      assert.deepEqual(inputReleaseFailureEvidence(error), {
+        performFailure: primary,
+        releaseFailure: release,
+      });
+      return true;
+    },
+  );
+});
+
+test("non-extensible and hostile-cause Errors remain primary with safe cleanup evidence", async () => {
+  const nonExtensible = Object.preventExtensions(new Error("sealed perform"));
+  const hostileCause = new Error("hostile cause");
+  Object.defineProperty(hostileCause, "cause", {
+    get() {
+      throw new Error("cause getter must not be read");
+    },
+  });
+
+  for (const primary of [nonExtensible, hostileCause]) {
+    const release = new Error(`release after ${primary.message}`);
+    await assert.rejects(
+      performAndReleaseInputActions(
+        async () => {
+          throw primary;
+        },
+        async () => {
+          throw release;
+        },
+      ),
+      (error: unknown) => {
+        assert.equal(error, primary);
+        assert.deepEqual(inputReleaseFailureEvidence(error), {
+          performFailure: primary,
+          releaseFailure: release,
+        });
+        return true;
+      },
+    );
+  }
+});
+
+test("non-Error perform failures with cleanup failures are normalized with both values", async () => {
+  for (const primary of ["primitive perform", { code: "plain-object" }]) {
+    const release = new Error("release failed");
+    await assert.rejects(
+      performAndReleaseInputActions(
+        async () => {
+          throw primary;
+        },
+        async () => {
+          throw release;
+        },
+      ),
+      (error: unknown) => {
+        assert.ok(error instanceof InputPerformAndReleaseError);
+        assert.equal(error.cause, primary);
+        assert.deepEqual(inputReleaseFailureEvidence(error), {
+          performFailure: primary,
+          releaseFailure: release,
+        });
+        return true;
+      },
+    );
+  }
+});
+
+test("a non-Error perform failure is rethrown exactly when cleanup succeeds", async () => {
+  const primary = { code: "perform-only" };
+
+  await assert.rejects(
+    performAndReleaseInputActions(
+      async () => {
+        throw primary;
+      },
+      async () => {},
+    ),
+    (error: unknown) => error === primary,
+  );
+  assert.equal(inputReleaseFailureEvidence(primary), undefined);
+});
 
 test("web context validation fails before perform and does not release", async () => {
   for (const fixture of [

@@ -3,13 +3,13 @@ import test from "node:test";
 
 import {
   CAPABILITY_DEFINITIONS,
+  SEQUENCE_INPUT_ADAPTER_CAPABILITIES,
   TARGET_ADAPTERS,
   accessibilityAdapterKey,
   adapterContractViolations,
   evidenceAdapterKey,
   fileAdapterKey,
   inputAdapterKey,
-  type InputAdapterCapability,
   sessionAdapterKey,
   visualAdapterKey,
 } from "../../harness/core/adapters.js";
@@ -95,18 +95,27 @@ test("every sequence capability maps explicitly and totally through generic inpu
     "keyboard",
     "scrollWheel",
   ] as const satisfies readonly SequenceCapability[];
-  const adapterCapabilities: readonly InputAdapterCapability[] =
-    sequenceCapabilities;
+  assert.deepEqual(SEQUENCE_INPUT_ADAPTER_CAPABILITIES, {
+    pointer: "pointer",
+    keyboard: "keyboard",
+    scrollWheel: "scrollWheel",
+  });
 
   assert.deepEqual(
-    adapterCapabilities.map((capability) =>
-      inputAdapterKey(WEB_TARGET, capability),
+    sequenceCapabilities.map((capability) =>
+      inputAdapterKey(
+        WEB_TARGET,
+        SEQUENCE_INPUT_ADAPTER_CAPABILITIES[capability],
+      ),
     ),
     ["web-bidi", "web-bidi", "web-bidi"],
   );
   assert.deepEqual(
-    adapterCapabilities.map((capability) =>
-      inputAdapterKey(MACOS_TARGET, capability),
+    sequenceCapabilities.map((capability) =>
+      inputAdapterKey(
+        MACOS_TARGET,
+        SEQUENCE_INPUT_ADAPTER_CAPABILITIES[capability],
+      ),
     ),
     ["macos-w3c", "macos-w3c", "macos-w3c"],
   );
