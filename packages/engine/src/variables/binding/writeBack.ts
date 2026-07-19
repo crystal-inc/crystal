@@ -4,7 +4,7 @@ import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
 import { withStrokeWeightEdge } from '@repo/paint';
 import { hasComponent } from '../../nodes/guards';
-import { uniformCornerRadius, withCornerRadius } from '../../nodes/components/CornerRadius';
+import { withCornerRadius } from '../../nodes/components/CornerRadius';
 import {
   narrowNumber,
   narrowBoolean,
@@ -203,10 +203,10 @@ export function writeResolvedValue(
     case 'cornerRadius': {
       if (target.field === 'all') {
         graph.updateComponent(nodeId, 'cornerRadius', {
-          cornerRadius: uniformCornerRadius(narrowNumber(literal, baseFontSize)),
+          cornerRadius: uniformValue(narrowNumber(literal, baseFontSize)),
         });
       } else {
-        const existing = node.components.cornerRadius?.cornerRadius ?? uniformCornerRadius(0);
+        const existing = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
         graph.updateComponent(nodeId, 'cornerRadius', {
           cornerRadius: withCornerRadius(existing, target.field, narrowNumber(literal, baseFontSize)),
         });

@@ -1,4 +1,4 @@
-import { generateId } from '@repo/shared';
+import { generateId, uniformValue } from '@repo/shared';
 import type {
   WebImportAsset,
   WebImportLayerNode,
@@ -8,7 +8,6 @@ import type { ImportWarning } from '@repo/engine/import';
 import {
   cornerRadiusFromTuple,
   createNode,
-  uniformCornerRadius,
   type BaseNode,
   type NodeType,
 } from '@repo/engine/nodes';
@@ -171,7 +170,7 @@ async function processNode(
     // normalize once at the engine ingress boundary.
     node.components.cornerRadius = {
       cornerRadius: typeof layer.cornerRadius === 'number'
-        ? uniformCornerRadius(layer.cornerRadius)
+        ? uniformValue(layer.cornerRadius)
         : cornerRadiusFromTuple(layer.cornerRadius),
     };
   }

@@ -1,8 +1,8 @@
-import { uniformValue } from '@repo/shared';
+import { uniformValue, perCornerValue } from '@repo/shared';
 import { describe, it, expect, vi } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode, buildTextDocFragment, perCornerRadius } from '@repo/engine/nodes';
+import { createNode, buildTextDocFragment } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { fontAlias } from '../../../src/render-core/channels/registerFont';
@@ -1076,7 +1076,7 @@ describe('DeltaSerializerV2 × LocalScene (merged scene)', () => {
       fills: {
         fills: [solidFill({ r: 1, g: 0, b: 0, a: 1 }, { opacity: 0.5 })],
       },
-      cornerRadius: { cornerRadius: perCornerRadius({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) },
+      cornerRadius: { cornerRadius: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) },
     });
     const ellipse = createNode('ellipse', {
       transform: { x: 60, y: 5, width: 30, height: 30 },

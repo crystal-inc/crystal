@@ -10,7 +10,7 @@ import {
 } from '../../src/import/fidelityMatrix';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import { uniformCornerRadius } from '../../src/nodes/components/CornerRadius';
+
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
 import { type Fill } from '@repo/paint';
@@ -271,7 +271,7 @@ const EXPORT_LOSS: Partial<Record<FidelityFeature, LossScene>> = {
       const rect = createNode('rect', {
         transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
         fills: { fills: [redFill] },
-        cornerRadius: { cornerRadius: uniformCornerRadius(8) },
+        cornerRadius: { cornerRadius: uniformValue(8) },
         cornerSmoothing: { cornerSmoothing: 0.6 },
       });
       graph.addNode(rect);

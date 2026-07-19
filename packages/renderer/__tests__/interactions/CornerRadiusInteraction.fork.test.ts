@@ -1,3 +1,4 @@
+import { perCornerValue } from '@repo/shared';
 /**
  * Corner-handle gestures operate from projected chrome geometry; there is no
  * dedicated corner-radius painter — `getPlugin('cornerRadius')` resolves to
@@ -11,7 +12,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode, perCornerRadius } from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
@@ -150,7 +151,7 @@ describe('CornerRadiusInteraction flip mapping (BUG#4 end-to-end)', () => {
     const { ctx, graph } = setup(true);
     // Start from per-corner mode so the write stays per-corner (not uniform).
     graph.updateComponent('a', 'cornerRadius', {
-      cornerRadius: perCornerRadius({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
+      cornerRadius: perCornerValue({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
     });
 
     const handles = buildCornerRadiusHitHandles({

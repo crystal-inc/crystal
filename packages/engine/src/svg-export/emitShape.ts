@@ -1,8 +1,8 @@
+import { uniformValue } from '@repo/shared';
 import { cropTransformIsIdentity, type BaseNode } from '../nodes/types';
 import {
   cornerRadiusToTuple,
   isPerCornerRadius,
-  uniformCornerRadius,
   uniformCornerRadiusValue,
 } from '../nodes/components/CornerRadius';
 import { imageAdjustmentsAreNeutral } from '@repo/paint';
@@ -104,7 +104,7 @@ function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
 
   const radius = hasComponent(node, 'cornerRadius')
     ? node.components.cornerRadius.cornerRadius
-    : uniformCornerRadius(0);
+    : uniformValue(0);
   if (isPerCornerRadius(radius)) {
     const [tl, tr, br, bl] = cornerRadiusToTuple(radius);
     if (tl === tr && tr === br && br === bl) {

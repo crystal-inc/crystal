@@ -1,4 +1,4 @@
-import { generateId } from '@repo/shared';
+import { generateId, perCornerValue, uniformValue } from '@repo/shared';
 import { mapStrokeWeight } from '@repo/paint';
 import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
@@ -33,8 +33,6 @@ import {
   createNode,
   getParentingConfig,
   mapCornerRadius,
-  perCornerRadius,
-  uniformCornerRadius,
   isPersistableInnerRatio,
   isValidRadialPointCount,
   type BaseNode,
@@ -408,14 +406,14 @@ function resolveCornerRadius(
   nc: NodeChange,
 ): CornerRadius {
   if (nc.rectangleCornerRadiiIndependent) {
-    return perCornerRadius({
+    return perCornerValue({
       topLeft: nc.rectangleTopLeftCornerRadius ?? 0,
       topRight: nc.rectangleTopRightCornerRadius ?? 0,
       bottomRight: nc.rectangleBottomRightCornerRadius ?? 0,
       bottomLeft: nc.rectangleBottomLeftCornerRadius ?? 0,
     });
   }
-  return uniformCornerRadius(nc.cornerRadius ?? 0);
+  return uniformValue(nc.cornerRadius ?? 0);
 }
 
 function resolveImageSrc(
@@ -630,7 +628,7 @@ function processNode(
     const ellipseImage = nodeType === 'image' && treeNode.type === 'ELLIPSE';
     node.components.cornerRadius = {
       cornerRadius: ellipseImage
-        ? uniformCornerRadius(Math.min(transform.width, transform.height) / 2)
+        ? uniformValue(Math.min(transform.width, transform.height) / 2)
         : resolveCornerRadius(nc),
     };
   }

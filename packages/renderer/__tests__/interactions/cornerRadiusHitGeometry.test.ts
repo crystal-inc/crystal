@@ -1,7 +1,8 @@
+import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import { cornerRadiusFromTuple, uniformCornerRadius, type BaseNode } from '@repo/engine/nodes';
+import { cornerRadiusFromTuple, type BaseNode } from '@repo/engine/nodes';
 import type { PresenceProvider } from '../../src/core/PresenceProvider';
 import { buildCornerRadiusHitHandles } from '../../src/interactions/helpers/selectionHitGeometry';
 import { hitTestCornerHandles } from '../../src/interactions/helpers/chromeHitTest';
@@ -21,7 +22,7 @@ function makeRect(
       appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
       cornerRadius: {
         cornerRadius: typeof cornerRadius === 'number'
-          ? uniformCornerRadius(cornerRadius)
+          ? uniformValue(cornerRadius)
           : cornerRadiusFromTuple(cornerRadius),
       },
     },

@@ -1,7 +1,8 @@
+import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
-import { uniformCornerRadius } from '../../src/nodes/components/CornerRadius';
+
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 import type { Fill } from '@repo/paint';
 
@@ -75,7 +76,7 @@ describe('serializeNodeToSvg — geometry', () => {
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
       fills: { fills: [redFill] },
-      cornerRadius: { cornerRadius: uniformCornerRadius(8) },
+      cornerRadius: { cornerRadius: uniformValue(8) },
     });
     graph.addNode(rect);
     const { svg } = serializeNodeToSvg(graph, rect.id);

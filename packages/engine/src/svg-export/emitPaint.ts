@@ -1,3 +1,4 @@
+import { uniformValue } from '@repo/shared';
 import {
   rgbaToHex,
   strokeScalarWidth,
@@ -9,7 +10,7 @@ import {
   type RadialGradientPaint,
 } from '@repo/paint';
 import type { BaseNode } from '../nodes/types';
-import { cornerRadiusToTuple, uniformCornerRadius } from '../nodes/components/CornerRadius';
+import { cornerRadiusToTuple } from '../nodes/components/CornerRadius';
 import { hasComponent } from '../nodes/guards';
 import { getGeometryConfig } from '../nodes/typeConfig';
 import { borderRegion, type RectCornerRadii } from '../geometry';
@@ -154,7 +155,7 @@ export function strokeToAttrs(stroke: Stroke, ctx: SerializeContext): string | n
 function rectCornerRadii(node: BaseNode): RectCornerRadii {
   const radius = hasComponent(node, 'cornerRadius')
     ? node.components.cornerRadius.cornerRadius
-    : uniformCornerRadius(0);
+    : uniformValue(0);
   const [tl, tr, br, bl] = cornerRadiusToTuple(radius);
   return { tl, tr, br, bl };
 }

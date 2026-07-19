@@ -1,9 +1,9 @@
 import fc from 'fast-check';
 import { beforeEach, describe, expect, it } from 'vitest';
-import { setIdGenerator } from '@repo/shared';
+import { setIdGenerator, uniformValue } from '@repo/shared';
 import { createNode, type NodeType } from '../../src/nodes';
 import { resolveStyleTargetIds } from '../../src/scene/hierarchy';
-import { uniformCornerRadius } from '../../src/nodes/components/CornerRadius';
+
 import {
   getStyleTargetPolicy,
   type StyleTargetProperty,
@@ -138,7 +138,7 @@ describe('style target policy', () => {
       graph.insertCollectionItem(id, 'fills', fill);
     }
     for (const id of resolveStyleTargetIds(graph, [group.id], 'cornerRadius')) {
-      graph.updateComponent(id, 'cornerRadius', { cornerRadius: uniformCornerRadius(12) });
+      graph.updateComponent(id, 'cornerRadius', { cornerRadius: uniformValue(12) });
     }
 
     for (const child of children) graph.moveNode(child.id, null);
@@ -146,7 +146,7 @@ describe('style target policy', () => {
 
     for (const child of children) {
       expect(graph.getNode(child.id)?.components.fills?.fills).toContainEqual(fill);
-      expect(graph.getNode(child.id)?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(12));
+      expect(graph.getNode(child.id)?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
     }
   });
 

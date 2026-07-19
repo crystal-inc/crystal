@@ -4,11 +4,9 @@ import type { BaseNode, CornerRadius, NodeComponents } from '@repo/engine/nodes'
 import {
   hasComponent,
   isUniformCornerRadius,
-  perCornerRadius,
-  uniformCornerRadius,
 } from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
-import { generateId, uniformValue } from '@repo/shared';
+import { generateId, uniformValue, perCornerValue } from '@repo/shared';
 import {
   createColorStop,
   strokeScalarWidth,
@@ -172,8 +170,8 @@ function fromGlazeStroke(stroke: GlazeStroke): Stroke {
 }
 
 function fromGlazeCorner(cornerRadius: GlazeCornerRadius): CornerRadius {
-  if ('radius' in cornerRadius) return uniformCornerRadius(cornerRadius.radius);
-  return perCornerRadius({ ...cornerRadius });
+  if ('radius' in cornerRadius) return uniformValue(cornerRadius.radius);
+  return perCornerValue({ ...cornerRadius });
 }
 
 function fromGlazeNodeComponents(
