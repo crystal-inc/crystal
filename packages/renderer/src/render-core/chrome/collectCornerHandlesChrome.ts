@@ -19,7 +19,7 @@
  * blit used so the handles can't swim.
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
-import { hasComponent } from '@repo/engine/nodes';
+import { cornerRadiusToTuple, hasComponent, uniformCornerRadius } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
@@ -64,8 +64,10 @@ export function collectCornerHandlesChrome(
   // Effective radii are presence-aware: an active corner-radius gesture overrides
   // the committed component value. Scalar broadens to all four corners.
   const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
-  const cr = presenceOverride?.cornerRadius?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
-  const stored: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
+  const cr = presenceOverride?.cornerRadius?.cornerRadius
+    ?? node.components.cornerRadius?.cornerRadius
+    ?? uniformCornerRadius(0);
+  const stored = cornerRadiusToTuple(cr);
 
   // The Rust chrome pass places handle i at box-corner i (frac order, no flip),
   // matching `cornerHandleScreenPositions`. For a flipped node the radius painted

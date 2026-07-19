@@ -1,4 +1,10 @@
 import { cropTransformIsIdentity, type BaseNode } from '../nodes/types';
+import {
+  cornerRadiusToTuple,
+  isPerCornerRadius,
+  uniformCornerRadius,
+  uniformCornerRadiusValue,
+} from '../nodes/components/CornerRadius';
 import { imageAdjustmentsAreNeutral } from '@repo/paint';
 import { hasComponent } from '../nodes/guards';
 import { getGeometryConfig } from '../nodes/typeConfig';
@@ -96,16 +102,19 @@ function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
     ctx.addDegradation('squircle-approximated', 'corner smoothing approximated as rounded corners', 'approximated');
   }
 
-  const radius = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : 0;
-  if (Array.isArray(radius)) {
-    const [tl, tr, br, bl] = radius;
+  const radius = hasComponent(node, 'cornerRadius')
+    ? node.components.cornerRadius.cornerRadius
+    : uniformCornerRadius(0);
+  if (isPerCornerRadius(radius)) {
+    const [tl, tr, br, bl] = cornerRadiusToTuple(radius);
     if (tl === tr && tr === br && br === bl) {
       const rr = tl > 0 ? ` rx="${fmt(tl, p)}" ry="${fmt(tl, p)}"` : '';
       return { tag: 'rect', attrs: `${box}${rr}` };
     }
-    return { tag: 'path', attrs: `d="${roundedRectPathD(t.width, t.height, radius, p)}"` };
+    return { tag: 'path', attrs: `d="${roundedRectPathD(t.width, t.height, cornerRadiusToTuple(radius), p)}"` };
   }
-  const rr = radius > 0 ? ` rx="${fmt(radius, p)}" ry="${fmt(radius, p)}"` : '';
+  const scalar = uniformCornerRadiusValue(radius)!;
+  const rr = scalar > 0 ? ` rx="${fmt(scalar, p)}" ry="${fmt(scalar, p)}"` : '';
   return { tag: 'rect', attrs: `${box}${rr}` };
 }
 

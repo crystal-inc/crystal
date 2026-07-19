@@ -19,7 +19,7 @@ import type {
   ImageComponent,
   PathComponent,
 } from '@repo/engine/nodes';
-import { createNode } from '@repo/engine/nodes';
+import { cornerRadiusFromTuple, createNode, uniformCornerRadius } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { BlendMode, Effect, Fill, ImageScaleMode, Paint, RGBA, Stroke } from '@repo/paint';
@@ -369,7 +369,11 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
     init.image = spec.image;
   }
   if (spec.cornerRadius !== null) {
-    init.cornerRadius = { cornerRadius: spec.cornerRadius };
+    init.cornerRadius = {
+      cornerRadius: typeof spec.cornerRadius === 'number'
+        ? uniformCornerRadius(spec.cornerRadius)
+        : cornerRadiusFromTuple(spec.cornerRadius),
+    };
   }
   if (spec.cornerSmoothing !== null) {
     init.cornerSmoothing = { cornerSmoothing: spec.cornerSmoothing };

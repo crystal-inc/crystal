@@ -5,7 +5,13 @@ import type {
   WebImportLayerTree,
 } from '@repo/api-contracts';
 import type { ImportWarning } from '@repo/engine/import';
-import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
+import {
+  cornerRadiusFromTuple,
+  createNode,
+  uniformCornerRadius,
+  type BaseNode,
+  type NodeType,
+} from '@repo/engine/nodes';
 import { mapKind } from './mapKind';
 import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
@@ -162,8 +168,12 @@ async function processNode(
 
   if (node.components.cornerRadius) {
     // `layer.cornerRadius` is a single value or a per-corner [tl,tr,br,bl] tuple;
-    // the engine corner-radius component accepts both, so it flows straight through.
-    node.components.cornerRadius = { cornerRadius: layer.cornerRadius };
+    // normalize once at the engine ingress boundary.
+    node.components.cornerRadius = {
+      cornerRadius: typeof layer.cornerRadius === 'number'
+        ? uniformCornerRadius(layer.cornerRadius)
+        : cornerRadiusFromTuple(layer.cornerRadius),
+    };
   }
 
   // Clip like the source. The extractor reports `clipsContent` per frame from the

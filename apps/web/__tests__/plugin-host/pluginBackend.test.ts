@@ -3,6 +3,7 @@ import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
 import type { WorkspaceSurface } from '@repo/workspace/surface';
 import { createNode } from '@repo/engine/nodes';
+import { perCornerValue, uniformValue } from '@repo/shared';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useActivePageStore } from '@/features/editor/core/stores/activePage';
@@ -73,6 +74,19 @@ async function settle(pred: () => boolean, tries = 60): Promise<void> {
     await tick();
   }
 }
+
+const cornerRadiusCases = [
+  {
+    label: 'uniform Glaze radius',
+    value: 8,
+    expected: uniformValue(8),
+  },
+  {
+    label: 'named per-corner Glaze bag',
+    value: [1, 2, 3, 4] as [number, number, number, number],
+    expected: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }),
+  },
+];
 
 describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTesting doc', () => {
   let doc: WorkspaceDoc;
@@ -354,6 +368,36 @@ describe('createPluginBackend / openPlugin — a real plugin over a WorkspaceTes
     }, 'figma', surface);
 
     expect(type).toBe('GROUP');
+  });
+
+  it.each(cornerRadiusCases)('normalizes $label on node insert', async ({ value, expected }) => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const backend = createPluginBackend(surface);
+
+    await backend.commit('insert rounded rect', [
+      { kind: 'create', ref: nodeId('rounded'), nodeKind: 'rect', config: { cornerRadius: value } },
+    ]);
+
+    const rect = [...graph.getAllNodes().values()].find((node) => node.type === 'rect')!;
+    const actual = rect.components.cornerRadius.cornerRadius;
+    expect(actual).toEqual(expected);
+    expect(actual.kind).toBe(expected.kind);
+  });
+
+  it.each(cornerRadiusCases)('normalizes $label on existing-node update', async ({ value, expected }) => {
+    const graph = doc.getPage(doc.getPages()[0]!.id)!.sceneGraph;
+    const rect = createNode('rect');
+    graph.addNode(rect);
+    const backend = createPluginBackend(surface);
+    await backend.findAll();
+
+    await backend.commit('update rounded rect', [
+      { kind: 'set-corner', ref: nodeId(rect.id), value },
+    ]);
+
+    const actual = graph.getNode(rect.id)!.components.cornerRadius.cornerRadius;
+    expect(actual).toEqual(expected);
+    expect(actual.kind).toBe(expected.kind);
   });
 
   it('evicts deleted nodes from the scalar snapshot cache', async () => {

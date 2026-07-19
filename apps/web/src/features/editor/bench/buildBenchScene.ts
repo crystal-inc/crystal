@@ -2,6 +2,7 @@ import { uniformValue } from '@repo/shared';
 import {
   createNode,
   buildTextDocFragment,
+  uniformCornerRadius,
   type PathVertex,
   type TextComponent,
 } from '@repo/engine/nodes';
@@ -414,7 +415,7 @@ function appendRealCard(graph: SceneGraph, ox: number, oy: number, i: number, rn
   const chip = createNode('rect', {
     transform: { x: 0, y: 0, width: 96, height: 28 },
     fills: { fills: [solidFill({ r: rnd(), g: rnd(), b: rnd(), a: 1 })] },
-    cornerRadius: { cornerRadius: 6 },
+    cornerRadius: { cornerRadius: uniformCornerRadius(6) },
   });
   graph.addNode(chip, card.id);
 
@@ -775,7 +776,7 @@ function buildParitySurface(graph: SceneGraph, seed = 9): void {
       createNode('rect', {
         transform: { x: 0, y: Y + 160, width: 100, height: 100 },
         fills: { fills: [solidFill({ r: 0.2, g: 0.7, b: 0.4, a: 1 })] },
-        cornerRadius: { cornerRadius: 28 },
+        cornerRadius: { cornerRadius: uniformCornerRadius(28) },
         cornerSmoothing: { cornerSmoothing: 0.6 },
       }),
       null,

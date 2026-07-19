@@ -10,6 +10,7 @@ import {
   type PathComponent,
   type PointsComponent,
   type SubPath,
+  cornerRadiusToTuple,
 } from '@repo/engine/nodes';
 import { nodeToSubPaths } from '@repo/engine/paths';
 import { borderRegion, type RectCornerRadii } from '@repo/engine/geometry';
@@ -268,12 +269,10 @@ function swapTargetVariantRef(targetSetId: string, graph: SceneGraph, registry: 
   return 0;
 }
 
-/** Normalize the corner radius (scalar or 4-tuple) to a [tl, tr, br, bl] tuple. */
+/** Normalize the canonical corner radius to the float4 wire order. */
 export function normalizeCornerRadius(
   corner: NodeComponents['cornerRadius'],
 ): readonly [number, number, number, number] {
   if (corner === undefined) return [0, 0, 0, 0];
-  const cr = corner.cornerRadius;
-  if (typeof cr === 'number') return [cr, cr, cr, cr];
-  return cr;
+  return cornerRadiusToTuple(corner.cornerRadius);
 }

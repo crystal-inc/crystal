@@ -2,7 +2,7 @@ import { perSideValue, uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, uniformCornerRadius } from '@repo/engine/nodes';
 import { borderRegion } from '@repo/engine/geometry';
 import type { SubPath } from '@repo/engine/nodes';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
@@ -106,7 +106,7 @@ describe('DeltaSerializerV2 — per-side stroke border contour', () => {
     const weight = perSideValue({ top: 10, right: 2, bottom: 4, left: 6 });
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 120, height: 80, rotation: 0 },
-      cornerRadius: { cornerRadius: 8 },
+      cornerRadius: { cornerRadius: uniformCornerRadius(8) },
       fills: { fills: [] },
       strokes: {
         strokes: [

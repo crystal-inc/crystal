@@ -1,4 +1,12 @@
 import { visualToStoredCorner, type Point } from '@repo/engine/geometry';
+import {
+  CORNER_RADIUS_CORNERS,
+  cornerRadiusEqual,
+  isPerCornerRadius,
+  uniformCornerRadius,
+  withCornerRadius,
+  type CornerRadius,
+} from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
 import type { CanvasInteraction } from '../CanvasInteraction';
 import type { CornerIndex, CornerRadiusHit } from '../helpers/chromeHitTest';
@@ -17,12 +25,12 @@ interface CornerRadiusState {
    * actually painted there (BUG#4).
    */
   storedCornerIndex: CornerIndex;
-  startRadius: number | [number, number, number, number];
+  startRadius: CornerRadius;
   cornerScreen: Point;
   diagNorm: Point;
   perCorner: boolean;
   /** Radius computed on the last pointermove — committed on pointerup. */
-  lastRadius: number | [number, number, number, number];
+  lastRadius: CornerRadius;
 }
 
 /** Corner positions as fractions of (width, height): TL, TR, BR, BL */
@@ -108,8 +116,8 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const dy = cy - cornerScreenY;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
 
-    const currentRadius = node.components.cornerRadius?.cornerRadius ?? 0;
-    const perCorner = e.altKey || Array.isArray(currentRadius);
+    const currentRadius = node.components.cornerRadius?.cornerRadius ?? uniformCornerRadius(0);
+    const perCorner = e.altKey || isPerCornerRadius(currentRadius);
 
     const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
@@ -158,16 +166,12 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const worldRadius = Math.max(0, Math.min(projected / (Math.SQRT2 * viewport.scale), maxRadius));
     const rounded = Math.round(worldRadius);
 
-    let nextRadius: number | [number, number, number, number];
+    let nextRadius: CornerRadius;
     if (perCorner) {
-      const current = node.components.cornerRadius?.cornerRadius ?? 0;
-      const arr: [number, number, number, number] = Array.isArray(current)
-        ? [...current]
-        : [current, current, current, current];
-      arr[storedCornerIndex] = rounded;
-      nextRadius = arr;
+      const current = node.components.cornerRadius?.cornerRadius ?? uniformCornerRadius(0);
+      nextRadius = withCornerRadius(current, CORNER_RADIUS_CORNERS[storedCornerIndex], rounded);
     } else {
-      nextRadius = rounded;
+      nextRadius = uniformCornerRadius(rounded);
     }
 
     this.state.lastRadius = nextRadius;
@@ -195,10 +199,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       return;
     }
 
-    const changed =
-      Array.isArray(lastRadius) || Array.isArray(startRadius)
-        ? JSON.stringify(lastRadius) !== JSON.stringify(startRadius)
-        : lastRadius !== startRadius;
+    const changed = !cornerRadiusEqual(lastRadius, startRadius);
 
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a
     // failing canonical op must not leave a stuck preview overlay or a

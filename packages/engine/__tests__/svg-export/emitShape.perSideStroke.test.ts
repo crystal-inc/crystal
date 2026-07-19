@@ -3,13 +3,14 @@ import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
+import { uniformCornerRadius } from '../../src/nodes/components/CornerRadius';
 
 describe('serializeNodeToSvg — per-side stroke', () => {
   it('emits a filled even-odd border <path> for a per-side stroke, not a scalar stroke-width', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 80, rotation: 0 },
-      cornerRadius: { cornerRadius: 8 },
+      cornerRadius: { cornerRadius: uniformCornerRadius(8) },
       fills: { fills: [] },
       strokes: {
         strokes: [

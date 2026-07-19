@@ -5,6 +5,7 @@ import {
   type BaseLocalBox,
 } from '../../../src/render-core/preview/PresenceModifierBridge';
 import type { GesturePresence, NodeComponentOverride } from '../../../src/core/PresenceProvider';
+import { perCornerRadius, uniformCornerRadius } from '@repo/engine/nodes';
 
 /**
  * A recording {@link ModifierSink}: every call is appended to `calls` so a test
@@ -148,7 +149,7 @@ describe('PresenceModifierBridge', () => {
     const { sink, calls } = recordingSink();
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
-    bridge.apply(presence('corner-radius', [['a', { cornerRadius: { cornerRadius: 8 } }]]));
+    bridge.apply(presence('corner-radius', [['a', { cornerRadius: { cornerRadius: uniformCornerRadius(8) } }]]));
 
     expect(calls).toEqual([
       { kind: 'clean' },
@@ -161,7 +162,10 @@ describe('PresenceModifierBridge', () => {
     const bridge = createPresenceModifierBridge(sink, resolver, baseLocalBox);
 
     bridge.apply(
-      presence('corner-radius', [['a', { cornerRadius: { cornerRadius: [1, 2, 3, 4] } }]]),
+      presence('corner-radius', [[
+        'a',
+        { cornerRadius: { cornerRadius: perCornerRadius({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) } },
+      ]]),
     );
 
     expect(calls).toEqual([
@@ -329,7 +333,7 @@ describe('PresenceModifierBridge — frame-to-frame diffing (P0 #20)', () => {
 
     // Gesture B, next frame, SAME node, different kind (corner-radius).
     bridge.apply(
-      presence('corner-radius', [['a', { cornerRadius: { cornerRadius: 8 } }]], 'gesture-B'),
+      presence('corner-radius', [['a', { cornerRadius: { cornerRadius: uniformCornerRadius(8) } }]], 'gesture-B'),
     );
 
     expect(calls[0]).toEqual({ kind: 'clean' });

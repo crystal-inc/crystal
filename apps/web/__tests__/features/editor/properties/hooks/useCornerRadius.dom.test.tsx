@@ -11,7 +11,7 @@ import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocal
 import { useCornerRadius } from '@/features/editor/ui/properties/hooks/useCornerRadius';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { MIXED } from '@/features/editor/core/utils/mixed';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, perCornerRadius, uniformCornerRadius } from '@repo/engine/nodes';
 
 async function setup(): Promise<{
   doc: WorkspaceDoc;
@@ -39,7 +39,7 @@ describe('useCornerRadius', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: 12 } }),
+      ...createNode('rect', { cornerRadius: { cornerRadius: uniformCornerRadius(12) } }),
       id: 'a',
     });
 
@@ -52,11 +52,11 @@ describe('useCornerRadius', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: 4 } }),
+      ...createNode('rect', { cornerRadius: { cornerRadius: uniformCornerRadius(4) } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: 8 } }),
+      ...createNode('rect', { cornerRadius: { cornerRadius: uniformCornerRadius(8) } }),
       id: 'b',
     });
 
@@ -68,11 +68,11 @@ describe('useCornerRadius', () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: 4 } }),
+      ...createNode('rect', { cornerRadius: { cornerRadius: uniformCornerRadius(4) } }),
       id: 'a',
     });
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: 8 } }),
+      ...createNode('rect', { cornerRadius: { cornerRadius: uniformCornerRadius(8) } }),
       id: 'b',
     });
 
@@ -87,22 +87,22 @@ describe('useCornerRadius', () => {
       await Promise.resolve();
     });
 
-    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(16);
-    expect(page.sceneGraph.getNode('b')?.components.cornerRadius?.cornerRadius).toBe(16);
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(16));
+    expect(page.sceneGraph.getNode('b')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(16));
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     await act(async () => {
       doc.undo.undo();
     });
-    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(4);
-    expect(page.sceneGraph.getNode('b')?.components.cornerRadius?.cornerRadius).toBe(8);
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(4));
+    expect(page.sceneGraph.getNode('b')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(8));
   });
 
   it('setUniform SCRUB previews on LocalScene (graph pristine) and batches to ONE undo entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: 0 } }),
+      ...createNode('rect', { cornerRadius: { cornerRadius: uniformCornerRadius(0) } }),
       id: 'a',
     });
     // A live overlay + current doc so the scrub previews on LocalScene and the
@@ -129,16 +129,16 @@ describe('useCornerRadius', () => {
 
     // INVARIANT: no graph write during the preview — committed value + version
     // are untouched; the overlay carries the live radius.
-    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(0);
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(0));
     expect(page.sceneGraph.getVersion()).toBe(versionBefore);
-    expect(localScene.getEffectiveNode('a')?.components.cornerRadius?.cornerRadius).toBe(9);
+    expect(localScene.getEffectiveNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(9));
     expect(doc.undo.undoStackLength).toBe(baseline);
 
     // Release → the whole scrub lands as ONE undo entry with the final value.
     await act(async () => {
       await result.current.gesture.commit();
     });
-    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(9);
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(9));
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
     // Overlay released back to pass-through.
     expect(localScene.isOverridden('a')).toBe(false);
@@ -147,14 +147,14 @@ describe('useCornerRadius', () => {
     await act(async () => {
       doc.undo.undo();
     });
-    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(0);
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(0));
   });
 
   it('toggleMode DISCRETE edit is its own single undo entry', async () => {
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
     page.sceneGraph.addNode({
-      ...createNode('rect', { cornerRadius: { cornerRadius: 6 } }),
+      ...createNode('rect', { cornerRadius: { cornerRadius: uniformCornerRadius(6) } }),
       id: 'a',
     });
 
@@ -170,13 +170,15 @@ describe('useCornerRadius', () => {
       await Promise.resolve();
     });
 
-    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual([6, 6, 6, 6]);
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(
+      perCornerRadius({ topLeft: 6, topRight: 6, bottomRight: 6, bottomLeft: 6 }),
+    );
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     await act(async () => {
       doc.undo.undo();
     });
-    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(6);
+    expect(page.sceneGraph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(6));
   });
 
   it('reports supportsPerCorner=false for radial shapes (polygon/star), true for rect', async () => {
@@ -185,9 +187,9 @@ describe('useCornerRadius', () => {
     // toggle for them — a tuple would silently drop all rounding.
     const { doc, wrapper } = await setup();
     const page = doc.getPages()[0];
-    page.sceneGraph.addNode({ ...createNode('rect', { cornerRadius: { cornerRadius: 8 } }), id: 'r' });
-    page.sceneGraph.addNode({ ...createNode('star', { cornerRadius: { cornerRadius: 8 } }), id: 's' });
-    page.sceneGraph.addNode({ ...createNode('polygon', { cornerRadius: { cornerRadius: 8 } }), id: 'p' });
+    page.sceneGraph.addNode({ ...createNode('rect', { cornerRadius: { cornerRadius: uniformCornerRadius(8) } }), id: 'r' });
+    page.sceneGraph.addNode({ ...createNode('star', { cornerRadius: { cornerRadius: uniformCornerRadius(8) } }), id: 's' });
+    page.sceneGraph.addNode({ ...createNode('polygon', { cornerRadius: { cornerRadius: uniformCornerRadius(8) } }), id: 'p' });
 
     expect(renderHook(() => useCornerRadius(['r']), { wrapper }).result.current.supportsPerCorner).toBe(true);
     expect(renderHook(() => useCornerRadius(['s']), { wrapper }).result.current.supportsPerCorner).toBe(false);

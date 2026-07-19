@@ -9,6 +9,7 @@ import {
 } from './components/RadialShape';
 import { DEFAULT_STAR_INNER_RATIO } from '../geometry/radialShape';
 import { assertNever } from '../utils/assert';
+import { uniformCornerRadius } from './components/CornerRadius';
 
 /** Human-readable default names shown in the layers panel + property header. */
 export const DEFAULT_NODE_NAMES: Record<NodeType, string> = {
@@ -56,7 +57,7 @@ function makeStrokeLine() {
 }
 
 const DEFAULT_CORNER_RADIUS = {
-  cornerRadius: 0 as number | [number, number, number, number],
+  cornerRadius: uniformCornerRadius(0),
 };
 const DEFAULT_CORNER_SMOOTHING = {
   cornerSmoothing: 0,

@@ -1,5 +1,11 @@
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
-import { getGeometryConfig } from '@repo/engine/nodes';
+import {
+  cornerRadiusFromTuple,
+  cornerRadiusToTuple,
+  getGeometryConfig,
+  uniformCornerRadiusValue,
+  uniformCornerRadius,
+} from '@repo/engine/nodes';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
 import { useImperativeEdit } from '@/features/editor/ui/properties/hooks/useImperativeEdit';
@@ -46,7 +52,11 @@ export function useCornerRadius(ids: readonly string[]) {
   // is a single field, so the value IS the whole component — no committed read
   // needed. Previews on LocalScene during a gesture, one atomic on release.
   const writeRadius = (label: string, value: RadiusValue) => {
-    editPatch(label, () => ({ cornerRadius: { cornerRadius: value } }));
+    editPatch(label, () => ({
+      cornerRadius: {
+        cornerRadius: typeof value === 'number' ? uniformCornerRadius(value) : cornerRadiusFromTuple(value),
+      },
+    }));
   };
 
   const writeSmoothing = (label: string, value: number) => {
@@ -54,7 +64,11 @@ export function useCornerRadius(ids: readonly string[]) {
   };
 
   const cr = read<RadiusValue>(
-    (n) => n.components.cornerRadius?.cornerRadius ?? 0,
+    (n) => {
+      const radius = n.components.cornerRadius?.cornerRadius;
+      if (!radius) return 0;
+      return uniformCornerRadiusValue(radius) ?? cornerRadiusToTuple(radius);
+    },
     radiusEq,
   );
   const cs = read((n) => n.components.cornerSmoothing?.cornerSmoothing ?? 0);
@@ -103,7 +117,9 @@ export function useCornerRadius(ids: readonly string[]) {
             return [v, v, v, v] as [number, number, number, number];
           })();
       editImperative(EDIT_LABEL.cornerRadiusMode, (id) =>
-        updateComponent(id, 'cornerRadius', { cornerRadius: next }),
+        updateComponent(id, 'cornerRadius', {
+          cornerRadius: typeof next === 'number' ? uniformCornerRadius(next) : cornerRadiusFromTuple(next),
+        }),
       );
     },
     setUniform: (v: number) => {
