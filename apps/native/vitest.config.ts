@@ -5,23 +5,34 @@ import { viteExtensions } from '@repo/platform-resolution';
 import { nativeTargetForMode } from './vite.config';
 
 export default defineConfig(({ mode }) => {
+  const expectedPlatformProbe = (() => {
+    switch (mode) {
+      case 'tauri-macos':
+        return 'tauri';
+      case 'tauri-ios':
+        return 'tauri-ios';
+      default:
+        throw new Error(`Unknown native Vitest mode: ${mode}`);
+    }
+  })();
   const target = nativeTargetForMode(mode);
   const resolution = {
     alias: { '@': resolve(__dirname, '../../packages/client/product/src') },
     extensions: viteExtensions(target),
   };
-  const expectedPlatformProbe = target.os === 'ios' ? 'tauri-ios' : 'tauri';
   return {
     resolve: resolution,
     plugins: [react()],
     test: {
       projects: [
         {
+          define: {
+            __NATIVE_PLATFORM_PROBE__: JSON.stringify(expectedPlatformProbe),
+          },
           resolve: resolution,
           test: {
             name: 'unit',
             environment: 'node',
-            env: { NATIVE_PLATFORM_PROBE: expectedPlatformProbe },
             include: ['__tests__/**/*.test.ts'],
           },
         },
