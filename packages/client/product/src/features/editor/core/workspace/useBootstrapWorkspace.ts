@@ -105,7 +105,9 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
         setResult({ state: 'ready', doc: boot.doc, surface: boot.surface });
       })
       .catch((err) => {
-        if (bootstrapController.signal.aborted) return;
+        const wasAlreadyAborted = bootstrapController.signal.aborted;
+        bootstrapController.abort();
+        if (wasAlreadyAborted) return;
         console.error('[useBootstrapWorkspace] boot failed', err);
         if (!cancelled) {
           setResult({

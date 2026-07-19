@@ -12,12 +12,16 @@
       "outputs": ["dist/**"]
     },
     "build:wasm": {
+      "cache": false,
       "dependsOn": ["//#ensure:links"],
+      "env": ["RUSTFLAGS"],
       "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/build-wasm.sh", "scripts/ensure-wasm.sh", "scripts/wasm-input-fingerprint.sh"],
       "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
     },
     "ensure:wasm": {
+      "cache": false,
       "dependsOn": ["//#ensure:links"],
+      "env": ["RUSTFLAGS"],
       "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/build-wasm.sh", "scripts/ensure-wasm.sh", "scripts/wasm-input-fingerprint.sh"],
       "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
     },
@@ -51,11 +55,13 @@
       "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"]
     },
     "build:macos": {
+      "cache": false,
       "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
     },
     "build:ios": {
+      "cache": false,
       "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"],
       "inputs": ["$TURBO_DEFAULT$", ".env*"],
       "outputs": ["dist/**"]
@@ -68,7 +74,7 @@
     "web#dev": {
       "cache": false,
       "persistent": true,
-      "dependsOn": ["//#ensure:links", "@repo/render-core#build:wasm"]
+      "dependsOn": ["//#ensure:links", "@repo/render-core#ensure:wasm"]
     }
   }
 }
