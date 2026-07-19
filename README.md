@@ -37,7 +37,7 @@ Dependencies point toward the package that owns a concept. Applications compose 
 | [`@repo/workspace`](packages/workspace/README.md)     | `WorkspaceDoc`, pages, Yjs persistence, atomic actions, undo, indexes, and the host-facing workspace surface.          |
 | [`@repo/renderer`](packages/renderer/README.md)       | Canvas interactions, scene projection, delta serialization, editor chrome, text layout, and render-core orchestration. |
 | [`@repo/render-core`](packages/render-core/README.md) | Rust/Skia rasterization, scene mirror, tile cache, WASM/WebGL host, and native Metal host.                             |
-| [`@repo/ui-kit`](packages/ui-kit/README.md)           | Shared React primitives and presentation-only component systems.                                                       |
+| [`@repo/ui-kit`](packages/client/ui-kit/README.md)    | Shared React primitives and presentation-only component systems.                                                       |
 | [`@repo/shared`](packages/shared/README.md)           | Small framework-neutral utilities and opt-in React hooks.                                                              |
 
 ### Platform packages
@@ -48,7 +48,7 @@ Dependencies point toward the package that owns a concept. Applications compose 
 | `glaze-plugin-runtime-native`                                            | Rust QuickJS guest runtime, native network broker, and macOS XPC sandbox host. Documented with the plugin platform.              |
 | [`@glaze/universal-plugin`](packages/plugins/universal-plugin/README.md) | Host-neutral plugin SDK, capability registry, operation IR, adapters, façades, and `uplug` tooling.                              |
 | [`@repo/api-contracts`](packages/server/api-contracts/README.md)         | Shared oRPC/Zod request and response contracts for the web client and server.                                                    |
-| [`@repo/eslint-config`](packages/eslint-config/README.md)                | Shared ESLint flat configurations and architectural boundary rules.                                                              |
+| [`@repo/eslint-config`](packages/tooling/eslint-config/README.md)        | Shared ESLint flat configurations and architectural boundary rules.                                                              |
 
 The optional private AI workspace is integrated only through host contracts. Its implementation and documentation are maintained in its own repository.
 
@@ -140,10 +140,10 @@ Package references:
 - [`packages/workspace`](packages/workspace/README.md)
 - [`packages/renderer`](packages/renderer/README.md)
 - [`packages/render-core`](packages/render-core/README.md)
-- [`packages/ui-kit`](packages/ui-kit/README.md)
-- [`packages/ui-kit` drag system](packages/ui-kit/src/list/drag/README.md)
+- [`packages/ui-kit`](packages/client/ui-kit/README.md)
+- [`packages/ui-kit` drag system](packages/client/ui-kit/src/list/drag/README.md)
 - [`packages/shared`](packages/shared/README.md)
-- [`packages/eslint-config`](packages/eslint-config/README.md)
+- [`packages/eslint-config`](packages/tooling/eslint-config/README.md)
 - [`packages/plugins`](packages/plugins/README.md)
 - [`packages/plugins/plugin-runtime-native` macOS host](packages/plugins/plugin-runtime-native/macos/README.md)
 - [`packages/plugins/universal-plugin`](packages/plugins/universal-plugin/README.md)
