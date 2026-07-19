@@ -10,8 +10,14 @@ import {
 } from '@repo/platform-resolution';
 
 export const nativePlatformTarget: PlatformTarget = { host: 'tauri' };
+export const nativeDevServer = {
+  host: '127.0.0.1',
+  port: 5172,
+  strictPort: true,
+} as const;
 
 export default defineConfig({
+  server: nativeDevServer,
   resolve: {
     alias: {
       '@': resolve(__dirname, '../../packages/client/product/src'),

@@ -126,6 +126,7 @@ describe('native composition root', () => {
 
   it('uses the same frontend config for macOS and iOS commands', () => {
     expect(packageJson.scripts['dev:macos']).toBe(packageJson.scripts['dev:ios']);
+    expect(packageJson.scripts['dev:macos']).toBe('vite');
     expect(packageJson.scripts['build:macos']).toBe(packageJson.scripts['build:ios']);
     expect(packageJson.scripts['build:macos']).toContain('tsc -b');
     expect(packageJson.scripts['test:macos']).toBe(packageJson.scripts['test:ios']);
