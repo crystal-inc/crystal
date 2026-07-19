@@ -1,3 +1,4 @@
+import { uniformValue } from '@repo/shared';
 import type { INode } from 'svgson';
 import { createNode } from '../nodes/factory';
 import type { BaseNode, PathComponent } from '../nodes/types';
@@ -11,7 +12,7 @@ import { shapeToD } from './shapeToD';
 import type { SkipReportBuilder } from './skipReport';
 import { convertImageElement } from './convertImage';
 import { convertTextElement } from './convertText';
-import { uniformStrokeWeight, type Effect, type Fill, type Stroke } from '@repo/paint';
+import { type Effect, type Fill, type Stroke } from '@repo/paint';
 import { parseFilter } from './convertFilter';
 import { applyClipPath } from './applyClipPath';
 import { localizePath } from './localizePath';
@@ -209,7 +210,7 @@ function resolveStrokes(
 ): Stroke[] {
   const paint = resolvePaintValue(style.stroke, style.strokeOpacity * style.opacity, style.currentColor, defs, elementBox);
   return paint
-    ? [{ paint, weight: uniformStrokeWeight(style.strokeWidth), opacity: 1, position: 'center', visible: true, blendMode: 'normal' }]
+    ? [{ paint, weight: uniformValue(style.strokeWidth), opacity: 1, position: 'center', visible: true, blendMode: 'normal' }]
     : [];
 }
 

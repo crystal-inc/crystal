@@ -1,8 +1,8 @@
+import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { WebImportLayerTree } from '@repo/api-contracts';
 import type { BaseNode } from '@repo/engine/nodes';
-import { uniformStrokeWeight } from '@repo/paint';
 import { convertWebLayers } from '@/features/web-import/convert/convertWebLayers';
 import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from './fixtures/sampleTree';
 
@@ -185,7 +185,7 @@ describe('convertWebLayers', () => {
     const root = nodes.find((n) => n.id === rootIds[0]);
     expect(root?.components.strokes?.strokes[0]).toMatchObject({
       paint: { type: 'solid', color: { r: 0, g: 0.6, b: 0, a: 1 } },
-      weight: uniformStrokeWeight(3),
+      weight: uniformValue(3),
       position: 'inside',
     });
     expect(root?.components.effects?.effects[0]).toMatchObject({ type: 'dropShadow', radius: 12, offset: { x: 0, y: 4 } });

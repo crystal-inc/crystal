@@ -44,6 +44,7 @@
  *                        content (drift detection); a MISSING file FAILS.
  */
 
+import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -53,7 +54,7 @@ import { fileURLToPath } from 'node:url';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode, type BaseNode } from '@repo/engine/nodes';
 import type { Stroke, Effect } from '@repo/paint';
-import { BLACK, uniformStrokeWeight } from '@repo/paint';
+import { BLACK } from '@repo/paint';
 import {
   getRotatedCornersWorld,
   boundsFromPoints,
@@ -246,7 +247,7 @@ const caseInputs = (): fc.Arbitrary<CaseInputs> =>
 function toStroke(spec: StrokeSpec): Stroke {
   return {
     paint: { type: 'solid', color: BLACK },
-    weight: uniformStrokeWeight(spec.width),
+    weight: uniformValue(spec.width),
     opacity: 1,
     position: spec.position,
     visible: spec.visible,

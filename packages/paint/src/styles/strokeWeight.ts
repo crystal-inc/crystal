@@ -1,18 +1,8 @@
-import type { Edge, EdgeValues } from '@repo/shared';
-import { EDGE_KEYS, uniformEdges, mapEdges, edgeValuesEqual } from '@repo/shared';
+import type { Edge, PerSideValue } from '@repo/shared';
+import { EDGE_KEYS, uniformValue, perSideValue, mapEdges, edgeValuesEqual } from '@repo/shared';
 import type { StrokeWeight } from '../types/stroke';
 
-type PerSideWeight = Extract<StrokeWeight, { kind: 'per-side' }>;
-
-/** Build a uniform stroke weight. */
-export function uniformStrokeWeight(value: number): StrokeWeight {
-  return { kind: 'uniform', value };
-}
-
-/** Build a per-side stroke weight (copies `values` defensively). */
-export function perSideStrokeWeight(values: EdgeValues<number>): StrokeWeight {
-  return { kind: 'per-side', values: { ...values } };
-}
+type PerSideWeight = PerSideValue<number>;
 
 /**
  * The effective SCALAR width — the single number consumers use for bounds,
@@ -35,8 +25,8 @@ export function strokeWeightEdge(weight: StrokeWeight, edge: Edge): number {
 /** Expand to a per-side weight — a uniform weight copies its value to all four sides. */
 export function expandStrokeWeight(weight: StrokeWeight): PerSideWeight {
   return weight.kind === 'per-side'
-    ? { kind: 'per-side', values: { ...weight.values } }
-    : { kind: 'per-side', values: uniformEdges(weight.value) };
+    ? perSideValue(weight.values)
+    : perSideValue({ top: weight.value, right: weight.value, bottom: weight.value, left: weight.value });
 }
 
 /** Collapse a per-side weight to uniform ONLY when all four sides are equal. */
@@ -44,7 +34,7 @@ export function collapseStrokeWeight(weight: StrokeWeight): StrokeWeight {
   if (weight.kind === 'uniform') return weight;
   const { top, right, bottom, left } = weight.values;
   return top === right && right === bottom && bottom === left
-    ? { kind: 'uniform', value: top }
+    ? uniformValue(top)
     : weight;
 }
 
@@ -55,21 +45,21 @@ export function collapseStrokeWeight(weight: StrokeWeight): StrokeWeight {
  */
 export function withStrokeWeightEdge(weight: StrokeWeight, edge: Edge, value: number): StrokeWeight {
   const per = expandStrokeWeight(weight);
-  return { kind: 'per-side', values: { ...per.values, [edge]: value } };
+  return perSideValue({ ...per.values, [edge]: value });
 }
 
 /** Map every scalar edge through `fn` (uniform maps its value; per-side maps all sides). */
 export function mapStrokeWeight(weight: StrokeWeight, fn: (value: number) => number): StrokeWeight {
   return weight.kind === 'uniform'
-    ? { kind: 'uniform', value: fn(weight.value) }
-    : { kind: 'per-side', values: mapEdges(weight.values, fn) };
+    ? uniformValue(fn(weight.value))
+    : perSideValue(mapEdges(weight.values, fn));
 }
 
 /** Deep-copy a stroke weight (no shared `values` reference). */
 export function cloneStrokeWeight(weight: StrokeWeight): StrokeWeight {
   return weight.kind === 'uniform'
-    ? { kind: 'uniform', value: weight.value }
-    : { kind: 'per-side', values: { ...weight.values } };
+    ? uniformValue(weight.value)
+    : perSideValue(weight.values);
 }
 
 /** Structural equality — a uniform and an all-equal per-side never compare equal. */
@@ -100,22 +90,19 @@ export function parseStrokeWeight(raw: unknown): StrokeWeight | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as { kind?: unknown; value?: unknown; values?: unknown };
   if (r.kind === 'uniform') {
-    return isFiniteNonNegative(r.value) ? { kind: 'uniform', value: r.value } : null;
+    return isFiniteNonNegative(r.value) ? uniformValue(r.value) : null;
   }
   if (r.kind === 'per-side') {
     const v = r.values;
     if (typeof v !== 'object' || v === null) return null;
     const edges = v as Record<Edge, unknown>;
     if (!EDGE_KEYS.every((edge) => isFiniteNonNegative(edges[edge]))) return null;
-    return {
-      kind: 'per-side',
-      values: {
-        top: edges.top as number,
-        right: edges.right as number,
-        bottom: edges.bottom as number,
-        left: edges.left as number,
-      },
-    };
+    return perSideValue({
+      top: edges.top as number,
+      right: edges.right as number,
+      bottom: edges.bottom as number,
+      left: edges.left as number,
+    });
   }
   return null;
 }

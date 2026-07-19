@@ -1,5 +1,5 @@
+import { uniformValue } from '@repo/shared';
 import * as Y from 'yjs';
-import { uniformStrokeWeight } from '@repo/paint';
 import type { NodeComponents, NodeType } from './types';
 import { DEFAULT_TEXT_PRESET } from './presets';
 import { createInitialTextDoc } from './text/createInitialTextDoc';
@@ -48,7 +48,7 @@ function makeFill(color: { r: number; g: number; b: number; a: number }) {
 function makeStrokeLine() {
   return {
     paint: { type: 'solid' as const, color: { r: 0, g: 0, b: 0, a: 1 } },
-    weight: uniformStrokeWeight(1),
+    weight: uniformValue(1),
     opacity: 1,
     position: 'center' as const,
     visible: true,
@@ -190,7 +190,7 @@ export function getNodeDefaults(type: NodeType): Partial<NodeComponents> {
         strokes: {
           strokes: [{
             paint: { type: 'solid', color: { r: 1, g: 1, b: 1, a: 1 } },
-            weight: uniformStrokeWeight(1),
+            weight: uniformValue(1),
             opacity: 0.1,
             position: 'inside',
             visible: true,

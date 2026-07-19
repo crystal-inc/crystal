@@ -1,5 +1,6 @@
+import { uniformValue } from '@repo/shared';
 import type { WebImportLayerNode } from '@repo/api-contracts';
-import { solidFill, uniformStrokeWeight, type Fill, type Stroke } from '@repo/paint';
+import { solidFill, type Fill, type Stroke } from '@repo/paint';
 
 type WebFill = WebImportLayerNode['fills'][number];
 type WebStroke = NonNullable<WebImportLayerNode['strokes']>[number];
@@ -28,7 +29,7 @@ export function convertStrokes(strokes: readonly WebStroke[] | undefined): Strok
   if (!strokes) return [];
   return strokes.map((s) => ({
     paint: { type: 'solid', color: s.color },
-    weight: uniformStrokeWeight(s.weight),
+    weight: uniformValue(s.weight),
     opacity: 1,
     position: 'inside',
     visible: true,

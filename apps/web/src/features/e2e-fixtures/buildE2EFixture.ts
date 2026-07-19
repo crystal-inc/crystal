@@ -1,3 +1,4 @@
+import { uniformValue } from '@repo/shared';
 import {
   createNode,
   hasComponent,
@@ -8,7 +9,6 @@ import {
 import type { SceneGraph } from '@repo/engine/scene';
 import {
   solidFill,
-  uniformStrokeWeight,
   type Effect,
   type EffectType,
   type LinearGradientPaint,
@@ -479,7 +479,7 @@ export function buildRendererCanonicalEffects(graph: SceneGraph): void {
       strokes: [
         {
           paint: { type: 'solid', color: RED },
-          weight: uniformStrokeWeight(6),
+          weight: uniformValue(6),
           opacity: 1,
           position: 'outside',
           visible: true,

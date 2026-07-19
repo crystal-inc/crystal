@@ -3,11 +3,10 @@ import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import type { BaseNode, NodeComponents } from '@repo/engine/nodes';
 import { hasComponent } from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
-import { generateId } from '@repo/shared';
+import { generateId, uniformValue } from '@repo/shared';
 import {
   createColorStop,
   strokeScalarWidth,
-  uniformStrokeWeight,
   type Fill,
   type Paint,
   type Stroke,
@@ -165,7 +164,7 @@ function fromGlazeFill(fill: GlazeFill): Fill {
 
 function fromGlazeStroke(stroke: GlazeStroke): Stroke {
   const { width, ...rest } = stroke;
-  return { ...rest, paint: fromGlazePaint(stroke.paint), weight: uniformStrokeWeight(width) };
+  return { ...rest, paint: fromGlazePaint(stroke.paint), weight: uniformValue(width) };
 }
 
 function fromGlazeNodeComponents(

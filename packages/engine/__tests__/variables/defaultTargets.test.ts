@@ -13,13 +13,13 @@
  * `applyVariable`; this helper only describes the click-without-context
  * default.
  */
+import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
-import { uniformStrokeWeight } from '@repo/paint';
 import { defaultTargetsForVariable } from '../../src/variables/apply';
 import { createNode } from '../../src/nodes/factory';
 
 const FILL = { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, opacity: 1, visible: true, blendMode: 'normal' } as const;
-const STROKE = { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(1), opacity: 1, visible: true, blendMode: 'normal', position: 'center' } as const;
+const STROKE = { paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(1), opacity: 1, visible: true, blendMode: 'normal', position: 'center' } as const;
 
 describe('defaultTargetsForVariable', () => {
   it('sizing fans out to width AND height', () => {
