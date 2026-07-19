@@ -39,6 +39,7 @@ import { indexAfter } from '../crdt/FractionalIndex';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { IS_DEV } from '../utils/env';
+import { decodeCornerRadius } from './cornerRadiusSchema';
 import {
   writeInitialKeyedRows,
   writeKeyedRows,
@@ -137,7 +138,7 @@ export function buildNodeYMap(
   writeTransform(yNode, node.components.transform);
   writeAppearance(yNode, node.components.appearance);
   if (node.components.cornerRadius) {
-    yNode.set(CORNER_RADIUS, node.components.cornerRadius.cornerRadius);
+    yNode.set(CORNER_RADIUS, decodeCornerRadius(node.components.cornerRadius.cornerRadius));
   }
   if (node.components.cornerSmoothing) {
     yNode.set(CORNER_SMOOTHING, node.components.cornerSmoothing.cornerSmoothing);
@@ -255,7 +256,7 @@ export function writeComponentPartial<K extends keyof NodeComponents>(
       return;
     case 'cornerRadius': {
       const p = partial as Partial<NonNullable<NodeComponents['cornerRadius']>>;
-      if (p.cornerRadius !== undefined) yNode.set(CORNER_RADIUS, p.cornerRadius);
+      if (p.cornerRadius !== undefined) yNode.set(CORNER_RADIUS, decodeCornerRadius(p.cornerRadius));
       return;
     }
     case 'cornerSmoothing': {

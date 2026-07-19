@@ -17,7 +17,6 @@ import type {
   ComponentPropertyDefsComponent,
   ComponentPropertiesComponent,
   ComponentPropertyRefsComponent,
-  CornerRadiusComponent,
   EffectsComponent,
   ExportSettingsComponent,
   FillComponent,
@@ -106,6 +105,7 @@ import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { decodeStrokeWeight } from './strokeWeightSchema';
 import { SceneSchemaError } from './errors';
+import { decodeCornerRadius } from './cornerRadiusSchema';
 
 /**
  * Build a fresh `BaseNode` POJO from a Y.Map, reusing unchanged component
@@ -184,7 +184,7 @@ function assignComponent(
     case 'cornerRadius':
       if (yNode.has(CORNER_RADIUS)) {
         components.cornerRadius = {
-          cornerRadius: yNode.get(CORNER_RADIUS) as CornerRadiusComponent['cornerRadius'],
+          cornerRadius: decodeCornerRadius(yNode.get(CORNER_RADIUS)),
         };
       } else {
         delete components.cornerRadius;

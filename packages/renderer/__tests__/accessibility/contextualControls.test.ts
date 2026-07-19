@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createNode } from '@repo/engine/nodes';
+import { cornerRadiusToTuple, createNode, perCornerRadius, uniformCornerRadius } from '@repo/engine/nodes';
 import type { PathVertex, TransformComponent } from '@repo/engine/nodes';
 import { computeCombinedBounds, getWorldTransform, WorldTransformCache, worldToScreen } from '@repo/engine/geometry';
 import type { Point, ViewportState } from '@repo/engine/geometry';
@@ -606,8 +606,7 @@ function cornerRadiusPositions(
   const node = graph.getNode(id)!;
   const world = getWorldTransform(graph, id);
   const { width, height } = node.components.transform;
-  const raw = node.components.cornerRadius!.cornerRadius;
-  const stored: [number, number, number, number] = Array.isArray(raw) ? raw : [raw, raw, raw, raw];
+  const stored = cornerRadiusToTuple(node.components.cornerRadius!.cornerRadius);
   const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
   return cornerHandleScreenPositions({
     x: world.x,
@@ -635,7 +634,7 @@ describe('projectCornerRadiusControls', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 100, y: 200, width: 120, height: 80, rotation: 0 },
-      cornerRadius: { cornerRadius: 30 },
+      cornerRadius: { cornerRadius: uniformCornerRadius(30) },
     });
     rect.name = 'Card';
     graph.addNode(rect);
@@ -680,7 +679,7 @@ describe('projectCornerRadiusControls', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 200, height: 200, rotation: 0 },
-      cornerRadius: { cornerRadius: 2 },
+      cornerRadius: { cornerRadius: uniformCornerRadius(2) },
     });
     rect.name = 'Small radius';
     graph.addNode(rect);
@@ -702,7 +701,7 @@ describe('projectCornerRadiusControls', () => {
     const graph = createStandaloneSceneGraph();
     const rect = createNode('rect', {
       transform: { x: 100, y: 200, width: 120, height: 80, rotation: 30 },
-      cornerRadius: { cornerRadius: 24 },
+      cornerRadius: { cornerRadius: uniformCornerRadius(24) },
     });
     rect.name = 'Rotated';
     graph.addNode(rect);
@@ -732,7 +731,7 @@ describe('projectCornerRadiusControls', () => {
         rotation: 0,
         flipHorizontal: true,
       },
-      cornerRadius: { cornerRadius: [10, 40, 20, 30] },
+      cornerRadius: { cornerRadius: perCornerRadius({ topLeft: 10, topRight: 40, bottomRight: 20, bottomLeft: 30 }) },
     });
     rect.name = 'Flipped';
     graph.addNode(rect);
@@ -798,7 +797,7 @@ describe('projectCornerRadiusControls', () => {
         height: 200,
         rotation: 0,
       },
-      cornerRadius: { cornerRadius: 8 },
+      cornerRadius: { cornerRadius: uniformCornerRadius(8) },
     });
     rect.name = 'Tiny';
     graph.addNode(rect);
@@ -818,7 +817,7 @@ describe('projectCornerRadiusControls', () => {
         height: atWorldSize,
         rotation: 0,
       },
-      cornerRadius: { cornerRadius: 4 },
+      cornerRadius: { cornerRadius: uniformCornerRadius(4) },
     });
     rect.name = 'At threshold';
     graph.addNode(rect);
@@ -839,7 +838,7 @@ describe('projectCornerRadiusControls', () => {
         rotation: 20,
         flipHorizontal: true,
       },
-      cornerRadius: { cornerRadius: [10, 40, 20, 30] },
+      cornerRadius: { cornerRadius: perCornerRadius({ topLeft: 10, topRight: 40, bottomRight: 20, bottomLeft: 30 }) },
     });
     rect.name = 'Shared';
     graph.addNode(rect);

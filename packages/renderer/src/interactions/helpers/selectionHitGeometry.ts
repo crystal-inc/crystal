@@ -16,7 +16,7 @@ import {
   type HandlePosition,
   type Point,
 } from '@repo/engine/geometry';
-import { hasComponent, shouldHideSelectionHandles } from '@repo/engine/nodes';
+import { cornerRadiusToTuple, hasComponent, shouldHideSelectionHandles, uniformCornerRadius } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { PresenceProvider } from '../../core/PresenceProvider';
@@ -254,8 +254,10 @@ export function buildCornerRadiusHitHandles(
   // Prefer the live presence radii (mid-gesture preview) over the committed value,
   // matching the renderer so the handle inset tracks the live rounding.
   const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
-  const cr = presenceOverride?.cornerRadius?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
-  const stored: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
+  const cr = presenceOverride?.cornerRadius?.cornerRadius
+    ?? node.components.cornerRadius?.cornerRadius
+    ?? uniformCornerRadius(0);
+  const stored = cornerRadiusToTuple(cr);
 
   // `cornerHandleScreenPositions` places handle i at box-corner i (frac order).
   // For a flipped node the radius painted at box-corner i is the STORED radius at

@@ -6,6 +6,7 @@ import { writeResolvedValue, resolveAndWriteSource } from '../../../src/variable
 import type { SceneGraph } from '../../../src/scene';
 import { createStandaloneSceneGraph, createStandaloneVariableStore } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
+import { perCornerRadius, uniformCornerRadius } from '../../../src/nodes/components/CornerRadius';
 import { DEFAULT_LAYOUT_CONFIG } from '../../../src/layout/defaults';
 import { type Fill, type Stroke, type Effect, type RGBA } from '@repo/paint';
 import type { ParsedLiteral } from '../../../src/variables/source/literalParsers';
@@ -351,47 +352,57 @@ describe('writeResolvedValue', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'all' }, dim(16));
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toBe(16);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(16));
     });
 
     it('converts number to tuple when writing individual corner', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', { cornerRadius: 0 });
+      graph.updateComponent(id, 'cornerRadius', { cornerRadius: uniformCornerRadius(0) });
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'topLeft' }, dim(8));
 
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([8, 0, 0, 0]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+        perCornerRadius({ topLeft: 8, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
+      );
     });
 
     it('preserves existing tuple when writing individual corner', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', { cornerRadius: [4, 8, 12, 16] });
+      graph.updateComponent(id, 'cornerRadius', {
+        cornerRadius: perCornerRadius({ topLeft: 4, topRight: 8, bottomRight: 12, bottomLeft: 16 }),
+      });
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'bottomRight' }, dim(99));
 
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([4, 8, 99, 16]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+        perCornerRadius({ topLeft: 4, topRight: 8, bottomRight: 99, bottomLeft: 16 }),
+      );
     });
 
     it('writes topRight corner', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', { cornerRadius: 5 });
+      graph.updateComponent(id, 'cornerRadius', { cornerRadius: uniformCornerRadius(5) });
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'topRight' }, dim(20));
 
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([5, 20, 5, 5]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+        perCornerRadius({ topLeft: 5, topRight: 20, bottomRight: 5, bottomLeft: 5 }),
+      );
     });
 
     it('writes bottomLeft corner', () => {
       const graph = createStandaloneSceneGraph();
       const id = addRect(graph);
-      graph.updateComponent(id, 'cornerRadius', { cornerRadius: 0 });
+      graph.updateComponent(id, 'cornerRadius', { cornerRadius: uniformCornerRadius(0) });
 
       writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'bottomLeft' }, dim(10));
 
-      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual([0, 0, 0, 10]);
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(
+        perCornerRadius({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 10 }),
+      );
     });
   });
 

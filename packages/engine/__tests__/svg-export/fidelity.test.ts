@@ -4,6 +4,7 @@ import { type Fill } from '@repo/paint';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
+import { uniformCornerRadius } from '../../src/nodes/components/CornerRadius';
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
 import type { TextGeometryProvider } from '../../src/svg-export/types';
 import type { ExportElementOutcome, ExportReport } from '../../src/export';
@@ -104,7 +105,7 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
       fills: { fills: [redFill] },
-      cornerRadius: { cornerRadius: 8 },
+      cornerRadius: { cornerRadius: uniformCornerRadius(8) },
       cornerSmoothing: { cornerSmoothing: 0.6 },
     });
     graph.addNode(rect);

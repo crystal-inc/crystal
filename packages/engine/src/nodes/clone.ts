@@ -2,6 +2,7 @@ import type { BaseNode, NodeComponents } from './types';
 import type { Paint } from '@repo/paint';
 import { cloneStrokeWeight } from '@repo/paint';
 import { cloneTextDocFragment } from './text/textDocFragment';
+import { cloneCornerRadius } from './components/CornerRadius';
 
 export function clonePaint(paint: Paint): Paint {
   if (paint.type === 'solid') {
@@ -50,9 +51,8 @@ export function cloneNode(node: BaseNode): BaseNode {
     };
   }
   if (c.cornerRadius) {
-    const cr = c.cornerRadius.cornerRadius;
     components.cornerRadius = {
-      cornerRadius: Array.isArray(cr) ? ([...cr] as [number, number, number, number]) : cr,
+      cornerRadius: cloneCornerRadius(c.cornerRadius.cornerRadius),
     };
   }
   if (c.cornerSmoothing) {

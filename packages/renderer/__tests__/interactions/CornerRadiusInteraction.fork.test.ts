@@ -11,7 +11,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, perCornerRadius } from '@repo/engine/nodes';
 import { WorldTransformCache } from '@repo/engine/geometry';
 import type { SceneGraph } from '@repo/engine/scene';
 import type { CanvasStateProvider } from '../../src/types';
@@ -139,11 +139,8 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
     expect(commits.some((c) => c.label === 'Corner radius')).toBe(true);
     const committed = graph.getNode('a')!.components.cornerRadius?.cornerRadius;
     // A non-zero radius was written; presence cleared on commit.
-    if (Array.isArray(committed)) {
-      expect(committed[0]).toBeGreaterThan(0);
-    } else {
-      expect(committed).toBeGreaterThan(0);
-    }
+    expect(committed?.kind).toBe('uniform');
+    if (committed?.kind === 'uniform') expect(committed.value).toBeGreaterThan(0);
     expect(ctx.presence.getLocalPresence()).toBeNull();
   });
 });
@@ -151,8 +148,10 @@ describe('CornerRadiusInteraction under the fork (BUG#1)', () => {
 describe('CornerRadiusInteraction flip mapping (BUG#4 end-to-end)', () => {
   it('grabbing the VISUAL top-right of a flipped node writes the STORED top-left radius', async () => {
     const { ctx, graph } = setup(true);
-    // Start from a per-corner array so the write lands per-corner (not scalar).
-    graph.updateComponent('a', 'cornerRadius', { cornerRadius: [0, 0, 0, 0] });
+    // Start from per-corner mode so the write stays per-corner (not uniform).
+    graph.updateComponent('a', 'cornerRadius', {
+      cornerRadius: perCornerRadius({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
+    });
 
     const handles = buildCornerRadiusHitHandles({
       selectedIds: new Set(['a']),
@@ -170,14 +169,13 @@ describe('CornerRadiusInteraction flip mapping (BUG#4 end-to-end)', () => {
     interaction.onPointerMove(pe('pointermove', 160, 40), { x: 160, y: 40 }, RECT);
     await interaction.onPointerUp(pe('pointerup', 160, 40));
 
-    const committed = graph.getNode('a')!.components.cornerRadius?.cornerRadius as
-      | [number, number, number, number]
-      | undefined;
-    expect(Array.isArray(committed)).toBe(true);
-    // Flipped: the visual TR maps to the STORED TL (index 0) — that's the radius
+    const committed = graph.getNode('a')!.components.cornerRadius?.cornerRadius;
+    expect(committed?.kind).toBe('per-corner');
+    // Flipped: the visual TR maps to the STORED top-left — that's the radius
     // the fill paints at the visual top-right.
-    expect(committed![0]).toBeGreaterThan(0);
-    // The visual-TR stored slot (index 1) stays untouched.
-    expect(committed![1]).toBe(0);
+    if (committed?.kind !== 'per-corner') throw new Error('expected per-corner radius');
+    expect(committed.values.topLeft).toBeGreaterThan(0);
+    // The stored top-right value stays untouched.
+    expect(committed.values.topRight).toBe(0);
   });
 });

@@ -4,6 +4,7 @@ import { yXmlFragmentToProsemirrorJSON, prosemirrorJSONToYXmlFragment } from 'y-
 import { SceneGraph } from '../../src/scene/SceneGraph';
 import { rebuildShadow } from '../../src/scene/shadow';
 import { SceneSchemaError } from '../../src/scene/errors';
+import { uniformCornerRadius } from '../../src/nodes/components/CornerRadius';
 import type { BaseNode } from '@repo/engine/nodes';
 import { textSchema } from '@repo/engine/nodes';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
@@ -341,8 +342,8 @@ describe('SceneGraph MVP', () => {
     it('cornerRadius write + clear', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('a'));
-      graph.updateComponent('a', 'cornerRadius', { cornerRadius: 8 });
-      expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toBe(8);
+      graph.updateComponent('a', 'cornerRadius', { cornerRadius: uniformCornerRadius(8) });
+      expect(graph.getNode('a')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(8));
       graph.removeComponent('a', 'cornerRadius');
       expect(graph.getNode('a')?.components.cornerRadius).toBeUndefined();
     });
@@ -871,10 +872,10 @@ describe('SceneGraph MVP', () => {
         components: {
           transform: { x: 0, y: 0, width: 100, height: 50, rotation: 0 },
           appearance: { opacity: 1, visible: true, locked: false, blendMode: 'normal' },
-          cornerRadius: { cornerRadius: 4 },
+          cornerRadius: { cornerRadius: uniformCornerRadius(4) },
         },
       });
-      expect(graph.getNode('r')?.components.cornerRadius?.cornerRadius).toBe(4);
+      expect(graph.getNode('r')?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(4));
 
       // Simulate tombstone-then-recreate in one txn (e.g. remote merge).
       ydoc.transact(() => {
@@ -894,14 +895,14 @@ describe('SceneGraph MVP', () => {
         fresh.set(APPEARANCE_VISIBLE, true);
         fresh.set(APPEARANCE_LOCKED, false);
         fresh.set(APPEARANCE_BLEND_MODE, 'normal');
-        fresh.set(CORNER_RADIUS, 16);
+        fresh.set(CORNER_RADIUS, uniformCornerRadius(16));
         yNodes.set('r', fresh);
       });
 
       const node = graph.getNode('r');
       expect(node).toBeDefined();
       expect(node?.components.transform.width).toBe(200);
-      expect(node?.components.cornerRadius?.cornerRadius).toBe(16);
+      expect(node?.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(16));
     });
   });
 

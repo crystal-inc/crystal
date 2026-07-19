@@ -32,9 +32,13 @@ import type { PushWarning } from './importWarnings';
 import {
   createNode,
   getParentingConfig,
+  mapCornerRadius,
+  perCornerRadius,
+  uniformCornerRadius,
   isPersistableInnerRatio,
   isValidRadialPointCount,
   type BaseNode,
+  type CornerRadius,
   type ImageComponent,
   type NodeType,
   type RadialShapeComponent,
@@ -114,9 +118,8 @@ function scaleFlattenedSubtree(
 
     const cr = node.components.cornerRadius;
     if (cr) {
-      const r = cr.cornerRadius;
       node.components.cornerRadius = {
-        cornerRadius: typeof r === 'number' ? r * sx : (r.map((c) => c * sx) as [number, number, number, number]),
+        cornerRadius: mapCornerRadius(cr.cornerRadius, (radius) => radius * sx),
       };
     }
 
@@ -403,16 +406,16 @@ function isArcEllipse(nc: NodeChange): boolean {
 
 function resolveCornerRadius(
   nc: NodeChange,
-): number | [number, number, number, number] {
+): CornerRadius {
   if (nc.rectangleCornerRadiiIndependent) {
-    return [
-      nc.rectangleTopLeftCornerRadius ?? 0,
-      nc.rectangleTopRightCornerRadius ?? 0,
-      nc.rectangleBottomRightCornerRadius ?? 0,
-      nc.rectangleBottomLeftCornerRadius ?? 0,
-    ];
+    return perCornerRadius({
+      topLeft: nc.rectangleTopLeftCornerRadius ?? 0,
+      topRight: nc.rectangleTopRightCornerRadius ?? 0,
+      bottomRight: nc.rectangleBottomRightCornerRadius ?? 0,
+      bottomLeft: nc.rectangleBottomLeftCornerRadius ?? 0,
+    });
   }
-  return nc.cornerRadius ?? 0;
+  return uniformCornerRadius(nc.cornerRadius ?? 0);
 }
 
 function resolveImageSrc(
@@ -627,7 +630,7 @@ function processNode(
     const ellipseImage = nodeType === 'image' && treeNode.type === 'ELLIPSE';
     node.components.cornerRadius = {
       cornerRadius: ellipseImage
-        ? Math.min(transform.width, transform.height) / 2
+        ? uniformCornerRadius(Math.min(transform.width, transform.height) / 2)
         : resolveCornerRadius(nc),
     };
   }

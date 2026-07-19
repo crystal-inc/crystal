@@ -4,6 +4,7 @@ import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
 import { withStrokeWeightEdge } from '@repo/paint';
 import { hasComponent } from '../../nodes/guards';
+import { uniformCornerRadius, withCornerRadius } from '../../nodes/components/CornerRadius';
 import {
   narrowNumber,
   narrowBoolean,
@@ -201,14 +202,14 @@ export function writeResolvedValue(
 
     case 'cornerRadius': {
       if (target.field === 'all') {
-        graph.updateComponent(nodeId, 'cornerRadius', { cornerRadius: narrowNumber(literal, baseFontSize) });
+        graph.updateComponent(nodeId, 'cornerRadius', {
+          cornerRadius: uniformCornerRadius(narrowNumber(literal, baseFontSize)),
+        });
       } else {
-        const existing = node.components.cornerRadius?.cornerRadius ?? 0;
-        const tuple: [number, number, number, number] =
-          typeof existing === 'number' ? [existing, existing, existing, existing] : [...existing];
-        const idx = { topLeft: 0, topRight: 1, bottomRight: 2, bottomLeft: 3 }[target.field];
-        tuple[idx] = narrowNumber(literal, baseFontSize);
-        graph.updateComponent(nodeId, 'cornerRadius', { cornerRadius: tuple });
+        const existing = node.components.cornerRadius?.cornerRadius ?? uniformCornerRadius(0);
+        graph.updateComponent(nodeId, 'cornerRadius', {
+          cornerRadius: withCornerRadius(existing, target.field, narrowNumber(literal, baseFontSize)),
+        });
       }
       break;
     }

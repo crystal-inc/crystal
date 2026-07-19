@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { createNode } from '@repo/engine/nodes';
+import { createNode, uniformCornerRadius } from '@repo/engine/nodes';
 import { buildRadialContour } from '@repo/engine/geometry';
 import { solidFill } from '@repo/paint';
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
@@ -81,7 +81,7 @@ describe('DeltaSerializerV2 — radial (polygon / star) path transport', () => {
     const polygon = createNode('polygon', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
       radialShape: { pointCount: 4 },
-      cornerRadius: { cornerRadius: 12 },
+      cornerRadius: { cornerRadius: uniformCornerRadius(12) },
       cornerSmoothing: { cornerSmoothing: 0.6 },
       fills: { fills: [solidFill({ r: 0, g: 1, b: 0, a: 1 }, { opacity: 1 })] },
     });

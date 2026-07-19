@@ -4,6 +4,7 @@ import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
 import type { ColorModifier } from '../variables/types';
 import type { RadialShapeComponent } from './components/RadialShape';
+import type { CornerRadius } from './components/CornerRadius';
 
 export type NodeType =
   | 'frame'
@@ -50,7 +51,7 @@ export interface StrokeComponent {
 }
 
 export interface CornerRadiusComponent {
-  cornerRadius: number | [number, number, number, number];
+  cornerRadius: CornerRadius;
 }
 
 export interface CornerSmoothingComponent {
