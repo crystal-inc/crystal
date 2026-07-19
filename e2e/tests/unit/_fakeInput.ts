@@ -107,35 +107,46 @@ export interface RecordingPointerInput {
   readonly input: PointerInput;
 }
 
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
 export function recordingPointerInput(): RecordingPointerInput {
   const calls: RecordedPointerCall[] = [];
+  const record = (call: RecordedPointerCall): void => {
+    calls.push(deepFreeze(structuredClone(call)));
+  };
   return {
     calls,
     input: {
       async clickControl() {},
       async movePointerTo(bounds, at) {
-        calls.push({ method: "movePointerTo", bounds, at });
+        record({ method: "movePointerTo", bounds, at });
       },
       async clickBounds(bounds, options) {
-        calls.push({ method: "clickBounds", bounds, options });
+        record({ method: "clickBounds", bounds, options });
       },
       async doubleClick(bounds, options) {
-        calls.push({ method: "doubleClick", bounds, options });
+        record({ method: "doubleClick", bounds, options });
       },
       async rightClick(bounds, options) {
-        calls.push({ method: "rightClick", bounds, options });
+        record({ method: "rightClick", bounds, options });
       },
       async longPress(bounds, options) {
-        calls.push({ method: "longPress", bounds, options });
+        record({ method: "longPress", bounds, options });
       },
       async dragBounds({ bounds, ...options }) {
-        calls.push({ method: "dragBounds", bounds, options });
+        record({ method: "dragBounds", bounds, options });
       },
       async dragBoundsBy(bounds, delta, options) {
-        calls.push({ method: "dragBoundsBy", bounds, delta, options });
+        record({ method: "dragBoundsBy", bounds, delta, options });
       },
       async dragBoundsThrough(bounds, points, options) {
-        calls.push({
+        record({
           method: "dragBoundsThrough",
           bounds,
           points,
@@ -143,7 +154,7 @@ export function recordingPointerInput(): RecordingPointerInput {
         });
       },
       async dragBoundsAndCancel(bounds, destination, options) {
-        calls.push({
+        record({
           method: "dragBoundsAndCancel",
           bounds,
           destination,
@@ -151,7 +162,7 @@ export function recordingPointerInput(): RecordingPointerInput {
         });
       },
       async wheel(bounds, options) {
-        calls.push({ method: "wheel", bounds, options });
+        record({ method: "wheel", bounds, options });
       },
       async pinch() {},
       sequence: noopComposer,
