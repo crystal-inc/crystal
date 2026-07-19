@@ -38,8 +38,8 @@ import { loadRenderCore, type LoadedRenderCore } from '@/features/editor/core/en
 import { useSceneStore } from '@/features/editor/core/stores/scene';
 import { useCanvasViewportSizeStore } from '@/features/editor/core/stores/canvasViewportSize';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
-import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
+import { publishPreviewActive } from '@/features/editor/core/preview/previewActiveChannel';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
 import {
   publishFrameMetrics,
@@ -156,10 +156,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // consumer. Currently the only producer is @repo/ai/bridge, which
           // writes payloads under 'ai/preview/<runId>'.
           keyPattern: 'ai/preview/*',
-          // Mirror preview-active state into a session-local store so the host UI
-          // (e.g. AutocompleteExperiment's key-hint chip) can show / hide in
-          // lockstep with the overlay.
-          onPreviewActiveChange: useAiPreviewStore.getState().setGhostVisible,
+          // Publish preview state through a product-owned optional channel. The
+          // development AI module subscribes when present; production pays only
+          // for this tiny neutral seam and imports no AI UI/store graph.
+          onPreviewActiveChange: publishPreviewActive,
         });
 
         // LocalScene mutations are visible to the renderer only via dirty pull.

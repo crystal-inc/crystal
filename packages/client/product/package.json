@@ -12,6 +12,7 @@
     "lint": "eslint .",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
+    "test:production-bundles": "node scripts/assert-production-dev-ai-boundary.mjs",
     "test:watch": "vitest --watch"
   },
   "dependencies": {

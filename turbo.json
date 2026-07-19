@@ -13,13 +13,13 @@
     },
     "build:wasm": {
       "dependsOn": ["//#ensure:links"],
-      "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "scripts/build-wasm.sh"],
-      "outputs": ["dist/**"]
+      "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/build-wasm.sh", "scripts/ensure-wasm.sh", "scripts/wasm-input-fingerprint.sh"],
+      "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
     },
     "ensure:wasm": {
       "dependsOn": ["//#ensure:links"],
-      "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "scripts/build-wasm.sh", "scripts/ensure-wasm.sh"],
-      "outputs": ["dist/**"]
+      "inputs": ["src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "scripts/build-wasm.sh", "scripts/ensure-wasm.sh", "scripts/wasm-input-fingerprint.sh"],
+      "outputs": ["dist/**", "dist/.wasm-build-fingerprint"]
     },
     "lint": {
       "dependsOn": ["^lint", "//#ensure:links"]
