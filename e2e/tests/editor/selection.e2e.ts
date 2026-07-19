@@ -72,10 +72,9 @@ describe("editor selection", () => {
     expect(await editor.selectedNames()).toEqual(["All types group child"]);
   });
 
-  // Shift-adds a node to the selection. Pending: the harness has no
-  // modifier-held pointer gesture (keyboard press/release cannot be composed
-  // with a pointer click), so a Shift+click is not expressible today.
-  it.skip("adds to the selection with Shift+click (no modifier-held pointer gesture)", async () => {
+  // The physical input API can express this as a click with Shift held.
+  // Deferred to the Task 7 live product-behavior pass on web and macOS.
+  it.skip("adds to the selection with Shift+click (deferred live product behavior)", async () => {
     const { app, editor, target } = createHarness();
     const input = createInput(target);
     await app.openFixture("selection-and-handles");
@@ -85,11 +84,9 @@ describe("editor selection", () => {
     expect(await editor.selectedNames()).toHaveLength(2);
   });
 
-  // Marquee-selects nodes intersected by an empty-space drag. Pending:
-  // `input.dragBoundsBy` starts every drag at the bounds CENTER (no relative
-  // start point), so an empty-canvas marquee origin cannot be expressed. A
-  // relative drag-origin primitive is the documented follow-up.
-  it.skip("marquee-selects intersected nodes (no relative drag origin)", async () => {
+  // The physical input API can express a bounds-relative marquee origin and
+  // destination. Deferred to the Task 7 live product-behavior pass.
+  it.skip("marquee-selects intersected nodes (deferred live product behavior)", async () => {
     const { app, editor, target } = createHarness();
     const input = createInput(target);
     await app.openFixture("selection-and-handles");

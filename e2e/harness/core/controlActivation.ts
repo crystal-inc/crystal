@@ -1,5 +1,4 @@
 import type { InputAdapterKey } from "./adapters.js";
-import { elementBounds } from "./element.js";
 import { clickGesture } from "./gesture.js";
 import type { InputBinding } from "./inputBinding.js";
 import type { InputSequenceExecutor } from "./inputComposer.js";
@@ -76,7 +75,9 @@ export function createControlActivation(
     async prepare(
       element: WebdriverIO.Element,
     ): Promise<PreparedControlActivation> {
-      const point = pointInBounds(await elementBounds(element));
+      const point = pointInBounds(
+        await options.driver.getElementRect(element.elementId),
+      );
       const request = Object.freeze({
         elementId: element.elementId,
         sequence: clickGesture(point),

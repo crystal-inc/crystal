@@ -25,6 +25,7 @@ import type {
 import type { InputSequence } from "../../harness/core/inputSequence.js";
 import { viewportPoint } from "../../harness/core/inputSequence.js";
 import {
+  CapabilityUnavailableError,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
@@ -195,9 +196,18 @@ function installTouchBrowser(): TouchRecording {
   };
 }
 
-function assertTypedUnavailable(error: unknown): boolean {
-  assert.ok(error instanceof InputUnavailableError);
-  return true;
+function assertUnavailableContract(
+  sequenceId: string,
+  assertCause: (cause: unknown) => void,
+): (error: unknown) => boolean {
+  return (error: unknown) => {
+    assert.ok(error instanceof InputUnavailableError);
+    assert.equal(error.name, "InputUnavailableError");
+    assert.equal(error.adapterKey, "appium-touch");
+    assert.equal(error.sequenceId, sequenceId);
+    assertCause(error.cause);
+    return true;
+  };
 }
 
 test("public pointer input exposes only the approved physical day-zero surface", () => {
@@ -415,6 +425,39 @@ test("control activation is adapter-keyed and keeps macos: click element-only", 
   assert.deepEqual(web.executeCalls, []);
 });
 
+test("control activation resolves element geometry only through its injected driver", async () => {
+  const elementId = "injected-driver-control";
+  const injectedRect = { x: 10, y: 20, width: 20, height: 10 } as const;
+  _setGlobal(
+    "browser",
+    {
+      async getElementRect() {
+        throw new Error("global browser geometry must not be read");
+      },
+    },
+    false,
+  );
+  const injectedRectCalls: string[] = [];
+  const sequences: InputSequence[] = [];
+  const driver = {
+    async getElementRect(receivedElementId: string) {
+      injectedRectCalls.push(receivedElementId);
+      return injectedRect;
+    },
+  } as WebdriverIO.Browser;
+  const activation = await createControlActivation("web-bidi", {
+    driver,
+    executeSequence: async (sequence) => {
+      sequences.push(sequence);
+    },
+  }).prepare({ elementId } as WebdriverIO.Element);
+
+  await activation.activate();
+
+  assert.deepEqual(injectedRectCalls, [elementId]);
+  assert.deepEqual(sequences, [clickGesture(viewportPoint(20, 25))]);
+});
+
 test("appium-touch control activation generically delegates one pointer source and element id to its unchanged binding", async () => {
   const elementId = "touch-control";
   const bindingCalls: Array<{
@@ -433,15 +476,19 @@ test("appium-touch control activation generically delegates one pointer source a
   _setGlobal(
     "browser",
     {
-      async getElementRect(receivedElementId: string) {
-        assert.equal(receivedElementId, elementId);
-        return BOUNDS;
+      async getElementRect() {
+        throw new Error("global browser geometry must not be read");
       },
     },
     false,
   );
   const activation = await createControlActivation("appium-touch", {
-    driver: {} as WebdriverIO.Browser,
+    driver: {
+      async getElementRect(receivedElementId: string) {
+        assert.equal(receivedElementId, elementId);
+        return BOUNDS;
+      },
+    } as WebdriverIO.Browser,
     executeSequence: async (sequence) => {
       sequenceCalls.push(sequence);
     },
@@ -514,10 +561,14 @@ test("appium-touch rejects multi-source gestures before partial replay", async (
 
   await assert.rejects(
     input.clickBounds(BOUNDS, { whileHolding: ["Shift"] }),
-    assertTypedUnavailable,
+    assertUnavailableContract("click", (cause) => {
+      assert.ok(cause instanceof Error);
+      assert.match(cause.message, /exactly one pointer source/i);
+    }),
   );
   assert.deepEqual(recording.actionCalls, []);
   assert.deepEqual(recording.performCalls, []);
+  assert.deepEqual(recording.sequenceTransportCalls, []);
 });
 
 test("appium-touch rejects composer, keyboard, and wheel before partial replay", async () => {
@@ -526,16 +577,37 @@ test("appium-touch rejects composer, keyboard, and wheel before partial replay",
 
   await assert.rejects(
     input.sequence().movePointerTo(TARGET).pointerDown().pointerUp().perform(),
-    assertTypedUnavailable,
+    assertUnavailableContract("composed-input", (cause) => {
+      assert.ok(cause instanceof Error);
+      assert.match(cause.message, /appium-touch.*no sequence transport/i);
+    }),
   );
-  await assert.rejects(input.keyboard.press("Enter"), assertTypedUnavailable);
-  await assert.rejects(input.keyboard.type("text"), assertTypedUnavailable);
+  await assert.rejects(
+    input.keyboard.press("Enter"),
+    assertUnavailableContract("keyboard-chord", (cause) => {
+      assert.ok(cause instanceof CapabilityUnavailableError);
+      assert.equal(cause.capability, "keyboard");
+      assert.equal(cause.targetId, IOS_TARGET.id);
+    }),
+  );
+  await assert.rejects(
+    input.keyboard.type("text"),
+    assertUnavailableContract("keyboard-type", (cause) => {
+      assert.ok(cause instanceof CapabilityUnavailableError);
+      assert.equal(cause.capability, "keyboard");
+      assert.equal(cause.targetId, IOS_TARGET.id);
+    }),
+  );
   await assert.rejects(
     input.wheel(BOUNDS, { deltaY: 120 }),
-    assertTypedUnavailable,
+    assertUnavailableContract("wheel", (cause) => {
+      assert.ok(cause instanceof Error);
+      assert.match(cause.message, /exactly one pointer source/i);
+    }),
   );
   assert.deepEqual(recording.actionCalls, []);
   assert.deepEqual(recording.performCalls, []);
+  assert.deepEqual(recording.sequenceTransportCalls, []);
 });
 
 test("pinch remains delegated to the existing synchronized multiTouch binding", async () => {
