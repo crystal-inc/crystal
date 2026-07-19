@@ -1,3 +1,4 @@
+import { uniformValue } from '@repo/shared';
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
@@ -7,7 +8,6 @@ import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
 import {
   BLACK,
   equalStroke,
-  uniformStrokeWeight,
   expandStrokeWeight,
   withStrokeWeightEdge,
   strokeWeightEdge,
@@ -97,7 +97,7 @@ export function useStroke(ids: readonly string[]) {
 
   const newStroke: Stroke = {
     paint: { type: 'solid', color: { ...BLACK } },
-    weight: uniformStrokeWeight(1),
+    weight: uniformValue(1),
     opacity: 1,
     position: 'center' as const,
     visible: true,
@@ -135,7 +135,7 @@ export function useStroke(ids: readonly string[]) {
       if (!cur) return;
       const next =
         cur.weight.kind === 'per-side'
-          ? uniformStrokeWeight(strokeWeightEdge(cur.weight, 'top'))
+          ? uniformValue(strokeWeightEdge(cur.weight, 'top'))
           : expandStrokeWeight(cur.weight);
       editImperative(EDIT_LABEL.strokeWeightMode, (id) => updateItem(id, 'strokes', index, { weight: next }));
     },
@@ -157,7 +157,7 @@ export function useStroke(ids: readonly string[]) {
             {
               paint,
               opacity,
-              weight: seedStroke?.weight ?? uniformStrokeWeight(1),
+              weight: seedStroke?.weight ?? uniformValue(1),
               position: seedStroke?.position ?? 'center',
               visible: true,
             },

@@ -1,7 +1,8 @@
+import { uniformValue } from '@repo/shared';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
-import { uniformStrokeWeight, withStrokeWeightEdge } from '@repo/paint';
+import { withStrokeWeightEdge } from '@repo/paint';
 import { hasComponent } from '../../nodes/guards';
 import {
   narrowNumber,
@@ -156,7 +157,7 @@ export function writeResolvedValue(
         // pre-per-side behaviour. Per-side edges bind through the `borderSide`
         // target below.
         graph.updateCollectionItem(nodeId, 'strokes', idx, {
-          weight: uniformStrokeWeight(narrowNumber(literal, baseFontSize)),
+          weight: uniformValue(narrowNumber(literal, baseFontSize)),
         });
       } else {
         graph.updateCollectionItem(nodeId, 'strokes', idx, { opacity: narrowNumber(literal, baseFontSize) });

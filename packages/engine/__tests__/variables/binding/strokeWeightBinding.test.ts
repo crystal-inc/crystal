@@ -1,6 +1,6 @@
+import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import type { Stroke, RGBA } from '@repo/paint';
-import { uniformStrokeWeight, perSideStrokeWeight } from '@repo/paint';
 import { writeResolvedValue } from '../../../src/variables/binding/writeBack';
 import type { SceneGraph } from '../../../src/scene';
 import { createStandaloneSceneGraph } from '../../../src/testing';
@@ -22,7 +22,7 @@ describe('stroke width binding writes a UNIFORM weight', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRectWithStroke(graph, {
       paint: { type: 'solid', color: BLACK },
-      weight: uniformStrokeWeight(1),
+      weight: uniformValue(1),
       opacity: 1,
       position: 'center',
       visible: true,
@@ -31,7 +31,7 @@ describe('stroke width binding writes a UNIFORM weight', () => {
 
     writeResolvedValue(graph, id, { kind: 'stroke', strokeKey: 's1', field: 'width' }, dim(5));
 
-    expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformStrokeWeight(5));
+    expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(5));
   });
 });
 
@@ -40,7 +40,7 @@ describe('borderSide binding targets a STABLE edge field', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRectWithStroke(graph, {
       paint: { type: 'solid', color: BLACK },
-      weight: uniformStrokeWeight(2),
+      weight: uniformValue(2),
       opacity: 1,
       position: 'center',
       visible: true,
@@ -49,7 +49,7 @@ describe('borderSide binding targets a STABLE edge field', () => {
     writeResolvedValue(graph, id, { kind: 'borderSide', side: 'right', aspect: 'width' }, dim(9));
 
     expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
-      perSideStrokeWeight({ top: 2, right: 9, bottom: 2, left: 2 }),
+      perSideValue({ top: 2, right: 9, bottom: 2, left: 2 }),
     );
   });
 
@@ -57,7 +57,7 @@ describe('borderSide binding targets a STABLE edge field', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRectWithStroke(graph, {
       paint: { type: 'solid', color: BLACK },
-      weight: perSideStrokeWeight({ top: 1, right: 2, bottom: 3, left: 4 }),
+      weight: perSideValue({ top: 1, right: 2, bottom: 3, left: 4 }),
       opacity: 1,
       position: 'inside',
       visible: true,
@@ -66,7 +66,7 @@ describe('borderSide binding targets a STABLE edge field', () => {
     writeResolvedValue(graph, id, { kind: 'borderSide', side: 'top', aspect: 'width' }, dim(7));
 
     expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
-      perSideStrokeWeight({ top: 7, right: 2, bottom: 3, left: 4 }),
+      perSideValue({ top: 7, right: 2, bottom: 3, left: 4 }),
     );
   });
 
@@ -74,7 +74,7 @@ describe('borderSide binding targets a STABLE edge field', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRectWithStroke(graph, {
       paint: { type: 'solid', color: BLACK },
-      weight: uniformStrokeWeight(2),
+      weight: uniformValue(2),
       opacity: 1,
       position: 'center',
       visible: true,
@@ -86,7 +86,7 @@ describe('borderSide binding targets a STABLE edge field', () => {
     });
 
     // Untouched — weight unchanged.
-    expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformStrokeWeight(2));
+    expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(2));
   });
 
   it('two edge writes in ONE batch COMPOSE — the second does not clobber the first', () => {
@@ -98,7 +98,7 @@ describe('borderSide binding targets a STABLE edge field', () => {
     const graph = createStandaloneSceneGraph();
     const id = addRectWithStroke(graph, {
       paint: { type: 'solid', color: BLACK },
-      weight: uniformStrokeWeight(1),
+      weight: uniformValue(1),
       opacity: 1,
       position: 'center',
       visible: true,
@@ -110,7 +110,7 @@ describe('borderSide binding targets a STABLE edge field', () => {
     });
 
     expect(graph.getNode(id)?.components.strokes?.strokes[0]?.weight).toEqual(
-      perSideStrokeWeight({ top: 10, right: 20, bottom: 1, left: 1 }),
+      perSideValue({ top: 10, right: 20, bottom: 1, left: 1 }),
     );
   });
 });

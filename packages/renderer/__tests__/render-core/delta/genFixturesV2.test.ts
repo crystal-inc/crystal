@@ -21,6 +21,7 @@
  *                        (drift detection); a MISSING committed file FAILS.
  */
 
+import { perSideValue, uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -29,7 +30,7 @@ import { fileURLToPath } from 'node:url';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
 import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
-import { perSideStrokeWeight, solidFill, uniformStrokeWeight } from '@repo/paint';
+import { solidFill } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
 import { serializeChrome, type FlatChromeState } from '../../../src/render-core/chrome/encodeChrome';
@@ -173,7 +174,7 @@ function buildMixedKinds(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          weight: uniformStrokeWeight(2.5),
+          weight: uniformValue(2.5),
           opacity: 0.8,
           position: 'inside',
           visible: true,
@@ -224,7 +225,7 @@ function buildMixedKinds(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 1, g: 0.5, b: 0, a: 1 } },
-          weight: uniformStrokeWeight(3),
+          weight: uniformValue(3),
           opacity: 1,
           position: 'outside',
           visible: true,
@@ -609,7 +610,7 @@ function buildAdvancedSections(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          weight: uniformStrokeWeight(2),
+          weight: uniformValue(2),
           opacity: 1,
           position: 'center',
           visible: true,
@@ -730,7 +731,7 @@ function buildRadialShapes(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-          weight: uniformStrokeWeight(2),
+          weight: uniformValue(2),
           opacity: 1,
           position: 'inside',
           visible: true,
@@ -768,7 +769,7 @@ function buildPerSideStroke(): Fixture {
       strokes: [
         {
           paint: { type: 'solid', color: { r: 0.1, g: 0.4, b: 0.9, a: 1 } },
-          weight: perSideStrokeWeight({ top: 12, right: 4, bottom: 8, left: 6 }),
+          weight: perSideValue({ top: 12, right: 4, bottom: 8, left: 6 }),
           opacity: 1,
           position: 'inside',
           visible: true,

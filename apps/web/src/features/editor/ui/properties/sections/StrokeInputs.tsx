@@ -1,5 +1,6 @@
+import { uniformValue } from '@repo/shared';
 import { useState, type JSX } from 'react';
-import { strokeScalarWidth, strokeWeightEdge, uniformStrokeWeight, type Stroke, type BlendMode, type Paint, type RGBA } from '@repo/paint';
+import { strokeScalarWidth, strokeWeightEdge, type Stroke, type BlendMode, type Paint, type RGBA } from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
 import { PropertyInput, PaintRow, MixedPaintRow } from '../inputs';
@@ -117,7 +118,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
                 supportsPerSide={supportsPerSide}
                 onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
                 onOpacityChange={(opacity) => updateStroke(i, { opacity })}
-                onWidthChange={(width) => updateStroke(i, { weight: uniformStrokeWeight(width) })}
+                onWidthChange={(width) => updateStroke(i, { weight: uniformValue(width) })}
                 onEdgeChange={(edge, v) => setStrokeEdge(i, edge, v)}
                 onToggleWeightMode={() => toggleStrokeWeightMode(i)}
                 onPositionChange={(position) => updateStroke(i, { position })}

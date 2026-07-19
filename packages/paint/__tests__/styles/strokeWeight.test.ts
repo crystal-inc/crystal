@@ -1,8 +1,8 @@
+import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
+import * as paint from '../../src/index';
 import {
   type StrokeWeight,
-  uniformStrokeWeight,
-  perSideStrokeWeight,
   strokeScalarWidth,
   strokeWeightEdge,
   expandStrokeWeight,
@@ -20,14 +20,21 @@ const PER_SIDE: StrokeWeight = {
   values: { top: 1, right: 2, bottom: 3, left: 4 },
 };
 
+describe('public stroke-weight architecture', () => {
+  it('does not expose paint-specific distributed-value constructors', () => {
+    expect(paint).not.toHaveProperty(['uniform', 'StrokeWeight'].join(''));
+    expect(paint).not.toHaveProperty(['perSide', 'StrokeWeight'].join(''));
+  });
+});
+
 describe('StrokeWeight construction', () => {
-  it('uniformStrokeWeight builds the uniform variant', () => {
-    expect(uniformStrokeWeight(2)).toEqual({ kind: 'uniform', value: 2 });
+  it('uniformValue builds the uniform variant', () => {
+    expect(uniformValue(2)).toEqual({ kind: 'uniform', value: 2 });
   });
 
-  it('perSideStrokeWeight builds the per-side variant and copies values', () => {
+  it('perSideValue builds the per-side variant and copies values', () => {
     const values = { top: 1, right: 2, bottom: 3, left: 4 };
-    const w = perSideStrokeWeight(values);
+    const w = perSideValue(values);
     expect(w).toEqual({ kind: 'per-side', values });
     if (w.kind === 'per-side') expect(w.values).not.toBe(values); // defensive copy
   });
@@ -35,7 +42,7 @@ describe('StrokeWeight construction', () => {
 
 describe('strokeScalarWidth (the scalar reducer for bounds / outset / snapping)', () => {
   it('uniform → its value', () => {
-    expect(strokeScalarWidth(uniformStrokeWeight(5))).toBe(5);
+    expect(strokeScalarWidth(uniformValue(5))).toBe(5);
   });
 
   it('per-side → the MAX side (largest painted reach)', () => {
@@ -45,7 +52,7 @@ describe('strokeScalarWidth (the scalar reducer for bounds / outset / snapping)'
 
 describe('strokeWeightEdge (per-edge access)', () => {
   it('uniform returns its value for every edge', () => {
-    const w = uniformStrokeWeight(7);
+    const w = uniformValue(7);
     expect(strokeWeightEdge(w, 'top')).toBe(7);
     expect(strokeWeightEdge(w, 'left')).toBe(7);
   });
@@ -60,7 +67,7 @@ describe('strokeWeightEdge (per-edge access)', () => {
 
 describe('uniform <-> per-side conversion (one explicit op each way)', () => {
   it('expand copies uniform to all sides', () => {
-    expect(expandStrokeWeight(uniformStrokeWeight(3))).toEqual({
+    expect(expandStrokeWeight(uniformValue(3))).toEqual({
       kind: 'per-side',
       values: { top: 3, right: 3, bottom: 3, left: 3 },
     });
@@ -73,8 +80,8 @@ describe('uniform <-> per-side conversion (one explicit op each way)', () => {
   });
 
   it('collapse folds per-side → uniform ONLY when all four are equal', () => {
-    expect(collapseStrokeWeight(perSideStrokeWeight({ top: 2, right: 2, bottom: 2, left: 2 }))).toEqual(
-      uniformStrokeWeight(2),
+    expect(collapseStrokeWeight(perSideValue({ top: 2, right: 2, bottom: 2, left: 2 }))).toEqual(
+      uniformValue(2),
     );
   });
 
@@ -83,7 +90,7 @@ describe('uniform <-> per-side conversion (one explicit op each way)', () => {
   });
 
   it('collapse is a no-op on a uniform weight', () => {
-    expect(collapseStrokeWeight(uniformStrokeWeight(1))).toEqual(uniformStrokeWeight(1));
+    expect(collapseStrokeWeight(uniformValue(1))).toEqual(uniformValue(1));
   });
 });
 
@@ -96,22 +103,22 @@ describe('withStrokeWeightEdge (stable edge-field write)', () => {
   });
 
   it('expands a uniform weight first, then sets the edge', () => {
-    expect(withStrokeWeightEdge(uniformStrokeWeight(2), 'top', 5)).toEqual({
+    expect(withStrokeWeightEdge(uniformValue(2), 'top', 5)).toEqual({
       kind: 'per-side',
       values: { top: 5, right: 2, bottom: 2, left: 2 },
     });
   });
 
   it('does not mutate the input', () => {
-    const input = perSideStrokeWeight({ top: 1, right: 1, bottom: 1, left: 1 });
+    const input = perSideValue({ top: 1, right: 1, bottom: 1, left: 1 });
     withStrokeWeightEdge(input, 'top', 9);
-    expect(input).toEqual(perSideStrokeWeight({ top: 1, right: 1, bottom: 1, left: 1 }));
+    expect(input).toEqual(perSideValue({ top: 1, right: 1, bottom: 1, left: 1 }));
   });
 });
 
 describe('mapStrokeWeight', () => {
   it('maps the single value of a uniform weight', () => {
-    expect(mapStrokeWeight(uniformStrokeWeight(2), (v) => v * 3)).toEqual(uniformStrokeWeight(6));
+    expect(mapStrokeWeight(uniformValue(2), (v) => v * 3)).toEqual(uniformValue(6));
   });
 
   it('maps every side of a per-side weight', () => {
@@ -130,20 +137,20 @@ describe('cloneStrokeWeight', () => {
   });
 
   it('copies a uniform weight', () => {
-    expect(cloneStrokeWeight(uniformStrokeWeight(4))).toEqual(uniformStrokeWeight(4));
+    expect(cloneStrokeWeight(uniformValue(4))).toEqual(uniformValue(4));
   });
 });
 
 describe('strokeWeightsEqual', () => {
   it('equal uniforms', () => {
-    expect(strokeWeightsEqual(uniformStrokeWeight(2), uniformStrokeWeight(2))).toBe(true);
+    expect(strokeWeightsEqual(uniformValue(2), uniformValue(2))).toBe(true);
   });
   it('different uniforms', () => {
-    expect(strokeWeightsEqual(uniformStrokeWeight(2), uniformStrokeWeight(3))).toBe(false);
+    expect(strokeWeightsEqual(uniformValue(2), uniformValue(3))).toBe(false);
   });
   it('kinds never compare equal (uniform 2 vs all-2 per-side)', () => {
     expect(
-      strokeWeightsEqual(uniformStrokeWeight(2), perSideStrokeWeight({ top: 2, right: 2, bottom: 2, left: 2 })),
+      strokeWeightsEqual(uniformValue(2), perSideValue({ top: 2, right: 2, bottom: 2, left: 2 })),
     ).toBe(false);
   });
   it('equal per-sides', () => {
@@ -156,23 +163,23 @@ describe('strokeWeightsEqual', () => {
 
 describe('isValidStrokeWeight (finite, non-negative on every edge)', () => {
   it('accepts valid uniform + per-side', () => {
-    expect(isValidStrokeWeight(uniformStrokeWeight(0))).toBe(true);
+    expect(isValidStrokeWeight(uniformValue(0))).toBe(true);
     expect(isValidStrokeWeight(PER_SIDE)).toBe(true);
   });
   it('rejects negative / NaN / Infinity uniform', () => {
-    expect(isValidStrokeWeight(uniformStrokeWeight(-1))).toBe(false);
-    expect(isValidStrokeWeight(uniformStrokeWeight(NaN))).toBe(false);
-    expect(isValidStrokeWeight(uniformStrokeWeight(Infinity))).toBe(false);
+    expect(isValidStrokeWeight(uniformValue(-1))).toBe(false);
+    expect(isValidStrokeWeight(uniformValue(NaN))).toBe(false);
+    expect(isValidStrokeWeight(uniformValue(Infinity))).toBe(false);
   });
   it('rejects a per-side weight with any invalid edge', () => {
-    expect(isValidStrokeWeight(perSideStrokeWeight({ top: 1, right: -1, bottom: 1, left: 1 }))).toBe(false);
-    expect(isValidStrokeWeight(perSideStrokeWeight({ top: 1, right: NaN, bottom: 1, left: 1 }))).toBe(false);
+    expect(isValidStrokeWeight(perSideValue({ top: 1, right: -1, bottom: 1, left: 1 }))).toBe(false);
+    expect(isValidStrokeWeight(perSideValue({ top: 1, right: NaN, bottom: 1, left: 1 }))).toBe(false);
   });
 });
 
 describe('parseStrokeWeight (untrusted decode → the ONE normalized shape or null)', () => {
   it('round-trips a valid uniform weight', () => {
-    expect(parseStrokeWeight({ kind: 'uniform', value: 2 })).toEqual(uniformStrokeWeight(2));
+    expect(parseStrokeWeight({ kind: 'uniform', value: 2 })).toEqual(uniformValue(2));
   });
   it('round-trips a valid per-side weight', () => {
     expect(parseStrokeWeight({ kind: 'per-side', values: { top: 1, right: 2, bottom: 3, left: 4 } })).toEqual(PER_SIDE);

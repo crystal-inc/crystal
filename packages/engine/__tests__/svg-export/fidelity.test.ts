@@ -1,5 +1,6 @@
+import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
-import { uniformStrokeWeight, type Fill } from '@repo/paint';
+import { type Fill } from '@repo/paint';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { buildTextDocFragment } from '../../src/nodes/text/buildTextDocFragment';
@@ -73,7 +74,7 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
       fills: { fills: [] },
-      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(2), opacity: 1, position: 'inside', visible: true }] },
+      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(2), opacity: 1, position: 'inside', visible: true }] },
     });
     graph.addNode(rect);
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
@@ -90,7 +91,7 @@ describe('SVG fidelity — approximated (still-drawn but lossy) features', () =>
     const rect = createNode('rect', {
       transform: { x: 0, y: 0, width: 40, height: 40, rotation: 0 },
       fills: { fills: [] },
-      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(3), opacity: 1, position: 'outside', visible: true }] },
+      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(3), opacity: 1, position: 'outside', visible: true }] },
     });
     graph.addNode(rect);
     const { svg, report } = serializeNodeToSvg(graph, rect.id);
@@ -166,7 +167,7 @@ describe('SVG fidelity — omitted (dropped) features', () => {
       transform: { x: 0, y: 0, width: 100, height: 0, rotation: 0 },
       points: { points: [[0, 0], [100, 0]] },
       arrowheads: { startArrowhead: 'none', endArrowhead: 'arrow' },
-      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformStrokeWeight(2), opacity: 1, position: 'center', visible: true }] },
+      strokes: { strokes: [{ paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } }, weight: uniformValue(2), opacity: 1, position: 'center', visible: true }] },
     });
     graph.addNode(arrow);
     const { report } = serializeNodeToSvg(graph, arrow.id);

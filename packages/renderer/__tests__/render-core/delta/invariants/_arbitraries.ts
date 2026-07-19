@@ -10,6 +10,7 @@
  * each node's parent already exists when it's added.
  */
 
+import { uniformValue } from '@repo/shared';
 import fc from 'fast-check';
 
 import type {
@@ -21,7 +22,6 @@ import type {
 import { createNode } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
-import { uniformStrokeWeight } from '@repo/paint';
 import type { BlendMode, Effect, Fill, ImageScaleMode, Paint, RGBA, Stroke } from '@repo/paint';
 
 /** A finite, f32-representable float so the round-trip is exact in both langs. */
@@ -139,7 +139,7 @@ const strokeArb: fc.Arbitrary<Stroke> = fc.record(
     paint: paintArb,
     // Per-side stroke is rect-only; the wire carries one scalar width, so the
     // round-trip corpus exercises uniform weights.
-    weight: dimension.map(uniformStrokeWeight),
+    weight: dimension.map(uniformValue),
     opacity: unit01,
     position: fc.constantFrom('center' as const, 'inside' as const, 'outside' as const),
     visible: fc.boolean(),

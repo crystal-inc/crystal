@@ -1,5 +1,5 @@
+import { perSideValue, uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
-import { perSideStrokeWeight, uniformStrokeWeight } from '@repo/paint';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { serializeNodeToSvg } from '../../src/svg-export/serialize';
@@ -15,7 +15,7 @@ describe('serializeNodeToSvg — per-side stroke', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 1, g: 0, b: 0, a: 1 } },
-            weight: perSideStrokeWeight({ top: 10, right: 2, bottom: 4, left: 6 }),
+            weight: perSideValue({ top: 10, right: 2, bottom: 4, left: 6 }),
             opacity: 1,
             position: 'outside',
             visible: true,
@@ -43,7 +43,7 @@ describe('serializeNodeToSvg — per-side stroke', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 1, a: 1 } },
-            weight: uniformStrokeWeight(3),
+            weight: uniformValue(3),
             opacity: 1,
             position: 'center',
             visible: true,

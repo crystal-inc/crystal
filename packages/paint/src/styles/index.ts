@@ -1,7 +1,5 @@
 export { solidFill, createDefaultFill, createDefaultStroke } from './defaults';
 export {
-  uniformStrokeWeight,
-  perSideStrokeWeight,
   strokeScalarWidth,
   strokeWeightEdge,
   expandStrokeWeight,

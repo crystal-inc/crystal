@@ -4,8 +4,7 @@ import { prosemirrorJSONToYXmlFragment, yXmlFragmentToProsemirrorJSON } from 'y-
 import { cloneNode } from '../../src/nodes/clone';
 import { createNode } from '../../src/nodes/factory';
 import { textSchema } from '../../src/nodes/text/schema';
-import { setIdGenerator } from '@repo/shared';
-import { uniformStrokeWeight } from '@repo/paint';
+import { setIdGenerator, uniformValue } from '@repo/shared';
 
 let counter = 0;
 beforeEach(() => {
@@ -35,7 +34,7 @@ describe('cloneNode — stroke dash', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            weight: uniformStrokeWeight(2),
+            weight: uniformValue(2),
             opacity: 1,
             position: 'center',
             visible: true,
@@ -64,7 +63,7 @@ describe('cloneNode — stroke dash', () => {
         strokes: [
           {
             paint: { type: 'solid', color: { r: 0, g: 0, b: 0, a: 1 } },
-            weight: uniformStrokeWeight(1),
+            weight: uniformValue(1),
             opacity: 1,
             position: 'center',
             visible: true,

@@ -1,6 +1,6 @@
+import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import type { EdgeValues } from '@repo/shared';
-import { uniformStrokeWeight, perSideStrokeWeight } from '@repo/paint';
 import {
   roundedRectContour,
   borderRegion,
@@ -224,7 +224,7 @@ function innerCornerRadii(inner: SubPath, L: number, T: number, R: number, B: nu
 describe('borderRegion', () => {
   it('uniform center, radius 0 ⇒ concentric outer/inner boxes, byte-equal to all-equal per-side', () => {
     const box = { width: 100, height: 60 };
-    const uni = borderRegion(box, scalarRadii(0), uniformStrokeWeight(8), 'center');
+    const uni = borderRegion(box, scalarRadii(0), uniformValue(8), 'center');
     expect(uni).toHaveLength(2);
 
     const [outer, inner] = uni;
@@ -245,7 +245,7 @@ describe('borderRegion', () => {
     const per = borderRegion(
       box,
       scalarRadii(0),
-      perSideStrokeWeight({ top: 8, right: 8, bottom: 8, left: 8 }),
+      perSideValue({ top: 8, right: 8, bottom: 8, left: 8 }),
       'center',
     );
     expect(per).toEqual(uni);
@@ -253,7 +253,7 @@ describe('borderRegion', () => {
 
   it('inside ⇒ outer at the box edge, inner in by w', () => {
     const box = { width: 100, height: 60 };
-    const [outer, inner] = borderRegion(box, scalarRadii(0), uniformStrokeWeight(10), 'inside');
+    const [outer, inner] = borderRegion(box, scalarRadii(0), uniformValue(10), 'inside');
 
     const ob = boundsOf(outer!);
     expect(ob.minX).toBeCloseTo(0);
@@ -270,7 +270,7 @@ describe('borderRegion', () => {
 
   it('outside ⇒ outer out by w, inner at the box edge', () => {
     const box = { width: 100, height: 60 };
-    const [outer, inner] = borderRegion(box, scalarRadii(0), uniformStrokeWeight(10), 'outside');
+    const [outer, inner] = borderRegion(box, scalarRadii(0), uniformValue(10), 'outside');
 
     const ob = boundsOf(outer!);
     expect(ob.minX).toBeCloseTo(-10);
@@ -290,7 +290,7 @@ describe('borderRegion', () => {
     // contour of a sharp rect + outside stroke is a plain expanded rect (4
     // straight vertices), not an 8-vertex rounded rect.
     const box = { width: 100, height: 60 };
-    const [outer] = borderRegion(box, scalarRadii(0), uniformStrokeWeight(8), 'outside');
+    const [outer] = borderRegion(box, scalarRadii(0), uniformValue(8), 'outside');
     expect(outer!.vertices).toHaveLength(4);
     expect(outer!.vertices.every((v) => v.vertexType === 'straight')).toBe(true);
     expect(outer!.vertices.map((v) => [v.x, v.y])).toEqual([
@@ -303,7 +303,7 @@ describe('borderRegion', () => {
 
   it('per-side inside ⇒ inner corners are CSS ellipses (rx from horiz side, ry from vert side)', () => {
     const box = { width: 200, height: 120 };
-    const weight = perSideStrokeWeight({ top: 10, right: 2, bottom: 4, left: 6 });
+    const weight = perSideValue({ top: 10, right: 2, bottom: 4, left: 6 });
     const [, inner] = borderRegion(box, scalarRadii(8), weight, 'inside');
 
     // Inside → the inner contour is inset by each side's full width.
@@ -332,7 +332,7 @@ describe('borderRegion', () => {
 
   it('a zero-width side leaves the outer and inner edges coincident (no border there)', () => {
     const box = { width: 100, height: 60 };
-    const weight = perSideStrokeWeight({ top: 0, right: 8, bottom: 8, left: 8 });
+    const weight = perSideValue({ top: 0, right: 8, bottom: 8, left: 8 });
     const [outer, inner] = borderRegion(box, scalarRadii(0), weight, 'inside');
 
     expect(outer!.closed).toBe(true);
@@ -350,12 +350,12 @@ describe('borderRegion', () => {
 
   it('all sides zero ⇒ [] (the stroke paints nothing)', () => {
     const box = { width: 100, height: 60 };
-    expect(borderRegion(box, scalarRadii(4), uniformStrokeWeight(0), 'center')).toEqual([]);
+    expect(borderRegion(box, scalarRadii(4), uniformValue(0), 'center')).toEqual([]);
     expect(
       borderRegion(
         box,
         scalarRadii(4),
-        perSideStrokeWeight({ top: 0, right: 0, bottom: 0, left: 0 }),
+        perSideValue({ top: 0, right: 0, bottom: 0, left: 0 }),
         'inside',
       ),
     ).toEqual([]);

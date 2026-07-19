@@ -1,4 +1,4 @@
-import type { EdgeValues } from '@repo/shared';
+import type { PerSideValue, UniformValue } from '@repo/shared';
 import type { Paint } from './paint';
 import type { BlendMode } from './blend';
 
@@ -23,9 +23,7 @@ export type StrokeCap = 'butt' | 'round' | 'square';
  * copies the uniform value to all sides; `collapseStrokeWeight` folds an
  * all-equal per-side weight back to uniform).
  */
-export type StrokeWeight =
-  | { readonly kind: 'uniform'; readonly value: number }
-  | { readonly kind: 'per-side'; readonly values: EdgeValues<number> };
+export type StrokeWeight = UniformValue<number> | PerSideValue<number>;
 
 export interface Stroke {
   /**
