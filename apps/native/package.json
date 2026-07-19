@@ -33,7 +33,7 @@
     "@tauri-apps/api": "^2.11.1",
     "@tauri-apps/plugin-dialog": "^2.7.1",
     "@tauri-apps/plugin-fs": "^2.5.1",
-    "nanoid": "^5.1.7",
+    "nanoid": "catalog:",
     "react": "catalog:react-19",
     "react-dom": "catalog:react-19"
   },
