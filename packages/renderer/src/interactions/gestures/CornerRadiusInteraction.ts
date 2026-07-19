@@ -1,9 +1,9 @@
+import { uniformValue } from '@repo/shared';
 import { visualToStoredCorner, type Point } from '@repo/engine/geometry';
 import {
   CORNER_RADIUS_CORNERS,
   cornerRadiusEqual,
   isPerCornerRadius,
-  uniformCornerRadius,
   withCornerRadius,
   type CornerRadius,
 } from '@repo/engine/nodes';
@@ -116,7 +116,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const dy = cy - cornerScreenY;
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
 
-    const currentRadius = node.components.cornerRadius?.cornerRadius ?? uniformCornerRadius(0);
+    const currentRadius = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
     const perCorner = e.altKey || isPerCornerRadius(currentRadius);
 
     const gesture = new NodeLiveEditSession({
@@ -168,10 +168,10 @@ export class CornerRadiusInteraction implements CanvasInteraction {
 
     let nextRadius: CornerRadius;
     if (perCorner) {
-      const current = node.components.cornerRadius?.cornerRadius ?? uniformCornerRadius(0);
+      const current = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
       nextRadius = withCornerRadius(current, CORNER_RADIUS_CORNERS[storedCornerIndex], rounded);
     } else {
-      nextRadius = uniformCornerRadius(rounded);
+      nextRadius = uniformValue(rounded);
     }
 
     this.state.lastRadius = nextRadius;

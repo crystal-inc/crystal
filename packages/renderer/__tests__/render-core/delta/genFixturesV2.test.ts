@@ -21,7 +21,7 @@
  *                        (drift detection); a MISSING committed file FAILS.
  */
 
-import { perSideValue, uniformValue } from '@repo/shared';
+import { perSideValue, uniformValue, perCornerValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -29,7 +29,7 @@ import { fileURLToPath } from 'node:url';
 
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { LocalScene } from '@repo/engine/scene';
-import { buildTextDocFragment, createNode, perCornerRadius, uniformCornerRadius } from '@repo/engine/nodes';
+import { buildTextDocFragment, createNode } from '@repo/engine/nodes';
 import { solidFill } from '@repo/paint';
 
 import { DeltaSerializerV2 } from '../../../src/render-core/delta/DeltaSerializerV2';
@@ -193,7 +193,7 @@ function buildMixedKinds(): Fixture {
         },
       ],
     },
-    cornerRadius: { cornerRadius: perCornerRadius({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) },
+    cornerRadius: { cornerRadius: perCornerValue({ topLeft: 1, topRight: 2, bottomRight: 3, bottomLeft: 4 }) },
     cornerSmoothing: { cornerSmoothing: 0.6 },
   });
   g.addNode(rect, null);
@@ -316,7 +316,7 @@ function buildMixedKinds(): Fixture {
       },
       cropTransform: [0.5, 0, 0.25, 0, 0.5, 0.1],
     },
-    cornerRadius: { cornerRadius: uniformCornerRadius(7) },
+    cornerRadius: { cornerRadius: uniformValue(7) },
     effects: {
       effects: [
         {
@@ -450,7 +450,7 @@ function buildRemoveCascadeWithSections(): Fixture {
   const survivor = createNode('rect', {
     transform: { x: 400, y: 0, width: 60, height: 60 },
     fills: { fills: [solidFill({ r: 0.5, g: 0.5, b: 0.5, a: 1 }, { opacity: 1 })] },
-    cornerRadius: { cornerRadius: uniformCornerRadius(5) },
+    cornerRadius: { cornerRadius: uniformValue(5) },
   });
   g.addNode(survivor, null);
 
@@ -724,7 +724,7 @@ function buildRadialShapes(): Fixture {
   const star = createNode('star', {
     transform: { x: 160, y: 0, width: 120, height: 120, rotation: 0 },
     radialShape: { pointCount: 6, innerRatio: 0.45 },
-    cornerRadius: { cornerRadius: uniformCornerRadius(8) },
+    cornerRadius: { cornerRadius: uniformValue(8) },
     cornerSmoothing: { cornerSmoothing: 0.5 },
     fills: { fills: [solidFill({ r: 0, g: 0.4, b: 1, a: 1 }, { opacity: 1 })] },
     strokes: {
@@ -764,7 +764,7 @@ function buildPerSideStroke(): Fixture {
 
   const rect = createNode('rect', {
     transform: { x: 0, y: 0, width: 120, height: 80 },
-    cornerRadius: { cornerRadius: uniformCornerRadius(16) },
+    cornerRadius: { cornerRadius: uniformValue(16) },
     strokes: {
       strokes: [
         {

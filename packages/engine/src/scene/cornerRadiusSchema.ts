@@ -1,4 +1,5 @@
-import { perCornerRadius, uniformCornerRadius, type CornerRadius } from '../nodes/components/CornerRadius';
+import { perCornerValue, uniformValue } from '@repo/shared';
+import { type CornerRadius } from '../nodes/components/CornerRadius';
 import { SceneSchemaError } from './errors';
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -16,7 +17,7 @@ function isRadius(value: unknown): value is number {
 
 export function decodeCornerRadius(raw: unknown): CornerRadius {
   if (isRecord(raw) && raw.kind === 'uniform' && hasExactKeys(raw, ['kind', 'value']) && isRadius(raw.value)) {
-    return uniformCornerRadius(raw.value);
+    return uniformValue(raw.value);
   }
   if (isRecord(raw) && raw.kind === 'per-corner' && hasExactKeys(raw, ['kind', 'values']) && isRecord(raw.values)) {
     const values = raw.values;
@@ -27,7 +28,7 @@ export function decodeCornerRadius(raw: unknown): CornerRadius {
       && isRadius(values.bottomRight)
       && isRadius(values.bottomLeft)
     ) {
-      return perCornerRadius({
+      return perCornerValue({
         topLeft: values.topLeft,
         topRight: values.topRight,
         bottomRight: values.bottomRight,

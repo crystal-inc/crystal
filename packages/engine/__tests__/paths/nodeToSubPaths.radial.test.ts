@@ -1,8 +1,9 @@
+import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
 import { nodeToSubPaths } from '../../src/paths/geometry';
 import { buildRadialContour } from '../../src/geometry/radialShape';
-import { uniformCornerRadius } from '../../src/nodes/components/CornerRadius';
+
 
 describe('nodeToSubPaths — radial primitive (derived via the 4.1 kernel)', () => {
   it('derives a closed, top-facing triangle contour for a 3-point polygon', () => {
@@ -38,7 +39,7 @@ describe('nodeToSubPaths — radial primitive (derived via the 4.1 kernel)', () 
     const node = createNode('star', {
       transform: { x: 0, y: 0, width: 160, height: 90, rotation: 0 },
       radialShape: { pointCount: 6, innerRatio: 0.45 },
-      cornerRadius: { cornerRadius: uniformCornerRadius(10) },
+      cornerRadius: { cornerRadius: uniformValue(10) },
       cornerSmoothing: { cornerSmoothing: 0.4 },
     });
     const subPaths = nodeToSubPaths(node);

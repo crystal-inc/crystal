@@ -1,8 +1,8 @@
-import { uniformValue } from '@repo/shared';
+import { uniformValue, perCornerValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import * as Y from 'yjs';
 import type { WebImportLayerTree } from '@repo/api-contracts';
-import { perCornerRadius, uniformCornerRadius, type BaseNode } from '@repo/engine/nodes';
+import { type BaseNode } from '@repo/engine/nodes';
 import { convertWebLayers } from '@/features/web-import/convert/convertWebLayers';
 import { SAMPLE_ASSET_DATA_URL, SAMPLE_ASSET_ID, sampleTree } from './fixtures/sampleTree';
 
@@ -74,7 +74,7 @@ describe('convertWebLayers', () => {
     const { nodes } = await convertWebLayers(sampleTree);
     const image = byName(nodes, 'Hero photo');
     expect(image.components.transform).toMatchObject({ x: 16, y: 80, width: 200, height: 150, rotation: 0 });
-    expect(image.components.cornerRadius?.cornerRadius).toEqual(uniformCornerRadius(8));
+    expect(image.components.cornerRadius?.cornerRadius).toEqual(uniformValue(8));
     expect(image.components.appearance.opacity).toBe(1);
   });
 
@@ -190,7 +190,7 @@ describe('convertWebLayers', () => {
     });
     expect(root?.components.effects?.effects[0]).toMatchObject({ type: 'dropShadow', radius: 12, offset: { x: 0, y: 4 } });
     expect(root?.components.cornerRadius?.cornerRadius).toEqual(
-      perCornerRadius({ topLeft: 8, topRight: 16, bottomRight: 24, bottomLeft: 32 }),
+      perCornerValue({ topLeft: 8, topRight: 16, bottomRight: 24, bottomLeft: 32 }),
     );
   });
 

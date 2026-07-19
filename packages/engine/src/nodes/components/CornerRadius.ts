@@ -16,20 +16,12 @@ export const CORNER_RADIUS_CORNERS = [
   'bottomLeft',
 ] as const satisfies readonly CornerRadiusCorner[];
 
-export function uniformCornerRadius(value: number): UniformValue<number> {
-  return uniformValue(value);
-}
-
-export function perCornerRadius(values: CornerValues<number>): PerCornerValue<number> {
-  return perCornerValue(values);
-}
-
 export function cloneCornerRadius(radius: CornerRadius): CornerRadius {
-  return radius.kind === 'uniform' ? uniformCornerRadius(radius.value) : perCornerRadius(radius.values);
+  return radius.kind === 'uniform' ? uniformValue(radius.value) : perCornerValue(radius.values);
 }
 
 export function cornerRadiusFromTuple(values: CornerRadiusTuple): CornerRadius {
-  return perCornerRadius({
+  return perCornerValue({
     topLeft: values[0],
     topRight: values[1],
     bottomRight: values[2],
@@ -61,12 +53,12 @@ export function withCornerRadius(
   const values = radius.kind === 'uniform'
     ? { topLeft: radius.value, topRight: radius.value, bottomRight: radius.value, bottomLeft: radius.value }
     : radius.values;
-  return perCornerRadius({ ...values, [corner]: value });
+  return perCornerValue({ ...values, [corner]: value });
 }
 
 export function mapCornerRadius(radius: CornerRadius, map: (value: number) => number): CornerRadius {
-  if (radius.kind === 'uniform') return uniformCornerRadius(map(radius.value));
-  return perCornerRadius({
+  if (radius.kind === 'uniform') return uniformValue(map(radius.value));
+  return perCornerValue({
     topLeft: map(radius.values.topLeft),
     topRight: map(radius.values.topRight),
     bottomRight: map(radius.values.bottomRight),

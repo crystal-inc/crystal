@@ -1,10 +1,10 @@
+import { uniformValue } from '@repo/shared';
 import { expandShorthandToCorners } from '@repo/ui-kit/inputs/parseCssShorthand';
 import {
   cornerRadiusFromTuple,
   cornerRadiusToTuple,
   getGeometryConfig,
   uniformCornerRadiusValue,
-  uniformCornerRadius,
 } from '@repo/engine/nodes';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes } from '@/features/editor/core/stores/scene';
@@ -54,7 +54,7 @@ export function useCornerRadius(ids: readonly string[]) {
   const writeRadius = (label: string, value: RadiusValue) => {
     editPatch(label, () => ({
       cornerRadius: {
-        cornerRadius: typeof value === 'number' ? uniformCornerRadius(value) : cornerRadiusFromTuple(value),
+        cornerRadius: typeof value === 'number' ? uniformValue(value) : cornerRadiusFromTuple(value),
       },
     }));
   };
@@ -118,7 +118,7 @@ export function useCornerRadius(ids: readonly string[]) {
           })();
       editImperative(EDIT_LABEL.cornerRadiusMode, (id) =>
         updateComponent(id, 'cornerRadius', {
-          cornerRadius: typeof next === 'number' ? uniformCornerRadius(next) : cornerRadiusFromTuple(next),
+          cornerRadius: typeof next === 'number' ? uniformValue(next) : cornerRadiusFromTuple(next),
         }),
       );
     },

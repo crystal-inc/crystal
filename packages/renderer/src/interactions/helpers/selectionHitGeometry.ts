@@ -1,3 +1,4 @@
+import { uniformValue } from '@repo/shared';
 /**
  * Build the screen-space `SelectionHitGeometry` (8 resize handles + 4 rotate
  * corners) for the current selection — render-AGNOSTICALLY. This is the geometry
@@ -16,7 +17,7 @@ import {
   type HandlePosition,
   type Point,
 } from '@repo/engine/geometry';
-import { cornerRadiusToTuple, hasComponent, shouldHideSelectionHandles, uniformCornerRadius } from '@repo/engine/nodes';
+import { cornerRadiusToTuple, hasComponent, shouldHideSelectionHandles } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { WorldTransformCache } from '@repo/engine/geometry';
 import type { PresenceProvider } from '../../core/PresenceProvider';
@@ -256,7 +257,7 @@ export function buildCornerRadiusHitHandles(
   const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
   const cr = presenceOverride?.cornerRadius?.cornerRadius
     ?? node.components.cornerRadius?.cornerRadius
-    ?? uniformCornerRadius(0);
+    ?? uniformValue(0);
   const stored = cornerRadiusToTuple(cr);
 
   // `cornerHandleScreenPositions` places handle i at box-corner i (frac order).
