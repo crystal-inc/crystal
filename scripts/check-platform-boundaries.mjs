@@ -1,43 +1,10 @@
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
-import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
+import { dirname, extname, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const IGNORED_DIRECTORIES = new Set(['node_modules', 'dist', 'target', 'generated', 'cache', 'build']);
 const SOURCE_EXTENSIONS = new Set(['.ts', '.tsx', '.mts', '.cts', '.js', '.jsx', '.mjs', '.cjs']);
 const GROUPING_DIRECTORIES = ['client', 'server', 'plugins', 'tooling'];
-const DOCUMENTED_SUFFIXES = [
-  '.react-native.android',
-  '.react-native.ios',
-  '.tauri.android',
-  '.tauri.windows',
-  '.tauri.macos',
-  '.tauri.linux',
-  '.tauri.ios',
-  '.react-native',
-  '.android',
-  '.windows',
-  '.macos',
-  '.linux',
-  '.tauri',
-  '.native',
-  '.web',
-  '.ios',
-];
-const UNDOCUMENTED_PLATFORM_TOKENS = new Set([
-  'desktop',
-  'electron',
-  'reactnative',
-  'react_native',
-  'expo',
-  'capacitor',
-  'cordova',
-  'browser',
-  'mobile',
-]);
-const PLATFORM_SUFFIX_STARTS = new Set([
-  ...DOCUMENTED_SUFFIXES.map((suffix) => suffix.slice(1).split('.')[0]),
-  ...UNDOCUMENTED_PLATFORM_TOKENS,
-]);
 const PLATFORM_DETECTORS = ['isTauri', '__TAURI__', '__TAURI_INTERNALS__'];
 const REGEX_PREFIX_KEYWORDS = new Set([
   'await', 'case', 'delete', 'do', 'else', 'in', 'instanceof', 'new', 'of',
@@ -391,17 +358,6 @@ function importedSpecifiers(content) {
   return matches.sort((left, right) => left.offset - right.offset || left.specifier.localeCompare(right.specifier));
 }
 
-function undocumentedSuffix(path) {
-  const extension = extname(path);
-  const stem = basename(path, extension);
-  const segments = stem.split('.');
-  const tokenIndex = segments.findIndex((segment) => PLATFORM_SUFFIX_STARTS.has(segment));
-  if (tokenIndex === -1) return null;
-
-  const suffix = `.${segments.slice(tokenIndex).join('.')}`;
-  return DOCUMENTED_SUFFIXES.includes(suffix) ? null : suffix;
-}
-
 function appImport(specifier, sourcePath, root, appPackages, appDirectories) {
   for (const [packageName, appDirectory] of appPackages) {
     if (specifier === packageName || specifier.startsWith(`${packageName}/`)) return packageName;
@@ -483,10 +439,6 @@ export function checkPlatformBoundaries(root = process.cwd()) {
 
     if (!isSourceFile(file.path)) continue;
     const content = readFileSync(file.path, 'utf8');
-    const suffix = undocumentedSuffix(file.path);
-    if (suffix) {
-      violations.push({ path: file.relativePath, line: 1, message: `Undocumented platform suffix "${suffix}"` });
-    }
 
     for (const detector of PLATFORM_DETECTORS) {
       const match = new RegExp(`\\b${detector}\\b`).exec(maskNonCode(content));

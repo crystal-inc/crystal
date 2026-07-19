@@ -1,1 +1,1 @@
-export {};
+export const reactNative = 'ordinary filename';

@@ -32,7 +32,7 @@ function runFixture(name) {
   return runChecker(join(fixturesDirectory, name));
 }
 
-test('accepts native Tauri ownership and every documented platform suffix', () => {
+test('accepts native Tauri ownership and ordinary suffix-like filenames', () => {
   const result = runFixture('valid');
 
   assert.equal(result.status, 0);
@@ -71,17 +71,14 @@ test('detects multiline static and fixed-template dynamic import forms', () => {
   ]);
 });
 
-test('rejects undocumented platform suffixes and platform detector tokens', () => {
+test('rejects runtime platform detector tokens regardless of filename', () => {
   const result = runFixture('platform-policy');
 
   assert.equal(result.status, 1);
   assert.deepEqual(result.output.trim().split('\n'), [
-    'packages/client/product/src/also.desktop.web.ts:1 Undocumented platform suffix ".desktop.web"',
     'packages/client/product/src/detect.ts:1 Runtime platform detector "isTauri" is not allowed',
     'packages/client/product/src/detect.ts:2 Runtime platform detector "__TAURI__" is not allowed',
     'packages/client/product/src/detect.ts:3 Runtime platform detector "__TAURI_INTERNALS__" is not allowed',
-    'packages/client/product/src/view.desktop.ts:1 Undocumented platform suffix ".desktop"',
-    'packages/client/product/src/view.tauri.visionos.ts:1 Undocumented platform suffix ".tauri.visionos"',
   ]);
 });
 
