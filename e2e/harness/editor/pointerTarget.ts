@@ -29,51 +29,84 @@ export interface PointerTargetActions {
   wheel(options: WheelOptions): Promise<void>;
 }
 
+function deepFreeze<T>(value: T): T {
+  if (value !== null && typeof value === "object") {
+    for (const child of Object.values(value)) deepFreeze(child);
+    Object.freeze(value);
+  }
+  return value;
+}
+
+function snapshotArgument<T>(value: T): T {
+  return deepFreeze(structuredClone(value));
+}
+
 export function createPointerTarget(
   resolveBounds: () => Promise<Rect>,
   input: PointerInput,
 ): PointerTargetActions {
   return Object.freeze({
     async movePointerTo(at?: RelativePoint): Promise<void> {
-      await input.movePointerTo(await resolveBounds(), at);
+      const atSnapshot = snapshotArgument(at);
+      await input.movePointerTo(await resolveBounds(), atSnapshot);
     },
     async click(options?: ClickOptions): Promise<void> {
-      await input.clickBounds(await resolveBounds(), options);
+      const optionsSnapshot = snapshotArgument(options);
+      await input.clickBounds(await resolveBounds(), optionsSnapshot);
     },
     async doubleClick(options?: ClickOptions): Promise<void> {
-      await input.doubleClick(await resolveBounds(), options);
+      const optionsSnapshot = snapshotArgument(options);
+      await input.doubleClick(await resolveBounds(), optionsSnapshot);
     },
     async rightClick(options?: ClickOptions): Promise<void> {
-      await input.rightClick(await resolveBounds(), options);
+      const optionsSnapshot = snapshotArgument(options);
+      await input.rightClick(await resolveBounds(), optionsSnapshot);
     },
     async longPress(options?: ClickOptions): Promise<void> {
-      await input.longPress(await resolveBounds(), options);
+      const optionsSnapshot = snapshotArgument(options);
+      await input.longPress(await resolveBounds(), optionsSnapshot);
     },
     async drag(options: Omit<BoundsDragOptions, "bounds">): Promise<void> {
+      const optionsSnapshot = snapshotArgument(options);
       const bounds = await resolveBounds();
-      await input.dragBounds({ ...options, bounds });
+      await input.dragBounds({ ...optionsSnapshot, bounds });
     },
     async dragBy(delta: Point, options?: GestureOptions): Promise<void> {
-      await input.dragBoundsBy(await resolveBounds(), delta, options);
+      const deltaSnapshot = snapshotArgument(delta);
+      const optionsSnapshot = snapshotArgument(options);
+      await input.dragBoundsBy(
+        await resolveBounds(),
+        deltaSnapshot,
+        optionsSnapshot,
+      );
     },
     async dragThrough(
       points: readonly RelativePoint[],
       options?: GestureOptions,
     ): Promise<void> {
-      await input.dragBoundsThrough(await resolveBounds(), points, options);
+      const pointsSnapshot = snapshotArgument(points);
+      const optionsSnapshot = snapshotArgument(options);
+      await input.dragBoundsThrough(
+        await resolveBounds(),
+        pointsSnapshot,
+        optionsSnapshot,
+      );
     },
     async dragAndCancel(
       destination: DragDestination,
       options?: GestureOptions,
     ): Promise<void> {
+      const destinationSnapshot = snapshotArgument(destination);
+      const optionsSnapshot = snapshotArgument(options);
       await input.dragBoundsAndCancel(
         await resolveBounds(),
-        destination,
-        options,
+        destinationSnapshot,
+        optionsSnapshot,
       );
     },
     async wheel(options: WheelOptions): Promise<void> {
-      await input.wheel(await resolveBounds(), options);
+      const optionsSnapshot = snapshotArgument(options);
+      await input.wheel(await resolveBounds(), optionsSnapshot);
     },
   });
 }
