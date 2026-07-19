@@ -45,11 +45,63 @@ describe("editor viewport", () => {
     await editor.waitForPosition({ x: 200, y: 200 });
   });
 
-  // The physical modifier-wheel primitive is available; Task 7 owns the live
-  // cross-target product behavior and oracle for zoom.
-  it.skip("zooms the canvas (deferred live product behavior)", async () => {
+  it("pans the view with a middle-button drag", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
-    await (await editor.node("Movable rectangle")).click();
+
+    const rectangle = await editor.node("Movable rectangle");
+    await rectangle.click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+    const screenBefore = await rectangle.bounds();
+
+    await editor.canvas.dragBy({ x: 120, y: 70 }, { button: "middle" });
+
+    await editor.waitForPosition({ x: 200, y: 200 });
+    const screenAfter = await rectangle.bounds();
+    const shifted =
+      Math.abs(screenAfter.x - screenBefore.x) > 1 ||
+      Math.abs(screenAfter.y - screenBefore.y) > 1;
+    expect(shifted).toBe(true);
+  });
+
+  it("pans the view with a Space-held drag", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("single-rectangle");
+
+    const rectangle = await editor.node("Movable rectangle");
+    await rectangle.click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+    const screenBefore = await rectangle.bounds();
+
+    await editor.canvas.dragBy({ x: -100, y: 80 }, { whileHolding: ["Space"] });
+
+    await editor.waitForPosition({ x: 200, y: 200 });
+    const screenAfter = await rectangle.bounds();
+    const shifted =
+      Math.abs(screenAfter.x - screenBefore.x) > 1 ||
+      Math.abs(screenAfter.y - screenBefore.y) > 1;
+    expect(shifted).toBe(true);
+  });
+
+  it("zooms the canvas with Meta+wheel without changing world position", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("single-rectangle");
+
+    const rectangle = await editor.node("Movable rectangle");
+    await rectangle.click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+    const screenBefore = await rectangle.bounds();
+
+    await editor.canvas.wheel({
+      deltaY: -120,
+      whileHolding: ["Meta"],
+    });
+
+    // Zoom changes only the view: world X/Y stay fixed while the selected
+    // node's public AX box grows on screen.
+    await editor.waitForPosition({ x: 200, y: 200 });
+    const screenAfter = await rectangle.bounds();
+    expect(screenAfter.width).toBeGreaterThan(screenBefore.width);
+    expect(screenAfter.height).toBeGreaterThan(screenBefore.height);
   });
 });
