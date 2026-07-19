@@ -8,6 +8,7 @@ import {
   clearActionTrace,
   readActionTrace,
 } from "../../harness/core/actionTrace.js";
+import { createControlActivation } from "../../harness/core/controlActivation.js";
 import { clickGesture } from "../../harness/core/gesture.js";
 import {
   createInput,
@@ -135,12 +136,16 @@ interface TouchRecording {
   readonly actionCalls: Array<Readonly<Record<string, unknown>>>;
   readonly performCalls: number[];
   readonly multiActions: number[];
+  readonly elementRectCalls: string[];
+  readonly sequenceTransportCalls: string[];
 }
 
 function installTouchBrowser(): TouchRecording {
   const actionCalls: TouchRecording["actionCalls"] = [];
   const performCalls: number[] = [];
   const multiActions: number[] = [];
+  const elementRectCalls: string[] = [];
+  const sequenceTransportCalls: string[] = [];
   _setGlobal(
     "browser",
     {
@@ -168,13 +173,26 @@ function installTouchBrowser(): TouchRecording {
       async actions(sources: readonly unknown[]) {
         multiActions.push(sources.length);
       },
-      async getElementRect() {
+      async performActions() {
+        sequenceTransportCalls.push("macos-w3c");
+      },
+      async inputPerformActions() {
+        sequenceTransportCalls.push("web-bidi");
+      },
+      async getElementRect(elementId: string) {
+        elementRectCalls.push(elementId);
         return BOUNDS;
       },
     },
     false,
   );
-  return { actionCalls, performCalls, multiActions };
+  return {
+    actionCalls,
+    performCalls,
+    multiActions,
+    elementRectCalls,
+    sequenceTransportCalls,
+  };
 }
 
 function assertTypedUnavailable(error: unknown): boolean {
@@ -395,6 +413,59 @@ test("control activation is adapter-keyed and keeps macos: click element-only", 
     ["pointer"],
   );
   assert.deepEqual(web.executeCalls, []);
+});
+
+test("appium-touch control activation generically delegates one pointer source and element id to its unchanged binding", async () => {
+  const elementId = "touch-control";
+  const bindingCalls: Array<{
+    readonly source: Parameters<InputBinding["performControlClick"]>[0];
+    readonly elementId: string;
+  }> = [];
+  const binding: InputBinding = {
+    async perform() {
+      throw new Error("generic control activation must not use perform");
+    },
+    async performControlClick(source, receivedElementId) {
+      bindingCalls.push({ source, elementId: receivedElementId });
+    },
+  };
+  const sequenceCalls: InputSequence[] = [];
+  _setGlobal(
+    "browser",
+    {
+      async getElementRect(receivedElementId: string) {
+        assert.equal(receivedElementId, elementId);
+        return BOUNDS;
+      },
+    },
+    false,
+  );
+  const activation = await createControlActivation("appium-touch", {
+    driver: {} as WebdriverIO.Browser,
+    executeSequence: async (sequence) => {
+      sequenceCalls.push(sequence);
+    },
+    touchBinding: binding,
+  }).prepare({ elementId } as WebdriverIO.Element);
+
+  await activation.activate();
+
+  assert.deepEqual(bindingCalls, [
+    {
+      source: clickGesture(viewportPoint(140, 220)).sources[0],
+      elementId,
+    },
+  ]);
+  assert.deepEqual(sequenceCalls, []);
+
+  const recording = installTouchBrowser();
+  await createInput(IOS_TARGET).clickControl({
+    elementId,
+  } as WebdriverIO.Element);
+  assert.deepEqual(recording.elementRectCalls, [elementId]);
+  assert.equal(recording.actionCalls.length, 1);
+  assert.deepEqual(recording.performCalls, [1]);
+  assert.deepEqual(recording.sequenceTransportCalls, []);
 });
 
 test("control activation has focused ownership and is the only core macos: click site", () => {
