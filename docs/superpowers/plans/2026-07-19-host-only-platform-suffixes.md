@@ -4,7 +4,7 @@
 
 **Goal:** Reduce client module resolution to the current hosts only: `.web` then shared for web and `.tauri` then shared for every Tauri target.
 
-**Architecture:** Keep operating-system selection in explicit Tauri CLI modes and native host configuration, but remove it from the module resolver. The platform resolver accepts only a host, TypeScript/Vite use identical host-only precedence, and repository checks reject every removed or speculative suffix.
+**Architecture:** Keep operating-system selection in explicit Tauri CLI modes and native host configuration, but remove it from the module resolver. The platform resolver accepts only a host and TypeScript/Vite use identical host-only precedence. Other suffix-like filenames have no platform semantics and are not policed by repository checks.
 
 **Tech Stack:** TypeScript 5.9, Vite 8, Vitest 3, Node test runner, pnpm 9.
 
@@ -16,7 +16,7 @@
 - `apps/native/vite.config.ts`, `apps/native/vitest.config.ts`: validate Tauri CLI modes while resolving the same Tauri suffix order.
 - `apps/native/tsconfig.{macos,ios}.json`: identical TypeScript suffix order for both builds.
 - `packages/client/product/src/platform/probe*`, `apps/{web,native}/__tests__/platform-resolution.test.ts`: end-to-end precedence proof.
-- `scripts/check-platform-boundaries.mjs` and fixtures: accepted suffix policy.
+- `scripts/check-platform-boundaries.mjs` and fixtures: dependency/runtime boundaries without filename policing.
 - `README.md`, `apps/native/README.md`, architecture docs: contributor contract.
 
 ### Task 1: Simplify resolver and endpoint resolution
@@ -102,31 +102,31 @@ git diff --cached -- .private/glaze-ai
 git commit -m "refactor(client): use host-only platform suffixes"
 ```
 
-### Task 2: Enforce and document the reduced contract
+### Task 2: Remove filename policing and document the reduced contract
 
 **Files:**
 - Modify: `scripts/check-platform-boundaries.mjs`
 - Modify: `scripts/__tests__/check-platform-boundaries.test.mjs`
-- Modify/Delete: `scripts/__tests__/fixtures/check-platform-boundaries/valid/**`
+- Modify: `scripts/__tests__/fixtures/check-platform-boundaries/valid/**`
 - Modify: `scripts/__tests__/fixtures/check-platform-boundaries/platform-policy/**`
 - Modify: `README.md`
 - Modify: `apps/native/README.md`
 - Modify: `docs/plans/2026-07-19-client-platform-architecture-design.md`
 - Modify: `docs/superpowers/plans/2026-07-19-client-platform-refactor.md`
 
-- [ ] **Step 1: Make removed suffixes fail the boundary fixture**
+- [ ] **Step 1: Prove suffix-like filenames are ordinary**
 
-Keep only `.web` and `.tauri` in the valid fixture. Add representative `.native`, `.ios`, `.macos`, `.tauri.ios`, `.tauri.macos`, and `.react-native` files to the rejected policy fixture, with exact expected diagnostics.
+Keep representative `.native`, `.ios`, `.macos`, `.tauri.ios`, `.tauri.macos`, and `.react-native` filenames in the passing `valid` fixture, add an arbitrary `.desktop` filename there, and rename the valid-fixture test to state that suffix-like filenames are ordinary. Keep detector tokens in the rejected policy fixture so the tests prove filename acceptance does not weaken runtime-detection rules.
 
 - [ ] **Step 2: Run boundary tests and verify RED**
 
 Run: `node --test scripts/__tests__/check-platform-boundaries.test.mjs`
 
-Expected: FAIL because the checker still documents and accepts the removed suffixes.
+Expected: FAIL because the checker still rejects suffix-like filenames.
 
-- [ ] **Step 3: Reduce the checker policy**
+- [ ] **Step 3: Remove suffix-name policy from the checker**
 
-Set `DOCUMENTED_SUFFIXES` to only `.tauri` and `.web`. Add a separate removed/known platform-start set containing `native`, `ios`, `macos`, `android`, `windows`, `linux`, and `react`; union it with documented starts and existing undocumented platform tokens when building `PLATFORM_SUFFIX_STARTS`. The `react` start is required because `react-native` is split at the first punctuation boundary. Preserve Tauri dependency ownership and runtime-detector checks. Assert exact diagnostics for every removed suffix listed in Step 1 so none can silently become ordinary filename text.
+Delete `DOCUMENTED_SUFFIXES`, platform-suffix start classification, and undocumented-suffix diagnostics. Preserve Tauri dependency ownership, package/app import direction, grouping-directory, symlink, malformed-manifest, and runtime-detector checks unchanged. The checker must not infer intent from a filename.
 
 - [ ] **Step 4: Rewrite documentation as the final contract**
 
@@ -137,7 +137,7 @@ Document only:
 | Web | `.web` → shared |
 | Tauri macOS and iOS | `.tauri` → shared |
 
-Remove OS/native/React Native suffix examples and future-target promises. Retain `tauri-macos` and `tauri-ios` only as explicit build-mode names.
+Document `.web` and `.tauri` as the only names with resolution semantics. Do not describe other names as removed, legacy, invalid, or forbidden; they are ordinary filenames. Retain `tauri-macos` and `tauri-ios` only as explicit build-mode names.
 
 - [ ] **Step 5: Run final focused verification**
 
@@ -157,8 +157,8 @@ Expected: resolver tests, all boundary fixtures, lint, and diff check pass.
 
 ```bash
 git add scripts/check-platform-boundaries.mjs scripts/__tests__/check-platform-boundaries.test.mjs \
-  scripts/__tests__/fixtures/check-platform-boundaries/valid \
   scripts/__tests__/fixtures/check-platform-boundaries/platform-policy \
+  scripts/__tests__/fixtures/check-platform-boundaries/valid \
   README.md apps/native/README.md docs/plans/2026-07-19-client-platform-architecture-design.md \
   docs/superpowers/plans/2026-07-19-client-platform-refactor.md
 git diff --cached -- .private/glaze-ai

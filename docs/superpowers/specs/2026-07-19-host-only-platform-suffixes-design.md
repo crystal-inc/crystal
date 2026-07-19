@@ -12,25 +12,25 @@ Client module resolution distinguishes only the host that owns an implementation
 | Web | `.web` → shared |
 | Tauri | `.tauri` → shared |
 
-The resolver does not support `.native`, operating-system suffixes such as `.ios` or `.macos`, compound suffixes such as `.tauri.ios`, or speculative React Native targets.
+The resolver gives no special meaning to `.native`, operating-system-like names such as `.ios` or `.macos`, compound names such as `.tauri.ios`, or React Native-like names. They remain ordinary filenames: they are neither selected as platform variants nor rejected by repository policy.
 
 ## Boundaries
 
 macOS and iOS remain explicit Tauri build targets and may select native configuration, Rust code, entitlements, or host behavior. They do not participate in TypeScript/Vite module-name resolution. A real operating-system-specific module suffix may be designed later if an actual product requirement appears.
 
-The repository boundary checker accepts only `.web` and `.tauri` platform variants and rejects undocumented suffixes. Shared unsuffixed files remain the default.
+The repository boundary checker does not classify or reject filenames that resemble platform suffixes. Resolution behavior is defined entirely by the resolver. Shared unsuffixed files remain the default.
 
 ## Implementation impact
 
 - simplify `@repo/platform-resolution` to web and Tauri hosts without an OS field;
 - use `.tauri` then shared in both native TypeScript configurations and Vite/Vitest;
 - replace suffix proof fixtures with host-only precedence proofs;
-- update boundary fixtures and all architecture/README references;
+- remove suffix-name policing from the boundary checker and update all architecture/README references;
 - keep `tauri-macos` and `tauri-ios` CLI modes because they select build targets, not module suffixes.
 
 ## Verification
 
 - resolver unit tests prove `.web`/`.tauri` precedence;
 - web probe builds resolve `.web` then shared, while both macOS and iOS Tauri probe builds resolve the same `.tauri` then shared order;
-- repository boundary tests reject removed suffixes;
+- repository boundary tests treat every other suffix-like filename as ordinary while preserving dependency and runtime-detector checks;
 - lint and focused platform tests pass.
