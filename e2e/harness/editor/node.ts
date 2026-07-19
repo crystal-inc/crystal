@@ -36,13 +36,22 @@ export async function createEditorNode(
   return Object.freeze({
     bounds: () => nodeBounds(target, name),
     async click(point?: RelativePoint): Promise<void> {
-      await input.clickBounds(await nodeBounds(target, name), point);
+      await input.clickBounds(
+        await nodeBounds(target, name),
+        point === undefined ? undefined : { at: point },
+      );
     },
     async doubleClick(point?: RelativePoint): Promise<void> {
-      await input.doubleClick(await nodeBounds(target, name), point);
+      await input.doubleClick(
+        await nodeBounds(target, name),
+        point === undefined ? undefined : { at: point },
+      );
     },
     async rightClick(point?: RelativePoint): Promise<void> {
-      await input.rightClick(await nodeBounds(target, name), point);
+      await input.rightClick(
+        await nodeBounds(target, name),
+        point === undefined ? undefined : { at: point },
+      );
     },
     async dragBy(delta: Point): Promise<void> {
       await input.dragBoundsBy(await nodeBounds(target, name), delta);

@@ -1,30 +1,18 @@
-import { Key } from "webdriverio";
-
-import type { InputBinding, KeyStep } from "./inputBinding.js";
+import type { InputSequenceExecutor } from "./inputComposer.js";
+import {
+  compileInputSequence,
+  keyDown,
+  keyUp,
+  tick,
+  typedCharacterDown,
+  typedCharacterUp,
+  type InputTick,
+} from "./inputSequence.js";
 
 export interface Keyboard {
   press(chord: string): Promise<void>;
   type(text: string): Promise<void>;
 }
-
-const KEYBOARD_ID = "glaze-keyboard";
-
-const NAMED_KEYS: Readonly<Record<string, string>> = Object.freeze({
-  Alt: Key.Alt,
-  Control: Key.Control,
-  Meta: Key.Command,
-  Shift: Key.Shift,
-  Space: Key.Space,
-  Enter: Key.Enter,
-  Tab: Key.Tab,
-  Escape: Key.Escape,
-  Backspace: Key.Backspace,
-  Delete: Key.Delete,
-  ArrowLeft: Key.ArrowLeft,
-  ArrowRight: Key.ArrowRight,
-  ArrowUp: Key.ArrowUp,
-  ArrowDown: Key.ArrowDown,
-});
 
 function chordKeys(chord: string): readonly string[] {
   const tokens = chord.split("+");
@@ -33,45 +21,29 @@ function chordKeys(chord: string): readonly string[] {
       `Keyboard chord contains an empty key: ${JSON.stringify(chord)}`,
     );
   }
-
-  return tokens.map((token) => {
-    const named = NAMED_KEYS[token];
-    if (named !== undefined) return named;
-    if (/^[A-Za-z0-9]$/.test(token)) return token.toLowerCase();
-    throw new Error(
-      `Unsupported key ${JSON.stringify(token)} in chord ${JSON.stringify(chord)}`,
-    );
-  });
+  return tokens;
 }
 
-export function createKeyboard(binding: InputBinding): Keyboard {
+export function createKeyboard(execute: InputSequenceExecutor): Keyboard {
   return Object.freeze({
     async press(chord: string): Promise<void> {
       const keys = chordKeys(chord);
-      const actions = [
-        ...keys.map<KeyStep>((value) => ({ type: "keyDown", value })),
-        ...[...keys]
-          .reverse()
-          .map<KeyStep>((value) => ({ type: "keyUp", value })),
-      ] satisfies readonly KeyStep[];
-      await binding.perform({
-        type: "key",
-        id: KEYBOARD_ID,
-        actions,
-      });
+      const ticks: InputTick[] = keys.map((key) => tick(keyDown(key)));
+      for (const key of keys.toReversed()) ticks.push(tick(keyUp(key)));
+      await execute(compileInputSequence("keyboard-chord", ticks));
     },
     async type(text: string): Promise<void> {
       if (text.length === 0) {
         throw new Error("Keyboard type requires non-empty text");
       }
-      const actions: KeyStep[] = [];
+      const ticks: InputTick[] = [];
       for (const character of text) {
-        actions.push(
-          { type: "keyDown", value: character },
-          { type: "keyUp", value: character },
+        ticks.push(
+          tick(typedCharacterDown(character)),
+          tick(typedCharacterUp(character)),
         );
       }
-      await binding.perform({ type: "key", id: KEYBOARD_ID, actions });
+      await execute(compileInputSequence("keyboard-type", ticks));
     },
   });
 }

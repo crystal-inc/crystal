@@ -23,7 +23,11 @@ describe("cross-platform input primitives", () => {
     await app.openFixture("single-rectangle");
 
     const preference = () =>
-      findUniqueByAccessibleName(target, ACCESSIBILITY_PREFERENCE_NAME, browser);
+      findUniqueByAccessibleName(
+        target,
+        ACCESSIBILITY_PREFERENCE_NAME,
+        browser,
+      );
     const isEnabled = async () => isCheckboxChecked(target, await preference());
 
     // openFixture leaves canvas accessibility enabled — that is our baseline.
@@ -48,7 +52,7 @@ describe("cross-platform input primitives", () => {
     const canvasBounds = await elementBounds(
       await findUniqueByAccessibleName(target, CANVAS_NAME, browser),
     );
-    await input.wheel(canvasBounds, 0, 240);
+    await input.wheel(canvasBounds, { deltaY: 240 });
 
     // Visible state after every action: the control remains enabled.
     await expect(await isEnabled()).toBe(true);

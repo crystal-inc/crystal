@@ -1,9 +1,42 @@
 import type {
+  InputComposer,
   Point,
   PointerInput,
   Rect,
   RelativePoint,
+  WheelOptions,
 } from "../../harness/core/input.js";
+
+function noopComposer(): InputComposer {
+  const composer: InputComposer = {
+    movePointerTo() {
+      return composer;
+    },
+    movePointerToViewport() {
+      return composer;
+    },
+    pointerDown() {
+      return composer;
+    },
+    pointerUp() {
+      return composer;
+    },
+    keyDown() {
+      return composer;
+    },
+    keyUp() {
+      return composer;
+    },
+    wheel() {
+      return composer;
+    },
+    pause() {
+      return composer;
+    },
+    async perform() {},
+  };
+  return composer;
+}
 
 /**
  * Shared `PointerInput` fakes for the editor unit tests. Underscore-prefixed so
@@ -19,13 +52,18 @@ import type {
 export function noopPointerInput(): PointerInput {
   return {
     async clickControl() {},
+    async movePointerTo() {},
     async clickBounds() {},
     async doubleClick() {},
     async rightClick() {},
     async longPress() {},
+    async dragBounds() {},
     async dragBoundsBy() {},
+    async dragBoundsThrough() {},
+    async dragBoundsAndCancel() {},
     async wheel() {},
     async pinch() {},
+    sequence: noopComposer,
   };
 }
 
@@ -57,24 +95,29 @@ export function recordingPointerInput(): RecordingPointerInput {
     wheels,
     input: {
       async clickControl() {},
-      async clickBounds(bounds: Rect, point?: RelativePoint) {
-        calls.push({ method: "clickBounds", bounds, point });
+      async movePointerTo() {},
+      async clickBounds(bounds: Rect, options) {
+        calls.push({ method: "clickBounds", bounds, point: options?.at });
       },
       async doubleClick() {},
       async rightClick() {},
       async longPress() {},
+      async dragBounds() {},
       async dragBoundsBy(bounds: Rect, delta: Point) {
         calls.push({ method: "dragBoundsBy", bounds, delta });
       },
-      async wheel(
-        bounds: Rect,
-        deltaX: number,
-        deltaY: number,
-        relative?: RelativePoint,
-      ) {
-        wheels.push({ bounds, deltaX, deltaY, relative });
+      async dragBoundsThrough() {},
+      async dragBoundsAndCancel() {},
+      async wheel(bounds: Rect, options: WheelOptions) {
+        wheels.push({
+          bounds,
+          deltaX: options.deltaX ?? 0,
+          deltaY: options.deltaY ?? 0,
+          relative: options.at,
+        });
       },
       async pinch() {},
+      sequence: noopComposer,
     },
   };
 }

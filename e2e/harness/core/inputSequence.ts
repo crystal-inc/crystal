@@ -71,7 +71,11 @@ export interface PointerSequenceInputSource {
 export interface KeySequenceInputSource {
   readonly type: "key";
   readonly id: string;
-  readonly actions: readonly (SequenceKeyDown | SequenceKeyUp | SequencePause)[];
+  readonly actions: readonly (
+    | SequenceKeyDown
+    | SequenceKeyUp
+    | SequencePause
+  )[];
 }
 
 export interface WheelSequenceInputSource {
@@ -292,12 +296,12 @@ function validateViewportAction(
     action.x < 0 ||
     action.y < 0
   ) {
-    throw new Error(
-      "Viewport coordinates must be non-negative safe integers",
-    );
+    throw new Error("Viewport coordinates must be non-negative safe integers");
   }
   if (!Number.isSafeInteger(action.duration) || action.duration < 0) {
-    throw new Error("Input action duration must be a non-negative safe integer");
+    throw new Error(
+      "Input action duration must be a non-negative safe integer",
+    );
   }
 }
 
@@ -313,7 +317,17 @@ function keyActionValue(action: KeyInputAction): string {
     codePoint === undefined ||
     (codePoint >= 0xd800 && codePoint <= 0xdfff)
   ) {
-    throw new Error("Typed character must contain exactly one Unicode code point");
+    throw new Error(
+      "Typed character must contain exactly one Unicode code point",
+    );
+  }
+  // U+E000..U+E05D is the WebDriver protocol's reserved private-use range
+  // for non-text keys. Accepting one here would let a typed-character action
+  // masquerade as a physical special key at the transport boundary.
+  if (codePoint >= 0xe000 && codePoint <= 0xe05d) {
+    throw new Error(
+      "Reserved WebDriver private-use key cannot be a typed character",
+    );
   }
   return action.character;
 }
@@ -460,7 +474,9 @@ export function compileInputSequence(
       exactPause === undefined
         ? PAUSE
         : { type: "pause", duration: exactPause.duration };
-    const keyAction = inputTick.actions.find((action) => action.device === "key");
+    const keyAction = inputTick.actions.find(
+      (action) => action.device === "key",
+    );
     const pointerAction = inputTick.actions.find(
       (action) => action.device === "pointer",
     );
@@ -472,7 +488,10 @@ export function compileInputSequence(
     hasWheel ||= wheelAction !== undefined;
 
     if (keyAction?.type === "keyDown" || keyAction?.type === "keyUp") {
-      keyActions.push({ type: keyAction.type, value: keyActionValue(keyAction) });
+      keyActions.push({
+        type: keyAction.type,
+        value: keyActionValue(keyAction),
+      });
     } else {
       keyActions.push(tickPause);
     }
