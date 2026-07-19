@@ -52,11 +52,40 @@ function deepFreeze<T>(value: T): T {
 }
 
 export function actionFailure(error: unknown): ActionFailure {
-  if (error instanceof Error) {
-    return Object.freeze({ name: error.name, message: error.message });
+  let isError = false;
+  try {
+    isError = error instanceof Error;
+  } catch {
+    // A hostile Proxy can throw while its prototype chain is inspected.
   }
 
-  return Object.freeze({ name: "UnknownError", message: String(error) });
+  if (isError) {
+    return Object.freeze({
+      name: safeErrorField(error as Error, "name", "Error"),
+      message: safeErrorField(error as Error, "message", "[unavailable]"),
+    });
+  }
+
+  let message = "[unavailable]";
+  try {
+    message = String(error);
+  } catch {
+    // Retain the safe fallback.
+  }
+  return Object.freeze({ name: "UnknownError", message });
+}
+
+function safeErrorField(
+  error: Error,
+  field: "name" | "message",
+  fallback: string,
+): string {
+  try {
+    const value = error[field];
+    return typeof value === "string" ? value : fallback;
+  } catch {
+    return fallback;
+  }
 }
 
 export function recordAction(entry: ActionTraceEntry): void {

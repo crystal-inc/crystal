@@ -2,7 +2,10 @@ import type { InputSequence } from "./inputSequence.js";
 
 export interface InputSequenceTransport {
   readonly key: "web-bidi" | "macos-w3c";
-  perform(sequence: InputSequence): Promise<void>;
+  perform(
+    sequence: InputSequence,
+    attempt?: InputReleaseFailureAttempt,
+  ): Promise<void>;
 }
 
 export interface InputReleaseFailureEvidence {
@@ -10,9 +13,18 @@ export interface InputReleaseFailureEvidence {
   readonly releaseFailure: unknown;
 }
 
-const ERROR_RELEASE_FAILURES = new WeakMap<
-  Error,
-  InputReleaseFailureEvidence
+interface AttemptFailureState {
+  readonly thrown: unknown;
+  readonly evidence: InputReleaseFailureEvidence;
+}
+
+export interface InputReleaseFailureAttempt {
+  consume(thrown: unknown): InputReleaseFailureEvidence | undefined;
+}
+
+const ATTEMPT_FAILURES = new WeakMap<
+  InputReleaseFailureAttempt,
+  AttemptFailureState
 >();
 
 function releaseFailureEvidence(
@@ -36,19 +48,35 @@ export class InputPerformAndReleaseError extends Error {
   }
 }
 
-/** Safely query dual-failure evidence without reading or mutating `cause`. */
-export function inputReleaseFailureEvidence(
+export function createInputReleaseFailureAttempt(): InputReleaseFailureAttempt {
+  const attempt: InputReleaseFailureAttempt = Object.freeze({
+    consume(thrown: unknown): InputReleaseFailureEvidence | undefined {
+      const state = ATTEMPT_FAILURES.get(attempt);
+      if (state === undefined || !Object.is(state.thrown, thrown)) {
+        return undefined;
+      }
+      ATTEMPT_FAILURES.delete(attempt);
+      return state.evidence;
+    },
+  });
+  return attempt;
+}
+
+function recordReleaseFailure(
+  attempt: InputReleaseFailureAttempt | undefined,
   thrown: unknown,
-): InputReleaseFailureEvidence | undefined {
-  if (thrown instanceof InputPerformAndReleaseError) return thrown.evidence;
-  if (thrown instanceof Error) return ERROR_RELEASE_FAILURES.get(thrown);
-  return undefined;
+  evidence: InputReleaseFailureEvidence,
+): void {
+  if (attempt !== undefined) {
+    ATTEMPT_FAILURES.set(attempt, { thrown, evidence });
+  }
 }
 
 /** Run one protocol perform attempt and release exactly when it began. */
 export async function performAndReleaseInputActions(
   perform: () => Promise<void>,
   release: () => Promise<void>,
+  attempt?: InputReleaseFailureAttempt,
 ): Promise<void> {
   let performFailure: unknown;
   let performFailed = false;
@@ -66,14 +94,20 @@ export async function performAndReleaseInputActions(
     if (!performFailed) throw releaseFailure;
 
     if (performFailure instanceof Error) {
-      ERROR_RELEASE_FAILURES.set(
+      recordReleaseFailure(
+        attempt,
         performFailure,
         releaseFailureEvidence(performFailure, releaseFailure),
       );
       throw performFailure;
     }
 
-    throw new InputPerformAndReleaseError(performFailure, releaseFailure);
+    const combined = new InputPerformAndReleaseError(
+      performFailure,
+      releaseFailure,
+    );
+    recordReleaseFailure(attempt, combined, combined.evidence);
+    throw combined;
   }
 
   if (performFailed) throw performFailure;

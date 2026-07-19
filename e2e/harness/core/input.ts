@@ -118,13 +118,17 @@ async function performPinchWithTrace(
     await perform();
     recordAction({ kind: "pinch", center, scale, outcome: "succeeded" });
   } catch (error: unknown) {
-    recordAction({
-      kind: "pinch",
-      center,
-      scale,
-      outcome: "failed",
-      error: actionFailure(error),
-    });
+    try {
+      recordAction({
+        kind: "pinch",
+        center,
+        scale,
+        outcome: "failed",
+        error: actionFailure(error),
+      });
+    } catch {
+      // Failure diagnostics must never replace the primary input error.
+    }
     throw error;
   }
 }

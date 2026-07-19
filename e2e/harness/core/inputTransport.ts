@@ -10,7 +10,7 @@ import {
 } from "./actionTrace.js";
 import type { InputSequence, SequenceInputSource } from "./inputSequence.js";
 import {
-  inputReleaseFailureEvidence,
+  createInputReleaseFailureAttempt,
   type InputSequenceTransport,
 } from "./inputTransportLifecycle.js";
 import { createMacosInputTransport } from "./macosInputTransport.js";
@@ -147,6 +147,7 @@ export async function performInputSequence(
   transport: InputSequenceTransport,
   sequence: InputSequence,
 ): Promise<void> {
+  const attempt = createInputReleaseFailureAttempt();
   const trace = {
     id: sequence.id,
     gesture: physicalGesture(sequence.id),
@@ -158,18 +159,22 @@ export async function performInputSequence(
   } as const;
 
   try {
-    await transport.perform(sequence);
+    await transport.perform(sequence, attempt);
     recordAction({ ...trace, outcome: "succeeded" });
   } catch (error: unknown) {
-    const releaseEvidence = inputReleaseFailureEvidence(error);
-    recordAction({
-      ...trace,
-      outcome: "failed",
-      error: actionFailure(releaseEvidence?.performFailure ?? error),
-      ...(releaseEvidence === undefined
-        ? {}
-        : { cleanupError: actionFailure(releaseEvidence.releaseFailure) }),
-    });
+    try {
+      const releaseEvidence = attempt.consume(error);
+      recordAction({
+        ...trace,
+        outcome: "failed",
+        error: actionFailure(releaseEvidence?.performFailure ?? error),
+        ...(releaseEvidence === undefined
+          ? {}
+          : { cleanupError: actionFailure(releaseEvidence.releaseFailure) }),
+      });
+    } catch {
+      // Failure diagnostics must never replace the primary driver error.
+    }
     throw error;
   }
 }
