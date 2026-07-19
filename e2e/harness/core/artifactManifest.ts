@@ -1,8 +1,8 @@
 /**
  * The versioned index a failed test attempt leaves behind. One manifest per
  * attempt names every other artifact it wrote (kind + path + byte size), the
- * exact pointer path that was driven, the observed renderer, and the viewport
- * window — enough for a developer to reconstruct the failure without rerunning.
+ * exact synchronized input that was driven, the observed renderer, and the
+ * viewport window — enough to reconstruct the failure without rerunning.
  *
  * The manifest owns no IO: `buildFailureArtifactManifest` is a pure assembler
  * over inputs the collector has already gathered, so the shape is unit-testable
@@ -34,7 +34,7 @@ export interface FailureArtifactManifestV1 {
     readonly observedLabel: string;
   };
   readonly files: readonly FailureArtifactFile[];
-  readonly pointerActions: readonly ActionTraceEntry[];
+  readonly inputActions: readonly ActionTraceEntry[];
   readonly viewport: { readonly window: Rect; readonly dpr: number | null };
 }
 
@@ -46,7 +46,7 @@ export interface FailureArtifactManifestInput {
   readonly durationMs: number;
   readonly observedRendererLabel: string;
   readonly files: readonly FailureArtifactFile[];
-  readonly pointerActions: readonly ActionTraceEntry[];
+  readonly inputActions: readonly ActionTraceEntry[];
   /** Window rect when the driver reported it; a zero rect stands in otherwise. */
   readonly window: Rect | null;
   readonly dpr: number | null;
@@ -75,7 +75,7 @@ export function buildFailureArtifactManifest(
       relativePath: file.relativePath,
       bytes: file.bytes,
     })),
-    pointerActions: [...input.pointerActions],
+    inputActions: [...input.inputActions],
     viewport: {
       window: input.window ?? ZERO_RECT,
       dpr: input.dpr,

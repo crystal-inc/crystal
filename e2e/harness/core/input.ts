@@ -1,10 +1,6 @@
 import { browser } from "@wdio/globals";
 
-import {
-  actionFailure,
-  recordAction,
-  type ActionGeometry,
-} from "./actionTrace.js";
+import { actionFailure, recordAction } from "./actionTrace.js";
 import { inputAdapterKey, type InputAdapterKey } from "./adapters.js";
 import { createControlActivation } from "./controlActivation.js";
 import {
@@ -34,10 +30,12 @@ import type {
   PointerSequenceInputSource,
 } from "./inputSequence.js";
 import { viewportPoint } from "./inputSequence.js";
-import { createInputSequenceTransport } from "./inputTransport.js";
+import {
+  createInputSequenceTransport,
+  performInputSequence,
+} from "./inputTransport.js";
 import type { Keyboard } from "./keyboard.js";
 import { createKeyboard } from "./keyboard.js";
-import { LONG_PRESS_HOLD_MS } from "./motionProfile.js";
 import {
   CENTER,
   pointInBounds,
@@ -111,16 +109,19 @@ export async function performSinglePointerSequence(
   await binding.perform(requireSinglePointerSource(sequence));
 }
 
-async function performWithTrace(
-  geometry: ActionGeometry,
+async function performPinchWithTrace(
+  center: Point,
+  scale: number,
   perform: () => Promise<void>,
 ): Promise<void> {
   try {
     await perform();
-    recordAction({ ...geometry, outcome: "succeeded" });
+    recordAction({ kind: "pinch", center, scale, outcome: "succeeded" });
   } catch (error: unknown) {
     recordAction({
-      ...geometry,
+      kind: "pinch",
+      center,
+      scale,
       outcome: "failed",
       error: actionFailure(error),
     });
@@ -220,7 +221,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       }
       transports.set(capabilityKey, transport);
     }
-    await transport.perform(sequence);
+    await performInputSequence(transport, sequence);
   };
 
   const executeNamed = NAMED_EXECUTOR_POLICIES[pointerAdapterKey]({
@@ -238,14 +239,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
     keyboard: createKeyboard(executeSequence),
     async clickControl(element: WebdriverIO.Element): Promise<void> {
       const activation = await controlActivation.prepare(element);
-      await performWithTrace(
-        {
-          kind: "click",
-          point: activation.point,
-          transitions: ["move", "down", "up"],
-        },
-        activation.activate,
-      );
+      await activation.activate();
     },
     async movePointerTo(
       bounds: Rect,
@@ -255,42 +249,24 @@ export function createInput(target: Readonly<E2ETarget>): Input {
     },
     async clickBounds(bounds: Rect, options: ClickOptions = {}): Promise<void> {
       const point = pointInBounds(bounds, options.at);
-      await performWithTrace(
-        { kind: "click", point, transitions: ["move", "down", "up"] },
-        () => executeNamed(clickGesture(point, options)),
-      );
+      await executeNamed(clickGesture(point, options));
     },
     async doubleClick(bounds: Rect, options: ClickOptions = {}): Promise<void> {
       const point = pointInBounds(bounds, options.at);
-      await performWithTrace({ kind: "doubleClick", point }, () =>
-        executeNamed(doubleClickGesture(point, options)),
-      );
+      await executeNamed(doubleClickGesture(point, options));
     },
     async rightClick(bounds: Rect, options: ClickOptions = {}): Promise<void> {
       const point = pointInBounds(bounds, options.at);
-      await performWithTrace({ kind: "rightClick", point }, () =>
-        executeNamed(rightClickGesture(point, options)),
-      );
+      await executeNamed(rightClickGesture(point, options));
     },
     async longPress(bounds: Rect, options: ClickOptions = {}): Promise<void> {
       const point = pointInBounds(bounds, options.at);
-      await performWithTrace(
-        { kind: "longPress", point, holdMs: LONG_PRESS_HOLD_MS },
-        () => executeNamed(longPressGesture(point, options)),
-      );
+      await executeNamed(longPressGesture(point, options));
     },
     async dragBounds(options: BoundsDragOptions): Promise<void> {
       const start = pointInBounds(options.bounds, options.from);
       const end = pointInBounds(options.bounds, options.to);
-      await performWithTrace(
-        {
-          kind: "drag",
-          start,
-          end,
-          transitions: ["move", "down", "move", "up"],
-        },
-        () => executeNamed(dragGesture(start, end, options)),
-      );
+      await executeNamed(dragGesture(start, end, options));
     },
     async dragBoundsBy(
       bounds: Rect,
@@ -299,25 +275,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
     ): Promise<void> {
       const start = pointInBounds(bounds);
       const sequence = dragByGesture(start, delta, options);
-      const pointer = sequence.sources.find(
-        (source) => source.type === "pointer",
-      );
-      const finalMove = pointer?.actions.findLast(
-        (action) => action.type === "pointerMove",
-      );
-      if (finalMove?.type !== "pointerMove") {
-        throw new Error("Drag sequence is missing its destination");
-      }
-      const end = viewportPoint(finalMove.x, finalMove.y);
-      await performWithTrace(
-        {
-          kind: "drag",
-          start,
-          end,
-          transitions: ["move", "down", "move", "up"],
-        },
-        () => executeNamed(sequence),
-      );
+      await executeNamed(sequence);
     },
     async dragBoundsThrough(
       bounds: Rect,
@@ -327,20 +285,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       const viewportPoints = points.map((point) =>
         pointInBounds(bounds, point),
       );
-      const start = viewportPoints[0];
-      const end = viewportPoints.at(-1);
-      if (start === undefined || end === undefined) {
-        throw new Error("Drag through requires at least two points");
-      }
-      await performWithTrace(
-        {
-          kind: "drag",
-          start,
-          end,
-          transitions: ["move", "down", "move", "up"],
-        },
-        () => executeNamed(dragThroughGesture(viewportPoints, options)),
-      );
+      await executeNamed(dragThroughGesture(viewportPoints, options));
     },
     async dragBoundsAndCancel(
       bounds: Rect,
@@ -349,23 +294,11 @@ export function createInput(target: Readonly<E2ETarget>): Input {
     ): Promise<void> {
       const start = pointInBounds(bounds);
       const end = destinationPoint(bounds, destination);
-      await performWithTrace(
-        {
-          kind: "drag",
-          start,
-          end,
-          transitions: ["move", "down", "move", "up"],
-        },
-        () => executeNamed(dragAndCancelGesture(start, end, options)),
-      );
+      await executeNamed(dragAndCancelGesture(start, end, options));
     },
     async wheel(bounds: Rect, options: WheelOptions): Promise<void> {
       const point = pointInBounds(bounds, options.at);
-      const deltaX = options.deltaX ?? 0;
-      const deltaY = options.deltaY ?? 0;
-      await performWithTrace({ kind: "wheel", point, deltaX, deltaY }, () =>
-        executeNamed(wheelGesture(point, options)),
-      );
+      await executeNamed(wheelGesture(point, options));
     },
     async pinch(bounds: Rect, scale: number = 0.5): Promise<void> {
       if (!supportsCapability(target, "multiTouch")) {
@@ -386,7 +319,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       }
       if (!(scale > 0)) throw new Error("Pinch scale must be positive");
       const center = pointInBounds(bounds);
-      await performWithTrace({ kind: "pinch", center, scale }, () =>
+      await performPinchWithTrace(center, scale, () =>
         performPinch({ center, scale }),
       );
     },

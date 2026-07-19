@@ -80,10 +80,40 @@ const MOCHA_CONTEXT = {
 };
 
 const DRAG_ACTION: ActionTraceEntry = {
-  kind: "drag",
-  start: { x: 10, y: 20 },
-  end: { x: 130, y: 100 },
-  transitions: ["move", "down", "move", "up"],
+  id: "drag",
+  gesture: "drag",
+  transport: "web-bidi",
+  sources: [
+    {
+      type: "pointer",
+      id: "glaze-mouse",
+      parameters: { pointerType: "mouse" },
+      actions: [
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: 10,
+          y: 20,
+          duration: 120,
+        },
+        { type: "pointerDown", button: 0 },
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: 130,
+          y: 100,
+          duration: 288,
+        },
+        { type: "pointerUp", button: 0 },
+      ],
+    },
+  ],
+  geometry: [
+    { x: 10, y: 20 },
+    { x: 130, y: 100 },
+  ],
+  durationMs: 408,
+  heldKeys: [],
   outcome: "succeeded",
 };
 
@@ -215,7 +245,7 @@ test("manifest builder assembles the versioned index from collected inputs", () 
     durationMs: 1234,
     observedRendererLabel: "WASM",
     files: [{ kind: "screenshot", relativePath: "window.png", bytes: 10 }],
-    pointerActions: [DRAG_ACTION],
+    inputActions: [DRAG_ACTION],
     window,
     dpr: 2,
   });
@@ -231,7 +261,7 @@ test("manifest builder assembles the versioned index from collected inputs", () 
     },
     renderer: { expected: "wasm", observedLabel: "WASM" },
     files: [{ kind: "screenshot", relativePath: "window.png", bytes: 10 }],
-    pointerActions: [DRAG_ACTION],
+    inputActions: [DRAG_ACTION],
     viewport: { window, dpr: 2 },
   });
 });
@@ -245,7 +275,7 @@ test("manifest builder substitutes a zero rect for an unavailable window and kee
     durationMs: 0,
     observedRendererLabel: "unknown",
     files: [],
-    pointerActions: [],
+    inputActions: [],
     window: null,
     dpr: null,
   });
@@ -365,14 +395,14 @@ test("a failed attempt writes a manifest referencing every diagnostic with accur
       window: { x: 4, y: 8, width: 1200, height: 800 },
       dpr: 2,
     });
-    assert.deepEqual(manifest.pointerActions, [DRAG_ACTION]);
+    assert.deepEqual(manifest.inputActions, [DRAG_ACTION]);
 
     const kinds = manifest.files.map((file) => file.kind).sort();
     assert.deepEqual(kinds, [
       "ax-source",
       "environment",
+      "input-actions",
       "mirror-excerpt",
-      "pointer-actions",
       "screenshot",
       "webdriver-log",
     ]);
@@ -547,7 +577,7 @@ test("a screenshot collector failure still writes the manifest and preserves the
     // The failed screenshot is absent; the remaining diagnostics are present.
     assert.ok(!manifest.files.some((file) => file.kind === "screenshot"));
     assert.ok(manifest.files.some((file) => file.kind === "environment"));
-    assert.ok(manifest.files.some((file) => file.kind === "pointer-actions"));
+    assert.ok(manifest.files.some((file) => file.kind === "input-actions"));
 
     const entries = await readdir(directory);
     assert.ok(entries.includes("manifest.json"));

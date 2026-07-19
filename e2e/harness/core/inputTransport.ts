@@ -3,8 +3,16 @@ import {
   inputAdapterKey,
   type InputAdapterKey,
 } from "./adapters.js";
-import type { InputSequence } from "./inputSequence.js";
-import type { InputSequenceTransport } from "./inputTransportLifecycle.js";
+import {
+  actionFailure,
+  recordAction,
+  type PhysicalGestureName,
+} from "./actionTrace.js";
+import type { InputSequence, SequenceInputSource } from "./inputSequence.js";
+import {
+  inputReleaseFailureEvidence,
+  type InputSequenceTransport,
+} from "./inputTransportLifecycle.js";
 import { createMacosInputTransport } from "./macosInputTransport.js";
 import type { E2ETarget } from "./target.js";
 import { createWebInputTransport } from "./webInputTransport.js";
@@ -43,10 +51,7 @@ export function createInputSequenceTransport(
   const adapterKeys = new Set<InputAdapterKey>();
   for (const capability of sequence.requiredCapabilities) {
     adapterKeys.add(
-      inputAdapterKey(
-        target,
-        SEQUENCE_INPUT_ADAPTER_CAPABILITIES[capability],
-      ),
+      inputAdapterKey(target, SEQUENCE_INPUT_ADAPTER_CAPABILITIES[capability]),
     );
   }
 
@@ -65,4 +70,106 @@ export function createInputSequenceTransport(
   }
 
   return SEQUENCE_TRANSPORTS[key](driver);
+}
+
+const PHYSICAL_GESTURES = Object.freeze({
+  "move-pointer": "movePointer",
+  click: "click",
+  "double-click": "doubleClick",
+  "right-click": "rightClick",
+  "long-press": "longPress",
+  drag: "drag",
+  "drag-through": "drag",
+  "drag-and-cancel": "drag",
+  wheel: "wheel",
+} satisfies Record<string, PhysicalGestureName>);
+
+function physicalGesture(id: string): PhysicalGestureName | "sequence" {
+  const gesture: unknown = Reflect.get(PHYSICAL_GESTURES, id);
+  return typeof gesture === "string"
+    ? (gesture as PhysicalGestureName)
+    : "sequence";
+}
+
+function actionDuration(
+  action: SequenceInputSource["actions"][number] | undefined,
+): number {
+  return action !== undefined && "duration" in action ? action.duration : 0;
+}
+
+function sequenceDuration(sources: readonly SequenceInputSource[]): number {
+  const tickCount = Math.max(
+    0,
+    ...sources.map((source) => source.actions.length),
+  );
+  let durationMs = 0;
+  for (let tickIndex = 0; tickIndex < tickCount; tickIndex += 1) {
+    durationMs += Math.max(
+      0,
+      ...sources.map((source) => actionDuration(source.actions[tickIndex])),
+    );
+  }
+  return durationMs;
+}
+
+function sequenceGeometry(sources: readonly SequenceInputSource[]) {
+  const geometry: Array<{ readonly x: number; readonly y: number }> = [];
+  const tickCount = Math.max(
+    0,
+    ...sources.map((source) => source.actions.length),
+  );
+  for (let tickIndex = 0; tickIndex < tickCount; tickIndex += 1) {
+    for (const source of sources) {
+      const action = source.actions[tickIndex];
+      if (action?.type === "pointerMove" || action?.type === "scroll") {
+        geometry.push({ x: action.x, y: action.y });
+      }
+    }
+  }
+  return geometry;
+}
+
+function sequenceHeldKeys(sources: readonly SequenceInputSource[]) {
+  const heldKeys: string[] = [];
+  const seen = new Set<string>();
+  const keySource = sources.find((source) => source.type === "key");
+  for (const action of keySource?.actions ?? []) {
+    if (action.type === "keyDown" && !seen.has(action.value)) {
+      seen.add(action.value);
+      heldKeys.push(action.value);
+    }
+  }
+  return heldKeys;
+}
+
+/** Trace exactly one compiled sequence at its whole-request execution boundary. */
+export async function performInputSequence(
+  transport: InputSequenceTransport,
+  sequence: InputSequence,
+): Promise<void> {
+  const trace = {
+    id: sequence.id,
+    gesture: physicalGesture(sequence.id),
+    transport: transport.key,
+    sources: sequence.sources,
+    geometry: sequenceGeometry(sequence.sources),
+    durationMs: sequenceDuration(sequence.sources),
+    heldKeys: sequenceHeldKeys(sequence.sources),
+  } as const;
+
+  try {
+    await transport.perform(sequence);
+    recordAction({ ...trace, outcome: "succeeded" });
+  } catch (error: unknown) {
+    const releaseEvidence = inputReleaseFailureEvidence(error);
+    recordAction({
+      ...trace,
+      outcome: "failed",
+      error: actionFailure(releaseEvidence?.performFailure ?? error),
+      ...(releaseEvidence === undefined
+        ? {}
+        : { cleanupError: actionFailure(releaseEvidence.releaseFailure) }),
+    });
+    throw error;
+  }
 }

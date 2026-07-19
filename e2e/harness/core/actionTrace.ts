@@ -1,77 +1,48 @@
+import type { InputAdapterKey } from "./adapters.js";
+import type { SequenceInputSource } from "./inputSequence.js";
 import type { Point } from "./pointerGeometry.js";
 export type { Point } from "./pointerGeometry.js";
 
-export type PointerTransition = "move" | "down" | "up";
+export type PhysicalGestureName =
+  | "movePointer"
+  | "click"
+  | "doubleClick"
+  | "rightClick"
+  | "longPress"
+  | "drag"
+  | "wheel";
 
-interface ActionFailure {
+export interface ActionFailure {
   readonly name: string;
   readonly message: string;
 }
 
-interface ClickActionGeometry {
-  readonly kind: "click";
-  readonly point: Point;
-  readonly transitions: readonly ["move", "down", "up"];
+export interface InputActionTraceEntry {
+  readonly id: string;
+  readonly gesture: PhysicalGestureName | "sequence";
+  readonly transport: InputAdapterKey;
+  readonly sources: readonly SequenceInputSource[];
+  readonly geometry: readonly Point[];
+  readonly durationMs: number;
+  readonly heldKeys: readonly string[];
+  readonly outcome: "succeeded" | "failed";
+  readonly error?: ActionFailure;
+  readonly cleanupError?: ActionFailure;
 }
 
-interface DragActionGeometry {
-  readonly kind: "drag";
-  readonly start: Point;
-  readonly end: Point;
-  readonly transitions: readonly ["move", "down", "move", "up"];
-}
-
-interface DoubleClickActionGeometry {
-  readonly kind: "doubleClick";
-  readonly point: Point;
-}
-
-interface RightClickActionGeometry {
-  readonly kind: "rightClick";
-  readonly point: Point;
-}
-
-interface LongPressActionGeometry {
-  readonly kind: "longPress";
-  readonly point: Point;
-  readonly holdMs: number;
-}
-
-interface WheelActionGeometry {
-  readonly kind: "wheel";
-  readonly point: Point;
-  readonly deltaX: number;
-  readonly deltaY: number;
-}
-
-interface PinchActionGeometry {
+export interface PinchActionTraceEntry {
   readonly kind: "pinch";
   readonly center: Point;
   readonly scale: number;
+  readonly outcome: "succeeded" | "failed";
+  readonly error?: ActionFailure;
 }
 
-export type ActionGeometry =
-  | ClickActionGeometry
-  | DragActionGeometry
-  | DoubleClickActionGeometry
-  | RightClickActionGeometry
-  | LongPressActionGeometry
-  | WheelActionGeometry
-  | PinchActionGeometry;
-
-export type ActionTraceEntry = ActionGeometry &
-  (
-    | { readonly outcome: "succeeded" }
-    | { readonly outcome: "failed"; readonly error: ActionFailure }
-  );
+export type ActionTraceEntry = InputActionTraceEntry | PinchActionTraceEntry;
 
 const entries: ActionTraceEntry[] = [];
 
-/**
- * Recursively freeze a plain-data value in place. Paired with `structuredClone`
- * so a recorded entry is a caller-independent, deeply immutable snapshot — a new
- * geometry `kind` needs no per-kind freezing branch here.
- */
+/** Store a caller-independent, deeply immutable plain-data snapshot. */
 function deepFreeze<T>(value: T): T {
   if (value !== null && typeof value === "object") {
     for (const child of Object.values(value)) deepFreeze(child);
