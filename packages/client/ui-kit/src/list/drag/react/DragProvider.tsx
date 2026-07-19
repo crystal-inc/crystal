@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect, useRef, type ReactNode } from 'react';
+import { useState, useEffect, type ReactNode } from 'react';
 import { DragManager } from '../core/DragManager';
 import type { DragStartEvent, DragEndEvent, DragState } from '../core/types';
 import { DragManagerContext, DragStateContext } from './context';
@@ -25,35 +25,40 @@ export function DragProvider({
 }: DragProviderProps) {
   const [dragState, setDragState] = useState<DragState>(EMPTY_DRAG_STATE);
 
-  // Callbacks ref — manager always reads fresh values without needing recreation
-  const callbacksRef = useRef({ getDragGroup, onDragStart, onDragEnd, activationDistance });
-  useEffect(() => {
-    callbacksRef.current = { getDragGroup, onDragStart, onDragEnd, activationDistance };
-  });
+  const [manager] = useState(() => new DragManager({
+    activationDistance,
+    getDragGroup,
+    onDragStart(e) {
+      setDragState({
+        draggingId: e.sourceId,
+        draggingGroupIds: new Set(e.groupIds),
+      });
+      onDragStart?.(e);
+    },
+    onDragEnd(e) {
+      setDragState(EMPTY_DRAG_STATE);
+      onDragEnd?.(e);
+    },
+  }));
 
-  const manager = useMemo(
-    () =>
-      new DragManager({
-        get activationDistance() {
-          return callbacksRef.current.activationDistance;
-        },
-        getDragGroup(sourceId) {
-          return callbacksRef.current.getDragGroup?.(sourceId) ?? [];
-        },
-        onDragStart(e) {
-          setDragState({
-            draggingId: e.sourceId,
-            draggingGroupIds: new Set(e.groupIds),
-          });
-          callbacksRef.current.onDragStart?.(e);
-        },
-        onDragEnd(e) {
-          setDragState(EMPTY_DRAG_STATE);
-          callbacksRef.current.onDragEnd?.(e);
-        },
-      }),
-    [],
-  );
+  // Keep the stable manager current after commit without touching refs during render.
+  useEffect(() => {
+    manager.updateOptions({
+      activationDistance,
+      getDragGroup,
+      onDragStart(e) {
+        setDragState({
+          draggingId: e.sourceId,
+          draggingGroupIds: new Set(e.groupIds),
+        });
+        onDragStart?.(e);
+      },
+      onDragEnd(e) {
+        setDragState(EMPTY_DRAG_STATE);
+        onDragEnd?.(e);
+      },
+    });
+  });
 
   useEffect(() => () => manager.destroy(), [manager]);
 
