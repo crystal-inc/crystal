@@ -1,4 +1,4 @@
-import { existsSync, lstatSync, readdirSync, readFileSync } from 'node:fs';
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { basename, dirname, extname, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -61,7 +61,7 @@ function walk(directory, root, files) {
     const path = resolve(directory, entry.name);
     if (entry.isSymbolicLink()) {
       const relativePath = toPosix(relative(root, path));
-      if (!isWorkspacePackageLink(relativePath)) {
+      if (!isApprovedWorkspacePackageLink(root, relativePath, path)) {
         files.push({ path, relativePath, isSymbolicLink: true });
       }
     } else if (entry.isDirectory()) {
@@ -76,8 +76,14 @@ function isSourceFile(path) {
   return SOURCE_EXTENSIONS.has(extname(path));
 }
 
-function isWorkspacePackageLink(relativePath) {
-  return /^packages\/[^/]+$/.test(relativePath);
+function isApprovedWorkspacePackageLink(root, relativePath, path) {
+  if (relativePath !== 'packages/ai') return false;
+  const expectedTarget = resolve(root, '.private', 'glaze-ai', 'packages', 'ai');
+  try {
+    return realpathSync(path) === realpathSync(expectedTarget);
+  } catch {
+    return false;
+  }
 }
 
 function isTauriSpecifier(specifier) {
@@ -89,66 +95,82 @@ function isNativePath(relativePath) {
 }
 
 function maskNonCode(content) {
-  let result = '';
-  let state = 'code';
+  const masked = [...content];
+  const blank = (index) => {
+    if (index < content.length && content[index] !== '\n') masked[index] = ' ';
+  };
 
-  for (let index = 0; index < content.length; index += 1) {
-    const character = content[index];
-    const next = content[index + 1];
-
-    if (state === 'line-comment') {
-      if (character === '\n') {
-        state = 'code';
-        result += '\n';
-      } else {
-        result += ' ';
+  function maskQuoted(index, quote) {
+    blank(index);
+    for (let cursor = index + 1; cursor < content.length; cursor += 1) {
+      blank(cursor);
+      if (content[cursor] === '\\') {
+        blank(cursor + 1);
+        cursor += 1;
+      } else if (content[cursor] === quote) {
+        return cursor + 1;
       }
-      continue;
     }
-
-    if (state === 'block-comment') {
-      if (character === '*' && next === '/') {
-        result += '  ';
-        index += 1;
-        state = 'code';
-      } else {
-        result += character === '\n' ? '\n' : ' ';
-      }
-      continue;
-    }
-
-    if (state === 'single-quote' || state === 'double-quote' || state === 'template') {
-      result += character === '\n' ? '\n' : ' ';
-      if (character === '\\') {
-        result += next === '\n' ? '\n' : ' ';
-        index += 1;
-      } else if (
-        (state === 'single-quote' && character === "'") ||
-        (state === 'double-quote' && character === '"') ||
-        (state === 'template' && character === '`')
-      ) {
-        state = 'code';
-      }
-      continue;
-    }
-
-    if (character === '/' && next === '/') {
-      result += '  ';
-      index += 1;
-      state = 'line-comment';
-    } else if (character === '/' && next === '*') {
-      result += '  ';
-      index += 1;
-      state = 'block-comment';
-    } else {
-      result += character;
-      if (character === "'") state = 'single-quote';
-      if (character === '"') state = 'double-quote';
-      if (character === '`') state = 'template';
-    }
+    return content.length;
   }
 
-  return result;
+  function maskComment(index) {
+    const isLineComment = content[index + 1] === '/';
+    blank(index);
+    blank(index + 1);
+    let cursor = index + 2;
+    while (cursor < content.length) {
+      if (isLineComment && content[cursor] === '\n') return cursor + 1;
+      blank(cursor);
+      if (!isLineComment && content[cursor] === '*' && content[cursor + 1] === '/') {
+        blank(cursor + 1);
+        return cursor + 2;
+      }
+      cursor += 1;
+    }
+    return content.length;
+  }
+
+  function maskTemplate(index) {
+    blank(index);
+    for (let cursor = index + 1; cursor < content.length; cursor += 1) {
+      if (content[cursor] === '\\') {
+        blank(cursor);
+        blank(cursor + 1);
+        cursor += 1;
+      } else if (content[cursor] === '`') {
+        blank(cursor);
+        return cursor + 1;
+      } else if (content[cursor] === '$' && content[cursor + 1] === '{') {
+        blank(cursor);
+        blank(cursor + 1);
+        cursor = maskCode(cursor + 2, true) - 1;
+      } else {
+        blank(cursor);
+      }
+    }
+    return content.length;
+  }
+
+  function maskCode(index, stopsAtClosingBrace) {
+    let cursor = index;
+    while (cursor < content.length) {
+      if (stopsAtClosingBrace && content[cursor] === '}') return cursor + 1;
+      if (content[cursor] === '/' && (content[cursor + 1] === '/' || content[cursor + 1] === '*')) {
+        cursor = maskComment(cursor);
+      } else if (content[cursor] === "'" || content[cursor] === '"') {
+        cursor = maskQuoted(cursor, content[cursor]);
+      } else if (content[cursor] === '`') {
+        cursor = maskTemplate(cursor);
+      } else {
+        cursor += 1;
+      }
+    }
+    return cursor;
+  }
+
+  maskCode(0, false);
+  return masked.join('');
 }
 
 function skipWhitespaceAndComments(content, index) {
@@ -178,8 +200,10 @@ function readStringLiteral(content, index) {
   for (let cursor = index + 1; cursor < content.length; cursor += 1) {
     const character = content[cursor];
     if (character === '\\') {
-      value += character + (content[cursor + 1] ?? '');
-      cursor += 1;
+      const decoded = decodeEscape(content, cursor + 1);
+      if (!decoded) return null;
+      value += decoded.value;
+      cursor = decoded.next - 1;
     } else if (quote === '`' && character === '$' && content[cursor + 1] === '{') {
       return null;
     } else if (character === quote) {
@@ -189,6 +213,44 @@ function readStringLiteral(content, index) {
     }
   }
   return null;
+}
+
+function decodeEscape(content, index) {
+  const character = content[index];
+  if (character === undefined) return null;
+  if (character === '\n') return { value: '', next: index + 1 };
+  if (character === '\r') return { value: '', next: content[index + 1] === '\n' ? index + 2 : index + 1 };
+
+  if (character === 'x') {
+    const digits = content.slice(index + 1, index + 3);
+    if (!/^[0-9a-fA-F]{2}$/.test(digits)) return null;
+    return { value: String.fromCharCode(Number.parseInt(digits, 16)), next: index + 3 };
+  }
+
+  if (character === 'u') {
+    if (content[index + 1] === '{') {
+      const closingBrace = content.indexOf('}', index + 2);
+      const digits = content.slice(index + 2, closingBrace);
+      if (closingBrace === -1 || !/^[0-9a-fA-F]{1,6}$/.test(digits)) return null;
+      const codePoint = Number.parseInt(digits, 16);
+      if (codePoint > 0x10ffff) return null;
+      return { value: String.fromCodePoint(codePoint), next: closingBrace + 1 };
+    }
+    const digits = content.slice(index + 1, index + 5);
+    if (!/^[0-9a-fA-F]{4}$/.test(digits)) return null;
+    return { value: String.fromCharCode(Number.parseInt(digits, 16)), next: index + 5 };
+  }
+
+  const simpleEscapes = {
+    b: '\b',
+    f: '\f',
+    n: '\n',
+    r: '\r',
+    t: '\t',
+    v: '\v',
+    0: '\0',
+  };
+  return { value: simpleEscapes[character] ?? character, next: index + 1 };
 }
 
 function readIdentifier(content, index) {

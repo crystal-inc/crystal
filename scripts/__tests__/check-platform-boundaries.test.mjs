@@ -101,6 +101,31 @@ test('does not treat comments or string text as platform detectors', () => {
   assert.equal(result.output, '');
 });
 
+test('detects platform detectors in template expressions but not template text', () => {
+  const result = runFixture('template-detectors');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/template.ts:1 Runtime platform detector "isTauri" is not allowed',
+    'packages/client/product/src/template.ts:2 Runtime platform detector "__TAURI__" is not allowed',
+  ]);
+});
+
+test('decodes escaped module specifiers before enforcing boundaries', () => {
+  const result = runFixture('escaped-specifiers');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/app.ts:1 Package source must not import deployable app "web"',
+    'packages/client/product/src/codepoint.ts:1 Tauri import "@tauri-apps/plugin-fs" is only allowed in apps/native',
+    'packages/client/product/src/continuation.ts:1 Tauri import "@tauri-apps/api/core" is only allowed in apps/native',
+    'packages/client/product/src/export-app.ts:1 Package source must not import deployable app "web"',
+    'packages/client/product/src/hex.ts:1 Tauri import "@tauri-apps/api" is only allowed in apps/native',
+    'packages/client/product/src/simple.ts:1 Tauri import "@tauri-apps/api/core" is only allowed in apps/native',
+    'packages/client/product/src/unicode.ts:1 Tauri import "@tauri-apps/plugin-dialog" is only allowed in apps/native',
+  ]);
+});
+
 test('reports malformed package manifests once at line one', () => {
   const result = runFixture('malformed-manifest');
 
@@ -138,5 +163,34 @@ test('rejects source symlinks instead of silently skipping them', () => {
   assert.equal(result.status, 1);
   assert.deepEqual(result.output.trim().split('\n'), [
     'packages/client/product/src/leak.ts:1 Symbolic links are not allowed in scanned roots',
+  ]);
+});
+
+test('allows only the validated packages/ai workspace link', () => {
+  const root = mkdtempSync(join(tmpdir(), 'platform-boundaries-approved-ai-link-'));
+  const aiTarget = join(root, '.private', 'glaze-ai', 'packages', 'ai');
+  mkdirSync(aiTarget, { recursive: true });
+  mkdirSync(join(root, 'packages'), { recursive: true });
+  symlinkSync('../.private/glaze-ai/packages/ai', join(root, 'packages', 'ai'));
+
+  const result = runChecker(root);
+
+  assert.equal(result.status, 0);
+  assert.equal(result.output, '');
+});
+
+test('rejects unapproved and repointed top-level workspace links', () => {
+  const root = mkdtempSync(join(tmpdir(), 'platform-boundaries-invalid-workspace-links-'));
+  mkdirSync(join(root, 'packages'), { recursive: true });
+  writeFileSync(join(root, 'outside.ts'), 'export {};\n');
+  symlinkSync('../outside.ts', join(root, 'packages', 'ai'));
+  symlinkSync('../outside.ts', join(root, 'packages', 'other'));
+
+  const result = runChecker(root);
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/ai:1 Symbolic links are not allowed in scanned roots',
+    'packages/other:1 Symbolic links are not allowed in scanned roots',
   ]);
 });
