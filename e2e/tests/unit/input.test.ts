@@ -25,6 +25,7 @@ import type {
 } from "../../harness/core/inputBinding.js";
 import type { InputSequence } from "../../harness/core/inputSequence.js";
 import { viewportPoint } from "../../harness/core/inputSequence.js";
+import { performInputSequence } from "../../harness/core/inputTransport.js";
 import {
   CapabilityUnavailableError,
   IOS_TARGET,
@@ -101,11 +102,13 @@ interface MacRecording {
 function installMacBrowser(options?: {
   readonly performError?: Error;
   readonly releaseError?: Error;
+  readonly releaseErrors?: readonly (Error | undefined)[];
 }): MacRecording {
   const performCalls: MacRecording["performCalls"] = [];
   const releaseCalls: number[] = [];
   const executeCalls: MacRecording["executeCalls"] = [];
   const classicCalls: string[] = [];
+  const releaseErrors = [...(options?.releaseErrors ?? [])];
   _setGlobal(
     "browser",
     {
@@ -119,7 +122,8 @@ function installMacBrowser(options?: {
       },
       async releaseActions() {
         releaseCalls.push(releaseCalls.length + 1);
-        if (options?.releaseError !== undefined) throw options.releaseError;
+        const releaseError = releaseErrors.shift() ?? options?.releaseError;
+        if (releaseError !== undefined) throw releaseError;
       },
       async execute(
         command: string,
@@ -720,6 +724,96 @@ test("sequence tracing preserves the primary perform error and separate cleanup 
     error: { name: "Error", message: "sequence failed" },
     cleanupError: { name: "Error", message: "release failed" },
   } satisfies InputActionTraceEntry);
+});
+
+test("reusing a primary Error does not leak cleanup evidence into a later attempt", async () => {
+  clearActionTrace();
+  const primary = new Error("reused primary");
+  const cleanup = new Error("first cleanup failed");
+  installMacBrowser({
+    performError: primary,
+    releaseErrors: [cleanup, undefined],
+  });
+  const input = createInput(MACOS_TARGET);
+
+  await assert.rejects(input.clickBounds(BOUNDS), (error) => error === primary);
+  await assert.rejects(input.clickBounds(BOUNDS), (error) => error === primary);
+
+  const entries = readActionTrace();
+  assert.equal(entries.length, 2);
+  const [first, second] = entries;
+  assert.ok(first !== undefined && "sources" in first);
+  assert.ok(second !== undefined && "sources" in second);
+  assert.deepEqual(first.cleanupError, {
+    name: "Error",
+    message: "first cleanup failed",
+  });
+  assert.equal(second.cleanupError, undefined);
+});
+
+function hostileFailureTransport(failure: unknown) {
+  return {
+    key: "macos-w3c" as const,
+    async perform() {
+      throw failure;
+    },
+  };
+}
+
+test("hostile Error diagnostics cannot replace the primary input failure", async () => {
+  clearActionTrace();
+  const primary = new Error("hidden");
+  Object.defineProperties(primary, {
+    name: {
+      get() {
+        throw new Error("hostile name getter");
+      },
+    },
+    message: {
+      get() {
+        throw new Error("hostile message getter");
+      },
+    },
+  });
+
+  await assert.rejects(
+    performInputSequence(
+      hostileFailureTransport(primary),
+      clickGesture(viewportPoint(20, 30)),
+    ),
+    (error) => error === primary,
+  );
+
+  const [entry] = readActionTrace();
+  assert.equal(readActionTrace().length, 1);
+  assert.deepEqual(entry?.error, {
+    name: "Error",
+    message: "[unavailable]",
+  });
+});
+
+test("hostile non-Error coercion cannot replace the primary input failure", async () => {
+  clearActionTrace();
+  const primary = {
+    [Symbol.toPrimitive]() {
+      throw new Error("hostile coercion");
+    },
+  };
+
+  await assert.rejects(
+    performInputSequence(
+      hostileFailureTransport(primary),
+      clickGesture(viewportPoint(20, 30)),
+    ),
+    (error) => error === primary,
+  );
+
+  const [entry] = readActionTrace();
+  assert.equal(readActionTrace().length, 1);
+  assert.deepEqual(entry?.error, {
+    name: "UnknownError",
+    message: "[unavailable]",
+  });
 });
 
 test("single-pointer fallback rejects a multi-source chord without replaying any source", async () => {

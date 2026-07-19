@@ -2,12 +2,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import {
-  createInputSequenceTransport,
-} from "../../harness/core/inputTransport.js";
+import { createInputSequenceTransport } from "../../harness/core/inputTransport.js";
 import {
   InputPerformAndReleaseError,
-  inputReleaseFailureEvidence,
+  createInputReleaseFailureAttempt,
   performAndReleaseInputActions,
   type InputSequenceTransport,
 } from "../../harness/core/inputTransportLifecycle.js";
@@ -78,15 +76,9 @@ test("last-mile transports depend on a neutral lifecycle leaf, not the resolver"
       "utf8",
     );
     assert.doesNotMatch(source, /from\s+["']\.\/inputTransport\.js["']/);
-    assert.match(
-      source,
-      /from\s+["']\.\/inputTransportLifecycle\.js["']/,
-    );
+    assert.match(source, /from\s+["']\.\/inputTransportLifecycle\.js["']/);
   }
-  assert.match(
-    resolver,
-    /from\s+["']\.\/inputTransportLifecycle\.js["']/,
-  );
+  assert.match(resolver, /from\s+["']\.\/inputTransportLifecycle\.js["']/);
   assert.doesNotMatch(
     resolver,
     /export\s+(?:const|type)\s+(?:SEQUENCE_TRANSPORTS|InputSequenceTransportFactory)/,
@@ -167,11 +159,16 @@ test("fails unsupported and unregistered capabilities before driver access", () 
         error instanceof CapabilityUnavailableError &&
         error.capability === "keyboard",
     ],
-    [pointer, (error: unknown) => /appium-touch.*sequence transport/i.test(String(error))],
+    [
+      pointer,
+      (error: unknown) =>
+        /appium-touch.*sequence transport/i.test(String(error)),
+    ],
   ] as const) {
     const recording = inaccessibleDriver();
     assert.throws(
-      () => createInputSequenceTransport(IOS_TARGET, sequence, recording.driver),
+      () =>
+        createInputSequenceTransport(IOS_TARGET, sequence, recording.driver),
       check,
     );
     assert.deepEqual(recording.accesses, []);
@@ -226,12 +223,14 @@ interface TransportFixture {
   readonly releaseError?: Error;
 }
 
-function webFixture(options: {
-  readonly performError?: Error;
-  readonly releaseError?: Error;
-  readonly contexts?: readonly string[];
-  readonly isBidi?: boolean;
-} = {}): TransportFixture {
+function webFixture(
+  options: {
+    readonly performError?: Error;
+    readonly releaseError?: Error;
+    readonly contexts?: readonly string[];
+    readonly isBidi?: boolean;
+  } = {},
+): TransportFixture {
   const calls: unknown[] = [];
   const driver = browserDriver({
     isBidi: options.isBidi ?? true,
@@ -261,10 +260,12 @@ function webFixture(options: {
   };
 }
 
-function macosFixture(options: {
-  readonly performError?: Error;
-  readonly releaseError?: Error;
-} = {}): TransportFixture {
+function macosFixture(
+  options: {
+    readonly performError?: Error;
+    readonly releaseError?: Error;
+  } = {},
+): TransportFixture {
   const calls: unknown[] = [];
   const driver = browserDriver({
     async performActions(sources: unknown) {
@@ -294,10 +295,7 @@ test("web sends the raw whole sequence once then releases its context", async ()
   assert.equal(fixture.transport.key, fixture.key);
   assert.deepEqual(fixture.calls, [
     ["tree", { maxDepth: 0 }],
-    [
-      "perform",
-      { context: "web-context", actions: sequence.sources },
-    ],
+    ["perform", { context: "web-context", actions: sequence.sources }],
     ["release", { context: "web-context" }],
   ]);
 });
@@ -309,10 +307,7 @@ test("macOS sends the raw whole sequence once then releases actions", async () =
   await fixture.transport.perform(sequence);
 
   assert.equal(fixture.transport.key, fixture.key);
-  assert.deepEqual(fixture.calls, [
-    ["perform", sequence.sources],
-    ["release"],
-  ]);
+  assert.deepEqual(fixture.calls, [["perform", sequence.sources], ["release"]]);
 });
 
 for (const createFixture of [webFixture, macosFixture]) {
@@ -325,7 +320,8 @@ for (const createFixture of [webFixture, macosFixture]) {
       (error: unknown) => error === primary,
     );
     assert.equal(
-      fixture.calls.filter((call) => (call as unknown[])[0] === "release").length,
+      fixture.calls.filter((call) => (call as unknown[])[0] === "release")
+        .length,
       1,
     );
   });
@@ -347,12 +343,13 @@ for (const createFixture of [webFixture, macosFixture]) {
       performError: primary,
       releaseError: release,
     });
+    const attempt = createInputReleaseFailureAttempt();
 
     await assert.rejects(
-      fixture.transport.perform(allSourceSequence()),
+      fixture.transport.perform(allSourceSequence(), attempt),
       (error: unknown) => {
         assert.equal(error, primary);
-        assert.deepEqual(inputReleaseFailureEvidence(error), {
+        assert.deepEqual(attempt.consume(error), {
           performFailure: primary,
           releaseFailure: release,
         });
@@ -366,6 +363,7 @@ test("cleanup evidence preserves an Error's pre-existing cause", async () => {
   const originalCause = new Error("existing cause");
   const primary = new Error("perform failed", { cause: originalCause });
   const release = new Error("release failed");
+  const attempt = createInputReleaseFailureAttempt();
 
   await assert.rejects(
     performAndReleaseInputActions(
@@ -375,11 +373,12 @@ test("cleanup evidence preserves an Error's pre-existing cause", async () => {
       async () => {
         throw release;
       },
+      attempt,
     ),
     (error: unknown) => {
       assert.equal(error, primary);
       assert.equal(primary.cause, originalCause);
-      assert.deepEqual(inputReleaseFailureEvidence(error), {
+      assert.deepEqual(attempt.consume(error), {
         performFailure: primary,
         releaseFailure: release,
       });
@@ -399,6 +398,7 @@ test("non-extensible and hostile-cause Errors remain primary with safe cleanup e
 
   for (const primary of [nonExtensible, hostileCause]) {
     const release = new Error(`release after ${primary.message}`);
+    const attempt = createInputReleaseFailureAttempt();
     await assert.rejects(
       performAndReleaseInputActions(
         async () => {
@@ -407,10 +407,11 @@ test("non-extensible and hostile-cause Errors remain primary with safe cleanup e
         async () => {
           throw release;
         },
+        attempt,
       ),
       (error: unknown) => {
         assert.equal(error, primary);
-        assert.deepEqual(inputReleaseFailureEvidence(error), {
+        assert.deepEqual(attempt.consume(error), {
           performFailure: primary,
           releaseFailure: release,
         });
@@ -423,6 +424,7 @@ test("non-extensible and hostile-cause Errors remain primary with safe cleanup e
 test("non-Error perform failures with cleanup failures are normalized with both values", async () => {
   for (const primary of ["primitive perform", { code: "plain-object" }]) {
     const release = new Error("release failed");
+    const attempt = createInputReleaseFailureAttempt();
     await assert.rejects(
       performAndReleaseInputActions(
         async () => {
@@ -431,11 +433,12 @@ test("non-Error perform failures with cleanup failures are normalized with both 
         async () => {
           throw release;
         },
+        attempt,
       ),
       (error: unknown) => {
         assert.ok(error instanceof InputPerformAndReleaseError);
         assert.equal(error.cause, primary);
-        assert.deepEqual(inputReleaseFailureEvidence(error), {
+        assert.deepEqual(attempt.consume(error), {
           performFailure: primary,
           releaseFailure: release,
         });
@@ -447,6 +450,7 @@ test("non-Error perform failures with cleanup failures are normalized with both 
 
 test("a non-Error perform failure is rethrown exactly when cleanup succeeds", async () => {
   const primary = { code: "perform-only" };
+  const attempt = createInputReleaseFailureAttempt();
 
   await assert.rejects(
     performAndReleaseInputActions(
@@ -454,10 +458,55 @@ test("a non-Error perform failure is rethrown exactly when cleanup succeeds", as
         throw primary;
       },
       async () => {},
+      attempt,
     ),
     (error: unknown) => error === primary,
   );
-  assert.equal(inputReleaseFailureEvidence(primary), undefined);
+  assert.equal(attempt.consume(primary), undefined);
+});
+
+test("concurrent attempts that reuse one Error retain only their own cleanup evidence", async () => {
+  const firstAttempt = createInputReleaseFailureAttempt();
+  const secondAttempt = createInputReleaseFailureAttempt();
+  const primary = new Error("shared concurrent primary");
+  const firstCleanup = new Error("first cleanup");
+  const secondCleanup = new Error("second cleanup");
+
+  const run = (
+    cleanup: Error,
+    attempt: ReturnType<typeof createInputReleaseFailureAttempt>,
+  ): Promise<void> =>
+    performAndReleaseInputActions(
+      async () => {
+        throw primary;
+      },
+      async () => {
+        await Promise.resolve();
+        throw cleanup;
+      },
+      attempt,
+    );
+
+  const [first, second] = await Promise.allSettled([
+    run(firstCleanup, firstAttempt),
+    run(secondCleanup, secondAttempt),
+  ]);
+  assert.equal(first.status, "rejected");
+  assert.equal(second.status, "rejected");
+  if (first.status === "rejected" && second.status === "rejected") {
+    assert.equal(first.reason, primary);
+    assert.equal(second.reason, primary);
+    assert.deepEqual(firstAttempt.consume(first.reason), {
+      performFailure: primary,
+      releaseFailure: firstCleanup,
+    });
+    assert.deepEqual(secondAttempt.consume(second.reason), {
+      performFailure: primary,
+      releaseFailure: secondCleanup,
+    });
+    assert.equal(firstAttempt.consume(first.reason), undefined);
+    assert.equal(secondAttempt.consume(second.reason), undefined);
+  }
 });
 
 test("web context validation fails before perform and does not release", async () => {
@@ -498,7 +547,10 @@ test("missing driver commands fail before a perform attempt and do not release",
     }),
   );
 
-  await assert.rejects(web.perform(allSourceSequence()), /inputPerformActions/i);
+  await assert.rejects(
+    web.perform(allSourceSequence()),
+    /inputPerformActions/i,
+  );
   await assert.rejects(macos.perform(allSourceSequence()), /performActions/i);
   assert.equal(webReleases, 0);
   assert.equal(macosReleases, 0);

@@ -125,6 +125,8 @@ const EVIDENCE_ADAPTER_METADATA: Record<
 interface FailureArtifactOptions {
   readonly artifactsRoot?: string;
   readonly webdriverLogPath?: string;
+  /** Injectable total cap; production callers use the default diagnostic budget. */
+  readonly diagnosticBudgetBytes?: number;
   readonly now?: () => Date;
   readonly driver?: ArtifactDriver;
   /** Opt-in native screen recording for retried/failing macOS tests. */
@@ -449,7 +451,7 @@ async function collectFailureArtifacts(
   // manifest can point at all of them. The budget bounds total per-attempt
   // diagnostics; opt-in video is deliberately routed around it.
   const files: FailureArtifactFile[] = [];
-  const budget = new DiagnosticBudget();
+  const budget = new DiagnosticBudget(options.diagnosticBudgetBytes);
 
   const noteError = (artifact: string, error: unknown): void => {
     errors.push(`${artifact}: ${artifactError(error)}`);
@@ -481,6 +483,29 @@ async function collectFailureArtifacts(
       await writeFile(resolve(directory, filename), contents);
       recordFile(kind, filename, contents.length);
       if (countAgainstBudget) budget.reserve(contents.length);
+    } catch (error: unknown) {
+      noteError(filename, error);
+    }
+  };
+  const writeCompleteJson = async (
+    kind: string,
+    filename: string,
+    contents: string,
+  ): Promise<void> => {
+    const content = Buffer.from(contents, "utf8");
+    if (content.length > budget.remaining) {
+      noteError(
+        filename,
+        new Error(
+          `Complete JSON requires ${content.length} bytes but the diagnostic budget has ${budget.remaining} bytes remaining`,
+        ),
+      );
+      return;
+    }
+    try {
+      await writeFile(resolve(directory, filename), content);
+      recordFile(kind, filename, content.length);
+      budget.reserve(content.length);
     } catch (error: unknown) {
       noteError(filename, error);
     }
@@ -519,11 +544,10 @@ async function collectFailureArtifacts(
     mirrorExcerpt(source, target),
     PAGE_SOURCE_MAX_BYTES,
   );
-  await writeText(
+  await writeCompleteJson(
     "input-actions",
     "input-actions.json",
     `${JSON.stringify(trace, null, 2)}\n`,
-    budget.remaining,
   );
 
   let windowRect: WindowRect | null = null;
@@ -567,12 +591,7 @@ async function collectFailureArtifacts(
   // capability throws here and is caught by the top-level owner, never masking
   // the original product failure.
   const environmentJson = `${JSON.stringify(environment, null, 2)}\n`;
-  await writeText(
-    "environment",
-    "environment.json",
-    environmentJson,
-    budget.remaining,
-  );
+  await writeCompleteJson("environment", "environment.json", environmentJson);
 
   try {
     const targetArtifactRoot = resolve(

@@ -1,5 +1,6 @@
 import {
   performAndReleaseInputActions,
+  type InputReleaseFailureAttempt,
   type InputSequenceTransport,
 } from "./inputTransportLifecycle.js";
 import type { InputSequence } from "./inputSequence.js";
@@ -18,7 +19,10 @@ export function createMacosInputTransport(
 ): InputSequenceTransport {
   return Object.freeze({
     key: "macos-w3c" as const,
-    async perform(sequence: InputSequence): Promise<void> {
+    async perform(
+      sequence: InputSequence,
+      attempt?: InputReleaseFailureAttempt,
+    ): Promise<void> {
       requireMacosInputCommands(driver);
       await performAndReleaseInputActions(
         async () => {
@@ -27,6 +31,7 @@ export function createMacosInputTransport(
         async () => {
           await driver.releaseActions();
         },
+        attempt,
       );
     },
   });

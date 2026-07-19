@@ -1,5 +1,6 @@
 import {
   performAndReleaseInputActions,
+  type InputReleaseFailureAttempt,
   type InputSequenceTransport,
 } from "./inputTransportLifecycle.js";
 import type { InputSequence } from "./inputSequence.js";
@@ -75,7 +76,10 @@ export function createWebInputTransport(
 ): InputSequenceTransport {
   return Object.freeze({
     key: "web-bidi" as const,
-    async perform(sequence: InputSequence): Promise<void> {
+    async perform(
+      sequence: InputSequence,
+      attempt?: InputReleaseFailureAttempt,
+    ): Promise<void> {
       const context = await topLevelContext(driver);
       await performAndReleaseInputActions(
         async () => {
@@ -87,6 +91,7 @@ export function createWebInputTransport(
         async () => {
           await driver.inputReleaseActions({ context });
         },
+        attempt,
       );
     },
   });

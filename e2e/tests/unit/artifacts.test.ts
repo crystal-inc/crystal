@@ -344,6 +344,42 @@ test("failed attempt writes input-actions.json with a complete immutable trace",
   });
 });
 
+test("an over-budget input trace is omitted with evidence instead of writing malformed JSON", async () => {
+  await withTempArtifacts(async ({ root, workerLog }) => {
+    clearActionTrace();
+    recordAction(INPUT_ACTION);
+    const options = {
+      artifactsRoot: root,
+      webdriverLogPath: workerLog(WEB_TARGET.id),
+      diagnosticBudgetBytes: 100,
+      driver: driver({ getPageSource: async () => "<html></html>" }),
+    } satisfies Parameters<typeof createFailureArtifactHooksCore>[2];
+    const hooks = createFailureArtifactHooks(WEB_TARGET, options);
+
+    await hooks.afterTest(TEST, MOCHA_CONTEXT, result(false));
+
+    const directory = artifactDirectory(root, WEB_TARGET);
+    const names = await readdir(directory);
+    assert.ok(!names.includes("input-actions.json"));
+    for (const name of names.filter((candidate) =>
+      candidate.endsWith(".json"),
+    )) {
+      const contents = await readFile(join(directory, name), "utf8");
+      assert.doesNotThrow(() => JSON.parse(contents));
+    }
+    assert.match(
+      await readFile(join(directory, "artifact-errors.txt"), "utf8"),
+      /input-actions\.json.*complete JSON.*budget/i,
+    );
+    const manifest = JSON.parse(
+      await readFile(join(directory, "manifest.json"), "utf8"),
+    ) as {
+      readonly files: readonly { readonly kind: string }[];
+    };
+    assert.ok(!manifest.files.some((file) => file.kind === "input-actions"));
+  });
+});
+
 test("mirror excerpt targets the web accessibility root instead of CanvasPool preload text", async () => {
   await withTempArtifacts(async ({ root, workerLog }) => {
     const identity = {
