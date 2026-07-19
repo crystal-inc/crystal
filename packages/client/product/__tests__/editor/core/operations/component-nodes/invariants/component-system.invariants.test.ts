@@ -1,5 +1,5 @@
 /**
- * Invariant-based test suite for the apps/web component-system operations.
+ * Invariant-based test suite for the product component-system operations.
  *
  * Tests in this file pin the RULES that must always hold about components,
  * variants, and instances — the shape of the graph after any legal sequence

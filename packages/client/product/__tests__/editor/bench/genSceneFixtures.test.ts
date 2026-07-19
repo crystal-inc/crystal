@@ -14,8 +14,8 @@
  *   (default)          → committed files must EQUAL freshly generated content
  *                        (drift detection); a MISSING committed file FAILS.
  *
- * Lives in apps/web (NOT @repo/renderer) because `buildBenchScene` — the SINGLE
- * source of truth for the scenes — lives here, and apps/web is the one package
+ * Lives in @repo/product (not @repo/renderer) because `buildBenchScene` — the single
+ * source of truth for the scenes — lives here, and the product is the package
  * that depends on BOTH `@repo/engine` and `@repo/renderer/render-core` without
  * an import-hygiene violation.
  */

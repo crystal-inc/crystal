@@ -10,7 +10,7 @@
 //! backing layer (no `setWantsLayer`); the Metal layer goes in at sublayer 0 the
 //! same way, and the WKWebView subtree is forced transparent so the sublayer
 //! shows through (Tauri's `transparent` window option doesn't reach the iOS
-//! webview). Adapted from the Phase-0 spike (`spikes/tauri-hybrid`).
+//! webview).
 //!
 //! Everything here runs on the MAIN thread (the view is main-thread-owned); the
 //! layer's `MTLDevice` is set later ON THE RENDER THREAD (see `host.rs`) so the
@@ -83,10 +83,9 @@ pub fn install_canvas_layer(
 /// Inject the Metal layer at sublayer index 0 of the webview's root `UIView`
 /// layer (iOS), then force the webview subtree transparent so it shows through.
 ///
-/// Returns the same `(render, main)` pair as the macOS path. Adapted from the
-/// Phase-0 spike: `RawWindowHandle::UiKit` → `UIView` → `view.layer()` →
-/// inject → `setContentsScale(view.contentScaleFactor())` →
-/// `make_webview_transparent`.
+/// Returns the same `(render, main)` pair as the macOS path:
+/// `RawWindowHandle::UiKit` → `UIView` → `view.layer()` → inject →
+/// `setContentsScale(view.contentScaleFactor())` → `make_webview_transparent`.
 #[cfg(target_os = "ios")]
 pub fn install_canvas_layer(
     window: &tauri::WebviewWindow,

@@ -36,7 +36,6 @@ import { AutocompleteExperiment } from '@repo/ai/experiments/autocomplete/Autoco
 import { WorkspacePrefsSchema } from '@repo/ai/experiments/autocomplete/schemas';
 import { commandRegistry } from '@repo/ai/runtime';
 import { useAiPreviewStore } from '@/features/editor/core/stores/aiPreview';
-import { env } from '@/env';
 import { useMountEffect } from '@repo/shared/react';
 import { maybeStartMetricsStream } from '@/features/editor/devtools/profiler/metricsStream';
 import { ApiProvider } from '@/shared/api/ApiProvider';
@@ -120,7 +119,7 @@ export function ProductApp() {
     <ApiProvider>
       <RouterProvider>
         <AppRoutes />
-        {env.MODE !== 'production' && (
+        {import.meta.env.DEV && (
           <>
             <AiDevPanel />
           {/*

@@ -5,7 +5,7 @@ import { getSharedFontLoader } from '@/features/editor/core/fonts/bootstrapWebFo
 import { FONT_LIST } from '@/features/editor/core/fonts/fontList';
 
 /**
- * The apps/web FONTS port (R5b): the SDK's neutral `createFonts` capability
+ * The product fonts port: the SDK's neutral `createFonts` capability
  * drives this over the shared font loader (`getSharedFontLoader().ensureFontLoaded`)
  * + the designer-visible `FONT_LIST`. `figma.loadFontAsync({ family, style })` →
  * `runtime.fonts.load`; `figma.listAvailableFontsAsync()` → `runtime.fonts.list`.

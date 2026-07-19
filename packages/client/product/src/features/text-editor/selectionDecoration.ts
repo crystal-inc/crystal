@@ -22,7 +22,6 @@ import {
 import { getWorldTransform } from '@repo/engine/geometry';
 import { useViewportStore } from '@/features/editor/core/stores/viewport';
 import { requireGraph } from '@/features/editor/core/stores/scene';
-import { env } from '@/env';
 
 /**
  * PM view-plugin that paints the caret and the selection range as DOM
@@ -527,8 +526,7 @@ class SelectionDecorationView {
       // schema mismatch must not bubble up through PM's update cycle. Clear
       // the overlay so the previous caret/selection paint doesn't linger
       // over stale geometry, dev-warn so the failure is visible, then bail.
-      if (env.MODE !== 'production') {
-        // eslint-disable-next-line no-console
+      if (import.meta.env.DEV) {
         console.warn('[selectionDecoration] layoutTextDoc failed:', err);
       }
       this.overlay.replaceChildren();

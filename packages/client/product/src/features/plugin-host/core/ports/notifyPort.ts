@@ -2,7 +2,7 @@ import { notify } from '@repo/ui-kit/feedback/notify';
 import type { NotifyPort } from '@glaze/universal-plugin/session';
 
 /**
- * The apps/web NOTIFY port (R5b): the SDK's neutral `createNotify` capability
+ * The product notification port: the SDK's neutral `createNotify` capability
  * drives this over the shared ui-kit toast primitive. `figma.notify(msg, opts)`
  * → `runtime.notify.show` → this port → `notify(...)`; the returned handle's
  * `cancel()` dismisses the toast (figma's `NotificationHandler.cancel()`).

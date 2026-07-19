@@ -1,11 +1,16 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { installClientHost, type ClientHost } from '@/platform';
 import { saveFile } from '@/platform/saveFile';
+import { notify } from '@repo/ui-kit/feedback/notify';
+
+vi.mock('@repo/ui-kit/feedback/notify', () => ({ notify: vi.fn() }));
 
 const cleanup: Array<() => void> = [];
 
 afterEach(() => {
   for (const dispose of cleanup.splice(0)) dispose();
+  vi.clearAllMocks();
+  vi.restoreAllMocks();
 });
 
 describe('saveFile', () => {
@@ -29,4 +34,47 @@ describe('saveFile', () => {
     await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe('cancelled');
     expect(save).toHaveBeenCalledWith('data', 'file.txt', 'text/plain');
   });
+
+  it('notifies exactly once when the host reports a failed save', async () => {
+    cleanup.push(installClientHost(hostWithSave(async () => 'failed')));
+
+    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe('failed');
+    expect(notify).toHaveBeenCalledOnce();
+  });
+
+  it('keeps cancellation quiet', async () => {
+    cleanup.push(installClientHost(hostWithSave(async () => 'cancelled')));
+
+    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe('cancelled');
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it('notifies exactly once when the host throws', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    cleanup.push(
+      installClientHost(
+        hostWithSave(async () => {
+          throw new Error('save crashed');
+        }),
+      ),
+    );
+
+    await expect(saveFile('data', 'file.txt', 'text/plain')).resolves.toBe('failed');
+    expect(notify).toHaveBeenCalledOnce();
+  });
 });
+
+function hostWithSave(save: ClientHost['files']['save']): ClientHost {
+  return {
+    runtime: 'web',
+    os: 'browser',
+    navigation: {
+      currentPath: () => '/',
+      push: () => {},
+      subscribe: () => () => {},
+    },
+    files: { save },
+    renderer: { kind: 'wasm' },
+    configureViewport: () => () => {},
+  };
+}

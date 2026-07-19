@@ -54,7 +54,7 @@ import { createFontsPort } from './ports/fontsPort';
 import { createExportPort } from './ports/exportPort';
 
 /**
- * The apps/web host binding for the plugin runtime (R3): a `SessionBackend` built
+ * The product host binding for the plugin runtime: a `SessionBackend` built
  * from a `WorkspaceSurface`. This is the ONE place `@repo/workspace` types
  * legitimately meet the neutral `@glaze/universal-plugin` — every other layer stays neutral.
  *

@@ -21,7 +21,7 @@
  * UI-identical display names with a `#X:Y` name suffix. glaze keys defs by a
  * STABLE generated id derived from that GUID (`cpd:<sessionID>:<localID>`), so a
  * rename never re-keys refs and the `#X:Y` suffix is stripped for display
- * (Task 0 §3). Because the id is derived, `componentPropRefs` and
+ * Because the id is derived, `componentPropRefs` and
  * `componentPropAssignments` resolve to the SAME id from their own `defID`
  * without any shared mutable map or processing-order dependency.
  *
@@ -61,7 +61,7 @@ type PreferredSwapResolver = (externalId: string) => string | null;
  * Stable glaze def id from a Figma component-property def GUID.
  *
  * Derived from the GUID (not a name suffix) so refs + assignments resolve to the
- * same id independently — no shared map, no ordering dependency (Task 0 §3).
+ * same id independently, with no shared map or ordering dependency.
  * Namespaced `cpd:` so it never collides with a variant-axis def id
  * (`variant:<axisName>`).
  */

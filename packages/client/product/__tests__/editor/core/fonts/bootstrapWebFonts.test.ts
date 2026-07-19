@@ -66,7 +66,7 @@ vi.mock('@/assets/fonts/InterVariable-Italic.ttf?url', () => ({ default: '/inter
 
 // `import axios from 'axios'` resolves through the module's `default` export.
 // Two consumers in the bundle:
-//   - apps/web's bootstrapBundledFonts calls `axios.get(...)` for the Inter TTFs.
+//   - the product's bootstrapBundledFonts calls `axios.get(...)` for the Inter TTFs.
 //   - @repo/renderer/fontLoader calls `axios.create({ timeout })` for its OWN
 //     per-instance client, then `.get(...)` on that.
 // Both flow through `axiosGetMock` here — `create` returns the same shape the

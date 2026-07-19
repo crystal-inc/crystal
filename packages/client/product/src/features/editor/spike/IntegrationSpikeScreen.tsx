@@ -1,5 +1,5 @@
 /**
- * Task 9a.1 — END-TO-END LIVE-DOC INTEGRATION SPIKE (GATE-ZERO for the flip).
+ * End-to-end live-document renderer integration diagnostic.
  *
  * Throwaway measurement harness for the delta + presence + chrome path running
  * end-to-end against a real `SceneGraph` + `LocalScene` + presence over a realistic
@@ -163,7 +163,7 @@ export function IntegrationSpikeScreen() {
     // Detaches the onFontRegistered listener that pushes faces to render-core.
     let disposeFontPush: (() => void) | null = null;
 
-    // Task 9b.3 context-loss observability: the lost/restore handlers bump these
+    // Context-loss observability: the lost/restore handlers bump these
     // so scenario (d) can assert the loss was HANDLED (the loop paused) rather
     // than silently no-op'd into a black canvas.
     let contextLostCount = 0;
@@ -209,7 +209,7 @@ export function IntegrationSpikeScreen() {
      * per-frame work (the number the gate cares about).
      */
     /**
-     * The context-RESTORE re-upload path (Task 9b.3). The fresh `RenderState`
+     * The context-restore re-upload path. The fresh `RenderState`
      * (built by `reinit_gl`) has empty pools — re-bulk-apply the whole scene,
      * re-push viewport + chrome, and render one frame. This is the SAME work a
      * page-switch does (serializeBulk → applyDeltas), reused for recovery.
@@ -453,7 +453,7 @@ export function IntegrationSpikeScreen() {
     };
 
     /**
-     * (d) A1 — forced WebGL context loss mid-drag, NOW HANDLED (Task 9b.3). Grab
+     * (d) A1 — forced WebGL context loss mid-drag. Grab
      * the WEBGL_lose_context extension, call loseContext() mid-drag, wait for the
      * browser to dispatch `webglcontextlost`, then confirm the loss was HANDLED:
      * the loader's `onContextLost` fired (`contextLostCount > 0`), the core
@@ -734,7 +734,7 @@ export function IntegrationSpikeScreen() {
         serializer = new DeltaSerializerV2(g1, localScene);
         bridge = createPresenceModifierBridge(loaded, (id) => serializer!.internedId(id), baseLocalBoxOf(g1));
 
-        // Task 9b.6 — push every loaded font face into render-core under the
+        // Push every loaded font face into render-core under the
         // serializer's fontId, BEFORE the first bulk render, so real Inter text
         // paints as Inter (not the fallback face) on frame one. The push also
         // keeps firing as more faces load (onFontRegistered), covering fonts

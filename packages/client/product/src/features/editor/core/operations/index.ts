@@ -1,6 +1,6 @@
 /**
  * Canonical typed operations — single source of truth for workspace mutations.
- * This barrel is what `WorkspaceSurface.actions` exposes; callers in apps/web
+ * This barrel is what `WorkspaceSurface.actions` exposes; product callers
  * import from here too. The `interactive/` subdirectory is NOT re-exported —
  * convenience helpers there are app-internal.
  */

@@ -1,5 +1,5 @@
 /**
- * `useLiveEditSession` is apps/web's binding over domain-specific live-edit
+ * `useLiveEditSession` is the product binding over domain-specific live-edit
  * projections. It is the batch-on-release write path
  * behind every property live-edit.
  *

@@ -239,10 +239,10 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
 }
 
 /**
- * Wire AI providers from apps/web's env. Library doesn't know what env vars
- * exist or how they're sourced — apps/web maps `VITE_*_API_KEY` to the
- * library's `AiProviders` shape. In production builds Vite collapses
- * `env.MODE` to `'production'` so the entire block tree-shakes out.
+ * Wire AI providers from the product's validated client environment. The AI
+ * library doesn't know how variables are sourced; this boundary maps
+ * `VITE_*_API_KEY` values to its `AiProviders` shape. Vite's static production
+ * boolean lets the entire development-only block tree-shake out.
  *
  * The bridge surface is installed UNCONDITIONALLY (in dev) so local-only
  * experiments (e.g. the autocomplete numeric detector) can connect and read
@@ -250,7 +250,7 @@ async function bootstrapWorkspace(workspaceId: string): Promise<BootContext> {
  * is the pattern-recognition detector and runs entirely client-side.
  */
 function installAiFromEnv(surface: Parameters<typeof installAi>[0]): void {
-  if (env.MODE === 'production') return;
+  if (import.meta.env.PROD) return;
   const providers: AiProviders = {};
   if (env.VITE_MOONSHOT_API_KEY) providers.moonshot = { apiKey: env.VITE_MOONSHOT_API_KEY };
   if (env.VITE_ANTHROPIC_API_KEY) providers.anthropic = { apiKey: env.VITE_ANTHROPIC_API_KEY };

@@ -13,12 +13,12 @@ import { setTestVariable } from '../../../_variableTestUtils';
 
 /**
  * Integration test for the FLAGGED edge: binding a `borderWidth` variable to a
- * node with ≥2 UNSTAMPED strokes must fan out through the apps/web apply path
+ * node with ≥2 UNSTAMPED strokes must fan out through the product apply path
  * (`apply.ts` → writeValueSourceEntries + a per-target resolveAndWriteSource
  * loop) and bind EACH stroke DISTINCTLY, writing the resolved width to BOTH.
  *
  * The engine's `fanoutItemIndex.test.ts` covers the `writeValueSourceEntries`
- * primitive in isolation. This locks the apps/web wiring on top — crucially the
+ * primitive in isolation. This locks the product wiring on top — crucially the
  * SECOND loop (`resolveAndWriteSource` per target) must land each resolved px on
  * its own stroke, not clobber item 0 twice.
  */

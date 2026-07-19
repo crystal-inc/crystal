@@ -267,7 +267,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           // source internally (see RenderCoreCanvasEngine.init).
           renderEngine.init(container!, provider, presenceProvider);
           ancillaryTeardown = wireAncillary(renderEngine);
-          // Register the render-core RASTER-EXPORT channel into apps/web's export
+          // Register the render-core raster-export channel into the product export
           // seam so runExport's PNG/JPG path reaches a real channel. `null` when
           // the wasm build lacks the export exports → runExport stays never-silent
           // ("raster export unavailable").

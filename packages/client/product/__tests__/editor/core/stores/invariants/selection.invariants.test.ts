@@ -1,5 +1,5 @@
 /**
- * Invariant-based test suite for apps/web selection state.
+ * Invariant-based test suite for product selection state.
  *
  * The rules tested here guard against a family of canvas UX bugs where a
  * node is removed but its id lingers in `selectedIds`, `hoveredId`, or

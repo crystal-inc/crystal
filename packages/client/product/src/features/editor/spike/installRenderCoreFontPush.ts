@@ -1,5 +1,5 @@
 /**
- * Task 9b.6 — push every font face the renderer has loaded into render-core,
+ * Push every font face the renderer has loaded into render-core,
  * keyed by the SERIALIZER's wire fontId.
  *
  * THE BUG THIS FIXES. The render-core wasm has its own `FontStore`; until a

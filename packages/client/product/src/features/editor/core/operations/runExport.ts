@@ -15,8 +15,8 @@ export interface RunExportInput {
 }
 
 /**
- * The DEFAULT export resource-limit policy every export runs under (Task 5.6b).
- * The {@link ExportChannel} enforces these ceilings (Task 5.2b), but the UI passed
+ * The default export resource-limit policy every export runs under.
+ * The {@link ExportChannel} enforces these ceilings, but the UI passed
  * none — so exports were unbounded/uncancellable in practice. This constant is what
  * runExport hands the channel when a {@link ExportSetting.limits} override isn't
  * supplied, so an over-budget export now returns the typed `resource-limit` outcome
@@ -117,7 +117,7 @@ function exportFilename(name: string, setting: ExportSetting): string {
  * layer E, the point of the feature). Not a scene mutation — export is a READ, so
  * there is no `doc.atomic` / undo entry.
  *
- *  - `svg`      → X1 pure-engine serializer (`serializeNodeToSvg`) with apps/web's
+ *  - `svg`      → X1 pure-engine serializer (`serializeNodeToSvg`) with the product's
  *                 `TextGeometryProvider`; downloads the SVG text. Lossy conversions
  *                 (angular gradients, backdrop blur, …) are surfaced via `notify`
  *                 (never-silent), the file still downloads.
@@ -125,7 +125,7 @@ function exportFilename(name: string, setting: ExportSetting): string {
  *                 A typed `ExportError` (no live render-core channel registered /
  *                 unknown id / over-cap / cancellation) reports via `notify` and
  *                 returns `ok:false` — never a truncated/empty file.
- *  - `pdf`      → the render-core VECTOR PDF (Task 5.6 — krilla) through the SAME
+ *  - `pdf`      → the render-core vector PDF (krilla) through the same
  *                 export channel (`export_node_pdf`). Same never-silent contract as
  *                 the raster path; needs the render-core renderer (krilla lives
  *                 there), so no channel → `raster-unavailable`, `ok:false`.

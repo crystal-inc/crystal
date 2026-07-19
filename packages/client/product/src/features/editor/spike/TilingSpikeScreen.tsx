@@ -1,5 +1,5 @@
 /**
- * Task D.6 — `/spike-tiling/:sceneId` tiling-renderer spike.
+ * `/spike-tiling/:sceneId` tiling-renderer diagnostic screen.
  *
  * Dev-only screen that drives the Rust/WASM tiling renderer (`@repo/render-core`)
  * on a bench scene for visual inspection:

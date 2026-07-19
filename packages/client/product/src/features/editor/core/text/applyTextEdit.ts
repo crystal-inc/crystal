@@ -17,7 +17,7 @@ const ok: OperationResult = { ok: true };
  * target based on the `TextEditScope`:
  *
  *  - `whole`: panel fans the write across every selected text node's whole
- *    fragment via the canonical apps/web ops (one atomic per click).
+ *    fragment via the canonical product operations (one atomic per click).
  *  - `range`: writes restricted to the PM selection's range on the active
  *    editor's node. Same canonical ops, with `range` set.
  *  - `cursor`: behavior diverges by kind:

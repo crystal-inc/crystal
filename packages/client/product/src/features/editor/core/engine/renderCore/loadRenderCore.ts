@@ -37,7 +37,7 @@ export interface RenderCoreModule {
   HEAPF32: Float32Array;
   _malloc: (size: number) => number;
   _free: (ptr: number) => void;
-  // Tiling renderer exports (Task D.6).
+  // Tiling renderer exports.
   /**
    * Returns the render-core-audit P0 #19 status code: `0` on success, `-1`..`-8`
    * a rejected buffer (see `@repo/renderer/render-core/delta/deltaApplyStatus`'s
@@ -92,7 +92,7 @@ export interface RenderCoreModule {
     r3: number,
   ) => void;
   _clean_modifiers: () => void;
-  // Image asset channel (Task C.5) — bytes cross HERE, NOT in the scene delta
+  // Image asset channel — bytes cross here, not in the scene delta
   // (the serializer emits only the assetId). Register/unregister by interned id.
   _register_asset: (id: number, ptr: number, len: number) => void;
   // Off-thread-decode twin (the perf fix): raw RGBA8888 pixels (w·h·4 bytes,
@@ -100,7 +100,7 @@ export interface RenderCoreModule {
   // wraps them with NO `from_encoded` decode (`decodeUs` ≈ 0). Same channel id space.
   _register_asset_rgba: (id: number, ptr: number, len: number, w: number, h: number) => void;
   _unregister_asset: (id: number) => void;
-  // Font channel (Task 9b.6 / D14) — TTF bytes cross HERE, NOT in the scene
+  // Font channel — TTF bytes cross here, not in the scene
   // delta (the serializer emits only the per-span `fontId`). The core keys the
   // decoded face on the alias `{id}-{weight}-{style}` (`font_alias`), the SAME
   // alias the wire span resolves to — so a run's face is found only when the
@@ -116,7 +116,7 @@ export interface RenderCoreModule {
   ) => void;
   _unregister_font: (id: number, weight: number, style: number) => void;
   /**
-   * Re-initialize the core after a WebGL context loss + restore (Task 9b.3).
+   * Re-initialize the core after a WebGL context loss and restore.
    * Drops the dead `RenderState` (releasing the old context's GPU pool) and
    * builds a fresh one over the CURRENTLY-CURRENT (re-acquired) WebGL2 context.
    * Returns 0 on success. The caller must re-bulk-apply the scene afterwards.
@@ -148,7 +148,7 @@ export interface RenderCoreModule {
   _text_layout_snapshot_len: (id: number) => number;
   _text_extents: (id: number) => number;
   _measure_label: (ptr: number, len: number, fontSize: number) => number;
-  // OFFSCREEN RASTER-EXPORT channel (X2 → Phase-7 export). `_export_node` renders
+  // Offscreen raster-export channel. `_export_node` renders
   // node `id`'s subtree at `scale`× its world visual bounds, encodes it
   // (`format` 0 = PNG, 1 = JPEG @ `quality`), stashes the bytes in a static
   // buffer, and returns its pointer; `_export_node_len` reports that buffer's
@@ -157,7 +157,7 @@ export interface RenderCoreModule {
   // non-positive scale / over-cap size).
   _export_node: (id: number, scale: number, format: number, quality: number, contentsOnly: number) => number;
   _export_node_len: () => number;
-  // VECTOR PDF export (Task 5.6 — `export_node_pdf`). Emits node `id`'s subtree as
+  // Vector PDF export (`export_node_pdf`). Emits node `id`'s subtree as
   // a resolution-independent PDF via krilla (no scale/format/quality), stashes the
   // bytes in a static buffer, and returns its pointer; `_export_node_pdf_len`
   // reports that buffer's length (call AFTER — same order contract as `_export_node`).
@@ -170,7 +170,7 @@ export interface RenderCoreModule {
 export interface LoadedRenderCore {
   module: RenderCoreModule;
   /**
-   * The RASTER-EXPORT exports (X2 → Phase-7 export layer E) the
+   * The raster-export functions export the
    * `RenderCoreCanvasEngine` builds its `ExportChannel` from (`getExportChannel`).
    * Identical to `module` (which satisfies `RenderCoreExportExports` via
    * `_export_node` / `_export_node_len` / `HEAPU8`); exposed under the typed name
@@ -304,7 +304,7 @@ export interface LoadedRenderCore {
    */
   samplePixel: (x: number, y: number) => { r: number; g: number; b: number; a: number } | null;
   /**
-   * HOST-OWNED text extents read-back (Task F2-1). Rendered `{ width, height }`
+   * Host-owned text extents read-back. Rendered `{ width, height }`
    * of a text node BY ITS INTERNED numeric id, decoded from the `_text_extents`
    * static buffer. `null` on a cache miss (unknown / not-yet-laid-out id, or a
    * zero-size read on a non-empty node) so the auto-resize system falls back to
@@ -312,7 +312,7 @@ export interface LoadedRenderCore {
    */
   textExtents: (nodeId: number) => { width: number; height: number } | null;
   /**
-   * HOST-OWNED glyph-complete layout snapshot BYTES (Task F2-1) of a text node
+   * Host-owned glyph-complete layout snapshot bytes of a text node
    * BY ITS INTERNED numeric id — the wire the engine decodes via
    * `decodeLayoutSnapshot` for the editor caret/selection geometry. A COPY off
    * the live heap; `null` on a cache miss (len 0 / zero pointer).
@@ -342,7 +342,7 @@ export interface LoadedRenderCore {
   isContextLost: () => boolean;
   /**
    * Release the WebGL context + the Rust `RenderState` and detach the
-   * context-loss listeners (Task 9b.3). The React unmount calls this so repeated
+   * context-loss listeners. The React unmount calls this so repeated
    * mount/unmount (StrictMode double-mount, page navigation) never leaks contexts
    * toward the ~16-per-page browser cap. Idempotent.
    */
@@ -416,7 +416,7 @@ export async function loadRenderCore(
   let disposed = false;
 
   /**
-   * WebGL context-loss handler (Task 9b.3). `preventDefault()` is MANDATORY —
+   * WebGL context-loss handler. `preventDefault()` is mandatory —
    * without it the browser will NOT fire `webglcontextrestored`. We mark the
    * core lost (the rAF loop owner skips `render()` while lost — no no-op spins)
    * and notify the caller to pause.
@@ -454,7 +454,7 @@ export async function loadRenderCore(
   };
 
   /**
-   * Tab-backgrounding / bfcache recovery (Task 9b.3). A backgrounded or
+   * Tab-backgrounding and bfcache recovery. A backgrounded or
    * discarded tab is exactly when a mobile GPU kills the context — and the
    * browser may NOT have fired `webglcontextlost` for a silent kill. On return
    * to visibility (or a `pageshow` from bfcache), if the live context reports
@@ -572,7 +572,7 @@ export async function loadRenderCore(
       const b = module.HEAPU8;
       return { r: b[ptr]!, g: b[ptr + 1]!, b: b[ptr + 2]!, a: b[ptr + 3]! };
     },
-    // HOST-OWNED text read-backs (Task F2-1). These implement EXACTLY the wasm
+    // Host-owned text read-backs. These implement the wasm
     // reads `RenderCoreCanvasEngine.installTextLayoutSource` used to do against
     // the raw wasm `_text_*` exports — the engine now interns the string node id
     // and calls these, keeping the byte→LayoutResult parse engine-side.

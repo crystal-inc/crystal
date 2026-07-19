@@ -17,7 +17,6 @@
  * protocol confusion, and replaces the port atomically when the UI session changes.
  */
 
-import { env } from '@/env';
 import {
   RequestLedger,
   authorizeRpcRequest,
@@ -169,8 +168,8 @@ export interface CreatePluginBridgeOptions {
 
 function devWarn(message: string, detail?: unknown): void {
   // A dropped SOURCE-MATCHING message is a genuine anomaly worth surfacing in dev;
-  // stripped from production builds via the standard `env.MODE` gate.
-  if (env.MODE === 'production') return;
+  // stripped from production builds via Vite's static build-kind gate.
+  if (import.meta.env.PROD) return;
   if (detail !== undefined) console.warn(`[plugin-host bridge] ${message}`, detail);
   else console.warn(`[plugin-host bridge] ${message}`);
 }

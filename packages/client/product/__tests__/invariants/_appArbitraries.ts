@@ -1,5 +1,5 @@
 /**
- * fast-check arbitraries + test harness for apps/web invariant suites.
+ * fast-check arbitraries and test harness for product invariant suites.
  *
  * Underscore-prefixed to stay out of Vitest's `__tests__/**\/*.test.ts`
  * discovery glob — mirrors `packages/workspace/__tests__/invariants/_arbitraries.ts`.

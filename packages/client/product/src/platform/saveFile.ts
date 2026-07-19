@@ -8,10 +8,16 @@ export async function saveFile(
   mimeType = 'application/octet-stream',
 ): Promise<SaveResult> {
   try {
-    return await getClientHost().files.save(data, filename, mimeType);
+    const result = await getClientHost().files.save(data, filename, mimeType);
+    if (result === 'failed') notifySaveFailed(filename);
+    return result;
   } catch (error) {
     console.error('saveFile: save failed', error);
-    notify(`Couldn't save ${filename}`, { error: true });
+    notifySaveFailed(filename);
     return 'failed';
   }
+}
+
+function notifySaveFailed(filename: string): void {
+  notify(`Couldn't save ${filename}`, { error: true });
 }

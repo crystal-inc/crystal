@@ -3,7 +3,7 @@ import type { ImageRegistryPort } from '@glaze/universal-plugin/session';
 import { computeImageHash } from '@repo/shared';
 
 /**
- * The apps/web IMAGE port (R5b): the SDK's neutral `createImage` capability
+ * The product image port: the SDK's neutral `createImage` capability
  * drives this over the `WorkspaceDoc` content-addressed image registry
  * (`addImage(hash, bytes)` / `getImage(hash)`). `figma.createImage(bytes)` →
  * `runtime.image.create` → `add`; `figma.getImageByHash(hash).getBytesAsync()`
