@@ -1,8 +1,8 @@
 ---
 name: "@repo/ui-kit architecture"
 description: "Architecture and API docs for @repo/ui-kit"
-globs: "packages/ui-kit/**"
-applyTo: "packages/ui-kit/**"
+globs: "packages/client/ui-kit/**"
+applyTo: "packages/client/ui-kit/**"
 ---
 
 # @repo/ui-kit
