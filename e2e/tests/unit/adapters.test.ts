@@ -9,9 +9,11 @@ import {
   evidenceAdapterKey,
   fileAdapterKey,
   inputAdapterKey,
+  type InputAdapterCapability,
   sessionAdapterKey,
   visualAdapterKey,
 } from "../../harness/core/adapters.js";
+import type { SequenceCapability } from "../../harness/core/inputSequence.js";
 import {
   ANDROID_TARGET,
   IOS_TARGET,
@@ -85,6 +87,29 @@ test("focused boundaries resolve explicit platform adapters without fallbacks", 
   assert.equal(sessionAdapterKey(IOS_TARGET), "appium-relaunch");
   assert.equal(evidenceAdapterKey(WEB_TARGET), "web-webdriver");
   assert.equal(evidenceAdapterKey(ANDROID_TARGET), "android-appium");
+});
+
+test("every sequence capability maps explicitly and totally through generic input adapters", () => {
+  const sequenceCapabilities = [
+    "pointer",
+    "keyboard",
+    "scrollWheel",
+  ] as const satisfies readonly SequenceCapability[];
+  const adapterCapabilities: readonly InputAdapterCapability[] =
+    sequenceCapabilities;
+
+  assert.deepEqual(
+    adapterCapabilities.map((capability) =>
+      inputAdapterKey(WEB_TARGET, capability),
+    ),
+    ["web-bidi", "web-bidi", "web-bidi"],
+  );
+  assert.deepEqual(
+    adapterCapabilities.map((capability) =>
+      inputAdapterKey(MACOS_TARGET, capability),
+    ),
+    ["macos-w3c", "macos-w3c", "macos-w3c"],
+  );
 });
 
 test("requesting an unsupported adapter-backed capability preserves the shared typed error", () => {
