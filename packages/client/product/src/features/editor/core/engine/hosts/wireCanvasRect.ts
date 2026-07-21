@@ -42,6 +42,7 @@ export function wireCanvasRect(
   };
   const observer = new ResizeObserver(push);
   observer.observe(canvas);
+  window.addEventListener('resize', push);
 
   let dprQuery: MediaQueryList | null = null;
   let dprListener: (() => void) | null = null;
@@ -62,6 +63,7 @@ export function wireCanvasRect(
 
   return () => {
     observer.disconnect();
+    window.removeEventListener('resize', push);
     if (dprQuery && dprListener) dprQuery.removeEventListener('change', dprListener);
     // Zero the native layer frame so it stops painting once the editor leaves
     // (e.g. navigating back to the workspace picker) — the layer only becomes
