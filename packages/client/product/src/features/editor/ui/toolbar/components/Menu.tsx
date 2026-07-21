@@ -14,6 +14,7 @@ import { Glass } from '@repo/ui-kit/containers/Glass'
 import { cn } from '@repo/ui-kit/utils/cn'
 import { useToolbarContext } from '../context/ToolbarContext'
 import { useLongPress } from '../hooks/useLongPress'
+import { SelectionBubble } from './SelectionBubble'
 
 // --- Menu Context (for children in dropdown mode) ---
 
@@ -101,16 +102,22 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
 
   const { trigger, items } = extractSlots(children)
   const isCompact = state.variant === 'compact'
+  const isUnifiedHorizontal = state.orientation === 'horizontal' && state.variant === 'default'
+  const ownsSelection = active && state.selectionOwner === 'tool'
 
   return (
     <div className="relative flex items-center">
-      {/* Trigger — icon+chevron lift on active + dot indicator below the group. */}
+      {/* The selection wrapper spans both the primary trigger and chevron. */}
       <div
         ref={setTriggerEl}
         className="relative flex items-center rounded-full"
       >
+        {ownsSelection ? <SelectionBubble /> : null}
         <div
-          className={`flex items-center transition-transform duration-200 ${active && !isCompact ? '-translate-y-0.5' : ''}`}
+          className={cn(
+            'relative z-10 flex items-center transition-transform duration-200',
+            active && !isCompact && !isUnifiedHorizontal && '-translate-y-0.5',
+          )}
         >
           <button
             type="button"
@@ -139,7 +146,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
             <ChevronDown size={isCompact ? 9 : 10} />
           </button>
         </div>
-        {!isCompact && (
+        {!isCompact && !isUnifiedHorizontal && (
           <span
             className={`absolute left-1/2 -translate-x-1/2 top-[calc(50%+10px)] w-1 h-1 rounded-full bg-primary pointer-events-none transition-all duration-150 ${
               active ? 'opacity-100 scale-100' : 'opacity-0 scale-50'

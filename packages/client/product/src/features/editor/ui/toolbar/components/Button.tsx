@@ -3,6 +3,7 @@ import { ToolIconButton } from '@repo/ui-kit/buttons/ToolIconButton'
 import { cn } from '@repo/ui-kit/utils/cn'
 import { useMenuContext } from './Menu'
 import { ToolbarShortcutBadge } from './ShortcutBadge'
+import { SelectionBubble } from './SelectionBubble'
 import { useToolbarContext } from '../context/ToolbarContext'
 
 interface ToolbarButtonProps {
@@ -30,6 +31,8 @@ export function ToolbarButton({
   const menuCtx = useMenuContext()
   const { state } = useToolbarContext()
   const isCompact = state.variant === 'compact'
+  const isUnifiedHorizontal = state.orientation === 'horizontal' && state.variant === 'default'
+  const ownsSelection = active && state.selectionOwner === 'tool'
 
   // Inside Menu dropdown — render as item row
   if (menuCtx) {
@@ -55,16 +58,20 @@ export function ToolbarButton({
     )
   }
 
-  // Standalone — `ToolIconButton` supplies the lift + bottom-dot active treatment.
-  // Compact variant (AI-active default state) shrinks the button + icons and drops
-  // the indicator.
+  // Standalone — unified horizontal toolbars use the shared selection bubble.
+  // Other variants keep the legacy lift + dot treatment.
   return (
     <ToolIconButton
       active={active}
-      showIndicator={!isCompact}
+      showIndicator={!isCompact && !isUnifiedHorizontal}
       onClick={onClick}
       title={title}
-      icon={children}
+      icon={(
+        <>
+          {ownsSelection ? <SelectionBubble /> : null}
+          <span className="relative z-10 flex items-center justify-center">{children}</span>
+        </>
+      )}
       className={cn(
         'rounded-full',
         isCompact ? 'h-5 w-8 [&_svg]:!h-3.5 [&_svg]:!w-3.5' : 'h-8 w-8',
