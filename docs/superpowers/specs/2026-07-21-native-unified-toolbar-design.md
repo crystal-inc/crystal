@@ -32,6 +32,8 @@ The bar keeps desktop editor density: icon controls remain approximately 32–40
 
 Only one inset selection bubble is visible. It tracks the element representing the active editor tool and animates between control rectangles. Its appearance is a subdued native tint rather than the previous blue dot and vertical icon translation. The foreground icon can still use the app accent color where required for state legibility.
 
+When AI mode is active, the selection bubble moves to the AI control. When AI mode is inactive, it identifies the active editor tool.
+
 Hover and pressed feedback stay on the React controls, but remain visually lighter than the selected bubble.
 
 ### AI state
@@ -45,6 +47,8 @@ React continues to own icons, input, menus, pointer events, shortcuts, and edito
 - `bar`: the one outer toolbar capsule;
 - `selection`: the active inset bubble;
 - `auxiliary`: the optional AI chat capsule.
+
+Each role permits at most one rectangle. The bridge replaces the previous rectangle for a role instead of stacking duplicates during transitions.
 
 On macOS 26 and newer, AppKit renders these surfaces with `NSGlassEffectView` under one `NSGlassEffectContainerView`. The outer bar uses regular Liquid Glass. The selection surface uses a subdued system tint and follows the active control rectangle. The auxiliary surface uses regular Liquid Glass.
 
