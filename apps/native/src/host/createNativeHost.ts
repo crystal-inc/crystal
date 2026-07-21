@@ -1,7 +1,12 @@
 import { invoke } from '@tauri-apps/api/core';
 import { save } from '@tauri-apps/plugin-dialog';
 import { writeFile } from '@tauri-apps/plugin-fs';
-import type { ClientHost, NavigationHost } from '@repo/product/platform';
+import type {
+  ClientHost,
+  NavigationHost,
+  ToolbarGlassHost,
+  ToolbarGlassMode,
+} from '@repo/product/platform';
 import { createTauriRenderCoreHost } from './tauriRenderCoreHost';
 import { configureTauriViewport } from './tauriViewportLock';
 
@@ -14,6 +19,22 @@ function createWebviewNavigation(): NavigationHost {
     subscribe(listener) {
       window.addEventListener('popstate', listener);
       return () => window.removeEventListener('popstate', listener);
+    },
+  };
+}
+
+function createToolbarGlassHost(): ToolbarGlassHost {
+  let viewportHeight = window.innerHeight;
+  return {
+    async sync(rects, nextViewportHeight) {
+      viewportHeight = nextViewportHeight;
+      return invoke<ToolbarGlassMode>('set_toolbar_glass_rects', {
+        rects,
+        viewportH: viewportHeight,
+      });
+    },
+    async clear() {
+      await invoke('set_toolbar_glass_rects', { rects: [], viewportH: viewportHeight });
     },
   };
 }
@@ -49,6 +70,7 @@ export function createNativeHost(): ClientHost {
           onHostDead,
         }),
     },
+    toolbarGlass: createToolbarGlassHost(),
     configureViewport: configureTauriViewport,
   };
 }

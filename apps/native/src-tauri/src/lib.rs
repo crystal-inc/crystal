@@ -33,6 +33,8 @@ pub(crate) struct AppState {
     /// Main-thread-only layer handle for `set_layer_frame` updates (used by
     /// `set_canvas_rect`). Held so the injected layer outlives setup.
     pub(crate) main_layer: Mutex<Option<SendLayer>>,
+    #[cfg(target_os = "macos")]
+    pub(crate) toolbar_glass: Mutex<platform::macos::toolbar_glass::ToolbarGlassState>,
 }
 
 /// Desktop / mobile entry point invoked by `main.rs`.
@@ -64,6 +66,8 @@ pub fn run() {
         .manage(AppState {
             host: Arc::new(Mutex::new(None)),
             main_layer: Mutex::new(None),
+            #[cfg(target_os = "macos")]
+            toolbar_glass: Mutex::new(platform::macos::toolbar_glass::ToolbarGlassState::new()),
         })
         .setup(|app| {
             let plugin_artifact_store_root = app.path().app_data_dir()?.join("plugins");
@@ -153,6 +157,7 @@ pub fn run() {
             commands::export_node,
             commands::export_node_pdf,
             commands::set_canvas_rect,
+            commands::set_toolbar_glass_rects,
             plugin_artifact_store::plugin_artifact_store_list,
             plugin_artifact_store::plugin_artifact_store_read,
             plugin_artifact_store::plugin_artifact_store_activate,
