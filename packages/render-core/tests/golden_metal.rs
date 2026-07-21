@@ -1383,6 +1383,7 @@ mod render_state_native {
             ..Viewport::default()
         };
         let mut state = RenderState::new(ctx, screen, viewport);
+        render_core::testing::configure_test_background(&mut state);
 
         // Apply a tiny scene, set the viewport, and drive a frame with a native clock.
         state.apply_deltas(&tiny_scene_delta());
@@ -1433,6 +1434,7 @@ mod render_state_native {
 
         // First lifetime: build, apply a scene, render a frame.
         let mut state = RenderState::new(ctx, screen, viewport);
+        render_core::testing::configure_test_background(&mut state);
         state.apply_deltas(&tiny_scene_delta());
         state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
         let clock = InstantClock::new();
@@ -1451,6 +1453,7 @@ mod render_state_native {
         let (ctx2, screen2) =
             fresh_metal_context().expect("re-acquire a fresh Metal context after drop");
         let mut state2 = RenderState::new(ctx2, screen2, viewport);
+        render_core::testing::configure_test_background(&mut state2);
         state2.apply_deltas(&tiny_scene_delta());
         state2.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
         let clock2 = InstantClock::new();
@@ -1533,6 +1536,7 @@ mod render_state_metrics {
             ..Viewport::default()
         };
         let mut state = RenderState::new(ctx, screen, viewport);
+        render_core::testing::configure_test_background(&mut state);
 
         state.apply_deltas(&two_rect_scene());
         state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
@@ -1751,6 +1755,7 @@ mod top_band_isolation {
             ..Viewport::default()
         };
         let mut state = RenderState::new(ctx, surface, viewport);
+        render_core::testing::configure_test_background(&mut state);
         // Plain page color (no dot grid) so the "is it the fill or the page?" check
         // is unambiguous — the SSIM harness also runs the `plain` pattern.
         state.set_background(0xF6F7F8, 0xE0E0E0, 1 /* plain */);
@@ -1816,6 +1821,7 @@ mod top_band_isolation {
             ..Viewport::default()
         };
         let mut state = RenderState::new(ctx, surface, viewport);
+        render_core::testing::configure_test_background(&mut state);
         state.set_background(0xF6F7F8, 0xE0E0E0, 1 /* plain */);
         // Same top-band geometry + camera mapping as the TopLeft test.
         state.apply_deltas(&rect_scene(40.0, 40.0, 160.0, 80.0));
@@ -1940,6 +1946,7 @@ mod warmup_isolation {
         };
         // Construction RUNS warm-up.
         let mut state = RenderState::new(ctx, surface, viewport);
+        render_core::testing::configure_test_background(&mut state);
         // Push a PLAIN canvas background (9b.5) so the empty frame is a TRUE
         // uniform field — the dot grid (default `dots`) would otherwise lay dots
         // over the page color and the per-pixel uniformity assertion below would
@@ -1977,6 +1984,7 @@ mod warmup_isolation {
                 ..Viewport::default()
             };
             let mut state = RenderState::new(ctx, surface, viewport);
+            render_core::testing::configure_test_background(&mut state);
             state.apply_deltas(&one_rect_scene());
             state.set_viewport(0.0, 0.0, 1.0, SIZE as f32, SIZE as f32, 1.0);
             let clock = InstantClock::new();

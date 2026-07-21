@@ -274,6 +274,7 @@ fn corrupt_viewport_does_not_hang_and_leaves_the_state_usable() {
                     ..Viewport::default()
                 };
                 let mut state = RenderState::new(ctx, screen, viewport);
+                render_core::testing::configure_test_background(&mut state);
                 state.apply_deltas(&one_rect_scene());
 
                 // Baseline: a normal frame paints the red rect.

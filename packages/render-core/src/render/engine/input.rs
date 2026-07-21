@@ -1,5 +1,4 @@
 use skia_safe::{gpu, Surface};
-use crate::render::background::{BackgroundPattern, BackgroundState};
 use crate::scene::chrome_state::{ChromeState, decode_chrome};
 use super::RenderState;
 use super::tile_space::{viewport_center_tile, zoom_step};
@@ -300,11 +299,12 @@ impl RenderState {
     /// `getCanvasBackground()` / the theme dot color changes (it's cheap + idle so
     /// re-pushing the same value is harmless).
     pub fn set_background(&mut self, bg_color: u32, dot_color: u32, pattern: u8) {
-        self.background = BackgroundState {
-            bg_color,
-            dot_color,
-            pattern: BackgroundPattern::from_wire(pattern),
-        };
+        self.background.set_from_wire(bg_color, dot_color, pattern);
+    }
+
+    /// Whether the host has supplied the product-owned canvas background.
+    pub fn has_background(&self) -> bool {
+        self.background.is_ready()
     }
 
     /// Set a translation overlay on a shape (presence drag, no graph delta). The

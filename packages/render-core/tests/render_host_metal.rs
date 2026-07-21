@@ -56,6 +56,7 @@ fn swap_screen_keeps_composition() {
     // context (surfaces are context-bound — a swap target must share the context).
     let mut ctx = ctx;
     let mut state = RenderState::new(ctx.clone(), screen, viewport(SIZE as f32, SIZE as f32));
+    render_core::testing::configure_test_background(&mut state);
 
     // A background color makes the sampled pixel provably non-zero, so the
     // before/after equality actually witnesses a recompose (a fresh un-painted

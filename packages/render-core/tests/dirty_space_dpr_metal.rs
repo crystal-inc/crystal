@@ -200,6 +200,7 @@ fn run_fast_mode_restore_case(dpr: f32, tx: f32, rect_xy: f32) -> Option<CaseRes
         surface_h: SURFACE as f32,
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&scene(rect_xy));
     let clock = InstantClock { start: Instant::now() };
 

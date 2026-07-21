@@ -352,8 +352,30 @@ describe('RenderCoreCanvasEngine', () => {
 
     // Drive order: apply_deltas before render.
     const applyIdx = kinds.indexOf('applyDeltas');
+    const backgroundIdx = kinds.indexOf('setBackground');
     const renderIdx = kinds.indexOf('render');
     expect(applyIdx).toBeLessThan(renderIdx);
+    expect(backgroundIdx).toBeLessThan(renderIdx);
+
+    engine.destroy();
+  });
+
+  it('pushes the current background before the first render after context restore', () => {
+    const { core, calls } = recordingCore();
+    const graph = seedGraph();
+    const { provider } = makeStateProvider(graph);
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SpatialIndexSystem());
+
+    engine.init(document.createElement('div'), provider, makePresence());
+    flushFrames(1);
+    calls.length = 0;
+
+    engine.reapplyAfterRestore();
+    flushFrames(1);
+
+    const kinds = calls.map((call) => call.kind);
+    expect(kinds.indexOf('setBackground')).toBeLessThan(kinds.indexOf('render'));
 
     engine.destroy();
   });
