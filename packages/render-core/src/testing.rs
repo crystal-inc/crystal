@@ -2305,6 +2305,12 @@ pub fn draw_background_blur(canvas: &skia_safe::Canvas, w: f32, h: f32) {
     draw_backdrop_pass(canvas, &pool, &Modifiers::new(), &viewport, &ids);
 }
 
+/// Configure an explicit neutral background for tests that drive `RenderState`
+/// directly instead of going through a TypeScript host.
+pub fn configure_test_background(state: &mut crate::render::RenderState) {
+    state.set_background(0xF6F7F8, 0xE0E0E0, 1);
+}
+
 /// Assert two PNG byte buffers are visually close: decode both to RGBA8888 and
 /// compare channel-by-channel, failing if more than `max_frac` of all RGBA
 /// channels differ by more than `tol` (absolute, 0..=255). Channel granularity

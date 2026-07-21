@@ -157,6 +157,10 @@ impl RenderState {
     /// monotonic clock (which advances DURING this synchronous call, making the
     /// timeslice budget check live); a native driver passes an `Instant`-based one.
     pub fn render(&mut self, budget_ms: f64, clock: &impl Clock) -> FrameType {
+        assert!(
+            self.has_background(),
+            "set_background must be called before RenderState::render"
+        );
         let state = self;
 
         // PER-PASS FRAME TIMING (dev-tools profiler foundation). Bracket the whole

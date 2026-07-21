@@ -148,6 +148,7 @@ fn work_counters_are_stable_at_full_budget() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&grid_scene());
     let clock = InstantClock { start: Instant::now() };
     // Settle a few full-budget frames so the schedule fully drains (Full, no Partial).

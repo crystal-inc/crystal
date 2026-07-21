@@ -22,15 +22,6 @@ use render_core::native_api::RenderHost;
 use render_core::platform::metal::SendLayer;
 use render_core::render::Viewport;
 
-/// Default canvas background pushed before any scene delta arrives — mirrors what
-/// the web state provider sends pre-first-delta (light theme). Sources:
-/// - `bg` = `WorkspaceDoc` `DEFAULT_CANVAS_BACKGROUND.color` `#f6f7f8` (`packages/workspace/src/doc/WorkspaceDoc.ts:65-68`)
-/// - `dot` = product light-theme `--canvas-dot: #d3d3d3` (`packages/client/product/src/styles/index.css`)
-/// - `pattern` 0 = dots (the web path sends `pattern === 'plain' ? 1 : 0`; the default `DEFAULT_CANVAS_BACKGROUND.pattern` is `'dots'`)
-const DEFAULT_BG_COLOR: u32 = 0x00F6_F7F8;
-const DEFAULT_DOT_COLOR: u32 = 0x00D3_D3D3;
-const DEFAULT_BG_PATTERN: u32 = 0;
-
 /// Shared app state: the render host + the main-thread layer handle.
 pub(crate) struct AppState {
     /// The render-core host. Kept alive here so its render thread outlives setup;
@@ -114,23 +105,6 @@ pub fn run() {
                 match platform::apple::host::spawn_render_host(render_layer, (dev_w, dev_h), viewport)
                 {
                     Ok(host) => {
-                        // Seed the pre-delta background, then a viewport push to
-                        // trigger the first render — the bg colour + dot grid paint
-                        // even with no scene delta.
-                        let _ = host.set_background(
-                            DEFAULT_BG_COLOR,
-                            DEFAULT_DOT_COLOR,
-                            DEFAULT_BG_PATTERN,
-                        );
-                        let _ = host.set_viewport(
-                            0.0,
-                            0.0,
-                            1.0,
-                            dev_w as f32,
-                            dev_h as f32,
-                            scale as f32,
-                        );
-
                         let state = app.state::<AppState>();
                         *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =

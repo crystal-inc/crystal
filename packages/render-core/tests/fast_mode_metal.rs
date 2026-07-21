@@ -183,6 +183,7 @@ fn fresh_state() -> Option<RenderState> {
     };
     // Roomy cap so nothing is evicted — this test isolates fast-mode gating.
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&blur_leaf());
     Some(state)
 }

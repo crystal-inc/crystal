@@ -22,22 +22,14 @@
 //! DEVICE px (`* dpr`), constant-size at any zoom; only the SPACING tracks the
 //! viewport (world `DOT_SPACING` × the device factor). The grid stays crisp.
 //!
-//! The bg/dot colors arrive on the wire as 24-bit `0xRRGGBB`; the per-frame dot/grid ALPHA is computed render-side
-//! from the viewport scale (the LOD crossfade), exactly as the TS renderer does.
+//! The bg/dot colors arrive on the wire as 24-bit `0xRRGGBB`; the per-frame
+//! dot/grid alpha is computed render-side from the viewport scale.
 
 use crate::render::Viewport;
 use skia_safe::{Canvas, Color, Paint, PaintStyle};
 
-// ── Constants — mirror `packages/renderer/src/config.ts` ────────────────────
-/// Dot grid world spacing (the grid's base unit, world px). Mirrors `DOT_SPACING`.
-const DOT_SPACING: f32 = 1.0;
-/// Dot radius in CSS px (× dpr at draw time → constant device size). Mirrors `DOT_RADIUS`.
-const DOT_RADIUS_PX: f32 = 1.0;
-/// Below this on-screen dot spacing (CSS px) the grid is doubled-up via the LOD
-/// fold so it never gets too dense. Mirrors `DOT_LOD_THRESHOLD`.
-const DOT_LOD_THRESHOLD: f32 = 24.0;
-/// Below this on-screen dot spacing (CSS px) the dot grid is hidden. Mirrors `DOT_MIN_SPACING`.
-const DOT_MIN_SPACING: f32 = 4.0;
+mod constants;
+use constants::*;
 // ── Grid visibility policy — the "when", not the "how" ──────────────────────
 //
 // ARCHITECTURE NOTE (raised 2026-07; intentionally NOT acted on — documented only).
@@ -53,27 +45,6 @@ const DOT_MIN_SPACING: f32 = 4.0;
 // where zoom-driven visibility is a renderer concern. A clean future
 // split: push these THRESHOLDS from TS over the wire once, keep the cheap per-frame
 // evaluation here. Until then, this is the single source of truth for the timing.
-
-/// The pixel grid is FULLY present at/above this scale; below it the grid fades in
-/// over the short band `PIXEL_GRID_FADE_SPAN` — a quick "appear" animation. Lower it
-/// to show the grid at a closer zoom.
-const PIXEL_GRID_FULL: f32 = 5.0;
-/// Width (in scale units) of the pixel grid's fade-in band immediately below
-/// `PIXEL_GRID_FULL` — the "appear" animation. Smaller = a snappier fade-in.
-const PIXEL_GRID_FADE_SPAN: f32 = 1.0;
-/// The scale at which the dot grid BEGINS fading out — the dots hold full through
-/// every zoom up to here. Raise it to keep the dots longer; lower it to clear them
-/// sooner.
-const DOT_FADE_START: f32 = 4.0;
-/// The scale at which the dot grid has FULLY faded out. Where this sits relative to
-/// `PIXEL_GRID_FULL` sets the transition: end it ABOVE where the grid is already
-/// full and the dots dissolve OVER the grid (both briefly on screen); end it at/
-/// below and the dots clear first (a hand-off). Tune to taste.
-const DOT_FADE_END: f32 = 5.0;
-/// Pixel-grid line alpha at full presence. Mirrors the TS `presence * 0.15`.
-const PIXEL_GRID_MAX_ALPHA: f32 = 0.15;
-/// Hairline width in CSS px (× dpr). The pixel grid is a 1px line at any zoom.
-const HAIRLINE_PX: f32 = 1.0;
 
 /// The canvas-background pattern. Mirrors `CanvasBackgroundPattern` in
 /// `@repo/workspace` (`'dots' | 'plain'`). `'plain'` suppresses the dot grid (the
@@ -107,16 +78,25 @@ pub struct BackgroundState {
     pub pattern: BackgroundPattern,
 }
 
-impl Default for BackgroundState {
-    fn default() -> Self {
-        // Mirrors `DEFAULT_CANVAS_BACKGROUND` (color `#f6f7f8`, pattern `dots`)
-        // in @repo/workspace, plus a neutral light dot color (`#e0e0e0`, the TS
-        // `--canvas-dot` default) — the baseline a fresh document shows.
-        BackgroundState {
-            bg_color: 0xF6F7F8,
-            dot_color: 0xE0E0E0,
-            pattern: BackgroundPattern::Dots,
-        }
+/// Optional host-supplied background. Its default is absence, never a product value.
+#[derive(Default)]
+pub(crate) struct BackgroundSlot(Option<BackgroundState>);
+
+impl BackgroundSlot {
+    pub(crate) fn is_ready(&self) -> bool {
+        self.0.is_some()
+    }
+
+    pub(crate) fn get(&self) -> Option<&BackgroundState> {
+        self.0.as_ref()
+    }
+
+    pub(crate) fn set_from_wire(&mut self, bg_color: u32, dot_color: u32, pattern: u8) {
+        self.0 = Some(BackgroundState {
+            bg_color,
+            dot_color,
+            pattern: BackgroundPattern::from_wire(pattern),
+        });
     }
 }
 
@@ -395,11 +375,23 @@ mod tests {
     }
 
     #[test]
-    fn default_matches_workspace_default() {
-        // Mirrors DEFAULT_CANVAS_BACKGROUND (#f6f7f8 / dots) in @repo/workspace.
-        let d = BackgroundState::default();
-        assert_eq!(d.bg_color, 0xF6F7F8);
-        assert_eq!(d.pattern, BackgroundPattern::Dots);
+    fn background_slot_starts_not_ready() {
+        assert!(!BackgroundSlot::default().is_ready());
+    }
+
+    #[test]
+    fn set_from_wire_makes_background_slot_ready() {
+        let mut slot = BackgroundSlot::default();
+        slot.set_from_wire(0x112233, 0x445566, 1);
+
+        assert_eq!(
+            slot.get(),
+            Some(&BackgroundState {
+                bg_color: 0x112233,
+                dot_color: 0x445566,
+                pattern: BackgroundPattern::Plain,
+            })
+        );
     }
 
     #[test]

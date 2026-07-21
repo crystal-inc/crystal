@@ -228,6 +228,7 @@ fn warm_idle_frame_rebuilds_no_effect_chains() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&effects_scene());
 
     // Cold frames: drain to Full — the shadowed leaves' chains are built here.
@@ -294,6 +295,7 @@ fn far_reaching_shadow_tail_paints_past_the_tile_boundary() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
 
     // BLACK shadow: the composed screen is opaque over the LIGHT canvas
     // background, so the probe reads RGB darkening vs a reference background
@@ -364,6 +366,7 @@ fn wide_layer_blur_does_not_seam_at_the_tile_boundary() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
 
     let mut buf = bulk_header(2);
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
@@ -462,6 +465,7 @@ fn settle_bake_storm_is_capped_per_frame_and_drains_over_frames() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
 
     // ~150 shadowed leaves — well over the 64/frame budget, so a single-frame bake of
     // all of them would be the storm. All visible in the 1024² viewport at scale ~1.
@@ -535,6 +539,7 @@ fn per_pass_timing_attributes_work_to_the_right_pass() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&effects_scene());
 
     // (a) COLD FRAME: rasterizes the scene's tiles → tile_paint_us > 0.
@@ -610,6 +615,7 @@ fn content_staleness_scan_memoizes_within_an_epoch() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&effects_scene());
 
     // Cold: the first frame's scan hashes the freshly-baked visible tiles.
@@ -659,6 +665,7 @@ fn giant_sigma_blur_is_capped_to_the_margin_instead_of_seaming() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
 
     let mut buf = bulk_header(2);
     let mask = SECTION_BIT_FILLS | SECTION_BIT_EFFECTS;
@@ -717,6 +724,7 @@ fn settled_frame_after_a_zoom_sweep_past_the_retile_is_correct_and_stable() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.set_background(0x1E1E1E, 0x444444, 0);
 
     // effects-2k-like: a 3×3 grid of GREEN shadowed rects (pitch 140, size 100).
@@ -843,6 +851,7 @@ fn mid_sweep_shadow_extent_never_exceeds_the_painted_reach() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.set_background(0x1E1E1E, 0x444444, 0);
 
     let mut buf = bulk_header(9);
@@ -939,6 +948,7 @@ fn mid_sweep_shadow_extent_stays_bounded_under_partial_frames() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.set_background(0x1E1E1E, 0x444444, 0);
 
     // Dense field: 480 small shadowed leaves (16 cols × 30 rows, pitch 40) —
@@ -1052,6 +1062,7 @@ fn zoom_end_retile_frame_does_not_double_composite_the_shadow() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.set_background(0x1E1E1E, 0x444444, 0);
 
     // DENSE field (the browser repro ran on effects-2k): 480 shadowed leaves —
@@ -1157,6 +1168,7 @@ fn effect_cost_split() {
     ] {
         let Some((ctx2, screen2)) = make_metal() else { return };
         let mut state = RenderState::with_budget(ctx2, screen2, viewport, VramBudget::desktop());
+        render_core::testing::configure_test_background(&mut state);
         state.set_background(0x1E1E1E, 0x444444, 0);
         state.apply_deltas(&build(kind));
         let clock = InstantClock { start: Instant::now() };
@@ -1204,6 +1216,7 @@ fn fused_leaf_blur_matches_gaussian_properties() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.set_background(0x000000, 0x444444, 0);
 
     // One GREEN solid leaf, layer blur radius 16 (σ 8) — the fused route.

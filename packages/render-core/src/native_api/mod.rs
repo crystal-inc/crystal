@@ -443,7 +443,8 @@ fn run_thread(
         // Render-on-demand: when clean, PARK on `recv` (zero idle frames); when
         // dirty, poll so we can render one frame per loop turn while still staying
         // responsive to newly-arrived messages (the "Partial → drain again" rule).
-        let next = if dirty {
+        let render_ready = dirty && state.has_background();
+        let next = if render_ready {
             match rx.try_recv() {
                 Ok(m) => Some(m),
                 Err(mpsc::TryRecvError::Empty) => None,
@@ -464,7 +465,7 @@ fn run_thread(
                 // `dirty` ONLY if Full was actually reached — if `begin_frame`
                 // bailed every iteration (on-screen no-drawable), the scene is
                 // still unrendered and must stay armed for the next turn.
-                if msg.is_readback() && dirty {
+                if msg.is_readback() && dirty && state.has_background() {
                     let reached_full =
                         render_until_full(&mut *target, &mut ctx, &mut state, budget_ms, &clock);
                     if reached_full {
@@ -478,6 +479,7 @@ fn run_thread(
             // Dirty with no pending message → paint exactly ONE frame. A `Partial`
             // leaves `dirty` set so the next turn (after a try_recv drain) resumes.
             None => {
+                debug_assert!(state.has_background());
                 if target.begin_frame(&mut ctx, &mut state) {
                     let ft = state.render(budget_ms, &clock);
                     target.end_frame(&mut ctx);

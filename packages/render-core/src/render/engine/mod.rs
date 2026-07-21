@@ -40,7 +40,7 @@
 use skia_safe::{gpu::{self, Budgeted, SurfaceOrigin}, AlphaType, ColorType, Image, ImageInfo, Surface};
 use crate::budget::VramBudget;
 use crate::render::{LodFlags, Viewport, lod_flags_for};
-use crate::render::background::BackgroundState;
+use crate::render::background::BackgroundSlot;
 use crate::render::eviction::EvictionReport;
 use crate::render::snapshot_cache::SnapshotPool;
 use crate::render::text::CachedText;
@@ -322,9 +322,9 @@ pub struct RenderState {
     /// `set_background`. Drives the screen-space background pass inside
     /// `blit_visible` — the page color clear + the dot grid, painted BEHIND the
     /// content tiles (the pixel grid is a separate OVER-content overlay pass).
-    /// `Default` = the workspace default
-    /// (`#f6f7f8` / dots) so a never-pushed state still shows a correct baseline.
-    background: BackgroundState,
+    /// Empty until the host supplies the product-owned value through
+    /// `set_background`; hosts must not render before then.
+    background: BackgroundSlot,
     /// VRAM BUDGET (phase 8b.1): the absolute GPU-memory byte ceiling this state
     /// holds itself to, plus the derived Skia-limit + tile-pool sub-budget. Set
     /// at construction (the web shim passes the web default, the native bench
@@ -551,9 +551,7 @@ impl RenderState {
             text_layout: TextLayoutCache::new(),
             text_override_layout: OverrideTextLayoutCache::new(),
             chrome: ChromeState::default(),
-            // Default canvas background (workspace default `#f6f7f8` / dots) until
-            // TS pushes the document's via `set_background`.
-            background: BackgroundState::default(),
+            background: BackgroundSlot::default(),
             budget,
             frame_counter: 0,
             deferred_bake_ids: Vec::new(),

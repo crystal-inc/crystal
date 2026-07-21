@@ -163,6 +163,7 @@ fn sample_pixels_returns_color_at_coord_with_top_left_origin() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&two_rect_scene());
     render_once(&mut state);
 

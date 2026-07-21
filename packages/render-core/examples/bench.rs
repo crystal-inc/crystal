@@ -297,6 +297,7 @@ mod metal_bench {
         };
         let cap_bytes = budget.cap_bytes();
         let mut state = RenderState::with_budget(ctx, surface, viewport, budget);
+        render_core::testing::configure_test_background(&mut state);
 
         // BULK apply OUTSIDE render. Snapshot delta_apply_us IMMEDIATELY (the next
         // render's reset_frame_metrics zeroes it) and emit the apply event.
