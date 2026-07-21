@@ -211,4 +211,46 @@ describe('native toolbar glass lifecycle', () => {
     expect(root.dataset.nativeToolbarGlassMode).toBeUndefined();
     await vi.waitFor(() => expect(host.clear).toHaveBeenCalledTimes(1));
   });
+
+  it('serializes remounts and prevents stale teardown from clearing the replacement', async () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const runFrame = installAnimationFrames();
+    const rootA = document.createElement('div');
+    rootA.dataset.nativeToolbarGlass = 'bar';
+    rootA.getBoundingClientRect = () => rect(10, 20, 80, 40);
+    const rootB = document.createElement('div');
+    rootB.dataset.nativeToolbarGlass = 'bar';
+    rootB.getBoundingClientRect = () => rect(30, 40, 120, 40);
+    const syncA = deferred<'liquid'>();
+    const syncB = deferred<'liquid'>();
+    const host: ToolbarGlassHost = {
+      sync: vi.fn().mockReturnValueOnce(syncA.promise).mockReturnValueOnce(syncB.promise),
+      clear: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const disposeA = connectNativeToolbarGlass(rootA, host);
+    runFrame();
+    disposeA();
+
+    const disposeB = connectNativeToolbarGlass(rootB, host);
+    runFrame();
+    expect(host.sync).toHaveBeenCalledTimes(1);
+    expect(host.clear).not.toHaveBeenCalled();
+
+    syncA.resolve('liquid');
+    await vi.waitFor(() => expect(host.sync).toHaveBeenCalledTimes(2));
+    expect(host.sync).toHaveBeenLastCalledWith([
+      { role: 'bar', x: 30, y: 40, width: 120, height: 40, cornerRadius: 20 },
+    ], window.innerHeight);
+    expect(host.clear).not.toHaveBeenCalled();
+    expect(rootA.dataset.nativeToolbarGlassMode).toBeUndefined();
+
+    syncB.resolve('liquid');
+    await flushPromises();
+    expect(rootB.dataset.nativeToolbarGlassMode).toBe('liquid');
+    expect(host.clear).not.toHaveBeenCalled();
+
+    disposeB();
+    await vi.waitFor(() => expect(host.clear).toHaveBeenCalledTimes(1));
+  });
 });
