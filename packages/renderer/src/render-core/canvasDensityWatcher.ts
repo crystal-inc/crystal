@@ -10,7 +10,7 @@
 // CSS size is UNCHANGED — which ResizeObserver misses, leaving the canvas at the
 // old density and the browser upscaling the whole frame.
 
-/** A live density watcher. `destroy()` detaches the observer + media query. */
+/** A live density watcher. `destroy()` detaches every signal and pending frame. */
 export interface CanvasDensityWatcher {
   destroy(): void;
 }
