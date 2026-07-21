@@ -1,8 +1,10 @@
 packages:
   - "apps/*"
   - "packages/*"
+  - "packages/client/*"
   - "packages/server/*"
   - "packages/plugins/*"
+  - "packages/tooling/*"
 
 # Strict mode — every dep declared in a catalog MUST be referenced via
 # `catalog:` (or `catalog:<name>`) from any workspace that depends on it.
@@ -14,6 +16,7 @@ catalogMode: strict
 catalog:
   axios: ^1.16.1
   lucide-react: ^0.577.0
+  nanoid: ^5.1.7
   tsx: ^4.22.3
   zod: ^3.23.0
   yjs: ^13.6.30

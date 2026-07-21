@@ -692,6 +692,7 @@ export class WorkspaceDoc {
     this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
     this.yEditingSessions.observe(this.editingSessionsObserver);
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs's UndoManager scope API requires AbstractType<any> event variance.
     const scope: Y.AbstractType<any>[] = [
       ...this._pages.yNodesList(),
       this.ySets,
