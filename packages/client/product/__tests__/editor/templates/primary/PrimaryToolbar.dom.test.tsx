@@ -66,6 +66,21 @@ describe('PrimaryToolbar', () => {
     await user.click(screen.getByRole('button', { name: /Hand/ }));
     expect(useToolStore.getState().activeSubTools.move).toBe('hand');
 
+    const frameChevron = container.querySelectorAll('.lucide-chevron-down')[1]?.closest('button');
+    expect(frameChevron).toBeInstanceOf(HTMLButtonElement);
+    const framePrimaryTrigger = frameChevron?.previousElementSibling;
+    const frameSelectionWrapper = frameChevron?.parentElement?.parentElement;
+    expect(framePrimaryTrigger).toBeInstanceOf(HTMLButtonElement);
+    expect(frameSelectionWrapper?.contains(framePrimaryTrigger as HTMLButtonElement)).toBe(true);
+    expect(frameSelectionWrapper?.contains(frameChevron as HTMLButtonElement)).toBe(true);
+
+    await user.click(frameChevron as HTMLButtonElement);
+    await user.click(screen.getByRole('button', { name: /Section/ }));
+    expect(useToolStore.getState().activeTool).toBe('section');
+    expect(nativeSurfaces(container, 'selection')).toHaveLength(1);
+    expect(container.querySelectorAll('[data-toolbar-selection-bubble]')).toHaveLength(1);
+    expect(frameSelectionWrapper?.querySelector('[data-toolbar-selection-bubble]')).not.toBeNull();
+
     await user.click(aiButton);
 
     expect(nativeSurfaces(container, 'bar')).toHaveLength(1);

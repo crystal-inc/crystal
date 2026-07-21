@@ -50,7 +50,7 @@ export function PrimaryToolbar() {
             </Toolbar.Bar>
 
             <Toolbar.Bar glass={false}>
-              <Toolbar.Menu active={activeTool === 'frame'} onPrimaryClick={() => setTool('frame')}>
+              <Toolbar.Menu active={activeTool === 'frame' || activeTool === 'section'} onPrimaryClick={() => setTool('frame')}>
                 <Toolbar.Menu.Trigger><FrameMenuTrigger /></Toolbar.Menu.Trigger>
                 <Toolbar.Menu.Items>
                   <FrameTool />
