@@ -37,19 +37,19 @@ This mirrors the web build's perceptual behavior: the visible surface follows th
 
 ### Renderer backing surface
 
-`installCanvasDensityWatcher` will treat `window.resize` as another density-application trigger. The existing engine callback already re-reads `container.clientWidth`, `container.clientHeight`, and `devicePixelRatio`, skips the backing-store rebuild when dimensions are unchanged, invalidates rendering, and repaints.
+`installCanvasDensityWatcher` will treat `window.resize` as another density-application trigger. Window resize events will be coalesced through `requestAnimationFrame`, so continuous dragging can schedule at most one backing-surface application per frame. The existing engine callback already re-reads `container.clientWidth`, `container.clientHeight`, and `devicePixelRatio`, skips the backing-store rebuild when dimensions are unchanged, invalidates rendering, and repaints. `ResizeObserver` remains a direct authoritative reconciliation after layout changes; if it fires while a window-resize animation frame is pending, it cancels that frame before applying the exact observed layout once.
 
 No extra native/Tauri event abstraction is introduced. This keeps web and native on one shared resize path and avoids coupling the renderer package to the desktop shell.
 
 ### Lifecycle
 
-Both watchers will remove their `window.resize` listeners in their existing teardown paths. After teardown, later resize events must not call the host or renderer.
+Both watchers will remove their `window.resize` listeners in their existing teardown paths. The density watcher will also cancel a pending animation frame. After teardown, later resize events and previously scheduled frame callbacks must not call the host or renderer.
 
 ## Testing
 
 - Extend `wireCanvasRect` tests to prove that a window resize immediately pushes the latest canvas rect.
 - Prove that teardown removes the window listener and prevents later geometry pushes.
-- Add focused tests for `installCanvasDensityWatcher` proving that window resize invokes the supplied apply callback and that destroy removes the listener.
+- Add focused tests for `installCanvasDensityWatcher` proving that window resize schedules the supplied apply callback at most once per animation frame, that `ResizeObserver` supersedes pending scheduled work, and that destroy removes the listener and cancels pending work.
 - Preserve existing tests for `ResizeObserver`, DPR changes, and final zero-rect cleanup.
 - Run targeted product and renderer tests, type checks, and lint for changed packages.
 
