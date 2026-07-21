@@ -6,6 +6,9 @@
 use render_core::native_api::{BuiltTarget, HostConfig, HostDead, OffscreenTarget, RenderHost};
 use render_core::platform::metal;
 use render_core::render::{FrameType, InstantClock, RenderState, Viewport};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 const SIZE: i32 = 256;
 
@@ -123,10 +126,73 @@ fn host_spawns_renders_and_shuts_down() {
     };
     assert!(host.is_alive());
     assert_eq!(host.apply_deltas(tiny_scene_delta()).unwrap(), 0);
+    assert!(
+        host.sample_pixels(128, 128, 1, 1).unwrap().is_empty(),
+        "read-back stays unavailable until the host supplies a background",
+    );
+    host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
     let px = host.sample_pixels(128, 128, 1, 1).unwrap();
     assert_eq!(px.len(), 4);
     host.shutdown(); // must join without hanging
     assert!(!host.is_alive());
+}
+
+struct FlakyOffscreenTarget {
+    attempts: Arc<AtomicUsize>,
+}
+
+impl render_core::native_api::FrameTarget for FlakyOffscreenTarget {
+    fn begin_frame(
+        &mut self,
+        _ctx: &mut skia_safe::gpu::DirectContext,
+        _state: &mut RenderState,
+    ) -> bool {
+        self.attempts.fetch_add(1, Ordering::SeqCst) > 0
+    }
+
+    fn end_frame(&mut self, ctx: &mut skia_safe::gpu::DirectContext) {
+        ctx.flush_and_submit();
+    }
+}
+
+#[test]
+fn host_retries_first_frame_after_a_missing_drawable() {
+    let attempts = Arc::new(AtomicUsize::new(0));
+    let target_attempts = Arc::clone(&attempts);
+    let Ok(mut host) = RenderHost::spawn(
+        move || {
+            let (ctx, screen) = metal::offscreen_pair(SIZE, SIZE)?;
+            Some(BuiltTarget {
+                ctx,
+                screen,
+                target: Box::new(FlakyOffscreenTarget {
+                    attempts: target_attempts,
+                }),
+                resize: Box::new(metal::offscreen_surface),
+            })
+        },
+        HostConfig {
+            viewport: viewport(SIZE as f32, SIZE as f32),
+            budget: None,
+            frame_budget_ms: 16.0,
+        },
+    ) else {
+        eprintln!("host_retries_first_frame_after_a_missing_drawable: no Metal device; skipping");
+        return;
+    };
+
+    host.set_background(0xF6F7F8, 0xE0E0E0, 1).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(1);
+    while attempts.load(Ordering::SeqCst) < 2 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    assert!(
+        attempts.load(Ordering::SeqCst) >= 2,
+        "the pending first frame must retry after the drawable returns",
+    );
+    assert_eq!(host.sample_pixels(128, 128, 1, 1).unwrap().len(), 4);
+    host.shutdown();
 }
 
 #[test]
