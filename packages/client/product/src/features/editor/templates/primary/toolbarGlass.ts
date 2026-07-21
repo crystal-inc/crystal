@@ -61,23 +61,41 @@ export async function syncNativeToolbarGlass(
   root.dataset.nativeToolbarGlassMode = mode;
 }
 
-function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassHost): () => void {
+export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassHost): () => void {
   let frame = 0;
   let disposed = false;
   let activeTransitions = 0;
+  let dirty = false;
+  let inFlight: Promise<void> | undefined;
 
   const flush = () => {
     frame = 0;
-    void syncNativeToolbarGlass(root, host, window.innerHeight)
-      .then(() => {
-        if (disposed) delete root.dataset.nativeToolbarGlassMode;
+    if (disposed) return;
+    if (inFlight) {
+      if (activeTransitions > 0) frame = window.requestAnimationFrame(flush);
+      return;
+    }
+    dirty = false;
+    inFlight = host.sync(measureNativeToolbarGlassRects(root), window.innerHeight)
+      .then((mode) => {
+        if (disposed) return;
+        if (mode === 'unavailable') {
+          delete root.dataset.nativeToolbarGlassMode;
+          return;
+        }
+        root.dataset.nativeToolbarGlassMode = mode;
       })
       .catch(() => {
         if (!disposed) delete root.dataset.nativeToolbarGlassMode;
+      })
+      .finally(() => {
+        inFlight = undefined;
+        if (!disposed && dirty) flush();
       });
     if (activeTransitions > 0) frame = window.requestAnimationFrame(flush);
   };
   const schedule = () => {
+    dirty = true;
     if (!frame) frame = window.requestAnimationFrame(flush);
   };
 
@@ -85,7 +103,6 @@ function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassHost): (
   const observeSurfaces = () => {
     resizeObserver.disconnect();
     resizeObserver.observe(root);
-    if (root.matches(NATIVE_SURFACE_SELECTOR)) resizeObserver.observe(root);
     for (const surface of root.querySelectorAll<HTMLElement>(NATIVE_SURFACE_SELECTOR)) {
       resizeObserver.observe(surface);
     }
@@ -126,7 +143,9 @@ function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassHost): (
     root.removeEventListener('transitioncancel', onTransitionDone);
     if (frame) window.cancelAnimationFrame(frame);
     delete root.dataset.nativeToolbarGlassMode;
-    void host.clear().catch(() => {});
+    void (inFlight ?? Promise.resolve())
+      .finally(() => host.clear())
+      .catch(() => {});
   };
 }
 

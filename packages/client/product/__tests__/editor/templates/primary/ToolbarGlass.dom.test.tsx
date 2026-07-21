@@ -1,9 +1,56 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ToolbarGlassHost } from '@/platform';
 import {
   measureNativeToolbarGlassRects,
+  connectNativeToolbarGlass,
   syncNativeToolbarGlass,
 } from '@/features/editor/templates/primary/toolbarGlass';
+
+class FakeResizeObserver {
+  constructor(_callback: ResizeObserverCallback) {}
+  observe(): void {}
+  disconnect(): void {}
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
+}
+
+function installAnimationFrames() {
+  let nextFrame = 1;
+  const frames = new Map<number, FrameRequestCallback>();
+  vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    const id = nextFrame++;
+    frames.set(id, callback);
+    return id;
+  });
+  vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    frames.delete(id);
+  });
+  return () => {
+    const frame = frames.entries().next().value;
+    if (!frame) throw new Error('Expected an animation frame');
+    const [id, callback] = frame;
+    frames.delete(id);
+    callback(performance.now());
+  };
+}
+
+async function flushPromises(): Promise<void> {
+  await Promise.resolve();
+  await Promise.resolve();
+}
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  vi.unstubAllGlobals();
+});
 
 function rect(x: number, y: number, width: number, height: number): DOMRect {
   return {
@@ -105,5 +152,63 @@ describe('native toolbar glass geometry', () => {
 
     expect(host.sync).toHaveBeenCalledWith([], 900);
     expect(root.dataset.nativeToolbarGlassMode).toBe('liquid');
+  });
+});
+
+describe('native toolbar glass lifecycle', () => {
+  it('serializes overlapping schedules and sends the latest geometry after completion', async () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const runFrame = installAnimationFrames();
+    const root = document.createElement('div');
+    root.dataset.nativeToolbarGlass = 'bar';
+    let bounds = rect(10, 20, 80, 40);
+    root.getBoundingClientRect = () => bounds;
+    const first = deferred<'liquid'>();
+    const second = deferred<'liquid'>();
+    const host: ToolbarGlassHost = {
+      sync: vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise),
+      clear: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const dispose = connectNativeToolbarGlass(root, host);
+    runFrame();
+    expect(host.sync).toHaveBeenCalledTimes(1);
+
+    bounds = rect(30, 40, 120, 40);
+    window.dispatchEvent(new Event('resize'));
+    runFrame();
+    expect(host.sync).toHaveBeenCalledTimes(1);
+
+    first.resolve('liquid');
+    await flushPromises();
+    expect(host.sync).toHaveBeenCalledTimes(2);
+    expect(host.sync).toHaveBeenLastCalledWith([
+      { role: 'bar', x: 30, y: 40, width: 120, height: 40, cornerRadius: 20 },
+    ], window.innerHeight);
+
+    second.resolve('liquid');
+    await flushPromises();
+    dispose();
+  });
+
+  it('waits for in-flight sync before clearing and ignores its late mode', async () => {
+    vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+    const runFrame = installAnimationFrames();
+    const root = document.createElement('div');
+    const pending = deferred<'liquid'>();
+    const host: ToolbarGlassHost = {
+      sync: vi.fn().mockReturnValue(pending.promise),
+      clear: vi.fn().mockResolvedValue(undefined),
+    };
+
+    const dispose = connectNativeToolbarGlass(root, host);
+    runFrame();
+    dispose();
+    expect(host.clear).not.toHaveBeenCalled();
+
+    pending.resolve('liquid');
+    await flushPromises();
+    expect(root.dataset.nativeToolbarGlassMode).toBeUndefined();
+    await vi.waitFor(() => expect(host.clear).toHaveBeenCalledTimes(1));
   });
 });
