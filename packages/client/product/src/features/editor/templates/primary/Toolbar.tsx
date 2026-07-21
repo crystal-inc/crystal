@@ -1,3 +1,4 @@
+import { useRef } from 'react'
 import { Glass } from '@repo/ui-kit/containers/Glass'
 import { cn } from '@repo/ui-kit/utils/cn'
 import { useToolShortcuts, useActiveTool } from '@/features/editor/core/hooks'
@@ -12,6 +13,7 @@ import {
   MoveMenuTrigger, FrameMenuTrigger, ShapeMenuTrigger, PenMenuTrigger,
 } from '@/features/editor/ui/toolbar/triggers'
 import { useAiToolbarState } from '@/features/editor/ui/toolbar/hooks/useAiToolbarState'
+import { useNativeToolbarGlass } from './toolbarGlass'
 
 // Layout dimensions (logical px) — derived from Tailwind class sizes and the
 // shape of each pill. Adding/removing a tool means editing the corresponding
@@ -43,7 +45,7 @@ const AI_TRANSLATE_Y = ROW1_HEIGHT + ROW_GAP        // 48 — AI slide distance 
  *  hovered — same height as the compact tool row. Purely decorative. */
 function CollapsedChatStrip() {
   return (
-    <Glass>
+    <Glass nativeGlass="content">
       <div
         aria-hidden
         className="h-6 rounded-full w-full flex items-center px-4"
@@ -55,6 +57,8 @@ function CollapsedChatStrip() {
 }
 
 export function PrimaryToolbar() {
+  const rootRef = useRef<HTMLDivElement>(null)
+  useNativeToolbarGlass(rootRef)
   useToolShortcuts()
   const { activeTool, setTool } = useActiveTool()
   const { aiActive, toggleAi, hovering, chatExpanded, row2Ref, aiRef, onAreaEnter, onRow2Leave, onAiLeave, onChatRowTransitionEnd } =
@@ -126,7 +130,7 @@ export function PrimaryToolbar() {
   // (row 1 expanding) it naturally slides up with the column's top edge.
   return (
     <Toolbar.Provider orientation="horizontal" variant={isCompact ? 'compact' : 'default'}>
-      <div className="relative" style={{ width: COL_WIDTH }}>
+      <div ref={rootRef} className="relative" style={{ width: COL_WIDTH }}>
         <div className="flex flex-col">
           {/* Row 1 — chat. Height + bottom margin collapse to 0 when AI is
               inactive; expand to ROW1_HEIGHT + ROW_GAP on activation. */}
@@ -152,7 +156,7 @@ export function PrimaryToolbar() {
                     hovering && 'opacity-0 pointer-events-none',
                   )}
                 >
-                  <AiChatInput />
+                  <AiChatInput nativeGlass={aiActive ? 'auxiliary' : undefined} />
                 </div>
                 <div
                   className={cn(

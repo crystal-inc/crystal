@@ -16,6 +16,24 @@ export interface FileHost {
   ): Promise<SaveResult>;
 }
 
+export type ToolbarGlassRole = 'bar' | 'selection' | 'auxiliary';
+
+export interface ToolbarGlassRect {
+  role: ToolbarGlassRole;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  cornerRadius: number;
+}
+
+export type ToolbarGlassMode = 'liquid' | 'vibrancy' | 'unavailable';
+
+export interface ToolbarGlassHost {
+  sync(rects: readonly ToolbarGlassRect[], viewportHeight: number): Promise<ToolbarGlassMode>;
+  clear(): Promise<void>;
+}
+
 export interface NativeRenderCoreHost extends RenderCoreHost {
   setCanvasRect(
     x: number,
@@ -40,4 +58,6 @@ export interface ClientHost {
   files: FileHost;
   renderer: RendererHost;
   configureViewport(document: Document): () => void;
+  /** Present only when the shell can place native glass below the webview. */
+  toolbarGlass?: ToolbarGlassHost;
 }
