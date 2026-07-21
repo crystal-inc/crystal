@@ -11,6 +11,12 @@ const renderHostSource = readFileSync(
   join(process.cwd(), 'src/host/tauriRenderCoreHost.ts'),
   'utf8',
 );
+const nativeLibSource = readFileSync(join(process.cwd(), 'src-tauri/src/lib.rs'), 'utf8');
+const toolbarGlassSource = existsSync(
+  join(process.cwd(), 'src-tauri/src/platform/macos/toolbar_glass.rs'),
+)
+  ? readFileSync(join(process.cwd(), 'src-tauri/src/platform/macos/toolbar_glass.rs'), 'utf8')
+  : '';
 const tsconfig = JSON.parse(
   readFileSync(join(process.cwd(), 'tsconfig.json'), 'utf8'),
 ) as { references: Array<{ path: string }> };
@@ -43,6 +49,16 @@ const turboJson = JSON.parse(
 };
 
 describe('native composition root', () => {
+  it('registers native macOS toolbar glass with a vibrancy fallback', () => {
+    expect(nativeLibSource).toContain('commands::set_toolbar_glass_rects');
+    expect(toolbarGlassSource).toContain('NSGlassEffectView');
+    expect(toolbarGlassSource).toContain('NSGlassEffectContainerView');
+    expect(toolbarGlassSource).toContain('NSVisualEffectView');
+    expect(toolbarGlassSource).toContain('available!(macos = 26.0)');
+    expect(toolbarGlassSource).toContain('HashMap<ToolbarGlassRole, usize>');
+    expect(toolbarGlassSource).toContain('setSpacing(0.0)');
+  });
+
   it('imports the product and installs the native host before rendering', () => {
     expect(source).toContain("from '@repo/product/ProductApp'");
     expect(source).toContain('installClientHost(createNativeHost())');
