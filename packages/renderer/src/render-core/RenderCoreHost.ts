@@ -48,7 +48,7 @@ export interface RenderCoreHost {
   setDebugTiles?(on: boolean): void;
   /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe. Optional. */
   setPhantomCheck?(on: boolean): void;
-  /** Render one (possibly timesliced) frame. Returns 0 = Full, 1 = Partial, -1 = uninit. */
+  /** Render one frame. Returns 0 = Full, 1 = Partial, -1 = uninit, -2 = background not supplied. */
   render(nowMs: number, budgetMs: number): number;
   /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
   setChrome(bytes: Uint8Array): void;

@@ -41,8 +41,8 @@ use constants::*;
 // given alpha. It lives here today because: (1) the background is painted INSIDE the
 // Rust frame loop for the eyedropper (decision I4), so a per-frame alpha would add
 // wire chatter for something that's a pure fn of the scale Rust already holds;
-// (2) it matches the renderer's LOD model (`@repo/renderer` config + `core/lod`),
-// where zoom-driven visibility is a renderer concern. A clean future
+// (2) it matches render-core's LOD model, where zoom-driven visibility is a
+// renderer concern. A clean future
 // split: push these THRESHOLDS from TS over the wire once, keep the cheap per-frame
 // evaluation here. Until then, this is the single source of truth for the timing.
 
@@ -146,7 +146,7 @@ fn dot_crossfade(scale: f32) -> f32 {
 
 /// The dot grid's on-screen SPACING (device px) after the LOD doubling fold, and
 /// its base alpha (BEFORE the crossfade). Returns `None` when the grid is too
-/// dense to draw (below `DOT_MIN_SPACING`). Mirrors the TS `drawDotGrid` head.
+/// dense to draw (below `DOT_MIN_SPACING`).
 /// `factor = scale × dpr` is the world→device factor (so the spacing is constant
 /// device px). The LOD math is computed in CSS px (TS works in screen px), so we
 /// fold using `scale` and convert the final spacing to device px with `× dpr`.
@@ -248,7 +248,7 @@ pub fn paint_pixel_grid_overlay(canvas: &Canvas, bg: &BackgroundState, viewport:
 }
 
 /// The fine 1-world-unit pixel grid — visible only when the on-screen gap between
-/// lines (= viewport scale) is wide enough to read. Mirrors the TS `drawPixelGrid`:
+/// lines (= viewport scale) is wide enough to read:
 /// device lines spaced one world unit apart (= `factor` device px), at an alpha of
 /// `presence × 0.15`, 1px-per-dpr. Lines start at the pan-aligned offset so they
 /// sit on whole world coordinates.
@@ -296,8 +296,8 @@ fn draw_pixel_grid(
 }
 
 /// The dot grid — a lattice of small constant-device-px circles at the LOD-folded
-/// spacing. Mirrors the TS `drawDotGrid`: spacing doubled until it clears the LOD
-/// threshold, hidden below `DOT_MIN_SPACING`, alpha ramped over the LOD band and
+/// spacing. The spacing doubles until it clears the LOD threshold, stays hidden
+/// below `DOT_MIN_SPACING`, and ramps alpha over the LOD band before being
 /// multiplied by the crossfade `fade`. Dots align to whole world coordinates via
 /// the pan offset.
 ///
