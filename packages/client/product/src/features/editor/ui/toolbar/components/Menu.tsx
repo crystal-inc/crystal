@@ -103,7 +103,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
   const { trigger, items } = extractSlots(children)
   const isCompact = state.variant === 'compact'
   const isUnifiedHorizontal = state.orientation === 'horizontal' && state.variant === 'default'
-  const ownsSelection = active && state.selectionOwner === 'tool'
+  const ownsSelection = isUnifiedHorizontal && active && state.selectionOwner === 'tool'
 
   return (
     <div className="relative flex items-center">

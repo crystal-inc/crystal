@@ -32,7 +32,7 @@ export function ToolbarButton({
   const { state } = useToolbarContext()
   const isCompact = state.variant === 'compact'
   const isUnifiedHorizontal = state.orientation === 'horizontal' && state.variant === 'default'
-  const ownsSelection = active && state.selectionOwner === 'tool'
+  const ownsSelection = isUnifiedHorizontal && active && state.selectionOwner === 'tool'
 
   // Inside Menu dropdown — render as item row
   if (menuCtx) {
