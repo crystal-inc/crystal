@@ -176,6 +176,7 @@ export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassH
     if (frame) window.cancelAnimationFrame(frame);
     delete root.dataset.nativeToolbarGlassMode;
     void enqueueToolbarGlassHostOperation(hostState, async () => {
+      await Promise.resolve();
       if (hostState.generation === generation) await host.clear();
     })
       .catch(() => {});
