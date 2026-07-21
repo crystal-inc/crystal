@@ -170,6 +170,7 @@ fn resize_screen_grows_surface_keeps_caches_and_reveals_offscreen_content() {
         ..Viewport::default()
     };
     let mut state = RenderState::new(ctx, screen, viewport);
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&two_rect_scene());
 
     // ── BEFORE: a 512-tall surface. The red rect paints; the blue rect at y=700 is

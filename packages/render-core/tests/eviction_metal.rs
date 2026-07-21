@@ -193,6 +193,7 @@ fn forced_cross_pool_eviction_holds_the_line_in_pool_order() {
     let budget = VramBudget::with_cap_bytes(TINY_CAP);
     let cap = budget.cap_bytes();
     let mut state = RenderState::with_budget(ctx, screen, viewport, budget);
+    render_core::testing::configure_test_background(&mut state);
 
     // Register N distinct PNG assets (varied colors so they're real distinct
     // textures, not deduped), then apply the many-image scene.
@@ -448,6 +449,7 @@ fn shadow_heavy_pan_holds_the_vram_line_under_a_small_cap() {
     let cap = budget.cap_bytes();
     let soft_target = budget.soft_target_bytes();
     let mut state = RenderState::with_budget(ctx, screen, viewport, budget);
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&many_shadowed_leaves_scene());
 
     // Settle a frame at the origin so the first leaf's snapshot bakes — gives a real
@@ -565,6 +567,7 @@ fn retained_settle_layer_is_attributed_in_vram_report_and_drains() {
         ..Viewport::default()
     };
     let mut state = RenderState::new(ctx, screen, viewport);
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&plain_rects_scene());
     let clock = InstantClock { start: Instant::now() };
 
@@ -668,6 +671,7 @@ fn retained_prev_is_shed_first_under_vram_pressure() {
     };
     let budget = VramBudget::with_cap_bytes(RETAIN_CAP);
     let mut state = RenderState::with_budget(ctx, screen, viewport, budget);
+    render_core::testing::configure_test_background(&mut state);
     for i in 0..N_IMAGES {
         let id = i + 1;
         let c = Color::from_rgb((10 + i * 5) as u8, (200 - i * 3) as u8, (50 + i * 4) as u8);

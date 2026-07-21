@@ -221,6 +221,7 @@ fn root_reorder_repaints_only_the_moved_nodes_and_renders_new_stacking() {
     // O(roots) path) would dwarf the 2 overlapping rects we actually reorder.
     const DISJOINT: u32 = 20;
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&overlap_plus_disjoint_scene(DISJOINT));
 
     // Two warm frames so the whole tile cache is resident — the next frame's

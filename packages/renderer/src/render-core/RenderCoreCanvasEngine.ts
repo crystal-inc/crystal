@@ -591,7 +591,7 @@ export class RenderCoreCanvasEngine {
    * One push-and-render pass: serialize the scene delta (bulk on first
    * frame/page-switch/restore, else incremental), push viewport + chrome +
    * presence + background, then `core.render(now, budget)`. Returns the render
-   * code (0 Full / 1 Partial / -1 uninit). Shared by the live `renderFrame` loop
+   * code (0 Full / 1 Partial / -1 uninit / -2 background not supplied). Shared by the live `renderFrame` loop
    * and `settleToFull`. `now` is forwarded to `render` verbatim — the core
    * ignores it for budget timing (it measures the budget off its own internal
    * monotonic clock), so a synthetic monotonic `now` from `settleToFull` is

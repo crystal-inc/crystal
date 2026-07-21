@@ -143,6 +143,7 @@ fn pixel_grid_overlay_paints_over_content() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&full_content_scene());
     state.set_viewport(0.0, 0.0, GRID_SCALE, SURFACE as f32, SURFACE as f32, 1.0);
     state.render(1000.0, &InstantClock { start: Instant::now() }); // generous budget → Full frame

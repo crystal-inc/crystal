@@ -290,6 +290,7 @@ fn instance_snapshot_bakes_once_shared_and_rebakes_on_content_change() {
     };
     // Roomy cap so the snapshot is never evicted — this test isolates bake/hit.
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_two_instances());
 
     // (a) COLD FRAME: the variant referenced by TWO instances bakes EXACTLY ONCE
@@ -351,6 +352,7 @@ fn instance_snapshot_is_sharper_when_zoomed_in() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_two_instances());
 
     // Settle at scale 1.0 → the variant snapshot bakes at the 1× band (100×100×4).
@@ -404,6 +406,7 @@ fn instance_snapshot_bakes_at_the_exact_settled_scale_within_a_band() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_two_instances());
 
     // Settle INSIDE the [1.0, 2.0) ladder band. The snapshot must match the
@@ -473,6 +476,7 @@ fn instance_snapshot_blit_is_pixel_equal_to_the_live_variant() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_two_instances());
 
     // One cold frame bakes the variant snapshot once and blits it into both instances.
@@ -516,6 +520,7 @@ fn editing_a_variant_repaints_its_on_screen_instances() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_distant_instance());
     let clock = InstantClock { start: Instant::now() };
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -559,6 +564,7 @@ fn deleting_inside_a_variant_repaints_its_on_screen_instances() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_distant_instance());
     let clock = InstantClock { start: Instant::now() };
     state.set_viewport(0.0, 0.0, 1.0, SURFACE as f32, SURFACE as f32, 1.0);
@@ -640,6 +646,7 @@ fn all_instances_render_when_variants_exceed_the_per_frame_bake_budget() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&thirteen_variants_with_instances());
 
     // Render until settled. The cold frame bakes 12 snapshots + defers the 13th; the
@@ -689,6 +696,7 @@ fn instance_snapshot_rebakes_on_zoom_settle_without_a_pan() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_with_two_instances());
 
     // Settle at 1× — the shared variant snapshot bakes at the 1× band (baseline).
@@ -748,6 +756,7 @@ fn under_threshold_variant_paints_inline_without_a_snapshot() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
 
     // Variant 10 (green, magenta child) + only TWO instances → below the gate.
     let mut buf = bulk_header(4);
@@ -932,6 +941,7 @@ fn per_instance_visible_override_hides_only_that_instances_child() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_visible_override_two_instances());
 
     let clock = InstantClock { start: Instant::now() };
@@ -1038,6 +1048,7 @@ fn identical_override_instances_share_one_bake_distinct_groups_split() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_two_override_groups_six_instances());
 
     let clock = InstantClock { start: Instant::now() };
@@ -1165,6 +1176,7 @@ fn per_instance_swap_repoints_the_nested_instance_per_outer_value() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_swap_three_instances());
 
     let clock = InstantClock { start: Instant::now() };
@@ -1350,6 +1362,7 @@ fn per_instance_characters_override_renders_different_text_per_outer_value() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     state.apply_deltas(&variant_characters_override_three_instances());
 
     let clock = InstantClock { start: Instant::now() };
