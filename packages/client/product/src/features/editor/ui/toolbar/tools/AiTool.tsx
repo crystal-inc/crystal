@@ -27,7 +27,8 @@ interface AiToolProps {
 /** AI destination at the trailing edge of the unified toolbar. */
 export function AiTool({ active = false, onClick }: AiToolProps) {
   const { state } = useToolbarContext()
-  const ownsSelection = active && state.selectionOwner === 'ai'
+  const isUnifiedHorizontal = state.orientation === 'horizontal' && state.variant === 'default'
+  const ownsSelection = isUnifiedHorizontal && active && state.selectionOwner === 'ai'
 
   return (
     <ToolIconButton
