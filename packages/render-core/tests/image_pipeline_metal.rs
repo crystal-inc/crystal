@@ -186,6 +186,7 @@ fn mipmap_gate_mips_downscaled_and_not_at_native() {
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
 
     // ── downscaled: 200px asset into an 80×80 box → below native in both axes.
     state.register_asset(1, solid_png(Color::from_rgb(0, 200, 0)));
@@ -205,6 +206,7 @@ fn mipmap_gate_mips_downscaled_and_not_at_native() {
         return;
     };
     let mut state2 = RenderState::new(ctx2, screen2, viewport());
+    render_core::testing::configure_test_background(&mut state2);
     state2.register_asset(1, solid_png(Color::from_rgb(0, 200, 0)));
     state2.apply_deltas(&one_image_scene(10, 20.0, 20.0, 300.0, 300.0, 1));
     render_once(&mut state2);
@@ -254,6 +256,7 @@ fn placeholder_first_frame_then_real_image_pops_next_frame() {
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
 
     // A red 200px asset drawn 1:1 into a 200×200 box at the origin.
     state.register_asset(1, solid_png(Color::from_rgb(220, 30, 30)));
@@ -322,6 +325,7 @@ fn rgba_asset_registered_after_paint_pops_same_frame_without_scroll() {
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
 
     // The scene references asset 7, but it is NOT registered yet — exactly the
     // real flow: the node commits before its off-thread decode resolves.
@@ -373,6 +377,7 @@ fn upload_downscales_a_large_asset_to_its_small_footprint() {
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
 
     // 200px asset drawn 1:1 INTO a 50×50 box at scale 1 → device footprint 50.
     state.register_asset(1, solid_png(Color::from_rgb(0, 200, 0)));
@@ -418,6 +423,7 @@ fn per_frame_image_uploads_are_capped_by_the_budget() {
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
 
     // Pack MANY small images all inside the viewport so every one is visible the
     // first frame → all need a first upload at once (the batch the budget spreads).
@@ -492,6 +498,7 @@ fn mipmap_gate_uses_any_downscaling_referencing_node_not_the_largest() {
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
 
     // ONE asset (200px native), referenced by TWO nodes:
     //   hero:      300×300 box → upscale (no downscale on its own).
@@ -527,6 +534,7 @@ fn cover_fit_footprint_follows_the_dst_rect_not_the_raw_box() {
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
 
     const NATIVE: i32 = 250;
     let mut png_surface = surfaces::raster_n32_premul((NATIVE, NATIVE)).expect("raster");
@@ -614,6 +622,7 @@ fn deferred_decode_batch_spreads_across_frames_under_a_tight_budget() {
         return;
     };
     let mut state = RenderState::new(ctx, screen, viewport());
+    render_core::testing::configure_test_background(&mut state);
 
     const N: u32 = 40;
     let mut buf = bulk_header(N);

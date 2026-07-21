@@ -167,6 +167,7 @@ fn text_layout_budget_caps_per_frame_and_drains() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
 
     const NODES: u32 = 200; // > 3 × the cap → needs ≥ 4 frames to drain
     assert_eq!(state.apply_deltas(&many_text_nodes(NODES)), 0, "delta must apply cleanly");
@@ -221,6 +222,7 @@ fn text_layout_budget_guarantees_progress_past_the_deadline() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     const NODES: u32 = 40;
     assert_eq!(state.apply_deltas(&many_text_nodes(NODES)), 0);
 
@@ -262,6 +264,7 @@ fn min_progress_is_cost_aware_not_count_blind() {
         ..Viewport::default()
     };
     let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
     const NODES: u32 = 40;
     assert_eq!(state.apply_deltas(&many_text_nodes(NODES)), 0);
 
