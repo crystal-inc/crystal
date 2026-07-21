@@ -1,0 +1,140 @@
+import type { RefObject } from 'react';
+import { useMountEffect } from '@repo/shared/react';
+import {
+  getClientHost,
+  type ToolbarGlassHost,
+  type ToolbarGlassRect,
+  type ToolbarGlassRole,
+} from '@/platform';
+
+const NATIVE_SURFACE_SELECTOR = [
+  '[data-native-toolbar-glass="bar"]',
+  '[data-native-toolbar-glass="selection"]',
+  '[data-native-toolbar-glass="auxiliary"]',
+].join(', ');
+
+const NATIVE_GLASS_ROLES: readonly ToolbarGlassRole[] = ['bar', 'selection', 'auxiliary'];
+
+function getNativeGlassRole(element: HTMLElement): ToolbarGlassRole | undefined {
+  const marker = element.dataset.nativeToolbarGlass;
+  return NATIVE_GLASS_ROLES.find((role) => role === marker);
+}
+
+export function measureNativeToolbarGlassRects(root: HTMLElement): ToolbarGlassRect[] {
+  const rects = new Map<ToolbarGlassRole, ToolbarGlassRect>();
+  const candidates = [
+    ...(root.matches(NATIVE_SURFACE_SELECTOR) ? [root] : []),
+    ...root.querySelectorAll<HTMLElement>(NATIVE_SURFACE_SELECTOR),
+  ];
+
+  for (const surface of candidates) {
+    const role = getNativeGlassRole(surface);
+    if (!role) continue;
+    const bounds = surface.getBoundingClientRect();
+    if (bounds.width <= 0 || bounds.height <= 0) continue;
+    rects.set(role, {
+      role,
+      x: bounds.left,
+      y: bounds.top,
+      width: bounds.width,
+      height: bounds.height,
+      cornerRadius: Math.min(bounds.width, bounds.height) / 2,
+    });
+  }
+
+  return NATIVE_GLASS_ROLES.flatMap((role) => {
+    const rect = rects.get(role);
+    return rect ? [rect] : [];
+  });
+}
+
+export async function syncNativeToolbarGlass(
+  root: HTMLElement,
+  host: ToolbarGlassHost,
+  viewportHeight: number,
+): Promise<void> {
+  const mode = await host.sync(measureNativeToolbarGlassRects(root), viewportHeight);
+  if (mode === 'unavailable') {
+    delete root.dataset.nativeToolbarGlassMode;
+    return;
+  }
+  root.dataset.nativeToolbarGlassMode = mode;
+}
+
+function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassHost): () => void {
+  let frame = 0;
+  let disposed = false;
+  let activeTransitions = 0;
+
+  const flush = () => {
+    frame = 0;
+    void syncNativeToolbarGlass(root, host, window.innerHeight)
+      .then(() => {
+        if (disposed) delete root.dataset.nativeToolbarGlassMode;
+      })
+      .catch(() => {
+        if (!disposed) delete root.dataset.nativeToolbarGlassMode;
+      });
+    if (activeTransitions > 0) frame = window.requestAnimationFrame(flush);
+  };
+  const schedule = () => {
+    if (!frame) frame = window.requestAnimationFrame(flush);
+  };
+
+  const resizeObserver = new ResizeObserver(schedule);
+  const observeSurfaces = () => {
+    resizeObserver.disconnect();
+    resizeObserver.observe(root);
+    if (root.matches(NATIVE_SURFACE_SELECTOR)) resizeObserver.observe(root);
+    for (const surface of root.querySelectorAll<HTMLElement>(NATIVE_SURFACE_SELECTOR)) {
+      resizeObserver.observe(surface);
+    }
+  };
+  const mutationObserver = new MutationObserver(() => {
+    observeSurfaces();
+    schedule();
+  });
+  const onTransitionRun = () => {
+    activeTransitions += 1;
+    schedule();
+  };
+  const onTransitionDone = () => {
+    activeTransitions = Math.max(0, activeTransitions - 1);
+    schedule();
+  };
+
+  observeSurfaces();
+  mutationObserver.observe(root, {
+    attributes: true,
+    attributeFilter: ['class', 'style', 'data-native-toolbar-glass'],
+    childList: true,
+    subtree: true,
+  });
+  window.addEventListener('resize', schedule);
+  root.addEventListener('transitionrun', onTransitionRun);
+  root.addEventListener('transitionend', onTransitionDone);
+  root.addEventListener('transitioncancel', onTransitionDone);
+  schedule();
+
+  return () => {
+    disposed = true;
+    mutationObserver.disconnect();
+    resizeObserver.disconnect();
+    window.removeEventListener('resize', schedule);
+    root.removeEventListener('transitionrun', onTransitionRun);
+    root.removeEventListener('transitionend', onTransitionDone);
+    root.removeEventListener('transitioncancel', onTransitionDone);
+    if (frame) window.cancelAnimationFrame(frame);
+    delete root.dataset.nativeToolbarGlassMode;
+    void host.clear().catch(() => {});
+  };
+}
+
+export function useNativeToolbarGlass(rootRef: RefObject<HTMLElement | null>): void {
+  useMountEffect(() => {
+    const root = rootRef.current;
+    const host = getClientHost().toolbarGlass;
+    if (!root || !host) return;
+    return connectNativeToolbarGlass(root, host);
+  });
+}
