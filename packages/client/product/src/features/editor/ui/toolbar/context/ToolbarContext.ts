@@ -4,15 +4,16 @@ export interface ToolbarContextValue {
   state: {
     orientation: 'horizontal' | 'vertical'
     variant: 'compact' | 'default'
+    selectionOwner: 'tool' | 'ai'
   }
   actions: {}
   meta: {}
 }
 
-/** Context for toolbar orientation and variant. */
+/** Context for toolbar layout and selection ownership. */
 export const ToolbarContext = createContext<ToolbarContextValue | null>(null)
 
-/** Returns toolbar orientation and variant. Throws outside ToolbarProvider. */
+/** Returns toolbar layout and selection state. Throws outside ToolbarProvider. */
 export function useToolbarContext(): ToolbarContextValue {
   const ctx = use(ToolbarContext)
   if (!ctx) throw new Error('Toolbar.* components must be used within <Toolbar.Provider>')
