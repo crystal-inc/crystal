@@ -15,6 +15,34 @@ const NATIVE_SURFACE_SELECTOR = [
 
 const NATIVE_GLASS_ROLES: readonly ToolbarGlassRole[] = ['bar', 'selection', 'auxiliary'];
 
+interface ToolbarGlassHostState {
+  generation: number;
+  tail?: Promise<void>;
+}
+
+const toolbarGlassHostStates = new WeakMap<ToolbarGlassHost, ToolbarGlassHostState>();
+
+function getToolbarGlassHostState(host: ToolbarGlassHost): ToolbarGlassHostState {
+  const existing = toolbarGlassHostStates.get(host);
+  if (existing) return existing;
+  const state = { generation: 0 };
+  toolbarGlassHostStates.set(host, state);
+  return state;
+}
+
+function enqueueToolbarGlassHostOperation(
+  state: ToolbarGlassHostState,
+  operation: () => Promise<void>,
+): Promise<void> {
+  const result = state.tail ? state.tail.then(operation) : operation();
+  const tail = result.catch(() => {});
+  state.tail = tail;
+  void tail.finally(() => {
+    if (state.tail === tail) state.tail = undefined;
+  });
+  return result;
+}
+
 function getNativeGlassRole(element: HTMLElement): ToolbarGlassRole | undefined {
   const marker = element.dataset.nativeToolbarGlass;
   return NATIVE_GLASS_ROLES.find((role) => role === marker);
@@ -62,35 +90,39 @@ export async function syncNativeToolbarGlass(
 }
 
 export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassHost): () => void {
+  const hostState = getToolbarGlassHostState(host);
+  const generation = ++hostState.generation;
   let frame = 0;
   let disposed = false;
   let activeTransitions = 0;
   let dirty = false;
   let inFlight: Promise<void> | undefined;
+  const isCurrent = () => !disposed && hostState.generation === generation;
 
   const flush = () => {
     frame = 0;
-    if (disposed) return;
+    if (!isCurrent()) return;
     if (inFlight) {
       if (activeTransitions > 0) frame = window.requestAnimationFrame(flush);
       return;
     }
     dirty = false;
-    inFlight = host.sync(measureNativeToolbarGlassRects(root), window.innerHeight)
-      .then((mode) => {
-        if (disposed) return;
-        if (mode === 'unavailable') {
-          delete root.dataset.nativeToolbarGlassMode;
-          return;
-        }
-        root.dataset.nativeToolbarGlassMode = mode;
-      })
+    inFlight = enqueueToolbarGlassHostOperation(hostState, async () => {
+      if (!isCurrent()) return;
+      const mode = await host.sync(measureNativeToolbarGlassRects(root), window.innerHeight);
+      if (!isCurrent()) return;
+      if (mode === 'unavailable') {
+        delete root.dataset.nativeToolbarGlassMode;
+        return;
+      }
+      root.dataset.nativeToolbarGlassMode = mode;
+    })
       .catch(() => {
-        if (!disposed) delete root.dataset.nativeToolbarGlassMode;
+        if (isCurrent()) delete root.dataset.nativeToolbarGlassMode;
       })
       .finally(() => {
         inFlight = undefined;
-        if (!disposed && dirty) flush();
+        if (isCurrent() && dirty) flush();
       });
     if (activeTransitions > 0) frame = window.requestAnimationFrame(flush);
   };
@@ -143,8 +175,9 @@ export function connectNativeToolbarGlass(root: HTMLElement, host: ToolbarGlassH
     root.removeEventListener('transitioncancel', onTransitionDone);
     if (frame) window.cancelAnimationFrame(frame);
     delete root.dataset.nativeToolbarGlassMode;
-    void (inFlight ?? Promise.resolve())
-      .finally(() => host.clear())
+    void enqueueToolbarGlassHostOperation(hostState, async () => {
+      if (hostState.generation === generation) await host.clear();
+    })
       .catch(() => {});
   };
 }
