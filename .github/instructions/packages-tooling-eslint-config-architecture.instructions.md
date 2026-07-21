@@ -1,0 +1,1 @@
+../../.oneagent/rules/packages-tooling-eslint-config-architecture.md

@@ -1,0 +1,252 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { fileURLToPath } from 'node:url';
+import { dirname, join } from 'node:path';
+import test from 'node:test';
+
+const testDirectory = dirname(fileURLToPath(import.meta.url));
+const checkerPath = join(testDirectory, '..', 'check-platform-boundaries.mjs');
+const fixturesDirectory = join(testDirectory, 'fixtures', 'check-platform-boundaries');
+
+function runChecker(cwd, checker = checkerPath) {
+  try {
+    return {
+      status: 0,
+      output: execFileSync(process.execPath, [checker], {
+        cwd,
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      }),
+    };
+  } catch (error) {
+    return {
+      status: error.status,
+      output: `${error.stdout ?? ''}${error.stderr ?? ''}`,
+    };
+  }
+}
+
+function runFixture(name) {
+  return runChecker(join(fixturesDirectory, name));
+}
+
+test('accepts native Tauri ownership and ordinary suffix-like filenames', () => {
+  const result = runFixture('valid');
+
+  assert.equal(result.status, 0);
+  assert.equal(result.output, '');
+});
+
+test('rejects Tauri imports and dependencies outside apps/native', () => {
+  const result = runFixture('tauri-leaks');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'apps/web/package.json:4 Tauri dependency "@tauri-apps/api" is only allowed in apps/native',
+    'packages/client/product/src/leak.ts:1 Tauri import "@tauri-apps/api/core" is only allowed in apps/native',
+  ]);
+});
+
+test('rejects package source imports from deployable apps', () => {
+  const result = runFixture('app-imports');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/shared/src/bare.ts:1 Package source must not import deployable app "web"',
+    'packages/shared/src/relative.ts:1 Package source must not import deployable app "../../../apps/web/src/entry"',
+  ]);
+});
+
+test('detects multiline static and fixed-template dynamic import forms', () => {
+  const result = runFixture('import-syntax');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/dynamic-template.ts:2 Tauri import "@tauri-apps/api/core" is only allowed in apps/native',
+    'packages/client/product/src/multiline-export.ts:3 Package source must not import deployable app "../../../../apps/web/src/entry"',
+    'packages/client/product/src/multiline-import.ts:3 Tauri import "@tauri-apps/api/core" is only allowed in apps/native',
+    'packages/client/product/src/require-template.ts:2 Tauri import "@tauri-apps/plugin-dialog" is only allowed in apps/native',
+  ]);
+});
+
+test('rejects runtime platform detector tokens regardless of filename', () => {
+  const result = runFixture('platform-policy');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/detect.ts:1 Runtime platform detector "isTauri" is not allowed',
+    'packages/client/product/src/detect.ts:2 Runtime platform detector "__TAURI__" is not allowed',
+    'packages/client/product/src/detect.ts:3 Runtime platform detector "__TAURI_INTERNALS__" is not allowed',
+  ]);
+});
+
+test('rejects manifests in organizational grouping directories and ignores generated outputs', () => {
+  const result = runFixture('grouping-and-ignored');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/package.json:1 Organizational grouping directory packages/client must not contain package.json',
+  ]);
+});
+
+test('does not treat comments or string text as platform detectors', () => {
+  const result = runFixture('safe-text');
+
+  assert.equal(result.status, 0);
+  assert.equal(result.output, '');
+});
+
+test('detects platform detectors in template expressions but not template text', () => {
+  const result = runFixture('template-detectors');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/template.ts:1 Runtime platform detector "isTauri" is not allowed',
+    'packages/client/product/src/template.ts:2 Runtime platform detector "__TAURI__" is not allowed',
+  ]);
+});
+
+test('detects tokens after nested braces in template expressions', () => {
+  const result = runFixture('template-braces');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/template.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
+test('keeps detector offsets correct after astral Unicode in masked strings', () => {
+  const result = runFixture('unicode-detector');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/unicode.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
+test('does not treat regex literals after control-flow keywords as executable detector tokens', () => {
+  const result = runFixture('regex-context');
+
+  assert.equal(result.status, 0);
+  assert.equal(result.output, '');
+});
+
+test('keeps template expression depth intact across keyword-prefixed regex literals', () => {
+  const result = runFixture('template-regex-context');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/template.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
+test('keeps template expression depth intact across condition-following regex literals', () => {
+  const result = runFixture('template-control-regex');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/template.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
+test('masks regex literals after supported expression-prefix keywords', () => {
+  const result = runFixture('regex-keywords');
+
+  assert.equal(result.status, 0);
+  assert.equal(result.output, '');
+});
+
+test('keeps identifier-before-slash expressions as division', () => {
+  const result = runFixture('division-context');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/division.ts:1 Runtime platform detector "isTauri" is not allowed',
+  ]);
+});
+
+test('decodes escaped module specifiers before enforcing boundaries', () => {
+  const result = runFixture('escaped-specifiers');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/app.ts:1 Package source must not import deployable app "web"',
+    'packages/client/product/src/codepoint.ts:1 Tauri import "@tauri-apps/plugin-fs" is only allowed in apps/native',
+    'packages/client/product/src/continuation.ts:1 Tauri import "@tauri-apps/api/core" is only allowed in apps/native',
+    'packages/client/product/src/export-app.ts:1 Package source must not import deployable app "web"',
+    'packages/client/product/src/hex.ts:1 Tauri import "@tauri-apps/api" is only allowed in apps/native',
+    'packages/client/product/src/simple.ts:1 Tauri import "@tauri-apps/api/core" is only allowed in apps/native',
+    'packages/client/product/src/unicode.ts:1 Tauri import "@tauri-apps/plugin-dialog" is only allowed in apps/native',
+  ]);
+});
+
+test('reports malformed package manifests once at line one', () => {
+  const result = runFixture('malformed-manifest');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'apps/web/package.json:1 Malformed package.json',
+    'packages/shared/src/leak.ts:1 Package source must not import deployable app "../../../apps/web/src/entry"',
+  ]);
+});
+
+test('runs the checker when invoked by the documented relative path', () => {
+  const root = mkdtempSync(join(tmpdir(), 'platform-boundaries-relative-cli-'));
+  mkdirSync(join(root, 'scripts'), { recursive: true });
+  mkdirSync(join(root, 'packages', 'client', 'product', 'src'), { recursive: true });
+  copyFileSync(checkerPath, join(root, 'scripts', 'check-platform-boundaries.mjs'));
+  writeFileSync(join(root, 'packages', 'client', 'product', 'src', 'leak.ts'), "import '@tauri-apps/api/core';\n");
+
+  const result = runChecker(root, 'scripts/check-platform-boundaries.mjs');
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/leak.ts:1 Tauri import "@tauri-apps/api/core" is only allowed in apps/native',
+  ]);
+});
+
+test('rejects source symlinks instead of silently skipping them', () => {
+  const root = mkdtempSync(join(tmpdir(), 'platform-boundaries-symlink-'));
+  const sourceDirectory = join(root, 'packages', 'client', 'product', 'src');
+  mkdirSync(sourceDirectory, { recursive: true });
+  writeFileSync(join(root, 'outside.ts'), "import '@tauri-apps/api/core';\n");
+  symlinkSync(join(root, 'outside.ts'), join(sourceDirectory, 'leak.ts'));
+
+  const result = runChecker(root);
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/client/product/src/leak.ts:1 Symbolic links are not allowed in scanned roots',
+  ]);
+});
+
+test('allows only the validated packages/ai workspace link', () => {
+  const root = mkdtempSync(join(tmpdir(), 'platform-boundaries-approved-ai-link-'));
+  const aiTarget = join(root, '.private', 'glaze-ai', 'packages', 'ai');
+  mkdirSync(aiTarget, { recursive: true });
+  mkdirSync(join(root, 'packages'), { recursive: true });
+  symlinkSync('../.private/glaze-ai/packages/ai', join(root, 'packages', 'ai'));
+
+  const result = runChecker(root);
+
+  assert.equal(result.status, 0);
+  assert.equal(result.output, '');
+});
+
+test('rejects unapproved and repointed top-level workspace links', () => {
+  const root = mkdtempSync(join(tmpdir(), 'platform-boundaries-invalid-workspace-links-'));
+  mkdirSync(join(root, 'packages'), { recursive: true });
+  writeFileSync(join(root, 'outside.ts'), 'export {};\n');
+  symlinkSync('../outside.ts', join(root, 'packages', 'ai'));
+  symlinkSync('../outside.ts', join(root, 'packages', 'other'));
+
+  const result = runChecker(root);
+
+  assert.equal(result.status, 1);
+  assert.deepEqual(result.output.trim().split('\n'), [
+    'packages/ai:1 Symbolic links are not allowed in scanned roots',
+    'packages/other:1 Symbolic links are not allowed in scanned roots',
+  ]);
+});
