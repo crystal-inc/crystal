@@ -37,8 +37,9 @@ mod messages;
 pub use frame_target::{FrameTarget, OffscreenTarget};
 
 use std::cell::Cell;
-use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use skia_safe::gpu::DirectContext;
 use skia_safe::Surface;
@@ -73,6 +74,29 @@ pub struct BuiltTarget {
     pub target: Box<dyn FrameTarget>,
     /// Rebuilds the screen surface at a new size (the `resize_surface` twin).
     pub resize: ResizeFn,
+}
+
+const DRAWABLE_RETRY_INTERVAL: Duration = Duration::from_millis(16);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ReceiveStrategy {
+    Block,
+    Poll,
+    Retry,
+}
+
+fn receive_strategy(
+    dirty: bool,
+    has_background: bool,
+    retry_after_missing_drawable: bool,
+) -> ReceiveStrategy {
+    if !dirty || !has_background {
+        ReceiveStrategy::Block
+    } else if retry_after_missing_drawable {
+        ReceiveStrategy::Retry
+    } else {
+        ReceiveStrategy::Poll
+    }
 }
 
 /// The render thread refused to start (the builder returned `None` — no target
@@ -438,28 +462,44 @@ fn run_thread(
     // timeslice budget diffs `now_ms()` within a single `render` call).
     let clock = InstantClock::new();
     let mut dirty = false;
+    let mut retry_after_missing_drawable = false;
 
     loop {
         // Render-on-demand: when clean, PARK on `recv` (zero idle frames); when
         // dirty, poll so we can render one frame per loop turn while still staying
         // responsive to newly-arrived messages (the "Partial → drain again" rule).
-        let render_ready = dirty && state.has_background();
-        let next = if render_ready {
-            match rx.try_recv() {
+        let next = match receive_strategy(
+            dirty,
+            state.has_background(),
+            retry_after_missing_drawable,
+        ) {
+            ReceiveStrategy::Poll => match rx.try_recv() {
                 Ok(m) => Some(m),
                 Err(mpsc::TryRecvError::Empty) => None,
                 Err(mpsc::TryRecvError::Disconnected) => break,
-            }
-        } else {
-            match rx.recv() {
+            },
+            ReceiveStrategy::Retry => match rx.recv_timeout(DRAWABLE_RETRY_INTERVAL) {
+                Ok(m) => Some(m),
+                Err(RecvTimeoutError::Timeout) => None,
+                Err(RecvTimeoutError::Disconnected) => break,
+            },
+            ReceiveStrategy::Block => match rx.recv() {
                 Ok(m) => Some(m),
                 Err(_) => break, // all senders dropped
-            }
+            },
         };
 
         match next {
             Some(Msg::Shutdown) => break,
             Some(msg) => {
+                let msg = if state.has_background() {
+                    msg
+                } else {
+                    let Some(msg) = reply_empty_to_unready_readback(msg) else {
+                        continue;
+                    };
+                    msg
+                };
                 // A read-back must reflect the latest scene: render-until-Full
                 // FIRST when dirty, then answer off the fresh content. Clear
                 // `dirty` ONLY if Full was actually reached — if `begin_frame`
@@ -481,16 +521,17 @@ fn run_thread(
             None => {
                 debug_assert!(state.has_background());
                 if target.begin_frame(&mut ctx, &mut state) {
+                    retry_after_missing_drawable = false;
                     let ft = state.render(budget_ms, &clock);
                     target.end_frame(&mut ctx);
                     if ft == crate::render::FrameType::Full {
                         dirty = false;
                     }
                 } else {
-                    // No drawable this instant (on-screen target). Clear dirty to
-                    // avoid a hot spin; the next message re-marks. Offscreen never
-                    // hits this (its begin_frame is always true).
-                    dirty = false;
+                    // Keep the work armed, but wait before the next attempt so a
+                    // temporarily missing drawable neither loses the first frame
+                    // nor hot-spins. Incoming messages wake the wait immediately.
+                    retry_after_missing_drawable = true;
                 }
             }
         }
@@ -500,6 +541,41 @@ fn run_thread(
     drop(state);
     drop(target);
     drop(ctx);
+}
+
+/// Before the product-owned background arrives, surface-derived read-backs are
+/// explicitly unavailable. Reply with each API's empty value instead of exposing
+/// bytes from a GPU surface that has never been painted.
+fn reply_empty_to_unready_readback(msg: Msg) -> Option<Msg> {
+    match msg {
+        Msg::SavedLayerCount { reply } => {
+            let _ = reply.send(0);
+        }
+        Msg::ReadFrameMetrics { reply } => {
+            let _ = reply.send(Vec::new());
+        }
+        Msg::CaretRectFor { reply, .. } => {
+            let _ = reply.send([0.0; 3]);
+        }
+        Msg::SelectionRectsFor { reply, .. }
+        | Msg::TextLayoutSnapshot { reply, .. }
+        | Msg::SamplePixels { reply, .. }
+        | Msg::ExportNode { reply, .. }
+        | Msg::ExportNodePdf { reply, .. } => {
+            let _ = reply.send(Vec::new());
+        }
+        Msg::PmPosAtPoint { reply, .. } => {
+            let _ = reply.send(0);
+        }
+        Msg::TextExtents { reply, .. } => {
+            let _ = reply.send([0.0; 2]);
+        }
+        Msg::MeasureLabel { reply, .. } => {
+            let _ = reply.send(0.0);
+        }
+        other => return Some(other),
+    }
+    None
 }
 
 /// Drain the timesliced schedule to a `Full` frame (used before answering a
@@ -739,8 +815,54 @@ fn handle(msg: Msg, state: &mut RenderState, resize: &mut ResizeFn) -> bool {
     }
 }
 
+#[cfg(test)]
+mod protocol_tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    #[test]
+    fn missing_drawable_keeps_dirty_work_on_a_bounded_retry() {
+        assert_eq!(receive_strategy(false, false, false), ReceiveStrategy::Block);
+        assert_eq!(receive_strategy(true, false, false), ReceiveStrategy::Block);
+        assert_eq!(receive_strategy(true, true, false), ReceiveStrategy::Poll);
+        assert_eq!(receive_strategy(true, true, true), ReceiveStrategy::Retry);
+    }
+
+    #[test]
+    fn readback_before_background_replies_with_empty_data() {
+        let (reply, response) = mpsc::sync_channel(1);
+        let msg = Msg::SamplePixels {
+            x: 0,
+            y: 0,
+            w: 1,
+            h: 1,
+            reply,
+        };
+
+        assert!(reply_empty_to_unready_readback(msg).is_none());
+        assert!(response.recv().expect("read-back reply").is_empty());
+    }
+
+    #[test]
+    fn mutation_before_background_still_reaches_the_state_handler() {
+        let msg = Msg::SetViewport {
+            x: 0.0,
+            y: 0.0,
+            scale: 1.0,
+            width: 100.0,
+            height: 100.0,
+            dpr: 1.0,
+        };
+
+        assert!(matches!(
+            reply_empty_to_unready_readback(msg),
+            Some(Msg::SetViewport { .. })
+        ));
+    }
+}
+
 #[cfg(all(test, feature = "metal"))]
-mod tests {
+mod metal_tests {
     use super::*;
     use crate::platform::metal;
     use crate::render::{RenderState, Viewport};
@@ -790,6 +912,7 @@ mod tests {
         };
         let mut ctx = ctx;
         let mut state = RenderState::new(ctx.clone(), screen, viewport(SIZE as f32, SIZE as f32));
+        crate::testing::configure_test_background(&mut state);
         // A real scene so a Full frame is meaningful (not a trivially-empty pass).
         assert!(state.apply_deltas(&crate::testing::tiny_scene_delta_v2().0) >= 0);
         let clock = InstantClock::new();
