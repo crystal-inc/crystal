@@ -20,7 +20,7 @@ describe('EditorCanvasRoot', () => {
   });
 
   it('mounts the E2E renderer diagnostic beside the canvas accessibility root', async () => {
-    vi.stubEnv('VITE_E2E', '1');
+    vi.stubEnv('MODE', 'e2e');
     const { EditorCanvasRoot } = await import('@/features/editor/ui/editor/components/CanvasRoot');
 
     render(

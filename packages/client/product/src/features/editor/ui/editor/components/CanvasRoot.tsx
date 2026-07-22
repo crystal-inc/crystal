@@ -7,7 +7,7 @@ import { RendererFatalOverlay } from './RendererFatalOverlay';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
-const CanvasBackendDiagnostic = import.meta.env.VITE_E2E === '1'
+const CanvasBackendDiagnostic = import.meta.env.MODE === 'e2e'
   ? lazy(() => import('@/features/e2e-fixtures/CanvasBackendDiagnostic')
       .then((module) => ({ default: module.CanvasBackendDiagnostic })))
   : null;
