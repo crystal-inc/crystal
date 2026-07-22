@@ -1,7 +1,7 @@
 import { expect } from "@wdio/globals";
 
-import { createSession } from "../../harness/core/session.js";
-import { createHarness } from "../../harness/index.js";
+import { createSession } from "../../harness/core/session.ts";
+import { createHarness } from "../../harness/index.ts";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
 // `e2e:check-types`.

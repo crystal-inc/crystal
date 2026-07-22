@@ -3,14 +3,14 @@ import { browser } from "@wdio/globals";
 import {
   accessibilityAdapterKey,
   type AccessibilityAdapterKey,
-} from "./adapters.js";
-import type { E2ETarget } from "./target.js";
+} from "./adapters.ts";
+import type { E2ETarget } from "./target.ts";
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
   type WaitUntilValueOptions,
-} from "./wait.js";
+} from "./wait.ts";
 
 interface AccessibleNameResults<Element> {
   readonly length: number;

@@ -1,7 +1,7 @@
 import { expect } from "@wdio/globals";
 
-import { createHarness } from "../../harness/index.js";
-import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
+import { createHarness } from "../../harness/index.ts";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.ts";
 
 // Behavioral runs are HUMAN-GATED (live web-BiDi / macOS-Mac2). This file only
 // has to typecheck under `e2e:check-types`; the assertions below describe the

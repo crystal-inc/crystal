@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { createKeyboard } from "../../harness/core/keyboard.js";
-import type { InputSequence } from "../../harness/core/inputSequence.js";
+import { createKeyboard } from "../../harness/core/keyboard.ts";
+import type { InputSequence } from "../../harness/core/inputSequence.ts";
 
 const W3C_KEY = Object.freeze({
   Meta: "\uE03D",

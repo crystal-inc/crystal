@@ -1,13 +1,13 @@
-import type { InputAdapterKey } from "./adapters.js";
-import { clickGesture } from "./gesture.js";
-import type { InputBinding } from "./inputBinding.js";
-import type { InputSequenceExecutor } from "./inputComposer.js";
+import type { InputAdapterKey } from "./adapters.ts";
+import { clickGesture } from "./gesture.ts";
+import type { InputBinding } from "./inputBinding.ts";
+import type { InputSequenceExecutor } from "./inputComposer.ts";
 import type {
   InputSequence,
   PointerSequenceInputSource,
   ViewportPoint,
-} from "./inputSequence.js";
-import { pointInBounds } from "./pointerGeometry.js";
+} from "./inputSequence.ts";
+import { pointInBounds } from "./pointerGeometry.ts";
 
 interface PreparedControlActivation {
   readonly point: ViewportPoint;

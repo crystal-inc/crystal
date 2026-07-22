@@ -4,9 +4,9 @@ import {
   elementBounds,
   findUniqueByAccessibleName,
   isCheckboxChecked,
-} from "../../harness/core/element.js";
-import { waitUntil } from "../../harness/core/wait.js";
-import { createHarness } from "../../harness/index.js";
+} from "../../harness/core/element.ts";
+import { waitUntil } from "../../harness/core/wait.ts";
+import { createHarness } from "../../harness/index.ts";
 
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 const CANVAS_NAME = "Canvas";

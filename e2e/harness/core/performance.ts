@@ -1,8 +1,8 @@
 import { browser } from "@wdio/globals";
 
-import { findAllByAccessibleName } from "./element.js";
-import type { E2ETarget } from "./target.js";
-import { observedValue, waitUntilValue } from "./wait.js";
+import { findAllByAccessibleName } from "./element.ts";
+import type { E2ETarget } from "./target.ts";
+import { observedValue, waitUntilValue } from "./wait.ts";
 
 /**
  * Accessibility scale-measurement helpers (CORE, transport-only). Every metric

@@ -8,15 +8,15 @@ import {
   PRIMARY_SUITES,
   e2eSpec,
   wdioSuitesForTarget,
-} from "../../config/suites.js";
-import { repoRoot } from "../../config/createWdioConfig.js";
+} from "../../config/suites.ts";
+import { repoRoot } from "../../config/createWdioConfig.ts";
 import {
   composeSessionConfig,
   remoteRunRequested,
   resolveRemoteSession,
-} from "../../config/remoteProvider.js";
-import { clearActionTrace } from "../../harness/core/actionTrace.js";
-import { createInput } from "../../harness/core/input.js";
+} from "../../config/remoteProvider.ts";
+import { clearActionTrace } from "../../harness/core/actionTrace.ts";
+import { createInput } from "../../harness/core/input.ts";
 import {
   ANDROID_TARGET,
   IOS_TARGET,
@@ -28,7 +28,7 @@ import {
   setActiveTarget,
   supportsCapability,
   targetById,
-} from "../../harness/core/target.js";
+} from "../../harness/core/target.ts";
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 

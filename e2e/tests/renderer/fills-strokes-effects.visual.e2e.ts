@@ -1,5 +1,5 @@
-import { createHarness } from "../../harness/index.js";
-import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
+import { createHarness } from "../../harness/index.ts";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.ts";
 
 // Renderer-canonical VISUAL suite — captures the `renderer-canonical-effects`
 // fixture: one card per effect type (drop shadow, inner shadow, layer blur,

@@ -1,14 +1,14 @@
 import { browser } from "@wdio/globals";
 
-import { executionDefaultsFor } from "../../config/executionProfile.js";
-import { visualAdapterKey, type VisualAdapterKey } from "../core/adapters.js";
+import { executionDefaultsFor } from "../../config/executionProfile.ts";
+import { visualAdapterKey, type VisualAdapterKey } from "../core/adapters.ts";
 import {
   ANDROID_TARGET,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
   type E2ETarget,
-} from "../core/target.js";
+} from "../core/target.ts";
 
 /**
  * Deterministic capture profile for the renderer-canonical visual suite.

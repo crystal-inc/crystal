@@ -1,7 +1,7 @@
-import type { InputAdapterKey } from "./adapters.js";
-import type { SequenceInputSource } from "./inputSequence.js";
-import type { Point } from "./pointerGeometry.js";
-export type { Point } from "./pointerGeometry.js";
+import type { InputAdapterKey } from "./adapters.ts";
+import type { SequenceInputSource } from "./inputSequence.ts";
+import type { Point } from "./pointerGeometry.ts";
+export type { Point } from "./pointerGeometry.ts";
 
 export type PhysicalGestureName =
   | "movePointer"

@@ -1,13 +1,13 @@
 import { expect } from "@wdio/globals";
 
-import { waitForUniqueByAccessibleName } from "../../harness/core/element.js";
+import { waitForUniqueByAccessibleName } from "../../harness/core/element.ts";
 import {
   createFileTransport,
   listExportedFiles,
-} from "../../harness/core/files.js";
-import { createInput } from "../../harness/core/input.js";
-import { createSession } from "../../harness/core/session.js";
-import { currentTarget } from "../../harness/core/target.js";
+} from "../../harness/core/files.ts";
+import { createInput } from "../../harness/core/input.ts";
+import { createSession } from "../../harness/core/session.ts";
+import { currentTarget } from "../../harness/core/target.ts";
 
 // App-level import/export coverage. Behavioral runs are HUMAN-GATED; this file
 // only has to typecheck under `e2e:check-types`. It uses the CORE harness only,

@@ -3,13 +3,13 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { clearActionTrace } from "../../harness/core/actionTrace.js";
-import { createInput } from "../../harness/core/input.js";
+import { clearActionTrace } from "../../harness/core/actionTrace.ts";
+import { createInput } from "../../harness/core/input.ts";
 import {
   createSession,
   prepareFixturePicker,
-} from "../../harness/core/session.js";
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+} from "../../harness/core/session.ts";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.ts";
 
 const LAUNCHER = { elementId: "reset-launcher" } as const;
 

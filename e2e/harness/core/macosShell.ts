@@ -1,16 +1,16 @@
 import { browser } from "@wdio/globals";
 
-import { inputAdapterKey } from "./adapters.js";
-import { createControlActivation } from "./controlActivation.js";
-import type { InputSequenceExecutor } from "./inputComposer.js";
-import { createInputSequenceTransport } from "./inputTransport.js";
-import { createKeyboard, type Keyboard } from "./keyboard.js";
+import { inputAdapterKey } from "./adapters.ts";
+import { createControlActivation } from "./controlActivation.ts";
+import type { InputSequenceExecutor } from "./inputComposer.ts";
+import { createInputSequenceTransport } from "./inputTransport.ts";
+import { createKeyboard, type Keyboard } from "./keyboard.ts";
 import {
   CapabilityUnavailableError,
   supportsCapability,
   type E2ETarget,
   type HarnessCapability,
-} from "./target.js";
+} from "./target.ts";
 
 /**
  * Typed macOS-native (Appium Mac2 / XCTest) extensions.

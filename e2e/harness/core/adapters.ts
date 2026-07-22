@@ -4,8 +4,8 @@ import {
   supportsCapability,
   type E2ETarget,
   type HarnessCapability,
-} from "./target.js";
-import type { SequenceCapability } from "./inputSequence.js";
+} from "./target.ts";
+import type { SequenceCapability } from "./inputSequence.ts";
 
 export type AdapterSlot =
   | "accessibility"

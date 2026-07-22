@@ -1,7 +1,7 @@
 import {
   viewportPoint,
   type ViewportPoint,
-} from "./inputSequence.js";
+} from "./inputSequence.ts";
 
 export interface Point {
   readonly x: number;

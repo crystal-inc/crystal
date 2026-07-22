@@ -1,5 +1,5 @@
-import { createHarness } from "../../harness/index.js";
-import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
+import { createHarness } from "../../harness/index.ts";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.ts";
 
 // Renderer-canonical VISUAL suite — captures the `all-node-types` fixture (one
 // of every NodeType) plus the selection chrome drawn over a selected node.

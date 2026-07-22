@@ -3,10 +3,10 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { WEB_TARGET } from "../../harness/core/target.js";
-import { createEditor } from "../../harness/editor/editor.js";
-import { noopPointerInput } from "./_fakeInput.js";
-import { testExecution } from "./executionTestUtils.js";
+import { WEB_TARGET } from "../../harness/core/target.ts";
+import { createEditor } from "../../harness/editor/editor.ts";
+import { noopPointerInput } from "./_fakeInput.ts";
+import { testExecution } from "./executionTestUtils.ts";
 
 const unusedInput = noopPointerInput();
 

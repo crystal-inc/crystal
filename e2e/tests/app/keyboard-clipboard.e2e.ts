@@ -1,14 +1,14 @@
 import { browser, expect } from "@wdio/globals";
 
-import { createApp } from "../../harness/core/app.js";
+import { createApp } from "../../harness/core/app.ts";
 import {
   elementBounds,
   findAllByAccessibleName,
   findUniqueByAccessibleName,
-} from "../../harness/core/element.js";
-import { createInput, type Rect } from "../../harness/core/input.js";
-import { currentTarget, type E2ETarget } from "../../harness/core/target.js";
-import { waitUntil } from "../../harness/core/wait.js";
+} from "../../harness/core/element.ts";
+import { createInput, type Rect } from "../../harness/core/input.ts";
+import { currentTarget, type E2ETarget } from "../../harness/core/target.ts";
+import { waitUntil } from "../../harness/core/wait.ts";
 
 // App-level keyboard + clipboard coverage. Behavioral runs are HUMAN-GATED; this
 // file only has to typecheck under `e2e:check-types`. It uses the CORE harness

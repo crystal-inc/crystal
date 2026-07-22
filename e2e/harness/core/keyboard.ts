@@ -1,4 +1,4 @@
-import type { InputSequenceExecutor } from "./inputComposer.js";
+import type { InputSequenceExecutor } from "./inputComposer.ts";
 import {
   compileInputSequence,
   keyDown,
@@ -7,7 +7,7 @@ import {
   typedCharacterDown,
   typedCharacterUp,
   type InputTick,
-} from "./inputSequence.js";
+} from "./inputSequence.ts";
 
 export interface Keyboard {
   press(chord: string): Promise<void>;

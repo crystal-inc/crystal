@@ -1,11 +1,11 @@
-import { elementBounds } from "../core/element.js";
-import { type PointerInput, type Rect } from "../core/input.js";
-import type { E2ETarget } from "../core/target.js";
-import { resolveCanvasNamed } from "./canvas.js";
+import { elementBounds } from "../core/element.ts";
+import { type PointerInput, type Rect } from "../core/input.ts";
+import type { E2ETarget } from "../core/target.ts";
+import { resolveCanvasNamed } from "./canvas.ts";
 import {
   createPointerTarget,
   type PointerTargetActions,
-} from "./pointerTarget.js";
+} from "./pointerTarget.ts";
 
 export interface EditorNode extends PointerTargetActions {
   bounds(): Promise<Rect>;

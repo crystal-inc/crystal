@@ -1,8 +1,8 @@
 import { expect } from "@wdio/globals";
 
-import { createFileTransport } from "../../harness/core/files.js";
-import { createMacOsShell } from "../../harness/core/macosShell.js";
-import { currentTarget } from "../../harness/core/target.js";
+import { createFileTransport } from "../../harness/core/files.ts";
+import { createMacOsShell } from "../../harness/core/macosShell.ts";
+import { currentTarget } from "../../harness/core/target.ts";
 
 // macOS-ONLY native system-dialog coverage. Behavioral runs are HUMAN-GATED and
 // run only on the packaged Metal app (Appium Mac2). This file only has to

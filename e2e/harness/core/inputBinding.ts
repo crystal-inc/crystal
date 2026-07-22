@@ -1,4 +1,4 @@
-import type { Point } from "./actionTrace.js";
+import type { Point } from "./actionTrace.ts";
 
 export interface PointerMove {
   readonly type: "pointerMove";

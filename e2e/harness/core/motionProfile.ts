@@ -1,4 +1,4 @@
-import type { Point } from "./pointerGeometry.js";
+import type { Point } from "./pointerGeometry.ts";
 
 export const APPROACH_DURATION_MS = 120;
 export const DRAG_MS_PER_PIXEL = 2;

@@ -1,4 +1,4 @@
-import type { InputSequence } from "./inputSequence.js";
+import type { InputSequence } from "./inputSequence.ts";
 
 export interface InputSequenceTransport {
   readonly key: "web-bidi" | "macos-w3c";

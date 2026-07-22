@@ -1,4 +1,4 @@
-import type { ExecutionContext } from "../../config/executionProfile.js";
+import type { ExecutionContext } from "../../config/executionProfile.ts";
 
 let activeExecution: ExecutionContext | undefined;
 

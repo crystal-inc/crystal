@@ -7,8 +7,8 @@ import {
   createExecutionProfile,
   executionArtifactRoot,
   resolveRunId,
-} from "../../config/executionProfile.js";
-import { IOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+} from "../../config/executionProfile.ts";
+import { IOS_TARGET, WEB_TARGET } from "../../harness/core/target.ts";
 
 test("device, OS, viewport, DPR, and execution variants get distinct profile and baseline keys", () => {
   const base = {

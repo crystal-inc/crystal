@@ -2,17 +2,17 @@ import { resolve } from "node:path";
 
 import type { StaticServerOptions } from "@wdio/static-server-service";
 
-import { configureTarget, WEB_TARGET } from "../harness/core/target.js";
-import { configureExecution } from "../harness/core/execution.js";
-import { createWdioConfig, repoRoot } from "./createWdioConfig.js";
+import { configureTarget, WEB_TARGET } from "../harness/core/target.ts";
+import { configureExecution } from "../harness/core/execution.ts";
+import { createWdioConfig, repoRoot } from "./createWdioConfig.ts";
 import {
   createExecutionContext,
   createTargetExecutionProfile,
-} from "./executionProfile.js";
+} from "./executionProfile.ts";
 import {
   composeSessionConfig,
   resolveRemoteSession,
-} from "./remoteProvider.js";
+} from "./remoteProvider.ts";
 
 const target = configureTarget(WEB_TARGET);
 const remote = resolveRemoteSession();

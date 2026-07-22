@@ -1,15 +1,15 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 
-import { createInputComposer } from "../../harness/core/inputComposer.js";
+import { createInputComposer } from "../../harness/core/inputComposer.ts";
 import {
   viewportPoint,
   type InputSequence,
-} from "../../harness/core/inputSequence.js";
+} from "../../harness/core/inputSequence.ts";
 import type {
   BoundsTarget,
   RelativePoint,
-} from "../../harness/core/pointerGeometry.js";
+} from "../../harness/core/pointerGeometry.ts";
 
 const W3C_SHIFT = "\uE008";
 

@@ -1,10 +1,10 @@
-import { elementBounds } from "../core/element.js";
+import { elementBounds } from "../core/element.ts";
 import {
   pointInBounds,
   type Point,
   type Rect,
   type RelativePoint,
-} from "../core/input.js";
+} from "../core/input.ts";
 
 /**
  * Canvas-space coordinate arithmetic. Every method resolves an AX-detected

@@ -9,8 +9,8 @@ import type {
   Rect,
   RelativePoint,
   WheelOptions,
-} from "../../harness/core/input.js";
-import type { PointerTargetActions } from "../../harness/editor/pointerTarget.js";
+} from "../../harness/core/input.ts";
+import type { PointerTargetActions } from "../../harness/editor/pointerTarget.ts";
 
 function noopComposer(): InputComposer {
   const composer: InputComposer = {

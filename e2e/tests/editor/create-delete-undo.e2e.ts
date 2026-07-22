@@ -1,6 +1,6 @@
 import { expect } from "@wdio/globals";
 
-import { createHarness } from "../../harness/index.js";
+import { createHarness } from "../../harness/index.ts";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
 // `e2e:check-types`. Meta is the primary action modifier on both targets (see

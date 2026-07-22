@@ -3,15 +3,15 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import type { Rect } from "../../harness/core/input.js";
-import { WEB_TARGET } from "../../harness/core/target.js";
-import { createEditorHandle } from "../../harness/editor/handles.js";
+import type { Rect } from "../../harness/core/input.ts";
+import { WEB_TARGET } from "../../harness/core/target.ts";
+import { createEditorHandle } from "../../harness/editor/handles.ts";
 import {
   exercisePointerTarget,
   expectedPointerTargetCalls,
   POINTER_TARGET_ACTION_COUNT,
   recordingPointerInput,
-} from "./_fakeInput.js";
+} from "./_fakeInput.ts";
 
 const HANDLE_NAME = "Movable rectangle — bottom right resize handle";
 const HANDLE_BOUNDS: Rect = { x: 300, y: 260, width: 8, height: 8 };

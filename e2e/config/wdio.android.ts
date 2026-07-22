@@ -6,17 +6,17 @@ import {
   packagedAppPath,
   requirePackagedApp,
   type BuildMode,
-} from "../harness/core/target.js";
-import { configureExecution } from "../harness/core/execution.js";
-import { artifactPath, createWdioConfig } from "./createWdioConfig.js";
+} from "../harness/core/target.ts";
+import { configureExecution } from "../harness/core/execution.ts";
+import { artifactPath, createWdioConfig } from "./createWdioConfig.ts";
 import {
   createExecutionContext,
   createTargetExecutionProfile,
-} from "./executionProfile.js";
+} from "./executionProfile.ts";
 import {
   composeSessionConfig,
   resolveRemoteSession,
-} from "./remoteProvider.js";
+} from "./remoteProvider.ts";
 
 /**
  * Android emulator target — Appium UiAutomator2 driver over the packaged glaze

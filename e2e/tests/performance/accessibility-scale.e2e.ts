@@ -11,8 +11,8 @@ import {
   measureReconcileMs,
   percentile,
   waitForCanvasReady,
-} from "../../harness/core/performance.js";
-import { createHarness } from "../../harness/index.js";
+} from "../../harness/core/performance.ts";
+import { createHarness } from "../../harness/index.ts";
 
 // LIVE + HUMAN-GATED. The scale perf gates run only in the manual browser pass
 // (`e2e:web`); this file has to typecheck under `e2e:check-types` and describes

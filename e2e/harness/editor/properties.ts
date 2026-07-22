@@ -3,14 +3,14 @@ import { browser } from "@wdio/globals";
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
-} from "../core/element.js";
-import type { E2ETarget } from "../core/target.js";
+} from "../core/element.ts";
+import type { E2ETarget } from "../core/target.ts";
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
   type WaitObservation,
-} from "../core/wait.js";
+} from "../core/wait.ts";
 
 /**
  * A property-panel control observed purely through its accessible role/name and

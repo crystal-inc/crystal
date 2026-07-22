@@ -2,8 +2,8 @@ import {
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
   type InputSequenceTransport,
-} from "./inputTransportLifecycle.js";
-import type { InputSequence } from "./inputSequence.js";
+} from "./inputTransportLifecycle.ts";
+import type { InputSequence } from "./inputSequence.ts";
 
 function bidiActionsPayload(sequence: InputSequence) {
   return sequence.sources.map((source) => {
