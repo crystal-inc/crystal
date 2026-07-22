@@ -11,7 +11,7 @@ import blueLogo from '@/assets/icons/blue_logo.svg';
 
 // Keep the build constant direct: the validated `env` object is runtime-created,
 // which prevents Rolldown from eliminating this lazy import from normal builds.
-const E2EFixtureLauncher = import.meta.env.VITE_E2E === '1'
+const E2EFixtureLauncher = import.meta.env.MODE === 'e2e'
   ? lazy(() => import('@/features/e2e-fixtures/E2EFixtureLauncher')
       .then((module) => ({ default: module.E2EFixtureLauncher })))
   : null;
