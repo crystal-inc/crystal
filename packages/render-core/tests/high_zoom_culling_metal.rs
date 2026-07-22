@@ -186,7 +186,9 @@ fn fresh_state() -> Option<RenderState> {
         surface_h: SURFACE as f32,
         ..Viewport::default()
     };
-    Some(RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop()))
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
+    Some(state)
 }
 
 /// A LARGE (`px`×`px`) surface — to drive a `visible ∪ interest` working set big
@@ -218,7 +220,9 @@ fn fresh_state_sized(px: i32) -> Option<RenderState> {
         surface_h: px as f32,
         ..Viewport::default()
     };
-    Some(RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop()))
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
+    Some(state)
 }
 
 /// One render at the CURRENT viewport (the caller sets it). Generous budget so a

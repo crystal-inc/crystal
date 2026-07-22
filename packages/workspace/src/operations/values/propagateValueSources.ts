@@ -108,7 +108,7 @@ export function propagateAllValueSources(
  * collection). Returns `null` when no ancestor has overrides — callers
  * should fall back to the global flat context in that case.
  *
- * Ported verbatim from the apps/web propagation helper — the
+ * Ported verbatim from the former client propagation helper — the
  * `variableModeOverrides` component is unchanged.
  */
 function collectModeOverrides(

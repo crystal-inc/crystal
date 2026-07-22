@@ -149,7 +149,7 @@ export class SelectionHandler extends BaseInputHandler {
 
     // Click outside edited node — exit editing.
     // Clicks inside the edited node are handled natively by the PM EditorView
-    // overlay (the apps/web text-editor feature). No call into a renderer-side
+    // overlay (the product text-editor feature). No call into a renderer-side
     // text-editing manager — that was the pre-refactor architecture; PM now
     // owns the text-editing surface.
     if (editingState.nodeId && hitNodeId !== editingState.nodeId) {

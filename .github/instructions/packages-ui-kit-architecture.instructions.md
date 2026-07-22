@@ -1,1 +1,0 @@
-../../.oneagent/rules/packages-ui-kit-architecture.md

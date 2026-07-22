@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+set -euo pipefail
+SCRIPT_DIR=$(cd "$(dirname "$0")" && pwd)
+ROOT=${RENDER_CORE_WASM_ROOT:-$(cd "$SCRIPT_DIR/.." && pwd)}
+cd "$ROOT"
+
+fingerprint=$(bash scripts/wasm-input-fingerprint.sh)
+stamp=dist/.wasm-build-fingerprint
+
+if [ -s dist/render_core.js ] \
+  && [ -s dist/render_core.wasm ] \
+  && [ -f "$stamp" ] \
+  && [ "$(cat "$stamp")" = "$fingerprint" ]; then
+  exit 0
+fi
+
+build_script=${RENDER_CORE_WASM_BUILD_SCRIPT:-scripts/build-wasm.sh}
+bash "$build_script"
+
+if [ ! -s dist/render_core.js ] || [ ! -s dist/render_core.wasm ]; then
+  echo "render-core ensure: build completed without both WASM artifacts" >&2
+  exit 1
+fi
+
+stamp_tmp="${stamp}.tmp.$$"
+trap 'rm -f "$stamp_tmp"' EXIT
+printf '%s\n' "$fingerprint" > "$stamp_tmp"
+mv "$stamp_tmp" "$stamp"
+trap - EXIT

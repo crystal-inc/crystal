@@ -108,7 +108,7 @@ export class WorkspaceDoc {
    *  `stopCapturing()` (open + commit) → exactly one undo entry, never merged
    *  with neighbours. This is the ONLY tracked write path for user actions —
    *  discrete edits (typed field commits, menu actions) and, via the
-   *  batch-on-release `LiveEditSession` primitive (`apps/web` `useLiveEditSession` +
+   *  batch-on-release `LiveEditSession` primitive (product `useLiveEditSession` +
    *  the renderer gestures), the single commit that lands a whole drag gesture
    *  as one entry.
    *
@@ -524,7 +524,7 @@ export class WorkspaceDoc {
 
   /**
    * Subscribe to any change in the editing-sessions map. Used by the
-   * apps/web editing store to bridge Y.Doc state into Zustand on undo/redo,
+   * product editing store to bridge Y.Doc state into Zustand on undo/redo,
    * and (future) by multiplayer awareness UI to render remote-user editing
    * indicators.
    */
@@ -692,6 +692,7 @@ export class WorkspaceDoc {
     this.editingSessionsObserver = () => this.notifyEditingSessionsListeners();
     this.yEditingSessions.observe(this.editingSessionsObserver);
 
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any -- Yjs's UndoManager scope API requires AbstractType<any> event variance.
     const scope: Y.AbstractType<any>[] = [
       ...this._pages.yNodesList(),
       this.ySets,

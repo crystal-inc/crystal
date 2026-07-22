@@ -148,7 +148,9 @@ fn fresh_state(ctx: gpu::DirectContext, screen: skia_safe::Surface) -> RenderSta
         surface_h: SURFACE as f32,
         ..Viewport::default()
     };
-    RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop())
+    let mut state = RenderState::with_budget(ctx, screen, viewport, VramBudget::desktop());
+    render_core::testing::configure_test_background(&mut state);
+    state
 }
 
 fn is_greenish(px: &[u8]) -> bool {

@@ -39,8 +39,8 @@ describe("cross-platform input primitives", () => {
       description: "accessibility preference disabled after mouse toggle",
     });
 
-    // Keyboard: focus the control, then toggle it back on with Space.
-    await app.keyboard.press("Tab");
+    // Keyboard: the pointer click leaves the checkbox focused, exactly as a
+    // user's click does; Space toggles that focused control back on.
     await app.keyboard.press("Space");
     await waitUntil(isEnabled, {
       description: "accessibility preference re-enabled after Space",

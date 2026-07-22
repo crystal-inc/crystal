@@ -123,6 +123,7 @@
             ..Viewport::default()
         };
         let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
 
         // A text node at the WORLD ORIGIN, with the viewport panned FAR away so the
         // pre-pass's visible set never includes it — it is never laid out / cached
@@ -188,6 +189,7 @@
             ..Viewport::default()
         };
         let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
 
         // Opaque red rect at a NON-origin world position. The export re-origins it to
         // its own bounds, so it should fill the whole 600×80 surface at 2×.
@@ -229,6 +231,7 @@
             ..Viewport::default()
         };
         let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
 
         // Text at a FAR world position, viewport elsewhere → culled AND off-origin.
         state.pool.upsert(text_shape(400.0, 250.0, 300.0, 40.0));
@@ -269,6 +272,7 @@
             ..Viewport::default()
         };
         let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
 
         let variant_id = 10;
         state.pool.upsert(Shape {
@@ -331,6 +335,7 @@
             ..Viewport::default()
         };
         let mut state = RenderState::new(ctx, screen, viewport);
+        crate::testing::configure_test_background(&mut state);
 
         // Inner variant frame + its text child (id TEXT_ID). The text is laid out
         // ONLY via the export subtree walk — nothing primes the frame cache.
@@ -427,6 +432,7 @@
             return;
         };
         let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
         state
             .pool
             .upsert(solid_rect_shape(1, 10.0, 20.0, 40.0, 30.0, 0xFF0000FF));
@@ -449,6 +455,7 @@
             return;
         };
         let mut state = RenderState::new(ctx, screen, Viewport::default());
+        crate::testing::configure_test_background(&mut state);
         // CPU source only: no render/pre-pass has uploaded a viewport texture.
         state.register_asset_rgba(7, [255, 0, 0, 255].repeat(4), 2, 2);
         state.pool.upsert(Shape {

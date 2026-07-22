@@ -1,0 +1,57 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+const readProductSource = (path: string): string =>
+  readFileSync(new URL(`../../src/${path}`, import.meta.url), 'utf8');
+
+describe('product build-kind gates', () => {
+  const gatedFiles = [
+    'ProductApp.tsx',
+    'shared/api/ApiProvider.tsx',
+    'features/text-editor/selectionDecoration.ts',
+    'features/plugin-host/core/bridge.ts',
+    'features/editor/core/workspace/useBootstrapWorkspace.ts',
+  ];
+
+  it.each(gatedFiles)('%s uses Vite build-kind booleans instead of mode names', (path) => {
+    const source = readProductSource(path);
+
+    expect(source).not.toMatch(/env\.MODE|import\.meta\.env\.MODE/);
+    expect(source).toMatch(/import\.meta\.env\.(?:DEV|PROD)/);
+  });
+
+  it('does not expose MODE through the validated product environment', () => {
+    const source = readProductSource('env.ts');
+
+    expect(source).not.toMatch(/\bMODE\b/);
+  });
+
+  it('keeps the development AI graph behind conditional dynamic imports', () => {
+    const app = readProductSource('ProductApp.tsx');
+    const bootstrap = readProductSource(
+      'features/editor/core/workspace/useBootstrapWorkspace.ts',
+    );
+    const canvas = readProductSource(
+      'features/editor/core/workspace/useCanvasEngine.ts',
+    );
+
+    expect(app).not.toMatch(/import\s+['"]@repo\/ai\/experiments['"]/);
+    expect(app).not.toMatch(/from\s+['"]@repo\/ai\/(?:devPanel|experiments|runtime)/);
+    expect(app).toMatch(/import\.meta\.env\.DEV\s*\?\s*lazy\s*\(\s*\(\)\s*=>\s*import\(/s);
+
+    expect(bootstrap).not.toMatch(/from\s+['"]@repo\/ai(?:\/runtime)?['"]/);
+    expect(bootstrap).toMatch(/import\.meta\.env\.DEV[\s\S]*import\(['"]@\/dev\/DevAi['"]\)/);
+
+    expect(canvas).not.toContain('useAiPreviewStore');
+  });
+
+  it('keeps development AI behavior reachable in development builds', () => {
+    const source = readProductSource('dev/DevAi.tsx');
+
+    expect(source).toContain("import '@repo/ai/experiments'");
+    expect(source).toContain('AiDevPanel');
+    expect(source).toContain('AutocompleteExperiment');
+    expect(source).toContain('startDevAi');
+    expect(source).toContain('GLAZE_DEV_AI_EXPERIMENTS');
+  });
+});

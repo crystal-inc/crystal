@@ -44,11 +44,13 @@ function sourceFiles(dir: string): string[] {
 const REPO_ROOT = findRepoRoot();
 
 // Every source tree that could plausibly host an SVG serializer: the engine (the
-// owner), the renderer, the web app, and the plugin SDK.
+// owner), the renderer, the shared product, both deployable hosts, and the plugin SDK.
 const SCANNED_SRC_DIRS = [
   'packages/engine/src',
   'packages/renderer/src',
+  'packages/client/product/src',
   'apps/web/src',
+  'apps/native/src',
   'packages/plugins/universal-plugin/src',
 ].map((p) => join(REPO_ROOT, p));
 

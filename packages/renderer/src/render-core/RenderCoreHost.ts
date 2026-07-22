@@ -7,11 +7,11 @@ import type { RenderCoreExportExports, RenderCoreAsyncExport } from './readback/
  * The host boundary between the TS shell (`@repo/renderer`) and a render-core
  * backend. It is the structural subset of the concrete backend
  * `RenderCoreCanvasEngine` drives, declared HERE so the renderer package stays
- * free of the wasm import + the `@repo/render-core` dependency — apps/web loads
+ * free of the wasm import + the `@repo/render-core` dependency — the web host loads
  * the module and injects a handle that satisfies this shape.
  *
  * Implementations:
- *   - the WASM wrapper (apps/web `spike/loadRenderCore.ts` — sync, in-process),
+ *   - the WASM wrapper (web host, sync and in-process),
  *   - a future `TauriRenderCoreHost` (IPC to the native RenderHost — voids
  *     fire-and-forget, value reads answered from a background-warmed cache).
  *
@@ -48,7 +48,7 @@ export interface RenderCoreHost {
   setDebugTiles?(on: boolean): void;
   /** DEV-TOOLS: toggle render-core's phantom-pixel correctness probe. Optional. */
   setPhantomCheck?(on: boolean): void;
-  /** Render one (possibly timesliced) frame. Returns 0 = Full, 1 = Partial, -1 = uninit. */
+  /** Render one frame. Returns 0 = Full, 1 = Partial, -1 = uninit, -2 = background not supplied. */
   render(nowMs: number, budgetMs: number): number;
   /** Push the per-frame chrome buffer (encoded by `serializeChrome`). Empty clears. */
   setChrome(bytes: Uint8Array): void;

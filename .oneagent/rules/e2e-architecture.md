@@ -80,11 +80,18 @@ It must not use the root package as an implicit dependency container. When imple
 
 Reasons:
 
-- the suite spans `apps/web`, `apps/native`, and `apps/server` rather than belonging to one app;
+- the suite exercises the shared product in `packages/client/product` through independent web and
+  native composition roots, and may also cover `apps/server`, rather than belonging to one app;
 - it is a test subsystem, not a deployable product application;
 - Appium, WebdriverIO, computer-vision, and artifact dependencies stay isolated;
 - pnpm and Turborepo can treat it as a real workspace and task-graph node;
 - the whole subsystem can be extracted later if a separate repository ever becomes useful.
+
+Product accessibility and deterministic E2E fixtures live with the shared product in
+`packages/client/product`. Only platform startup, renderer selection, and host integration belong in
+`apps/web` or `apps/native`; the root `/e2e` workspace consumes both hosts through one target-neutral
+harness. This ownership is intentional: accessibility is a product capability, fixtures are
+test-build product setup, and neither is a web-host implementation detail.
 
 ### Repository strategy
 

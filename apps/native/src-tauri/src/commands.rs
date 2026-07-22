@@ -1,14 +1,14 @@
 //! The render-core command surface over Tauri IPC.
 //!
 //! One `#[tauri::command]` per row of the COMMAND PROTOCOL table documented in
-//! `apps/web/src/features/editor/core/engine/hosts/tauriRenderCoreHost.ts`. The
+//! `apps/native/src/host/tauriRenderCoreHost.ts`. The
 //! TS host (`createTauriRenderCoreHost`) SENDS these; we receive them and forward
 //! into the render-core `RenderHost` living in [`crate::AppState`].
 //!
 //! ## Transport shapes (from the TS table)
 //! - Binary payloads (`apply_deltas`, `set_chrome`, `register_font` / `_asset` /
 //!   `_asset_rgba`) arrive as the raw invoke BODY — read via
-//!   `tauri::ipc::Request` / `InvokeBody::Raw` (the spike's proven pattern). The
+//!   `tauri::ipc::Request` / `InvokeBody::Raw`. The
 //!   scalar companions that must ride WITH a binary body are packed as a
 //!   little-endian `u32` HEADER prefixed to the bytes (font 16B, asset 4B, rgba
 //!   12B) — the pure [`parse_font_header`] / [`parse_asset_header`] /
@@ -24,9 +24,9 @@
 //! ## Liveness contract
 //! Every host-forwarding command maps a missing host (`None`) or a dead render
 //! thread (`Err(HostDead)`) to `Err("host dead")`. On the TS side ANY rejection
-//! of a fire-and-forget void call latches the host DEAD once and descends to the
-//! WASM backend — so a rejection is the DESIGNED failure signal, not an error to
-//! swallow. `apply_deltas` is the one value call whose rejection the TS maps to
+//! of a fire-and-forget void call latches the host DEAD once and surfaces a fatal
+//! renderer state — so a rejection is the designed failure signal, not an error
+//! to swallow. `apply_deltas` is the one value call whose rejection the TS maps to
 //! render-core's `-100` status (then idles); the void calls just latch.
 
 use std::sync::{Arc, Mutex};
@@ -39,11 +39,10 @@ use crate::AppState;
 
 // ── integration-proof instrument (debug builds only) ─────────────────────────
 
-/// Log the FIRST time each command name is invoked. This is Task 5's headless
-/// integration proof: with the macOS session locked (no screenshots), a growing
-/// `[cmd] first …` stream on stderr is the evidence that the native backend was
-/// selected TS-side and its command flow is reaching the Rust host alive. Only in
-/// debug builds; a no-op in release.
+/// Log the FIRST time each command name is invoked. In a headless native session,
+/// a growing `[cmd] first …` stream on stderr is the evidence that the native
+/// backend was selected TS-side and its command flow is reaching the Rust host
+/// alive. Only in debug builds; a no-op in release.
 #[cfg(debug_assertions)]
 pub(crate) fn log_first_command(name: &'static str) {
     use std::collections::HashSet;
@@ -157,10 +156,7 @@ fn with_host<T>(
 /// blocking-pool thread via `spawn_blocking`. The host mutex still serialises
 /// commands (acceptable for v1 — one in-flight render command at a time).
 #[tauri::command]
-pub async fn apply_deltas(
-    state: State<'_, AppState>,
-    request: Request<'_>,
-) -> Result<i32, String> {
+pub async fn apply_deltas(state: State<'_, AppState>, request: Request<'_>) -> Result<i32, String> {
     log_first_command("apply_deltas");
     let bytes = raw_body(&request)?;
     let host = state.host.clone();
@@ -370,18 +366,14 @@ pub async fn text_extents(state: State<'_, AppState>, id: u32) -> Result<[f32; 2
 
 /// `text_layout_snapshot` — `{ id }` → the layout snapshot buffer.
 #[tauri::command]
-pub async fn text_layout_snapshot(
-    state: State<'_, AppState>,
-    id: u32,
-) -> Result<Response, String> {
+pub async fn text_layout_snapshot(state: State<'_, AppState>, id: u32) -> Result<Response, String> {
     log_first_command("text_layout_snapshot");
     let host = state.host.clone();
-    let bytes =
-        tauri::async_runtime::spawn_blocking(move || {
-            with_host_arc(&host, |h| h.text_layout_snapshot(id))
-        })
-        .await
-        .map_err(|_| "host dead".to_string())??;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        with_host_arc(&host, |h| h.text_layout_snapshot(id))
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
 }
 
@@ -390,12 +382,11 @@ pub async fn text_layout_snapshot(
 pub async fn read_frame_metrics(state: State<'_, AppState>) -> Result<Response, String> {
     log_first_command("read_frame_metrics");
     let host = state.host.clone();
-    let bytes =
-        tauri::async_runtime::spawn_blocking(move || {
-            with_host_arc(&host, |h| h.read_frame_metrics())
-        })
-        .await
-        .map_err(|_| "host dead".to_string())??;
+    let bytes = tauri::async_runtime::spawn_blocking(move || {
+        with_host_arc(&host, |h| h.read_frame_metrics())
+    })
+    .await
+    .map_err(|_| "host dead".to_string())??;
     Ok(Response::new(bytes))
 }
 
@@ -433,7 +424,9 @@ pub async fn export_node(
     log_first_command("export_node");
     let host = state.host.clone();
     let bytes = tauri::async_runtime::spawn_blocking(move || {
-        with_host_arc(&host, |rh| rh.export_node(id, scale, format, quality, contents_only))
+        with_host_arc(&host, |rh| {
+            rh.export_node(id, scale, format, quality, contents_only)
+        })
     })
     .await
     .map_err(|_| "host dead".to_string())??;
@@ -528,8 +521,7 @@ mod tests {
         buf.extend_from_slice(&0b11u32.to_le_bytes());
         buf.extend_from_slice(&[0xAA, 0xBB]);
 
-        let (id, weight, style, flags, rest) =
-            parse_font_header(&buf).expect("valid 16B header");
+        let (id, weight, style, flags, rest) = parse_font_header(&buf).expect("valid 16B header");
         assert_eq!(id, 7);
         assert_eq!(weight, 700);
         assert_eq!(style, 1);

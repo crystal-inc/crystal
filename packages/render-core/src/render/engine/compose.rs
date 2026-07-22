@@ -266,7 +266,11 @@ pub(super) fn time_compose_passes(state: &mut RenderState) {
 /// OVER the composited content + backdrop and UNDER chrome so at high zoom the grid
 /// reads on TOP of elements. A no-op below the pixel-grid fade-in band.
 fn blit_pixel_grid_overlay(state: &mut RenderState) {
-    paint_pixel_grid_overlay(state.screen.canvas(), &state.background, &state.viewport);
+    let background = state
+        .background
+        .get()
+        .expect("render host must supply background before composition");
+    paint_pixel_grid_overlay(state.screen.canvas(), background, &state.viewport);
 }
 
 
@@ -406,6 +410,9 @@ fn blit_visible(state: &mut RenderState) {
     // stale-scale projection no longer
     // guarantees the cached tiles tile the screen edge-to-edge — a stretched set
     // can under-cover when zooming out — so the edge-to-edge fill is mandatory).
+    let background = background
+        .get()
+        .expect("render host must supply background before composition");
     paint_background(canvas, background, &vp);
 
     // RETAIN UNDER-LAYER (coverage-aware retain). Draw the PREVIOUS generation's tile
