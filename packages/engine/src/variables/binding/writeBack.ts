@@ -201,14 +201,15 @@ export function writeResolvedValue(
     }
 
     case 'cornerRadius': {
+      const radius = Math.max(0, narrowNumber(literal, baseFontSize));
       if (target.field === 'all') {
         graph.updateComponent(nodeId, 'cornerRadius', {
-          cornerRadius: uniformValue(narrowNumber(literal, baseFontSize)),
+          cornerRadius: uniformValue(radius),
         });
       } else {
         const existing = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
         graph.updateComponent(nodeId, 'cornerRadius', {
-          cornerRadius: withCornerRadius(existing, target.field, narrowNumber(literal, baseFontSize)),
+          cornerRadius: withCornerRadius(existing, target.field, radius),
         });
       }
       break;

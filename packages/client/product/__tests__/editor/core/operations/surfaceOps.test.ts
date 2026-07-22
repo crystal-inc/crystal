@@ -1,0 +1,236 @@
+import { afterEach, describe, expect, it } from 'vitest';
+import { WorkspaceTesting } from '@repo/workspace/testing';
+import type { WorkspaceDoc } from '@repo/workspace';
+import type { SceneGraph } from '@repo/engine/scene';
+import { createNode, type BaseNode } from '@repo/engine/nodes';
+import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
+import { attachSceneGraph } from '@/features/editor/core/stores/scene';
+import { useSelectionStore } from '@/features/editor/core/stores/selection';
+import { convertNodeType } from '@/features/editor/core/operations/convertNodeType';
+import { alignSelection } from '@/features/editor/core/operations/alignSelection';
+import { distributeSelection } from '@/features/editor/core/operations/distributeSelection';
+import { duplicateNodes } from '@/features/editor/core/operations/duplicateNodes';
+import { unwrapContainer } from '@/features/editor/core/operations/unwrapContainer';
+
+/**
+ * First-principles integration tests for the product surface operations
+ * (align / distribute / convert / duplicate / unwrap). The engine covers the
+ * pure primitives (alignNodes, convertNodeType, …). These lock the product
+ * ORCHESTRATION each op adds on top: the `doc.atomic` boundary (exactly ONE
+ * undo entry), never-silent-on-degenerate-input, all-or-nothing atomicity,
+ * and the selection side-effect. Each test boots a real in-memory
+ * `WorkspaceDoc`, attaches the scene shim so writes land on the doc's actual
+ * SceneGraph (undo-trackable), then asserts against the GRAPH — engine truth.
+ */
+
+const cleanups: Array<() => void> = [];
+
+afterEach(() => {
+  for (const fn of cleanups.splice(0)) fn();
+});
+
+async function setup(): Promise<{ doc: WorkspaceDoc; graph: SceneGraph }> {
+  const doc = await WorkspaceTesting.open({ workspaceId: `ws-${Math.random().toString(36).slice(2)}` });
+  setCurrentDoc(doc);
+  const page = doc.getPages()[0]!;
+  const detachScene = attachSceneGraph(page.sceneGraph);
+  cleanups.push(() => {
+    detachScene();
+    setCurrentDoc(null);
+    void doc.destroy();
+  });
+  return { doc, graph: page.sceneGraph };
+}
+
+function rectAt(id: string, x: number, y: number, w = 10, h = 10): BaseNode {
+  return {
+    ...createNode('rect', { transform: { x, y, width: w, height: h } }),
+    id,
+  };
+}
+
+// ─── convertNodeType — multi-node all-or-nothing atomicity ───────────────────
+
+describe('convertNodeType (surface) — atomicity', () => {
+  it('converts every eligible frame in ONE undo entry', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createNode('frame'), id: 'f1' });
+      graph.addNode({ ...createNode('frame'), id: 'f2' });
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await convertNodeType({ nodeIds: ['f1', 'f2'], targetType: 'section' });
+
+    expect(res.ok).toBe(true);
+    expect(graph.getNode('f1')!.type).toBe('section');
+    expect(graph.getNode('f2')!.type).toBe('section');
+    // Exactly one labeled undo step for the whole multi-convert.
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('all-or-nothing: if ANY conversion is parent-blocked, NONE convert', async () => {
+    // f1 lives at root (frame→section legal). f2 is nested inside a plain
+    // frame — section.allowedParentTypes = ['section'] rejects a frame parent,
+    // so canConvertNodeType(f2 → section) is false. The op validates ALL ids
+    // before mutating (it returns OperationResult, so a mid-loop failure would
+    // NOT roll back the atomic), so f1 must ALSO stay a frame.
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createNode('frame'), id: 'f1' });
+      graph.addNode({ ...createNode('frame'), id: 'outer' });
+      graph.addNode({ ...createNode('frame'), id: 'f2' }, 'outer');
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await convertNodeType({ nodeIds: ['f1', 'f2'], targetType: 'section' });
+
+    expect(res.ok).toBe(false);
+    // NEITHER node converted — partial conversion would leave a mixed state.
+    expect(graph.getNode('f1')!.type).toBe('frame');
+    expect(graph.getNode('f2')!.type).toBe('frame');
+    // No undo entry for a rejected op (no mutation happened).
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
+});
+
+// ─── alignSelection — write-back + degenerate ────────────────────────────────
+
+describe('alignSelection (surface)', () => {
+  it('align-left moves all nodes to the min x in ONE undo entry', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode(rectAt('a', 0, 0));
+      graph.addNode(rectAt('b', 40, 0));
+      graph.addNode(rectAt('c', 90, 0));
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await alignSelection({ nodeIds: ['a', 'b', 'c'], axis: 'horizontal', anchor: 'start' });
+
+    expect(res.ok).toBe(true);
+    expect(graph.getNode('a')!.components.transform.x).toBe(0);
+    expect(graph.getNode('b')!.components.transform.x).toBe(0);
+    expect(graph.getNode('c')!.components.transform.x).toBe(0);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('single-node align is a positional no-op, still ok:true (never-silent-fail)', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => graph.addNode(rectAt('solo', 25, 25)));
+
+    const res = await alignSelection({ nodeIds: ['solo'], axis: 'horizontal', anchor: 'center' });
+
+    expect(res.ok).toBe(true);
+    // Centering one node against its own bbox leaves it exactly where it was.
+    expect(graph.getNode('solo')!.components.transform.x).toBe(25);
+  });
+
+  it('empty selection → ok:true, no throw', async () => {
+    await setup();
+    const res = await alignSelection({ nodeIds: [], axis: 'vertical', anchor: 'end' });
+    expect(res.ok).toBe(true);
+  });
+});
+
+// ─── distributeSelection — degenerate (<3) vs real (≥3) ───────────────────────
+
+describe('distributeSelection (surface)', () => {
+  it('three nodes → the interior node gets an equal gap; ONE undo entry', async () => {
+    const { doc, graph } = await setup();
+    // A@0 (w10), B@30 (w10), C@100 (w10). span = 110, sizes = 30, gap = 40.
+    // Interior cursor = 0 + 10 + 40 = 50 → B moves 30 → 50. A/C stay put.
+    await doc.atomic('seed', () => {
+      graph.addNode(rectAt('a', 0, 0));
+      graph.addNode(rectAt('b', 30, 0));
+      graph.addNode(rectAt('c', 100, 0));
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await distributeSelection({ nodeIds: ['a', 'b', 'c'], axis: 'horizontal' });
+
+    expect(res.ok).toBe(true);
+    expect(graph.getNode('a')!.components.transform.x).toBe(0);
+    expect(graph.getNode('b')!.components.transform.x).toBe(50);
+    expect(graph.getNode('c')!.components.transform.x).toBe(100);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('two nodes → no distribution (needs 3+), ok:true, positions untouched, no undo entry', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode(rectAt('a', 0, 0));
+      graph.addNode(rectAt('b', 30, 0));
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await distributeSelection({ nodeIds: ['a', 'b'], axis: 'horizontal' });
+
+    expect(res.ok).toBe(true);
+    expect(graph.getNode('a')!.components.transform.x).toBe(0);
+    expect(graph.getNode('b')!.components.transform.x).toBe(30);
+    // No writes happened (deltas empty) → no undo step for a degenerate no-op.
+    expect(doc.undo.undoStackLength).toBe(baseline);
+  });
+});
+
+// ─── duplicateNodes — clone + selection + ONE undo ────────────────────────────
+
+describe('duplicateNodes (surface)', () => {
+  it('creates a clone, selects it, and produces ONE undo entry', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => graph.addNode({ ...createNode('rect'), id: 'orig' }));
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await duplicateNodes({ nodeIds: ['orig'] });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.rootIds).toHaveLength(1);
+    const cloneId = res.data.rootIds[0]!;
+    expect(cloneId).not.toBe('orig');
+    // Both the original and the clone exist.
+    expect(graph.getNode('orig')).toBeDefined();
+    expect(graph.getNode(cloneId)).toBeDefined();
+    // Selection follows the clone (canonical duplicate UX).
+    expect([...useSelectionStore.getState().selectedIds]).toEqual([cloneId]);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+});
+
+// ─── unwrapContainer — promote children + remove container + ONE undo ─────────
+
+describe('unwrapContainer (surface)', () => {
+  it('promotes children to the parent and removes the container in ONE undo entry', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => {
+      graph.addNode({ ...createNode('frame'), id: 'F' });
+      graph.addNode(rectAt('c1', 10, 10), 'F');
+      graph.addNode(rectAt('c2', 20, 20), 'F');
+    });
+    const baseline = doc.undo.undoStackLength;
+
+    const res = await unwrapContainer({ nodeIds: ['F'] });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    // Container gone; children promoted to root.
+    expect(graph.getNode('F')).toBeUndefined();
+    expect(graph.getNode('c1')!.parentId).toBeNull();
+    expect(graph.getNode('c2')!.parentId).toBeNull();
+    expect(res.data.childIds.sort()).toEqual(['c1', 'c2']);
+    expect(doc.undo.undoStackLength).toBe(baseline + 1);
+  });
+
+  it('skips a non-unwrappable node silently (ok:true, node untouched)', async () => {
+    const { doc, graph } = await setup();
+    await doc.atomic('seed', () => graph.addNode({ ...createNode('rect'), id: 'r' }));
+
+    const res = await unwrapContainer({ nodeIds: ['r'] });
+
+    expect(res.ok).toBe(true);
+    if (!res.ok) return;
+    expect(res.data.childIds).toEqual([]);
+    expect(graph.getNode('r')).toBeDefined(); // a rect is not unwrappable
+  });
+});

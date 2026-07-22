@@ -545,7 +545,7 @@ export class RenderCoreCanvasEngine {
    * Register (or clear with `null`) the DEV-tools per-frame metrics sink. While a
    * sink is set, each live `renderFrame` reads render-core's last-frame snapshot
    * and calls the sink with it plus the sample timestamp + rAF inter-frame delta.
-   * No-op / zero-cost when cleared. The host (apps/web) wires the profiler overlay
+   * No-op / zero-cost when cleared. The client product wires the profiler overlay
    * through this — the renderer package never imports the overlay.
    */
   public setFrameMetricsSink(sink: FrameMetricsSink | null): void {
@@ -561,7 +561,7 @@ export class RenderCoreCanvasEngine {
    * that field's doc), the moment the recovery ladder confirms a deployment
    * skew. The renderer package never triggers browser navigation itself
    * (`RenderCoreCanvasEngine` has no DOM-reload side effect anywhere in it) —
-   * the host (apps/web) decides how to act: show a "please reload" banner,
+   * the client product decides how to act: show a "please reload" banner,
    * auto-reload after a delay, whatever fits the product. If no sink is
    * registered when the skew is detected, the engine still stops pushing
    * deltas (the hard stop is unconditional); only the NOTIFICATION is optional.
@@ -591,7 +591,7 @@ export class RenderCoreCanvasEngine {
    * One push-and-render pass: serialize the scene delta (bulk on first
    * frame/page-switch/restore, else incremental), push viewport + chrome +
    * presence + background, then `core.render(now, budget)`. Returns the render
-   * code (0 Full / 1 Partial / -1 uninit). Shared by the live `renderFrame` loop
+   * code (0 Full / 1 Partial / -1 uninit / -2 background not supplied). Shared by the live `renderFrame` loop
    * and `settleToFull`. `now` is forwarded to `render` verbatim — the core
    * ignores it for budget timing (it measures the budget off its own internal
    * monotonic clock), so a synthetic monotonic `now` from `settleToFull` is
@@ -816,10 +816,10 @@ export class RenderCoreCanvasEngine {
    * degrades to `null` after `destroy` (the serializer is cleared). A
    * user-initiated ONE-SHOT read (an Export click), never per-frame.
    *
-   * The host (apps/web) registers the returned channel into its module-level
+   * The client product registers the returned channel into its module-level
    * export seam (`setActiveExportChannel`) on init + clears it on destroy — the
    * same lifecycle as the text-layout read-back source, but pulled from OUTSIDE
-   * because that seam lives in apps/web (the renderer can't import it). REUSES
+   * because that seam lives in the product (the renderer can't import it). REUSES
    * {@link createRenderCoreExportChannel} verbatim — no re-implementation.
    *
    * Returns `null` when the handle didn't inject the export exports (an older

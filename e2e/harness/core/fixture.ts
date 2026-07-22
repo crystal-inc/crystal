@@ -8,7 +8,7 @@
  *
  * BOUNDARY NOTE: product `apps/` and `e2e/` must not import each other's
  * runtime, so this union + label map is a deliberate MIRROR of
- * `apps/web/src/features/e2e-fixtures/fixtureCatalog.ts`. The two must stay in
+ * `packages/client/product/src/features/e2e-fixtures/fixtureCatalog.ts`. The two must stay in
  * lockstep by hand; the product-side determinism/uniqueness suite owns the
  * catalog's correctness, and this file owns the harness view of the same
  * fixtures.

@@ -1,6 +1,6 @@
 /**
  * Public barrel for `@repo/workspace`. Only types + stateful classes that
- * consumers (`apps/web`, renderer adapter) talk to. Internal helpers
+ * consumers (the client product and renderer adapter) talk to. Internal helpers
  * (transact, sceneKeys, sceneShadow, variableShadow, variableKeys) stay
  * package-private.
  */

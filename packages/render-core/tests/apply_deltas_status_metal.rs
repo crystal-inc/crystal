@@ -203,7 +203,9 @@ fn make_state() -> Option<RenderState> {
         surface_h: SURFACE as f32,
         ..Viewport::default()
     };
-    Some(RenderState::new(ctx, screen, viewport))
+    let mut state = RenderState::new(ctx, screen, viewport);
+    render_core::testing::configure_test_background(&mut state);
+    Some(state)
 }
 
 /// `apply_deltas` returns the documented status codes end-to-end through a real

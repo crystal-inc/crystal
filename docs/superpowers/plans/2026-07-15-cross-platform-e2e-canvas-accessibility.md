@@ -8,30 +8,39 @@
 
 **Tech Stack:** TypeScript 5.9, Vitest 3, React 19, Zustand 5, WebdriverIO 9.29.1, `@wdio/visual-service` 10.0.1, WebDriver BiDi, Appium 3.5.2, Appium Mac2 4.0.1, W3C WebDriver Actions, Tauri 2, Rust/Metal render-core.
 
-## Current Integration Status (2026-07-18)
+## Current Integration Status (2026-07-21)
 
-The implementation is integrated with `main` at `e04306aa`. This status overrides historical
-renderer-specific instructions in completed tasks below:
+The implementation is integrated with `main` at `fc432a75`. This status overrides historical
+paths and renderer-specific instructions in completed tasks below:
 
-- render-core is now the only renderer; Pixi and the fallback ladder were removed and must not be
-  reintroduced by the E2E system;
-- canvas accessibility attaches beside the sole renderer lifecycle in `useCanvasEngine` and uses
-  the same production state provider;
-- renderer readiness comes from the production `rendererStatus` store through
-  `useRendererStatus`; the former E2E-owned `canvasBackendStatus` listener/store was deleted;
-- the E2E diagnostic derives WASM versus Metal from the production backend resolver only after the
-  production renderer status is ready;
-- the accessibility corpus and deterministic fixtures include the new polygon/star node types and
-  use the current gradient-stop and per-side stroke contracts;
-- current verification is green for 211 E2E harness unit tests, 150 focused web integration/browser
-  tests, all 2,577 engine tests, and all 1,269 renderer tests (one renderer test is intentionally
-  skipped). E2E, engine, and renderer typechecks are green;
-- the full web typecheck is blocked by four pre-existing errors in the exact `glaze-ai` submodule
-  commit recorded by `main`: it still writes legacy `Stroke.width` while the root engine requires
-  `Stroke.weight`. No superproject compatibility shim or local-only submodule commit was added.
+- shared product code now lives in `packages/client/product`; `apps/web` and `apps/native` are thin,
+  independent composition roots and the product cannot import either host;
+- product accessibility and deterministic E2E fixtures moved with the product. Host-specific build,
+  startup, renderer, and transport configuration remains in the corresponding app;
+- render-core remains the only renderer. The web host provides WASM and the native host provides
+  Metal through the typed `ClientHost.renderer` boundary; no Pixi or fallback ladder may return;
+- native renderer readiness is acknowledged by the native host after its first applied delta, while
+  web readiness remains synchronous. Accessibility attaches independently to the same product state
+  provider and remains available across renderer failures until the canvas root unmounts;
+- E2E diagnostics read the production `ClientHost` renderer kind. They do not own renderer state or
+  depend on the deleted `engineFlip` / runtime Tauri detection;
+- web and native have explicit E2E build modes, but accessibility remains ordinary opt-in product
+  code. Fixture launchers and test diagnostics are excluded from production builds;
+- the merged model uses canonical `uniformValue` / `perCornerValue` corner radii and shared
+  distributed stroke values throughout fixtures, accessibility, engine tests, and snapshots. No
+  scalar/tuple compatibility path was introduced;
+- focused browser, product, host, engine, harness, typecheck, web-build, and packaged macOS-build
+  gates are recorded in `.superpowers/sdd/progress.md`;
+- local web E2E execution is green. Packaged macOS creation is green, but live Mac2 execution is
+  currently blocked before spec startup by the host XCTest automation service timing out while
+  enabling automation mode;
+- the root repository retains `main`'s `glaze-ai` pointer (`00db84d`). A compatible AI change exists
+  separately on `agent/stroke-weight-contract` (`f43324e`); the parent gitlink must be updated only
+  after that change reaches AI `main`, preserving main-to-main submodule policy.
 
-Historical `mountPixi`, Pixi diagnostic, fallback, and `canvasBackendStatus` snippets below document
-the execution path at the time those completed tasks were written; they are not valid future work.
+Historical `apps/web` product paths, `mountPixi`, Pixi diagnostics, fallbacks, and
+`canvasBackendStatus` snippets below document the execution path when those tasks were written; they
+are not valid future ownership or implementation instructions.
 
 ## Global Constraints
 

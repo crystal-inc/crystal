@@ -30,7 +30,7 @@ zip = { version = "7.2.0", default-features = false, features = ["deflate"] }
 tauri = { version = "2", features = ["macos-private-api"] }
 # Native file export: the save dialog picks a path (auto-granting it to the fs
 # scope) and plugin-fs writes the encoded PNG/JPG/SVG/JSON bytes there — the
-# WKWebView `<a download>` idiom is a no-op, so `saveFile` (apps/web) routes here.
+# WKWebView `<a download>` is a no-op, so the native ClientHost routes saves here.
 tauri-plugin-dialog = "2"
 tauri-plugin-fs = "2"
 raw-window-handle = "0.6"
@@ -55,7 +55,7 @@ glaze-plugin-runtime-native = { path = "../../../packages/plugins/plugin-runtime
 # iOS reaches the webview through UIKit instead of AppKit: the injected Metal
 # layer goes under the WKWebView's root `UIView` layer, and the webview subtree
 # is forced transparent so the sublayer shows through. Feature list copied from
-# the Phase-0 spike (spikes/tauri-hybrid) — proven on the iPad simulator.
+# the established Apple host configuration used by the iPad build.
 [target.'cfg(target_os = "ios")'.dependencies]
 # `UIScrollView` is added on top of the spike's feature list so `layer.rs` can
 # downcast the WKWebView's internal scroll view and disable page scroll/bounce/

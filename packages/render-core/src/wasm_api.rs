@@ -476,9 +476,9 @@ pub extern "C" fn clean_modifiers() {
 
 /// Run one timesliced frame. Returns `0` for a Full frame (schedule drained), `1`
 /// for a Partial frame (budget hit; the continuation is carried to the next call),
-/// and `-1` when the core is uninitialized (`init_gl` not called / failed) —
-/// callers must treat a negative return as "not ready", NOT as a Partial to
-/// re-arm on.
+/// `-1` when the core is uninitialized (`init_gl` not called / failed), and `-2`
+/// when the host has not supplied a canvas background yet. Callers must treat a
+/// negative return as "not ready", NOT as a Partial to re-arm on.
 ///
 /// The budget is measured by the internal monotonic `MonotonicClock`
 /// (`emscripten_get_now()`), which advances during this synchronous call. The
@@ -492,6 +492,9 @@ pub extern "C" fn render(_now_ms: f64, budget_ms: f64) -> i32 {
         let Some(state) = binding.as_mut() else {
             return -1;
         };
+        if !state.has_background() {
+            return -2;
+        }
         let clock = MonotonicClock;
         match state.render(budget_ms, &clock) {
             FrameType::Full => 0,

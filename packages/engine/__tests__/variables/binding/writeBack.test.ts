@@ -404,6 +404,15 @@ describe('writeResolvedValue', () => {
         perCornerValue({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 10 }),
       );
     });
+
+    it('clamps negative resolved radii at the canonical model boundary', () => {
+      const graph = createStandaloneSceneGraph();
+      const id = addRect(graph);
+
+      writeResolvedValue(graph, id, { kind: 'cornerRadius', field: 'all' }, dim(-5));
+
+      expect(graph.getNode(id)?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(0));
+    });
   });
 
   // Text binding assertions (fontSize, content, textCase, fontFamily) are covered

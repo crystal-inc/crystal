@@ -83,7 +83,7 @@ type HistoryActionScheduler = (action: () => void) => Promise<void>;
 export class Undo {
   /**
    * Direct handle to the wrapped Y.UndoManager. Exposed so per-surface
-   * plugins (e.g. apps/web's `yUndoBridge` ProseMirror plugin) can attach
+   * plugins (e.g. the product's `yUndoBridge` ProseMirror plugin) can attach
    * their own `stack-item-added` / `stack-item-popped` listeners to stamp
    * surface-specific meta (PM relative cursor positions) onto the shared
    * stack items — without having to route through the more opinionated
@@ -92,7 +92,7 @@ export class Undo {
    *
    * Callers must NOT call `.destroy()` on this instance — the lifecycle is
    * owned by `WorkspaceDoc`. The PM `yUndoPlugin`'s built-in destroy logic
-   * is the reason `apps/web` runs a forked-down `yUndoBridge` instead of
+   * is the reason the product runs a forked-down `yUndoBridge` instead of
    * the upstream plugin.
    */
   readonly manager: Y.UndoManager;
@@ -101,6 +101,7 @@ export class Undo {
     return Promise.resolve();
   };
 
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- required by Y.UndoManager's scope API.
   constructor(scope: Y.AbstractType<any> | Y.AbstractType<any>[], trackedOrigin: object) {
     this.manager = new Y.UndoManager(scope, {
       trackedOrigins: new Set([trackedOrigin]),
@@ -144,6 +145,7 @@ export class Undo {
   }
 
   /** Add a scope member after construction (e.g. new page added). */
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any -- required by Y.UndoManager's scope API.
   addToScope(scope: Y.AbstractType<any>): void {
     this.manager.addToScope(scope);
   }

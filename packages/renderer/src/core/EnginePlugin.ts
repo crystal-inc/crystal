@@ -24,7 +24,7 @@ export interface EnginePlugin extends Disposable {
 
 /**
  * Minimal interface for the text-editing subsystem as seen by renderer plugins.
- * Text editing is handled by the PM EditorView overlay in apps/web; this shim
+ * Text editing is handled by the PM EditorView overlay in the client product; this shim
  * exposes the subset of methods renderer plugins need without coupling them
  * to a specific editing implementation.
  */

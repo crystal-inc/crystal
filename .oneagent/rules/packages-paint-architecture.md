@@ -187,7 +187,7 @@ import { rgbaToHex, hexToRgba, cssToRgb24, cssToRgba32 } from "@repo/paint";
 import { rgbaToOklch, oklchToRgba } from "@repo/paint";
 import { sampleGradient } from "@repo/paint";
 import { createDefaultFill, createDefaultStroke } from "@repo/paint";
-import { uniformStrokeWeight, perSideStrokeWeight } from "@repo/paint";
+import { uniformValue, perSideValue } from "@repo/shared";
 ```
 
 No subpath exports — everything comes from the top-level barrel.
@@ -198,8 +198,8 @@ No subpath exports — everything comes from the top-level barrel.
 | ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | `@repo/engine`   | `Fill`, `Stroke`, `Effect` types on node components; `createDefaultFill`/`createDefaultStroke` for factory defaults     |
 | `@repo/renderer` | `cssToRgb24` for packed renderer colors; gradient types for fill/stroke rendering; `RGBA` + `BLACK`/`WHITE` for effects |
-| `@repo/ui-kit`   | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields                          |
-| `apps/web`       | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns                                                           |
+| `@repo/client-ui-kit` | `Paint`, `RGBA`, `HSVA` for color picker components; `rgbaToHex`, `hexToRgba` for input fields                   |
+| `@repo/product`  | `Paint`, `RGBA` for property hooks; `BlendMode` for dropdowns                                                          |
 
 ## Conventions
 

@@ -1,12 +1,12 @@
 //! glaze native shell — the Tauri entry point.
 //!
-//! This crate is deliberately THIN: it opens a transparent webview loading the
-//! `apps/web` editor and injects a `CAMetalLayer` behind it that a render-core
+//! This crate is deliberately THIN: it opens the native product frontend in a
+//! transparent webview and injects a `CAMetalLayer` behind it that a render-core
 //! `RenderHost` paints natively (Metal). All 19 render-core protocol commands
 //! plus the `set_canvas_rect` layer-geometry extra (see `commands.rs` and the
 //! TS-side table in `tauriRenderCoreHost.ts`) are wired
-//! into the invoke handler, so the web app selects the `render-core-native`
-//! backend and streams deltas/chrome/viewport here; the Metal layer paints the
+//! into the invoke handler. The native `ClientHost` selects this renderer and
+//! streams deltas/chrome/viewport here; the Metal layer paints the
 //! scene behind the transparent canvas hole.
 
 mod commands;
@@ -21,15 +21,6 @@ use tauri::Manager;
 use render_core::native_api::RenderHost;
 use render_core::platform::metal::SendLayer;
 use render_core::render::Viewport;
-
-/// Default canvas background pushed before any scene delta arrives — mirrors what
-/// the web state provider sends pre-first-delta (light theme). Sources:
-/// - `bg` = `WorkspaceDoc` `DEFAULT_CANVAS_BACKGROUND.color` `#f6f7f8` (`packages/workspace/src/doc/WorkspaceDoc.ts:65-68`)
-/// - `dot` = apps/web light-theme `--canvas-dot: #d3d3d3` (`apps/web/src/app/index.css:96`)
-/// - `pattern` 0 = dots (the web path sends `pattern === 'plain' ? 1 : 0`; the default `DEFAULT_CANVAS_BACKGROUND.pattern` is `'dots'`)
-const DEFAULT_BG_COLOR: u32 = 0x00F6_F7F8;
-const DEFAULT_DOT_COLOR: u32 = 0x00D3_D3D3;
-const DEFAULT_BG_PATTERN: u32 = 0;
 
 /// Shared app state: the render host + the main-thread layer handle.
 pub(crate) struct AppState {
@@ -67,8 +58,7 @@ pub(crate) struct AppState {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
-        // Native file export (save dialog + fs write) — the web `<a download>`
-        // idiom is a no-op in WKWebView, so `saveFile` (apps/web) goes through these.
+        // Native file export (save dialog + fs write) for the native ClientHost.
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .manage(AppState {
@@ -115,23 +105,6 @@ pub fn run() {
                 match platform::apple::host::spawn_render_host(render_layer, (dev_w, dev_h), viewport)
                 {
                     Ok(host) => {
-                        // Seed the pre-delta background, then a viewport push to
-                        // trigger the first render — the bg colour + dot grid paint
-                        // even with no scene delta.
-                        let _ = host.set_background(
-                            DEFAULT_BG_COLOR,
-                            DEFAULT_DOT_COLOR,
-                            DEFAULT_BG_PATTERN,
-                        );
-                        let _ = host.set_viewport(
-                            0.0,
-                            0.0,
-                            1.0,
-                            dev_w as f32,
-                            dev_h as f32,
-                            scale as f32,
-                        );
-
                         let state = app.state::<AppState>();
                         *state.host.lock().unwrap_or_else(|e| e.into_inner()) = Some(host);
                         *state.main_layer.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -146,12 +119,12 @@ pub fn run() {
                     }
                     Err(_) => {
                         eprintln!(
-                            "[glaze-native] render host spawn failed (no Metal GPU / GUI session); scene falls back to WASM"
+                            "[glaze-native] render host spawn failed (no Metal GPU / GUI session); native renderer unavailable"
                         );
                         // The render thread never started, so the injected
                         // zero-size layer would be orphaned in the view. Remove it
                         // (main-thread-safe here — setup runs on the main thread) so
-                        // nothing lingers behind the wasm-fallback canvas.
+                        // nothing remains visible behind the product canvas.
                         main_layer.0.removeFromSuperlayer();
                     }
                 }
