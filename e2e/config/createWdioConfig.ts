@@ -76,6 +76,11 @@ export function createWdioConfig(
   return {
     runner: "local",
     framework: "mocha",
+    // TODO(e2e): Boot the app once per WDIO worker and replace per-test web
+    // navigation/native relaunch with one shared, test-build-only in-memory
+    // reset. It must clear the document, selection, undo/redo, viewport, active
+    // tool, and any in-flight interaction while every `it(...)` remains isolated
+    // and independently runnable.
     maxInstances: 1,
     // The default (no `--suite`) run stays the cheap editor gate. Every other
     // suite is reachable through `suites` below — WDIO's `--suite` REPLACES this
