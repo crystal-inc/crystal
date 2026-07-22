@@ -1,15 +1,15 @@
 import { browser } from "@wdio/globals";
 
-import type { ExecutionContext } from "../../config/executionProfile.js";
-import { findUniqueByAccessibleName } from "../core/element.js";
-import type { PointerInput } from "../core/input.js";
-import type { E2ETarget } from "../core/target.js";
+import type { ExecutionContext } from "../../config/executionProfile.ts";
+import { findUniqueByAccessibleName } from "../core/element.ts";
+import type { PointerInput } from "../core/input.ts";
+import type { E2ETarget } from "../core/target.ts";
 import {
   createPointerTarget,
   type PointerTargetActions,
-} from "./pointerTarget.js";
-import { createCanvasViewport, type CanvasViewport } from "./viewport.js";
-import { matchCanvasVisual } from "./visual.js";
+} from "./pointerTarget.ts";
+import { createCanvasViewport, type CanvasViewport } from "./viewport.ts";
+import { matchCanvasVisual } from "./visual.ts";
 
 const CANVAS_NAME = "Canvas";
 

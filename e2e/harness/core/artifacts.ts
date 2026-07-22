@@ -14,19 +14,19 @@ import { fileURLToPath } from "node:url";
 import { browser } from "@wdio/globals";
 import type { Frameworks } from "@wdio/types";
 
-import type { ExecutionContext } from "../../config/executionProfile.js";
-import { clearActionTrace, readActionTrace } from "./actionTrace.js";
-import { evidenceAdapterKey, type EvidenceAdapterKey } from "./adapters.js";
+import type { ExecutionContext } from "../../config/executionProfile.ts";
+import { clearActionTrace, readActionTrace } from "./actionTrace.ts";
+import { evidenceAdapterKey, type EvidenceAdapterKey } from "./adapters.ts";
 import {
   buildFailureArtifactManifest,
   type FailureArtifactFile,
-} from "./artifactManifest.js";
+} from "./artifactManifest.ts";
 import {
   DiagnosticBudget,
   PAGE_SOURCE_MAX_BYTES,
   TEXT_LOG_MAX_BYTES,
-} from "./logs.js";
-import type { E2ETarget } from "./target.js";
+} from "./logs.ts";
+import type { E2ETarget } from "./target.ts";
 
 const MIRROR_EXCERPT_LENGTH = 12_000;
 const REDACTED = "[REDACTED]";

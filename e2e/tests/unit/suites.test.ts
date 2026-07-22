@@ -10,7 +10,7 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
   supportsCapability,
-} from "../../harness/core/target.js";
+} from "../../harness/core/target.ts";
 import {
   E2E_TESTS_DIR,
   FULL_SUITE_MEMBERS,
@@ -23,7 +23,7 @@ import {
   isSpecEligible,
   primarySuitesForSpec,
   wdioSuitesForTarget,
-} from "../../config/suites.js";
+} from "../../config/suites.ts";
 
 /**
  * Discover every `*.e2e.ts` spec on disk as an e2e-root-relative POSIX path

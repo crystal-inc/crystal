@@ -3,19 +3,19 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import type { Rect } from "../../harness/core/input.js";
-import type { HeldKey } from "../../harness/core/inputSequence.js";
-import { WEB_TARGET } from "../../harness/core/target.js";
-import { createEditorCanvas } from "../../harness/editor/canvas.js";
-import { createPointerTarget } from "../../harness/editor/pointerTarget.js";
-import { createCanvasViewport } from "../../harness/editor/viewport.js";
+import type { Rect } from "../../harness/core/input.ts";
+import type { HeldKey } from "../../harness/core/inputSequence.ts";
+import { WEB_TARGET } from "../../harness/core/target.ts";
+import { createEditorCanvas } from "../../harness/editor/canvas.ts";
+import { createPointerTarget } from "../../harness/editor/pointerTarget.ts";
+import { createCanvasViewport } from "../../harness/editor/viewport.ts";
 import {
   exercisePointerTarget,
   expectedPointerTargetCalls,
   POINTER_TARGET_ACTION_COUNT,
   recordingPointerInput,
-} from "./_fakeInput.js";
-import { testExecution } from "./executionTestUtils.js";
+} from "./_fakeInput.ts";
+import { testExecution } from "./executionTestUtils.ts";
 
 const CANVAS_BOUNDS: Rect = { x: 0, y: 0, width: 1000, height: 800 };
 

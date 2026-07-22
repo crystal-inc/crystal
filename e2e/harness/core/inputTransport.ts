@@ -2,20 +2,20 @@ import {
   SEQUENCE_INPUT_ADAPTER_CAPABILITIES,
   inputAdapterKey,
   type InputAdapterKey,
-} from "./adapters.js";
+} from "./adapters.ts";
 import {
   actionFailure,
   recordAction,
   type PhysicalGestureName,
-} from "./actionTrace.js";
-import type { InputSequence, SequenceInputSource } from "./inputSequence.js";
+} from "./actionTrace.ts";
+import type { InputSequence, SequenceInputSource } from "./inputSequence.ts";
 import {
   createInputReleaseFailureAttempt,
   type InputSequenceTransport,
-} from "./inputTransportLifecycle.js";
-import { createMacosInputTransport } from "./macosInputTransport.js";
-import type { E2ETarget } from "./target.js";
-import { createWebInputTransport } from "./webInputTransport.js";
+} from "./inputTransportLifecycle.ts";
+import { createMacosInputTransport } from "./macosInputTransport.ts";
+import type { E2ETarget } from "./target.ts";
+import { createWebInputTransport } from "./webInputTransport.ts";
 
 type SequenceInputAdapterKey = Extract<
   InputAdapterKey,

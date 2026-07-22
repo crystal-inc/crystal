@@ -1,9 +1,9 @@
 import { browser } from "@wdio/globals";
 
-import { sessionAdapterKey, type SessionAdapterKey } from "./adapters.js";
-import { waitForUniqueByAccessibleName } from "./element.js";
-import type { PointerInput } from "./input.js";
-import type { E2ETarget } from "./target.js";
+import { sessionAdapterKey, type SessionAdapterKey } from "./adapters.ts";
+import { waitForUniqueByAccessibleName } from "./element.ts";
+import type { PointerInput } from "./input.ts";
+import type { E2ETarget } from "./target.ts";
 
 /**
  * The visible launcher that clears the fixed E2E fixture workspace. Reset drives

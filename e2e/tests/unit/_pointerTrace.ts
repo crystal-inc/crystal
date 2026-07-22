@@ -1,7 +1,7 @@
 import type {
   PointerButton,
   PointerStep,
-} from "../../harness/core/inputBinding.js";
+} from "../../harness/core/inputBinding.ts";
 
 /**
  * Test-only assertion helper for the gesture suite. It reduces a pointer step

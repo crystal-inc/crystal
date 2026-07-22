@@ -8,9 +8,9 @@
  * over inputs the collector has already gathered, so the shape is unit-testable
  * without a WebDriver session.
  */
-import type { ActionTraceEntry } from "./actionTrace.js";
-import type { Rect } from "./input.js";
-import type { E2ETarget } from "./target.js";
+import type { ActionTraceEntry } from "./actionTrace.ts";
+import type { Rect } from "./input.ts";
+import type { E2ETarget } from "./target.ts";
 
 export interface FailureArtifactFile {
   readonly kind: string;

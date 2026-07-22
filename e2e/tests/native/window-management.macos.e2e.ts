@@ -1,7 +1,7 @@
 import { expect } from "@wdio/globals";
 
-import { createMacOsShell } from "../../harness/core/macosShell.js";
-import { currentTarget } from "../../harness/core/target.js";
+import { createMacOsShell } from "../../harness/core/macosShell.ts";
+import { currentTarget } from "../../harness/core/target.ts";
 
 // macOS-ONLY native window coverage. Behavioral runs are HUMAN-GATED and run
 // only on the packaged Metal app (Appium Mac2). This file only has to typecheck

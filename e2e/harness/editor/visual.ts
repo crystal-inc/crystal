@@ -6,11 +6,11 @@ import { browser } from "@wdio/globals";
 import { decode, encode, type DecodedPng } from "fast-png";
 import pixelmatch from "pixelmatch";
 
-import type { ExecutionContext } from "../../config/executionProfile.js";
-import { visualAdapterKey, type VisualAdapterKey } from "../core/adapters.js";
-import type { E2ETarget } from "../core/target.js";
-import { recordArtifactError } from "../core/artifacts.js";
-import { isVisualBaselineUpdate } from "../core/visualBaselineUpdate.js";
+import type { ExecutionContext } from "../../config/executionProfile.ts";
+import { visualAdapterKey, type VisualAdapterKey } from "../core/adapters.ts";
+import type { E2ETarget } from "../core/target.ts";
+import { recordArtifactError } from "../core/artifacts.ts";
+import { isVisualBaselineUpdate } from "../core/visualBaselineUpdate.ts";
 
 const MAX_MISMATCH_PERCENT = 0.5;
 const SAFE_VISUAL_TAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;

@@ -3,18 +3,18 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { createApp } from "../../harness/core/app.js";
-import { selectorForAccessibleName } from "../../harness/core/element.js";
-import { configureExecution } from "../../harness/core/execution.js";
-import { createInput } from "../../harness/core/input.js";
+import { createApp } from "../../harness/core/app.ts";
+import { selectorForAccessibleName } from "../../harness/core/element.ts";
+import { configureExecution } from "../../harness/core/execution.ts";
+import { createInput } from "../../harness/core/input.ts";
 import {
   MACOS_TARGET,
   WEB_TARGET,
   setActiveTarget,
   type E2ETarget,
-} from "../../harness/core/target.js";
-import { createHarness } from "../../harness/index.js";
-import { testExecution } from "./executionTestUtils.js";
+} from "../../harness/core/target.ts";
+import { createHarness } from "../../harness/index.ts";
+import { testExecution } from "./executionTestUtils.ts";
 
 interface FakeElement {
   readonly name: string;

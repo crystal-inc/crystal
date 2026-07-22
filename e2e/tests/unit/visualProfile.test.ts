@@ -8,11 +8,11 @@ import {
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../harness/core/target.js";
+} from "../../harness/core/target.ts";
 import {
   applyVisualProfile,
   visualProfileFor,
-} from "../../harness/editor/visualProfile.js";
+} from "../../harness/editor/visualProfile.ts";
 
 /**
  * A `browser` that records the runtime capture knobs `applyVisualProfile` pins

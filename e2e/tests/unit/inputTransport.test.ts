@@ -2,13 +2,13 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { createInputSequenceTransport } from "../../harness/core/inputTransport.js";
+import { createInputSequenceTransport } from "../../harness/core/inputTransport.ts";
 import {
   InputPerformAndReleaseError,
   createInputReleaseFailureAttempt,
   performAndReleaseInputActions,
   type InputSequenceTransport,
-} from "../../harness/core/inputTransportLifecycle.js";
+} from "../../harness/core/inputTransportLifecycle.ts";
 import {
   compileInputSequence,
   keyDown,
@@ -18,16 +18,16 @@ import {
   viewportPoint,
   wheelScroll,
   type InputSequence,
-} from "../../harness/core/inputSequence.js";
-import { createMacosInputTransport } from "../../harness/core/macosInputTransport.js";
+} from "../../harness/core/inputSequence.ts";
+import { createMacosInputTransport } from "../../harness/core/macosInputTransport.ts";
 import {
   CapabilityUnavailableError,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
   type E2ETarget,
-} from "../../harness/core/target.js";
-import { createWebInputTransport } from "../../harness/core/webInputTransport.js";
+} from "../../harness/core/target.ts";
+import { createWebInputTransport } from "../../harness/core/webInputTransport.ts";
 
 function browserDriver(driver: object): WebdriverIO.Browser {
   return driver as unknown as WebdriverIO.Browser;
@@ -75,10 +75,10 @@ test("last-mile transports depend on a neutral lifecycle leaf, not the resolver"
       new URL(`../../harness/core/${file}`, import.meta.url),
       "utf8",
     );
-    assert.doesNotMatch(source, /from\s+["']\.\/inputTransport\.js["']/);
-    assert.match(source, /from\s+["']\.\/inputTransportLifecycle\.js["']/);
+    assert.doesNotMatch(source, /from\s+["']\.\/inputTransport\.ts["']/);
+    assert.match(source, /from\s+["']\.\/inputTransportLifecycle\.ts["']/);
   }
-  assert.match(resolver, /from\s+["']\.\/inputTransportLifecycle\.js["']/);
+  assert.match(resolver, /from\s+["']\.\/inputTransportLifecycle\.ts["']/);
   assert.doesNotMatch(
     resolver,
     /export\s+(?:const|type)\s+(?:SEQUENCE_TRANSPORTS|InputSequenceTransportFactory)/,

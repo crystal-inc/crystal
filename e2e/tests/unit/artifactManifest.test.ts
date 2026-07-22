@@ -18,28 +18,28 @@ import {
   clearActionTrace,
   recordAction,
   type ActionTraceEntry,
-} from "../../harness/core/actionTrace.js";
+} from "../../harness/core/actionTrace.ts";
 import {
   buildFailureArtifactManifest,
   type FailureArtifactManifestV1,
-} from "../../harness/core/artifactManifest.js";
+} from "../../harness/core/artifactManifest.ts";
 import {
   clearArtifactErrors,
   createFailureArtifactHooks as createFailureArtifactHooksCore,
   failureArtifactDir as failureArtifactDirCore,
   type FailureArtifactIdentity,
-} from "../../harness/core/artifacts.js";
-import type { Rect } from "../../harness/core/input.js";
+} from "../../harness/core/artifacts.ts";
+import type { Rect } from "../../harness/core/input.ts";
 import {
   DiagnosticBudget,
   PAGE_SOURCE_MAX_BYTES,
   TEXT_LOG_MAX_BYTES,
   TOTAL_DIAGNOSTICS_MAX_BYTES,
   truncateTail,
-} from "../../harness/core/logs.js";
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
-import { e2eRoot } from "../../config/createWdioConfig.js";
-import { testExecution } from "./executionTestUtils.js";
+} from "../../harness/core/logs.ts";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.ts";
+import { e2eRoot } from "../../config/createWdioConfig.ts";
+import { testExecution } from "./executionTestUtils.ts";
 
 function createFailureArtifactHooks(
   target: typeof WEB_TARGET | typeof MACOS_TARGET,

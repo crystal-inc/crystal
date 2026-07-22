@@ -1,13 +1,13 @@
 import { expect } from "@wdio/globals";
 
-import { createApp } from "../../harness/core/app.js";
+import { createApp } from "../../harness/core/app.ts";
 import {
   isCheckboxChecked,
   waitForUniqueByAccessibleName,
-} from "../../harness/core/element.js";
-import { createInput } from "../../harness/core/input.js";
-import { createSession } from "../../harness/core/session.js";
-import { currentTarget } from "../../harness/core/target.js";
+} from "../../harness/core/element.ts";
+import { createInput } from "../../harness/core/input.ts";
+import { createSession } from "../../harness/core/session.ts";
+import { currentTarget } from "../../harness/core/target.ts";
 
 // App-level preference persistence. Behavioral runs are HUMAN-GATED; this file
 // only has to typecheck under `e2e:check-types`. It uses the CORE harness only.

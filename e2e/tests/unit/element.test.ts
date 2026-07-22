@@ -12,14 +12,14 @@ import {
   waitForAbsentByAccessibleName,
   waitForUniqueByAccessibleName,
   type AccessibleNameSearchRoot,
-} from "../../harness/core/element.js";
+} from "../../harness/core/element.ts";
 import {
   ANDROID_TARGET,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
   type E2ETarget,
-} from "../../harness/core/target.js";
+} from "../../harness/core/target.ts";
 
 type AssertTrue<Value extends true> = Value;
 type BrowserImplementsSearchRoot = AssertTrue<

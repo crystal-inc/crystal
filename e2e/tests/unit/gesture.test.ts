@@ -15,9 +15,9 @@ import {
   rightClickGesture,
   wheelGesture,
   type ClickOptions,
-} from "../../harness/core/gesture.js";
-import { createInput } from "../../harness/core/input.js";
-import { viewportPoint } from "../../harness/core/inputSequence.js";
+} from "../../harness/core/gesture.ts";
+import { createInput } from "../../harness/core/input.ts";
+import { viewportPoint } from "../../harness/core/inputSequence.ts";
 import {
   APPROACH_DURATION_MS,
   DOUBLE_CLICK_PAUSE_MS,
@@ -28,12 +28,12 @@ import {
   WHEEL_SCROLL_DURATION_MS,
   dragDuration,
   dragThroughDurations,
-} from "../../harness/core/motionProfile.js";
+} from "../../harness/core/motionProfile.ts";
 import {
   CapabilityUnavailableError,
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../harness/core/target.js";
+} from "../../harness/core/target.ts";
 
 const START = viewportPoint(140, 220);
 const END = viewportPoint(260, 300);

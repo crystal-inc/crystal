@@ -2,8 +2,8 @@ import {
   createExecutionContext,
   createTargetExecutionProfile,
   type ExecutionContext,
-} from "../../config/executionProfile.js";
-import type { E2ETarget } from "../../harness/core/target.js";
+} from "../../config/executionProfile.ts";
+import type { E2ETarget } from "../../harness/core/target.ts";
 
 export function testExecution(
   target: Readonly<E2ETarget>,

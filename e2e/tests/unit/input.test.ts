@@ -8,9 +8,9 @@ import {
   clearActionTrace,
   readActionTrace,
   type InputActionTraceEntry,
-} from "../../harness/core/actionTrace.js";
-import { createControlActivation } from "../../harness/core/controlActivation.js";
-import { clickGesture } from "../../harness/core/gesture.js";
+} from "../../harness/core/actionTrace.ts";
+import { createControlActivation } from "../../harness/core/controlActivation.ts";
+import { clickGesture } from "../../harness/core/gesture.ts";
 import {
   createInput,
   InputUnavailableError,
@@ -18,24 +18,24 @@ import {
   pointInBounds,
   type DragDestination,
   type RelativePoint,
-} from "../../harness/core/input.js";
+} from "../../harness/core/input.ts";
 import type {
   InputBinding,
   InputSource,
-} from "../../harness/core/inputBinding.js";
-import type { InputSequence } from "../../harness/core/inputSequence.js";
-import { viewportPoint } from "../../harness/core/inputSequence.js";
-import { performInputSequence } from "../../harness/core/inputTransport.js";
+} from "../../harness/core/inputBinding.ts";
+import type { InputSequence } from "../../harness/core/inputSequence.ts";
+import { viewportPoint } from "../../harness/core/inputSequence.ts";
+import { performInputSequence } from "../../harness/core/inputTransport.ts";
 import {
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
-} from "../../harness/core/inputTransportLifecycle.js";
+} from "../../harness/core/inputTransportLifecycle.ts";
 import {
   CapabilityUnavailableError,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../harness/core/target.js";
+} from "../../harness/core/target.ts";
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 const TARGET = Object.freeze({

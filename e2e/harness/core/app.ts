@@ -5,18 +5,18 @@ import {
   isCheckboxChecked,
   isRetryableElementLookupError,
   waitForUniqueByAccessibleName,
-} from "./element.js";
-import { fixtureLabel, type E2EFixtureId } from "./fixture.js";
-import type { Input } from "./input.js";
-import type { Keyboard } from "./keyboard.js";
-import { prepareFixturePicker } from "./session.js";
-import type { E2ETarget } from "./target.js";
+} from "./element.ts";
+import { fixtureLabel, type E2EFixtureId } from "./fixture.ts";
+import type { Input } from "./input.ts";
+import type { Keyboard } from "./keyboard.ts";
+import { prepareFixturePicker } from "./session.ts";
+import type { E2ETarget } from "./target.ts";
 import {
   observedValue,
   retryableObservation,
   waitUntil,
   waitUntilValue,
-} from "./wait.js";
+} from "./wait.ts";
 
 export interface AppHarness {
   readonly keyboard: Keyboard;

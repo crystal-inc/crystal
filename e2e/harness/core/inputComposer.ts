@@ -1,7 +1,7 @@
 import {
   normalizeHeldKeys,
   type WheelOptions,
-} from "./gesture.js";
+} from "./gesture.ts";
 import {
   compileInputSequence,
   keyDown,
@@ -16,8 +16,8 @@ import {
   type InputTick,
   type PointerButton,
   type ViewportPoint,
-} from "./inputSequence.js";
-import { WHEEL_SCROLL_DURATION_MS } from "./motionProfile.js";
+} from "./inputSequence.ts";
+import { WHEEL_SCROLL_DURATION_MS } from "./motionProfile.ts";
 import {
   assertViewportPoint,
   pointInBounds,
@@ -25,7 +25,7 @@ import {
   type BoundsTarget,
   type Rect,
   type RelativePoint,
-} from "./pointerGeometry.js";
+} from "./pointerGeometry.ts";
 
 export interface InputComposer {
   movePointerTo(target: BoundsTarget, at?: RelativePoint): InputComposer;

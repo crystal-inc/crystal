@@ -3,8 +3,8 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { WEB_TARGET } from "../../harness/core/target.js";
-import { createPropertyControl } from "../../harness/editor/properties.js";
+import { WEB_TARGET } from "../../harness/core/target.ts";
+import { createPropertyControl } from "../../harness/editor/properties.ts";
 
 test("property reads the visible value through its accessible name", async () => {
   const selectors: string[] = [];

@@ -15,17 +15,17 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 import { encode } from "fast-png";
 
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.ts";
 import {
   clearArtifactErrors,
   readArtifactErrors,
-} from "../../harness/core/artifacts.js";
+} from "../../harness/core/artifacts.ts";
 import {
   matchCanvasVisual as matchCanvasVisualCore,
   macOsVisualArtifactPaths as macOsVisualArtifactPathsCore,
   macOsVisualBaselinePath as macOsVisualBaselinePathCore,
-} from "../../harness/editor/visual.js";
-import { testExecution } from "./executionTestUtils.js";
+} from "../../harness/editor/visual.ts";
+import { testExecution } from "./executionTestUtils.ts";
 
 function matchCanvasVisual(
   target: typeof WEB_TARGET | typeof MACOS_TARGET,

@@ -7,15 +7,15 @@ import type { VisualServiceOptions } from "@wdio/visual-service";
 import {
   executionArtifactRoot,
   type ExecutionContext,
-} from "./executionProfile.js";
+} from "./executionProfile.ts";
 import {
   visualAdapterKey,
   type VisualAdapterKey,
-} from "../harness/core/adapters.js";
-import { createFailureArtifactHooks } from "../harness/core/artifacts.js";
-import { supportsCapability, type E2ETarget } from "../harness/core/target.js";
-import { isVisualBaselineUpdate } from "../harness/core/visualBaselineUpdate.js";
-import { wdioSuitesForTarget } from "./suites.js";
+} from "../harness/core/adapters.ts";
+import { createFailureArtifactHooks } from "../harness/core/artifacts.ts";
+import { supportsCapability, type E2ETarget } from "../harness/core/target.ts";
+import { isVisualBaselineUpdate } from "../harness/core/visualBaselineUpdate.ts";
+import { wdioSuitesForTarget } from "./suites.ts";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 export const repoRoot = resolve(e2eRoot, "..");

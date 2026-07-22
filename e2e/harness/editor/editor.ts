@@ -1,23 +1,23 @@
 import { browser } from "@wdio/globals";
 
-import type { ExecutionContext } from "../../config/executionProfile.js";
+import type { ExecutionContext } from "../../config/executionProfile.ts";
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
-} from "../core/element.js";
-import type { E2ETarget } from "../core/target.js";
-import type { Point, PointerInput } from "../core/input.js";
+} from "../core/element.ts";
+import type { E2ETarget } from "../core/target.ts";
+import type { Point, PointerInput } from "../core/input.ts";
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
   type WaitObservation,
-} from "../core/wait.js";
-import { createEditorCanvas, type CanvasHarness } from "./canvas.js";
-import { createEditorHandle, type EditorHandle } from "./handles.js";
-import { createEditorNode, type EditorNode } from "./node.js";
-import { createPropertyControl, type PropertyControl } from "./properties.js";
-import { readSelectedNames } from "./selection.js";
+} from "../core/wait.ts";
+import { createEditorCanvas, type CanvasHarness } from "./canvas.ts";
+import { createEditorHandle, type EditorHandle } from "./handles.ts";
+import { createEditorNode, type EditorNode } from "./node.ts";
+import { createPropertyControl, type PropertyControl } from "./properties.ts";
+import { readSelectedNames } from "./selection.ts";
 
 export interface EditorHarness {
   readonly canvas: CanvasHarness;

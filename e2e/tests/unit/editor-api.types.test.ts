@@ -11,14 +11,14 @@ import type {
   Rect,
   RelativePoint,
   WheelOptions,
-} from "../../harness/core/input.js";
-import type { CanvasHarness } from "../../harness/editor/canvas.js";
-import type { EditorHarness } from "../../harness/editor/editor.js";
-import type { EditorHandle } from "../../harness/editor/handles.js";
-import type { EditorNode } from "../../harness/editor/node.js";
-import type { PointerTargetActions } from "../../harness/editor/pointerTarget.js";
-import type { PropertyControl } from "../../harness/editor/properties.js";
-import type { Harness } from "../../harness/index.js";
+} from "../../harness/core/input.ts";
+import type { CanvasHarness } from "../../harness/editor/canvas.ts";
+import type { EditorHarness } from "../../harness/editor/editor.ts";
+import type { EditorHandle } from "../../harness/editor/handles.ts";
+import type { EditorNode } from "../../harness/editor/node.ts";
+import type { PointerTargetActions } from "../../harness/editor/pointerTarget.ts";
+import type { PropertyControl } from "../../harness/editor/properties.ts";
+import type { Harness } from "../../harness/index.ts";
 
 type AssertTrue<Value extends true> = Value;
 type Exact<Actual, Expected> =

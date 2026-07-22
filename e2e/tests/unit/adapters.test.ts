@@ -12,14 +12,14 @@ import {
   inputAdapterKey,
   sessionAdapterKey,
   visualAdapterKey,
-} from "../../harness/core/adapters.js";
-import type { SequenceCapability } from "../../harness/core/inputSequence.js";
+} from "../../harness/core/adapters.ts";
+import type { SequenceCapability } from "../../harness/core/inputSequence.ts";
 import {
   ANDROID_TARGET,
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../harness/core/target.js";
+} from "../../harness/core/target.ts";
 
 test("every harness capability is classified as adapter-backed or eligibility-only", () => {
   assert.deepEqual(Object.keys(CAPABILITY_DEFINITIONS).sort(), [

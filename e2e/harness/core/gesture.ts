@@ -14,7 +14,7 @@ import {
   type InputTick,
   type PointerButton,
   type ViewportPoint,
-} from "./inputSequence.js";
+} from "./inputSequence.ts";
 import {
   APPROACH_DURATION_MS,
   DOUBLE_CLICK_PAUSE_MS,
@@ -22,13 +22,13 @@ import {
   WHEEL_SCROLL_DURATION_MS,
   dragDuration,
   dragThroughDurations,
-} from "./motionProfile.js";
+} from "./motionProfile.ts";
 import {
   assertViewportPoint,
   type Point,
   type Rect,
   type RelativePoint,
-} from "./pointerGeometry.js";
+} from "./pointerGeometry.ts";
 
 export interface ModifierOptions {
   readonly whileHolding?: readonly HeldKey[];

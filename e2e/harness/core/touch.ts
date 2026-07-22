@@ -1,10 +1,10 @@
-import type { Point } from "./actionTrace.js";
+import type { Point } from "./actionTrace.ts";
 import type {
   InputBinding,
   InputSource,
   PinchGesture,
   PointerInputSource,
-} from "./inputBinding.js";
+} from "./inputBinding.ts";
 
 /**
  * Touch input binding (Appium XCUITest / UiAutomator2, W3C touch actions).

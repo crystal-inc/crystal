@@ -7,7 +7,7 @@ import {
   observedValue,
   retryableObservation,
   waitUntilValue,
-} from "../../harness/core/wait.js";
+} from "../../harness/core/wait.ts";
 
 function installWdioFaithfulWait(maxAttempts: number): void {
   _setGlobal(

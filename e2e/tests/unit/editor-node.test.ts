@@ -3,15 +3,15 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { createEditorNode } from "../../harness/editor/node.js";
-import { WEB_TARGET } from "../../harness/core/target.js";
+import { createEditorNode } from "../../harness/editor/node.ts";
+import { WEB_TARGET } from "../../harness/core/target.ts";
 import {
   exercisePointerTarget,
   expectedPointerTargetCalls,
   noopPointerInput,
   POINTER_TARGET_ACTION_COUNT,
   recordingPointerInput,
-} from "./_fakeInput.js";
+} from "./_fakeInput.ts";
 
 const unusedInput = noopPointerInput();
 

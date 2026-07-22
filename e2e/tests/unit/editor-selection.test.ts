@@ -8,8 +8,8 @@ import {
   IOS_TARGET,
   MACOS_TARGET,
   WEB_TARGET,
-} from "../../harness/core/target.js";
-import { readSelectedNames } from "../../harness/editor/selection.js";
+} from "../../harness/core/target.ts";
+import { readSelectedNames } from "../../harness/editor/selection.ts";
 
 interface SelectedElement {
   getAttribute(name: string): Promise<string | null>;

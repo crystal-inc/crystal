@@ -1,8 +1,8 @@
 import { browser } from "@wdio/globals";
 
-import { actionFailure, recordAction } from "./actionTrace.js";
-import { inputAdapterKey, type InputAdapterKey } from "./adapters.js";
-import { createControlActivation } from "./controlActivation.js";
+import { actionFailure, recordAction } from "./actionTrace.ts";
+import { inputAdapterKey, type InputAdapterKey } from "./adapters.ts";
+import { createControlActivation } from "./controlActivation.ts";
 import {
   dragAndCancelGesture,
   dragByGesture,
@@ -18,37 +18,37 @@ import {
   type ClickOptions,
   type GestureOptions,
   type WheelOptions,
-} from "./gesture.js";
-import type { InputBinding } from "./inputBinding.js";
+} from "./gesture.ts";
+import type { InputBinding } from "./inputBinding.ts";
 import {
   createInputComposer,
   type InputComposer,
   type InputSequenceExecutor,
-} from "./inputComposer.js";
+} from "./inputComposer.ts";
 import type {
   InputSequence,
   PointerSequenceInputSource,
-} from "./inputSequence.js";
-import { viewportPoint } from "./inputSequence.js";
+} from "./inputSequence.ts";
+import { viewportPoint } from "./inputSequence.ts";
 import {
   createInputSequenceTransport,
   performInputSequence,
-} from "./inputTransport.js";
-import type { Keyboard } from "./keyboard.js";
-import { createKeyboard } from "./keyboard.js";
+} from "./inputTransport.ts";
+import type { Keyboard } from "./keyboard.ts";
+import { createKeyboard } from "./keyboard.ts";
 import {
   CENTER,
   pointInBounds,
   type Point,
   type Rect,
   type RelativePoint,
-} from "./pointerGeometry.js";
+} from "./pointerGeometry.ts";
 import {
   CapabilityUnavailableError,
   supportsCapability,
   type E2ETarget,
-} from "./target.js";
-import { createTouchInputBinding } from "./touch.js";
+} from "./target.ts";
+import { createTouchInputBinding } from "./touch.ts";
 
 export {
   CENTER,
@@ -57,15 +57,15 @@ export {
   type Point,
   type Rect,
   type RelativePoint,
-} from "./pointerGeometry.js";
-export { viewportPoint, type ViewportPoint } from "./inputSequence.js";
+} from "./pointerGeometry.ts";
+export { viewportPoint, type ViewportPoint } from "./inputSequence.ts";
 export type {
   BoundsDragOptions,
   ClickOptions,
   GestureOptions,
   WheelOptions,
-} from "./gesture.js";
-export type { InputComposer } from "./inputComposer.js";
+} from "./gesture.ts";
+export type { InputComposer } from "./inputComposer.ts";
 
 export type DragDestination =
   | Readonly<{ to: RelativePoint; by?: never }>

@@ -1,8 +1,8 @@
 import { expect } from "@wdio/globals";
 
-import type { Rect } from "../../harness/core/input.js";
-import { observedValue, waitUntilValue } from "../../harness/core/wait.js";
-import { createHarness } from "../../harness/index.js";
+import type { Rect } from "../../harness/core/input.ts";
+import { observedValue, waitUntilValue } from "../../harness/core/wait.ts";
+import { createHarness } from "../../harness/index.ts";
 
 // Behavioral runs are HUMAN-GATED. This file only has to typecheck under
 // `e2e:check-types`.

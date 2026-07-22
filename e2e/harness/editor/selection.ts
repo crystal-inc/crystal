@@ -2,15 +2,15 @@ import {
   isRetryableElementLookupError,
   readAccessibleName,
   selectorForSelectedMarker,
-} from "../core/element.js";
-import type { E2ETarget } from "../core/target.js";
+} from "../core/element.ts";
+import type { E2ETarget } from "../core/target.ts";
 import {
   observedValue,
   retryableObservation,
   waitUntilValue,
   type WaitObservation,
-} from "../core/wait.js";
-import { resolveCanvasRoot } from "./canvas.js";
+} from "../core/wait.ts";
+import { resolveCanvasRoot } from "./canvas.ts";
 
 /**
  * How the product's accessibility mirror marks a selected scene node.

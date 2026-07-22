@@ -3,12 +3,12 @@ import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
 
-import { createFileTransport } from "../../harness/core/files.js";
+import { createFileTransport } from "../../harness/core/files.ts";
 import {
   CapabilityUnavailableError,
   IOS_TARGET,
   WEB_TARGET,
-} from "../../harness/core/target.js";
+} from "../../harness/core/target.ts";
 
 test("web file import uses the registered upload adapter", async () => {
   const values: string[] = [];

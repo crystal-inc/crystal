@@ -4,9 +4,9 @@ import { fileURLToPath } from "node:url";
 
 import { browser } from "@wdio/globals";
 
-import { fileAdapterKey, type FileAdapterKey } from "./adapters.js";
-import { createMacOsShell } from "./macosShell.js";
-import type { E2ETarget } from "./target.js";
+import { fileAdapterKey, type FileAdapterKey } from "./adapters.ts";
+import { createMacOsShell } from "./macosShell.ts";
+import type { E2ETarget } from "./target.ts";
 
 /**
  * Typed file-fixture boundary for the file-import/export suites.

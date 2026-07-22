@@ -8,7 +8,7 @@ import type {
   Rect,
   RelativePoint,
   WheelOptions,
-} from "../core/input.js";
+} from "../core/input.ts";
 
 export interface PointerTargetActions {
   movePointerTo(at?: RelativePoint): Promise<void>;

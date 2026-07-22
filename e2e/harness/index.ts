@@ -1,9 +1,9 @@
-import type { ExecutionContext } from "../config/executionProfile.js";
-import { createApp, type AppHarness } from "./core/app.js";
-import { currentExecution } from "./core/execution.js";
-import { currentTarget, type E2ETarget } from "./core/target.js";
-import { createInput, type Input } from "./core/input.js";
-import { createEditor, type EditorHarness } from "./editor/editor.js";
+import type { ExecutionContext } from "../config/executionProfile.ts";
+import { createApp, type AppHarness } from "./core/app.ts";
+import { currentExecution } from "./core/execution.ts";
+import { currentTarget, type E2ETarget } from "./core/target.ts";
+import { createInput, type Input } from "./core/input.ts";
+import { createEditor, type EditorHarness } from "./editor/editor.ts";
 
 export interface Harness {
   readonly app: AppHarness;

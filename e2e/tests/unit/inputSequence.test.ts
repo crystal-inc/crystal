@@ -18,7 +18,7 @@ import {
   type ViewportPoint,
   viewportPoint,
   wheelScroll,
-} from "../../harness/core/inputSequence.js";
+} from "../../harness/core/inputSequence.ts";
 
 const W3C_KEY = Object.freeze({
   Alt: "\uE00A",

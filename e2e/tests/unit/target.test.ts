@@ -6,7 +6,7 @@ import {
   createWdioConfig,
   e2eRoot,
   repoRoot,
-} from "../../config/createWdioConfig.js";
+} from "../../config/createWdioConfig.ts";
 import {
   configureTarget,
   currentTarget,
@@ -17,8 +17,8 @@ import {
   WEB_TARGET,
   targetById,
   type E2ETarget,
-} from "../../harness/core/target.js";
-import { testExecution } from "./executionTestUtils.js";
+} from "../../harness/core/target.ts";
+import { testExecution } from "./executionTestUtils.ts";
 
 // This MUST stay the first test in the file: no target has been configured yet
 // (importing the modules above does not register one), so currentTarget() is
@@ -181,7 +181,7 @@ test("native base WDIO config does not initialize the web visual service", () =>
 });
 
 test("web WDIO config binds the built app to a fixed Chromium window", async () => {
-  const { config } = await import("../../config/wdio.web.js");
+  const { config } = await import("../../config/wdio.web.ts");
 
   assert.equal(config.baseUrl, "http://127.0.0.1:4173");
   assert.deepEqual(config.services?.at(1), [
@@ -208,7 +208,7 @@ test("web WDIO config binds the built app to a fixed Chromium window", async () 
 });
 
 test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from the build output", async () => {
-  const { config, execution } = await import("../../config/wdio.macos.js");
+  const { config, execution } = await import("../../config/wdio.macos.ts");
 
   assert.deepEqual(config.mochaOpts, { timeout: 60_000 });
   assert.deepEqual(config.services, [
@@ -246,10 +246,10 @@ test("macOS WDIO config binds Appium Mac2 to the packaged Metal app derived from
 
 test("every target config defaults to a credential-free local session", async () => {
   const modules = [
-    await import("../../config/wdio.web.js"),
-    await import("../../config/wdio.macos.js"),
-    await import("../../config/wdio.ios.js"),
-    await import("../../config/wdio.android.js"),
+    await import("../../config/wdio.web.ts"),
+    await import("../../config/wdio.macos.ts"),
+    await import("../../config/wdio.ios.ts"),
+    await import("../../config/wdio.android.ts"),
   ];
 
   for (const module of modules) {

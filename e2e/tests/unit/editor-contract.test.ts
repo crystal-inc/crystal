@@ -3,11 +3,11 @@ import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
-import type { Rect } from "../../harness/core/input.js";
-import type { E2ETarget } from "../../harness/core/target.js";
-import type { ExecutionContext } from "../../config/executionProfile.js";
-import type { Harness } from "../../harness/index.js";
-import { parseVisiblePositionValue } from "../../harness/editor/editor.js";
+import type { Rect } from "../../harness/core/input.ts";
+import type { E2ETarget } from "../../harness/core/target.ts";
+import type { ExecutionContext } from "../../config/executionProfile.ts";
+import type { Harness } from "../../harness/index.ts";
+import { parseVisiblePositionValue } from "../../harness/editor/editor.ts";
 
 const harnessRoot = fileURLToPath(new URL("../../harness/", import.meta.url));
 const configRoot = fileURLToPath(new URL("../../config/", import.meta.url));

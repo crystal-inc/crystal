@@ -5,7 +5,7 @@ import {
   supportsCapability,
   type E2ETarget,
   type HarnessCapability,
-} from "../harness/core/target.js";
+} from "../harness/core/target.ts";
 
 /**
  * The e2e SUITE TAXONOMY — a single, explicit registry of which spec files each

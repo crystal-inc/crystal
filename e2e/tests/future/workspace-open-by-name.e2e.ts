@@ -3,10 +3,10 @@ import { browser, expect } from "@wdio/globals";
 import {
   findAllByAccessibleName,
   waitForUniqueByAccessibleName,
-} from "../../harness/core/element.js";
-import { createInput } from "../../harness/core/input.js";
-import { createSession } from "../../harness/core/session.js";
-import { currentTarget } from "../../harness/core/target.js";
+} from "../../harness/core/element.ts";
+import { createInput } from "../../harness/core/input.ts";
+import { createSession } from "../../harness/core/session.ts";
+import { currentTarget } from "../../harness/core/target.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FUTURE suite — EXPECTED RED, diagnostically separate.

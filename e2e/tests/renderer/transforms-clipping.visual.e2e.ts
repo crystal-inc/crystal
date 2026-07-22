@@ -1,5 +1,5 @@
-import { createHarness } from "../../harness/index.js";
-import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
+import { createHarness } from "../../harness/index.ts";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.ts";
 
 // Renderer-canonical VISUAL suite — captures the `nested-rotated-clipped`
 // fixture: a rotated `clipContent` frame nesting a second rotated clipping frame

@@ -1,7 +1,7 @@
 import { expect } from "@wdio/globals";
 
-import { createHarness } from "../../harness/index.js";
-import { applyVisualProfile } from "../../harness/editor/visualProfile.js";
+import { createHarness } from "../../harness/index.ts";
+import { applyVisualProfile } from "../../harness/editor/visualProfile.ts";
 
 describe("canvas accessibility input", () => {
   it("selects and moves a canvas object", async () => {

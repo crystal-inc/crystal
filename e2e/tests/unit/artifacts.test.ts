@@ -21,7 +21,7 @@ import {
   readActionTrace,
   recordAction,
   type InputActionTraceEntry,
-} from "../../harness/core/actionTrace.js";
+} from "../../harness/core/actionTrace.ts";
 import {
   clearArtifactErrors,
   createFailureArtifactHooks as createFailureArtifactHooksCore,
@@ -29,10 +29,10 @@ import {
   readArtifactErrors,
   recordArtifactError,
   type FailureArtifactIdentity,
-} from "../../harness/core/artifacts.js";
-import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.js";
-import { createWdioConfig, e2eRoot } from "../../config/createWdioConfig.js";
-import { testExecution } from "./executionTestUtils.js";
+} from "../../harness/core/artifacts.ts";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/target.ts";
+import { createWdioConfig, e2eRoot } from "../../config/createWdioConfig.ts";
+import { testExecution } from "./executionTestUtils.ts";
 
 function createFailureArtifactHooks(
   target: typeof WEB_TARGET | typeof MACOS_TARGET,
