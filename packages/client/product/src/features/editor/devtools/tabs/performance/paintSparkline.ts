@@ -1,7 +1,6 @@
 /**
- * Pure canvas draw for the DEV-only render profiler's frame-time sparkline — no
- * React, no store. Split out of `RenderProfilerOverlay` so the data hook that
- * drives the 10Hz tick can call it directly.
+ * Pure canvas draw for the Performance tab's frame-time sparkline — no React or
+ * store, so the data hook driving the 10Hz tick can call it directly.
  */
 
 /**

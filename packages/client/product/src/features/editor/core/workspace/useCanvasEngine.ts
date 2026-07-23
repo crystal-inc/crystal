@@ -47,7 +47,7 @@ import {
   setProfilerBackend,
   registerDebugTilesHandler,
   registerPhantomCheckHandler,
-} from '@/features/editor/devtools/profiler/frameMetricsBus';
+} from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 
 /**

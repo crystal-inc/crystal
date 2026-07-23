@@ -62,7 +62,8 @@ export function maybeStartMetricsStream(): void {
     stop: stopMetricsStream,
   };
   // DEV console hook: toggle the render-core phantom-pixel probe without opening
-  // the overlay (mirrors `__profilerStream`). `window.__setPhantomCheck(true)`.
+  // the Performance tab. Mirrors `__profilerStream`.
+  // `window.__setPhantomCheck(true)`.
   (window as unknown as { __setPhantomCheck?: (on: boolean) => void }).__setPhantomCheck =
     setPhantomCheckOverlay;
 }
