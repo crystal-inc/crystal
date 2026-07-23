@@ -193,9 +193,8 @@ interface ReferencedArtifact {
  * Reference the actual/diff PNGs the owning visual transport already wrote for
  * this target (web `@wdio/visual-service` or the Mac2 local comparator), without
  * copying or re-owning them. Missing folders are skipped. There is no `expected`
- * bucket: `@wdio/visual-service` writes the baseline to `baselineFolder`
- * (`baselines/<key>`), never to `screenshotPath/expected`, so that bucket was
- * always empty on the web path and is not scanned.
+ * bucket: baselines are committed beside their owning spec, never to
+ * `screenshotPath/expected`, so that bucket is not scanned.
  */
 async function collectVisualEvidence(
   artifactsRoot: string,

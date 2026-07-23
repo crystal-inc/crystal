@@ -10,9 +10,9 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // to typecheck under `e2e:check-types`. The scene is always located through
 // ACCESSIBILITY (`editor.node(name)` / `editor.canvas`) — NEVER a pixel search.
 //
-// The baseline PNGs (`e2e/baselines/<visualBaselineKey>/<tag>.png`) and the mismatch
-// tolerance are LIVE + human-reviewed; they are authored/updated by the gated
-// runs, not committed by this spec.
+// The baseline PNGs (`<spec>.e2e.snapshots/<visualBaselineKey>/<tag>.png`) and
+// the mismatch tolerance are LIVE + human-reviewed; they are authored/updated
+// by the gated runs, not committed by this spec.
 
 describe("renderer visual — fills, strokes, and effects", () => {
   it("captures every effect card and the stroked outline", async () => {

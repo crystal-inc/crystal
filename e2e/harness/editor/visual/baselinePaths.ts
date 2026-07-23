@@ -1,4 +1,4 @@
-import { resolve } from "node:path";
+import { parse, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 import type { ExecutionContext } from "../../../config/executionProfile.ts";
@@ -9,9 +9,6 @@ const SAFE_VISUAL_TAG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 
 export const E2E_ROOT = fileURLToPath(new URL("../../..", import.meta.url));
 
-/** Committed native visual-baseline root (`e2e/baselines`). */
-export const BASELINES_ROOT = resolve(E2E_ROOT, "baselines");
-
 export function assertVisualTag(tag: string): void {
   if (!SAFE_VISUAL_TAG.test(tag)) {
     throw new Error(
@@ -20,11 +17,28 @@ export function assertVisualTag(tag: string): void {
   }
 }
 
+export function visualBaselineDirectory(
+  specFile: string,
+  execution: ExecutionContext,
+): string {
+  const parsed = parse(resolve(specFile));
+  if (parsed.ext !== ".ts" || !parsed.name.endsWith(".e2e")) {
+    throw new Error(
+      `Visual baseline owner must be an E2E spec file; received ${JSON.stringify(specFile)}`,
+    );
+  }
+  return resolve(
+    parsed.dir,
+    `${parsed.name}.snapshots`,
+    execution.profile.visualBaselineKey,
+  );
+}
+
 export function macOsVisualBaselinePath(
   target: Readonly<E2ETarget>,
   execution: ExecutionContext,
   tag: string,
-  baselinesRoot: string = BASELINES_ROOT,
+  specFile: string,
 ): string {
   if (visualAdapterKey(target) !== "macos-png") {
     throw new Error(
@@ -35,11 +49,7 @@ export function macOsVisualBaselinePath(
     throw new Error("Visual execution profile does not belong to its target");
   }
   assertVisualTag(tag);
-  return resolve(
-    baselinesRoot,
-    execution.profile.visualBaselineKey,
-    `${tag}.png`,
-  );
+  return resolve(visualBaselineDirectory(specFile, execution), `${tag}.png`);
 }
 
 export interface MacOsVisualArtifactPaths {

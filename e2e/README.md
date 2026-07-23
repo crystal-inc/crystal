@@ -211,14 +211,16 @@ e2e/
 │   ├── future/
 │   ├── native/
 │   ├── performance/
-│   └── renderer/
+│   ├── renderer/
+│   └── <spec>.e2e.snapshots/  # reviewed baselines owned by that spec and profile
 ├── __tests__/                 # internal tests mirroring config/harness/reporting
-├── baselines/                 # reviewed renderer-specific visual references
 └── artifacts/                 # generated and gitignored
 ```
 
 `specs` is exclusively the product E2E authoring surface. `__tests__` validates the framework
 itself and mirrors the source tree so framework internals never mix with product scenarios.
+Visual baselines live beside their owning spec under
+`<spec>.e2e.snapshots/<visualBaselineKey>/<tag>.png`; there is no shared baseline bucket.
 
 Future platform support extends the registries and adapters in these existing boundaries. It must
 not introduce parallel platform implementations of the whole harness.

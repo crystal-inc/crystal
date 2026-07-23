@@ -19,6 +19,7 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
 } from "../../../../harness/core/runtime/target.ts";
+import { createWdioConfig } from "../../../../config/createWdioConfig.ts";
 import {
   clearArtifactErrors,
   readArtifactErrors,
@@ -34,14 +35,14 @@ function matchCanvasVisual(
   target: typeof WEB_TARGET | typeof MACOS_TARGET,
   element: WebdriverIO.Element,
   tag: string,
-  baselinesRoot?: string,
+  specFile?: string,
 ) {
   return matchCanvasVisualCore(
     target,
     testExecution(target),
     element,
     tag,
-    baselinesRoot,
+    specFile,
   );
 }
 
@@ -52,13 +53,13 @@ function macOsVisualArtifactPaths(target: typeof MACOS_TARGET, tag: string) {
 function macOsVisualBaselinePath(
   target: typeof MACOS_TARGET,
   tag: string,
-  baselinesRoot?: string,
+  specFile: string,
 ) {
   return macOsVisualBaselinePathCore(
     target,
     testExecution(target),
     tag,
-    baselinesRoot,
+    specFile,
   );
 }
 
@@ -83,11 +84,30 @@ function installVisualBrowser(result: unknown): {
 
 test("canvas visual uses the public element comparison with renderer baseline tag", async () => {
   const recording = installVisualBrowser(0.5);
+  const specFile = join(tmpdir(), "glaze-e2e-specs", "move-node.e2e.ts");
+  const beforeTest = createWdioConfig(
+    WEB_TARGET,
+    testExecution(WEB_TARGET),
+  ).beforeTest;
+  assert.equal(typeof beforeTest, "function");
+  if (typeof beforeTest !== "function") throw new Error("beforeTest missing");
+  await beforeTest({ file: specFile } as never, {} as never);
 
   await matchCanvasVisual(WEB_TARGET, root, "rectangle-moved");
 
   assert.deepEqual(recording.calls, [
-    [root, "rectangle-moved", { ignoreAntialiasing: true }],
+    [
+      root,
+      "rectangle-moved",
+      {
+        baselineFolder: join(
+          dirname(specFile),
+          "move-node.e2e.snapshots",
+          testExecution(WEB_TARGET).profile.visualBaselineKey,
+        ),
+        ignoreAntialiasing: true,
+      },
+    ],
   ]);
 });
 
@@ -154,33 +174,32 @@ function imagePng(channels: 1 | 2 | 3 | 4, data: readonly number[]): Buffer {
 }
 
 /**
- * Run `run` against a throwaway native baselines root (an `mkdtemp` dir), so a
- * unit test never reads from or writes into the COMMITTED `baselines/` tree. The
- * injected root is threaded to `matchCanvasVisual` / `macOsVisualBaselinePath`
- * as their trailing `baselinesRoot` argument.
+ * Run against a throwaway E2E spec path, so unit tests exercise the same
+ * spec-owned snapshot layout without touching committed snapshots.
  */
-async function withTempBaselinesRoot(
-  run: (baselinesRoot: string) => Promise<void>,
+async function withTempSpecFile(
+  run: (specFile: string) => Promise<void>,
 ): Promise<void> {
-  const baselinesRoot = await mkdtemp(join(tmpdir(), "glaze-e2e-baselines-"));
+  const directory = await mkdtemp(join(tmpdir(), "glaze-e2e-visual-"));
+  const specFile = join(directory, "visual.e2e.ts");
   try {
-    await run(baselinesRoot);
+    await run(specFile);
   } finally {
-    await rm(baselinesRoot, { recursive: true, force: true });
+    await rm(directory, { recursive: true, force: true });
   }
 }
 
-/** Seed a native baseline PNG under a temp root, then run `run` with that root. */
+/** Seed a native baseline PNG next to a temp spec, then run with that spec. */
 async function withNativeBaseline(
   tag: string,
   png: Buffer,
-  run: (baselinesRoot: string) => Promise<void>,
+  run: (specFile: string) => Promise<void>,
 ): Promise<void> {
-  await withTempBaselinesRoot(async (baselinesRoot) => {
-    const path = macOsVisualBaselinePath(MACOS_TARGET, tag, baselinesRoot);
+  await withTempSpecFile(async (specFile) => {
+    const path = macOsVisualBaselinePath(MACOS_TARGET, tag, specFile);
     await mkdir(dirname(path), { recursive: true });
     await writeFile(path, png);
-    await run(baselinesRoot);
+    await run(specFile);
   });
 }
 
@@ -206,12 +225,12 @@ test("macOS visual uses W3C element screenshot and local PNG comparison only", a
   await withNativeBaseline(
     "task9-native-match",
     RED_PIXEL_PNG,
-    async (baselinesRoot) => {
+    async (specFile) => {
       await matchCanvasVisual(
         MACOS_TARGET,
         root,
         "task9-native-match",
-        baselinesRoot,
+        specFile,
       );
     },
   );
@@ -230,19 +249,14 @@ test("macOS visual reports a missing renderer baseline and dimension mismatch", 
     false,
   );
 
-  await withTempBaselinesRoot(async (baselinesRoot) => {
+  await withTempSpecFile(async (specFile) => {
     const missingPath = macOsVisualBaselinePath(
       MACOS_TARGET,
       "task9-native-missing",
-      baselinesRoot,
+      specFile,
     );
     await assert.rejects(
-      matchCanvasVisual(
-        MACOS_TARGET,
-        root,
-        "task9-native-missing",
-        baselinesRoot,
-      ),
+      matchCanvasVisual(MACOS_TARGET, root, "task9-native-missing", specFile),
       new RegExp(
         `Missing ${testExecution(MACOS_TARGET).profile.visualBaselineKey} visual baseline.*${missingPath.replaceAll("/", "\\/")}`,
       ),
@@ -252,14 +266,9 @@ test("macOS visual reports a missing renderer baseline and dimension mismatch", 
   await withNativeBaseline(
     "task9-native-size",
     TWO_RED_PIXELS_PNG,
-    async (baselinesRoot) => {
+    async (specFile) => {
       await assert.rejects(
-        matchCanvasVisual(
-          MACOS_TARGET,
-          root,
-          "task9-native-size",
-          baselinesRoot,
-        ),
+        matchCanvasVisual(MACOS_TARGET, root, "task9-native-size", specFile),
         /dimensions differ.*actual 1x1.*baseline 2x1/i,
       );
     },
@@ -280,9 +289,9 @@ test("macOS missing baseline preserves the renderer-keyed actual for review", as
   );
 
   try {
-    await withTempBaselinesRoot(async (baselinesRoot) => {
+    await withTempSpecFile(async (specFile) => {
       await assert.rejects(
-        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+        matchCanvasVisual(MACOS_TARGET, root, tag, specFile),
         /Missing macos-metal-[a-f0-9]{16} visual baseline/,
       );
     });
@@ -326,9 +335,9 @@ test("macOS missing-baseline write errors are registered without replacing the a
   );
 
   try {
-    await withTempBaselinesRoot(async (baselinesRoot) => {
+    await withTempSpecFile(async (specFile) => {
       await assert.rejects(
-        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+        matchCanvasVisual(MACOS_TARGET, root, tag, specFile),
         /Missing macos-metal-[a-f0-9]{16} visual baseline/,
       );
     });
@@ -358,9 +367,9 @@ test("macOS visual failure writes renderer-keyed actual and diff diagnostics", a
   );
 
   try {
-    await withNativeBaseline(tag, red, async (baselinesRoot) => {
+    await withNativeBaseline(tag, red, async (specFile) => {
       await assert.rejects(
-        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+        matchCanvasVisual(MACOS_TARGET, root, tag, specFile),
         /differs by 100%/,
       );
       assert.deepEqual(await readFile(paths.actual), blue);
@@ -427,9 +436,9 @@ test("macOS visual preserves its primary mismatch while registering rejected dia
   await mkdir(paths.actual, { recursive: true });
 
   try {
-    await withNativeBaseline(tag, red, async (baselinesRoot) => {
+    await withNativeBaseline(tag, red, async (specFile) => {
       await assert.rejects(
-        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+        matchCanvasVisual(MACOS_TARGET, root, tag, specFile),
         /differs by 100%/,
       );
       assert.match(
@@ -463,12 +472,12 @@ test("macOS visual enforces the 0.5 percent native mismatch boundary", async () 
   await withNativeBaseline(
     "task9-native-threshold",
     baseline,
-    async (baselinesRoot) => {
+    async (specFile) => {
       await matchCanvasVisual(
         MACOS_TARGET,
         root,
         "task9-native-threshold",
-        baselinesRoot,
+        specFile,
       );
     },
   );
@@ -487,13 +496,13 @@ test("macOS visual enforces the 0.5 percent native mismatch boundary", async () 
   await withNativeBaseline(
     "task9-native-excessive",
     excessiveBaseline,
-    async (baselinesRoot) => {
+    async (specFile) => {
       await assert.rejects(
         matchCanvasVisual(
           MACOS_TARGET,
           root,
           "task9-native-excessive",
-          baselinesRoot,
+          specFile,
         ),
         /differs by 0\.5025125628140703%.*maximum is 0\.5%/,
       );
@@ -519,8 +528,8 @@ test("macOS visual normalizes both accepted 8-bit PNG representations (RGB and R
       false,
     );
     const tag = `task9-representation-${representation}`;
-    await withNativeBaseline(tag, baseline, async (baselinesRoot) => {
-      await matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot);
+    await withNativeBaseline(tag, baseline, async (specFile) => {
+      await matchCanvasVisual(MACOS_TARGET, root, tag, specFile);
     });
   }
 });
@@ -546,9 +555,9 @@ test("macOS visual fails loud on PNG shapes a real screenshot cannot be", async 
       false,
     );
     try {
-      await withNativeBaseline(tag, baseline, async (baselinesRoot) => {
+      await withNativeBaseline(tag, baseline, async (specFile) => {
         await assert.rejects(
-          matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+          matchCanvasVisual(MACOS_TARGET, root, tag, specFile),
           /must be an 8-bit RGB or RGBA PNG/,
         );
       });
@@ -576,10 +585,10 @@ test("native baseline update validates the screenshot before writing it", async 
 
   process.argv.push("--update-visual-baseline");
   try {
-    await withTempBaselinesRoot(async (baselinesRoot) => {
-      const path = macOsVisualBaselinePath(MACOS_TARGET, tag, baselinesRoot);
+    await withTempSpecFile(async (specFile) => {
+      const path = macOsVisualBaselinePath(MACOS_TARGET, tag, specFile);
       await assert.rejects(
-        matchCanvasVisual(MACOS_TARGET, root, tag, baselinesRoot),
+        matchCanvasVisual(MACOS_TARGET, root, tag, specFile),
         /Actual Mac2 canvas screenshot is not a valid PNG/,
       );
       await assert.rejects(
@@ -598,7 +607,12 @@ test("native baseline update validates the screenshot before writing it", async 
 
 test("visual baseline tags cannot escape the renderer folder", () => {
   assert.throws(
-    () => macOsVisualBaselinePath(MACOS_TARGET, "../shared"),
+    () =>
+      macOsVisualBaselinePath(
+        MACOS_TARGET,
+        "../shared",
+        join(tmpdir(), "visual.e2e.ts"),
+      ),
     /safe lowercase kebab-case/,
   );
 });

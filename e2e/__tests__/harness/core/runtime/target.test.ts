@@ -121,11 +121,6 @@ test("base WDIO config pins serial execution, artifacts, and renderer baselines"
     [
       "visual",
       {
-        baselineFolder: resolve(
-          e2eRoot,
-          "baselines",
-          execution.profile.visualBaselineKey,
-        ),
         screenshotPath: resolve(
           e2eRoot,
           "artifacts",
@@ -149,11 +144,6 @@ test("web WDIO config enables baseline writes only for the explicit update flag"
       [
         "visual",
         {
-          baselineFolder: resolve(
-            e2eRoot,
-            "baselines",
-            execution.profile.visualBaselineKey,
-          ),
           screenshotPath: resolve(
             e2eRoot,
             "artifacts",

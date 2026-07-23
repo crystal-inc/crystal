@@ -9,14 +9,15 @@ import {
   type VisualAdapterKey,
 } from "../../core/runtime/adapters.ts";
 import type { E2ETarget } from "../../core/runtime/target.ts";
+import { currentTestFile } from "../../core/runtime/testFile.ts";
 import { recordArtifactError } from "../../../reporting/failureArtifacts/state.ts";
 import { isVisualBaselineUpdate } from "../../../config/visualBaseline.ts";
 import {
   assertVisualTag,
-  BASELINES_ROOT,
   E2E_ROOT,
   macOsVisualArtifactPaths,
   macOsVisualBaselinePath,
+  visualBaselineDirectory,
 } from "./baselinePaths.ts";
 import {
   comparePngs,
@@ -39,13 +40,13 @@ async function matchMacOsCanvasVisual(
   execution: ExecutionContext,
   root: WebdriverIO.Element,
   tag: string,
-  baselinesRoot: string,
+  specFile: string,
 ): Promise<void> {
   const baselinePath = macOsVisualBaselinePath(
     target,
     execution,
     tag,
-    baselinesRoot,
+    specFile,
   );
   const actualPng = Buffer.from(
     await browser.takeElementScreenshot(root.elementId),
@@ -118,7 +119,7 @@ export async function matchCanvasVisual(
   execution: ExecutionContext,
   root: WebdriverIO.Element,
   tag: string,
-  baselinesRoot: string = BASELINES_ROOT,
+  specFile: string = currentTestFile(),
 ): Promise<void> {
   assertVisualTag(tag);
   await VISUAL_ADAPTERS[visualAdapterKey(target)](
@@ -126,7 +127,7 @@ export async function matchCanvasVisual(
     execution,
     root,
     tag,
-    baselinesRoot,
+    specFile,
   );
 }
 
@@ -135,12 +136,13 @@ type VisualAdapter = (
   execution: ExecutionContext,
   root: WebdriverIO.Element,
   tag: string,
-  baselinesRoot: string,
+  specFile: string,
 ) => Promise<void>;
 
 const VISUAL_ADAPTERS: Record<VisualAdapterKey, VisualAdapter> = {
-  "web-wdio-visual": async (_target, _execution, root, tag) => {
+  "web-wdio-visual": async (_target, execution, root, tag, specFile) => {
     const mismatch = await browser.checkElement(root, tag, {
+      baselineFolder: visualBaselineDirectory(specFile, execution),
       ignoreAntialiasing: true,
     });
     if (typeof mismatch !== "number") {
