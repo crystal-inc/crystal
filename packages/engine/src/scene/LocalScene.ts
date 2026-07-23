@@ -132,7 +132,7 @@ export class LocalScene implements LocalSceneView {
         this.setHidden(owner, id, hidden);
       },
       clear: () => {
-        assertActive();
+        if (this.activeTokens.get(owner) !== token) return;
         this.releaseOwner(owner);
       },
     };
