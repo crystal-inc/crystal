@@ -1,18 +1,45 @@
+export const DEV_TRACE_CHANNELS = Object.freeze([
+  'absorb',
+  'action-queue',
+  'atomic',
+  'atomic-context',
+  'bootstrap',
+  'cleanup',
+  'creation',
+  'current-doc',
+  'delta-serializer',
+  'interaction',
+  'live-edit',
+  'local-scene',
+  'mutation-context',
+  'node-live-edit',
+  'node-projection',
+  'pointer',
+  'scene-graph',
+  'state-provider',
+  'workspace',
+  'workspace-actions',
+  'workspace-runner',
+] as const);
+
+export type DevTraceChannel = (typeof DEV_TRACE_CHANNELS)[number];
+export type DevTraceEvent = `${DevTraceChannel}.${string}`;
+
 export interface DevTraceEntry {
   readonly sequence: number;
   readonly elapsedMs: number;
-  readonly channel: string;
-  readonly event: string;
+  readonly channel: DevTraceChannel;
+  readonly event: DevTraceEvent;
   readonly details: Readonly<Record<string, unknown>>;
 }
 
 export interface DevTraceOptions {
   readonly capacity?: number;
-  readonly channels?: readonly string[] | null;
+  readonly installationId?: string;
 }
 
 export interface DevTraceDumpOptions {
-  readonly channels?: readonly string[];
+  readonly channels?: readonly DevTraceChannel[];
 }
 
 export type DevTraceListener = (entry: DevTraceEntry) => void;
@@ -27,11 +54,12 @@ export type DevTraceDetailsFactory = () => DevTraceDetails;
 export interface DevTraceStore {
   readonly entries: readonly DevTraceEntry[];
   readonly startedAt: number;
-  echoToConsole: boolean;
+  readonly capacity: number;
+  readonly installationId: string | undefined;
+  readonly droppedEntries: number;
   clear(): void;
   dump(options?: DevTraceDumpOptions): string;
   subscribe(listener: DevTraceListener): () => void;
-  setChannels(channels: readonly string[] | null): void;
   dispose(): void;
 }
 
@@ -39,24 +67,23 @@ interface InternalDevTraceStore extends DevTraceStore {
   nextSequence: number;
   nextId: number;
   readonly capacity: number;
-  channels: ReadonlySet<string> | null;
   readonly listeners: Set<DevTraceListener>;
   readonly objectIds: WeakMap<object, string>;
+  recordDroppedEntries(count: number): void;
 }
 
-type DevTraceGlobal = typeof globalThis & {
-  __GLAZE_DEV_TRACE__?: InternalDevTraceStore;
-};
-
 const DEFAULT_CAPACITY = 4_000;
+const runtimeChannels = new Set<string>(DEV_TRACE_CHANNELS);
 
-function globalStore(): InternalDevTraceStore | undefined {
-  return (globalThis as DevTraceGlobal).__GLAZE_DEV_TRACE__;
+let installedStore: InternalDevTraceStore | undefined;
+
+function currentStore(): InternalDevTraceStore | undefined {
+  return installedStore;
 }
 
 /** Read the installed store so a DEV profiler/debug panel can attach a sink. */
 export function getDevTraceStore(): DevTraceStore | null {
-  return globalStore() ?? null;
+  return currentStore() ?? null;
 }
 
 function normalize(
@@ -65,11 +92,11 @@ function normalize(
   depth = 0,
 ): unknown {
   if (value instanceof Error) {
-    return {
+    return Object.freeze({
       name: value.name,
       message: value.message,
       stack: value.stack,
-    };
+    });
   }
   if (typeof value === 'symbol') return String(value);
   if (typeof value === 'function')
@@ -91,39 +118,47 @@ function normalize(
   return Object.freeze(normalized);
 }
 
-function eventChannel(event: string): string {
+function normalizeCapacity(capacity: number | undefined): number {
+  if (capacity === undefined || !Number.isFinite(capacity)) {
+    return DEFAULT_CAPACITY;
+  }
+  return Math.max(1, Math.floor(capacity));
+}
+
+function eventChannel(event: string): DevTraceChannel | null {
   const separator = event.indexOf('.');
-  return separator > 0 ? event.slice(0, separator) : 'general';
+  if (separator <= 0) return null;
+  const channel = event.slice(0, separator);
+  return runtimeChannels.has(channel) ? (channel as DevTraceChannel) : null;
 }
 
 /** Install once behind a build-time DEV guard at the product boundary. */
 export function installDevTrace(options: DevTraceOptions = {}): DevTraceStore {
-  const target = globalThis as DevTraceGlobal;
-  const existing = target.__GLAZE_DEV_TRACE__;
-  if (existing) return existing;
+  if (installedStore) return installedStore;
 
   const entries: DevTraceEntry[] = [];
   const listeners = new Set<DevTraceListener>();
-  const capacity = Math.max(
-    1,
-    Math.floor(options.capacity ?? DEFAULT_CAPACITY),
-  );
+  const capacity = normalizeCapacity(options.capacity);
+  let droppedEntries = 0;
   const store: InternalDevTraceStore = {
     entries,
     startedAt: Date.now(),
-    echoToConsole: false,
+    installationId: options.installationId,
+    get droppedEntries() {
+      return droppedEntries;
+    },
     nextSequence: 0,
     nextId: 0,
     capacity,
-    channels:
-      options.channels === null || options.channels === undefined
-        ? null
-        : new Set(options.channels),
     listeners,
     objectIds: new WeakMap(),
+    recordDroppedEntries(count) {
+      droppedEntries += count;
+    },
     clear() {
       entries.length = 0;
       this.nextSequence = 0;
+      droppedEntries = 0;
     },
     dump(dumpOptions = {}) {
       const selected =
@@ -140,29 +175,32 @@ export function installDevTrace(options: DevTraceOptions = {}): DevTraceStore {
         listeners.delete(listener);
       };
     },
-    setChannels(channels) {
-      this.channels = channels === null ? null : new Set(channels);
-    },
     dispose() {
-      if (target.__GLAZE_DEV_TRACE__ !== store) return;
+      if (installedStore !== store) return;
       listeners.clear();
       entries.length = 0;
-      delete target.__GLAZE_DEV_TRACE__;
+      installedStore = undefined;
     },
   };
-  target.__GLAZE_DEV_TRACE__ = store;
+  Object.defineProperty(store, 'installationId', {
+    configurable: false,
+    enumerable: true,
+    value: options.installationId,
+    writable: false,
+  });
+  installedStore = store;
   return store;
 }
 
 /** Emit one JSON-safe event when the development trace store is installed. */
 export function devTrace(
-  event: string,
+  event: DevTraceEvent,
   details: DevTraceDetails | DevTraceDetailsFactory = {},
 ): void {
-  const store = globalStore();
+  const store = currentStore();
   if (!store) return;
   const channel = eventChannel(event);
-  if (store.channels !== null && !store.channels.has(channel)) return;
+  if (!channel) return;
   const resolvedDetails = typeof details === 'function' ? details() : details;
   const entry: DevTraceEntry = Object.freeze({
     sequence: ++store.nextSequence,
@@ -174,12 +212,11 @@ export function devTrace(
   const entries = store.entries as DevTraceEntry[];
   entries.push(entry);
   if (entries.length > store.capacity) {
-    entries.splice(0, entries.length - store.capacity);
+    const evicted = entries.length - store.capacity;
+    entries.splice(0, evicted);
+    store.recordDroppedEntries(evicted);
   }
   for (const listener of store.listeners) listener(entry);
-  // Console logging is opt-in because DevTools I/O can materially perturb the
-  // timing-sensitive operation being traced.
-  if (store.echoToConsole) console.info(`[dev-trace] ${JSON.stringify(entry)}`);
 }
 
 /** Stable readable identity for correlating object instances across layers. */
@@ -188,7 +225,7 @@ export function devTraceObjectId(
   prefix = 'object',
 ): string | null {
   if (!value) return null;
-  const store = globalStore();
+  const store = currentStore();
   if (!store) return `${prefix}-inactive`;
   const existing = store.objectIds.get(value);
   if (existing) return existing;
@@ -199,6 +236,6 @@ export function devTraceObjectId(
 
 /** Readable id for one logical diagnostic operation. */
 export function devTraceId(prefix: string): string {
-  const store = globalStore();
+  const store = currentStore();
   return `${prefix}-${store ? ++store.nextId : 'inactive'}`;
 }

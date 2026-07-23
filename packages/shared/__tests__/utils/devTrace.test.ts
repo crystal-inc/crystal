@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  DEV_TRACE_CHANNELS,
   devTrace,
   devTraceId,
   devTraceObjectId,
@@ -18,95 +19,181 @@ afterEach(() => {
 });
 
 describe('devTrace', () => {
+  it('exposes the exact ordered runtime channel registry', () => {
+    expect(Object.isFrozen(DEV_TRACE_CHANNELS)).toBe(true);
+    expect(DEV_TRACE_CHANNELS).toEqual([
+      'absorb',
+      'action-queue',
+      'atomic',
+      'atomic-context',
+      'bootstrap',
+      'cleanup',
+      'creation',
+      'current-doc',
+      'delta-serializer',
+      'interaction',
+      'live-edit',
+      'local-scene',
+      'mutation-context',
+      'node-live-edit',
+      'node-projection',
+      'pointer',
+      'scene-graph',
+      'state-provider',
+      'workspace',
+      'workspace-actions',
+      'workspace-runner',
+    ]);
+  });
+
   it('is inert until the development trace store is installed', () => {
-    const listener = vi.fn();
     const details = vi.fn(() => ({ pointerId: 1 }));
 
     devTrace('creation.pointer-down', details);
 
-    expect(listener).not.toHaveBeenCalled();
     expect(details).not.toHaveBeenCalled();
     expect(getDevTraceStore()).toBeNull();
     expect(devTraceId('create')).toBe('create-inactive');
     expect(devTraceObjectId({}, 'graph')).toBe('graph-inactive');
   });
 
-  it('records immutable entries under the channel derived from the event name', () => {
-    const store = installDevTrace();
+  it('installs idempotently, disposes, and can be reinstalled', () => {
+    const firstStore = installDevTrace();
+    dispose = firstStore.dispose;
+
+    expect(installDevTrace()).toBe(firstStore);
+    expect(firstStore.droppedEntries).toBe(0);
+    firstStore.dispose();
+    expect(getDevTraceStore()).toBeNull();
+
+    const secondStore = installDevTrace();
+    dispose = secondStore.dispose;
+    expect(secondStore).not.toBe(firstStore);
+    expect(secondStore.droppedEntries).toBe(0);
+  });
+
+  it('exposes the configured immutable installation id', () => {
+    const store = installDevTrace({ installationId: 'product-dev-install' });
     dispose = store.dispose;
 
+    expect(store.installationId).toBe('product-dev-install');
+    expect(() => {
+      (store as { installationId: string }).installationId = 'changed';
+    }).toThrow();
+  });
+
+  it('records immutable ordered entries and publishes subscribers', () => {
+    const store = installDevTrace();
+    dispose = store.dispose;
+    const received: DevTraceEntry[] = [];
+    const unsubscribe = store.subscribe((entry) => received.push(entry));
+
     devTrace('creation.pointer-down', { pointerId: 7 });
+    devTrace('workspace.run.opened', { label: 'Create rectangle' });
+    unsubscribe();
+    devTrace('workspace.run.closed', { label: 'Move rectangle' });
 
     expect(getDevTraceStore()).toBe(store);
-    expect(store.entries).toEqual([
-      expect.objectContaining({
-        sequence: 1,
-        channel: 'creation',
-        event: 'creation.pointer-down',
-        details: { pointerId: 7 },
-      }),
+    expect(store.entries.map((entry) => entry.event)).toEqual([
+      'creation.pointer-down',
+      'workspace.run.opened',
+      'workspace.run.closed',
+    ]);
+    expect(received.map((entry) => entry.event)).toEqual([
+      'creation.pointer-down',
+      'workspace.run.opened',
     ]);
     expect(Object.isFrozen(store.entries[0])).toBe(true);
     expect(Object.isFrozen(store.entries[0]!.details)).toBe(true);
   });
 
-  it('publishes entries to subscribers and stops after unsubscribe', () => {
-    const store = installDevTrace();
-    dispose = store.dispose;
-    const entries: DevTraceEntry[] = [];
-    const unsubscribe = store.subscribe((entry) => entries.push(entry));
-
-    devTrace('workspace.commit', { label: 'Create rectangle' });
-    unsubscribe();
-    devTrace('workspace.commit', { label: 'Move rectangle' });
-
-    expect(entries.map((entry) => entry.details.label)).toEqual([
-      'Create rectangle',
-    ]);
-  });
-
-  it('filters capture by channel without changing call sites', () => {
-    const store = installDevTrace({ channels: ['creation'] });
-    dispose = store.dispose;
-    const filteredDetails = vi.fn(() => ({ label: 'ignored' }));
-
-    devTrace('workspace.commit', filteredDetails);
-    devTrace('creation.pointer-up');
-
-    expect(filteredDetails).not.toHaveBeenCalled();
-    expect(store.entries.map((entry) => entry.event)).toEqual([
-      'creation.pointer-up',
-    ]);
-  });
-
-  it('exports either the complete trace or selected channels as JSON', () => {
+  it('captures all registered channels and filters only dumped output', () => {
     const store = installDevTrace();
     dispose = store.dispose;
     devTrace('creation.pointer-down');
-    devTrace('workspace.commit');
+    devTrace('workspace.run.opened');
 
-    expect(
-      JSON.parse(store.dump()).map((entry: DevTraceEntry) => entry.event),
-    ).toEqual(['creation.pointer-down', 'workspace.commit']);
+    expect(store.entries.map((entry) => entry.event)).toEqual([
+      'creation.pointer-down',
+      'workspace.run.opened',
+    ]);
     expect(
       JSON.parse(store.dump({ channels: ['workspace'] })).map(
         (entry: DevTraceEntry) => entry.event,
       ),
-    ).toEqual(['workspace.commit']);
+    ).toEqual(['workspace.run.opened']);
   });
 
-  it('keeps a bounded ring buffer', () => {
+  it('evicts old entries from bounded history and tracks dropped entries', () => {
     const store = installDevTrace({ capacity: 2 });
     dispose = store.dispose;
 
-    devTrace('test.first');
-    devTrace('test.second');
-    devTrace('test.third');
+    devTrace('creation.first');
+    devTrace('creation.second');
+    devTrace('creation.third');
 
     expect(store.entries.map((entry) => entry.event)).toEqual([
-      'test.second',
-      'test.third',
+      'creation.second',
+      'creation.third',
     ]);
+    expect(store.droppedEntries).toBe(1);
+
+    store.clear();
+    expect(store.entries).toEqual([]);
+    expect(store.droppedEntries).toBe(0);
+  });
+
+  it('normalizes trace capacity to a finite positive integer', () => {
+    for (const [requestedCapacity, expectedCapacity] of [
+      [Number.NaN, 4_000],
+      [Number.POSITIVE_INFINITY, 4_000],
+      [0, 1],
+      [-3, 1],
+      [2.9, 2],
+    ]) {
+      const store = installDevTrace({ capacity: requestedCapacity });
+
+      expect(store.capacity).toBe(expectedCapacity);
+      store.dispose();
+    }
+  });
+
+  it('stores nested errors as immutable snapshots', () => {
+    const store = installDevTrace();
+    dispose = store.dispose;
+    const error = new Error('original failure');
+
+    devTrace('creation.failed', { error });
+
+    const snapshot = store.entries[0]!.details.error as {
+      message: string;
+    };
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    expect(() => {
+      snapshot.message = 'mutated snapshot';
+    }).toThrow();
+    error.message = 'mutated source';
+
+    expect(store.entries[0]!.details.error).toMatchObject({
+      message: 'original failure',
+    });
+    expect(JSON.parse(store.dump())[0].details.error).toMatchObject({
+      message: 'original failure',
+    });
+  });
+
+  it('rejects forged unknown prefixes without evaluating details or notifying', () => {
+    const store = installDevTrace();
+    dispose = store.dispose;
+    const details = vi.fn(() => ({ value: 'ignored' }));
+    const listener = vi.fn();
+    store.subscribe(listener);
+
+    devTrace('unregistered-channel.event' as never, details);
+
+    expect(details).not.toHaveBeenCalled();
+    expect(listener).not.toHaveBeenCalled();
+    expect(store.entries).toEqual([]);
   });
 
   it('scopes object identities to one installed store lifecycle', () => {

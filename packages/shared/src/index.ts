@@ -53,15 +53,18 @@ export {
   type RefCountedPool,
 } from './utils/refCountedPool';
 export {
+  DEV_TRACE_CHANNELS,
   devTrace,
   devTraceId,
   devTraceObjectId,
   getDevTraceStore,
   installDevTrace,
+  type DevTraceChannel,
   type DevTraceDumpOptions,
   type DevTraceDetails,
   type DevTraceDetailsFactory,
   type DevTraceEntry,
+  type DevTraceEvent,
   type DevTraceListener,
   type DevTraceOptions,
   type DevTraceStore,
