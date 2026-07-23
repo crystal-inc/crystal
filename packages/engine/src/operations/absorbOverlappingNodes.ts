@@ -1,7 +1,15 @@
 import type { SceneGraphLike } from '../scene/SceneGraphLike';
-import { getNodeWorldBounds, overlapsFrame, DROP_OVERLAP_THRESHOLD } from '../geometry/bounds';
-import { canAcceptChildInGraph, getParentingConfig } from '../nodes/typeConfig/accessors';
+import {
+  getNodeWorldBounds,
+  overlapsFrame,
+  DROP_OVERLAP_THRESHOLD,
+} from '../geometry/bounds';
+import {
+  canAcceptChildInGraph,
+  getParentingConfig,
+} from '../nodes/typeConfig/accessors';
 import { moveNodePreservingWorldPosition } from './moveNode';
+import { devTrace, devTraceObjectId } from '@repo/shared';
 
 /**
  * Absorb sibling nodes that overlap the section's bounds by at least
@@ -32,12 +40,17 @@ export function absorbOverlappingNodes(
     if (!sibling) continue;
 
     const siblingBounds = getNodeWorldBounds(graph, siblingId);
-    if (!overlapsFrame(siblingBounds, sectionBounds, DROP_OVERLAP_THRESHOLD)) continue;
+    if (!overlapsFrame(siblingBounds, sectionBounds, DROP_OVERLAP_THRESHOLD))
+      continue;
 
     // Skip siblings larger than the container in either dimension. Absorb fires
     // when the container is placed (not the child) — dropping a section onto a
     // bigger rectangle is "I placed it over/under" not "I dropped it into".
-    if (siblingBounds.width > sectionBounds.width || siblingBounds.height > sectionBounds.height) continue;
+    if (
+      siblingBounds.width > sectionBounds.width ||
+      siblingBounds.height > sectionBounds.height
+    )
+      continue;
 
     if (!canAcceptChildInGraph(graph, section, sibling)) continue;
     toAbsorb.push(siblingId);
@@ -59,9 +72,31 @@ export function absorbOverlappingNodes(
  * drag-end, layer-panel reparent). The helper is a no-op for nodes whose
  * type doesn't opt in (currently: everything except section).
  */
-export function maybeAbsorbAfterPlace(graph: SceneGraphLike, nodeId: string): void {
+export function maybeAbsorbAfterPlace(
+  graph: SceneGraphLike,
+  nodeId: string,
+): void {
   const node = graph.getNode(nodeId);
-  if (!node) return;
-  if (!getParentingConfig(node).absorbsSiblingsOnPlace) return;
+  if (!node) {
+    devTrace('absorb.skipped-missing-node', () => ({
+      graph: devTraceObjectId(graph as object, 'graph-capability'),
+      nodeId,
+    }));
+    return;
+  }
+  const absorbs = getParentingConfig(node).absorbsSiblingsOnPlace;
+  devTrace('absorb.evaluated', () => ({
+    graph: devTraceObjectId(graph as object, 'graph-capability'),
+    nodeId,
+    type: node.type,
+    parentId: node.parentId,
+    absorbs,
+  }));
+  if (!absorbs) return;
   absorbOverlappingNodes(graph, nodeId);
+  devTrace('absorb.completed', () => ({
+    nodeId,
+    exists: graph.getNode(nodeId) !== undefined,
+    parentId: graph.getNode(nodeId)?.parentId ?? null,
+  }));
 }

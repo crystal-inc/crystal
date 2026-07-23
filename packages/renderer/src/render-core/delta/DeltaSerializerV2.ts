@@ -1,17 +1,27 @@
 import type { LocalScene, SceneGraph } from '@repo/engine/scene';
 import { getParentingConfigByType, NODE_TYPES } from '@repo/engine/nodes';
 import type { BlendMode } from '@repo/paint';
-import { KINDS_V2, BLEND_MODES, OPS, HEADER_FLAGS } from '../generated/deltaLayoutV2';
+import {
+  KINDS_V2,
+  BLEND_MODES,
+  OPS,
+  HEADER_FLAGS,
+} from '../generated/deltaLayoutV2';
 import { mergedEntries } from '../preview/mergeLocalScene';
 import { DeltaWireRegistry, appendTo, arraysEqual } from './deltaWireRegistry';
 import { isSerializable } from './collectNodeSections';
-import { encodeRecords, type EncodeContext, type RecordV2 } from './encodeDeltaBuffer';
+import {
+  encodeRecords,
+  type EncodeContext,
+  type RecordV2,
+} from './encodeDeltaBuffer';
 import {
   overlayActive,
   serializeOverlayIncremental,
   snapshotOverlayEmit,
   type OverlayEmitState,
 } from './serializeOverlayDelta';
+import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
 /**
  * The TypeScript writer for the render-core v2 delta boundary.
@@ -50,6 +60,7 @@ import {
  * thin composition shell that owns the cross-frame state and dispatches.
  */
 export class DeltaSerializerV2 {
+  private readonly debugId = devTraceId('delta-serializer');
   private readonly graph: SceneGraph;
   private readonly localScene: LocalScene;
 
@@ -96,7 +107,20 @@ export class DeltaSerializerV2 {
     // `dispose()` has something to release (and to keep the serializer in the
     // overlay's subscriber set, matching the page-switch leak contract — see
     // `dispose`); its body is intentionally empty.
-    this.unsubscribeOverlay = localScene.subscribe(() => {});
+    this.unsubscribeOverlay = localScene.subscribe((change) => {
+      devTrace('delta-serializer.overlay-change', () => ({
+        serializerId: this.debugId,
+        revision: change.revision,
+        kind: change.kind,
+        affectedIds: change.affectedIds,
+        overlaySize: localScene.size(),
+      }));
+    });
+    devTrace('delta-serializer.created', () => ({
+      serializerId: this.debugId,
+      graph: devTraceObjectId(graph, 'graph'),
+      localScene: devTraceObjectId(localScene, 'local-scene'),
+    }));
   }
 
   /**
@@ -106,6 +130,9 @@ export class DeltaSerializerV2 {
    * pins the serializer + its old SceneGraph in the overlay's subscriber set).
    */
   dispose(): void {
+    devTrace('delta-serializer.disposed', () => ({
+      serializerId: this.debugId,
+    }));
     this.unsubscribeOverlay();
   }
 
@@ -197,7 +224,20 @@ export class DeltaSerializerV2 {
     void this.graph.getRecentTouchedComponents();
     void this.graph.getRecentChangedNodeIds();
 
-    return encodeRecords(records, HEADER_FLAGS.BULK, this.encodeCtx());
+    const buffer = encodeRecords(records, HEADER_FLAGS.BULK, this.encodeCtx());
+    devTrace('delta-serializer.bulk', () => ({
+      serializerId: this.debugId,
+      recordCount: records.length,
+      nodeIds: records
+        .filter(
+          (record): record is Extract<RecordV2, { op: typeof OPS.UPSERT }> =>
+            record.op === OPS.UPSERT,
+        )
+        .map((record) => record.node.id),
+      overlayActive: this.overlayWasActive,
+      byteLength: buffer.byteLength,
+    }));
+    return buffer;
   }
 
   /**
@@ -242,7 +282,9 @@ export class DeltaSerializerV2 {
    */
   serializeIncremental(changedIds?: ReadonlySet<string>): ArrayBuffer {
     if (overlayActive(this.localScene) || this.overlayWasActive) {
-      const committedChanged = this.withDependentInstances(changedIds ?? this.drainGraphChanges());
+      const committedChanged = this.withDependentInstances(
+        changedIds ?? this.drainGraphChanges(),
+      );
       const result = serializeOverlayIncremental({
         registry: this.registry,
         graph: this.graph,
@@ -253,19 +295,41 @@ export class DeltaSerializerV2 {
       });
       this.overlayPrev = result.overlayPrev;
       this.overlayWasActive = result.overlayWasActive;
+      devTrace('delta-serializer.overlay-incremental', () => ({
+        serializerId: this.debugId,
+        committedChanged: [...committedChanged],
+        overlayIds: [...this.overlayPrev.keys()],
+        overlayWasActive: this.overlayWasActive,
+        overlaySize: this.localScene.size(),
+        byteLength: result.buffer.byteLength,
+      }));
       return result.buffer;
     }
 
-    return this.serializeCommittedIncremental(this.withDependentInstances(changedIds ?? this.drainGraphChanges()));
+    const committedChanged = this.withDependentInstances(
+      changedIds ?? this.drainGraphChanges(),
+    );
+    const buffer = this.serializeCommittedIncremental(committedChanged);
+    if (committedChanged.size > 0) {
+      devTrace('delta-serializer.committed-incremental', () => ({
+        serializerId: this.debugId,
+        changedIds: [...committedChanged],
+        byteLength: buffer.byteLength,
+      }));
+    }
+    return buffer;
   }
 
   /** A source-set definition/default edit changes every instance's effective
    * property values even though the instance Y.Map itself was untouched. */
-  private withDependentInstances(changedIds: ReadonlySet<string>): ReadonlySet<string> {
+  private withDependentInstances(
+    changedIds: ReadonlySet<string>,
+  ): ReadonlySet<string> {
     const sourceSets = new Set<string>();
     for (const id of changedIds) {
       const wasOwner = this.componentDefOwnerIds.has(id);
-      const isOwner = this.graph.getNode(id)?.components.componentPropertyDefs !== undefined;
+      const isOwner =
+        this.graph.getNode(id)?.components.componentPropertyDefs !== undefined;
       if (wasOwner || isOwner) sourceSets.add(id);
       if (isOwner) this.componentDefOwnerIds.add(id);
       else this.componentDefOwnerIds.delete(id);
@@ -290,7 +354,9 @@ export class DeltaSerializerV2 {
   }
 
   /** The committed-graph incremental body, over an already-resolved changed set. */
-  private serializeCommittedIncremental(changedIds: ReadonlySet<string>): ArrayBuffer {
+  private serializeCommittedIncremental(
+    changedIds: ReadonlySet<string>,
+  ): ArrayBuffer {
     const records: RecordV2[] = [];
     const affectedParents = new Set<string | null>();
     /** Ids newly arrived under each parent, in UPSERT emission order — the
@@ -349,7 +415,12 @@ export class DeltaSerializerV2 {
           // (the engine fires no per-descendant signal for a reparent), so its
           // previously-retired descendants must be re-emitted here or they
           // stay orphaned in the mirror until the next bulk.
-          this.emitUninternedDescendants(nodeId, records, arrivals, affectedParents);
+          this.emitUninternedDescendants(
+            nodeId,
+            records,
+            arrivals,
+            affectedParents,
+          );
         }
       } else {
         // Same parent — but SYS_INDEX may have moved it within the list (the
@@ -391,11 +462,22 @@ export class DeltaSerializerV2 {
       return;
     }
 
-    const childIds = parent === null ? this.graph.getRootIds() : this.graph.getChildIds(parent);
-    const actual = childIds.filter((id) => this.registry.isInterned(id) && this.registry.parentOf.get(id) === parent);
+    const childIds =
+      parent === null
+        ? this.graph.getRootIds()
+        : this.graph.getChildIds(parent);
+    const actual = childIds.filter(
+      (id) =>
+        this.registry.isInterned(id) &&
+        this.registry.parentOf.get(id) === parent,
+    );
 
     const cached = this.registry.childOrder.get(parent) ?? [];
-    const predicted = cached.filter((id) => this.registry.isInterned(id) && this.registry.parentOf.get(id) === parent);
+    const predicted = cached.filter(
+      (id) =>
+        this.registry.isInterned(id) &&
+        this.registry.parentOf.get(id) === parent,
+    );
     const predictedSet = new Set(predicted); // membership checks; `predicted` keeps the order
     for (const id of arrived ?? []) {
       if (!predictedSet.has(id)) {
@@ -438,7 +520,12 @@ export class DeltaSerializerV2 {
         appendTo(arrivals, parentId, childId);
         affectedParents.add(parentId);
       }
-      this.emitUninternedDescendants(childId, records, arrivals, affectedParents);
+      this.emitUninternedDescendants(
+        childId,
+        records,
+        arrivals,
+        affectedParents,
+      );
     }
   }
 }
@@ -454,7 +541,9 @@ export class DeltaSerializerV2 {
  * is O(1) at serialize time.
  */
 export const CONTAINER_WIRE_KINDS: ReadonlySet<number> = new Set(
-  NODE_TYPES.filter((type) => getParentingConfigByType(type).acceptsChildren).map((type) => KINDS_V2[type]),
+  NODE_TYPES.filter(
+    (type) => getParentingConfigByType(type).acceptsChildren,
+  ).map((type) => KINDS_V2[type]),
 );
 
 /**
