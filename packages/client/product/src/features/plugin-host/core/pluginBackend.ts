@@ -1,12 +1,14 @@
 import type { WorkspaceSurface, WorkspaceActions } from '@repo/workspace/surface';
 import { AtomicError, type WorkspaceDoc } from '@repo/workspace';
 import type { BaseNode, CornerRadius, NodeComponents } from '@repo/engine/nodes';
-import {
-  hasComponent,
-  isUniformCornerRadius,
-} from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
 import { createVariableId } from '@repo/engine/variables';
-import { generateId, uniformValue, perCornerValue } from '@repo/shared';
+import {
+  generateId,
+  isUniformValue,
+  perCornerValue,
+  uniformValue,
+} from '@repo/shared';
 import {
   createColorStop,
   strokeScalarWidth,
@@ -98,7 +100,7 @@ function baseNodeToScalar(node: BaseNode): NonNullable<GlazeScalar> {
 function toGlazeCorner(node: BaseNode): GlazeCornerRadius | undefined {
   if (!hasComponent(node, 'cornerRadius')) return undefined;
   const c = node.components.cornerRadius.cornerRadius;
-  if (isUniformCornerRadius(c)) return { radius: c.value };
+  if (isUniformValue(c)) return { radius: c.value };
   return { ...c.values };
 }
 

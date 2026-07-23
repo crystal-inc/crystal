@@ -1,10 +1,8 @@
-import { uniformValue } from '@repo/shared';
+import { uniformValue, withCornerValue, withSideValue } from '@repo/shared';
 import type { SceneGraphLike } from '../../scene/SceneGraphLike';
 import type { BindingTarget } from './targets';
 import type { ParsedLiteral } from '../source/literalParsers';
-import { withStrokeWeightEdge } from '@repo/paint';
 import { hasComponent } from '../../nodes/guards';
-import { withCornerRadius } from '../../nodes/components/CornerRadius';
 import {
   narrowNumber,
   narrowBoolean,
@@ -209,7 +207,7 @@ export function writeResolvedValue(
       } else {
         const existing = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
         graph.updateComponent(nodeId, 'cornerRadius', {
-          cornerRadius: withCornerRadius(existing, target.field, radius),
+          cornerRadius: withCornerValue(existing, target.field, radius),
         });
       }
       break;
@@ -305,7 +303,7 @@ export function writeResolvedValue(
       if (!hasComponent(node, 'strokes')) break;
       const first = graph.getCollectionItem(nodeId, 'strokes', 0);
       if (!first) break;
-      const next = withStrokeWeightEdge(first.weight, target.side, narrowNumber(literal, baseFontSize));
+      const next = withSideValue(first.weight, target.side, narrowNumber(literal, baseFontSize));
       graph.updateCollectionItem(nodeId, 'strokes', 0, { weight: next });
       break;
     }

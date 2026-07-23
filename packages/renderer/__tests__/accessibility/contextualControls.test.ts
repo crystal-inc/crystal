@@ -1,6 +1,11 @@
-import { perCornerValue, uniformValue } from '@repo/shared';
+import {
+  cornersToTuple,
+  expandCornerValue,
+  perCornerValue,
+  uniformValue,
+} from '@repo/shared';
 import { describe, expect, it } from 'vitest';
-import { cornerRadiusToTuple, createNode } from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
 import type { PathVertex, TransformComponent } from '@repo/engine/nodes';
 import { computeCombinedBounds, getWorldTransform, WorldTransformCache, worldToScreen } from '@repo/engine/geometry';
 import type { Point, ViewportState } from '@repo/engine/geometry';
@@ -607,7 +612,9 @@ function cornerRadiusPositions(
   const node = graph.getNode(id)!;
   const world = getWorldTransform(graph, id);
   const { width, height } = node.components.transform;
-  const stored = cornerRadiusToTuple(node.components.cornerRadius!.cornerRadius);
+  const stored = cornersToTuple(
+    expandCornerValue(node.components.cornerRadius!.cornerRadius),
+  );
   const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
   return cornerHandleScreenPositions({
     x: world.x,

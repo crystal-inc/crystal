@@ -30,7 +30,7 @@ import type {
   ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
-import type { RadialShapeComponent } from '../nodes/components/RadialShape';
+import type { RadialShapeComponent } from '../nodes/radialShape';
 import { roundTransform } from '../nodes/roundTransform';
 import { hydrateTextFragment, textFragmentToPmJson } from '../nodes/text/textDocFragment';
 import { deepClone } from '../utils/clone';

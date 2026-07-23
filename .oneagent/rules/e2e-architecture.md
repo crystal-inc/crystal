@@ -23,7 +23,8 @@ The root `e2e` workspace currently contains:
 - execution profiles that separate logical target identity from local/remote run placement;
 - composable platform adapters for app lifecycle, input, accessibility, files, and artifacts;
 - a target-neutral core harness and a separate editor/canvas domain harness;
-- shared, platform-specific, visual, performance, future-behavior, and unit suites;
+- shared, platform-specific, visual, performance, and future-behavior product specs;
+- internal framework tests colocated under a source-mirroring `__tests__` tree;
 - a shared vertical editor flow exercised through real WebDriver/Appium input on web and macOS;
 - target-keyed artifacts and renderer-specific visual profiles.
 
@@ -191,22 +192,42 @@ e2e/
 │   ├── executionProfile.ts
 │   ├── remoteProvider.ts
 │   ├── suites.ts
-│   └── wdio.{web,macos,ios,android}.ts
+│   ├── visualBaseline.ts
+│   └── targets/
+│       ├── web.ts
+│       ├── macos.ts
+│       ├── ios.ts
+│       └── android.ts
 ├── harness/
-│   ├── core/                  # target-neutral protocols and capability adapters
-│   ├── editor/                # editor/canvas semantics built on core
+│   ├── core/
+│   │   ├── accessibility/     # target-neutral element access
+│   │   ├── input/             # input composition and driver transports
+│   │   ├── lifecycle/         # app, session, and fixture lifecycle
+│   │   └── runtime/           # targets, execution context, and adapters
+│   ├── editor/
+│   │   └── visual/            # editor visuals and renderer-keyed comparison
+│   ├── native/                # native-only capabilities used by eligible specs
+│   ├── performance/           # reusable performance measurements
 │   ├── index.ts               # public authoring surface
 │   └── README.md              # public harness contracts
-├── tests/
+├── reporting/
+│   └── failureArtifacts/      # collection, identity, redaction, logs, and manifests
+├── specs/
 │   ├── app/
 │   ├── editor/
 │   ├── future/
 │   ├── native/
 │   ├── performance/
 │   ├── renderer/
-│   └── unit/
+│   └── <spec>.e2e.snapshots/  # reviewed baselines owned by that spec and profile
+├── __tests__/                 # internal tests mirroring config/harness/reporting
 └── artifacts/                 # generated and gitignored
 ```
+
+`specs` is exclusively the product E2E authoring surface. `__tests__` validates the framework
+itself and mirrors the source tree so framework internals never mix with product scenarios.
+Visual baselines live beside their owning spec under
+`<spec>.e2e.snapshots/<visualBaselineKey>/<tag>.png`; there is no shared baseline bucket.
 
 Future platform support extends the registries and adapters in these existing boundaries. It must
 not introduce parallel platform implementations of the whole harness.

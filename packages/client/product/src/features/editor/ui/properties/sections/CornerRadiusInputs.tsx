@@ -17,8 +17,8 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
   } = useCornerRadius(ids);
   const nodeId = ids.length === 1 ? ids[0] : undefined;
   // Radial shapes (polygon/star) are uniform-radius-only — never show the
-  // per-corner grid or the link/unlink toggle for them (a tuple would silently
-  // drop all rounding in the kernel).
+  // per-corner grid or the link/unlink toggle for them (per-corner values would
+  // silently drop all rounding in the kernel).
   const showPerCorner = perCorner && supportsPerCorner;
 
   // The smoothing slider stays revealed once opened — independent of its value
@@ -81,18 +81,18 @@ export function CornerRadiusInputs({ ids }: { ids: readonly string[] }) {
           {showPerCorner ? (
             <Properties.Grid>
               {([
-                { corner: 'tl' as const, field: 'topLeft' as const, index: 0 },
-                { corner: 'tr' as const, field: 'topRight' as const, index: 1 },
-                { corner: 'bl' as const, field: 'bottomLeft' as const, index: 3 },
-                { corner: 'br' as const, field: 'bottomRight' as const, index: 2 },
-              ]).map(({ corner, field, index }) => (
+                { iconCorner: 'tl' as const, field: 'topLeft' as const },
+                { iconCorner: 'tr' as const, field: 'topRight' as const },
+                { iconCorner: 'bl' as const, field: 'bottomLeft' as const },
+                { iconCorner: 'br' as const, field: 'bottomRight' as const },
+              ]).map(({ iconCorner, field }) => (
                 <PropertyInput
-                  key={corner}
+                  key={field}
                   nodeId={nodeId}
                   target={{ kind: 'cornerRadius', field }}
-                  label={<CornerRadiusIcon corner={corner} />}
-                  value={values[index]}
-                  onChange={(v) => setCorner(index, v)}
+                  label={<CornerRadiusIcon corner={iconCorner} />}
+                  value={values[field]}
+                  onChange={(v) => setCorner(field, v)}
                   min={0}
                 />
               ))}

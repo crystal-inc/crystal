@@ -8,12 +8,12 @@ import {
   DEFAULT_POLYGON_POINT_COUNT,
   DEFAULT_STAR_POINT_COUNT,
   RADIAL_MIN_AUTHORING_INNER_RATIO,
-} from '../../../src/nodes/components/RadialShape';
+} from '../../src/nodes/radialShape';
 import {
   RADIAL_MIN_POINT_COUNT,
   RADIAL_MAX_POINT_COUNT,
   DEFAULT_STAR_INNER_RATIO,
-} from '../../../src/geometry/radialShape';
+} from '../../src/geometry/radialShape';
 
 describe('RadialShapeComponent validators', () => {
   describe('isValidRadialPointCount (persisted / import model)', () => {
@@ -47,7 +47,9 @@ describe('RadialShapeComponent validators', () => {
 
   describe('isAuthoringInnerRatio (UI control range)', () => {
     it('accepts [0.001, 1] but rejects exact 0', () => {
-      expect(isAuthoringInnerRatio(RADIAL_MIN_AUTHORING_INNER_RATIO)).toBe(true);
+      expect(isAuthoringInnerRatio(RADIAL_MIN_AUTHORING_INNER_RATIO)).toBe(
+        true,
+      );
       expect(isAuthoringInnerRatio(1)).toBe(true);
       expect(isAuthoringInnerRatio(0.382)).toBe(true);
       expect(isAuthoringInnerRatio(0)).toBe(false);
@@ -65,8 +67,14 @@ describe('createRadialShapeComponent (authoring constructor)', () => {
   });
 
   it('builds a star component from a valid count + ratio', () => {
-    const c = createRadialShapeComponent(DEFAULT_STAR_POINT_COUNT, DEFAULT_STAR_INNER_RATIO);
-    expect(c).toEqual({ pointCount: DEFAULT_STAR_POINT_COUNT, innerRatio: DEFAULT_STAR_INNER_RATIO });
+    const c = createRadialShapeComponent(
+      DEFAULT_STAR_POINT_COUNT,
+      DEFAULT_STAR_INNER_RATIO,
+    );
+    expect(c).toEqual({
+      pointCount: DEFAULT_STAR_POINT_COUNT,
+      innerRatio: DEFAULT_STAR_INNER_RATIO,
+    });
     expect(isStarShape(c)).toBe(true);
   });
 

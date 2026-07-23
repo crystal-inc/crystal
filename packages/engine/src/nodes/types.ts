@@ -3,8 +3,10 @@ import type { Fill, Stroke, Effect, BlendMode, RGBA, ImageAdjustments } from '@r
 import type { LayoutConfig, LayoutChildConfig } from '../layout/types';
 import type { ExportResourceLimits } from '../export/ExportPlan';
 import type { ColorModifier } from '../variables/types';
-import type { RadialShapeComponent } from './components/RadialShape';
-import type { CornerRadius } from './components/CornerRadius';
+import type { CornerValue } from '@repo/shared';
+import type { RadialShapeComponent } from './radialShape';
+
+export type CornerRadius = CornerValue<number>;
 
 export type NodeType =
   | 'frame'
@@ -398,7 +400,7 @@ export interface NodeComponents {
   image?: ImageComponent;
   path?: PathComponent;
   /** Parametric params for `polygon` / `star` — the contour is DERIVED via the
-   *  radial-shape kernel, never stored. See `components/RadialShape`. */
+   *  radial-shape kernel, never stored. See `radialShape`. */
   radialShape?: RadialShapeComponent;
 
   // ── Export ────────────────────────────

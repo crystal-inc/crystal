@@ -10,7 +10,7 @@
  * each node's parent already exists when it's added.
  */
 
-import { uniformValue } from '@repo/shared';
+import { cornersFromTuple, perCornerValue, uniformValue } from '@repo/shared';
 import fc from 'fast-check';
 
 import type {
@@ -19,7 +19,7 @@ import type {
   ImageComponent,
   PathComponent,
 } from '@repo/engine/nodes';
-import { cornerRadiusFromTuple, createNode } from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
 import { SceneGraph } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import type { BlendMode, Effect, Fill, ImageScaleMode, Paint, RGBA, Stroke } from '@repo/paint';
@@ -372,7 +372,7 @@ function specToNodeV2(spec: NodeSpecV2): BaseNode {
     init.cornerRadius = {
       cornerRadius: typeof spec.cornerRadius === 'number'
         ? uniformValue(spec.cornerRadius)
-        : cornerRadiusFromTuple(spec.cornerRadius),
+        : perCornerValue(cornersFromTuple(spec.cornerRadius)),
     };
   }
   if (spec.cornerSmoothing !== null) {

@@ -132,7 +132,7 @@ describe('DeltaSerializerV2 — per-side stroke border contour', () => {
 
     const expected = borderRegion(
       { width: 120, height: 80 },
-      { tl: 8, tr: 8, br: 8, bl: 8 },
+      { topLeft: 8, topRight: 8, bottomRight: 8, bottomLeft: 8 },
       weight,
       'outside',
     ).map(subPathToDecoded);

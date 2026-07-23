@@ -6,7 +6,7 @@ export type StrokeCap = 'butt' | 'round' | 'square';
 /**
  * Independent stroke widths per rectangular edge (a per-side border), in the
  * canonical `top / right / bottom / left` order. Self-contained by design — the
- * SDK is dependency-free, so this mirrors `@repo/shared`'s `EdgeValues<number>`
+ * SDK is dependency-free, so this mirrors `@repo/shared`'s `SideValues<number>`
  * by STRUCTURE only, never by import.
  */
 export type StrokeSideWidths = { top: number; right: number; bottom: number; left: number };

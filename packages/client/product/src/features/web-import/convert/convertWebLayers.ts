@@ -1,16 +1,16 @@
-import { generateId, uniformValue } from '@repo/shared';
+import {
+  cornersFromTuple,
+  generateId,
+  perCornerValue,
+  uniformValue,
+} from '@repo/shared';
 import type {
   WebImportAsset,
   WebImportLayerNode,
   WebImportLayerTree,
 } from '@repo/api-contracts';
 import type { ImportWarning } from '@repo/engine/import';
-import {
-  cornerRadiusFromTuple,
-  createNode,
-  type BaseNode,
-  type NodeType,
-} from '@repo/engine/nodes';
+import { createNode, type BaseNode, type NodeType } from '@repo/engine/nodes';
 import { mapKind } from './mapKind';
 import { convertTransform } from './convertTransform';
 import { convertFills, convertStrokes, hasImageFill } from './convertPaint';
@@ -171,7 +171,7 @@ async function processNode(
     node.components.cornerRadius = {
       cornerRadius: typeof layer.cornerRadius === 'number'
         ? uniformValue(layer.cornerRadius)
-        : cornerRadiusFromTuple(layer.cornerRadius),
+        : perCornerValue(cornersFromTuple(layer.cornerRadius)),
     };
   }
 

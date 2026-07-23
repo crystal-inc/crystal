@@ -1,8 +1,8 @@
-import type { RadialShapeComponent } from '../nodes/components/RadialShape';
+import type { RadialShapeComponent } from '../nodes/radialShape';
 import {
   isValidRadialPointCount,
   isPersistableInnerRatio,
-} from '../nodes/components/RadialShape';
+} from '../nodes/radialShape';
 import { SceneSchemaError } from './errors';
 
 /**

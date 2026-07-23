@@ -1,7 +1,7 @@
 import {
   RADIAL_MIN_POINT_COUNT,
   RADIAL_MAX_POINT_COUNT,
-} from '../../geometry/radialShape';
+} from '../geometry/radialShape';
 
 /**
  * Parametric parameters shared by the `polygon` and `star` node types.
@@ -61,7 +61,9 @@ export function isValidRadialPointCount(pointCount: number): boolean {
  * Persisted / import validity for an inner ratio — `undefined` (polygon) or a
  * finite number in `[0, 1]`, exact 0 included.
  */
-export function isPersistableInnerRatio(innerRatio: number | undefined): boolean {
+export function isPersistableInnerRatio(
+  innerRatio: number | undefined,
+): boolean {
   return (
     innerRatio === undefined ||
     (Number.isFinite(innerRatio) &&
