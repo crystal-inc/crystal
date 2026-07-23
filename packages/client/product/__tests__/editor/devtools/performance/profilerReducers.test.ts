@@ -24,7 +24,7 @@ import {
   loafStats,
   type ProfilerFrame,
   type LoafEntry,
-} from '@/features/editor/devtools/profiler/profilerReducers';
+} from '@/features/editor/devtools/tabs/performance/profilerReducers';
 
 /** A zero-valued snapshot with the given overrides — keeps the tests terse. */
 function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {

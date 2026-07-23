@@ -3,12 +3,10 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, act, cleanup, fireEvent } from '@testing-library/react';
 import type { FrameMetricsSnapshot } from '@repo/renderer';
 import { PAINT_BREAKDOWN_ZERO } from '@repo/renderer';
-import { RenderProfilerOverlay } from '@/features/editor/devtools/profiler/RenderProfilerOverlay';
-import {
-  publishFrameMetrics,
-  setProfilerBackend,
-} from '@/features/editor/devtools/profiler/frameMetricsBus';
-import type { ProfilerFrame } from '@/features/editor/devtools/profiler/profilerReducers';
+import { PerformanceTab } from '@/features/editor/devtools/tabs/performance/PerformanceTab';
+import { usePerformanceTab } from '@/features/editor/devtools/tabs/performance/usePerformanceTab';
+import { publishFrameMetrics, setProfilerBackend } from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
+import type { ProfilerFrame } from '@/features/editor/devtools/tabs/performance/profilerReducers';
 
 function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
   const zero = {
@@ -64,14 +62,24 @@ function snap(over: Partial<FrameMetricsSnapshot> = {}): FrameMetricsSnapshot {
 }
 
 function emit(over: Partial<FrameMetricsSnapshot>, timestampMs = 0): void {
-  const frame: ProfilerFrame = { snapshot: snap(over), timestampMs, deltaMs: 16 };
+  const frame: ProfilerFrame = {
+    snapshot: snap(over),
+    timestampMs,
+    deltaMs: 16,
+  };
   act(() => publishFrameMetrics(frame));
 }
 
 /** Emit a frame carrying a `tsEngine` timing + an explicit `dt`. */
 function emitTs(
   over: Partial<FrameMetricsSnapshot>,
-  tsEngine: { serializeMs?: number; viewportMs?: number; chromeMs?: number; presenceMs?: number; backgroundMs?: number },
+  tsEngine: {
+    serializeMs?: number;
+    viewportMs?: number;
+    chromeMs?: number;
+    presenceMs?: number;
+    backgroundMs?: number;
+  },
   deltaMs = 16,
   timestampMs = 0,
 ): void {
@@ -103,41 +111,82 @@ function flushTick(): void {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
   setProfilerBackend('render-core');
 });
 
 afterEach(() => {
   cleanup();
+  vi.restoreAllMocks();
   vi.useRealTimers();
   setProfilerBackend('loading');
 });
 
-/** Open the overlay via the hotkey. */
-function openOverlay(): void {
-  act(() => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'P', metaKey: true, shiftKey: true }));
-  });
+const ALWAYS_VISIBLE = () => true;
+
+function PerformanceTabHarness({
+  isVisible = ALWAYS_VISIBLE,
+}: {
+  isVisible?: () => boolean;
+}) {
+  const state = usePerformanceTab(isVisible);
+  return <PerformanceTab state={state} />;
 }
 
-describe('RenderProfilerOverlay', () => {
-  it('is hidden until toggled and the hotkey toggles visibility', () => {
-    render(<RenderProfilerOverlay />);
-    expect(screen.queryByRole('dialog', { name: 'Render profiler' })).toBeNull();
+describe('PerformanceTab', () => {
+  it('keeps sampling while hidden but skips the 100ms view and sparkline tick until visible', () => {
+    let visible = false;
+    const isVisible = () => visible;
+    render(<PerformanceTabHarness isVisible={isVisible} />);
 
-    openOverlay();
-    expect(screen.getByRole('dialog', { name: 'Render profiler' })).toBeTruthy();
+    emit({ totalFrameUs: 8_000, tilePaintUs: 6_000 }, 10);
+    flushTick();
 
-    // Toggle closes it.
-    openOverlay();
-    expect(screen.queryByRole('dialog', { name: 'Render profiler' })).toBeNull();
+    expect(screen.getByLabelText('Current frame').textContent).toMatch(
+      /dominant:\s*—/,
+    );
+    expect(HTMLCanvasElement.prototype.getContext).not.toHaveBeenCalled();
+
+    visible = true;
+    flushTick();
+
+    expect(screen.getByLabelText('Current frame').textContent).toMatch(
+      /tile_paint/,
+    );
+    expect(HTMLCanvasElement.prototype.getContext).toHaveBeenCalledTimes(1);
+
+    visible = false;
+    emit({ totalFrameUs: 12_000, blitVisibleUs: 9_000 }, 20);
+    flushTick();
+
+    expect(screen.getByLabelText('Current frame').textContent).toMatch(
+      /tile_paint/,
+    );
+    expect(HTMLCanvasElement.prototype.getContext).toHaveBeenCalledTimes(1);
+
+    visible = true;
+    flushTick();
+
+    expect(screen.getByLabelText('Current frame').textContent).toMatch(
+      /blit_visible/,
+    );
+    expect(HTMLCanvasElement.prototype.getContext).toHaveBeenCalledTimes(2);
   });
 
   it('renders fed per-pass + counter metrics under the render-core backend', () => {
-    render(<RenderProfilerOverlay />);
-    openOverlay();
+    render(<PerformanceTabHarness />);
 
     // Feed a frame dominated by tile_paint, then advance the refresh tick.
-    emit({ totalFrameUs: 20_000, tilePaintUs: 18_000, blitVisibleUs: 2_000, paintWalkNodes: 42, saveLayers: 3 }, 1000);
+    emit(
+      {
+        totalFrameUs: 20_000,
+        tilePaintUs: 18_000,
+        blitVisibleUs: 2_000,
+        paintWalkNodes: 42,
+        saveLayers: 3,
+      },
+      1000,
+    );
     flushTick();
 
     // Per-pass legend surfaces the dominant pass + the counters strip its numbers.
@@ -149,8 +198,7 @@ describe('RenderProfilerOverlay', () => {
   });
 
   it('pins an over-budget spike with its dominant-pass cause', () => {
-    render(<RenderProfilerOverlay />);
-    openOverlay();
+    render(<PerformanceTabHarness />);
 
     emit({ totalFrameUs: 98_400, tilePaintUs: 70_000, blitVisibleUs: 12_000 }, 5000);
     flushTick();
@@ -163,8 +211,7 @@ describe('RenderProfilerOverlay', () => {
   });
 
   it('drills into a clicked spike’s paint breakdown (per-kind + per-op)', () => {
-    render(<RenderProfilerOverlay />);
-    openOverlay();
+    render(<PerformanceTabHarness />);
 
     // An over-budget frame carrying a paint breakdown: 3 rects + 1 frame painted,
     // issuing 3 solid fills + 1 clip (the frame's clip).
@@ -174,7 +221,13 @@ describe('RenderProfilerOverlay', () => {
         tilePaintUs: 70_000,
         blitVisibleUs: 12_000,
         paintWalkNodes: 4,
-        paint: { ...PAINT_BREAKDOWN_ZERO, rect: 3, frame: 1, solidFills: 3, clips: 1 },
+        paint: {
+          ...PAINT_BREAKDOWN_ZERO,
+          rect: 3,
+          frame: 1,
+          solidFills: 3,
+          clips: 1,
+        },
       },
       5000,
     );
@@ -204,14 +257,12 @@ describe('RenderProfilerOverlay', () => {
 
   it('degrades gracefully while the renderer is loading', () => {
     setProfilerBackend('loading');
-    render(<RenderProfilerOverlay />);
-    openOverlay();
+    render(<PerformanceTabHarness />);
     expect(screen.getByText(/render-core not active/)).toBeTruthy();
   });
 
   it('record toggle flips the button + shows the rec indicator', () => {
-    render(<RenderProfilerOverlay />);
-    openOverlay();
+    render(<PerformanceTabHarness />);
 
     const recordBtn = screen.getByRole('button', { name: 'record' });
     act(() => {
@@ -227,8 +278,7 @@ describe('RenderProfilerOverlay', () => {
   });
 
   it('renders the prominent CURRENT-frame readout and updates it', () => {
-    render(<RenderProfilerOverlay />);
-    openOverlay();
+    render(<PerformanceTabHarness />);
 
     emitTs({ totalFrameUs: 8_000, tilePaintUs: 6_000 }, { serializeMs: 2 }, 16);
     flushTick();
@@ -245,8 +295,7 @@ describe('RenderProfilerOverlay', () => {
   });
 
   it('shows the frame-budget bar with three buckets (wasm / ts / browser-gap)', () => {
-    render(<RenderProfilerOverlay />);
-    openOverlay();
+    render(<PerformanceTabHarness />);
 
     // dt 16, wasm 8ms, ts 4ms → gap 4ms.
     emitTs({ totalFrameUs: 8_000 }, { serializeMs: 4 }, 16);
@@ -263,8 +312,7 @@ describe('RenderProfilerOverlay', () => {
   });
 
   it('renders the thread / worker / GPU / LoAF lanes', () => {
-    render(<RenderProfilerOverlay />);
-    openOverlay();
+    render(<PerformanceTabHarness />);
 
     emitTs({ totalFrameUs: 8_000, flushSubmitUs: 1_500 }, { serializeMs: 1 }, 16);
     flushTick();
@@ -274,24 +322,5 @@ describe('RenderProfilerOverlay', () => {
     expect(screen.getByText(/image-decode/)).toBeTruthy();
     expect(screen.getByText(/^gpu$/)).toBeTruthy();
     expect(screen.getByText(/^loaf$/)).toBeTruthy();
-  });
-
-  it('drags the panel via the header (pointer events move it)', () => {
-    render(<RenderProfilerOverlay />);
-    openOverlay();
-
-    const dialog = screen.getByRole('dialog', { name: 'Render profiler' });
-    const handle = screen.getByLabelText('Profiler drag handle');
-    const startLeft = dialog.style.left;
-
-    act(() => {
-      fireEvent.pointerDown(handle, { clientX: 100, clientY: 100, pointerId: 1 });
-      fireEvent.pointerMove(handle, { clientX: 60, clientY: 140, pointerId: 1 });
-      fireEvent.pointerUp(handle, { clientX: 60, clientY: 140, pointerId: 1 });
-    });
-
-    // The panel moved — its inline left/top changed from the starting position.
-    expect(dialog.style.left).not.toBe(startLeft);
-    expect(dialog.style.top).toBeTruthy();
   });
 });

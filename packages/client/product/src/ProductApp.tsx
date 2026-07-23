@@ -32,8 +32,8 @@ const FlipGateSpikeScreen = lazy(() =>
   })),
 );
 import { useMountEffect } from '@repo/shared/react';
-import { installDevTrace } from '@repo/shared';
-import { maybeStartMetricsStream } from '@/features/editor/devtools/profiler/metricsStream';
+import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
+import { maybeStartMetricsStream } from '@/features/editor/devtools/tabs/performance/metricsStream';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import { getClientHost } from '@/platform';
 import type { ProductComposition, ProductScreens } from './composition';
@@ -47,7 +47,7 @@ const DevAi = import.meta.env.DEV
     )
   : null;
 
-if (import.meta.env.DEV) installDevTrace();
+if (import.meta.env.DEV) installEditorDevtools();
 
 function AppRoutes({ screens }: { screens: ProductScreens }) {
   const { route } = useNavigation();

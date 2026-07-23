@@ -1,8 +1,4 @@
-/**
- * Panel position + drag handling for the DEV-only render profiler. Owns the
- * persisted position (localStorage), the viewport clamp, and the header pointer
- * drag. Split out of `RenderProfilerOverlay` so the container stays a thin shell.
- */
+/** Persisted position and header drag handling for the editor devtools window. */
 
 import { useRef, useState, useCallback } from 'react';
 import { useMountEffect } from '@repo/shared/react';
@@ -10,7 +6,7 @@ import { useMountEffect } from '@repo/shared/react';
 /** Panel width (px) — used by the drag clamp AND the container's panel style. */
 export const PANEL_W = 380;
 /** localStorage key for the persisted panel position. */
-const POS_KEY = 'render-profiler-pos';
+const POS_KEY = 'editor-devtools-pos';
 
 export interface PanelPos {
   x: number;
@@ -21,7 +17,10 @@ export interface PanelPos {
 function clampPos(x: number, y: number): PanelPos {
   const maxX = Math.max(0, window.innerWidth - PANEL_W);
   const maxY = Math.max(0, window.innerHeight - 32);
-  return { x: Math.min(Math.max(0, x), maxX), y: Math.min(Math.max(0, y), maxY) };
+  return {
+    x: Math.min(Math.max(0, x), maxX),
+    y: Math.min(Math.max(0, y), maxY),
+  };
 }
 
 /** Read the persisted panel position; defaults to the top-right corner. */

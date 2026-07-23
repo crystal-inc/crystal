@@ -1,13 +1,8 @@
 /**
- * The DATA layer for the DEV-only render profiler overlay. Owns every live signal
- * the overlay paints: the metrics-bus + backend subscriptions, the LoAF observer,
- * the recording / spike / threshold / selected-frame state, and the 10Hz DOM
- * refresh that reduces the rolling window into a single {@link OverlayView}. Split
- * out of `RenderProfilerOverlay` so the container is a thin presentational shell.
- *
- * To stay cheap it SAMPLES every frame into refs but only recomputes the view at
- * ~10Hz (a `setInterval`), and paints the sparkline into a `<canvas>` (whose ref
- * it exposes) rather than per-bar DOM.
+ * Live performance data/controller for the editor devtools Performance tab.
+ * Frame subscriptions and recording stay alive for the lifetime of the devtools
+ * root, while the 10Hz derived-view tick exits immediately when this tab is not
+ * visible.
  */
 
 import { useRef, useState, useCallback } from 'react';
@@ -116,9 +111,8 @@ const EMPTY_VIEW: OverlayView = {
   blitStretchPeak: 1,
 };
 
-/** The full live state the overlay container renders from. */
-export interface RenderProfilerState {
-  open: boolean;
+/** The full live state rendered by the Performance tab. */
+export interface PerformanceTabState {
   backend: ProfilerBackend;
   view: OverlayView;
   spikes: SpikeCapture[];
@@ -132,8 +126,6 @@ export interface RenderProfilerState {
   selectedFrame: ProfilerFrame | null;
   /** The sparkline canvas ref — the tick paints into it; the container mounts it. */
   sparkRef: React.RefObject<HTMLCanvasElement | null>;
-  // actions
-  close: () => void;
   setThreshold: (ms: number) => void;
   onSparkClick: (e: React.MouseEvent<HTMLCanvasElement>) => void;
   startRecording: () => void;
@@ -143,8 +135,7 @@ export interface RenderProfilerState {
   togglePhantomCheck: (checked: boolean) => void;
 }
 
-export function useRenderProfiler(): RenderProfilerState {
-  const [open, setOpen] = useState(false);
+export function usePerformanceTab(isVisible: () => boolean): PerformanceTabState {
   const [backend, setBackend] = useState<ProfilerBackend>(getProfilerBackend());
   const [view, setView] = useState<OverlayView>(EMPTY_VIEW);
   const [spikes, setSpikes] = useState<SpikeCapture[]>([]);
@@ -172,7 +163,6 @@ export function useRenderProfiler(): RenderProfilerState {
   const thresholdRef = useRef(thresholdMs);
   const originRef = useRef<number | null>(null);
   const sparkRef = useRef<HTMLCanvasElement | null>(null);
-  const openRef = useRef(open);
   const loafRef = useRef<LoafEntry[]>([]);
 
   // The live threshold for the per-frame spike check + the 10Hz tick. Updated
@@ -181,22 +171,6 @@ export function useRenderProfiler(): RenderProfilerState {
     thresholdRef.current = ms;
     setThresholdMs(ms);
   }, []);
-
-  // Toggle hotkey: Cmd/Ctrl+Shift+P (no clash — plain P is the pen tool).
-  useMountEffect(() => {
-    const onKey = (e: KeyboardEvent): void => {
-      if ((e.metaKey || e.ctrlKey) && e.shiftKey && (e.key === 'P' || e.key === 'p')) {
-        e.preventDefault();
-        setOpen((v) => {
-          const next = !v;
-          openRef.current = next;
-          return next;
-        });
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  });
 
   // LoAF observer — captures recent long-animation-frame entries (the browser's
   // own "what blocked main thread"). Graceful no-op where unsupported.
@@ -209,15 +183,24 @@ export function useRenderProfiler(): RenderProfilerState {
     }
     const observer = new PerformanceObserver((list) => {
       for (const entry of list.getEntries()) {
-        const e = entry as PerformanceEntry & { duration: number; blockingDuration?: number };
-        loafRef.current.push({ durationMs: e.duration, blockingDurationMs: e.blockingDuration ?? 0 });
+        const e = entry as PerformanceEntry & {
+          duration: number;
+          blockingDuration?: number;
+        };
+        loafRef.current.push({
+          durationMs: e.duration,
+          blockingDurationMs: e.blockingDuration ?? 0,
+        });
       }
       if (loafRef.current.length > LOAF_CAP) {
         loafRef.current.splice(0, loafRef.current.length - LOAF_CAP);
       }
     });
     try {
-      observer.observe({ type: 'long-animation-frame', buffered: true } as PerformanceObserverInit);
+      observer.observe({
+        type: 'long-animation-frame',
+        buffered: true,
+      } as PerformanceObserverInit);
     } catch {
       // ignore — observer type unsupported at runtime.
     }
@@ -263,10 +246,10 @@ export function useRenderProfiler(): RenderProfilerState {
 
   // 10Hz DOM refresh: recompute the derived views from the window ref + the
   // worker instrumentation snapshot + the LoAF buffer, and paint the sparkline.
-  // Only runs while open (no work when the overlay is hidden).
+  // Only runs while the Performance tab is visible.
   useMountEffect(() => {
     const tick = (): void => {
-      if (!openRef.current) return;
+      if (!isVisible()) return;
       const frames = windowRef.current;
       const ft = computeFrameTimeStats(frames, thresholdRef.current);
       const avgFrames = frames.slice(-AVG_FRAMES);
@@ -322,11 +305,6 @@ export function useRenderProfiler(): RenderProfilerState {
     return () => window.clearInterval(id);
   });
 
-  const close = useCallback(() => {
-    openRef.current = false;
-    setOpen(false);
-  }, []);
-
   // Click a sparkline bar → freeze that frame for the paint-breakdown drill-down.
   // Maps the click's x-fraction across the canvas to an index in the live window
   // (read at click time), then captures that stable `ProfilerFrame`.
@@ -375,7 +353,6 @@ export function useRenderProfiler(): RenderProfilerState {
   }, []);
 
   return {
-    open,
     backend,
     view,
     spikes,
@@ -387,7 +364,6 @@ export function useRenderProfiler(): RenderProfilerState {
     thresholdMs,
     selectedFrame,
     sparkRef,
-    close,
     setThreshold,
     onSparkClick,
     startRecording,
