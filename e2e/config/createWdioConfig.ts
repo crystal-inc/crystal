@@ -17,6 +17,10 @@ import {
   supportsCapability,
   type E2ETarget,
 } from "../harness/core/runtime/target.ts";
+import {
+  beginTestFile,
+  endTestFile,
+} from "../harness/core/runtime/testFile.ts";
 import { isVisualBaselineUpdate } from "./visualBaseline.ts";
 import { wdioSuitesForTarget } from "./suites.ts";
 
@@ -59,11 +63,6 @@ export function createWdioConfig(
     captureNativeVideo: isNativeVideoCapture(),
   });
   const visualServiceOptions = {
-    baselineFolder: resolve(
-      e2eRoot,
-      "baselines",
-      execution.profile.visualBaselineKey,
-    ),
     screenshotPath: artifactPath(execution, "visual"),
     formatImageName: "{tag}",
     autoSaveBaseline: isVisualBaselineUpdate(),
@@ -105,7 +104,16 @@ export function createWdioConfig(
     services: supportsCapability(target, "visualComparison")
       ? visualServices[visualAdapterKey(target)]
       : [],
-    beforeTest: artifactHooks.beforeTest,
-    afterTest: artifactHooks.afterTest,
+    beforeTest(test, context): void {
+      beginTestFile(test);
+      artifactHooks.beforeTest(test, context);
+    },
+    async afterTest(test, context, result): Promise<void> {
+      try {
+        await artifactHooks.afterTest(test, context, result);
+      } finally {
+        endTestFile();
+      }
+    },
   };
 }

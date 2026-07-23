@@ -6,6 +6,10 @@ import { _setGlobal } from "@wdio/globals";
 import { createApp } from "../../../../harness/core/lifecycle/app.ts";
 import { selectorForAccessibleName } from "../../../../harness/core/accessibility/element.ts";
 import { configureExecution } from "../../../../harness/core/runtime/execution.ts";
+import {
+  beginTestFile,
+  endTestFile,
+} from "../../../../harness/core/runtime/testFile.ts";
 import { createInput } from "../../../../harness/core/input/input.ts";
 import {
   MACOS_TARGET,
@@ -306,7 +310,12 @@ test("one canonical target survives active-target mutation across app, editor, l
     width: 100,
     height: 20,
   });
-  await harness.editor.canvas.matchVisual("rectangle-moved");
+  beginTestFile({ file: "/repo/e2e/specs/editor/move-node.e2e.ts" });
+  try {
+    await harness.editor.canvas.matchVisual("rectangle-moved");
+  } finally {
+    endTestFile();
+  }
 
   assert.deepEqual(recording.urls, ["/"]);
   assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);

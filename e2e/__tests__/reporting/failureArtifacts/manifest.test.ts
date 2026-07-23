@@ -494,8 +494,8 @@ test("visual actual/diff PNGs are referenced by the manifest; the dead expected 
       "visual",
     );
     // Seed all three buckets — including a stray `expected` — to prove the scan
-    // references only `actual`/`diff` (@wdio/visual-service writes the baseline
-    // to `baselineFolder`, never `screenshotPath/expected`, so it is never real).
+    // references only `actual`/`diff`; committed spec-owned baselines never live
+    // under `screenshotPath/expected`, so that bucket is not real.
     for (const bucket of ["actual", "expected", "diff"] as const) {
       const dir = join(visualRoot, bucket);
       await mkdir(dir, { recursive: true });
