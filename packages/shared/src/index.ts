@@ -4,22 +4,50 @@ export { decodeDataUrl, type DataUrlDecodeResult } from './utils/dataUrl';
 export { computeImageHash } from './utils/imageHash';
 export { readFileAsDataURL, getImageDimensions } from './utils/image';
 export {
-  EDGE_KEYS,
-  type Edge,
-  type EdgeValues,
-  uniformEdges,
-  mapEdges,
-  edgeValuesEqual,
-} from './utils/edgeValues';
-export { type CornerValues } from './utils/cornerValues';
-export {
   type UniformValue,
-  type PerSideValue,
-  type PerCornerValue,
   uniformValue,
+  isUniformValue,
+  uniformValueOrNull,
+} from './values/distributedValue';
+export {
+  SIDE_KEYS,
+  type Side,
+  type SideValues,
+  type SideValue,
+  type PerSideValue,
   perSideValue,
+  uniformSides,
+  sideValueAt,
+  expandSideValue,
+  withSideValue,
+  mapSides,
+  mapSideValue,
+  cloneSideValue,
+  sideValuesEqual,
+  sideValueEqual,
+  isPerSideValue,
+} from './values/sideValue';
+export {
+  CORNER_KEYS,
+  type Corner,
+  type CornerValues,
+  type CornerTuple,
+  type CornerValue,
+  type PerCornerValue,
   perCornerValue,
-} from './utils/distributedValue';
+  uniformCorners,
+  cornerValueAt,
+  expandCornerValue,
+  withCornerValue,
+  mapCorners,
+  mapCornerValue,
+  cloneCornerValue,
+  cornerValuesEqual,
+  cornerValueEqual,
+  isPerCornerValue,
+  cornersFromTuple,
+  cornersToTuple,
+} from './values/cornerValue';
 export { createRefCountedPool, type RefCountedPool } from './utils/refCountedPool';
 export { hasMod } from './utils/modifiers';
 export {

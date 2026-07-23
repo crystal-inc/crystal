@@ -1,10 +1,10 @@
-import { uniformValue } from '@repo/shared';
-import { cropTransformIsIdentity, type BaseNode } from '../nodes/types';
 import {
-  cornerRadiusToTuple,
-  isPerCornerRadius,
-  uniformCornerRadiusValue,
-} from '../nodes/components/CornerRadius';
+  expandCornerValue,
+  isPerCornerValue,
+  uniformValue,
+  uniformValueOrNull,
+} from '@repo/shared';
+import { cropTransformIsIdentity, type BaseNode } from '../nodes/types';
 import { imageAdjustmentsAreNeutral } from '@repo/paint';
 import { hasComponent } from '../nodes/guards';
 import { getGeometryConfig } from '../nodes/typeConfig';
@@ -105,15 +105,21 @@ function rectGeometry(node: BaseNode, ctx: SerializeContext): Geometry {
   const radius = hasComponent(node, 'cornerRadius')
     ? node.components.cornerRadius.cornerRadius
     : uniformValue(0);
-  if (isPerCornerRadius(radius)) {
-    const [tl, tr, br, bl] = cornerRadiusToTuple(radius);
-    if (tl === tr && tr === br && br === bl) {
-      const rr = tl > 0 ? ` rx="${fmt(tl, p)}" ry="${fmt(tl, p)}"` : '';
+  if (isPerCornerValue(radius)) {
+    const values = expandCornerValue(radius);
+    if (
+      values.topLeft === values.topRight
+      && values.topRight === values.bottomRight
+      && values.bottomRight === values.bottomLeft
+    ) {
+      const rr = values.topLeft > 0
+        ? ` rx="${fmt(values.topLeft, p)}" ry="${fmt(values.topLeft, p)}"`
+        : '';
       return { tag: 'rect', attrs: `${box}${rr}` };
     }
-    return { tag: 'path', attrs: `d="${roundedRectPathD(t.width, t.height, cornerRadiusToTuple(radius), p)}"` };
+    return { tag: 'path', attrs: `d="${roundedRectPathD(t.width, t.height, values, p)}"` };
   }
-  const scalar = uniformCornerRadiusValue(radius)!;
+  const scalar = uniformValueOrNull(radius)!;
   const rr = scalar > 0 ? ` rx="${fmt(scalar, p)}" ry="${fmt(scalar, p)}"` : '';
   return { tag: 'rect', attrs: `${box}${rr}` };
 }

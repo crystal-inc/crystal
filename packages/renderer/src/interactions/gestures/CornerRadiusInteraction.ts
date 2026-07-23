@@ -1,10 +1,12 @@
-import { uniformValue } from '@repo/shared';
+import {
+  CORNER_KEYS,
+  cornerValueEqual,
+  isPerCornerValue,
+  uniformValue,
+  withCornerValue,
+} from '@repo/shared';
 import { visualToStoredCorner, type Point } from '@repo/engine/geometry';
 import {
-  CORNER_RADIUS_CORNERS,
-  cornerRadiusEqual,
-  isPerCornerRadius,
-  withCornerRadius,
   type CornerRadius,
 } from '@repo/engine/nodes';
 import type { SharedEngineContext } from '../../core/EnginePlugin';
@@ -117,7 +119,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     const len = Math.sqrt(dx * dx + dy * dy) || 1;
 
     const currentRadius = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
-    const perCorner = e.altKey || isPerCornerRadius(currentRadius);
+    const perCorner = e.altKey || isPerCornerValue(currentRadius);
 
     const gesture = new NodeLiveEditSession({
       presence: this.context.presence,
@@ -169,7 +171,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
     let nextRadius: CornerRadius;
     if (perCorner) {
       const current = node.components.cornerRadius?.cornerRadius ?? uniformValue(0);
-      nextRadius = withCornerRadius(current, CORNER_RADIUS_CORNERS[storedCornerIndex], rounded);
+      nextRadius = withCornerValue(current, CORNER_KEYS[storedCornerIndex], rounded);
     } else {
       nextRadius = uniformValue(rounded);
     }
@@ -199,7 +201,7 @@ export class CornerRadiusInteraction implements CanvasInteraction {
       return;
     }
 
-    const changed = !cornerRadiusEqual(lastRadius, startRadius);
+    const changed = !cornerValueEqual(lastRadius, startRadius);
 
     // Wrap commit + cleanup in try/finally: a thrown AtomicError from a
     // failing canonical op must not leave a stuck preview overlay or a

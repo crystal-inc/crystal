@@ -1,5 +1,10 @@
-import { generateId, perCornerValue, uniformValue } from '@repo/shared';
-import { mapStrokeWeight } from '@repo/paint';
+import {
+  generateId,
+  mapCornerValue,
+  mapSideValue,
+  perCornerValue,
+  uniformValue,
+} from '@repo/shared';
 import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
@@ -32,7 +37,6 @@ import type { PushWarning } from './importWarnings';
 import {
   createNode,
   getParentingConfig,
-  mapCornerRadius,
   isPersistableInnerRatio,
   isValidRadialPointCount,
   type BaseNode,
@@ -117,14 +121,17 @@ function scaleFlattenedSubtree(
     const cr = node.components.cornerRadius;
     if (cr) {
       node.components.cornerRadius = {
-        cornerRadius: mapCornerRadius(cr.cornerRadius, (radius) => radius * sx),
+        cornerRadius: mapCornerValue(cr.cornerRadius, (radius) => radius * sx),
       };
     }
 
     const st = node.components.strokes;
     if (st) {
       node.components.strokes = {
-        strokes: st.strokes.map((s) => ({ ...s, weight: mapStrokeWeight(s.weight, (w) => w * sx) })),
+        strokes: st.strokes.map((s) => ({
+          ...s,
+          weight: mapSideValue(s.weight, (weight) => weight * sx),
+        })),
       };
     }
   }

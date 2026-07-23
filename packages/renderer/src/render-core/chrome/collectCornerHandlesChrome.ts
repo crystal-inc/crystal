@@ -1,4 +1,8 @@
-import { uniformValue } from '@repo/shared';
+import {
+  cornersToTuple,
+  expandCornerValue,
+  uniformValue,
+} from '@repo/shared';
 /**
  * Walk the current selection + presence overrides into the WORLD-space
  * corner-radius drag handles the chrome pass consumes
@@ -20,7 +24,7 @@ import { uniformValue } from '@repo/shared';
  * blit used so the handles can't swim.
  */
 import type { WorldTransformCache } from '@repo/engine/geometry';
-import { cornerRadiusToTuple, hasComponent } from '@repo/engine/nodes';
+import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import type { PresenceProvider } from '../../core/PresenceProvider';
 import { getEffectiveLocalSize, getEffectiveWorldTransform } from '../../core/effectiveTransform';
@@ -68,7 +72,7 @@ export function collectCornerHandlesChrome(
   const cr = presenceOverride?.cornerRadius?.cornerRadius
     ?? node.components.cornerRadius?.cornerRadius
     ?? uniformValue(0);
-  const stored = cornerRadiusToTuple(cr);
+  const stored = cornersToTuple(expandCornerValue(cr));
 
   // The Rust chrome pass places handle i at box-corner i (frac order, no flip),
   // matching `cornerHandleScreenPositions`. For a flipped node the radius painted

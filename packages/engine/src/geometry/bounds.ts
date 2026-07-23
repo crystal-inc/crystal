@@ -1,6 +1,6 @@
 import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
-import type { EdgeValues } from '@repo/shared';
+import type { SideValues } from '@repo/shared';
 import { getWorldTransform } from './worldTransform';
 import { getRotatedCornersWorld, boundsFromPoints } from './transform';
 import { strokeOutwardExtents } from './borderGeometry';
@@ -77,7 +77,7 @@ export function getNodeWorldBounds(graph: SceneGraphLike, id: string): Bounds {
  * (top ≠ right ≠ …) so selection bounds match the painted border rather than
  * over-extending by the widest side. 0 on every side when there are no strokes.
  */
-export function getNodeStrokeOutsetPerSide(node: BaseNode): EdgeValues<number> {
+export function getNodeStrokeOutsetPerSide(node: BaseNode): SideValues<number> {
   const acc = { top: 0, right: 0, bottom: 0, left: 0 };
   if (!hasComponent(node, 'strokes')) return acc;
   for (const stroke of node.components.strokes.strokes) {

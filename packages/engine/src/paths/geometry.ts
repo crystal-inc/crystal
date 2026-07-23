@@ -1,8 +1,8 @@
 import type { PathVertex, SubPath, BaseNode } from '../nodes/types';
+import { uniformValueOrNull } from '@repo/shared';
 import { hasComponent } from '../nodes/guards';
 import { getGeometryConfig } from '../nodes/typeConfig';
 import { buildRadialContour } from '../geometry/radialShape';
-import { uniformCornerRadiusValue } from '../nodes/components/CornerRadius';
 import { rectToSubPath, ellipseToSubPath, lineToSubPath } from './conversion';
 
 export interface PathBounds {
@@ -117,7 +117,7 @@ export function nodeToSubPaths(node: BaseNode): SubPath[] {
 function radialNodeToSubPaths(node: BaseNode, width: number, height: number): SubPath[] {
   if (!hasComponent(node, 'radialShape')) return [];
   const radius = hasComponent(node, 'cornerRadius') ? node.components.cornerRadius.cornerRadius : undefined;
-  const cornerRadius = radius ? uniformCornerRadiusValue(radius) : 0;
+  const cornerRadius = radius ? uniformValueOrNull(radius) : 0;
   if (cornerRadius === null) return [];
   const cornerSmoothing = hasComponent(node, 'cornerSmoothing')
     ? node.components.cornerSmoothing.cornerSmoothing

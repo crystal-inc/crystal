@@ -1,6 +1,6 @@
 import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
-import type { EdgeValues } from '@repo/shared';
+import type { CornerValues, SideValues } from '@repo/shared';
 import {
   roundedRectContour,
   borderRegion,
@@ -14,15 +14,20 @@ import { rectToSubPath } from '../../src/paths/conversion';
 // is the contract, so it is pinned here explicitly.
 const KAPPA = 0.5522847498;
 
-const zeroInsets: EdgeValues<number> = { top: 0, right: 0, bottom: 0, left: 0 };
-function uniformInsets(value: number): EdgeValues<number> {
+const zeroInsets: SideValues<number> = { top: 0, right: 0, bottom: 0, left: 0 };
+function uniformInsets(value: number): SideValues<number> {
   return { top: value, right: value, bottom: value, left: value };
 }
 function corner(rx: number, ry: number = rx): PerCornerEllipse {
   return { rx, ry };
 }
 function uniformRadii(r: number): CornerRadii {
-  return { tl: corner(r), tr: corner(r), br: corner(r), bl: corner(r) };
+  return {
+    topLeft: corner(r),
+    topRight: corner(r),
+    bottomRight: corner(r),
+    bottomLeft: corner(r),
+  };
 }
 const zeroRadii = uniformRadii(0);
 
@@ -126,10 +131,10 @@ describe('roundedRectContour', () => {
 
   it('elliptical corner rx≠ry ⇒ horizontal handle uses rx*KAPPA, vertical uses ry*KAPPA', () => {
     const radii: CornerRadii = {
-      tl: corner(20, 8),
-      tr: corner(0, 0),
-      br: corner(0, 0),
-      bl: corner(0, 0),
+      topLeft: corner(20, 8),
+      topRight: corner(0, 0),
+      bottomRight: corner(0, 0),
+      bottomLeft: corner(0, 0),
     };
     const sub = roundedRectContour({
       width: 200,
@@ -155,10 +160,10 @@ describe('roundedRectContour', () => {
 
   it('a corner clamped to rx=ry=0 collapses to a single sharp straight vertex', () => {
     const radii: CornerRadii = {
-      tl: corner(0, 0),
-      tr: corner(10),
-      br: corner(10),
-      bl: corner(10),
+      topLeft: corner(0, 0),
+      topRight: corner(10),
+      bottomRight: corner(10),
+      bottomLeft: corner(10),
     };
     const sub = roundedRectContour({
       width: 100,
@@ -182,8 +187,8 @@ describe('roundedRectContour', () => {
 // -- borderRegion: alignment split + CSS elliptical inner corners -------------
 
 /** Per-corner scalar (circular) radii — the rect's own corner radii. */
-function scalarRadii(r: number): { tl: number; tr: number; br: number; bl: number } {
-  return { tl: r, tr: r, br: r, bl: r };
+function scalarRadii(r: number): CornerValues<number> {
+  return { topLeft: r, topRight: r, bottomRight: r, bottomLeft: r };
 }
 
 interface BBox {
@@ -214,10 +219,10 @@ function boundsOf(sub: SubPath): BBox {
 function innerCornerRadii(inner: SubPath, L: number, T: number, R: number, B: number) {
   const v = inner.vertices;
   return {
-    tl: { rx: v[1]!.x - L, ry: v[0]!.y - T },
-    tr: { rx: R - v[2]!.x, ry: v[3]!.y - T },
-    br: { rx: R - v[5]!.x, ry: B - v[4]!.y },
-    bl: { rx: v[6]!.x - L, ry: B - v[7]!.y },
+    topLeft: { rx: v[1]!.x - L, ry: v[0]!.y - T },
+    topRight: { rx: R - v[2]!.x, ry: v[3]!.y - T },
+    bottomRight: { rx: R - v[5]!.x, ry: B - v[4]!.y },
+    bottomLeft: { rx: v[6]!.x - L, ry: B - v[7]!.y },
   };
 }
 
@@ -317,17 +322,17 @@ describe('borderRegion', () => {
 
     const got = innerCornerRadii(inner!, L, T, R, B);
     // tl: rx = 8 - left(6) = 2 ; ry = 8 - top(10) = -2 → 0
-    expect(got.tl.rx).toBeCloseTo(2);
-    expect(got.tl.ry).toBeCloseTo(0);
+    expect(got.topLeft.rx).toBeCloseTo(2);
+    expect(got.topLeft.ry).toBeCloseTo(0);
     // tr: rx = 8 - right(2) = 6 ; ry = 8 - top(10) = -2 → 0
-    expect(got.tr.rx).toBeCloseTo(6);
-    expect(got.tr.ry).toBeCloseTo(0);
+    expect(got.topRight.rx).toBeCloseTo(6);
+    expect(got.topRight.ry).toBeCloseTo(0);
     // br: rx = 8 - right(2) = 6 ; ry = 8 - bottom(4) = 4
-    expect(got.br.rx).toBeCloseTo(6);
-    expect(got.br.ry).toBeCloseTo(4);
+    expect(got.bottomRight.rx).toBeCloseTo(6);
+    expect(got.bottomRight.ry).toBeCloseTo(4);
     // bl: rx = 8 - left(6) = 2 ; ry = 8 - bottom(4) = 4
-    expect(got.bl.rx).toBeCloseTo(2);
-    expect(got.bl.ry).toBeCloseTo(4);
+    expect(got.bottomLeft.rx).toBeCloseTo(2);
+    expect(got.bottomLeft.ry).toBeCloseTo(4);
   });
 
   it('a zero-width side leaves the outer and inner edges coincident (no border there)', () => {

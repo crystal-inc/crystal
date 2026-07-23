@@ -33,14 +33,24 @@ describe('subPathsToPathD', () => {
 
 describe('roundedRectPathD', () => {
   it('emits arc corners for non-uniform per-corner radii', () => {
-    const d = roundedRectPathD(100, 100, [10, 0, 5, 0]);
+    const d = roundedRectPathD(100, 100, {
+      topLeft: 10,
+      topRight: 0,
+      bottomRight: 5,
+      bottomLeft: 0,
+    });
     expect(d).toContain('A 10 10');
     expect(d).toContain('A 5 5');
     expect(d).toMatch(/Z$/);
   });
 
   it('clamps a radius to half the smaller dimension', () => {
-    const d = roundedRectPathD(20, 10, [100, 100, 100, 100]);
+    const d = roundedRectPathD(20, 10, {
+      topLeft: 100,
+      topRight: 100,
+      bottomRight: 100,
+      bottomLeft: 100,
+    });
     // half of min(20,10) === 5
     expect(d).toContain('A 5 5');
   });

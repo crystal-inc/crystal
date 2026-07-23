@@ -7,7 +7,7 @@ import { DEFAULT_STAR_INNER_RATIO } from '../../src/geometry/radialShape';
 import {
   DEFAULT_POLYGON_POINT_COUNT,
   DEFAULT_STAR_POINT_COUNT,
-} from '../../src/nodes/components/RadialShape';
+} from '../../src/nodes/radialShape';
 
 describe('createNode — polygon / star', () => {
   let counter = 0;

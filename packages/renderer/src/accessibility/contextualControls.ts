@@ -9,7 +9,8 @@ import {
   type Point,
   type ViewportState,
 } from '@repo/engine/geometry';
-import { cornerRadiusToTuple, hasComponent } from '@repo/engine/nodes';
+import { cornersToTuple, expandCornerValue } from '@repo/shared';
+import { hasComponent } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
 import { CORNER_RADIUS_MIN_SIZE } from '../config';
 import { cornerHandleScreenPositions, rotationControlScreenPoint } from '../interactions/helpers/chromeHitTest';
@@ -317,7 +318,9 @@ export function projectCornerRadiusControls(
     return [];
   }
 
-  const stored = cornerRadiusToTuple(node.components.cornerRadius.cornerRadius);
+  const stored = cornersToTuple(
+    expandCornerValue(node.components.cornerRadius.cornerRadius),
+  );
   // Visual-corner order: a flipped node reads the radius painted at each box corner.
   const radii = toVisualCornerOrder(stored, node.components.transform.flipHorizontal ?? false);
 

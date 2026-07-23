@@ -1,6 +1,6 @@
-import { uniformValue } from '@repo/shared';
+import { sideValueAt, uniformValue, type Side } from '@repo/shared';
 import { useState, type JSX } from 'react';
-import { strokeScalarWidth, strokeWeightEdge, type Stroke, type BlendMode, type Paint, type RGBA } from '@repo/paint';
+import { strokeScalarWidth, type Stroke, type BlendMode, type Paint, type RGBA } from '@repo/paint';
 import { useStroke } from '../hooks/useStroke';
 import { Properties } from '../index';
 import { PropertyInput, PaintRow, MixedPaintRow } from '../inputs';
@@ -20,15 +20,14 @@ import { DocumentColors } from '@/features/editor/ui/properties/color';
 import { BLEND_OPTIONS } from '@/features/editor/core/constants';
 import { useStableTargetKey } from '@/features/editor/core/values/hooks';
 import type { BindingTarget } from '@repo/engine/variables';
-import type { Edge } from '@repo/shared';
 
 /** Per-side stroke-width inputs, ordered + iconed to mirror the padding grid
  *  (top / right / bottom / left → a 2×2 grid). */
-const STROKE_EDGES: readonly { edge: Edge; Icon: () => JSX.Element }[] = [
-  { edge: 'top', Icon: PaddingTopIcon },
-  { edge: 'right', Icon: PaddingRightIcon },
-  { edge: 'bottom', Icon: PaddingBottomIcon },
-  { edge: 'left', Icon: PaddingLeftIcon },
+const STROKE_SIDES: readonly { side: Side; Icon: () => JSX.Element }[] = [
+  { side: 'top', Icon: PaddingTopIcon },
+  { side: 'right', Icon: PaddingRightIcon },
+  { side: 'bottom', Icon: PaddingBottomIcon },
+  { side: 'left', Icon: PaddingLeftIcon },
 ];
 
 const POSITION_OPTIONS = [
@@ -72,7 +71,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
   const {
     strokes, mixed, supportsPerSide,
     addStroke, removeStroke, updateStroke, toggleStrokeVisibility,
-    setStrokeEdge, toggleStrokeWeightMode, collapseTo, clearAll,
+    setStrokeSide, toggleStrokeWeightMode, collapseTo, clearAll,
   } = useStroke(ids);
   const nodeId = ids.length === 1 ? ids[0] : '';
 
@@ -119,7 +118,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
                 onPaintChange={(paint, opacity) => updateStroke(i, { paint, opacity })}
                 onOpacityChange={(opacity) => updateStroke(i, { opacity })}
                 onWidthChange={(width) => updateStroke(i, { weight: uniformValue(width) })}
-                onEdgeChange={(edge, v) => setStrokeEdge(i, edge, v)}
+                onSideChange={(side, v) => setStrokeSide(i, side, v)}
                 onToggleWeightMode={() => toggleStrokeWeightMode(i)}
                 onPositionChange={(position) => updateStroke(i, { position })}
                 onBlendModeChange={(blendMode) => updateStroke(i, { blendMode })}
@@ -145,7 +144,7 @@ export function StrokeInputs({ ids }: { ids: readonly string[] }) {
  */
 function StrokeRow({
   index, nodeId, stroke, supportsPerSide,
-  onPaintChange, onOpacityChange, onWidthChange, onEdgeChange, onToggleWeightMode,
+  onPaintChange, onOpacityChange, onWidthChange, onSideChange, onToggleWeightMode,
   onPositionChange, onBlendModeChange,
   onToggleVisibility, onRemove, onPickColor, onPatch,
 }: {
@@ -160,7 +159,7 @@ function StrokeRow({
   onPaintChange: (paint: Stroke['paint'], opacity: number) => void;
   onOpacityChange: (opacity: number) => void;
   onWidthChange: (width: number) => void;
-  onEdgeChange: (edge: Edge, value: number) => void;
+  onSideChange: (side: Side, value: number) => void;
   onToggleWeightMode: () => void;
   onPositionChange: (position: Stroke['position']) => void;
   onBlendModeChange: (blendMode: BlendMode) => void;
@@ -260,15 +259,15 @@ function StrokeRow({
           <Properties.Field className={showPerSide ? '!items-start' : undefined} gutter={perSideToggle}>
             {showPerSide ? (
               <Properties.Grid>
-                {STROKE_EDGES.map(({ edge, Icon }) => (
+                {STROKE_SIDES.map(({ side, Icon }) => (
                   <PropertyInput
-                    key={edge}
+                    key={side}
                     nodeId={nodeId}
-                    target={{ kind: 'borderSide', side: edge, aspect: 'width' }}
+                    target={{ kind: 'borderSide', side, aspect: 'width' }}
                     label={<Icon />}
-                    ariaLabel={`Stroke width ${edge}`}
-                    value={strokeWeightEdge(stroke.weight, edge)}
-                    onChange={(v) => onEdgeChange(edge, v)}
+                    ariaLabel={`Stroke width ${side}`}
+                    value={sideValueAt(stroke.weight, side)}
+                    onChange={(v) => onSideChange(side, v)}
                     min={0}
                   />
                 ))}

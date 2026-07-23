@@ -18,7 +18,7 @@ src/
 │   └── colors.ts           — BLACK, WHITE (frozen RGBA)
 ├── styles/
 │   ├── defaults.ts         — createDefaultFill(), createDefaultStroke(), solidFill()
-│   └── strokeWeight.ts     — construction, mapping, equality, validation
+│   └── strokeWeight.ts     — scalar reduction, collapse, validation, parsing
 ├── conversions/
 │   ├── hex.ts              — rgbaToHex, rgbaToHex8, hexToRgba
 │   ├── hsv.ts              — rgbaToHsva, hsvaToRgba
@@ -120,7 +120,7 @@ interface Fill {
 
 interface Stroke {
   paint: Paint;
-  width: number;
+  weight: StrokeWeight; // SideValue<number>
   opacity: number;
   position: "inside" | "outside" | "center";
   visible: boolean;
@@ -156,6 +156,10 @@ type BlendMode =
   | "color"
   | "luminosity";
 ```
+
+`StrokeWeight` is the paint-domain alias for `SideValue<number>`. Generic
+uniform/per-side operations come from `@repo/shared`; `strokeWeight.ts` contains
+only stroke-specific semantics.
 
 `referenceId` is a lazy handle generated when an external system (variable binding, animation, component override) first needs to refer to this specific fill/stroke/effect inside its parent's array. It's not entity identity — moving the fill to a different node keeps the same handle.
 

@@ -1,5 +1,5 @@
 import { perCornerValue, uniformValue } from '@repo/shared';
-import { type CornerRadius } from '../nodes/components/CornerRadius';
+import type { CornerRadius } from '../nodes/types';
 import { SceneSchemaError } from './errors';
 
 function isRecord(value: unknown): value is Record<string, unknown> {

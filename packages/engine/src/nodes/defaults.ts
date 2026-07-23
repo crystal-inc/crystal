@@ -6,7 +6,7 @@ import { createInitialTextDoc } from './text/createInitialTextDoc';
 import {
   DEFAULT_POLYGON_POINT_COUNT,
   DEFAULT_STAR_POINT_COUNT,
-} from './components/RadialShape';
+} from './radialShape';
 import { DEFAULT_STAR_INNER_RATIO } from '../geometry/radialShape';
 import { assertNever } from '../utils/assert';
 

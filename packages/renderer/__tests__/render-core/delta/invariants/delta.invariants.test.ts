@@ -19,7 +19,8 @@ import { describe, it, expect } from 'vitest';
 import fc from 'fast-check';
 
 import { LocalScene, type SceneGraph } from '@repo/engine/scene';
-import { cornerRadiusToTuple, cropTransformIsIdentity } from '@repo/engine/nodes';
+import { cornersToTuple, expandCornerValue } from '@repo/shared';
+import { cropTransformIsIdentity } from '@repo/engine/nodes';
 import {
   IMAGE_ADJUSTMENT_ORDER,
   IMAGE_PAINT_PLACEHOLDER,
@@ -326,7 +327,7 @@ function directDumpV2(graph: SceneGraph, serializer: DeltaSerializerV2): string 
     const corner = node.components.cornerRadius?.cornerRadius;
     const cornerRadius: [number, number, number, number] = corner === undefined
       ? [0, 0, 0, 0]
-      : cornerRadiusToTuple(corner);
+      : cornersToTuple(expandCornerValue(corner));
 
     const shape: DecodedShapeV2 = {
       id: internId,
