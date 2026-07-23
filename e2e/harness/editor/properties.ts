@@ -3,8 +3,8 @@ import { browser } from "@wdio/globals";
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
-} from "../core/element.ts";
-import type { E2ETarget } from "../core/target.ts";
+} from "../core/accessibility/element.ts";
+import type { E2ETarget } from "../core/runtime/target.ts";
 import {
   observedValue,
   retryableObservation,
@@ -32,7 +32,8 @@ async function observeValue(
   try {
     matches = await findAllByAccessibleName(target, name, browser);
   } catch (error: unknown) {
-    if (isRetryableElementLookupError(error)) return retryableObservation(error);
+    if (isRetryableElementLookupError(error))
+      return retryableObservation(error);
     throw error;
   }
 
@@ -51,7 +52,8 @@ async function observeValue(
   try {
     return observedValue(await control.getValue());
   } catch (error: unknown) {
-    if (isRetryableElementLookupError(error)) return retryableObservation(error);
+    if (isRetryableElementLookupError(error))
+      return retryableObservation(error);
     throw error;
   }
 }
@@ -80,7 +82,9 @@ export async function createPropertyControl(
       await waitUntilValue(
         () => observeValue(target, name),
         (value) => value === expected,
-        { description: `property ${JSON.stringify(name)} to equal ${JSON.stringify(expected)}` },
+        {
+          description: `property ${JSON.stringify(name)} to equal ${JSON.stringify(expected)}`,
+        },
       );
     },
   });

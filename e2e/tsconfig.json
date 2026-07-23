@@ -12,5 +12,5 @@
     "strict": true,
     "types": ["node", "mocha", "@wdio/globals/types"]
   },
-  "include": ["config", "harness", "tests"]
+  "include": ["config", "harness", "reporting", "specs", "__tests__"]
 }

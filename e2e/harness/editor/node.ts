@@ -1,6 +1,6 @@
-import { elementBounds } from "../core/element.ts";
-import { type PointerInput, type Rect } from "../core/input.ts";
-import type { E2ETarget } from "../core/target.ts";
+import { elementBounds } from "../core/accessibility/element.ts";
+import { type PointerInput, type Rect } from "../core/input/input.ts";
+import type { E2ETarget } from "../core/runtime/target.ts";
 import { resolveCanvasNamed } from "./canvas.ts";
 import {
   createPointerTarget,

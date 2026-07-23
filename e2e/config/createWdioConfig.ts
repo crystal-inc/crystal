@@ -11,10 +11,13 @@ import {
 import {
   visualAdapterKey,
   type VisualAdapterKey,
-} from "../harness/core/adapters.ts";
-import { createFailureArtifactHooks } from "../harness/core/artifacts.ts";
-import { supportsCapability, type E2ETarget } from "../harness/core/target.ts";
-import { isVisualBaselineUpdate } from "../harness/core/visualBaselineUpdate.ts";
+} from "../harness/core/runtime/adapters.ts";
+import { createFailureArtifactHooks } from "../reporting/failureArtifacts/hooks.ts";
+import {
+  supportsCapability,
+  type E2ETarget,
+} from "../harness/core/runtime/target.ts";
+import { isVisualBaselineUpdate } from "./visualBaseline.ts";
 import { wdioSuitesForTarget } from "./suites.ts";
 
 export const e2eRoot = fileURLToPath(new URL("..", import.meta.url));

@@ -4,9 +4,9 @@ import type { ExecutionContext } from "../../config/executionProfile.ts";
 import {
   findAllByAccessibleName,
   isRetryableElementLookupError,
-} from "../core/element.ts";
-import type { E2ETarget } from "../core/target.ts";
-import type { Point, PointerInput } from "../core/input.ts";
+} from "../core/accessibility/element.ts";
+import type { E2ETarget } from "../core/runtime/target.ts";
+import type { Point, PointerInput } from "../core/input/input.ts";
 import {
   observedValue,
   retryableObservation,

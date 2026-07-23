@@ -2,8 +2,8 @@ import {
   isRetryableElementLookupError,
   readAccessibleName,
   selectorForSelectedMarker,
-} from "../core/element.ts";
-import type { E2ETarget } from "../core/target.ts";
+} from "../core/accessibility/element.ts";
+import type { E2ETarget } from "../core/runtime/target.ts";
 import {
   observedValue,
   retryableObservation,
