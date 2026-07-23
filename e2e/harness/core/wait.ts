@@ -1,6 +1,6 @@
 import { browser } from "@wdio/globals";
 
-import { recordArtifactError } from "./artifacts.ts";
+import { recordArtifactError } from "../../reporting/failureArtifacts/state.ts";
 
 export interface WaitUntilValueOptions {
   readonly description: string;

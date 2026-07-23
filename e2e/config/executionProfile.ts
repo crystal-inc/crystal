@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { resolve } from "node:path";
 
-import type { E2ETarget } from "../harness/core/target.ts";
+import type { E2ETarget } from "../harness/core/runtime/target.ts";
 
 export interface ExecutionViewport {
   readonly width: number;

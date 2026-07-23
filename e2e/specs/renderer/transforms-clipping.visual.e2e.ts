@@ -1,0 +1,38 @@
+import { createHarness } from "../../harness/index.ts";
+import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
+
+// Renderer-canonical VISUAL suite — captures the `nested-rotated-clipped`
+// fixture: a rotated `clipContent` frame nesting a second rotated clipping frame
+// and a deep child, exercising a non-commuting grandparent → parent → child
+// rotation chain plus clipping.
+//
+// Behavioral runs are HUMAN-GATED under the live WDIO stack; this file only has
+// to typecheck under `e2e:check-types`. The scene is always located through
+// ACCESSIBILITY (`editor.node(name)` / `editor.canvas`) — NEVER a pixel search.
+//
+// The baseline PNGs (`e2e/baselines/<visualBaselineKey>/<tag>.png`) and the mismatch
+// tolerance are LIVE + human-reviewed; they are authored/updated by the gated
+// runs, not committed by this spec.
+
+describe("renderer visual — transforms and clipping", () => {
+  it("captures the rotated, nested, clipped hierarchy", async () => {
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
+    await app.openFixture("nested-rotated-clipped");
+
+    // AX-locate the outer frame so the rotated/clipped scene is materialized.
+    await editor.node("Rotated outer frame");
+    await editor.canvas.matchVisual("renderer-transforms-clipping");
+  });
+
+  it("captures the deep clipped child with its projected selection chrome", async () => {
+    const { app, editor, target } = createHarness();
+    await applyVisualProfile(target);
+    await app.openFixture("nested-rotated-clipped");
+
+    // The child's handles project through the non-commuting rotation chain; the
+    // selection render is what this capture pins.
+    await (await editor.node("Deep child square")).click();
+    await editor.canvas.matchVisual("renderer-clipping-deep-child-selected");
+  });
+});

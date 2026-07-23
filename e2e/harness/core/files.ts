@@ -4,9 +4,9 @@ import { fileURLToPath } from "node:url";
 
 import { browser } from "@wdio/globals";
 
-import { fileAdapterKey, type FileAdapterKey } from "./adapters.ts";
-import { createMacOsShell } from "./macosShell.ts";
-import type { E2ETarget } from "./target.ts";
+import { fileAdapterKey, type FileAdapterKey } from "./runtime/adapters.ts";
+import { createMacOsShell } from "../native/macosShell.ts";
+import type { E2ETarget } from "./runtime/target.ts";
 
 /**
  * Typed file-fixture boundary for the file-import/export suites.
@@ -24,7 +24,7 @@ import type { E2ETarget } from "./target.ts";
  * document/store state.
  */
 
-const CORE_DIR = fileURLToPath(new URL(".", import.meta.url)); // e2e/harness/core/
+const CORE_DIR = fileURLToPath(new URL("./", import.meta.url)); // e2e/harness/core/
 const E2E_ROOT = resolve(CORE_DIR, "..", ".."); // e2e/
 
 /**

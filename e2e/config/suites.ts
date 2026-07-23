@@ -5,21 +5,21 @@ import {
   supportsCapability,
   type E2ETarget,
   type HarnessCapability,
-} from "../harness/core/target.ts";
+} from "../harness/core/runtime/target.ts";
 
 /**
  * The e2e SUITE TAXONOMY — a single, explicit registry of which spec files each
  * runnable suite owns. Every suite membership decision is made HERE, from the
  * declared globs/files below; the WDIO configs and package scripts read this
  * registry rather than guessing spec names at runtime. The taxonomy unit test
- * (`tests/unit/suites.test.ts`) proves the registry exactly covers the
+ * (`__tests__/config/suites.test.ts`) proves the registry exactly covers the
  * filesystem — no orphan spec (every file belongs to a primary suite) and no
  * phantom entry (every declared glob/file resolves to a real file).
  *
  * ────────────────────────────────────────────────────────────────────────────
  * SUITE MODEL
  *
- *   PRIMARY suites   — own a directory of specs (`tests/<name>/**`). Exactly one
+ *   PRIMARY suites   — own a directory of specs (`specs/<name>/**`). Exactly one
  *                      per product area: editor, app, renderer, performance,
  *                      macOS shell, future.
  *   COMPOSED suites  — curated selections over the primaries:
@@ -53,8 +53,8 @@ import {
 /** Repo-absolute path to the e2e package root (…/e2e). */
 const e2eRoot = fileURLToPath(new URL("..", import.meta.url));
 
-/** Absolute path to the e2e `tests` directory (spec root). */
-export const E2E_TESTS_DIR = resolve(e2eRoot, "tests");
+/** Absolute path to the e2e `specs` directory. */
+export const E2E_SPECS_DIR = resolve(e2eRoot, "specs");
 
 /** Resolve an e2e-root-relative spec glob/file to an absolute WDIO pattern. */
 export function e2eSpec(relative: string): string {
@@ -96,36 +96,36 @@ interface PrimarySuiteDef {
  */
 export const PRIMARY_SUITES = {
   editor: {
-    dir: "tests/editor",
+    dir: "specs/editor",
     cost: "cheap",
     expectedRed: false,
   },
   app: {
-    dir: "tests/app",
+    dir: "specs/app",
     cost: "cheap",
     expectedRed: false,
   },
   renderer: {
-    dir: "tests/renderer",
+    dir: "specs/renderer",
     requires: ["visualComparison"],
     cost: "expensive",
     expectedRed: false,
   },
   performance: {
-    dir: "tests/performance",
+    dir: "specs/performance",
     requires: ["webPageExecution"],
     cost: "expensive",
     expectedRed: false,
   },
   "macos-shell": {
-    dir: "tests/native",
+    dir: "specs/native",
     platforms: ["macos"],
     requires: ["macosShell"],
     cost: "expensive",
     expectedRed: false,
   },
   future: {
-    dir: "tests/future",
+    dir: "specs/future",
     cost: "expensive",
     expectedRed: true,
   },
@@ -168,16 +168,16 @@ export interface SpecEligibility {
  */
 export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> =
   Object.freeze({
-    "tests/app/import-export.e2e.ts": { requires: ["fileImport"] },
-    "tests/app/keyboard-clipboard.e2e.ts": { requires: ["keyboard"] },
-    "tests/editor/create-delete-undo.e2e.ts": { requires: ["keyboard"] },
-    "tests/editor/hierarchy.e2e.ts": { requires: ["keyboard"] },
-    "tests/editor/selection.e2e.ts": {
+    "specs/app/import-export.e2e.ts": { requires: ["fileImport"] },
+    "specs/app/keyboard-clipboard.e2e.ts": { requires: ["keyboard"] },
+    "specs/editor/create-delete-undo.e2e.ts": { requires: ["keyboard"] },
+    "specs/editor/hierarchy.e2e.ts": { requires: ["keyboard"] },
+    "specs/editor/selection.e2e.ts": {
       requires: ["keyboard", "visualComparison"],
     },
-    "tests/editor/text-editing.e2e.ts": { requires: ["keyboard"] },
-    "tests/editor/transforms.e2e.ts": { requires: ["keyboard"] },
-    "tests/editor/viewport.e2e.ts": {
+    "specs/editor/text-editing.e2e.ts": { requires: ["keyboard"] },
+    "specs/editor/transforms.e2e.ts": { requires: ["keyboard"] },
+    "specs/editor/viewport.e2e.ts": {
       requires: ["scrollWheel", "keyboard"],
     },
   } satisfies Readonly<Record<string, SpecEligibility>>);
@@ -188,8 +188,8 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> =
  * e2e-root-relative paths.
  */
 export const SMOKE_SPECS = [
-  "tests/editor/move-node.e2e.ts",
-  "tests/app/input-smoke.e2e.ts",
+  "specs/editor/move-node.e2e.ts",
+  "specs/app/input-smoke.e2e.ts",
 ] as const satisfies readonly string[];
 
 /**
@@ -225,7 +225,7 @@ function eligibilityAllows(
 /**
  * The primary suites a given spec belongs to. Selection is registry-driven:
  * a directory-prefix match against `PRIMARY_SUITES`, never a filename guess.
- * `spec` is an e2e-root-relative POSIX path (e.g. `tests/editor/x.e2e.ts`).
+ * `spec` is an e2e-root-relative POSIX path (e.g. `specs/editor/x.e2e.ts`).
  */
 export function primarySuitesForSpec(spec: string): PrimarySuiteName[] {
   const normalized = spec.split("\\").join("/");
