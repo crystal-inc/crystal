@@ -48,7 +48,24 @@ export {
   cornersFromTuple,
   cornersToTuple,
 } from './values/cornerValue';
-export { createRefCountedPool, type RefCountedPool } from './utils/refCountedPool';
+export {
+  createRefCountedPool,
+  type RefCountedPool,
+} from './utils/refCountedPool';
+export {
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+  getDevTraceStore,
+  installDevTrace,
+  type DevTraceDumpOptions,
+  type DevTraceDetails,
+  type DevTraceDetailsFactory,
+  type DevTraceEntry,
+  type DevTraceListener,
+  type DevTraceOptions,
+  type DevTraceStore,
+} from './utils/devTrace';
 export { hasMod } from './utils/modifiers';
 export {
   SVG_MIME,

@@ -1,6 +1,7 @@
 import type { EnginePlugin, SharedEngineContext } from '../core/EnginePlugin';
 import { EngineLayer } from '../core/EngineLayer';
 import type { InteractionMode } from '../types';
+import { devTrace, devTraceObjectId } from '@repo/shared';
 
 export interface InputHandler extends EnginePlugin {
   readonly priority: number;
@@ -9,13 +10,19 @@ export interface InputHandler extends EnginePlugin {
   onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void;
   onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void;
   onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void;
-  onCancel(reason: InteractionCancelReason, event?: PointerEvent, canvas?: HTMLCanvasElement): void;
+  onCancel(
+    reason: InteractionCancelReason,
+    event?: PointerEvent,
+    canvas?: HTMLCanvasElement,
+  ): void;
   isInteractionActive(): boolean;
 }
 
 export type InteractionCancelReason =
   | 'pointer-cancel'
   | 'lost-capture'
+  | 'window-blur'
+  | 'page-hidden'
   | 'context-changed'
   | 'destroy';
 
@@ -24,27 +31,38 @@ export abstract class BaseInputHandler implements InputHandler {
   abstract readonly priority: number;
   protected context!: SharedEngineContext;
 
-  init(context: SharedEngineContext): void { this.context = context; }
-  isActiveInMode(_mode: InteractionMode): boolean { return true; }
+  init(context: SharedEngineContext): void {
+    this.context = context;
+  }
+  isActiveInMode(_mode: InteractionMode): boolean {
+    return true;
+  }
   abstract canHandle(event: PointerEvent, canvas: HTMLCanvasElement): boolean;
   abstract onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void;
   abstract onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void;
   abstract onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void;
-  onCancel(_reason: InteractionCancelReason, event?: PointerEvent, canvas?: HTMLCanvasElement): void {
+  onCancel(
+    _reason: InteractionCancelReason,
+    event?: PointerEvent,
+    canvas?: HTMLCanvasElement,
+  ): void {
     if (!event || !canvas) return;
-    const normalized = event.type === 'pointercancel'
-      ? event
-      : new PointerEvent('pointercancel', {
-          pointerId: event.pointerId,
-          pointerType: event.pointerType,
-          clientX: event.clientX,
-          clientY: event.clientY,
-          button: event.button,
-          buttons: event.buttons,
-        });
+    const normalized =
+      event.type === 'pointercancel'
+        ? event
+        : new PointerEvent('pointercancel', {
+            pointerId: event.pointerId,
+            pointerType: event.pointerType,
+            clientX: event.clientX,
+            clientY: event.clientY,
+            button: event.button,
+            buttons: event.buttons,
+          });
     this.onPointerUp(normalized, canvas);
   }
-  isInteractionActive(): boolean { return false; }
+  isInteractionActive(): boolean {
+    return false;
+  }
   destroy(): void {}
 }
 
@@ -59,40 +77,97 @@ export class InteractionLayer extends EngineLayer {
   private activeGraph: unknown = null;
   private context: SharedEngineContext | null = null;
   private unsubscribeState: (() => void) | null = null;
+  private readonly handleWindowBlur = (): void => {
+    this.cancelActive('window-blur');
+  };
+  private readonly handlePageHide = (): void => {
+    this.cancelActive('page-hidden');
+  };
+  private readonly handleVisibilityChange = (): void => {
+    if (document.visibilityState === 'hidden') {
+      this.cancelActive('page-hidden');
+    }
+  };
 
   initAll(context: SharedEngineContext): void {
     this.context = context;
     context.canvas.style.touchAction = 'none';
-    this.plugins.sort((a, b) => (b as InputHandler).priority - (a as InputHandler).priority);
+    this.plugins.sort(
+      (a, b) => (b as InputHandler).priority - (a as InputHandler).priority,
+    );
     super.initAll(context);
-    this.unsubscribeState = context.state.subscribe(() => this.reconcileContext());
+    this.unsubscribeState = context.state.subscribe(() =>
+      this.reconcileContext(),
+    );
+    window.addEventListener('blur', this.handleWindowBlur);
+    window.addEventListener('pagehide', this.handlePageHide);
+    document.addEventListener('visibilitychange', this.handleVisibilityChange);
   }
 
   route(event: PointerEvent, canvas: HTMLCanvasElement): void {
     this.reconcileContext();
     if (event.type === 'pointerdown') {
-      if (this.activePointerId !== null && event.pointerId !== this.activePointerId) return;
-      if (this.activeHandler?.isInteractionActive()) {
+      devTrace('interaction.pointer-down', () => ({
+        pointerId: event.pointerId,
+        mode: this.mode,
+        activeHandler: this.activeHandler?.name ?? null,
+        activePointerId: this.activePointerId,
+      }));
+      if (
+        this.activePointerId !== null &&
+        event.pointerId !== this.activePointerId
+      ) {
+        devTrace('interaction.pointer-down-ignored-secondary', () => ({
+          pointerId: event.pointerId,
+          activePointerId: this.activePointerId,
+        }));
+        return;
+      }
+      const activeHandler = this.activeHandler;
+      if (activeHandler?.isInteractionActive()) {
         this.activePointerId = event.pointerId;
         this.activeEvent = event;
         this.activeCanvas = canvas;
-        this.activeHandler.onPointerDown(event, canvas);
+        devTrace('interaction.pointer-down-reused-handler', () => ({
+          pointerId: event.pointerId,
+          handler: activeHandler.name,
+        }));
+        activeHandler.onPointerDown(event, canvas);
         return;
       }
       for (const plugin of this.plugins) {
         const handler = plugin as InputHandler;
-        if (handler.isActiveInMode(this.mode) && handler.canHandle(event, canvas)) {
+        if (
+          handler.isActiveInMode(this.mode) &&
+          handler.canHandle(event, canvas)
+        ) {
           this.activeHandler = handler;
           this.activePointerId = event.pointerId;
           this.activeEvent = event;
           this.activeCanvas = canvas;
           this.captureContext();
+          devTrace('interaction.handler-selected', () => ({
+            pointerId: event.pointerId,
+            handler: handler.name,
+            priority: handler.priority,
+            mode: this.mode,
+            pageId: this.activePageId,
+            graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
+          }));
           handler.onPointerDown(event, canvas);
           return;
         }
       }
+      devTrace('interaction.no-handler', () => ({
+        pointerId: event.pointerId,
+        mode: this.mode,
+      }));
     } else if (event.type === 'pointermove') {
-      if (this.activePointerId !== null && event.pointerId !== this.activePointerId) return;
+      if (
+        this.activePointerId !== null &&
+        event.pointerId !== this.activePointerId
+      )
+        return;
       if (this.activeHandler) {
         this.activeEvent = event;
         this.activeHandler.onPointerMove(event, canvas);
@@ -104,16 +179,49 @@ export class InteractionLayer extends EngineLayer {
           }
         }
       }
-    } else if (event.type === 'pointerup') {
-      if (!this.activeHandler || event.pointerId !== this.activePointerId) return;
+    } else if (
+      event.type === 'pointerup' ||
+      (event.type === 'lostpointercapture' && event.buttons === 0)
+    ) {
+      if (!this.activeHandler || event.pointerId !== this.activePointerId) {
+        devTrace('interaction.pointer-up-ignored', () => ({
+          eventType: event.type,
+          pointerId: event.pointerId,
+          activePointerId: this.activePointerId,
+          activeHandler: this.activeHandler?.name ?? null,
+        }));
+        return;
+      }
       const handler = this.activeHandler;
+      devTrace('interaction.pointer-up-routed', () => ({
+        eventType: event.type,
+        pointerId: event.pointerId,
+        handler: handler.name,
+        pageId: this.activePageId,
+        graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
+      }));
       this.activeEvent = event;
       handler.onPointerUp(event, canvas);
       this.activePointerId = null;
-      if (!handler.isInteractionActive()) this.clearActive();
-    } else if (event.type === 'pointercancel' || event.type === 'lostpointercapture') {
-      if (!this.activeHandler || event.pointerId !== this.activePointerId) return;
-      this.cancelActive(event.type === 'pointercancel' ? 'pointer-cancel' : 'lost-capture', event, canvas);
+      const remainsActive = handler.isInteractionActive();
+      devTrace('interaction.pointer-up-returned', () => ({
+        eventType: event.type,
+        pointerId: event.pointerId,
+        handler: handler.name,
+        remainsActive,
+      }));
+      if (!remainsActive) this.clearActive();
+    } else if (
+      event.type === 'pointercancel' ||
+      event.type === 'lostpointercapture'
+    ) {
+      if (!this.activeHandler || event.pointerId !== this.activePointerId)
+        return;
+      this.cancelActive(
+        event.type === 'pointercancel' ? 'pointer-cancel' : 'lost-capture',
+        event,
+        canvas,
+      );
     }
   }
 
@@ -124,8 +232,16 @@ export class InteractionLayer extends EngineLayer {
   ): void {
     const handler = this.activeHandler;
     const cancellationEvent = event ?? this.activeEvent ?? undefined;
+    devTrace('interaction.cancel-active', () => ({
+      reason,
+      handler: handler?.name ?? null,
+      pointerId: cancellationEvent?.pointerId ?? null,
+      pageId: this.activePageId,
+      graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
+    }));
     this.clearActive();
-    if (handler) handler.onCancel(reason, cancellationEvent, canvas ?? undefined);
+    if (handler)
+      handler.onCancel(reason, cancellationEvent, canvas ?? undefined);
   }
 
   private captureContext(): void {
@@ -135,9 +251,24 @@ export class InteractionLayer extends EngineLayer {
   }
 
   private reconcileContext(): void {
-    if (!this.activeHandler || !this.context) return;
-    const state = this.context.state;
-    if (state.getActivePageId() !== this.activePageId || state.getGraph() !== this.activeGraph) {
+    const handler = this.activeHandler;
+    const context = this.context;
+    if (!handler || !context) return;
+    const state = context.state;
+    if (
+      state.getActivePageId() !== this.activePageId ||
+      state.getGraph() !== this.activeGraph
+    ) {
+      devTrace('interaction.context-changed', () => ({
+        handler: handler.name,
+        capturedPageId: this.activePageId,
+        currentPageId: state.getActivePageId(),
+        capturedGraph: devTraceObjectId(
+          this.activeGraph as object | null,
+          'graph',
+        ),
+        currentGraph: devTraceObjectId(state.getGraph() as object, 'graph'),
+      }));
       this.cancelActive('context-changed');
     }
   }
@@ -151,11 +282,21 @@ export class InteractionLayer extends EngineLayer {
     this.activeGraph = null;
   }
 
-  setMode(mode: InteractionMode): void { this.mode = mode; }
-  getMode(): InteractionMode { return this.mode; }
+  setMode(mode: InteractionMode): void {
+    this.mode = mode;
+  }
+  getMode(): InteractionMode {
+    return this.mode;
+  }
 
   destroy(): void {
     this.cancelActive('destroy');
+    window.removeEventListener('blur', this.handleWindowBlur);
+    window.removeEventListener('pagehide', this.handlePageHide);
+    document.removeEventListener(
+      'visibilitychange',
+      this.handleVisibilityChange,
+    );
     this.unsubscribeState?.();
     this.unsubscribeState = null;
     this.context = null;
