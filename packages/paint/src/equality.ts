@@ -13,7 +13,7 @@ import type {
 import type { Fill } from './types/fill';
 import type { Stroke } from './types/stroke';
 import type { ImageAdjustments } from './types/imageAdjustments';
-import { strokeWeightsEqual } from './styles/strokeWeight';
+import { sideValueEqual } from '@repo/shared';
 
 /**
  * Field-by-field structural equality on RGBA channels.
@@ -135,7 +135,7 @@ export function equalFill(a: Fill, b: Fill): boolean {
  * is ignored.
  */
 export function equalStroke(a: Stroke, b: Stroke): boolean {
-  if (!strokeWeightsEqual(a.weight, b.weight)) return false;
+  if (!sideValueEqual(a.weight, b.weight)) return false;
   if (a.opacity !== b.opacity) return false;
   if (a.visible !== b.visible) return false;
   if (a.position !== b.position) return false;

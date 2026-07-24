@@ -1,4 +1,9 @@
-import { generateId } from '@repo/shared';
+import {
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+  generateId,
+} from '@repo/shared';
 import type { LocalOrigin } from '@repo/engine/scene';
 import { AtomicError } from '../atomic/AtomicError';
 import { runAttachedAtomic } from '../atomic/attachAtomic';
@@ -32,7 +37,9 @@ export interface WorkspaceActionFailure {
   };
 }
 
-export type WorkspaceCommandResult<T> = WorkspaceActionSuccess<T> | WorkspaceActionFailure;
+export type WorkspaceCommandResult<T> =
+  | WorkspaceActionSuccess<T>
+  | WorkspaceActionFailure;
 
 export interface WorkspaceActionCommitted<T = unknown> {
   readonly value: T;
@@ -48,17 +55,20 @@ type CommittedListener = (event: WorkspaceActionCommitted) => void;
 const activeDocuments = new WeakSet<WorkspaceDoc>();
 
 export class WorkspaceActionRunner {
+  private readonly debugId = devTraceId('workspace-runner');
   private readonly doc: WorkspaceDoc;
   private readonly ownerId: string;
   private sequence = 0;
   private readonly committedListeners = new Set<CommittedListener>();
 
-  constructor(
-    doc: WorkspaceDoc,
-    options: WorkspaceActionRunnerOptions = {},
-  ) {
+  constructor(doc: WorkspaceDoc, options: WorkspaceActionRunnerOptions = {}) {
     this.doc = doc;
     this.ownerId = options.ownerId ?? `workspace-action-runner-${generateId()}`;
+    devTrace('workspace-runner.created', () => ({
+      runnerId: this.debugId,
+      ownerId: this.ownerId,
+      doc: devTraceObjectId(doc, 'doc'),
+    }));
   }
 
   subscribeCommitted(listener: CommittedListener): () => void {
@@ -70,7 +80,18 @@ export class WorkspaceActionRunner {
     label: string,
     action: (mutation: WorkspaceMutationContext) => T | Promise<T>,
   ): Promise<WorkspaceCommandResult<T>> {
+    devTrace('workspace-runner.run.requested', () => ({
+      runnerId: this.debugId,
+      label,
+      doc: devTraceObjectId(this.doc, 'doc'),
+      sequenceBefore: this.sequence,
+      docAlreadyActive: activeDocuments.has(this.doc),
+    }));
     if (activeDocuments.has(this.doc)) {
+      devTrace('workspace-runner.run.rejected-nested', () => ({
+        runnerId: this.debugId,
+        label,
+      }));
       return {
         ok: false,
         error: {
@@ -89,17 +110,39 @@ export class WorkspaceActionRunner {
       label,
     });
     const mutation = createWorkspaceMutationContext(this.doc);
+    devTrace('workspace-runner.run.opened', () => ({
+      runnerId: this.debugId,
+      label,
+      actionId: origin.actionId,
+      sequence: origin.sequence,
+    }));
     activeDocuments.add(this.doc);
     let value: T;
     try {
-      value = await runAttachedAtomic(this.doc, label, origin, () => action(mutation.context));
+      value = await runAttachedAtomic(this.doc, label, origin, () => {
+        devTrace('workspace-runner.action.entered', () => ({
+          runnerId: this.debugId,
+          label,
+          actionId: origin.actionId,
+        }));
+        return action(mutation.context);
+      });
     } catch (cause) {
       const atomicError = cause instanceof AtomicError ? cause : undefined;
+      devTrace('workspace-runner.run.failed', () => ({
+        runnerId: this.debugId,
+        label,
+        actionId: origin.actionId,
+        rolledBack: atomicError?.rolledBack ?? false,
+        cause,
+      }));
       return {
         ok: false,
         error: {
           code: 'WorkspaceActionFailed',
-          message: atomicError?.message ?? (cause instanceof Error ? cause.message : String(cause)),
+          message:
+            atomicError?.message ??
+            (cause instanceof Error ? cause.message : String(cause)),
           cause: atomicError?.cause ?? cause,
           rolledBack: atomicError?.rolledBack ?? false,
         },
@@ -107,9 +150,20 @@ export class WorkspaceActionRunner {
     } finally {
       mutation.close();
       activeDocuments.delete(this.doc);
+      devTrace('workspace-runner.run.closed', () => ({
+        runnerId: this.debugId,
+        label,
+        actionId: origin.actionId,
+      }));
     }
 
     const event: WorkspaceActionCommitted<T> = Object.freeze({ value, origin });
+    devTrace('workspace-runner.run.committed', () => ({
+      runnerId: this.debugId,
+      label,
+      actionId: origin.actionId,
+      listenerCount: this.committedListeners.size,
+    }));
     for (const listener of this.committedListeners) listener(event);
     return { ok: true, value, origin };
   }

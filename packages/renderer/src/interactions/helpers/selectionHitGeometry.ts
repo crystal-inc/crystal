@@ -1,3 +1,8 @@
+import {
+  cornersToTuple,
+  expandCornerValue,
+  uniformValue,
+} from '@repo/shared';
 /**
  * Build the screen-space `SelectionHitGeometry` (8 resize handles + 4 rotate
  * corners) for the current selection — render-AGNOSTICALLY. This is the geometry
@@ -254,8 +259,10 @@ export function buildCornerRadiusHitHandles(
   // Prefer the live presence radii (mid-gesture preview) over the committed value,
   // matching the renderer so the handle inset tracks the live rounding.
   const presenceOverride = presence.getLocalPresence()?.overrides.get(id);
-  const cr = presenceOverride?.cornerRadius?.cornerRadius ?? node.components.cornerRadius?.cornerRadius ?? 0;
-  const stored: [number, number, number, number] = Array.isArray(cr) ? cr : [cr, cr, cr, cr];
+  const cr = presenceOverride?.cornerRadius?.cornerRadius
+    ?? node.components.cornerRadius?.cornerRadius
+    ?? uniformValue(0);
+  const stored = cornersToTuple(expandCornerValue(cr));
 
   // `cornerHandleScreenPositions` places handle i at box-corner i (frac order).
   // For a flipped node the radius painted at box-corner i is the STORED radius at

@@ -1,3 +1,4 @@
+import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '@repo/engine/nodes';
@@ -5,7 +6,7 @@ import {
   getNodeRotatedVisualBounds,
   getEffectPadding,
 } from '@repo/engine/geometry';
-import { uniformStrokeWeight, type Stroke } from '@repo/paint';
+import { type Stroke } from '@repo/paint';
 import type { Effect } from '@repo/paint';
 
 const SOLID_BLACK = {
@@ -16,7 +17,7 @@ const SOLID_BLACK = {
 function makeStroke(partial: Partial<Stroke>): Stroke {
   return {
     paint: SOLID_BLACK,
-    weight: uniformStrokeWeight(1),
+    weight: uniformValue(1),
     opacity: 1,
     position: 'center',
     visible: true,
@@ -73,7 +74,7 @@ describe('getNodeRotatedVisualBounds', () => {
 
     const decorated = createNode('rect', {
       transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0 },
-      strokes: { strokes: [makeStroke({ position: 'outside', weight: uniformStrokeWeight(8) })] },
+      strokes: { strokes: [makeStroke({ position: 'outside', weight: uniformValue(8) })] },
       effects: {
         effects: [
           makeEffect({

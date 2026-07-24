@@ -85,7 +85,7 @@ export const TEXT_PRESETS: readonly TextPreset[] = [BODY_PRESET];
  *
  * TODO(last-used-text-style): "create-new-text inherits the
  * last edited text's style" — capture a `TextPreset` snapshot whenever
- * the user exits text editing (`apps/web/.../stores/editing.ts`
+ * the user exits text editing (the product editing store
  * `exitEditing`) and stash it in a session store. The text-tool creation
  * path (`renderer/.../CreationHandler` → `createNode('text')`) then reads
  * `session.lastUsedTextPreset ?? DEFAULT_TEXT_PRESET` so the next new

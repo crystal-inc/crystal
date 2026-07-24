@@ -1,6 +1,10 @@
 import type { ComponentConfig, NodeTypeConfig } from './types';
 
 export const DEFAULT_NODE_TYPE_CONFIG: NodeTypeConfig = {
+  accessibility: {
+    role: 'img',
+    exposure: 'when-visible',
+  },
   hitTest: {
     outlineOnly: false,
   },

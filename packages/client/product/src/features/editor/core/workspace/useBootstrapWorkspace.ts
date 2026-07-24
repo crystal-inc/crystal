@@ -23,8 +23,13 @@
  */
 
 import { useState } from 'react';
-import { WorkspaceDoc, WorkspacePage, createWorkspaceIndex } from '@repo/workspace';
+import {
+  WorkspaceDoc,
+  WorkspacePage,
+  createWorkspaceIndex,
+} from '@repo/workspace';
 import { claimImportHandoff } from '@repo/workspace/operations';
+import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 import { useMountEffect } from '@repo/shared/react';
 import { setCurrentDoc } from '../engine/currentDoc';
 import { presenceProvider } from '../engine/presenceProvider';
@@ -72,20 +77,29 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
   });
 
   useMountEffect(() => {
+    const bootAttemptId = devTraceId('bootstrap');
     let cancelled = false;
     let dispose: (() => void) | null = null;
     const bootstrapController = new AbortController();
 
-    bootstrapWorkspace(workspaceId, bootstrapController.signal)
+    devTrace('bootstrap.hook-start', () => ({ bootAttemptId, workspaceId }));
+    bootstrapWorkspace(workspaceId, bootstrapController.signal, bootAttemptId)
       .then((boot) => {
+        devTrace('bootstrap.resolved', () => ({
+          bootAttemptId,
+          cancelled,
+          doc: devTraceObjectId(boot.doc, 'doc'),
+        }));
         if (cancelled) {
           // Loser: tear down OWNED resources only. Do NOT touch shared
           // module state already published by the winner. The handle's identity
           // check + this owned-only dispose are paired: every shared mutation
           // needs one ownership guard.
+          devTrace('bootstrap.loser-dispose', () => ({ bootAttemptId }));
           boot.disposeOwnedOnly();
           return;
         }
+        devTrace('bootstrap.publish.begin', () => ({ bootAttemptId }));
         setCurrentDoc(boot.doc);
         // This editor now holds the pooled doc, so a pending IMPORT can release
         // its own held handle (refcount stays >= 1 → the warm imported doc is
@@ -99,15 +113,30 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
           useActivePageStore.getState().setActivePageId(firstPageId);
         }
         dispose = () => {
+          devTrace('bootstrap.winner-dispose.begin', () => ({
+            bootAttemptId,
+            doc: devTraceObjectId(boot.doc, 'doc'),
+          }));
           setCurrentDoc(null);
           boot.dispose();
+          devTrace('bootstrap.winner-dispose.end', () => ({ bootAttemptId }));
         };
         setResult({ state: 'ready', doc: boot.doc, surface: boot.surface });
+        devTrace('bootstrap.ready', () => ({
+          bootAttemptId,
+          doc: devTraceObjectId(boot.doc, 'doc'),
+          firstPageId,
+        }));
       })
       .catch((err) => {
         const wasAlreadyAborted = bootstrapController.signal.aborted;
         bootstrapController.abort();
         if (wasAlreadyAborted) return;
+        devTrace('bootstrap.failed', () => ({
+          bootAttemptId,
+          cancelled,
+          error: err,
+        }));
         console.error('[useBootstrapWorkspace] boot failed', err);
         if (!cancelled) {
           setResult({
@@ -119,6 +148,10 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
       });
 
     return () => {
+      devTrace('bootstrap.hook-cleanup', () => ({
+        bootAttemptId,
+        hadWinnerDispose: dispose !== null,
+      }));
       cancelled = true;
       bootstrapController.abort();
       dispose?.();
@@ -137,12 +170,23 @@ export function useBootstrapWorkspace(workspaceId: string): BootState {
 async function bootstrapWorkspace(
   workspaceId: string,
   signal: AbortSignal,
+  bootAttemptId: string,
 ): Promise<BootContext> {
+  devTrace('bootstrap.open.begin', () => ({ bootAttemptId, workspaceId }));
   const doc = await WorkspaceDoc.open({ workspaceId });
+  devTrace('bootstrap.open.end', () => ({
+    bootAttemptId,
+    doc: devTraceObjectId(doc, 'doc'),
+    pageIds: doc.getPages().map((page) => page.id),
+  }));
 
   try {
     signal.throwIfAborted();
     const surface = createWorkspaceSurface(doc, presenceProvider, signal);
+    devTrace('bootstrap.surface-created', () => ({
+      bootAttemptId,
+      surface: devTraceObjectId(surface, 'surface'),
+    }));
     if (import.meta.env.DEV) {
       const { startDevAi } = await import('@/dev/DevAi');
       signal.throwIfAborted();
@@ -154,6 +198,11 @@ async function bootstrapWorkspace(
 
     const firstPage = doc.getPages()[0];
     if (!firstPage) throw new Error('WorkspaceDoc bootstrap produced no pages');
+    devTrace('bootstrap.first-page', () => ({
+      bootAttemptId,
+      pageId: firstPage.id,
+      graph: devTraceObjectId(firstPage.sceneGraph, 'graph'),
+    }));
 
     // NOTE: `setActivePageId(firstPage.id)` is intentionally deferred to the
     // hook's winner branch in `useBootstrapWorkspace`. Calling it here would
@@ -170,6 +219,7 @@ async function bootstrapWorkspace(
     // `bootstrapBundledFonts` header for the trade-off rationale and the
     // one-line switch to progressive-load if we ever flip it.
     await bootstrapBundledFonts();
+    devTrace('bootstrap.fonts-ready', () => ({ bootAttemptId }));
 
     // Attach the per-doc font observer to the first page's scene BEFORE the
     // document warm-cache fan-out. `loadDocumentFonts` may register cached
@@ -188,13 +238,23 @@ async function bootstrapWorkspace(
     // Pass the handle so the prescan can gate its shared module writes
     // (`setCurrentDocFontCount`) on still being the current owner. A StrictMode
     // loser that resolves after the winner exits before changing that slot.
-    loadDocumentFonts(firstPage, undefined, docObserverHandle).catch((err: unknown) => {
-      console.warn('[useBootstrapWorkspace] document font prescan failed', err);
-    });
+    loadDocumentFonts(firstPage, undefined, docObserverHandle).catch(
+      (err: unknown) => {
+        console.warn(
+          '[useBootstrapWorkspace] document font prescan failed',
+          err,
+        );
+      },
+    );
 
     const sceneSync = attachActivePageScene(doc, firstPage, docObserverHandle);
     const pruningSync = attachPagesPruning(doc);
     const activePageGuard = attachActivePageGuard(doc);
+    devTrace('bootstrap.runtime-attached', () => ({
+      bootAttemptId,
+      doc: devTraceObjectId(doc, 'doc'),
+      graph: devTraceObjectId(firstPage.sceneGraph, 'graph'),
+    }));
 
     // Dev-only perf harness: `window.__seed(n)` drops n rects into the active
     // page so the renderer can be stress-tested from the console. Not a
@@ -214,6 +274,10 @@ async function bootstrapWorkspace(
     // bootstrap wins; only sceneSync/pruningSync/activePageGuard, which were
     // wired up in THIS bootstrap, are torn down here.
     const disposeOwnedOnly = (): void => {
+      devTrace('bootstrap.owned-dispose.begin', () => ({
+        bootAttemptId,
+        doc: devTraceObjectId(doc, 'doc'),
+      }));
       // All four owned subscriptions are closure-captured to THIS bootstrap.
       // The handle's identity check additionally protects shared module state
       // (extractor + font-count) from loser-bootstrap teardowns.
@@ -221,7 +285,14 @@ async function bootstrapWorkspace(
       pruningSync();
       activePageGuard();
       docObserverHandle.dispose();
-      doc.destroy().catch((err) => console.warn('[useBootstrapWorkspace] doc destroy failed', err));
+      doc
+        .destroy()
+        .catch((err) =>
+          console.warn('[useBootstrapWorkspace] doc destroy failed', err),
+        );
+      devTrace('bootstrap.owned-dispose.scheduled-destroy', () => ({
+        bootAttemptId,
+      }));
     };
     return {
       doc,
@@ -238,6 +309,11 @@ async function bootstrapWorkspace(
       },
     };
   } catch (err) {
+    devTrace('bootstrap.setup-failed', () => ({
+      bootAttemptId,
+      doc: devTraceObjectId(doc, 'doc'),
+      error: err,
+    }));
     await doc.destroy().catch(() => {});
     throw err;
   }
@@ -364,7 +440,8 @@ function attachActivePageGuard(doc: WorkspaceDoc): () => void {
   return doc.subscribePages(() => {
     const pages = doc.getPages();
     const { activePageId, setActivePageId } = useActivePageStore.getState();
-    const isValid = activePageId !== null && pages.some((p) => p.id === activePageId);
+    const isValid =
+      activePageId !== null && pages.some((p) => p.id === activePageId);
     if (isValid) return;
     const fallback = pages[0]?.id ?? null;
     if (fallback !== activePageId) setActivePageId(fallback);

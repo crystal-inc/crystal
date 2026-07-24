@@ -1,5 +1,7 @@
+import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { LocalScene } from '../../src/scene/LocalScene';
+
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { createNode } from '../../src/nodes/factory';
 
@@ -776,12 +778,12 @@ describe('LocalScene — orthogonality (cross-mechanic combinations)', () => {
     const gestureOwner = Symbol('gesture');
 
     local.forOwner(gestureOwner).overrideNode(real.id, { appearance: { opacity: 0.4 } });
-    local.forOwner('test').overrideNode(real.id, { cornerRadius: { cornerRadius: 12 } });
+    local.forOwner('test').overrideNode(real.id, { cornerRadius: { cornerRadius: uniformValue(12) } });
     local.forOwner('test').releaseOverride(real.id);
 
     expect(local.isOverridden(real.id)).toBe(true);
     expect(local.getEffectiveNode(real.id)!.components.appearance.opacity).toBe(0.4);
-    expect(local.getEffectiveNode(real.id)!.components.cornerRadius?.cornerRadius).toBe(0);
+    expect(local.getEffectiveNode(real.id)!.components.cornerRadius?.cornerRadius).toEqual(uniformValue(0));
   });
 
   it('removeNode on a real id releases all overlay state keyed on it', () => {

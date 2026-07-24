@@ -9,6 +9,7 @@ import { viteExtensions } from '@repo/platform-resolution';
 export default defineConfig({
   server: { host: '127.0.0.1' },
   resolve: {
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@': resolve(__dirname, '../../packages/client/product/src'),
     },

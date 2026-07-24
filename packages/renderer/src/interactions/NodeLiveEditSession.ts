@@ -1,6 +1,19 @@
-import { generateId } from '@repo/shared';
-import type { OwnedLocalScene, OverlayOwner, SceneGraphLike } from '@repo/engine/scene';
-import type { NodeComponentOverride, PresenceProvider, GestureKind } from '../core/PresenceProvider';
+import {
+  devTrace,
+  devTraceId,
+  devTraceObjectId,
+  generateId,
+} from '@repo/shared';
+import type {
+  OwnedLocalScene,
+  OverlayOwner,
+  SceneGraphLike,
+} from '@repo/engine/scene';
+import type {
+  NodeComponentOverride,
+  PresenceProvider,
+  GestureKind,
+} from '../core/PresenceProvider';
 import type { CanvasStateProvider } from '../types';
 import { LiveEditSession, type LiveEditProjection } from './LiveEditSession';
 import { writeOverridesToGraph } from './writeOverrides';
@@ -22,9 +35,14 @@ interface NodeCommitPlan {
 
 const PRESENCE_ROUTED_KEYS = ['transform'] as const;
 
-class NodeLiveEditProjection
-  implements LiveEditProjection<NodeLiveEditIntent, undefined, SceneGraphLike, NodeCommitPlan, SceneGraphLike>
-{
+class NodeLiveEditProjection implements LiveEditProjection<
+  NodeLiveEditIntent,
+  undefined,
+  SceneGraphLike,
+  NodeCommitPlan,
+  SceneGraphLike
+> {
+  private readonly debugId = devTraceId('node-projection');
   private readonly presence: PresenceProvider;
   private readonly localScene: OwnedLocalScene;
   private readonly overlay: OverlayBackend | undefined;
@@ -47,14 +65,29 @@ class NodeLiveEditProjection
     this.overlay = options.overlay;
     this.gestureId = options.gestureId ?? generateId();
     this.kind = options.kind ?? 'drag';
+    devTrace('node-projection.created', () => ({
+      projectionId: this.debugId,
+      overlay: this.overlay ?? 'routed',
+      gestureId: this.gestureId,
+      kind: this.kind,
+      localScene: devTraceObjectId(this.localScene as object, 'overlay'),
+    }));
   }
 
   seed(nodeIds: readonly string[] | undefined): void {
     this.seedNodeIds = nodeIds;
+    devTrace('node-projection.seed', () => ({
+      projectionId: this.debugId,
+      nodeIds,
+    }));
   }
 
   finalize(finalize: NodeLiveEditFinalize | undefined): void {
     this.finalizeCommit = finalize;
+    devTrace('node-projection.finalize-set', () => ({
+      projectionId: this.debugId,
+      hasFinalize: finalize !== undefined,
+    }));
   }
 
   capture(): undefined {
@@ -64,6 +97,11 @@ class NodeLiveEditProjection
   begin(): void {
     this.overrides.clear();
     this.usedPresence = false;
+    devTrace('node-projection.begin', () => ({
+      projectionId: this.debugId,
+      overlay: this.overlay ?? 'routed',
+      seedNodeIds: this.seedNodeIds,
+    }));
     if (this.seedNodeIds !== undefined && this.overlay === 'presence') {
       this.usedPresence = true;
       this.presence.setLocalPresence({
@@ -77,7 +115,17 @@ class NodeLiveEditProjection
 
   preview(_owner: OverlayOwner, intent: NodeLiveEditIntent): void {
     const previous = this.overrides.get(intent.id);
-    this.overrides.set(intent.id, previous ? { ...previous, ...intent.patch } : intent.patch);
+    this.overrides.set(
+      intent.id,
+      previous ? { ...previous, ...intent.patch } : intent.patch,
+    );
+    devTrace('node-projection.preview', () => ({
+      projectionId: this.debugId,
+      nodeId: intent.id,
+      patchKeys: Object.keys(intent.patch),
+      overrideCount: this.overrides.size,
+      backend: this.backendFor(intent.patch),
+    }));
     if (this.backendFor(intent.patch) === 'presence') {
       this.usedPresence = true;
       this.presence.setLocalPresence({
@@ -92,6 +140,11 @@ class NodeLiveEditProjection
   }
 
   prepareCommit(): NodeCommitPlan {
+    devTrace('node-projection.prepare-commit', () => ({
+      projectionId: this.debugId,
+      overrideIds: [...this.overrides.keys()],
+      hasFinalize: this.finalizeCommit !== undefined,
+    }));
     return {
       overrides: new Map(this.overrides),
       ...(this.finalizeCommit ? { finalize: this.finalizeCommit } : {}),
@@ -99,27 +152,53 @@ class NodeLiveEditProjection
   }
 
   applyCommit(plan: NodeCommitPlan, graph: SceneGraphLike): void {
+    devTrace('node-projection.apply.begin', () => ({
+      projectionId: this.debugId,
+      graph: devTraceObjectId(graph as object, 'graph-capability'),
+      overrideIds: [...plan.overrides.keys()],
+      hasFinalize: plan.finalize !== undefined,
+    }));
     if (plan.finalize) plan.finalize(graph);
     else writeOverridesToGraph(graph, plan.overrides);
+    devTrace('node-projection.apply.end', () => ({
+      projectionId: this.debugId,
+      graph: devTraceObjectId(graph as object, 'graph-capability'),
+    }));
   }
 
   release(): void {
-    if (this.usedPresence && this.presence.getLocalPresence()?.gestureId === this.gestureId) {
+    devTrace('node-projection.release.begin', () => ({
+      projectionId: this.debugId,
+      usedPresence: this.usedPresence,
+      overrideIds: [...this.overrides.keys()],
+      localSceneEmpty: this.localScene.isEmpty(),
+    }));
+    if (
+      this.usedPresence &&
+      this.presence.getLocalPresence()?.gestureId === this.gestureId
+    ) {
       this.presence.setLocalPresence(null);
     }
     this.localScene.clear();
     this.overrides.clear();
     this.usedPresence = false;
+    devTrace('node-projection.release.end', () => ({
+      projectionId: this.debugId,
+      localSceneEmpty: this.localScene.isEmpty(),
+    }));
   }
 
   private backendFor(patch: NodeComponentOverride): OverlayBackend {
     if (this.overlay) return this.overlay;
-    return PRESENCE_ROUTED_KEYS.some((key) => patch[key] !== undefined) ? 'presence' : 'localScene';
+    return PRESENCE_ROUTED_KEYS.some((key) => patch[key] !== undefined)
+      ? 'presence'
+      : 'localScene';
   }
 }
 
 /** Node-domain specialization of the generic LiveEditSession lifecycle. */
 export class NodeLiveEditSession {
+  private readonly debugId = devTraceId('node-live-edit');
   private readonly projection: NodeLiveEditProjection;
   private readonly session: LiveEditSession<
     NodeLiveEditIntent,
@@ -146,23 +225,44 @@ export class NodeLiveEditSession {
       getCommitIdentity: () => options.state.getGraph(),
       runAction: (label, action) => options.state.commit(label, action),
     });
+    devTrace('node-live-edit.created', () => ({
+      sessionId: this.debugId,
+      projection: devTraceObjectId(this.projection, 'projection'),
+      graph: devTraceObjectId(options.state.getGraph() as object, 'graph'),
+      overlay: options.overlay ?? 'routed',
+    }));
   }
 
   begin(nodeIds?: readonly string[]): void {
+    devTrace('node-live-edit.begin', () => ({
+      sessionId: this.debugId,
+      nodeIds,
+    }));
     this.projection.seed(nodeIds);
     this.session.begin();
   }
 
   preview(intent: NodeLiveEditIntent): void {
+    devTrace('node-live-edit.preview', () => ({
+      sessionId: this.debugId,
+      nodeId: intent.id,
+      patchKeys: Object.keys(intent.patch),
+    }));
     this.session.preview(intent);
   }
 
   commit(label: string, finalize?: NodeLiveEditFinalize): Promise<void> {
+    devTrace('node-live-edit.commit', () => ({
+      sessionId: this.debugId,
+      label,
+      hasFinalize: finalize !== undefined,
+    }));
     this.projection.finalize(finalize);
     return this.session.commit(label);
   }
 
   cancel(): void {
+    devTrace('node-live-edit.cancel', () => ({ sessionId: this.debugId }));
     this.session.cancel();
   }
 }

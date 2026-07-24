@@ -1,12 +1,12 @@
 /**
  * Scene-mutation operation specs — the typed RPC-style surface that plugins
- * (and apps/web's own ops barrel) program against.
+ * (and the client product's own ops barrel) program against.
  *
  * Engine ships low-level primitives with positional args; this layer wraps
  * the protocol shape: typed `*Input` per kind, `Operation` discriminated
  * union for dispatch, and `OperationResult<T>` envelope for return values.
  *
- * Engine has no dependency on these types — apps/web and `@repo/ai` are the
+ * Engine has no dependency on these types — `@repo/product` and `@repo/ai` are the
  * consumers. The interpreter that walks an `Operation` and applies it to a
  * `LocalScene` overlay lives here too (see `./applyOpToLocalScene`).
  */

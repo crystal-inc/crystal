@@ -1,6 +1,5 @@
 import { describe, expect, it, beforeEach } from 'vitest';
-import { setIdGenerator } from '@repo/shared';
-import { perSideStrokeWeight } from '@repo/paint';
+import { setIdGenerator, perSideValue } from '@repo/shared';
 import { createStandaloneSceneGraph } from '../../src/testing';
 import { createNode } from '../../src/nodes/factory';
 import { getNodeStrokeOutset, getNodeVisualBounds } from '../../src/geometry/bounds';
@@ -21,7 +20,7 @@ describe('per-side stroke bounds', () => {
       strokes: [
         {
           paint: solidBlack,
-          weight: perSideStrokeWeight({ top: 10, right: 2, bottom: 4, left: 6 }),
+          weight: perSideValue({ top: 10, right: 2, bottom: 4, left: 6 }),
           opacity: 1,
           position: 'outside',
           visible: true,
@@ -45,7 +44,7 @@ describe('per-side stroke bounds', () => {
       strokes: [
         {
           paint: solidBlack,
-          weight: perSideStrokeWeight({ top: 10, right: 2, bottom: 4, left: 6 }),
+          weight: perSideValue({ top: 10, right: 2, bottom: 4, left: 6 }),
           opacity: 1,
           position: 'center',
           visible: true,
@@ -69,7 +68,7 @@ describe('per-side stroke bounds', () => {
       strokes: [
         {
           paint: solidBlack,
-          weight: perSideStrokeWeight({ top: 10, right: 2, bottom: 4, left: 6 }),
+          weight: perSideValue({ top: 10, right: 2, bottom: 4, left: 6 }),
           opacity: 1,
           position: 'inside',
           visible: true,
@@ -87,7 +86,7 @@ describe('per-side stroke bounds', () => {
       strokes: [
         {
           paint: solidBlack,
-          weight: perSideStrokeWeight({ top: 10, right: 2, bottom: 4, left: 6 }),
+          weight: perSideValue({ top: 10, right: 2, bottom: 4, left: 6 }),
           opacity: 1,
           position: 'outside',
           visible: true,

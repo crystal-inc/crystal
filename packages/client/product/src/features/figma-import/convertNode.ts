@@ -1,5 +1,10 @@
-import { generateId } from '@repo/shared';
-import { mapStrokeWeight } from '@repo/paint';
+import {
+  generateId,
+  mapCornerValue,
+  mapSideValue,
+  perCornerValue,
+  uniformValue,
+} from '@repo/shared';
 import type { FigmaBlob, FigmaGUID, FigmaNodeChange as NodeChange } from './parseFigFile';
 import type { FigmaTreeNode } from './buildTree';
 import { convertTransform } from './convertTransform';
@@ -35,6 +40,7 @@ import {
   isPersistableInnerRatio,
   isValidRadialPointCount,
   type BaseNode,
+  type CornerRadius,
   type ImageComponent,
   type NodeType,
   type RadialShapeComponent,
@@ -114,16 +120,18 @@ function scaleFlattenedSubtree(
 
     const cr = node.components.cornerRadius;
     if (cr) {
-      const r = cr.cornerRadius;
       node.components.cornerRadius = {
-        cornerRadius: typeof r === 'number' ? r * sx : (r.map((c) => c * sx) as [number, number, number, number]),
+        cornerRadius: mapCornerValue(cr.cornerRadius, (radius) => radius * sx),
       };
     }
 
     const st = node.components.strokes;
     if (st) {
       node.components.strokes = {
-        strokes: st.strokes.map((s) => ({ ...s, weight: mapStrokeWeight(s.weight, (w) => w * sx) })),
+        strokes: st.strokes.map((s) => ({
+          ...s,
+          weight: mapSideValue(s.weight, (weight) => weight * sx),
+        })),
       };
     }
   }
@@ -403,16 +411,16 @@ function isArcEllipse(nc: NodeChange): boolean {
 
 function resolveCornerRadius(
   nc: NodeChange,
-): number | [number, number, number, number] {
+): CornerRadius {
   if (nc.rectangleCornerRadiiIndependent) {
-    return [
-      nc.rectangleTopLeftCornerRadius ?? 0,
-      nc.rectangleTopRightCornerRadius ?? 0,
-      nc.rectangleBottomRightCornerRadius ?? 0,
-      nc.rectangleBottomLeftCornerRadius ?? 0,
-    ];
+    return perCornerValue({
+      topLeft: nc.rectangleTopLeftCornerRadius ?? 0,
+      topRight: nc.rectangleTopRightCornerRadius ?? 0,
+      bottomRight: nc.rectangleBottomRightCornerRadius ?? 0,
+      bottomLeft: nc.rectangleBottomLeftCornerRadius ?? 0,
+    });
   }
-  return nc.cornerRadius ?? 0;
+  return uniformValue(nc.cornerRadius ?? 0);
 }
 
 function resolveImageSrc(
@@ -627,7 +635,7 @@ function processNode(
     const ellipseImage = nodeType === 'image' && treeNode.type === 'ELLIPSE';
     node.components.cornerRadius = {
       cornerRadius: ellipseImage
-        ? Math.min(transform.width, transform.height) / 2
+        ? uniformValue(Math.min(transform.width, transform.height) / 2)
         : resolveCornerRadius(nc),
     };
   }

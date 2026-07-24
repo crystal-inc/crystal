@@ -1,3 +1,11 @@
+import {
+  expandSideValue,
+  perSideValue,
+  sideValueAt,
+  uniformValue,
+  withSideValue,
+  type Side,
+} from '@repo/shared';
 import { useMemo } from 'react';
 import { EDIT_LABEL } from '@/features/editor/core/constants';
 import { useSceneStore, useSceneNodes, requireGraph } from '@/features/editor/core/stores/scene';
@@ -7,15 +15,10 @@ import { isMixed, reduceToMixed } from '@/features/editor/core/utils/mixed';
 import {
   BLACK,
   equalStroke,
-  uniformStrokeWeight,
-  expandStrokeWeight,
-  withStrokeWeightEdge,
-  strokeWeightEdge,
   type Paint,
   type Stroke,
 } from '@repo/paint';
 import { supportsPerSideStroke } from '@repo/engine/scene';
-import type { Edge } from '@repo/shared';
 
 const EMPTY_STROKES: readonly Stroke[] = [];
 
@@ -97,7 +100,7 @@ export function useStroke(ids: readonly string[]) {
 
   const newStroke: Stroke = {
     paint: { type: 'solid', color: { ...BLACK } },
-    weight: uniformStrokeWeight(1),
+    weight: uniformValue(1),
     opacity: 1,
     position: 'center' as const,
     visible: true,
@@ -120,14 +123,16 @@ export function useStroke(ids: readonly string[]) {
      *  weight to per-side first). Reads the committed common stroke weight, then
      *  writes through the same gesture-patch path as `updateStroke` — a drag
      *  previews on the overlay and the whole edit lands as one atomic. */
-    setStrokeEdge: (index: number, edge: Edge, value: number) => {
+    setStrokeSide: (index: number, side: Side, value: number) => {
       const cur = strokes[index];
       if (!cur) return;
-      writeUpdate(EDIT_LABEL.stroke, index, { weight: withStrokeWeightEdge(cur.weight, edge, value) });
+      writeUpdate(EDIT_LABEL.stroke, index, {
+        weight: withSideValue(cur.weight, side, value),
+      });
     },
     /** Toggle the width between uniform and per-side. Per-side → collapse to a
      *  UNIFORM of the `top` edge (mirrors `useCornerRadius.toggleMode` folding to
-     *  `values[0]`); uniform → `expandStrokeWeight` (all four sides = the current
+     *  top side); uniform → per-side (all four sides = the current
      *  value). A one-click button (never dragged), so it uses the discrete
      *  `useImperativeEdit` fan-out — one atomic per click. */
     toggleStrokeWeightMode: (index: number) => {
@@ -135,8 +140,8 @@ export function useStroke(ids: readonly string[]) {
       if (!cur) return;
       const next =
         cur.weight.kind === 'per-side'
-          ? uniformStrokeWeight(strokeWeightEdge(cur.weight, 'top'))
-          : expandStrokeWeight(cur.weight);
+          ? uniformValue(sideValueAt(cur.weight, 'top'))
+          : perSideValue(expandSideValue(cur.weight));
       editImperative(EDIT_LABEL.strokeWeightMode, (id) => updateItem(id, 'strokes', index, { weight: next }));
     },
     toggleStrokeVisibility: (index: number) => {
@@ -157,7 +162,7 @@ export function useStroke(ids: readonly string[]) {
             {
               paint,
               opacity,
-              weight: seedStroke?.weight ?? uniformStrokeWeight(1),
+              weight: seedStroke?.weight ?? uniformValue(1),
               position: seedStroke?.position ?? 'center',
               visible: true,
             },

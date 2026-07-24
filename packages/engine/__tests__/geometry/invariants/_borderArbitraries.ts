@@ -9,7 +9,7 @@
  * polyline first, then the crossing test runs over that.
  */
 import { fc } from '@fast-check/vitest';
-import type { EdgeValues } from '@repo/shared';
+import type { CornerValues, SideValues } from '@repo/shared';
 import type { Point } from '../../../src/geometry/types';
 import type { PathVertex, SubPath } from '../../../src/nodes/types';
 
@@ -20,9 +20,9 @@ export type BorderPosition = 'inside' | 'center' | 'outside';
 export interface BorderCase {
   width: number;
   height: number;
-  widths: EdgeValues<number>;
+  widths: SideValues<number>;
   /** Each corner's radius as a fraction [0,1] of `min(width,height)/2`. */
-  radiusFractions: { tl: number; tr: number; br: number; bl: number };
+  radiusFractions: CornerValues<number>;
   position: BorderPosition;
 }
 
@@ -32,7 +32,7 @@ const arbFraction = fc.double({ min: 0, max: 1, noNaN: true, noDefaultInfinity: 
 const arbPosition = fc.constantFrom<BorderPosition>('inside', 'center', 'outside');
 
 /** A stroke width per edge, top/right/bottom/left ∈ [0,200]. */
-export const arbEdgeWidths = fc.record<EdgeValues<number>>({
+export const arbSideWidths = fc.record<SideValues<number>>({
   top: arbWidth,
   right: arbWidth,
   bottom: arbWidth,
@@ -44,28 +44,28 @@ export const arbStrokeWidth = arbWidth;
 export const arbBorderCase = fc.record<BorderCase>({
   width: arbDim,
   height: arbDim,
-  widths: arbEdgeWidths,
+  widths: arbSideWidths,
   radiusFractions: fc.record({
-    tl: arbFraction,
-    tr: arbFraction,
-    br: arbFraction,
-    bl: arbFraction,
+    topLeft: arbFraction,
+    topRight: arbFraction,
+    bottomRight: arbFraction,
+    bottomLeft: arbFraction,
   }),
   position: arbPosition,
 });
 
 /** Resolve a case's radius fractions to absolute scalar per-corner radii ∈ [0, min/2]. */
-export function radiiFromCase(c: BorderCase): { tl: number; tr: number; br: number; bl: number } {
+export function radiiFromCase(c: BorderCase): CornerValues<number> {
   const maxR = Math.min(c.width, c.height) / 2;
   return {
-    tl: c.radiusFractions.tl * maxR,
-    tr: c.radiusFractions.tr * maxR,
-    br: c.radiusFractions.br * maxR,
-    bl: c.radiusFractions.bl * maxR,
+    topLeft: c.radiusFractions.topLeft * maxR,
+    topRight: c.radiusFractions.topRight * maxR,
+    bottomRight: c.radiusFractions.bottomRight * maxR,
+    bottomLeft: c.radiusFractions.bottomLeft * maxR,
   };
 }
 
-export function allWidthsZero(w: EdgeValues<number>): boolean {
+export function allWidthsZero(w: SideValues<number>): boolean {
   return w.top === 0 && w.right === 0 && w.bottom === 0 && w.left === 0;
 }
 

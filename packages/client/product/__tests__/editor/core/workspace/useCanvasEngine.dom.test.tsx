@@ -58,6 +58,13 @@ vi.mock('@/features/editor/core/preview/installPreviewConsumer', () => ({
   installPreviewConsumer: vi.fn(),
 }));
 
+const detachAccessibility = vi.fn();
+const attachCanvasAccessibility = vi.fn(() => detachAccessibility);
+vi.mock('@/features/editor/core/accessibility', () => ({
+  attachCanvasAccessibility: (container: HTMLElement, provider: unknown) =>
+    attachCanvasAccessibility(container, provider),
+}));
+
 import { useCanvasEngine } from '@/features/editor/core/workspace/useCanvasEngine';
 import { presenceProvider } from '@/features/editor/core/engine/presenceProvider';
 import { useRendererStatusStore } from '@/features/editor/core/stores/rendererStatus';
@@ -108,6 +115,17 @@ describe('useCanvasEngine — one render-core backend', () => {
     await waitFor(() =>
       expect(useRendererStatusStore.getState().status).toEqual({ kind: 'ready' }),
     );
+  });
+
+  it('mounts and detaches accessibility beside the renderer lifecycle', () => {
+    const { result, div } = mountWithContainer();
+
+    expect(attachCanvasAccessibility).toHaveBeenCalledOnce();
+    expect(attachCanvasAccessibility).toHaveBeenCalledWith(div, realStateProvider);
+    expect(detachAccessibility).not.toHaveBeenCalled();
+
+    result.unmount();
+    expect(detachAccessibility).toHaveBeenCalledOnce();
   });
 
   it('surfaces a typed FATAL status when loadRenderCore rejects — no fallback backend', async () => {

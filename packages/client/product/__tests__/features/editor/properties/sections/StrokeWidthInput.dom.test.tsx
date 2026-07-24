@@ -11,6 +11,7 @@
  * The scrub test proves the plain `onChange` path (index-based, never broken)
  * still lands after the fix.
  */
+import { uniformValue } from '@repo/shared';
 import { describe, expect, it, afterEach } from 'vitest';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -22,7 +23,7 @@ import { StrokeInputs } from '@/features/editor/ui/properties/sections/StrokeInp
 import { SourceablePropertyInput } from '@/features/editor/ui/values/SourceablePropertyInput';
 import { WorkspaceDocProvider } from '@/features/editor/core/workspace/WorkspaceDocContext';
 import { createNode } from '@repo/engine/nodes';
-import { createDefaultStroke, strokeScalarWidth, uniformStrokeWeight } from '@repo/paint';
+import { createDefaultStroke, strokeScalarWidth } from '@repo/paint';
 import type { WorkspaceDoc } from '@repo/workspace';
 
 async function setupStroke() {
@@ -69,8 +70,8 @@ async function setupTwoStrokes() {
     transform: { x: 0, y: 0, width: 100, height: 100 },
     strokes: {
       strokes: [
-        { ...createDefaultStroke(), weight: uniformStrokeWeight(1) },
-        { ...createDefaultStroke(), weight: uniformStrokeWeight(3) },
+        { ...createDefaultStroke(), weight: uniformValue(1) },
+        { ...createDefaultStroke(), weight: uniformValue(3) },
       ],
     },
   });
@@ -184,7 +185,7 @@ describe('SourceablePropertyInput — stroke width scrub (onChange path)', () =>
             nodeId={nodeId}
             target={STROKE_WIDTH}
             value={width}
-            onChange={(n) => page.sceneGraph.updateCollectionItem(nodeId, 'strokes', 0, { weight: uniformStrokeWeight(n) })}
+            onChange={(n) => page.sceneGraph.updateCollectionItem(nodeId, 'strokes', 0, { weight: uniformValue(n) })}
             label="SW"
             ariaLabel="Stroke width"
           />

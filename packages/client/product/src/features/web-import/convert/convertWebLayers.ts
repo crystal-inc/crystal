@@ -1,4 +1,9 @@
-import { generateId } from '@repo/shared';
+import {
+  cornersFromTuple,
+  generateId,
+  perCornerValue,
+  uniformValue,
+} from '@repo/shared';
 import type {
   WebImportAsset,
   WebImportLayerNode,
@@ -162,8 +167,12 @@ async function processNode(
 
   if (node.components.cornerRadius) {
     // `layer.cornerRadius` is a single value or a per-corner [tl,tr,br,bl] tuple;
-    // the engine corner-radius component accepts both, so it flows straight through.
-    node.components.cornerRadius = { cornerRadius: layer.cornerRadius };
+    // normalize once at the engine ingress boundary.
+    node.components.cornerRadius = {
+      cornerRadius: typeof layer.cornerRadius === 'number'
+        ? uniformValue(layer.cornerRadius)
+        : perCornerValue(cornersFromTuple(layer.cornerRadius)),
+    };
   }
 
   // Clip like the source. The extractor reports `clipsContent` per frame from the

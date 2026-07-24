@@ -1,18 +1,6 @@
-import type { Edge, EdgeValues } from '@repo/shared';
-import { EDGE_KEYS, uniformEdges, mapEdges, edgeValuesEqual } from '@repo/shared';
+import type { Side } from '@repo/shared';
+import { SIDE_KEYS, uniformValue, perSideValue } from '@repo/shared';
 import type { StrokeWeight } from '../types/stroke';
-
-type PerSideWeight = Extract<StrokeWeight, { kind: 'per-side' }>;
-
-/** Build a uniform stroke weight. */
-export function uniformStrokeWeight(value: number): StrokeWeight {
-  return { kind: 'uniform', value };
-}
-
-/** Build a per-side stroke weight (copies `values` defensively). */
-export function perSideStrokeWeight(values: EdgeValues<number>): StrokeWeight {
-  return { kind: 'per-side', values: { ...values } };
-}
 
 /**
  * The effective SCALAR width — the single number consumers use for bounds,
@@ -27,56 +15,13 @@ export function strokeScalarWidth(weight: StrokeWeight): number {
   return Math.max(top, right, bottom, left);
 }
 
-/** Read one edge's width (a uniform weight returns its value for every edge). */
-export function strokeWeightEdge(weight: StrokeWeight, edge: Edge): number {
-  return weight.kind === 'uniform' ? weight.value : weight.values[edge];
-}
-
-/** Expand to a per-side weight — a uniform weight copies its value to all four sides. */
-export function expandStrokeWeight(weight: StrokeWeight): PerSideWeight {
-  return weight.kind === 'per-side'
-    ? { kind: 'per-side', values: { ...weight.values } }
-    : { kind: 'per-side', values: uniformEdges(weight.value) };
-}
-
 /** Collapse a per-side weight to uniform ONLY when all four sides are equal. */
 export function collapseStrokeWeight(weight: StrokeWeight): StrokeWeight {
   if (weight.kind === 'uniform') return weight;
   const { top, right, bottom, left } = weight.values;
   return top === right && right === bottom && bottom === left
-    ? { kind: 'uniform', value: top }
+    ? uniformValue(top)
     : weight;
-}
-
-/**
- * Set ONE edge, preserving the others — the stable-edge-field write. A uniform
- * weight is expanded to per-side first, so binding a single edge naturally makes
- * the stroke per-side.
- */
-export function withStrokeWeightEdge(weight: StrokeWeight, edge: Edge, value: number): StrokeWeight {
-  const per = expandStrokeWeight(weight);
-  return { kind: 'per-side', values: { ...per.values, [edge]: value } };
-}
-
-/** Map every scalar edge through `fn` (uniform maps its value; per-side maps all sides). */
-export function mapStrokeWeight(weight: StrokeWeight, fn: (value: number) => number): StrokeWeight {
-  return weight.kind === 'uniform'
-    ? { kind: 'uniform', value: fn(weight.value) }
-    : { kind: 'per-side', values: mapEdges(weight.values, fn) };
-}
-
-/** Deep-copy a stroke weight (no shared `values` reference). */
-export function cloneStrokeWeight(weight: StrokeWeight): StrokeWeight {
-  return weight.kind === 'uniform'
-    ? { kind: 'uniform', value: weight.value }
-    : { kind: 'per-side', values: { ...weight.values } };
-}
-
-/** Structural equality — a uniform and an all-equal per-side never compare equal. */
-export function strokeWeightsEqual(a: StrokeWeight, b: StrokeWeight): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === 'uniform') return a.value === (b as typeof a).value;
-  return edgeValuesEqual(a.values, (b as typeof a).values);
 }
 
 const isFiniteNonNegative = (v: unknown): v is number =>
@@ -86,7 +31,7 @@ const isFiniteNonNegative = (v: unknown): v is number =>
 export function isValidStrokeWeight(weight: StrokeWeight): boolean {
   return weight.kind === 'uniform'
     ? isFiniteNonNegative(weight.value)
-    : EDGE_KEYS.every((edge) => isFiniteNonNegative(weight.values[edge]));
+    : SIDE_KEYS.every((side) => isFiniteNonNegative(weight.values[side]));
 }
 
 /**
@@ -100,22 +45,19 @@ export function parseStrokeWeight(raw: unknown): StrokeWeight | null {
   if (typeof raw !== 'object' || raw === null) return null;
   const r = raw as { kind?: unknown; value?: unknown; values?: unknown };
   if (r.kind === 'uniform') {
-    return isFiniteNonNegative(r.value) ? { kind: 'uniform', value: r.value } : null;
+    return isFiniteNonNegative(r.value) ? uniformValue(r.value) : null;
   }
   if (r.kind === 'per-side') {
     const v = r.values;
     if (typeof v !== 'object' || v === null) return null;
-    const edges = v as Record<Edge, unknown>;
-    if (!EDGE_KEYS.every((edge) => isFiniteNonNegative(edges[edge]))) return null;
-    return {
-      kind: 'per-side',
-      values: {
-        top: edges.top as number,
-        right: edges.right as number,
-        bottom: edges.bottom as number,
-        left: edges.left as number,
-      },
-    };
+    const sides = v as Record<Side, unknown>;
+    if (!SIDE_KEYS.every((side) => isFiniteNonNegative(sides[side]))) return null;
+    return perSideValue({
+      top: sides.top as number,
+      right: sides.right as number,
+      bottom: sides.bottom as number,
+      left: sides.left as number,
+    });
   }
   return null;
 }

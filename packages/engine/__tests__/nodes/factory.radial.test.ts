@@ -1,13 +1,13 @@
 import { describe, it, expect, beforeEach } from 'vitest';
 import { createNode } from '../../src/nodes/factory';
-import { setIdGenerator } from '@repo/shared';
+import { setIdGenerator, uniformValue } from '@repo/shared';
 import { hasComponent } from '../../src/nodes/guards';
 import { NODE_TYPE_CONFIG } from '../../src/nodes/typeConfig/typeRegistry';
 import { DEFAULT_STAR_INNER_RATIO } from '../../src/geometry/radialShape';
 import {
   DEFAULT_POLYGON_POINT_COUNT,
   DEFAULT_STAR_POINT_COUNT,
-} from '../../src/nodes/components/RadialShape';
+} from '../../src/nodes/radialShape';
 
 describe('createNode — polygon / star', () => {
   let counter = 0;
@@ -40,7 +40,7 @@ describe('createNode — polygon / star', () => {
     }
   });
 
-  it('both carry the canonical leaf components like rect (fills / strokes / effects / scalar cornerRadius / cornerSmoothing)', () => {
+  it('both carry the canonical leaf components like rect (fills / strokes / effects / uniform cornerRadius / cornerSmoothing)', () => {
     for (const type of ['polygon', 'star'] as const) {
       const node = createNode(type);
       expect(hasComponent(node, 'fills')).toBe(true);
@@ -49,8 +49,7 @@ describe('createNode — polygon / star', () => {
       expect(hasComponent(node, 'cornerRadius')).toBe(true);
       expect(hasComponent(node, 'cornerSmoothing')).toBe(true);
       if (hasComponent(node, 'cornerRadius')) {
-        // scalar corner radius, defaulting to 0
-        expect(node.components.cornerRadius.cornerRadius).toBe(0);
+        expect(node.components.cornerRadius.cornerRadius).toEqual(uniformValue(0));
       }
       // parametric leaf: never a container, never a path / text carrier
       expect(hasComponent(node, 'children')).toBe(false);

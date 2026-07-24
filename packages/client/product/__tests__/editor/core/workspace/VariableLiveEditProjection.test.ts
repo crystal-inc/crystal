@@ -3,6 +3,7 @@ import * as Y from 'yjs';
 import { parseVariableId, type AnyVariableValue } from '@repo/engine/variables';
 import { createNode } from '@repo/engine/nodes';
 import { LocalScene } from '@repo/engine/scene';
+import { uniformValue } from '@repo/shared';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import {
   VariableLiveEditSession,
@@ -240,7 +241,7 @@ describe('VariableLiveEditSession', () => {
     const page = doc.getPages()[0]!;
     const node = createNode('rect', {
       transform: { x: 0, y: 0, width: 4, height: 10 },
-      cornerRadius: { cornerRadius: 0 },
+      cornerRadius: { cornerRadius: uniformValue(0) },
     });
     node.id = 'rect';
     node.components.valueSources = {
@@ -266,7 +267,7 @@ describe('VariableLiveEditSession', () => {
     expect(localScene.getEffectiveNode('rect')).toMatchObject({
       components: {
         transform: { width: 6 },
-        cornerRadius: { cornerRadius: 6 },
+        cornerRadius: { cornerRadius: uniformValue(6) },
       },
     });
 
@@ -279,7 +280,7 @@ describe('VariableLiveEditSession', () => {
     expect(localScene.getEffectiveNode('rect')).toMatchObject({
       components: {
         transform: { width: 4 },
-        cornerRadius: { cornerRadius: 4 },
+        cornerRadius: { cornerRadius: uniformValue(4) },
       },
     });
     session.cancel();

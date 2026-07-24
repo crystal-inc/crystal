@@ -24,7 +24,11 @@
  */
 
 import * as Y from 'yjs';
-import type { BaseNode, NodeComponents, OptionalComponentKey } from '../nodes/types';
+import type {
+  BaseNode,
+  NodeComponents,
+  OptionalComponentKey,
+} from '../nodes/types';
 import type { CollectionKey, CollectionItem } from './SceneGraphLike';
 import type { NodeLifecycleHooks } from './NodeLifecycleHooks';
 import { transact } from '../crdt/transact';
@@ -49,20 +53,31 @@ import { NodeIndex } from './NodeIndex';
 import { BatchSiblingAllocator } from './BatchSiblingAllocator';
 import { RecentChanges } from './RecentChanges';
 import { SubscriptionHub } from './SubscriptionHub';
-import { COMPONENT_PROPERTIES, SYS_INDEX, SYS_NAME, SYS_PARENT_ID, SYS_TYPE } from './keys';
+import {
+  COMPONENT_PROPERTIES,
+  SYS_INDEX,
+  SYS_NAME,
+  SYS_PARENT_ID,
+  SYS_TYPE,
+} from './keys';
 import { indexAfter } from '../crdt/FractionalIndex';
 import { IS_DEV } from '../utils/env';
 import { decodeCanonicalConstraints } from './constraintsSchema';
 import { decodeCanonicalRadialShape } from './radialShapeSchema';
 import { assertNever } from '../utils/assert';
 import { safeCall } from '../crdt/observerDispatch';
+import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
 export type NodeListener = (node: BaseNode | undefined) => void;
 export type ChildrenListener = (childIds: readonly string[]) => void;
-export type StructureListener = (change: { added: string[]; removed: string[] }) => void;
+export type StructureListener = (change: {
+  added: string[];
+  removed: string[];
+}) => void;
 export type AllListener = (dirtyIds: ReadonlySet<string>) => void;
 
 export class SceneGraph {
+  private readonly debugId = devTraceId('scene-graph');
   private readonly ydoc: Y.Doc;
   private readonly yNodes: Y.Map<Y.Map<unknown>>;
   private readonly origin: unknown;
@@ -82,14 +97,25 @@ export class SceneGraph {
   private destroyed = false;
 
   private hooks?: NodeLifecycleHooks;
-  private readonly observerCallback: (events: Y.YEvent<Y.AbstractType<unknown>>[]) => void;
+  private readonly observerCallback: (
+    events: Y.YEvent<Y.AbstractType<unknown>>[],
+  ) => void;
 
   constructor(ydoc: Y.Doc, yNodes: Y.Map<Y.Map<unknown>>, origin: unknown) {
     this.ydoc = ydoc;
     this.yNodes = yNodes;
     this.origin = origin;
     this.nodeIndex = new NodeIndex(yNodes, this.shadow);
-    this.batchSiblings = new BatchSiblingAllocator(ydoc, yNodes, this.nodeIndex);
+    this.batchSiblings = new BatchSiblingAllocator(
+      ydoc,
+      yNodes,
+      this.nodeIndex,
+    );
+    devTrace('scene-graph.created', () => ({
+      graphId: this.debugId,
+      graph: devTraceObjectId(this, 'graph'),
+      initialYNodeCount: yNodes.size,
+    }));
 
     for (const [id, yNode] of this.yNodes) {
       const node = rebuildShadow(yNode);
@@ -156,13 +182,16 @@ export class SceneGraph {
     if (this.ydoc._transaction == null) return this.getChildIds(parentId);
     const out: string[] = [];
     for (const [id, yNode] of this.yNodes) {
-      if (((yNode.get(SYS_PARENT_ID) as string | null) ?? null) === parentId) out.push(id);
+      if (((yNode.get(SYS_PARENT_ID) as string | null) ?? null) === parentId)
+        out.push(id);
     }
     return out;
   }
 
   /** Sorted (id, fractional index) pairs for the children of `parentId`. */
-  getChildEntries(parentId: string | null): readonly { readonly id: string; readonly index: string }[] {
+  getChildEntries(
+    parentId: string | null,
+  ): readonly { readonly id: string; readonly index: string }[] {
     const ids = this.nodeIndex.sortedChildIdsOf(parentId);
     return ids.map((id) => ({
       id,
@@ -171,7 +200,8 @@ export class SceneGraph {
   }
 
   getChildren(parentId: string): BaseNode[] {
-    return this.nodeIndex.sortedChildIdsOf(parentId)
+    return this.nodeIndex
+      .sortedChildIdsOf(parentId)
       .map((id) => this.shadow.get(id))
       .filter((n): n is BaseNode => !!n);
   }
@@ -246,7 +276,10 @@ export class SceneGraph {
    * BOTH in the same poll MUST call `getRecentTouchedComponents()` BEFORE
    * `getRecentChangedNodeIds()`, or this returns empty.
    */
-  getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<keyof NodeComponents>> {
+  getRecentTouchedComponents(): ReadonlyMap<
+    string,
+    ReadonlySet<keyof NodeComponents>
+  > {
     return this.recentChanges.drainTouchedComponents();
   }
 
@@ -258,9 +291,23 @@ export class SceneGraph {
   }
 
   addNode(node: BaseNode, parentId?: string | null, index?: number): void {
+    devTrace('scene-graph.add-node.begin', () => ({
+      graphId: this.debugId,
+      nodeId: node.id,
+      type: node.type,
+      requestedParentId: parentId ?? null,
+      nodeParentId: node.parentId,
+      index: index ?? null,
+      transform: node.components.transform,
+      alreadyExists: this.yNodes.has(node.id),
+      yNodeCountBefore: this.yNodes.size,
+    }));
     this.assertNotNotifying('addNode');
     if (this.yNodes.has(node.id)) {
-      if (IS_DEV) throw new Error(`SceneGraph.addNode: node id "${node.id}" already exists`);
+      if (IS_DEV)
+        throw new Error(
+          `SceneGraph.addNode: node id "${node.id}" already exists`,
+        );
       return;
     }
     if (node.components.constraints) {
@@ -279,16 +326,35 @@ export class SceneGraph {
     }
     this.batchSiblings.runNested(() => {
       transact(this.ydoc, this.origin, () => {
-        const sysIndex = this.batchSiblings.computeIndexAt(parentId ?? null, index);
+        const sysIndex = this.batchSiblings.computeIndexAt(
+          parentId ?? null,
+          index,
+        );
         const yNode = buildNodeYMap(node, parentId ?? null, sysIndex);
         this.yNodes.set(node.id, yNode); // attach before nested-Y-type writes
         populateNestedYTypes(yNode, node);
         this.batchSiblings.record(parentId ?? null, node.id, sysIndex);
       });
     });
+    devTrace('scene-graph.add-node.end', () => ({
+      graphId: this.debugId,
+      nodeId: node.id,
+      yNodeExists: this.yNodes.has(node.id),
+      shadowExists: this.shadow.has(node.id),
+      yNodeCountAfter: this.yNodes.size,
+      version: this.versionCounter,
+      structuralVersion: this.structuralCounter,
+    }));
   }
 
   removeNode(id: string): void {
+    devTrace('scene-graph.remove-node.begin', () => ({
+      graphId: this.debugId,
+      nodeId: id,
+      yNodeExists: this.yNodes.has(id),
+      shadowNode: this.shadow.get(id),
+      yNodeCountBefore: this.yNodes.size,
+    }));
     this.assertNotNotifying('removeNode');
     transact(this.ydoc, this.origin, () => {
       const victims = this.nodeIndex.collectDescendants(id);
@@ -296,10 +362,22 @@ export class SceneGraph {
       for (const vid of victims) {
         const yNode = this.yNodes.get(vid);
         if (!yNode) continue;
-        this.batchSiblings.drop((yNode.get(SYS_PARENT_ID) as string | null) ?? null, vid);
+        this.batchSiblings.drop(
+          (yNode.get(SYS_PARENT_ID) as string | null) ?? null,
+          vid,
+        );
         this.yNodes.delete(vid);
       }
     });
+    devTrace('scene-graph.remove-node.end', () => ({
+      graphId: this.debugId,
+      nodeId: id,
+      yNodeExists: this.yNodes.has(id),
+      shadowExists: this.shadow.has(id),
+      yNodeCountAfter: this.yNodes.size,
+      version: this.versionCounter,
+      structuralVersion: this.structuralCounter,
+    }));
   }
 
   /**
@@ -314,7 +392,10 @@ export class SceneGraph {
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
       if (!yNode) return;
-      this.batchSiblings.drop((yNode.get(SYS_PARENT_ID) as string | null) ?? null, id);
+      this.batchSiblings.drop(
+        (yNode.get(SYS_PARENT_ID) as string | null) ?? null,
+        id,
+      );
       this.yNodes.delete(id);
     });
   }
@@ -365,7 +446,10 @@ export class SceneGraph {
     }
   }
 
-  updateNode(id: string, partial: Partial<Pick<BaseNode, 'name' | 'type'>>): void {
+  updateNode(
+    id: string,
+    partial: Partial<Pick<BaseNode, 'name' | 'type'>>,
+  ): void {
     this.assertNotNotifying('updateNode');
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
@@ -411,7 +495,9 @@ export class SceneGraph {
     this.assertNotNotifying('removeComponentPropertyValue');
     transact(this.ydoc, this.origin, () => {
       const yNode = this.yNodes.get(id);
-      const values = yNode?.get(COMPONENT_PROPERTIES) as Y.Map<string | boolean> | undefined;
+      const values = yNode?.get(COMPONENT_PROPERTIES) as
+        | Y.Map<string | boolean>
+        | undefined;
       if (values?.has(defId)) values.delete(defId);
     });
   }
@@ -550,6 +636,15 @@ export class SceneGraph {
     if (this.destroyed) return;
     const batch = scanEvents(events, this.yNodes, this.shadow);
     if (batch.empty) return;
+    devTrace('scene-graph.observer-batch.begin', () => ({
+      graphId: this.debugId,
+      nodeOps: [...batch.nodeOps],
+      touched: [...batch.touched].map(([id, keys]) => [id, [...keys]]),
+      parentChanges: [...batch.parentChanges],
+      yNodeCount: this.yNodes.size,
+      versionBefore: this.versionCounter,
+      structuralVersionBefore: this.structuralCounter,
+    }));
 
     this.isNotifying = true;
     try {
@@ -562,6 +657,14 @@ export class SceneGraph {
         (id) => this.shadow.get(id),
         (pid) => this.nodeIndex.sortedChildIdsOf(pid),
       );
+      devTrace('scene-graph.observer-batch.applied', () => ({
+        graphId: this.debugId,
+        nodeOps: [...batch.nodeOps],
+        yNodeCount: this.yNodes.size,
+        shadowCount: this.shadow.size,
+        versionAfter: this.versionCounter,
+        structuralVersionAfter: this.structuralCounter,
+      }));
     } finally {
       // Auto-clear the per-batch dirty set so it doesn't grow across batches.
       // Consumers that need it read it inside their subscribeAll callback.
@@ -630,7 +733,11 @@ export class SceneGraph {
           if (!next) continue;
           this.shadow.set(id, next);
           if (prev && prev.parentId !== next.parentId) {
-            this.nodeIndex.indexMove(id, prev.parentId ?? null, next.parentId ?? null);
+            this.nodeIndex.indexMove(
+              id,
+              prev.parentId ?? null,
+              next.parentId ?? null,
+            );
           }
           this.recentChanges.recordChanged(id);
           // Accumulate WHICH components changed for the polling consumer.
@@ -645,7 +752,6 @@ export class SceneGraph {
           assertNever(op);
       }
     }
-
   }
 
   /** Phase 1b — bump counters, drop stale caches. parentsAffected is computed
@@ -654,7 +760,8 @@ export class SceneGraph {
     this.versionCounter++;
     let structural = 0;
     for (const op of batch.nodeOps.values()) {
-      if (op === 'added' || op === 'removed' || op === 'recreated') structural++;
+      if (op === 'added' || op === 'removed' || op === 'recreated')
+        structural++;
     }
     if (structural > 0 || batch.parentChanges.size) {
       this.structuralCounter++;
@@ -662,8 +769,10 @@ export class SceneGraph {
 
     // Invalidate cached views before fan-out.
     this.nodeIndex.invalidateAllNodes();
-    for (const pid of batch.parentsAffected) this.nodeIndex.invalidateSortedChildren(pid);
-    for (const pid of batch.parentsWithReorder) this.nodeIndex.invalidateSortedChildren(pid);
+    for (const pid of batch.parentsAffected)
+      this.nodeIndex.invalidateSortedChildren(pid);
+    for (const pid of batch.parentsWithReorder)
+      this.nodeIndex.invalidateSortedChildren(pid);
   }
 
   /** Phase 2 — fire lifecycle hooks. */
@@ -690,7 +799,9 @@ export class SceneGraph {
       if (op === 'added' || op === 'recreated') {
         const n = this.shadow.get(id);
         if (n) {
-          safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () => hooks.onNodeAdded?.(n));
+          safeCall(`[SceneGraph] onNodeAdded hook failed for ${id}`, () =>
+            hooks.onNodeAdded?.(n),
+          );
         }
       }
     }
@@ -700,8 +811,9 @@ export class SceneGraph {
       const op = batch.nodeOps.get(id);
       if (op === 'recreated' || op === 'added') continue;
       for (const p of prefixes) {
-        safeCall(`[SceneGraph] onComponentChanged hook failed for ${id}.${p}`, () =>
-          hooks.onComponentChanged?.(id, p),
+        safeCall(
+          `[SceneGraph] onComponentChanged hook failed for ${id}.${p}`,
+          () => hooks.onComponentChanged?.(id, p),
         );
       }
     }

@@ -1,4 +1,4 @@
-import { type ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 import { Braces } from 'lucide-react';
 import { Input } from '@repo/ui-kit/inputs/Input';
 import { asPureReference, type BindingTarget } from '@repo/engine/variables';
@@ -43,9 +43,14 @@ export function PropertyInput({
   ariaLabel,
   editBinding,
 }: PropertyInputProps) {
+  const inputId = useId();
   const { binding, anchorRect, openPicker, closePicker, bind, detach: detachBinding } =
     useVariablePicker(nodeId, target);
   const { begin, end, cancel } = useOwnedLiveEditSession();
+  const stringLabel = typeof label === 'string' ? label : undefined;
+  const inputAriaLabel = ariaLabel !== undefined && ariaLabel !== stringLabel
+    ? ariaLabel
+    : undefined;
 
   // A field is "sourceable" only when it carries both a node id and a binding
   // target — then advanced values (math, units, refs) + the variable picker
@@ -104,7 +109,8 @@ export function PropertyInput({
           mixed={mixed}
           className={className}
           variant={variant}
-          ariaLabel={ariaLabel ?? (typeof label === 'string' ? label : undefined)}
+          inputId={inputId}
+          ariaLabel={inputAriaLabel}
           affordance={affordance}
           editBinding={editBinding}
         />
@@ -133,8 +139,12 @@ export function PropertyInput({
         mixedDetails={mixedDetails}
       >
         <Input.Root variant={variant} className={className}>
-          {label && <Input.DragLabel>{label}</Input.DragLabel>}
-          <Input.Value aria-label={ariaLabel ?? (typeof label === 'string' ? label : undefined)} />
+          {label && (
+            <Input.DragLabel htmlFor={stringLabel === undefined ? undefined : inputId}>
+              {label}
+            </Input.DragLabel>
+          )}
+          <Input.Value id={inputId} aria-label={inputAriaLabel} />
           {sourceable && affordance}
           {suffix && <Input.Suffix>{suffix}</Input.Suffix>}
         </Input.Root>

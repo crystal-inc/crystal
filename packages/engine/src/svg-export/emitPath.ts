@@ -1,4 +1,5 @@
 import type { SubPath } from '../nodes/types';
+import type { CornerValues } from '@repo/shared';
 import { fmt } from './format';
 
 /**
@@ -51,24 +52,24 @@ export function subPathsToPathD(subPaths: readonly SubPath[], precision = 3): st
 }
 
 /**
- * Build a rounded-rect path `d` with independent per-corner radii `[tl, tr, br,
- * bl]`. Used when a rect's corner radius isn't uniform (SVG `<rect rx>` can only
+ * Build a rounded-rect path `d` with independent named corner radii. Used when
+ * a rect's corner radius isn't uniform (SVG `<rect rx>` can only
  * express a single radius). Each radius is clamped to half the smaller
  * dimension; a zero radius degenerates to a sharp corner (the arc is dropped).
  */
 export function roundedRectPathD(
   width: number,
   height: number,
-  radii: readonly [number, number, number, number],
+  radii: CornerValues<number>,
   precision = 3,
 ): string {
   const f = (n: number) => fmt(n, precision);
   const max = Math.min(width, height) / 2;
   const clamp = (r: number) => Math.min(Math.max(r, 0), max);
-  const tl = clamp(radii[0]);
-  const tr = clamp(radii[1]);
-  const br = clamp(radii[2]);
-  const bl = clamp(radii[3]);
+  const tl = clamp(radii.topLeft);
+  const tr = clamp(radii.topRight);
+  const br = clamp(radii.bottomRight);
+  const bl = clamp(radii.bottomLeft);
 
   return [
     `M ${f(tl)} 0`,

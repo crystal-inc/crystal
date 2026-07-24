@@ -14,6 +14,7 @@
 
 /** Registry of editor storage keys — no magic strings at call sites. */
 export const EDITOR_STORAGE_KEYS = {
+  canvasAccessibility: 'canvasAccessibility',
   leftView: 'leftView',
   panelWidth: (side: 'left' | 'right') => `panel:${side}:width`,
   panelsCollapsed: 'panelsCollapsed',

@@ -1,0 +1,205 @@
+/** Presentational content for the editor devtools Performance tab. */
+
+import { FRAME_BUDGET_MS } from './profilerReducers';
+import { AVG_FRAMES, type PerformanceTabState } from './usePerformanceTab';
+import { CurrentFramePanel } from './components/CurrentFramePanel';
+import { BudgetBar, BudgetLegend } from './components/BudgetBar';
+import { StackedBar, PassLegend, TsStackedBar, TsLegend } from './components/PassBreakdown';
+import { MainLane, WorkerLaneRow, GpuLane, LoafLane } from './components/Lanes';
+import { TileHealth } from './components/TileHealth';
+import { CountersStrip } from './components/CountersStrip';
+import { PaintBreakdownPanel } from './components/PaintBreakdownPanel';
+
+/** Sparkline canvas dims (CSS px). */
+const SPARK_W = 320;
+const SPARK_H = 44;
+
+interface PerformanceTabProps {
+  state: PerformanceTabState;
+}
+
+export function PerformanceTab({ state }: PerformanceTabProps) {
+  const {
+    backend,
+    view,
+    spikes,
+    recording,
+    recordCount,
+    debugTiles,
+    phantomCheck,
+    lastPhantomPixels,
+    thresholdMs,
+    selectedFrame,
+    sparkRef,
+    setThreshold,
+    onSparkClick,
+    startRecording,
+    stopRecording,
+    setSelectedFrame,
+    toggleDebugTiles,
+    togglePhantomCheck,
+  } = state;
+
+  const isRenderCore = backend === 'render-core';
+
+  return (
+    <div className="max-h-[80vh] overflow-y-auto overscroll-contain p-3">
+      {!isRenderCore ? (
+        <p className="text-foreground-muted">
+          render-core not active ({backend}). Per-pass metrics are only available under the render-core backend.
+        </p>
+      ) : (
+        <>
+          {/* 1 — CURRENT frame (prominent) */}
+          <CurrentFramePanel
+            summary={view.summary}
+            p50={view.p50}
+            p95={view.p95}
+            max={view.max}
+            budgetMs={thresholdMs}
+          />
+
+          {/* 1b — frame-time sparkline (click a bar → paint-breakdown drill-down) */}
+          <section className="mb-3">
+            <canvas
+              ref={sparkRef}
+              width={SPARK_W}
+              height={SPARK_H}
+              style={{ width: '100%', height: SPARK_H }}
+              onClick={onSparkClick}
+              title="Click a bar to drill into that frame's paint breakdown"
+              className="cursor-pointer rounded bg-black/20"
+            />
+            <div className="mt-0.5 flex items-center justify-between text-foreground-muted">
+              <span>
+                over budget ({thresholdMs.toFixed(1)}ms): {view.overBudget}/{view.frameMs.length}
+              </span>
+              <span className="text-caption opacity-60">click a bar → breakdown</span>
+            </div>
+            {selectedFrame && <PaintBreakdownPanel frame={selectedFrame} onClose={() => setSelectedFrame(null)} />}
+          </section>
+
+          {/* 1c — TILE HEALTH (correctness, not timing): blank-on-screen + cache hit-rate */}
+          <section className="mb-3 border-t border-border pt-2">
+            <div className="mb-1 flex items-center justify-between">
+              <span className="font-semibold">tiles (correctness)</span>
+              <div className="flex items-center gap-2">
+                <label className="flex items-center gap-1 text-caption text-foreground-muted">
+                  <input type="checkbox" checked={debugTiles} onChange={(e) => toggleDebugTiles(e.target.checked)} />
+                  tile outlines
+                </label>
+                {/* General phantom-pixel probe: cached tile ≠ clean re-bake =
+                      trail/ghost. Opt-in (costly per-tile re-bake + read-back). */}
+                <label className="flex items-center gap-1 text-caption text-foreground-muted">
+                  <input
+                    type="checkbox"
+                    checked={phantomCheck}
+                    onChange={(e) => togglePhantomCheck(e.target.checked)}
+                  />
+                  phantom check
+                </label>
+              </div>
+            </div>
+            <TileHealth
+              blankNow={view.last?.snapshot.blankVisibleTiles ?? 0}
+              blankPeak={view.blankPeak}
+              hitRate={view.cacheHitRate}
+              evictions={view.last?.snapshot.evictions ?? 0}
+              stretchNow={view.blitStretch}
+              stretchPeak={view.blitStretchPeak}
+            />
+          </section>
+
+          {/* 2 — BUDGET split (the key new view) */}
+          <section className="mb-3 border-t border-border pt-2">
+            <div className="mb-1 font-semibold">frame budget (dt split)</div>
+            <BudgetBar label="current" split={view.budgetCurrent} />
+            <BudgetBar label="avg 30f" split={view.budgetAvg} />
+            <BudgetLegend split={view.budgetCurrent} />
+          </section>
+
+          {/* 3 — per-pass (wasm) + ts-stages */}
+          <section className="mb-3 border-t border-border pt-2">
+            <div className="mb-1 font-semibold">wasm per-pass</div>
+            <StackedBar breakdown={view.current} />
+            <div className="mb-1 mt-1 text-foreground-muted">avg {AVG_FRAMES}f</div>
+            <StackedBar breakdown={view.avg} />
+            <PassLegend breakdown={view.avg} />
+
+            <div className="mb-1 mt-2 font-semibold">ts-engine stages</div>
+            <TsStackedBar breakdown={view.tsCurrent} />
+            <div className="mb-1 mt-1 text-foreground-muted">avg {AVG_FRAMES}f</div>
+            <TsStackedBar breakdown={view.tsAvg} />
+            <TsLegend breakdown={view.tsAvg} />
+          </section>
+
+          {/* 4 — threads / workers / GPU / LoAF lanes */}
+          <section className="mb-3 border-t border-border pt-2">
+            <div className="mb-1 font-semibold">threads / lanes</div>
+            <MainLane summary={view.summary} />
+            {view.lanes.map((l) => (
+              <WorkerLaneRow key={l.label} readout={l} />
+            ))}
+            <GpuLane submitMs={view.gpuSubmitMs} uploads={view.last?.snapshot.imageUploads ?? 0} />
+            <LoafLane stats={view.loaf} recent={view.recentLoaf} />
+          </section>
+
+          {/* 5 — counters strip */}
+          {view.last && (
+            <CountersStrip frame={view.last} phantomEnabled={phantomCheck} phantomPixels={lastPhantomPixels} />
+          )}
+
+          {/* 6 — spike capture + record */}
+          <section className="mt-3 border-t border-border pt-2">
+            <div className="mb-1 flex items-center justify-between">
+              <label className="flex items-center gap-1">
+                spike &gt;
+                <input
+                  type="number"
+                  aria-label="Spike threshold ms"
+                  className="w-12 rounded bg-black/20 px-1"
+                  value={thresholdMs}
+                  step={1}
+                  onChange={(e) => setThreshold(Number(e.target.value) || FRAME_BUDGET_MS)}
+                />
+                ms
+              </label>
+              <div className="flex items-center gap-2">
+                {recording && <span className="text-red-400">● rec {recordCount}</span>}
+                <button
+                  type="button"
+                  className="rounded bg-black/30 px-2 py-0.5 hover:bg-black/50"
+                  onClick={recording ? stopRecording : startRecording}
+                >
+                  {recording ? 'stop + export' : 'record'}
+                </button>
+              </div>
+            </div>
+            <ul aria-label="Spike list" className="max-h-28 space-y-0.5 overflow-auto">
+              {spikes.length === 0 && <li className="text-foreground-muted">no spikes</li>}
+              {spikes.map((s, i) => (
+                <li key={`${s.timestampMs}-${i}`}>
+                  <button
+                    type="button"
+                    title="Drill into this spike's paint breakdown"
+                    onClick={() =>
+                      setSelectedFrame({
+                        snapshot: s.snapshot,
+                        timestampMs: s.timestampMs,
+                        deltaMs: 0,
+                      })
+                    }
+                    className="w-full cursor-pointer text-left text-foreground-muted hover:text-foreground"
+                  >
+                    ⚠ {s.frameMs.toFixed(1)}ms @ +{s.relativeSeconds.toFixed(1)}s —{' '}
+                    {s.topPasses.map((p) => `${p.label} ${(p.micros / 1000).toFixed(1)}ms`).join(' · ')}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}

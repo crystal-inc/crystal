@@ -12,7 +12,10 @@
  * skip the queue entirely when reentrant. The queue exists to serialize
  * top-level work.
  */
+import { devTrace, devTraceId } from '@repo/shared';
+
 export class ActionQueue {
+  private readonly debugId = devTraceId('action-queue');
   /** Promise chain. Always settled or pending; never thrown. */
   private chain: Promise<unknown> = Promise.resolve();
   private pending = 0;
@@ -22,12 +25,40 @@ export class ActionQueue {
    * return value (or rejects with `fn`'s thrown error) once the task runs.
    */
   enqueue<T>(fn: () => T | Promise<T>): Promise<T> {
+    const taskId = devTraceId('queue-task');
+    devTrace('action-queue.enqueued', () => ({
+      queueId: this.debugId,
+      taskId,
+      pendingBefore: this.pending,
+    }));
     this.pending += 1;
     const run = async (): Promise<T> => {
+      devTrace('action-queue.started', () => ({
+        queueId: this.debugId,
+        taskId,
+        pending: this.pending,
+      }));
       try {
-        return await fn();
+        const result = await fn();
+        devTrace('action-queue.resolved', () => ({
+          queueId: this.debugId,
+          taskId,
+        }));
+        return result;
+      } catch (error) {
+        devTrace('action-queue.rejected', () => ({
+          queueId: this.debugId,
+          taskId,
+          error,
+        }));
+        throw error;
       } finally {
         this.pending -= 1;
+        devTrace('action-queue.settled', () => ({
+          queueId: this.debugId,
+          taskId,
+          pendingAfter: this.pending,
+        }));
       }
     };
     const next = this.chain.then(run, run);
@@ -44,7 +75,16 @@ export class ActionQueue {
    * contended case observable.
    */
   runSyncOrEnqueue<T>(fn: () => T): Promise<T> {
-    if (this.pending > 0) return this.enqueue(fn);
+    if (this.pending > 0) {
+      devTrace('action-queue.sync-command-enqueued', () => ({
+        queueId: this.debugId,
+        pending: this.pending,
+      }));
+      return this.enqueue(fn);
+    }
+    devTrace('action-queue.sync-command-immediate', () => ({
+      queueId: this.debugId,
+    }));
     try {
       return Promise.resolve(fn());
     } catch (error) {

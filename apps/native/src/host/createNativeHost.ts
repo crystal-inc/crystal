@@ -42,10 +42,11 @@ export function createNativeHost(): ClientHost {
     },
     renderer: {
       kind: 'native',
-      createHost: ({ onHostDead }) =>
+      createHost: ({ onReady, onHostDead }) =>
         createTauriRenderCoreHost({
           invoke: (command, args) =>
             invoke(command, args as Parameters<typeof invoke>[1]),
+          onReady,
           onHostDead,
         }),
     },

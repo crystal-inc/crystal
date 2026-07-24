@@ -19,6 +19,7 @@ export const nativeDevServer = {
 export default defineConfig({
   server: nativeDevServer,
   resolve: {
+    dedupe: ['react', 'react-dom'],
     alias: {
       '@': resolve(__dirname, '../../packages/client/product/src'),
     },

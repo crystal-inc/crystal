@@ -1,10 +1,8 @@
 /**
  * Verifies that `borderRadius` variables can bind to BOTH:
- *   - uniform target `cornerRadius:all` (one value writes scalar — drives the
- *     `cornerRadius.cornerRadius: number` shape)
+ *   - uniform target `cornerRadius:all` (one value writes `UniformValue`)
  *   - per-corner targets (`topLeft`/`topRight`/`bottomRight`/`bottomLeft`)
- *     individually (each writes one slot of the `[number, number, number, number]`
- *     tuple)
+ *     individually (each writes one slot of `PerCornerValue`)
  *
  * Regression guard for the refactor that replaced the custom shorthand
  * input with `PropertyInput` — the uniform mode now goes through the same
@@ -18,6 +16,7 @@ import {
   type WorkspaceDoc,
 } from '@repo/workspace';
 import { createNode } from '@repo/engine/nodes';
+import { perCornerValue, uniformValue } from '@repo/shared';
 import { asPureReference } from '@repo/engine/variables';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { addTestSet, setTestVariable } from '../../../_variableTestUtils';
@@ -43,23 +42,25 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
     });
   });
 
-  it('uniform bind writes a scalar cornerRadius and records the binding', () => {
+  it('uniform bind writes a canonical uniform cornerRadius and records the binding', () => {
     const page = doc.getPages()[0]!;
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
-    rect.components.cornerRadius = { cornerRadius: 0 };
+    rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
     page.sceneGraph.addNode(rect);
 
     applyVariable(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { variableStore: doc.variableStore });
 
     const stored = page.sceneGraph.getNode(rect.id);
-    expect(stored?.components.cornerRadius?.cornerRadius).toBe(12);
+    expect(stored?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
     expect(asPureReference(stored?.components.valueSources?.sources['cornerRadius:all']?.source ?? '')).toBe('radius.lg');
   });
 
   it('per-corner bind writes only the targeted corner slot', () => {
     const page = doc.getPages()[0]!;
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
-    rect.components.cornerRadius = { cornerRadius: [0, 0, 0, 0] };
+    rect.components.cornerRadius = {
+      cornerRadius: perCornerValue({ topLeft: 0, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
+    };
     page.sceneGraph.addNode(rect);
 
     applyVariable(
@@ -70,18 +71,22 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
     );
 
     const stored = page.sceneGraph.getNode(rect.id);
-    expect(stored?.components.cornerRadius?.cornerRadius).toEqual([12, 0, 0, 0]);
+    expect(stored?.components.cornerRadius?.cornerRadius).toEqual(
+      perCornerValue({ topLeft: 12, topRight: 0, bottomRight: 0, bottomLeft: 0 }),
+    );
     expect(asPureReference(stored?.components.valueSources?.sources['cornerRadius:topLeft']?.source ?? '')).toBe('radius.lg');
   });
 
   it('uniform binding propagates value changes', async () => {
     const page = doc.getPages()[0]!;
     const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
-    rect.components.cornerRadius = { cornerRadius: 0 };
+    rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
     page.sceneGraph.addNode(rect);
 
     applyVariable(rect.id, { name: 'radius.lg', type: 'borderRadius' }, { variableStore: doc.variableStore });
-    expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toBe(12);
+    expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toEqual(
+      uniformValue(12),
+    );
 
     setTestVariable(doc.variableStore, 's', 'radius.lg', {
       name: 'radius.lg',
@@ -95,7 +100,9 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
     );
     expect(result.ok).toBe(true);
 
-    expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toBe(24);
+    expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toEqual(
+      uniformValue(24),
+    );
   });
 
   // Coverage matrix: every supported source shape (px / rem / em / % / negatives)
@@ -109,12 +116,14 @@ describe('borderRadius variable binding — uniform & per-corner', () => {
         value: { type: 'borderRadius', source },
       });
       const rect = createNode('rect', { transform: { x: 0, y: 0, width: 50, height: 50 } });
-      rect.components.cornerRadius = { cornerRadius: 0 };
+      rect.components.cornerRadius = { cornerRadius: uniformValue(0) };
       page.sceneGraph.addNode(rect);
 
       applyVariable(rect.id, { name: 'r', type: 'borderRadius' }, { variableStore: doc.variableStore });
 
-      expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toBe(expectedPx);
+      expect(page.sceneGraph.getNode(rect.id)?.components.cornerRadius?.cornerRadius).toEqual(
+        uniformValue(Math.max(0, expectedPx)),
+      );
     });
   });
 });
