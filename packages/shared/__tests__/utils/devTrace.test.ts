@@ -143,6 +143,38 @@ describe('devTrace', () => {
     expect(store.droppedEntries).toBe(0);
   });
 
+  it('exposes a cached frozen history snapshot that runtime callers cannot mutate', () => {
+    const store = installDevTrace({ capacity: 2 });
+    dispose = store.dispose;
+    devTrace('creation.first');
+    devTrace('creation.second');
+    devTrace('creation.third');
+    const snapshot = store.entries;
+    const mutableSnapshot = snapshot as DevTraceEntry[];
+
+    expect(Object.isFrozen(snapshot)).toBe(true);
+    expect(store.entries).toBe(snapshot);
+    expect(() => mutableSnapshot.reverse()).toThrow();
+    expect(() => mutableSnapshot.splice(0, 1)).toThrow();
+    expect(() => mutableSnapshot.push(snapshot[0]!)).toThrow();
+    expect(store.entries).toBe(snapshot);
+    expect(store.entries.map((entry) => entry.event)).toEqual([
+      'creation.second',
+      'creation.third',
+    ]);
+    expect(store.droppedEntries).toBe(1);
+
+    devTrace('creation.fourth');
+
+    expect(store.entries).not.toBe(snapshot);
+    expect(Object.isFrozen(store.entries)).toBe(true);
+    expect(store.entries.map((entry) => entry.event)).toEqual([
+      'creation.third',
+      'creation.fourth',
+    ]);
+    expect(store.droppedEntries).toBe(2);
+  });
+
   it('normalizes trace capacity to a finite positive integer', () => {
     for (const [requestedCapacity, expectedCapacity] of [
       [Number.NaN, 4_000],

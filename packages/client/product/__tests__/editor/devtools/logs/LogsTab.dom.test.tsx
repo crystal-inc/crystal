@@ -5,6 +5,7 @@ import {
   fireEvent,
   render,
   screen,
+  within,
 } from "@testing-library/react";
 import {
   DEV_TRACE_CHANNELS,
@@ -38,6 +39,7 @@ vi.mock(
 );
 
 import { EditorDevtools } from "@/features/editor/devtools/EditorDevtools";
+import { BACKGROUND_HISTORY_RENDER_LIMIT } from "@/features/editor/devtools/tabs/logs/components/BackgroundHistory";
 import { setProfilerBackend } from "@/features/editor/devtools/tabs/performance/frameMetricsBus";
 
 function toggleDevtools(): void {
@@ -217,6 +219,49 @@ describe("LogsTab", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Refresh history" }));
     expect(screen.getByText("creation.second")).toBeTruthy();
+  });
+
+  it("renders only the newest history window while copying every filtered entry", async () => {
+    const writeText = vi
+      .fn<(text: string) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    setClipboard(writeText);
+    const totalEntries = BACKGROUND_HISTORY_RENDER_LIMIT + 5;
+    act(() => {
+      for (let index = 1; index <= totalEntries; index += 1) {
+        devTrace(`creation.event-${index}`);
+      }
+    });
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Open history" }));
+
+    const renderedRows = within(
+      screen.getByRole("list", { name: "Background trace entries" }),
+    ).getAllByRole("listitem");
+    expect(renderedRows).toHaveLength(BACKGROUND_HISTORY_RENDER_LIMIT);
+    expect(renderedRows[0]!.textContent).toContain("creation.event-6");
+    expect(renderedRows.at(-1)!.textContent).toContain(
+      `creation.event-${totalEntries}`,
+    );
+    expect(
+      screen.getByText(
+        `Showing newest ${BACKGROUND_HISTORY_RENDER_LIMIT} of ${totalEntries} entries.`,
+      ),
+    ).toBeTruthy();
+
+    await clickAndFlush("Copy history JSON");
+    const copied = JSON.parse(writeText.mock.calls[0]![0]) as {
+      entryCount: number;
+      firstSequence: number;
+      lastSequence: number;
+      entries: Array<{ sequence: number; event: string }>;
+    };
+    expect(copied.entryCount).toBe(totalEntries);
+    expect(copied.firstSequence).toBe(1);
+    expect(copied.lastSequence).toBe(totalEntries);
+    expect(copied.entries).toHaveLength(totalEntries);
+    expect(copied.entries[0]!.event).toBe("creation.event-1");
+    expect(copied.entries.at(-1)!.event).toBe(`creation.event-${totalEntries}`);
   });
 
   it("does not refilter or rebuild open history entries for count and hidden performance renders", () => {

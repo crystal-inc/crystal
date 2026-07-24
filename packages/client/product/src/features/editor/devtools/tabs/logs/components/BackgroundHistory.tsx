@@ -1,6 +1,10 @@
 import { memo } from "react";
 import type { BackgroundTraceSnapshot } from "../traceRecorder";
 
+export const BACKGROUND_HISTORY_RENDER_LIMIT = 200;
+const EMPTY_RENDERED_ENTRIES: BackgroundTraceSnapshot["entries"] =
+  Object.freeze([]);
+
 interface BackgroundHistoryProps {
   readonly open: boolean;
   readonly snapshot: BackgroundTraceSnapshot | null;
@@ -45,6 +49,11 @@ export const BackgroundHistory = memo(function BackgroundHistory({
     );
   }
 
+  const renderedEntries =
+    snapshot && snapshot.entries.length > BACKGROUND_HISTORY_RENDER_LIMIT
+      ? snapshot.entries.slice(-BACKGROUND_HISTORY_RENDER_LIMIT)
+      : (snapshot?.entries ?? EMPTY_RENDERED_ENTRIES);
+
   return (
     <section
       role="region"
@@ -87,6 +96,12 @@ export const BackgroundHistory = memo(function BackgroundHistory({
             {snapshot.sourceDroppedEntries} · captured{" "}
             {new Date(snapshot.capturedAt).toISOString()}
           </p>
+          {snapshot.entries.length > BACKGROUND_HISTORY_RENDER_LIMIT ? (
+            <p className="mt-1 text-foreground-muted">
+              Showing newest {renderedEntries.length} of{" "}
+              {snapshot.entries.length} entries.
+            </p>
+          ) : null}
           <ol
             aria-label="Background trace entries"
             className="mt-2 max-h-48 space-y-1 overflow-y-auto overscroll-contain rounded bg-black/20 p-2"
@@ -94,7 +109,7 @@ export const BackgroundHistory = memo(function BackgroundHistory({
             {snapshot.entries.length === 0 ? (
               <li className="text-foreground-muted">no matching entries</li>
             ) : (
-              snapshot.entries.map((entry) => (
+              renderedEntries.map((entry) => (
                 <li key={entry.sequence} className="break-words">
                   <span className="text-foreground-muted">
                     #{entry.sequence} +{entry.elapsedMs}ms
