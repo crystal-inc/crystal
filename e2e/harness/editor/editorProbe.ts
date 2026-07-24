@@ -43,22 +43,25 @@ export interface EditorProbeText {
   readonly verticalAlign: ProbeObservable<"top" | "middle" | "bottom">;
 }
 
-export interface EditorProbeNode {
+type EditorProbeNodeType =
+  | "frame"
+  | "group"
+  | "rect"
+  | "ellipse"
+  | "polygon"
+  | "star"
+  | "text"
+  | "line"
+  | "arrow"
+  | "image"
+  | "path"
+  | "slice"
+  | "section";
+
+type EditorProbeNonTextNodeType = Exclude<EditorProbeNodeType, "text">;
+
+interface EditorProbeNodeBase {
   readonly id: string;
-  readonly type:
-    | "frame"
-    | "group"
-    | "rect"
-    | "ellipse"
-    | "polygon"
-    | "star"
-    | "text"
-    | "line"
-    | "arrow"
-    | "image"
-    | "path"
-    | "slice"
-    | "section";
   readonly name: string;
   readonly parentId: string | null;
   readonly transform: Readonly<{
@@ -71,8 +74,19 @@ export interface EditorProbeNode {
   }>;
   readonly points?: readonly (readonly [number, number])[];
   readonly strokeWeight?: ProbeStrokeWeight;
-  readonly text?: EditorProbeText;
 }
+
+export interface EditorProbeTextNode extends EditorProbeNodeBase {
+  readonly type: "text";
+  readonly text: EditorProbeText;
+}
+
+export interface EditorProbeNonTextNode extends EditorProbeNodeBase {
+  readonly type: EditorProbeNonTextNodeType;
+  readonly text?: never;
+}
+
+export type EditorProbeNode = EditorProbeTextNode | EditorProbeNonTextNode;
 
 export interface EditorProbeSnapshot {
   readonly nodeCount: number;
@@ -260,27 +274,27 @@ function parseText(value: unknown, path: string): EditorProbeText {
 function parseNode(value: unknown, path: string): EditorProbeNode {
   const candidate = record(value, path);
   const transform = record(candidate.transform, `${path}.transform`);
-  const result: EditorProbeNode = {
+  const type = oneOf(
+    candidate.type,
+    [
+      "frame",
+      "group",
+      "rect",
+      "ellipse",
+      "polygon",
+      "star",
+      "text",
+      "line",
+      "arrow",
+      "image",
+      "path",
+      "slice",
+      "section",
+    ],
+    `${path}.type`,
+  );
+  const common = {
     id: stringValue(candidate.id, `${path}.id`),
-    type: oneOf(
-      candidate.type,
-      [
-        "frame",
-        "group",
-        "rect",
-        "ellipse",
-        "polygon",
-        "star",
-        "text",
-        "line",
-        "arrow",
-        "image",
-        "path",
-        "slice",
-        "section",
-      ],
-      `${path}.type`,
-    ),
     name: stringValue(candidate.name, `${path}.name`),
     parentId: nullableString(candidate.parentId, `${path}.parentId`),
     transform: {
@@ -307,11 +321,21 @@ function parseNode(value: unknown, path: string): EditorProbeNode {
           ),
         }
       : {}),
-    ...(Object.hasOwn(candidate, "text")
-      ? { text: parseText(candidate.text, `${path}.text`) }
-      : {}),
   };
-  return result;
+  if (type === "text") {
+    if (!Object.hasOwn(candidate, "text")) {
+      return malformed(`${path}.text`, "is missing for text node");
+    }
+    return {
+      ...common,
+      type,
+      text: parseText(candidate.text, `${path}.text`),
+    };
+  }
+  if (Object.hasOwn(candidate, "text")) {
+    return malformed(`${path}.text`, `is not allowed for ${type} node`);
+  }
+  return { ...common, type };
 }
 
 function parsePoints(
@@ -427,13 +451,37 @@ export function createEditorProbe(
         target,
         "E2E editor probe",
       );
-      const serialized = await output.getAttribute("aria-valuetext");
-      if (typeof serialized !== "string" || serialized.length === 0) {
+      const candidates: unknown[] = [];
+      for (const read of [
+        () => output.getAttribute("aria-valuetext"),
+        () => output.getAttribute("value"),
+        () => output.getText(),
+      ]) {
+        try {
+          candidates.push(await read());
+        } catch {
+          // Driver accessibility trees expose different subsets of attributes.
+        }
+      }
+      let malformedCandidate: Error | null = null;
+      for (const candidate of candidates) {
+        if (typeof candidate !== "string" || candidate.length === 0) continue;
+        try {
+          return parseEditorProbeSnapshot(candidate);
+        } catch (error: unknown) {
+          malformedCandidate =
+            error instanceof Error ? error : new Error(String(error));
+        }
+      }
+      if (malformedCandidate !== null) {
         throw new Error(
-          "E2E editor probe field aria-valuetext must contain serialized output",
+          `E2E editor probe has no valid serialized value: ${malformedCandidate.message}`,
+          { cause: malformedCandidate },
         );
       }
-      return parseEditorProbeSnapshot(serialized);
+      throw new Error(
+        "E2E editor probe has no readable non-empty serialized value",
+      );
     },
   };
 }
