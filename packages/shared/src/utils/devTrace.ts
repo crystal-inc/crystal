@@ -69,13 +69,16 @@ interface InternalDevTraceStore extends DevTraceStore {
   readonly capacity: number;
   readonly listeners: Set<DevTraceListener>;
   readonly objectIds: WeakMap<object, string>;
-  recordDroppedEntries(count: number): void;
 }
 
 const DEFAULT_CAPACITY = 4_000;
 const runtimeChannels = new Set<string>(DEV_TRACE_CHANNELS);
 
 let installedStore: InternalDevTraceStore | undefined;
+const entryAppenders = new WeakMap<
+  InternalDevTraceStore,
+  (entry: DevTraceEntry) => void
+>();
 
 function currentStore(): InternalDevTraceStore | undefined {
   return installedStore;
@@ -140,8 +143,28 @@ export function installDevTrace(options: DevTraceOptions = {}): DevTraceStore {
   const listeners = new Set<DevTraceListener>();
   const capacity = normalizeCapacity(options.capacity);
   let droppedEntries = 0;
+  let entriesSnapshot: readonly DevTraceEntry[] = Object.freeze([]);
+  let entriesSnapshotDirty = false;
+  const getEntriesSnapshot = (): readonly DevTraceEntry[] => {
+    if (entriesSnapshotDirty) {
+      entriesSnapshot = Object.freeze([...entries]);
+      entriesSnapshotDirty = false;
+    }
+    return entriesSnapshot;
+  };
+  const appendEntry = (entry: DevTraceEntry): void => {
+    entries.push(entry);
+    if (entries.length > capacity) {
+      const evicted = entries.length - capacity;
+      entries.splice(0, evicted);
+      droppedEntries += evicted;
+    }
+    entriesSnapshotDirty = true;
+  };
   const store: InternalDevTraceStore = {
-    entries,
+    get entries() {
+      return getEntriesSnapshot();
+    },
     startedAt: Date.now(),
     installationId: options.installationId,
     get droppedEntries() {
@@ -152,11 +175,11 @@ export function installDevTrace(options: DevTraceOptions = {}): DevTraceStore {
     capacity,
     listeners,
     objectIds: new WeakMap(),
-    recordDroppedEntries(count) {
-      droppedEntries += count;
-    },
     clear() {
-      entries.length = 0;
+      if (entries.length > 0) {
+        entries.length = 0;
+        entriesSnapshotDirty = true;
+      }
       this.nextSequence = 0;
       droppedEntries = 0;
     },
@@ -178,7 +201,11 @@ export function installDevTrace(options: DevTraceOptions = {}): DevTraceStore {
     dispose() {
       if (installedStore !== store) return;
       listeners.clear();
-      entries.length = 0;
+      if (entries.length > 0) {
+        entries.length = 0;
+        entriesSnapshotDirty = true;
+      }
+      entryAppenders.delete(store);
       installedStore = undefined;
     },
   };
@@ -188,6 +215,7 @@ export function installDevTrace(options: DevTraceOptions = {}): DevTraceStore {
     value: options.installationId,
     writable: false,
   });
+  entryAppenders.set(store, appendEntry);
   installedStore = store;
   return store;
 }
@@ -199,6 +227,8 @@ export function devTrace(
 ): void {
   const store = currentStore();
   if (!store) return;
+  const appendEntry = entryAppenders.get(store);
+  if (!appendEntry) return;
   const channel = eventChannel(event);
   if (!channel) return;
   const resolvedDetails = typeof details === 'function' ? details() : details;
@@ -209,13 +239,7 @@ export function devTrace(
     event,
     details: normalize(resolvedDetails) as DevTraceDetails,
   });
-  const entries = store.entries as DevTraceEntry[];
-  entries.push(entry);
-  if (entries.length > store.capacity) {
-    const evicted = entries.length - store.capacity;
-    entries.splice(0, evicted);
-    store.recordDroppedEntries(evicted);
-  }
+  appendEntry(entry);
   for (const listener of store.listeners) listener(entry);
 }
 
