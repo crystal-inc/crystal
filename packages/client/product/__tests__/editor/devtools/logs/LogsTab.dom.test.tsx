@@ -1,0 +1,397 @@
+import React from "react";
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+} from "@testing-library/react";
+import {
+  DEV_TRACE_CHANNELS,
+  devTrace,
+  getDevTraceStore,
+  installDevTrace,
+} from "@repo/shared";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+const { filterBackgroundSnapshotSpy } = vi.hoisted(() => ({
+  filterBackgroundSnapshotSpy: vi.fn(),
+}));
+
+vi.mock(
+  "@/features/editor/devtools/tabs/logs/traceRecorder",
+  async (importOriginal) => {
+    const actual =
+      await importOriginal<
+        typeof import("@/features/editor/devtools/tabs/logs/traceRecorder")
+      >();
+    return {
+      ...actual,
+      filterBackgroundSnapshot: (
+        ...args: Parameters<typeof actual.filterBackgroundSnapshot>
+      ) => {
+        filterBackgroundSnapshotSpy();
+        return actual.filterBackgroundSnapshot(...args);
+      },
+    };
+  },
+);
+
+import { EditorDevtools } from "@/features/editor/devtools/EditorDevtools";
+import { setProfilerBackend } from "@/features/editor/devtools/tabs/performance/frameMetricsBus";
+
+function toggleDevtools(): void {
+  act(() => {
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "P",
+        metaKey: true,
+        shiftKey: true,
+      }),
+    );
+  });
+}
+
+function renderLogs(): void {
+  render(<EditorDevtools />);
+  toggleDevtools();
+  fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
+}
+
+function setClipboard(writeText: (text: string) => Promise<void>): void {
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+}
+
+async function clickAndFlush(name: string | RegExp): Promise<void> {
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name }));
+    await Promise.resolve();
+  });
+}
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-07-24T12:00:00.000Z"));
+  filterBackgroundSnapshotSpy.mockClear();
+  installDevTrace({ installationId: "logs-dom-test" });
+  setProfilerBackend("render-core");
+});
+
+afterEach(() => {
+  cleanup();
+  getDevTraceStore()?.dispose();
+  setProfilerBackend("loading");
+  Reflect.deleteProperty(navigator, "clipboard");
+  vi.restoreAllMocks();
+  vi.useRealTimers();
+});
+
+describe("LogsTab", () => {
+  it("checks every registered trace channel by default", () => {
+    renderLogs();
+
+    const checkboxes = screen.getAllByRole("checkbox");
+    expect(checkboxes).toHaveLength(DEV_TRACE_CHANNELS.length);
+    expect(
+      checkboxes.every((checkbox) => (checkbox as HTMLInputElement).checked),
+    ).toBe(true);
+  });
+
+  it("selects none and all registered trace channels", () => {
+    renderLogs();
+
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
+    expect(
+      screen
+        .getAllByRole("checkbox")
+        .every((checkbox) => !(checkbox as HTMLInputElement).checked),
+    ).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "All" }));
+    expect(
+      screen
+        .getAllByRole("checkbox")
+        .every((checkbox) => (checkbox as HTMLInputElement).checked),
+    ).toBe(true);
+  });
+
+  it("keeps the channel legend as a direct fieldset child", () => {
+    renderLogs();
+
+    const fieldset = screen.getByRole("group", { name: "Trace channels" });
+    expect(fieldset.querySelector("legend")?.parentElement).toBe(fieldset);
+  });
+
+  it("freezes channel controls and changes Start to Stop while recording", () => {
+    renderLogs();
+
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(
+      (screen.getByRole("button", { name: "All" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      (screen.getByRole("button", { name: "None" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(
+      screen
+        .getAllByRole("checkbox")
+        .every((checkbox) => (checkbox as HTMLInputElement).disabled),
+    ).toBe(true);
+  });
+
+  it("updates the visible matching-event count only on the 100 ms tick", () => {
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "pointer" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+
+    act(() => {
+      devTrace("pointer.down");
+      devTrace("creation.pointer-down");
+      vi.advanceTimersByTime(99);
+    });
+    expect(screen.getByText("Recording · 0 events")).toBeTruthy();
+
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.getByText("Recording · 1 event")).toBeTruthy();
+  });
+
+  it("keeps recording while Performance is selected and while the dialog is closed", () => {
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Performance" }));
+
+    act(() => devTrace("creation.pointer-down"));
+    toggleDevtools();
+    act(() => devTrace("pointer.up"));
+    toggleDevtools();
+    fireEvent.click(screen.getByRole("tab", { name: "Logs" }));
+
+    expect(screen.getByRole("button", { name: "Stop" })).toBeTruthy();
+    expect(screen.getByText("Recording · 2 events")).toBeTruthy();
+  });
+
+  it("adds an exact zero-entry completed row when Stop is pressed", () => {
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    act(() => vi.advanceTimersByTime(250));
+
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    const row = screen.getByRole("listitem", { name: "Completed recording" });
+    expect(row.textContent).toContain("0 events");
+    expect(row.textContent).toContain("250 ms");
+    expect(row.textContent).toContain(`${DEV_TRACE_CHANNELS.length} channels`);
+  });
+
+  it("does not render background entries until history is opened", () => {
+    act(() => devTrace("creation.pointer-down", { pointerId: 7 }));
+    renderLogs();
+
+    expect(
+      screen.queryByRole("region", { name: "Background trace history" }),
+    ).toBeNull();
+    expect(screen.queryByText("creation.pointer-down")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Open history" }));
+    expect(
+      screen.getByRole("region", { name: "Background trace history" })
+        .textContent,
+    ).toContain("creation.pointer-down");
+  });
+
+  it("keeps an opened history snapshot fixed until Refresh", () => {
+    act(() => devTrace("creation.first"));
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Open history" }));
+
+    act(() => devTrace("creation.second"));
+    expect(screen.queryByText("creation.second")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: "Refresh history" }));
+    expect(screen.getByText("creation.second")).toBeTruthy();
+  });
+
+  it("does not refilter or rebuild open history entries for count and hidden performance renders", () => {
+    act(() => devTrace("creation.pointer-down", { pointerId: 7 }));
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Open history" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    const performanceTab = screen.getByRole("tab", { name: "Performance" });
+    const serializeSpy = vi.spyOn(JSON, "stringify");
+    filterBackgroundSnapshotSpy.mockClear();
+    serializeSpy.mockClear();
+
+    act(() => {
+      devTrace("creation.pointer-move");
+      vi.advanceTimersByTime(100);
+    });
+
+    expect(filterBackgroundSnapshotSpy).not.toHaveBeenCalled();
+    expect(serializeSpy).not.toHaveBeenCalled();
+
+    fireEvent.click(performanceTab);
+    act(() => setProfilerBackend("loading"));
+
+    expect(filterBackgroundSnapshotSpy).not.toHaveBeenCalled();
+    expect(serializeSpy).not.toHaveBeenCalled();
+  });
+
+  it("filters the fixed history snapshot and copied history by selected channels", async () => {
+    const writeText = vi
+      .fn<(text: string) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    setClipboard(writeText);
+    act(() => {
+      devTrace("creation.pointer-down");
+      devTrace("pointer.move");
+    });
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "None" }));
+    fireEvent.click(screen.getByRole("checkbox", { name: "creation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Open history" }));
+
+    expect(screen.getByText("creation.pointer-down")).toBeTruthy();
+    expect(screen.queryByText("pointer.move")).toBeNull();
+
+    await clickAndFlush("Copy history JSON");
+    const copied = JSON.parse(writeText.mock.calls[0]![0]) as {
+      kind: string;
+      entries: Array<{ channel: string }>;
+    };
+    expect(copied.kind).toBe("glaze-dev-trace-history");
+    expect(copied.entries.map((entry) => entry.channel)).toEqual(["creation"]);
+  });
+
+  it("copies recording metadata and entries as a versioned JSON envelope", async () => {
+    const writeText = vi
+      .fn<(text: string) => Promise<void>>()
+      .mockResolvedValue(undefined);
+    setClipboard(writeText);
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    act(() => devTrace("creation.pointer-down", { pointerId: 7 }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    await clickAndFlush("Copy recording JSON");
+
+    const copied = JSON.parse(writeText.mock.calls[0]![0]) as {
+      version: number;
+      kind: string;
+      entryCount: number;
+      channels: readonly string[];
+      entries: Array<{ event: string; details: { pointerId: number } }>;
+    };
+    expect(copied).toMatchObject({
+      version: 1,
+      kind: "glaze-dev-trace-recording",
+      entryCount: 1,
+      channels: DEV_TRACE_CHANNELS,
+    });
+    expect(copied.entries).toEqual([
+      expect.objectContaining({
+        event: "creation.pointer-down",
+        details: { pointerId: 7 },
+      }),
+    ]);
+  });
+
+  it("shows a clipboard rejection without deleting the recording", async () => {
+    setClipboard(vi.fn().mockRejectedValue(new Error("clipboard denied")));
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    await clickAndFlush("Copy recording JSON");
+
+    expect(screen.getByRole("alert").textContent).toContain("clipboard denied");
+    expect(
+      screen.getByRole("listitem", { name: "Completed recording" }),
+    ).toBeTruthy();
+  });
+
+  it("shows a synchronous clipboard failure without deleting the recording", async () => {
+    setClipboard(
+      vi.fn(() => {
+        throw new Error("clipboard threw synchronously");
+      }),
+    );
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    await clickAndFlush("Copy recording JSON");
+
+    expect(screen.getByRole("alert").textContent).toContain(
+      "clipboard threw synchronously",
+    );
+    expect(
+      screen.getByRole("listitem", { name: "Completed recording" }),
+    ).toBeTruthy();
+  });
+
+  it("clears successful copy confirmation after exactly two seconds", async () => {
+    setClipboard(vi.fn().mockResolvedValue(undefined));
+    act(() => devTrace("creation.pointer-down"));
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Open history" }));
+    await clickAndFlush("Copy history JSON");
+
+    expect(screen.getByRole("status").textContent).toContain("Copied");
+    act(() => vi.advanceTimersByTime(1_999));
+    expect(screen.getByRole("status").textContent).toContain("Copied");
+    act(() => vi.advanceTimersByTime(1));
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+
+  it("deletes one completed recording", () => {
+    renderLogs();
+    fireEvent.click(screen.getByRole("button", { name: "Start" }));
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+
+    fireEvent.click(screen.getByRole("button", { name: "Delete recording" }));
+
+    expect(
+      screen.queryByRole("listitem", { name: "Completed recording" }),
+    ).toBeNull();
+  });
+
+  it("clears every completed recording", () => {
+    renderLogs();
+    for (let index = 0; index < 2; index += 1) {
+      fireEvent.click(screen.getByRole("button", { name: "Start" }));
+      fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    }
+    expect(
+      screen.getAllByRole("listitem", { name: "Completed recording" }),
+    ).toHaveLength(2);
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear recordings" }));
+
+    expect(
+      screen.queryByRole("listitem", { name: "Completed recording" }),
+    ).toBeNull();
+  });
+
+  it("keeps Logs available while the performance backend is loading", () => {
+    setProfilerBackend("loading");
+    renderLogs();
+
+    expect(screen.getByRole("group", { name: "Trace channels" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Start" })).toBeTruthy();
+  });
+
+  it("renders a non-throwing unavailable state when no trace store is installed", () => {
+    getDevTraceStore()?.dispose();
+
+    expect(() => renderLogs()).not.toThrow();
+    expect(screen.getByText("Trace unavailable")).toBeTruthy();
+  });
+});
