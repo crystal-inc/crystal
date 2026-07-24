@@ -16,7 +16,8 @@ import {
   type E2EFixtureId,
 } from '@/features/e2e-fixtures/fixtureCatalog';
 
-const EXPECTED_IDS: readonly E2EFixtureId[] = [
+const EXPECTED_IDS = [
+  'empty-canvas',
   'single-rectangle',
   'all-node-types',
   'nested-rotated-clipped',
@@ -29,7 +30,7 @@ const EXPECTED_IDS: readonly E2EFixtureId[] = [
   'persistence-and-export',
   'renderer-canonical-effects',
   'renderer-canonical-text-images',
-];
+] as const satisfies readonly E2EFixtureId[];
 
 /**
  * Reset the id generator to a deterministic sequence. Called before every build
@@ -123,9 +124,13 @@ describe('fixtureCatalog', () => {
       expect(second).toBe(first);
     });
 
-    it('produces at least one node', () => {
+    it('produces the expected node population', () => {
       const names = nodeNames(entry);
-      expect(names.length).toBeGreaterThan(0);
+      if (entry.id === 'empty-canvas') {
+        expect(names).toHaveLength(0);
+      } else {
+        expect(names.length).toBeGreaterThan(0);
+      }
     });
 
     it('gives every exposed node a unique accessible name', () => {
