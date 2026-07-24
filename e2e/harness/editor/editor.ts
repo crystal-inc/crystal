@@ -19,9 +19,13 @@ import { createEditorHandle, type EditorHandle } from "./handles.ts";
 import { createEditorNode, type EditorNode } from "./node.ts";
 import { createPropertyControl, type PropertyControl } from "./properties.ts";
 import { readSelectedNames } from "./selection.ts";
+import { createEditorProbe, type EditorProbe } from "./editorProbe.ts";
+import { createCreationSetup, type CreationSetup } from "./creationSetup.ts";
 
 export interface EditorHarness extends CreationActions {
   readonly canvas: CanvasHarness;
+  readonly probe: EditorProbe;
+  readonly creationSetup: CreationSetup;
   node(name: string): Promise<EditorNode>;
   handle(name: string): Promise<EditorHandle>;
   property(name: string): Promise<PropertyControl>;
@@ -109,6 +113,8 @@ export function createEditor(
   const canvas = createEditorCanvas(target, input, execution);
   return Object.freeze({
     canvas,
+    probe: createEditorProbe(target, input),
+    creationSetup: createCreationSetup(target, input),
     ...createCreationActions(target, input, canvas),
     node: (name: string) => createEditorNode(target, input, name),
     handle: (name: string) => createEditorHandle(target, input, name),

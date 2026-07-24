@@ -15,6 +15,14 @@ const E2EResetControls = import.meta.env.MODE === 'e2e'
   ? lazy(() => import('@/features/e2e-fixtures/E2EResetControls')
       .then((module) => ({ default: module.E2EResetControls })))
   : null;
+const E2EEditorProbe = import.meta.env.MODE === 'e2e'
+  ? lazy(() => import('@/features/e2e-fixtures/E2EEditorProbe')
+      .then((module) => ({ default: module.E2EEditorProbe })))
+  : null;
+const E2ECreationSetupControls = import.meta.env.MODE === 'e2e'
+  ? lazy(() => import('@/features/e2e-fixtures/E2ECreationSetupControls')
+      .then((module) => ({ default: module.E2ECreationSetupControls })))
+  : null;
 
 /** render-core canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -45,6 +53,16 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
       {E2EResetControls ? (
         <Suspense fallback={null}>
           <E2EResetControls />
+        </Suspense>
+      ) : null}
+      {E2EEditorProbe ? (
+        <Suspense fallback={null}>
+          <E2EEditorProbe />
+        </Suspense>
+      ) : null}
+      {E2ECreationSetupControls ? (
+        <Suspense fallback={null}>
+          <E2ECreationSetupControls />
         </Suspense>
       ) : null}
       <div
