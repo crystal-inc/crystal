@@ -11,6 +11,10 @@ const CanvasBackendDiagnostic = import.meta.env.MODE === 'e2e'
   ? lazy(() => import('@/features/e2e-fixtures/CanvasBackendDiagnostic')
       .then((module) => ({ default: module.CanvasBackendDiagnostic })))
   : null;
+const E2EResetControls = import.meta.env.MODE === 'e2e'
+  ? lazy(() => import('@/features/e2e-fixtures/E2EResetControls')
+      .then((module) => ({ default: module.E2EResetControls })))
+  : null;
 
 /** render-core canvas container — engine lifecycle, drag detection, provides CanvasContext. */
 export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
@@ -36,6 +40,11 @@ export function EditorCanvasRoot({ children }: { children?: ReactNode }) {
       {CanvasBackendDiagnostic ? (
         <Suspense fallback={null}>
           <CanvasBackendDiagnostic />
+        </Suspense>
+      ) : null}
+      {E2EResetControls ? (
+        <Suspense fallback={null}>
+          <E2EResetControls />
         </Suspense>
       ) : null}
       <div

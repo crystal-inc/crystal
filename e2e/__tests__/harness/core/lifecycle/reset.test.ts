@@ -1,0 +1,106 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  openFixtureWithRecovery,
+  parseResetStatus,
+  resetFixtureLabel,
+} from "../../../../harness/core/lifecycle/reset.ts";
+
+describe("fixture reset lifecycle", () => {
+  it("uses cold boot when no reset control exists", async () => {
+    const calls: string[] = [];
+    const mode = await openFixtureWithRecovery({
+      tryCheap: async () => false,
+      cold: async () => {
+        calls.push("cold");
+      },
+    });
+    assert.equal(mode, "cold");
+    assert.deepEqual(calls, ["cold"]);
+  });
+
+  it("uses cheap reset without cold boot when the control is ready", async () => {
+    let coldCalls = 0;
+    const mode = await openFixtureWithRecovery({
+      tryCheap: async () => true,
+      cold: async () => {
+        coldCalls += 1;
+      },
+    });
+    assert.equal(mode, "cheap");
+    assert.equal(coldCalls, 0);
+  });
+
+  it("performs exactly one cold recovery after cheap reset failure", async () => {
+    let coldCalls = 0;
+    let observedFailure: unknown;
+    const mode = await openFixtureWithRecovery({
+      tryCheap: async () => {
+        throw new Error("reset failed");
+      },
+      onCheapFailure(error) {
+        observedFailure = error;
+      },
+      cold: async () => {
+        coldCalls += 1;
+      },
+    });
+    assert.equal(mode, "recovery");
+    assert.equal(coldCalls, 1);
+    assert.match(String(observedFailure), /reset failed/);
+  });
+
+  it("does not retry a failed cold recovery", async () => {
+    let coldCalls = 0;
+    await assert.rejects(
+      openFixtureWithRecovery({
+        tryCheap: async () => {
+          throw new Error("reset failed");
+        },
+        cold: async () => {
+          coldCalls += 1;
+          throw new Error("cold failed");
+        },
+      }),
+      /cold failed/,
+    );
+    assert.equal(coldCalls, 1);
+  });
+
+  it("parses the accessible ready report and keeps stable labels", () => {
+    const report = parseResetStatus(
+      JSON.stringify({
+        state: "ready",
+        fixtureId: "single-rectangle",
+        generation: 4,
+        bootId: "boot-1",
+        engineId: "engine-1",
+        timings: { renderer: 2 },
+      }),
+    );
+    assert.equal(report.state, "ready");
+    assert.equal(
+      resetFixtureLabel("single-rectangle"),
+      "Reset E2E fixture: single-rectangle",
+    );
+  });
+
+  it("parses failed reset diagnostics with partial phase timings", () => {
+    const report = parseResetStatus(
+      JSON.stringify({
+        state: "failed",
+        fixtureId: "single-rectangle",
+        generation: 5,
+        bootId: "boot-1",
+        engineId: "engine-1",
+        reason: "renderer did not acknowledge",
+        timings: { freeze: 1, rebuild: 4 },
+      }),
+    );
+
+    assert.equal(report.state, "failed");
+    if (report.state !== "failed") assert.fail("expected failed report");
+    assert.equal(report.reason, "renderer did not acknowledge");
+    assert.deepEqual(report.timings, { freeze: 1, rebuild: 4 });
+  });
+});

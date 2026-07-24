@@ -593,6 +593,26 @@ function afterIndex(a: string): string {
 }
 
 describe('LocalScene — lifecycle', () => {
+  it('clearAll releases every owner and invalidates their handles', () => {
+    const graph = createStandaloneSceneGraph();
+    const local = new LocalScene(graph);
+    const ownerA = local.forOwner('a');
+    const ownerB = local.forOwner('b');
+    const ghostA = createNode('rect');
+    const ghostB = createNode('rect');
+    ownerA.addGhost(ghostA, null);
+    ownerB.addGhost(ghostB, null);
+
+    local.clearAll();
+
+    expect(local.isEmpty()).toBe(true);
+    expect(local.getNode(ghostA.id)).toBeUndefined();
+    expect(local.getNode(ghostB.id)).toBeUndefined();
+    expect(() => ownerA.addGhost(createNode('rect'), null)).toThrow(
+      /released/i,
+    );
+  });
+
   it('clear() empties all 5 internal collections', () => {
     const graph = createStandaloneSceneGraph();
     const real = createNode('rect');

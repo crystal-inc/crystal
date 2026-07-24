@@ -7,6 +7,7 @@ import {
 import { devTrace, devTraceObjectId } from '@repo/shared';
 
 const runners = new WeakMap<WorkspaceDoc, WorkspaceActionRunner>();
+const pendingActions = new WeakMap<WorkspaceDoc, Set<Promise<unknown>>>();
 
 function runnerFor(doc: WorkspaceDoc): WorkspaceActionRunner {
   const existing = runners.get(doc);
@@ -38,7 +39,17 @@ export async function runWorkspaceAction<T>(
     doc: devTraceObjectId(doc, 'doc'),
     runner: devTraceObjectId(runner, 'runner'),
   }));
-  const result = await runner.run(label, action);
+  const pending = pendingActions.get(doc) ?? new Set<Promise<unknown>>();
+  pendingActions.set(doc, pending);
+  const operation = runner.run(label, action);
+  pending.add(operation);
+  let result: Awaited<typeof operation>;
+  try {
+    result = await operation;
+  } finally {
+    pending.delete(operation);
+    if (pending.size === 0) pendingActions.delete(doc);
+  }
   devTrace('workspace-actions.run.result', () => ({
     label,
     ok: result.ok,
@@ -48,4 +59,13 @@ export async function runWorkspaceAction<T>(
   if (!result.ok)
     throw new AtomicError(label, result.error.cause, result.error.rolledBack);
   return result.value;
+}
+
+/** Wait until every product-owned workspace action already in flight has settled. */
+export async function awaitWorkspaceActionsIdle(doc: WorkspaceDoc): Promise<void> {
+  while (true) {
+    const pending = pendingActions.get(doc);
+    if (!pending || pending.size === 0) return;
+    await Promise.allSettled([...pending]);
+  }
 }

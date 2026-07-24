@@ -7,9 +7,9 @@ export interface InputHandler extends EnginePlugin {
   readonly priority: number;
   isActiveInMode(mode: InteractionMode): boolean;
   canHandle(event: PointerEvent, canvas: HTMLCanvasElement): boolean;
-  onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void;
-  onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void;
-  onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void;
+  onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
+  onPointerMove(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
+  onPointerUp(event: PointerEvent, canvas: HTMLCanvasElement): void | Promise<void>;
   onCancel(
     reason: InteractionCancelReason,
     event?: PointerEvent,
@@ -24,6 +24,7 @@ export type InteractionCancelReason =
   | 'window-blur'
   | 'page-hidden'
   | 'context-changed'
+  | 'reset'
   | 'destroy';
 
 export abstract class BaseInputHandler implements InputHandler {
@@ -105,6 +106,7 @@ export class InteractionLayer extends EngineLayer {
   }
 
   route(event: PointerEvent, canvas: HTMLCanvasElement): void {
+    if (!this.context?.interactionTasks.canStart()) return;
     this.reconcileContext();
     if (event.type === 'pointerdown') {
       devTrace('interaction.pointer-down', () => ({
@@ -132,7 +134,7 @@ export class InteractionLayer extends EngineLayer {
           pointerId: event.pointerId,
           handler: activeHandler.name,
         }));
-        activeHandler.onPointerDown(event, canvas);
+        this.track(activeHandler.onPointerDown(event, canvas));
         return;
       }
       for (const plugin of this.plugins) {
@@ -154,7 +156,7 @@ export class InteractionLayer extends EngineLayer {
             pageId: this.activePageId,
             graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
           }));
-          handler.onPointerDown(event, canvas);
+          this.track(handler.onPointerDown(event, canvas));
           return;
         }
       }
@@ -170,12 +172,12 @@ export class InteractionLayer extends EngineLayer {
         return;
       if (this.activeHandler) {
         this.activeEvent = event;
-        this.activeHandler.onPointerMove(event, canvas);
+        this.track(this.activeHandler.onPointerMove(event, canvas));
       } else {
         for (const plugin of this.plugins) {
           const handler = plugin as InputHandler;
           if (handler.isActiveInMode(this.mode)) {
-            handler.onPointerMove(event, canvas);
+            this.track(handler.onPointerMove(event, canvas));
           }
         }
       }
@@ -201,7 +203,7 @@ export class InteractionLayer extends EngineLayer {
         graph: devTraceObjectId(this.activeGraph as object | null, 'graph'),
       }));
       this.activeEvent = event;
-      handler.onPointerUp(event, canvas);
+      this.track(handler.onPointerUp(event, canvas));
       this.activePointerId = null;
       const remainsActive = handler.isInteractionActive();
       devTrace('interaction.pointer-up-returned', () => ({
@@ -242,6 +244,24 @@ export class InteractionLayer extends EngineLayer {
     this.clearActive();
     if (handler)
       handler.onCancel(reason, cancellationEvent, canvas ?? undefined);
+  }
+
+  async beginReset(): Promise<void> {
+    const drain =
+      this.context?.interactionTasks.beginReset() ?? Promise.resolve();
+    this.cancelActive('reset');
+    await drain;
+  }
+
+  endReset(): void {
+    this.context?.interactionTasks.endReset();
+  }
+
+  private track(result: void | Promise<void>): void {
+    if (!result) return;
+    void this.context?.interactionTasks.track(result).catch((error: unknown) => {
+      console.error('[InteractionLayer] async handler failed', error);
+    });
   }
 
   private captureContext(): void {

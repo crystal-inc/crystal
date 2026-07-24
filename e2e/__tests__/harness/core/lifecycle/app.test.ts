@@ -93,6 +93,18 @@ function installFixtureBrowser(
     },
   });
   const diagnostic = element("diagnostic", 300);
+  const resetStatus = element("reset-status", 600);
+  Object.assign(resetStatus, {
+    async getAttribute(name: string) {
+      if (name !== "aria-valuetext") return null;
+      return JSON.stringify({
+        state: "idle",
+        generation: 0,
+        bootId: "boot-1",
+        engineId: "engine-1",
+      });
+    },
+  });
   const rectangle = element("rectangle", 500);
   const canvasBase = element("canvas", 400);
   const canvas: FakeElement = {
@@ -115,6 +127,7 @@ function installFixtureBrowser(
       return [fixtureButton];
     if (screen !== "editor") return [];
     if (name === expectedDiagnostic) return [diagnostic];
+    if (name === "E2E reset status") return [resetStatus];
     if (name === "Preferences") return [preferencesHeader];
     if (name === "Adapt canvas for screen readers" && preferencesOpen)
       return [preferenceToggle];
@@ -129,6 +142,7 @@ function installFixtureBrowser(
     "Preferences",
     "Adapt canvas for screen readers",
     "Canvas",
+    "E2E reset status",
   ];
   const selectorToName = new Map(
     names.map((name) => [selectorForAccessibleName(target, name), name]),

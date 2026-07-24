@@ -39,6 +39,8 @@ export interface DeltaRecoveryHost {
   armBulk(): void;
   /** Wake the render-on-demand loop so the recovery frame runs (`markDirty`). */
   wake(): void;
+  /** Register an async host acknowledgement so explicit settles can await it. */
+  trackPending(promise: Promise<void>): void;
   /** Fire the sticky reload-required signal (shell owns the flag + the sink). */
   signalReloadRequired(code: number, reason: string): void;
 }
@@ -89,11 +91,12 @@ export function applyDeltaWithRecovery(
   // frame (`recoverFromLateDeltaError`). The WASM host always returns a number,
   // so this branch is inert on web.
   if (typeof result !== 'number') {
-    result
+    const pending = result
       .then((code) => {
         if (code < DELTA_APPLY_OK) recoverFromLateDeltaError(host, code, isBulk);
       })
       .catch(() => recoverFromLateDeltaError(host, DELTA_TRANSPORT_ERROR, isBulk));
+    host.trackPending(pending);
     return DELTA_APPLY_OK;
   }
   const status = result;
