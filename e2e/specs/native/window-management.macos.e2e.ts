@@ -14,12 +14,14 @@ import { currentTarget } from "../../harness/core/runtime/target.ts";
 // not exist yet and are honest `it.skip`s.
 
 describe("macOS window management", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reports the front window title", async () => {
     const native = createMacOsShell(currentTarget());
     const title = await native.windowTitle();
     expect(typeof title).toBe("string");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reports a positive front window size", async () => {
     const native = createMacOsShell(currentTarget());
     const size = await native.windowSize();
@@ -30,6 +32,7 @@ describe("macOS window management", () => {
   // Close the window, then bring it back. Pending: the product exposes no
   // reopen affordance (no window menu / dock re-open contract), so a
   // close→reopen round trip cannot yet be asserted end to end.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("closes and reopens the window (no product reopen affordance)", async () => {
     const native = createMacOsShell(currentTarget());
     await native.closeWindow();
@@ -40,6 +43,7 @@ describe("macOS window management", () => {
 
   // Window title/size persist across an app restart. Pending: the product does
   // not persist its window frame, so there is no persisted geometry to assert.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("persists window title and size across a restart (no frame persistence)", async () => {
     const native = createMacOsShell(currentTarget());
     const before = await native.windowSize();
@@ -49,6 +53,7 @@ describe("macOS window management", () => {
   // A native application-menu key equivalent triggers its menu item. Pending:
   // the product ships no native application menu with observable items yet, so
   // there is no menu action to assert.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("triggers a native menu item via its key equivalent (no product menu)", async () => {
     const native = createMacOsShell(currentTarget());
     await native.pressMenuShortcut("Meta+n");

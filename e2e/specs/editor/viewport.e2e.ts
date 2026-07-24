@@ -71,6 +71,7 @@ async function spanBetween(
 }
 
 describe("editor viewport", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("pans the view with the wheel without moving the selected object", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -92,6 +93,7 @@ describe("editor viewport", () => {
     await editor.waitForPosition({ x: 200, y: 200 });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("keeps world position stable across a round-trip pan", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -118,6 +120,7 @@ describe("editor viewport", () => {
     await editor.waitForPosition({ x: 200, y: 200 });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("pans the view with a middle-button drag", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -137,6 +140,7 @@ describe("editor viewport", () => {
     await editor.waitForPosition({ x: 200, y: 200 });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("pans the view with a Space-held drag", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -156,6 +160,7 @@ describe("editor viewport", () => {
     await editor.waitForPosition({ x: 200, y: 200 });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("zooms the canvas with Meta+wheel without changing world position", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");

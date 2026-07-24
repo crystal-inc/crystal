@@ -29,6 +29,7 @@ const DARK_THEME_SEGMENT_NAME = "Dark";
 const ACTIVE_DARK_THEME_ORACLE = "Theme: Dark";
 
 describe("future: active theme is exposed as accessible state", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects Dark and exposes the active theme as an accessible oracle", async () => {
     const target = currentTarget();
     const input = createInput(target);

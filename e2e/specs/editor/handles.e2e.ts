@@ -14,6 +14,7 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // bounds.
 
 describe("editor contextual handles", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reaches a resize handle by name and acts on its bounds", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -32,6 +33,7 @@ describe("editor contextual handles", () => {
     expect(Number(await width.value())).toBeGreaterThan(before);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reaches every rotation handle of a selected node by name", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -51,6 +53,7 @@ describe("editor contextual handles", () => {
     }
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reaches a line's connector endpoints and drags one", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -66,6 +69,7 @@ describe("editor contextual handles", () => {
     await editor.canvas.matchVisual("line-endpoint-dragged");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reaches an arrow's connector endpoints", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("all-node-types");
@@ -77,6 +81,7 @@ describe("editor contextual handles", () => {
     expect((await end.bounds()).width).toBeGreaterThan(0);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reaches a path's vertices in path-edit mode and drags one", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);

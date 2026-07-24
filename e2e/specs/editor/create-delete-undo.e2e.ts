@@ -29,6 +29,7 @@ const DRAG_CREATED_TOOLS: readonly DragCreatedTool[] = [
 
 describe("editor create / delete / undo", () => {
   for (const tool of DRAG_CREATED_TOOLS) {
+    // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
     it(`creates a ${tool.label} with a real toolbar shortcut and pointer drag`, async () => {
       const { app, editor, input } = createHarness();
       await app.openFixture("single-rectangle");
@@ -42,6 +43,7 @@ describe("editor create / delete / undo", () => {
     });
   }
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("creates a text node and commits it", async () => {
     const { app, editor, input } = createHarness();
     await app.openFixture("single-rectangle");
@@ -56,6 +58,7 @@ describe("editor create / delete / undo", () => {
     expect(selected[0]).not.toBe("Movable rectangle");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("duplicates the selected node", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -68,6 +71,7 @@ describe("editor create / delete / undo", () => {
     expect(await editor.selectedNames()).toHaveLength(1);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("deletes the selected node, then undoes and redoes the deletion", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -89,6 +93,7 @@ describe("editor create / delete / undo", () => {
 
   // Renames a node. Pending: rename is a Layers-panel-only interaction, and the
   // harness exposes no Layers-panel-scoped accessible locator.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("renames a node (no Layers-panel locator)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -98,6 +103,7 @@ describe("editor create / delete / undo", () => {
   // Creates an arrow. Pending: the arrow tool has no confirmed single-key
   // creation shortcut in the harness contract (it lives under the line tool's
   // menu); a toolbar-menu locator is the documented follow-up.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("creates an arrow (no confirmed arrow shortcut)", async () => {
     const { app } = createHarness();
     await app.openFixture("single-rectangle");
@@ -105,6 +111,7 @@ describe("editor create / delete / undo", () => {
 
   // Creates a slice. Pending: slice is a frame-tool SUB-tool selected from a
   // menu, so it needs a toolbar-menu locator the harness does not yet expose.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("creates a slice (frame sub-tool needs a menu locator)", async () => {
     const { app } = createHarness();
     await app.openFixture("single-rectangle");
@@ -112,6 +119,7 @@ describe("editor create / delete / undo", () => {
 
   // Creates an image node. Pending: image creation opens the OS file picker,
   // which cannot be driven headlessly through the public harness.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("creates an image node (OS file picker)", async () => {
     const { app } = createHarness();
     await app.openFixture("single-rectangle");

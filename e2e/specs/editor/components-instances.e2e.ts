@@ -11,6 +11,7 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // the instance renders as a texture snapshot of its variant, asserted visually.
 
 describe("editor components and instances", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects a variant inside a component set", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("components-and-instances");
@@ -20,6 +21,7 @@ describe("editor components and instances", () => {
     expect(await editor.selectedNames()).toEqual(["Button variant default"]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects an instance node", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("components-and-instances");
@@ -28,6 +30,7 @@ describe("editor components and instances", () => {
     expect(await editor.selectedNames()).toEqual(["Button instance"]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("renders an instance as a snapshot of its variant", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -40,6 +43,7 @@ describe("editor components and instances", () => {
 
   // Detaches an instance from its component. Pending: detach lives in the canvas
   // context menu, and the harness exposes no menu-item locator in its contract.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("detaches an instance (no context-menu locator)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("components-and-instances");
@@ -49,6 +53,7 @@ describe("editor components and instances", () => {
   // Adds a variant to the component set. Pending: add-variant has no confirmed
   // single-key shortcut and is otherwise a menu action the harness cannot yet
   // reach.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("adds a variant to the set (no add-variant locator)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("components-and-instances");
@@ -57,6 +62,7 @@ describe("editor components and instances", () => {
 
   // Creates a new instance by dragging from the set. Pending: instance creation
   // is a drag-from-panel / menu gesture the harness contract does not model.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("creates an instance from the set (no drag-from-panel gesture)", async () => {
     const { app } = createHarness();
     await app.openFixture("components-and-instances");

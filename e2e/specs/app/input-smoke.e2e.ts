@@ -15,6 +15,7 @@ const CANVAS_NAME = "Canvas";
 // has to typecheck under `e2e:check-types`; it is driven with `--spec` in a live
 // session, never headlessly.
 describe("cross-platform input primitives", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("toggles the accessibility control with mouse, keyboard, and wheel", async () => {
     const { app, input, target } = createHarness();
 

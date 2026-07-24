@@ -14,6 +14,7 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // by the gated runs, not committed by this spec.
 
 describe("renderer visual — node types", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures every node type", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -24,6 +25,7 @@ describe("renderer visual — node types", () => {
     await editor.canvas.matchVisual("renderer-node-types");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures selection chrome over a selected node", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);

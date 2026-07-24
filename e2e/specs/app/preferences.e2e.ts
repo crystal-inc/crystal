@@ -23,6 +23,7 @@ const PREFERENCES_HEADER_NAME = "Preferences";
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 
 describe("editor preferences persistence", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("keeps canvas accessibility enabled across a reload", async () => {
     const target = currentTarget();
     const input = createInput(target);
@@ -59,6 +60,7 @@ describe("editor preferences persistence", () => {
   // no accessible oracle for the ACTIVE theme to assert after a reload. The
   // desired "active theme is exposed as accessible state" contract lives in
   // `e2e/specs/future/theme-preference-oracle.e2e.ts`.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("persists the theme across a reload (no accessible active-theme oracle)", async () => {
     const target = currentTarget();
     const input = createInput(target);
@@ -72,6 +74,7 @@ describe("editor preferences persistence", () => {
   // accessibility — so a restart cannot distinguish a persisted preference from
   // a freshly re-enabled one. Reload (above) is the sole observable persistence
   // path the harness models today.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("persists accessibility across a restart (launcher re-enables on reopen)", async () => {
     const target = currentTarget();
     const input = createInput(target);

@@ -29,6 +29,7 @@ const RENAME_WORKSPACE_NAME = "Rename workspace";
 const RENAMED_WORKSPACE_NAME = "Renamed workspace";
 
 describe("future: rename a workspace from the picker", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("renames a workspace and reflects the new name as its accessible name", async () => {
     const target = currentTarget();
     const input = createInput(target);

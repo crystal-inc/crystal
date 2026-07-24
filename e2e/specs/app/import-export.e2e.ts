@@ -26,6 +26,7 @@ const OPEN_WORKSPACE_NAME = "Open workspace";
 
 describe("workspace import and export", () => {
   // A clean import navigates straight into the editor.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("imports a clean document and opens its editor (needs committed sample doc)", async () => {
     const target = currentTarget();
     const input = createInput(target);
@@ -42,6 +43,7 @@ describe("workspace import and export", () => {
 
   // An imperfect import holds on the picker with a visible warnings summary
   // gated behind "Open workspace".
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("surfaces import warnings for a lossy document (needs committed sample doc)", async () => {
     const target = currentTarget();
     const input = createInput(target);
@@ -61,6 +63,7 @@ describe("workspace import and export", () => {
   });
 
   // Import → export → confirm a file was written to the export directory.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("exports an opened document to a file on disk (needs committed sample doc + export flow)", async () => {
     const target = currentTarget();
     const input = createInput(target);
