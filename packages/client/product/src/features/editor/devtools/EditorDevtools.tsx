@@ -1,16 +1,38 @@
-import { useCallback, type CSSProperties } from 'react';
-import { DevtoolsHeader } from './components/DevtoolsHeader';
-import { DevtoolsTabs, editorDevtoolsPanelId, editorDevtoolsTabId } from './components/DevtoolsTabs';
-import { useEditorDevtools } from './useEditorDevtools';
-import { PANEL_W, usePanelPosition } from './usePanelPosition';
-import { PerformanceTab } from './tabs/performance/PerformanceTab';
-import { usePerformanceTab } from './tabs/performance/usePerformanceTab';
+import { useCallback, useRef, type CSSProperties } from "react";
+import { DevtoolsHeader } from "./components/DevtoolsHeader";
+import {
+  DevtoolsTabs,
+  editorDevtoolsPanelId,
+  editorDevtoolsTabId,
+} from "./components/DevtoolsTabs";
+import { useEditorDevtools } from "./useEditorDevtools";
+import { PANEL_W, usePanelPosition } from "./usePanelPosition";
+import { PerformanceTab } from "./tabs/performance/PerformanceTab";
+import { usePerformanceTab } from "./tabs/performance/usePerformanceTab";
+import { LogsTab } from "./tabs/logs/LogsTab";
+import { useLogsTab } from "./tabs/logs/useLogsTab";
 
 export function EditorDevtools() {
-  const { open, activeTab, close, selectTab, isVisible } = useEditorDevtools();
-  const isPerformanceVisible = useCallback(() => isVisible('performance'), [isVisible]);
+  const logsVisibleRef = useRef(false);
+  const isLogsVisible = useCallback(() => logsVisibleRef.current, []);
+  const logs = useLogsTab(isLogsVisible);
+  const { refreshActiveCount } = logs;
+  const onVisibleTabChange = useCallback(
+    (tab: "performance" | "logs" | null) => {
+      logsVisibleRef.current = tab === "logs";
+      if (tab === "logs") refreshActiveCount();
+    },
+    [refreshActiveCount],
+  );
+  const { open, activeTab, close, selectTab, isVisible } =
+    useEditorDevtools(onVisibleTabChange);
+  const isPerformanceVisible = useCallback(
+    () => isVisible("performance"),
+    [isVisible],
+  );
   const performance = usePerformanceTab(isPerformanceVisible);
-  const { pos, onHeaderPointerDown, onHeaderPointerMove, onHeaderPointerUp } = usePanelPosition();
+  const { pos, onHeaderPointerDown, onHeaderPointerMove, onHeaderPointerUp } =
+    usePanelPosition();
 
   if (!open) return null;
 
@@ -35,18 +57,20 @@ export function EditorDevtools() {
       <DevtoolsTabs activeTab={activeTab} selectTab={selectTab} />
       <div
         role="tabpanel"
-        id={editorDevtoolsPanelId('performance')}
-        aria-labelledby={editorDevtoolsTabId('performance')}
-        hidden={activeTab !== 'performance'}
+        id={editorDevtoolsPanelId("performance")}
+        aria-labelledby={editorDevtoolsTabId("performance")}
+        hidden={activeTab !== "performance"}
       >
         <PerformanceTab state={performance} />
       </div>
       <div
         role="tabpanel"
-        id={editorDevtoolsPanelId('logs')}
-        aria-labelledby={editorDevtoolsTabId('logs')}
-        hidden={activeTab !== 'logs'}
-      />
+        id={editorDevtoolsPanelId("logs")}
+        aria-labelledby={editorDevtoolsTabId("logs")}
+        hidden={activeTab !== "logs"}
+      >
+        <LogsTab state={logs} />
+      </div>
     </div>
   );
 }
