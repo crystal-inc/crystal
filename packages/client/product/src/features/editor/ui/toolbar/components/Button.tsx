@@ -36,6 +36,7 @@ export function ToolbarButton({
     return (
       <button
         type="button"
+        aria-label={label ?? title}
         onClick={() => {
           onClick?.()
           menuCtx.closeMenu()
