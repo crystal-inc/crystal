@@ -3,6 +3,11 @@ import { browser } from "@wdio/globals";
 import { waitForUniqueByAccessibleName } from "../core/accessibility/element.ts";
 import type { PointerInput } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import {
+  observedValue,
+  retryableObservation,
+  waitUntilValue,
+} from "../core/wait.ts";
 
 export type ProbeObservable<Value> =
   | Readonly<{ kind: "value"; value: Value }>
@@ -103,6 +108,11 @@ export interface EditorProbeSnapshot {
 
 export interface EditorProbe {
   refresh(): Promise<EditorProbeSnapshot>;
+}
+
+interface EditorProbeEnvelope {
+  readonly generation: number;
+  readonly snapshot: EditorProbeSnapshot;
 }
 
 function malformed(path: string, expectation: string): never {
@@ -438,50 +448,101 @@ export function parseEditorProbeSnapshot(
   };
 }
 
+function parseEditorProbeEnvelope(serialized: string): EditorProbeEnvelope {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(serialized) as unknown;
+  } catch (error: unknown) {
+    throw new Error("E2E editor probe output must be valid JSON", {
+      cause: error,
+    });
+  }
+  const candidate = record(parsed, "$");
+  const generation = finiteNumber(candidate.generation, "$.generation");
+  if (!Number.isInteger(generation) || generation < 0) {
+    return malformed("$.generation", "must be a non-negative integer");
+  }
+  if (!Object.hasOwn(candidate, "snapshot")) {
+    return malformed("$.snapshot", "is missing");
+  }
+  return {
+    generation,
+    snapshot: parseEditorProbeSnapshot(JSON.stringify(candidate.snapshot)),
+  };
+}
+
+async function readEditorProbeEnvelope(
+  target: Readonly<E2ETarget>,
+): Promise<EditorProbeEnvelope> {
+  const output = await waitForUniqueByAccessibleName(
+    target,
+    "E2E editor probe",
+  );
+  const candidates: unknown[] = [];
+  for (const read of [
+    () => output.getAttribute("aria-valuetext"),
+    () => output.getAttribute("value"),
+    () => output.getText(),
+  ]) {
+    try {
+      candidates.push(await read());
+    } catch {
+      // Driver accessibility trees expose different subsets of attributes.
+    }
+  }
+  let newestCandidate: EditorProbeEnvelope | null = null;
+  let malformedCandidate: Error | null = null;
+  for (const candidate of candidates) {
+    if (typeof candidate !== "string" || candidate.length === 0) continue;
+    try {
+      const parsed = parseEditorProbeEnvelope(candidate);
+      if (
+        newestCandidate === null ||
+        parsed.generation > newestCandidate.generation
+      ) {
+        newestCandidate = parsed;
+      }
+    } catch (error: unknown) {
+      malformedCandidate =
+        error instanceof Error ? error : new Error(String(error));
+    }
+  }
+  if (newestCandidate !== null) return newestCandidate;
+  if (malformedCandidate !== null) {
+    throw new Error(
+      `E2E editor probe has no valid serialized value: ${malformedCandidate.message}`,
+      { cause: malformedCandidate },
+    );
+  }
+  throw new Error(
+    "E2E editor probe has no readable non-empty serialized value",
+  );
+}
+
 export function createEditorProbe(
   target: Readonly<E2ETarget>,
   input: PointerInput,
 ): EditorProbe {
   return {
     async refresh(): Promise<EditorProbeSnapshot> {
+      const previous = await readEditorProbeEnvelope(target);
       await input.clickControl(
         await waitForUniqueByAccessibleName(target, "Refresh E2E editor probe"),
       );
-      const output = await waitForUniqueByAccessibleName(
-        target,
-        "E2E editor probe",
+      const refreshed = await waitUntilValue(
+        async () => {
+          try {
+            return observedValue(await readEditorProbeEnvelope(target));
+          } catch (error: unknown) {
+            return retryableObservation(error);
+          }
+        },
+        (candidate) => candidate.generation > previous.generation,
+        {
+          description: `E2E editor probe generation newer than ${previous.generation}`,
+        },
       );
-      const candidates: unknown[] = [];
-      for (const read of [
-        () => output.getAttribute("aria-valuetext"),
-        () => output.getAttribute("value"),
-        () => output.getText(),
-      ]) {
-        try {
-          candidates.push(await read());
-        } catch {
-          // Driver accessibility trees expose different subsets of attributes.
-        }
-      }
-      let malformedCandidate: Error | null = null;
-      for (const candidate of candidates) {
-        if (typeof candidate !== "string" || candidate.length === 0) continue;
-        try {
-          return parseEditorProbeSnapshot(candidate);
-        } catch (error: unknown) {
-          malformedCandidate =
-            error instanceof Error ? error : new Error(String(error));
-        }
-      }
-      if (malformedCandidate !== null) {
-        throw new Error(
-          `E2E editor probe has no valid serialized value: ${malformedCandidate.message}`,
-          { cause: malformedCandidate },
-        );
-      }
-      throw new Error(
-        "E2E editor probe has no readable non-empty serialized value",
-      );
+      return refreshed.snapshot;
     },
   };
 }
