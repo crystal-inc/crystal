@@ -71,6 +71,7 @@ export function PrimaryToolbar() {
         <Toolbar.Menu
           active={activeTool === 'move'}
           onPrimaryClick={() => setTool('move')}
+          label="Move"
           className={isCompact ? '!w-10 !h-6' : '!w-10 !h-10'}
         >
           <Toolbar.Menu.Trigger><MoveMenuTrigger /></Toolbar.Menu.Trigger>
@@ -82,7 +83,7 @@ export function PrimaryToolbar() {
       </Toolbar.Bar>
 
       <Toolbar.Bar className={isCompact ? '!flex-1 !justify-around' : ''}>
-        <Toolbar.Menu active={activeTool === 'frame'} onPrimaryClick={() => setTool('frame')}>
+        <Toolbar.Menu label="Frame" active={activeTool === 'frame'} onPrimaryClick={() => setTool('frame')}>
           <Toolbar.Menu.Trigger><FrameMenuTrigger /></Toolbar.Menu.Trigger>
           <Toolbar.Menu.Items>
             <FrameTool />
@@ -90,7 +91,7 @@ export function PrimaryToolbar() {
             <SectionTool />
           </Toolbar.Menu.Items>
         </Toolbar.Menu>
-        <Toolbar.Menu active={activeTool === 'shapes'} onPrimaryClick={() => setTool('shapes')}>
+        <Toolbar.Menu label="Shapes" active={activeTool === 'shapes'} onPrimaryClick={() => setTool('shapes')}>
           <Toolbar.Menu.Trigger><ShapeMenuTrigger /></Toolbar.Menu.Trigger>
           <Toolbar.Menu.Items>
             <RectangleTool />
@@ -102,7 +103,7 @@ export function PrimaryToolbar() {
             <ImageTool />
           </Toolbar.Menu.Items>
         </Toolbar.Menu>
-        <Toolbar.Menu active={activeTool === 'pen'} onPrimaryClick={() => setTool('pen')}>
+        <Toolbar.Menu label="Pen" active={activeTool === 'pen'} onPrimaryClick={() => setTool('pen')}>
           <Toolbar.Menu.Trigger><PenMenuTrigger /></Toolbar.Menu.Trigger>
           <Toolbar.Menu.Items>
             <PenTool />

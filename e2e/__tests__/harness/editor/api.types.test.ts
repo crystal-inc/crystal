@@ -13,6 +13,7 @@ import type {
   WheelOptions,
 } from "../../../harness/core/input/input.ts";
 import type { CanvasHarness } from "../../../harness/editor/canvas.ts";
+import type { CreationTool } from "../../../harness/editor/creation.ts";
 import type { EditorHarness } from "../../../harness/editor/editor.ts";
 import type { EditorHandle } from "../../../harness/editor/handles.ts";
 import type { EditorNode } from "../../../harness/editor/node.ts";
@@ -136,6 +137,9 @@ type EditorKeys = AssertTrue<
     | "selectedNames"
     | "position"
     | "waitForPosition"
+    | "selectTool"
+    | "clickCanvas"
+    | "dragCanvas"
   >
 >;
 type CanvasSurface = AssertTrue<Exact<EditorHarness["canvas"], CanvasHarness>>;
@@ -156,6 +160,15 @@ type PositionReturn = AssertTrue<
 >;
 type WaitReturn = AssertTrue<
   Exact<ReturnType<EditorHarness["waitForPosition"]>, Promise<void>>
+>;
+type SelectTool = AssertTrue<
+  Exact<EditorHarness["selectTool"], (tool: CreationTool) => Promise<void>>
+>;
+type ClickCanvas = AssertTrue<
+  Exact<EditorHarness["clickCanvas"], (point: Point) => Promise<void>>
+>;
+type DragCanvas = AssertTrue<
+  Exact<EditorHarness["dragCanvas"], (from: Point, to: Point) => Promise<void>>
 >;
 
 type NodeKeys = AssertTrue<
@@ -219,6 +232,9 @@ const PUBLIC_SURFACE_PROOF: readonly [
   SelectedReturn,
   PositionReturn,
   WaitReturn,
+  SelectTool,
+  ClickCanvas,
+  DragCanvas,
   NodeKeys,
   HandleKeys,
   CanvasKeys,
@@ -231,7 +247,7 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CanvasPoint,
   CanvasVisual,
   RemovedCanvasPan,
-] = Array.from({ length: 34 }, () => true) as never;
+] = Array.from({ length: 37 }, () => true) as never;
 
 /** Compile-only guards against semantic commands and compatibility signatures. */
 function _rejectsBackdoors(
@@ -268,7 +284,7 @@ function _rejectsBackdoors(
 }
 
 test("public editor API exposes one exact physical surface and rejects backdoors", () => {
-  assert.equal(PUBLIC_SURFACE_PROOF.length, 34);
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 37);
   assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
   assert.equal(typeof _rejectsBackdoors, "function");
 });
