@@ -22,6 +22,7 @@ Two scripts keep AI-agent integrations (`.claude/`, `.cursor/`, `.windsurf/`, et
 |---|---|
 | Any package's `README.md` (architecture rules are generated from READMEs) | `pnpm sync:rules` (regenerates `.oneagent/rules/*-architecture.md` and fans out to all integrations) |
 | `pnpm-workspace.yaml` (added/removed a workspace glob) | `pnpm sync:rules` |
+| `.oneagent/instructions.md` | `pnpm sync:agents` (fanout only) |
 | Any file under `.oneagent/rules/` (manually-authored rules like `testing-conventions.md`, `import-hygiene.md`) | `pnpm sync:agents` (fanout only) |
 | Any file under `.oneagent/skills/` | `pnpm sync:agents` (fanout only) |
 
@@ -70,3 +71,25 @@ This repo is building a professional design tool — most "single-use" helpers a
 - Domain hooks (`core/hooks/`) wrap Zustand stores — components never import stores directly
 - Templates (`templates/`) compose shared compounds into layouts — swapping template = swapping UI style
 - React 19 patterns: `use()` instead of `useContext()`, ref as regular prop, no `forwardRef`
+
+## Debugging with Editor Devtools
+
+Use the development-only Editor Devtools as the default way to collect structured
+runtime diagnostics. Open it from the editor with `Cmd+Shift+P` on macOS or
+`Ctrl+Shift+P` elsewhere, then select the **Logs** tab.
+
+When diagnosing a runtime problem:
+
+1. Add focused `devTrace('<channel>.<event>', () => ({ ...details }))` events at
+   the relevant ownership and state-transition boundaries. Reuse an existing
+   domain channel when it fits; add a real domain channel to
+   `DEV_TRACE_CHANNELS` when none fits.
+2. Reproduce the problem through normal user interaction.
+3. For a focused time window, select the relevant channels, click **Start**,
+   reproduce the problem, click **Stop**, then use **Copy JSON** on the recording.
+4. If the problem already happened, use **Open history** instead. The background
+   history records all registered channels continuously; use **Refresh history**
+   for a newer immutable snapshot and **Copy history JSON** to export it.
+
+Keep trace payloads structured, bounded, JSON-safe, and free of secrets. Prefer
+durable diagnostic events that remain useful over one-off console logging.

@@ -12,7 +12,7 @@ import type {
   ImageComponent,
   PathComponent,
 } from './types';
-import type { RadialShapeComponent } from './components/RadialShape';
+import type { RadialShapeComponent } from './radialShape';
 
 export type FrameNode = BaseNode & {
   type: 'frame';

@@ -7,7 +7,9 @@ import { WorkspacePicker } from '@/features/workspace-picker';
 // measurement tools that must still WORK in prod builds (the bench procedure
 // runs against a prod build), but regular users should never download them.
 const BenchScreen = lazy(() =>
-  import('@/features/editor/bench/BenchScreen').then((m) => ({ default: m.BenchScreen })),
+  import('@/features/editor/bench/BenchScreen').then((m) => ({
+    default: m.BenchScreen,
+  })),
 );
 const TilingSpikeScreen = lazy(() =>
   import('@/features/editor/spike/TilingSpikeScreen').then((m) => ({
@@ -30,7 +32,8 @@ const FlipGateSpikeScreen = lazy(() =>
   })),
 );
 import { useMountEffect } from '@repo/shared/react';
-import { maybeStartMetricsStream } from '@/features/editor/devtools/profiler/metricsStream';
+import { installEditorDevtools } from '@/features/editor/devtools/installEditorDevtools';
+import { maybeStartMetricsStream } from '@/features/editor/devtools/tabs/performance/metricsStream';
 import { ApiProvider } from '@/shared/api/ApiProvider';
 import { getClientHost } from '@/platform';
 import type { ProductComposition, ProductScreens } from './composition';
@@ -39,8 +42,12 @@ import type { ProductComposition, ProductScreens } from './composition';
 // statically replaces DEV; Rollup removes this branch and its dynamic import in
 // web builds and in every custom `tauri-*` production mode.
 const DevAi = import.meta.env.DEV
-  ? lazy(() => import('@/dev/DevAi').then((module) => ({ default: module.DevAi })))
+  ? lazy(() =>
+      import('@/dev/DevAi').then((module) => ({ default: module.DevAi })),
+    )
   : null;
+
+if (import.meta.env.DEV) installEditorDevtools();
 
 function AppRoutes({ screens }: { screens: ProductScreens }) {
   const { route } = useNavigation();
@@ -53,7 +60,9 @@ function AppRoutes({ screens }: { screens: ProductScreens }) {
       // different workspace — `useBootstrapWorkspace` then runs its
       // mount-effect for the new id without per-effect dependency
       // choreography.
-      return <EditorScreen key={route.workspaceId} workspaceId={route.workspaceId} />;
+      return (
+        <EditorScreen key={route.workspaceId} workspaceId={route.workspaceId} />
+      );
     case 'bench':
       return (
         <Suspense fallback={null}>

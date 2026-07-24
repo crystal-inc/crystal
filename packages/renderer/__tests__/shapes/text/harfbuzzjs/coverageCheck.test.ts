@@ -9,12 +9,12 @@ type FakeFontFace = {
   load: ReturnType<typeof vi.fn>;
 };
 
-// Inter Variable TTF — canonical copy lives in apps/web/src/assets/fonts/.
+// Inter Variable TTF — canonical copy lives with the shared product assets.
 // Used so the hb.Font handed to coverageCheck has a real cmap we can probe
 // for known glyphs.
 const INTER_TTF_PATH = join(
   __dirname,
-  '../../../../../../apps/web/src/assets/fonts/InterVariable.ttf',
+  '../../../../../../packages/client/product/src/assets/fonts/InterVariable.ttf',
 );
 let interTtfBuffer: ArrayBuffer | null = null;
 function loadInterTtf(): ArrayBuffer {

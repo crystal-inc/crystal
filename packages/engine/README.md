@@ -36,6 +36,7 @@ src/
 │   ├── factory.ts             — createNode, createImageNode
 │   ├── clone.ts               — cloneNode, clonePaint
 │   ├── guards.ts              — hasComponent (the only generic runtime guard)
+│   ├── radialShape.ts          — polygon/star component and authoring validation
 │   └── typeConfig/            — declarative per-type + per-component behavior
 │       ├── types.ts               — NodeTypeConfig (hitTest, parenting, geometry, autoLayout, creation, editing, componentSystem, display) + ComponentConfig (inertContainer, acceptsChildren, validate)
 │       ├── defaults.ts            — DEFAULT_NODE_TYPE_CONFIG, DEFAULT_COMPONENT_CONFIG
@@ -145,6 +146,10 @@ hasComponent(node, "instance"); // read-only instance of a component
 Type-narrowed aliases in `nodes/aliases.ts`: `FrameNode`, `RectNode`, `EllipseNode`, `TextNode`, `LineNode`, `ArrowNode`, `ImageNode`, `PathNode`, `SliceNode`, `SectionNode`. The `SceneNode` union covers all of them.
 
 Factory: `createNode(type, init?)` returns a `BaseNode` with sensible defaults. `init` is a partial component bag — `transform` and `appearance` accept partials (merged with defaults), all other components are full replace. `createImageNode(src, naturalW, naturalH, x, y, maxSize)` for async image creation.
+
+`CornerRadius` is the engine-domain alias for `CornerValue<number>`. Structural
+corner operations are owned by `@repo/shared`; the engine stores the value and
+owns only scene and geometry semantics.
 
 ## SceneGraph
 

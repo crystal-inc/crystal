@@ -2,7 +2,7 @@
 //
 // One-time ASSEMBLY of the `SharedEngineContext` for `RenderCoreCanvasEngine`,
 // factored OUT of the engine's `init()` so the shell keeps only its frame-loop
-// driver. Mirrors the "assemble the engine externally" precedent set by apps/web
+// driver. Mirrors the "assemble the engine externally" precedent set by the client product
 // `setupEngine.ts` (which assembles the engine's systems + interactions). This
 // builds the render-AGNOSTIC context every system + interaction handler reads:
 // it constructs the per-open sub-objects (keyboard, world-transform cache,

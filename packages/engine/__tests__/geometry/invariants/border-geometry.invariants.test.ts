@@ -11,9 +11,9 @@
  *   I-B5: an all-zero weight paints nothing ([]); any non-zero weight yields
  *         exactly the [outer, inner] pair.
  */
+import { uniformValue, perSideValue } from '@repo/shared';
 import { describe, expect } from 'vitest';
 import { it } from '@fast-check/vitest';
-import { uniformStrokeWeight, perSideStrokeWeight } from '@repo/paint';
 import { borderRegion } from '../../../src/geometry/borderGeometry';
 import {
   arbBorderCase,
@@ -33,7 +33,7 @@ describe('borderRegion invariants', () => {
       const region = borderRegion(
         { width: c.width, height: c.height },
         radiiFromCase(c),
-        perSideStrokeWeight(c.widths),
+        perSideValue(c.widths),
         c.position,
       );
 
@@ -59,11 +59,11 @@ describe('borderRegion invariants', () => {
     (c, value) => {
       const box = { width: c.width, height: c.height };
       const radii = radiiFromCase(c);
-      const uni = borderRegion(box, radii, uniformStrokeWeight(value), c.position);
+      const uni = borderRegion(box, radii, uniformValue(value), c.position);
       const per = borderRegion(
         box,
         radii,
-        perSideStrokeWeight({ top: value, right: value, bottom: value, left: value }),
+        perSideValue({ top: value, right: value, bottom: value, left: value }),
         c.position,
       );
       expect(per).toEqual(uni);

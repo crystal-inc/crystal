@@ -1,5 +1,5 @@
 /**
- * WorkspaceSurface contract — what apps/web (host) exposes to plugins (@repo/ai
+ * WorkspaceSurface contract — what the client product exposes to plugins (@repo/ai
  * and others). Pure types, no runtime. Zero AI vocabulary.
  *
  * The surface has six fields:
@@ -108,7 +108,7 @@ export interface PageMeta { id: string; name: string }
 export interface WorkspaceMeta { workspaceId: string; workspaceName: string; baseFontSize: number }
 
 // NOTE: getActiveTool() returns an anonymous shape rather than a named
-// ToolState — tool is an editor UI concept, not a workspace concept. apps/web
+// ToolState — tool is an editor UI concept, not a workspace concept. The product
 // keeps its own named ToolState type next to the tool store; it satisfies the
 // anonymous shape structurally.
 

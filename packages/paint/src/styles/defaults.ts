@@ -1,6 +1,6 @@
 import type { Fill, Stroke, RGBA, BlendMode } from '../types';
 import { BLACK, WHITE } from '../constants';
-import { uniformStrokeWeight } from './strokeWeight';
+import { uniformValue } from '@repo/shared';
 
 /**
  * Build a solid `Fill` from a color. The common shape every importer and
@@ -34,7 +34,7 @@ export function createDefaultFill(): Fill {
 export function createDefaultStroke(): Stroke {
   return {
     paint: { type: 'solid', color: { ...BLACK } },
-    weight: uniformStrokeWeight(1),
+    weight: uniformValue(1),
     opacity: 1,
     position: 'center',
     visible: true,

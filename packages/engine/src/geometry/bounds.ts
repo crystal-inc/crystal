@@ -1,6 +1,6 @@
 import type { Bounds } from './types';
 import type { SceneGraphLike } from "../scene/SceneGraphLike";
-import type { EdgeValues } from '@repo/shared';
+import type { SideValues } from '@repo/shared';
 import { getWorldTransform } from './worldTransform';
 import { getRotatedCornersWorld, boundsFromPoints } from './transform';
 import { strokeOutwardExtents } from './borderGeometry';
@@ -77,7 +77,7 @@ export function getNodeWorldBounds(graph: SceneGraphLike, id: string): Bounds {
  * (top ≠ right ≠ …) so selection bounds match the painted border rather than
  * over-extending by the widest side. 0 on every side when there are no strokes.
  */
-export function getNodeStrokeOutsetPerSide(node: BaseNode): EdgeValues<number> {
+export function getNodeStrokeOutsetPerSide(node: BaseNode): SideValues<number> {
   const acc = { top: 0, right: 0, bottom: 0, left: 0 };
   if (!hasComponent(node, 'strokes')) return acc;
   for (const stroke of node.components.strokes.strokes) {
@@ -160,6 +160,16 @@ export function getEffectPadding(node: BaseNode): number {
  * parent therefore has an AABB that diverges from true screen geometry — a
  * pre-existing engine limitation. Matching it keeps this index in step with
  * hit-testing and selection bounds.
+ *
+ * TODO(composed-affine-bounds): a correct, render-core-matching composed affine
+ * already exists (`nodeWorldAffine` in `affine.ts`). Moving
+ * this onto it is deferred because it must migrate the WHOLE set at once —
+ * `getNodeVisualBounds` + `getNodeWorldBounds` (the hit-test path), the renderer's
+ * selection chrome, and the Rust `render/effects/reach.rs` twin — behind the SSIM
+ * parity gate. Migrating this function ALONE desyncs the spatial index from the
+ * additive hit-test path (a nested-rotated node becomes unclickable); that exact
+ * regression was introduced and reverted once already. Keep every consumer on ONE
+ * model until the whole set moves together.
  */
 export function getNodeRotatedVisualBounds(
   graph: SceneGraphLike,

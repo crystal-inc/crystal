@@ -1,16 +1,17 @@
+import { uniformValue } from '@repo/shared';
 import { describe, it, expect } from 'vitest';
 import { defaultTargetsForVariable } from '../../../src/variables/apply';
 import { writeValueSourceEntries } from '../../../src/variables/binding/valueSourceEntries';
 import { createStandaloneSceneGraph } from '../../../src/testing';
 import { createNode } from '../../../src/nodes/factory';
-import { uniformStrokeWeight, type Stroke, type RGBA } from '@repo/paint';
+import { type Stroke, type RGBA } from '@repo/paint';
 
 const BLACK: RGBA = { r: 0, g: 0, b: 0, a: 1 };
 
 /** An UNSTAMPED stroke (no `referenceId`) — the mis-target scenario. */
 const stroke = (width: number): Stroke => ({
   paint: { type: 'solid', color: BLACK },
-  weight: uniformStrokeWeight(width),
+  weight: uniformValue(width),
   opacity: 1,
   position: 'center',
   visible: true,

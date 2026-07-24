@@ -56,6 +56,11 @@ describe('editorStorage', () => {
     expect(mock.store.has('variablesSurface')).toBe(false);
   });
 
+  it('stores the canvas accessibility preference under its exact key', () => {
+    editorStorage.set(EDITOR_STORAGE_KEYS.canvasAccessibility, true);
+    expect(mock.store.get('editor:canvasAccessibility')).toBe('true');
+  });
+
   it('removes a stored value', () => {
     editorStorage.set(EDITOR_STORAGE_KEYS.leftView, 'assets');
     editorStorage.remove(EDITOR_STORAGE_KEYS.leftView);

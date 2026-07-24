@@ -42,7 +42,7 @@ function MenuItems({ children }: { children: ReactNode }) {
 
 // --- Menu Component ---
 
-interface ToolbarMenuProps {
+export interface ToolbarMenuProps {
   active?: boolean
   onPrimaryClick?: () => void
   children: ReactNode

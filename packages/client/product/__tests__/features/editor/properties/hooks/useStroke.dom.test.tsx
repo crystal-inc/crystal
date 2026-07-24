@@ -1,3 +1,4 @@
+import { uniformValue } from '@repo/shared';
 import { describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import React, { type ReactNode } from 'react';
@@ -11,7 +12,7 @@ import { setCurrentLocalScene } from '@/features/editor/core/engine/currentLocal
 import { useStroke } from '@/features/editor/ui/properties/hooks/useStroke';
 import { useLiveEditSession } from '@/features/editor/core/workspace/useLiveEditSession';
 import { createNode } from '@repo/engine/nodes';
-import { createDefaultStroke, strokeScalarWidth, uniformStrokeWeight, type Stroke } from '@repo/paint';
+import { createDefaultStroke, strokeScalarWidth, type Stroke } from '@repo/paint';
 
 const stroke = (
   r: number,
@@ -21,7 +22,7 @@ const stroke = (
   position: Stroke['position'] = 'center',
 ): Stroke => ({
   paint: { type: 'solid', color: { r, g, b, a: 1 } },
-  weight: uniformStrokeWeight(width),
+  weight: uniformValue(width),
   opacity: 1,
   position,
   visible: true,
@@ -86,20 +87,20 @@ describe('useStroke', () => {
     const baseline = doc.undo.undoStackLength;
     const { result } = renderHook(() => useStroke(['a', 'b']), { wrapper });
     await act(async () => {
-      result.current.updateStroke(0, { weight: uniformStrokeWeight(5) });
+      result.current.updateStroke(0, { weight: uniformValue(5) });
       await Promise.resolve();
       await Promise.resolve();
     });
 
-    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes[0]?.weight).toEqual(uniformStrokeWeight(5));
-    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes[0]?.weight).toEqual(uniformStrokeWeight(5));
+    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(5));
+    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(5));
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
     await act(async () => {
       doc.undo.undo();
     });
-    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes[0]?.weight).toEqual(uniformStrokeWeight(1));
-    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes[0]?.weight).toEqual(uniformStrokeWeight(1));
+    expect(page.sceneGraph.getNode('a')?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(1));
+    expect(page.sceneGraph.getNode('b')?.components.strokes?.strokes[0]?.weight).toEqual(uniformValue(1));
   });
 });
 
@@ -151,9 +152,9 @@ describe('useStroke — mixed (whole-section)', () => {
     expect(sa?.[0]?.opacity).toBe(0.5);
     // Seed geometry (width 4 / inside) preserved on BOTH — a color pick never
     // resets the stroke's weight or alignment.
-    expect(sa?.[0]?.weight).toEqual(uniformStrokeWeight(4));
+    expect(sa?.[0]?.weight).toEqual(uniformValue(4));
     expect(sa?.[0]?.position).toBe('inside');
-    expect(sb?.[0]?.weight).toEqual(uniformStrokeWeight(4));
+    expect(sb?.[0]?.weight).toEqual(uniformValue(4));
     expect(sb?.[0]?.position).toBe('inside');
     expect(doc.undo.undoStackLength).toBe(baseline + 1);
 
@@ -224,15 +225,15 @@ describe('useStroke — scrub (gesture preview batches on release)', () => {
 
     act(() => {
       result.current.gesture.begin();
-      for (const w of [2, 4, 6, 8]) result.current.stroke.updateStroke(0, { weight: uniformStrokeWeight(w) });
+      for (const w of [2, 4, 6, 8]) result.current.stroke.updateStroke(0, { weight: uniformValue(w) });
     });
 
     expect(widthOf(doc, 'a')).toBe(1);
     expect(widthOf(doc, 'b')).toBe(1);
     expect(graph.getVersion()).toBe(version);
     expect(doc.undo.undoStackLength).toBe(baseline);
-    expect(localScene.getEffectiveNode('a')!.components.strokes!.strokes[0]!.weight).toEqual(uniformStrokeWeight(8));
-    expect(localScene.getEffectiveNode('b')!.components.strokes!.strokes[0]!.weight).toEqual(uniformStrokeWeight(8));
+    expect(localScene.getEffectiveNode('a')!.components.strokes!.strokes[0]!.weight).toEqual(uniformValue(8));
+    expect(localScene.getEffectiveNode('b')!.components.strokes!.strokes[0]!.weight).toEqual(uniformValue(8));
 
     await act(async () => {
       await result.current.gesture.commit();
@@ -268,7 +269,7 @@ describe('useStroke — scrub (gesture preview batches on release)', () => {
 
     act(() => {
       result.current.gesture.begin();
-      result.current.stroke.updateStroke(0, { weight: uniformStrokeWeight(12) });
+      result.current.stroke.updateStroke(0, { weight: uniformValue(12) });
     });
     expect(localScene.isOverridden('a')).toBe(true);
 

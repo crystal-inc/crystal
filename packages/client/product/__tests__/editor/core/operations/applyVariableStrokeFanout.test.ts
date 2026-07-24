@@ -1,3 +1,4 @@
+import { uniformValue } from '@repo/shared';
 import { afterEach, describe, expect, it } from 'vitest';
 import { WorkspaceTesting } from '@repo/workspace/testing';
 import type { WorkspaceDoc } from '@repo/workspace';
@@ -5,7 +6,7 @@ import type { SceneGraph } from '@repo/engine/scene';
 import type { Variable } from '@repo/engine/variables';
 import { asPureReference } from '@repo/engine/variables';
 import { createNode } from '@repo/engine/nodes';
-import { createDefaultStroke, uniformStrokeWeight } from '@repo/paint';
+import { createDefaultStroke } from '@repo/paint';
 import { setCurrentDoc } from '@/features/editor/core/engine/currentDoc';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { applyVariable, removeVariable, isVariableApplied } from '@/features/editor/core/operations/values/apply';
@@ -48,7 +49,7 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
     // Two strokes with NO referenceId (fresh strokes, widths 1 and 3).
     const node = createNode('rect', {
       transform: { width: 100 },
-      strokes: { strokes: [createDefaultStroke(), { ...createDefaultStroke(), weight: uniformStrokeWeight(3) }] },
+      strokes: { strokes: [createDefaultStroke(), { ...createDefaultStroke(), weight: uniformValue(3) }] },
     });
     await doc.atomic('add node', () => graph.addNode(node));
 
@@ -69,8 +70,8 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
 
     const strokes = graph.getNode(node.id)!.components.strokes!.strokes;
     // BOTH strokes resolved to width 5 — the second loop did not clobber item 0.
-    expect(strokes[0]!.weight).toEqual(uniformStrokeWeight(5));
-    expect(strokes[1]!.weight).toEqual(uniformStrokeWeight(5));
+    expect(strokes[0]!.weight).toEqual(uniformValue(5));
+    expect(strokes[1]!.weight).toEqual(uniformValue(5));
 
     // BOTH strokes stamped with DISTINCT referenceIds.
     const ref0 = strokes[0]!.referenceId;
@@ -92,7 +93,7 @@ describe('applyVariable — borderWidth fan-out over 2 UNSTAMPED strokes', () =>
     const { doc, graph } = await setup();
     const node = createNode('rect', {
       transform: { width: 100 },
-      strokes: { strokes: [createDefaultStroke(), { ...createDefaultStroke(), weight: uniformStrokeWeight(3) }] },
+      strokes: { strokes: [createDefaultStroke(), { ...createDefaultStroke(), weight: uniformValue(3) }] },
     });
     await doc.atomic('add node', () => graph.addNode(node));
     await doc.atomic('seed var', () => {

@@ -41,12 +41,13 @@ import { useRendererStatusStore } from '@/features/editor/core/stores/rendererSt
 import { installPreviewConsumer } from '@/features/editor/core/preview/installPreviewConsumer';
 import { publishPreviewActive } from '@/features/editor/core/preview/previewActiveChannel';
 import { setDevSamplePixel } from '@/features/editor/core/workspace/devDebug';
+import { attachCanvasAccessibility } from '@/features/editor/core/accessibility';
 import {
   publishFrameMetrics,
   setProfilerBackend,
   registerDebugTilesHandler,
   registerPhantomCheckHandler,
-} from '@/features/editor/devtools/profiler/frameMetricsBus';
+} from '@/features/editor/devtools/tabs/performance/frameMetricsBus';
 import { getClientHost, type NativeRenderCoreHost } from '@/platform';
 
 /**
@@ -82,6 +83,10 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
     // Production state/presence — the SAME instances the backend receives, so
     // committing gestures (drag/resize/create/…) route through `doc.atomic`.
     const provider = createStateProvider();
+    // Accessibility is a product service beside the renderer. It observes the
+    // same production provider and survives renderer failures until the canvas
+    // root itself unmounts.
+    const detachAccessibility = attachCanvasAccessibility(container, provider);
 
     // Track CSS size of the canvas mount for viewport-focus math.
     useCanvasViewportSizeStore.getState().setSize(container.clientWidth, container.clientHeight);
@@ -330,6 +335,9 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
       try {
         const host = renderer.createHost({
+          // Native IPC is asynchronous. Do not publish a ready renderer until
+          // Rust has acknowledged the first complete scene delta.
+          onReady: markReady,
           // Mid-session native death (IPC hard-failure) is fatal — there is no
           // lower rung. Surfaces the typed fatal state.
           onHostDead: (reason) => fatal(`native render host died (${reason})`),
@@ -363,7 +371,6 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
           registerDebugTilesHandler((on) => renderEngine.setDebugTiles(on));
           registerPhantomCheckHandler((on) => renderEngine.setPhantomCheck(on));
         }
-        markReady();
       } catch (err) {
         fatal('native render host init threw', err);
       }
@@ -377,6 +384,7 @@ export function useCanvasEngine(containerRef: RefObject<HTMLDivElement | null>):
 
     return () => {
       cancelled = true;
+      detachAccessibility();
       resizeObserver.disconnect();
       teardownCurrentEngine();
     };

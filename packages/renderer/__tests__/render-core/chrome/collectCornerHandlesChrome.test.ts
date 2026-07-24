@@ -1,15 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { collectCornerHandlesChrome } from '../../../src/render-core/chrome/collectCornerHandlesChrome';
 import { WorldTransformCache } from '@repo/engine/geometry';
+import { type BaseNode, type CornerRadius } from '@repo/engine/nodes';
 import type { SceneGraphLike } from '@repo/engine/scene';
-import type { BaseNode } from '@repo/engine/nodes';
+import { perCornerValue, uniformValue } from '@repo/shared';
 import type { PresenceProvider } from '../../../src/core/PresenceProvider';
 
-/** A rect with an optional cornerRadius component (scalar or per-corner tuple). */
 function makeNode(
   id: string,
   over: Partial<BaseNode['components']['transform']> = {},
-  cornerRadius?: number | [number, number, number, number],
+  cornerRadius?: CornerRadius,
 ): BaseNode {
   const components: Record<string, unknown> = {
     transform: { x: 0, y: 0, width: 100, height: 100, rotation: 0, ...over },
@@ -51,14 +51,17 @@ const baseInputs = () => ({
 
 describe('collectCornerHandlesChrome', () => {
   it('returns null when nothing is selected', () => {
-    const graph = makeGraph({ a: makeNode('a', {}, 8) });
+    const graph = makeGraph({ a: makeNode('a', {}, uniformValue(8)) });
     expect(
       collectCornerHandlesChrome({ ...baseInputs(), selectedIds: new Set(), graph }),
     ).toBeNull();
   });
 
   it('returns null for a multi-selection', () => {
-    const graph = makeGraph({ a: makeNode('a', {}, 8), b: makeNode('b', {}, 8) });
+    const graph = makeGraph({
+      a: makeNode('a', {}, uniformValue(8)),
+      b: makeNode('b', {}, uniformValue(8)),
+    });
     expect(
       collectCornerHandlesChrome({ ...baseInputs(), selectedIds: new Set(['a', 'b']), graph }),
     ).toBeNull();
@@ -72,7 +75,7 @@ describe('collectCornerHandlesChrome', () => {
   });
 
   it('returns null while a transform gesture is active', () => {
-    const graph = makeGraph({ a: makeNode('a', {}, 8) });
+    const graph = makeGraph({ a: makeNode('a', {}, uniformValue(8)) });
     expect(
       collectCornerHandlesChrome({
         ...baseInputs(),
@@ -85,7 +88,9 @@ describe('collectCornerHandlesChrome', () => {
 
   it('returns null when the node is below the 40px screen-size gate on either axis', () => {
     // 100×100 world @ scale 0.3 → 30px screen, below CORNER_RADIUS_MIN_SIZE (40).
-    const graph = makeGraph({ a: makeNode('a', { width: 100, height: 100 }, 8) });
+    const graph = makeGraph({
+      a: makeNode('a', { width: 100, height: 100 }, uniformValue(8)),
+    });
     expect(
       collectCornerHandlesChrome({
         ...baseInputs(),
@@ -96,14 +101,18 @@ describe('collectCornerHandlesChrome', () => {
     ).toBeNull();
 
     // Tall but narrow: width below the gate at scale 1.
-    const graph2 = makeGraph({ a: makeNode('a', { width: 30, height: 100 }, 8) });
+    const graph2 = makeGraph({
+      a: makeNode('a', { width: 30, height: 100 }, uniformValue(8)),
+    });
     expect(
       collectCornerHandlesChrome({ ...baseInputs(), selectedIds: new Set(['a']), graph: graph2 }),
     ).toBeNull();
   });
 
-  it('emits the world box + scalar radius broadened to four corners', () => {
-    const graph = makeGraph({ a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }, 8) });
+  it('emits the world box + uniform radius broadened to four corners', () => {
+    const graph = makeGraph({
+      a: makeNode('a', { x: 10, y: 20, width: 100, height: 50 }, uniformValue(8)),
+    });
     const result = collectCornerHandlesChrome({
       ...baseInputs(),
       selectedIds: new Set(['a']),
@@ -118,9 +127,13 @@ describe('collectCornerHandlesChrome', () => {
     expect(result!.radii).toEqual([8, 8, 8, 8]);
   });
 
-  it('passes a per-corner radius tuple straight through (raw radii, no inset math)', () => {
+  it('passes a per-corner radius straight through (raw radii, no inset math)', () => {
     const graph = makeGraph({
-      a: makeNode('a', { width: 120, height: 80 }, [4, 8, 12, 16]),
+      a: makeNode(
+        'a',
+        { width: 120, height: 80 },
+        perCornerValue({ topLeft: 4, topRight: 8, bottomRight: 12, bottomLeft: 16 }),
+      ),
     });
     const result = collectCornerHandlesChrome({
       ...baseInputs(),
@@ -131,7 +144,9 @@ describe('collectCornerHandlesChrome', () => {
   });
 
   it('converts world rotation from degrees to radians on the wire', () => {
-    const graph = makeGraph({ a: makeNode('a', { width: 100, height: 100, rotation: 90 }, 8) });
+    const graph = makeGraph({
+      a: makeNode('a', { width: 100, height: 100, rotation: 90 }, uniformValue(8)),
+    });
     const result = collectCornerHandlesChrome({
       ...baseInputs(),
       selectedIds: new Set(['a']),

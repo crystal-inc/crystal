@@ -65,6 +65,7 @@
  * byte-identical, so diffing the raw override would under-detect changes.
  */
 import type { GesturePresence, NodeComponentOverride } from '../../core/PresenceProvider';
+import { cornersToTuple, expandCornerValue } from '@repo/shared';
 import type { NodeIdResolver } from '../readback/ReadbackChannel';
 
 /**
@@ -134,13 +135,6 @@ export interface PresenceModifierBridge {
    * `presence.getLocalPresence()`. `null` ends the gesture (clears all overlays).
    */
   apply(presence: GesturePresence | null): void;
-}
-
-/** Expand a corner-radius override (scalar or 4-tuple) to `[tl, tr, br, bl]`. */
-function cornerTuple(
-  r: number | [number, number, number, number],
-): [number, number, number, number] {
-  return typeof r === 'number' ? [r, r, r, r] : r;
 }
 
 /**
@@ -273,7 +267,7 @@ function resolveOne(
     case 'corner-radius': {
       const radius = override.cornerRadius?.cornerRadius;
       if (radius === undefined) return null;
-      const [r0, r1, r2, r3] = cornerTuple(radius);
+      const [r0, r1, r2, r3] = cornersToTuple(expandCornerValue(radius));
       return { kind: 'corner', internedId, r0, r1, r2, r3 };
     }
 

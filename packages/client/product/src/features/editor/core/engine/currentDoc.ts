@@ -20,9 +20,11 @@
  */
 
 import type { WorkspaceDoc } from '@repo/workspace';
+import { devTrace, devTraceObjectId } from '@repo/shared';
 import { ySyncPluginKey } from 'y-prosemirror';
 import { attachEditingSessionsBridge } from '@/features/editor/core/workspace/editingSessionsBridge';
 
+const moduleIdentity = {};
 let current: WorkspaceDoc | null = null;
 let detachEditingBridge: (() => void) | null = null;
 let detachPmOriginTracking: (() => void) | null = null;
@@ -32,6 +34,13 @@ export function getCurrentDoc(): WorkspaceDoc | null {
 }
 
 export function setCurrentDoc(doc: WorkspaceDoc | null): void {
+  devTrace('current-doc.set.begin', () => ({
+    moduleId: devTraceObjectId(moduleIdentity, 'current-doc-module'),
+    previousDoc: devTraceObjectId(current, 'doc'),
+    nextDoc: devTraceObjectId(doc, 'doc'),
+    previousHadEditingBridge: detachEditingBridge !== null,
+    previousHadPmTracking: detachPmOriginTracking !== null,
+  }));
   // Detach the previous doc's bridges BEFORE swapping the singleton —
   // otherwise a write under the old doc that fires after we re-point would
   // still flow into Zustand or shadow-track an obsolete origin.
@@ -53,4 +62,19 @@ export function setCurrentDoc(doc: WorkspaceDoc | null): void {
     doc.undo.addTrackedOrigin(ySyncPluginKey);
     detachPmOriginTracking = () => doc.undo.removeTrackedOrigin(ySyncPluginKey);
   }
+  devTrace('current-doc.set.end', () => ({
+    moduleId: devTraceObjectId(moduleIdentity, 'current-doc-module'),
+    currentDoc: devTraceObjectId(current, 'doc'),
+    hasEditingBridge: detachEditingBridge !== null,
+    hasPmTracking: detachPmOriginTracking !== null,
+  }));
+}
+
+if (import.meta.hot) {
+  import.meta.hot.dispose(() => {
+    devTrace('current-doc.module-dispose', () => ({
+      moduleId: devTraceObjectId(moduleIdentity, 'current-doc-module'),
+      currentDoc: devTraceObjectId(current, 'doc'),
+    }));
+  });
 }

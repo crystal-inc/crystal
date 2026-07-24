@@ -13,6 +13,7 @@ import React from 'react';
 import { screen, cleanup } from '@testing-library/react';
 import { createNode } from '@repo/engine/nodes';
 import { createDefaultFill, type Fill } from '@repo/paint';
+import { uniformValue } from '@repo/shared';
 import { attachSceneGraph } from '@/features/editor/core/stores/scene';
 import { useSelectionStore } from '@/features/editor/core/stores/selection';
 import { PrimaryPropertiesPanel } from '@/features/editor/templates/primary/PropertiesPanel';
@@ -132,15 +133,15 @@ describe('group paint forwarding — property panel', () => {
     await user.clear(input);
     await user.type(input, '12{Enter}');
 
-    expect(page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius).toBe(12);
-    expect(page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius).toBe(12);
+    expect(page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
+    expect(page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
     expect(page.sceneGraph.getNode('group-1')?.components.cornerRadius).toBeUndefined();
 
     page.sceneGraph.moveNode('rect-a', null);
     page.sceneGraph.moveNode('rect-b', null);
     page.sceneGraph.removeNode('group-1');
-    expect(page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius).toBe(12);
-    expect(page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius).toBe(12);
+    expect(page.sceneGraph.getNode('rect-a')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
+    expect(page.sceneGraph.getNode('rect-b')?.components.cornerRadius?.cornerRadius).toEqual(uniformValue(12));
   });
 });
 

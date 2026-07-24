@@ -13,3 +13,4 @@ export { useWorkspaceIndex, useWorkspaceName } from './useWorkspace';
 export { useDisableBrowserZoom } from './useDisableBrowserZoom';
 export { useZoomKeyboard } from './useZoomKeyboard';
 export { useAiMode } from './useAiMode';
+export { useCanvasAccessibility } from './useCanvasAccessibility';

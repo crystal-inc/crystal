@@ -80,6 +80,59 @@ function Harness({
 describe('PropertyInput — sourceable delegation', () => {
   afterEach(() => cleanup());
 
+  it('uses one native label relationship in plain, mixed, and read-only branches', async () => {
+    await renderWithDoc(
+      <div>
+        <PropertyInput label="Plain" value={8} onChange={() => {}} />
+        <PropertyInput label="Mixed field" value={8} onChange={() => {}} mixed />
+        <PropertyInput label="Read only field" value={8} onChange={() => {}} readOnly />
+      </div>,
+    );
+
+    for (const name of ['Plain', 'Mixed field', 'Read only field']) {
+      const input = screen.getByRole('textbox', { name }) as HTMLInputElement;
+      const label = screen.getByText(name);
+      expect(label.tagName).toBe('LABEL');
+      expect(label.getAttribute('for')).toBe(input.id);
+      expect(input.hasAttribute('aria-label')).toBe(false);
+      expect(screen.getAllByRole('textbox', { name })).toHaveLength(1);
+
+      const activated = vi.fn();
+      input.addEventListener('click', activated);
+      label.click();
+      expect(activated).toHaveBeenCalledOnce();
+    }
+  });
+
+  it('transports a native string label to the sourceable input without aria duplication', async () => {
+    const { doc } = await renderWithDoc(<div />);
+    const { rect } = seedRect(doc, 200);
+    cleanup();
+    render(
+      <WorkspaceDocProvider value={doc}>
+        <PropertyInput
+          nodeId={rect.id}
+          target={WIDTH_TARGET}
+          label="X"
+          value={200}
+          onChange={() => {}}
+        />
+      </WorkspaceDocProvider>,
+    );
+
+    const input = screen.getByRole('textbox', { name: 'X' }) as HTMLInputElement;
+    const label = screen.getByText('X');
+    expect(label.tagName).toBe('LABEL');
+    expect(label.getAttribute('for')).toBe(input.id);
+    expect(input.hasAttribute('aria-label')).toBe(false);
+    expect(screen.getAllByRole('textbox', { name: 'X' })).toHaveLength(1);
+
+    const activated = vi.fn();
+    input.addEventListener('click', activated);
+    label.click();
+    expect(activated).toHaveBeenCalledOnce();
+  });
+
   it('routes a sourceable field through SourceablePropertyInput: `25+3` → 28 + stored entry', async () => {
     const user = userEvent.setup();
     const { doc } = await renderWithDoc(<div />);
@@ -88,6 +141,10 @@ describe('PropertyInput — sourceable delegation', () => {
     render(<Harness doc={doc} nodeId={rect.id} />);
 
     const input = screen.getByLabelText('Width') as HTMLInputElement;
+    const label = screen.getByText('W');
+    expect(label.tagName).toBe('LABEL');
+    expect(label.getAttribute('for')).toBe(input.id);
+    expect(input.getAttribute('aria-label')).toBe('Width');
     expect(input.value).toBe('100');
 
     await user.click(input);
@@ -183,6 +240,7 @@ describe('PropertyInput — sourceable delegation', () => {
     );
 
     const input = screen.getByLabelText('Gap') as HTMLInputElement;
+    expect(input.hasAttribute('aria-label')).toBe(false);
     expect(input.value).toBe('8');
 
     const user = userEvent.setup();

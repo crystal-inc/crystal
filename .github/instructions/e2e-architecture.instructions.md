@@ -1,0 +1,1 @@
+../../.oneagent/rules/e2e-architecture.md

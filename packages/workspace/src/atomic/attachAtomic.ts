@@ -3,6 +3,7 @@ import { ActionQueue } from './ActionQueue';
 import { AtomicContext } from './AtomicContext';
 import { AtomicError } from './AtomicError';
 import type { LocalOrigin } from '@repo/engine/scene';
+import { devTrace, devTraceId, devTraceObjectId } from '@repo/shared';
 
 type AttachedAtomic = <T>(
   label: string,
@@ -21,8 +22,17 @@ export function runAttachedAtomic<T>(
 ): Promise<T> {
   const atomic = attachedAtomics.get(doc);
   if (!atomic) {
+    devTrace('atomic.attached-runtime-missing', () => ({
+      label,
+      doc: devTraceObjectId(doc, 'doc'),
+    }));
     throw new Error('Workspace atomic runtime is not attached');
   }
+  devTrace('atomic.attached-run', () => ({
+    label,
+    doc: devTraceObjectId(doc, 'doc'),
+    actionId: 'actionId' in origin ? origin.actionId : null,
+  }));
   return atomic(label, fn, origin);
 }
 
@@ -39,22 +49,38 @@ export function runAttachedAtomic<T>(
  * immediate recovery primitive because it already owns the queue.
  */
 export function attachAtomic(doc: WorkspaceDoc): void {
+  const runtimeId = devTraceId('atomic-runtime');
   let activeAtomic: AtomicContext | null = null;
   const queue = new ActionQueue();
-  doc.undo.setHistoryActionScheduler((action) => queue.runSyncOrEnqueue(action));
+  devTrace('atomic.runtime-attached', () => ({
+    runtimeId,
+    doc: devTraceObjectId(doc, 'doc'),
+    queue: devTraceObjectId(queue, 'queue'),
+  }));
+  doc.undo.setHistoryActionScheduler((action) =>
+    queue.runSyncOrEnqueue(action),
+  );
 
   async function runAtomic<T>(
     label: string,
     fn: () => T | Promise<T>,
     origin?: LocalOrigin,
   ): Promise<T> {
+    devTrace('atomic.run.begin', () => ({
+      runtimeId,
+      label,
+      doc: devTraceObjectId(doc, 'doc'),
+      actionId: origin && 'actionId' in origin ? origin.actionId : null,
+    }));
     const ctx = new AtomicContext(label, doc, null, origin);
     // Phase 1: open. If this throws, no state was mutated and `activeAtomic`
     // was never set — surface the error directly. rolledBack=false because
     // there were no writes to revert.
     try {
       ctx.open();
+      devTrace('atomic.run.opened', () => ({ runtimeId, label }));
     } catch (cause) {
+      devTrace('atomic.run.open-failed', () => ({ runtimeId, label, cause }));
       throw new AtomicError(label, cause, false);
     }
     // Phase 2: run + commit-or-rollback. `activeAtomic` is set AFTER open
@@ -64,14 +90,24 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     // top-level atomic calls (they'd take the reentrant branch indefinitely).
     activeAtomic = ctx;
     try {
+      devTrace('atomic.run.body-entered', () => ({ runtimeId, label }));
       const result = await Promise.resolve(fn());
+      devTrace('atomic.run.body-resolved', () => ({ runtimeId, label }));
       ctx.commit();
+      devTrace('atomic.run.committed', () => ({ runtimeId, label }));
       return result;
     } catch (cause) {
+      devTrace('atomic.run.body-or-commit-failed', () => ({
+        runtimeId,
+        label,
+        cause,
+      }));
       ctx.rollback();
+      devTrace('atomic.run.rolled-back', () => ({ runtimeId, label }));
       throw new AtomicError(label, cause, true);
     } finally {
       activeAtomic = null;
+      devTrace('atomic.run.finished', () => ({ runtimeId, label }));
     }
   }
 
@@ -81,11 +117,13 @@ export function attachAtomic(doc: WorkspaceDoc): void {
     origin?: LocalOrigin,
   ): Promise<T> => {
     if (activeAtomic !== null) {
+      devTrace('atomic.reentrant-bypass', () => ({ runtimeId, label }));
       // Reentrant inner call — bypass queue, run fn directly so its writes
       // flow into the outer atomic. Promise.resolve wraps sync results so
       // the signature stays Promise<T>.
       return Promise.resolve(fn());
     }
+    devTrace('atomic.queued', () => ({ runtimeId, label }));
     return queue.enqueue(() => runAtomic(label, fn, origin));
   };
   attachedAtomics.set(doc, atomic);

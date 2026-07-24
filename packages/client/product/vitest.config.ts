@@ -24,7 +24,7 @@ export default defineConfig({
           environment: 'node',
           testTimeout: 15_000,
           include,
-          exclude: ['**/*.dom.test.tsx', '**/*.types.test.ts'],
+          exclude: ['**/*.dom.test.tsx', '**/*.browser.test.ts', '**/*.types.test.ts'],
           setupFiles: ['fake-indexeddb/auto'],
           typecheck: {
             enabled: true,
@@ -39,11 +39,26 @@ export default defineConfig({
           name: 'dom',
           environment: 'jsdom',
           include: ['**/*.dom.test.tsx'],
+          exclude: ['**/*.browser.test.ts'],
           setupFiles: [
             'fake-indexeddb/auto',
             './__tests__/_setup/localStorage.ts',
             './__tests__/_setup/clientHost.ts',
           ],
+        },
+      },
+      {
+        resolve: aliasResolve,
+        plugins: [react()],
+        test: {
+          name: 'accessibility-browser',
+          include: ['**/*.browser.test.ts'],
+          browser: {
+            enabled: true,
+            provider: 'playwright',
+            headless: true,
+            instances: [{ browser: 'chromium' }],
+          },
         },
       },
     ],

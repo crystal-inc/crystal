@@ -1,0 +1,814 @@
+import type { BaseNode, NodeType } from '@repo/engine/nodes';
+import { createNode } from '@repo/engine/nodes';
+import type { SceneGraph } from '@repo/engine/scene';
+import { createStandaloneSceneGraph } from '@repo/engine/testing';
+import type { CanvasStateProvider } from '@repo/renderer';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CanvasAccessibilityController } from '@/features/editor/core/accessibility/CanvasAccessibilityController';
+import { SpatialMirrorDom } from '@/features/editor/core/accessibility/SpatialMirrorDom';
+
+type Provider = Pick<
+  CanvasStateProvider,
+  'getViewport' | 'getSelection' | 'getEditingState' | 'getActiveTool' | 'getEditingPathId' | 'subscribe'
+> & {
+  // The controller needs an OBSERVABLE graph (`subscribeAll`); the standalone
+  // `SceneGraph` the harness builds is one, so type it concretely rather than the
+  // renderer contract's `SceneGraphLike`.
+  getGraph(): SceneGraph;
+};
+
+function sceneNode(
+  id: string,
+  type: NodeType = 'rect',
+  options: { name?: string; visible?: boolean; x?: number; y?: number } = {},
+): BaseNode {
+  return {
+    ...createNode(type, {
+      appearance: { visible: options.visible ?? true },
+      transform: {
+        x: options.x ?? 0,
+        y: options.y ?? 0,
+        width: 100,
+        height: 80,
+      },
+    }),
+    id,
+    name: options.name ?? id,
+  };
+}
+
+function makeProvider(initialGraph: SceneGraph) {
+  let graph = initialGraph;
+  let viewport = { x: 0, y: 0, scale: 1 };
+  let selectedIds = new Set<string>();
+  let editingId: string | null = null;
+  let editingPathId: string | null = null;
+  let listener: (() => void) | null = null;
+  const unsubscribe = vi.fn(() => {
+    listener = null;
+  });
+  const subscribe = vi.fn((next: () => void) => {
+    listener = next;
+    return unsubscribe;
+  });
+  const provider: Provider = {
+    getGraph: () => graph,
+    getViewport: () => viewport,
+    getSelection: () => ({
+      selectedIds,
+      hoveredId: null,
+      dropTargetFrameId: null,
+    }),
+    getEditingState: () => ({
+      nodeId: editingId,
+      cursorPos: 0,
+      selectionStart: null,
+      selectionEnd: null,
+    }),
+    getActiveTool: () => ({ activeTool: 'move', activeSubTool: 'move' }),
+    getEditingPathId: () => editingPathId,
+    subscribe,
+  };
+
+  return {
+    provider,
+    subscribe,
+    unsubscribe,
+    notify: () => listener?.(),
+    setGraph: (next: SceneGraph) => {
+      graph = next;
+    },
+    setViewport: (next: typeof viewport) => {
+      viewport = next;
+    },
+    setSelection: (next: ReadonlySet<string>) => {
+      selectedIds = new Set(next);
+    },
+    setEditing: (next: string | null) => {
+      editingId = next;
+    },
+    setEditingPathId: (next: string | null) => {
+      editingPathId = next;
+    },
+  };
+}
+
+function childOrder(host: ParentNode, parentId: string): string[] {
+  const parent = host.querySelector<HTMLElement>(`[data-node-id="${parentId}"]`);
+  expect(parent).not.toBeNull();
+  const group = parent!.querySelector<HTMLElement>(':scope > [role="group"]');
+  expect(group).not.toBeNull();
+  return [...group!.children].map((child) => (child as HTMLElement).dataset.nodeId!);
+}
+
+function rootOrder(host: ParentNode): string[] {
+  const scene = host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]');
+  expect(scene).not.toBeNull();
+  return [...scene!.children].map((child) => (child as HTMLElement).dataset.nodeId!);
+}
+
+describe('CanvasAccessibilityController', () => {
+  let frameCallbacks: Map<number, FrameRequestCallback>;
+  let nextFrameId: number;
+
+  beforeEach(() => {
+    frameCallbacks = new Map();
+    nextFrameId = 1;
+    vi.stubGlobal(
+      'requestAnimationFrame',
+      vi.fn((callback: FrameRequestCallback) => {
+        const id = nextFrameId++;
+        frameCallbacks.set(id, callback);
+        return id;
+      }),
+    );
+    vi.stubGlobal(
+      'cancelAnimationFrame',
+      vi.fn((id: number) => {
+        frameCallbacks.delete(id);
+      }),
+    );
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
+  function flushFrame(): void {
+    const callbacks = [...frameCallbacks.values()];
+    frameCallbacks.clear();
+    for (const callback of callbacks) callback(16);
+  }
+
+  /** Drain every scheduled frame (build chunks + dirty flushes) to quiescence. */
+  function flushAllFrames(): void {
+    let guard = 0;
+    while (frameCallbacks.size > 0) {
+      if (++guard > 1000) throw new Error('flushAllFrames did not settle');
+      flushFrame();
+    }
+  }
+
+  /**
+   * Force the build scheduler to yield: `performance.now` advances 6ms per read,
+   * so any tree with more than one node materializes across multiple chunks.
+   */
+  function installSteppingClock(stepMs = 6): void {
+    let t = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => (t += stepMs));
+  }
+
+  function canvasRoot(host: ParentNode): HTMLElement {
+    const root = host.querySelector<HTMLElement>('[data-canvas-accessibility-root]');
+    expect(root).not.toBeNull();
+    return root!;
+  }
+
+  /** Ids of every node the mirror should expose: visible, no hidden ancestor. */
+  function visibleNodeIds(graph: SceneGraph): Set<string> {
+    const ids = new Set<string>();
+    const walk = (id: string): void => {
+      const node = graph.getNode(id);
+      if (!node || !node.components.appearance.visible) return;
+      ids.add(id);
+      for (const childId of graph.getChildIds(id)) walk(childId);
+    };
+    for (const rootId of graph.getRootIds()) walk(rootId);
+    return ids;
+  }
+
+  /** Every node element the mirror rendered, keyed by id (asserts no duplicates). */
+  function materializedNodeIds(host: ParentNode): Set<string> {
+    const elements = [...host.querySelectorAll<HTMLElement>('[data-node-id]')];
+    const ids = new Set<string>();
+    for (const element of elements) {
+      const id = element.dataset.nodeId!;
+      expect(ids.has(id), `duplicate mirror element for ${id}`).toBe(false);
+      ids.add(id);
+    }
+    return ids;
+  }
+
+  /** The final mirror must expose exactly the graph's visible nodes, once each. */
+  function expectMirrorMatchesGraph(host: ParentNode, graph: SceneGraph): void {
+    expect([...materializedNodeIds(host)].sort()).toEqual([...visibleNodeIds(graph)].sort());
+  }
+
+  /** Count of screen-space contextual-control elements the mirror exposes. */
+  function contextualControlCount(host: ParentNode): number {
+    const layer = host.querySelector<HTMLElement>('[data-canvas-accessibility-contextual]');
+    expect(layer).not.toBeNull();
+    return layer!.children.length;
+  }
+
+  it('materializes the initial graph parent-first in child order and suppresses hidden branches', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('second'), 'frame');
+    graph.addNode(sceneNode('hidden-frame', 'frame', { visible: false }));
+    graph.addNode(sceneNode('hidden-child'), 'hidden-frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+
+    new CanvasAccessibilityController(host, provider).start();
+
+    const frame = host.querySelector<HTMLElement>('[data-node-id="frame"]');
+    expect(frame).not.toBeNull();
+    expect(childOrder(host, 'frame')).toEqual(['first', 'second']);
+    expect(host.querySelector('[data-node-id="hidden-frame"]')).toBeNull();
+    expect(host.querySelector('[data-node-id="hidden-child"]')).toBeNull();
+  });
+
+  it('renames, moves, and hides nodes without replacing unaffected handles or rewriting descendants', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('rect-1', 'rect', { name: 'Rectangle', x: 20, y: 30 }), 'frame');
+    graph.addNode(sceneNode('child'), 'rect-1');
+    graph.addNode(sceneNode('stable'));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    const controller = new CanvasAccessibilityController(host, provider);
+    controller.start();
+    const original = host.querySelector('[data-node-id="rect-1"]');
+    const child = host.querySelector('[data-node-id="child"]');
+    const stable = host.querySelector('[data-node-id="stable"]');
+    const upsert = vi.spyOn(SpatialMirrorDom.prototype, 'upsert');
+
+    graph.updateNode('rect-1', { name: 'Renamed rectangle' });
+    flushFrame();
+    expect(host.querySelector('[aria-label="Renamed rectangle"]')).toBe(original);
+    expect(upsert).toHaveBeenCalledTimes(1);
+
+    upsert.mockClear();
+    graph.updateComponent('rect-1', 'transform', { x: 320, y: 280 });
+    flushFrame();
+    expect((original as HTMLElement).style.transform).toContain('translate(320px, 280px)');
+    expect(host.querySelector('[data-node-id="child"]')).toBe(child);
+    expect(upsert).toHaveBeenCalledTimes(1);
+
+    graph.updateComponent('frame', 'appearance', { visible: false });
+    flushFrame();
+    expect(host.querySelector('[data-node-id="frame"]')).toBeNull();
+    expect(host.querySelector('[data-node-id="rect-1"]')).toBeNull();
+    expect(host.querySelector('[data-node-id="child"]')).toBeNull();
+    expect(host.querySelector('[data-node-id="stable"]')).toBe(stable);
+  });
+
+  it('reconciles dirty reparent, add, reveal, and remove branches while retaining live handles', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('left', 'frame'));
+    graph.addNode(sceneNode('right', 'frame'));
+    graph.addNode(sceneNode('moving', 'frame'), 'left');
+    graph.addNode(sceneNode('grandchild'), 'moving');
+    graph.addNode(sceneNode('hidden', 'frame', { visible: false }));
+    graph.addNode(sceneNode('suppressed'), 'hidden');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    const moving = host.querySelector('[data-node-id="moving"]');
+    const grandchild = host.querySelector('[data-node-id="grandchild"]');
+    const left = host.querySelector('[data-node-id="left"]');
+
+    graph.moveNode('moving', 'right');
+    flushFrame();
+    expect(host.querySelector('[data-node-id="moving"]')).toBe(moving);
+    expect(host.querySelector('[data-node-id="grandchild"]')).toBe(grandchild);
+    expect(moving?.parentElement?.parentElement).toBe(host.querySelector('[data-node-id="right"]'));
+
+    graph.batchUpdate(() => {
+      graph.addNode(sceneNode('added', 'frame'), 'right');
+      graph.addNode(sceneNode('added-child'), 'added');
+    });
+    flushFrame();
+    expect(host.querySelector('[data-node-id="added-child"]')?.parentElement?.parentElement).toBe(
+      host.querySelector('[data-node-id="added"]'),
+    );
+
+    graph.updateComponent('hidden', 'appearance', { visible: true });
+    flushFrame();
+    expect(host.querySelector('[data-node-id="suppressed"]')?.parentElement?.parentElement).toBe(
+      host.querySelector('[data-node-id="hidden"]'),
+    );
+
+    graph.removeNode('moving');
+    flushFrame();
+    expect(host.querySelector('[data-node-id="moving"]')).toBeNull();
+    expect(host.querySelector('[data-node-id="grandchild"]')).toBeNull();
+    expect(host.querySelector('[data-node-id="left"]')).toBe(left);
+  });
+
+  it('places an indexed add in authoritative graph sibling order', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('last'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.addNode(sceneNode('inserted'), 'frame', 1);
+    flushFrame();
+
+    expect(childOrder(host, 'frame')).toEqual(['first', 'inserted', 'last']);
+  });
+
+  it('places an indexed reparent in authoritative graph sibling order', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('target', 'frame'));
+    graph.addNode(sceneNode('first'), 'target');
+    graph.addNode(sceneNode('last'), 'target');
+    graph.addNode(sceneNode('source', 'frame'));
+    graph.addNode(sceneNode('moving'), 'source');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    const moving = host.querySelector('[data-node-id="moving"]');
+
+    graph.moveNode('moving', 'target', 1);
+    flushFrame();
+
+    expect(childOrder(host, 'target')).toEqual(['first', 'moving', 'last']);
+    expect(host.querySelector('[data-node-id="moving"]')).toBe(moving);
+  });
+
+  it('applies same-parent reorderChildren without rebuilding handles', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('second'), 'frame');
+    graph.addNode(sceneNode('third'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    const handles = new Map(
+      ['first', 'second', 'third'].map((id) => [id, host.querySelector(`[data-node-id="${id}"]`)]),
+    );
+    const getChildIds = vi.spyOn(graph, 'getChildIds');
+    getChildIds.mockClear();
+    let dirtyOrder: string[] = [];
+    graph.subscribeAll((dirtyIds) => {
+      dirtyOrder = [...dirtyIds];
+    });
+
+    graph.reorderChildren('frame', ['third', 'second', 'first']);
+    flushFrame();
+
+    expect(dirtyOrder).toEqual(['third', 'second', 'first']);
+    expect(childOrder(host, 'frame')).toEqual(['third', 'second', 'first']);
+    expect(getChildIds.mock.calls.filter(([parentId]) => parentId === 'frame')).toHaveLength(1);
+    for (const [id, handle] of handles) {
+      expect(host.querySelector(`[data-node-id="${id}"]`)).toBe(handle);
+    }
+  });
+
+  it('places multiple indexed additions from one batch in graph order', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('last'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.batchUpdate(() => {
+      graph.addNode(sceneNode('second'), 'frame', 1);
+      graph.addNode(sceneNode('third'), 'frame', 2);
+    });
+    flushFrame();
+
+    expect(childOrder(host, 'frame')).toEqual(['first', 'second', 'third', 'last']);
+  });
+
+  it('orders multiple indexed reparents while preserving the final source order', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('target', 'frame'));
+    graph.addNode(sceneNode('first'), 'target');
+    graph.addNode(sceneNode('last'), 'target');
+    graph.addNode(sceneNode('source', 'frame'));
+    graph.addNode(sceneNode('moving-one'), 'source');
+    graph.addNode(sceneNode('moving-two'), 'source');
+    graph.addNode(sceneNode('remaining'), 'source');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.batchUpdate(() => {
+      graph.moveNode('moving-one', 'target', 1);
+      graph.moveNode('moving-two', 'target', 2);
+    });
+    flushFrame();
+
+    expect(childOrder(host, 'target')).toEqual(['first', 'moving-one', 'moving-two', 'last']);
+    expect(childOrder(host, 'source')).toEqual(['remaining']);
+  });
+
+  it('orders batched root additions and a root-level indexed reorder', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('first', 'frame'));
+    graph.addNode(sceneNode('last', 'frame'));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.batchUpdate(() => {
+      graph.addNode(sceneNode('second', 'frame'), null, 1);
+      graph.addNode(sceneNode('third', 'frame'), null, 2);
+    });
+    flushFrame();
+    expect(rootOrder(host)).toEqual(['first', 'second', 'third', 'last']);
+
+    graph.moveNode('last', null, 0);
+    flushFrame();
+    expect(rootOrder(host)).toEqual(['last', 'first', 'second', 'third']);
+  });
+
+  it('skips a hidden sibling while ordering visible handles between anchors', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('hidden', 'rect', { visible: false }), 'frame');
+    graph.addNode(sceneNode('second'), 'frame');
+    graph.addNode(sceneNode('third'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.reorderChildren('frame', ['third', 'hidden', 'second', 'first']);
+    flushFrame();
+
+    expect(childOrder(host, 'frame')).toEqual(['third', 'second', 'first']);
+    expect(host.querySelector('[data-node-id="hidden"]')).toBeNull();
+  });
+
+  it('reveals a hidden middle sibling at its authoritative graph position', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('first'), 'frame');
+    graph.addNode(sceneNode('hidden', 'rect', { visible: false }), 'frame');
+    graph.addNode(sceneNode('last'), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    expect(childOrder(host, 'frame')).toEqual(['first', 'last']);
+
+    graph.updateComponent('hidden', 'appearance', { visible: true });
+    flushFrame();
+
+    expect(childOrder(host, 'frame')).toEqual(['first', 'hidden', 'last']);
+  });
+
+  it('coalesces graph batches into one animation frame', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('one'));
+    graph.addNode(sceneNode('two'));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    graph.updateNode('one', { name: 'One changed' });
+    graph.updateNode('two', { name: 'Two changed' });
+
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[aria-label="One changed"]')).toBeNull();
+    flushFrame();
+    expect(host.querySelector('[aria-label="One changed"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Two changed"]')).not.toBeNull();
+  });
+
+  it('updates a viewport in O(1) without upserting nodes or changing node styles', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('child'), 'frame');
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+    const child = host.querySelector<HTMLElement>('[data-node-id="child"]')!;
+    const transform = child.style.transform;
+    const upsert = vi.spyOn(SpatialMirrorDom.prototype, 'upsert');
+
+    state.setViewport({ x: 10, y: 20, scale: 2 });
+    state.notify();
+
+    expect(host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]')?.style.transform).toBe(
+      'translate(10px, 20px) scale(2)',
+    );
+    expect(child.style.transform).toBe(transform);
+    expect(upsert).not.toHaveBeenCalled();
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
+  });
+
+  it('reprojects only selection and editing diagnostics whose runtime state changed', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('selected'));
+    graph.addNode(sceneNode('editing'));
+    graph.addNode(sceneNode('unaffected'));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+    const upsert = vi.spyOn(SpatialMirrorDom.prototype, 'upsert');
+
+    state.setSelection(new Set(['selected']));
+    state.setEditing('editing');
+    state.notify();
+    flushFrame();
+
+    expect(upsert).toHaveBeenCalledTimes(2);
+    expect(upsert.mock.calls.map(([descriptor]) => descriptor)).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          id: 'selected',
+          selected: true,
+          editing: false,
+        }),
+        expect.objectContaining({
+          id: 'editing',
+          selected: false,
+          editing: true,
+        }),
+      ]),
+    );
+    expect(upsert.mock.calls.some(([descriptor]) => descriptor.id === 'unaffected')).toBe(false);
+  });
+
+  it('carries live selection state to aria-selected across the reconcile path', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('rect', 'rect', { name: 'Rectangle' }));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    new CanvasAccessibilityController(host, state.provider).start();
+    const node = host.querySelector<HTMLElement>('[data-node-id="rect"]')!;
+    expect(node.getAttribute('aria-selected')).toBe('false');
+
+    state.setSelection(new Set(['rect']));
+    state.notify();
+    flushFrame();
+
+    expect(host.querySelector<HTMLElement>('[data-node-id="rect"]')).toBe(node);
+    expect(node.getAttribute('aria-selected')).toBe('true');
+    expect(node.hasAttribute('aria-description')).toBe(false);
+
+    state.setSelection(new Set());
+    state.notify();
+    flushFrame();
+
+    expect(node.getAttribute('aria-selected')).toBe('false');
+  });
+
+  it('unsubscribes and rebuilds parent-first when the graph identity changes', () => {
+    const first = createStandaloneSceneGraph();
+    first.addNode(sceneNode('old'));
+    const second = createStandaloneSceneGraph();
+    second.addNode(sceneNode('new-parent', 'frame'));
+    second.addNode(sceneNode('new-child'), 'new-parent');
+    const subscribeToFirst = first.subscribeAll.bind(first);
+    const firstUnsubscribe = vi.fn();
+    const firstSubscribe = vi.spyOn(first, 'subscribeAll').mockImplementation((listener) => {
+      const unsubscribe = subscribeToFirst(listener);
+      return () => {
+        firstUnsubscribe();
+        unsubscribe();
+      };
+    });
+    const secondSubscribe = vi.spyOn(second, 'subscribeAll');
+    const host = document.createElement('div');
+    const state = makeProvider(first);
+    new CanvasAccessibilityController(host, state.provider).start();
+    state.setGraph(second);
+    state.notify();
+
+    expect(firstUnsubscribe).toHaveBeenCalledTimes(1);
+    expect(firstSubscribe).toHaveBeenCalledTimes(1);
+    expect(secondSubscribe).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-node-id="old"]')).toBeNull();
+    expect(host.querySelector('[data-node-id="new-child"]')?.parentElement?.parentElement).toBe(
+      host.querySelector('[data-node-id="new-parent"]'),
+    );
+
+    first.updateNode('old', { name: 'Stale callback' });
+    expect(requestAnimationFrame).not.toHaveBeenCalled();
+    second.updateNode('new-child', { name: 'Live callback' });
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a cancelled old-graph frame without consuming new-graph dirty work', () => {
+    const first = createStandaloneSceneGraph();
+    first.addNode(sceneNode('old'));
+    const second = createStandaloneSceneGraph();
+    second.addNode(sceneNode('new', 'rect', { name: 'New node' }));
+    const host = document.createElement('div');
+    const state = makeProvider(first);
+    new CanvasAccessibilityController(host, state.provider).start();
+
+    first.updateNode('old', { name: 'Queued old work' });
+    const oldCallback = [...frameCallbacks.values()][0]!;
+    state.setGraph(second);
+    state.notify();
+    second.updateNode('new', { name: 'Legitimate new work' });
+    const newCallback = [...frameCallbacks.values()][0]!;
+    expect(host.querySelector('[aria-label="Legitimate new work"]')).toBeNull();
+
+    oldCallback(16);
+
+    expect(host.querySelector('[aria-label="Legitimate new work"]')).toBeNull();
+    newCallback(17);
+    expect(host.querySelector('[aria-label="Legitimate new work"]')).not.toBeNull();
+  });
+
+  it('has idempotent start/destroy and ignores queued or stale callbacks after destroy', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('rect'));
+    const graphSubscribe = vi.spyOn(graph, 'subscribeAll');
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    const controller = new CanvasAccessibilityController(host, state.provider);
+
+    controller.start();
+    controller.start();
+    expect(graphSubscribe).toHaveBeenCalledTimes(1);
+    expect(state.subscribe).toHaveBeenCalledTimes(1);
+    expect(host.querySelectorAll('[data-canvas-accessibility-root]')).toHaveLength(1);
+
+    graph.updateNode('rect', { name: 'Queued' });
+    expect(requestAnimationFrame).toHaveBeenCalledTimes(1);
+    const staleCallback = [...frameCallbacks.values()][0]!;
+    controller.destroy();
+    controller.destroy();
+    state.notify();
+    graph.updateNode('rect', { name: 'After destroy' });
+    staleCallback(16);
+    flushFrame();
+
+    expect(cancelAnimationFrame).toHaveBeenCalledTimes(1);
+    expect(state.unsubscribe).toHaveBeenCalledTimes(1);
+    expect(host.querySelector('[data-canvas-accessibility-root]')).toBeNull();
+    controller.start();
+    expect(graphSubscribe).toHaveBeenCalledTimes(1);
+  });
+
+  it('exposes aria-busy while a chunked build runs and clears it on completion', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 6; i++) graph.addNode(sceneNode(`n${i}`));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+
+    new CanvasAccessibilityController(host, provider).start();
+
+    // The first chunk did bounded work and yielded — the build is not complete.
+    const root = canvasRoot(host);
+    expect(root.getAttribute('aria-busy')).toBe('true');
+    expect(materializedNodeIds(host).size).toBeLessThan(6);
+
+    flushAllFrames();
+
+    expect(root.hasAttribute('aria-busy')).toBe(false);
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('keeps the selection contextual controls when an unrelated node changes mid-build', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('selected', 'rect', { name: 'Selected target' }));
+    for (let i = 0; i < 15; i++) graph.addNode(sceneNode(`other-${i}`));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    state.setSelection(new Set(['selected']));
+
+    new CanvasAccessibilityController(host, state.provider).start();
+
+    // The selected branch is prioritized, so its handles are projected on the
+    // first (partial) chunk while the build is still running.
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+    const projected = contextualControlCount(host);
+    expect(projected).toBeGreaterThan(0);
+
+    // An UNRELATED (non-selected) node changes mid-build. The dirty flush folds
+    // into a fresh rebuild that clears the whole mirror — including the
+    // screen-space contextual layer — so the selection's handles MUST be
+    // repopulated even though no dirty id is in the selection.
+    graph.updateNode('other-0', { name: 'Unrelated change' });
+    flushAllFrames();
+
+    expect(canvasRoot(host).hasAttribute('aria-busy')).toBe(false);
+    expect(contextualControlCount(host)).toBe(projected);
+  });
+
+  it('materializes the selected branch first so it is present before the build completes', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    for (let i = 0; i < 6; i++) graph.addNode(sceneNode(`early-${i}`));
+    graph.addNode(sceneNode('selected', 'rect', { name: 'Selected target' }));
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    state.setSelection(new Set(['selected']));
+
+    new CanvasAccessibilityController(host, state.provider).start();
+
+    // Declared LAST in graph order, but its branch is prioritized, so it exists
+    // in the very first (partial) chunk — the readiness a name query relies on.
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+    expect(host.querySelector('[aria-label="Selected target"]')).not.toBeNull();
+
+    flushAllFrames();
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('folds a rename during a pending build into the result with no duplicate element', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    for (let i = 0; i < 6; i++) graph.addNode(sceneNode(`child-${i}`), 'frame');
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+
+    // A rename lands while chunks are still pending.
+    graph.updateNode('child-4', { name: 'Renamed child' });
+    flushAllFrames();
+
+    expect(host.querySelectorAll('[data-node-id="child-4"]')).toHaveLength(1);
+    expect(host.querySelector('[aria-label="Renamed child"]')?.getAttribute('data-node-id')).toBe('child-4');
+    expect(canvasRoot(host).hasAttribute('aria-busy')).toBe(false);
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('reconciles reparent, reveal, and delete during a pending build without duplicates', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('left', 'frame'));
+    graph.addNode(sceneNode('right', 'frame'));
+    for (let i = 0; i < 4; i++) graph.addNode(sceneNode(`left-${i}`), 'left');
+    graph.addNode(sceneNode('moving', 'frame'), 'left');
+    graph.addNode(sceneNode('hidden', 'frame', { visible: false }));
+    graph.addNode(sceneNode('doomed'));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+    expect(canvasRoot(host).getAttribute('aria-busy')).toBe('true');
+
+    // A burst of structural edits while the build is mid-flight.
+    graph.moveNode('moving', 'right');
+    graph.updateComponent('hidden', 'appearance', { visible: true });
+    graph.removeNode('doomed');
+    flushAllFrames();
+
+    expect(host.querySelector('[data-node-id="doomed"]')).toBeNull();
+    expect(host.querySelector('[data-node-id="moving"]')?.parentElement?.parentElement).toBe(
+      host.querySelector('[data-node-id="right"]'),
+    );
+    expect(host.querySelector('[data-node-id="hidden"]')).not.toBeNull();
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('materializes exactly the visible active-page semantic count, excluding hidden branches', () => {
+    installSteppingClock();
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('visible-child'), 'frame');
+    graph.addNode(sceneNode('hidden-frame', 'frame', { visible: false }));
+    graph.addNode(sceneNode('suppressed'), 'hidden-frame');
+    graph.addNode(sceneNode('root-rect'));
+    const host = document.createElement('div');
+    const { provider } = makeProvider(graph);
+    new CanvasAccessibilityController(host, provider).start();
+
+    flushAllFrames();
+
+    // frame + visible-child + root-rect (hidden-frame and its child are excluded).
+    expect(materializedNodeIds(host).size).toBe(3);
+    expectMirrorMatchesGraph(host, graph);
+  });
+
+  it('writes exactly one node style for a single-node update and none for a viewport change', () => {
+    const graph = createStandaloneSceneGraph();
+    graph.addNode(sceneNode('frame', 'frame'));
+    graph.addNode(sceneNode('child'), 'frame');
+    const host = document.createElement('div');
+    const state = makeProvider(graph);
+    // No stepping clock here: the tiny build completes synchronously in start().
+    new CanvasAccessibilityController(host, state.provider).start();
+    const child = host.querySelector<HTMLElement>('[data-node-id="child"]')!;
+    const upsert = vi.spyOn(SpatialMirrorDom.prototype, 'upsert');
+
+    // A single-node update writes exactly one node's style.
+    graph.updateComponent('child', 'transform', { x: 42, y: 7 });
+    flushFrame();
+    expect(upsert).toHaveBeenCalledTimes(1);
+    expect(upsert.mock.calls[0]![0].id).toBe('child');
+    const settledTransform = child.style.transform;
+    expect(settledTransform).toContain('translate(42px, 7px)');
+
+    // A viewport change writes zero node styles — the node transform is untouched.
+    upsert.mockClear();
+    state.setViewport({ x: 10, y: 20, scale: 2 });
+    state.notify();
+    expect(upsert).not.toHaveBeenCalled();
+    expect(child.style.transform).toBe(settledTransform);
+    expect(host.querySelector<HTMLElement>('[data-canvas-accessibility-scene]')?.style.transform).toBe(
+      'translate(10px, 20px) scale(2)',
+    );
+  });
+});

@@ -19,7 +19,7 @@ import type { UndoStackItem } from '../undo/Undo';
  * any opt-out flag the global subscriber respects.
  *
  * Concrete uses:
- *   - apps/web's `atomicWithPreSelectionSnapshot` — selection-sidecar pre-
+ *   - the product's `atomicWithPreSelectionSnapshot` — selection-sidecar pre-
  *     state for editing-mode exits + empty-text cleanup atomics where the
  *     surrounding code mutates `selectedIds` AFTER the atomic body runs.
  *   - any future surface that needs "Cmd+Z restores my custom pre-write

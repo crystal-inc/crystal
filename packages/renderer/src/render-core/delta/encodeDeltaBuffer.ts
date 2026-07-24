@@ -32,7 +32,7 @@ import {
   measureStroke,
   measureText,
 } from './encodeSections';
-import { sectionsOf, variantRef, normalizeCornerRadius, type NodeSections } from './collectNodeSections';
+import { sectionsOf, variantRef, cornerRadiusToWireTuple, type NodeSections } from './collectNodeSections';
 import type { DeltaWireRegistry } from './deltaWireRegistry';
 
 /** REORDER body header: parent u32 + child count u32. */
@@ -155,7 +155,7 @@ function writeCore(
   view.setFloat32(off + CORE_OFFSETS.rotation, t.rotation, true);
   view.setFloat32(off + CORE_OFFSETS.opacity, a.opacity, true);
 
-  const corner = normalizeCornerRadius(node.components.cornerRadius);
+  const corner = cornerRadiusToWireTuple(node.components.cornerRadius);
   view.setFloat32(off + CORE_OFFSETS.cornerRadius, corner[0], true);
   view.setFloat32(off + CORE_OFFSETS.cornerRadius + 4, corner[1], true);
   view.setFloat32(off + CORE_OFFSETS.cornerRadius + 8, corner[2], true);

@@ -1,5 +1,10 @@
-import { mapEdges, type EdgeValues } from '@repo/shared';
-import { expandStrokeWeight, type StrokeWeight } from '@repo/paint';
+import {
+  expandSideValue,
+  mapSides,
+  type CornerValues,
+  type SideValues,
+} from '@repo/shared';
+import type { StrokeWeight } from '@repo/paint';
 import type { PathVertex, SubPath } from '../nodes/types';
 
 /**
@@ -28,12 +33,7 @@ export interface PerCornerEllipse {
 }
 
 /** Per-corner radii, keyed by corner. */
-export interface CornerRadii {
-  tl: PerCornerEllipse;
-  tr: PerCornerEllipse;
-  br: PerCornerEllipse;
-  bl: PerCornerEllipse;
-}
+export type CornerRadii = CornerValues<PerCornerEllipse>;
 
 function straightVertex(x: number, y: number): PathVertex {
   return { x, y, handleIn: null, handleOut: null, vertexType: 'straight' };
@@ -59,7 +59,7 @@ export function roundedRectContour(input: {
   width: number;
   height: number;
   cornerRadii: CornerRadii;
-  insets: EdgeValues<number>;
+  insets: SideValues<number>;
 }): SubPath {
   const { width, height, cornerRadii, insets } = input;
 
@@ -74,14 +74,14 @@ export function roundedRectContour(input: {
   const halfW = Math.max(0, (R - L) / 2);
   const halfH = Math.max(0, (B - T) / 2);
 
-  const tlrx = clampRadius(cornerRadii.tl.rx, halfW);
-  const tlry = clampRadius(cornerRadii.tl.ry, halfH);
-  const trrx = clampRadius(cornerRadii.tr.rx, halfW);
-  const trry = clampRadius(cornerRadii.tr.ry, halfH);
-  const brrx = clampRadius(cornerRadii.br.rx, halfW);
-  const brry = clampRadius(cornerRadii.br.ry, halfH);
-  const blrx = clampRadius(cornerRadii.bl.rx, halfW);
-  const blry = clampRadius(cornerRadii.bl.ry, halfH);
+  const tlrx = clampRadius(cornerRadii.topLeft.rx, halfW);
+  const tlry = clampRadius(cornerRadii.topLeft.ry, halfH);
+  const trrx = clampRadius(cornerRadii.topRight.rx, halfW);
+  const trry = clampRadius(cornerRadii.topRight.ry, halfH);
+  const brrx = clampRadius(cornerRadii.bottomRight.rx, halfW);
+  const brry = clampRadius(cornerRadii.bottomRight.ry, halfH);
+  const blrx = clampRadius(cornerRadii.bottomLeft.rx, halfW);
+  const blry = clampRadius(cornerRadii.bottomLeft.ry, halfH);
 
   const vertices: PathVertex[] = [];
 
@@ -174,16 +174,11 @@ export function roundedRectContour(input: {
 
 /**
  * The rect's OWN corner radii — one scalar (circular) radius per corner. Kept
- * distinct from a per-EDGE `EdgeValues` (widths) and from the elliptical
+ * distinct from per-side widths and from the elliptical
  * `CornerRadii` the builder consumes: this is the plain author-facing corner
  * radius that `borderRegion` grows/shrinks per side into the CSS ellipses below.
  */
-export interface RectCornerRadii {
-  tl: number;
-  tr: number;
-  br: number;
-  bl: number;
-}
+export type RectCornerRadii = CornerValues<number>;
 
 /** Split a side's width into an OUTWARD + INWARD portion by stroke alignment. */
 function splitByPosition(
@@ -206,8 +201,8 @@ function splitByPosition(
 export function strokeOutwardExtents(
   weight: StrokeWeight,
   position: 'inside' | 'outside' | 'center',
-): EdgeValues<number> {
-  return mapEdges(expandStrokeWeight(weight).values, (side) => splitByPosition(side, position).outward);
+): SideValues<number> {
+  return mapSides(expandSideValue(weight), (side) => splitByPosition(side, position).outward);
 }
 
 /**
@@ -230,7 +225,7 @@ export function borderRegion(
   weight: StrokeWeight,
   position: 'inside' | 'outside' | 'center',
 ): SubPath[] {
-  const w = expandStrokeWeight(weight).values;
+  const w = expandSideValue(weight);
   if (w.top === 0 && w.right === 0 && w.bottom === 0 && w.left === 0) return [];
 
   const top = splitByPosition(w.top, position);
@@ -253,10 +248,10 @@ export function borderRegion(
     height: box.height,
     insets: { top: -o.top, right: -o.right, bottom: -o.bottom, left: -o.left },
     cornerRadii: {
-      tl: { rx: grow(radii.tl, o.left), ry: grow(radii.tl, o.top) },
-      tr: { rx: grow(radii.tr, o.right), ry: grow(radii.tr, o.top) },
-      br: { rx: grow(radii.br, o.right), ry: grow(radii.br, o.bottom) },
-      bl: { rx: grow(radii.bl, o.left), ry: grow(radii.bl, o.bottom) },
+      topLeft: { rx: grow(radii.topLeft, o.left), ry: grow(radii.topLeft, o.top) },
+      topRight: { rx: grow(radii.topRight, o.right), ry: grow(radii.topRight, o.top) },
+      bottomRight: { rx: grow(radii.bottomRight, o.right), ry: grow(radii.bottomRight, o.bottom) },
+      bottomLeft: { rx: grow(radii.bottomLeft, o.left), ry: grow(radii.bottomLeft, o.bottom) },
     },
   });
   const inner = roundedRectContour({
@@ -264,10 +259,10 @@ export function borderRegion(
     height: box.height,
     insets: { top: i.top, right: i.right, bottom: i.bottom, left: i.left },
     cornerRadii: {
-      tl: { rx: shrink(radii.tl, i.left), ry: shrink(radii.tl, i.top) },
-      tr: { rx: shrink(radii.tr, i.right), ry: shrink(radii.tr, i.top) },
-      br: { rx: shrink(radii.br, i.right), ry: shrink(radii.br, i.bottom) },
-      bl: { rx: shrink(radii.bl, i.left), ry: shrink(radii.bl, i.bottom) },
+      topLeft: { rx: shrink(radii.topLeft, i.left), ry: shrink(radii.topLeft, i.top) },
+      topRight: { rx: shrink(radii.topRight, i.right), ry: shrink(radii.topRight, i.top) },
+      bottomRight: { rx: shrink(radii.bottomRight, i.right), ry: shrink(radii.bottomRight, i.bottom) },
+      bottomLeft: { rx: shrink(radii.bottomLeft, i.left), ry: shrink(radii.bottomLeft, i.bottom) },
     },
   });
 
