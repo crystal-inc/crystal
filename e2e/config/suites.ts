@@ -87,6 +87,8 @@ interface PrimarySuiteDef {
   readonly cost: SuiteCost;
   /** Oracle specs for unbuilt behavior — expected to fail today. */
   readonly expectedRed: boolean;
+  /** Whether specs may share one mounted editor worker by default. */
+  readonly execution: "resettable" | "isolated";
 }
 
 /**
@@ -99,23 +101,27 @@ export const PRIMARY_SUITES = {
     dir: "specs/editor",
     cost: "cheap",
     expectedRed: false,
+    execution: "resettable",
   },
   app: {
     dir: "specs/app",
     cost: "cheap",
     expectedRed: false,
+    execution: "resettable",
   },
   renderer: {
     dir: "specs/renderer",
     requires: ["visualComparison"],
     cost: "expensive",
     expectedRed: false,
+    execution: "resettable",
   },
   performance: {
     dir: "specs/performance",
     requires: ["webPageExecution"],
     cost: "expensive",
     expectedRed: false,
+    execution: "isolated",
   },
   "macos-shell": {
     dir: "specs/native",
@@ -123,11 +129,13 @@ export const PRIMARY_SUITES = {
     requires: ["macosShell"],
     cost: "expensive",
     expectedRed: false,
+    execution: "isolated",
   },
   future: {
     dir: "specs/future",
     cost: "expensive",
     expectedRed: true,
+    execution: "isolated",
   },
 } as const satisfies Record<PrimarySuiteName, PrimarySuiteDef>;
 
@@ -181,6 +189,18 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> =
       requires: ["scrollWheel", "keyboard"],
     },
   } satisfies Readonly<Record<string, SpecEligibility>>);
+
+/**
+ * Specs that intentionally own their whole browser/app session. These mutate
+ * persistence, preferences, workspace lifecycle, import/export, or page
+ * topology beyond the cheap-reset contract.
+ */
+export const ISOLATED_SPECS = [
+  "specs/editor/persistence.e2e.ts",
+  "specs/app/import-export.e2e.ts",
+  "specs/app/preferences.e2e.ts",
+  "specs/app/workspaces.e2e.ts",
+] as const satisfies readonly string[];
 
 /**
  * The `smoke` suite: a minimal, fast gate. One editor spec + one input spec —
@@ -250,10 +270,13 @@ export function isSpecEligible(
   );
 }
 
+export type WdioSpecEntry = string | string[];
+export type WdioSuiteSpecs = WdioSpecEntry[];
+
 function primarySuitePatterns(
   name: PrimarySuiteName,
   target: Readonly<E2ETarget>,
-): string[] | undefined {
+): WdioSuiteSpecs | undefined {
   if (!eligibilityAllows(target, PRIMARY_SUITES[name] as PrimarySuiteDef)) {
     return undefined;
   }
@@ -263,7 +286,19 @@ function primarySuitePatterns(
       (spec) => spec.startsWith(`${dir}/`) && !isSpecEligible(target, spec),
     )
     .map((spec) => `!${e2eSpec(spec)}`);
-  return [primarySuiteGlob(name), ...exclusions];
+  if (PRIMARY_SUITES[name].execution === "isolated") {
+    return [primarySuiteGlob(name), ...exclusions];
+  }
+
+  const isolated = ISOLATED_SPECS.filter(
+    (spec) => spec.startsWith(`${dir}/`) && isSpecEligible(target, spec),
+  );
+  const resettableGroup = [
+    primarySuiteGlob(name),
+    ...exclusions,
+    ...isolated.map((spec) => `!${e2eSpec(spec)}`),
+  ];
+  return [resettableGroup, ...isolated.map((spec) => e2eSpec(spec))];
 }
 
 /**
@@ -275,20 +310,30 @@ function primarySuitePatterns(
  */
 export function wdioSuitesForTarget(
   target: Readonly<E2ETarget>,
-): Record<string, string[]> {
-  const suites: Record<string, string[]> = {};
+): Record<string, WdioSuiteSpecs> {
+  const suites: Record<string, WdioSuiteSpecs> = {};
 
   for (const name of PRIMARY_SUITE_NAMES) {
     const patterns = primarySuitePatterns(name, target);
     if (patterns !== undefined) suites[name] = patterns;
   }
 
-  suites.smoke = SMOKE_SPECS.filter((spec) => isSpecEligible(target, spec)).map(
+  const smoke = SMOKE_SPECS.filter((spec) => isSpecEligible(target, spec)).map(
     (relative) => e2eSpec(relative),
   );
-  suites.full = FULL_SUITE_MEMBERS.flatMap(
+  suites.smoke = smoke.length === 0 ? [] : [smoke];
+
+  const fullEntries = FULL_SUITE_MEMBERS.flatMap(
     (name) => primarySuitePatterns(name, target) ?? [],
   );
+  const sharedGroups = fullEntries.filter(
+    (entry): entry is string[] => Array.isArray(entry),
+  );
+  const isolatedEntries = fullEntries.filter(
+    (entry): entry is string => typeof entry === "string",
+  );
+  const shared = sharedGroups.flat();
+  suites.full = shared.length === 0 ? isolatedEntries : [shared, ...isolatedEntries];
   suites.quarantine = QUARANTINE.filter((spec) =>
     isSpecEligible(target, spec),
   ).map((relative) => e2eSpec(relative));

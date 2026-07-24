@@ -14,6 +14,7 @@ import {
 import {
   E2E_SPECS_DIR,
   FULL_SUITE_MEMBERS,
+  ISOLATED_SPECS,
   PRIMARY_SUITES,
   PRIMARY_SUITE_NAMES,
   QUARANTINE,
@@ -24,6 +25,10 @@ import {
   primarySuitesForSpec,
   wdioSuitesForTarget,
 } from "../../config/suites.ts";
+
+function flattenEntries(entries: readonly (string | string[])[]): string[] {
+  return entries.flatMap((entry) => (Array.isArray(entry) ? entry : [entry]));
+}
 
 /**
  * Discover every `*.e2e.ts` spec on disk as an e2e-root-relative POSIX path
@@ -153,11 +158,11 @@ test("the web target omits macOS shell suites; the macOS target includes them", 
 
   const shellGlob = e2eSpec(`${PRIMARY_SUITES["macos-shell"].dir}/**/*.e2e.ts`);
   assert.ok(
-    !(web.full ?? []).includes(shellGlob),
+    !flattenEntries(web.full ?? []).includes(shellGlob),
     "web full must not include the macOS shell glob",
   );
   assert.ok(
-    (macos.full ?? []).includes(shellGlob),
+    flattenEntries(macos.full ?? []).includes(shellGlob),
     "macOS full must include the macOS shell glob",
   );
 });
@@ -169,13 +174,17 @@ test("mobile targets exclude unsupported primary suites and individual specs", (
     assert.equal(suites.renderer, undefined);
     assert.equal(suites["macos-shell"], undefined);
     assert.ok(
-      suites.editor?.includes(`!${e2eSpec("specs/editor/viewport.e2e.ts")}`),
+      flattenEntries(suites.editor ?? []).includes(
+        `!${e2eSpec("specs/editor/viewport.e2e.ts")}`,
+      ),
     );
     assert.ok(
-      suites.app?.includes(`!${e2eSpec("specs/app/import-export.e2e.ts")}`),
+      flattenEntries(suites.app ?? []).includes(
+        `!${e2eSpec("specs/app/import-export.e2e.ts")}`,
+      ),
     );
     assert.ok(
-      suites.app?.includes(
+      flattenEntries(suites.app ?? []).includes(
         `!${e2eSpec("specs/app/keyboard-clipboard.e2e.ts")}`,
       ),
     );
@@ -230,7 +239,7 @@ test("every non-empty suite entry resolves to real spec files on disk", () => {
     const suites = wdioSuitesForTarget(target);
     for (const [name, patterns] of Object.entries(suites)) {
       if (patterns.length === 0) continue; // empty quarantine is allowed
-      for (const pattern of patterns) {
+      for (const pattern of flattenEntries(patterns)) {
         const dir = dirForGlob(pattern);
         if (dir === null) {
           // Explicit single-file pattern (smoke / quarantine).
@@ -250,6 +259,29 @@ test("every non-empty suite entry resolves to real spec files on disk", () => {
         );
       }
     }
+  }
+});
+
+test("resettable specs share nested WDIO groups while lifecycle mutations stay isolated", () => {
+  const suites = wdioSuitesForTarget(WEB_TARGET);
+  const editor = suites.editor ?? [];
+  const app = suites.app ?? [];
+  assert.ok(Array.isArray(editor[0]), "editor resettable specs must share a worker");
+  assert.ok(Array.isArray(app[0]), "app resettable specs must share a worker");
+
+  for (const relative of ISOLATED_SPECS) {
+    const primary = primarySuitesForSpec(relative)[0];
+    assert.ok(primary === "editor" || primary === "app");
+    const entries = suites[primary] ?? [];
+    const absolute = e2eSpec(relative);
+    assert.ok(
+      entries.some((entry) => entry === absolute),
+      `${relative} must be a standalone WDIO entry`,
+    );
+    assert.ok(
+      !(entries[0] as string[]).includes(absolute),
+      `${relative} must not run in the shared worker`,
+    );
   }
 });
 

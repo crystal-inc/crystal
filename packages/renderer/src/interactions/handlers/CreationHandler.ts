@@ -119,7 +119,10 @@ export class CreationHandler extends BaseInputHandler {
     return activeTool !== 'move';
   }
 
-  onPointerDown(event: PointerEvent, canvas: HTMLCanvasElement): void {
+  onPointerDown(
+    event: PointerEvent,
+    canvas: HTMLCanvasElement,
+  ): void | Promise<void> {
     const { activeTool, activeSubTool } = this.context.state.getActiveTool();
     this.config = getElementConfig(activeTool, activeSubTool);
     if (!this.config) {
@@ -151,8 +154,7 @@ export class CreationHandler extends BaseInputHandler {
 
     if (config.mode === 'click') {
       // Discrete create at a default size — no live preview.
-      void this.clickModeCreate(worldPoint);
-      return;
+      return this.clickModeCreate(worldPoint);
     }
 
     // Defer the ghost until the pointer actually crosses the drag threshold.

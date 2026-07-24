@@ -647,6 +647,16 @@ export class LocalScene implements LocalSceneView {
     return result;
   }
 
+  /** Release every overlay owner and invalidate all outstanding capabilities. */
+  clearAll(): void {
+    const affected = [...new Set([...this.owners.values()].flatMap(stateIds))];
+    const hadOwners = this.activeTokens.size > 0;
+    this.owners.clear();
+    this.batches.clear();
+    this.activeTokens.clear();
+    if (affected.length > 0 || hadOwners) this.emit(null, 'release', affected);
+  }
+
   rebind(mainScene: SceneGraphLike): void {
     if (mainScene === this.mainScene) return;
     const affected = [...new Set([...this.owners.values()].flatMap(stateIds))];

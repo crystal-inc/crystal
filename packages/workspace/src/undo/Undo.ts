@@ -218,6 +218,11 @@ export class Undo {
     this.manager.clear(false, true);
   }
 
+  /** Drop all undo and redo entries. */
+  clear(): void {
+    this.manager.clear(true, true);
+  }
+
   canUndo(): boolean {
     return this.manager.undoStack.length > 0;
   }

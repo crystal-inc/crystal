@@ -1,33 +1,103 @@
-import { spawn } from 'node:child_process';
-import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { extname, join, resolve } from 'node:path';
-import process from 'node:process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { spawn } from "node:child_process";
+import type { SpawnOptions } from "node:child_process";
+import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { extname, join, resolve } from "node:path";
+import process from "node:process";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));
-const terminationSignals = ['SIGINT', 'SIGTERM'];
-const javaScriptExtensions = new Set(['.js', '.mjs', '.cjs']);
+const repoRoot = fileURLToPath(new URL("../../../../", import.meta.url));
+const terminationSignals = ["SIGINT", "SIGTERM"] as const;
+const javaScriptExtensions = new Set([".js", ".mjs", ".cjs"]);
 
-export const targets = Object.freeze([
-  { name: 'web', root: 'apps/web' },
-  { name: 'native', root: 'apps/native' },
-]);
+export const targets = [
+  { name: "web", root: "apps/web" },
+  { name: "native", root: "apps/native" },
+] as const;
 
-export const forbiddenMarkers = Object.freeze([
-  'GLAZE_DEV_AI_EXPERIMENTS',
-  'v1-autocomplete-local',
-  '[ai-devPanel]',
-  'autocomplete.demo-suggestion',
-  'GLAZE_EDITOR_DEVTOOLS',
-  'GLAZE_EDITOR_DEVTOOLS_TRACE_INSTALL',
-  'editor devtools',
-  'glaze-dev-trace-recording',
-]);
+export const forbiddenMarkers = [
+  "GLAZE_DEV_AI_EXPERIMENTS",
+  "v1-autocomplete-local",
+  "[ai-devPanel]",
+  "autocomplete.demo-suggestion",
+  "GLAZE_EDITOR_DEVTOOLS",
+  "GLAZE_EDITOR_DEVTOOLS_TRACE_INSTALL",
+  "editor devtools",
+  "glaze-dev-trace-recording",
+  "Reset E2E fixture:",
+  "E2E reset status",
+] as const;
+
+interface PackageManagerRuntime {
+  env: Readonly<Record<string, string | undefined>>;
+  execPath: string;
+  platform: NodeJS.Platform;
+}
+
+interface BuildProcess {
+  stderr: {
+    setEncoding(encoding: BufferEncoding): void;
+    on(event: "data", listener: (chunk: string) => void): unknown;
+  };
+  once(event: "error", listener: (error: Error) => void): unknown;
+  once(
+    event: "close",
+    listener: (code: number | null, signal: NodeJS.Signals | null) => void,
+  ): unknown;
+}
+
+type SpawnBuildProcess = (
+  command: string,
+  args: string[],
+  options: SpawnOptions,
+) => BuildProcess;
+
+interface StartViteBuildOptions {
+  platform?: NodeJS.Platform;
+  env?: Readonly<Record<string, string | undefined>>;
+  execPath?: string;
+  spawnProcess?: SpawnBuildProcess;
+}
+
+interface TerminableChild {
+  pid?: number;
+  exitCode: number | null;
+  signalCode: NodeJS.Signals | null;
+  kill(signal?: NodeJS.Signals | number): boolean;
+}
+
+type TaskkillSpawn = (
+  command: string,
+  args: string[],
+  options: { stdio: "ignore" },
+) => {
+  once(event: "error", listener: (error: Error) => void): unknown;
+  once(event: "close", listener: (code: number | null) => void): unknown;
+};
+
+interface BuildRecord {
+  child: object;
+  completion: Promise<void>;
+}
+
+interface SignalProcess {
+  on(signal: NodeJS.Signals, listener: () => void): unknown;
+  off(signal: NodeJS.Signals, listener: () => void): unknown;
+}
+
+type TerminateChild = (child: object, signal: NodeJS.Signals) => Promise<void>;
+
+interface CoordinatorOptions {
+  processRef?: SignalProcess;
+  terminateChildTree?: TerminateChild;
+  cleanupTempDirectories?: (directories: Set<string>) => Promise<void>;
+  redeliverSignal?: (signal: NodeJS.Signals) => void;
+  reportError?: (error: unknown) => void;
+}
 
 export function resolvePackageManagerInvocation(
-  args,
-  runtime = {
+  args: readonly string[],
+  runtime: PackageManagerRuntime = {
     env: process.env,
     execPath: process.execPath,
     platform: process.platform,
@@ -40,12 +110,12 @@ export function resolvePackageManagerInvocation(
     };
   }
   return {
-    command: runtime.platform === 'win32' ? 'pnpm.cmd' : 'pnpm',
+    command: runtime.platform === "win32" ? "pnpm.cmd" : "pnpm",
     args: [...args],
   };
 }
 
-async function listJavaScript(directory) {
+async function listJavaScript(directory: string): Promise<string[]> {
   const entries = await readdir(directory, { withFileTypes: true });
   const nested = await Promise.all(
     entries.map((entry) => {
@@ -61,7 +131,10 @@ async function listJavaScript(directory) {
   return nested.flat();
 }
 
-export async function assertEmittedJavaScriptClean(targetName, outDir) {
+export async function assertEmittedJavaScriptClean(
+  targetName: string,
+  outDir: string,
+): Promise<void> {
   const javaScriptFiles = await listJavaScript(outDir);
   if (javaScriptFiles.length === 0) {
     throw new Error(
@@ -70,7 +143,7 @@ export async function assertEmittedJavaScriptClean(targetName, outDir) {
   }
 
   for (const path of javaScriptFiles) {
-    const emittedJavaScript = await readFile(path, 'utf8');
+    const emittedJavaScript = await readFile(path, "utf8");
     const marker = forbiddenMarkers
       .filter((candidate) => emittedJavaScript.includes(candidate))
       .sort((left, right) => right.length - left.length)[0];
@@ -82,35 +155,37 @@ export async function assertEmittedJavaScriptClean(targetName, outDir) {
   }
 }
 
-export function startViteBuild(cwd, outDir, options = {}) {
+export function startViteBuild(
+  cwd: string,
+  outDir: string,
+  options: StartViteBuildOptions = {},
+): { child: BuildProcess; completion: Promise<void> } {
   const platform = options.platform ?? process.platform;
   const invocation = resolvePackageManagerInvocation(
-    ['exec', 'vite', 'build', '--outDir', outDir, '--emptyOutDir'],
+    ["exec", "vite", "build", "--outDir", outDir, "--emptyOutDir"],
     {
       env: options.env ?? process.env,
       execPath: options.execPath ?? process.execPath,
       platform,
     },
   );
-  const child = (options.spawnProcess ?? spawn)(
-    invocation.command,
-    invocation.args,
-    {
-      cwd,
-      detached: platform !== 'win32',
-      stdio: ['ignore', 'ignore', 'pipe'],
-    },
-  );
-  let stderr = '';
-  child.stderr.setEncoding('utf8');
-  child.stderr.on('data', (chunk) => {
+  const spawnProcess =
+    options.spawnProcess ?? (spawn as unknown as SpawnBuildProcess);
+  const child = spawnProcess(invocation.command, invocation.args, {
+    cwd,
+    detached: platform !== "win32",
+    stdio: ["ignore", "ignore", "pipe"],
+  });
+  let stderr = "";
+  child.stderr.setEncoding("utf8");
+  child.stderr.on("data", (chunk) => {
     stderr += chunk;
     if (stderr.length > 20_000) stderr = stderr.slice(-20_000);
   });
 
-  const completion = new Promise((resolvePromise, reject) => {
-    child.once('error', reject);
-    child.once('close', (code, signal) => {
+  const completion = new Promise<void>((resolvePromise, reject) => {
+    child.once("error", reject);
+    child.once("close", (code, signal) => {
       if (code === 0) {
         resolvePromise();
         return;
@@ -125,30 +200,37 @@ export function startViteBuild(cwd, outDir, options = {}) {
   return { child, completion };
 }
 
-async function runTaskkill(pid, spawnProcess) {
-  await new Promise((resolvePromise, reject) => {
+async function runTaskkill(
+  pid: number,
+  spawnProcess: TaskkillSpawn,
+): Promise<void> {
+  await new Promise<void>((resolvePromise, reject) => {
     const taskkill = spawnProcess(
-      'taskkill',
-      ['/PID', String(pid), '/T', '/F'],
-      { stdio: 'ignore' },
+      "taskkill",
+      ["/PID", String(pid), "/T", "/F"],
+      { stdio: "ignore" },
     );
-    taskkill.once('error', reject);
-    taskkill.once('close', (code) => {
+    taskkill.once("error", reject);
+    taskkill.once("close", (code) => {
       if (code === 0) resolvePromise();
       else reject(new Error(`taskkill failed with exit ${code}`));
     });
   });
 }
 
-function isNoSuchProcess(error) {
-  return (
-    error instanceof Error &&
-    'code' in error &&
-    /** @type {{ code?: unknown }} */ (error).code === 'ESRCH'
-  );
+function isNoSuchProcess(error: unknown): boolean {
+  return error instanceof Error && "code" in error && error.code === "ESRCH";
 }
 
-export async function terminateChildTree(child, signal, options = {}) {
+export async function terminateChildTree(
+  child: TerminableChild,
+  signal: NodeJS.Signals,
+  options: {
+    platform?: NodeJS.Platform;
+    spawnProcess?: TaskkillSpawn;
+    killProcess?: (pid: number, signal: NodeJS.Signals) => boolean;
+  } = {},
+): Promise<void> {
   if (
     child.pid === undefined ||
     child.exitCode !== null ||
@@ -158,9 +240,12 @@ export async function terminateChildTree(child, signal, options = {}) {
   }
 
   const platform = options.platform ?? process.platform;
-  if (platform === 'win32') {
+  if (platform === "win32") {
     try {
-      await runTaskkill(child.pid, options.spawnProcess ?? spawn);
+      await runTaskkill(
+        child.pid,
+        options.spawnProcess ?? (spawn as unknown as TaskkillSpawn),
+      );
       return;
     } catch {
       if (child.exitCode === null && child.signalCode === null) {
@@ -178,7 +263,9 @@ export async function terminateChildTree(child, signal, options = {}) {
   }
 }
 
-export async function cleanupTempDirectories(tempDirectories) {
+export async function cleanupTempDirectories(
+  tempDirectories: Set<string>,
+): Promise<void> {
   const directories = [...tempDirectories];
   const results = await Promise.allSettled(
     directories.map(async (directory) => {
@@ -187,19 +274,22 @@ export async function cleanupTempDirectories(tempDirectories) {
     }),
   );
   const failures = results
-    .filter((result) => result.status === 'rejected')
+    .filter((result) => result.status === "rejected")
     .map((result) => result.reason);
   if (failures.length > 0) {
     throw new AggregateError(
       failures,
-      'Failed to clean production-boundary temporary directories',
+      "Failed to clean production-boundary temporary directories",
     );
   }
 }
 
-export function createTerminationCoordinator(options = {}) {
+export function createTerminationCoordinator(options: CoordinatorOptions = {}) {
   const processRef = options.processRef ?? process;
-  const terminate = options.terminateChildTree ?? terminateChildTree;
+  const terminate =
+    options.terminateChildTree ??
+    ((child: object, signal: NodeJS.Signals) =>
+      terminateChildTree(child as TerminableChild, signal));
   const cleanup = options.cleanupTempDirectories ?? cleanupTempDirectories;
   const redeliverSignal =
     options.redeliverSignal ??
@@ -211,11 +301,11 @@ export function createTerminationCoordinator(options = {}) {
     ((error) => {
       console.error(error);
     });
-  const tempDirectories = new Set();
-  const handlers = new Map();
-  let currentBuild = null;
-  let interruptedSignal = null;
-  let handlingPromise = null;
+  const tempDirectories = new Set<string>();
+  const handlers = new Map<NodeJS.Signals, () => void>();
+  let currentBuild: BuildRecord | null = null;
+  let interruptedSignal: NodeJS.Signals | null = null;
+  let handlingPromise: Promise<void> | null = null;
   let disposed = false;
 
   const dispose = () => {
@@ -227,9 +317,10 @@ export function createTerminationCoordinator(options = {}) {
     handlers.clear();
   };
 
-  const cleanupTrackedDirectories = () => cleanup(tempDirectories);
+  const cleanupTrackedDirectories = (): Promise<void> =>
+    cleanup(tempDirectories);
 
-  const handleSignal = (signal) => {
+  const handleSignal = (signal: NodeJS.Signals): Promise<void> => {
     if (handlingPromise) return handlingPromise;
     interruptedSignal = signal;
     handlingPromise = (async () => {
@@ -266,13 +357,13 @@ export function createTerminationCoordinator(options = {}) {
     get interruptedSignal() {
       return interruptedSignal;
     },
-    setCurrentBuild(build) {
+    setCurrentBuild(build: BuildRecord | null) {
       currentBuild = build;
     },
-    trackTempDirectory(directory) {
+    trackTempDirectory(directory: string) {
       tempDirectories.add(directory);
     },
-    untrackTempDirectory(directory) {
+    untrackTempDirectory(directory: string) {
       tempDirectories.delete(directory);
     },
     cleanup: cleanupTrackedDirectories,
@@ -281,11 +372,11 @@ export function createTerminationCoordinator(options = {}) {
   };
 }
 
-export async function runProductionBoundary() {
+export async function runProductionBoundary(): Promise<void> {
   const coordinator = createTerminationCoordinator();
   try {
     for (const target of targets) {
-      const outDir = await mkdtemp(join(tmpdir(), 'glaze-production-bundle-'));
+      const outDir = await mkdtemp(join(tmpdir(), "glaze-production-bundle-"));
       coordinator.trackTempDirectory(outDir);
       try {
         const build = startViteBuild(resolve(repoRoot, target.root), outDir);
@@ -314,7 +405,7 @@ export async function runProductionBoundary() {
   }
 }
 
-export function isMainModule(moduleUrl) {
+export function isMainModule(moduleUrl: string): boolean {
   return (
     process.argv[1] !== undefined &&
     pathToFileURL(resolve(process.argv[1])).href === moduleUrl
