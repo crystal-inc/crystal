@@ -82,7 +82,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, label, children, clas
 
   // Horizontal toolbar opens the menu above its trigger; vertical opens to the
   // right — matching the previous fixed-position behaviour.
-  const { setFloating, floatingStyles, getFloatingProps } = useOverlay({
+  const { setFloating, floatingStyles, getReferenceProps, getFloatingProps } = useOverlay({
     open,
     onOpenChange: (o) => { if (!o) setOpen(false) },
     anchor: triggerEl,
@@ -132,7 +132,10 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, label, children, clas
           <button
             type="button"
             aria-label={`${label} menu`}
+            aria-haspopup="menu"
+            aria-expanded={open}
             onClick={handleChevronClick}
+            {...getReferenceProps()}
             className={cn(
               'flex items-center justify-center -ml-1 mr-1 cursor-pointer transition-[width,height,color] duration-300',
               isCompact ? 'w-4 h-5' : 'w-4 h-8',
@@ -160,6 +163,8 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, label, children, clas
               className="flex flex-col gap-0.5 rounded-3xl p-1.5"
               style={floatingStyles}
               {...getFloatingProps()}
+              aria-label={`${label} options`}
+              aria-labelledby={undefined}
             >
               <MenuContext value={{ closeMenu }}>
                 {items}

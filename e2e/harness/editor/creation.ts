@@ -2,7 +2,7 @@ import { browser } from "@wdio/globals";
 
 import {
   findAllByAccessibleName,
-  isRetryableElementLookupError,
+  findUniqueByAccessibleName,
   waitForUniqueByAccessibleName,
 } from "../core/accessibility/element.ts";
 import type {
@@ -12,12 +12,6 @@ import type {
   RelativePoint,
 } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
-import {
-  observedValue,
-  retryableObservation,
-  waitUntilValue,
-  type WaitObservation,
-} from "../core/wait.ts";
 import type { CanvasHarness } from "./canvas.ts";
 
 export type CreationTool =
@@ -69,68 +63,36 @@ function relativeCanvasPoint(bounds: Rect, point: Point): RelativePoint {
   };
 }
 
-async function observeNewAccessibleControl(
+async function ensureMenuOpen(
   target: Readonly<E2ETarget>,
-  name: string,
-  existingElementIds: ReadonlySet<string>,
-): Promise<WaitObservation<WebdriverIO.Element>> {
-  let matches: readonly WebdriverIO.Element[];
-  try {
-    matches = await findAllByAccessibleName(target, name, browser);
-  } catch (error: unknown) {
-    if (isRetryableElementLookupError(error)) {
-      return retryableObservation(error);
-    }
-    throw error;
-  }
-
-  const newMatches = matches.filter(
-    (element) => !existingElementIds.has(element.elementId),
-  );
-  if (newMatches.length > 1) {
+  input: PointerInput,
+  label: MenuToolSelection["menu"],
+): Promise<WebdriverIO.Element> {
+  const popupName = `${label} options`;
+  const openPopups = await findAllByAccessibleName(target, popupName, browser);
+  if (openPopups.length > 1) {
     throw new Error(
-      `Expected one newly opened accessible name ${JSON.stringify(name)}, found ${newMatches.length}`,
+      `Expected at most one accessible name ${JSON.stringify(popupName)}, found ${openPopups.length}`,
     );
   }
-  const match = newMatches[0];
-  if (match === undefined) {
-    return retryableObservation(
-      new Error(
-        `Accessible menu item ${JSON.stringify(name)} is not materialized`,
-      ),
-    );
-  }
-  return observedValue(match);
+  const openPopup = openPopups[0];
+  if (openPopup !== undefined) return openPopup;
+
+  await input.clickControl(
+    await waitForUniqueByAccessibleName(target, `${label} menu`),
+  );
+  return waitForUniqueByAccessibleName(target, popupName);
 }
 
-async function openAndSelectMenuTool(
+async function selectMenuTool(
   target: Readonly<E2ETarget>,
   input: PointerInput,
   selection: MenuToolSelection,
 ): Promise<void> {
-  const menuButton = await waitForUniqueByAccessibleName(
-    target,
-    `${selection.menu} menu`,
+  const popup = await ensureMenuOpen(target, input, selection.menu);
+  await input.clickControl(
+    await findUniqueByAccessibleName(target, selection.item, popup),
   );
-  const existingMatches = await findAllByAccessibleName(
-    target,
-    selection.item,
-    browser,
-  );
-  const existingElementIds = new Set(
-    existingMatches.map((element) => element.elementId),
-  );
-
-  await input.clickControl(menuButton);
-  const item = await waitUntilValue(
-    () =>
-      observeNewAccessibleControl(target, selection.item, existingElementIds),
-    () => true,
-    {
-      description: `new accessible menu item ${JSON.stringify(selection.item)}`,
-    },
-  );
-  await input.clickControl(item);
 }
 
 export function createCreationActions(
@@ -142,7 +104,7 @@ export function createCreationActions(
     async selectTool(tool: CreationTool): Promise<void> {
       const selection = TOOL_SELECTIONS[tool];
       if ("menu" in selection) {
-        await openAndSelectMenuTool(target, input, selection);
+        await selectMenuTool(target, input, selection);
         return;
       }
       await input.clickControl(
@@ -150,14 +112,20 @@ export function createCreationActions(
       );
     },
     async clickCanvas(point: Point): Promise<void> {
+      const pointSnapshot = { x: point.x, y: point.y };
       const bounds = await canvas.bounds();
-      await canvas.click({ at: relativeCanvasPoint(bounds, point) });
+      await input.clickBounds(bounds, {
+        at: relativeCanvasPoint(bounds, pointSnapshot),
+      });
     },
     async dragCanvas(from: Point, to: Point): Promise<void> {
+      const fromSnapshot = { x: from.x, y: from.y };
+      const toSnapshot = { x: to.x, y: to.y };
       const bounds = await canvas.bounds();
-      await canvas.drag({
-        from: relativeCanvasPoint(bounds, from),
-        to: relativeCanvasPoint(bounds, to),
+      await input.dragBounds({
+        bounds,
+        from: relativeCanvasPoint(bounds, fromSnapshot),
+        to: relativeCanvasPoint(bounds, toSnapshot),
       });
     },
   };
