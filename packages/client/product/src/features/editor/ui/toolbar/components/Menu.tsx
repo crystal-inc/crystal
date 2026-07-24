@@ -45,6 +45,7 @@ function MenuItems({ children }: { children: ReactNode }) {
 export interface ToolbarMenuProps {
   active?: boolean
   onPrimaryClick?: () => void
+  label: string
   children: ReactNode
   className?: string
 }
@@ -68,7 +69,7 @@ function extractSlots(children: ReactNode): { trigger: ReactNode; items: ReactNo
 }
 
 /** Split button with click action and long-press/chevron dropdown. */
-function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }: ToolbarMenuProps) {
+function ToolbarMenuRoot({ active = false, onPrimaryClick, label, children, className }: ToolbarMenuProps) {
   const { state } = useToolbarContext()
   const [open, setOpen] = useState(false)
   const [triggerEl, setTriggerEl] = useState<HTMLDivElement | null>(null)
@@ -114,6 +115,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
         >
           <button
             type="button"
+            aria-label={label}
             onMouseDown={handleMouseDown}
             onMouseUp={handleMouseUp}
             onClick={handleClick}
@@ -129,6 +131,7 @@ function ToolbarMenuRoot({ active = false, onPrimaryClick, children, className }
 
           <button
             type="button"
+            aria-label={`${label} menu`}
             onClick={handleChevronClick}
             className={cn(
               'flex items-center justify-center -ml-1 mr-1 cursor-pointer transition-[width,height,color] duration-300',

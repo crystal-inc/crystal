@@ -64,6 +64,7 @@ export function ToolbarButton({
       showIndicator={!isCompact}
       onClick={onClick}
       title={title}
+      aria-label={label ?? title}
       icon={children}
       className={cn(
         'rounded-full',

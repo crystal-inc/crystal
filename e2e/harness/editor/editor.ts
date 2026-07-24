@@ -14,12 +14,13 @@ import {
   type WaitObservation,
 } from "../core/wait.ts";
 import { createEditorCanvas, type CanvasHarness } from "./canvas.ts";
+import { createCreationActions, type CreationActions } from "./creation.ts";
 import { createEditorHandle, type EditorHandle } from "./handles.ts";
 import { createEditorNode, type EditorNode } from "./node.ts";
 import { createPropertyControl, type PropertyControl } from "./properties.ts";
 import { readSelectedNames } from "./selection.ts";
 
-export interface EditorHarness {
+export interface EditorHarness extends CreationActions {
   readonly canvas: CanvasHarness;
   node(name: string): Promise<EditorNode>;
   handle(name: string): Promise<EditorHandle>;
@@ -108,6 +109,7 @@ export function createEditor(
   const canvas = createEditorCanvas(target, input, execution);
   return Object.freeze({
     canvas,
+    ...createCreationActions(target, input, canvas),
     node: (name: string) => createEditorNode(target, input, name),
     handle: (name: string) => createEditorHandle(target, input, name),
     property: (name: string) => createPropertyControl(target, name),
