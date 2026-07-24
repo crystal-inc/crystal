@@ -4,6 +4,7 @@ import {
   buildAllNodeTypes,
   buildAutoLayoutAndConstraints,
   buildComponentsAndInstances,
+  buildEmptyCanvas,
   buildNestedRotatedClipped,
   buildOverlappingShapes,
   buildPathAndGradientEditing,
@@ -21,6 +22,7 @@ import {
  * against this union at compile time — see `fixtureCatalog.test.ts`).
  */
 export type E2EFixtureId =
+  | 'empty-canvas'
   | 'single-rectangle'
   | 'all-node-types'
   | 'nested-rotated-clipped'
@@ -62,6 +64,14 @@ export interface E2EFixtureEntry {
 const CLEAR_OF_LEFT_PANEL = 360;
 
 export const FIXTURE_CATALOG: Record<E2EFixtureId, E2EFixtureEntry> = {
+  'empty-canvas': {
+    id: 'empty-canvas',
+    label: 'Open E2E fixture: empty canvas',
+    workspaceId: 'e2e-empty-canvas',
+    workspaceName: 'E2E empty canvas',
+    viewport: { x: 0, y: 0, scale: 1 },
+    build: buildEmptyCanvas,
+  },
   'single-rectangle': {
     id: 'single-rectangle',
     label: 'Open E2E fixture: single rectangle',

@@ -15,6 +15,7 @@
  */
 
 export type E2EFixtureId =
+  | "empty-canvas"
   | "single-rectangle"
   | "all-node-types"
   | "nested-rotated-clipped"
@@ -30,6 +31,7 @@ export type E2EFixtureId =
 
 /** Accessible name of each fixture's launcher button (verbatim catalog label). */
 export const FIXTURE_LABELS = Object.freeze({
+  "empty-canvas": "Open E2E fixture: empty canvas",
   "single-rectangle": "Open E2E fixture: single rectangle",
   "all-node-types": "Open E2E fixture: all node types",
   "nested-rotated-clipped": "Open E2E fixture: nested rotated clipped",

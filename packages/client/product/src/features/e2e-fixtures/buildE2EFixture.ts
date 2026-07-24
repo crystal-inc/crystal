@@ -122,6 +122,10 @@ function blurEffect(type: EffectType): Effect {
 
 // ── Fixtures ────────────────────────────────────────────────────────────────
 
+export function buildEmptyCanvas(_graph: SceneGraphLike): void {
+  // Deliberately empty: the reset coordinator owns all non-scene cleanup.
+}
+
 /** `single-rectangle` — the original spike fixture, unchanged. */
 export function buildSingleRectangle(graph: SceneGraphLike): void {
   const rectangle = createNode('rect', {
