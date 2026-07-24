@@ -8,7 +8,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 
 const scriptPath = join(
   process.cwd(),
-  'scripts/assert-production-dev-boundaries.mjs',
+  'scripts/assert-production-dev-boundaries.ts',
 );
 const source = existsSync(scriptPath) ? readFileSync(scriptPath, 'utf8') : '';
 const packageJson = JSON.parse(
@@ -23,60 +23,13 @@ const expectedForbiddenMarkers = [
   'GLAZE_EDITOR_DEVTOOLS_TRACE_INSTALL',
   'editor devtools',
   'glaze-dev-trace-recording',
+  'Reset E2E fixture:',
+  'E2E reset status',
 ] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 
-interface ProductionBoundaryModule {
-  readonly forbiddenMarkers: readonly string[];
-  assertEmittedJavaScriptClean(
-    targetName: string,
-    outDir: string,
-  ): Promise<void>;
-  resolvePackageManagerInvocation(
-    args: readonly string[],
-    runtime: {
-      readonly env: Readonly<Record<string, string | undefined>>;
-      readonly execPath: string;
-      readonly platform: NodeJS.Platform;
-    },
-  ): { readonly command: string; readonly args: readonly string[] };
-  startViteBuild(
-    cwd: string,
-    outDir: string,
-    options: {
-      readonly env: Readonly<Record<string, string | undefined>>;
-      readonly execPath: string;
-      readonly platform: NodeJS.Platform;
-      readonly spawnProcess: (
-        command: string,
-        args: readonly string[],
-        options: Readonly<Record<string, unknown>>,
-      ) => object;
-    },
-  ): { readonly completion: Promise<void> };
-  createTerminationCoordinator(options: {
-    readonly processRef: EventEmitter;
-    readonly terminateChildTree: (
-      child: object,
-      signal: NodeJS.Signals,
-    ) => Promise<void>;
-    readonly cleanupTempDirectories: (
-      tempDirectories: ReadonlySet<string>,
-    ) => Promise<void>;
-    readonly redeliverSignal: (signal: NodeJS.Signals) => void;
-  }): {
-    readonly interruptedSignal: NodeJS.Signals | null;
-    setCurrentBuild(
-      build: {
-        readonly child: object;
-        readonly completion: Promise<void>;
-      } | null,
-    ): void;
-    trackTempDirectory(directory: string): void;
-    handleSignal(signal: NodeJS.Signals): Promise<void>;
-    dispose(): void;
-  };
-}
+type ProductionBoundaryModule =
+  typeof import('../../scripts/assert-production-dev-boundaries');
 
 let boundary: ProductionBoundaryModule | undefined;
 
@@ -103,7 +56,7 @@ async function withTempDirectory(
 describe('production bundle targets', () => {
   it('runs the generalized development-boundary script', () => {
     expect(packageJson.scripts['test:production-bundles']).toBe(
-      'node scripts/assert-production-dev-boundaries.mjs',
+      'tsx scripts/assert-production-dev-boundaries.ts',
     );
   });
 
@@ -111,7 +64,7 @@ describe('production bundle targets', () => {
     expect(existsSync(scriptPath)).toBe(true);
     expect(
       existsSync(
-        join(process.cwd(), 'scripts/assert-production-dev-ai-boundary.mjs'),
+        join(process.cwd(), 'scripts/assert-production-dev-ai-boundary.ts'),
       ),
     ).toBe(false);
     expect(hasMainGuard).toBe(true);

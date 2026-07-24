@@ -62,16 +62,17 @@
     "shared:test:watch": "pnpm --filter=@repo/shared test:watch",
     "shared:check-types": "pnpm --filter=@repo/shared check-types",
     "lint:no-fnt": "! grep -rn '\\.fnt' packages/renderer/src packages/client/product/src --include='*.ts' --include='*.tsx' || (echo 'ERROR: static .fnt references must not be reintroduced' && exit 1)",
-    "lint:platform-boundaries": "node scripts/check-platform-boundaries.mjs",
-    "gen:delta": "pnpm dlx tsx scripts/generate-delta-layout.ts",
+    "lint:platform-boundaries": "tsx scripts/check-platform-boundaries.ts",
+    "gen:delta": "tsx scripts/generate-delta-layout.ts",
     "sync:agents": "pnpm dlx oneagent@latest generate -y",
-    "sync:rules": "pnpm dlx tsx scripts/sync-readme-rules.ts && pnpm sync:agents",
-    "postinstall": "pnpm sync:rules && pnpm setup:submodules",
+    "sync:rules": "tsx scripts/sync-readme-rules.ts && pnpm sync:agents",
+    "postinstall": "bash scripts/postinstall.sh",
     "ensure:links": "bash scripts/ensure-links.sh",
     "setup:submodules": "bash scripts/setup-submodules.sh"
   },
   "devDependencies": {
     "prettier": "^3.7.4",
+    "tsx": "catalog:",
     "turbo": "^2.9.14"
   },
   "packageManager": "pnpm@9.15.9",

@@ -229,6 +229,8 @@ export class RenderCoreCanvasEngine {
    * last-good frame instead of degrading silently.
    */
   private reloadRequired = false;
+  /** Native IPC delta acknowledgements not yet settled. Empty on sync WASM. */
+  private readonly pendingDeltaApplications = new Set<Promise<void>>();
   /**
    * The engine state the `deltaApplyRecovery` ladder reaches back into (live
    * getters + the sticky-flag owner). The DECISION logic lives in that module;
@@ -241,6 +243,12 @@ export class RenderCoreCanvasEngine {
       this.needsBulk = true;
     },
     wake: () => this.markDirty(),
+    trackPending: (promise) => {
+      const tracked = promise.finally(() => {
+        this.pendingDeltaApplications.delete(tracked);
+      });
+      this.pendingDeltaApplications.add(tracked);
+    },
     signalReloadRequired: (code, reason) =>
       this.signalReloadRequired(code, reason),
   };
@@ -842,6 +850,41 @@ export class RenderCoreCanvasEngine {
       if (code < 0) return false;
     }
     return false;
+  }
+
+  /**
+   * Drain the visible frame and wait for every native `applyDeltas` IPC
+   * acknowledgement produced by that drain. A late rejection arms a bulk;
+   * drive once more so success means the acknowledged host state matches the
+   * current scene rather than merely accepting the optimistic TS frame.
+   */
+  public async settleToFullApplied(
+    maxFrames: number = SETTLE_MAX_FRAMES,
+  ): Promise<boolean> {
+    for (let pass = 0; pass < 3; pass += 1) {
+      const drained = this.settleToFull(maxFrames);
+      await this.awaitPendingDeltaApplications();
+      if (this.destroyed || this.reloadRequired) return false;
+      if (this.needsBulk) continue;
+      return drained;
+    }
+    return false;
+  }
+
+  /** Freeze input and wait for all interaction work started before reset. */
+  public beginReset(): Promise<void> {
+    return this.interactions.beginReset();
+  }
+
+  /** Re-enable input after the app-side reset transaction has settled. */
+  public endReset(): void {
+    this.interactions.endReset();
+  }
+
+  private async awaitPendingDeltaApplications(): Promise<void> {
+    while (this.pendingDeltaApplications.size > 0) {
+      await Promise.allSettled([...this.pendingDeltaApplications]);
+    }
   }
 
   /** Push the camera into render-core from the current viewport + canvas size. */

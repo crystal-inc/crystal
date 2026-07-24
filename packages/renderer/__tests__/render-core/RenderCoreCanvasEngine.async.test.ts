@@ -282,6 +282,35 @@ describe('applyDeltas — async host tolerance (Task F2-2)', () => {
 
     engine.destroy();
   });
+
+  it('does not report an applied settle before the native delta acknowledgement resolves', async () => {
+    let acknowledge!: (code: number) => void;
+    const pending = new Promise<number>((resolve) => {
+      acknowledge = resolve;
+    });
+    const { core } = asyncRecordingCore([0, pending]);
+    const graph = seedGraph();
+    const engine = new RenderCoreCanvasEngine(core, makeCanvas());
+    engine.systems.register(new SpatialIndexSystem());
+    engine.init(document.createElement('div'), makeStateProvider(graph).provider, makePresence());
+    flushFrames(1);
+
+    graph.updateComponent(graph.getRootIds()[0]!, 'transform', { x: 77 });
+    engine.markDirty();
+
+    let settled = false;
+    const result = engine.settleToFullApplied().then((value) => {
+      settled = true;
+      return value;
+    });
+    await flushMicrotasks();
+    expect(settled).toBe(false);
+
+    acknowledge(0);
+    await expect(result).resolves.toBe(true);
+
+    engine.destroy();
+  });
 });
 
 function makeEyedropperContext(): SharedEngineContext {

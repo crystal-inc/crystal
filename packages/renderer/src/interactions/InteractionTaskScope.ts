@@ -1,0 +1,49 @@
+export type InteractionGeneration = number;
+
+/**
+ * Owns asynchronous work started by editor interactions.
+ *
+ * Reset first freezes new input and advances the generation, making every
+ * pre-reset token stale. It then waits for already-tracked work to settle before
+ * the document baseline is rebuilt. Rejections remain observable to the caller
+ * that owns the task, but cannot make the reset drain itself reject.
+ */
+export class InteractionTaskScope {
+  private generation = 0;
+  private frozen = false;
+  private readonly pending = new Set<Promise<unknown>>();
+
+  canStart(): boolean {
+    return !this.frozen;
+  }
+
+  capture(): InteractionGeneration {
+    return this.generation;
+  }
+
+  isCurrent(generation: InteractionGeneration): boolean {
+    return !this.frozen && generation === this.generation;
+  }
+
+  track<T>(task: Promise<T>): Promise<T> {
+    const tracked = task.finally(() => {
+      this.pending.delete(tracked);
+    });
+    this.pending.add(tracked);
+    return tracked;
+  }
+
+  async beginReset(): Promise<void> {
+    if (!this.frozen) {
+      this.frozen = true;
+      this.generation += 1;
+    }
+    while (this.pending.size > 0) {
+      await Promise.allSettled([...this.pending]);
+    }
+  }
+
+  endReset(): void {
+    this.frozen = false;
+  }
+}

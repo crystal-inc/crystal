@@ -10,6 +10,15 @@ import { fixtureLabel, type E2EFixtureId } from "./fixture.ts";
 import type { Input } from "../input/input.ts";
 import type { Keyboard } from "../input/keyboard.ts";
 import { prepareFixturePicker } from "./session.ts";
+import {
+  E2EResetFailedError,
+  findResetControl,
+  openFixtureWithRecovery,
+  readResetStatus,
+  runCheapFixtureReset,
+  type E2EResetStatus,
+} from "./reset.ts";
+import { recordLifecycleReport } from "../../../reporting/failureArtifacts/state.ts";
 import type { E2ETarget } from "../runtime/target.ts";
 import {
   observedValue,
@@ -36,6 +45,20 @@ const BACKEND_NAMES = Object.freeze({
 const PREFERENCES_HEADER_NAME = "Preferences";
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
 const CANVAS_NAME = "Canvas";
+
+function lifecycleError(error: unknown): Readonly<Record<string, unknown>> {
+  if (error instanceof E2EResetFailedError) {
+    return {
+      name: error.name,
+      message: error.message,
+      status: error.status,
+    };
+  }
+  if (error instanceof Error) {
+    return { name: error.name, message: error.message };
+  }
+  return { name: "UnknownError", message: String(error) };
+}
 
 async function waitForExpectedBackend(
   target: Readonly<E2ETarget>,
@@ -139,15 +162,64 @@ export function createApp(
   return Object.freeze({
     keyboard: input.keyboard,
     async openFixture(fixture: E2EFixtureId): Promise<void> {
-      await prepareFixturePicker(target);
-
-      const fixtureButton = await waitForUniqueByAccessibleName(
-        target,
-        fixtureLabel(fixture),
-      );
-      await input.clickControl(fixtureButton);
-      await waitForExpectedBackend(target);
-      await enableCanvasAccessibility(target, input);
+      let resetReport: E2EResetStatus | null = null;
+      let cheapFailure: Readonly<Record<string, unknown>> | null = null;
+      recordLifecycleReport({
+        mode: "starting",
+        fixtureId: fixture,
+        reset: null,
+      });
+      try {
+        const mode = await openFixtureWithRecovery({
+          async tryCheap() {
+            const control = await findResetControl(target, fixture);
+            if (!control) return false;
+            resetReport = await runCheapFixtureReset(
+              target,
+              input,
+              fixture,
+              control,
+            );
+            await waitForExpectedBackend(target);
+            await waitForUniqueByAccessibleName(target, CANVAS_NAME);
+            return true;
+          },
+          onCheapFailure(error) {
+            cheapFailure = lifecycleError(error);
+            if (error instanceof E2EResetFailedError) {
+              resetReport = error.status;
+            }
+          },
+          async cold() {
+            await prepareFixturePicker(target);
+            const fixtureButton = await waitForUniqueByAccessibleName(
+              target,
+              fixtureLabel(fixture),
+            );
+            await input.clickControl(fixtureButton);
+            await waitForExpectedBackend(target);
+            await enableCanvasAccessibility(target, input);
+            // This is also the post-cold handshake for the lazily loaded reset
+            // controls, preventing the next test from racing their mount.
+            resetReport = await readResetStatus(target);
+          },
+        });
+        recordLifecycleReport({
+          mode,
+          fixtureId: fixture,
+          reset: resetReport,
+          cheapFailure,
+        });
+      } catch (error) {
+        recordLifecycleReport({
+          mode: "failed",
+          fixtureId: fixture,
+          reset: resetReport,
+          cheapFailure,
+          error: lifecycleError(error),
+        });
+        throw error;
+      }
     },
   });
 }

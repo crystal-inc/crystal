@@ -24,6 +24,7 @@ import { KeyboardEmitter } from '../core/KeyboardEmitter';
 import { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import { LocalScene } from '@repo/engine/scene';
 import { FULL_DETAIL } from '../core/lod';
+import { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 
 /**
  * What the engine hands the context builder. The two closures that must reach
@@ -66,13 +67,13 @@ export interface BuildEngineContextDeps {
 export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineContext {
   const { canvas, state, presence, dirtyTracker, plugins, requestRender } = deps;
 
-  const keyboard = new KeyboardEmitter();
+  const interactionTasks = new InteractionTaskScope();
+  const keyboard = new KeyboardEmitter(() => interactionTasks.canStart());
   keyboard.start();
 
   const worldTransformCache = new WorldTransformCache();
   const spatialIndex = new SpatialIndex();
   const localScene = new LocalScene(state.getGraph());
-
   const textEditing: TextEditingShim = {
     enterEditing: (nodeId: string) => state.enterEditing(nodeId),
     exitEditing: () => state.exitEditing(),
@@ -91,6 +92,7 @@ export function buildEngineContext(deps: BuildEngineContextDeps): SharedEngineCo
     worldTransformCache,
     spatialIndex,
     localScene,
+    interactionTasks,
     lodFlags: { ...FULL_DETAIL },
   };
 }

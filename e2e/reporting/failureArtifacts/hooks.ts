@@ -15,7 +15,10 @@ import {
   type ArtifactTest,
   type FailureArtifactIdentity,
 } from "./identity.ts";
-import { clearArtifactErrors } from "./state.ts";
+import {
+  clearArtifactErrors,
+  clearLifecycleReport,
+} from "./state.ts";
 
 interface FailureArtifactHooks {
   beforeTest(test: unknown, context: unknown): void;
@@ -42,6 +45,7 @@ export function createFailureArtifactHooks(
     beforeTest(): void {
       clearActionTrace();
       clearArtifactErrors();
+      clearLifecycleReport();
       // Arm recording at the start of the attempt. A start failure must never
       // replace the product test result, so this remains best-effort.
       if (wantsNativeVideo) {
