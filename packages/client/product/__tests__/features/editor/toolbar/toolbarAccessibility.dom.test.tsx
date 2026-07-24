@@ -1,4 +1,5 @@
 import { cleanup, render, screen } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Toolbar } from '@/features/editor/ui/toolbar'
 
@@ -17,7 +18,8 @@ describe('toolbar accessible names', () => {
     expect(screen.getByRole('button', { name: 'Text' })).toBeTruthy()
   })
 
-  it('names both controls in a split tool menu', () => {
+  it('names both controls and the shortcut-bearing item in a split tool menu', async () => {
+    const user = userEvent.setup()
     render(
       <Toolbar.Provider orientation="horizontal">
         <Toolbar.Menu label="Shapes">
@@ -25,7 +27,7 @@ describe('toolbar accessible names', () => {
             <span aria-hidden>Shape</span>
           </Toolbar.Menu.Trigger>
           <Toolbar.Menu.Items>
-            <Toolbar.Button label="Rectangle">
+            <Toolbar.Button label="Rectangle" shortcut={['R']}>
               <span aria-hidden>Rectangle</span>
             </Toolbar.Button>
           </Toolbar.Menu.Items>
@@ -34,6 +36,10 @@ describe('toolbar accessible names', () => {
     )
 
     expect(screen.getByRole('button', { name: 'Shapes' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: 'Shapes menu' })).toBeTruthy()
+    const menuButton = screen.getByRole('button', { name: 'Shapes menu' })
+    expect(menuButton).toBeTruthy()
+
+    await user.click(menuButton)
+    expect(screen.getByRole('button', { name: 'Rectangle' })).toBeTruthy()
   })
 })
