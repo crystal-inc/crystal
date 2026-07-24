@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it } from 'vitest'
 import { Toolbar } from '@/features/editor/ui/toolbar'
@@ -37,9 +37,13 @@ describe('toolbar accessible names', () => {
 
     expect(screen.getByRole('button', { name: 'Shapes' })).toBeTruthy()
     const menuButton = screen.getByRole('button', { name: 'Shapes menu' })
-    expect(menuButton).toBeTruthy()
+    expect(menuButton.getAttribute('aria-haspopup')).toBe('menu')
+    expect(menuButton.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.queryByRole('menu', { name: 'Shapes options' })).toBeNull()
 
     await user.click(menuButton)
-    expect(screen.getByRole('button', { name: 'Rectangle' })).toBeTruthy()
+    expect(menuButton.getAttribute('aria-expanded')).toBe('true')
+    const menu = screen.getByRole('menu', { name: 'Shapes options' })
+    expect(within(menu).getByRole('button', { name: 'Rectangle' })).toBeTruthy()
   })
 })
