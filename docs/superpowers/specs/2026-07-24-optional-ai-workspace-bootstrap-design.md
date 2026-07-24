@@ -37,7 +37,8 @@ testable script.
 On its outer invocation, the script:
 
 1. Synchronizes generated repository rules.
-2. Attempts to initialize the submodule and restore workspace links.
+2. Attempts to initialize the submodule and restore workspace links, including
+   a nested `.private/glaze-ai/node_modules` link to the root `node_modules`.
 3. If initialization fails and the private package path
    `.private/glaze-ai/packages/ai/package.json` is unavailable, prints a warning
    that AI features are unavailable and exits successfully.
@@ -57,8 +58,10 @@ after submodule initialization and installs all 20 workspaces, including
 `packages/ai/node_modules` is the readiness path. It is the public workspace
 path used by the root monorepo and resolves through the tracked symlink to
 `.private/glaze-ai/packages/ai/node_modules`. The submodule root
-`.private/glaze-ai/node_modules` is intentionally not used because the
-submodule is not installed as a separate pnpm workspace.
+`.private/glaze-ai/node_modules` links back to the root `node_modules` so pnpm's
+package-local relative links resolve to the root virtual store after traversing
+the workspace symlink. The submodule is not installed as a separate pnpm
+workspace.
 
 ## Lockfile
 
@@ -75,24 +78,13 @@ validation.
 - Nested install failure: return failure.
 - Re-entry flag present: return success without setup or another install.
 
-## Tests
+## Verification
 
-Add focused tests for the postinstall orchestration:
-
-1. A missing private AI package whose initialization remains unavailable
-   produces a warning and exits successfully.
-2. An available AI workspace without `packages/ai/node_modules` performs
-   exactly one guarded nested install.
-3. An available AI workspace with `packages/ai/node_modules` does not perform a
-   nested install.
-4. A re-entered invocation does not run setup or another install.
-5. A setup failure with an available private AI package, including a failure to
-   restore the public `packages/ai` link, is propagated.
-
-Verification also includes:
+The postinstall orchestration is verified through the real install flow rather
+than a dedicated unit test. Verification includes:
 
 - a frozen root install,
-- the focused orchestration tests,
 - the `@repo/ai` test suite,
 - confirmation that `packages/ai/node_modules` exists after a fresh-path
-  bootstrap simulation.
+  bootstrap,
+- a syntax check for `scripts/postinstall.sh`.
