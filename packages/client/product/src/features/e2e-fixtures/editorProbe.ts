@@ -44,16 +44,29 @@ export interface E2EProbeText {
   readonly verticalAlign: E2EProbeObservable<'top' | 'middle' | 'bottom'>;
 }
 
-export interface E2EProbeNode {
+type E2EProbeNodeType = BaseNode['type'];
+type E2EProbeNonTextNodeType = Exclude<E2EProbeNodeType, 'text'>;
+
+interface E2EProbeNodeBase {
   readonly id: string;
-  readonly type: BaseNode['type'];
   readonly name: string;
   readonly parentId: string | null;
   readonly transform: E2EProbeTransform;
   readonly points?: readonly (readonly [number, number])[];
   readonly strokeWeight?: StrokeWeight;
-  readonly text?: E2EProbeText;
 }
+
+export interface E2EProbeTextNode extends E2EProbeNodeBase {
+  readonly type: 'text';
+  readonly text: E2EProbeText;
+}
+
+export interface E2EProbeNonTextNode extends E2EProbeNodeBase {
+  readonly type: E2EProbeNonTextNodeType;
+  readonly text?: never;
+}
+
+export type E2EProbeNode = E2EProbeTextNode | E2EProbeNonTextNode;
 
 export interface E2EEditorProbeSnapshot {
   readonly nodeCount: number;
@@ -150,9 +163,12 @@ function markValue(node: ProseMirrorNode, name: string): unknown {
   return mark?.attrs.value;
 }
 
-function buildTextProbe(node: BaseNode): E2EProbeText | undefined {
-  if (!hasComponent(node, 'text')) return undefined;
-
+function buildTextProbe(node: BaseNode): E2EProbeText {
+  if (!hasComponent(node, 'text')) {
+    throw new Error(
+      `E2E editor probe text node ${JSON.stringify(node.id)} is missing its text component`,
+    );
+  }
   const fontFamilies: string[] = [];
   const fontWeights: number[] = [];
   const fontSizes: number[] = [];
@@ -243,10 +259,19 @@ function buildNodeProbe(node: BaseNode): E2EProbeNode {
   const visibleStroke = hasComponent(node, 'strokes')
     ? node.components.strokes.strokes.find((stroke) => stroke.visible)
     : undefined;
-  const text = buildTextProbe(node);
-  return {
+  const hasTextComponent = hasComponent(node, 'text');
+  if (node.type === 'text' && !hasTextComponent) {
+    throw new Error(
+      `E2E editor probe text node ${JSON.stringify(node.id)} is missing its text component`,
+    );
+  }
+  if (node.type !== 'text' && hasTextComponent) {
+    throw new Error(
+      `E2E editor probe non-text node ${JSON.stringify(node.id)} of type ${JSON.stringify(node.type)} unexpectedly has a text component`,
+    );
+  }
+  const common = {
     id: node.id,
-    type: node.type,
     name: node.name,
     parentId: node.parentId,
     transform: {
@@ -267,8 +292,15 @@ function buildNodeProbe(node: BaseNode): E2EProbeNode {
     ...(visibleStroke
       ? { strokeWeight: copyStrokeWeight(visibleStroke.weight) }
       : {}),
-    ...(text ? { text } : {}),
   };
+  if (node.type === 'text') {
+    return {
+      ...common,
+      type: node.type,
+      text: buildTextProbe(node),
+    };
+  }
+  return { ...common, type: node.type };
 }
 
 /**

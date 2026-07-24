@@ -4,11 +4,17 @@ import {
   type E2EEditorProbeSnapshot,
 } from './editorProbe';
 
+interface E2EEditorProbeEnvelope {
+  readonly generation: number;
+  readonly snapshot: E2EEditorProbeSnapshot;
+}
+
 export function E2EEditorProbe() {
-  const [snapshot, setSnapshot] = useState<E2EEditorProbeSnapshot>(() =>
-    buildE2EEditorProbeSnapshot(),
-  );
-  const serializedSnapshot = JSON.stringify(snapshot);
+  const [envelope, setEnvelope] = useState<E2EEditorProbeEnvelope>(() => ({
+    generation: 0,
+    snapshot: buildE2EEditorProbeSnapshot(),
+  }));
+  const serializedEnvelope = JSON.stringify(envelope);
 
   return (
     <>
@@ -17,15 +23,18 @@ export function E2EEditorProbe() {
         aria-label="Refresh E2E editor probe"
         className="fixed bottom-0 left-0 z-[2147483647] size-1 border-0 p-0 opacity-[0.01]"
         onClick={() => {
-          setSnapshot(buildE2EEditorProbeSnapshot());
+          setEnvelope((previous) => ({
+            generation: previous.generation + 1,
+            snapshot: buildE2EEditorProbeSnapshot(),
+          }));
         }}
       />
       <output
         aria-label="E2E editor probe"
-        aria-valuetext={serializedSnapshot}
+        aria-valuetext={serializedEnvelope}
         className="sr-only"
       >
-        {serializedSnapshot}
+        {serializedEnvelope}
       </output>
     </>
   );

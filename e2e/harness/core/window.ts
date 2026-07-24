@@ -165,11 +165,28 @@ export function createWindowAdapter(
       run: (observed: ApplicationInnerSize) => Promise<Result>,
     ): Promise<Result> {
       const saved = await save();
+      let outcome:
+        | Readonly<{ kind: "succeeded"; value: Result }>
+        | Readonly<{ kind: "failed"; error: unknown }>;
       try {
-        return await run(await resize(size));
-      } finally {
-        await saved.restore();
+        outcome = { kind: "succeeded", value: await run(await resize(size)) };
+      } catch (error: unknown) {
+        outcome = { kind: "failed", error };
       }
+      try {
+        await saved.restore();
+      } catch (restoreError: unknown) {
+        if (outcome.kind === "failed") {
+          throw new AggregateError(
+            [outcome.error, restoreError],
+            "Window-sized callback and window restoration both failed",
+            { cause: outcome.error },
+          );
+        }
+        throw restoreError;
+      }
+      if (outcome.kind === "failed") throw outcome.error;
+      return outcome.value;
     },
   };
 }
