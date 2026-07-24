@@ -11,7 +11,7 @@
  * variable-section writer (TS `encodeSections.ts`) and reader (Rust
  * `apply_delta_v2.rs`) are hand-written against these constants.
  *
- * Run: pnpm gen:delta  (pnpm dlx tsx scripts/generate-delta-layout.ts)
+ * Run: pnpm gen:delta  (tsx scripts/generate-delta-layout.ts)
  */
 
 import { readFileSync, mkdirSync, writeFileSync } from "node:fs";

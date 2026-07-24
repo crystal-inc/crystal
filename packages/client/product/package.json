@@ -13,7 +13,7 @@
     "lint": "eslint .",
     "check-types": "tsc --noEmit",
     "test": "vitest run",
-    "test:production-bundles": "node scripts/assert-production-dev-boundaries.mjs",
+    "test:production-bundles": "tsx scripts/assert-production-dev-boundaries.ts",
     "test:watch": "vitest --watch"
   },
   "dependencies": {
@@ -77,6 +77,7 @@
     "playwright": "1.60.0",
     "react-dom": "catalog:react-19",
     "tailwindcss": "catalog:tailwind-4",
+    "tsx": "catalog:",
     "typescript": "catalog:typescript-5",
     "vite": "catalog:vite-8",
     "vitest": "catalog:testing"
