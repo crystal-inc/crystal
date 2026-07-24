@@ -13,6 +13,7 @@ import { createHarness } from "../../harness/index.ts";
 // rather than absolute coordinates.
 
 describe("editor auto layout and constraints", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("lays the auto-layout children out in a left-to-right row", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("auto-layout-and-constraints");
@@ -28,6 +29,7 @@ describe("editor auto layout and constraints", () => {
     expect(second).toBeLessThan(third);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reflows the remaining children toward the start when one is deleted", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("auto-layout-and-constraints");
@@ -45,6 +47,7 @@ describe("editor auto layout and constraints", () => {
     expect(afterX).toBeLessThan(beforeX);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("stretches a horizontally-constrained child when its frame widens", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("auto-layout-and-constraints");

@@ -45,6 +45,7 @@ async function openBenchScene(sceneId: string): Promise<void> {
 
 describe("accessibility scale", () => {
   for (const scene of SCALE_SCENES) {
+    // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
     it(`materializes the ${scene.label} scene within budget in bounded chunks`, async () => {
       const { target } = createHarness();
       await enableMirrorPreference();
@@ -64,6 +65,7 @@ describe("accessibility scale", () => {
     });
   }
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("resolves a node by accessible name after readiness on the 1k scene", async () => {
     const { target } = createHarness();
     await enableMirrorPreference();
@@ -79,6 +81,7 @@ describe("accessibility scale", () => {
     expect(lookupMs).toBeLessThanOrEqual(SCALE_MATERIALIZATION_BUDGET_MS["1k"]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("keeps single-node reconciles jank-free on the 10k scene", async () => {
     const { app, editor, target } = createHarness();
     await enableMirrorPreference();

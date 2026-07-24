@@ -8,6 +8,7 @@ import { createHarness } from "../../harness/index.ts";
 // defaults confirmed during the manual passes.
 
 describe("editor hierarchy", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("groups a multi-selection then ungroups it back to the originals", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -31,6 +32,7 @@ describe("editor hierarchy", () => {
     ]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reorders z-order so a sent-to-back node stops winning the overlap hit", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("overlapping-shapes");
@@ -53,6 +55,7 @@ describe("editor hierarchy", () => {
     expect(await editor.selectedNames()).toEqual(["Bottom overlap rect"]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects frame and section container nodes", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("all-node-types");
@@ -68,6 +71,7 @@ describe("editor hierarchy", () => {
   // relationship has no accessible oracle, and reparent preserves world
   // position, so a successful reparent is indistinguishable from a plain move
   // through the public harness.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("reparents a node into a frame (no parent-link oracle)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("all-node-types");
@@ -77,6 +81,7 @@ describe("editor hierarchy", () => {
   // A section absorbs siblings it overlaps on placement. Pending: absorption
   // changes only the parent link (no world-position or accessible change), so
   // there is no black-box oracle for it.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("absorbs an overlapping sibling into a section (no parent-link oracle)", async () => {
     const { app } = createHarness();
     await app.openFixture("all-node-types");

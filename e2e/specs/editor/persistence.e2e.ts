@@ -15,6 +15,7 @@ import { createHarness } from "../../harness/index.ts";
 // present, so nodes resolve without re-running fixture setup.
 
 describe("editor persistence", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("preserves a moved node across a reload", async () => {
     const { app, editor, input, target } = createHarness();
     const session = createSession(target, input);
@@ -33,6 +34,7 @@ describe("editor persistence", () => {
     await editor.waitForPosition({ x: moved.x, y: moved.y });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("preserves the whole scene across a reload", async () => {
     const { app, editor, input, target } = createHarness();
     const session = createSession(target, input);
@@ -57,6 +59,7 @@ describe("editor persistence", () => {
   // the workspace is the fixture launcher, which deletes + rebuilds the store —
   // so a re-open deterministically discards prior edits (by design). Reload is
   // the sole persistence path the harness models today.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("reopens the same workspace with edits after a restart (launcher rebuilds)", async () => {
     const { app, editor, input, target } = createHarness();
     const session = createSession(target, input);

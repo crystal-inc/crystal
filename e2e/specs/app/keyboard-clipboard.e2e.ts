@@ -57,6 +57,7 @@ async function waitForCanvasNodeCount(
 }
 
 describe("keyboard and clipboard shortcuts", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("deletes the selected node and restores it with undo", async () => {
     const target = currentTarget();
     const input = createInput(target);
@@ -84,6 +85,7 @@ describe("keyboard and clipboard shortcuts", () => {
     );
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("copies and pastes a node with the clipboard shortcuts", async () => {
     const target = currentTarget();
     const input = createInput(target);
@@ -126,6 +128,7 @@ describe("keyboard and clipboard shortcuts", () => {
   // `Selected` description token), which app specs do not import. The canvas
   // node-count oracle used here cannot observe selection state, so select-all is
   // covered by the editor suite (`e2e/specs/editor/selection.e2e.ts`) instead.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("selects every node with select-all (no core selection oracle)", async () => {
     const target = currentTarget();
     const input = createInput(target);

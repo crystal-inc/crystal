@@ -30,6 +30,7 @@ const EDITOR_PREFERENCES_NAME = "Preferences";
 const CREATED_WORKSPACE_NAME = "Untitled";
 
 describe("future: open a workspace by its accessible name", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("exposes each workspace as an accessible control and opens it by name", async () => {
     const target = currentTarget();
     const input = createInput(target);

@@ -13,6 +13,7 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // Layers-panel-scoped selection signal.
 
 describe("editor selection", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects a single node by accessible name", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("overlapping-shapes");
@@ -24,6 +25,7 @@ describe("editor selection", () => {
     expect(await editor.selectedNames()).toEqual(["Bottom overlap rect"]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("deselects everything on a background click", async () => {
     const { app, editor, input } = createHarness();
     await app.openFixture("overlapping-shapes");
@@ -42,6 +44,7 @@ describe("editor selection", () => {
     expect(await editor.selectedNames()).toEqual([]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects the topmost node in a z-order overlap", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("overlapping-shapes");
@@ -56,6 +59,7 @@ describe("editor selection", () => {
     expect(await editor.selectedNames()).toEqual(["Top overlap rect"]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects every node with select-all", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -67,6 +71,7 @@ describe("editor selection", () => {
     ]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects a group, then enters it to select the child", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("all-node-types");
@@ -81,6 +86,7 @@ describe("editor selection", () => {
     expect(await editor.selectedNames()).toEqual(["All types group child"]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("adds to the selection with Shift+click", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -96,6 +102,7 @@ describe("editor selection", () => {
     ]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("bypasses nested-container drill navigation with Alt+click", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("nested-rotated-clipped");
@@ -124,6 +131,7 @@ describe("editor selection", () => {
     expect(await editor.selectedNames()).toEqual(["Deep child square"]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("marquee-selects both fixture nodes from empty canvas space", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -169,6 +177,7 @@ describe("editor selection", () => {
     ]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("shows named-node hover without changing selection", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -188,6 +197,7 @@ describe("editor selection", () => {
   // A locked node resists selection/drag. Pending: no catalog fixture ships a
   // locked node, and the harness exposes no lock-state accessible oracle, so
   // there is nothing to establish or observe.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("does not select a locked node (no locked fixture / lock oracle)", async () => {
     const { app } = createHarness();
     await app.openFixture("all-node-types");
@@ -196,6 +206,7 @@ describe("editor selection", () => {
   // A hidden node is absent from the accessibility mirror. Pending: no fixture
   // ships a hidden node, and asserting absence would mean asserting a
   // non-materialized accessible name (no positive oracle).
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("omits a hidden node from the mirror (no hidden fixture / positive oracle)", async () => {
     const { app } = createHarness();
     await app.openFixture("all-node-types");
@@ -205,6 +216,7 @@ describe("editor selection", () => {
   // harness exposes no Layers-panel-scoped accessible locator, and the panel
   // marks selection only visually — the canvas mirror is the sole accessible
   // selection signal (already asserted above).
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("mirrors selection into the Layers panel (no Layers-panel locator)", async () => {
     const { app } = createHarness();
     await app.openFixture("selection-and-handles");

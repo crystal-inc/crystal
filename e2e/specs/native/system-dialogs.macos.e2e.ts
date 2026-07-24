@@ -19,6 +19,7 @@ describe("macOS system dialogs", () => {
   // Import through the native open panel (NSOpenPanel). Pending: requires a
   // committed sample document (see `files.ts` NOTE) AND a stable native panel
   // automation the product opens from a visible control.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("imports a document through the native open panel (needs sample doc + panel flow)", async () => {
     const target = currentTarget();
     const files = createFileTransport(target);
@@ -27,6 +28,7 @@ describe("macOS system dialogs", () => {
 
   // Open a `glaze://` deep link. Pending: the product registers no deep-link URL
   // scheme yet, so there is nothing for the OS handler to route to.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("opens a glaze:// deep link (no registered URL scheme)", async () => {
     const native = createMacOsShell(currentTarget());
     await native.openDeepLink("glaze://open");
@@ -34,6 +36,7 @@ describe("macOS system dialogs", () => {
 
   // Answer a system permission prompt. Pending: the product requests no OS
   // permissions, so no prompt is raised to accept or dismiss.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("accepts and dismisses a permission prompt (no product permission request)", async () => {
     const native = createMacOsShell(currentTarget());
     await native.acceptPermissionPrompt();
@@ -43,6 +46,7 @@ describe("macOS system dialogs", () => {
   // Round-trip the system pasteboard. Pending: a raw pasteboard round-trip is a
   // native-capability check, not a product-exposed behavior; it is skipped until
   // a product flow (e.g. copy-as-SVG) makes the pasteboard content observable.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("round-trips the system pasteboard (no product pasteboard flow)", async () => {
     const native = createMacOsShell(currentTarget());
     await native.writeClipboard("glaze");

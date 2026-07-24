@@ -14,6 +14,7 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // focused visual oracle rather than a readable property value.
 
 describe("editor transforms", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("moves a node with a real pointer drag and reports the new position", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -26,6 +27,7 @@ describe("editor transforms", () => {
     await editor.waitForPosition({ x: 290, y: 260 });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("cancels an in-flight drag with Escape", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -43,6 +45,7 @@ describe("editor transforms", () => {
     await editor.waitForPosition({ x: 200, y: 200 });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("moves a node through a multi-segment drag path", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -59,6 +62,7 @@ describe("editor transforms", () => {
     await editor.waitForPosition({ x: 240, y: 230 });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("locks a node drag to the dominant axis while Shift is held", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -71,6 +75,7 @@ describe("editor transforms", () => {
     await editor.waitForPosition({ x: 290, y: 200 });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("edits the X and Y position fields by keyboard", async () => {
     const { app, editor, input, target } = createHarness();
     await app.openFixture("single-rectangle");
@@ -96,6 +101,7 @@ describe("editor transforms", () => {
     await editor.waitForPosition({ x: 400, y: 120 });
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("resizes from the bottom-right corner handle (grows width and height)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -114,6 +120,7 @@ describe("editor transforms", () => {
     expect(Number(await height.value())).toBeGreaterThan(beforeH);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("resizes from the top-left corner handle (grows both axes outward)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -132,6 +139,7 @@ describe("editor transforms", () => {
     expect(Number(await height.value())).toBeGreaterThan(beforeH);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("resizes from the right edge handle (width only)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -152,6 +160,7 @@ describe("editor transforms", () => {
     ).toBeLessThanOrEqual(1);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("resizes from the bottom edge handle (height only)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -172,6 +181,7 @@ describe("editor transforms", () => {
     );
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("resizes from the center while Alt-dragging an edge handle", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -190,6 +200,7 @@ describe("editor transforms", () => {
     expect(Number(await width.value())).toBe(300);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("rotates a node from its rotation handle", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -204,6 +215,7 @@ describe("editor transforms", () => {
     await editor.canvas.matchVisual("primary-rect-rotated");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("flips an asymmetric node horizontally", async () => {
     const { app, editor, input, target } = createHarness();
     await applyVisualProfile(target);
@@ -218,6 +230,7 @@ describe("editor transforms", () => {
     await editor.canvas.matchVisual("path-flipped-horizontal");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects a deep child under a rotated clipping parent and exposes its handles", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -239,6 +252,7 @@ describe("editor transforms", () => {
     await editor.canvas.matchVisual("nested-deep-child-selected");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("undoes and redoes a move", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("single-rectangle");
@@ -260,6 +274,7 @@ describe("editor transforms", () => {
   // Dragging near an aligned edge snaps to it. Pending: the snapped position
   // depends on renderer snap thresholds with no dedicated accessible oracle;
   // exact-value assertions would be brittle and are covered in the human passes.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("snaps a dragged node to an aligned edge (no snap oracle)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("selection-and-handles");
@@ -269,6 +284,7 @@ describe("editor transforms", () => {
   // Clipping hides child content beyond a clipping frame. Pending: clipping is a
   // pure visual property with no accessible oracle — covered by the
   // renderer-canonical visual suite (Task 22), not this behavior suite.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("clips child content to its clipping frame (visual-only, covered by Task 22)", async () => {
     const { app } = createHarness();
     await app.openFixture("nested-rotated-clipped");

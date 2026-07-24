@@ -12,6 +12,7 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // focused visual oracle; edit-ENTRY is asserted through the selection signal.
 
 describe("editor text editing", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("enters text-edit mode on a double click", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("text-editing");
@@ -20,6 +21,7 @@ describe("editor text editing", () => {
     expect(await editor.selectedNames()).toEqual(["Editable headline"]);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("types into a text node and commits the edit", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -33,6 +35,7 @@ describe("editor text editing", () => {
     await editor.canvas.matchVisual("headline-retyped");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects across multiple lines with the keyboard", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -44,6 +47,7 @@ describe("editor text editing", () => {
     await editor.canvas.matchVisual("body-multiline-selected");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("undoes a text edit", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -61,6 +65,7 @@ describe("editor text editing", () => {
   // IME composition (dead keys, CJK candidates). Pending: the harness keyboard
   // sends discrete key up/down events, not composition events, so IME input is
   // human-gated.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("accepts IME composition (no composition events)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("text-editing");
@@ -70,6 +75,7 @@ describe("editor text editing", () => {
   // Changes a text node's font size / family via the panel. Pending: the text
   // property controls have no stable public accessible name in the harness
   // contract (font-size is icon-labelled), so there is no readable oracle yet.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("changes font size from the property panel (no stable text-control name)", async () => {
     const { app, editor } = createHarness();
     await app.openFixture("text-editing");

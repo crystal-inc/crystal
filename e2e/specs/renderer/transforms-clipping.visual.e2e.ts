@@ -15,6 +15,7 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 // by the gated runs, not committed by this spec.
 
 describe("renderer visual — transforms and clipping", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures the rotated, nested, clipped hierarchy", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);
@@ -25,6 +26,7 @@ describe("renderer visual — transforms and clipping", () => {
     await editor.canvas.matchVisual("renderer-transforms-clipping");
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures the deep clipped child with its projected selection chrome", async () => {
     const { app, editor, target } = createHarness();
     await applyVisualProfile(target);

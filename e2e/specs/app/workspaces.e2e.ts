@@ -27,6 +27,7 @@ const DELETE_WORKSPACE_NAME = "Delete workspace";
 const EDITOR_PREFERENCES_NAME = "Preferences";
 
 describe("workspace management", () => {
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("creates a workspace and enters its editor", async () => {
     const target = currentTarget();
     const input = createInput(target);
@@ -47,6 +48,7 @@ describe("workspace management", () => {
     await waitForUniqueByAccessibleName(target, EDITOR_PREFERENCES_NAME);
   });
 
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("keeps the picker responsive across a relaunch", async () => {
     const target = currentTarget();
     const input = createInput(target);
@@ -70,6 +72,7 @@ describe("workspace management", () => {
   // addressable — so there is no accessible-name locator for a named card. The
   // desired "workspaces are addressable by name" contract lives in
   // `e2e/specs/future/workspace-open-by-name.e2e.ts`.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("opens a named workspace from the picker (cards expose no accessible name)", async () => {
     const target = currentTarget();
     await waitForUniqueByAccessibleName(target, NEW_WORKSPACE_NAME);
@@ -79,6 +82,7 @@ describe("workspace management", () => {
   // control (a card shows its name as static text; new workspaces are created as
   // "Untitled"). The desired rename contract lives in
   // `e2e/specs/future/workspace-rename.e2e.ts`.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("renames a workspace (no rename control exposed)", async () => {
     const target = currentTarget();
     await waitForUniqueByAccessibleName(target, NEW_WORKSPACE_NAME);
@@ -89,6 +93,7 @@ describe("workspace management", () => {
   // for the accessible-name query without a hover-intent primitive, and (b) it
   // triggers a native `window.confirm` dialog, which the accessible-name harness
   // cannot accept on web. A confirm-less delete flow is the desired contract.
+  // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("deletes a workspace (hover-gated control + native confirm dialog)", async () => {
     const target = currentTarget();
     await waitForUniqueByAccessibleName(target, DELETE_WORKSPACE_NAME);
