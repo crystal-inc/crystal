@@ -2,6 +2,7 @@ import { browser, expect } from "@wdio/globals";
 
 import {
   elementBounds,
+  findAllByAccessibleName,
   findUniqueByAccessibleName,
   isCheckboxChecked,
 } from "../../harness/core/accessibility/element.ts";
@@ -9,6 +10,7 @@ import { waitUntil } from "../../harness/core/wait.ts";
 import { createHarness } from "../../harness/index.ts";
 
 const ACCESSIBILITY_PREFERENCE_NAME = "Adapt canvas for screen readers";
+const PREFERENCES_HEADER_NAME = "Preferences";
 const CANVAS_NAME = "Canvas";
 
 // Behavioral run is human-gated (needs the live web/macOS stack). This spec only
@@ -20,6 +22,24 @@ describe("cross-platform input primitives", () => {
     const { app, input, target } = createHarness();
 
     await app.openFixture("single-rectangle");
+
+    if (
+      (
+        await findAllByAccessibleName(
+          target,
+          ACCESSIBILITY_PREFERENCE_NAME,
+          browser,
+        )
+      ).length === 0
+    ) {
+      await input.clickControl(
+        await findUniqueByAccessibleName(
+          target,
+          PREFERENCES_HEADER_NAME,
+          browser,
+        ),
+      );
+    }
 
     const preference = () =>
       findUniqueByAccessibleName(

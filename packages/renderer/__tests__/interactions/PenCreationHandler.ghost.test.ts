@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { LocalScene } from '@repo/engine/scene';
 import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { PenCreationHandler } from '../../src/interactions/handlers/PenCreationHandler';
+import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 import type { CanvasStateProvider } from '../../src/types';
 
 type ActiveTool = ReturnType<CanvasStateProvider['getActiveTool']>;
@@ -29,6 +30,7 @@ function makeHarness() {
       }),
     },
     getPlugin: vi.fn(() => undefined),
+    interactionTasks: new InteractionTaskScope(),
   };
   return {
     ctx,

@@ -5,6 +5,7 @@ import type { PresenceProvider } from './PresenceProvider';
 import type { WorldTransformCache, SpatialIndex } from '@repo/engine/geometry';
 import type { LocalScene } from '@repo/engine/scene';
 import type { LodFlags } from './lod';
+import type { InteractionTaskScope } from '../interactions/InteractionTaskScope';
 
 export interface Disposable {
   destroy(): void;
@@ -69,6 +70,8 @@ export interface SharedEngineContext {
    * special-case its presence.
    */
   localScene: LocalScene;
+  /** Generation + drain boundary for async work started by input handlers. */
+  interactionTasks: InteractionTaskScope;
   /**
    * Current level-of-detail flags, derived from a quantized viewport zoom by
    * `LodSystem` (with hysteresis). Mutated IN PLACE by `LodSystem` on a zoom

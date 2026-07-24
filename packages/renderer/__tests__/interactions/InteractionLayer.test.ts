@@ -3,6 +3,7 @@ import {
   InteractionLayer,
   BaseInputHandler,
 } from '../../src/interactions/InteractionLayer';
+import { InteractionTaskScope } from '../../src/interactions/InteractionTaskScope';
 
 const layers: InteractionLayer[] = [];
 
@@ -73,6 +74,7 @@ class DefaultCancelHandler extends BaseInputHandler {
 
 function context() {
   const canvas = document.createElement('canvas');
+  const interactionTasks = new InteractionTaskScope();
   let pageId = 'page-a';
   let graph = {};
   let listener: (() => void) | undefined;
@@ -88,6 +90,7 @@ function context() {
         };
       }),
     },
+    interactionTasks,
     swapPage: () => {
       pageId = 'page-b';
       graph = {};
@@ -289,5 +292,84 @@ describe('InteractionLayer', () => {
     layer.initAll(ctx as any);
 
     expect(ctx.canvas.style.touchAction).toBe('none');
+  });
+
+  it('freezes new input, cancels the active gesture, and drains async terminal work', async () => {
+    let finish!: () => void;
+    const terminal = new Promise<void>((resolve) => {
+      finish = resolve;
+    });
+    class AsyncHandler extends MockHandler {
+      override onPointerUp(event: PointerEvent): Promise<void> {
+        super.onPointerUp(event);
+        return terminal;
+      }
+    }
+
+    const layer = createLayer();
+    const handler = new AsyncHandler(10, true);
+    layer.register(handler);
+    const ctx = context();
+    layer.initAll(ctx as any);
+
+    layer.route(pointer('pointerdown', 12, 1), ctx.canvas);
+    layer.route(pointer('pointerup', 12, 0), ctx.canvas);
+
+    let resetStarted = false;
+    const reset = layer.beginReset().then(() => {
+      resetStarted = true;
+    });
+    layer.route(pointer('pointerdown', 13, 1), ctx.canvas);
+
+    await Promise.resolve();
+    expect(resetStarted).toBe(false);
+    expect(handler.handleCalled).toBe(true);
+
+    finish();
+    await reset;
+    expect(resetStarted).toBe(true);
+
+    layer.endReset();
+    handler.handleCalled = false;
+    layer.route(pointer('pointerdown', 14, 1), ctx.canvas);
+    expect(handler.handleCalled).toBe(true);
+  });
+
+  it('cancels an in-flight gesture with the reset reason', async () => {
+    const layer = createLayer();
+    const handler = new MockHandler(10, true);
+    layer.register(handler);
+    const ctx = context();
+    layer.initAll(ctx as any);
+
+    layer.route(pointer('pointerdown', 15, 1), ctx.canvas);
+    await layer.beginReset();
+
+    expect(handler.cancellations).toEqual(['reset']);
+  });
+
+  it('freezes input before invoking cancellation callbacks', async () => {
+    const layer = createLayer();
+    const ctx = context();
+    let pointerDowns = 0;
+    class ReentrantCancelHandler extends MockHandler {
+      override onPointerDown(): void {
+        super.onPointerDown();
+        pointerDowns += 1;
+      }
+      override onCancel(reason: string): void {
+        super.onCancel(reason);
+        layer.route(pointer('pointerdown', 17, 1), ctx.canvas);
+      }
+    }
+    const handler = new ReentrantCancelHandler(10, true);
+    layer.register(handler);
+    layer.initAll(ctx as any);
+
+    layer.route(pointer('pointerdown', 16, 1), ctx.canvas);
+    await layer.beginReset();
+
+    expect(pointerDowns).toBe(1);
+    expect(handler.cancellations).toEqual(['reset']);
   });
 });

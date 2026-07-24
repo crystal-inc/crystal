@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 
 // We import the module fresh per test so singleton state does not leak.
 // Vitest module isolation via vi.resetModules() + dynamic import gives us
@@ -7,12 +7,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 async function freshProvider() {
   vi.resetModules();
   const mod = await import('@/features/editor/core/engine/presenceProvider');
-  return mod.presenceProvider;
+  return mod;
 }
 
 describe('presenceProvider — keyed subscription for local-only AI preview', () => {
   it('subscribeKeyed("ai/preview/*", cb) fires when setLocalKey writes a matching key', async () => {
-    const p = await freshProvider();
+    const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
     const off = p.subscribeKeyed('ai/preview/*', cb);
     p.setLocalKey('ai/preview/run-1', { ops: [] });
@@ -21,7 +21,7 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
   });
 
   it('does not fire for non-matching keys', async () => {
-    const p = await freshProvider();
+    const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
     const off = p.subscribeKeyed('ai/preview/*', cb);
     p.setLocalKey('other/key', { x: 1 });
@@ -30,7 +30,7 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
   });
 
   it('setLocalKey(key, null) fires the listener with null value (treated as deletion)', async () => {
-    const p = await freshProvider();
+    const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
     const off = p.subscribeKeyed('ai/preview/*', cb);
     p.setLocalKey('ai/preview/run-1', { ops: [] });
@@ -42,7 +42,7 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
   });
 
   it('unsubscribe stops future notifications', async () => {
-    const p = await freshProvider();
+    const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
     const off = p.subscribeKeyed('ai/preview/*', cb);
     off();
@@ -51,7 +51,7 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
   });
 
   it('setSharedKey also fires matching subscribeKeyed listeners', async () => {
-    const p = await freshProvider();
+    const { presenceProvider: p } = await freshProvider();
     const cb = vi.fn();
     const off = p.subscribeKeyed('ai/preview/*', cb);
     p.setSharedKey('ai/preview/run-2', { ops: [1, 2] });
@@ -60,7 +60,7 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
   });
 
   it('exact pattern match works alongside prefix patterns', async () => {
-    const p = await freshProvider();
+    const { presenceProvider: p } = await freshProvider();
     const cbExact = vi.fn();
     const cbPrefix = vi.fn();
     const off1 = p.subscribeKeyed('ai/status', cbExact);
@@ -73,5 +73,26 @@ describe('presenceProvider — keyed subscription for local-only AI preview', ()
     expect(cbPrefix).toHaveBeenCalledTimes(2);
     off1();
     off2();
+  });
+
+  it('clearLocalPresence clears gesture and keyed state and notifies subscribers', async () => {
+    const { presenceProvider: p, clearLocalPresence } = await freshProvider();
+    const gestureListener = vi.fn();
+    const keyedListener = vi.fn();
+    p.subscribe(gestureListener);
+    p.subscribeKeyed('*', keyedListener);
+    p.setLocalPresence({ cursor: { x: 1, y: 2 } });
+    p.setLocalKey('ai/preview/run-1', { ops: [] });
+
+    clearLocalPresence();
+
+    expect(p.getLocalPresence()).toBeNull();
+    expect(p.getKeyedPresences().get('local')).toBeUndefined();
+    expect(gestureListener).toHaveBeenCalledTimes(2);
+    expect(keyedListener).toHaveBeenLastCalledWith(
+      'local',
+      'ai/preview/run-1',
+      null,
+    );
   });
 });

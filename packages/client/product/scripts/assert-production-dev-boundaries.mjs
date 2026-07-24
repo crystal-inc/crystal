@@ -23,6 +23,8 @@ export const forbiddenMarkers = Object.freeze([
   'GLAZE_EDITOR_DEVTOOLS_TRACE_INSTALL',
   'editor devtools',
   'glaze-dev-trace-recording',
+  'Reset E2E fixture:',
+  'E2E reset status',
 ]);
 
 export function resolvePackageManagerInvocation(

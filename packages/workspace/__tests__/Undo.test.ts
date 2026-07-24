@@ -148,4 +148,24 @@ describe('Undo', () => {
     expect(doc.undo.undoStackLength).toBe(1);
     await doc.destroy();
   });
+
+  it('clear drops both undo and redo history', async () => {
+    const doc = await WorkspaceTesting.open({ workspaceId: 'undo-clear-all' });
+    const page = doc.getPages()[0]!;
+    await doc.atomic('a', () => {
+      page.sceneGraph.addNode(rect('n1'));
+    });
+    await doc.atomic('b', () => {
+      page.sceneGraph.addNode(rect('n2'));
+    });
+    doc.undo.undo();
+    expect(doc.undo.canUndo()).toBe(true);
+    expect(doc.undo.canRedo()).toBe(true);
+
+    doc.undo.clear();
+
+    expect(doc.undo.canUndo()).toBe(false);
+    expect(doc.undo.canRedo()).toBe(false);
+    await doc.destroy();
+  });
 });

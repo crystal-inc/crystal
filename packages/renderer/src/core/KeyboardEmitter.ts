@@ -7,12 +7,19 @@ type KeyboardCallback = (e: KeyboardEvent) => void;
 export class KeyboardEmitter {
   private keydownListeners = new Set<KeyboardCallback>();
   private keyupListeners = new Set<KeyboardCallback>();
+  private readonly canEmit: () => boolean;
+
+  constructor(canEmit: () => boolean = () => true) {
+    this.canEmit = canEmit;
+  }
 
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (!this.canEmit()) return;
     for (const cb of this.keydownListeners) cb(e);
   };
 
   private onKeyUp = (e: KeyboardEvent): void => {
+    if (!this.canEmit()) return;
     for (const cb of this.keyupListeners) cb(e);
   };
 

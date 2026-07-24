@@ -33,7 +33,11 @@ import {
   type FailureArtifactIdentity,
 } from "./identity.ts";
 import { redactCapabilities, redactUrlCredentials } from "./redaction.ts";
-import { artifactError, readArtifactErrors } from "./state.ts";
+import {
+  artifactError,
+  readArtifactErrors,
+  readLifecycleReport,
+} from "./state.ts";
 
 const MIRROR_EXCERPT_LENGTH = 12_000;
 
@@ -400,6 +404,14 @@ export async function collectFailureArtifacts(
     "input-actions.json",
     `${JSON.stringify(trace, null, 2)}\n`,
   );
+  const lifecycleReport = readLifecycleReport();
+  if (lifecycleReport !== null) {
+    await writeCompleteJson(
+      "fixture-lifecycle",
+      "fixture-lifecycle.json",
+      `${JSON.stringify(lifecycleReport, null, 2)}\n`,
+    );
+  }
 
   let windowRect: WindowRect | null = null;
   try {

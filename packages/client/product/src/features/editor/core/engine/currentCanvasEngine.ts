@@ -1,0 +1,26 @@
+export interface CanvasEngineResetPort {
+  readonly id: string;
+  beginReset(): Promise<void>;
+  endReset(): void;
+  settleApplied(): Promise<boolean>;
+}
+
+let current: CanvasEngineResetPort | null = null;
+const listeners = new Set<() => void>();
+
+export function getCurrentCanvasEngine(): CanvasEngineResetPort | null {
+  return current;
+}
+
+export function publishCurrentCanvasEngine(
+  engine: CanvasEngineResetPort | null,
+): void {
+  if (current === engine) return;
+  current = engine;
+  for (const listener of listeners) listener();
+}
+
+export function subscribeCurrentCanvasEngine(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}

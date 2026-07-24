@@ -23,4 +23,13 @@ describe("canvas accessibility input", () => {
     expect(after.y - before.y).toBeCloseTo(80, 0);
     await editor.canvas.matchVisual("rectangle-moved");
   });
+
+  it("opens the next test with a canonical scene baseline", async () => {
+    const { app, editor } = createHarness();
+    await app.openFixture("single-rectangle");
+
+    await expect(editor.selectedNames()).resolves.toEqual([]);
+    await (await editor.node("Movable rectangle")).click();
+    await editor.waitForPosition({ x: 200, y: 200 });
+  });
 });
