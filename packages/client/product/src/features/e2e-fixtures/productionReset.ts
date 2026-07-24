@@ -46,6 +46,7 @@ import {
   type E2EFixtureEntry,
   type E2EFixtureId,
 } from './fixtureCatalog';
+import { clearPendingE2EClipboardPrecondition } from './E2ECreationSetupControls';
 
 const CANONICAL_SUBTOOLS = {
   move: 'move',
@@ -158,6 +159,7 @@ async function resetTransientState(
   getCurrentLocalScene()?.clearAll();
   clearLocalPresence();
   setInternalClipboard([]);
+  clearPendingE2EClipboardPrecondition();
   await e2eResetRegistry.reset();
   doc.undo.clear();
 }

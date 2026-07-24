@@ -25,6 +25,9 @@ const expectedForbiddenMarkers = [
   'glaze-dev-trace-recording',
   'Reset E2E fixture:',
   'E2E reset status',
+  'Refresh E2E editor probe',
+  'Apply E2E viewport',
+  'E2E pending clipboard precondition',
 ] as const;
 const hasMainGuard = source.includes('if (isMainModule(import.meta.url))');
 

@@ -15,6 +15,8 @@ import type {
 import type { CanvasHarness } from "../../../harness/editor/canvas.ts";
 import type { CreationTool } from "../../../harness/editor/creation.ts";
 import type { EditorHarness } from "../../../harness/editor/editor.ts";
+import type { EditorProbe } from "../../../harness/editor/editorProbe.ts";
+import type { CreationSetup } from "../../../harness/editor/creationSetup.ts";
 import type { EditorHandle } from "../../../harness/editor/handles.ts";
 import type { EditorNode } from "../../../harness/editor/node.ts";
 import type { PointerTargetActions } from "../../../harness/editor/pointerTarget.ts";
@@ -131,6 +133,8 @@ type EditorKeys = AssertTrue<
   Exact<
     keyof EditorHarness,
     | "canvas"
+    | "probe"
+    | "creationSetup"
     | "node"
     | "handle"
     | "property"
@@ -143,6 +147,10 @@ type EditorKeys = AssertTrue<
   >
 >;
 type CanvasSurface = AssertTrue<Exact<EditorHarness["canvas"], CanvasHarness>>;
+type ProbeSurface = AssertTrue<Exact<EditorHarness["probe"], EditorProbe>>;
+type CreationSetupSurface = AssertTrue<
+  Exact<EditorHarness["creationSetup"], CreationSetup>
+>;
 type NodeReturn = AssertTrue<
   Exact<ReturnType<EditorHarness["node"]>, Promise<EditorNode>>
 >;
