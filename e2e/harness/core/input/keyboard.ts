@@ -1,13 +1,13 @@
-import type { InputSequenceExecutor } from "./composer.ts";
+import type { InputProgramExecutor } from "./composer.ts";
 import {
-  compileInputSequence,
+  createInputProgram,
+  inputTick,
   keyDown,
   keyUp,
-  tick,
   typedCharacterDown,
   typedCharacterUp,
   type InputTick,
-} from "./sequence.ts";
+} from "./program.ts";
 
 export interface Keyboard {
   press(chord: string): Promise<void>;
@@ -24,13 +24,15 @@ function chordKeys(chord: string): readonly string[] {
   return tokens;
 }
 
-export function createKeyboard(execute: InputSequenceExecutor): Keyboard {
+export function createKeyboard(execute: InputProgramExecutor): Keyboard {
   return Object.freeze({
     async press(chord: string): Promise<void> {
       const keys = chordKeys(chord);
-      const ticks: InputTick[] = keys.map((key) => tick(keyDown(key)));
-      for (const key of keys.toReversed()) ticks.push(tick(keyUp(key)));
-      await execute(compileInputSequence("keyboard-chord", ticks));
+      const ticks: InputTick[] = keys.map((key) => inputTick([keyDown(key)]));
+      for (const key of keys.toReversed()) {
+        ticks.push(inputTick([keyUp(key)]));
+      }
+      await execute(createInputProgram("keyboard-chord", ticks));
     },
     async type(text: string): Promise<void> {
       if (text.length === 0) {
@@ -39,11 +41,11 @@ export function createKeyboard(execute: InputSequenceExecutor): Keyboard {
       const ticks: InputTick[] = [];
       for (const character of text) {
         ticks.push(
-          tick(typedCharacterDown(character)),
-          tick(typedCharacterUp(character)),
+          inputTick([typedCharacterDown(character)]),
+          inputTick([typedCharacterUp(character)]),
         );
       }
-      await execute(compileInputSequence("keyboard-type", ticks));
+      await execute(createInputProgram("keyboard-type", ticks));
     },
   });
 }

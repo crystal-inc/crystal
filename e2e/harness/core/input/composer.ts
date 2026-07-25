@@ -1,5 +1,4 @@
 import { normalizeHeldKeys, type WheelOptions } from "./gesture.ts";
-import { compileInputProgram, type InputSequence } from "./sequence.ts";
 import {
   createInputProgram,
   inputTick,
@@ -10,6 +9,7 @@ import {
   pointerUp,
   waitTick,
   wheelScroll,
+  type InputProgram,
   type InputTick,
   type PointerButton,
   type ViewportPoint,
@@ -36,7 +36,7 @@ export interface InputComposer {
   perform(): Promise<void>;
 }
 
-export type InputSequenceExecutor = (sequence: InputSequence) => Promise<void>;
+export type InputProgramExecutor = (program: InputProgram) => Promise<void>;
 
 type InputIntent =
   | Readonly<{
@@ -54,7 +54,7 @@ class ComposedInput implements InputComposer {
   readonly #intents: InputIntent[] = [];
   #performed = false;
 
-  constructor(private readonly execute: InputSequenceExecutor) {}
+  constructor(private readonly execute: InputProgramExecutor) {}
 
   #append(intent: InputIntent): this {
     if (this.#performed) throw new Error("Input composer already performed");
@@ -203,15 +203,12 @@ class ComposedInput implements InputComposer {
       }
     }
 
-    const sequence = compileInputProgram(
-      createInputProgram("composed-input", ticks),
-    );
-    await this.execute(sequence);
+    await this.execute(createInputProgram("composed-input", ticks));
   }
 }
 
 export function createInputComposer(
-  execute: InputSequenceExecutor,
+  execute: InputProgramExecutor,
 ): InputComposer {
   return new ComposedInput(execute);
 }

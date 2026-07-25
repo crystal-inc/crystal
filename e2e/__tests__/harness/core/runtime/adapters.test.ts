@@ -3,7 +3,7 @@ import test from "node:test";
 
 import {
   CAPABILITY_DEFINITIONS,
-  SEQUENCE_INPUT_ADAPTER_CAPABILITIES,
+  INPUT_PROGRAM_ADAPTER_CAPABILITIES,
   TARGET_ADAPTERS,
   accessibilityAdapterKey,
   adapterContractViolations,
@@ -13,7 +13,7 @@ import {
   sessionAdapterKey,
   visualAdapterKey,
 } from "../../../../harness/core/runtime/adapters.ts";
-import type { SequenceCapability } from "../../../../harness/core/input/sequence.ts";
+import type { InputCapability } from "../../../../harness/core/input/program.ts";
 import {
   ANDROID_TARGET,
   IOS_TARGET,
@@ -89,32 +89,32 @@ test("focused boundaries resolve explicit platform adapters without fallbacks", 
   assert.equal(evidenceAdapterKey(ANDROID_TARGET), "android-appium");
 });
 
-test("every sequence capability maps explicitly and totally through generic input adapters", () => {
-  const sequenceCapabilities = [
+test("every input program capability maps explicitly and totally through generic input adapters", () => {
+  const programCapabilities = [
     "pointer",
     "keyboard",
     "scrollWheel",
-  ] as const satisfies readonly SequenceCapability[];
-  assert.deepEqual(SEQUENCE_INPUT_ADAPTER_CAPABILITIES, {
+  ] as const satisfies readonly InputCapability[];
+  assert.deepEqual(INPUT_PROGRAM_ADAPTER_CAPABILITIES, {
     pointer: "pointer",
     keyboard: "keyboard",
     scrollWheel: "scrollWheel",
   });
 
   assert.deepEqual(
-    sequenceCapabilities.map((capability) =>
+    programCapabilities.map((capability) =>
       inputAdapterKey(
         WEB_TARGET,
-        SEQUENCE_INPUT_ADAPTER_CAPABILITIES[capability],
+        INPUT_PROGRAM_ADAPTER_CAPABILITIES[capability],
       ),
     ),
     ["web-bidi", "web-bidi", "web-bidi"],
   );
   assert.deepEqual(
-    sequenceCapabilities.map((capability) =>
+    programCapabilities.map((capability) =>
       inputAdapterKey(
         MACOS_TARGET,
-        SEQUENCE_INPUT_ADAPTER_CAPABILITIES[capability],
+        INPUT_PROGRAM_ADAPTER_CAPABILITIES[capability],
       ),
     ),
     ["macos-w3c", "macos-w3c", "macos-w3c"],

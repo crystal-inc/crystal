@@ -4,7 +4,7 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import type { Rect } from "../../../harness/core/input/input.ts";
-import type { HeldKey } from "../../../harness/core/input/sequence.ts";
+import type { HeldKey } from "../../../harness/core/input/program.ts";
 import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
 import { createEditorCanvas } from "../../../harness/editor/canvas.ts";
 import { createPointerTarget } from "../../../harness/editor/pointerTarget.ts";

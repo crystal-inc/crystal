@@ -1,12 +1,12 @@
 import type { InputAdapterKey } from "../runtime/adapters.ts";
 import { clickGesture } from "./gesture.ts";
 import type { InputBinding } from "./binding.ts";
-import type { InputSequenceExecutor } from "./composer.ts";
-import type {
-  InputSequence,
-  PointerSequenceInputSource,
-  ViewportPoint,
-} from "./sequence.ts";
+import type { InputProgramExecutor } from "./composer.ts";
+import {
+  encodeW3cInputProgram,
+  type W3cPointerInputSource,
+} from "./encoding/w3c.ts";
+import type { InputProgram, ViewportPoint } from "./program.ts";
 import { pointInBounds } from "./geometry.ts";
 
 interface PreparedControlActivation {
@@ -20,21 +20,20 @@ interface ControlActivation {
 
 interface ActivationRequest {
   readonly elementId: string;
-  readonly sequence: InputSequence;
+  readonly program: InputProgram;
 }
 
 type ActivationHandler = (request: ActivationRequest) => Promise<void>;
 type ActivationHandlerFactory = (options: {
   readonly driver: WebdriverIO.Browser;
-  readonly executeSequence: InputSequenceExecutor;
+  readonly executeProgram: InputProgramExecutor;
   readonly touchBinding?: InputBinding;
 }) => ActivationHandler;
 
-function requirePointerSource(
-  sequence: InputSequence,
-): PointerSequenceInputSource {
-  const [source] = sequence.sources;
-  if (sequence.sources.length !== 1 || source?.type !== "pointer") {
+function requirePointerSource(program: InputProgram): W3cPointerInputSource {
+  const sources = encodeW3cInputProgram(program);
+  const [source] = sources;
+  if (sources.length !== 1 || source?.type !== "pointer") {
     throw new Error("Control activation requires one pointer source");
   }
   return source;
@@ -42,9 +41,9 @@ function requirePointerSource(
 
 const ACTIVATION_HANDLERS = Object.freeze({
   "web-bidi":
-    ({ executeSequence }) =>
-    async ({ sequence }) => {
-      await executeSequence(sequence);
+    ({ executeProgram }) =>
+    async ({ program }) => {
+      await executeProgram(program);
     },
   "macos-w3c":
     ({ driver }) =>
@@ -57,9 +56,9 @@ const ACTIVATION_HANDLERS = Object.freeze({
         "appium-touch control activation requires its input binding",
       );
     }
-    return async ({ elementId, sequence }) => {
+    return async ({ elementId, program }) => {
       await touchBinding.performControlClick(
-        requirePointerSource(sequence),
+        requirePointerSource(program),
         elementId,
       );
     };
@@ -80,7 +79,7 @@ export function createControlActivation(
       );
       const request = Object.freeze({
         elementId: element.elementId,
-        sequence: clickGesture(point),
+        program: clickGesture(point),
       });
       return Object.freeze({
         point,

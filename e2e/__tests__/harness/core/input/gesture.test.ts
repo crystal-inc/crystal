@@ -17,8 +17,12 @@ import {
   wheelGesture,
   type ClickOptions,
 } from "../../../../harness/core/input/gesture.ts";
+import { encodeW3cInputProgram } from "../../../../harness/core/input/encoding/w3c.ts";
 import { createInput } from "../../../../harness/core/input/input.ts";
-import { viewportPoint } from "../../../../harness/core/input/sequence.ts";
+import {
+  requiredCapabilities,
+  viewportPoint,
+} from "../../../../harness/core/input/program.ts";
 import {
   APPROACH_DURATION_MS,
   DOUBLE_CLICK_PAUSE_MS,
@@ -60,10 +64,12 @@ test("builds gestures from canonical program ticks and explicit wait ticks", () 
 });
 
 function source(
-  sequence: ReturnType<typeof clickGesture>,
+  program: ReturnType<typeof clickGesture>,
   type: "key" | "pointer" | "wheel",
 ) {
-  const result = sequence.sources.find((candidate) => candidate.type === type);
+  const result = encodeW3cInputProgram(program).find(
+    (candidate) => candidate.type === type,
+  );
   assert.ok(result, `missing ${type} source`);
   return result;
 }
@@ -89,10 +95,10 @@ test("locks the named-gesture motion profile and clamps total drag duration", ()
 });
 
 test("movePointerGesture approaches without pressing a button", () => {
-  const sequence = movePointerGesture(START);
+  const program = movePointerGesture(START);
 
-  assert.deepEqual(sequence.requiredCapabilities, ["pointer"]);
-  assert.deepEqual(source(sequence, "pointer").actions, [
+  assert.deepEqual(requiredCapabilities(program), ["pointer"]);
+  assert.deepEqual(source(program, "pointer").actions, [
     {
       type: "pointerMove",
       origin: "viewport",
@@ -183,7 +189,7 @@ for (const heldKey of ["Shift", "Alt", "Meta", "Control", "Space"] as const) {
         key.actions.length,
         source(
           sequence,
-          sequence.sources.some((item) => item.type === "wheel")
+          requiredCapabilities(sequence).includes("scrollWheel")
             ? "wheel"
             : "pointer",
         ).actions.length,
@@ -352,7 +358,7 @@ test("modifier-wheel zoom compiles one synchronized key and wheel sequence", () 
     whileHolding: ["Meta"],
   });
 
-  assert.deepEqual(sequence.requiredCapabilities, ["keyboard", "scrollWheel"]);
+  assert.deepEqual(requiredCapabilities(sequence), ["keyboard", "scrollWheel"]);
   assert.deepEqual(source(sequence, "wheel").actions, [
     { type: "pause", duration: 0 },
     {

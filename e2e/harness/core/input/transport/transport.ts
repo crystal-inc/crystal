@@ -1,5 +1,5 @@
 import {
-  SEQUENCE_INPUT_ADAPTER_CAPABILITIES,
+  INPUT_PROGRAM_ADAPTER_CAPABILITIES,
   inputAdapterKey,
   type InputAdapterKey,
 } from "../../runtime/adapters.ts";
@@ -8,120 +8,108 @@ import {
   recordAction,
   type PhysicalGestureName,
 } from "../actionTrace.ts";
-import type { InputSequence, SequenceInputSource } from "../sequence.ts";
+import { encodeW3cInputProgram } from "../encoding/w3c.ts";
+import {
+  requiredCapabilities,
+  type InputProgram,
+  type InputAction,
+} from "../program.ts";
 import {
   createInputReleaseFailureAttempt,
-  type InputSequenceTransport,
+  type InputProgramTransport,
 } from "./lifecycle.ts";
 import { createMacosInputTransport } from "./macos.ts";
 import type { E2ETarget } from "../../runtime/target.ts";
 import { createWebInputTransport } from "./web.ts";
 
-type SequenceInputAdapterKey = Extract<
+type ProgramInputAdapterKey = Extract<
   InputAdapterKey,
   "web-bidi" | "macos-w3c"
 >;
 
-type InputSequenceTransportFactory = (
+type InputProgramTransportFactory = (
   driver: WebdriverIO.Browser,
-) => InputSequenceTransport;
+) => InputProgramTransport;
 
-const SEQUENCE_TRANSPORTS = Object.freeze({
+const PROGRAM_TRANSPORTS = Object.freeze({
   "web-bidi": createWebInputTransport,
   "macos-w3c": createMacosInputTransport,
-} satisfies Record<SequenceInputAdapterKey, InputSequenceTransportFactory>);
+} satisfies Record<ProgramInputAdapterKey, InputProgramTransportFactory>);
 
-function isSequenceInputAdapterKey(
+function isProgramInputAdapterKey(
   key: InputAdapterKey,
-): key is SequenceInputAdapterKey {
-  return Object.hasOwn(SEQUENCE_TRANSPORTS, key);
+): key is ProgramInputAdapterKey {
+  return Object.hasOwn(PROGRAM_TRANSPORTS, key);
 }
 
-export function createInputSequenceTransport(
+export function createInputProgramTransport(
   target: Readonly<E2ETarget>,
-  sequence: InputSequence,
+  program: InputProgram,
   driver: WebdriverIO.Browser,
-): InputSequenceTransport {
-  if (sequence.requiredCapabilities.length === 0) {
+): InputProgramTransport {
+  const capabilities = requiredCapabilities(program);
+  if (capabilities.length === 0) {
     throw new Error(
-      `Input sequence ${JSON.stringify(sequence.id)} declares no capabilities`,
+      `Input program ${JSON.stringify(program.id)} requires no capabilities`,
     );
   }
 
   const adapterKeys = new Set<InputAdapterKey>();
-  for (const capability of sequence.requiredCapabilities) {
+  for (const capability of capabilities) {
     adapterKeys.add(
-      inputAdapterKey(target, SEQUENCE_INPUT_ADAPTER_CAPABILITIES[capability]),
+      inputAdapterKey(target, INPUT_PROGRAM_ADAPTER_CAPABILITIES[capability]),
     );
   }
 
   if (adapterKeys.size !== 1) {
     throw new Error(
-      `Input sequence ${JSON.stringify(sequence.id)} requires a single sequence transport, but resolved ${adapterKeys.size} different input adapter keys`,
+      `Input program ${JSON.stringify(program.id)} requires a single program transport, but resolved ${adapterKeys.size} different input adapter keys`,
     );
   }
 
   const key = adapterKeys.values().next().value;
   if (key === undefined) throw new Error("Unreachable empty adapter key set");
-  if (!isSequenceInputAdapterKey(key)) {
+  if (!isProgramInputAdapterKey(key)) {
     throw new Error(
-      `Input adapter ${JSON.stringify(key)} has no sequence transport for input sequence ${JSON.stringify(sequence.id)}`,
+      `Input adapter ${JSON.stringify(key)} has no program transport for input program ${JSON.stringify(program.id)}`,
     );
   }
 
-  return SEQUENCE_TRANSPORTS[key](driver);
+  return PROGRAM_TRANSPORTS[key](driver);
 }
 
-const PHYSICAL_GESTURES = Object.freeze({
-  "move-pointer": "movePointer",
-  click: "click",
-  "double-click": "doubleClick",
-  "right-click": "rightClick",
-  "long-press": "longPress",
-  drag: "drag",
-  "drag-through": "drag",
-  "drag-and-cancel": "drag",
-  wheel: "wheel",
-} satisfies Record<string, PhysicalGestureName>);
+const PHYSICAL_GESTURES: Readonly<Record<string, PhysicalGestureName>> =
+  Object.freeze({
+    "move-pointer": "movePointer",
+    click: "click",
+    "double-click": "doubleClick",
+    "right-click": "rightClick",
+    "long-press": "longPress",
+    drag: "drag",
+    "drag-through": "drag",
+    "drag-and-cancel": "drag",
+    wheel: "wheel",
+  });
 
 function physicalGesture(id: string): PhysicalGestureName | "sequence" {
-  const gesture: unknown = Reflect.get(PHYSICAL_GESTURES, id);
-  return typeof gesture === "string"
-    ? (gesture as PhysicalGestureName)
-    : "sequence";
+  return PHYSICAL_GESTURES[id] ?? "sequence";
 }
 
-function actionDuration(
-  action: SequenceInputSource["actions"][number] | undefined,
-): number {
-  return action !== undefined && "duration" in action ? action.duration : 0;
-}
-
-function sequenceDuration(sources: readonly SequenceInputSource[]): number {
-  const tickCount = Math.max(
+function programDuration(program: InputProgram): number {
+  return program.ticks.reduce(
+    (durationMs, tick) => durationMs + tick.durationMs,
     0,
-    ...sources.map((source) => source.actions.length),
   );
-  let durationMs = 0;
-  for (let tickIndex = 0; tickIndex < tickCount; tickIndex += 1) {
-    durationMs += Math.max(
-      0,
-      ...sources.map((source) => actionDuration(source.actions[tickIndex])),
-    );
-  }
-  return durationMs;
 }
 
-function sequenceGeometry(sources: readonly SequenceInputSource[]) {
+function programGeometry(program: InputProgram) {
   const geometry: Array<{ readonly x: number; readonly y: number }> = [];
-  const tickCount = Math.max(
-    0,
-    ...sources.map((source) => source.actions.length),
-  );
-  for (let tickIndex = 0; tickIndex < tickCount; tickIndex += 1) {
-    for (const source of sources) {
-      const action = source.actions[tickIndex];
-      if (action?.type === "pointerMove" || action?.type === "scroll") {
+  for (const tick of program.ticks) {
+    for (const action of tick.actions) {
+      if (
+        (action.device === "pointer" && action.type === "pointerMove") ||
+        action.device === "wheel"
+      ) {
         geometry.push({ x: action.x, y: action.y });
       }
     }
@@ -129,37 +117,46 @@ function sequenceGeometry(sources: readonly SequenceInputSource[]) {
   return geometry;
 }
 
-function sequenceHeldKeys(sources: readonly SequenceInputSource[]) {
+function keyLabel(
+  action: Extract<InputAction, Readonly<{ device: "key" }>>,
+): string {
+  return action.kind === "physicalKey" ? action.key : action.character;
+}
+
+function programHeldKeys(program: InputProgram) {
   const heldKeys: string[] = [];
   const seen = new Set<string>();
-  const keySource = sources.find((source) => source.type === "key");
-  for (const action of keySource?.actions ?? []) {
-    if (action.type === "keyDown" && !seen.has(action.value)) {
-      seen.add(action.value);
-      heldKeys.push(action.value);
+  for (const tick of program.ticks) {
+    for (const action of tick.actions) {
+      if (action.device !== "key" || action.type !== "keyDown") continue;
+      const label = keyLabel(action);
+      if (!seen.has(label)) {
+        seen.add(label);
+        heldKeys.push(label);
+      }
     }
   }
   return heldKeys;
 }
 
-/** Trace exactly one compiled sequence at its whole-request execution boundary. */
-export async function performInputSequence(
-  transport: InputSequenceTransport,
-  sequence: InputSequence,
+/** Trace exactly one semantic program at its whole-request execution boundary. */
+export async function performInputProgram(
+  transport: InputProgramTransport,
+  program: InputProgram,
 ): Promise<void> {
   const attempt = createInputReleaseFailureAttempt();
   const trace = {
-    id: sequence.id,
-    gesture: physicalGesture(sequence.id),
+    id: program.id,
+    gesture: physicalGesture(program.id),
     transport: transport.key,
-    sources: sequence.sources,
-    geometry: sequenceGeometry(sequence.sources),
-    durationMs: sequenceDuration(sequence.sources),
-    heldKeys: sequenceHeldKeys(sequence.sources),
+    sources: encodeW3cInputProgram(program),
+    geometry: programGeometry(program),
+    durationMs: programDuration(program),
+    heldKeys: programHeldKeys(program),
   } as const;
 
   try {
-    await transport.perform(sequence, attempt);
+    await transport.perform(program, attempt);
     recordAction({ ...trace, outcome: "succeeded" });
   } catch (error: unknown) {
     try {

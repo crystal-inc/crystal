@@ -2,8 +2,8 @@ import { browser } from "@wdio/globals";
 
 import { inputAdapterKey } from "../core/runtime/adapters.ts";
 import { createControlActivation } from "../core/input/controlActivation.ts";
-import type { InputSequenceExecutor } from "../core/input/composer.ts";
-import { createInputSequenceTransport } from "../core/input/transport/transport.ts";
+import type { InputProgramExecutor } from "../core/input/composer.ts";
+import { createInputProgramTransport } from "../core/input/transport/transport.ts";
 import { createKeyboard, type Keyboard } from "../core/input/keyboard.ts";
 import {
   CapabilityUnavailableError,
@@ -92,15 +92,15 @@ export function createMacOsShell(target: Readonly<E2ETarget>): MacOsShell {
   // The macOS key binding is the same one `createInput` uses for the macOS
   // target, so menu key equivalents and dialog typing go through the exact W3C
   // action path the rest of the harness does — no parallel keystroke logic.
-  const executeSequence: InputSequenceExecutor = async (sequence) => {
-    await createInputSequenceTransport(target, sequence, browser).perform(
-      sequence,
+  const executeProgram: InputProgramExecutor = async (program) => {
+    await createInputProgramTransport(target, program, browser).perform(
+      program,
     );
   };
-  const keyboard: Keyboard = createKeyboard(executeSequence);
+  const keyboard: Keyboard = createKeyboard(executeProgram);
   const controlActivation = createControlActivation(
     inputAdapterKey(target, "pointer"),
-    { driver: browser, executeSequence },
+    { driver: browser, executeProgram },
   );
   const clickElement = async (selector: string): Promise<void> => {
     const candidate = browser.$(selector);

@@ -1,7 +1,7 @@
 import type {
-  PointerButton,
-  PointerStep,
-} from "../../../../harness/core/input/binding.ts";
+  W3cPointerButton,
+  W3cPointerInputSource,
+} from "../../../../harness/core/input/encoding/w3c.ts";
 
 /**
  * Test-only assertion helper for the gesture suite. It reduces a pointer step
@@ -19,14 +19,14 @@ export type PointerTraceToken =
   | `up:${PointerButtonLabel}`
   | `pause:${number}`;
 
-const BUTTON_LABELS: Readonly<Record<PointerButton, PointerButtonLabel>> =
+const BUTTON_LABELS: Readonly<Record<W3cPointerButton, PointerButtonLabel>> =
   Object.freeze({ 0: "left", 1: "middle", 2: "right" });
 
 /**
  * One token per step (`['move', 'down:left', 'up:left']`, …), preserving order.
  */
 export function pointerTrace(
-  steps: readonly PointerStep[],
+  steps: W3cPointerInputSource["actions"],
 ): readonly PointerTraceToken[] {
   return steps.map((step): PointerTraceToken => {
     switch (step.type) {
