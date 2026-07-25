@@ -1,0 +1,15 @@
+[package]
+name = "tauri-plugin-glaze-e2e-input"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.96.0"
+publish = false
+links = "tauri-plugin-glaze-e2e-input"
+
+[dependencies]
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+tauri = { version = "~2.11.5", features = ["macos-private-api"] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }
