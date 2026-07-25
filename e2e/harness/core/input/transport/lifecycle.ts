@@ -1,9 +1,9 @@
-import type { InputSequence } from "../sequence.ts";
+import type { InputProgram } from "../program.ts";
 
-export interface InputSequenceTransport {
+export interface InputProgramTransport {
   readonly key: "web-bidi" | "macos-w3c";
   perform(
-    sequence: InputSequence,
+    program: InputProgram,
     attempt?: InputReleaseFailureAttempt,
   ): Promise<void>;
 }

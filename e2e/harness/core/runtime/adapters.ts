@@ -5,7 +5,7 @@ import {
   type E2ETarget,
   type HarnessCapability,
 } from "./target.ts";
-import type { SequenceCapability } from "../input/sequence.ts";
+import type { InputCapability } from "../input/program.ts";
 
 export type AdapterSlot =
   | "accessibility"
@@ -53,15 +53,15 @@ export type InputAdapterCapability = Extract<
 >;
 
 /**
- * Explicit bridge from the pure sequence compiler's capability vocabulary to
+ * Explicit bridge from the canonical input program's capability vocabulary to
  * the wider input-adapter vocabulary. The total record makes a newly added
- * sequence capability a compile error until its adapter meaning is declared.
+ * input capability a compile error until its adapter meaning is declared.
  */
-export const SEQUENCE_INPUT_ADAPTER_CAPABILITIES = Object.freeze({
+export const INPUT_PROGRAM_ADAPTER_CAPABILITIES = Object.freeze({
   pointer: "pointer",
   keyboard: "keyboard",
   scrollWheel: "scrollWheel",
-} satisfies Record<SequenceCapability, InputAdapterCapability>);
+} satisfies Record<InputCapability, InputAdapterCapability>);
 
 export type AccessibilityAdapterKey =
   | "web-aria"

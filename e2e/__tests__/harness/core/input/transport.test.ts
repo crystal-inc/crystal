@@ -2,23 +2,24 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
-import { createInputSequenceTransport } from "../../../../harness/core/input/transport/transport.ts";
+import { createInputProgramTransport } from "../../../../harness/core/input/transport/transport.ts";
 import {
   InputPerformAndReleaseError,
   createInputReleaseFailureAttempt,
   performAndReleaseInputActions,
-  type InputSequenceTransport,
+  type InputProgramTransport,
 } from "../../../../harness/core/input/transport/lifecycle.ts";
 import {
-  compileInputSequence,
+  createInputProgram,
+  inputTick,
   keyDown,
   keyUp,
   pointerMove,
-  tick,
   viewportPoint,
   wheelScroll,
-  type InputSequence,
-} from "../../../../harness/core/input/sequence.ts";
+  type InputProgram,
+} from "../../../../harness/core/input/program.ts";
+import { encodeW3cInputProgram } from "../../../../harness/core/input/encoding/w3c.ts";
 import { createMacosInputTransport } from "../../../../harness/core/input/transport/macos.ts";
 import {
   CapabilityUnavailableError,
@@ -33,14 +34,17 @@ function browserDriver(driver: object): WebdriverIO.Browser {
   return driver as unknown as WebdriverIO.Browser;
 }
 
-function allSourceSequence(): InputSequence {
-  return compileInputSequence("all-sources", [
-    tick(
-      keyDown("Shift"),
-      pointerMove(viewportPoint(10, 20), 120),
-      wheelScroll(viewportPoint(30, 40), 5, -8, 100),
+function allSourceProgram(): InputProgram {
+  return createInputProgram("all-sources", [
+    inputTick(
+      [
+        keyDown("Shift"),
+        pointerMove(viewportPoint(10, 20)),
+        wheelScroll(viewportPoint(30, 40), 5, -8),
+      ],
+      120,
     ),
-    tick(keyUp("Shift")),
+    inputTick([keyUp("Shift")]),
   ]);
 }
 
@@ -87,11 +91,11 @@ test("last-mile transports depend on a neutral lifecycle leaf, not the resolver"
   assert.match(resolver, /from\s+["']\.\/lifecycle\.ts["']/);
   assert.doesNotMatch(
     resolver,
-    /export\s+(?:const|type)\s+(?:SEQUENCE_TRANSPORTS|InputSequenceTransportFactory)/,
+    /export\s+(?:const|type)\s+(?:PROGRAM_TRANSPORTS|InputProgramTransportFactory)/,
   );
 });
 
-test("resolves every web sequence capability once and selects one transport", async () => {
+test("resolves every web program capability once and selects one transport", async () => {
   const checks: string[] = [];
   const supports = new Proxy(WEB_TARGET.supports, {
     get(target, property, receiver) {
@@ -105,7 +109,7 @@ test("resolves every web sequence capability once and selects one transport", as
     },
   });
   const target = { ...WEB_TARGET, supports };
-  const sequence = allSourceSequence();
+  const program = allSourceProgram();
   const calls: unknown[] = [];
   const driver = browserDriver({
     isBidi: true,
@@ -120,20 +124,20 @@ test("resolves every web sequence capability once and selects one transport", as
     },
   });
 
-  const transport = createInputSequenceTransport(target, sequence, driver);
+  const transport = createInputProgramTransport(target, program, driver);
 
   assert.equal(transport.key, "web-bidi");
   assert.deepEqual(checks, ["pointer", "keyboard", "scrollWheel"]);
-  await transport.perform(sequence);
+  await transport.perform(program);
   assert.equal(calls.length, 2);
 });
 
-test("selects one macOS transport for a whole multi-source sequence", async () => {
-  const sequence = allSourceSequence();
+test("selects one macOS transport for a whole multi-source program", async () => {
+  const program = allSourceProgram();
   const calls: unknown[] = [];
-  const transport = createInputSequenceTransport(
+  const transport = createInputProgramTransport(
     MACOS_TARGET,
-    sequence,
+    program,
     browserDriver({
       async performActions(sources: unknown) {
         calls.push(sources);
@@ -145,20 +149,20 @@ test("selects one macOS transport for a whole multi-source sequence", async () =
   );
 
   assert.equal(transport.key, "macos-w3c");
-  await transport.perform(sequence);
-  assert.deepEqual(calls, [sequence.sources, "release"]);
+  await transport.perform(program);
+  assert.deepEqual(calls, [encodeW3cInputProgram(program), "release"]);
 });
 
 test("fails unsupported and unregistered capabilities before driver access", () => {
-  const keyboard = compileInputSequence("keyboard", [
-    tick(keyDown("A")),
-    tick(keyUp("A")),
+  const keyboard = createInputProgram("keyboard", [
+    inputTick([keyDown("A")]),
+    inputTick([keyUp("A")]),
   ]);
-  const pointer = compileInputSequence("pointer", [
-    tick(pointerMove(viewportPoint(1, 2))),
+  const pointer = createInputProgram("pointer", [
+    inputTick([pointerMove(viewportPoint(1, 2))]),
   ]);
 
-  for (const [sequence, check] of [
+  for (const [program, check] of [
     [
       keyboard,
       (error: unknown) =>
@@ -168,13 +172,12 @@ test("fails unsupported and unregistered capabilities before driver access", () 
     [
       pointer,
       (error: unknown) =>
-        /appium-touch.*sequence transport/i.test(String(error)),
+        /appium-touch.*program transport/i.test(String(error)),
     ],
   ] as const) {
     const recording = inaccessibleDriver();
     assert.throws(
-      () =>
-        createInputSequenceTransport(IOS_TARGET, sequence, recording.driver),
+      () => createInputProgramTransport(IOS_TARGET, program, recording.driver),
       check,
     );
     assert.deepEqual(recording.accesses, []);
@@ -182,9 +185,9 @@ test("fails unsupported and unregistered capabilities before driver access", () 
 });
 
 test("rejects mixed adapter keys without splitting or accessing the driver", () => {
-  const sequence = compileInputSequence("mixed", [
-    tick(keyDown("Shift"), pointerMove(viewportPoint(1, 2))),
-    tick(keyUp("Shift")),
+  const program = createInputProgram("mixed", [
+    inputTick([keyDown("Shift"), pointerMove(viewportPoint(1, 2))]),
+    inputTick([keyUp("Shift")]),
   ]);
   const ids = [WEB_TARGET.id, MACOS_TARGET.id];
   const mixedTarget = {
@@ -199,32 +202,31 @@ test("rejects mixed adapter keys without splitting or accessing the driver", () 
   const recording = inaccessibleDriver();
 
   assert.throws(
-    () => createInputSequenceTransport(mixedTarget, sequence, recording.driver),
-    /different input adapter|single sequence transport/i,
+    () => createInputProgramTransport(mixedTarget, program, recording.driver),
+    /different input adapter|single program transport/i,
   );
   assert.deepEqual(recording.accesses, []);
 });
 
-test("rejects a sequence with no required capabilities before driver access", () => {
+test("rejects a program with no required capabilities before driver access", () => {
   const recording = inaccessibleDriver();
-  const sequence: InputSequence = Object.freeze({
+  const program: InputProgram = {
     id: "no-capabilities",
-    requiredCapabilities: Object.freeze([]),
-    sources: Object.freeze([]),
-  });
+    ticks: [],
+  };
 
   assert.throws(
-    () => createInputSequenceTransport(WEB_TARGET, sequence, recording.driver),
-    /declares no capabilities/i,
+    () => createInputProgramTransport(WEB_TARGET, program, recording.driver),
+    /requires no capabilities/i,
   );
   assert.deepEqual(recording.accesses, []);
 });
 
 interface TransportFixture {
   readonly label: string;
-  readonly key: InputSequenceTransport["key"];
+  readonly key: InputProgramTransport["key"];
   readonly calls: unknown[];
-  readonly transport: InputSequenceTransport;
+  readonly transport: InputProgramTransport;
   readonly performError?: Error;
   readonly releaseError?: Error;
 }
@@ -292,28 +294,34 @@ function macosFixture(
   };
 }
 
-test("web sends the raw whole sequence once then releases its context", async () => {
-  const sequence = allSourceSequence();
+test("web encodes the whole program once then releases its context", async () => {
+  const program = allSourceProgram();
   const fixture = webFixture();
 
-  await fixture.transport.perform(sequence);
+  await fixture.transport.perform(program);
 
   assert.equal(fixture.transport.key, fixture.key);
   assert.deepEqual(fixture.calls, [
     ["tree", { maxDepth: 0 }],
-    ["perform", { context: "web-context", actions: sequence.sources }],
+    [
+      "perform",
+      { context: "web-context", actions: encodeW3cInputProgram(program) },
+    ],
     ["release", { context: "web-context" }],
   ]);
 });
 
-test("macOS sends the raw whole sequence once then releases actions", async () => {
-  const sequence = allSourceSequence();
+test("macOS encodes the whole program once then releases actions", async () => {
+  const program = allSourceProgram();
   const fixture = macosFixture();
 
-  await fixture.transport.perform(sequence);
+  await fixture.transport.perform(program);
 
   assert.equal(fixture.transport.key, fixture.key);
-  assert.deepEqual(fixture.calls, [["perform", sequence.sources], ["release"]]);
+  assert.deepEqual(fixture.calls, [
+    ["perform", encodeW3cInputProgram(program)],
+    ["release"],
+  ]);
 });
 
 for (const createFixture of [webFixture, macosFixture]) {
@@ -322,7 +330,7 @@ for (const createFixture of [webFixture, macosFixture]) {
     const fixture = createFixture({ performError: primary });
 
     await assert.rejects(
-      fixture.transport.perform(allSourceSequence()),
+      fixture.transport.perform(allSourceProgram()),
       (error: unknown) => error === primary,
     );
     assert.equal(
@@ -337,7 +345,7 @@ for (const createFixture of [webFixture, macosFixture]) {
     const fixture = createFixture({ releaseError: release });
 
     await assert.rejects(
-      fixture.transport.perform(allSourceSequence()),
+      fixture.transport.perform(allSourceProgram()),
       (error: unknown) => error === release,
     );
   });
@@ -352,7 +360,7 @@ for (const createFixture of [webFixture, macosFixture]) {
     const attempt = createInputReleaseFailureAttempt();
 
     await assert.rejects(
-      fixture.transport.perform(allSourceSequence(), attempt),
+      fixture.transport.perform(allSourceProgram(), attempt),
       (error: unknown) => {
         assert.equal(error, primary);
         assert.deepEqual(attempt.consume(error), {
@@ -520,7 +528,7 @@ test("web context validation fails before perform and does not release", async (
     webFixture({ contexts: [] }),
     webFixture({ contexts: ["one", "two"] }),
   ]) {
-    await assert.rejects(fixture.transport.perform(allSourceSequence()));
+    await assert.rejects(fixture.transport.perform(allSourceProgram()));
     assert.equal(
       fixture.calls.some((call) =>
         ["perform", "release"].includes(String((call as unknown[])[0])),
@@ -552,11 +560,8 @@ test("missing driver commands fail before a perform attempt and do not release",
     }),
   );
 
-  await assert.rejects(
-    web.perform(allSourceSequence()),
-    /inputPerformActions/i,
-  );
-  await assert.rejects(macos.perform(allSourceSequence()), /performActions/i);
+  await assert.rejects(web.perform(allSourceProgram()), /inputPerformActions/i);
+  await assert.rejects(macos.perform(allSourceProgram()), /performActions/i);
   assert.equal(webReleases, 0);
   assert.equal(macosReleases, 0);
 });

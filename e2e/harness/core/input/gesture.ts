@@ -1,4 +1,3 @@
-import { compileInputProgram, type InputSequence } from "./sequence.ts";
 import {
   createInputProgram,
   inputTick,
@@ -11,6 +10,7 @@ import {
   waitTick,
   wheelScroll,
   type HeldKey,
+  type InputProgram,
   type InputTick,
   type PointerButton,
   type ViewportPoint,
@@ -83,7 +83,7 @@ function compileGesture(
   id: string,
   body: readonly InputTick[],
   options: ModifierOptions,
-): InputSequence {
+): InputProgram {
   const modifiers = normalizeHeldKeys(options);
   if (body.length === 0) throw new Error("Gesture requires an input action");
   const ticks: InputTick[] = modifiers.map((modifier) =>
@@ -92,7 +92,7 @@ function compileGesture(
   ticks.push(...body);
   for (const modifier of modifiers.toReversed())
     ticks.push(inputTick([keyUp(modifier)]));
-  return compileInputProgram(createInputProgram(id, ticks));
+  return createInputProgram(id, ticks);
 }
 
 function approach(point: ViewportPoint): InputTick {
@@ -102,14 +102,14 @@ function approach(point: ViewportPoint): InputTick {
 export function movePointerGesture(
   point: ViewportPoint,
   options: ModifierOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture("move-pointer", [approach(point)], options);
 }
 
 export function clickGesture(
   point: ViewportPoint,
   options: ClickOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "click",
     [
@@ -124,7 +124,7 @@ export function clickGesture(
 export function doubleClickGesture(
   point: ViewportPoint,
   options: ClickOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "double-click",
     [
@@ -142,7 +142,7 @@ export function doubleClickGesture(
 export function rightClickGesture(
   point: ViewportPoint,
   options: ClickOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "right-click",
     [
@@ -157,7 +157,7 @@ export function rightClickGesture(
 export function longPressGesture(
   point: ViewportPoint,
   options: ClickOptions = {},
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "long-press",
     [
@@ -174,7 +174,7 @@ export function dragGesture(
   start: ViewportPoint,
   end: ViewportPoint,
   options: GestureOptions = {},
-): InputSequence {
+): InputProgram {
   const button = options.button ?? "left";
   return compileGesture(
     "drag",
@@ -192,7 +192,7 @@ export function dragByGesture(
   start: ViewportPoint,
   delta: Point,
   options: GestureOptions = {},
-): InputSequence {
+): InputProgram {
   if (!Number.isFinite(delta.x) || !Number.isFinite(delta.y)) {
     throw new Error("Pointer drag requires a finite delta");
   }
@@ -207,7 +207,7 @@ export function dragByGesture(
 export function dragThroughGesture(
   points: readonly ViewportPoint[],
   options: GestureOptions = {},
-): InputSequence {
+): InputProgram {
   if (points.length < 2) {
     throw new Error("Drag through requires at least two points");
   }
@@ -233,7 +233,7 @@ export function dragAndCancelGesture(
   start: ViewportPoint,
   end: ViewportPoint,
   options: GestureOptions = {},
-): InputSequence {
+): InputProgram {
   const button = options.button ?? "left";
   return compileGesture(
     "drag-and-cancel",
@@ -252,7 +252,7 @@ export function dragAndCancelGesture(
 export function wheelGesture(
   point: ViewportPoint,
   options: WheelOptions,
-): InputSequence {
+): InputProgram {
   return compileGesture(
     "wheel",
     [

@@ -23,13 +23,20 @@ import type { InputBinding } from "./binding.ts";
 import {
   createInputComposer,
   type InputComposer,
-  type InputSequenceExecutor,
+  type InputProgramExecutor,
 } from "./composer.ts";
-import type { InputSequence, PointerSequenceInputSource } from "./sequence.ts";
-import { viewportPoint } from "./sequence.ts";
 import {
-  createInputSequenceTransport,
-  performInputSequence,
+  encodeW3cInputProgram,
+  type W3cPointerInputSource,
+} from "./encoding/w3c.ts";
+import {
+  requiredCapabilities,
+  viewportPoint,
+  type InputProgram,
+} from "./program.ts";
+import {
+  createInputProgramTransport,
+  performInputProgram,
 } from "./transport/transport.ts";
 import type { Keyboard } from "./keyboard.ts";
 import { createKeyboard } from "./keyboard.ts";
@@ -55,7 +62,7 @@ export {
   type Rect,
   type RelativePoint,
 } from "./geometry.ts";
-export { viewportPoint, type ViewportPoint } from "./sequence.ts";
+export { viewportPoint, type ViewportPoint } from "./program.ts";
 export type {
   BoundsDragOptions,
   ClickOptions,
@@ -88,10 +95,11 @@ export class InputUnavailableError extends Error {
 }
 
 function requireSinglePointerSource(
-  sequence: InputSequence,
-): PointerSequenceInputSource {
-  const [source] = sequence.sources;
-  if (sequence.sources.length !== 1 || source?.type !== "pointer") {
+  program: InputProgram,
+): W3cPointerInputSource {
+  const sources = encodeW3cInputProgram(program);
+  const [source] = sources;
+  if (sources.length !== 1 || source?.type !== "pointer") {
     throw new Error(
       "Single-pointer input fallback requires exactly one pointer source",
     );
@@ -99,11 +107,11 @@ function requireSinglePointerSource(
   return source;
 }
 
-export async function performSinglePointerSequence(
+export async function performSinglePointerProgram(
   binding: InputBinding,
-  sequence: InputSequence,
+  program: InputProgram,
 ): Promise<void> {
-  await binding.perform(requireSinglePointerSource(sequence));
+  await binding.perform(requireSinglePointerSource(program));
 }
 
 async function performPinchWithTrace(
@@ -164,27 +172,25 @@ export interface Input extends PointerInput {
 
 type NamedExecutorFactory = (options: {
   readonly adapterKey: InputAdapterKey;
-  readonly executeSequence: InputSequenceExecutor;
+  readonly executeProgram: InputProgramExecutor;
   readonly binding?: InputBinding;
-}) => InputSequenceExecutor;
+}) => InputProgramExecutor;
 
 const NAMED_EXECUTOR_POLICIES = Object.freeze({
-  "web-bidi": ({ executeSequence }) => executeSequence,
-  "macos-w3c": ({ executeSequence }) => executeSequence,
+  "web-bidi": ({ executeProgram }) => executeProgram,
+  "macos-w3c": ({ executeProgram }) => executeProgram,
   "appium-touch":
     ({ adapterKey, binding }) =>
-    async (sequence) => {
+    async (program) => {
       if (binding === undefined) {
         throw new Error("appium-touch named input requires its input binding");
       }
       try {
-        await performSinglePointerSequence(binding, sequence);
+        await performSinglePointerProgram(binding, program);
       } catch (error: unknown) {
-        if (
-          sequence.sources.length !== 1 ||
-          sequence.sources[0]?.type !== "pointer"
-        ) {
-          throw new InputUnavailableError(adapterKey, sequence.id, error);
+        const capabilities = requiredCapabilities(program);
+        if (capabilities.length !== 1 || capabilities[0] !== "pointer") {
+          throw new InputUnavailableError(adapterKey, program.id, error);
         }
         throw error;
       }
@@ -208,36 +214,36 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       : undefined;
   const transports = new Map<
     string,
-    ReturnType<typeof createInputSequenceTransport>
+    ReturnType<typeof createInputProgramTransport>
   >();
 
-  const executeSequence: InputSequenceExecutor = async (sequence) => {
-    const capabilityKey = sequence.requiredCapabilities.join("\u0000");
+  const executeProgram: InputProgramExecutor = async (program) => {
+    const capabilityKey = requiredCapabilities(program).join("\u0000");
     let transport = transports.get(capabilityKey);
     if (transport === undefined) {
       try {
-        transport = createInputSequenceTransport(target, sequence, browser);
+        transport = createInputProgramTransport(target, program, browser);
       } catch (error: unknown) {
-        throw new InputUnavailableError(pointerAdapterKey, sequence.id, error);
+        throw new InputUnavailableError(pointerAdapterKey, program.id, error);
       }
       transports.set(capabilityKey, transport);
     }
-    await performInputSequence(transport, sequence);
+    await performInputProgram(transport, program);
   };
 
   const executeNamed = NAMED_EXECUTOR_POLICIES[pointerAdapterKey]({
     adapterKey: pointerAdapterKey,
-    executeSequence,
+    executeProgram,
     ...(touchBinding === undefined ? {} : { binding: touchBinding }),
   });
   const controlActivation = createControlActivation(pointerAdapterKey, {
     driver: browser,
-    executeSequence,
+    executeProgram,
     ...(touchBinding === undefined ? {} : { touchBinding }),
   });
 
   return Object.freeze({
-    keyboard: createKeyboard(executeSequence),
+    keyboard: createKeyboard(executeProgram),
     async clickControl(element: WebdriverIO.Element): Promise<void> {
       const activation = await controlActivation.prepare(element);
       await activation.activate();
@@ -325,7 +331,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       );
     },
     sequence(): InputComposer {
-      return createInputComposer(executeSequence);
+      return createInputComposer(executeProgram);
     },
   });
 }

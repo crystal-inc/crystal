@@ -1,12 +1,13 @@
 import {
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
-  type InputSequenceTransport,
+  type InputProgramTransport,
 } from "./lifecycle.ts";
-import type { InputSequence } from "../sequence.ts";
+import { encodeW3cInputProgram, type W3cInputSource } from "../encoding/w3c.ts";
+import type { InputProgram } from "../program.ts";
 
-function bidiActionsPayload(sequence: InputSequence) {
-  return sequence.sources.map((source) => {
+function bidiActionsPayload(sources: readonly W3cInputSource[]) {
+  return sources.map((source) => {
     switch (source.type) {
       case "pointer":
         return {
@@ -73,11 +74,11 @@ async function topLevelContext(driver: WebdriverIO.Browser): Promise<string> {
 
 export function createWebInputTransport(
   driver: WebdriverIO.Browser,
-): InputSequenceTransport {
+): InputProgramTransport {
   return Object.freeze({
     key: "web-bidi" as const,
     async perform(
-      sequence: InputSequence,
+      program: InputProgram,
       attempt?: InputReleaseFailureAttempt,
     ): Promise<void> {
       const context = await topLevelContext(driver);
@@ -85,7 +86,7 @@ export function createWebInputTransport(
         async () => {
           await driver.inputPerformActions({
             context,
-            actions: bidiActionsPayload(sequence),
+            actions: bidiActionsPayload(encodeW3cInputProgram(program)),
           });
         },
         async () => {

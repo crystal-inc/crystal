@@ -14,18 +14,23 @@ import { clickGesture } from "../../../../harness/core/input/gesture.ts";
 import {
   createInput,
   InputUnavailableError,
-  performSinglePointerSequence,
+  performSinglePointerProgram,
   pointInBounds,
   type DragDestination,
   type RelativePoint,
 } from "../../../../harness/core/input/input.ts";
-import type {
-  InputBinding,
-  InputSource,
-} from "../../../../harness/core/input/binding.ts";
-import type { InputSequence } from "../../../../harness/core/input/sequence.ts";
-import { viewportPoint } from "../../../../harness/core/input/sequence.ts";
-import { performInputSequence } from "../../../../harness/core/input/transport/transport.ts";
+import type { InputBinding } from "../../../../harness/core/input/binding.ts";
+import {
+  encodeW3cInputProgram,
+  type W3cKeyInputSource,
+  type W3cInputSource,
+  type W3cPointerInputSource,
+} from "../../../../harness/core/input/encoding/w3c.ts";
+import {
+  viewportPoint,
+  type InputProgram,
+} from "../../../../harness/core/input/program.ts";
+import { performInputProgram } from "../../../../harness/core/input/transport/transport.ts";
 import {
   performAndReleaseInputActions,
   type InputReleaseFailureAttempt,
@@ -47,7 +52,7 @@ const TARGET = Object.freeze({
 interface WebRecording {
   readonly performCalls: Array<{
     readonly context: string;
-    readonly actions: InputSequence["sources"];
+    readonly actions: readonly W3cInputSource[];
   }>;
   readonly releaseCalls: Array<{ readonly context: string }>;
   readonly classicCalls: string[];
@@ -94,7 +99,7 @@ function installWebBrowser(options?: {
 }
 
 interface MacRecording {
-  readonly performCalls: Array<InputSequence["sources"]>;
+  readonly performCalls: Array<readonly W3cInputSource[]>;
   readonly releaseCalls: number[];
   readonly executeCalls: Array<{
     readonly command: string;
@@ -120,7 +125,7 @@ function installMacBrowser(options?: {
         classicCalls.push("action");
         throw new Error("classic action must not be used");
       },
-      async performActions(sources: InputSequence["sources"]) {
+      async performActions(sources: readonly W3cInputSource[]) {
         performCalls.push(sources);
         if (options?.performError !== undefined) throw options.performError;
       },
@@ -257,6 +262,45 @@ test("public pointer input exposes only the approved physical day-zero surface",
   }
 });
 
+test("Appium binding accepts only encoded pointer sources as an ordinary object", () => {
+  const bindingSource = readFileSync(
+    new URL("../../../../harness/core/input/binding.ts", import.meta.url),
+    "utf8",
+  );
+  const touchSource = readFileSync(
+    new URL("../../../../harness/core/input/touch.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(
+    bindingSource,
+    /perform\(source: W3cPointerInputSource\): Promise<void>/,
+  );
+  assert.doesNotMatch(
+    bindingSource,
+    /\b(?:InputSource|PointerInputSource|PointerStep)\b/,
+  );
+  assert.match(
+    touchSource,
+    /async perform\(source: W3cPointerInputSource\): Promise<void>/,
+  );
+  assert.doesNotMatch(touchSource, /case "key"|case "wheel"|Object\.freeze/);
+
+  if (false) {
+    const binding: InputBinding = {
+      async perform() {},
+      async performControlClick() {},
+    };
+    const keySource: W3cKeyInputSource = {
+      type: "key",
+      id: "glaze-keyboard",
+      actions: [],
+    };
+    // @ts-expect-error Appium bindings accept encoded pointer sources only.
+    binding.perform(keySource);
+  }
+});
+
 function namedGestureOperations(input: ReturnType<typeof createInput>): Array<{
   readonly name: string;
   readonly perform: () => Promise<void>;
@@ -316,7 +360,7 @@ function namedGestureOperations(input: ReturnType<typeof createInput>): Array<{
 }
 
 function assertCompleteSources(
-  sources: InputSequence["sources"] | undefined,
+  sources: readonly W3cInputSource[] | undefined,
   sourceTypes: readonly string[],
   message: string,
 ): void {
@@ -449,7 +493,7 @@ test("control activation resolves element geometry only through its injected dri
     false,
   );
   const injectedRectCalls: string[] = [];
-  const sequences: InputSequence[] = [];
+  const programs: InputProgram[] = [];
   const driver = {
     async getElementRect(receivedElementId: string) {
       injectedRectCalls.push(receivedElementId);
@@ -458,15 +502,15 @@ test("control activation resolves element geometry only through its injected dri
   } as WebdriverIO.Browser;
   const activation = await createControlActivation("web-bidi", {
     driver,
-    executeSequence: async (sequence) => {
-      sequences.push(sequence);
+    executeProgram: async (program) => {
+      programs.push(program);
     },
   }).prepare({ elementId } as WebdriverIO.Element);
 
   await activation.activate();
 
   assert.deepEqual(injectedRectCalls, [elementId]);
-  assert.deepEqual(sequences, [clickGesture(viewportPoint(20, 25))]);
+  assert.deepEqual(programs, [clickGesture(viewportPoint(20, 25))]);
 });
 
 test("appium-touch control activation generically delegates one pointer source and element id to its unchanged binding", async () => {
@@ -483,7 +527,7 @@ test("appium-touch control activation generically delegates one pointer source a
       bindingCalls.push({ source, elementId: receivedElementId });
     },
   };
-  const sequenceCalls: InputSequence[] = [];
+  const programCalls: InputProgram[] = [];
   _setGlobal(
     "browser",
     {
@@ -500,8 +544,8 @@ test("appium-touch control activation generically delegates one pointer source a
         return BOUNDS;
       },
     } as WebdriverIO.Browser,
-    executeSequence: async (sequence) => {
-      sequenceCalls.push(sequence);
+    executeProgram: async (program) => {
+      programCalls.push(program);
     },
     touchBinding: binding,
   }).prepare({ elementId } as WebdriverIO.Element);
@@ -510,11 +554,11 @@ test("appium-touch control activation generically delegates one pointer source a
 
   assert.deepEqual(bindingCalls, [
     {
-      source: clickGesture(viewportPoint(140, 220)).sources[0],
+      source: encodeW3cInputProgram(clickGesture(viewportPoint(140, 220)))[0],
       elementId,
     },
   ]);
-  assert.deepEqual(sequenceCalls, []);
+  assert.deepEqual(programCalls, []);
 
   const recording = installTouchBrowser();
   await createInput(IOS_TARGET).clickControl({
@@ -593,7 +637,7 @@ test("appium-touch rejects composer, keyboard, and wheel before partial replay",
     input.sequence().movePointerTo(TARGET).pointerDown().pointerUp().perform(),
     assertUnavailableContract("composed-input", (cause) => {
       assert.ok(cause instanceof Error);
-      assert.match(cause.message, /appium-touch.*no sequence transport/i);
+      assert.match(cause.message, /appium-touch.*no program transport/i);
     }),
   );
   await assert.rejects(
@@ -669,7 +713,7 @@ test("sequence tracing snapshots the exact synchronized multi-source request", a
       { x: 172, y: 236 },
     ],
     durationMs: 0,
-    heldKeys: ["\uE008"],
+    heldKeys: ["Shift"],
     outcome: "succeeded",
   } satisfies InputActionTraceEntry);
   assert.notEqual(
@@ -726,7 +770,7 @@ test("sequence tracing preserves the primary perform error and separate cleanup 
     sources: sentSources,
     geometry: [{ x: 140, y: 220 }],
     durationMs: 120,
-    heldKeys: ["\uE008"],
+    heldKeys: ["Shift"],
     outcome: "failed",
     error: { name: "Error", message: "sequence failed" },
     cleanupError: { name: "Error", message: "release failed" },
@@ -784,7 +828,7 @@ test("hostile Error diagnostics cannot replace the primary input failure", async
   });
 
   await assert.rejects(
-    performInputSequence(
+    performInputProgram(
       hostileFailureTransport(primary),
       clickGesture(viewportPoint(20, 30)),
     ),
@@ -808,7 +852,7 @@ test("hostile non-Error coercion cannot replace the primary input failure", asyn
   };
 
   await assert.rejects(
-    performInputSequence(
+    performInputProgram(
       hostileFailureTransport(primary),
       clickGesture(viewportPoint(20, 30)),
     ),
@@ -838,7 +882,7 @@ test("hostile prototype inspection preserves the primary failure and cleanup tra
   const transport = {
     key: "macos-w3c" as const,
     async perform(
-      _sequence: InputSequence,
+      _program: InputProgram,
       attempt?: InputReleaseFailureAttempt,
     ): Promise<void> {
       await performAndReleaseInputActions(
@@ -855,7 +899,7 @@ test("hostile prototype inspection preserves the primary failure and cleanup tra
 
   let thrown: unknown;
   try {
-    await performInputSequence(transport, clickGesture(viewportPoint(20, 30)));
+    await performInputProgram(transport, clickGesture(viewportPoint(20, 30)));
   } catch (error: unknown) {
     thrown = error;
   }
@@ -882,7 +926,7 @@ test("hostile prototype inspection preserves the primary failure and cleanup tra
 });
 
 test("single-pointer fallback rejects a multi-source chord without replaying any source", async () => {
-  const performed: InputSource[] = [];
+  const performed: W3cPointerInputSource[] = [];
   const binding: InputBinding = {
     async perform(source) {
       performed.push(source);
@@ -891,14 +935,14 @@ test("single-pointer fallback rejects a multi-source chord without replaying any
   };
 
   await assert.rejects(
-    performSinglePointerSequence(
+    performSinglePointerProgram(
       binding,
       clickGesture(viewportPoint(20, 30), { whileHolding: ["Shift"] }),
     ),
     /exactly one pointer source/i,
   );
   assert.deepEqual(performed, []);
-  await performSinglePointerSequence(
+  await performSinglePointerProgram(
     binding,
     clickGesture(viewportPoint(20, 30)),
   );
