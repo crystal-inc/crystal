@@ -69,7 +69,7 @@ export function WorkspacePill() {
           icon={PanelLeft}
           active
           onClick={toggle}
-          title='Toggle panels'
+          title='Show panels'
           variant='compact'
           className='h-7 w-7 rounded-lg text-foreground-muted hover:bg-foreground/5 hover:text-foreground'
         />

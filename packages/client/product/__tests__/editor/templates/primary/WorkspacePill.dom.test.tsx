@@ -68,7 +68,7 @@ describe('WorkspacePill', () => {
     const { user } = await renderPill();
     expect(screen.getByText('false')).toBeTruthy();
 
-    await user.click(screen.getByRole('button', { name: 'Toggle panels' }));
+    await user.click(screen.getByRole('button', { name: 'Show panels' }));
 
     expect(screen.getByText('true')).toBeTruthy();
     expect(localStorage.getItem('editor:panelsCollapsed')).toBe('true');

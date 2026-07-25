@@ -80,6 +80,52 @@ describe('SceneGraph MVP', () => {
       });
     });
 
+    it('can preserve a click-created fractional position while rounding its size', () => {
+      const { graph } = freshGraph();
+      const node = makeRect('a');
+      node.components.transform = {
+        ...node.components.transform,
+        x: 10.25,
+        y: 20.75,
+        width: 100.4,
+        height: 50.6,
+      };
+
+      graph.addNode(node, null, undefined, {
+        preserveFractionalPosition: true,
+      });
+
+      expect(graph.getNode('a')?.components.transform).toEqual({
+        x: 10.25,
+        y: 20.75,
+        width: 100,
+        height: 51,
+        rotation: 0,
+      });
+    });
+
+    it('rounds fractional position and size for an ordinary add', () => {
+      const { graph } = freshGraph();
+      const node = makeRect('a');
+      node.components.transform = {
+        ...node.components.transform,
+        x: 10.25,
+        y: 20.75,
+        width: 100.4,
+        height: 50.6,
+      };
+
+      graph.addNode(node);
+
+      expect(graph.getNode('a')?.components.transform).toEqual({
+        x: 10,
+        y: 21,
+        width: 100,
+        height: 51,
+        rotation: 0,
+      });
+    });
+
     it('throws in dev on duplicate ids', () => {
       const { graph } = freshGraph();
       graph.addNode(makeRect('a'));

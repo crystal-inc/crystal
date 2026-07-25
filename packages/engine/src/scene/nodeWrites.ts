@@ -30,6 +30,7 @@ import type {
   ValueSourcesComponent,
   VariableModeOverridesComponent,
 } from '../nodes/types';
+import type { AddNodeOptions } from './SceneGraphLike';
 import type { RadialShapeComponent } from '../nodes/radialShape';
 import { roundTransform } from '../nodes/roundTransform';
 import { hydrateTextFragment, textFragmentToPmJson } from '../nodes/text/textDocFragment';
@@ -127,6 +128,7 @@ export function buildNodeYMap(
   node: BaseNode,
   parentId: string | null,
   sysIndex: string,
+  options?: AddNodeOptions,
 ): Y.Map<unknown> {
   const yNode = new Y.Map<unknown>();
   yNode.set(SYS_ID, node.id);
@@ -135,7 +137,7 @@ export function buildNodeYMap(
   yNode.set(SYS_PARENT_ID, parentId);
   yNode.set(SYS_INDEX, sysIndex);
   yNode.set(SYS_VERSION, 1);
-  writeTransform(yNode, node.components.transform);
+  writeTransform(yNode, node.components.transform, options);
   writeAppearance(yNode, node.components.appearance);
   if (node.components.cornerRadius) {
     yNode.set(CORNER_RADIUS, decodeCornerRadius(node.components.cornerRadius.cornerRadius));
@@ -222,8 +224,13 @@ export function populateNestedYTypes(yNode: Y.Map<unknown>, node: BaseNode): voi
 function writeTransform(
   yNode: Y.Map<unknown>,
   t: NodeComponents['transform'],
+  options?: AddNodeOptions,
 ): void {
   const r = roundTransform(t);
+  if (options?.preserveFractionalPosition) {
+    r.x = t.x;
+    r.y = t.y;
+  }
   yNode.set(TRANSFORM_X, r.x);
   yNode.set(TRANSFORM_Y, r.y);
   yNode.set(TRANSFORM_WIDTH, r.width);

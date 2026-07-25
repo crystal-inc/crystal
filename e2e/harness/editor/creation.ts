@@ -52,6 +52,7 @@ const TOOL_SELECTIONS = {
 
 export interface CreationActions {
   selectTool(tool: CreationTool): Promise<void>;
+  setPanels(state: "open" | "closed"): Promise<void>;
   clickCanvas(point: Point): Promise<void>;
   dragCanvas(from: Point, to: Point): Promise<void>;
 }
@@ -90,9 +91,36 @@ async function selectMenuTool(
   selection: MenuToolSelection,
 ): Promise<void> {
   const popup = await ensureMenuOpen(target, input, selection.menu);
-  await input.clickControl(
-    await findUniqueByAccessibleName(target, selection.item, popup),
+  const matches = await findAllByAccessibleName(
+    target,
+    selection.item,
+    popup,
   );
+  const controls =
+    target.host === "web"
+      ? (
+          await Promise.all(
+            matches.map(async (match) => ({
+              match,
+              tagName: await match.getTagName(),
+            })),
+          )
+        )
+          .filter(({ tagName }) => tagName.toLowerCase() === "button")
+          .map(({ match }) => match)
+      : matches;
+  if (controls.length !== 1) {
+    throw new Error(
+      `Expected one actionable menu item ${JSON.stringify(selection.item)}, found ${controls.length}`,
+    );
+  }
+  const control = controls[0];
+  if (control === undefined) {
+    throw new Error(
+      `Actionable menu item query lost its sole match for ${JSON.stringify(selection.item)}`,
+    );
+  }
+  await input.clickControl(control);
 }
 
 export function createCreationActions(
@@ -110,6 +138,28 @@ export function createCreationActions(
       await input.clickControl(
         await waitForUniqueByAccessibleName(target, selection.control),
       );
+    },
+    async setPanels(state: "open" | "closed"): Promise<void> {
+      const desiredControlName =
+        state === "open" ? "Hide panels" : "Show panels";
+      const oppositeControlName =
+        state === "open" ? "Show panels" : "Hide panels";
+      const desired = await findAllByAccessibleName(
+        target,
+        desiredControlName,
+        browser,
+      );
+      if (desired.length > 1) {
+        throw new Error(
+          `Expected at most one accessible name ${JSON.stringify(desiredControlName)}, found ${desired.length}`,
+        );
+      }
+      if (desired.length === 1) return;
+
+      await input.clickControl(
+        await waitForUniqueByAccessibleName(target, oppositeControlName),
+      );
+      await waitForUniqueByAccessibleName(target, desiredControlName);
     },
     async clickCanvas(point: Point): Promise<void> {
       const pointSnapshot = { x: point.x, y: point.y };

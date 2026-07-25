@@ -12,6 +12,16 @@ export type CollectionItem<K extends CollectionKey> =
   K extends 'effects' ? Effect :
   never;
 
+export interface AddNodeOptions {
+  /**
+   * Preserve fractional x/y while retaining the normal whole-unit rounding
+   * for width/height. This narrow escape hatch exists for discrete creation
+   * centered on an exact pointer position; ordinary adds and transform writes
+   * keep the engine's whole-world-pixel invariant.
+   */
+  preserveFractionalPosition?: boolean;
+}
+
 /**
  * Structural scene-graph interface used by helpers that don't need the
  * concrete `SceneGraph` class. Engine helpers (`getNodeWorldBounds`,
@@ -58,7 +68,12 @@ export interface SceneGraphLike {
   getRecentTouchedComponents(): ReadonlyMap<string, ReadonlySet<keyof NodeComponents>>;
 
   // --- Writes ---
-  addNode(node: BaseNode, parentId?: string | null, index?: number): void;
+  addNode(
+    node: BaseNode,
+    parentId?: string | null,
+    index?: number,
+    options?: AddNodeOptions,
+  ): void;
   removeNode(id: string): void;
   /**
    * Delete only this node's own Y.Map entry — does NOT traverse or delete
