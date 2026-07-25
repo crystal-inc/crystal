@@ -1,0 +1,24 @@
+{
+  "app": {
+    "security": {
+      "capabilities": [
+        {
+          "identifier": "e2e-main",
+          "description": "enables the E2E-only embedded WebDriver",
+          "windows": [
+            "main"
+          ],
+          "permissions": [
+            "core:default",
+            "dialog:default",
+            "fs:allow-write-file",
+            "wdio-webdriver:default",
+            "glaze-e2e-input:allow-capabilities",
+            "glaze-e2e-input:allow-perform",
+            "glaze-e2e-input:allow-release-all"
+          ]
+        }
+      ]
+    }
+  }
+}
