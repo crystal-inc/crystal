@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { createInputComposer } from "../../../../harness/core/input/composer.ts";
@@ -12,6 +13,17 @@ import type {
 } from "../../../../harness/core/input/geometry.ts";
 
 const W3C_SHIFT = "\uE008";
+
+test("builds composed input from canonical program ticks and wait ticks", () => {
+  const source = readFileSync(
+    new URL("../../../../harness/core/input/composer.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(source, /from "\.\/program\.ts"/);
+  assert.match(source, /\bcreateInputProgram\b/);
+  assert.match(source, /\bwaitTick\(intent\.durationMs\)/);
+});
 
 test("composer resolves each referenced target once and executes one compiled sequence", async () => {
   let boundsCalls = 0;
@@ -149,7 +161,7 @@ test("composer caches an immutable bounds snapshot across repeated target uses",
 });
 
 test("composer supports viewport moves, named buttons, physical keys, and wheel input", async () => {
-  const sequences: any[] = [];
+  const sequences: InputSequence[] = [];
   await createInputComposer(async (sequence) => {
     sequences.push(sequence);
   })
@@ -162,12 +174,16 @@ test("composer supports viewport moves, named buttons, physical keys, and wheel 
     .perform();
 
   assert.equal(sequences.length, 1);
-  assert.deepEqual(sequences[0].requiredCapabilities, [
+  const sequence = sequences[0];
+  assert.ok(sequence);
+  assert.deepEqual(sequence.requiredCapabilities, [
     "pointer",
     "keyboard",
     "scrollWheel",
   ]);
-  assert.deepEqual(sequences[0].sources[2].actions[4], {
+  const wheel = sequence.sources.find((source) => source.type === "wheel");
+  assert.ok(wheel);
+  assert.deepEqual(wheel.actions[4], {
     type: "scroll",
     origin: "viewport",
     x: 17,
@@ -211,11 +227,17 @@ test("composer becomes single-use even when validation or execution fails", asyn
 
 test("composer validates exact pauses and viewport points before driver input", async () => {
   let executions = 0;
-  for (const duration of [-1, 0.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1]) {
+  for (const duration of [
+    -1,
+    0,
+    0.5,
+    Number.NaN,
+    Number.MAX_SAFE_INTEGER + 1,
+  ]) {
     const composer = createInputComposer(async () => {
       executions += 1;
     });
-    assert.throws(() => composer.pause(duration), /non-negative safe integer/i);
+    assert.throws(() => composer.pause(duration), /positive safe integer/i);
   }
   const composer = createInputComposer(async () => {
     executions += 1;

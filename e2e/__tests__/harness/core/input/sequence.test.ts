@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import {
+  compileInputProgram,
   compileInputSequence,
   encodeKey,
   keyDown,
@@ -19,6 +20,17 @@ import {
   viewportPoint,
   wheelScroll,
 } from "../../../../harness/core/input/sequence.ts";
+import {
+  createInputProgram,
+  inputTick,
+  keyDown as programKeyDown,
+  keyUp as programKeyUp,
+  pointerDown as programPointerDown,
+  pointerMove as programPointerMove,
+  pointerUp as programPointerUp,
+  viewportPoint as programViewportPoint,
+  waitTick,
+} from "../../../../harness/core/input/program.ts";
 
 const W3C_KEY = Object.freeze({
   Alt: "\uE00A",
@@ -37,13 +49,17 @@ const W3C_KEY = Object.freeze({
   ArrowDown: "\uE015",
 });
 
-test("keeps the pure sequence compiler free of static and dynamic imports", () => {
+test("keeps the temporary sequence bridge isolated to the canonical program", () => {
   const source = readFileSync(
     new URL("../../../../harness/core/input/sequence.ts", import.meta.url),
     "utf8",
   );
 
-  assert.doesNotMatch(source, /^\s*import(?:\s|\{|\*|["'])|\bimport\s*\(/m);
+  const imports = [...source.matchAll(/from "([^"]+)"/g)].map(
+    ([, specifier]) => specifier,
+  );
+  assert.deepEqual([...new Set(imports)], ["./program.ts"]);
+  assert.doesNotMatch(source, /\bimport\s*\(/);
 });
 
 test("encodes every supported named key and lowercases alphanumeric keys", () => {
@@ -250,6 +266,153 @@ test("compiles an exact protocol pause across every participating source", () =>
       /non-negative safe integer/i,
     );
   }
+});
+
+test("preserves positive canonical durations after key-only immediate ticks", () => {
+  const sequence = compileInputProgram(
+    createInputProgram("timed-key", [
+      inputTick([programKeyDown("Shift")], 37),
+      inputTick([programKeyUp("Shift")]),
+    ]),
+  );
+
+  assert.deepEqual(sequence.sources, [
+    {
+      type: "key",
+      id: "glaze-keyboard",
+      actions: [
+        { type: "keyDown", value: W3C_KEY.Shift },
+        { type: "pause", duration: 37 },
+        { type: "keyUp", value: W3C_KEY.Shift },
+      ],
+    },
+  ]);
+});
+
+test("preserves positive canonical durations after pointer-button-only immediate ticks", () => {
+  const sequence = compileInputProgram(
+    createInputProgram("timed-pointer-button", [
+      inputTick([programPointerDown("left")], 41),
+      inputTick([programPointerUp("left")]),
+    ]),
+  );
+
+  assert.deepEqual(sequence.sources, [
+    {
+      type: "pointer",
+      id: "glaze-mouse",
+      parameters: { pointerType: "mouse" },
+      actions: [
+        { type: "pointerDown", button: 0 },
+        { type: "pause", duration: 41 },
+        { type: "pointerUp", button: 0 },
+      ],
+    },
+  ]);
+});
+
+test("keeps mixed immediate actions synchronized before their canonical wait", () => {
+  const sequence = compileInputProgram(
+    createInputProgram("timed-mixed-immediate", [
+      inputTick([programKeyDown("Shift"), programPointerDown("right")], 53),
+      inputTick([programKeyUp("Shift"), programPointerUp("right")]),
+    ]),
+  );
+
+  assert.deepEqual(sequence.sources, [
+    {
+      type: "key",
+      id: "glaze-keyboard",
+      actions: [
+        { type: "keyDown", value: W3C_KEY.Shift },
+        { type: "pause", duration: 53 },
+        { type: "keyUp", value: W3C_KEY.Shift },
+      ],
+    },
+    {
+      type: "pointer",
+      id: "glaze-mouse",
+      parameters: { pointerType: "mouse" },
+      actions: [
+        { type: "pointerDown", button: 2 },
+        { type: "pause", duration: 53 },
+        { type: "pointerUp", button: 2 },
+      ],
+    },
+  ]);
+});
+
+test("preserves an actionless canonical wait across the participating source", () => {
+  const sequence = compileInputProgram(
+    createInputProgram("canonical-wait", [
+      inputTick([programKeyDown("Shift")]),
+      waitTick(67),
+      inputTick([programKeyUp("Shift")]),
+    ]),
+  );
+
+  assert.deepEqual(sequence.sources, [
+    {
+      type: "key",
+      id: "glaze-keyboard",
+      actions: [
+        { type: "keyDown", value: W3C_KEY.Shift },
+        { type: "pause", duration: 67 },
+        { type: "keyUp", value: W3C_KEY.Shift },
+      ],
+    },
+  ]);
+});
+
+test("keeps a key and timed pointer move synchronized with zero inactive padding", () => {
+  const sequence = compileInputProgram(
+    createInputProgram("timed-key-pointer-move", [
+      inputTick(
+        [
+          programKeyDown("Shift"),
+          programPointerMove(programViewportPoint(10, 20)),
+        ],
+        79,
+      ),
+      inputTick([programKeyUp("Shift")]),
+    ]),
+  );
+
+  assert.deepEqual(sequence.sources, [
+    {
+      type: "key",
+      id: "glaze-keyboard",
+      actions: [
+        { type: "keyDown", value: W3C_KEY.Shift },
+        { type: "keyUp", value: W3C_KEY.Shift },
+      ],
+    },
+    {
+      type: "pointer",
+      id: "glaze-mouse",
+      parameters: { pointerType: "mouse" },
+      actions: [
+        {
+          type: "pointerMove",
+          origin: "viewport",
+          x: 10,
+          y: 20,
+          duration: 79,
+        },
+        { type: "pause", duration: 0 },
+      ],
+    },
+  ]);
+});
+
+test("keeps non-W3C physical keys canonical and rejects them only at the bridge", () => {
+  const program = createInputProgram("protocol-neutral-key", [
+    inputTick([programKeyDown("Hyper")]),
+    inputTick([programKeyUp("Hyper")]),
+  ]);
+
+  assert.equal(program.ticks[0]?.actions[0]?.device, "key");
+  assert.throws(() => compileInputProgram(program), /unsupported key.*Hyper/i);
 });
 
 test("maps physical pointer button names only in compiled protocol output", () => {

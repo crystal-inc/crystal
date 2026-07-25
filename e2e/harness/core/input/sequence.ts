@@ -1,3 +1,11 @@
+import {
+  createInputProgram,
+  requiredCapabilities as canonicalRequiredCapabilities,
+  type InputAction as CanonicalInputAction,
+  type InputProgram,
+  type InputTick as CanonicalInputTick,
+} from "./program.ts";
+
 export type PointerButton = "left" | "middle" | "right";
 export type HeldKey = "Shift" | "Alt" | "Meta" | "Control" | "Space";
 export type NamedKey =
@@ -554,4 +562,55 @@ export function compileInputSequence(
   if (hasWheel) requiredCapabilities.push("scrollWheel");
 
   return deepFreeze({ id, requiredCapabilities, sources });
+}
+
+function compatibilityAction(
+  action: CanonicalInputAction,
+  duration: number,
+): InputAction {
+  if (action.device === "pointer" && action.type === "pointerMove") {
+    return { ...action, duration };
+  }
+  if (action.device === "wheel") {
+    return { ...action, duration };
+  }
+  return action;
+}
+
+function compatibilityTicks(
+  inputTick: CanonicalInputTick,
+): readonly InputTick[] {
+  if (inputTick.actions.length === 0) {
+    return [{ actions: [pause(inputTick.durationMs)] }];
+  }
+
+  const actionTick: InputTick = {
+    actions: inputTick.actions.map((action) =>
+      compatibilityAction(action, inputTick.durationMs),
+    ),
+  };
+  const carriesDuration = inputTick.actions.some(
+    (action) =>
+      action.device === "wheel" ||
+      (action.device === "pointer" && action.type === "pointerMove"),
+  );
+  if (inputTick.durationMs === 0 || carriesDuration) return [actionTick];
+
+  return [actionTick, { actions: [pause(inputTick.durationMs)] }];
+}
+
+/**
+ * Temporary Task 2 bridge. Canonical producers build an InputProgram; current
+ * transports still consume the synchronized W3C sequence snapshot.
+ */
+export function compileInputProgram(program: InputProgram): InputSequence {
+  const validated = createInputProgram(program.id, program.ticks);
+  const sequence = compileInputSequence(
+    validated.id,
+    validated.ticks.flatMap(compatibilityTicks),
+  );
+  const requiredCapabilities: SequenceCapability[] = [
+    ...canonicalRequiredCapabilities(validated),
+  ];
+  return deepFreeze({ ...sequence, requiredCapabilities });
 }
