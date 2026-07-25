@@ -14,6 +14,7 @@ import {
   createExecutionContext,
   createTargetExecutionProfile,
 } from "../executionProfile.ts";
+import { GlazeNativeInputService } from "../../services/nativeInput/GlazeNativeInputService.ts";
 import { e2eSpec } from "../suites.ts";
 
 interface TauriEmbeddedCapabilities extends WebdriverIO.Capabilities {
@@ -53,7 +54,10 @@ export const config: WebdriverIO.Config = {
   connectionRetryCount: 0,
   specFileRetries: 0,
   mochaOpts: { timeout: 60_000, retries: 0 },
-  services: [["tauri", { driverProvider: "embedded" }]],
+  services: [
+    ["tauri", { driverProvider: "embedded" }],
+    GlazeNativeInputService,
+  ],
   capabilities: [capabilities],
   onPrepare(): void {
     requirePackagedApp(target, { mode: "debug" });
