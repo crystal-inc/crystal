@@ -142,6 +142,13 @@ test("macos-shell declares its platform and capability explicitly", () => {
   assert.deepEqual(PRIMARY_SUITES["macos-shell"].requires, ["macosShell"]);
 });
 
+test("ordinary shape creation remains part of the editor suite", () => {
+  assert.deepEqual(
+    primarySuitesForSpec("specs/editor/creation/create-shapes.e2e.ts"),
+    ["editor"],
+  );
+});
+
 test("the web target omits macOS shell suites; the macOS target includes them", () => {
   const web = wdioSuitesForTarget(WEB_TARGET);
   const macos = wdioSuitesForTarget(MACOS_TARGET);
