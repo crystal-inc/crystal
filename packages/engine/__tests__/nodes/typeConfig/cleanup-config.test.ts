@@ -15,13 +15,13 @@ describe('cleanup config', () => {
   });
 });
 
-describe('creation.clickCreateSize', () => {
-  it('rect defaults to 100x100', () => {
-    expect(getCreationConfigByType('rect').clickCreateSize).toEqual({ width: 100, height: 100 });
+describe('creation.initialClickSize', () => {
+  it('rect has no static click geometry', () => {
+    expect(getCreationConfigByType('rect').initialClickSize).toBeUndefined();
   });
 
-  it('frame defaults to 100x100', () => {
-    expect(getCreationConfigByType('frame').clickCreateSize).toEqual({ width: 100, height: 100 });
+  it('frame has no static click geometry', () => {
+    expect(getCreationConfigByType('frame').initialClickSize).toBeUndefined();
   });
 });
 
@@ -40,8 +40,8 @@ function writeFragment(fragment: Y.XmlFragment, content: { type: string; text?: 
 }
 
 describe('text typeConfig overrides', () => {
-  it('text clickCreateSize is 0x24', () => {
-    expect(getCreationConfigByType('text').clickCreateSize).toEqual({ width: 0, height: 24 });
+  it('text initialClickSize is 0x24', () => {
+    expect(getCreationConfigByType('text').initialClickSize).toEqual({ width: 0, height: 24 });
   });
 
   it('text cleanup.validate returns true for empty doc', () => {

@@ -4,12 +4,12 @@ import { createStandaloneSceneGraph } from '@repo/engine/testing';
 import { maybeCleanupNode } from '@repo/engine/operations';
 
 describe('CreationHandler click-create config plumbing', () => {
-  it('rect clickCreateSize is 100x100 (regression guard)', () => {
-    expect(getCreationConfigByType('rect').clickCreateSize).toEqual({ width: 100, height: 100 });
+  it('rect has no competing static click geometry', () => {
+    expect(getCreationConfigByType('rect').initialClickSize).toBeUndefined();
   });
 
-  it('text clickCreateSize is 0x24 (regression guard)', () => {
-    expect(getCreationConfigByType('text').clickCreateSize).toEqual({ width: 0, height: 24 });
+  it('text initialClickSize is 0x24 (regression guard)', () => {
+    expect(getCreationConfigByType('text').initialClickSize).toEqual({ width: 0, height: 24 });
   });
 });
 

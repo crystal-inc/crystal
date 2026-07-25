@@ -31,6 +31,21 @@ interface ElementConfig {
   mode: CreationMode;
 }
 
+function usesDynamicClickBox(type: NodeType): boolean {
+  switch (type) {
+    case 'rect':
+    case 'ellipse':
+    case 'polygon':
+    case 'star':
+    case 'frame':
+    case 'section':
+    case 'slice':
+      return true;
+    default:
+      return false;
+  }
+}
+
 function getElementConfig(
   tool: string,
   subTool?: string,
@@ -85,9 +100,9 @@ function resolveNodeType(tool: string, subTool?: string): NodeType | null {
  *   REAL final node (the node did NOT exist during the draw), then the ghost is
  *   removed. Timing-independent — there is exactly one write, so a >500ms pause
  *   mid-draw can never split the create from the resize.
- * - Escape / pointercancel / a bare click (threshold never crossed) cancel the
- *   gesture and drop the ghost — a plain click never stages a ghost, so nothing
- *   is left behind.
+ * - Escape / pointercancel cancel the gesture and drop the ghost. A bare
+ *   shape/container click never stages a ghost; pointer-up commits its dynamic,
+ *   centered box directly.
  *
  * `click` mode and the text-tool click-to-create fallback are discrete creates
  * (a default-sized node committed in one atomic) — not live-preview drags.
@@ -153,8 +168,10 @@ export class CreationHandler extends BaseInputHandler {
     }));
 
     if (config.mode === 'click') {
-      // Discrete create at a default size — no live preview.
-      return this.clickModeCreate(worldPoint);
+      if (usesDynamicClickBox(config.type)) {
+        return this.clickCreateDynamicBox(worldPoint);
+      }
+      return;
     }
 
     // Defer the ghost until the pointer actually crosses the drag threshold.
@@ -239,8 +256,9 @@ export class CreationHandler extends BaseInputHandler {
       return;
     }
 
-    // Threshold never crossed → plain click. Non-text tools create nothing.
-    // The text tool click-creates an auto-width text node at the click point.
+    // Threshold never crossed → plain click. Shapes/containers use the dynamic
+    // centered box policy; text keeps its type-specific empty geometry; linear
+    // tools still create nothing until their point-to-point click policy lands.
     if (ghostId === null || gesture === null) {
       devTrace('creation.pointer-up-without-ghost', () => ({
         interactionId: this.interactionId,
@@ -249,6 +267,12 @@ export class CreationHandler extends BaseInputHandler {
       }));
       if (getEditingConfigByType(config.type).textEditable) {
         await this.clickCreateText();
+      } else if (config.mode === 'drag' && usesDynamicClickBox(config.type)) {
+        await this.clickCreateDynamicBox({
+          x: this.startX,
+          y: this.startY,
+        });
+        return;
       }
       this.reset();
       return;
@@ -521,30 +545,66 @@ export class CreationHandler extends BaseInputHandler {
     };
   }
 
-  /** Discrete `click`-mode create: a default-sized node committed in one atomic. */
-  private async clickModeCreate(worldPoint: Point): Promise<void> {
+  /**
+   * Shape/container click creation uses a screen-relative size converted to
+   * world units, clamped for usability, and centered on the pointer.
+   */
+  private async clickCreateDynamicBox(worldPoint: Point): Promise<void> {
     const interactionId = this.interactionId;
     const type = this.config!.type;
-    const size = getCreationConfigByType(type).clickCreateSize;
+    const view = this.context.canvas.ownerDocument.defaultView;
+    if (!view) {
+      throw new Error('Shape click creation requires an application window');
+    }
+    const viewport = this.context.state.getViewport();
+    const shortestApplicationSide = Math.min(
+      view.innerWidth,
+      view.innerHeight,
+    );
+    const size = Math.round(
+      Math.min(
+        100,
+        Math.max(4, (0.5 * shortestApplicationSide) / viewport.scale),
+      ),
+    );
+    const worldX = worldPoint.x - size / 2;
+    const worldY = worldPoint.y - size / 2;
     const node = engineCreateNode(type, {
       transform: {
-        x: worldPoint.x,
-        y: worldPoint.y,
-        width: size.width,
-        height: size.height,
+        x: worldX,
+        y: worldY,
+        width: size,
+        height: size,
       },
     });
+    // The general node factory pixel-snaps transforms. Restore only this
+    // discrete click's pointer-derived position; SceneGraph's matching add
+    // option persists x/y losslessly while size remains whole-world-pixel.
+    node.components.transform = {
+      ...node.components.transform,
+      x: worldX,
+      y: worldY,
+    };
     const parentId = this.resolveParent(node);
     const localNode = this.toLocalNode(node, parentId);
     const textEditable = getEditingConfigByType(type).textEditable;
     this.reset();
-    await this.discreteCreate(localNode, parentId, textEditable, interactionId);
+    await this.discreteCreate(
+      localNode,
+      parentId,
+      textEditable,
+      interactionId,
+      true,
+    );
   }
 
   /** Text-tool click-to-create: an auto-width text node at the click point. */
   private async clickCreateText(): Promise<void> {
     const type = this.config!.type;
-    const size = getCreationConfigByType(type).clickCreateSize;
+    const size = getCreationConfigByType(type).initialClickSize;
+    if (!size) {
+      throw new Error('Text click creation requires initial empty geometry');
+    }
     const node = engineCreateNode('text', {
       transform: {
         x: this.startX,
@@ -573,6 +633,7 @@ export class CreationHandler extends BaseInputHandler {
     parentId: string | null,
     textEditable: boolean,
     interactionId = this.interactionId,
+    preserveFractionalPosition = false,
   ): Promise<void> {
     const state = this.context.state;
     const label = `Create ${localNode.type}`;
@@ -591,7 +652,9 @@ export class CreationHandler extends BaseInputHandler {
         nodeId: localNode.id,
         graph: devTraceObjectId(graph as object, 'graph'),
       }));
-      graph.addNode(localNode, parentId ?? undefined);
+      graph.addNode(localNode, parentId ?? undefined, undefined, {
+        preserveFractionalPosition,
+      });
       // Defensive cleanup for a degenerate (zero width/height) create; text is
       // legitimately auto-width so it's exempt.
       if (!textEditable && maybeCleanupNode(graph, localNode.id)) {

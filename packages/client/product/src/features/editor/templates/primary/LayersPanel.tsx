@@ -87,7 +87,7 @@ export function WorkspaceNameHeader({ name, onRename }: WorkspaceNameHeaderProps
           icon={PanelLeft}
           active={collapsed}
           onClick={toggle}
-          title='Toggle panels'
+          title='Hide panels'
           variant='compact'
           className='h-7 w-7 rounded-lg text-foreground-muted hover:bg-foreground/5 hover:text-foreground'
         />

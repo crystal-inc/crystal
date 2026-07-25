@@ -23,10 +23,11 @@ function makeHarness() {
   const select = vi.fn();
   const setActiveTool = vi.fn();
   let active: ActiveTool = { activeTool: 'shapes', activeSubTool: 'rect' };
+  let viewport = { x: 0, y: 0, scale: 1 };
 
   const state = {
     getActiveTool: () => active,
-    getViewport: () => ({ x: 0, y: 0, scale: 1 }),
+    getViewport: () => viewport,
     getGraph: () => graph,
     commit,
     select,
@@ -48,7 +49,14 @@ function makeHarness() {
     }),
   };
 
-  const ctx = { state, presence, localScene, keyboard, textEditing };
+  const ctx = {
+    canvas: document.createElement('canvas'),
+    state,
+    presence,
+    localScene,
+    keyboard,
+    textEditing,
+  };
   const handler = new CreationHandler();
   handler.init(ctx as never);
 
@@ -61,6 +69,7 @@ function makeHarness() {
     setActiveTool,
     enterEditing,
     setTool: (t: string, sub?: string) => { active = { activeTool: t, activeSubTool: sub ?? '' }; },
+    setViewport: (next: typeof viewport) => { viewport = next; },
     fireEscape: () => keydownCb?.(new KeyboardEvent('keydown', { key: 'Escape' })),
   };
 }
@@ -174,19 +183,38 @@ describe('CreationHandler — ghost preview, real node on release (drag)', () =>
     expect(h.commit).not.toHaveBeenCalled();
   });
 
-  it('a plain click (no threshold cross) leaves nothing behind', async () => {
+  it('a plain rectangle click commits a centered dynamic box', async () => {
     h.handler.onPointerDown(down(10, 10), canvas);
     await h.handler.onPointerUp(up(10, 10), canvas);
 
-    // Never staged a ghost, never wrote the graph, never committed.
     expect(h.localScene.isEmpty()).toBe(true);
-    expect(h.graph.getAllNodes().size).toBe(0);
-    expect(h.commit).not.toHaveBeenCalled();
-    expect(h.select).not.toHaveBeenCalled();
+    expect(h.commit).toHaveBeenCalledTimes(1);
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]!.components.transform).toMatchObject({
+      x: -40,
+      y: -40,
+      width: 100,
+      height: 100,
+    });
+    expect(h.select).toHaveBeenCalledWith([nodes[0]!.id]);
   });
 });
 
 describe('CreationHandler — point-to-point (line)', () => {
+  it.each(['line', 'arrow'] as const)('a plain %s click creates no node', async (subTool) => {
+    const h = makeHarness();
+    h.setTool('shapes', subTool);
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(10, 10), canvas);
+    await h.handler.onPointerUp(up(10, 10), canvas);
+
+    expect(h.graph.getAllNodes().size).toBe(0);
+    expect(h.commit).not.toHaveBeenCalled();
+    expect(h.localScene.isEmpty()).toBe(true);
+  });
+
   it('previews a line ghost with points, commits a line node on release', async () => {
     const h = makeHarness();
     h.setTool('shapes', 'line');
@@ -251,6 +279,27 @@ describe('CreationHandler — text tool', () => {
     expect(nodes[0]!.type).toBe('text');
     expect(nodes[0]!.components.text!.autoResize).toBe('auto-both');
     expect(h.enterEditing).toHaveBeenCalledWith(nodes[0]!.id);
+  });
+});
+
+describe('CreationHandler — shape click creation', () => {
+  it('preserves the fractional world position needed to center the node on the click', async () => {
+    const h = makeHarness();
+    h.setTool('shapes', 'rect');
+    h.setViewport({ x: 0, y: 0, scale: 8 });
+    const canvas = canvasWithRect();
+
+    h.handler.onPointerDown(down(101, 113), canvas);
+    await h.handler.onPointerUp(up(101, 113), canvas);
+
+    const nodes = [...h.graph.getAllNodes().values()];
+    expect(nodes).toHaveLength(1);
+    expect(nodes[0]!.components.transform).toMatchObject({
+      x: -11.375,
+      y: -9.875,
+      width: 48,
+      height: 48,
+    });
   });
 });
 

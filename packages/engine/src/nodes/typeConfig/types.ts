@@ -141,13 +141,12 @@ export interface CreationConfig {
    *  children; sections keep their subtle background. */
   clearsFillsWhenUsedAsWrapper: boolean;
   /**
-   * Size used when the node is created via single-click (no drag). Drag-create
-   * paths grow the node from the drag rectangle (clamped to `MIN_SIZE`); this
-   * field is only consulted on the click path. Default 100×100; text overrides
-   * to `{ width: 0, height: 24 }` so the node starts ready-to-type and the
-   * autoresize system grows width from content.
+   * Type-specific empty geometry for click creation. Only text needs this:
+   * `{ width: 0, height: 24 }` starts ready-to-type and lets autoresize grow
+   * width from content. Shape/container click geometry is a renderer policy
+   * derived from the application window and viewport zoom.
    */
-  clickCreateSize: { width: number; height: number };
+  initialClickSize?: { width: number; height: number };
 }
 
 export interface EditingConfig {

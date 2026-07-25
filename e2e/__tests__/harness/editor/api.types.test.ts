@@ -142,6 +142,7 @@ type EditorKeys = AssertTrue<
     | "position"
     | "waitForPosition"
     | "selectTool"
+    | "setPanels"
     | "clickCanvas"
     | "dragCanvas"
   >
@@ -171,6 +172,12 @@ type WaitReturn = AssertTrue<
 >;
 type SelectTool = AssertTrue<
   Exact<EditorHarness["selectTool"], (tool: CreationTool) => Promise<void>>
+>;
+type SetPanels = AssertTrue<
+  Exact<
+    EditorHarness["setPanels"],
+    (state: "open" | "closed") => Promise<void>
+  >
 >;
 type ClickCanvas = AssertTrue<
   Exact<EditorHarness["clickCanvas"], (point: Point) => Promise<void>>
@@ -241,6 +248,7 @@ const PUBLIC_SURFACE_PROOF: readonly [
   PositionReturn,
   WaitReturn,
   SelectTool,
+  SetPanels,
   ClickCanvas,
   DragCanvas,
   NodeKeys,
@@ -255,7 +263,7 @@ const PUBLIC_SURFACE_PROOF: readonly [
   CanvasPoint,
   CanvasVisual,
   RemovedCanvasPan,
-] = Array.from({ length: 37 }, () => true) as never;
+] = Array.from({ length: 38 }, () => true) as never;
 
 /** Compile-only guards against semantic commands and compatibility signatures. */
 function _rejectsBackdoors(
@@ -292,7 +300,7 @@ function _rejectsBackdoors(
 }
 
 test("public editor API exposes one exact physical surface and rejects backdoors", () => {
-  assert.equal(PUBLIC_SURFACE_PROOF.length, 37);
+  assert.equal(PUBLIC_SURFACE_PROOF.length, 38);
   assert.equal(PUBLIC_SURFACE_PROOF.every(Boolean), true);
   assert.equal(typeof _rejectsBackdoors, "function");
 });

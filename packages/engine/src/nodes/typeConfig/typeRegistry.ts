@@ -37,7 +37,7 @@ export const NODE_TYPE_CONFIG: Record<NodeType, NodeTypeConfig> = {
       hideHandles: (state) => state.isEditing,
     },
     creation: {
-      clickCreateSize: { width: 0, height: 24 },
+      initialClickSize: { width: 0, height: 24 },
     },
     cleanup: {
       validate: (node) =>

@@ -57,7 +57,7 @@ describe('WorkspaceNameHeader', () => {
   it('toggles the collapsed flag when the panels toggle is clicked', async () => {
     const { user } = await renderHeader();
     expect(screen.getByText('false')).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Toggle panels' }));
+    await user.click(screen.getByRole('button', { name: 'Hide panels' }));
     expect(screen.getByText('true')).toBeTruthy();
   });
 });
