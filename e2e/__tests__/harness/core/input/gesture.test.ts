@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import test from "node:test";
 
 import { _setGlobal } from "@wdio/globals";
@@ -44,6 +45,18 @@ const W3C_KEY = Object.freeze({
   Shift: "\uE008",
   Space: "\uE00D",
   Escape: "\uE00C",
+});
+
+test("builds gestures from canonical program ticks and explicit wait ticks", () => {
+  const source = readFileSync(
+    new URL("../../../../harness/core/input/gesture.ts", import.meta.url),
+    "utf8",
+  );
+
+  assert.match(source, /from "\.\/program\.ts"/);
+  assert.match(source, /\bcreateInputProgram\b/);
+  assert.match(source, /\bwaitTick\(DOUBLE_CLICK_PAUSE_MS\)/);
+  assert.match(source, /\bwaitTick\(LONG_PRESS_HOLD_MS\)/);
 });
 
 function source(
