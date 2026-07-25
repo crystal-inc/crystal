@@ -3,6 +3,7 @@ import { browser } from "@wdio/globals";
 import { waitForUniqueByAccessibleName } from "../core/accessibility/element.ts";
 import type { PointerInput } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 import {
   observedValue,
   retryableObservation,
@@ -473,9 +474,11 @@ function parseEditorProbeEnvelope(serialized: string): EditorProbeEnvelope {
 
 async function readEditorProbeEnvelope(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<EditorProbeEnvelope> {
   const output = await waitForUniqueByAccessibleName(
     target,
+    automationProfile,
     "E2E editor probe",
   );
   const candidates: unknown[] = [];
@@ -521,18 +524,25 @@ async function readEditorProbeEnvelope(
 
 export function createEditorProbe(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
 ): EditorProbe {
   return {
     async refresh(): Promise<EditorProbeSnapshot> {
-      const previous = await readEditorProbeEnvelope(target);
+      const previous = await readEditorProbeEnvelope(target, automationProfile);
       await input.clickControl(
-        await waitForUniqueByAccessibleName(target, "Refresh E2E editor probe"),
+        await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          "Refresh E2E editor probe",
+        ),
       );
       const refreshed = await waitUntilValue(
         async () => {
           try {
-            return observedValue(await readEditorProbeEnvelope(target));
+            return observedValue(
+              await readEditorProbeEnvelope(target, automationProfile),
+            );
           } catch (error: unknown) {
             return retryableObservation(error);
           }

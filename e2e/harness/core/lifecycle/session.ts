@@ -7,6 +7,7 @@ import {
 import { waitForUniqueByAccessibleName } from "../accessibility/element.ts";
 import type { PointerInput } from "../input/input.ts";
 import type { E2ETarget } from "../runtime/target.ts";
+import type { AutomationProfile } from "../runtime/automationProfile.ts";
 
 /**
  * The visible launcher that clears the fixed E2E fixture workspace. Reset drives
@@ -52,6 +53,22 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
       await browser.url("/");
     },
   },
+  "embedded-reset": {
+    async prepareFixturePicker() {
+      // The embedded WebDriver session starts with the packaged app at the
+      // picker and remains alive for all subsequent visible fixture resets.
+    },
+    async launch() {},
+    async reload() {
+      await browser.refresh();
+    },
+    async close() {
+      await browser.deleteSession();
+    },
+    async restartToPicker() {
+      // The visible reset launcher is already mounted in the running app.
+    },
+  },
   "appium-relaunch": {
     async prepareFixturePicker() {
       await browser.reloadSession();
@@ -73,15 +90,20 @@ const SESSION_ADAPTERS: Record<SessionAdapterKey, SessionLifecycleAdapter> = {
 
 export async function prepareFixturePicker(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<void> {
-  await SESSION_ADAPTERS[sessionAdapterKey(target)].prepareFixturePicker();
+  await SESSION_ADAPTERS[
+    sessionAdapterKey(target, automationProfile)
+  ].prepareFixturePicker();
 }
 
 export function createSession(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
 ): Session {
-  const adapter = SESSION_ADAPTERS[sessionAdapterKey(target)];
+  const adapter =
+    SESSION_ADAPTERS[sessionAdapterKey(target, automationProfile)];
   return Object.freeze({
     async launch(): Promise<void> {
       await adapter.launch();
@@ -96,6 +118,7 @@ export function createSession(
       await adapter.restartToPicker();
       const launcher = await waitForUniqueByAccessibleName(
         target,
+        automationProfile,
         RESET_FIXTURE_LAUNCHER_NAME,
       );
       await input.clickControl(launcher);

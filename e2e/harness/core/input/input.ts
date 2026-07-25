@@ -53,6 +53,8 @@ import {
   type E2ETarget,
 } from "../runtime/target.ts";
 import { createTouchInputBinding } from "./touch.ts";
+import type { AutomationProfile } from "../runtime/automationProfile.ts";
+import { releaseAllInputActions } from "./transport/lifecycle.ts";
 
 export {
   CENTER,
@@ -168,6 +170,7 @@ export interface PointerInput {
 
 export interface Input extends PointerInput {
   readonly keyboard: Keyboard;
+  releaseAll(): Promise<void>;
 }
 
 type NamedExecutorFactory = (options: {
@@ -178,6 +181,7 @@ type NamedExecutorFactory = (options: {
 
 const NAMED_EXECUTOR_POLICIES = Object.freeze({
   "web-bidi": ({ executeProgram }) => executeProgram,
+  "macos-native-pointer": ({ executeProgram }) => executeProgram,
   "macos-w3c": ({ executeProgram }) => executeProgram,
   "appium-touch":
     ({ adapterKey, binding }) =>
@@ -206,8 +210,15 @@ function destinationPoint(bounds: Rect, destination: DragDestination) {
   );
 }
 
-export function createInput(target: Readonly<E2ETarget>): Input {
-  const pointerAdapterKey = inputAdapterKey(target, "pointer");
+export function createInput(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Input {
+  const pointerAdapterKey = inputAdapterKey(
+    target,
+    automationProfile,
+    "pointer",
+  );
   const touchBinding =
     pointerAdapterKey === "appium-touch"
       ? createTouchInputBinding(browser)
@@ -222,7 +233,12 @@ export function createInput(target: Readonly<E2ETarget>): Input {
     let transport = transports.get(capabilityKey);
     if (transport === undefined) {
       try {
-        transport = createInputProgramTransport(target, program, browser);
+        transport = createInputProgramTransport(
+          target,
+          automationProfile,
+          program,
+          browser,
+        );
       } catch (error: unknown) {
         throw new InputUnavailableError(pointerAdapterKey, program.id, error);
       }
@@ -236,7 +252,7 @@ export function createInput(target: Readonly<E2ETarget>): Input {
     executeProgram,
     ...(touchBinding === undefined ? {} : { binding: touchBinding }),
   });
-  const controlActivation = createControlActivation(pointerAdapterKey, {
+  const controlActivation = createControlActivation(target, automationProfile, {
     driver: browser,
     executeProgram,
     ...(touchBinding === undefined ? {} : { touchBinding }),
@@ -244,6 +260,9 @@ export function createInput(target: Readonly<E2ETarget>): Input {
 
   return Object.freeze({
     keyboard: createKeyboard(executeProgram),
+    async releaseAll(): Promise<void> {
+      await releaseAllInputActions(automationProfile, browser);
+    },
     async clickControl(element: WebdriverIO.Element): Promise<void> {
       const activation = await controlActivation.prepare(element);
       await activation.activate();
@@ -311,7 +330,11 @@ export function createInput(target: Readonly<E2ETarget>): Input {
       if (!supportsCapability(target, "multiTouch")) {
         throw new CapabilityUnavailableError("multiTouch", target.id);
       }
-      const bindingKey = inputAdapterKey(target, "multiTouch");
+      const bindingKey = inputAdapterKey(
+        target,
+        automationProfile,
+        "multiTouch",
+      );
       const binding =
         bindingKey === pointerAdapterKey && touchBinding !== undefined
           ? touchBinding

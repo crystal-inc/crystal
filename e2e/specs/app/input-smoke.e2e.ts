@@ -19,7 +19,7 @@ const CANVAS_NAME = "Canvas";
 describe("cross-platform input primitives", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("toggles the accessibility control with mouse, keyboard, and wheel", async () => {
-    const { app, input, target } = createHarness();
+    const { app, input, target, automationProfile } = createHarness();
 
     await app.openFixture("single-rectangle");
 
@@ -27,6 +27,7 @@ describe("cross-platform input primitives", () => {
       (
         await findAllByAccessibleName(
           target,
+          automationProfile,
           ACCESSIBILITY_PREFERENCE_NAME,
           browser,
         )
@@ -35,6 +36,7 @@ describe("cross-platform input primitives", () => {
       await input.clickControl(
         await findUniqueByAccessibleName(
           target,
+          automationProfile,
           PREFERENCES_HEADER_NAME,
           browser,
         ),
@@ -44,10 +46,12 @@ describe("cross-platform input primitives", () => {
     const preference = () =>
       findUniqueByAccessibleName(
         target,
+        automationProfile,
         ACCESSIBILITY_PREFERENCE_NAME,
         browser,
       );
-    const isEnabled = async () => isCheckboxChecked(target, await preference());
+    const isEnabled = async () =>
+      isCheckboxChecked(target, automationProfile, await preference());
 
     // openFixture leaves canvas accessibility enabled — that is our baseline.
     await waitUntil(isEnabled, {
@@ -69,7 +73,12 @@ describe("cross-platform input primitives", () => {
 
     // Wheel: scroll the canvas surface with a real wheel input.
     const canvasBounds = await elementBounds(
-      await findUniqueByAccessibleName(target, CANVAS_NAME, browser),
+      await findUniqueByAccessibleName(
+        target,
+        automationProfile,
+        CANVAS_NAME,
+        browser,
+      ),
     );
     await input.wheel(canvasBounds, { deltaY: 240 });
 

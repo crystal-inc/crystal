@@ -1,16 +1,15 @@
 import { browser } from "@wdio/globals";
 
-import { inputAdapterKey } from "../core/runtime/adapters.ts";
 import { createControlActivation } from "../core/input/controlActivation.ts";
 import type { InputProgramExecutor } from "../core/input/composer.ts";
 import { createInputProgramTransport } from "../core/input/transport/transport.ts";
 import { createKeyboard, type Keyboard } from "../core/input/keyboard.ts";
 import {
-  CapabilityUnavailableError,
-  supportsCapability,
-  type E2ETarget,
-  type HarnessCapability,
-} from "../core/runtime/target.ts";
+  nativeAdapterKey,
+  type NativeAdapterCapability,
+} from "../core/runtime/adapters.ts";
+import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 
 /**
  * Typed macOS-native (Appium Mac2 / XCTest) extensions.
@@ -81,27 +80,32 @@ export interface MacOsShell {
 
 function requireMacOsCapability(
   target: Readonly<E2ETarget>,
-  capability: HarnessCapability,
+  automationProfile: Readonly<AutomationProfile>,
+  capability: NativeAdapterCapability,
 ): void {
-  if (!supportsCapability(target, capability)) {
-    throw new CapabilityUnavailableError(capability, target.id);
-  }
+  nativeAdapterKey(target, automationProfile, capability);
 }
 
-export function createMacOsShell(target: Readonly<E2ETarget>): MacOsShell {
+export function createMacOsShell(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): MacOsShell {
   // The macOS key binding is the same one `createInput` uses for the macOS
   // target, so menu key equivalents and dialog typing go through the exact W3C
   // action path the rest of the harness does — no parallel keystroke logic.
   const executeProgram: InputProgramExecutor = async (program) => {
-    await createInputProgramTransport(target, program, browser).perform(
+    await createInputProgramTransport(
+      target,
+      automationProfile,
       program,
-    );
+      browser,
+    ).perform(program);
   };
   const keyboard: Keyboard = createKeyboard(executeProgram);
-  const controlActivation = createControlActivation(
-    inputAdapterKey(target, "pointer"),
-    { driver: browser, executeProgram },
-  );
+  const controlActivation = createControlActivation(target, automationProfile, {
+    driver: browser,
+    executeProgram,
+  });
   const clickElement = async (selector: string): Promise<void> => {
     const candidate = browser.$(selector);
     const activation = await controlActivation.prepare({
@@ -112,17 +116,17 @@ export function createMacOsShell(target: Readonly<E2ETarget>): MacOsShell {
 
   return Object.freeze({
     async closeWindow(): Promise<void> {
-      requireMacOsCapability(target, "nativeWindow");
+      requireMacOsCapability(target, automationProfile, "nativeWindow");
       await keyboard.press("Meta+W");
     },
     async reopenWindow(): Promise<void> {
-      requireMacOsCapability(target, "nativeWindow");
+      requireMacOsCapability(target, automationProfile, "nativeWindow");
       await browser.execute("macos: activateApp", {
         bundleId: MACOS_BUNDLE_ID,
       });
     },
     async windowTitle(): Promise<string> {
-      requireMacOsCapability(target, "nativeWindow");
+      requireMacOsCapability(target, automationProfile, "nativeWindow");
       const win = await browser.$(FRONT_WINDOW_SELECTOR);
       const title = await win.getAttribute("title");
       if (title === null) {
@@ -131,29 +135,29 @@ export function createMacOsShell(target: Readonly<E2ETarget>): MacOsShell {
       return title;
     },
     async windowSize(): Promise<WindowSize> {
-      requireMacOsCapability(target, "nativeWindow");
+      requireMacOsCapability(target, automationProfile, "nativeWindow");
       const win = await browser.$(FRONT_WINDOW_SELECTOR);
       const rect = await browser.getElementRect(await win.elementId);
       return Object.freeze({ width: rect.width, height: rect.height });
     },
     async pressMenuShortcut(chord: string): Promise<void> {
-      requireMacOsCapability(target, "nativeMenu");
+      requireMacOsCapability(target, automationProfile, "nativeMenu");
       await keyboard.press(chord);
     },
     async readClipboard(): Promise<string> {
-      requireMacOsCapability(target, "nativeClipboard");
+      requireMacOsCapability(target, automationProfile, "nativeClipboard");
       const encoded = await browser.getClipboard("plaintext");
       return Buffer.from(encoded, "base64").toString("utf8");
     },
     async writeClipboard(text: string): Promise<void> {
-      requireMacOsCapability(target, "nativeClipboard");
+      requireMacOsCapability(target, automationProfile, "nativeClipboard");
       await browser.setClipboard(
         Buffer.from(text, "utf8").toString("base64"),
         "plaintext",
       );
     },
     async chooseFileInOpenDialog(absolutePath: string): Promise<void> {
-      requireMacOsCapability(target, "nativeDialog");
+      requireMacOsCapability(target, automationProfile, "nativeDialog");
       // Reveal the panel's "Go to folder" sheet, type the absolute path, then
       // confirm the sheet and the open.
       await keyboard.press("Meta+Shift+G");
@@ -162,18 +166,18 @@ export function createMacOsShell(target: Readonly<E2ETarget>): MacOsShell {
       await keyboard.press("Enter");
     },
     async openDeepLink(url: string): Promise<void> {
-      requireMacOsCapability(target, "deepLink");
+      requireMacOsCapability(target, automationProfile, "deepLink");
       await browser.execute("macos: deepLink", {
         url,
         bundleId: MACOS_BUNDLE_ID,
       });
     },
     async acceptPermissionPrompt(): Promise<void> {
-      requireMacOsCapability(target, "permissionPrompt");
+      requireMacOsCapability(target, automationProfile, "permissionPrompt");
       await clickElement(PERMISSION_ACCEPT_SELECTOR);
     },
     async dismissPermissionPrompt(): Promise<void> {
-      requireMacOsCapability(target, "permissionPrompt");
+      requireMacOsCapability(target, automationProfile, "permissionPrompt");
       await clickElement(PERMISSION_DISMISS_SELECTOR);
     },
   });

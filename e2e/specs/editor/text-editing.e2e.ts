@@ -23,8 +23,8 @@ describe("editor text editing", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("types into a text node and commits the edit", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("text-editing");
 
     await (await editor.node("Editable headline")).doubleClick();
@@ -37,8 +37,8 @@ describe("editor text editing", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects across multiple lines with the keyboard", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("text-editing");
 
     await (await editor.node("Editable body copy")).doubleClick();
@@ -49,8 +49,8 @@ describe("editor text editing", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("undoes a text edit", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("text-editing");
 
     await (await editor.node("Editable headline")).doubleClick();

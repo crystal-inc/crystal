@@ -9,6 +9,12 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
 } from "../../../harness/core/runtime/target.ts";
+import {
+  ANDROID_APPIUM_PROFILE,
+  IOS_APPIUM_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../harness/core/runtime/automationProfile.ts";
 import { readSelectedNames } from "../../../harness/editor/selection.ts";
 
 interface SelectedElement {
@@ -58,7 +64,10 @@ test("web selection reads aria-selected treeitems and returns sorted aria-labels
     labelled("aria-label", "Alpha"),
   ]);
 
-  assert.deepEqual(await readSelectedNames(WEB_TARGET), ["Alpha", "Beta"]);
+  assert.deepEqual(await readSelectedNames(WEB_TARGET, WEB_CHROMIUM_PROFILE), [
+    "Alpha",
+    "Beta",
+  ]);
   assert.deepEqual(canvasSelectors, ["aria/Canvas"]);
   assert.deepEqual(markerSelectors, [
     '[role="treeitem"][aria-selected="true"]',
@@ -67,20 +76,27 @@ test("web selection reads aria-selected treeitems and returns sorted aria-labels
 
 test("an empty selection resolves to an empty name list", async () => {
   installBrowser([]);
-  assert.deepEqual(await readSelectedNames(WEB_TARGET), []);
+  assert.deepEqual(
+    await readSelectedNames(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+    [],
+  );
 });
 
 test("macOS selection queries the supported AX selected state and reads the title attribute", async () => {
   const { markerSelectors } = installBrowser([labelled("title", "Gamma")]);
 
-  assert.deepEqual(await readSelectedNames(MACOS_TARGET), ["Gamma"]);
+  assert.deepEqual(await readSelectedNames(MACOS_TARGET, MACOS_MAC2_PROFILE), [
+    "Gamma",
+  ]);
   assert.deepEqual(markerSelectors, ["-ios predicate string:selected == 1"]);
 });
 
 test("iOS selection queries the XCUITest selected state and reads the accessible name", async () => {
   const { markerSelectors } = installBrowser([labelled("name", "Delta")]);
 
-  assert.deepEqual(await readSelectedNames(IOS_TARGET), ["Delta"]);
+  assert.deepEqual(await readSelectedNames(IOS_TARGET, IOS_APPIUM_PROFILE), [
+    "Delta",
+  ]);
   assert.deepEqual(markerSelectors, ["-ios predicate string:selected == 1"]);
 });
 
@@ -89,7 +105,10 @@ test("Android selection queries native selected state and reads the accessible n
     labelled("content-desc", "Epsilon"),
   ]);
 
-  assert.deepEqual(await readSelectedNames(ANDROID_TARGET), ["Epsilon"]);
+  assert.deepEqual(
+    await readSelectedNames(ANDROID_TARGET, ANDROID_APPIUM_PROFILE),
+    ["Epsilon"],
+  );
   assert.deepEqual(markerSelectors, [
     "android=new UiSelector().selected(true)",
   ]);
@@ -98,7 +117,7 @@ test("Android selection queries native selected state and reads the accessible n
 test("a selected node missing its accessible name fails loudly", async () => {
   installBrowser([labelled("data-node-id", "rect-1")]);
   await assert.rejects(
-    readSelectedNames(WEB_TARGET),
+    readSelectedNames(WEB_TARGET, WEB_CHROMIUM_PROFILE),
     /selected scene node is missing its accessible name/,
   );
 });

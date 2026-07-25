@@ -8,6 +8,10 @@ import {
   type BuildMode,
 } from "../../harness/core/runtime/target.ts";
 import { configureExecution } from "../../harness/core/runtime/execution.ts";
+import {
+  configureAutomationProfile,
+  MACOS_MAC2_PROFILE,
+} from "../../harness/core/runtime/automationProfile.ts";
 import { artifactPath, createWdioConfig } from "../createWdioConfig.ts";
 import {
   createExecutionContext,
@@ -27,10 +31,14 @@ interface Mac2Capabilities extends WebdriverIO.Capabilities {
 }
 
 const target = configureTarget(MACOS_TARGET);
+const automationProfile = configureAutomationProfile(
+  target,
+  MACOS_MAC2_PROFILE,
+);
 const remote = resolveRemoteSession();
 export const execution = configureExecution(
   createExecutionContext(
-    createTargetExecutionProfile(target, {
+    createTargetExecutionProfile(target, automationProfile, {
       deviceName: process.env.GLAZE_MACOS_DEVICE ?? "Local Mac",
       osVersion: process.env.GLAZE_MACOS_VERSION ?? "managed",
       execution: remote === null ? "local" : "remote",
@@ -41,7 +49,7 @@ export const execution = configureExecution(
 // `cargo tauri build --debug`). A release variant is a new script that passes
 // `mode: "release"` here — the app path derives from it, no env involved.
 const APP_BUILD_MODE: BuildMode = "debug";
-const baseConfig = createWdioConfig(target, execution);
+const baseConfig = createWdioConfig(target, automationProfile, execution);
 const appiumServiceConfig = {
   command: "appium",
   logPath: artifactPath(execution, "appium"),

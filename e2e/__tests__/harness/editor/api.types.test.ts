@@ -108,7 +108,10 @@ type CommonWheel = AssertTrue<
 >;
 
 type HarnessKeys = AssertTrue<
-  Exact<keyof Harness, "app" | "editor" | "input" | "target" | "execution">
+  Exact<
+    keyof Harness,
+    "app" | "automationProfile" | "editor" | "input" | "target" | "execution"
+  >
 >;
 type HarnessInput = AssertTrue<Exact<Harness["input"], Input>>;
 // Reconstruct these names so the day-zero source audit can require that no
@@ -174,10 +177,7 @@ type SelectTool = AssertTrue<
   Exact<EditorHarness["selectTool"], (tool: CreationTool) => Promise<void>>
 >;
 type SetPanels = AssertTrue<
-  Exact<
-    EditorHarness["setPanels"],
-    (state: "open" | "closed") => Promise<void>
-  >
+  Exact<EditorHarness["setPanels"], (state: "open" | "closed") => Promise<void>>
 >;
 type ClickCanvas = AssertTrue<
   Exact<EditorHarness["clickCanvas"], (point: Point) => Promise<void>>

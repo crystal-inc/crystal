@@ -32,8 +32,8 @@ describe("editor components and instances", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("renders an instance as a snapshot of its variant", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("components-and-instances");
 
     // The instance and its source variant paint the same content.

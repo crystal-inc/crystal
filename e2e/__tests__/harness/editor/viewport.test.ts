@@ -6,6 +6,7 @@ import { _setGlobal } from "@wdio/globals";
 import type { Rect } from "../../../harness/core/input/input.ts";
 import type { HeldKey } from "../../../harness/core/input/program.ts";
 import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
+import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
 import { createEditorCanvas } from "../../../harness/editor/canvas.ts";
 import { createPointerTarget } from "../../../harness/editor/pointerTarget.ts";
 import { createCanvasViewport } from "../../../harness/editor/viewport.ts";
@@ -107,6 +108,7 @@ test("canvas re-resolves bounds once for every shared physical action", async ()
   const { calls, input } = recordingPointerInput();
   const canvas = createEditorCanvas(
     WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
     input,
     testExecution(WEB_TARGET),
   );

@@ -41,6 +41,11 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
 } from "../../../../harness/core/runtime/target.ts";
+import {
+  IOS_APPIUM_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 const TARGET = Object.freeze({
@@ -228,7 +233,7 @@ function assertUnavailableContract(
 
 test("public pointer input exposes only the approved physical day-zero surface", () => {
   installWebBrowser();
-  const input = createInput(WEB_TARGET);
+  const input = createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE);
 
   assert.deepEqual(
     Object.keys(input).sort(),
@@ -245,6 +250,7 @@ test("public pointer input exposes only the approved physical day-zero surface",
       "movePointerTo",
       "pinch",
       "rightClick",
+      "releaseAll",
       "sequence",
       "wheel",
     ].sort(),
@@ -260,6 +266,16 @@ test("public pointer input exposes only the approved physical day-zero surface",
     // @ts-expect-error A destination has exactly one discriminant.
     const _both: DragDestination = { to: { x: 0, y: 0 }, by: { x: 1, y: 1 } };
   }
+});
+
+test("releaseAll routes cleanup through the active automation profile", async () => {
+  const web = installWebBrowser();
+  await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).releaseAll();
+  assert.deepEqual(web.releaseCalls, [{ context: "top-level-context" }]);
+
+  const macos = installMacBrowser();
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).releaseAll();
+  assert.deepEqual(macos.releaseCalls, [1]);
 });
 
 test("Appium binding accepts only encoded pointer sources as an ordinary object", () => {
@@ -381,7 +397,9 @@ function assertCompleteSources(
 
 test("web named gestures each submit exactly one complete compiled sequence", async () => {
   const recording = installWebBrowser();
-  const operations = namedGestureOperations(createInput(WEB_TARGET));
+  const operations = namedGestureOperations(
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+  );
 
   for (const [index, operation] of operations.entries()) {
     await operation.perform();
@@ -399,7 +417,9 @@ test("web named gestures each submit exactly one complete compiled sequence", as
 
 test("macOS named gestures each submit one raw complete sequence without splitting or macos: click", async () => {
   const recording = installMacBrowser();
-  const operations = namedGestureOperations(createInput(MACOS_TARGET));
+  const operations = namedGestureOperations(
+    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE),
+  );
 
   for (const [index, operation] of operations.entries()) {
     await operation.perform();
@@ -418,7 +438,7 @@ test("macOS named gestures each submit one raw complete sequence without splitti
 test("macOS ordinary pointer input is one raw W3C sequence and never macos: click", async () => {
   const recording = installMacBrowser();
 
-  await createInput(MACOS_TARGET).clickBounds(BOUNDS);
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickBounds(BOUNDS);
 
   assert.equal(recording.performCalls.length, 1);
   assert.equal(recording.releaseCalls.length, 1);
@@ -434,7 +454,10 @@ test("composer is public and performs its whole multi-source sequence once on we
   for (const platform of ["web", "mac"] as const) {
     const recording =
       platform === "web" ? installWebBrowser() : installMacBrowser();
-    const input = createInput(platform === "web" ? WEB_TARGET : MACOS_TARGET);
+    const input =
+      platform === "web"
+        ? createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE)
+        : createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
     await input
       .sequence()
@@ -460,7 +483,7 @@ test("composer is public and performs its whole multi-source sequence once on we
 
 test("control activation is adapter-keyed and keeps macos: click element-only", async () => {
   const mac = installMacBrowser();
-  await createInput(MACOS_TARGET).clickControl({
+  await createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickControl({
     elementId: "native-control",
   } as WebdriverIO.Element);
   assert.deepEqual(mac.executeCalls, [
@@ -469,7 +492,7 @@ test("control activation is adapter-keyed and keeps macos: click element-only", 
   assert.deepEqual(mac.performCalls, []);
 
   const web = installWebBrowser();
-  await createInput(WEB_TARGET).clickControl({
+  await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE).clickControl({
     elementId: "web-control",
   } as WebdriverIO.Element);
   assert.equal(web.performCalls.length, 1);
@@ -500,12 +523,16 @@ test("control activation resolves element geometry only through its injected dri
       return injectedRect;
     },
   } as WebdriverIO.Browser;
-  const activation = await createControlActivation("web-bidi", {
-    driver,
-    executeProgram: async (program) => {
-      programs.push(program);
+  const activation = await createControlActivation(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    {
+      driver,
+      executeProgram: async (program) => {
+        programs.push(program);
+      },
     },
-  }).prepare({ elementId } as WebdriverIO.Element);
+  ).prepare({ elementId } as WebdriverIO.Element);
 
   await activation.activate();
 
@@ -537,18 +564,22 @@ test("appium-touch control activation generically delegates one pointer source a
     },
     false,
   );
-  const activation = await createControlActivation("appium-touch", {
-    driver: {
-      async getElementRect(receivedElementId: string) {
-        assert.equal(receivedElementId, elementId);
-        return BOUNDS;
+  const activation = await createControlActivation(
+    IOS_TARGET,
+    IOS_APPIUM_PROFILE,
+    {
+      driver: {
+        async getElementRect(receivedElementId: string) {
+          assert.equal(receivedElementId, elementId);
+          return BOUNDS;
+        },
+      } as WebdriverIO.Browser,
+      executeProgram: async (program) => {
+        programCalls.push(program);
       },
-    } as WebdriverIO.Browser,
-    executeProgram: async (program) => {
-      programCalls.push(program);
+      touchBinding: binding,
     },
-    touchBinding: binding,
-  }).prepare({ elementId } as WebdriverIO.Element);
+  ).prepare({ elementId } as WebdriverIO.Element);
 
   await activation.activate();
 
@@ -561,7 +592,7 @@ test("appium-touch control activation generically delegates one pointer source a
   assert.deepEqual(programCalls, []);
 
   const recording = installTouchBrowser();
-  await createInput(IOS_TARGET).clickControl({
+  await createInput(IOS_TARGET, IOS_APPIUM_PROFILE).clickControl({
     elementId,
   } as WebdriverIO.Element);
   assert.deepEqual(recording.elementRectCalls, [elementId]);
@@ -604,7 +635,7 @@ test("control activation has focused ownership and is the only core macos: click
 
 test("appium-touch replays approved single-pointer named gestures unchanged", async () => {
   const recording = installTouchBrowser();
-  const input = createInput(IOS_TARGET);
+  const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   await input.clickBounds(BOUNDS);
   await input.dragBoundsBy(BOUNDS, { x: 30, y: 20 });
@@ -615,7 +646,7 @@ test("appium-touch replays approved single-pointer named gestures unchanged", as
 
 test("appium-touch rejects multi-source gestures before partial replay", async () => {
   const recording = installTouchBrowser();
-  const input = createInput(IOS_TARGET);
+  const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   await assert.rejects(
     input.clickBounds(BOUNDS, { whileHolding: ["Shift"] }),
@@ -631,7 +662,7 @@ test("appium-touch rejects multi-source gestures before partial replay", async (
 
 test("appium-touch rejects composer, keyboard, and wheel before partial replay", async () => {
   const recording = installTouchBrowser();
-  const input = createInput(IOS_TARGET);
+  const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   await assert.rejects(
     input.sequence().movePointerTo(TARGET).pointerDown().pointerUp().perform(),
@@ -672,7 +703,7 @@ test("pinch remains delegated to the existing synchronized multiTouch binding", 
   clearActionTrace();
   const recording = installTouchBrowser();
 
-  await createInput(IOS_TARGET).pinch(BOUNDS, 2);
+  await createInput(IOS_TARGET, IOS_APPIUM_PROFILE).pinch(BOUNDS, 2);
 
   assert.deepEqual(recording.multiActions, [2]);
   assert.equal(recording.performCalls.length, 0);
@@ -690,7 +721,7 @@ test("sequence tracing snapshots the exact synchronized multi-source request", a
   clearActionTrace();
   const recording = installWebBrowser();
 
-  await createInput(WEB_TARGET)
+  await createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE)
     .sequence()
     .keyDown("Shift")
     .movePointerTo(TARGET)
@@ -754,7 +785,7 @@ test("sequence tracing preserves the primary perform error and separate cleanup 
   });
 
   await assert.rejects(
-    createInput(MACOS_TARGET).clickBounds(BOUNDS, {
+    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE).clickBounds(BOUNDS, {
       whileHolding: ["Shift"],
     }),
     (error: unknown) => error === performFailure,
@@ -785,7 +816,7 @@ test("reusing a primary Error does not leak cleanup evidence into a later attemp
     performError: primary,
     releaseErrors: [cleanup, undefined],
   });
-  const input = createInput(MACOS_TARGET);
+  const input = createInput(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
   await assert.rejects(input.clickBounds(BOUNDS), (error) => error === primary);
   await assert.rejects(input.clickBounds(BOUNDS), (error) => error === primary);

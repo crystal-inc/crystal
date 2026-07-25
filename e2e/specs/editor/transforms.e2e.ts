@@ -77,7 +77,7 @@ describe("editor transforms", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("edits the X and Y position fields by keyboard", async () => {
-    const { app, editor, input, target } = createHarness();
+    const { app, editor, input, target, automationProfile } = createHarness();
     await app.openFixture("single-rectangle");
 
     await (await editor.node("Movable rectangle")).click();
@@ -85,14 +85,14 @@ describe("editor transforms", () => {
 
     // Focus the X field, replace its value, and commit with Enter.
     await input.clickControl(
-      await findUniqueByAccessibleName(target, "X", browser),
+      await findUniqueByAccessibleName(target, automationProfile, "X", browser),
     );
     await app.keyboard.press("Meta+a");
     await app.keyboard.type("400");
     await app.keyboard.press("Enter");
 
     await input.clickControl(
-      await findUniqueByAccessibleName(target, "Y", browser),
+      await findUniqueByAccessibleName(target, automationProfile, "Y", browser),
     );
     await app.keyboard.press("Meta+a");
     await app.keyboard.type("120");
@@ -202,8 +202,8 @@ describe("editor transforms", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("rotates a node from its rotation handle", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("selection-and-handles");
 
     await (await editor.node("Primary handle rect")).click();
@@ -217,23 +217,28 @@ describe("editor transforms", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("flips an asymmetric node horizontally", async () => {
-    const { app, editor, input, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, input, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("all-node-types");
 
     // The path is a triangle, so a horizontal flip is visually observable
     // (a plain rect would look identical after flipping).
     await (await editor.node("All types path")).click();
     await input.clickControl(
-      await findUniqueByAccessibleName(target, "Flip horizontal", browser),
+      await findUniqueByAccessibleName(
+        target,
+        automationProfile,
+        "Flip horizontal",
+        browser,
+      ),
     );
     await editor.canvas.matchVisual("path-flipped-horizontal");
   });
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects a deep child under a rotated clipping parent and exposes its handles", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("nested-rotated-clipped");
 
     await (

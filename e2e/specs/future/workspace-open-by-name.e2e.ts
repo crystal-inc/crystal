@@ -7,6 +7,7 @@ import {
 import { createInput } from "../../harness/core/input/input.ts";
 import { createSession } from "../../harness/core/lifecycle/session.ts";
 import { currentTarget } from "../../harness/core/runtime/target.ts";
+import { currentAutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FUTURE suite — EXPECTED RED, diagnostically separate.
@@ -33,32 +34,54 @@ describe("future: open a workspace by its accessible name", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("exposes each workspace as an accessible control and opens it by name", async () => {
     const target = currentTarget();
-    const input = createInput(target);
-    const session = createSession(target, input);
+    const automationProfile = currentAutomationProfile();
+    const input = createInput(target, automationProfile);
+    const session = createSession(target, automationProfile, input);
 
     // Current behavior: create a workspace, which lands in its editor.
     await session.launch();
     await input.clickControl(
-      await waitForUniqueByAccessibleName(target, NEW_WORKSPACE_NAME),
+      await waitForUniqueByAccessibleName(
+        target,
+        automationProfile,
+        NEW_WORKSPACE_NAME,
+      ),
     );
-    await waitForUniqueByAccessibleName(target, EDITOR_PREFERENCES_NAME);
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      EDITOR_PREFERENCES_NAME,
+    );
 
     // Return to the picker where the new workspace is now listed.
     await session.launch();
-    await waitForUniqueByAccessibleName(target, NEW_WORKSPACE_NAME);
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      NEW_WORKSPACE_NAME,
+    );
 
     // DESIRED CONTRACT (red today): the created workspace is addressable by its
     // accessible name and opening it re-enters the editor.
     const cards = await findAllByAccessibleName(
       target,
+      automationProfile,
       CREATED_WORKSPACE_NAME,
       browser,
     );
     expect(cards).toHaveLength(1);
 
     await input.clickControl(
-      await waitForUniqueByAccessibleName(target, CREATED_WORKSPACE_NAME),
+      await waitForUniqueByAccessibleName(
+        target,
+        automationProfile,
+        CREATED_WORKSPACE_NAME,
+      ),
     );
-    await waitForUniqueByAccessibleName(target, EDITOR_PREFERENCES_NAME);
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      EDITOR_PREFERENCES_NAME,
+    );
   });
 });

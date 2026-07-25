@@ -3,6 +3,7 @@ import type {
   ClickOptions,
   DragDestination,
   GestureOptions,
+  Input,
   InputComposer,
   Point,
   PointerInput,
@@ -59,6 +60,17 @@ export function noopPointerInput(): PointerInput {
     async wheel() {},
     async pinch() {},
     sequence: noopComposer,
+  };
+}
+
+export function noopInput(): Input {
+  return {
+    ...noopPointerInput(),
+    keyboard: {
+      async press() {},
+      async type() {},
+    },
+    async releaseAll() {},
   };
 }
 

@@ -17,8 +17,8 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 describe("renderer visual — transforms and clipping", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures the rotated, nested, clipped hierarchy", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("nested-rotated-clipped");
 
     // AX-locate the outer frame so the rotated/clipped scene is materialized.
@@ -28,8 +28,8 @@ describe("renderer visual — transforms and clipping", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures the deep clipped child with its projected selection chrome", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("nested-rotated-clipped");
 
     // The child's handles project through the non-commuting rotation chain; the

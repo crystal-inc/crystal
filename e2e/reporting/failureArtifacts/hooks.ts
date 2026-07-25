@@ -3,6 +3,7 @@ import type { Frameworks } from "@wdio/types";
 import type { ExecutionContext } from "../../config/executionProfile.ts";
 import { clearActionTrace } from "../../harness/core/input/actionTrace.ts";
 import type { E2ETarget } from "../../harness/core/runtime/target.ts";
+import type { AutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
 import {
   capturesFailureVideo,
   collectFailureArtifacts,
@@ -15,10 +16,7 @@ import {
   type ArtifactTest,
   type FailureArtifactIdentity,
 } from "./identity.ts";
-import {
-  clearArtifactErrors,
-  clearLifecycleReport,
-} from "./state.ts";
+import { clearArtifactErrors, clearLifecycleReport } from "./state.ts";
 
 interface FailureArtifactHooks {
   beforeTest(test: unknown, context: unknown): void;
@@ -31,6 +29,7 @@ interface FailureArtifactHooks {
 
 export function createFailureArtifactHooks(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   execution: ExecutionContext,
   options: FailureArtifactOptions = {},
 ): FailureArtifactHooks {
@@ -40,7 +39,8 @@ export function createFailureArtifactHooks(
     );
   }
   const wantsNativeVideo =
-    options.captureNativeVideo === true && capturesFailureVideo(target);
+    options.captureNativeVideo === true &&
+    capturesFailureVideo(target, automationProfile);
   return {
     beforeTest(): void {
       clearActionTrace();
@@ -49,7 +49,8 @@ export function createFailureArtifactHooks(
       // Arm recording at the start of the attempt. A start failure must never
       // replace the product test result, so this remains best-effort.
       if (wantsNativeVideo) {
-        const driver = options.driver ?? globalArtifactDriver(target);
+        const driver =
+          options.driver ?? globalArtifactDriver(target, automationProfile);
         void driver.beginScreenRecording?.().catch(() => undefined);
       }
     },
@@ -66,6 +67,7 @@ export function createFailureArtifactHooks(
       try {
         await collectFailureArtifacts(
           target,
+          automationProfile,
           execution,
           identity,
           attempt,

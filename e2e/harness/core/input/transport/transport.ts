@@ -20,6 +20,7 @@ import {
 } from "./lifecycle.ts";
 import { createMacosInputTransport } from "./macos.ts";
 import type { E2ETarget } from "../../runtime/target.ts";
+import type { AutomationProfile } from "../../runtime/automationProfile.ts";
 import { createWebInputTransport } from "./web.ts";
 
 type ProgramInputAdapterKey = Extract<
@@ -44,6 +45,7 @@ function isProgramInputAdapterKey(
 
 export function createInputProgramTransport(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   program: InputProgram,
   driver: WebdriverIO.Browser,
 ): InputProgramTransport {
@@ -57,7 +59,11 @@ export function createInputProgramTransport(
   const adapterKeys = new Set<InputAdapterKey>();
   for (const capability of capabilities) {
     adapterKeys.add(
-      inputAdapterKey(target, INPUT_PROGRAM_ADAPTER_CAPABILITIES[capability]),
+      inputAdapterKey(
+        target,
+        automationProfile,
+        INPUT_PROGRAM_ADAPTER_CAPABILITIES[capability],
+      ),
     );
   }
 

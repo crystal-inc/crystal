@@ -28,6 +28,12 @@ import {
   WEB_TARGET,
   type E2ETarget,
 } from "../../../../harness/core/runtime/target.ts";
+import {
+  IOS_APPIUM_PROFILE,
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
 import { createWebInputTransport } from "../../../../harness/core/input/transport/web.ts";
 
 function browserDriver(driver: object): WebdriverIO.Browser {
@@ -124,7 +130,12 @@ test("resolves every web program capability once and selects one transport", asy
     },
   });
 
-  const transport = createInputProgramTransport(target, program, driver);
+  const transport = createInputProgramTransport(
+    target,
+    WEB_CHROMIUM_PROFILE,
+    program,
+    driver,
+  );
 
   assert.equal(transport.key, "web-bidi");
   assert.deepEqual(checks, ["pointer", "keyboard", "scrollWheel"]);
@@ -137,6 +148,7 @@ test("selects one macOS transport for a whole multi-source program", async () =>
   const calls: unknown[] = [];
   const transport = createInputProgramTransport(
     MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
     program,
     browserDriver({
       async performActions(sources: unknown) {
@@ -177,7 +189,13 @@ test("fails unsupported and unregistered capabilities before driver access", () 
   ] as const) {
     const recording = inaccessibleDriver();
     assert.throws(
-      () => createInputProgramTransport(IOS_TARGET, program, recording.driver),
+      () =>
+        createInputProgramTransport(
+          IOS_TARGET,
+          IOS_APPIUM_PROFILE,
+          program,
+          recording.driver,
+        ),
       check,
     );
     assert.deepEqual(recording.accesses, []);
@@ -189,20 +207,16 @@ test("rejects mixed adapter keys without splitting or accessing the driver", () 
     inputTick([keyDown("Shift"), pointerMove(viewportPoint(1, 2))]),
     inputTick([keyUp("Shift")]),
   ]);
-  const ids = [WEB_TARGET.id, MACOS_TARGET.id];
-  const mixedTarget = {
-    host: WEB_TARGET.host,
-    os: WEB_TARGET.os,
-    renderer: WEB_TARGET.renderer,
-    supports: WEB_TARGET.supports,
-    get id() {
-      return ids.shift() ?? MACOS_TARGET.id;
-    },
-  } as unknown as Readonly<E2ETarget>;
   const recording = inaccessibleDriver();
 
   assert.throws(
-    () => createInputProgramTransport(mixedTarget, program, recording.driver),
+    () =>
+      createInputProgramTransport(
+        MACOS_TARGET,
+        MACOS_EMBEDDED_PROFILE,
+        program,
+        recording.driver,
+      ),
     /different input adapter|single program transport/i,
   );
   assert.deepEqual(recording.accesses, []);
@@ -216,7 +230,13 @@ test("rejects a program with no required capabilities before driver access", () 
   };
 
   assert.throws(
-    () => createInputProgramTransport(WEB_TARGET, program, recording.driver),
+    () =>
+      createInputProgramTransport(
+        WEB_TARGET,
+        WEB_CHROMIUM_PROFILE,
+        program,
+        recording.driver,
+      ),
     /requires no capabilities/i,
   );
   assert.deepEqual(recording.accesses, []);

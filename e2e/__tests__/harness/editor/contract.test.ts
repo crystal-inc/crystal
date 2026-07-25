@@ -6,6 +6,7 @@ import { fileURLToPath } from "node:url";
 import type { Rect } from "../../../harness/core/input/input.ts";
 import type { E2ETarget } from "../../../harness/core/runtime/target.ts";
 import type { ExecutionContext } from "../../../config/executionProfile.ts";
+import type { AutomationProfile } from "../../../harness/core/runtime/automationProfile.ts";
 import type { Harness } from "../../../harness/index.ts";
 import { parseVisiblePositionValue } from "../../../harness/editor/editor.ts";
 
@@ -26,9 +27,15 @@ type Exact<Actual, Expected> =
     : false;
 
 type AuthorSurface = AssertTrue<
-  Exact<keyof Harness, "app" | "editor" | "execution" | "input" | "target">
+  Exact<
+    keyof Harness,
+    "app" | "automationProfile" | "editor" | "execution" | "input" | "target"
+  >
 >;
 type TargetSurface = AssertTrue<Exact<Harness["target"], Readonly<E2ETarget>>>;
+type AutomationProfileSurface = AssertTrue<
+  Exact<Harness["automationProfile"], Readonly<AutomationProfile>>
+>;
 type ExecutionSurface = AssertTrue<
   Exact<Harness["execution"], ExecutionContext>
 >;
@@ -42,9 +49,10 @@ type BoundsSurface = AssertTrue<
 const AUTHOR_SURFACE_PROOF: readonly [
   AuthorSurface,
   TargetSurface,
+  AutomationProfileSurface,
   ExecutionSurface,
   BoundsSurface,
-] = [true, true, true, true];
+] = [true, true, true, true, true];
 
 test("core source cannot depend on editor harness code", async () => {
   const coreRoot = `${harnessRoot}core`;
@@ -84,7 +92,7 @@ test("general platform configuration cannot depend on editor harness code", asyn
 });
 
 test("shared author spec contains no transport, raw selector, or product node id", async () => {
-  assert.deepEqual(AUTHOR_SURFACE_PROOF, [true, true, true, true]);
+  assert.deepEqual(AUTHOR_SURFACE_PROOF, [true, true, true, true, true]);
   const source = await readFile(sharedSpec, "utf8");
 
   assert.doesNotMatch(source, /\bbrowser\s*\./);

@@ -179,8 +179,8 @@ describe("editor selection", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("shows named-node hover without changing selection", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("selection-and-handles");
 
     await (await editor.node("Primary handle rect")).click();

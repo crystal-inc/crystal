@@ -2,6 +2,7 @@ import { browser } from "@wdio/globals";
 
 import { findAllByAccessibleName } from "../core/accessibility/element.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 import { observedValue, waitUntilValue } from "../core/wait.ts";
 
 /**
@@ -42,9 +43,11 @@ export interface CanvasReadinessOptions {
 
 async function readCanvasBusy(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<"busy" | "ready" | "absent"> {
   const roots = await findAllByAccessibleName(
     target,
+    automationProfile,
     CANVAS_ROOT_NAME,
     browser,
   );
@@ -67,10 +70,11 @@ async function readCanvasBusy(
  */
 export async function waitForCanvasReady(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   options: CanvasReadinessOptions = {},
 ): Promise<void> {
   await waitUntilValue(
-    async () => observedValue(await readCanvasBusy(target)),
+    async () => observedValue(await readCanvasBusy(target, automationProfile)),
     (state) => state === "ready",
     {
       description: "canvas accessibility build readiness (aria-busy cleared)",
@@ -85,12 +89,13 @@ export async function waitForCanvasReady(
  */
 export async function measureMaterializationMs(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   prepare: () => Promise<void>,
   options: CanvasReadinessOptions = {},
 ): Promise<number> {
   const start = Date.now();
   await prepare();
-  await waitForCanvasReady(target, options);
+  await waitForCanvasReady(target, automationProfile, options);
   return Date.now() - start;
 }
 
@@ -133,10 +138,16 @@ export async function longestTaskMs(): Promise<number> {
 /** Milliseconds to resolve exactly one element by accessible name (both targets). */
 export async function measureAccessibleNameLookupMs(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<number> {
   const start = Date.now();
-  const matches = await findAllByAccessibleName(target, name, browser);
+  const matches = await findAllByAccessibleName(
+    target,
+    automationProfile,
+    name,
+    browser,
+  );
   if (matches.length !== 1) {
     throw new Error(
       `Expected one accessible name ${JSON.stringify(name)}, found ${matches.length}`,

@@ -13,6 +13,12 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
 } from "../../../../harness/core/runtime/target.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
+import { noopPointerInput } from "../input/_fakeInput.ts";
 
 const LAUNCHER = { elementId: "reset-launcher" } as const;
 
@@ -73,7 +79,11 @@ function installSessionBrowser(): { readonly log: string[] } {
 
 test("web session launch/reload/close each emit their single navigation command", async () => {
   const { log } = installSessionBrowser();
-  const session = createSession(WEB_TARGET, createInput(WEB_TARGET));
+  const session = createSession(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+  );
 
   await session.launch();
   await session.reload();
@@ -84,7 +94,11 @@ test("web session launch/reload/close each emit their single navigation command"
 
 test("native session launch/reload relaunch the app and close ends the session", async () => {
   const { log } = installSessionBrowser();
-  const session = createSession(MACOS_TARGET, createInput(MACOS_TARGET));
+  const session = createSession(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE),
+  );
 
   await session.launch();
   await session.reload();
@@ -96,8 +110,8 @@ test("native session launch/reload relaunch the app and close ends the session",
 test("fixture preparation navigates web and relaunches native at the picker", async () => {
   const { log } = installSessionBrowser();
 
-  await prepareFixturePicker(WEB_TARGET);
-  await prepareFixturePicker(MACOS_TARGET);
+  await prepareFixturePicker(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  await prepareFixturePicker(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
   assert.deepEqual(log, ["url:/", "reloadSession"]);
 });
@@ -105,7 +119,11 @@ test("fixture preparation navigates web and relaunches native at the picker", as
 test("web reset restarts to the picker then clears the fixture via its visible BiDi launcher", async () => {
   clearActionTrace();
   const { log } = installSessionBrowser();
-  const session = createSession(WEB_TARGET, createInput(WEB_TARGET));
+  const session = createSession(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    createInput(WEB_TARGET, WEB_CHROMIUM_PROFILE),
+  );
 
   await session.reset();
 
@@ -123,7 +141,11 @@ test("web reset restarts to the picker then clears the fixture via its visible B
 test("native reset relaunches then clicks the visible launcher via the Mac2 command", async () => {
   clearActionTrace();
   const { log } = installSessionBrowser();
-  const session = createSession(MACOS_TARGET, createInput(MACOS_TARGET));
+  const session = createSession(
+    MACOS_TARGET,
+    MACOS_MAC2_PROFILE,
+    createInput(MACOS_TARGET, MACOS_MAC2_PROFILE),
+  );
 
   await session.reset();
 
@@ -134,4 +156,20 @@ test("native reset relaunches then clicks the visible launcher via the Mac2 comm
     "getElementRect:reset-launcher",
     "execute:macos: click",
   ]);
+});
+
+test("embedded reset preserves the running driver/app session and uses the visible web control", async () => {
+  clearActionTrace();
+  const { log } = installSessionBrowser();
+  const session = createSession(
+    MACOS_TARGET,
+    MACOS_EMBEDDED_PROFILE,
+    noopPointerInput(),
+  );
+
+  await session.reset();
+
+  assert.ok(!log.includes("reloadSession"));
+  assert.ok(!log.some((entry) => entry.startsWith("url:")));
+  assert.ok(log.includes("$$:aria/Reset E2E fixture: single rectangle"));
 });

@@ -4,6 +4,7 @@ import test from "node:test";
 import { _setGlobal } from "@wdio/globals";
 
 import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
+import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
 import { createPropertyControl } from "../../../harness/editor/properties.ts";
 
 test("property reads the visible value through its accessible name", async () => {
@@ -25,7 +26,11 @@ test("property reads the visible value through its accessible name", async () =>
     false,
   );
 
-  const opacity = await createPropertyControl(WEB_TARGET, "Opacity");
+  const opacity = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    "Opacity",
+  );
   assert.equal(await opacity.value(), "42");
   // Validated once at creation, re-queried on every read.
   assert.deepEqual(selectors, ["aria/Opacity", "aria/Opacity"]);
@@ -54,7 +59,7 @@ test("property rejects an ambiguous accessible name", async () => {
   );
 
   await assert.rejects(
-    createPropertyControl(WEB_TARGET, "Opacity"),
+    createPropertyControl(WEB_TARGET, WEB_CHROMIUM_PROFILE, "Opacity"),
     /Expected one property control "Opacity", found 2/,
   );
 });
@@ -70,7 +75,7 @@ test("property rejects an empty accessible name", async () => {
     false,
   );
   await assert.rejects(
-    createPropertyControl(WEB_TARGET, "   "),
+    createPropertyControl(WEB_TARGET, WEB_CHROMIUM_PROFILE, "   "),
     /Property accessible name cannot be empty/,
   );
 });
@@ -99,6 +104,10 @@ test("waitForValue polls the visible value until it matches", async () => {
     false,
   );
 
-  const opacity = await createPropertyControl(WEB_TARGET, "Opacity");
+  const opacity = await createPropertyControl(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    "Opacity",
+  );
   await opacity.waitForValue("20");
 });

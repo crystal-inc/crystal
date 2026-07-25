@@ -1,4 +1,5 @@
 import type { InputProgram } from "../program.ts";
+import type { AutomationProfile } from "../../runtime/automationProfile.ts";
 
 export interface InputProgramTransport {
   readonly key: "web-bidi" | "macos-w3c";
@@ -117,4 +118,48 @@ export async function performAndReleaseInputActions(
   }
 
   if (performFailed) throw performFailure;
+}
+
+async function releaseWebInputActions(
+  driver: WebdriverIO.Browser,
+): Promise<void> {
+  if (
+    typeof driver.browsingContextGetTree !== "function" ||
+    typeof driver.inputReleaseActions !== "function"
+  ) {
+    throw new Error("Web input driver cannot release BiDi actions");
+  }
+  const { contexts } = await driver.browsingContextGetTree({ maxDepth: 0 });
+  const context = contexts[0]?.context;
+  if (contexts.length !== 1 || typeof context !== "string") {
+    throw new Error("Web input release requires one top-level context");
+  }
+  await driver.inputReleaseActions({ context });
+}
+
+async function releaseW3cInputActions(
+  driver: WebdriverIO.Browser,
+): Promise<void> {
+  if (typeof driver.releaseActions !== "function") {
+    throw new Error("Input driver cannot release W3C actions");
+  }
+  await driver.releaseActions();
+}
+
+const RELEASE_ALL_BY_PROFILE: Record<
+  AutomationProfile["id"],
+  (driver: WebdriverIO.Browser) => Promise<void>
+> = {
+  "web-chromium": releaseWebInputActions,
+  "macos-embedded": releaseW3cInputActions,
+  "macos-mac2": releaseW3cInputActions,
+  "ios-appium": releaseW3cInputActions,
+  "android-appium": releaseW3cInputActions,
+};
+
+export async function releaseAllInputActions(
+  automationProfile: Readonly<AutomationProfile>,
+  driver: WebdriverIO.Browser,
+): Promise<void> {
+  await RELEASE_ALL_BY_PROFILE[automationProfile.id](driver);
 }
