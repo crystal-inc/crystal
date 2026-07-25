@@ -47,12 +47,14 @@ describe("accessibility scale", () => {
   for (const scene of SCALE_SCENES) {
     // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
     it(`materializes the ${scene.label} scene within budget in bounded chunks`, async () => {
-      const { target } = createHarness();
+      const { target, automationProfile } = createHarness();
       await enableMirrorPreference();
       await installLongTaskObserver();
 
-      const materializationMs = await measureMaterializationMs(target, () =>
-        openBenchScene(scene.sceneId),
+      const materializationMs = await measureMaterializationMs(
+        target,
+        automationProfile,
+        () => openBenchScene(scene.sceneId),
       );
 
       expect(materializationMs).toBeLessThanOrEqual(
@@ -67,15 +69,16 @@ describe("accessibility scale", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("resolves a node by accessible name after readiness on the 1k scene", async () => {
-    const { target } = createHarness();
+    const { target, automationProfile } = createHarness();
     await enableMirrorPreference();
     await openBenchScene("mixed-1k");
-    await waitForCanvasReady(target);
+    await waitForCanvasReady(target, automationProfile);
 
     // A mixed-1k node carries a deterministic text label; the lookup is the same
     // accessible-name contract every editor spec uses.
     const lookupMs = await measureAccessibleNameLookupMs(
       target,
+      automationProfile,
       "Lorem ipsum dolor 0-0",
     );
     expect(lookupMs).toBeLessThanOrEqual(SCALE_MATERIALIZATION_BUDGET_MS["1k"]);
@@ -83,10 +86,10 @@ describe("accessibility scale", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("keeps single-node reconciles jank-free on the 10k scene", async () => {
-    const { app, editor, target } = createHarness();
+    const { app, editor, target, automationProfile } = createHarness();
     await enableMirrorPreference();
     await openBenchScene("mixed-10k");
-    await waitForCanvasReady(target);
+    await waitForCanvasReady(target, automationProfile);
     // Select a node so an arrow nudge is a single-node transform reconcile.
     await (await editor.node("Lorem ipsum dolor 0-0")).click();
 

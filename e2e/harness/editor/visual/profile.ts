@@ -12,6 +12,7 @@ import {
   WEB_TARGET,
   type E2ETarget,
 } from "../../core/runtime/target.ts";
+import type { AutomationProfile } from "../../core/runtime/automationProfile.ts";
 
 /**
  * Deterministic capture profile for the renderer-canonical visual suite.
@@ -144,8 +145,11 @@ const VISUAL_PROFILE_APPLIERS = Object.freeze({
  */
 export async function applyVisualProfile(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<VisualProfile> {
   const profile = visualProfileFor(target);
-  await VISUAL_PROFILE_APPLIERS[visualAdapterKey(target)](profile);
+  await VISUAL_PROFILE_APPLIERS[visualAdapterKey(target, automationProfile)](
+    profile,
+  );
   return profile;
 }

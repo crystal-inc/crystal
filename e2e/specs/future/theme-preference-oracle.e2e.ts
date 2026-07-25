@@ -8,6 +8,7 @@ import {
 import { createInput } from "../../harness/core/input/input.ts";
 import { createSession } from "../../harness/core/lifecycle/session.ts";
 import { currentTarget } from "../../harness/core/runtime/target.ts";
+import { currentAutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // FUTURE suite — EXPECTED RED, diagnostically separate.
@@ -32,31 +33,45 @@ describe("future: active theme is exposed as accessible state", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects Dark and exposes the active theme as an accessible oracle", async () => {
     const target = currentTarget();
-    const input = createInput(target);
-    const app = createApp(target, input);
-    const session = createSession(target, input);
+    const automationProfile = currentAutomationProfile();
+    const input = createInput(target, automationProfile);
+    const app = createApp(target, automationProfile, input);
+    const session = createSession(target, automationProfile, input);
 
     // Current behavior: reach the editor and reveal the Preferences section.
     await app.openFixture("single-rectangle");
     await input.clickControl(
-      await waitForUniqueByAccessibleName(target, PREFERENCES_HEADER_NAME),
+      await waitForUniqueByAccessibleName(
+        target,
+        automationProfile,
+        PREFERENCES_HEADER_NAME,
+      ),
     );
 
     // Select the Dark theme segment (its accessible name comes from its title).
     await input.clickControl(
-      await waitForUniqueByAccessibleName(target, DARK_THEME_SEGMENT_NAME),
+      await waitForUniqueByAccessibleName(
+        target,
+        automationProfile,
+        DARK_THEME_SEGMENT_NAME,
+      ),
     );
 
     // DESIRED CONTRACT (red today): the active theme is observable as accessible
     // state, and it persists across a reload.
     const active = await findAllByAccessibleName(
       target,
+      automationProfile,
       ACTIVE_DARK_THEME_ORACLE,
       browser,
     );
     expect(active).toHaveLength(1);
 
     await session.reload();
-    await waitForUniqueByAccessibleName(target, ACTIVE_DARK_THEME_ORACLE);
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      ACTIVE_DARK_THEME_ORACLE,
+    );
   });
 });

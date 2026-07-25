@@ -7,6 +7,12 @@ import { createApp } from "../../../../harness/core/lifecycle/app.ts";
 import { selectorForAccessibleName } from "../../../../harness/core/accessibility/element.ts";
 import { configureExecution } from "../../../../harness/core/runtime/execution.ts";
 import {
+  configureAutomationProfile,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+  type AutomationProfile,
+} from "../../../../harness/core/runtime/automationProfile.ts";
+import {
   beginTestFile,
   endTestFile,
 } from "../../../../harness/core/runtime/testFile.ts";
@@ -31,6 +37,7 @@ interface FakeElement {
 
 function installFixtureBrowser(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   options: Readonly<{
     initialAccessibilityEnabled?: boolean;
     toggleWorks?: boolean;
@@ -111,7 +118,12 @@ function installFixtureBrowser(
     ...canvasBase,
     async $$(selector: string) {
       selectors.push(selector);
-      return selector === selectorForAccessibleName(target, "Movable rectangle")
+      return selector ===
+        selectorForAccessibleName(
+          target,
+          automationProfile,
+          "Movable rectangle",
+        )
         ? [rectangle]
         : [];
     },
@@ -145,7 +157,10 @@ function installFixtureBrowser(
     "E2E reset status",
   ];
   const selectorToName = new Map(
-    names.map((name) => [selectorForAccessibleName(target, name), name]),
+    names.map((name) => [
+      selectorForAccessibleName(target, automationProfile, name),
+      name,
+    ]),
   );
 
   function performClickAt(x: number): void {
@@ -264,13 +279,18 @@ function installFixtureBrowser(
   return { urls, relaunches, clicked, selectors, visualCalls };
 }
 
-for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
+for (const [target, automationProfile] of [
+  [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+  [MACOS_TARGET, MACOS_MAC2_PROFILE],
+] as const) {
   test(`fixture setup on ${target.id} uses visible controls and exact renderer`, async () => {
-    const recording = installFixtureBrowser(target);
+    const recording = installFixtureBrowser(target, automationProfile);
 
-    await createApp(target, createInput(target)).openFixture(
-      "single-rectangle",
-    );
+    await createApp(
+      target,
+      automationProfile,
+      createInput(target, automationProfile),
+    ).openFixture("single-rectangle");
 
     assert.deepEqual(recording.urls, target.host === "web" ? ["/"] : []);
     assert.deepEqual(
@@ -281,24 +301,30 @@ for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
   });
 
   test(`fixture setup on ${target.id} leaves an already-enabled preference on`, async () => {
-    const recording = installFixtureBrowser(target, {
+    const recording = installFixtureBrowser(target, automationProfile, {
       initialAccessibilityEnabled: true,
     });
 
-    await createApp(target, createInput(target)).openFixture(
-      "single-rectangle",
-    );
+    await createApp(
+      target,
+      automationProfile,
+      createInput(target, automationProfile),
+    ).openFixture("single-rectangle");
 
     assert.deepEqual(recording.clicked, ["fixture", "preferences"]);
   });
 
   test(`fixture setup on ${target.id} fails if the preference stays disabled after one click`, async () => {
-    const recording = installFixtureBrowser(target, {
+    const recording = installFixtureBrowser(target, automationProfile, {
       toggleWorks: false,
     });
 
     await assert.rejects(
-      createApp(target, createInput(target)).openFixture("single-rectangle"),
+      createApp(
+        target,
+        automationProfile,
+        createInput(target, automationProfile),
+      ).openFixture("single-rectangle"),
       /accessibility preference.*enabled/i,
     );
     assert.deepEqual(recording.clicked, ["fixture", "preferences", "toggle"]);
@@ -307,8 +333,9 @@ for (const target of [WEB_TARGET, MACOS_TARGET] as const) {
 
 test("one canonical target survives active-target mutation across app, editor, locator, and visual", async () => {
   setActiveTarget(WEB_TARGET);
-  configureExecution(testExecution(WEB_TARGET));
-  const recording = installFixtureBrowser(WEB_TARGET);
+  configureAutomationProfile(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  configureExecution(testExecution(WEB_TARGET, WEB_CHROMIUM_PROFILE));
+  const recording = installFixtureBrowser(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   const harness = createHarness();
   // Mutating the active target AFTER createHarness() must not retarget the
   // harness — the target is captured once at construction.

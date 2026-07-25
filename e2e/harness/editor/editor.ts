@@ -6,6 +6,7 @@ import {
   isRetryableElementLookupError,
 } from "../core/accessibility/element.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 import type { Point, PointerInput } from "../core/input/input.ts";
 import {
   observedValue,
@@ -52,13 +53,14 @@ export function parseVisiblePositionValue(
 
 async function observePosition(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<WaitObservation<Point>> {
   let xInputs: readonly WebdriverIO.Element[];
   let yInputs: readonly WebdriverIO.Element[];
   try {
     [xInputs, yInputs] = await Promise.all([
-      findAllByAccessibleName(target, "X", browser),
-      findAllByAccessibleName(target, "Y", browser),
+      findAllByAccessibleName(target, automationProfile, "X", browser),
+      findAllByAccessibleName(target, automationProfile, "Y", browser),
     ]);
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
@@ -99,34 +101,46 @@ async function observePosition(
   }
 }
 
-async function readPosition(target: Readonly<E2ETarget>): Promise<Point> {
-  const observation = await observePosition(target);
+async function readPosition(
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
+): Promise<Point> {
+  const observation = await observePosition(target, automationProfile);
   if (observation.kind === "retryable") throw observation.error;
   return observation.value;
 }
 
 export function createEditor(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
   execution: ExecutionContext,
 ): EditorHarness {
-  const canvas = createEditorCanvas(target, input, execution);
+  const canvas = createEditorCanvas(
+    target,
+    automationProfile,
+    input,
+    execution,
+  );
   return Object.freeze({
     canvas,
-    probe: createEditorProbe(target, input),
-    creationSetup: createCreationSetup(target, input),
-    ...createCreationActions(target, input, canvas),
-    node: (name: string) => createEditorNode(target, input, name),
-    handle: (name: string) => createEditorHandle(target, input, name),
-    property: (name: string) => createPropertyControl(target, name),
-    selectedNames: () => readSelectedNames(target),
-    position: () => readPosition(target),
+    probe: createEditorProbe(target, automationProfile, input),
+    creationSetup: createCreationSetup(target, automationProfile, input),
+    ...createCreationActions(target, automationProfile, input, canvas),
+    node: (name: string) =>
+      createEditorNode(target, automationProfile, input, name),
+    handle: (name: string) =>
+      createEditorHandle(target, automationProfile, input, name),
+    property: (name: string) =>
+      createPropertyControl(target, automationProfile, name),
+    selectedNames: () => readSelectedNames(target, automationProfile),
+    position: () => readPosition(target, automationProfile),
     async waitForPosition(expected: Point): Promise<void> {
       if (!Number.isFinite(expected.x) || !Number.isFinite(expected.y)) {
         throw new Error("Expected editor position must be finite");
       }
       await waitUntilValue(
-        () => observePosition(target),
+        () => observePosition(target, automationProfile),
         (position) => position.x === expected.x && position.y === expected.y,
         { description: `position ${JSON.stringify(expected)}` },
       );

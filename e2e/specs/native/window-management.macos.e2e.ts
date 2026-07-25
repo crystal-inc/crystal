@@ -2,6 +2,7 @@ import { expect } from "@wdio/globals";
 
 import { createMacOsShell } from "../../harness/native/macosShell.ts";
 import { currentTarget } from "../../harness/core/runtime/target.ts";
+import { currentAutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
 
 // macOS-ONLY native window coverage. Behavioral runs are HUMAN-GATED and run
 // only on the packaged Metal app (Appium Mac2). This file only has to typecheck
@@ -16,14 +17,20 @@ import { currentTarget } from "../../harness/core/runtime/target.ts";
 describe("macOS window management", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reports the front window title", async () => {
-    const native = createMacOsShell(currentTarget());
+    const native = createMacOsShell(
+      currentTarget(),
+      currentAutomationProfile(),
+    );
     const title = await native.windowTitle();
     expect(typeof title).toBe("string");
   });
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reports a positive front window size", async () => {
-    const native = createMacOsShell(currentTarget());
+    const native = createMacOsShell(
+      currentTarget(),
+      currentAutomationProfile(),
+    );
     const size = await native.windowSize();
     expect(size.width).toBeGreaterThan(0);
     expect(size.height).toBeGreaterThan(0);
@@ -34,7 +41,10 @@ describe("macOS window management", () => {
   // close→reopen round trip cannot yet be asserted end to end.
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("closes and reopens the window (no product reopen affordance)", async () => {
-    const native = createMacOsShell(currentTarget());
+    const native = createMacOsShell(
+      currentTarget(),
+      currentAutomationProfile(),
+    );
     await native.closeWindow();
     await native.reopenWindow();
     const title = await native.windowTitle();
@@ -45,7 +55,10 @@ describe("macOS window management", () => {
   // not persist its window frame, so there is no persisted geometry to assert.
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("persists window title and size across a restart (no frame persistence)", async () => {
-    const native = createMacOsShell(currentTarget());
+    const native = createMacOsShell(
+      currentTarget(),
+      currentAutomationProfile(),
+    );
     const before = await native.windowSize();
     expect(before.width).toBeGreaterThan(0);
   });
@@ -55,7 +68,10 @@ describe("macOS window management", () => {
   // there is no menu action to assert.
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("triggers a native menu item via its key equivalent (no product menu)", async () => {
-    const native = createMacOsShell(currentTarget());
+    const native = createMacOsShell(
+      currentTarget(),
+      currentAutomationProfile(),
+    );
     await native.pressMenuShortcut("Meta+n");
   });
 });

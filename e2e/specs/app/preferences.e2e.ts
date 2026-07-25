@@ -8,6 +8,7 @@ import {
 import { createInput } from "../../harness/core/input/input.ts";
 import { createSession } from "../../harness/core/lifecycle/session.ts";
 import { currentTarget } from "../../harness/core/runtime/target.ts";
+import { currentAutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
 
 // App-level preference persistence. Behavioral runs are HUMAN-GATED; this file
 // only has to typecheck under `e2e:check-types`. It uses the CORE harness only.
@@ -26,32 +27,37 @@ describe("editor preferences persistence", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("keeps canvas accessibility enabled across a reload", async () => {
     const target = currentTarget();
-    const input = createInput(target);
-    const app = createApp(target, input);
-    const session = createSession(target, input);
+    const automationProfile = currentAutomationProfile();
+    const input = createInput(target, automationProfile);
+    const app = createApp(target, automationProfile, input);
+    const session = createSession(target, automationProfile, input);
 
     // openFixture leaves canvas accessibility enabled — the Canvas AX root is
     // present as the baseline.
     await app.openFixture("single-rectangle");
-    await waitForUniqueByAccessibleName(target, CANVAS_NAME);
+    await waitForUniqueByAccessibleName(target, automationProfile, CANVAS_NAME);
 
     await session.reload();
 
     // The persisted preference re-hydrates: the Canvas AX root is present again
     // WITHOUT re-running fixture setup.
-    await waitForUniqueByAccessibleName(target, CANVAS_NAME);
+    await waitForUniqueByAccessibleName(target, automationProfile, CANVAS_NAME);
 
     // Stronger oracle: expand the Preferences section and read the checkbox.
     const header = await waitForUniqueByAccessibleName(
       target,
+      automationProfile,
       PREFERENCES_HEADER_NAME,
     );
     await input.clickControl(header);
     const toggle = await waitForUniqueByAccessibleName(
       target,
+      automationProfile,
       ACCESSIBILITY_PREFERENCE_NAME,
     );
-    await expect(await isCheckboxChecked(target, toggle)).toBe(true);
+    await expect(
+      await isCheckboxChecked(target, automationProfile, toggle),
+    ).toBe(true);
   });
 
   // Theme (light/dark) persistence across a reload. Pending: the theme
@@ -63,8 +69,9 @@ describe("editor preferences persistence", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("persists the theme across a reload (no accessible active-theme oracle)", async () => {
     const target = currentTarget();
-    const input = createInput(target);
-    const app = createApp(target, input);
+    const automationProfile = currentAutomationProfile();
+    const input = createInput(target, automationProfile);
+    const app = createApp(target, automationProfile, input);
     await app.openFixture("single-rectangle");
   });
 
@@ -77,8 +84,9 @@ describe("editor preferences persistence", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("persists accessibility across a restart (launcher re-enables on reopen)", async () => {
     const target = currentTarget();
-    const input = createInput(target);
-    const app = createApp(target, input);
+    const automationProfile = currentAutomationProfile();
+    const input = createInput(target, automationProfile);
+    const app = createApp(target, automationProfile, input);
     await app.openFixture("single-rectangle");
   });
 });

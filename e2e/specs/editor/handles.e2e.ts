@@ -55,8 +55,8 @@ describe("editor contextual handles", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reaches a line's connector endpoints and drags one", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("all-node-types");
 
     await (await editor.node("All types line")).click();
@@ -83,8 +83,8 @@ describe("editor contextual handles", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("reaches a path's vertices in path-edit mode and drags one", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("path-and-gradient-editing");
 
     // Double-click a path node enters path-edit mode, which projects its vertex

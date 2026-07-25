@@ -5,6 +5,7 @@ import { _setGlobal } from "@wdio/globals";
 
 import { createEditorNode } from "../../../harness/editor/node.ts";
 import { WEB_TARGET } from "../../../harness/core/runtime/target.ts";
+import { WEB_CHROMIUM_PROFILE } from "../../../harness/core/runtime/automationProfile.ts";
 import {
   exercisePointerTarget,
   expectedPointerTargetCalls,
@@ -45,6 +46,7 @@ test("editor node is validated once but re-queries its scoped AX element for eve
 
   const node = await createEditorNode(
     WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
     unusedInput,
     "Movable rectangle",
   );
@@ -75,7 +77,12 @@ test("editor node rejects an ambiguous name inside Canvas", async () => {
   );
 
   await assert.rejects(
-    createEditorNode(WEB_TARGET, unusedInput, "Duplicate"),
+    createEditorNode(
+      WEB_TARGET,
+      WEB_CHROMIUM_PROFILE,
+      unusedInput,
+      "Duplicate",
+    ),
     /Expected one accessible name "Duplicate", found 2/,
   );
 });
@@ -114,7 +121,12 @@ test("an editor node re-resolves bounds once for every shared physical action", 
   );
   const { calls, input } = recordingPointerInput();
 
-  const node = await createEditorNode(WEB_TARGET, input, "Movable rectangle");
+  const node = await createEditorNode(
+    WEB_TARGET,
+    WEB_CHROMIUM_PROFILE,
+    input,
+    "Movable rectangle",
+  );
   await exercisePointerTarget(node);
 
   assert.equal(namedResolutions, POINTER_TARGET_ACTION_COUNT + 1);

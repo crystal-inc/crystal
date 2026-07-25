@@ -4,6 +4,7 @@ import {
   selectorForSelectedMarker,
 } from "../core/accessibility/element.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 import {
   observedValue,
   retryableObservation,
@@ -44,10 +45,11 @@ async function queryAll(
 
 async function readName(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   element: WebdriverIO.Element,
 ): Promise<string> {
   try {
-    return await readAccessibleName(target, element);
+    return await readAccessibleName(target, automationProfile, element);
   } catch (error: unknown) {
     if (
       error instanceof Error &&
@@ -61,12 +63,16 @@ async function readName(
 
 async function observeSelectedNames(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<WaitObservation<readonly string[]>> {
   let root: WebdriverIO.Element;
   let marked: readonly WebdriverIO.Element[];
   try {
-    root = await resolveCanvasRoot(target);
-    marked = await queryAll(root, selectorForSelectedMarker(target));
+    root = await resolveCanvasRoot(target, automationProfile);
+    marked = await queryAll(
+      root,
+      selectorForSelectedMarker(target, automationProfile),
+    );
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
       return retryableObservation(error);
@@ -75,7 +81,7 @@ async function observeSelectedNames(
 
   try {
     const names = await Promise.all(
-      marked.map((element) => readName(target, element)),
+      marked.map((element) => readName(target, automationProfile, element)),
     );
     // Sorted so the result is independent of AX enumeration order.
     return observedValue(Object.freeze([...names].sort()));
@@ -93,9 +99,10 @@ async function observeSelectedNames(
  */
 export async function readSelectedNames(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<readonly string[]> {
   return waitUntilValue(
-    () => observeSelectedNames(target),
+    () => observeSelectedNames(target, automationProfile),
     () => true,
     {
       description: "canvas selection",

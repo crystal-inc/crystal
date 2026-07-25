@@ -16,8 +16,8 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 describe("renderer visual — node types", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures every node type", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("all-node-types");
 
     // AX-locate a known node so the scene is materialized before capture.
@@ -27,8 +27,8 @@ describe("renderer visual — node types", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures selection chrome over a selected node", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("all-node-types");
 
     // Selecting through the accessible name draws the selection handles, whose

@@ -12,6 +12,7 @@ import type {
   RelativePoint,
 } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 import type { CanvasHarness } from "./canvas.ts";
 
 export type CreationTool =
@@ -66,11 +67,17 @@ function relativeCanvasPoint(bounds: Rect, point: Point): RelativePoint {
 
 async function ensureMenuOpen(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
   label: MenuToolSelection["menu"],
 ): Promise<WebdriverIO.Element> {
   const popupName = `${label} options`;
-  const openPopups = await findAllByAccessibleName(target, popupName, browser);
+  const openPopups = await findAllByAccessibleName(
+    target,
+    automationProfile,
+    popupName,
+    browser,
+  );
   if (openPopups.length > 1) {
     throw new Error(
       `Expected at most one accessible name ${JSON.stringify(popupName)}, found ${openPopups.length}`,
@@ -80,19 +87,30 @@ async function ensureMenuOpen(
   if (openPopup !== undefined) return openPopup;
 
   await input.clickControl(
-    await waitForUniqueByAccessibleName(target, `${label} menu`),
+    await waitForUniqueByAccessibleName(
+      target,
+      automationProfile,
+      `${label} menu`,
+    ),
   );
-  return waitForUniqueByAccessibleName(target, popupName);
+  return waitForUniqueByAccessibleName(target, automationProfile, popupName);
 }
 
 async function selectMenuTool(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
   selection: MenuToolSelection,
 ): Promise<void> {
-  const popup = await ensureMenuOpen(target, input, selection.menu);
+  const popup = await ensureMenuOpen(
+    target,
+    automationProfile,
+    input,
+    selection.menu,
+  );
   const matches = await findAllByAccessibleName(
     target,
+    automationProfile,
     selection.item,
     popup,
   );
@@ -125,6 +143,7 @@ async function selectMenuTool(
 
 export function createCreationActions(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
   canvas: CanvasHarness,
 ): CreationActions {
@@ -132,11 +151,15 @@ export function createCreationActions(
     async selectTool(tool: CreationTool): Promise<void> {
       const selection = TOOL_SELECTIONS[tool];
       if ("menu" in selection) {
-        await selectMenuTool(target, input, selection);
+        await selectMenuTool(target, automationProfile, input, selection);
         return;
       }
       await input.clickControl(
-        await waitForUniqueByAccessibleName(target, selection.control),
+        await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          selection.control,
+        ),
       );
     },
     async setPanels(state: "open" | "closed"): Promise<void> {
@@ -146,6 +169,7 @@ export function createCreationActions(
         state === "open" ? "Show panels" : "Hide panels";
       const desired = await findAllByAccessibleName(
         target,
+        automationProfile,
         desiredControlName,
         browser,
       );
@@ -157,9 +181,17 @@ export function createCreationActions(
       if (desired.length === 1) return;
 
       await input.clickControl(
-        await waitForUniqueByAccessibleName(target, oppositeControlName),
+        await waitForUniqueByAccessibleName(
+          target,
+          automationProfile,
+          oppositeControlName,
+        ),
       );
-      await waitForUniqueByAccessibleName(target, desiredControlName);
+      await waitForUniqueByAccessibleName(
+        target,
+        automationProfile,
+        desiredControlName,
+      );
     },
     async clickCanvas(point: Point): Promise<void> {
       const pointSnapshot = { x: point.x, y: point.y };

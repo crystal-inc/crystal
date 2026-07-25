@@ -4,6 +4,7 @@ import type { ExecutionContext } from "../../config/executionProfile.ts";
 import { findUniqueByAccessibleName } from "../core/accessibility/element.ts";
 import type { PointerInput } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 import {
   createPointerTarget,
   type PointerTargetActions,
@@ -15,8 +16,14 @@ const CANVAS_NAME = "Canvas";
 
 export async function resolveCanvasRoot(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<WebdriverIO.Element> {
-  return findUniqueByAccessibleName(target, CANVAS_NAME, browser);
+  return findUniqueByAccessibleName(
+    target,
+    automationProfile,
+    CANVAS_NAME,
+    browser,
+  );
 }
 
 /**
@@ -27,10 +34,11 @@ export async function resolveCanvasRoot(
  */
 export async function resolveCanvasNamed(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<WebdriverIO.Element> {
-  const root = await resolveCanvasRoot(target);
-  return findUniqueByAccessibleName(target, name, root);
+  const root = await resolveCanvasRoot(target, automationProfile);
+  return findUniqueByAccessibleName(target, automationProfile, name, root);
 }
 
 export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
@@ -39,18 +47,22 @@ export interface CanvasHarness extends CanvasViewport, PointerTargetActions {
 
 export function createEditorCanvas(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
   execution: ExecutionContext,
 ): CanvasHarness {
-  const viewport = createCanvasViewport(() => resolveCanvasRoot(target));
+  const viewport = createCanvasViewport(() =>
+    resolveCanvasRoot(target, automationProfile),
+  );
   return Object.freeze({
     ...viewport,
     ...createPointerTarget(viewport.bounds, input),
     async matchVisual(tag: string): Promise<void> {
       await matchCanvasVisual(
         target,
+        automationProfile,
         execution,
-        await resolveCanvasRoot(target),
+        await resolveCanvasRoot(target, automationProfile),
         tag,
       );
     },

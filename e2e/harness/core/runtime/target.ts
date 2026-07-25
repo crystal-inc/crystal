@@ -327,6 +327,22 @@ export function packagedAppPath(
   return resolve(REPO_ROOT, PACKAGED_APP_BUILD_OUTPUT[target.id](mode));
 }
 
+/**
+ * Resolve the executable inside the packaged macOS Tauri bundle. Embedded
+ * WebDriver launches the binary directly, while Appium Mac2 consumes the
+ * enclosing `.app` path.
+ */
+export function packagedMacosExecutablePath(
+  options: PackagedAppPathOptions,
+): string {
+  return resolve(
+    packagedAppPath(MACOS_TARGET, options),
+    "Contents",
+    "MacOS",
+    "glaze-native",
+  );
+}
+
 export interface RequirePackagedAppOptions extends PackagedAppPathOptions {
   /** Existence probe; injected in tests. Defaults to a real filesystem check. */
   readonly exists?: (path: string) => boolean;

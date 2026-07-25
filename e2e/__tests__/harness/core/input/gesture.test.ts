@@ -39,6 +39,10 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
 } from "../../../../harness/core/runtime/target.ts";
+import {
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../../../harness/core/runtime/automationProfile.ts";
 
 const START = viewportPoint(140, 220);
 const END = viewportPoint(260, 300);
@@ -388,8 +392,11 @@ test("named gesture options do not expose timing overrides", () => {
 test("pinch throws a typed capability error on a mouse-keyboard target", async () => {
   _setGlobal("browser", { isBidi: true }, false);
 
-  for (const target of [WEB_TARGET, MACOS_TARGET]) {
-    const input = createInput(target);
+  for (const [target, automationProfile] of [
+    [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+    [MACOS_TARGET, MACOS_MAC2_PROFILE],
+  ] as const) {
+    const input = createInput(target, automationProfile);
     await assert.rejects(
       input.pinch({ x: 100, y: 200, width: 80, height: 40 }),
       (error: unknown) => {

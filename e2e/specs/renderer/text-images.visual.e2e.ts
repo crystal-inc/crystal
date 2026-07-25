@@ -16,8 +16,8 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 describe("renderer visual — text and images", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures the typography samples and image node", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("renderer-canonical-text-images");
 
     // AX-locate a text sample and the image so glyph layout + the raster are

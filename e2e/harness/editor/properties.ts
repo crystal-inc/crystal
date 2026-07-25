@@ -5,6 +5,7 @@ import {
   isRetryableElementLookupError,
 } from "../core/accessibility/element.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 import {
   observedValue,
   retryableObservation,
@@ -26,11 +27,17 @@ export interface PropertyControl {
 
 async function observeValue(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<WaitObservation<string>> {
   let matches: readonly WebdriverIO.Element[];
   try {
-    matches = await findAllByAccessibleName(target, name, browser);
+    matches = await findAllByAccessibleName(
+      target,
+      automationProfile,
+      name,
+      browser,
+    );
   } catch (error: unknown) {
     if (isRetryableElementLookupError(error))
       return retryableObservation(error);
@@ -60,27 +67,29 @@ async function observeValue(
 
 async function readValue(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<string> {
-  const observation = await observeValue(target, name);
+  const observation = await observeValue(target, automationProfile, name);
   if (observation.kind === "retryable") throw observation.error;
   return observation.value;
 }
 
 export async function createPropertyControl(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<PropertyControl> {
   if (name.trim().length === 0) {
     throw new Error("Property accessible name cannot be empty");
   }
-  await readValue(target, name);
+  await readValue(target, automationProfile, name);
 
   return Object.freeze({
-    value: () => readValue(target, name),
+    value: () => readValue(target, automationProfile, name),
     async waitForValue(expected: string): Promise<void> {
       await waitUntilValue(
-        () => observeValue(target, name),
+        () => observeValue(target, automationProfile, name),
         (value) => value === expected,
         {
           description: `property ${JSON.stringify(name)} to equal ${JSON.stringify(expected)}`,

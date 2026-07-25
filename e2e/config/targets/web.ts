@@ -7,6 +7,10 @@ import {
   WEB_TARGET,
 } from "../../harness/core/runtime/target.ts";
 import { configureExecution } from "../../harness/core/runtime/execution.ts";
+import {
+  configureAutomationProfile,
+  WEB_CHROMIUM_PROFILE,
+} from "../../harness/core/runtime/automationProfile.ts";
 import { createWdioConfig, repoRoot } from "../createWdioConfig.ts";
 import {
   createExecutionContext,
@@ -18,17 +22,21 @@ import {
 } from "../remoteProvider.ts";
 
 const target = configureTarget(WEB_TARGET);
+const automationProfile = configureAutomationProfile(
+  target,
+  WEB_CHROMIUM_PROFILE,
+);
 const remote = resolveRemoteSession();
 export const execution = configureExecution(
   createExecutionContext(
-    createTargetExecutionProfile(target, {
+    createTargetExecutionProfile(target, automationProfile, {
       deviceName: process.env.GLAZE_WEB_DEVICE ?? "Chromium",
       osVersion: process.env.GLAZE_WEB_VERSION ?? "managed",
       execution: remote === null ? "local" : "remote",
     }),
   ),
 );
-const baseConfig = createWdioConfig(target, execution);
+const baseConfig = createWdioConfig(target, automationProfile, execution);
 const staticServerOptions = {
   folders: [
     {

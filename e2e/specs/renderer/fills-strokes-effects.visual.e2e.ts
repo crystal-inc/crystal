@@ -17,8 +17,8 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 describe("renderer visual — fills, strokes, and effects", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("captures every effect card and the stroked outline", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("renderer-canonical-effects");
 
     // AX-locate an effect card and the stroked rect so the effect + stroke

@@ -1,6 +1,7 @@
 import { elementBounds } from "../core/accessibility/element.ts";
 import { type PointerInput, type Rect } from "../core/input/input.ts";
 import type { E2ETarget } from "../core/runtime/target.ts";
+import type { AutomationProfile } from "../core/runtime/automationProfile.ts";
 import { resolveCanvasNamed } from "./canvas.ts";
 import {
   createPointerTarget,
@@ -22,21 +23,25 @@ export interface EditorHandle extends PointerTargetActions {
 
 async function handleBounds(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   name: string,
 ): Promise<Rect> {
-  return elementBounds(await resolveCanvasNamed(target, name));
+  return elementBounds(
+    await resolveCanvasNamed(target, automationProfile, name),
+  );
 }
 
 export async function createEditorHandle(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: PointerInput,
   name: string,
 ): Promise<EditorHandle> {
   if (name.trim().length === 0) {
     throw new Error("Canvas control accessible name cannot be empty");
   }
-  await resolveCanvasNamed(target, name);
-  const bounds = () => handleBounds(target, name);
+  await resolveCanvasNamed(target, automationProfile, name);
+  const bounds = () => handleBounds(target, automationProfile, name);
 
   return Object.freeze({
     bounds,

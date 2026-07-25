@@ -6,6 +6,7 @@ import {
 } from "../accessibility/element.ts";
 import type { Input } from "../input/input.ts";
 import type { E2ETarget } from "../runtime/target.ts";
+import type { AutomationProfile } from "../runtime/automationProfile.ts";
 import {
   observedValue,
   retryableObservation,
@@ -126,9 +127,11 @@ export function parseResetStatus(serialized: string): E2EResetStatus {
 
 async function readSerializedStatus(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<string> {
   const element = await waitForUniqueByAccessibleName(
     target,
+    automationProfile,
     RESET_STATUS_NAME,
   );
   const candidates: unknown[] = [];
@@ -157,16 +160,25 @@ async function readSerializedStatus(
 
 export async function readResetStatus(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<E2EResetStatus> {
-  return parseResetStatus(await readSerializedStatus(target));
+  return parseResetStatus(
+    await readSerializedStatus(target, automationProfile),
+  );
 }
 
 export async function findResetControl(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   fixture: E2EFixtureId,
 ): Promise<WebdriverIO.Element | null> {
   const name = resetFixtureLabel(fixture);
-  const matches = await findAllByAccessibleName(target, name, browser);
+  const matches = await findAllByAccessibleName(
+    target,
+    automationProfile,
+    name,
+    browser,
+  );
   if (matches.length > 1) {
     throw new Error(
       `Expected at most one accessible name ${JSON.stringify(name)}, found ${matches.length}`,
@@ -177,17 +189,18 @@ export async function findResetControl(
 
 export async function runCheapFixtureReset(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: Input,
   fixture: E2EFixtureId,
   control: WebdriverIO.Element,
 ): Promise<E2EResetReadyStatus> {
-  const previous = await readResetStatus(target);
-  await browser.releaseActions();
+  const previous = await readResetStatus(target, automationProfile);
+  await input.releaseAll();
   await input.clickControl(control);
   const status = await waitUntilValue(
     async () => {
       try {
-        return observedValue(await readResetStatus(target));
+        return observedValue(await readResetStatus(target, automationProfile));
       } catch (error: unknown) {
         return retryableObservation(error);
       }

@@ -3,6 +3,7 @@ import { expect } from "@wdio/globals";
 import { createFileTransport } from "../../harness/core/files.ts";
 import { createMacOsShell } from "../../harness/native/macosShell.ts";
 import { currentTarget } from "../../harness/core/runtime/target.ts";
+import { currentAutomationProfile } from "../../harness/core/runtime/automationProfile.ts";
 
 // macOS-ONLY native system-dialog coverage. Behavioral runs are HUMAN-GATED and
 // run only on the packaged Metal app (Appium Mac2). This file only has to
@@ -22,7 +23,7 @@ describe("macOS system dialogs", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("imports a document through the native open panel (needs sample doc + panel flow)", async () => {
     const target = currentTarget();
-    const files = createFileTransport(target);
+    const files = createFileTransport(target, currentAutomationProfile());
     await files.importDocument("clean-import.fig");
   });
 
@@ -30,7 +31,10 @@ describe("macOS system dialogs", () => {
   // scheme yet, so there is nothing for the OS handler to route to.
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("opens a glaze:// deep link (no registered URL scheme)", async () => {
-    const native = createMacOsShell(currentTarget());
+    const native = createMacOsShell(
+      currentTarget(),
+      currentAutomationProfile(),
+    );
     await native.openDeepLink("glaze://open");
   });
 
@@ -38,7 +42,10 @@ describe("macOS system dialogs", () => {
   // permissions, so no prompt is raised to accept or dismiss.
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("accepts and dismisses a permission prompt (no product permission request)", async () => {
-    const native = createMacOsShell(currentTarget());
+    const native = createMacOsShell(
+      currentTarget(),
+      currentAutomationProfile(),
+    );
     await native.acceptPermissionPrompt();
     await native.dismissPermissionPrompt();
   });
@@ -48,7 +55,10 @@ describe("macOS system dialogs", () => {
   // a product flow (e.g. copy-as-SVG) makes the pasteboard content observable.
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("round-trips the system pasteboard (no product pasteboard flow)", async () => {
-    const native = createMacOsShell(currentTarget());
+    const native = createMacOsShell(
+      currentTarget(),
+      currentAutomationProfile(),
+    );
     await native.writeClipboard("glaze");
     expect(await native.readClipboard()).toBe("glaze");
   });

@@ -13,10 +13,9 @@ import {
   type VisualAdapterKey,
 } from "../harness/core/runtime/adapters.ts";
 import { createFailureArtifactHooks } from "../reporting/failureArtifacts/hooks.ts";
-import {
-  supportsCapability,
-  type E2ETarget,
-} from "../harness/core/runtime/target.ts";
+import { type E2ETarget } from "../harness/core/runtime/target.ts";
+import type { AutomationProfile } from "../harness/core/runtime/automationProfile.ts";
+import { supportsAutomationCapability } from "../harness/core/runtime/adapters.ts";
 import {
   beginTestFile,
   endTestFile,
@@ -48,6 +47,7 @@ export function artifactPath(
 
 export function createWdioConfig(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   execution: ExecutionContext,
 ): Options.Testrunner {
   if (execution.profile.targetId !== target.id) {
@@ -55,13 +55,23 @@ export function createWdioConfig(
       `Execution profile ${JSON.stringify(execution.profile.key)} does not belong to target ${JSON.stringify(target.id)}`,
     );
   }
-  const targetSuites = wdioSuitesForTarget(target);
-  const artifactHooks = createFailureArtifactHooks(target, execution, {
-    webdriverLogPath: process.env.WDIO_LOG_PATH,
-    // Opt-in native screen recording for retried/failing macOS attempts; the
-    // per-attempt manifest is written unconditionally by the collector.
-    captureNativeVideo: isNativeVideoCapture(),
-  });
+  if (execution.profile.automationProfileId !== automationProfile.id) {
+    throw new Error(
+      `Execution profile ${JSON.stringify(execution.profile.key)} does not belong to automation profile ${JSON.stringify(automationProfile.id)}`,
+    );
+  }
+  const targetSuites = wdioSuitesForTarget(target, automationProfile);
+  const artifactHooks = createFailureArtifactHooks(
+    target,
+    automationProfile,
+    execution,
+    {
+      webdriverLogPath: process.env.WDIO_LOG_PATH,
+      // Opt-in native screen recording for retried/failing macOS attempts; the
+      // per-attempt manifest is written unconditionally by the collector.
+      captureNativeVideo: isNativeVideoCapture(),
+    },
+  );
   const visualServiceOptions = {
     screenshotPath: artifactPath(execution, "visual"),
     formatImageName: "{tag}",
@@ -101,8 +111,12 @@ export function createWdioConfig(
     mochaOpts: { timeout: 60_000 },
     reporters: ["spec"],
     outputDir: executionArtifactRoot(e2eRoot, execution),
-    services: supportsCapability(target, "visualComparison")
-      ? visualServices[visualAdapterKey(target)]
+    services: supportsAutomationCapability(
+      target,
+      automationProfile,
+      "visualComparison",
+    )
+      ? visualServices[visualAdapterKey(target, automationProfile)]
       : [],
     beforeTest(test, context): void {
       beginTestFile(test);

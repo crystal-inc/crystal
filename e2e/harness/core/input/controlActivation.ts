@@ -1,4 +1,7 @@
 import type { InputAdapterKey } from "../runtime/adapters.ts";
+import { inputAdapterKey } from "../runtime/adapters.ts";
+import type { AutomationProfile } from "../runtime/automationProfile.ts";
+import type { E2ETarget } from "../runtime/target.ts";
 import { clickGesture } from "./gesture.ts";
 import type { InputBinding } from "./binding.ts";
 import type { InputProgramExecutor } from "./composer.ts";
@@ -50,6 +53,11 @@ const ACTIVATION_HANDLERS = Object.freeze({
     async ({ elementId }) => {
       await driver.execute("macos: click", { elementId });
     },
+  "macos-native-pointer":
+    ({ executeProgram }) =>
+    async ({ program }) => {
+      await executeProgram(program);
+    },
   "appium-touch": ({ touchBinding }) => {
     if (touchBinding === undefined) {
       throw new Error(
@@ -66,9 +74,11 @@ const ACTIVATION_HANDLERS = Object.freeze({
 } satisfies Record<InputAdapterKey, ActivationHandlerFactory>);
 
 export function createControlActivation(
-  key: InputAdapterKey,
+  target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   options: Parameters<ActivationHandlerFactory>[0],
 ): ControlActivation {
+  const key = inputAdapterKey(target, automationProfile, "pointer");
   const activate = ACTIVATION_HANDLERS[key](options);
   return Object.freeze({
     async prepare(

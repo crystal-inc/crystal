@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import test from "node:test";
 
@@ -10,7 +10,16 @@ import {
   MACOS_TARGET,
   WEB_TARGET,
   supportsCapability,
+  type E2ETarget,
 } from "../../harness/core/runtime/target.ts";
+import {
+  ANDROID_APPIUM_PROFILE,
+  IOS_APPIUM_PROFILE,
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+  type AutomationProfile,
+} from "../../harness/core/runtime/automationProfile.ts";
 import {
   E2E_SPECS_DIR,
   FULL_SUITE_MEMBERS,
@@ -43,6 +52,17 @@ function discoverSpecFiles(): string[] {
     .filter((entry) => entry.endsWith(".e2e.ts"))
     .map((entry) => `specs/${entry}`)
     .sort();
+}
+
+function discoverVisualConsumerSpecs(): string[] {
+  const visualProfileImport =
+    /import\s*{[^}]*\bapplyVisualProfile\b(?:\s+as\s+\w+)?[^}]*}\s*from\s*["'][^"']*\/harness\/editor\/visual\/profile\.ts["']/s;
+  const matchVisualCall = /\.matchVisual\s*\(/;
+
+  return discoverSpecFiles().filter((spec) => {
+    const source = readFileSync(resolve(E2E_SPECS_DIR, "..", spec), "utf8");
+    return visualProfileImport.test(source) || matchVisualCall.test(source);
+  });
 }
 
 test("every spec file belongs to at least one primary suite (no orphan)", () => {
@@ -150,8 +170,8 @@ test("ordinary shape creation remains part of the editor suite", () => {
 });
 
 test("the web target omits macOS shell suites; the macOS target includes them", () => {
-  const web = wdioSuitesForTarget(WEB_TARGET);
-  const macos = wdioSuitesForTarget(MACOS_TARGET);
+  const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  const macos = wdioSuitesForTarget(MACOS_TARGET, MACOS_MAC2_PROFILE);
 
   assert.equal(
     Object.prototype.hasOwnProperty.call(web, "macos-shell"),
@@ -174,9 +194,22 @@ test("the web target omits macOS shell suites; the macOS target includes them", 
   );
 });
 
+test("macOS shell suites are Mac2-only and excluded from embedded automation", () => {
+  const mac2 = wdioSuitesForTarget(MACOS_TARGET, MACOS_MAC2_PROFILE);
+  const embedded = wdioSuitesForTarget(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+  const shellGlob = e2eSpec(`${PRIMARY_SUITES["macos-shell"].dir}/**/*.e2e.ts`);
+
+  assert.ok(Array.isArray(mac2["macos-shell"]));
+  assert.equal(embedded["macos-shell"], undefined);
+  assert.ok(!flattenEntries(embedded.full ?? []).includes(shellGlob));
+});
+
 test("mobile targets exclude unsupported primary suites and individual specs", () => {
-  for (const target of [IOS_TARGET, ANDROID_TARGET]) {
-    const suites = wdioSuitesForTarget(target);
+  for (const [target, profile] of [
+    [IOS_TARGET, IOS_APPIUM_PROFILE],
+    [ANDROID_TARGET, ANDROID_APPIUM_PROFILE],
+  ] as const) {
+    const suites = wdioSuitesForTarget(target, profile);
     assert.equal(suites.performance, undefined);
     assert.equal(suites.renderer, undefined);
     assert.equal(suites["macos-shell"], undefined);
@@ -198,8 +231,18 @@ test("mobile targets exclude unsupported primary suites and individual specs", (
   }
 });
 
-test("every selected spec requirement is declared by its target", () => {
+test("every selected spec requirement is declared by its product and automation profile", () => {
+  const profileByTarget: Record<E2ETarget["id"], AutomationProfile> = {
+    [WEB_TARGET.id]: WEB_CHROMIUM_PROFILE,
+    [MACOS_TARGET.id]: MACOS_MAC2_PROFILE,
+    [IOS_TARGET.id]: IOS_APPIUM_PROFILE,
+    [ANDROID_TARGET.id]: ANDROID_APPIUM_PROFILE,
+  };
   for (const target of Object.values(E2E_TARGETS)) {
+    const profile = profileByTarget[target.id];
+    if (profile === undefined) {
+      throw new Error(`Missing test automation profile for ${target.id}`);
+    }
     for (const [spec, eligibility] of Object.entries(SPEC_ELIGIBILITY)) {
       const expected =
         (eligibility.platforms === undefined ||
@@ -208,7 +251,7 @@ test("every selected spec requirement is declared by its target", () => {
           supportsCapability(target, capability),
         );
       assert.equal(
-        isSpecEligible(target, spec),
+        isSpecEligible(target, profile, spec),
         expected,
         `${target.id}: ${spec}`,
       );
@@ -242,8 +285,14 @@ test("every non-empty suite entry resolves to real spec files on disk", () => {
     return withoutGlob;
   };
 
-  for (const target of Object.values(E2E_TARGETS)) {
-    const suites = wdioSuitesForTarget(target);
+  const executions = [
+    [WEB_TARGET, WEB_CHROMIUM_PROFILE],
+    [MACOS_TARGET, MACOS_MAC2_PROFILE],
+    [IOS_TARGET, IOS_APPIUM_PROFILE],
+    [ANDROID_TARGET, ANDROID_APPIUM_PROFILE],
+  ] as const;
+  for (const [target, profile] of executions) {
+    const suites = wdioSuitesForTarget(target, profile);
     for (const [name, patterns] of Object.entries(suites)) {
       if (patterns.length === 0) continue; // empty quarantine is allowed
       for (const pattern of flattenEntries(patterns)) {
@@ -270,10 +319,13 @@ test("every non-empty suite entry resolves to real spec files on disk", () => {
 });
 
 test("resettable specs share nested WDIO groups while lifecycle mutations stay isolated", () => {
-  const suites = wdioSuitesForTarget(WEB_TARGET);
+  const suites = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
   const editor = suites.editor ?? [];
   const app = suites.app ?? [];
-  assert.ok(Array.isArray(editor[0]), "editor resettable specs must share a worker");
+  assert.ok(
+    Array.isArray(editor[0]),
+    "editor resettable specs must share a worker",
+  );
   assert.ok(Array.isArray(app[0]), "app resettable specs must share a worker");
 
   for (const relative of ISOLATED_SPECS) {
@@ -289,6 +341,59 @@ test("resettable specs share nested WDIO groups while lifecycle mutations stay i
       !(entries[0] as string[]).includes(absolute),
       `${relative} must not run in the shared worker`,
     );
+  }
+});
+
+test("embedded macOS excludes suites and specs whose adapter-backed capabilities are unavailable", () => {
+  const suites = wdioSuitesForTarget(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+
+  assert.equal(suites.renderer, undefined);
+  assert.ok(
+    flattenEntries(suites.app ?? []).includes(
+      `!${e2eSpec("specs/app/import-export.e2e.ts")}`,
+    ),
+  );
+  assert.ok(
+    !flattenEntries(suites.full ?? []).includes(
+      e2eSpec(`${PRIMARY_SUITES.renderer.dir}/**/*.e2e.ts`),
+    ),
+  );
+});
+
+test("every visual API consumer declares visualComparison through its suite or spec eligibility", () => {
+  const consumers = discoverVisualConsumerSpecs();
+  assert.ok(consumers.length > 0, "expected visual spec consumers");
+
+  for (const spec of consumers) {
+    const primary = primarySuitesForSpec(spec)[0];
+    assert.notEqual(primary, undefined, `${spec} has no primary suite`);
+    if (primary === undefined) continue;
+    const primarySuite = PRIMARY_SUITES[primary];
+    const requirements = [
+      ...("requires" in primarySuite ? primarySuite.requires : []),
+      ...(SPEC_ELIGIBILITY[spec]?.requires ?? []),
+    ];
+    assert.ok(
+      requirements.includes("visualComparison"),
+      `${spec} consumes visual APIs without declaring visualComparison`,
+    );
+  }
+});
+
+test("embedded macOS excludes every editor visual consumer from editor, full, and smoke", () => {
+  const suites = wdioSuitesForTarget(MACOS_TARGET, MACOS_EMBEDDED_PROFILE);
+  const editorConsumers = discoverVisualConsumerSpecs().filter(
+    (spec) => primarySuitesForSpec(spec)[0] === "editor",
+  );
+  const editor = flattenEntries(suites.editor ?? []);
+  const full = flattenEntries(suites.full ?? []);
+  const smoke = flattenEntries(suites.smoke ?? []);
+
+  for (const spec of editorConsumers) {
+    const absolute = e2eSpec(spec);
+    assert.ok(editor.includes(`!${absolute}`), `${spec} leaks into editor`);
+    assert.ok(full.includes(`!${absolute}`), `${spec} leaks into full`);
+    assert.ok(!smoke.includes(absolute), `${spec} leaks into smoke`);
   }
 });
 

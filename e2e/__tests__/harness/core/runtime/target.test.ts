@@ -18,7 +18,10 @@ import {
   targetById,
   type E2ETarget,
 } from "../../../../harness/core/runtime/target.ts";
-import { testExecution } from "../../../support/executionTestUtils.ts";
+import {
+  testAutomationProfile,
+  testExecution,
+} from "../../../support/executionTestUtils.ts";
 
 // This MUST stay the first test in the file: no target has been configured yet
 // (importing the modules above does not register one), so currentTarget() is
@@ -100,7 +103,11 @@ test("config and runtime share the same canonical frozen target", () => {
 
 test("base WDIO config pins serial execution, artifacts, and renderer baselines", () => {
   const execution = testExecution(WEB_TARGET);
-  const config = createWdioConfig(WEB_TARGET, execution);
+  const config = createWdioConfig(
+    WEB_TARGET,
+    testAutomationProfile(WEB_TARGET),
+    execution,
+  );
 
   assert.equal(config.runner, "local");
   assert.equal(config.framework, "mocha");
@@ -143,7 +150,11 @@ test("web WDIO config enables baseline writes only for the explicit update flag"
   process.argv.push("--update-visual-baseline");
   try {
     const execution = testExecution(WEB_TARGET);
-    const config = createWdioConfig(WEB_TARGET, execution);
+    const config = createWdioConfig(
+      WEB_TARGET,
+      testAutomationProfile(WEB_TARGET),
+      execution,
+    );
     assert.deepEqual(config.services, [
       [
         "visual",
@@ -169,7 +180,11 @@ test("web WDIO config enables baseline writes only for the explicit update flag"
 });
 
 test("native base WDIO config does not initialize the web visual service", () => {
-  const config = createWdioConfig(MACOS_TARGET, testExecution(MACOS_TARGET));
+  const config = createWdioConfig(
+    MACOS_TARGET,
+    testAutomationProfile(MACOS_TARGET),
+    testExecution(MACOS_TARGET),
+  );
 
   assert.deepEqual(config.services, []);
 });

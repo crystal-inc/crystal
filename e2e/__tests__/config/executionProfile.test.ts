@@ -8,12 +8,18 @@ import {
   executionArtifactRoot,
   resolveRunId,
 } from "../../config/executionProfile.ts";
-import { IOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
+import {
+  MACOS_EMBEDDED_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../harness/core/runtime/automationProfile.ts";
+import { MACOS_TARGET, WEB_TARGET } from "../../harness/core/runtime/target.ts";
 
-test("device, OS, viewport, DPR, and execution variants get distinct profile and baseline keys", () => {
+test("artifact identity includes execution while visual identity includes only pixel-affecting conditions", () => {
   const base = {
-    target: IOS_TARGET,
-    deviceName: "iPad Pro 13",
+    target: WEB_TARGET,
+    automationProfile: WEB_CHROMIUM_PROFILE,
+    deviceName: "Chromium",
     osVersion: "18.5",
     viewport: { width: 1024, height: 1366 },
     devicePixelRatio: 2,
@@ -36,7 +42,7 @@ test("device, OS, viewport, DPR, and execution variants get distinct profile and
   assert.equal(new Set(profiles.map((profile) => profile.key)).size, 6);
   assert.equal(
     new Set(profiles.map((profile) => profile.visualBaselineKey)).size,
-    6,
+    5,
   );
   assert.ok(profiles.every((profile) => Object.isFrozen(profile)));
 });
@@ -44,6 +50,7 @@ test("device, OS, viewport, DPR, and execution variants get distinct profile and
 test("the same canonical profile is stable regardless of object identity", () => {
   const input = {
     target: WEB_TARGET,
+    automationProfile: WEB_CHROMIUM_PROFILE,
     deviceName: "Chromium",
     osVersion: "managed",
     viewport: { width: 1200, height: 720 },
@@ -65,6 +72,7 @@ test("the same canonical profile is stable regardless of object identity", () =>
 test("two run identities of one profile produce different artifact roots", () => {
   const profile = createExecutionProfile({
     target: WEB_TARGET,
+    automationProfile: WEB_CHROMIUM_PROFILE,
     deviceName: "Chromium",
     osVersion: "managed",
     viewport: { width: 1200, height: 720 },
@@ -87,6 +95,51 @@ test("two run identities of one profile produce different artifact roots", () =>
   assert.equal(
     executionArtifactRoot("/repo/e2e", first),
     resolve("/repo/e2e", "artifacts", profile.key, "run-a"),
+  );
+});
+
+test("automation backends for one product target get distinct artifact identities", () => {
+  const base = {
+    target: MACOS_TARGET,
+    deviceName: "Local Mac",
+    osVersion: "managed",
+    viewport: { width: 1280, height: 832 },
+    devicePixelRatio: 2,
+    locale: "en-US",
+    theme: "light" as const,
+    execution: "local" as const,
+  };
+  const embedded = createExecutionProfile({
+    ...base,
+    automationProfile: MACOS_EMBEDDED_PROFILE,
+  });
+  const mac2 = createExecutionProfile({
+    ...base,
+    automationProfile: MACOS_MAC2_PROFILE,
+  });
+
+  assert.equal(embedded.automationProfileId, "macos-embedded");
+  assert.equal(mac2.automationProfileId, "macos-mac2");
+  assert.notEqual(embedded.key, mac2.key);
+  assert.equal(embedded.visualBaselineKey, null);
+  assert.match(mac2.visualBaselineKey ?? "", /macos-png/);
+});
+
+test("execution profile construction rejects a backend for another product target", () => {
+  assert.throws(
+    () =>
+      createExecutionProfile({
+        target: WEB_TARGET,
+        automationProfile: MACOS_EMBEDDED_PROFILE,
+        deviceName: "Chromium",
+        osVersion: "managed",
+        viewport: { width: 1200, height: 720 },
+        devicePixelRatio: 1,
+        locale: "en-US",
+        theme: "light",
+        execution: "local",
+      }),
+    /macos-embedded.*macos-metal.*web-chromium-wasm/,
   );
 });
 

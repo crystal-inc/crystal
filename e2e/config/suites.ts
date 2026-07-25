@@ -2,10 +2,11 @@ import { fileURLToPath } from "node:url";
 import { resolve } from "node:path";
 
 import {
-  supportsCapability,
   type E2ETarget,
   type HarnessCapability,
 } from "../harness/core/runtime/target.ts";
+import type { AutomationProfile } from "../harness/core/runtime/automationProfile.ts";
+import { supportsAutomationCapability } from "../harness/core/runtime/adapters.ts";
 
 /**
  * The e2e SUITE TAXONOMY — a single, explicit registry of which spec files each
@@ -179,12 +180,21 @@ export const SPEC_ELIGIBILITY: Readonly<Record<string, SpecEligibility>> =
     "specs/app/import-export.e2e.ts": { requires: ["fileImport"] },
     "specs/app/keyboard-clipboard.e2e.ts": { requires: ["keyboard"] },
     "specs/editor/create-delete-undo.e2e.ts": { requires: ["keyboard"] },
+    "specs/editor/components-instances.e2e.ts": {
+      requires: ["visualComparison"],
+    },
+    "specs/editor/handles.e2e.ts": { requires: ["visualComparison"] },
     "specs/editor/hierarchy.e2e.ts": { requires: ["keyboard"] },
+    "specs/editor/move-node.e2e.ts": { requires: ["visualComparison"] },
     "specs/editor/selection.e2e.ts": {
       requires: ["keyboard", "visualComparison"],
     },
-    "specs/editor/text-editing.e2e.ts": { requires: ["keyboard"] },
-    "specs/editor/transforms.e2e.ts": { requires: ["keyboard"] },
+    "specs/editor/text-editing.e2e.ts": {
+      requires: ["keyboard", "visualComparison"],
+    },
+    "specs/editor/transforms.e2e.ts": {
+      requires: ["keyboard", "visualComparison"],
+    },
     "specs/editor/viewport.e2e.ts": {
       requires: ["scrollWheel", "keyboard"],
     },
@@ -231,13 +241,14 @@ function primarySuiteGlob(name: PrimarySuiteName): string {
 
 function eligibilityAllows(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   eligibility: SpecEligibility,
 ): boolean {
   return (
     (eligibility.platforms === undefined ||
       eligibility.platforms.includes(target.os)) &&
     (eligibility.requires ?? []).every((capability) =>
-      supportsCapability(target, capability),
+      supportsAutomationCapability(target, automationProfile, capability),
     )
   );
 }
@@ -258,6 +269,7 @@ export function primarySuitesForSpec(spec: string): PrimarySuiteName[] {
 /** Whether one concrete spec is runnable on `target`. */
 export function isSpecEligible(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   spec: string,
 ): boolean {
   const primaries = primarySuitesForSpec(spec);
@@ -265,8 +277,12 @@ export function isSpecEligible(
   const primary = primaries[0];
   if (primary === undefined) return false;
   return (
-    eligibilityAllows(target, PRIMARY_SUITES[primary] as PrimarySuiteDef) &&
-    eligibilityAllows(target, SPEC_ELIGIBILITY[spec] ?? {})
+    eligibilityAllows(
+      target,
+      automationProfile,
+      PRIMARY_SUITES[primary] as PrimarySuiteDef,
+    ) &&
+    eligibilityAllows(target, automationProfile, SPEC_ELIGIBILITY[spec] ?? {})
   );
 }
 
@@ -276,14 +292,23 @@ export type WdioSuiteSpecs = WdioSpecEntry[];
 function primarySuitePatterns(
   name: PrimarySuiteName,
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): WdioSuiteSpecs | undefined {
-  if (!eligibilityAllows(target, PRIMARY_SUITES[name] as PrimarySuiteDef)) {
+  if (
+    !eligibilityAllows(
+      target,
+      automationProfile,
+      PRIMARY_SUITES[name] as PrimarySuiteDef,
+    )
+  ) {
     return undefined;
   }
   const dir = PRIMARY_SUITES[name].dir;
   const exclusions = Object.keys(SPEC_ELIGIBILITY)
     .filter(
-      (spec) => spec.startsWith(`${dir}/`) && !isSpecEligible(target, spec),
+      (spec) =>
+        spec.startsWith(`${dir}/`) &&
+        !isSpecEligible(target, automationProfile, spec),
     )
     .map((spec) => `!${e2eSpec(spec)}`);
   if (PRIMARY_SUITES[name].execution === "isolated") {
@@ -291,7 +316,9 @@ function primarySuitePatterns(
   }
 
   const isolated = ISOLATED_SPECS.filter(
-    (spec) => spec.startsWith(`${dir}/`) && isSpecEligible(target, spec),
+    (spec) =>
+      spec.startsWith(`${dir}/`) &&
+      isSpecEligible(target, automationProfile, spec),
   );
   const resettableGroup = [
     primarySuiteGlob(name),
@@ -310,32 +337,34 @@ function primarySuitePatterns(
  */
 export function wdioSuitesForTarget(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Record<string, WdioSuiteSpecs> {
   const suites: Record<string, WdioSuiteSpecs> = {};
 
   for (const name of PRIMARY_SUITE_NAMES) {
-    const patterns = primarySuitePatterns(name, target);
+    const patterns = primarySuitePatterns(name, target, automationProfile);
     if (patterns !== undefined) suites[name] = patterns;
   }
 
-  const smoke = SMOKE_SPECS.filter((spec) => isSpecEligible(target, spec)).map(
-    (relative) => e2eSpec(relative),
-  );
+  const smoke = SMOKE_SPECS.filter((spec) =>
+    isSpecEligible(target, automationProfile, spec),
+  ).map((relative) => e2eSpec(relative));
   suites.smoke = smoke.length === 0 ? [] : [smoke];
 
   const fullEntries = FULL_SUITE_MEMBERS.flatMap(
-    (name) => primarySuitePatterns(name, target) ?? [],
+    (name) => primarySuitePatterns(name, target, automationProfile) ?? [],
   );
-  const sharedGroups = fullEntries.filter(
-    (entry): entry is string[] => Array.isArray(entry),
+  const sharedGroups = fullEntries.filter((entry): entry is string[] =>
+    Array.isArray(entry),
   );
   const isolatedEntries = fullEntries.filter(
     (entry): entry is string => typeof entry === "string",
   );
   const shared = sharedGroups.flat();
-  suites.full = shared.length === 0 ? isolatedEntries : [shared, ...isolatedEntries];
+  suites.full =
+    shared.length === 0 ? isolatedEntries : [shared, ...isolatedEntries];
   suites.quarantine = QUARANTINE.filter((spec) =>
-    isSpecEligible(target, spec),
+    isSpecEligible(target, automationProfile, spec),
   ).map((relative) => e2eSpec(relative));
 
   return suites;

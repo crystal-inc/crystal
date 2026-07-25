@@ -17,8 +17,8 @@ import { createHarness } from "../../harness/index.ts";
 describe("editor persistence", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("preserves a moved node across a reload", async () => {
-    const { app, editor, input, target } = createHarness();
-    const session = createSession(target, input);
+    const { app, editor, input, target, automationProfile } = createHarness();
+    const session = createSession(target, automationProfile, input);
     await app.openFixture("persistence-and-export");
 
     const rectangle = await editor.node("Persisted rectangle");
@@ -36,8 +36,8 @@ describe("editor persistence", () => {
 
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("preserves the whole scene across a reload", async () => {
-    const { app, editor, input, target } = createHarness();
-    const session = createSession(target, input);
+    const { app, editor, input, target, automationProfile } = createHarness();
+    const session = createSession(target, automationProfile, input);
     await app.openFixture("persistence-and-export");
 
     // Confirm the seeded nodes exist before the reload.
@@ -61,8 +61,8 @@ describe("editor persistence", () => {
   // the sole persistence path the harness models today.
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it.skip("reopens the same workspace with edits after a restart (launcher rebuilds)", async () => {
-    const { app, editor, input, target } = createHarness();
-    const session = createSession(target, input);
+    const { app, editor, input, target, automationProfile } = createHarness();
+    const session = createSession(target, automationProfile, input);
     await app.openFixture("persistence-and-export");
     await (await editor.node("Persisted rectangle")).click();
     await session.launch();

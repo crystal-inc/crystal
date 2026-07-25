@@ -20,6 +20,7 @@ import {
 } from "./reset.ts";
 import { recordLifecycleReport } from "../../../reporting/failureArtifacts/state.ts";
 import type { E2ETarget } from "../runtime/target.ts";
+import type { AutomationProfile } from "../runtime/automationProfile.ts";
 import {
   observedValue,
   retryableObservation,
@@ -62,13 +63,19 @@ function lifecycleError(error: unknown): Readonly<Record<string, unknown>> {
 
 async function waitForExpectedBackend(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
 ): Promise<void> {
   const expectedName = BACKEND_NAMES[target.renderer];
   await waitUntilValue(
     async () => {
       let expected: readonly WebdriverIO.Element[];
       try {
-        expected = await findAllByAccessibleName(target, expectedName, browser);
+        expected = await findAllByAccessibleName(
+          target,
+          automationProfile,
+          expectedName,
+          browser,
+        );
       } catch (error: unknown) {
         if (isRetryableElementLookupError(error)) {
           return retryableObservation(error);
@@ -96,10 +103,12 @@ async function waitForExpectedBackend(
 
 async function enableCanvasAccessibility(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: Input,
 ): Promise<void> {
   let toggles = await findAllByAccessibleName(
     target,
+    automationProfile,
     ACCESSIBILITY_PREFERENCE_NAME,
     browser,
   );
@@ -112,12 +121,14 @@ async function enableCanvasAccessibility(
   if (toggles.length === 0) {
     const header = await waitForUniqueByAccessibleName(
       target,
+      automationProfile,
       PREFERENCES_HEADER_NAME,
     );
     await input.clickControl(header);
     toggles = [
       await waitForUniqueByAccessibleName(
         target,
+        automationProfile,
         ACCESSIBILITY_PREFERENCE_NAME,
       ),
     ];
@@ -129,10 +140,11 @@ async function enableCanvasAccessibility(
       `Missing accessibility preference ${JSON.stringify(ACCESSIBILITY_PREFERENCE_NAME)}`,
     );
   }
-  if (!(await isCheckboxChecked(target, toggle))) {
+  if (!(await isCheckboxChecked(target, automationProfile, toggle))) {
     await input.clickControl(
       await waitForUniqueByAccessibleName(
         target,
+        automationProfile,
         ACCESSIBILITY_PREFERENCE_NAME,
       ),
     );
@@ -143,8 +155,10 @@ async function enableCanvasAccessibility(
       async () =>
         isCheckboxChecked(
           target,
+          automationProfile,
           await waitForUniqueByAccessibleName(
             target,
+            automationProfile,
             ACCESSIBILITY_PREFERENCE_NAME,
           ),
         ),
@@ -152,11 +166,12 @@ async function enableCanvasAccessibility(
     );
   }
 
-  await waitForUniqueByAccessibleName(target, CANVAS_NAME);
+  await waitForUniqueByAccessibleName(target, automationProfile, CANVAS_NAME);
 }
 
 export function createApp(
   target: Readonly<E2ETarget>,
+  automationProfile: Readonly<AutomationProfile>,
   input: Input,
 ): AppHarness {
   return Object.freeze({
@@ -172,16 +187,25 @@ export function createApp(
       try {
         const mode = await openFixtureWithRecovery({
           async tryCheap() {
-            const control = await findResetControl(target, fixture);
+            const control = await findResetControl(
+              target,
+              automationProfile,
+              fixture,
+            );
             if (!control) return false;
             resetReport = await runCheapFixtureReset(
               target,
+              automationProfile,
               input,
               fixture,
               control,
             );
-            await waitForExpectedBackend(target);
-            await waitForUniqueByAccessibleName(target, CANVAS_NAME);
+            await waitForExpectedBackend(target, automationProfile);
+            await waitForUniqueByAccessibleName(
+              target,
+              automationProfile,
+              CANVAS_NAME,
+            );
             return true;
           },
           onCheapFailure(error) {
@@ -191,17 +215,18 @@ export function createApp(
             }
           },
           async cold() {
-            await prepareFixturePicker(target);
+            await prepareFixturePicker(target, automationProfile);
             const fixtureButton = await waitForUniqueByAccessibleName(
               target,
+              automationProfile,
               fixtureLabel(fixture),
             );
             await input.clickControl(fixtureButton);
-            await waitForExpectedBackend(target);
-            await enableCanvasAccessibility(target, input);
+            await waitForExpectedBackend(target, automationProfile);
+            await enableCanvasAccessibility(target, automationProfile, input);
             // This is also the post-cold handshake for the lazily loaded reset
             // controls, preventing the next test from racing their mount.
-            resetReport = await readResetStatus(target);
+            resetReport = await readResetStatus(target, automationProfile);
           },
         });
         recordLifecycleReport({

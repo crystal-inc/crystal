@@ -37,13 +37,21 @@ import {
   WEB_TARGET,
 } from "../../../harness/core/runtime/target.ts";
 import { createWdioConfig, e2eRoot } from "../../../config/createWdioConfig.ts";
-import { testExecution } from "../../support/executionTestUtils.ts";
+import {
+  testAutomationProfile,
+  testExecution,
+} from "../../support/executionTestUtils.ts";
 
 function createFailureArtifactHooks(
   target: typeof WEB_TARGET | typeof MACOS_TARGET,
-  options: Parameters<typeof createFailureArtifactHooksCore>[2] = {},
+  options: Parameters<typeof createFailureArtifactHooksCore>[3] = {},
 ) {
-  return createFailureArtifactHooksCore(target, testExecution(target), options);
+  return createFailureArtifactHooksCore(
+    target,
+    testAutomationProfile(target),
+    testExecution(target),
+    options,
+  );
 }
 
 function failureArtifactDir(
@@ -213,7 +221,7 @@ test("artifact directory is profile/run/test/attempt stable and filesystem safe"
   const directory = failureArtifactDir(WEB_TARGET, IDENTITY, 1);
   assert.match(
     directory,
-    /e2e\/artifacts\/web-chromium-wasm-[a-f0-9]{16}\/unit-run\/canvas-accessibility-input-selects-moves-[a-f0-9]{16}\/attempt-1$/,
+    /e2e\/artifacts\/web-chromium-wasm-web-chromium-[a-f0-9]{16}\/unit-run\/canvas-accessibility-input-selects-moves-[a-f0-9]{16}\/attempt-1$/,
   );
   const traversal = failureArtifactDir(
     WEB_TARGET,
@@ -225,7 +233,7 @@ test("artifact directory is profile/run/test/attempt stable and filesystem safe"
   );
   assert.match(
     traversal,
-    /web-chromium-wasm-[a-f0-9]{16}\/unit-run\/outside-nested-canvas-[a-f0-9]{16}\/attempt-2$/,
+    /web-chromium-wasm-web-chromium-[a-f0-9]{16}\/unit-run\/outside-nested-canvas-[a-f0-9]{16}\/attempt-2$/,
   );
   assert.throws(() => failureArtifactDir(WEB_TARGET, IDENTITY, 0), /attempt/i);
   assert.throws(
@@ -358,7 +366,7 @@ test("an over-budget input trace is omitted with evidence instead of writing mal
       webdriverLogPath: workerLog(WEB_TARGET.id),
       diagnosticBudgetBytes: 100,
       driver: driver({ getPageSource: async () => "<html></html>" }),
-    } satisfies Parameters<typeof createFailureArtifactHooksCore>[2];
+    } satisfies Parameters<typeof createFailureArtifactHooksCore>[3];
     const hooks = createFailureArtifactHooks(WEB_TARGET, options);
 
     await hooks.afterTest(TEST, MOCHA_CONTEXT, result(false));
@@ -721,7 +729,11 @@ test("WDIO config captures the per-spec worker log before WDIO overwrites its en
   await writeFile(workerLog, "per-spec worker output\n");
   await writeFile(launcherLog, "launcher output\n");
   process.env.WDIO_LOG_PATH = workerLog;
-  const config = createWdioConfig(WEB_TARGET, testExecution(WEB_TARGET));
+  const config = createWdioConfig(
+    WEB_TARGET,
+    testAutomationProfile(WEB_TARGET),
+    testExecution(WEB_TARGET),
+  );
   process.env.WDIO_LOG_PATH = launcherLog;
   _setGlobal("browser", driver(), false);
 

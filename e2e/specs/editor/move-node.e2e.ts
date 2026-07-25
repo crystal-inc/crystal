@@ -6,8 +6,8 @@ import { applyVisualProfile } from "../../harness/editor/visual/profile.ts";
 describe("canvas accessibility input", () => {
   // TODO(e2e): Remove this tool-validation test when the real E2E suite replaces the current spike coverage.
   it("selects and moves a canvas object", async () => {
-    const { app, editor, target } = createHarness();
-    await applyVisualProfile(target);
+    const { app, editor, target, automationProfile } = createHarness();
+    await applyVisualProfile(target, automationProfile);
     await app.openFixture("single-rectangle");
 
     const rectangle = await editor.node("Movable rectangle");

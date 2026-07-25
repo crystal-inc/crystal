@@ -29,6 +29,12 @@ import {
   supportsCapability,
   targetById,
 } from "../../harness/core/runtime/target.ts";
+import {
+  ANDROID_APPIUM_PROFILE,
+  IOS_APPIUM_PROFILE,
+  MACOS_MAC2_PROFILE,
+  WEB_CHROMIUM_PROFILE,
+} from "../../harness/core/runtime/automationProfile.ts";
 
 const BOUNDS = { x: 100, y: 200, width: 80, height: 40 } as const;
 
@@ -238,7 +244,7 @@ test("requirePackagedApp returns the resolved build-output path when the binary 
 test("createInput binds a touch target to touch pointer taps mirroring the mouse trace", async () => {
   clearActionTrace();
   const { actionCalls, recorders } = installTouchBrowser();
-  const input = createInput(IOS_TARGET);
+  const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   await input.clickBounds(BOUNDS);
 
@@ -259,7 +265,7 @@ test("createInput binds a touch target to touch pointer taps mirroring the mouse
 test("createInput touch drag emits a touch pointer drag mirroring the mouse trace", async () => {
   clearActionTrace();
   const { actionCalls, recorders } = installTouchBrowser();
-  const input = createInput(ANDROID_TARGET);
+  const input = createInput(ANDROID_TARGET, ANDROID_APPIUM_PROFILE);
 
   await input.dragBoundsBy(BOUNDS, { x: 120, y: 80 });
 
@@ -283,7 +289,7 @@ test("createInput touch drag emits a touch pointer drag mirroring the mouse trac
 
 test("createInput touch pinch drives two synchronized touch fingers", async () => {
   const { actionCalls, recorders, multiActions } = installTouchBrowser();
-  const input = createInput(IOS_TARGET);
+  const input = createInput(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   await input.pinch(BOUNDS); // center (140,220), scale 0.5 → endSpread 40
 
@@ -329,7 +335,7 @@ test("createInput touch pinch drives two synchronized touch fingers", async () =
 // ── Config scaffold: touch targets resolve the shared suites ─────────────────
 
 test("a touch target resolves only shared specs whose capabilities it supports", () => {
-  const suites = wdioSuitesForTarget(IOS_TARGET);
+  const suites = wdioSuitesForTarget(IOS_TARGET, IOS_APPIUM_PROFILE);
 
   assert.ok(Array.isArray(suites.editor) && suites.editor.length > 0);
   assert.ok(Array.isArray(suites.smoke) && suites.smoke.length > 0);
@@ -351,7 +357,7 @@ test("a touch target resolves only shared specs whose capabilities it supports",
   // Android resolves the same way.
   assert.equal(
     Object.prototype.hasOwnProperty.call(
-      wdioSuitesForTarget(ANDROID_TARGET),
+      wdioSuitesForTarget(ANDROID_TARGET, ANDROID_APPIUM_PROFILE),
       "macos-shell",
     ),
     false,
@@ -546,8 +552,8 @@ test("the existing web/macOS targets and their suite taxonomy are unaffected", (
   assert.equal(supportsCapability(MACOS_TARGET, "scrollWheel"), true);
   assert.equal(MACOS_TARGET.renderer, "metal");
 
-  const web = wdioSuitesForTarget(WEB_TARGET);
-  const macos = wdioSuitesForTarget(MACOS_TARGET);
+  const web = wdioSuitesForTarget(WEB_TARGET, WEB_CHROMIUM_PROFILE);
+  const macos = wdioSuitesForTarget(MACOS_TARGET, MACOS_MAC2_PROFILE);
   assert.equal(Object.prototype.hasOwnProperty.call(web, "macos-shell"), false);
   assert.ok(
     Array.isArray(macos["macos-shell"]) && macos["macos-shell"].length > 0,
