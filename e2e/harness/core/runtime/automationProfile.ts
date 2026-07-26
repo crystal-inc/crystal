@@ -54,11 +54,18 @@ export const AUTOMATION_PROFILES = {
   [ANDROID_APPIUM_PROFILE.id]: ANDROID_APPIUM_PROFILE,
 } satisfies Record<AutomationProfileId, AutomationProfile>;
 
+export function automationProfileTargets(
+  profile: Readonly<AutomationProfile>,
+  target: Readonly<E2ETarget>,
+): boolean {
+  return profile.targetId === target.id;
+}
+
 export function assertAutomationProfileTargets(
   profile: Readonly<AutomationProfile>,
   target: Readonly<E2ETarget>,
 ): void {
-  if (profile.targetId !== target.id) {
+  if (!automationProfileTargets(profile, target)) {
     throw new Error(
       `Automation profile ${JSON.stringify(profile.id)} targets ${JSON.stringify(profile.targetId)}, not product target ${JSON.stringify(target.id)}`,
     );
