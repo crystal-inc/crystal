@@ -4,6 +4,7 @@ import test from "node:test";
 
 import {
   compileE2ECommandPlan,
+  compileE2EOrchestrationPlan,
   requireE2EArtifact,
   requireNpmExecPath,
   type ChildCommand,
@@ -91,6 +92,32 @@ test("macOS creation compiles one build and only the non-empty Embedded partitio
       ),
     ],
   });
+});
+
+test("orchestration metadata retains every ordered profile and pairs empty partitions with no command", () => {
+  const options = parseE2ECliOptions("macos", ["--suite", "creation"]);
+  const plan = compileE2EOrchestrationPlan(options, {
+    env: { npm_execpath: NPM_EXEC_PATH },
+  });
+
+  assert.deepEqual(plan.profiles, [
+    {
+      profileId: "macos-embedded",
+      command: expectedRunner(
+        "macos-embedded",
+        "macosEmbedded.ts",
+        ["--suite", "creation"],
+        "owned",
+      ),
+    },
+    { profileId: "macos-mac2" },
+  ]);
+  assert.deepEqual(
+    plan.runners,
+    plan.profiles.flatMap(({ command }) =>
+      command === undefined ? [] : [command],
+    ),
+  );
 });
 
 test("macOS full compiles Embedded before Mac2", () => {
