@@ -492,12 +492,77 @@ export function decodeNativeSceneSnapshot(input: unknown): SceneGraph {
   return graph;
 }
 
+/** Drop `id` from every gradient stop of one fill/stroke item. */
+function paintItemWithoutStopIdentity(item: unknown): unknown {
+  const record = item as Record<string, unknown>;
+  const paint = record.paint as Record<string, unknown> | undefined;
+  if (!paint || !Array.isArray(paint.stops)) return item;
+  return {
+    ...record,
+    paint: {
+      ...paint,
+      stops: (paint.stops as Record<string, unknown>[]).map(
+        ({ id: _id, ...rest }) => rest,
+      ),
+    },
+  };
+}
+
+/**
+ * The snapshot's hashing projection: gradient stop ids are removed.
+ *
+ * `ColorStop.id` is interaction-stable UI identity — a handle the picker drags
+ * a stop by — not visual content, so two visually identical gradients must hash
+ * the same or candidate comparison and deduplication break. The id itself stays
+ * in the snapshot and in `canonicalizeNativeSceneSnapshot`, which is a lossless
+ * encoding; only the identity hash drops it.
+ *
+ * Deliberately narrow: it walks only the two places a `Paint` can sit on a node
+ * (`components.fills.fills[].paint` and `components.strokes.strokes[].paint`)
+ * and only ever removes `id` from a stop of one of those paints. Node ids,
+ * `referenceId`s, component ids and every other identifier reach the hash
+ * untouched.
+ */
+function withoutGradientStopIdentity(snapshot: NativeSceneSnapshotV1): unknown {
+  return {
+    ...snapshot,
+    nodes: snapshot.nodes.map((node) => {
+      const { fills, strokes } = node.components;
+      if (!fills && !strokes) return node;
+      return {
+        ...node,
+        components: {
+          ...node.components,
+          ...(fills
+            ? {
+                fills: {
+                  ...fills,
+                  fills: fills.fills.map(paintItemWithoutStopIdentity),
+                },
+              }
+            : {}),
+          ...(strokes
+            ? {
+                strokes: {
+                  ...strokes,
+                  strokes: strokes.strokes.map(paintItemWithoutStopIdentity),
+                },
+              }
+            : {}),
+        },
+      };
+    }),
+  };
+}
+
 export function canonicalizeNativeSceneSnapshot(input: unknown): string {
   return canonicalJsonStringify(validateAndCloneSnapshot(input));
 }
 
 export function hashNativeSceneSnapshot(input: unknown): string {
-  return hashCanonicalJsonValue(validateAndCloneSnapshot(input));
+  return hashCanonicalJsonValue(
+    withoutGradientStopIdentity(validateAndCloneSnapshot(input)),
+  );
 }
 
 export function parseNativeSceneSnapshot(

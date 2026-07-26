@@ -1,5 +1,6 @@
 import type { NodeType } from '../nodes/types';
 import { IMAGE_ADJUSTMENT_ORDER } from '@repo/paint';
+import { EDGE_KEYS } from '@repo/shared';
 import {
   NATIVE_SCENE_SNAPSHOT_LIMITS,
   type NativeSceneNodeComponentsSnapshot,
@@ -179,7 +180,11 @@ function validatePaint(value: unknown, label: string): void {
   value.stops.forEach((stop, index) => {
     const stopLabel = `${label}.stops[${index}]`;
     assertPlainObject(stop, stopLabel);
-    assertExactKeys(stop, new Set(['position', 'color']), stopLabel);
+    assertExactKeys(stop, new Set(['id', 'position', 'color']), stopLabel);
+    // `ColorStop.id` is the paint model's interaction-stable stop identity. It
+    // is carried verbatim through the snapshot and dropped only when hashing
+    // (see `hashNativeSceneSnapshot`).
+    assertNonEmptyString(stop.id, `${stopLabel}.id`);
     assertNumber(stop.position, `${stopLabel}.position`);
     if (stop.position < 0 || stop.position > 1)
       throw new Error(`${stopLabel}.position must be in the range [0, 1]`);
@@ -245,6 +250,36 @@ function validateFill(value: unknown, label: string): void {
     assertEnum(value.blendMode, BLEND_MODES, `${label}.blendMode`);
 }
 
+/** A single edge width: finite and non-negative. */
+function validateStrokeWidth(value: unknown, label: string): void {
+  assertNumber(value, label);
+  if (!Number.isFinite(value) || value < 0)
+    throw new Error(`${label} must be a finite non-negative number`);
+}
+
+/**
+ * `StrokeWeight` — the closed two-variant union `@repo/paint` defines. Stored
+ * verbatim (never normalized to per-side, never collapsed to a scalar) so the
+ * snapshot preserves what the author meant.
+ */
+function validateStrokeWeight(value: unknown, label: string): void {
+  assertPlainObject(value, label);
+  assertString(value.kind, `${label}.kind`);
+  if (value.kind === 'uniform') {
+    assertExactKeys(value, new Set(['kind', 'value']), label);
+    validateStrokeWidth(value.value, `${label}.value`);
+    return;
+  }
+  assertEnum(value.kind, ['uniform', 'per-side'], `${label}.kind`);
+  assertExactKeys(value, new Set(['kind', 'values']), label);
+  assertPlainObject(value.values, `${label}.values`);
+  const values = value.values;
+  assertExactKeys(values, new Set(EDGE_KEYS), `${label}.values`);
+  assertRequiredKeys(values, EDGE_KEYS, `${label}.values`);
+  for (const edge of EDGE_KEYS)
+    validateStrokeWidth(values[edge], `${label}.values.${edge}`);
+}
+
 function validateStroke(value: unknown, label: string): void {
   assertPlainObject(value, label);
   assertExactKeys(
@@ -252,7 +287,7 @@ function validateStroke(value: unknown, label: string): void {
     new Set([
       'referenceId',
       'paint',
-      'width',
+      'weight',
       'opacity',
       'position',
       'visible',
@@ -265,11 +300,11 @@ function validateStroke(value: unknown, label: string): void {
   );
   assertRequiredKeys(
     value,
-    ['paint', 'width', 'opacity', 'position', 'visible'],
+    ['paint', 'weight', 'opacity', 'position', 'visible'],
     label,
   );
   validatePaint(value.paint, `${label}.paint`);
-  assertNumber(value.width, `${label}.width`);
+  validateStrokeWeight(value.weight, `${label}.weight`);
   assertNumber(value.opacity, `${label}.opacity`);
   assertEnum(
     value.position,
